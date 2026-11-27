@@ -3,7 +3,7 @@
 //! opens the pool. The work runs on one direct session of the owner role, in one transaction, under
 //! one advisory lock. It never repairs a schema.
 //!
-//! The statements of the owner session are named `O1` to `O21` in the doc comments of their constants.
+//! The statements of the owner session are named `O1` to `O25` in the doc comments of their constants.
 
 mod fingerprint;
 
@@ -300,11 +300,15 @@ impl SchemaPlan {
 const O1: &str = "SELECT pg_is_in_recovery(), current_setting('transaction_read_only')";
 /// O2: encoding of the database.
 const O2: &str = "SHOW server_encoding";
-/// O3: kind of the relation `public.hune_schema`, and the column `min_reader`.
+/// O3: kind of the relation `public.hune_schema`, the column `min_reader`, and the owner of the relation. The
+/// relation is found through the catalog, so the read needs no USAGE on the schema `public`.
 const O3: &str = "SELECT c.relkind::text,
        EXISTS (SELECT 1 FROM pg_attribute a
-                WHERE a.attrelid = c.oid AND a.attname = 'min_reader' AND a.attnum > 0 AND NOT a.attisdropped)
-  FROM pg_class c WHERE c.oid = to_regclass('public.hune_schema')";
+                WHERE a.attrelid = c.oid AND a.attname = 'min_reader' AND a.attnum > 0 AND NOT a.attisdropped),
+       c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user),
+       pg_get_userbyid(c.relowner)::text
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relname = 'hune_schema'";
 /// O4: the version row, without `min_reader`.
 const O4: &str = "SELECT version FROM public.hune_schema WHERE id";
 /// O4b: the version row, with `min_reader`.
@@ -334,6 +338,29 @@ SELECT 'member', g.rolname::text, a.attr
                        (6, 'predefined', g.oid < 16384 AND g.rolname ~ '^pg_' AND g.rolname <> 'pg_database_owner')) a(n, attr, has)
  WHERE g.rolname <> $1::name AND a.has AND pg_has_role($1::name, g.oid, 'MEMBER')
  ORDER BY 1 DESC, 3, 2";
+/// O8b: the rights of a role (`$1`) that are not role attributes: an entry of `pg_parameter_acl` that the role has
+/// directly, through PUBLIC or through any membership (kind `parameter`, the name of the parameter, the privilege and
+/// the grantee), and an explicit EXECUTE on a function of `pg_catalog` that is not open to PUBLIC (kind `function`).
+/// Such a right lets a role set a parameter that only a superuser sets, or read the files of the server. The function
+/// ACLs are per database: the statement runs in the Hune database. The application role runs it at open: the
+/// catalogs are public.
+pub(super) const ROLE_RIGHTS: &str =
+    "SELECT 'parameter'::text AS kind, p.parname::text AS name, a.privilege_type::text AS priv,
+       CASE a.grantee WHEN 0 THEN NULL ELSE pg_get_userbyid(a.grantee)::text END AS via
+  FROM pg_parameter_acl p, LATERAL aclexplode(p.paracl) a
+ WHERE a.grantee = 0 OR pg_has_role($1::name, a.grantee, 'MEMBER')
+UNION ALL
+SELECT 'function', p.oid::regprocedure::text, a.privilege_type::text, pg_get_userbyid(a.grantee)::text
+  FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+ WHERE p.pronamespace = 'pg_catalog'::regnamespace AND a.privilege_type = 'EXECUTE' AND a.grantee <> 0
+   AND pg_has_role($1::name, a.grantee, 'MEMBER')
+   AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) b WHERE b.grantee = 0 AND b.privilege_type = 'EXECUTE')
+ ORDER BY 1, 2, 3, 4";
+/// O8c: the roles that are members of the application role `$1`, directly. A member gets the rights of the role.
+const O8C: &str = "SELECT r.rolname::text
+  FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+ WHERE m.roleid = (SELECT oid FROM pg_roles WHERE rolname = $1::name)
+ ORDER BY 1";
 /// O9: the application role, and the two directions of membership.
 const O9: &str = "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1),
        CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) THEN pg_has_role(current_user, $1, 'MEMBER') END,
@@ -409,7 +436,7 @@ const O12: &str = concat!(
   SELECT 'publication', p.pubname::text, p.pubname::text, '', NULL, NULL, p.oid, 'pg_publication'::regclass
     FROM pg_publication p
   UNION ALL
-  SELECT 'large object', m.oid::text, m.oid::text, '', NULL, NULL, m.oid, 'pg_largeobject_metadata'::regclass
+  SELECT 'large object', m.oid::text, m.oid::text, '', NULL, pg_get_userbyid(m.lomowner)::text, m.oid, 'pg_largeobject_metadata'::regclass
     FROM pg_largeobject_metadata m
   UNION ALL
   SELECT 'foreign data wrapper', w.fdwname::text, w.fdwname::text, '', NULL, NULL, w.oid, 'pg_foreign_data_wrapper'::regclass
@@ -519,14 +546,30 @@ const O18: &str = "SELECT d.defaclobjtype::text, CASE a.grantee WHEN 0 THEN NULL
   FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
  WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
    AND d.defaclnamespace = 'public'::regnamespace AND a.grantee <> d.defaclrole";
-/// O19: the fingerprint of the table `$1` of the schema `public`: one text for each column, each constraint (not the
-/// not-null constraints that PostgreSQL 18 stores) and each index.
+/// O19: the fingerprint of the table `$1` of the schema `public`: one text for the table itself (persistence, access
+/// method, storage options and replica identity), and one text for each column (with its collation and its storage),
+/// each constraint (not the not-null constraints that PostgreSQL 18 stores) and each index. A not-null constraint that
+/// PostgreSQL 18 holds as not validated shows as `notnull=unvalidated`: every other state of a column shows the same
+/// text on PostgreSQL 15 and 18.
 const O19: &str = "SELECT x FROM pg_class t, LATERAL (
-  SELECT 'column ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' notnull=' || a.attnotnull::text
+  SELECT 'table persistence=' || t.relpersistence::text || ' am=' || COALESCE(am.amname::text, '-')
+         || ' reloptions=' || COALESCE(array_to_string(t.reloptions, ','), '-')
+         || ' replident=' || t.relreplident::text AS x
+    FROM (VALUES (1)) one LEFT JOIN pg_am am ON am.oid = t.relam
+  UNION ALL
+  SELECT 'column ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' notnull='
+         || CASE WHEN NOT a.attnotnull THEN 'false'
+                 WHEN EXISTS (SELECT 1 FROM pg_constraint k
+                               WHERE k.conrelid = a.attrelid AND k.contype = 'n' AND NOT k.convalidated
+                                 AND a.attnum = ANY (k.conkey)) THEN 'unvalidated'
+                 ELSE 'true' END
          || ' default=' || COALESCE(pg_get_expr(d.adbin, d.adrelid), '-')
          || CASE WHEN a.attidentity <> '' THEN ' identity=' || a.attidentity::text ELSE '' END
-         || CASE WHEN a.attgenerated <> '' THEN ' generated=' || a.attgenerated::text ELSE '' END AS x
+         || CASE WHEN a.attgenerated <> '' THEN ' generated=' || a.attgenerated::text ELSE '' END
+         || ' collation=' || COALESCE(co.collnamespace::regnamespace::text || '.' || co.collname::text, '-')
+         || ' storage=' || a.attstorage::text AS x
     FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    LEFT JOIN pg_collation co ON co.oid = a.attcollation
    WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
   UNION ALL
   SELECT 'constraint ' || c.conname || ' ' || pg_get_constraintdef(c.oid)
@@ -542,9 +585,19 @@ const O20: &str = "SELECT l.pid, a.usename::text
    AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
    AND l.classid = (($1::bigint >> 32) & 4294967295)::oid AND l.objid = ($1::bigint & 4294967295)::oid
  ORDER BY l.pid LIMIT 1";
-/// O21: the kind of the relation `public.hune_schema`, and whether the owner role owns it.
-const O21: &str = "SELECT c.relkind::text, c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-  FROM pg_class c WHERE c.oid = to_regclass('public.hune_schema')";
+/// O21: the Hune tables `$1` that exist in the schema `public`: name, relation kind, and whether the owner role owns
+/// the relation. The read goes through the catalog, so it needs no USAGE on the schema `public`.
+const O21: &str = "SELECT c.relname::text, c.relkind::text,
+       c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relname = ANY($1::text[])
+ ORDER BY c.relname";
+/// O22: the owner of the database, whether the owner role is that owner, and whether the owner role has USAGE on the
+/// schema `public` (false when the schema does not exist).
+const O22: &str =
+    "SELECT pg_get_userbyid(d.datdba)::text, d.datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user),
+       COALESCE(has_schema_privilege(current_user, to_regnamespace('public'), 'USAGE'), false)
+  FROM pg_database d WHERE d.datname = current_database()";
 
 /// Where a failure happened. It decides the class of a statement timeout.
 #[derive(Clone, Copy)]
@@ -583,6 +636,22 @@ fn ms_text(d: Duration) -> String {
 fn connect_error(e: &tokio_postgres::Error, app: &PgOptions, owner: &PgOwnerOptions) -> SchemaError {
     let text = format!("cannot connect to {}:{} as {}: {}", owner.host, owner.port, owner.user, describe(e));
     let sqlstate = e.code().map(|c| c.code().to_owned());
+    if conn::is_channel_binding_failure(e) {
+        return SchemaError::refused(
+            KEY_OWNER_HOST,
+            format!(
+                "{KEY_OWNER_HOST} = {host}: the server at {host}:{} did not use channel binding for the owner role {}; \
+                 the owner connection must reach PostgreSQL directly and not a pooler, the server must offer SCRAM-SHA-256 \
+                 with channel binding (SCRAM-SHA-256-PLUS) over TLS, so the method of pg_hba.conf for the owner role must \
+                 be scram-sha-256 and not password, md5 or trust, and the certificate of the server (the CA is {KEY_TLS}) \
+                 must have a signature algorithm with a channel binding digest: RSA with SHA-1, SHA-256, SHA-384 or \
+                 SHA-512, or ECDSA with SHA-256 or SHA-384, and not Ed25519, RSA-PSS or ECDSA with SHA-512: {text}",
+                owner.port,
+                owner.user,
+                host = owner.host,
+            ),
+        );
+    }
     match conn::classify_connect(e) {
         super::PgOpenErrorKind::Permanent => {
             let code = sqlstate.as_deref().unwrap_or("");
@@ -681,12 +750,18 @@ pub(super) enum Stored {
     },
 }
 
-/// Reads the version row. `with_lock_state` is not needed: the read is plain.
+/// Reads the version row. A relation `public.hune_schema` that another role owns is refused before the read of the row:
+/// a policy, a column expression or a trigger of that role would run as the owner role.
 async fn read_stored(c: &Client, phase: Phase, owner: &PgOwnerOptions) -> Result<Stored, SchemaError> {
     let map = |e: tokio_postgres::Error| db_error(&e, phase, owner);
     let Some(row) = c.query_opt(O3, &[]).await.map_err(map)? else { return Ok(Stored::NoTable) };
     let kind: String = row.try_get(0).map_err(|e| internal("O3", &e))?;
     let has_column: bool = row.try_get(1).map_err(|e| internal("O3", &e))?;
+    let mine: bool = row.try_get(2).map_err(|e| internal("O3", &e))?;
+    if !mine {
+        let by: String = row.try_get(3).map_err(|e| internal("O3", &e))?;
+        return Err(not_owned(owner, &[format!("public.hune_schema (owner {})", show_name(&by))]));
+    }
     if kind != "r" {
         return Ok(Stored::NotATable(kind));
     }
@@ -706,7 +781,7 @@ struct Found {
     name: String,
     sub: String,
     parent: Option<String>,
-    /// For a function: its signature as the server writes it.
+    /// For a function: its signature as the server writes it. For a large object: the name of its owner.
     ident: Option<String>,
 }
 
@@ -719,7 +794,10 @@ impl Found {
                 format!("{} {name} on {}.{}", self.kind, show_name(&self.ns), show_name(parent))
             }
             ("row security", _) => format!("row security of {}.{name}", show_name(&self.ns)),
-            ("large object", _) => format!("large object {}", escape(&self.name)),
+            ("large object", _) => match &self.ident {
+                Some(by) => format!("large object {} (owner {})", escape(&self.name), show_name(by)),
+                None => format!("large object {}", escape(&self.name)),
+            },
             _ if self.ns == self.name => format!("{} {name}", self.kind),
             _ => format!("{} {}.{name}", self.kind, show_name(&self.ns)),
         }
@@ -943,6 +1021,31 @@ pub(super) fn first_power(rows: &[Row]) -> Option<(String, &'static str)> {
     })
 }
 
+/// The text of the first right of a role that is not a role attribute, from the rows of [`ROLE_RIGHTS`], and the rule
+/// that it breaks. `user` is the role that the rows describe. `None` when the role has no such right.
+pub(super) fn first_right(rows: &[Row], user: &str) -> Option<(String, &'static str)> {
+    let row = rows.first()?;
+    let kind: String = row.try_get(0).ok()?;
+    let name: String = row.try_get(1).ok()?;
+    let privilege: String = row.try_get(2).ok()?;
+    let via: Option<String> = row.try_get(3).ok()?;
+    let text = if kind == "parameter" {
+        let through = match via.as_deref() {
+            Some(g) if g == user => String::new(),
+            Some(g) => format!(", through the role {}", show_name(g)),
+            None => ", through PUBLIC".to_owned(),
+        };
+        format!("has {privilege} on the parameter {}{through}", show_name(&name))
+    } else {
+        let through = match via.as_deref() {
+            Some(g) if g != user => format!(", through the role {}", show_name(g)),
+            _ => String::new(),
+        };
+        format!("has {privilege} on the function pg_catalog.{}{through}", escape(&name))
+    };
+    Some((text, "must not have it"))
+}
+
 /// The refusal of a role that has a power: the role, the key and the attribute.
 async fn check_powers(
     c: &Client,
@@ -952,7 +1055,11 @@ async fn check_powers(
     owner: &PgOwnerOptions,
 ) -> Result<(), SchemaError> {
     let rows = c.query(ROLE_POWERS, &[&user]).await.map_err(|e| db_error(&e, Phase::Check, owner))?;
-    match first_power(&rows) {
+    if let Some((text, rule)) = first_power(&rows) {
+        return Err(SchemaError::refused(key, format!("{key} = {user}: the {who} role {text}; the {who} role {rule}")));
+    }
+    let rows = c.query(ROLE_RIGHTS, &[&user]).await.map_err(|e| db_error(&e, Phase::Check, owner))?;
+    match first_right(&rows, user) {
         Some((text, rule)) => {
             Err(SchemaError::refused(key, format!("{key} = {user}: the {who} role {text}; the {who} role {rule}")))
         }
@@ -960,10 +1067,9 @@ async fn check_powers(
     }
 }
 
-/// The role checks of step 6 of the start sequence.
+/// The role checks of step 6 of the start sequence. The powers of the owner role are checked in `lock_schema`.
 async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Result<(), SchemaError> {
     let map = |e: tokio_postgres::Error| db_error(&e, Phase::Check, owner);
-    check_powers(c, "owner", KEY_OWNER, &owner.user, owner).await?;
     if owner.user == app.user {
         return Err(SchemaError::refused(
             KEY_OWNER,
@@ -1005,20 +1111,27 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             ),
         ));
     }
+    let members = c.query(O8C, &[&app.user]).await.map_err(map)?;
+    if !members.is_empty() {
+        let names: Vec<String> = members
+            .iter()
+            .map(|r| r.try_get::<_, String>(0).map(|n| show_name(&n)).map_err(|e| internal("O8c", &e)))
+            .collect::<Result<_, _>>()?;
+        return Err(SchemaError::refused(
+            KEY_APP,
+            format!(
+                "{KEY_APP} = {}: the role {} is a member of the application role; a member gets the rights of the application role; no role may be a member of it",
+                app.user,
+                list_names(&names)
+            ),
+        ));
+    }
     let row = c.query_one(O10, &[]).await.map_err(map)?;
     let dba: String = row.try_get(0).map_err(|e| internal("O10", &e))?;
     let owns: bool = row.try_get(1).map_err(|e| internal("O10", &e))?;
     let create_db: bool = row.try_get(2).map_err(|e| internal("O10", &e))?;
     if !owns {
-        return Err(SchemaError::refused(
-            KEY_OWNER,
-            format!(
-                "{KEY_OWNER} = {}: the owner role lacks ownership of the database {}; its owner is {}",
-                owner.user,
-                app.database,
-                show_name(&dba)
-            ),
-        ));
+        return Err(not_database_owner(owner, &app.database, &dba));
     }
     if !create_db {
         return Err(SchemaError::refused(
@@ -1084,14 +1197,31 @@ async fn check_owned(c: &Client, plan: &SchemaPlan, version: i32, owner: &PgOwne
         let by: String = r.try_get(1).map_err(|e| internal("O13", &e))?;
         items.push(format!("public.{} (owner {})", show_name(&table), show_name(&by)));
     }
-    Err(SchemaError::refused(
+    Err(not_owned(owner, &items))
+}
+
+/// The refusal of a Hune table that another role owns. `items` are the tables with their owners.
+fn not_owned(owner: &PgOwnerOptions, items: &[String]) -> SchemaError {
+    SchemaError::refused(
         KEY_OWNER,
         format!(
             "{KEY_OWNER} = {}: the owner role does not own {}; the owner role must own each table of Hune",
             owner.user,
-            list_names(&items)
+            list_names(items)
         ),
-    ))
+    )
+}
+
+/// The refusal of a database that another role owns.
+fn not_database_owner(owner: &PgOwnerOptions, database: &str, dba: &str) -> SchemaError {
+    SchemaError::refused(
+        KEY_OWNER,
+        format!(
+            "{KEY_OWNER} = {}: the owner role lacks ownership of the database {database}; its owner is {}",
+            owner.user,
+            show_name(dba)
+        ),
+    )
 }
 
 /// One ACL entry that the grants must look at.
@@ -1292,10 +1422,17 @@ async fn apply_grants(
 }
 
 /// Takes the schema lock, as the first query of the transaction (never a try-lock). When the wait ends with
-/// 55P03, the error names the pid and the role of the session that holds the lock. Then takes the table of the
-/// version row in a mode that conflicts with each writer, so that no trigger, rule or policy can join the table
-/// until the commit.
-async fn lock_schema(c: &Client, owner: &PgOwnerOptions) -> Result<(), SchemaError> {
+/// 55P03, the error names the pid and the role of the session that holds the lock. Then it checks the powers of the
+/// owner role and that the owner role owns the database, and takes each Hune table that the owner role owns in a mode that conflicts with a
+/// writer of the catalog entries of the table (a trigger, a rule or a policy), so that no foreign role can join a
+/// table until the commit. The version table has the mode `SHARE ROW EXCLUSIVE`, the other tables have
+/// `SHARE UPDATE EXCLUSIVE`: the reads and the writes of the application role go on.
+async fn lock_schema(
+    c: &Client,
+    plan: &SchemaPlan,
+    app: &PgOptions,
+    owner: &PgOwnerOptions,
+) -> Result<(), SchemaError> {
     if let Err(e) = c.query_one(O7, &[&LOCK_KEY]).await {
         let mut err = db_error(&e, Phase::Lock, owner);
         if e.code().map(|c| c.code()) == Some("55P03")
@@ -1308,14 +1445,38 @@ async fn lock_schema(c: &Client, owner: &PgOwnerOptions) -> Result<(), SchemaErr
         }
         return Err(err);
     }
-    if let Some(row) = c.query_opt(O21, &[]).await.map_err(|e| db_error(&e, Phase::Lock, owner))? {
-        let kind: String = row.try_get(0).map_err(|e| internal("O21", &e))?;
-        let mine: bool = row.try_get(1).map_err(|e| internal("O21", &e))?;
-        if kind == "r" && mine {
-            c.batch_execute("LOCK TABLE public.hune_schema IN SHARE ROW EXCLUSIVE MODE")
-                .await
-                .map_err(|e| db_error(&e, Phase::Lock, owner))?;
+    let map = |e: tokio_postgres::Error| db_error(&e, Phase::Lock, owner);
+    // The powers of the owner role come first: a superuser has every right and owns no database by default.
+    check_powers(c, "owner", KEY_OWNER, &owner.user, owner).await?;
+    // The ownership of the database comes next: a role that lost it can lose the right to use the schema.
+    let row = c.query_one(O22, &[]).await.map_err(map)?;
+    let dba: String = row.try_get(0).map_err(|e| internal("O22", &e))?;
+    let owns: bool = row.try_get(1).map_err(|e| internal("O22", &e))?;
+    let usage: bool = row.try_get(2).map_err(|e| internal("O22", &e))?;
+    if !owns {
+        return Err(not_database_owner(owner, &app.database, &dba));
+    }
+    // Without USAGE on the schema, a table cannot be named. The role checks refuse that case after this step.
+    if !usage {
+        return Ok(());
+    }
+    let mut names: Vec<String> = plan.tables.iter().map(|t| t.name.clone()).collect();
+    names.sort_by_key(|n| (n != "hune_schema", n.clone()));
+    names.dedup();
+    let rows = c.query(O21, &[&names]).await.map_err(map)?;
+    let mut mine: Vec<(String, bool)> = Vec::new();
+    for r in &rows {
+        let name: String = r.try_get(0).map_err(|e| internal("O21", &e))?;
+        let kind: String = r.try_get(1).map_err(|e| internal("O21", &e))?;
+        let owned: bool = r.try_get(2).map_err(|e| internal("O21", &e))?;
+        if kind == "r" && owned {
+            mine.push((name.clone(), name == "hune_schema"));
         }
+    }
+    mine.sort_by_key(|(n, version)| (!version, n.clone()));
+    for (name, version) in mine {
+        let mode = if version { "SHARE ROW EXCLUSIVE" } else { "SHARE UPDATE EXCLUSIVE" };
+        c.batch_execute(&format!("LOCK TABLE public.{} IN {mode} MODE", quote_ident(&name))).await.map_err(map)?;
     }
     Ok(())
 }
@@ -1391,7 +1552,7 @@ pub async fn prepare_schema_with(
     c.batch_execute("BEGIN ISOLATION LEVEL READ COMMITTED").await.map_err(map(Phase::Read))?;
     let lock_ms = owner.lock_timeout.as_millis().max(1);
     c.batch_execute(&format!("{O6}{lock_ms}")).await.map_err(map(Phase::Read))?;
-    lock_schema(c, owner).await?;
+    lock_schema(c, plan, app, owner).await?;
     // Step 5: the roles and the rights.
     check_roles(c, app, owner).await?;
     // Step 6: the version under the lock, and the classification.
@@ -1766,9 +1927,10 @@ mod tests {
         );
     }
 
-    /// With `verify-full`, the pool and the owner session require channel binding. Without TLS, they do not.
+    /// With `verify-full`, the owner session requires channel binding and the pool prefers it. Without TLS, both
+    /// prefer it.
     #[test]
-    fn channel_binding_is_required_with_tls_only() {
+    fn channel_binding_is_required_for_the_owner_session_with_tls_only() {
         use tokio_postgres::config::ChannelBinding;
         let owner = PgOwnerOptions {
             host: "h".into(),
@@ -1795,7 +1957,7 @@ mod tests {
         assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Prefer);
         assert_eq!(conn::build_owner_config(&app, &owner).get_channel_binding(), ChannelBinding::Prefer);
         app.sslmode = crate::postgres::PgSslMode::VerifyFull { ca_pem: Vec::new(), server_name: "h".into() };
-        assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Require);
+        assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Prefer);
         assert_eq!(conn::build_owner_config(&app, &owner).get_channel_binding(), ChannelBinding::Require);
     }
 

@@ -524,6 +524,18 @@ impl PgStore {
                 ),
             });
         }
+        // The rights that are not role attributes: a parameter ACL or an EXECUTE on a function of `pg_catalog`.
+        let rows = cl_q(obj, schema::ROLE_RIGHTS, &[&o.user]).await.map_err(start_failure)?;
+        if let Some((text, rule)) = schema::first_right(&rows, &o.user) {
+            return Err(PgOpenError {
+                kind: PgOpenErrorKind::RoleRefused,
+                message: format!(
+                    "storage.postgres: the role {} {text}; serve needs a role with only SELECT, INSERT, UPDATE and \
+                     DELETE: the role {rule}",
+                    o.user
+                ),
+            });
+        }
         Ok(())
     }
 

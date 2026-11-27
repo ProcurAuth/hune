@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The fingerprint of each table of the Hune schema, for each schema number that changes it.
 //!
-//! A fingerprint is the set of lines that the statement `O19` of the schema work reads from the catalog: the
-//! columns (name, type, not null, default), the constraints (name and definition) and the indexes (name and
-//! definition). The constants come from a database that the released SQL made (schema numbers 1 and 2) and from
-//! `schema/base.sql` (schema number 3). A test of the crate checks each constant against a real database.
+//! A fingerprint is the set of lines that the statement `O19` of the schema work reads from the catalog: the table
+//! (persistence, access method, storage options, replica identity), the columns (name, type, not null, default,
+//! collation, storage), the constraints (name and definition) and the indexes (name and definition). The constants
+//! come from a database that the released SQL made (schema numbers 1 and 2) and from `schema/base.sql` (schema
+//! number 3). A test of the crate checks each constant against a real database.
 
 const SCHEMA_1: &str = r#"
-column id boolean notnull=true default=true
-column updated_at timestamp with time zone notnull=true default=-
-column version integer notnull=true default=-
+table persistence=p am=heap reloptions=- replident=d
+column id boolean notnull=true default=true collation=- storage=p
+column updated_at timestamp with time zone notnull=true default=- collation=- storage=p
+column version integer notnull=true default=- collation=- storage=p
 constraint hune_schema_id_check CHECK (id)
 constraint hune_schema_pkey PRIMARY KEY (id)
 constraint hune_schema_version_check CHECK ((version >= 1))
@@ -17,10 +19,11 @@ index hune_schema_pkey CREATE UNIQUE INDEX hune_schema_pkey ON public.hune_schem
 "#;
 
 const SCHEMA_3: &str = r#"
-column id boolean notnull=true default=true
-column min_reader integer notnull=false default=-
-column updated_at timestamp with time zone notnull=true default=-
-column version integer notnull=true default=-
+table persistence=p am=heap reloptions=- replident=d
+column id boolean notnull=true default=true collation=- storage=p
+column min_reader integer notnull=false default=- collation=- storage=p
+column updated_at timestamp with time zone notnull=true default=- collation=- storage=p
+column version integer notnull=true default=- collation=- storage=p
 constraint hune_schema_id_check CHECK (id)
 constraint hune_schema_min_reader_check CHECK ((min_reader >= 1))
 constraint hune_schema_pkey PRIMARY KEY (id)
@@ -29,10 +32,11 @@ index hune_schema_pkey CREATE UNIQUE INDEX hune_schema_pkey ON public.hune_schem
 "#;
 
 const FOLDERS_1: &str = r#"
-column created_at timestamp with time zone notnull=true default=-
-column id text notnull=true default=-
-column title text notnull=true default=-
-column updated_at timestamp with time zone notnull=true default=-
+table persistence=p am=heap reloptions=- replident=d
+column created_at timestamp with time zone notnull=true default=- collation=- storage=p
+column id text notnull=true default=- collation=pg_catalog.default storage=x
+column title text notnull=true default=- collation=pg_catalog.default storage=x
+column updated_at timestamp with time zone notnull=true default=- collation=- storage=p
 constraint hune_folders_id_check CHECK ((id ~ '^[a-z0-9][a-z0-9-]{0,39}$'::text))
 constraint hune_folders_pkey PRIMARY KEY (id)
 constraint hune_folders_title_check CHECK (((char_length(title) >= 1) AND (char_length(title) <= 256)))
@@ -40,15 +44,16 @@ index hune_folders_pkey CREATE UNIQUE INDEX hune_folders_pkey ON public.hune_fol
 "#;
 
 const DASHBOARDS_1: &str = r#"
-column document text notnull=true default=-
-column etag text notnull=true default=-
-column folder_id text notnull=true default=-
-column format_version integer notnull=true default=-
-column title text notnull=true default=-
-column uid text notnull=true default=-
-column updated_at timestamp with time zone notnull=true default=-
-column updated_by text notnull=true default=-
-column version bigint notnull=true default=-
+table persistence=p am=heap reloptions=- replident=d
+column document text notnull=true default=- collation=pg_catalog.default storage=x
+column etag text notnull=true default=- collation=pg_catalog.default storage=x
+column folder_id text notnull=true default=- collation=pg_catalog.default storage=x
+column format_version integer notnull=true default=- collation=- storage=p
+column title text notnull=true default=- collation=pg_catalog.default storage=x
+column uid text notnull=true default=- collation=pg_catalog.default storage=x
+column updated_at timestamp with time zone notnull=true default=- collation=- storage=p
+column updated_by text notnull=true default=- collation=pg_catalog.default storage=x
+column version bigint notnull=true default=- collation=- storage=p
 constraint hune_dashboards_document_check CHECK ((octet_length(document) <= 4194304))
 constraint hune_dashboards_etag_check CHECK ((etag ~ '^[0-9a-f]{64}$'::text))
 constraint hune_dashboards_folder_id_fkey FOREIGN KEY (folder_id) REFERENCES public.hune_folders(id) ON DELETE RESTRICT
@@ -60,15 +65,16 @@ index hune_dashboards_pkey CREATE UNIQUE INDEX hune_dashboards_pkey ON public.hu
 "#;
 
 const DASHBOARDS_2: &str = r#"
-column document text notnull=true default=-
-column etag text notnull=true default=-
-column folder_id text notnull=false default=-
-column format_version integer notnull=true default=-
-column title text notnull=true default=-
-column uid text notnull=true default=-
-column updated_at timestamp with time zone notnull=true default=-
-column updated_by text notnull=true default=-
-column version bigint notnull=true default=-
+table persistence=p am=heap reloptions=- replident=d
+column document text notnull=true default=- collation=pg_catalog.default storage=x
+column etag text notnull=true default=- collation=pg_catalog.default storage=x
+column folder_id text notnull=false default=- collation=pg_catalog.default storage=x
+column format_version integer notnull=true default=- collation=- storage=p
+column title text notnull=true default=- collation=pg_catalog.default storage=x
+column uid text notnull=true default=- collation=pg_catalog.default storage=x
+column updated_at timestamp with time zone notnull=true default=- collation=- storage=p
+column updated_by text notnull=true default=- collation=pg_catalog.default storage=x
+column version bigint notnull=true default=- collation=- storage=p
 constraint hune_dashboards_document_check CHECK ((octet_length(document) <= 4194304))
 constraint hune_dashboards_etag_check CHECK ((etag ~ '^[0-9a-f]{64}$'::text))
 constraint hune_dashboards_folder_id_fkey FOREIGN KEY (folder_id) REFERENCES public.hune_folders(id) ON DELETE RESTRICT
@@ -80,16 +86,17 @@ index hune_dashboards_pkey CREATE UNIQUE INDEX hune_dashboards_pkey ON public.hu
 "#;
 
 const VERSIONS_1: &str = r#"
-column document text notnull=false default=-
-column etag text notnull=false default=-
-column folder_id text notnull=true default=-
-column kind text notnull=true default=-
-column message text notnull=true default=-
-column save_id uuid notnull=false default=-
-column saved_at timestamp with time zone notnull=true default=-
-column saved_by text notnull=true default=-
-column uid text notnull=true default=-
-column version bigint notnull=true default=-
+table persistence=p am=heap reloptions=- replident=d
+column document text notnull=false default=- collation=pg_catalog.default storage=x
+column etag text notnull=false default=- collation=pg_catalog.default storage=x
+column folder_id text notnull=true default=- collation=pg_catalog.default storage=x
+column kind text notnull=true default=- collation=pg_catalog.default storage=x
+column message text notnull=true default=- collation=pg_catalog.default storage=x
+column save_id uuid notnull=false default=- collation=- storage=p
+column saved_at timestamp with time zone notnull=true default=- collation=- storage=p
+column saved_by text notnull=true default=- collation=pg_catalog.default storage=x
+column uid text notnull=true default=- collation=pg_catalog.default storage=x
+column version bigint notnull=true default=- collation=- storage=p
 constraint hune_versions_check CHECK (((kind = ANY (ARRAY['delete'::text, 'external'::text])) OR (document IS NOT NULL)))
 constraint hune_versions_check1 CHECK (((kind <> 'delete'::text) OR (document IS NULL)))
 constraint hune_versions_check2 CHECK (((kind = 'delete'::text) = (etag IS NULL)))
@@ -108,16 +115,17 @@ index hune_versions_uid_save_id_key CREATE UNIQUE INDEX hune_versions_uid_save_i
 "#;
 
 const VERSIONS_2: &str = r#"
-column document text notnull=false default=-
-column etag text notnull=false default=-
-column folder_id text notnull=false default=-
-column kind text notnull=true default=-
-column message text notnull=true default=-
-column save_id uuid notnull=false default=-
-column saved_at timestamp with time zone notnull=true default=-
-column saved_by text notnull=true default=-
-column uid text notnull=true default=-
-column version bigint notnull=true default=-
+table persistence=p am=heap reloptions=- replident=d
+column document text notnull=false default=- collation=pg_catalog.default storage=x
+column etag text notnull=false default=- collation=pg_catalog.default storage=x
+column folder_id text notnull=false default=- collation=pg_catalog.default storage=x
+column kind text notnull=true default=- collation=pg_catalog.default storage=x
+column message text notnull=true default=- collation=pg_catalog.default storage=x
+column save_id uuid notnull=false default=- collation=- storage=p
+column saved_at timestamp with time zone notnull=true default=- collation=- storage=p
+column saved_by text notnull=true default=- collation=pg_catalog.default storage=x
+column uid text notnull=true default=- collation=pg_catalog.default storage=x
+column version bigint notnull=true default=- collation=- storage=p
 constraint hune_versions_check CHECK (((kind = ANY (ARRAY['delete'::text, 'external'::text])) OR (document IS NOT NULL)))
 constraint hune_versions_check1 CHECK (((kind <> 'delete'::text) OR (document IS NULL)))
 constraint hune_versions_check2 CHECK (((kind = 'delete'::text) = (etag IS NULL)))

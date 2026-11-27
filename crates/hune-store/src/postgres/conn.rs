@@ -159,7 +159,7 @@ struct Target<'a> {
     attrs: TargetSessionAttrs,
 }
 
-fn config_of(t: &Target<'_>, sslmode: &PgSslMode) -> Config {
+fn config_of(t: &Target<'_>, sslmode: &PgSslMode, binding: ChannelBinding) -> Config {
     let mut c = Config::new();
     c.host(t.host);
     c.port(t.port);
@@ -180,9 +180,10 @@ fn config_of(t: &Target<'_>, sslmode: &PgSslMode) -> Config {
         PgSslMode::Disable => SslMode::Disable,
         PgSslMode::VerifyFull { .. } => SslMode::Require,
     });
-    // With TLS, the SCRAM exchange is tied to the TLS session: a server that offers no channel binding is refused.
+    // With TLS, `binding` tells if the SCRAM exchange must be tied to the TLS session. Without TLS there is nothing
+    // to tie it to.
     if matches!(sslmode, PgSslMode::VerifyFull { .. }) {
-        c.channel_binding(ChannelBinding::Require);
+        c.channel_binding(binding);
     }
     c
 }
@@ -190,7 +191,9 @@ fn config_of(t: &Target<'_>, sslmode: &PgSslMode) -> Config {
 /// Builds the `tokio-postgres` configuration of 5.23.
 ///
 /// The settings: `application_name` `hune`, `target_session_attrs` `read-write`, the connect
-/// timeout, TCP keepalive (idle 10 s, interval 5 s, 3 probes) and `tcp_user_timeout` 10 s.
+/// timeout, TCP keepalive (idle 10 s, interval 5 s, 3 probes) and `tcp_user_timeout` 10 s. With TLS, the channel
+/// binding is `prefer`: the pool can go through a pooler in session mode, and such a pooler never offers
+/// `SCRAM-SHA-256-PLUS`. The server certificate check of `verify-full` still holds.
 pub(crate) fn build_config(opts: &PgOptions) -> Config {
     let target = Target {
         host: &opts.host,
@@ -201,11 +204,13 @@ pub(crate) fn build_config(opts: &PgOptions) -> Config {
         connect_timeout: opts.connect_timeout,
         attrs: TargetSessionAttrs::ReadWrite,
     };
-    config_of(&target, &opts.sslmode)
+    config_of(&target, &opts.sslmode, ChannelBinding::Prefer)
 }
 
 /// The configuration of the owner session. It takes any node, so that the schema work can name a
-/// standby in its own message. The database, the TLS settings and the connect timeout are those of `app`.
+/// standby in its own message. The database, the TLS settings and the connect timeout are those of `app`. With TLS, the
+/// channel binding is `require`: the owner session always goes direct to PostgreSQL, and a server that offers no
+/// channel binding is refused.
 pub(super) fn build_owner_config(app: &PgOptions, owner: &super::PgOwnerOptions) -> Config {
     let target = Target {
         host: &owner.host,
@@ -216,7 +221,7 @@ pub(super) fn build_owner_config(app: &PgOptions, owner: &super::PgOwnerOptions)
         connect_timeout: app.connect_timeout,
         attrs: TargetSessionAttrs::Any,
     };
-    config_of(&target, &app.sslmode)
+    config_of(&target, &app.sslmode, ChannelBinding::Require)
 }
 
 /// The batch that each new connection receives (5.23, item 1).
@@ -262,7 +267,9 @@ impl Drop for Direct {
     }
 }
 
-/// The batch of the owner session: a fixed search path, the timeouts of the schema work, and the settings that
+/// The batch of the owner session: a fixed search path, `row_security = off` (a statement that a row level security
+/// policy would change fails, so no policy of a foreign role runs as the owner role), the timeouts of the schema
+/// work, and the settings that
 /// make the server end a dead session quickly. The owner session never idles on purpose, so
 /// `idle_in_transaction_session_timeout` is the connect timeout. The server settings repeat the keepalive values
 /// of the client (5.23), and `client_connection_check_interval` lets a backend that waits for a lock notice a
@@ -272,8 +279,8 @@ fn owner_session_batch(app: &PgOptions, owner: &super::PgOwnerOptions) -> String
     let lock = owner.lock_timeout.as_millis().max(1);
     let idle = app.connect_timeout.as_millis().max(1);
     format!(
-        "SET search_path = pg_catalog, pg_temp; SET statement_timeout = {statement}; SET lock_timeout = {lock}; \
-         SET idle_in_transaction_session_timeout = {idle}; SET timezone = 'UTC'; \
+        "SET search_path = pg_catalog, pg_temp; SET row_security = off; SET statement_timeout = {statement}; \
+         SET lock_timeout = {lock}; SET idle_in_transaction_session_timeout = {idle}; SET timezone = 'UTC'; \
          SET client_connection_check_interval = 1000; SET tcp_keepalives_idle = 10; SET tcp_keepalives_interval = 5; \
          SET tcp_keepalives_count = 3; SET tcp_user_timeout = 10000"
     )
@@ -320,6 +327,27 @@ pub(crate) fn is_broken(e: &tokio_postgres::Error) -> bool {
     }
 }
 
+/// Tells if the server did not use channel binding for a connection that required it: the authentication method of the
+/// server is `password`, `md5` or `trust`, or the server offers no `SCRAM-SHA-256-PLUS`, or the certificate of the server
+/// has a signature algorithm without a channel binding digest. The error has no SQLSTATE: the client ends the
+/// exchange before the server answers.
+pub(crate) fn is_channel_binding_failure(e: &tokio_postgres::Error) -> bool {
+    if e.code().is_some() {
+        return false;
+    }
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = cur {
+        if err.to_string().contains(CHANNEL_BINDING_TEXT) {
+            return true;
+        }
+        cur = err.source();
+    }
+    false
+}
+
+/// The text of the error of `tokio-postgres` for a server without channel binding.
+const CHANNEL_BINDING_TEXT: &str = "server did not use channel binding";
+
 /// Tells if the error chain holds a rustls error (a failed certificate check, for example).
 fn is_tls_failure(e: &tokio_postgres::Error) -> bool {
     let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
@@ -354,8 +382,12 @@ pub(crate) fn start_kind(sqlstate: Option<&str>) -> PgOpenErrorKind {
 }
 
 /// Classifies a connect error as temporary or permanent (5.29, step 1). The SQLSTATE `42501` (no `CONNECT`
-/// right on the database) is permanent, as class `28` is.
+/// right on the database) is permanent, as class `28` is. A server without channel binding for a connection that
+/// requires it is permanent: the server does not change until an operator changes it.
 pub(crate) fn classify_connect(e: &tokio_postgres::Error) -> PgOpenErrorKind {
+    if is_channel_binding_failure(e) {
+        return PgOpenErrorKind::Permanent;
+    }
     if let Some(c) = e.code() {
         let s = c.code();
         if s.starts_with("28") || s == "3D000" || s == "42501" {
