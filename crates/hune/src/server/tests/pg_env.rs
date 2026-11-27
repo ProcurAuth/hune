@@ -222,6 +222,32 @@ impl PgEnv {
         self.hold(database, "BEGIN; LOCK TABLE public.hune_schema IN ACCESS SHARE MODE; SELECT pg_sleep(3600)")
     }
 
+    /// Holds `ACCESS EXCLUSIVE` on the table `hune_schema` in a session of the administrator, until the guard drops.
+    /// Each read of the table waits for it. The function returns when the session holds the lock.
+    pub fn hold_schema_table_exclusive(&self, database: &str) -> LockHolder {
+        self.hold(database, "BEGIN; LOCK TABLE public.hune_schema IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(3600)")
+    }
+
+    /// Makes a role with a login that only this test uses. The name holds the label and the process id. A role of
+    /// the same name is dropped first.
+    pub fn plain_role(&self, label: &str, password: &str) -> String {
+        let role = format!("t_{label}_{}", std::process::id());
+        self.admin("postgres", &format!("DROP ROLE IF EXISTS \"{role}\""));
+        self.admin("postgres", &format!("CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}'"));
+        role
+    }
+
+    /// Opens a session of `role` in `database` through the TCP port of the container and runs `SELECT 1`. It gives
+    /// the error text of `psql` when the server refuses the session.
+    pub fn connect_as(&self, role: &str, password: &str, database: &str) -> Result<(), String> {
+        let out = Command::new(&self.docker)
+            .args(["exec", "-i", "-e", &format!("PGPASSWORD={password}"), &self.container, "psql"])
+            .args(["-h", "127.0.0.1", "-U", role, "-X", "-A", "-t", "-q", "-d", database, "-c", "SELECT 1"])
+            .output()
+            .expect("run docker exec psql");
+        if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
+    }
+
     fn hold(&self, database: &str, sql: &str) -> LockHolder {
         let child = Command::new(&self.docker)
             .args(["exec", "-i", &self.container, "psql", "-U", "postgres", "-X", "-q", "-d", database, "-c", sql])

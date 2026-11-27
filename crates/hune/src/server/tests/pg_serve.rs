@@ -320,7 +320,7 @@ fn find<'a>(events: &'a [Value], name: &str) -> &'a Value {
     events.iter().find(|e| e["event"] == name).unwrap_or_else(|| panic!("no {name} in {events:?}"))
 }
 
-/// SP-01. `serve` on an empty database that the owner role owns makes the schema before `/readyz` answers 200. The log
+/// `serve` on an empty database that the owner role owns makes the schema before `/readyz` answers 200. The log
 /// has `store.schema.plan` and then `store.schema.created`.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
@@ -376,7 +376,7 @@ async fn pg_serve_twice_gives_current_the_second_time() {
     assert_eq!(second.stop().await, 0);
 }
 
-/// SP-20. `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the step 3, the
+/// `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the step 3, the
 /// rows stay byte-identical and the API serves the old dashboard.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
@@ -409,8 +409,8 @@ async fn pg_serve_upgrades_a_store_of_schema_2_and_serves_its_dashboards() {
 }
 
 /// A lock that a foreign session holds (the key of the schema lock) stops the start from going on. The ops listener
-/// answers 503 and `store.schema.waiting` has the SQLSTATE 55P03 one time. The process does not stop. After the release
-/// the start ends and `/readyz` answers 200.
+/// answers 503 and `store.schema.waiting` has the SQLSTATE 55P03 one time. The wait writes no plan. The process does not
+/// stop. After the release the log has one plan, the start ends and `/readyz` answers 200.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
@@ -435,7 +435,7 @@ async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
     let reason = waiting["reason"].as_str().unwrap();
     assert!(reason.contains("storage.postgres.schema_lock_timeout") && reason.contains("55P03"), "{reason}");
     assert!(!reason.contains("DETAIL"), "{reason}");
-    assert!(count(&events, "store.schema.plan") >= 2, "each try writes the plan");
+    assert_eq!(count(&events, "store.schema.plan"), 0, "a wait for the lock writes no plan: {events:?}");
     assert_eq!(count(&events, "store.schema.created"), 0);
     assert_eq!((count(&events, "server.start_failed"), count(&events, "server.ready")), (0, 0));
     holder.release();
@@ -443,7 +443,9 @@ async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
     assert_eq!(get(running.ops_addr, "/readyz").await.status, 200);
     let events = events_of(&logger);
     assert_eq!(count(&events, "store.schema.waiting"), 1);
+    assert_eq!(count(&events, "store.schema.plan"), 1, "the plan comes one time, after the lock is free");
     assert_eq!(count(&events, "store.schema.created"), 1);
+    assert_eq!(schema_events(&logger), ["store.schema.waiting", "store.schema.plan", "store.schema.created"]);
     let (_tx, mut rx) = mpsc::unbounded_channel();
     assert_eq!(running.stop("SIGTERM", &mut rx).await, 0);
 }
@@ -483,7 +485,7 @@ async fn pg_serve_waits_for_the_owner_connection() {
 }
 
 /// A refusal stops the start at once: `store.schema.refused` with the key, then `server.start_failed`, and no retry.
-///
+/// A refused run writes no plan.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_stops_at_once_on_a_foreign_table_in_public() {
@@ -502,7 +504,7 @@ async fn pg_serve_stops_at_once_on_a_foreign_table_in_public() {
     assert_eq!(refused["reason"], e.error.as_str());
     let failed = find(&events, "server.start_failed");
     assert_eq!((failed["step"].as_str(), failed["error"].as_str()), (Some("store.open"), Some(e.error.as_str())));
-    assert_eq!(schema_events(&logger), ["store.schema.plan", "store.schema.refused"], "one try, no waiting, no retry");
+    assert_eq!(schema_events(&logger), ["store.schema.refused"], "one try, no plan, no waiting, no retry");
     assert_eq!(count(&events, "store.sync_failed"), 0);
     assert_eq!(env.query(&db, "SELECT count(*) FROM pg_tables WHERE tablename LIKE 'hune_%'"), "0", "nothing is made");
 }
@@ -652,6 +654,44 @@ async fn pg_a_running_server_follows_the_window_of_its_schema() {
     let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
     assert!(at("store.schema.refused") < at("server.stopping") && at("server.stopping") < at("server.stopped"));
     assert_eq!(find(&events, "server.stopping")["signal"], "store.schema.refused");
+}
+
+/// A foreign session holds `ACCESS EXCLUSIVE` on `hune_schema` for 3 times the statement timeout of the application
+/// role. Each schema check of the poll runs into the statement timeout (SQLSTATE 57014): the check is a failed poll, not a
+/// refusal. The process does not stop, `/readyz` answers 200, `store.schema.refused` is not written, and after the
+/// release the poll sees the changes of the database again.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_a_running_server_survives_a_lock_on_the_version_table_longer_than_its_statement_timeout() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_vlock");
+    let mut pg = pg_config(&env, &db, Role::App, false);
+    pg.statement_timeout = Duration::from_secs(1);
+    let (task, logger, ops, tx) = run_pg(pg).await;
+    let holder = env.hold_schema_table_exclusive(&db);
+    // 3 times the statement timeout: at least two checks of the poll run into it.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!task.is_finished(), "the process does not stop: {:?}", logger.memory_lines());
+    assert_eq!(get(ops, "/readyz").await.status, 200, "the server stays ready");
+    assert_eq!(count(&events_of(&logger), "store.schema.refused"), 0, "a lock wait is not a refusal");
+    holder.release();
+    // The poll works again: it sees a dashboard that the administrator writes now.
+    let (rows, _) = legacy_rows();
+    env.admin(&db, &rows);
+    let mut seen = false;
+    for _ in 0..100 {
+        let metrics = get(ops, "/metrics").await.text();
+        if metrics.contains("hune_documents{state=\"valid\"} 1\n") {
+            seen = true;
+            break;
+        }
+        assert!(!task.is_finished(), "the process stopped: {:?}", logger.memory_lines());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(seen, "the poll sees the new dashboard after the release");
+    assert_eq!(count(&events_of(&logger), "store.schema.refused"), 0);
+    tx.send("SIGTERM").unwrap();
+    assert_eq!(wait_for_end(task).await, 0);
 }
 
 /// The table `hune_schema` is dropped under a running server: the next poll writes `store.schema.refused`, the server

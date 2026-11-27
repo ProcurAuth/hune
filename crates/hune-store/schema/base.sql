@@ -1,5 +1,5 @@
 -- The Hune schema, version 3, for an empty database.
--- Each name is qualified. The runner writes the table hune_schema and the grants.
+-- Each name is qualified. The runner writes the version row of hune_schema and the grants.
 CREATE TABLE public.hune_schema (
     id         boolean     PRIMARY KEY DEFAULT true CHECK (id),
     version    integer     NOT NULL CHECK (version >= 1),

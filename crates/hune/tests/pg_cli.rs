@@ -578,7 +578,7 @@ fn pg_serve_binary_makes_the_schema_runs_the_api_and_refuses_the_owner_role() {
 }
 
 /// A refusal of the schema work stops the process with 1 at once: `store.schema.refused` with the key,
-/// `server.start_failed`, no `server.ready`, no retry.
+/// `server.start_failed`, no plan, no `server.ready`, no retry.
 #[test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 fn pg_serve_binary_stops_with_1_on_a_foreign_table() {
@@ -595,8 +595,8 @@ fn pg_serve_binary_stops_with_1_on_a_foreign_table() {
     assert!(started.elapsed() < Duration::from_secs(10), "no retry");
     let log = events(&out.stdout);
     let list = names(&log);
-    let tail: Vec<&str> = list.iter().copied().skip_while(|n| *n != "store.schema.plan").collect();
-    assert_eq!(tail, ["store.schema.plan", "store.schema.refused", "server.start_failed"], "{list:?}");
+    let tail: Vec<&str> = list.iter().copied().skip_while(|n| !n.starts_with("store.schema.")).collect();
+    assert_eq!(tail, ["store.schema.refused", "server.start_failed"], "no plan, no retry: {list:?}");
     let refused = log.iter().find(|e| e["event"] == "store.schema.refused").unwrap();
     assert_eq!(
         (refused["level"].as_str(), refused["key"].as_str()),
@@ -606,6 +606,37 @@ fn pg_serve_binary_stops_with_1_on_a_foreign_table() {
     let failed = log.last().unwrap();
     assert_eq!((failed["step"].as_str(), failed["error"].as_str()), (Some("store.open"), refused["reason"].as_str()));
     env.admin(&db, NO_TABLE);
+}
+
+/// A role that is neither the owner nor the application role has CONNECT and TEMPORARY on the database through
+/// PUBLIC. The start of `serve` makes the rights exact: the role cannot connect any more ("permission denied for
+/// database"), and the application role can.
+#[test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+fn pg_serve_binary_takes_the_database_rights_from_public_and_other_roles() {
+    let env = PgEnv::from_env();
+    let dir = tempfile::tempdir().unwrap();
+    let d = std::fs::canonicalize(dir.path()).unwrap();
+    let db = env.fresh_database("serve_acl");
+    let third = env.plain_role("acl", "thirdpw");
+    // Before the start the role reaches the database through PUBLIC.
+    env.connect_as(&third, "thirdpw", &db).expect("the third role connects before the start");
+    let has = |role: &str, right: &str| {
+        env.query("postgres", &format!("SELECT has_database_privilege('{role}', '{db}', '{right}')"))
+    };
+    assert_eq!((has(&third, "CONNECT").as_str(), has(&third, "TEMP").as_str()), ("t", "t"));
+    let ports = (free_port(), free_port());
+    let cfg = env.write_config(&d, "pg.hcl", &db, Role::App, false, ports);
+    let mut live = Live::spawn(&cfg, ports, &d.join("run.log"));
+    live.wait_ready();
+    let refused = env.connect_as(&third, "thirdpw", &db).expect_err("the third role cannot connect after the start");
+    assert!(refused.contains("permission denied for database"), "{refused}");
+    assert_eq!((has(&third, "CONNECT").as_str(), has(&third, "TEMP").as_str()), ("f", "f"));
+    env.connect_as(&env.app_user, &env.app_password, &db).expect("the application role connects");
+    assert_eq!(has(&env.app_user, "CONNECT"), "t");
+    assert_eq!((has(&env.app_user, "TEMP").as_str(), has(&env.app_user, "CREATE").as_str()), ("f", "f"));
+    assert_eq!(live.terminate(), 0);
+    env.admin("postgres", &format!("DROP ROLE \"{third}\""));
 }
 
 /// The binary is killed with SIGKILL while a step of the schema work waits for a lock: the version does not

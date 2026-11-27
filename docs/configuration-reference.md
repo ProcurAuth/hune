@@ -139,7 +139,7 @@ The owner role of the PostgreSQL store. Hune uses it at start to create or upgra
 | `storage.postgres.owner.port` | an integer from 1 to 65535 | no | V | always | never | absent (local), `5432` (distributed) | The port of the owner connection. |
 | `storage.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | always | never | absent (local), `user_file = "/run/secrets/pg-owner/username"` (distributed) | The name of the owner role: the role that owns the database. It differs from `storage.postgres.user` (C37). |
 | `storage.postgres.owner.password` | a text of 1 to 1024 bytes | yes | E, F | always | never | absent (local), `password_file = "/run/secrets/pg-owner/password"` (distributed) | The password of the owner role. |
-| `storage.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | always | never | absent (local), `"120s"` (distributed) | The longest statement of the schema work. Hune also uses it as `idle_in_transaction_session_timeout` of the owner session. It is more than `storage.postgres.schema_lock_timeout` (C38). |
+| `storage.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | always | never | absent (local), `"120s"` (distributed) | The longest statement of the schema work. The owner session uses `storage.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `storage.postgres.schema_lock_timeout` (C38). |
 
 ## Block `access`
 
