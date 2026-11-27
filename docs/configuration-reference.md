@@ -23,6 +23,7 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `storage.volume "<id>"` | 0 to 16 | always | never |
 | `storage.postgres` | 0 or 1 | no `storage.volume` block exists | never |
 | `storage.postgres.tls` | 0 or 1 | `storage.postgres.sslmode = "verify-full"` | `storage.postgres.sslmode = "disable"` |
+| `storage.postgres.owner` | 1 | the block `storage.postgres` exists | never |
 | `access` | 1 | always | never |
 | `access.identity` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
 | `access.pdp` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
@@ -114,6 +115,7 @@ The PostgreSQL store: one row for each dashboard. The store with `primary = true
 | `storage.postgres.connect_timeout` | a duration from 1s to 1m | no | V | always | never | absent (local), `"5s"` (distributed) | The longest wait for a connection. |
 | `storage.postgres.statement_timeout` | a duration from 100ms to 1m | no | V | always | never | absent (local), `"10s"` (distributed) | The longest statement. Hune also uses it as `idle_in_transaction_session_timeout` (section 5). |
 | `storage.postgres.poll_interval` | a duration from 1s to 5m | no | V | always | never | absent (local), `"5s"` (distributed) | The period of the poll of the catalog (section 5). |
+| `storage.postgres.schema_lock_timeout` | a duration from 1s to 10m | no | V | always | never | absent (local), `"60s"` (distributed) | The longest wait for the schema lock, and for each lock of the schema work, at start. The key has no default. The recommended value is `60s`, with a startupProbe budget of 180 seconds. |
 | `storage.postgres.title` | a text of 1 to 128 bytes with no control character | no | V | the store is not the primary | the store is the primary | `"Archive"` | The name of the root folder of the store in the page. A read-only store needs it, and the primary store has none (section 5). |
 | `storage.postgres.primary` | a boolean | no | V | never (the key is optional) | another store has `primary = true` | absent (local), `true` (distributed) | The value `true` makes this store the primary store: the only store that accepts writes. At most one store has it. The key is optional (section 5). |
 | `storage.postgres.history_keep` | an integer from 1 to 10000 | no | V | the store is the primary and `server.history` is `true` | the store is not the primary, or `server.history` is `false` | absent (local), `100` (distributed) | The versions kept for each dashboard. Only the primary store has history, and only when `server.history` is `true`. |
@@ -126,6 +128,18 @@ The TLS link to PostgreSQL (12.14).
 |---|---|---|---|---|---|---|---|
 | `storage.postgres.tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | always | never | absent (local), `"/run/secrets/pg-ca/ca.crt"` (distributed) | A PEM file of CA certificates (13.13). |
 | `storage.postgres.tls.server_name` | a DNS name of 1 to 253 bytes | no | V | always | never | absent (local), `"hune-pg-rw"` (distributed) | The name that the certificate must hold. |
+
+## Block `storage.postgres.owner`
+
+The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `storage.postgres.owner.host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | always | never | absent (local), `"hune-pg-rw"` (distributed) | The host of the owner connection. Give the primary server itself, never a pooler. |
+| `storage.postgres.owner.port` | an integer from 1 to 65535 | no | V | always | never | absent (local), `5432` (distributed) | The port of the owner connection. |
+| `storage.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | always | never | absent (local), `user_file = "/run/secrets/pg-owner/username"` (distributed) | The name of the owner role: the role that owns the database. It differs from `storage.postgres.user` (C37). |
+| `storage.postgres.owner.password` | a text of 1 to 1024 bytes | yes | E, F | always | never | absent (local), `password_file = "/run/secrets/pg-owner/password"` (distributed) | The password of the owner role. |
+| `storage.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | always | never | absent (local), `"120s"` (distributed) | The longest statement of the schema work. Hune also uses it as `idle_in_transaction_session_timeout` of the owner session. It is more than `storage.postgres.schema_lock_timeout` (C38). |
 
 ## Block `access`
 

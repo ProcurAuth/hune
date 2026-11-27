@@ -9,11 +9,13 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 14] = [
+const FILES: [(&str, &str, &str); 16] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
     ("/run/secrets/pg/password", "pg-pw", "pgpass\n"),
+    ("/run/secrets/pg-owner/username", "pg-owner-user", "hune_owner\n"),
+    ("/run/secrets/pg-owner/password", "pg-owner-pw", "ownerpass\n"),
     ("/run/secrets/pg-ca/ca.crt", "pg-ca.crt", "@ca-b.pem"),
     ("/run/secrets/edge/jwks.json", "jwks.json", "@jwks.json"),
     ("/run/secrets/pdp/token", "pdp-token", "pdptoken\n"),
@@ -288,8 +290,8 @@ fn print_config_shows_the_key_query_inspect_with_its_default_and_its_source() {
             "  base_path               = \"/\"\n",
             "  base_path               = \"/\"\n  query_inspect           = true\n",
         )
-        .replace("    primary           = true\n", "    title             = \"Archive\"\n")
-        .replace("    history_keep      = 100\n", "");
+        .replace("    primary             = true\n", "    title               = \"Archive\"\n")
+        .replace("    history_keep        = 100\n", "");
     let config = s.write("c10.hcl", &dist);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(1));
@@ -547,4 +549,74 @@ fn version_prints_the_version_and_reads_no_file() {
     let line = text(&out.stdout);
     assert!(line.starts_with("hune 0.3.4 "), "{line}");
     assert_eq!(line.lines().count(), 1);
+}
+
+#[test]
+fn print_config_shows_the_owner_block_with_its_sources_and_the_schema_number_and_never_connects() {
+    let s = Setup::new();
+    let config = s.config("distributed.hcl");
+    // The host `hune-pg-rw` does not exist here: the command reads the file and writes the lines, and no more.
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    let stdout = s.back(&text_of(&out.stdout));
+    for line in [
+        "storage.postgres.schema_lock_timeout = \"1m\"  # file".to_string(),
+        "storage.postgres.owner.host = \"hune-pg-rw\"  # file".to_string(),
+        "storage.postgres.owner.port = 5432  # file".to_string(),
+        "storage.postgres.owner.user = \"hune_owner\"  # file:/run/secrets/pg-owner/username".to_string(),
+        "storage.postgres.owner.password = <hidden>  # file:/run/secrets/pg-owner/password".to_string(),
+        "storage.postgres.owner.statement_timeout = \"2m\"  # file".to_string(),
+        format!("storage.postgres.schema_version = {}  # derived", hune_store::SCHEMA_VERSION),
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert!(!text_of(&out.stdout).contains("ownerpass"));
+    assert!(!text_of(&out.stderr).contains("ownerpass"));
+}
+
+#[test]
+fn a_store_without_the_block_owner_stops_check_config_and_print_config_with_the_key() {
+    let s = Setup::new();
+    let without = s.config_text("distributed.hcl").replace(
+        &s.back_paths("\n    owner {\n      host              = \"hune-pg-rw\"\n      port              = 5432\n      user_file         = \"/run/secrets/pg-owner/username\"\n      password_file     = \"/run/secrets/pg-owner/password\"\n      statement_timeout = \"120s\"\n    }\n"),
+        "",
+    );
+    assert!(!without.contains("owner {"));
+    let config = s.write("no-owner.hcl", &without);
+    for command in ["check-config", "print-config"] {
+        let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        assert_eq!(text_of(&out.stdout), "", "{command}");
+        assert!(
+            text_of(&out.stderr).starts_with("storage.postgres.owner: missing block"),
+            "{command}: {}",
+            text_of(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn the_owner_user_of_the_store_user_stops_check_config_with_c37_and_a_short_statement_timeout_with_c38() {
+    let s = Setup::new();
+    let same_role = s.config_text("distributed.hcl").replace(&s.path("pg-owner-user"), &s.path("pg-user"));
+    let config = s.write("c37.hcl", &same_role);
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text_of(&out.stderr).starts_with(
+            "storage.postgres.owner.user, storage.postgres.user: `storage.postgres.owner.user` (\"app\") equals"
+        ),
+        "{}",
+        text_of(&out.stderr)
+    );
+    let short = s.config_text("distributed.hcl").replace("statement_timeout = \"120s\"", "statement_timeout = \"30s\"");
+    let config = s.write("c38.hcl", &short);
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text_of(&out.stderr)
+            .starts_with("storage.postgres.owner.statement_timeout, storage.postgres.schema_lock_timeout:"),
+        "{}",
+        text_of(&out.stderr)
+    );
 }

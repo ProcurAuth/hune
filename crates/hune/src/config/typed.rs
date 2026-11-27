@@ -252,6 +252,14 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             statement_timeout: r.duration("storage.postgres.statement_timeout")?,
             poll_interval: r.duration("storage.postgres.poll_interval")?,
             history_keep: r.opt_int32("storage.postgres.history_keep")?,
+            schema_lock_timeout: r.duration("storage.postgres.schema_lock_timeout")?,
+            owner: PostgresOwnerConfig {
+                host: r.text("storage.postgres.owner.host")?,
+                port: r.int16("storage.postgres.owner.port")?,
+                user: r.text("storage.postgres.owner.user")?,
+                password: r.secret("storage.postgres.owner.password")?,
+                statement_timeout: r.duration("storage.postgres.owner.statement_timeout")?,
+            },
         })
     } else {
         None

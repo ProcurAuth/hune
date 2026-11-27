@@ -39,7 +39,7 @@ pub const LIST_FILTERS_MIN_BOUND: u32 = 1000;
 pub const MAX_VOLUMES: usize = 16;
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 17] = [
+static BLOCKS: [BlockDesc; 18] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -58,6 +58,14 @@ static BLOCKS: [BlockDesc; 17] = [
     .manual("no `storage.volume` block exists", "never"),
     BlockDesc::new("storage.postgres.tls", "storage.postgres.tls", "The TLS link to PostgreSQL (12.14).")
         .when(SSL_VERIFY_FULL),
+    BlockDesc {
+        necessary_text: "the block `storage.postgres` exists",
+        ..BlockDesc::new(
+            "storage.postgres.owner",
+            "storage.postgres.owner",
+            "The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.",
+        )
+    },
     BlockDesc::new("access", "access", "The access mode (section 11)."),
     BlockDesc::new("access.identity", "access.identity", "The identity token of the edge (11.4).").when(AUTHZEN),
     BlockDesc::new("access.pdp", "access.pdp", "The link to the policy decision point (11.5).").when(AUTHZEN),
@@ -104,7 +112,7 @@ const MONGO_DIRECT: &str = "`topology = \"direct\"`";
 const MONGO_REPLICA_SET: &str = "`topology = \"replica_set\"`";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 117] = [
+static KEYS: [KeyDesc; 123] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -333,6 +341,12 @@ static KEYS: [KeyDesc; 117] = [
     )
     .refs(Ref::Absent, Ref::Str("5s")),
     KeyDesc::new(
+        "storage.postgres.schema_lock_timeout",
+        seconds(1, 600),
+        "The longest wait for the schema lock, and for each lock of the schema work, at start. The key has no default. The recommended value is `60s`, with a startupProbe budget of 180 seconds.",
+    )
+    .refs(Ref::Absent, Ref::Str("60s")),
+    KeyDesc::new(
         "storage.postgres.title",
         text(1, 128, TextRule::NoControl),
         "The name of the root folder of the store in the page. A read-only store needs it, and the primary store has none (section 5).",
@@ -353,6 +367,34 @@ static KEYS: [KeyDesc; 117] = [
     )
     .manual("the store is the primary and `server.history` is `true`", "the store is not the primary, or `server.history` is `false`")
     .refs(Ref::Absent, Ref::Int(100)),
+    KeyDesc::new(
+        "storage.postgres.owner.host",
+        text(1, 253, TextRule::HostOrIp),
+        "The host of the owner connection. Give the primary server itself, never a pooler.",
+    )
+    .refs(Ref::Absent, Ref::Str("hune-pg-rw")),
+    KeyDesc::new(
+        "storage.postgres.owner.port",
+        Kind::Integer { min: 1, max: 65535 },
+        "The port of the owner connection.",
+    )
+    .refs(Ref::Absent, Ref::Int(5432)),
+    KeyDesc::new(
+        "storage.postgres.owner.user",
+        text(1, 63, TextRule::NoControl),
+        "The name of the owner role: the role that owns the database. It differs from `storage.postgres.user` (C37).",
+    )
+    .forms(Forms::Vef)
+    .refs(Ref::Absent, Ref::File("/run/secrets/pg-owner/username")),
+    KeyDesc::new("storage.postgres.owner.password", text(1, 1024, TextRule::Any), "The password of the owner role.")
+        .secret()
+        .refs(Ref::Absent, Ref::File("/run/secrets/pg-owner/password")),
+    KeyDesc::new(
+        "storage.postgres.owner.statement_timeout",
+        seconds(1, 3600),
+        "The longest statement of the schema work. Hune also uses it as `idle_in_transaction_session_timeout` of the owner session. It is more than `storage.postgres.schema_lock_timeout` (C38).",
+    )
+    .refs(Ref::Absent, Ref::Str("120s")),
     // 13.11: access
     KeyDesc::new("access.mode", Kind::Enum(&["open", "authzen"]), "The access mode (11.2).")
         .refs(Ref::Str("open"), Ref::Str("authzen")),
@@ -792,6 +834,7 @@ mod tests {
             secrets,
             [
                 "storage.postgres.password",
+                "storage.postgres.owner.password",
                 "access.pdp.token",
                 "clickhouse.password",
                 "postgres.password",
@@ -809,6 +852,8 @@ mod tests {
                 "telemetry.otlp_endpoint",
                 "storage.postgres.user",
                 "storage.postgres.password",
+                "storage.postgres.owner.user",
+                "storage.postgres.owner.password",
                 "access.identity.public_keys",
                 "access.pdp.url",
                 "access.pdp.token",

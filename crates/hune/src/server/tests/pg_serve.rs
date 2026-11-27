@@ -8,7 +8,7 @@
 use super::api::{JSON, doc_text, etag_of, key, post_body, put};
 use super::harness::*;
 use super::pg_env::{PgEnv, Role};
-use crate::config::{Config, PostgresConfig, Secret, SslMode, StorageConfig, TlsConfig};
+use crate::config::{Config, PostgresConfig, PostgresOwnerConfig, Secret, SslMode, StorageConfig, TlsConfig};
 use crate::log::Logger;
 use crate::server::lifecycle::{self, Running};
 use crate::server::startup::{self, pg_options};
@@ -25,6 +25,7 @@ use tokio::task::JoinHandle;
 /// A configuration of `storage.postgres` for a test. The poll is fast.
 fn pg_config(env: &PgEnv, database: &str, role: Role, tls: bool) -> PostgresConfig {
     let (user, password) = env.credentials(role);
+    let (owner_user, owner_password) = env.credentials(Role::Owner);
     PostgresConfig {
         title: None,
         primary: true,
@@ -44,6 +45,14 @@ fn pg_config(env: &PgEnv, database: &str, role: Role, tls: bool) -> PostgresConf
         statement_timeout: Duration::from_secs(10),
         poll_interval: Duration::from_millis(200),
         history_keep: Some(100),
+        schema_lock_timeout: Duration::from_secs(2),
+        owner: PostgresOwnerConfig {
+            host: env.host.clone(),
+            port: env.port,
+            user: owner_user.to_owned(),
+            password: Secret::new(owner_password.to_owned()),
+            statement_timeout: Duration::from_secs(10),
+        },
     }
 }
 
@@ -104,6 +113,14 @@ fn sample(sslmode: SslMode, tls: Option<TlsConfig>) -> PostgresConfig {
         statement_timeout: Duration::from_secs(11),
         poll_interval: Duration::from_secs(4),
         history_keep: Some(42),
+        schema_lock_timeout: Duration::from_secs(60),
+        owner: PostgresOwnerConfig {
+            host: "pg.example.internal".to_owned(),
+            port: 5433,
+            user: "hune_owner".to_owned(),
+            password: Secret::new("0wner-s3cret".to_owned()),
+            statement_timeout: Duration::from_secs(120),
+        },
     }
 }
 

@@ -24,22 +24,31 @@ telemetry {
 
 storage {
   postgres {
-    host              = "hune-pg-rw"
-    port              = 5432
-    database          = "hune"
-    user_file         = "/run/secrets/pg/username"
-    password_file     = "/run/secrets/pg/password"
-    sslmode           = "verify-full"
-    max_connections   = 8
-    connect_timeout   = "5s"
-    statement_timeout = "10s"
-    poll_interval     = "5s"
-    primary           = true
-    history_keep      = 100
+    host                = "hune-pg-rw"
+    port                = 5432
+    database            = "hune"
+    user_file           = "/run/secrets/pg/username"
+    password_file       = "/run/secrets/pg/password"
+    sslmode             = "verify-full"
+    max_connections     = 8
+    connect_timeout     = "5s"
+    statement_timeout   = "10s"
+    poll_interval       = "5s"
+    schema_lock_timeout = "60s"
+    primary             = true
+    history_keep        = 100
 
     tls {
       ca_file     = "/run/secrets/pg-ca/ca.crt"
       server_name = "hune-pg-rw"
+    }
+
+    owner {
+      host              = "hune-pg-rw"
+      port              = 5432
+      user_file         = "/run/secrets/pg-owner/username"
+      password_file     = "/run/secrets/pg-owner/password"
+      statement_timeout = "120s"
     }
   }
 }

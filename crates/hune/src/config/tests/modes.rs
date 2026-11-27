@@ -7,7 +7,7 @@
 use super::*;
 
 /// The paths of the files of the block `storage`: they exist in the test directory.
-const STORAGE_FILES: [&str; 3] = ["pg-user", "pg-pw", "pg-ca.crt"];
+const STORAGE_FILES: [&str; 5] = ["pg-user", "pg-pw", "pg-owner-user", "pg-owner-pw", "pg-ca.crt"];
 
 impl Fx {
     /// The file DISTRIBUTED. The files of the block `storage` exist. The password file and the
@@ -133,7 +133,7 @@ fn a_failure_inside_storage_still_fails_in_each_partial_mode() {
         assert!(has_error(&errors, "storage.postgres.password: cannot read the file"), "{mode:?}: {errors:#?}");
         // A variable of `storage` that is not set.
         let text = good.replace(
-            &format!("user_file         = \"{}\"", fx.path("pg-user")),
+            &format!("user_file           = \"{}\"", fx.path("pg-user")),
             "user_env          = \"HUNE_TEST_NOT_SET\"",
         );
         let errors = fx.mode_errors(&text, mode);
@@ -149,7 +149,7 @@ fn a_failure_inside_storage_still_fails_in_each_partial_mode() {
         let errors = fx.mode_errors(&text, mode);
         assert!(has_error(&errors, "storage.postgres.tls.ca_file"), "{mode:?}: {errors:#?}");
         // The key table still checks the block `storage`.
-        let text = good.replace("max_connections   = 8", "max_connections   = 0");
+        let text = good.replace("max_connections     = 8", "max_connections     = 0");
         assert!(has_error(&fx.mode_errors(&text, mode), "storage.postgres.max_connections"));
     }
 }
