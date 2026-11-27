@@ -3288,7 +3288,7 @@ An error is temporary or it is a refusal:
 
 `serve` tries again after a temporary error. It writes `store.schema.waiting` one time for each change of cause: the same SQLSTATE and the same message are one cause. It waits `storage.postgres.connect_timeout` and tries again. It never stops for a temporary error. After a refusal, `serve` writes `store.schema.refused` and `server.start_failed`, and stops with exit code 1. A signal during the schema work or during the wait stops `serve` at once with exit code 0.
 
-The ops listener answers `/readyz` 503 for the whole schema work and the whole wait (section 14). The other commands do not try again. A temporary error stops them with exit code 1. They write the events of the work on the standard output as JSON lines, before their report. They write a refusal on the standard error.
+The ops listener answers `/readyz` 503 for the whole schema work and the whole wait (section 14). The other commands do not try again. A temporary error stops them with exit code 1, and `import-grafana --write` uses its code 3 for a failed write (15.13). They write the events of the work on the standard output as JSON lines, before their report. They write a refusal on the standard error.
 
 A blocker that holds a lock longer than the start probe budget makes the platform stop the pod. Each restart is one more attempt, and the owner session ends at once: the server notices the closed connection at its next check (step 1).
 

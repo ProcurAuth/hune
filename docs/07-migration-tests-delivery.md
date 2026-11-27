@@ -852,14 +852,14 @@ The Markdown report has these parts, in this order:
 | 0 | Each item that needs acceptance is accepted, no line is stale, and each write succeeded. | yes with `--write` |
 | 1 | An item needs acceptance and has none, or an acceptance line is stale. | none |
 | 2 | Usage or input error: an option, a file, a schema version, a map file, the configuration. | none |
-| 3 | Write refused or failed: a uid with other bytes or in another folder, or a folder with another title, without `--replace`; a deleted uid; a held volume lock; a store error. | 15.13 |
+| 3 | Write refused or failed: a uid with other bytes or in another folder, or a folder with another title, without `--replace`; a deleted uid; a held volume lock; a refusal of the schema work; a store error. | 15.13 |
 
 ### 15.13 The write and the idempotent final import
 
 With `--write`, the importer does these steps in this order:
 
 1. Read and convert every input file. Check the acceptance file. On exit code 1 or 2, stop here.
-2. Open the store of `-c`. For the volume, take the writer lock of 5.16. A held lock gives exit code 3.
+2. Open the store of `-c`. For the volume, take the writer lock of 5.16. A held lock gives exit code 3. For PostgreSQL, run the schema work of 5.28 one time. A refusal or a Temporary error gives exit code 3.
 3. Read the folder, its title, and the etag of each target uid. Without `--replace`, stop with exit code 3 for each of
    these cases:
    - a uid has other bytes;

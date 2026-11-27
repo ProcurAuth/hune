@@ -1517,7 +1517,10 @@ PostgreSQL never stops the process. A wrong schema or a wrong role does.
 
 The commands `import`, `copy-store` and `import-grafana --write` call the same schema work one time, with no retry. They
 write its events on the standard output as JSON lines, before their report. A refusal or a Temporary error goes to the
-standard error, and they exit with 1. The commands `export`, `restore`, `import-grafana` without `--write` and
+standard error. `import` and `copy-store` exit with 1. `import-grafana --write` exits with 3, its code for a write that
+fails (15.13).
+
+The commands `export`, `restore`, `import-grafana` without `--write` and
 `copy-store` for its source never change the schema. On a database with no schema or an older schema, they stop and say
 that a start of `serve` makes the schema.
 
