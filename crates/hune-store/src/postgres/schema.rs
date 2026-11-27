@@ -546,14 +546,30 @@ const O18: &str = "SELECT d.defaclobjtype::text, CASE a.grantee WHEN 0 THEN NULL
   FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
  WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
    AND d.defaclnamespace = 'public'::regnamespace AND a.grantee <> d.defaclrole";
-/// O19: the fingerprint of the table `$1` of the schema `public`: one text for each column, each constraint (not the
-/// not-null constraints that PostgreSQL 18 stores) and each index.
+/// O19: the fingerprint of the table `$1` of the schema `public`: one text for the table itself (persistence, access
+/// method, storage options and replica identity), and one text for each column (with its collation and its storage),
+/// each constraint (not the not-null constraints that PostgreSQL 18 stores) and each index. A not-null constraint that
+/// PostgreSQL 18 holds as not validated shows as `notnull=unvalidated`: every other state of a column shows the same
+/// text on PostgreSQL 15 and 18.
 const O19: &str = "SELECT x FROM pg_class t, LATERAL (
-  SELECT 'column ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' notnull=' || a.attnotnull::text
+  SELECT 'table persistence=' || t.relpersistence::text || ' am=' || COALESCE(am.amname::text, '-')
+         || ' reloptions=' || COALESCE(array_to_string(t.reloptions, ','), '-')
+         || ' replident=' || t.relreplident::text AS x
+    FROM (VALUES (1)) one LEFT JOIN pg_am am ON am.oid = t.relam
+  UNION ALL
+  SELECT 'column ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' notnull='
+         || CASE WHEN NOT a.attnotnull THEN 'false'
+                 WHEN EXISTS (SELECT 1 FROM pg_constraint k
+                               WHERE k.conrelid = a.attrelid AND k.contype = 'n' AND NOT k.convalidated
+                                 AND a.attnum = ANY (k.conkey)) THEN 'unvalidated'
+                 ELSE 'true' END
          || ' default=' || COALESCE(pg_get_expr(d.adbin, d.adrelid), '-')
          || CASE WHEN a.attidentity <> '' THEN ' identity=' || a.attidentity::text ELSE '' END
-         || CASE WHEN a.attgenerated <> '' THEN ' generated=' || a.attgenerated::text ELSE '' END AS x
+         || CASE WHEN a.attgenerated <> '' THEN ' generated=' || a.attgenerated::text ELSE '' END
+         || ' collation=' || COALESCE(co.collnamespace::regnamespace::text || '.' || co.collname::text, '-')
+         || ' storage=' || a.attstorage::text AS x
     FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    LEFT JOIN pg_collation co ON co.oid = a.attcollation
    WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
   UNION ALL
   SELECT 'constraint ' || c.conname || ' ' || pg_get_constraintdef(c.oid)

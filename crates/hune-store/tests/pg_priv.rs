@@ -1233,3 +1233,38 @@ async fn p15_a_large_object_names_its_owner() {
     drop(app);
     ctx.finish().await;
 }
+
+/// A change that only the owner or a superuser can make, and that no constraint or index shows: the table is
+/// unlogged, a column has another collation, a table has a storage option, a table has another replica identity, a
+/// column has another storage, and (PostgreSQL 18) a not-null constraint is not validated. Each is refused and named.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p16_the_fingerprint_sees_persistence_collation_options_identity_and_storage() {
+    let mut ctx = Ctx::new("p16").await;
+    let mut cases: Vec<(&str, &str)> = vec![
+        ("ALTER TABLE public.hune_versions SET UNLOGGED", "table persistence=u"),
+        ("ALTER TABLE public.hune_dashboards ALTER COLUMN title TYPE text COLLATE \"C\"", "collation=pg_catalog.C"),
+        (
+            "ALTER TABLE public.hune_folders SET (autovacuum_enabled = false, fillfactor = 10)",
+            "reloptions=autovacuum_enabled=false,fillfactor=10",
+        ),
+        ("ALTER TABLE public.hune_dashboards REPLICA IDENTITY NOTHING", "replident=n"),
+        ("ALTER TABLE public.hune_versions ALTER COLUMN document SET STORAGE EXTERNAL", "storage=e"),
+    ];
+    let version: String =
+        ctx.admin("postgres").await.client.query_one("SHOW server_version_num", &[]).await.unwrap().get(0);
+    if version.parse::<i32>().unwrap() >= 180_000 {
+        cases.push((
+            "ALTER TABLE public.hune_folders ALTER COLUMN title DROP NOT NULL; \
+             ALTER TABLE public.hune_folders ADD CONSTRAINT hune_title_nn NOT NULL title NOT VALID",
+            "notnull=unvalidated",
+        ));
+    }
+    for (i, (sql, needle)) in cases.iter().enumerate() {
+        let db = ctx.database(&format!("f{i}")).await;
+        ctx.prepare(&db).await.unwrap();
+        ctx.admin(&db).await.client.batch_execute(sql).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
+        expect_refused(ctx.prepare(&db).await, KEY_DB, &["does not match schema 3", "not in schema 3", needle]);
+    }
+    ctx.finish().await;
+}
