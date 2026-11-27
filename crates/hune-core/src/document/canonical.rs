@@ -243,11 +243,22 @@ fn annotation(a: &Annotation) -> Out {
     Out::Obj(m)
 }
 
+/// Converts the value of a document of format 3 to the value of the same document in an older format (4.42).
+/// `format` is 1, 2 or the current format. Any other value gives `None`.
+pub(crate) fn to_format(out: Out, format: u32) -> Option<Out> {
+    match format {
+        FORMAT_VERSION => Some(out),
+        2 => Some(to_format_2(out)),
+        1 => Some(to_format_1(to_format_2(out))),
+        _ => None,
+    }
+}
+
 /// Converts the value of a document of format 3 to the value of the same document in format 2.
 ///
-/// A document that the migration 1 to 2 makes has no member of format 3. Its format 2 form
+/// A document that the upgrade of format 1 makes has no member of format 3. Its format 2 form
 /// differs from its format 3 form by the version number and by the member `links` only (4.42).
-pub(crate) fn to_format_2(out: Out) -> Out {
+fn to_format_2(out: Out) -> Out {
     let Out::Obj(members) = out else { return out };
     Out::Obj(
         members
@@ -256,6 +267,48 @@ pub(crate) fn to_format_2(out: Out) -> Out {
             .map(|(name, value)| if name == "format_version" { (name, Out::Int(2)) } else { (name, value) })
             .collect(),
     )
+}
+
+/// Converts the value of a document of format 2 to the value of the same document in format 1: the version
+/// number changes, and each panel loses the member `transparent` (4.42).
+fn to_format_1(out: Out) -> Out {
+    let Out::Obj(members) = out else { return out };
+    Out::Obj(
+        members
+            .into_iter()
+            .map(|(name, value)| match name {
+                "format_version" => (name, Out::Int(1)),
+                "sections" => (name, map_members(value, |section| map_members_of(section, "panels", drop_transparent))),
+                _ => (name, value),
+            })
+            .collect(),
+    )
+}
+
+/// Applies `f` to each item of an array value.
+fn map_members(value: Out, f: impl Fn(Out) -> Out) -> Out {
+    match value {
+        Out::Arr(items) => Out::Arr(items.into_iter().map(f).collect()),
+        other => other,
+    }
+}
+
+/// Applies `f` to the member `name` of an object value.
+fn map_members_of(value: Out, name: &str, f: impl Fn(Out) -> Out) -> Out {
+    match value {
+        Out::Obj(members) => Out::Obj(
+            members.into_iter().map(|(n, v)| if n == name { (n, map_members(v, &f)) } else { (n, v) }).collect(),
+        ),
+        other => other,
+    }
+}
+
+/// Removes the member `transparent` of a panel value.
+fn drop_transparent(panel: Out) -> Out {
+    match panel {
+        Out::Obj(members) => Out::Obj(members.into_iter().filter(|(name, _)| *name != "transparent").collect()),
+        other => other,
+    }
 }
 
 /// Converts a folder file to the value that the writer writes (4.41).

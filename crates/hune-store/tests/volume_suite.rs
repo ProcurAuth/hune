@@ -595,7 +595,7 @@ async fn sv_21_no_flock() {
 
 #[tokio::test]
 async fn sv_22_commands_beside_serve() {
-    // `import`, `restore` and `migrate-documents --write` open the volume as a writer: they stop on the lock.
+    // `import` and `restore` open the volume as a writer: they stop on the lock.
     let env = Env::new();
     let _serve = env.writer().await;
     for _ in 0..3 {

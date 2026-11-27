@@ -140,7 +140,8 @@ impl Inner {
         if head.meta.as_ref().is_some_and(|h| h.etag == Some(cur.etag)) {
             return Ok(n);
         }
-        let bytes = cur.doc.as_ref().ok().map(|d| d.bytes());
+        // The history keeps the file bytes as they are: the etag of the version is the etag of these bytes (4.42).
+        let bytes = cur.history_bytes();
         let vm = VersionMeta {
             uid: uid.clone(),
             version: n,
@@ -561,10 +562,9 @@ impl Inner {
             Pre::Done(s) => return Ok(s),
             Pre::Go { cur, head } => (cur, head),
         };
-        let doc = match &cur.doc {
-            Ok(d) => d,
-            Err(errors) => return Err(StoreError::Invalid(errors.clone())),
-        };
+        if let Err(errors) = &cur.doc {
+            return Err(StoreError::Invalid(errors.clone()));
+        }
         if cur.folder == *target {
             let (version, _, _) = Self::current_fields(&cur.etag, cur.stat.mtime, head.meta.as_ref());
             return Ok(saved(uid, target, version, Some(cur.etag), Outcome::Unchanged));
@@ -576,7 +576,8 @@ impl Inner {
             Err(e) => return Err(io_err(e, format!("stat {target}/{uid}.json"))),
         }
         let n = self.record_external(uid, &cur, &head)?;
-        let bytes = doc.bytes();
+        // A move renames the file and rewrites no byte: the version holds the stored bytes, also for an older format.
+        let Some(bytes) = cur.history_bytes() else { return Err(StoreError::Invalid(Vec::new())) };
         let vm = new_version(uid, n, VersionKind::Move, target, Some(cur.etag), Some(bytes.len() as u64), meta);
         self.write_version(&vm, Some(bytes))?;
         self.apply_move_effect(&cur.folder, target, uid, &vm)?;
@@ -607,18 +608,19 @@ impl Inner {
 
     /// 5.14 `restore` with the document of version `version`, which the caller read and validated off the lock
     /// (`ValidVersion`). Under the lock, it reads only the metadata of the version: the retention can remove a version
-    /// between the read of the caller and the lock. The etag of the metadata must be the etag of the document, because
-    /// a version holds canonical bytes (5.12).
+    /// between the read of the caller and the lock. The etag of the metadata must be `version_etag`, the etag of the
+    /// stored bytes of the version (5.12, 4.42). The new version holds the document in the current format.
     pub(crate) fn restore_sync(
         &self,
         new: &NewDoc,
         version: u64,
+        version_etag: &Etag,
         if_match: Option<&Etag>,
         expected: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         let uid = &new.uid;
-        let folder = self.restorable_folder(uid, version, &new.etag)?;
+        let folder = self.restorable_folder(uid, version, version_etag)?;
         if self.locate(uid)?.is_empty() {
             if if_match.is_some() {
                 return Err(StoreError::NotFound);
@@ -631,7 +633,7 @@ impl Inner {
 
     /// The folder of a version that has bytes (5.14, `restore` step 1), from its metadata file only. A version that
     /// does not exist gives `VersionNotFound`. A tombstone, an `external` version without bytes and a version whose
-    /// etag is not the etag of the valid document give `NotRestorable`.
+    /// etag is not the etag of the stored bytes give `NotRestorable`.
     fn restorable_folder(&self, uid: &Uid, version: u64, etag: &Etag) -> Result<FolderId, StoreError> {
         if version == 0 || version > i64::MAX as u64 {
             return Err(StoreError::VersionNotFound);

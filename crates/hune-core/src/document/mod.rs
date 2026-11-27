@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Document format 3 (section 4): types, closed parse, validation, canonical bytes and etag.
 //!
-//! [`validate`], [`migrate_2_to_3`] and [`migrate_1_to_3`] are the only functions that make a
-//! [`CanonicalDocument`]. [`migrate_1_to_2`] keeps the first change of the format (4.42).
-//! The rest of the code reads the typed [`Document`].
+//! [`validate`] and [`read_stored`] are the only functions that make a [`CanonicalDocument`].
+//! [`validate`] accepts format 3 only: it checks the bytes of a write. [`read_stored`] reads a stored document
+//! of any released format and upgrades it in memory (4.42). The rest of the code reads the typed [`Document`].
 
 mod canonical;
 mod cross;
@@ -36,7 +36,7 @@ pub use grammar::{
     is_decimal_number, is_valid_colour, is_valid_query_ref, is_valid_unit, is_valid_url_prefix, is_valid_variable_name,
     is_valid_zone_name,
 };
-pub use migrate::{migrate_1_to_2, migrate_1_to_3, migrate_2_to_3};
+pub use migrate::{StoredDocument, read_stored, stored_format};
 pub use model::*;
 pub use names::DocumentNames;
 pub use pattern::{PatternFault, PatternForm, check_pattern};
@@ -111,12 +111,24 @@ impl CanonicalDocument {
     pub fn format_version(&self) -> u32 {
         FORMAT_VERSION
     }
+
+    /// The canonical bytes of the document in an older format (4.42). `format` is 1, 2 or [`FORMAT_VERSION`].
+    /// A binary of that older format wrote exactly these bytes for this document. Any other value gives `None`.
+    pub fn bytes_in_format(&self, format: u32) -> Option<Vec<u8>> {
+        if format == FORMAT_VERSION {
+            return Some(self.bytes.clone());
+        }
+        canonical::to_format(canonical::document_out(&self.document), format).map(|out| canonical::write(&out))
+    }
 }
 
 /// Checks the bytes, parses the JSON and reads `format_version` (4.36, steps 1 to 4).
-/// `format` is the one format version that the caller accepts. Gives the JSON tree, or the one
-/// error that stops the validation.
-pub(crate) fn parse_object(bytes: &[u8], format: u32) -> Result<json::Json, ValidationError> {
+/// `accepted` is the range of format versions that the caller accepts. Gives the JSON tree and the format
+/// version that the document has, or the one error that stops the validation.
+pub(crate) fn parse_object(
+    bytes: &[u8],
+    accepted: std::ops::RangeInclusive<u32>,
+) -> Result<(json::Json, u32), ValidationError> {
     let text = json::check_bytes(bytes)?;
     let tree = json::parse(text)?;
     if !matches!(tree, json::Json::Obj(_)) {
@@ -126,19 +138,19 @@ pub(crate) fn parse_object(bytes: &[u8], format: u32) -> Result<json::Json, Vali
             format!("document must be an object; value {}", read::show(&tree)),
         ));
     }
-    check_format_version(&tree, format)?;
-    Ok(tree)
+    let format = check_format_version(&tree, &accepted)?;
+    Ok((tree, format))
 }
 
-fn check_format_version(tree: &json::Json, format: u32) -> Result<(), ValidationError> {
-    let json::Json::Obj(members) = tree else { return Ok(()) };
+fn check_format_version(tree: &json::Json, accepted: &std::ops::RangeInclusive<u32>) -> Result<u32, ValidationError> {
     let fail = |what: String| {
         ValidationError::new("/format_version", ErrorCode::FormatVersion, format!("not loadable: {what}"))
     };
+    let json::Json::Obj(members) = tree else { return Err(fail("format_version is absent".to_owned())) };
     match members.iter().find(|(k, _)| k == "format_version") {
         None => Err(fail("format_version is absent".to_owned())),
-        Some((_, json::Json::Num(n))) if n.is_integer() => match n.as_i64() {
-            Some(v) if v == i64::from(format) => Ok(()),
+        Some((_, json::Json::Num(n))) if n.is_integer() => match n.as_i64().and_then(|v| u32::try_from(v).ok()) {
+            Some(v) if accepted.contains(&v) => Ok(v),
             _ => Err(fail(format!("format {}", read::clip(n.text())))),
         },
         Some((_, other)) => Err(fail(format!("format {}", read::show(other)))),
@@ -150,12 +162,12 @@ fn check_format_version(tree: &json::Json, format: u32) -> Result<(), Validation
 ///
 /// The result is the canonical document, or the list of errors (at most `MAX_ERRORS`).
 pub fn validate(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<CanonicalDocument, Vec<ValidationError>> {
-    let tree = parse_object(bytes, FORMAT_VERSION).map_err(|e| vec![e])?;
+    let (tree, _) = parse_object(bytes, FORMAT_VERSION..=FORMAT_VERSION).map_err(|e| vec![e])?;
     validate_tree(tree, expected_uid)
 }
 
 /// Validates a JSON tree of format [`FORMAT_VERSION`] (4.36, steps 5 to 7). `validate` and the
-/// migration use it, so a migrated document gets the same checks as any other document.
+/// reader chain use it, so an upgraded document gets the same checks as any other document.
 ///
 /// The tree is dropped after the walk, before the canonical text is made, so the two never use memory at
 /// the same time.

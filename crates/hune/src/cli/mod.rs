@@ -46,7 +46,6 @@ commands:\n\
 \x20 import --config <path> --from <dir>\n\
 \x20 copy-store --from <path> --to <path>\n\
 \x20 restore --config <path> --uid <uid> [--version <n>]\n\
-\x20 migrate-documents --config <path> [--write]\n\
 \x20 migrate-store --config <path>\n\
 \x20 import-grafana --in <dir> --source-map <grafana-key>=<source-id> [--folders <file>] [--link-prefix <old>=<new>]\n\
 \x20     [--accept <file>] [--report <path>] [--nginx-map <file>] [-c <config>] [--write [--replace]]\n\

@@ -8,6 +8,7 @@
 //! writes the canonical form of the fixture.
 
 pub mod common;
+pub mod formats;
 pub mod pg;
 pub mod transfer;
 

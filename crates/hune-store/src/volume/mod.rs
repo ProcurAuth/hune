@@ -491,9 +491,9 @@ impl VolumeStore {
         // A restore of a deleted dashboard is a create: it takes the exclusive store lock. The work under the lock
         // reads the metadata of the version and the current file. It does not validate the version (6.18).
         let g = self.lock_exclusive(&req.uid).await;
-        let (n, if_match, expected, meta) =
-            (version.number(), if_match.copied(), expected_folder.cloned(), meta.clone());
-        self.run(g, move |i| i.restore_sync(&req, n, if_match.as_ref(), expected.as_ref(), &meta)).await
+        let (n, stored, if_match, expected, meta) =
+            (version.number(), *version.stored_etag(), if_match.copied(), expected_folder.cloned(), meta.clone());
+        self.run(g, move |i| i.restore_sync(&req, n, &stored, if_match.as_ref(), expected.as_ref(), &meta)).await
     }
 
     pub(crate) async fn history(

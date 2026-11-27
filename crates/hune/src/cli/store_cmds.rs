@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The subcommands that work on a store: `export`, `import`, `copy-store`, `restore`,
-//! `migrate-documents` and `migrate-store` (5.28, 5.37 to 5.40, 4.42).
+//! and `migrate-store` (5.28, 5.37 to 5.40).
 //!
 //! Each command reads the configuration file with the checks of section 13, opens the store
 //! through `hune-store` and calls its functions. The store is the volume or PostgreSQL, as
 //! the block `storage` says. The commands that write take the lock of the volume (5.16). A
 //! command that only reads opens the volume read-only, so it takes no lock. A PostgreSQL store
 //! gets the start checks of 5.29 and no retry: any failure stops the command with exit code 1.
-
-mod migrate;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -38,20 +36,17 @@ pub enum StoreCommand {
     CopyStore { from: PathBuf, to: PathBuf },
     /// `hune restore -c <file> --uid <uid> [--version <n>]` (5.40).
     Restore { config: PathBuf, uid: String, version: Option<u64> },
-    /// `hune migrate-documents -c <file> [--write]` (4.42).
-    MigrateDocuments { config: PathBuf, write: bool },
     /// `hune migrate-store -c <file>` (5.28). The file names the owner role.
     MigrateStore { config: PathBuf },
 }
 
 /// The names of the commands of this module.
-pub const NAMES: [&str; 6] = ["export", "import", "copy-store", "restore", "migrate-documents", "migrate-store"];
+pub const NAMES: [&str; 5] = ["export", "import", "copy-store", "restore", "migrate-store"];
 
 /// How an option takes its value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Opt {
     Value,
-    Switch,
 }
 
 /// Reads the options of a command. `spec` lists the long names, without `--`. `--config` also
@@ -78,8 +73,6 @@ fn parse_named(
             });
         };
         let value = match (kind, inline) {
-            (Opt::Switch, None) => None,
-            (Opt::Switch, Some(_)) => return Err(format!("{name}: the option --{key} takes no value")),
             (Opt::Value, Some(v)) => Some(v),
             (Opt::Value, None) => match iter.next() {
                 Some(v) => Some(
@@ -104,7 +97,7 @@ fn need(name: &str, map: &BTreeMap<String, Option<String>>, key: &str) -> Result
 
 /// Reads the command line of one command of this module. `name` is in `NAMES`.
 pub fn parse(name: &str, rest: &[OsString]) -> Result<StoreCommand, String> {
-    use Opt::{Switch, Value};
+    use Opt::Value;
     Ok(match name {
         "export" => {
             let m = parse_named(name, rest, &[("config", Value), ("to", Value)])?;
@@ -128,10 +121,6 @@ pub fn parse(name: &str, rest: &[OsString]) -> Result<StoreCommand, String> {
                 },
             };
             StoreCommand::Restore { config: need(name, &m, "config")?.into(), uid: need(name, &m, "uid")?, version }
-        }
-        "migrate-documents" => {
-            let m = parse_named(name, rest, &[("config", Value), ("write", Switch)])?;
-            StoreCommand::MigrateDocuments { config: need(name, &m, "config")?.into(), write: m.contains_key("write") }
         }
         "migrate-store" => {
             let m = parse_named(name, rest, &[("config", Value)])?;
@@ -274,10 +263,6 @@ async fn run_async(cmd: StoreCommand, env: &CapturedEnvironment, out: &mut dyn W
         StoreCommand::Restore { config, uid, version } => {
             let Some(loaded) = load(&config, env, err) else { return EXIT_CONFIG };
             restore(&loaded, &config, &uid, version, out, err).await
-        }
-        StoreCommand::MigrateDocuments { config, write } => {
-            let Some(loaded) = load(&config, env, err) else { return EXIT_CONFIG };
-            migrate::run(&loaded, &config, write, out, err).await
         }
         StoreCommand::MigrateStore { config } => migrate_store_command(&config, env, out, err).await,
     }
@@ -456,14 +441,6 @@ mod tests {
             p("restore", &["-c", "/a", "--uid", "x"]),
             Ok(StoreCommand::Restore { config: "/a".into(), uid: "x".into(), version: None })
         );
-        assert_eq!(
-            p("migrate-documents", &["-c", "/a", "--write"]),
-            Ok(StoreCommand::MigrateDocuments { config: "/a".into(), write: true })
-        );
-        assert_eq!(
-            p("migrate-documents", &["-c", "/a"]),
-            Ok(StoreCommand::MigrateDocuments { config: "/a".into(), write: false })
-        );
         assert_eq!(p("migrate-store", &["-c", "/m"]), Ok(StoreCommand::MigrateStore { config: "/m".into() }));
         assert_eq!(p("migrate-store", &["--config=/m"]), Ok(StoreCommand::MigrateStore { config: "/m".into() }));
     }
@@ -486,8 +463,6 @@ mod tests {
             ("restore", &["-c", "/a", "--uid", "x", "--version", "0"]),
             ("restore", &["-c", "/a", "--uid", "x", "--version", "x"]),
             ("restore", &["-c", "/a", "--uid", "x", "--version", "01"]),
-            ("migrate-documents", &["-c", "/a", "--write=yes"]),
-            ("migrate-documents", &["--write"]),
             ("migrate-store", &[]),
             ("migrate-store", &["-c", "/a", "--write"]),
             ("migrate-store", &["-c", "/a", "-c", "/b"]),
@@ -721,8 +696,15 @@ mod tests {
         rt.block_on(store.history(&Uid::parse(uid).unwrap(), None, 100)).unwrap()
     }
 
+    /// The golden file of format 3 with another uid.
+    fn current_text(uid: &str) -> String {
+        std::fs::read_to_string(Path::new(FIXTURES).join("dashboards/nodes.json"))
+            .unwrap()
+            .replace("\"uid\": \"nodes\"", &format!("\"uid\": \"{uid}\""))
+    }
+
     #[test]
-    fn migrate_documents_dry_run_reports_and_writes_nothing() {
+    fn export_writes_the_documents_of_the_current_format_and_leaves_the_volume() {
         let dir = tempfile::tempdir().unwrap();
         let d = std::fs::canonicalize(dir.path()).unwrap();
         let a = volume(&d, "a");
@@ -730,164 +712,91 @@ mod tests {
         let old = seed_format1(&a, "old");
         let mid = seed_format2(&a, "mid");
         let cfg = config_for(&d, "a.hcl", &a, false);
-        let cfg = cfg.to_str().unwrap();
-        let (code, out, err) = run_text(&["migrate-documents", "-c", cfg]);
+        let export_dir = d.join("exported");
+        let (code, out, err) = run_text(&["export", "-c", cfg.to_str().unwrap(), "--to", export_dir.to_str().unwrap()]);
         assert_eq!((code, err.as_str()), (0, ""), "{err}");
-        assert!(out.contains("transit/old: format 1, migrates to format 3"), "{out}");
-        assert!(out.contains("transit/mid: format 2, migrates to format 3"), "{out}");
-        assert!(out.contains("transit/nodes: format 3, no migration needed"), "{out}");
-        assert!(out.contains("3 documents: 2 to migrate, 1 at format 3 (dry run); nothing is written"), "{out}");
+        assert!(out.contains("dashboards: 3"), "{out}");
+        for uid in ["old", "mid"] {
+            // The export shows the upgraded form, and each history version agrees with its etag.
+            let expected = current_text(uid);
+            assert_eq!(std::fs::read_to_string(export_dir.join(format!("transit/{uid}.json"))).unwrap(), expected);
+            let version = std::fs::read_to_string(export_dir.join(format!(".history/{uid}/1.json"))).unwrap();
+            assert_eq!(version, expected, "{uid}");
+            let meta = std::fs::read_to_string(export_dir.join(format!(".history/{uid}/1.meta.json"))).unwrap();
+            assert!(meta.contains(&hune_store::Etag::of(expected.as_bytes()).to_hex()), "{meta}");
+        }
+        // The volume keeps the stored bytes, the stored history and its etags.
         assert_eq!(std::fs::read_to_string(a.join("transit/old.json")).unwrap(), old);
         assert_eq!(std::fs::read_to_string(a.join("transit/mid.json")).unwrap(), mid);
-        assert_eq!(history_of(&a, "old").len(), 1);
-        assert_eq!(history_of(&a, "mid").len(), 1);
-        // The dry run takes no lock: it works while another process holds it.
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let holder = rt.block_on(VolumeStore::open(VolumeOptions {
-            root: a.clone(),
-            read_only: false,
-            rescan_interval: std::time::Duration::from_secs(5),
-            history_keep: 100,
-        }));
-        assert!(holder.is_ok());
-        let (code, _, err) = run_text(&["migrate-documents", "-c", cfg]);
-        assert_eq!((code, err.as_str()), (0, ""), "{err}");
-        // `--write` takes the lock (4.42, item 13): it stops while serve holds it.
-        let (code, _, err) = run_text(&["migrate-documents", "-c", cfg, "--write"]);
-        assert_eq!(code, 1);
-        assert!(err.contains("lock"), "{err}");
-        drop(holder);
-        assert_eq!(std::fs::read_to_string(a.join("transit/old.json")).unwrap(), old);
-        assert_eq!(std::fs::read_to_string(a.join("transit/mid.json")).unwrap(), mid);
-    }
-
-    #[test]
-    fn migrate_documents_write_saves_one_migrate_version_for_each_document() {
-        let dir = tempfile::tempdir().unwrap();
-        let d = std::fs::canonicalize(dir.path()).unwrap();
-        let a = volume(&d, "a");
-        seed(&a);
-        let old = seed_format1(&a, "old");
-        seed_format2(&a, "mid");
-        let cfg = config_for(&d, "a.hcl", &a, false);
-        let cfg = cfg.to_str().unwrap();
-        let (code, out, err) = run_text(&["migrate-documents", "-c", cfg, "--write"]);
-        assert_eq!((code, err.as_str()), (0, ""), "{err}");
-        assert!(out.contains("transit/old: migrated to format 3, version 2, etag "), "{out}");
-        assert!(out.contains("transit/mid: migrated to format 3, version 2, etag "), "{out}");
-        assert!(out.contains("3 documents: 2 migrated, 1 already at format 3"), "{out}");
-        // The files are the canonical document of format 3: the same bytes as the golden file. The
-        // chain 1 to 2 to 3 gives the same bytes as the step 2 to 3.
-        let golden = std::fs::read_to_string(Path::new(FIXTURES).join("dashboards/nodes.json")).unwrap();
-        let expected = golden.replace("\"uid\": \"nodes\"", "\"uid\": \"old\"");
-        assert_eq!(std::fs::read_to_string(a.join("transit/old.json")).unwrap(), expected);
-        let expected_mid = golden.replace("\"uid\": \"nodes\"", "\"uid\": \"mid\"");
-        assert_eq!(std::fs::read_to_string(a.join("transit/mid.json")).unwrap(), expected_mid);
-        // One new version: kind migrate, saved by "-", the message "format 1 to 3" for the chain
-        // and "format 2 to 3" for one step (4.42, item 9).
-        let h = history_of(&a, "old");
-        assert_eq!(h.len(), 2, "{h:?}");
-        assert_eq!((h[0].version, h[0].kind), (2, hune_store::VersionKind::Migrate));
-        assert_eq!((h[0].saved_by.as_str(), h[0].message.as_str()), ("-", "format 1 to 3"));
-        assert_eq!(h[0].etag.unwrap(), hune_store::Etag::of(expected.as_bytes()));
-        let h = history_of(&a, "mid");
-        assert_eq!(h.len(), 2, "{h:?}");
-        assert_eq!((h[0].saved_by.as_str(), h[0].message.as_str()), ("-", "format 2 to 3"));
-        assert_eq!(h[0].etag.unwrap(), hune_store::Etag::of(expected_mid.as_bytes()));
-        // The older version keeps its bytes and its format (item 10), and a restore refuses it.
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         assert_eq!(std::fs::read_to_string(a.join(".history/old/1.json")).unwrap(), old);
-        let store: AnyStore = rt
-            .block_on(VolumeStore::open(VolumeOptions {
-                root: a.clone(),
-                read_only: false,
-                rescan_interval: std::time::Duration::from_secs(5),
-                history_keep: 100,
-            }))
-            .unwrap()
-            .into();
-        let uid = Uid::parse("old").unwrap();
-        let v1 = rt.block_on(store.version(&uid, 1)).unwrap();
-        assert_eq!(v1.bytes.as_deref(), Some(old.as_bytes()));
-        let current = rt.block_on(store.get(&uid)).unwrap();
-        let meta =
-            WriteMeta { saved_by: Subject::anonymous(), saved_at: now(), message: Message::default(), save_id: None };
-        let r = rt.block_on(store.restore(&uid, 1, Some(&current.etag), Some(&current.folder), &meta));
-        assert_eq!(r, Err(StoreError::NotRestorable));
-        drop(store);
-        wait_until_unlocked(&a);
-        // The document that was format 3 got no write.
-        assert_eq!(history_of(&a, "nodes").len(), 0);
-        // A second run has nothing to migrate and writes nothing.
-        let (code, out, err) = run_text(&["migrate-documents", "-c", cfg, "--write"]);
-        assert_eq!((code, err.as_str()), (0, ""), "{err}");
-        assert!(out.contains("3 documents: 0 migrated, 3 already at format 3"), "{out}");
-        assert_eq!(history_of(&a, "old").len(), 2);
-        assert_eq!(history_of(&a, "mid").len(), 2);
+        let h = history_of(&a, "old");
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].etag.unwrap(), hune_store::Etag::of(old.as_bytes()));
     }
 
     #[test]
-    fn migrate_documents_writes_nothing_when_a_document_of_an_older_format_fails() {
+    fn import_of_an_export_of_an_older_format_gives_the_current_format() {
         let dir = tempfile::tempdir().unwrap();
         let d = std::fs::canonicalize(dir.path()).unwrap();
+        // The directory is an export that a release of the older format wrote: the layout of 5.9 to 5.11.
         let a = volume(&d, "a");
         seed(&a);
-        let good = seed_format1(&a, "good");
-        // A format 1 document with a bad member does not migrate (4.42, item 8).
-        let bad = format1_text("bad").replace("\"title\": \"Nodes\"", "\"title\": 5");
-        crate::tests::files::put(a.join("transit/bad.json"), &bad);
-        // A format 2 document with a bad member does not migrate either.
-        let bad2 = format2_text("bad2").replace("\"title\": \"Nodes\"", "\"title\": 6");
-        crate::tests::files::put(a.join("transit/bad2.json"), &bad2);
-        let cfg = config_for(&d, "a.hcl", &a, false);
-        let cfg = cfg.to_str().unwrap();
-        for extra in [&[][..], &["--write"][..]] {
-            let mut list = vec!["migrate-documents", "-c", cfg];
-            list.extend_from_slice(extra);
-            let (code, _, err) = run_text(&list);
-            assert_eq!(code, 1, "{err}");
-            assert!(err.contains("transit/bad: /title wrong_type"), "{err}");
-            assert!(err.contains("transit/bad2: /title wrong_type"), "{err}");
-            assert!(err.ends_with("nothing is written\n"), "{err}");
-            assert_eq!(std::fs::read_to_string(a.join("transit/good.json")).unwrap(), good);
-            assert_eq!(std::fs::read_to_string(a.join("transit/bad.json")).unwrap(), bad);
-            assert_eq!(history_of(&a, "good").len(), 1);
+        seed_format1(&a, "old");
+        seed_format2(&a, "mid");
+        let b = volume(&d, "b");
+        let cfg_b = config_for(&d, "b.hcl", &b, false);
+        let (code, out, err) = run_text(&["import", "-c", cfg_b.to_str().unwrap(), "--from", a.to_str().unwrap()]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert!(out.contains("dashboards: 3"), "{out}");
+        for uid in ["old", "mid"] {
+            let expected = current_text(uid);
+            assert_eq!(std::fs::read_to_string(b.join(format!("transit/{uid}.json"))).unwrap(), expected);
+            let h = history_of(&b, uid);
+            assert_eq!(h.len(), 1, "{h:?}");
+            assert_eq!(h[0].etag.unwrap(), hune_store::Etag::of(expected.as_bytes()));
         }
     }
 
     #[test]
-    fn migrate_documents_warns_about_the_documents_that_it_does_not_migrate() {
+    fn restore_writes_the_current_format_for_a_version_of_format_2() {
         let dir = tempfile::tempdir().unwrap();
         let d = std::fs::canonicalize(dir.path()).unwrap();
         let a = volume(&d, "a");
         seed(&a);
-        seed_format1(&a, "good");
-        // A document of format 4, a broken file and a document of format 3 that is not valid.
-        let future = format1_text("future").replace("\"format_version\": 1", "\"format_version\": 4");
-        crate::tests::files::put(a.join("transit/future.json"), &future);
-        crate::tests::files::put(a.join("transit/broken.json"), b"{ not json");
-        let invalid = std::fs::read_to_string(Path::new(FIXTURES).join("dashboards/nodes.json"))
-            .unwrap()
-            .replace("\"uid\": \"nodes\"", "\"uid\": \"flawed\"")
-            .replace("\"title\": \"Nodes\"", "\"title\": 5");
-        crate::tests::files::put(a.join("transit/flawed.json"), &invalid);
+        seed_format2(&a, "mid");
         let cfg = config_for(&d, "a.hcl", &a, false);
         let cfg = cfg.to_str().unwrap();
-        let (code, out, err) = run_text(&["migrate-documents", "-c", cfg, "--write"]);
-        assert_eq!((code, out.contains("transit/good: migrated to format 3")), (0, true), "{out}{err}");
-        assert!(out.contains("5 documents: 1 migrated, 1 already at format 3, 3 not valid and not migrated"), "{out}");
-        assert!(
-            err.contains("warning: transit/future: /format_version format_version: not loadable: format 4"),
-            "{err}"
-        );
-        assert!(err.contains("warning: transit/broken:"), "{err}");
-        assert!(err.contains("warning: transit/flawed: /title wrong_type"), "{err}");
-        // The title of the document and the title of its last panel have the same text: two errors for `flawed`.
-        assert_eq!(err.matches("this document is not migrated").count(), 4, "{err}");
-        // The documents that were skipped stay as they are.
-        assert_eq!(std::fs::read_to_string(a.join("transit/future.json")).unwrap(), future);
-        assert_eq!(std::fs::read_to_string(a.join("transit/flawed.json")).unwrap(), invalid);
-        assert!(history_of(&a, "flawed").is_empty());
+        // Remove the dashboard through the store: the history keeps the version of format 2.
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let store: AnyStore = VolumeStore::open(VolumeOptions {
+                root: a.clone(),
+                read_only: false,
+                rescan_interval: std::time::Duration::from_secs(5),
+                history_keep: 100,
+            })
+            .await
+            .unwrap()
+            .into();
+            let uid = Uid::parse("mid").unwrap();
+            let current = store.get(&uid).await.unwrap();
+            let meta = WriteMeta {
+                saved_by: Subject::anonymous(),
+                saved_at: now(),
+                message: Message::default(),
+                save_id: None,
+            };
+            store.delete(&uid, &current.etag, &current.folder, &meta).await.unwrap();
+        });
+        wait_until_unlocked(&a);
+        let (code, out, err) = run_text(&["restore", "-c", cfg, "--uid", "mid", "--version", "1"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert!(out.starts_with("version: 3\netag: "), "{out}");
+        let expected = current_text("mid");
+        assert_eq!(std::fs::read_to_string(a.join("transit/mid.json")).unwrap(), expected);
+        assert!(out.contains(&hune_store::Etag::of(expected.as_bytes()).to_hex()), "{out}");
+        // The version of format 2 keeps its bytes.
+        assert_eq!(std::fs::read_to_string(a.join(".history/mid/1.json")).unwrap(), format2_text("mid"));
     }
 
     #[test]
@@ -899,11 +808,10 @@ mod tests {
         let old = seed_format1(&a, "old");
         let cfg = config_for(&d, "a.hcl", &a, true);
         let cfg = cfg.to_str().unwrap();
-        let (code, _, err) = run_text(&["migrate-documents", "-c", cfg, "--write"]);
+        let (code, _, err) = run_text(&["restore", "-c", cfg, "--uid", "old"]);
         assert_eq!(code, 1);
         assert!(err.contains("the file has no primary store"), "{err}");
-        // A dry run works on the primary store too, so it is refused as well.
-        let (code, _, err) = run_text(&["migrate-documents", "-c", cfg]);
+        let (code, _, err) = run_text(&["import", "-c", cfg, "--from", d.join("none").to_str().unwrap()]);
         assert_eq!(code, 1);
         assert!(err.contains("the file has no primary store"), "{err}");
         assert_eq!(std::fs::read_to_string(a.join("transit/old.json")).unwrap(), old);

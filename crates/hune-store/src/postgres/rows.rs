@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hune_core::document::validate;
+use hune_core::document::{FORMAT_VERSION, StoredDocument, read_stored};
 use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::ids::ROOT_FOLDER_TEXT;
 use hune_core::limits::MAX_DOCUMENT_BYTES;
@@ -90,25 +90,39 @@ fn one(code: ErrorCode, message: &str) -> Vec<ValidationError> {
     vec![ValidationError::new("", code, message)]
 }
 
-/// Checks a stored document with its column `etag` (5.24, item 8). The document is valid when
-/// the core accepts it, its bytes are the canonical bytes, and the column etag is the etag of
-/// these bytes. The error of a column that is wrong has the code `not_permitted` and names the column.
-pub(super) fn classify(
-    uid: &Uid,
-    document: &str,
-    column_etag: &str,
-) -> Result<CanonicalDocument, Vec<ValidationError>> {
+/// A stored document that passed the check of a row: the reader chain read it, and the column etag is the etag of
+/// the stored bytes.
+pub(super) struct Classified {
+    /// The document, upgraded in memory to the current format (4.42).
+    pub doc: CanonicalDocument,
+    /// The format of the column document: 1, 2 or the current format.
+    pub format: u32,
+    /// The column `etag`: the SHA-256 of the column document.
+    pub etag: Etag,
+}
+
+/// Checks a stored document with its column `etag` (5.24, item 8). The document is valid when the reader chain
+/// reads it (4.42), its bytes are the canonical bytes in its own format, and the column etag is the SHA-256 of
+/// these bytes. For a document of the current format, the etag is the etag of the canonical bytes. The error of a
+/// column that is wrong has the code `not_permitted` and names the column. The row is never changed.
+pub(super) fn classify(uid: &Uid, document: &str, column_etag: &str) -> Result<Classified, Vec<ValidationError>> {
     if document.len() > MAX_DOCUMENT_BYTES {
         return Err(one(ErrorCode::TooLarge, &format!("the column document has more than {MAX_DOCUMENT_BYTES} bytes")));
     }
-    let doc = validate(document.as_bytes(), Some(uid))?;
-    if doc.bytes() != document.as_bytes() {
+    let StoredDocument { doc, format } = read_stored(document.as_bytes(), Some(uid))?;
+    let canonical = if format == FORMAT_VERSION {
+        doc.bytes() == document.as_bytes()
+    } else {
+        doc.bytes_in_format(format).is_some_and(|own| own == document.as_bytes())
+    };
+    if !canonical {
         return Err(one(ErrorCode::NotPermitted, "the column document is not in canonical form"));
     }
-    if doc.etag().to_hex() != column_etag {
+    let etag = Etag::of(document.as_bytes());
+    if etag.to_hex() != column_etag {
         return Err(one(ErrorCode::NotPermitted, "the column etag differs from the SHA-256 of the column document"));
     }
-    Ok(doc)
+    Ok(Classified { doc, format, etag })
 }
 
 /// The head version of a uid, as P11 and the join of P5, P7 and P8 give it.
@@ -169,14 +183,15 @@ impl DashRow {
         let mark_etag = parse_etag(&self.etag)?;
         let mark = EntryMark { etag: mark_etag, sig: None, ctx: 0 };
         let entry = match classify(&uid, &self.document, &self.etag) {
-            Ok(doc) => {
+            Ok(Classified { doc, format, etag }) => {
                 let (version, saved_at, saved_by) =
                     current_fields(&self.etag, self.updated_at, &self.updated_by, self.head.as_ref())?;
                 let current = Current {
                     uid,
                     folder,
                     version,
-                    etag: *doc.etag(),
+                    etag,
+                    format,
                     bytes: Arc::new(doc.bytes().to_vec()),
                     saved_at,
                     saved_by,

@@ -162,7 +162,7 @@ fn saved(uid: &Uid, folder: &FolderId, version: i64, etag: Option<Etag>, outcome
 }
 
 /// The check of the row of P21 in the transaction of a restore (5.27). A tombstone, a version without bytes, or a
-/// version whose etag is not `want`, the etag of the valid document, gives `NotRestorable`. It parses no document:
+/// version whose etag is not `want`, the etag of the stored bytes of the version (4.42), gives `NotRestorable`. It parses no document:
 /// the caller validated the bytes of the version before the transaction.
 fn restorable(kind: &str, etag: Option<&str>, has_bytes: bool, want: &str) -> Result<(), StoreError> {
     if kind == VersionKind::Delete.as_str() || !has_bytes || etag != Some(want) {
@@ -468,7 +468,7 @@ impl PgStore {
         if cur_folder == *target {
             let h = head.as_ref().map(Head::row);
             let (version, _, _) = current_fields(&cur.etag, cur.updated_at, &cur.updated_by, h.as_ref())?;
-            return Ok(saved(uid, target, i64::try_from(version).unwrap_or(0), Some(*doc.etag()), Outcome::Unchanged));
+            return Ok(saved(uid, target, i64::try_from(version).unwrap_or(0), Some(doc.etag), Outcome::Unchanged));
         }
         if !folder_exists(&tx, target).await? {
             return Err(Fail::Store(StoreError::FolderNotFound));
@@ -489,7 +489,8 @@ impl PgStore {
             meta.save_id.map(|s| s.to_string()),
         )
         .await?;
-        let format_version = i32::try_from(doc.format_version()).unwrap_or(i32::MAX);
+        // A move changes the folder and no byte of the document: the row keeps its stored format (4.42).
+        let format_version = i32::try_from(doc.format).unwrap_or(i32::MAX);
         let target_bind = target.wire();
         let p: [&(dyn ToSql + Sync); 9] = [
             &uid.as_str(),
@@ -497,7 +498,7 @@ impl PgStore {
             &n,
             &cur.etag,
             &format_version,
-            &doc.title(),
+            &doc.doc.title(),
             &cur.document,
             &at,
             &meta.saved_by.as_str(),
@@ -505,7 +506,7 @@ impl PgStore {
         tx_x(&tx, sql::P17, &p).await.map_err(fk)?;
         retention(&tx, uid, n, self.history_keep()).await?;
         self.commit(tx).await?;
-        Ok(saved(uid, target, n, Some(*doc.etag()), Outcome::Written))
+        Ok(saved(uid, target, n, Some(doc.etag), Outcome::Written))
     }
 
     pub(super) async fn delete_impl(
@@ -574,15 +575,18 @@ impl PgStore {
             _ => return Err(StoreError::VersionNotFound),
         };
         let nd = NewDoc::of(version.document())?;
+        let stored = version.stored_etag().to_hex();
         let mut obj = self.conn().await?;
-        let res = self.restore_tx(&mut obj, &nd, n, if_match, expected, meta).await;
+        let res = self.restore_tx(&mut obj, &nd, &stored, n, if_match, expected, meta).await;
         self.settle(obj, res)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn restore_tx(
         &self,
         obj: &mut Object,
         nd: &NewDoc,
+        stored_hex: &str,
         n: i64,
         if_match: Option<&Etag>,
         expected: Option<&FolderId>,
@@ -598,7 +602,7 @@ impl PgStore {
         let kind: String = v.try_get("kind")?;
         let vfolder = folder_text(&v, "folder_id")?;
         let has_bytes = v.try_get::<_, Option<&str>>("document")?.is_some();
-        restorable(&kind, v.try_get("etag")?, has_bytes, &nd.hex).map_err(Fail::Store)?;
+        restorable(&kind, v.try_get("etag")?, has_bytes, stored_hex).map_err(Fail::Store)?;
         let cur = lock_cur(&tx, uid).await?;
         let (s, commit) = match cur {
             Some(c) => self.save_core(&tx, uid, Some(c), nd, if_match, expected, VersionKind::Restore, meta).await?,

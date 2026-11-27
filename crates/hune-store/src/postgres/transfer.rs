@@ -120,9 +120,10 @@ impl PgExporter {
                 let row = DashRow::of(&r).map_err(db)?;
                 match classify(uid, &row.document, &row.etag) {
                     Err(errors) => return Err(StoreError::Invalid(errors)),
-                    Ok(doc) => Some(CurrentRecord {
+                    // The record holds the document upgraded to the current format (4.42).
+                    Ok(c) => Some(CurrentRecord {
                         folder: super::rows::parse_folder(&row.folder)?,
-                        bytes: doc.bytes().to_vec(),
+                        bytes: c.doc.bytes().to_vec(),
                     }),
                 }
             }

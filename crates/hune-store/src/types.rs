@@ -207,7 +207,7 @@ pub enum VersionKind {
     Import,
     /// An outside change that the store found (5.5, rule 7).
     External,
-    /// `hune migrate-documents --write`.
+    /// A version that an older release wrote when it changed the format of the documents.
     Migrate,
 }
 
@@ -278,21 +278,38 @@ pub struct Version {
 /// A version that passed the validation of 4.36 for a restore (5.4, item 4): its number and its valid document.
 ///
 /// Only [`ValidVersion::check`] makes it, from a version that `Store::version` gave. Thus the document is the
-/// document of that version. `Store::restore_valid` writes it and never parses or validates it again.
+/// document of that version, upgraded in memory to the current format (4.42). `Store::restore_valid` writes it
+/// and never parses or validates it again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidVersion {
     number: u64,
     doc: CanonicalDocument,
+    format: u32,
+    stored_etag: Etag,
 }
 
 impl ValidVersion {
-    /// Validates the bytes of a version of `uid` with the expected uid `uid` (4.36). A version without bytes, or
-    /// with bytes that are not valid in the current format, gives `NotRestorable`. The work is linear in the bytes
-    /// and uses the CPU: run it in `spawn_blocking`, never on an async worker and never under a lock of the store.
+    /// Reads the bytes of a version of `uid` with the expected uid `uid` through the reader chain (4.36, 4.42).
+    /// A version without bytes, or with bytes that no released format reads, gives `NotRestorable`. The work is
+    /// linear in the bytes and uses the CPU: run it in `spawn_blocking`, never on an async worker and never
+    /// under a lock of the store.
     pub fn check(uid: &Uid, version: &Version) -> Result<ValidVersion, StoreError> {
         let Some(bytes) = &version.bytes else { return Err(StoreError::NotRestorable) };
-        let doc = hune_core::document::validate(bytes, Some(uid)).map_err(|_| StoreError::NotRestorable)?;
-        Ok(ValidVersion { number: version.meta.version, doc })
+        let stored = hune_core::document::read_stored(bytes, Some(uid)).map_err(|_| StoreError::NotRestorable)?;
+        let stored_etag =
+            if stored.format == hune_core::document::FORMAT_VERSION { *stored.doc.etag() } else { Etag::of(bytes) };
+        Ok(ValidVersion { number: version.meta.version, doc: stored.doc, format: stored.format, stored_etag })
+    }
+
+    /// The format of the stored bytes of the version: 1, 2 or the current format.
+    pub fn format(&self) -> u32 {
+        self.format
+    }
+
+    /// The etag that the store keeps for the stored bytes of the version. A restore compares it with the etag of
+    /// the metadata of the version. For a version of an older format it is not the etag of [`Self::document`].
+    pub fn stored_etag(&self) -> &Etag {
+        &self.stored_etag
     }
 
     /// The number of the version.
@@ -300,7 +317,7 @@ impl ValidVersion {
         self.number
     }
 
-    /// The valid document of the version.
+    /// The valid document of the version, in the current format.
     pub fn document(&self) -> &CanonicalDocument {
         &self.doc
     }
@@ -315,9 +332,14 @@ pub struct Current {
     pub folder: FolderId,
     /// The version number of the head version, or 0 without a head version.
     pub version: u64,
-    /// The etag of the canonical bytes.
+    /// The etag of the stored bytes (4.39, 4.42). For a document of the current format, the etag of the
+    /// canonical bytes. For a document of an older format, the SHA-256 of the stored bytes: it stays the same
+    /// until a save writes the current format. A write compares `If-Match` with this etag.
     pub etag: Etag,
-    /// The canonical bytes.
+    /// The format of the stored bytes: 1, 2 or the current format (4.42).
+    pub format: u32,
+    /// The canonical bytes of the document in the current format. For a document of an older format, these are the
+    /// bytes of the document that the reader chain upgraded in memory, and not the stored bytes.
     pub bytes: Arc<Vec<u8>>,
     /// The time of the current version.
     pub saved_at: UtcMillis,

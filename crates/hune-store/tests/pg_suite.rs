@@ -6,7 +6,7 @@
 
 mod pg_support;
 
-use hune_store::conformance::common;
+use hune_store::conformance::{common, formats};
 
 macro_rules! sc_tests {
     ($($name:ident),* $(,)?) => {
@@ -26,3 +26,17 @@ sc_tests!(
     sc_33, sc_34, sc_35, sc_36, sc_37, sc_38, sc_39, sc_40, sc_41, sc_42, sc_43, sc_45, sc_46, sc_48, sc_49, sc_50,
     sc_51, sc_52, sc_53,
 );
+
+macro_rules! sf_tests {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+            #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+            async fn $name() {
+                formats::$name(pg_support::backend()).await;
+            }
+        )*
+    };
+}
+
+sf_tests!(sf_01, sf_02, sf_03, sf_04, sf_05, sf_07, sf_09_postgres);

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use hune_core::document::{parse_folder_file, validate};
+use hune_core::document::{FORMAT_VERSION, StoredDocument, parse_folder_file, read_stored};
 use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::ids::is_valid_id;
 use hune_core::limits::MAX_DOCUMENT_BYTES;
@@ -29,10 +29,29 @@ const CTX_DUPLICATE: u8 = 2;
 pub(crate) struct CurFile {
     pub folder: FolderId,
     pub stat: FileStat,
-    /// The etag that a write compares (5.14, step 4): canonical when valid, else of the raw bytes.
+    /// The etag that a write compares (5.14, step 4). For a valid document of the current format, the etag of the
+    /// canonical bytes. For a valid document of an older format, and for a document that is not valid, the SHA-256
+    /// of the file bytes (4.39, item 3, and 4.42).
     pub etag: Etag,
-    /// The validation result.
+    /// The result of the reader chain: the document upgraded to the current format.
     pub doc: Result<CanonicalDocument, Vec<ValidationError>>,
+    /// The format of the file bytes when the document is valid: 1, 2 or the current format. 0 otherwise.
+    pub format: u32,
+    /// The file bytes of a valid document of an older format. The history keeps them as they are (4.42). `None`
+    /// for a document of the current format, which has them as canonical bytes, and for a document that is not valid.
+    pub old_bytes: Option<Vec<u8>>,
+}
+
+impl CurFile {
+    /// The bytes that the history keeps for the current file: the file bytes of an older format, else the
+    /// canonical bytes. `None` for a file that is not valid.
+    pub(crate) fn history_bytes(&self) -> Option<&[u8]> {
+        match (&self.old_bytes, &self.doc) {
+            (Some(raw), _) => Some(raw),
+            (None, Ok(doc)) => Some(doc.bytes()),
+            (None, Err(_)) => None,
+        }
+    }
 }
 
 /// The head version of a uid and the highest version number in the directory.
@@ -41,15 +60,18 @@ pub(crate) struct Head {
     pub max_n: u64,
 }
 
-/// Validates the raw bytes of a dashboard file (4.36, 5.10 item 4) and gives its etag.
-pub(crate) fn classify(raw: &[u8], uid: &Uid) -> (Etag, Result<CanonicalDocument, Vec<ValidationError>>) {
+/// Reads the raw bytes of a dashboard file with the reader chain (4.36, 4.42, 5.10 item 4) and gives its etag.
+/// The etag is the etag of the canonical bytes for a document of the current format. It is the SHA-256 of the
+/// file bytes for a document of an older format and for a document that is not valid. The file is never changed.
+pub(crate) fn classify(raw: &[u8], uid: &Uid) -> (Etag, Result<StoredDocument, Vec<ValidationError>>) {
     if raw.len() > MAX_DOCUMENT_BYTES {
         let e =
             ValidationError::new("", ErrorCode::TooLarge, format!("the file has more than {MAX_DOCUMENT_BYTES} bytes"));
         return (Etag::of(raw), Err(vec![e]));
     }
-    match validate(raw, Some(uid)) {
-        Ok(doc) => (*doc.etag(), Ok(doc)),
+    match read_stored(raw, Some(uid)) {
+        Ok(s) if s.format == FORMAT_VERSION => (*s.doc.etag(), Ok(s)),
+        Ok(s) => (Etag::of(raw), Ok(s)),
         Err(errs) => (Etag::of(raw), Err(errs)),
     }
 }
@@ -165,8 +187,13 @@ impl Inner {
             Err(Errno::NOENT) => Ok(None),
             Err(e) => Err(io_err(e, format!("read {folder}/{name}"))),
             Ok((raw, stat)) => {
-                let (etag, doc) = classify(&raw, uid);
-                Ok(Some(CurFile { folder: folder.clone(), stat, etag, doc }))
+                let (etag, read) = classify(&raw, uid);
+                let (doc, format, old_bytes) = match read {
+                    Ok(s) if s.format == FORMAT_VERSION => (Ok(s.doc), s.format, None),
+                    Ok(s) => (Ok(s.doc), s.format, Some(raw)),
+                    Err(errors) => (Err(errors), 0, None),
+                };
+                Ok(Some(CurFile { folder: folder.clone(), stat, etag, doc, format, old_bytes }))
             }
         }
     }
@@ -267,25 +294,28 @@ impl Inner {
         cur_folder: &FolderId,
         uid: &Uid,
         stat: &FileStat,
-        doc: CanonicalDocument,
+        stored: StoredDocument,
+        etag: Etag,
     ) -> Arc<CatalogEntry> {
+        let StoredDocument { doc, format } = stored;
         let head = match self.head(uid) {
             Ok(h) => h,
             Err(e) => {
                 return Arc::new(CatalogEntry::Invalid {
                     uid: uid.clone(),
                     folder: cur_folder.clone(),
-                    etag: *doc.etag(),
+                    etag,
                     errors: one_error(ErrorCode::NotPermitted, format!("the history cannot be read: {e}")),
                 });
             }
         };
-        let (version, saved_at, saved_by) = Self::current_fields(doc.etag(), stat.mtime, head.meta.as_ref());
+        let (version, saved_at, saved_by) = Self::current_fields(&etag, stat.mtime, head.meta.as_ref());
         let current = Current {
             uid: uid.clone(),
             folder: cur_folder.clone(),
             version,
-            etag: *doc.etag(),
+            etag,
+            format,
             bytes: Arc::new(doc.bytes().to_vec()),
             saved_at,
             saved_by,
@@ -325,7 +355,7 @@ impl Inner {
             return invalid(one_error(ErrorCode::NotUnique, format!("the uid {uid} is in more than one place")));
         }
         match classify(raw, uid) {
-            (_, Ok(doc)) => self.valid_entry(folder, uid, stat, doc),
+            (etag, Ok(stored)) => self.valid_entry(folder, uid, stat, stored, etag),
             (_, Err(errors)) => invalid(errors),
         }
     }
@@ -570,13 +600,13 @@ impl Inner {
             Err(errors) => Err(StoreError::Invalid(errors)),
             Ok(doc) => {
                 let head = self.head(uid)?;
-                let (version, saved_at, saved_by) =
-                    Self::current_fields(doc.etag(), cur.stat.mtime, head.meta.as_ref());
+                let (version, saved_at, saved_by) = Self::current_fields(&cur.etag, cur.stat.mtime, head.meta.as_ref());
                 Ok(Current {
                     uid: uid.clone(),
                     folder,
                     version,
-                    etag: *doc.etag(),
+                    etag: cur.etag,
+                    format: cur.format,
                     bytes: Arc::new(doc.bytes().to_vec()),
                     saved_at,
                     saved_by,

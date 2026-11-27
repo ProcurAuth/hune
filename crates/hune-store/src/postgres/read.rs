@@ -9,7 +9,9 @@ use deadpool_postgres::Object;
 use tokio_postgres::IsolationLevel;
 use tokio_postgres::types::ToSql;
 
-use super::rows::{DashRow, classify, current_fields, folder_state, folder_text, parse_etag, parse_folder, parse_uid};
+use super::rows::{
+    Classified, DashRow, classify, current_fields, folder_state, folder_text, parse_etag, parse_folder, parse_uid,
+};
 use super::{Fail, PgStore, R, cl_opt, cl_q, sql, tx_q};
 use crate::store::{Delta, EntryKey, EntryMark, EntryProbe, FolderMark, FolderState, Marks, Problem, Snapshot};
 use crate::types::{CatalogEntry, Current, Etag, FolderId, MAX_HISTORY_PAGE, StoreError, Uid, Version, VersionMeta};
@@ -145,7 +147,7 @@ impl PgStore {
             .await?;
         match checked {
             Err(errors) => Err(StoreError::Invalid(errors)),
-            Ok(doc) => {
+            Ok(Classified { doc, format, etag }) => {
                 let folder = parse_folder(&row.folder)?;
                 let (version, saved_at, saved_by) =
                     current_fields(&row.etag, row.updated_at, &row.updated_by, row.head.as_ref())?;
@@ -153,7 +155,8 @@ impl PgStore {
                     uid: uid.clone(),
                     folder,
                     version,
-                    etag: *doc.etag(),
+                    etag,
+                    format,
                     bytes: Arc::new(doc.bytes().to_vec()),
                     saved_at,
                     saved_by,

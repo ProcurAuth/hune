@@ -4,7 +4,7 @@
 
 mod pg_support;
 
-use hune_store::conformance::transfer;
+use hune_store::conformance::{formats, transfer};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
@@ -41,4 +41,26 @@ async fn sc_47_volume_postgres_volume() {
 async fn sc_47_postgres_volume_postgres() {
     let (_g, dir) = pg_support::scratch();
     transfer::sc_47(pg_support::backend(), &pg_support::VolumeBackend::new(), &dir).await;
+}
+
+/// SF-06: a store of an older format exports upgraded and imports as the current format, in each pair of backends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn sf_06_postgres_to_postgres() {
+    let (_g, dir) = pg_support::scratch();
+    formats::sf_06(pg_support::backend(), pg_support::backend(), &dir).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn sf_06_postgres_to_volume() {
+    let (_g, dir) = pg_support::scratch();
+    formats::sf_06(pg_support::backend(), &pg_support::VolumeBackend::new(), &dir).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn sf_06_volume_to_postgres() {
+    let (_g, dir) = pg_support::scratch();
+    formats::sf_06(&pg_support::VolumeBackend::new(), pg_support::backend(), &dir).await;
 }
