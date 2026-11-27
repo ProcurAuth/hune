@@ -32,14 +32,14 @@
 
     <rect x="560" y="224" width="500" height="244" rx="14" fill="#171a38" stroke="#38bdf8" stroke-width="2"/>
     <text x="580" y="254" font-size="17" font-weight="700" fill="#e0f2fe">PostgreSQL: a database</text>
-    <text x="580" y="276" font-size="12.5" fill="#bae6fd">storage.backend = "postgres". Two or more instances.</text>
+    <text x="580" y="276" font-size="12.5" fill="#bae6fd">The block storage.postgres. Two or more instances.</text>
     <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="13" fill="#dfe3f2" xml:space="preserve">
       <text xml:space="preserve" x="580" y="308">hune_folders      one row for each folder</text>
       <text xml:space="preserve" x="580" y="328">hune_dashboards   one row for each dashboard</text>
       <text xml:space="preserve" x="580" y="348">hune_versions     one row for each version</text>
       <text xml:space="preserve" x="580" y="368">hune_schema       the version of the schema</text>
     </g>
-    <text x="580" y="400" font-size="12.5" fill="#c7d2fe">An owner role migrates the schema with hune migrate-store.</text>
+    <text x="580" y="400" font-size="12.5" fill="#c7d2fe">Each start makes or upgrades the schema (owner role).</text>
     <text x="580" y="420" font-size="12.5" fill="#c7d2fe">The application role has the rights of the tables.</text>
     <text x="580" y="440" font-size="12.5" fill="#c7d2fe">Each instance polls the catalog.</text>
   </g>

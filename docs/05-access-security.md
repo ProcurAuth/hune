@@ -1233,6 +1233,7 @@ The names of the tests in this section are the layers of section 16:
 | The MongoDB source credentials | `password_env` or `password_file` of each `mongodb` block | They give each read that the user permits. |
 | The dashboards and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
 | The PostgreSQL credentials | `storage.postgres.password_env` or `password_file` | They give write access to each dashboard. |
+| The PostgreSQL owner credentials | `storage.postgres.owner.password_env` or `password_file` | They give the right to change the schema and to read and write every table. |
 | The PDP credential | `access.pdp.token_env` or `token_file` | A program with it can ask the PDP as Hune. |
 | The identity of a person | The identity token, in the mode `authzen` | A forged identity gets the grants of another person. |
 | The availability of the dashboards | The Hune process | People use the dashboards each day. |
@@ -1265,7 +1266,7 @@ The names of the tests in this section are the layers of section 16:
 | Hune to ClickHouse | SQL, credentials, settings. ClickHouse returns the results. | ClickHouse applies the limits of the account. | TLS (12.14), read-only account (12.12), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a PostgreSQL source | SQL, credentials, session parameters. The server returns the results. | The server applies the grants of the role and the limits of the session. | TLS (12.14), a read-only role, session and transaction (8a.3), closed grammar (7.25), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a MongoDB source | A query tree, credentials, read preference. The server returns documents. | The server applies the roles of the user and the limits of the command. | TLS (12.14), a read-only user (8b.13), a closed list of commands (8b.5), a closed grammar (7.28 to 7.33), limits and ceilings (11.24). The page renders each value as text (12.8). |
-| Hune to PostgreSQL | Documents and history. | PostgreSQL keeps the bytes. | TLS (12.14), a role with DML only (12.13), closed parse of each document at load (section 4). |
+| Hune to PostgreSQL | Documents and history. The owner role also sends the DDL of the schema work at start. | PostgreSQL keeps the bytes. | TLS (12.14), a pool role with DML only (12.13), the schema work on one owner session (5.28), closed parse of each document at load (section 4). |
 | Hune to the volume | Documents and history. | Nothing: people and git also write the files. | Closed parse, id rule, size limits, no symbolic link, one writer (section 5). |
 | Hune to the PDP | Questions and the credential. The PDP returns the decisions. | The decisions of the PDP. | TLS (11.12), check of each answer, fail closed (11.28). |
 | Hune to the OTLP collector | Spans with no SQL and no row data. | Nothing. | Best effort, bounded queue (14.9). |
@@ -1308,7 +1309,7 @@ The names of the tests in this section are the layers of section 16:
 | T30 | All | A changed release archive. | `SHA256SUMS`; the same sources give the same bytes (section 17). | Release workflow check. |
 | T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. |
 | T32 | Data | A probe or `/metrics` shows data to the users. | Second listener; labels with no uid, subject or SQL (14.2, 14.8). | Unit: the label set of each metric. |
-| T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | DML grants only; `migrate-store` uses another role (12.13). | Store suite: DDL with the runtime role fails. |
+| T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | The role of the pool has DML grants only and cannot change the schema. The schema work uses the owner role on one session that closes before the pool opens (12.13, 5.28). The pod holds the owner secret for its life, so a person who runs code in the pod can read it and change the schema. The operator accepts this risk. | Store suite: DDL with the application role fails (SP-33). |
 | T34 | Data | Authored SQL writes or changes data on a PostgreSQL source. | Four layers: the role (R1 to R6 of 8a.12), `default_transaction_read_only` on the session, `BEGIN READ ONLY`, and the closed grammar (7.25). | PostgreSQL suite: PS07 and PS08; the unit tests of 7.25. |
 | T35 | Data | A second statement in the text of a query on a PostgreSQL source. | One Parse message of the extended protocol (8a.5); the check of 7.25. | PostgreSQL suite: PS09. |
 | T36 | PostgreSQL host | Authored SQL runs code or reads files of the server (`DO`, `COPY PROGRAM`, `pg_read_file`, `lo_import`). | The first word and the refused functions (7.25); R2 and R7 of 8a.12; the revoke of advice A1. | PostgreSQL suite: PS08. |
@@ -1373,6 +1374,7 @@ The names of the tests in this section are the layers of section 16:
 | T104 | Data, availability | A log line of the logs panel (4.33f, 9.19h) holds markup, a script, a URL, a bidirectional control or a very long text. The text comes from the data source, so any person who writes logs can put such a text on the page of a viewer. A frame of many lines or of very long lines can also block the page. | The page writes each time, level, body, field name and field value with `textContent` only: no markup, no attribute and no link come from the text. Each text has `unicode-bidi: isolate`, so a control character changes the order inside its own element only. The level is a closed value of 7.16e, and its colour comes from a class of a closed list. The page draws 10,000 lines at most, 10,000 characters of a body or a value, and 2,000,000 characters of all the bodies (9.19h, section 4). The level scan is one linear pass. The caps of 8.3 bound the frame before it comes to the page. | Front: FE-81 and the hostile lines of `logs_panel.test.mjs` (no markup, no event attribute, the caps, the time of 10,000 lines). Browser: B221. |
 | T105 | Data, privacy | A dashboard sends data of the page to a host outside Hune through the map: a tile URL in the document, a value in the URL of a tile, a view that follows the data, or a policy that permits more than the tile host. The tile host learns the address of each viewer and the area of the map. | The feature is off by default. The tile source comes only from the closed block `geomap` (13.12c): value form only, no environment variable, the strict grammar of 13.13. The document holds no tile URL (4.33g). The policy gets one source from the parsed parts only, in `img-src`, and `connect-src` does not change (12.8). The URL of a tile holds three whole numbers only. With tiles, the view `fit` does not apply. A tile is an image with `crossOrigin` "anonymous" (no cookie) and `referrerPolicy` "no-referrer". W9 and the privacy note of 12.8b tell the operator. | Unit: each refusal of the grammar (the shared list FE-85), the header from the parts, the header of 12.8 byte for byte with no block, the session member. Front unit FE-85. Browser cases B226 and B227 (no Referer, no cookie, z/x/y only, no request off the page origin with no block). |
 | T106 | Availability, integrity | A hostile or broken tile host sends large images, images of another size, slow answers or redirects, or a map makes many requests to the host, which then refuses the instance. | The page asks only for the tiles of a map in the viewport, 200 ms after the last pan or zoom, with 6 requests in flight on a page, 256 tiles for one view, no prefetch and a cache of 256 tiles. It does not ask again for a failed tile in the same view, also after a refresh or a new result: the view and its failed tiles stay through a new draw of the map. It drops a tile that is not 256 x 256. The cache keeps decoded bitmaps, 64 MiB at most: the image and its downloaded bytes go after the decode. A host with no CORS header gives no tile. The policy permits only the path of the template, so a redirect to another host gives no tile. An image runs no script (9.19i). Residual risk: the page cannot cap the downloaded bytes of a tile, because it loads the tile as an image and `connect-src` stays `'self'`. A hostile tile host can use the bandwidth of each viewer (12.8b). | Front unit FE-85 (the queue, the cache of bitmaps and their close, the caps, the size check, and the real panel frame through the refreshes). Browser case B227 (6 in flight, the delay after a pan, CORS fail closed, a tile of 512 px, one request for each failed tile through refreshes of 10 s, and the memory of 24 tiles of 16 MiB). |
+| T107 | Data, availability | The schema work at start changes or damages a database that is not a Hune database, or a schema that a newer binary owns. | The owner role MUST own the database. A database counts as empty only with no user object. A foreign object, a partial schema and a window that does not hold stop the start. The work never repairs. One advisory lock serialises the instances (5.28). | Store suite: SP-21 to SP-25, SP-31 and SP-34. |
 
 ### 12.5 The open mode warning
 
@@ -1557,7 +1559,7 @@ For a `mongodb` source, the query is a JSON tree and not SQL. The parser reads i
 
 ### 12.10 Secrets
 
-The secrets are the passwords of the ClickHouse, `postgres` and `mongodb` sources, the PostgreSQL password of the store, and the PDP token.
+The secrets are the passwords of the ClickHouse, `postgres` and `mongodb` sources, and the PostgreSQL passwords of the store and of the owner role. The PDP token is a secret too.
 
 - A secret accepts only `_env` and `_file` (13.5). A secret in clear text in the file stops the start.
 - Hune reads each secret one time, at start. A change of a secret needs a restart (14.21).
@@ -1569,7 +1571,7 @@ The secrets are the passwords of the ClickHouse, `postgres` and `mongodb` source
 - The password of a `mongodb` source goes in the SCRAM-SHA-256 exchange of the driver. Hune offers no other mechanism, so a server cannot make it send the password in clear text (8b.4). Hune sets the options of the driver in code, never in a connection string.
 - The PDP token goes in `Authorization: Bearer` on the link to the PDP (11.12).
 - The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`,
-  Hune also requires channel binding (12.13).
+  Hune also requires channel binding (12.13). The password of the owner role goes the same way.
 - A secret file is readable by the user 65532 (the user of the image) and by no other user of the host. Hune does not
   check the mode of the file. Hune writes no secret to a file.
 - The identity token is not a secret of Hune, but Hune never logs it (12.15).
@@ -1630,15 +1632,20 @@ each check of 8.12, with the database `analytics`.
 
 ### 12.13 The PostgreSQL account
 
-- `hune serve` uses a role with `CONNECT` on the database and only `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the
-  tables of Hune. This role cannot change the schema.
-- `hune migrate-store` uses the owner role through its own configuration file `migrate.hcl` (section 5).
-- Neither role is a superuser.
-- `hune serve` MUST stop at start when its role is a superuser. It MUST also stop when its role owns a table of
-  Hune (5.25, step 6 of 5.29). A member of the role that owns a table counts as an owner. Hune then writes
+- The platform makes the database and the two roles. Hune never makes a role or a database (5.25).
+- The pool of every process uses the application role. It has `CONNECT` on the database and only `SELECT`, `INSERT`,
+  `UPDATE` and `DELETE` on the tables of Hune. It reads `hune_schema` only. This role cannot change the schema.
+- The schema work at start uses the owner role (5.28). It connects directly to the primary, with the block
+  `storage.postgres.owner`. The session closes before the pool opens.
+- The pod holds the secret of the owner role for its life: the mounted file stays in the pod. A person who runs code
+  in the pod can read it and change the schema. The operator accepts this risk (T33). The pool role stays DML only,
+  so a flaw in a query of Hune cannot change the schema.
+- Neither role is a superuser. The owner role has no `BYPASSRLS`. The two roles are not the same role, and neither
+  is a member of the other. The start stops in each of these cases (5.25, 5.28, 13.14).
+- The owner role owns the database and each table of Hune. The start stops when another role owns a table.
+- The start also stops when the application role is a superuser (5.25, step 6 of 5.29). Hune then writes
   `server.start_failed` and exits with 1 (14.12).
-- The message names the rule. It is the text of 5.29: `storage.postgres: the role <user> is a superuser or owns the
-  Hune tables; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)`.
+- The message of a refusal names the key, the value and the reason. It never gives the DETAIL of a PostgreSQL error.
 - The server authenticates the roles with `scram-sha-256` in `pg_hba.conf`.
 - With `sslmode = "verify-full"`, Hune sets `channel_binding = require` in `tokio-postgres`. The server must then
   authenticate with SCRAM-SHA-256 with channel binding, and the methods `password` and `md5` fail.
@@ -1653,7 +1660,7 @@ each check of 8.12, with the database `analytics`.
 | ClickHouse | `rustls` in the own `hyper` client | `tls.ca_file` of the block | `tls.server_name` of the block | `http` URL, no `tls` block; warning when the host is not a loopback address |
 | PostgreSQL source | `tokio-postgres-rustls` | `tls.ca_file` of the block | `tls.server_name` of the block | `sslmode = "disable"`; warning when the host is not a loopback address |
 | MongoDB source | the driver `mongodb` with `rustls` (8b.2) | `tls.ca_file` of the block | The host name of each address that the driver connects to | `tls_mode = "disable"`; warning when a host is not a loopback address |
-| PostgreSQL | `tokio-postgres-rustls` | `storage.postgres.tls.ca_file` | `storage.postgres.tls.server_name` | `sslmode = "disable"`; warning when the host is not a loopback address |
+| PostgreSQL store (pool and owner connection) | `tokio-postgres-rustls` | `storage.postgres.tls.ca_file` | `storage.postgres.tls.server_name` | `sslmode = "disable"`; warning when the host is not a loopback address |
 | PDP | the own `PdpTransport` with `rustls` (11.12) | `access.pdp.ca_file` | the host of `access.pdp.url` | `plain_http = true`; warning always |
 | OTLP collector | `rustls` in the own `hyper` client | `telemetry.ca_file` | the host of `telemetry.otlp_endpoint` | `http` endpoint, no `ca_file` |
 

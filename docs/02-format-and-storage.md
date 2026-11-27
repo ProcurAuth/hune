@@ -12,7 +12,7 @@ The concepts of the format are those of the Grafana v2 schema (`dashboard.grafan
 
 The format is not Grafana JSON. A member that Grafana does not have is optional, as `placement` of a variable is (4.7a). A document that does not use such a member has the form that it had before. The import of Grafana never makes such a member, so it stays lossless.
 
-Format 2 added the panel member `transparent` to format 1 (4.13). Format 3 adds six features to format 2 (4.5a, 4.6, 4.15, 4.18, 4.19). The table of 4.42 lists them. `hune-core` holds the types, the parser, the validator and the writer of the canonical form. The server, the importer, the checks of the editor and the tests use this one implementation.
+Format 2 has the panel member `transparent` (4.13). Format 3 has six features that format 2 has not (4.5a, 4.6, 4.15, 4.18, 4.19). The table of 4.42 lists them. The binary reads the formats 1, 2 and 3 and writes format 3 (4.42). `hune-core` holds the types, the parser, the validator and the writer of the canonical form. The server, the importer, the checks of the editor and the tests use this one implementation.
 
 ### 4.2 Types and general rules
 
@@ -406,7 +406,7 @@ The fixture `tests/fixtures/dashboards/variable_kinds.json` holds two `interval`
 
 ### 4.10c Variable kind `adhoc`
 
-An `adhoc` variable lets a viewer add filters to the panels of one ClickHouse source. A filter is a key, an operator and a value. The SQL of a panel takes the filters only through the macro `$__adhocFilters` (7.10a). The kind joins format 3 as a new value of `kind` (4.42, rule 3).
+An `adhoc` variable lets a viewer add filters to the panels of one ClickHouse source. A filter is a key, an operator and a value. The SQL of a panel takes the filters only through the macro `$__adhocFilters` (7.10a). The kind joins format 3 as a new value of `kind` (4.42, rule 8).
 
 | Member | Type | Rule |
 |---|---|---|
@@ -532,7 +532,7 @@ The object `repeat` of a section has one member:
 8. Reuse. The source of a `reuse` (4.15) MUST NOT be a panel that has `repeat`. It MUST NOT be a panel of a section that has `repeat` either (`bad_reference` at `data/reuse/panel`). Such a source would have more than one frame.
 9. Rename and delete. The editor changes `repeat.variable` when a person renames the variable. It removes the member `repeat` of each panel and section that names a variable that the person deletes (10.3b). A stored document that names a variable that does not exist is invalid (rule 1).
 10. The server. The server never reads `repeat`. A copy sends the ordinary request of 6.20 with one value for the variable. The property P (7.11), the rules PG (7.24) and PM (7.35), and the admission of 8.8 apply to each copy as to each other panel. Section 7 and section 8 do not change.
-11. The format. `repeat` is an optional member. It joins format 3 with no new version and no migration. 4.42 gives the effects on an older binary.
+11. The format. `repeat` is an optional member. It joins format 3 with no new version and no reader step. 4.42 gives the effects on an older binary.
 
 Examples of the member:
 
@@ -667,7 +667,7 @@ An item has no other member. The members `min_interval`, `max_data_points`, `tim
     - These are the property P (7.11), the rules PG (7.24) and PM (7.35), and the statement check of its source kind.
     - They also include the admission of 8.8 and the question of the PDP.
 11. The save. The checks of 7.18 apply to each query, and the sources of all queries need `source.query` at save (11.21). A hidden query counts, because a save of SQL is the power to run it.
-12. The format. `extra_queries`, `ref` and `hide` are optional members. They join format 3 with no new version and no migration. 4.42 gives the effects on an older binary.
+12. The format. `extra_queries`, `ref` and `hide` are optional members. They join format 3 with no new version and no reader step. 4.42 gives the effects on an older binary.
 
 Examples:
 
@@ -948,7 +948,7 @@ The stop `panel` is the colour of the panel background: `#181B1F` in the dark th
 
 Another unit is invalid (`bad_format`). M0 measures the units of the real panels. Before release 0.1.0, M0 can add Grafana unit ids to this table (section 19). The 21 units after `suffix:` and `prefix:` are in format 3. Each one has the id of the Grafana unit of the same kind, so the importer maps it as it is (15.6).
 
-The last 30 units, from `string` to `sishort`, are the last group of the list. The first three show a text or a state. The others show the sizes, the rates, the counts and the durations of the system tables of ClickHouse. They are new values of `unit`, so they join with no change of `format_version` (4.42, rule 3). Each one has the id of the Grafana unit, so the importer maps it as it is (15.6). The other Grafana ids and the forms `si:`, `count:`, `currency:`, `time:` and `bool:` stay invalid.
+The last 30 units, from `string` to `sishort`, are the last group of the list. The first three show a text or a state. The others show the sizes, the rates, the counts and the durations of the system tables of ClickHouse. They are new values of `unit`, so they join with no change of `format_version` (4.42, rule 8). Each one has the id of the Grafana unit, so the importer maps it as it is (15.6). The other Grafana ids and the forms `si:`, `count:`, `currency:`, `time:` and `bool:` stay invalid.
 
 ### 4.21 Thresholds
 
@@ -1340,7 +1340,7 @@ The object `options` has these members:
 5. The Markdown is not checked. The validation reads lines only. It does not parse Markdown. The page reads Markdown, so a text that breaks a limit of the page is a valid document, and the page shows a message (9.19b). The server never renders the text and never reads it for another purpose.
 6. A reuse. A `reuse` MUST NOT name a text panel (4.15, rule 2). A text panel MUST NOT repeat (4.13a, rule 4). The messages of the errors say that "a text panel has no query".
 7. The placeholders of variables. The content can hold placeholders (9.19b). The validation checks none of them, and the save gives no warning for them.
-8. The format. The type `text` is a new value of the enum `type`. It joins format 3 with no new version and no migration (4.42).
+8. The format. The type `text` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42).
 
 Example of a valid panel:
 
@@ -1519,7 +1519,7 @@ The object `options` has these members:
 
 1. The canonical order. The members of `options` come in the order of the table (4.38). The member `reduce` is necessary. The other nine members are optional. A member of another type gives `unknown_member`.
 2. The default values. An absent optional member means its default value. The writer leaves out an optional member that has its default value (4.38, rule 6). A neutral value of 0 is a value, so the writer keeps it.
-3. The format. The type `gauge` is a new value of the enum `type`. It joins format 3 with no new version and no migration (4.42, rule 3). A binary that does not know the type refuses the document with `bad_format` at `type`.
+3. The format. The type `gauge` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42, rule 8). A binary that does not know the type refuses the document with `bad_format` at `type`.
 4. The field settings. The members `unit`, `decimals`, `min`, `max`, `color`, `thresholds`, `mappings`, `links`, `display_name` and `no_value` of 4.18 apply to a field. The colour mode `thresholds` is the default (9.14).
 5. The style members of a series (`draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max` and `axis_grid`) are not for this type. In a property set they give `not_permitted` (4.18, rule 5).
 6. The members `neutral`, `min_width` and `min_height` hold one value for the whole panel. In Grafana, `neutral` is a setting of a field. The importer reads it in the defaults only (15.6).
@@ -1592,7 +1592,7 @@ The object `layer` has these members:
 4. The field settings. The members `unit`, `decimals`, `mappings` and `display_name` of 4.18 apply to the values of the card. The members `color`, `thresholds`, `min` and `max` of the field `color_field` give the colour of a marker (9.16). The members `min` and `max` of the field `size_field` give the range of the radius. The member `hide_from.tooltip` removes a field from the card. The other members are valid and have no effect.
 5. The style members of a series (`draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min` and `soft_max`) are not for this type. In a property set they give `not_permitted` (4.18, rule 5).
 6. The limits. The format has no limit of its own besides the ranges above. The page has the caps of 4.35 for the map (9.19i). A document that breaks a cap is valid, and the page shows a message.
-7. The format. The type `geomap` is a new value of the enum `type`. It joins format 3 with no new version and no migration (4.42).
+7. The format. The type `geomap` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42).
 
 The values of a new panel are in 9.19i, section 8. The test file `crates/hune-core/tests/document_geomap.rs` holds the boundary cases of the options and one error for each rule.
 
@@ -1886,7 +1886,7 @@ The reader accepts any valid JSON layout. A file in a volume can hold valid byte
 
 1. The etag of a document is the SHA-256 of its canonical bytes, in lower-case hex: 64 characters.
 2. Both backends give the same etag for the same document.
-3. A document that is not valid has no canonical form. For such a stored document, the store uses the SHA-256 of its raw bytes as its etag (5.17). The document is not served. A write can replace it with `If-Match` of this value.
+3. A document that is not valid has no canonical form. For such a stored document, the store uses the SHA-256 of its raw bytes as its etag (5.17). The document is not served. A write can replace it with `If-Match` of this value. A valid stored document of an older format has the same etag rule: the SHA-256 of its stored bytes (4.42, item 6).
 4. A history version keeps the etag of its document (5.11, 5.24).
 5. Section 6 gives the HTTP form of the etag in `ETag` and `If-Match`.
 
@@ -2273,27 +2273,26 @@ A folder has one folder file. In a volume, it is `<root>/<folder id>/_folder.jso
 2. The folder id is the directory name in a volume and the column `id` in PostgreSQL. The file does not repeat it.
 3. A folder directory without a valid folder file is an invalid folder (5.10).
 4. `hune export` writes the canonical folder file from the row of PostgreSQL (5.38). Thus a volume with canonical files gives the same bytes after a round trip through PostgreSQL.
-5. The folder file has its own `format_version`. It stays 1 when the document format changes (4.42, item 11).
+5. The folder file has its own `format_version`. It stays 1 when the document format changes (4.42, item 13).
 
 ### 4.42 Change of `format_version`
 
-1. The binary reads only its own format version. In this version, it is 3.
-2. A stored document of another version has one error `format_version`, with the message `not loadable: format N`. The list shows it, and the server does not serve it. The other documents stay served.
-3. A change of the document schema raises `format_version` by 1. A new necessary member, or a new rule that makes a valid document invalid, is a change. An optional member, and a new value of an enum, join without a change of the version. A binary that does not know such a member refuses the document with `unknown_member`. A binary that does not know such a value refuses it with `bad_format`. Both refusals are safe.
-4. A change comes with a pure migration function from N to N+1 in `hune-core`. It also comes with golden fixtures (input N, output N+1) and with the new tables in this section.
-5. To upgrade, stop all `serve` processes. Fix or remove each document of format 1 or 2 that is not valid (item 8). Then run `hune migrate-documents -c <file>`.
-6. Without `--write`, the command is a dry run. It prints each uid, its format version and the result of the migration, and writes nothing. It also prints one warning for each document that it does not migrate (item 8).
-7. Then run `hune migrate-documents -c <file> --write`. Then start the new binary.
-8. With `--write`, the command first migrates and validates in memory each document of an older format that it can migrate (1 or 2). When one such document fails, it prints the errors, writes nothing and exits with code 1. Only a document of such an older format can stop the command, also one that was not valid before the upgrade. A document that is not valid for another reason does not stop it. An example is a document with a syntax fault, or with a format version that the command cannot migrate. The command prints a warning for such a document and leaves it as it is.
-9. Then it saves each migrated document with `Store::save` and the kind `migrate`. The call has `If-Match` equal to the current etag, `saved_by` equal to `-` and the message `format N to M`. Thus each document gets one history version. A document that needs two steps gets one version with the message `format 1 to 3`.
-10. Older history versions keep their bytes and their format. A read of such a version gives `422 stored_document_invalid` (6.17), and `download=true` gives its bytes. The history view shows it as text (section 10). `Store::restore` refuses it with `NotRestorable` (5.6).
-11. The folder file and the history metadata file (5.11) have their own `format_version`. It changes only when their schema changes. Then the same rule applies, and `migrate-documents` rewrites them. The changes of the document format to 2 and to 3 do not change them: they stay at 1.
-12. A binary never rewrites a document by itself, and a read never writes.
-13. On a volume, `migrate-documents --write` takes the lock of the volume (5.16).
+1. The binary reads every released format version. In this version, they are 1, 2 and 3. The binary writes only format 3 (`FORMAT_VERSION`). <!-- PGSM: check against lot D (the formats that the reader chain knows, and the name of the constant) -->
+2. A stored document of a format above 3 has one error `format_version`, with the message `not loadable: format N`. The list shows it, and the server does not serve it. The other documents stay served.
+3. `hune-core` holds the reader chain. It has one pure function for each step from format N to format N+1. A step reads the JSON tree of format N and gives the tree of format N+1. It does no I/O, and it reads no clock and no random value.
+4. To read a stored document of format N, the reader applies the steps from N to the current format in order. Then it validates the result in the current format (4.36, steps 4 to 8). A document that is not valid gives the errors at the same pointers, and the server does not serve it.
+5. The reader chain applies to each read of stored bytes. These are a file of a volume, a row of PostgreSQL, a version of the history, and the source of `hune import` and `hune copy-store`. The list, the export and the restore show the upgraded form. The export writes the upgraded canonical bytes with their own etags.
+6. The stored bytes do not change on a read. The etag of a stored document of an older format is the SHA-256 of its stored bytes (4.39, item 3). The column `format_version` of PostgreSQL keeps the stored format. <!-- PGSM: check against lot D (etag and bytes of Current for an older format) -->
+7. A save always writes the current format, with its canonical bytes and its etag. A read-only volume (5.19) never rewrites a file. For such a volume, the upgrade in memory is the only form.
+8. A change of the document schema raises the current format version by 1. A new necessary member, or a new rule that makes a valid document invalid, is a change. An optional member, and a new value of an enum, join without a change of the version.
+9. A binary that does not know an optional member refuses the document with `unknown_member`. A binary that does not know a new value refuses it with `bad_format`. Both refusals are safe. During a progressive update (5.28), a pod of the previous release lists such a document as not valid until that pod leaves.
+10. A change of the version follows expand and contract over two releases. In release k, the binary reads the old format and the new format, and the chain has the new step. It still writes the old format. In release k+1, the binary writes the new format.
+11. Two releases are necessary because the update is progressive. During a progressive update, a pod of the previous release still runs. That pod reads only the formats of its own release. Release k writes the old format, so a pod of release k-1 reads each saved document. Release k+1 writes the new format, and a pod of release k reads it.
+12. A change comes with the step function and with the new table in this section. It also comes with the golden fixtures of each released format: the input and the output of the current format. The test of the chain uses a fake step, so it does not depend on a real format.
+13. The folder file and the history metadata file (5.11) have their own `format_version`. It changes only when their schema changes. Then the same rule applies. The changes of the document format to 2 and to 3 do not change them: they stay at 1.
+14. The versions of the history keep their bytes and their format. The chain upgrades a version in memory when a reader asks for it. `download=true` gives its stored bytes (6.17). `Store::restore` upgrades the version and saves the current format (5.4, item 4). <!-- PGSM: check against lot D (restore and history of an older format) -->
 
-The command exits with code 0 when the run ends without an error. This includes a run in which no document needs a migration. It exits with code 1 after any error.
-
-Format 3 is the second change, and the table below gives its parts. The binary of format 3 keeps the migration from format 1 to format 2 and adds the migration from format 2 to format 3. `migrate-documents` applies them in sequence. A document of format 1 thus becomes a document of format 3 in one run.
+Format 2 and format 3 each have one step in the chain. The table below gives the parts of each format. The reader applies both steps to a document of format 1.
 
 | Part | Format 2 | Format 3 |
 |---|---|---|
@@ -2303,113 +2302,112 @@ Format 3 is the second change, and the table below gives its parts. The binary o
 | Members of a property set (4.18): `axis_placement`, `axis_label`, `soft_min`, `soft_max`, `draw`, `line_width`, `fill_opacity`, `line_dash`, `show_points`, `point_size` and `transform` | Not permitted: `unknown_member`. | Permitted and optional. |
 | Value of `time.timezone` (4.6) | `browser` or `utc`. A zone name gives `bad_format`. | Also an IANA zone name. |
 | Value of `color.mode` (4.19) | `fixed`, `thresholds` or `palette`. Another value gives `bad_format`. | Also the 10 continuous modes. |
-| Migration | `migrate_1_to_2` (the first change) | `migrate_2_to_3` in `hune-core` (below). |
-| Message of the saved version | `format 1 to 2` | `format 2 to 3`, kind `migrate`, `saved_by` equal to `-` |
+| Step of the chain | Step 1 to 2 (below) | Step 2 to 3 (below) |
 | Folder file and history metadata file | `format_version` 1 | No change: `format_version` 1 |
-| Golden fixtures | `tests/fixtures/dashboards/format2/` holds the inputs. | `tests/fixtures/dashboards/` holds the outputs. The vectors of the migration join them. |
+| Golden fixtures | `tests/fixtures/dashboards/format2/` holds the inputs. | `tests/fixtures/dashboards/` holds the outputs. The vectors of the step join them. |
 
-The function `migrate_2_to_3` is pure: it does no I/O, and it reads no clock and no random value. Its steps are:
+The step 1 to 2 adds the member `transparent` with the value `false` to each panel. A panel that already has this member gives `unknown_member` at `/sections/<i>/panels/<j>/transparent`, because format 1 has no such member.
 
-1. Check the bytes and parse the JSON (4.36, steps 1 to 3). Read `format_version`. The value MUST be the integer 2. Another value gives one error `format_version` and stops the migration.
+The step 2 to 3 is pure. Its actions are:
+
+1. Read `format_version`. The chain calls the step for format 2 only. Another value gives one error `format_version` and stops the step.
 2. Set `format_version` to 3.
-3. Add the member `links` with the value `[]` to the top-level object. The canonical form puts it after `cursor_sync` (4.38). A document that already has `links` gives `unknown_member` at `/links`, because format 2 has no such member. The migration then writes nothing.
-4. Change nothing else. The migration adds no optional member and no panel member. The enum values and the units do not change. A document of format 2 has none of the new members, and the migration does not check for them.
-5. Run the validation of format 3 (4.36, steps 4 to 8) on the result. The result holds the canonical bytes and the etag (4.39).
+3. Add the member `links` with the value `[]` to the top-level object. The canonical form puts it after `cursor_sync` (4.38). A document that already has `links` gives `unknown_member` at `/links`, because format 2 has no such member.
+4. Change nothing else. The step adds no optional member and no panel member. The enum values and the units do not change. A document of format 2 has none of the new members, and the step does not check for them.
+5. Run the validation of format 3 (4.36, steps 4 to 8) on the result. The result holds the typed document. The canonical bytes and the etag of the result are the bytes and the etag of a save (4.39).
 
-The steps of a migration put their errors into one list with the cap of 4.36, step 7. The list has `MAX_ERRORS` items at most. When the list stops, its last item is `too_many_errors`. An example is a document of format 1 with many panels that have `transparent`. It gives a short list, and `migrate-documents` prints a short list.
+The steps put their errors into one list with the cap of 4.36, step 7. The list has `MAX_ERRORS` items at most. When the list stops, its last item is `too_many_errors`. An example is a document of format 1 with many panels that have `transparent`. It gives a short list.
 
-Each default of the migration is in step 3: `links` is `[]`. The rules of format 3 only add members and values to the rules of format 2. Thus a document that is valid in format 2 is valid after the migration. A document that is not valid in format 2 gives the errors of format 3 at the same pointers.
+Each default of the chain is in the steps: `transparent` is `false`, and `links` is `[]`. The rules of format 3 only add members and values to the rules of format 2. Thus a document that is valid in format 2 is valid after the upgrade. A document that is not valid in format 2 gives the errors of format 3 at the same pointers.
 
-The properties of the migration:
+The properties of the chain:
 
-- The migration is a function of the bytes. The same bytes give the same canonical bytes, also when the layout of the input is not canonical.
-- The result passes `validate` and is equal to its own canonical form. Thus `validate` of the result gives the same bytes and the same etag.
-- A second call on the result gives the error `format_version` ("not loadable: format 3"), so the migration never changes a document of format 3. `migrate-documents` does not call the function for such a document. It prints "format 3, no migration needed".
-- A document that the migration changes gets exactly one more line (`"links": [],`) and the new version number. The worked example of 4.40 shows this change: its bytes grow by 15.
+- The upgrade is a function of the bytes. The same bytes give the same typed document, also when the layout of the input is not canonical.
+- The result passes `validate` and is equal to its own canonical form. Thus `validate` of the canonical bytes of the result gives the same bytes and the same etag.
+- A document of format 3 goes through the chain with no step. The chain never changes a document of the current format.
+- The upgrade of a document of format 2 gives exactly one more line (`"links": [],`) and the new version number. The worked example of 4.40 shows this change: its bytes grow by 15.
 
-A binary of format 2 refuses a document of format 3 at step 4 of 4.36, with the error `format_version` ("not loadable: format 3"). It never reaches the member checks, so it never serves such a document. A person can edit a document of format 2 by hand and add a member of format 3. A binary of format 2 refuses it with `unknown_member`. A binary of format 3 refuses it with `format_version`. Both refusals are safe.
+A binary that does not know the format of a document refuses it at step 4 of 4.36. The error is `format_version` ("not loadable: format N"). The binary never reaches the member checks, so it never serves such a document.
 
-The optional member `placement` of a variable (4.7a) joins format 3 with no change of the version. No object gets a necessary member, and no document that was valid becomes invalid. Thus the rule 3 of this section does not ask for a new version.
+The optional member `placement` of a variable (4.7a) joins format 3 with no change of the version. No object gets a necessary member, and no document that was valid becomes invalid. Thus the rule 8 of this section does not ask for a new version.
 
-- A document with no `placement` keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no `placement` keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the member refuses a document that has it, with `unknown_member` at `/variables/<i>/placement`.
 - The refusal is safe. That binary lists the stored document as not valid and never serves it (5.17).
 - The import of Grafana never makes a `placement`. It stays lossless for all that it maps today (section 15).
 
-The optional member `repeat` of a panel and of a section (4.13a) joins format 3 with no new version. No object gets a necessary member, and no valid document becomes invalid. Rule 3 of this section does not ask for a new version.
+The optional member `repeat` of a panel and of a section (4.13a) joins format 3 with no new version. No object gets a necessary member, and no valid document becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no `repeat` keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no `repeat` keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the member refuses a document that has it, with `unknown_member` at `/sections/<i>/repeat` or at `/sections/<i>/panels/<j>/repeat`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - A new panel type is not necessary. The copies are not stored, so no new kind of object exists.
 - The import of Grafana makes a `repeat` for the cases of 15.6. A document that the import makes with no repeat has the same bytes as before.
 - The server of this version reads and writes the member. It runs no code for it at query time (4.13a, rule 10).
 
-The optional member `annotations` of the top-level object (4.5, 4.5b) joins format 3 with no new version. No object gets a necessary member, and no document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+The optional member `annotations` of the top-level object (4.5, 4.5b) joins format 3 with no new version. No object gets a necessary member, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no annotation keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no annotation keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the member refuses a document that has it. It gives `unknown_member` at `/annotations`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The members of an annotation are necessary in the new object only. No older object gets a necessary member.
 - The import of Grafana makes annotations for the cases of 15.6. A document that the import makes with no annotation has the same bytes as before.
 - The server of this version reads and writes the member. It runs the saved query of an annotation only through the route of 6.21a.
 
-Three optional members join format 3 with no new version. They are `extra_queries` of `data`, and `ref` and `hide` of a query (4.15a). The value `query` of the member `by` of a matcher (4.17) joins it too. No object gets a necessary member, and no document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+Three optional members join format 3 with no new version. They are `extra_queries` of `data`, and `ref` and `hide` of a query (4.15a). The value `query` of the member `by` of a matcher (4.17) joins it too. No object gets a necessary member, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no extra query keeps its bytes. Its `data.query` has no `ref` and no `hide`. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no extra query keeps its bytes. Its `data.query` has no `ref` and no `hide`. The reader chain changes nothing for it.
 - A binary that does not know the members refuses a document that has them. It gives `unknown_member` at `.../data/extra_queries`, at `.../data/query/ref` or at `.../data/query/hide`. It gives `bad_format` at `.../match/by` for the matcher `query`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The members of an item of `extra_queries` are necessary in the new object only. No older object gets a necessary member.
 - The import of Grafana makes these members for the cases of 15.6. A document that the import makes with one query per panel has the same bytes as before.
 - The server of this version reads and writes the members. It runs one query for each request of 6.20.
 
-The value `text` of the member `type` of a panel (4.13, 4.33a) joins format 3 with no new version. A new value of an enum is not a change of the format, and no document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+The value `text` of the member `type` of a panel (4.13, 4.33a) joins format 3 with no new version. A new value of an enum is not a change of the format, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no text panel keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no text panel keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the value refuses a document that has a text panel. It gives `bad_format` at `/sections/<i>/panels/<j>/type`. It can also give `missing_member` for `data`, `transforms` and `fields` of that panel, because its table needs them. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The members `options.mode` and `options.content` are necessary in the new type only. No older object gets a necessary member.
 - The import of Grafana makes a text panel for the cases of 15.6. A document that the import makes with no text panel has the same bytes as before.
 - The server of this version reads and writes the type. It runs no query for a text panel (6.20).
 
-The values `state_timeline` and `status_history` of the member `type` (4.13, 4.33b) join format 3 with no new version. A new value of an enum is not a change of the format. No document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+The values `state_timeline` and `status_history` of the member `type` (4.13, 4.33b) join format 3 with no new version. A new value of an enum is not a change of the format. No document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no such panel keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no such panel keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the values refuses a document that has such a panel. It gives `bad_format` at `/sections/<i>/panels/<j>/type`. The panel has `data`, `transforms` and `fields`, so no other error comes from the shared members. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The members of `options` are necessary in the new types only. No older object gets a necessary member.
 - The import of Grafana makes these panels for the cases of 15.6. A document that the import makes with no such panel has the same bytes as before.
 - The server of this version reads and writes the types. It runs the ordinary panel query for them (6.20).
 
-The values `heatmap` and `histogram` of the member `type` (4.13, 4.33c, 4.33d) join format 3 with no new version. A new value of an enum is not a change of the format. No document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+The values `heatmap` and `histogram` of the member `type` (4.13, 4.33c, 4.33d) join format 3 with no new version. A new value of an enum is not a change of the format. No document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no such panel keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no such panel keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the values refuses a document that has such a panel. It gives `bad_format` at `/sections/<i>/panels/<j>/type`. The panel has `data`, `transforms` and `fields`, so no other error comes from the shared members. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The members of `options` are necessary in the new types only. No older object gets a necessary member.
 - The import of Grafana makes these panels for the cases of 15.6. A document that the import makes with no such panel has the same bytes as before.
 - The server of this version reads and writes the types. It runs the ordinary panel query for them (6.20).
 
-Two values of the member `kind` of a variable join format 3 with no new version. They are `interval` and `constant`. No object gets a new necessary member, and no document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+Two values of the member `kind` of a variable join format 3 with no new version. They are `interval` and `constant`. No object gets a new necessary member, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no such variable keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no such variable keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know a kind refuses a document that has it. It gives `bad_format` at `/variables/<i>/kind`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The members of the new kinds are necessary in the new objects only. No older object gets a necessary member.
 - The import of Grafana makes these kinds for the cases of 15.6. A document that the import makes with no such variable has the same bytes as before.
 - The server reads and writes the members. It computes the text of "Auto" at query time (7.4a).
 
-Eleven values of the member `kind` of a transform join format 3 with no new version. They are `organize`, `calculate_field`, `sort_by`, `limit`, `merge`, `reduce`, `partition_by_values`, `join_by_field`, `filter_fields_by_name`, `rename_by_regex` and `convert_field_type`. No object gets a new necessary member, and no document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+Eleven values of the member `kind` of a transform join format 3 with no new version. They are `organize`, `calculate_field`, `sort_by`, `limit`, `merge`, `reduce`, `partition_by_values`, `join_by_field`, `filter_fields_by_name`, `rename_by_regex` and `convert_field_type`. No object gets a new necessary member, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no new kind keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no new kind keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know a kind refuses a document that has it. It gives `bad_format` at `/sections/<i>/panels/<j>/transforms/<k>/kind`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The members of the new kinds are necessary in the new objects only. No older object gets a necessary member.
 - The import of Grafana makes these kinds for the cases of 15.6. A document that the import makes with no new kind has the same bytes as before.
 - The server reads and writes the members. It runs no code for them at query time (9.21a).
 
-Two values `logs` join format 3 with no new version. They are a value of the member `type` (4.13, 4.33f) and a value of the member `format` of a query (4.15). A new value of an enum is not a change of the format. Each member of the options of the new type is optional. No document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+Two values `logs` join format 3 with no new version. They are a value of the member `type` (4.13, 4.33f) and a value of the member `format` of a query (4.15). A new value of an enum is not a change of the format. Each member of the options of the new type is optional. No document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no logs panel keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no logs panel keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the values refuses a document that has them. It gives `bad_format` at `/sections/<i>/panels/<j>/type` or at the pointer of `format`. The panel has `data`, `transforms` and `fields`, so no other error comes from the shared members. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The import of Grafana makes these values for the cases of 15.6. A document that the import makes with no logs panel has the same bytes as before.
 - The server of this version reads and writes the values. It runs a query of the format `logs` as a query of the format `table` (7.16e).
 
-The value `geomap` of the member `type` (4.13, 4.33g) joins format 3 with no new version. A new value of an enum is not a change of the format. No document that was valid becomes invalid. A document with no map keeps its bytes, and `migrate-documents` does nothing for it. The import of Grafana makes the value for a `geomap` of 15.6. Rule 3 of this section does not ask for a new version.
-
-The versions of the history that are in format 2 keep their bytes. After the migration, they follow item 10: a read gives `422 stored_document_invalid`, `download=true` gives the bytes, and a restore gives `NotRestorable`.
+The value `geomap` of the member `type` (4.13, 4.33g) joins format 3 with no new version. A new value of an enum is not a change of the format. No document that was valid becomes invalid. A document with no map keeps its bytes, and the reader chain changes nothing for it. The import of Grafana makes the value for a `geomap` of 15.6. Rule 8 of this section does not ask for a new version.
 
 The data source variable and the built-in Grafana annotations are not in format 3. The ad hoc variable is the new value `adhoc` of `kind` (4.10c). Three parts join format 3 with no new version. The first is the repeat, with optional members (4.13a). The second is the panel type `text`, a new value of `type` (4.33a). The third is the variable kinds `interval` and `constant`, new values of `kind` (4.10a, 4.10b).
 
@@ -2417,9 +2415,9 @@ A necessary member of a later feature needs format 4. An optional member joins f
 
 The several queries of a panel are optional members of format 3 (4.15a).
 
-The optional member `allow_custom_value` of a `query` and of a `custom` variable (4.8, 4.9) joins format 3 with no new version. This follows rule 3 of 4.42. No object gets a necessary member. No document that was valid becomes invalid. Rule 3 of this section does not ask for a new version.
+The optional member `allow_custom_value` of a `query` and of a `custom` variable (4.8, 4.9) joins format 3 with no new version. This follows rule 8 of 4.42. No object gets a necessary member. No document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 
-- A document with no such member keeps its bytes. No migration is necessary, and `migrate-documents` does nothing for it.
+- A document with no such member keeps its bytes. The reader chain changes nothing for it.
 - A binary that does not know the member refuses a document that has it. It gives `unknown_member` at `/variables/<i>/allow_custom_value`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The import of Grafana makes the member for the cases of 15.6. A document that the import makes for a closed variable has the same bytes as before.
 - The server of this version reads and writes the member. For a `custom` variable it changes the check of 7.7. For a `query` variable it changes nothing on the server.
@@ -2446,7 +2444,7 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 | `FolderTitle` | A text of 1 to 256 characters |
 | `Etag` | 32 bytes. Text form: 64 lower-case hex characters. |
 | `SaveId` | A UUID (16 bytes). Text form: `8-4-4-4-12` lower-case hex. |
-| `CanonicalDocument` | The canonical bytes, the etag, the uid, the title, the format version and the typed document. Only the validation of 4.36 makes it. |
+| `CanonicalDocument` | The canonical bytes, the etag, the uid, the title, the format version and the typed document. Only the validation of 4.36, after the reader chain of 4.42, makes it. |
 | `Subject` | A text of 1 to 256 characters: the ProcurAuth subject, or one of the reserved texts `-` (mode `open` and the command line), `external` (5.5, rule 7) and `import-grafana` (section 15). Section 11 refuses a token whose subject is one of the three reserved texts. |
 | `Message` | A text of 0 to 500 characters |
 | `UtcMillis` | A UTC time with millisecond precision. Text form: `YYYY-MM-DDTHH:MM:SS.mmmZ`. |
@@ -2467,9 +2465,9 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 | `delete` | `Store::delete`. A tombstone: it has no document and no etag. |
 | `import` | `hune import-grafana --write` (section 15) |
 | `external` | The store, when the current document differs from the head version (5.5, rule 7). It holds the canonical bytes of a valid current document. For a current document that is not valid, it holds no bytes, and its etag is the SHA-256 of the raw bytes. |
-| `migrate` | `hune migrate-documents --write` (4.42) |
+| `migrate` | No command writes it. A store can hold a version of this kind, and the history shows it. |
 
-`Store::create` accepts the kinds `create` and `import`. `Store::save` accepts the kinds `save`, `import` and `migrate`. `hune import` and `hune copy-store` copy each version with its own kind.
+`Store::create` accepts the kinds `create` and `import`. `Store::save` accepts the kinds `save` and `import`. `hune import` and `hune copy-store` copy each version with its own kind, `migrate` included. <!-- PGSM: check against lot D (the kinds that Store::save accepts) -->
 
 The time `saved_at` comes from the clock of the instance that writes, cut to the millisecond. The version number, not the time, gives the order of the versions.
 
@@ -2533,7 +2531,7 @@ pub trait Store: Send + Sync {
 1. `create` gives `Exists` when the uid has a current dashboard or a version. Thus only `restore` (5.40) restores a deleted uid.
 2. `history` gives `NotFound` when the uid has no current dashboard and no version. A uid with a current dashboard and no version gives an empty list. `history` lists the versions of a deleted dashboard.
 3. `restore` of a dashboard that exists needs `if_match` equal to its etag, else `Conflict`. `restore` of a deleted dashboard needs `if_match` absent, else `NotFound`. A deleted dashboard returns in the folder of the restored version.
-4. `restore` gives `VersionNotFound` when the version does not exist or was removed by the retention. It gives `NotRestorable` when the version is a tombstone or an `external` version without bytes. It also gives `NotRestorable` when the bytes are not valid in the current format (4.42).
+4. `restore` gives `VersionNotFound` when the version does not exist or was removed by the retention. It gives `NotRestorable` when the version is a tombstone or an `external` version without bytes. It also gives `NotRestorable` when the bytes are not valid after their upgrade (4.42). A version of an older format gives a restore that saves the upgraded document in the current format. The new version has the etag of the upgraded bytes.
 5. `rename_folder` with the same title succeeds and changes nothing.
 6. `Exporter::uids` lists each uid that has a current document or a version, in byte order.
 7. `move_to` gives `Invalid` when the current document is not valid, because a version of kind `move` holds the document. It gives `Exists` when the target folder holds a file with the same uid (5.15).
@@ -2578,8 +2576,8 @@ These rules apply to both backends. The conformance suite checks each rule.
 | `Conflict` | `if_match` differs from the current etag, or the folder differs from `expected_folder`. It carries the `Current` of the dashboard (etag, version, folder, `saved_at`, `saved_by`). | 409 `conflict` | no |
 | `FolderNotEmpty` | The folder holds a dashboard or another entry | 409 `folder_not_empty` | no |
 | `ReadOnly` | The store is read-only: it is not the primary store (5.42), or a command opened a volume read-only | 403 `read_only_store` | no |
-| `Invalid` | A stored document is not valid in the current format, for a `get` or a `move_to`. It carries the errors of 4.37. | 422 `stored_document_invalid` | no |
-| `NotRestorable` | The version is a tombstone or an `external` version without bytes, or its bytes are not valid in the current format | 422 `not_restorable` | no |
+| `Invalid` | A stored document is not valid after its upgrade (4.42), for a `get` or a `move_to`. It carries the errors of 4.37. | 422 `stored_document_invalid` | no |
+| `NotRestorable` | The version is a tombstone or an `external` version without bytes, or its bytes are not valid after their upgrade (4.42) | 422 `not_restorable` | no |
 | `SaveIdReused` | The `save_id` belongs to a version of another request (5.5, rule 4) | 422 `idempotency_key_reused` | no |
 | `Full` | No space (`ENOSPC`, `EDQUOT`), or a limit of 5.7 | 507 `storage_full` | no |
 | `Unavailable` | The backend does not answer, or an I/O error | 503 `storage_unavailable` | yes |
@@ -2662,7 +2660,7 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 
 | Member | Type | Rule |
 |---|---|---|
-| `format_version` | integer | `1`. It does not change with the format of the document (4.42, item 11). |
+| `format_version` | integer | `1`. It does not change with the format of the document (4.42, item 13). |
 | `uid` | text | The uid. It MUST equal the name of the directory. |
 | `version` | integer | 1 to 9223372036854775807. It MUST equal `<n>` of the file name. |
 | `kind` | enum | A version kind (5.2) |
@@ -2788,7 +2786,7 @@ Each write below starts with the check of the read-only mode and returns `ReadOn
 `restore(U, n, E_if, meta)`:
 
 1. Read version n. When it does not exist, return `VersionNotFound`. When it is a tombstone or an `external` version without bytes, return `NotRestorable`.
-2. Validate its bytes with the expected uid U (4.36). When they are not valid, return `NotRestorable`. Steps 1 and 2 take no lock of the store. Under the lock of step 3 or 4, the store first reads the metadata file of version n again. No file gives `VersionNotFound`, and an etag that is not the etag of the document of step 2 gives `NotRestorable`.
+2. Validate its bytes with the expected uid U (4.36), after the upgrade of 4.42. When they are not valid, return `NotRestorable`. Steps 1 and 2 take no lock of the store. Under the lock of step 3 or 4, the store first reads the metadata file of version n again. No file gives `VersionNotFound`, and an etag that is not the etag of the stored bytes of step 2 gives `NotRestorable`.
 3. When U exists, do the save of 5.14 with these bytes, `if_match` and the kind `restore`.
 4. When U does not exist, `if_match` MUST be absent, else return `NotFound`. Let F be the folder of version n. Do the steps of `create` above in F, with the kind `restore` and two changes.
 5. Change 1: step 4 checks only that no folder holds `<U>.json`. The versions of U stay.
@@ -2825,7 +2823,7 @@ The volume has one writer process. A writer takes the lock of the volume at star
 6. When the file system has no `flock` (`ENOLCK`, `EOPNOTSUPP` or `EINVAL`), the writer writes the log line `store.lock_unsupported` and continues. One writer is then the duty of the operator.
 7. A volume that is open read-only takes no lock. A volume that is not the primary store is open read-only (5.19).
 
-`flock` is best effort on NFS and FUSE. Several writers on one shared volume are not supported: use PostgreSQL. These commands are writers and take the same lock: `import-grafana --write`, `migrate-documents --write`, `import`, `copy-store` with a volume target, and `restore`. Each one stops when `serve` holds the lock.
+`flock` is best effort on NFS and FUSE. Several writers on one shared volume are not supported: use PostgreSQL. These commands are writers and take the same lock: `import-grafana --write`, `import`, `copy-store` with a volume target, and `restore`. Each one stops when `serve` holds the lock.
 
 Inside the process, the backend has two kinds of locks. The store lock is one async read-write lock: `create`, `create_folder`, `rename_folder` and `delete_folder` take it in exclusive mode, and the other writes take it in shared mode. The lock of a uid is one async mutex for each uid. A write takes the store lock first, then the lock of the uid, so two writes cannot block each other.
 
@@ -2902,13 +2900,13 @@ After it takes the lock, a writer removes the temporary files of 5.9. It looks i
 
 ### 5.23 PostgreSQL: connection, TLS and credentials
 
-The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 gives the keys of the block `storage.postgres`.
+The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 gives the keys of the block `storage.postgres`. The table below is for the pool. The schema work uses one other connection (5.28).
 
 | Connection setting | Value |
 |---|---|
 | Host and port | `storage.postgres.host`, `storage.postgres.port` |
 | Database and user | `storage.postgres.database`, `storage.postgres.user` |
-| Password | From `password_env` or `password_file` only (a secret) |
+| Password | From `password_env` or `password_file` only (a secret). The owner connection has its own password (5.25). |
 | `application_name` | `hune` |
 | `target_session_attrs` | `read-write`: a node in recovery is refused at connect |
 | Connect timeout | `storage.postgres.connect_timeout` |
@@ -2922,7 +2920,7 @@ The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 
 2. A cut node never resets a connection. The keepalive and `tcp_user_timeout` close such a connection in about 25 s.
 3. With `storage.postgres.sslmode = "verify-full"`, the backend uses TLS through `tokio-postgres-rustls`. The root store holds only the certificates of `storage.postgres.tls.ca_file`. The backend checks the server name `storage.postgres.tls.server_name`. It accepts TLS 1.2 and TLS 1.3.
 4. With `verify-full`, the backend never uses plain TCP. With `sslmode = "disable"`, it uses plain TCP. Section 13 gives the keys, the contradictions and the warning for a host that is not a loopback address.
-5. The backend connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported: `migrate-store` needs a session advisory lock.
+5. The pool connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported. The owner connection of the schema work (5.28) is always direct to the primary. It never goes through a pooler, because the schema lock needs one session. The block `storage.postgres.owner` has its own `host` and `port`.
 
 These errors make the backend return `Unavailable`:
 
@@ -2937,26 +2935,29 @@ A read (`load`, `poll`, `get`, `history`, `version`) that meets a connection err
 
 ### 5.24 PostgreSQL: DDL
 
-Migration 1 creates the schema. Migration 2 lets a dashboard have no folder. `hune migrate-store` applies each migration in one transaction (5.28). The SQL is in the binary as `hune-store/migrations/0001.sql` and `0002.sql`.
+The schema has a number. The binary has the schema number M (3 in this version) and the lowest reader number K (3). The SQL is in the binary, in the folder `hune-store/schema/`. The file `base.sql` makes the full schema M in an empty database. The files `step-0002.sql` and `step-0003.sql` upgrade a schema of number N to the number N+1. <!-- PGSM: check against lot A (file names, the number of steps) -->
+
+Each file qualifies every name with `public.`. No file holds `BEGIN`, `COMMIT`, a grant or a write to `hune_schema`. The schema work of 5.28 runs the files in one transaction, writes the version row and gives the rights (5.25).
 
 ```sql
--- Migration 1 of the Hune schema.
-CREATE TABLE hune_schema (
+-- Base of the Hune schema (schema 3).
+CREATE TABLE public.hune_schema (
     id         boolean     PRIMARY KEY DEFAULT true CHECK (id),
     version    integer     NOT NULL CHECK (version >= 1),
-    updated_at timestamptz NOT NULL
+    updated_at timestamptz NOT NULL,
+    min_reader integer     CHECK (min_reader >= 1)
 );
 
-CREATE TABLE hune_folders (
+CREATE TABLE public.hune_folders (
     id         text        PRIMARY KEY CHECK (id ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
     title      text        NOT NULL CHECK (char_length(title) BETWEEN 1 AND 256),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL
 );
 
-CREATE TABLE hune_dashboards (
+CREATE TABLE public.hune_dashboards (
     uid            text        PRIMARY KEY CHECK (uid ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
-    folder_id      text        NOT NULL REFERENCES hune_folders (id) ON DELETE RESTRICT,
+    folder_id      text        REFERENCES public.hune_folders (id) ON DELETE RESTRICT,
     version        bigint      NOT NULL CHECK (version >= 1),
     etag           text        NOT NULL CHECK (etag ~ '^[0-9a-f]{64}$'),
     format_version integer     NOT NULL,
@@ -2966,12 +2967,12 @@ CREATE TABLE hune_dashboards (
     updated_by     text        NOT NULL CHECK (char_length(updated_by) BETWEEN 1 AND 256)
 );
 
-CREATE TABLE hune_versions (
+CREATE TABLE public.hune_versions (
     uid        text        NOT NULL CHECK (uid ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
     version    bigint      NOT NULL CHECK (version >= 1),
     kind       text        NOT NULL CHECK (kind IN ('create', 'save', 'restore', 'move',
                                                     'delete', 'import', 'external', 'migrate')),
-    folder_id  text        NOT NULL CHECK (folder_id ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
+    folder_id  text        CHECK (folder_id ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
     document   text        CHECK (octet_length(document) <= 4194304),
     etag       text        CHECK (etag ~ '^[0-9a-f]{64}$'),
     saved_at   timestamptz NOT NULL,
@@ -2984,95 +2985,82 @@ CREATE TABLE hune_versions (
     CHECK (kind <> 'delete' OR document IS NULL),
     CHECK ((kind = 'delete') = (etag IS NULL))
 );
+```
 
-INSERT INTO hune_schema (id, version, updated_at) VALUES (true, 1, now());
+The schema work inserts the version row after the base: `version` is M, `min_reader` is K and `updated_at` is `now()`. The table `hune_schema` has one row.
 
--- The default privileges of 5.25 give the application role INSERT, UPDATE and DELETE on
--- each new table. Only migrate-store writes hune_schema, so remove these rights from each
--- role other than the owner. With the role names of 5.25, this is:
--- REVOKE INSERT, UPDATE, DELETE ON hune_schema FROM hune_app;
-DO $$
-DECLARE r record;
-BEGIN
-    FOR r IN SELECT DISTINCT grantee FROM information_schema.role_table_grants
-              WHERE table_schema = 'public' AND table_name = 'hune_schema'
-                AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
-                AND grantee <> current_user AND grantee <> 'PUBLIC'
-    LOOP
-        EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON hune_schema FROM %I', r.grantee);
-    END LOOP;
-END $$;
+The base is the result of the steps 1 to 3. A database of an older number gets the steps that it lacks. These are the steps:
+
+```sql
+-- Step 2 of the Hune schema: a dashboard can have no folder.
+ALTER TABLE public.hune_dashboards ALTER COLUMN folder_id DROP NOT NULL;
+ALTER TABLE public.hune_versions ALTER COLUMN folder_id DROP NOT NULL;
+
+-- Step 3 of the Hune schema: the lowest reader number.
+ALTER TABLE public.hune_schema ADD COLUMN min_reader integer CHECK (min_reader >= 1);
 ```
 
 1. The column `document` holds the canonical bytes as `text`, not `jsonb`. `jsonb` keeps the last of two duplicate members, changes the order of members and changes the bytes. The etag would then differ from the volume.
 2. `hune_versions` has no foreign key. The history of a deleted dashboard stays, also after its folder is deleted.
 3. `hune_dashboards.version` is the number of the current version. `updated_at` and `updated_by` equal `saved_at` and `saved_by` of that version.
 4. `UNIQUE (uid, save_id)` accepts many rows with `save_id` null.
-5. The database encoding MUST be `UTF8` (5.29).
-6. A later migration k ends with `UPDATE hune_schema SET version = k, updated_at = now() WHERE id`.
-7. A `delete` version has no document and no etag. An `external` version of a current document that is not valid has no document, and its etag is the SHA-256 of the stored text (5.2). Each other version has a document and an etag.
-9. A dashboard without a folder has `folder_id` null in `hune_dashboards`, and in each of its rows of `hune_versions`. Migration 2 is this text, and it goes with no change of the data:
-
-```sql
--- Migration 2 of the Hune schema: a dashboard can have no folder.
-ALTER TABLE hune_dashboards ALTER COLUMN folder_id DROP NOT NULL;
-ALTER TABLE hune_versions ALTER COLUMN folder_id DROP NOT NULL;
-UPDATE hune_schema SET version = 2, updated_at = now() WHERE id;
-```
-
-   The migration is one way. A binary of schema version 1 refuses a database of schema version 2 (5.29, rule 5). Run `hune migrate-store` before `serve`.
-8. Hune writes `etag` and `document` of a row together, and `etag` is the SHA-256 of the canonical form of `document`. `load`, `poll` (P7) and `get` compute the etag of `document` again. The entry is invalid when this etag differs from the column `etag`, or when `document` is not canonical. Its one error has the code `not_permitted` and names the column (4.37). A tool that changes a row outside Hune MUST write both columns.
+5. The database encoding MUST be `UTF8` (5.28).
+6. A `delete` version has no document and no etag. An `external` version of a current document that is not valid has no document, and its etag is the SHA-256 of the stored text (5.2). Each other version has a document and an etag.
+7. A dashboard without a folder has `folder_id` null in `hune_dashboards`, and in each of its rows of `hune_versions`.
+8. Hune writes `etag` and `document` of a row together, and `etag` is the SHA-256 of the stored bytes of `document`. For the current format, these bytes are the canonical form. `load`, `poll` (P7) and `get` compute the etag of `document` again. The entry is invalid when this etag differs from the column `etag`, or when a document of the current format is not canonical. The one error has the code `not_permitted` and names the column (4.37). A tool that changes a row outside Hune MUST write both columns. <!-- PGSM: check against lot D (the canonical check of a row of an older format) -->
+9. The version row holds N in `version` and K in `min_reader`. A binary of schema number M works with the database when K <= M <= N (5.28). A row with N of 3 or more and `min_reader` null is a partial schema.
+10. A released step is never edited. Each later change of the schema is a new numbered step. A step is non-lossy: it adds a table, a column that is nullable or has a default, a non-unique index or a function. A step that can lose data is never automatic.
+11. A step runs in the transaction of the schema work (5.28). It holds no statement that a transaction refuses, and no statement that makes a role, a database or an extension. The tests of 5.28 check this rule and the rule 10 on each step.
+12. The binary writes K, the constant `MIN_READER`. An expand-only step keeps the DML of the previous schema valid, so K stays as it is. A change that breaks this DML is not an expand-only step. It raises K and needs an explicit decision of the maintainers.
 
 ### 5.25 PostgreSQL: roles and rights
 
-Hune uses two PostgreSQL roles (12.13). Each role has its own configuration file (14.17):
+The platform makes the database and the two roles. Hune never makes a role or a database. Each role has its own block in the configuration file (13.18):
 
-| Role | Configuration file | Commands | Rights |
+| Role | Configuration | Used for | Rights |
 |---|---|---|---|
-| Owner role (example `hune_owner`) | `migrate.hcl`: its `storage.postgres.user` names the owner role | `migrate-store` only | Owns the four tables; `CREATE` and `USAGE` on the schema `public` |
-| Application role (example `hune_app`) | `config.hcl`: its `storage.postgres.user` names the application role | `serve`, `export`, `import`, `copy-store`, `restore`, `import-grafana --write`, `migrate-documents` | `CONNECT` on the database, `USAGE` on the schema, and only `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the tables of Hune. It cannot change the schema. |
+| Owner role (example `hune_owner`) | Block `storage.postgres.owner` | The schema work at start (5.28), on one direct session that closes before the pool opens | Owns the database and the four tables. Has `CREATE` on the database and `CREATE` on the schema `public`. |
+| Application role (example `hune_app`) | Keys `storage.postgres.user` and `password_*` | The pool: every query of the process | `CONNECT` on the database and the exact list of grants below. It cannot change the schema. |
+
+The platform runs this SQL one time, for example as the bootstrap of the database cluster:
 
 ```sql
 CREATE ROLE hune_owner LOGIN;
-GRANT CONNECT ON DATABASE hune TO hune_owner;
-GRANT CREATE, USAGE ON SCHEMA public TO hune_owner;
-
 CREATE ROLE hune_app LOGIN;
+CREATE DATABASE hune OWNER hune_owner;
 GRANT CONNECT ON DATABASE hune TO hune_app;
-GRANT USAGE ON SCHEMA public TO hune_app;
-
--- Before the first "hune migrate-store": each table that the owner role makes later
--- (migration 1 and each later migration) gives these rights to the application role.
-ALTER DEFAULT PRIVILEGES FOR ROLE hune_owner IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hune_app;
-
--- Only for tables that exist before the statement above (a database made without it):
-GRANT SELECT ON hune_schema TO hune_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON hune_folders, hune_dashboards, hune_versions TO hune_app;
-
--- In every case: the application role only reads hune_schema.
--- Migration 1 of 5.24 does the same for each role other than the owner.
-REVOKE INSERT, UPDATE, DELETE ON hune_schema FROM hune_app;
 ```
 
-1. Neither role is a superuser.
-2. `serve` MUST stop at start when its role is a superuser. It MUST also stop when its role owns a table of Hune, directly or as a member of the role that owns it. The check is step 6 of 5.29, and the message names this rule.
-3. `migrate-store` uses the owner role, through `migrate.hcl` (5.28).
-4. The operator sets the passwords outside this SQL. Each file gives the password with `storage.postgres.password_env` or `storage.postgres.password_file` (section 13).
-5. `pg_hba.conf` authenticates both roles with `scram-sha-256` (12.13).
-6. Both files are complete configuration files, and `hune check-config` checks each one (13.18).
+At each start, the schema work gives the rights as an exact list. The list is part of the transaction of 5.28, step 8:
+
+1. `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
+2. Do this for the schema `public`, each table, each sequence, each function and each column ACL. Revoke every privilege from each grantee that is not the owner of the object or the application role. `PUBLIC` is a grantee. The query reads the ACLs with `aclexplode`.
+3. Revoke from the application role each privilege that is not in the list of step 4.
+4. Grant to the application role: `USAGE` on the schema `public`; `SELECT` on `public.hune_schema`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `public.hune_folders`, `public.hune_dashboards` and `public.hune_versions`.
+
+The rights of the application role are on the tables and not on the schema. A table of a later step gets its grants in the list of the release that adds it. Hune never runs `ALTER DEFAULT PRIVILEGES`.
+
+1. Neither role is a superuser. The owner role has no `BYPASSRLS`.
+2. The two roles are two roles. Neither is a member of the other, with `INHERIT` or with `NOINHERIT` (13.14, C37).
+3. The owner role owns the database (`pg_database.datdba`) and every table of Hune. A table that another role owns stops the start (5.28).
+4. The start stops when the application role is a superuser. The check is step 6 of 5.29. <!-- PGSM: check against lot A (the P30 check of the application role) -->
+5. The operator sets the passwords outside this SQL. The block `storage.postgres.owner` gives its password with `password_env` or `password_file`. The pool gives its password with the same keys of `storage.postgres` (section 13).
+6. `pg_hba.conf` authenticates both roles with `scram-sha-256` (12.13).
+7. The owner connection is direct to the primary (5.23, item 5). It uses the database name and the TLS settings of `storage.postgres`.
+8. The pod keeps the secret of the owner role for its life: the mounted file stays in the pod. The security model names this risk (12.13, T33).
+9. Both blocks are in one configuration file, and `hune check-config` checks the file (13.18).
 
 ### 5.26 PostgreSQL: queries
 
 The backend sends only these statements. Each one is a prepared statement with typed parameters. `COLLATE "C"` gives the byte order of the ids.
 
 ```sql
--- P1  Encoding of the database (start, migrate-store)
+-- P1  Encoding of the database (start)
 SHOW server_encoding;
--- P2  The schema table exists (start, migrate-store)
+-- P2  The schema table exists (start)
 SELECT to_regclass('public.hune_schema') IS NOT NULL;
--- P3  Schema version (start, migrate-store)
-SELECT version FROM hune_schema WHERE id;
+-- P3  Schema number N and lowest reader number K (start, poll of the schema)
+SELECT version, min_reader FROM hune_schema WHERE id;
 -- P4  All folders (load, poll, export)
 SELECT id, title FROM hune_folders ORDER BY id COLLATE "C";
 -- P5  All current dashboards (load)
@@ -3134,10 +3122,10 @@ SELECT version, kind, folder_id, document, etag, saved_at, saved_by, message, sa
 -- P27 The store is empty (import)
 SELECT (SELECT count(*) FROM hune_folders) + (SELECT count(*) FROM hune_dashboards)
      + (SELECT count(*) FROM hune_versions);
--- P28 Lock of the migrations (migrate-store)
-SELECT pg_try_advisory_lock(8532464671393841153);
--- P29 Release of the lock of the migrations (migrate-store)
-SELECT pg_advisory_unlock(8532464671393841153);
+-- P28 Lock of the schema work (owner session, first query of the transaction)
+SELECT pg_catalog.pg_advisory_xact_lock(8532464671393841153);
+-- P29 Position of the write-ahead log, for the log line before the first step (owner session)
+SELECT pg_catalog.pg_current_wal_lsn()::text;
 -- P30 Rights of the role (start of serve): superuser, and owner of a table of Hune
 SELECT r.rolsuper,
        EXISTS (SELECT 1 FROM pg_tables t
@@ -3147,7 +3135,7 @@ SELECT r.rolsuper,
   FROM pg_roles r WHERE r.rolname = current_user;
 ```
 
-The key 8532464671393841153 is `0x7669676965000001` (the ASCII text `hune` and the number 1). The key of the creates is this key plus 1.
+The key 8532464671393841153 is `0x7669676965000001` (the ASCII text `hune` and the number 1). The key of the creates is this key plus 1. The other statements of the schema work (5.28) are DDL and queries of the catalog. They run on the owner session and are not part of this list. <!-- PGSM: check against lot A (P3 shape for an older schema, P28 and P29 numbers, P30) -->
 
 ### 5.27 PostgreSQL: transactions of each operation
 
@@ -3159,7 +3147,7 @@ Each write is one transaction at the level `READ COMMITTED`. A step that returns
 | `create` | `BEGIN`; P12; P10 when `save_id` is set (`replayed` or `SaveIdReused`); P14 (no row: `FolderNotFound`); P13 (dashboards at `MAX_DASHBOARDS`: `Full`); P11 (a row: `Exists`); P16 with version 1 (0 rows: `Exists`); P15 with version 1; `COMMIT` |
 | `move_to` | `BEGIN`; P9; P10; compare the etag; current document not valid: `Invalid`; same folder: `unchanged`; P14 for the target (`FolderNotFound`); P11 and the version `external` when needed; P15 with kind `move`, the target folder and the current document; P17; P19; `COMMIT` |
 | `delete` | `BEGIN`; P9; P10; compare the etag; P11 and the version `external` when needed; P15 with kind `delete`, `document` and `etag` null; P18; P19; `COMMIT` |
-| `restore`, dashboard exists | Before `BEGIN`: the read of `version` and the validation of the bytes (`NotRestorable`), out of the transaction. Then `BEGIN`; P21 again (no row: `VersionNotFound`; kind `delete`, `document` null, or an etag that is not the etag of the valid document: `NotRestorable`); then the steps of `save` with the valid document and the kind `restore`. The transaction never validates the document. |
+| `restore`, dashboard exists | Before `BEGIN`: the read of `version` and the validation of the bytes (`NotRestorable`), out of the transaction. Then `BEGIN`; P21 again (no row: `VersionNotFound`; kind `delete`, `document` null, or an etag that is not the etag of the validated stored bytes: `NotRestorable`); then the steps of `save` with the upgraded valid document and the kind `restore`. The transaction never validates the document. |
 | `restore`, dashboard deleted | Before `BEGIN`: the read and the validation, as above. Then `BEGIN`; P21; P12; P9 (a row: then the case above); P10; P14 for the folder of the version (`FolderNotFound`); P13 (`Full`); P11 (n = head plus 1); P16; P15 with kind `restore`; `COMMIT` |
 | `create_folder` | `BEGIN`; P12; P13 (folders at `MAX_FOLDERS`: `Full`); P22 (0 rows: `Exists`); `COMMIT` |
 | `rename_folder` | P23 alone (0 rows: `FolderNotFound`) |
@@ -3180,50 +3168,135 @@ Each write is one transaction at the level `READ COMMITTED`. A step that returns
 6. In each step P10, a row of the same request (5.5, rule 4) returns `replayed`, and a row of another request returns `SaveIdReused`. The comparison uses `kind`, `etag` and `folder_id` of the row. PostgreSQL never needs the roll-forward of 5.5 rule 14.
 7. The current etag of a write is the column `etag` of P9 (5.24, item 8).
 
-### 5.28 PostgreSQL: `hune migrate-store`
+### 5.28 PostgreSQL: the schema work at start
 
-`hune migrate-store --config <migrate.hcl>` applies the schema migrations. It is the only code that changes the schema. `serve` never migrates (rule: no migration in the start code). It uses the owner role of 5.25 through `migrate.hcl`: the key `storage.postgres.user` of this file names the owner role.
+A process with a PostgreSQL store makes or upgrades its schema at start, in its own binary. No command, no Job and no init container does this work. The commands `serve`, `import`, `copy-store` (for its target) and `import-grafana --write` run the schema work one time before they open the pool. `serve` runs it for the block `storage.postgres` also when the store is not the primary store. The commands `export`, `restore` and `copy-store` (for its source) never change the schema. They open the store and check the window (5.29).
 
-1. Read and check the configuration file. When the primary store is not `storage.postgres`, stop with exit code 1.
-2. Open one direct session, outside the pool.
-3. Send P1. When the encoding is not `UTF8`, stop with exit code 1.
-4. Send P28. When it gives `false`, stop with exit code 1 and the message `another hune migrate-store holds the lock`.
-5. Send P2 and P3. The database version V is 0 when the table `hune_schema` does not exist.
-6. Let M be the schema version of the binary (2). When V is greater than M, release the lock (P29) and stop with exit code 1: `database schema V is newer than this binary (M)`.
-7. For each step k from V + 1 to M: `BEGIN`, the SQL of step k, `COMMIT`. Then write the log line `store.migrated` with k.
-8. When a step fails, send `ROLLBACK` and P29, and stop with exit code 1. The message gives k and the PostgreSQL error. The schema stays at version k - 1.
-9. Send P29. Print `schema version M` and exit with code 0. When V equals M, print `schema version M, nothing to do` and exit with code 0.
+Let M be the schema number of the binary and K its lowest reader number (5.24). Let N and K' be the numbers in the version row of the database. A binary works with the database when K' <= M <= N. This is the window.
 
-In compose, `migrate-store` is a one-shot service with `migrate.hcl`, and `serve` depends on it with `service_completed_successfully`. In K3s, the operator scales the Deployment to 0, runs `migrate-store` as a Job, and then scales the Deployment back (14.19).
+1. M > N: the binary is newer than the schema. It upgrades the schema with the owner role.
+2. K' <= M <= N: the binary is inside the window. It works. An older binary of a progressive update is in this case.
+3. M < K': the schema needs a newer binary. The process stops.
+
+The schema work is one attempt. It never tries again by itself (the caller does, below). These are its steps:
+
+1. Open one direct session as the owner role. Use `host` and `port` of the block `storage.postgres.owner`. Use the database and the TLS settings of `storage.postgres`. Set `application_name` to `hune`, and use the connect timeout and the keepalive of 5.23. Send `SET search_path = pg_catalog, pg_temp`, `SET statement_timeout` and `SET idle_in_transaction_session_timeout` (both to `storage.postgres.owner.statement_timeout`), and `SET timezone = 'UTC'`.
+2. Check that the session is on the primary: `pg_is_in_recovery()` is false and `transaction_read_only` is off. If not, refuse. The message names `storage.postgres.owner.host` and says that the owner connection MUST reach the primary.
+3. Send P1. When the encoding is not `UTF8`, refuse. The message names `storage.postgres.database`.
+4. Read the version row without a lock. Send P29. Write the event `store.schema.plan`, with the plan and the log position. This is the line before the first step.
+5. Send `BEGIN` and `SET LOCAL lock_timeout` with the value of `storage.postgres.schema_lock_timeout`. Then send P28 as the first query of the transaction. P28 waits for the lock. It never tries and gives up.
+6. Check the roles in the transaction. Refuse when the owner role is a superuser or has `BYPASSRLS`. Refuse when the application role is absent. Refuse when one role is a member of the other (`pg_has_role`). Refuse when the owner role does not own the database, or has no `CREATE` on the database or on the schema `public`. The message names the right that the owner role lacks.
+7. Read the version row again. Then classify the database (table below), and do the action of its row.
+8. Give the rights (5.25). Run this step at each start, also when nothing changed. Skip it only in the case of an older binary inside the window (row 4 of the table).
+9. Send `COMMIT` and close the owner session. Then the caller opens the pool with the application role (5.29).
+
+| Row | State of the database | Action | Event |
+|---|---|---|---|
+| 1 | Empty (S1 below) | Run `base.sql`. Insert the version row with M and K. | `store.schema.created` |
+| 2 | The table `hune_schema` exists and N < M | Check the objects and the owners. Run each missing step in order. Update the version row to M and K. | `store.schema.migrated` for each step |
+| 3 | N = M | Check the objects and the owners. Change nothing. | `store.schema.current` |
+| 4 | N > M and K' <= M | Check that the objects of schema M exist and that the owner role owns them. Change nothing and give no right: the newer binary owns the rights. | `store.schema.current` |
+| 5 | N > M and K' > M | Refuse: outside the window. The message gives N, K' and M. | `store.schema.refused` |
+| 6 | No table `hune_schema` and not empty | Refuse. The message names up to 5 foreign objects, or the `hune_` relation that has no `hune_schema`. | `store.schema.refused` |
+| 7 | No version row, N < 1, or N >= 3 with `min_reader` null | Refuse: partial schema. | `store.schema.refused` |
+
+The check of the objects compares the objects of the database with the objects of schema N. An absent object, a foreign object or a table of another owner makes the schema partial or foreign. The work then refuses. The work never repairs a schema.
+
+When the schema work refuses, the message names the key, the value and the reason. It never gives the DETAIL of a PostgreSQL error. The log has only the message and the SQLSTATE. The keys that the messages name are:
+
+| Cause | Key that the message names |
+|---|---|
+| Role checks and rights of the owner role (step 6) | `storage.postgres.owner.user` |
+| The application role does not exist | `storage.postgres.user` |
+| A connection to a standby, or a read-only session (step 2) | `storage.postgres.owner.host` |
+| Encoding, window, partial schema, foreign objects (steps 3 and 7) | `storage.postgres.database` |
+| A statement timeout in a step | `storage.postgres.owner.statement_timeout` |
+
+<!-- PGSM: check against lot A (the key of each message, and the exact text of each message) -->
+
+An error is temporary or it is a refusal:
+
+- Temporary: SQLSTATE `55P03` or `57014` during the wait for the lock. A broken connection is also temporary (class `08`, `57P01`, `57P02`, `57P03`), as is each connect error that is not a refusal.
+- Refusal: SQLSTATE class `28`, `3D000`, a failure of the certificate check, and each cause of the table above. `57014` in a step is a refusal: the message gives the step and the value of `owner.statement_timeout`. Each other database error is a refusal.
+- A temporary error rolls the transaction back. A crash of the process in a step also rolls it back. The version does not change, and no step stays half done. The next start does the step again.
+
+`serve` tries again after a temporary error. It writes `store.schema.waiting` one time for each change of cause. It waits `storage.postgres.connect_timeout` and tries again. It never stops for a temporary error. After a refusal, `serve` writes `store.schema.refused` and `server.start_failed`, and stops with exit code 1.
+
+The ops listener answers `/readyz` 503 for the whole schema work and the whole wait (section 14). The other commands do not try again. A temporary error stops them with exit code 1.
+
+Safety rules:
+
+1. S1 (empty). A database is empty when the owner role owns it (`pg_database.datdba`) and it holds no user object.
+   - A user object is a relation (`pg_class`), a function (`pg_proc`), a type (`pg_type`) or a schema.
+   - These are not user objects: the schema `public`, `plpgsql`, and each object that an extension owns (`pg_depend` with the type `e`).
+   - The system schemas are not user objects: `pg_catalog`, `information_schema`, `pg_toast` and the temporary schemas.
+   - The table `hune_schema` alone is not proof that the database is empty.
+2. S2 (primary). The schema work runs on the primary only (step 2).
+3. S3 (search path). The owner session has the search path `pg_catalog, pg_temp`. Each name in a step is qualified. A function with `SECURITY DEFINER` has `SET search_path`.
+4. S4 (steps). A step is transactional and adds only (5.24, items 10 and 11).
+   - A lint test refuses `BEGIN`, `COMMIT`, `ROLLBACK`, `START TRANSACTION`, `CONCURRENTLY`, `VACUUM`, `CREATE EXTENSION`, `CREATE ROLE`, `CREATE DATABASE` and `ALTER SYSTEM`.
+   - The same test refuses a name that is not qualified, and a `SECURITY DEFINER` function without `SET search_path`.
+   - A second lint test (expand-only) permits only `CREATE TABLE`, `ADD COLUMN` that is nullable or has a default, a non-unique `CREATE INDEX` and a new function.
+   - A compat test runs the DML of the previous schema against the new schema. The DML is a fixture for each released step. The test MUST pass.
+   - `SET LOCAL lock_timeout` bounds each lock wait of a step. The steps use `owner.statement_timeout`, not the statement timeout of the pool.
+5. S5 (no repair). A process that finds no schema at run time (5.30) stops. It never makes or repairs a schema outside the schema work at start.
+6. S6 (lock timeout). A lock timeout is a temporary error: `/readyz` stays 503 and the work tries again. The budget of the start probe of the pod MUST be longer than `schema_lock_timeout` plus the longest step. The documentation recommends 60 s for `schema_lock_timeout` and 180 s for the budget (section 14).
+
+Events (14.7):
+
+| Event | Level | Fields | When |
+|---|---|---|---|
+| `store.schema.plan` | info | `from`, `to`, `min_reader`, `steps`, `wal_lsn` | Before the transaction |
+| `store.schema.created` | info | `from` (0), `to`, `min_reader`, `duration_ms` | After row 1 |
+| `store.schema.migrated` | info | `from`, `to`, `step`, `duration_ms` | After the commit, for each step of row 2 |
+| `store.schema.current` | info | `from` (N), `to` (N), `min_reader`, `binary` (M), `duration_ms` | After row 3 or row 4 |
+| `store.schema.waiting` | warn | `reason`, `sqlstate` | One time for each change of the cause of a wait |
+| `store.schema.refused` | error | `key`, `reason` | After a refusal, and when the schema leaves the window at run time (5.30) |
+
+<!-- PGSM: check against lot A and lot C (names and fields of the events, semantics of `from` and `to` in `store.schema.current`) -->
+
+The update is progressive. A deployment uses the strategy `RollingUpdate`, not `Recreate`. A new pod runs the schema work and upgrades the schema. An old pod keeps its connections and continues while the schema stays in its window. The steps of 5.24 only add, so the DML of the old binary stays valid.
+
+A pod that leaves the window stops at its next poll (5.30). No step goes down. The way back to an older schema is a restore of a backup (5.41).
+
+A binary of a schema number below 3 refuses a database of schema 3 or above, because it does not read the window columns. Stop the pods of such a binary before the first start of a binary that has this schema. <!-- PGSM: check against lot A (the exact old-binary behaviour) -->
+
+The tests of 5.36 check each rule of this section on a real PostgreSQL.
 
 ### 5.29 PostgreSQL: checks at start
 
-`serve`, `export`, `import`, `copy-store`, `restore`, `import-grafana --write` and `migrate-documents` check the database before their first other statement:
+`serve`, `export`, `import`, `copy-store`, `restore` and `import-grafana --write` open the pool with the application role after the schema work (5.28). The commands that never run the schema work (`export`, `restore` and `copy-store` for its source) open the pool at once. Each one checks the database before its first other statement:
 
 1. Connect. A failure is temporary or permanent:
    - Temporary: a network failure, a timeout, SQLSTATE `57P03` (the server starts), or a node in recovery that `target_session_attrs` refuses. `serve` writes the log line `store.sync_failed` one time and tries again after each `storage.postgres.connect_timeout`. `/readyz` stays at 503 (section 14).
    - Permanent: SQLSTATE class `28` (a wrong role or password), `3D000` (no such database), or a failure of the certificate check. `serve` writes `server.start_failed` with the error and stops with exit code 1.
    - The other commands stop with exit code 1 after any failure.
 2. Send P1. When the encoding is not `UTF8`, stop with exit code 1: `storage.postgres: database encoding is <X>; Hune needs UTF8`.
-3. Send P2. When the table does not exist, stop with exit code 1: `storage.postgres: the database has no Hune schema; run: hune migrate-store -c <file>`.
-4. Send P3. When V is less than M, stop with exit code 1: `storage.postgres: database schema version V is older than this binary (M); run: hune migrate-store -c <file>`.
-5. When V is greater than M, stop with exit code 1: `storage.postgres: database schema version V is newer than this binary (M); use a binary of schema version V`.
-6. `serve` only: send P30. When `rolsuper` is true, or when the role owns a table of Hune, stop with exit code 1. The message is `storage.postgres: the role <user> is a superuser or owns the Hune tables; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)`.
+3. Send P2. When the table does not exist, stop with exit code 1. The message says that the database has no Hune schema. It says that a start of `serve`, `import` or `copy-store` makes it. It never tells the operator to run a command.
+4. Send P3. When N < M, stop with exit code 1. The message gives N and M, and says that a start of `serve`, `import` or `copy-store` of this binary upgrades the schema.
+5. When M < K', stop with exit code 1. The message gives K', N and M, and says that the schema needs a binary with a schema number from K' to N. A binary with K' <= M <= N continues. A row with N of 3 or more and `min_reader` null is a partial schema: the process stops.
+6. `serve` only: send P30. When `rolsuper` is true, stop with exit code 1. The message is `storage.postgres: the role <user> is a superuser; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)`.
 
-A process that waits for PostgreSQL does not stop. Thus a PostgreSQL outage at start causes no restart loop of the pods. A configuration error stops the start at once (section 13).
+<!-- PGSM: check against lot A (the exact messages of steps 3, 4 and 5, and the check P30) -->
+
+A wait for PostgreSQL never stops the process. A PostgreSQL outage at start, a lock timeout of the schema work and a standby at connect cause no restart loop of the pods. A refusal for a wrong schema stops the process. Examples are a binary outside the window, a partial schema, a foreign object and a wrong right. A configuration error stops the start at once (section 13).
 
 ### 5.30 PostgreSQL: polling of the catalog
 
 Hune does not use `LISTEN` and `NOTIFY`. Each instance polls the catalog every `storage.postgres.poll_interval`:
 
-1. In one read-only transaction, send P4 and P6.
-2. Compare the result with the marks of the catalog. A new folder title is a change. A new uid, an absent uid, and a uid with another etag or folder are changes.
-3. Send P7 for the changed uids, in groups of at most 1000.
-4. Return the changes.
+1. Send P3 with the application role. The poll reads N and K' again.
+2. When the table `hune_schema` does not exist, or the window K' <= M <= N does not hold, stop the process with exit code 1. Write `store.schema.refused` first. A connection error is a failed poll (rule 6 of 5.8). No poll makes or repairs a schema.
+3. In one read-only transaction, send P4 and P6.
+4. Compare the result with the marks of the catalog. A new folder title is a change. A new uid, an absent uid, and a uid with another etag or folder are changes.
+5. Send P7 for the changed uids, in groups of at most 1000.
+6. Return the changes.
 
 A change on one instance is visible on the other instances after at most `poll_interval` plus the time of the poll. Every panel query carries the etag of its dashboard. Thus a page that shows an old version gets 409 and loads the new version (3.13).
 
 The poll of PostgreSQL writes no `dashboard.changed`: the instance that wrote the change wrote that line. The poll checks each fetched row with 5.24, item 8.
+
+A progressive update upgrades N while the old pods run. The old pods stay inside the window and continue. An old pod stops only when a later schema puts it outside the window (K' above its M).
 
 ### 5.31 PostgreSQL: failover, step by step
 
@@ -3293,7 +3366,7 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 | SC-28 | Restore a tombstone; an absent version; a version removed by the retention | `NotRestorable`; `VersionNotFound`; `VersionNotFound` |
 | SC-29 | Restore a deleted dashboard without and with `if_match` | Back in the folder of version n, with the version number head plus 1; with `if_match`: `NotFound` |
 | SC-30 | Restore a deleted dashboard whose folder is deleted | `FolderNotFound` |
-| SC-31 | Restore a version of another format version (hook) | `NotRestorable` |
+| SC-31 | Restore a version of an older format (hook); a version of a format above the current one (hook) | A new version of kind `restore` in the current format, with the etag of the upgraded bytes; `NotRestorable` |
 | SC-32 | History pages | Newest first; `before` is exclusive; `limit` applies; at most 100 |
 | SC-33 | History of a uid with no current dashboard and no version | `NotFound` |
 | SC-34 | Retention with `history_keep` = 3 | After a create and 4 saves, versions 3 to 5 stay. The next save is version 6. |
@@ -3343,7 +3416,7 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 | SV-19 | The file changes between the prepare and the check of 5.14 step 12 (hook) | `Conflict`; version n stays as a version that was never current, with `save_id` null; the `external` version of step 8 stays; the next version takes n + 1; a retry with the same `save_id` gives `Conflict` |
 | SV-20 | Modes | Files 0640, directories 0750; the mode of a file that exists does not change |
 | SV-21 | File system without `flock` (hook returns `ENOLCK`) | Log line `store.lock_unsupported`; the start continues |
-| SV-22 | `import`, `restore`, `migrate-documents --write` beside `serve` | Each one stops on the lock |
+| SV-22 | `import`, `restore` beside `serve` | Each one stops on the lock |
 | SV-23 | Delete a folder with a foreign entry | `FolderNotEmpty`; the message names the entry |
 | SV-24 | History metadata file with a wrong uid or version | Skipped; log line `store.entry_ignored` |
 | SV-25 | Crash after the history files of a `create` (hook), then the same create with the same `save_id` | Rolls forward: `written` for version 1; `get` gives the document |
@@ -3356,15 +3429,15 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 
 | Id | Test | Pass criterion |
 |---|---|---|
-| SP-01 | `serve` on an empty database | Stops with the message that names `hune migrate-store` |
-| SP-02 | Schema version above the binary (row changed by the test); test binary with M = 2 on a database at 1 | Stops with the message "newer"; stops with the message "older" |
+| SP-01 | `serve` on an empty database that the owner role owns | Makes the full schema: the version row has N = M and `min_reader` = K. Event `store.schema.created`. `/readyz` answers 503 until the catalog loads. |
+| SP-02 | The version row changed by the test: N above M with K' above M; K' <= M <= N; N below M; N of 3 with `min_reader` null | Refuses with the message "outside the window"; starts and changes nothing; upgrades the schema; refuses the partial schema |
 | SP-03 | Database encoding `SQL_ASCII` | Stops with the encoding message |
-| SP-04 | `migrate-store` on an empty database, two times | Version 1; second run: "nothing to do" |
-| SP-05 | Two `migrate-store` at the same time | One applies; the other exits with code 1 on the lock |
-| SP-06 | A step that fails (test step) | `ROLLBACK`; the version does not change; exit code 1 |
+| SP-04 | The schema work on an empty database, two times | Version M after the first run; the second run changes nothing and writes `store.schema.current` |
+| SP-05 | Two instances start at the same time on an empty database | One writes `store.schema.created` and the other writes `store.schema.current`. Neither fails. |
+| SP-06 | A step that fails (test step) | The transaction rolls back; the version does not change; the process refuses with the step in the message |
 | SP-07 | Direct inserts that break a `CHECK` (bad uid, bad etag, document of 4 MiB plus 1 byte, `delete` with a document) | PostgreSQL refuses each one |
 | SP-08 | Delete a folder with a dashboard | The foreign key gives `FolderNotEmpty` |
-| SP-09 | PostgreSQL down at start, then available | `serve` waits, not ready; then checks the schema and loads the catalog |
+| SP-09 | PostgreSQL down at start, then available | `serve` waits, not ready, and does not stop; then does the schema work and loads the catalog |
 | SP-10 | The TCP proxy closes the connection during a save | `Unavailable`; the connection leaves the pool; the save with the same `save_id` gives one version |
 | SP-11 | `get` on a pooled connection that is broken | Sent again on a new connection; it succeeds |
 | SP-12 | A write on a node in recovery (`25006`) | `Unavailable`; the connection leaves the pool |
@@ -3372,9 +3445,31 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 | SP-14 | Two instances; a save on A | Visible on B after at most `poll_interval` plus 1 s |
 | SP-15 | TLS with the right CA; with a wrong CA; with a wrong `server_name` | Connects; connection refused; connection refused |
 | SP-16 | Order of the uids `a-b`, `a0`, `ab` | `load` gives the byte order: `a-b`, `a0`, `ab` |
-| SP-17 | `serve` with the owner role; with a member of the owner role; with a `NOINHERIT` member of the owner role; with a superuser; with the application role | Stops with the message of 5.29 step 6 four times; starts with the application role |
-| SP-18 | `serve` with a wrong password; with an absent database; with a wrong CA; with PostgreSQL in recovery, then primary | `server.start_failed` and exit code 1 three times; for the last case, `serve` waits and then starts |
+| SP-17 | The owner role is the application role; one is a member of the other, with `INHERIT` and with `NOINHERIT`; the owner role is a superuser; the owner role has `BYPASSRLS`; the application role is a superuser | The schema work refuses each case with the message of 5.28. The pool never opens. |
+| SP-18 | `serve` with a wrong password; with an absent database; with a wrong CA; with PostgreSQL in recovery, then primary | `server.start_failed` and exit code 1 three times; for the last case, `serve` waits and then starts. The owner connection to a standby is refused (SP-26). |
 | SP-19 | A row whose `etag` differs from the SHA-256 of `document` (hook) | `load` and `get` give an invalid entry with one error `not_permitted` |
+| SP-20 | A store as an older release made it (steps 1 and 2 of the released files, with rows), then the start of a binary of schema M | The missing steps run. Each row has the same bytes as before. The version row has N = M. One `store.schema.migrated` for each step. |
+| SP-21 | A foreign table in `public`, in a database with no `hune_schema` | The work refuses and names the table. It changes nothing. |
+| SP-22 | A database that another role owns | The work refuses and names the right "ownership of the database" |
+| SP-23 | An owner role with no `CREATE` on the database; with no `CREATE` on the schema `public` | The work refuses. The message names the missing right. |
+| SP-24 | The application role does not exist | The work refuses and names `storage.postgres.user` |
+| SP-25 | A partial schema: a table of Hune is missing or has another owner | The work refuses and does not repair |
+| SP-26 | The owner connection reaches a standby | The work refuses and names `storage.postgres.owner.host`. The process stops with exit code 1. |
+| SP-27 | A session of the test holds the schema lock (key 8532464671393841153) | The work waits `schema_lock_timeout`, writes `store.schema.waiting`, and tries again. `/readyz` answers 503. When the session ends, the work finishes. |
+| SP-28 | A long transaction of the test blocks the DDL of a step | The step ends by `lock_timeout`. The transaction rolls back and the version does not change. The next attempt works when the transaction has ended. |
+| SP-29 | `kill -9` of the process in the middle of a step | The version does not change. The next start finishes the step. |
+| SP-30 | An old binary (M below N, K' <= M) runs while a new binary upgrades the schema | The old binary keeps its reads and saves working. It stays up at its next poll. |
+| SP-31 | A binary with M below K' on a newer schema | `serve` stops with exit code 1 at start. A running pod stops at its next poll with `store.schema.refused`. |
+| SP-32 | A running pod, and the test drops the table `hune_schema` | The pod stops at its next poll. It does not make the schema again. |
+| SP-33 | The application role runs DDL (`CREATE TABLE`, `ALTER TABLE`, `DROP TABLE`) and a write to `hune_schema` | PostgreSQL refuses each statement |
+| SP-34 | Objects that an extension owns, in a database with no `hune_schema` | The database counts as empty (S1). The work makes the schema. |
+| SP-35 | A grant to `PUBLIC` and a grant to a third role on a table of Hune, then a start | The start revokes both. The application role keeps exactly the list of 5.25. |
+| SP-36 | The lint tests (transactional and expand-only), each with negative cases | A forbidden statement in a step fails the test with the step number and the statement |
+| SP-37 | The compat test: the DML of schema 2 on schema 3, as the application role | Each statement passes |
+| SP-38 | `copy-store` and `import` into an empty database that has no schema | The schema is made with the owner block of the target file, then the data is copied |
+| SP-39 | `restore` and `export` on a database with no schema | Both stop with the message of 5.29, step 3. They make no object. |
+
+<!-- PGSM: check against lot A and lot C (ids, titles and pass criteria of SP-20 to SP-39; fill from the tests that lot A makes) -->
 
 ### 5.37 `hune copy-store`
 
@@ -3382,7 +3477,7 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 
 1. Read and check both configuration files (section 13).
 2. Open the source. A volume source is read without the lock, with the rule of 5.38, item 3.
-3. Open the target. A volume target takes the lock (5.16). A PostgreSQL target does the checks of 5.29.
+3. Open the target. A volume target takes the lock (5.16). A PostgreSQL target runs the schema work of 5.28 with the owner block of its file, as `serve` does. It makes the schema in an empty database and upgrades an older schema. Then it does the checks of 5.29.
 4. Read the folders and the current entries of the source. When one is invalid, print the list and stop with exit code 1. Nothing is written.
 5. Call `import_begin` on the target. When the target is not empty, stop with exit code 1.
 6. Copy the folders. Then copy the record of each uid: its versions from the lowest number to the highest, and its current document.
@@ -3412,7 +3507,7 @@ The export format is the volume layout of 5.9 to 5.11. The directory is a valid 
 1. Read `<dir>` with the rules of a read-only volume (5.10 to 5.12). The source takes no lock and follows no symbolic link.
 2. Check everything before any write. Each folder is valid. Each current document is valid with the uid of its file. Each metadata file is valid (5.11). The SHA-256 of each `<n>.json` equals its `etag`.
 3. When a check fails, print all errors and stop with exit code 1. Nothing is written.
-4. Open the target. A PostgreSQL target does the checks of 5.29. A volume target takes the lock.
+4. Open the target. A PostgreSQL target runs the schema work of 5.28 with the owner block of the configuration, as `serve` does. Then it does the checks of 5.29. A volume target takes the lock.
 5. Call `import_begin`. When the target is not empty, stop with exit code 1.
 6. Write the folders, then each uid: its versions from the lowest number to the highest, then its current document. A PostgreSQL target writes one transaction.
 7. Verify as 5.37, item 8. Print the counts and exit with code 0.
@@ -3423,7 +3518,7 @@ The import keeps all versions, also when a uid has more than `history_keep` vers
 
 `hune restore -c <file> --uid <uid> [--version <n>]` restores a deleted dashboard.
 
-1. Read and check the file. Open the store. On a volume, the command takes the lock, so `serve` MUST be stopped.
+1. Read and check the file. Open the store. On a volume, the command takes the lock, so `serve` MUST be stopped. On PostgreSQL, the command restores data only. It never makes or changes the schema (5.29).
 2. When the uid has a current dashboard, stop with exit code 1: `the dashboard exists; restore a version in the editor`.
 3. Without `--version`, n is the highest version of the uid that has a document.
 4. Call `Store::restore(uid, n, None, meta)` with `saved_by` equal to `-` and the message `restore of version n by hune restore`.
@@ -3437,11 +3532,13 @@ An error of 5.4 stops the command with exit code 1 and the error text. A dashboa
 |---|---|---|
 | Both | `hune export -c <file> --to <dir>`, for example each day from a job. Keep `<dir>` with the other backups. | Stop the writers. Run `hune import -c <file> --from <dir>` into an empty store. |
 | Volume | A file copy of the root (for example `rsync -a`, a file system snapshot, or a git commit). Each write is a rename, so each file of a live copy is complete. Stop `serve` to get a copy of the whole root at one instant. | Stop `serve`. Copy the files back with the owner 65532 and the modes of 5.20. Start `serve`. |
-| PostgreSQL | The backups of CloudNativePG: base backup and WAL archive | The recovery of CloudNativePG into a new cluster. Then start `serve`, which checks the schema (5.29). |
+| PostgreSQL | The backups of CloudNativePG: base backup and WAL archive | The recovery of CloudNativePG into a new cluster. Then start `serve`, which does the schema work (5.28) and checks the window (5.29). |
 
 1. The operator schedules `hune export` each day, for example with a Kubernetes CronJob. Section 17 gives no CronJob manifest.
 2. CI runs a restore drill: export, import into the other backend, export again, byte equality (SC-44 and section 16).
 3. Each restore procedure is a manual step of the operator.
+4. Make a backup before a release that has a schema step. The release notes mark such a release with "schema step k". No step goes down, so the restore of this backup is the way back to the older schema.
+5. `hune restore` (5.40) restores a deleted dashboard only. It never restores a schema.
 
 ### 5.42 The stores of the process
 
@@ -3450,13 +3547,13 @@ A file names one store or more. Each block `storage.volume "<id>"` is one volume
 1. The primary store is the store with `primary = true`. Exactly one store has it. It is the only store that accepts a write, and the only store that has history.
 2. A file with no primary store and no `storage.read_only = true`, and a file with two or more primary stores, stop the start (5.43). With a primary store, a write is possible and Hune publishes `dashboard.write` and `source.query` (section 11). With `storage.read_only = true`, no store accepts a write and Hune publishes neither action.
 3. The id of a volume store is its label. The id of the PostgreSQL store is `postgres`. A volume cannot have the label `postgres`.
-4. Each other store is read-only. A read-only volume takes no lock and writes no file (5.19). A read-only PostgreSQL store sends no write to the database.
+4. Each other store is read-only. A read-only volume takes no lock and writes no file (5.19). A read-only PostgreSQL store sends no write of a document to the database. The schema work of 5.28 still runs for it.
 5. A write whose target is in a read-only store returns `ReadOnly`. The target is the store of the folder or of the uid. A move needs the primary store for the dashboard and for the target folder.
 6. The content of the primary store shows at the root of the page. Each read-only store shows as one root folder. The `title` of the store is the name of this folder, and the folders of the store are below it.
 7. A folder id is unique across all stores. A dashboard uid is unique across all stores. The title of a read-only store is not the title of a folder of the primary store. A `create_folder` or a `rename_folder` with such a title returns `Exists`.
 8. Only the primary store has history. `history` of a dashboard of a read-only store gives an empty list. `version` gives `VersionNotFound`. The API does not offer these calls for such a dashboard (6.17).
 9. Each store has its own period of poll. The poller wakes at the shortest period, and `Stores` polls a store when its period has passed.
-10. A command of the command line works on the primary store only. `migrate-store` needs `storage.postgres` as the primary store.
+10. A command of the command line works on the primary store only.
 11. A primary volume that more than one instance writes needs a volume that the instances share, with the lock of 5.16. A read-only volume can be a copy for each instance. The PostgreSQL store is shared by all instances.
 
 ### 5.43 Stores: checks at start
