@@ -151,8 +151,6 @@ fn the_form_rules_still_apply_to_a_value_that_export_does_not_read() {
 #[test]
 fn the_other_store_commands_use_the_same_mode() {
     let fx = Fx::new();
-    let out = hune(&["migrate-documents", "-c", &s(&fx.config)]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
     let from = fx.root.join("empty-export");
     fs::create_dir_all(&from).unwrap();
     let out = hune(&["export", "-c", &s(&fx.config), "--to", &s(&fx.root.join("o2"))]);

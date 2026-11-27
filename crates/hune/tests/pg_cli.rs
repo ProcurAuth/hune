@@ -611,30 +611,26 @@ fn pg_export_import_and_restore() {
     assert_eq!(exported[".history/nodes/3.json"], want["transit/nodes.json"], "the restored version");
     exported.retain(|k, _| !k.starts_with(".history/"));
     assert_same_tree(&want, &exported, "export after restore");
-    // `migrate-documents` and a read command work on PostgreSQL.
-    let out = run_path("migrate-documents", &pg1, &[]);
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(text(&out.stdout).contains("transit/nodes: format 2, no migration needed"));
     // Only `serve` checks the role (5.29, step 6): `export` works with the owner role too.
     let owner = env.write_config(&d, "owner1.hcl", &db1, Role::Owner, false, (18080, 19090));
     assert_eq!(run_path("export", &owner, &["--to", d.join("by-owner").to_str().unwrap()]).status.code(), Some(0));
 }
 
-/// `migrate-documents` on PostgreSQL (4.42): a row of format 1 is not loadable, the dry run reports it, and
-/// `--write` saves one version of the kind `migrate` with the canonical document of format 2.
+/// A row of format 1 on PostgreSQL (4.42): the commands read it in memory. `export` and `copy-store` show the
+/// document of the current format, and the row keeps its bytes and its etag.
 #[test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
-fn pg_migrate_documents_rewrites_the_rows_of_format_1() {
+fn pg_a_row_of_format_1_is_read_in_memory_and_exported_as_format_3() {
     let env = PgEnv::from_env();
     let dir = tempfile::tempdir().unwrap();
     let d = std::fs::canonicalize(dir.path()).unwrap();
     let a = seeded_volume(&d, "a");
     let cfg_a = volume_config(&d, "a.hcl", &a);
-    let db = migrated_database(&env, &d, "mig1");
+    let db = migrated_database(&env, &d, "fmt1");
     let pg = env.write_config(&d, "pg.hcl", &db, Role::App, false, (18080, 19090));
     let out = Command::new(BIN).args(["copy-store", "--from"]).arg(&cfg_a).arg("--to").arg(&pg).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    // Put the document `second` back in format 1, as a store written by the earlier binary holds it.
+    // Put the document `second` back in format 1, as a store written by an earlier binary holds it.
     let old = include_str!("../../../tests/fixtures/dashboards/format1/nodes.json")
         .replace("\"uid\": \"nodes\"", "\"uid\": \"second\"")
         .replace("\"title\": \"Nodes\"", "\"title\": \"Second\"");
@@ -645,46 +641,30 @@ fn pg_migrate_documents_rewrites_the_rows_of_format_1() {
             "UPDATE hune_dashboards SET document = $doc${old}$doc$, etag = '{etag}', format_version = 1 WHERE uid = 'second'"
         ),
     );
-    // The dry run reports the row and writes nothing.
-    let out = run_path("migrate-documents", &pg, &[]);
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    let dry = text(&out.stdout);
-    assert!(dry.contains("ops/second: format 1, migrates to format 2"), "{dry}");
-    assert!(dry.contains("transit/nodes: format 2, no migration needed"), "{dry}");
-    assert!(dry.contains("(dry run); nothing is written"), "{dry}");
-    env.admin(
-        &db,
-        &format!("DO $$ BEGIN ASSERT (SELECT etag FROM hune_dashboards WHERE uid = 'second') = '{etag}'; END $$"),
-    );
-    // `--write` migrates it.
-    let out = run_path("migrate-documents", &pg, &["--write"]);
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(text(&out.stdout).contains("ops/second: migrated to format 2, version "), "{}", text(&out.stdout));
+    let want = DASHBOARD
+        .replace("\"uid\": \"nodes\"", "\"uid\": \"second\"")
+        .replace("\"title\": \"Nodes\"", "\"title\": \"Second\"");
+    // The export shows the upgraded document, and the history of the row has no version of its own.
     let export_dir = d.join("exported");
     let out = run_path("export", &pg, &["--to", export_dir.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let got = tree(&export_dir);
-    let want = DASHBOARD
-        .replace("\"uid\": \"nodes\"", "\"uid\": \"second\"")
-        .replace("\"title\": \"Nodes\"", "\"title\": \"Second\"");
     assert_eq!(text(&got["ops/second.json"]), want);
-    let metas: Vec<String> = got
-        .iter()
-        .filter(|(k, _)| k.starts_with(".history/second/") && k.ends_with(".meta.json"))
-        .map(|(_, v)| text(v))
-        .collect();
-    let last = metas.last().expect("a history version");
-    assert!(
-        last.contains("\"kind\": \"migrate\"")
-            && last.contains("\"saved_by\": \"-\"")
-            && last.contains("\"message\": \"format 1 to 2\""),
-        "{last}"
-    );
-    // The other document got no version, and a second run has nothing to do.
-    assert!(!got.keys().any(|k| k.starts_with(".history/nodes/")));
-    let out = run_path("migrate-documents", &pg, &["--write"]);
+    // A copy into a volume does the same, and the volume verifies its copy against the source.
+    let target = empty_volume(&d, "copy");
+    let cfg_t = volume_config(&d, "t.hcl", &target);
+    let out = Command::new(BIN).args(["copy-store", "--from"]).arg(&pg).arg("--to").arg(&cfg_t).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(text(&out.stdout).contains("0 migrated, 2 already at format 2"), "{}", text(&out.stdout));
+    assert_eq!(std::fs::read_to_string(target.join("ops/second.json")).unwrap(), want);
+    // Neither command wrote the row.
+    env.admin(
+        &db,
+        &format!(
+            "DO $$ BEGIN ASSERT (SELECT etag FROM hune_dashboards WHERE uid = 'second') = '{etag}' \
+             AND (SELECT document FROM hune_dashboards WHERE uid = 'second') = $doc${old}$doc$ \
+             AND (SELECT format_version FROM hune_dashboards WHERE uid = 'second') = 1, 'the row is unchanged'; END $$"
+        ),
+    );
 }
 
 fn copy_dir(from: &Path, to: &Path) {
