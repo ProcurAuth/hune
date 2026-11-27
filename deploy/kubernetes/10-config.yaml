@@ -41,9 +41,22 @@ data:
         primary           = true
         history_keep      = 100
 
+        # The wait for the schema lock at start. Keep it shorter than the startupProbe of 30-deployment.yaml.
+        schema_lock_timeout = "60s"
+
         tls {
           ca_file     = "/etc/hune/secrets/pg-ca/ca.crt"
           server_name = "postgresql-rw.data.svc"
+        }
+
+        # The owner role makes and upgrades the schema at each start (14.12). The connection goes direct
+        # to the primary: never use a pooler for "host" here. The database name and the TLS keys are those above.
+        owner {
+          host              = "postgresql-rw.data.svc"
+          port              = 5432
+          user              = "hune_owner"
+          password_file     = "/etc/hune/secrets/pg-owner/password"
+          statement_timeout = "120s"
         }
       }
     }
@@ -123,90 +136,3 @@ data:
     #     server_name = "hune-pg-ro.example.internal"
     #   }
     # }
-  migrate.hcl: |
-    server {
-      listen                  = "0.0.0.0:8080"
-      ops_listen              = "0.0.0.0:9090"
-      base_path               = "/"
-      history                 = true
-      export                  = true
-      max_connections         = 1024
-      idle_timeout            = "75s"
-      shutdown_grace          = "20s"
-      max_request_bytes       = 4259840
-      max_result_memory_bytes = 536870912
-    }
-
-    log {
-      level = "info"
-    }
-
-    telemetry {
-      enabled = false
-    }
-
-    storage {
-      postgres {
-        host              = "postgresql-rw.data.svc"
-        port              = 5432
-        database          = "hune"
-        user              = "hune_owner"
-        password_file     = "/etc/hune/secrets/pg-owner/password"
-        sslmode           = "verify-full"
-        max_connections   = 8
-        connect_timeout   = "5s"
-        statement_timeout = "10s"
-        poll_interval     = "5s"
-        primary           = true
-        history_keep      = 100
-
-        tls {
-          ca_file     = "/etc/hune/secrets/pg-ca/ca.crt"
-          server_name = "postgresql-rw.data.svc"
-        }
-      }
-    }
-
-    access {
-      mode = "authzen"
-
-      identity {
-        header           = "X-Identity-Token"
-        issuer           = "https://portal.example.internal"
-        audience         = "dashboards"
-        public_keys_file = "/etc/hune/secrets/edge/jwks.json"
-        max_age          = "5m"
-        clock_skew       = "30s"
-      }
-
-      pdp {
-        url             = "https://pdp.procurauth.svc:8443"
-        token_file      = "/etc/hune/secrets/pdp/token"
-        ca_file         = "/etc/hune/secrets/pdp/ca.crt"
-        plain_http      = false
-        timeout         = "500ms"
-        cache_ttl       = "30s"
-        max_connections = 4
-      }
-    }
-
-    clickhouse "prod" {
-      label                      = "Production"
-      url                        = "https://clickhouse.example.internal:8443"
-      user                       = "hune"
-      password_file              = "/etc/hune/secrets/clickhouse/password"
-      database                   = "analytics"
-      connect_timeout            = "5s"
-      max_execution_time         = "60s"
-      max_result_rows            = 100000
-      max_result_bytes           = 33554432
-      max_query_size             = 1048576
-      max_concurrent             = 16
-      queue_wait                 = "10s"
-      max_concurrent_per_subject = 6
-
-      tls {
-        ca_file     = "/etc/hune/secrets/clickhouse/ca.crt"
-        server_name = "clickhouse.example.internal"
-      }
-    }
