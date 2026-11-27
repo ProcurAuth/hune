@@ -436,7 +436,7 @@ fn print_config_shows_the_owner_block_with_its_sources_and_hides_the_secrets() {
 // ---- Tests with a server (ignored) ----
 
 /// `import` into an empty database that the owner role owns makes the schema. The events are JSON lines before the
-/// report. The old code stops with: the database has no Hune schema.
+/// report.
 #[test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 fn pg_import_into_an_empty_database_makes_the_schema() {
@@ -578,7 +578,7 @@ fn pg_serve_binary_makes_the_schema_runs_the_api_and_refuses_the_owner_role() {
 }
 
 /// A refusal of the schema work stops the process with 1 at once: `store.schema.refused` with the key,
-/// `server.start_failed`, no `server.ready`, no retry. The old code serves a database with a foreign table.
+/// `server.start_failed`, no `server.ready`, no retry.
 #[test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 fn pg_serve_binary_stops_with_1_on_a_foreign_table() {

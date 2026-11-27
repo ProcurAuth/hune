@@ -321,7 +321,7 @@ fn find<'a>(events: &'a [Value], name: &str) -> &'a Value {
 }
 
 /// SP-01. `serve` on an empty database that the owner role owns makes the schema before `/readyz` answers 200. The log
-/// has `store.schema.plan` and then `store.schema.created`. The old code stops with: the database has no Hune schema.
+/// has `store.schema.plan` and then `store.schema.created`.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_on_an_empty_database_makes_the_schema() {
@@ -377,8 +377,7 @@ async fn pg_serve_twice_gives_current_the_second_time() {
 }
 
 /// SP-20. `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the step 3, the
-/// rows stay byte-identical and the API serves the old dashboard. The old code (schema 1 in its table) refuses a
-/// schema that it does not know.
+/// rows stay byte-identical and the API serves the old dashboard.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_upgrades_a_store_of_schema_2_and_serves_its_dashboards() {
@@ -411,7 +410,7 @@ async fn pg_serve_upgrades_a_store_of_schema_2_and_serves_its_dashboards() {
 
 /// A lock that a foreign session holds (the key of the schema lock) stops the start from going on. The ops listener
 /// answers 503 and `store.schema.waiting` has the SQLSTATE 55P03 one time. The process does not stop. After the release
-/// the start ends and `/readyz` answers 200. The old code does not take this lock at start and serves at once.
+/// the start ends and `/readyz` answers 200.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
@@ -484,7 +483,7 @@ async fn pg_serve_waits_for_the_owner_connection() {
 }
 
 /// A refusal stops the start at once: `store.schema.refused` with the key, then `server.start_failed`, and no retry.
-/// The old code serves a database with a foreign table (it never looks at the objects).
+///
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_stops_at_once_on_a_foreign_table_in_public() {
@@ -618,7 +617,7 @@ async fn wait_for_end(task: JoinHandle<u8>) -> u8 {
 
 /// The schema of a running server moves to N = 4 and K = 3 (a newer binary made an expand-only step 4): the window
 /// holds, so the server keeps serving, and it writes no `store.schema.refused`. Then K moves to 4: the next poll
-/// writes `store.schema.refused` and the exit code is 1 after the stop. The old code never reads the schema again.
+/// writes `store.schema.refused` and the exit code is 1 after the stop.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_a_running_server_follows_the_window_of_its_schema() {
