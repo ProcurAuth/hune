@@ -1599,6 +1599,15 @@ PostgreSQL tests with a TCP proxy in front of PostgreSQL for the tests that brea
 the job has the two roles of 5.25. The owner role owns the database. The schema work of the suite uses the owner role,
 and the tests use the application role.
 
+The script `tests/ci/store-pg.sh` starts the servers of the job and makes their roles. It makes the owner role, the
+application role and one role for the replication of a hot standby. It also makes two roles with `NOLOGIN`, for the
+test of the channel binding (5.36, SP-86). It adds two `hostssl` lines at the start of `pg_hba.conf`. One line has the
+method `password`, and the other has the method `trust`, each for the members of one of the two roles. A test
+makes the owner role and the application role members of one of them.
+
+A TLS connection of these roles then has no channel binding. The option `--filter <text>` runs only the tests whose
+name has the text.
+
 ### 16.7 Cases added to the store suite
 
 | Case | Backend | Check |
