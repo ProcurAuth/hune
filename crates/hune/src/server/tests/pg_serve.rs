@@ -7,7 +7,7 @@
 
 use super::api::{JSON, doc_text, etag_of, key, post_body, put};
 use super::harness::*;
-use super::pg_env::{PgEnv, Role};
+use super::pg_env::{ALL_ROWS, PgEnv, Role, legacy_rows};
 use crate::config::{Config, PostgresConfig, PostgresOwnerConfig, Secret, SslMode, StorageConfig, TlsConfig};
 use crate::log::Logger;
 use crate::server::lifecycle::{self, Running};
@@ -319,25 +319,6 @@ fn schema_events(logger: &Logger) -> Vec<String> {
 fn find<'a>(events: &'a [Value], name: &str) -> &'a Value {
     events.iter().find(|e| e["event"] == name).unwrap_or_else(|| panic!("no {name} in {events:?}"))
 }
-
-/// Dashboard `nodes` and its folder as a store of 0.3.x holds them: the document is the file of the fixture, in the
-/// canonical form of the format 3, and the etag is the hash of its bytes.
-fn legacy_rows() -> (String, String) {
-    let document = include_str!("../../../../../tests/fixtures/dashboards/nodes.json").to_owned();
-    let etag = hune_store::Etag::of(document.as_bytes()).to_hex();
-    let sql = format!(
-        "INSERT INTO hune_folders VALUES ('transit', 'Transit desk', '2026-01-02 03:04:05.678+00', '2026-01-02 03:04:05.678+00'); \
-         INSERT INTO hune_dashboards (uid, folder_id, version, etag, format_version, title, document, updated_at, updated_by) \
-         VALUES ('nodes', 'transit', 1, '{etag}', 3, 'Nodes', $doc${document}$doc$, '2026-01-02 03:04:05.678+00', 'alice'); \
-         INSERT INTO hune_versions (uid, version, kind, folder_id, document, etag, saved_at, saved_by, message, save_id) \
-         VALUES ('nodes', 1, 'create', 'transit', $doc${document}$doc$, '{etag}', '2026-01-02 03:04:05.678+00', 'alice', 'first', NULL)"
-    );
-    (sql, etag)
-}
-
-const ALL_ROWS: &str = "SELECT (SELECT string_agg(f::text, '|' ORDER BY f.id) FROM public.hune_folders f) || '#' || \
-     (SELECT string_agg(d::text, '|' ORDER BY d.uid) FROM public.hune_dashboards d) || '#' || \
-     (SELECT string_agg(v::text, '|' ORDER BY v.uid, v.version) FROM public.hune_versions v)";
 
 /// SP-01. `serve` on an empty database that the owner role owns makes the schema before `/readyz` answers 200. The log
 /// has `store.schema.plan` and then `store.schema.created`. The old code stops with: the database has no Hune schema.

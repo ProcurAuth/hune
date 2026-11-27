@@ -3,7 +3,7 @@
 //! the databases that the owner role owns, and the configuration files for the binary.
 //! A database is empty and has no grant. The start of `serve`, `import` or `copy-store` makes the schema.
 //!
-//! The file uses only the standard library. The integration test `tests/pg_cli.rs` includes it
+//! The file uses the standard library and `hune_store::Etag`. The integration test `tests/pg_cli.rs` includes it
 //! with `#[path]`. The tests that use a server are ignored: `tests/ci/pgwire.sh` starts
 //! PostgreSQL 15 and 18 in containers, sets the variables below and runs the ignored tests.
 #![allow(dead_code)]
@@ -60,6 +60,25 @@ impl Drop for LockHolder {
         self.end();
     }
 }
+
+/// The SQL of the folder `transit` and the dashboard `nodes` as a store of 0.3.x holds them, and the etag. The document
+/// is the file of the fixture, in the canonical form of the format 3, and the etag is the hash of its bytes.
+pub fn legacy_rows() -> (String, String) {
+    let document = include_str!("../../../../../tests/fixtures/dashboards/nodes.json").to_owned();
+    let etag = hune_store::Etag::of(document.as_bytes()).to_hex();
+    let sql = format!(
+        "INSERT INTO hune_folders VALUES ('transit', 'Transit desk', '2026-01-02 03:04:05.678+00', '2026-01-02 03:04:05.678+00'); \
+         INSERT INTO hune_dashboards (uid, folder_id, version, etag, format_version, title, document, updated_at, updated_by) \
+         VALUES ('nodes', 'transit', 1, '{etag}', 3, 'Nodes', $doc${document}$doc$, '2026-01-02 03:04:05.678+00', 'alice'); \
+         INSERT INTO hune_versions (uid, version, kind, folder_id, document, etag, saved_at, saved_by, message, save_id) \
+         VALUES ('nodes', 1, 'create', 'transit', $doc${document}$doc$, '{etag}', '2026-01-02 03:04:05.678+00', 'alice', 'first', NULL)"
+    );
+    (sql, etag)
+}
+
+pub const ALL_ROWS: &str = "SELECT (SELECT string_agg(f::text, '|' ORDER BY f.id) FROM public.hune_folders f) || '#' || \
+     (SELECT string_agg(d::text, '|' ORDER BY d.uid) FROM public.hune_dashboards d) || '#' || \
+     (SELECT string_agg(v::text, '|' ORDER BY v.uid, v.version) FROM public.hune_versions v)";
 
 /// The directory of the configuration fixtures.
 pub const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/config");
@@ -300,12 +319,13 @@ impl PgEnv {
         let text = std::fs::read_to_string(Path::new(FIXTURES).join("local.hcl")).unwrap();
         let (head, rest) = text.split_once("storage {").expect("the fixture has a block storage");
         let (_, tail) = rest.split_once("\naccess {").expect("the fixture has a block access");
-        let text = format!("{head}{storage}access {{{tail}")
+        let text = format!("{head}@@STORAGE@@access {{{tail}")
             .replace("/run/secrets/clickhouse/password", &dir.join("ch.pw").display().to_string())
             .replace("/run/secrets/clickhouse/ca.pem", &dir.join("ch-ca.pem").display().to_string())
             .replace("0.0.0.0:8080", &format!("127.0.0.1:{}", ports.0))
             .replace("0.0.0.0:9090", &format!("127.0.0.1:{}", ports.1))
-            .replace("\"30s\"", "\"8s\"");
+            .replace("\"30s\"", "\"8s\"")
+            .replace("@@STORAGE@@", &storage);
         let path = dir.join(name);
         std::fs::write(&path, text).unwrap();
         path
