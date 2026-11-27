@@ -608,9 +608,10 @@ Order of the checks of both history routes and of the restore (6.18):
 - `download=true` gives the stored bytes of the version, with `Content-Disposition: attachment;
   filename="<uid>-v<n>.json"`. For a deletion version and for an `external` version without bytes, it gives
   `404 not_found`: the store holds no bytes for them (5.4).
-- A version that the current rules of section 4 cannot read gives `422 stored_document_invalid`. A version of
-  format 2 is an example (4.42). `download=true` still gives its stored bytes, so that the history shows it
-  as text (4.42, item 10).
+- A version that no reader of section 4 can read gives `422 stored_document_invalid`. A version of a format above the
+  current one, and a version with bytes that are not valid, are examples (4.42). A version of an older format is
+  read through the reader chain and shows its upgraded form. `download=true` gives its stored bytes (4.42, item 14).
+  <!-- PGSM: check against lot D (the answer for a version of an older format) -->
 
 Errors of both routes: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 history_disabled`, `404 not_found`, `404 history_unavailable`,
 `422 stored_document_invalid`, `503 pdp_unavailable`, `503 storage_unavailable`. These routes read the store, not the

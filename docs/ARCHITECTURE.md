@@ -23,7 +23,7 @@ The server has two listeners. The main listener serves the page, the static file
 
 ## The document and the stores
 
-A dashboard is one JSON document of the format 3. The format has a closed schema: an unknown member is an error. The server writes each document in a canonical form with one exact byte sequence. The etag of a document is the hash of these bytes (4.38, 4.39).
+A dashboard is one JSON document of the format 3. The format has a closed schema: an unknown member is an error. The server writes each document in a canonical form with one exact byte sequence. The etag of a document is the hash of these bytes (4.38, 4.39). The server reads the formats 1, 2 and 3 and writes the format 3 (4.42).
 
 The document holds no storage data. The store keeps the folder, the version, the etag and the author.
 
@@ -34,7 +34,7 @@ The document holds no storage data. The store keeps the folder, the version, the
 | Store | Key | Layout | Instances |
 | --- | --- | --- | --- |
 | Volume | A block `storage.volume "<id>"` | One file `<folder>/<uid>.json` for each dashboard. A folder `.history` keeps each version. | One writer process for the primary volume. It holds a lock on the folder. A read-only volume takes no lock. |
-| PostgreSQL | The block `storage.postgres` | The tables `hune_folders`, `hune_dashboards`, `hune_versions` and `hune_schema`. | Two or more instances. |
+| PostgreSQL | The block `storage.postgres` | The tables `hune_folders`, `hune_dashboards`, `hune_versions` and `hune_schema`. Each start makes or upgrades them (5.28). | Two or more instances. |
 
 Both stores keep the same canonical bytes and follow the same contract and the same test suite (section 5). Each save writes a history version first, then the document. A save carries the etag of its base, so a stale save gets a conflict and no data is lost. The editor shows a conflict screen. The commands `copy-store`, `export`, `import` and `restore` move documents between stores (5.37 to 5.40).
 
