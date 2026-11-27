@@ -1596,7 +1596,8 @@ volume tests of 5.35 (SV-) and the PostgreSQL tests of 5.36 (SP-). Its rules are
 The `store` job (16.17) runs the common tests on a volume in a temporary directory, and from M5 on PostgreSQL 15 and 18
 in containers. It runs the volume tests on a tmpfs, with a tmpfs of 1 MiB for the test of a full disk. It runs the
 PostgreSQL tests with a TCP proxy in front of PostgreSQL for the tests that break a connection. Each PostgreSQL database of
-the job has the two roles of 5.25: `migrate-store` uses the owner role, and the suite uses the application role.
+the job has the two roles of 5.25. The owner role owns the database. The schema work of the suite uses the owner role,
+and the tests use the application role.
 
 ### 16.7 Cases added to the store suite
 
@@ -2448,9 +2449,9 @@ The script `tests/failover/run.sh <mode>` runs the steps. The mode `kill` sends 
 removes the primary from the network without a TCP reset, as a cut node does. The job runs both modes.
 
 1. Start `etcd`, the three Patroni nodes and `haproxy`. Wait until Patroni reports one leader and two replicas.
-2. Through `haproxy`, as the superuser, create the two roles of 5.25. Run `hune migrate-store -c migrate.hcl` once with
-   the owner role, then give the grants of 5.25 to the application role. Start `hune-a` and `hune-b` with the
-   application role. Wait until `/readyz` gives 200 on both.
+2. Through `haproxy`, as the superuser, create the two roles of 5.25 and give the database to the owner role. Start
+   `hune-a` and `hune-b` with the application role and the block `storage.postgres.owner`. The first start makes the
+   schema and the grants (14.12). Wait until `/readyz` gives 200 on both.
 3. Create 20 synthetic dashboards through `hune-a`.
 4. Start the driver. Every 200 ms it saves a random dashboard, on `hune-a` and `hune-b` in turn, each save with a new
    `save_id`. On an answer 503 it sends the same request again every 1 s, for at most 120 s.
@@ -2574,8 +2575,8 @@ The `store` job runs the drill on each change. It proves that `hune export` and 
    their history. One dashboard also has a version of kind `external` without bytes: a hook wrote an invalid file, and a
    save replaced it (5.14). The drill checks that export, import and `copy-store` keep this version, without bytes.
 2. `hune export -c volume.hcl --to /out/a`.
-3. `hune migrate-store -c migrate.hcl` (owner role) on an empty database, then the grants of 5.25. Then
-   `hune import -c postgres.hcl --from /out/a` (application role).
+3. `hune import -c postgres.hcl --from /out/a` on an empty database that the owner role owns. The command makes the
+   schema and the grants first, with `storage.postgres.owner` (14.12).
 4. `hune export -c postgres.hcl --to /out/b`.
 5. `diff -r /out/a /out/b` finds no difference.
 6. Do the same in the other direction with `hune copy-store --from postgres.hcl --to volume2.hcl` (5.37), into a new
@@ -2597,7 +2598,7 @@ the same answer to `GET /api/dashboards`.
 | G06 | SIGTERM to the container: exit 0 within `server.shutdown_grace`. |
 | G07 | Each compose example of 17.6 and 17.7: `docker compose up --wait` gives healthy services. `GET /api/dashboards` through the published port gives 200. `docker compose down -v` removes everything. |
 | G08 | `kubeconform -strict` in Docker accepts each manifest of 17.8, with the pinned schemas of Kubernetes and of the CloudNativePG resources. |
-| G09 | `check-config` exits 0 on each configuration file of `deploy/` (the files of 17.6, 17.7 and 17.8, `migrate.hcl` included). The job mounts each file at the path of its example, with the test secret files at the paths that the file names. A file with an unknown key, such as a key that 13.8 to 13.12 do not hold, fails the case. |
+| G09 | `check-config` exits 0 on each configuration file of `deploy/` (the files of 17.6, 17.7 and 17.8). The job mounts each file at the path of its example, with the test secret files at the paths that the file names. A file with an unknown key, such as a key that 13.8 to 13.12 do not hold, fails the case. |
 
 ### 16.16 Fuzz and load tests
 
@@ -3148,20 +3149,28 @@ point of failure. The reference for high availability is CloudNativePG (17.8). T
 private compose network (`sslmode = "disable"`), so the start gives the warning W5 of 13.15.
 
 The example uses the two roles of 5.25. `serve` stops at start with a role that is a superuser or that owns the tables
-(5.29, step 6). The superuser `postgres` creates the roles at the first start of the database. The owner role
-`hune_owner` runs `migrate-store`. The service `grant` then gives the rights of 5.25 to the application role `hune_app`.
+(5.29, step 6). The superuser `postgres` makes the roles at the first start of the database. It also gives the database
+to the owner role `hune_owner`. It gives no right.
+
+Each instance of Hune makes the schema and the rights of 5.25 at its
+start, with the owner role (14.12). The two instances can start together: one makes the schema, and the other waits for
+the lock.
 
 Prepare the directory as in 17.6, with three more secret files: `secrets/pg_super_password`, `secrets/pg_owner_password`
 and `secrets/pg_app_password`. The user 999 of the image `postgres` and the user 65532 of Hune read them. So these three
 files have the mode 0444. The directory `secrets/` has the mode 0700 (`install -d -m 0700 secrets`, 17.6), so that no
-other user of the host reads them. The service `migrate` mounts only `pg_owner_password`, because `migrate-store` reads
-only the values of the block `storage` (13.18).
+other user of the host reads them.
+
+Each instance of Hune mounts `pg_owner_password` and `pg_app_password`. The owner
+secret stays mounted for the life of the container (12.13).
 
 `deploy/compose/postgres/compose.yaml`:
 
 ```yaml
 # Hune with PostgreSQL: two instances, one PostgreSQL and a small load balancer.
 # NOT high availability: the one PostgreSQL is a single point of failure.
+# The first start of Hune makes the schema and the grants. The roles script below makes only the two roles
+# and gives the database to the owner role. The two instances can start together: one makes the schema.
 name: hune-postgres
 services:
   postgres:
@@ -3183,38 +3192,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  migrate:
-    image: hune:0.3.4
-    pull_policy: never
-    user: "65532:65532"
-    read_only: true
-    cap_drop: [ALL]
-    command: ["migrate-store", "-c", "/etc/hune/migrate.hcl"]
-    volumes:
-      - ./migrate.hcl:/etc/hune/migrate.hcl:ro
-    secrets:
-      - source: pg_owner_password
-        target: pg_owner_password
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: "no"
-
-  grant:
-    image: postgres:18.4-trixie
-    entrypoint: ["sh", "-c"]
-    command:
-      - >-
-        PGPASSWORD="$$(cat /run/secrets/pg_super_password)"
-        psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d hune
-        -c "GRANT SELECT ON hune_schema TO hune_app"
-        -c "GRANT SELECT, INSERT, UPDATE, DELETE ON hune_folders, hune_dashboards, hune_versions TO hune_app"
-    secrets: [pg_super_password]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    restart: "no"
-
   hune-a: &hune
     image: hune:0.3.4
     pull_policy: never
@@ -3228,6 +3205,8 @@ services:
     secrets:
       - source: pg_app_password
         target: pg_app_password
+      - source: pg_owner_password
+        target: pg_owner_password
       - source: clickhouse_password
         target: clickhouse_password
       - source: clickhouse_ca
@@ -3240,8 +3219,8 @@ services:
       retries: 3
     stop_grace_period: 30s
     depends_on:
-      grant:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   hune-b: *hune
@@ -3270,9 +3249,7 @@ configs:
         -v app_pw="$$(cat /run/secrets/pg_app_password)" <<'SQL'
       CREATE ROLE hune_owner LOGIN PASSWORD :'owner_pw';
       CREATE ROLE hune_app LOGIN PASSWORD :'app_pw';
-      GRANT CONNECT ON DATABASE hune TO hune_owner, hune_app;
-      GRANT CREATE, USAGE ON SCHEMA public TO hune_owner;
-      GRANT USAGE ON SCHEMA public TO hune_app;
+      ALTER DATABASE hune OWNER TO hune_owner;
       SQL
   lb_conf:
     content: |
@@ -3325,12 +3302,22 @@ storage {
     poll_interval     = "5s"
     primary           = true
     history_keep      = 100
+
+    schema_lock_timeout = "60s"
+
+    owner {
+      host              = "postgres"
+      port              = 5432
+      user              = "hune_owner"
+      password_file     = "/run/secrets/pg_owner_password"
+      statement_timeout = "120s"
+    }
   }
 }
 ```
 
-`deploy/compose/postgres/migrate.hcl` is a complete file too (5.25). It equals `config.hcl`, except two keys of
-`storage.postgres`: `user = "hune_owner"` and `password_file = "/run/secrets/pg_owner_password"`.
+The block `owner` is the connection of the schema work (14.12). It goes direct to the primary and never to a pooler.
+It uses the database name and the TLS keys of `storage.postgres`.
 
 ### 17.8 Kubernetes example manifests
 
@@ -3341,14 +3328,12 @@ The reference for high availability is a CloudNativePG cluster that the operator
 `postgresql` in the namespace `data`. That cluster has CloudNativePG 1.30, PostgreSQL
 18.4, three instances, and a synchronous quorum with `dataDurability: required`.
 
-The example holds one Deployment, one Job and the CloudNativePG objects, with the ConfigMap and the Service that they
-need. It holds no PodDisruptionBudget, no NetworkPolicy and no backup job: these depend on the cluster of the operator.
+The example holds one Deployment and the CloudNativePG objects, with the ConfigMap and the Service that they need. It holds no PodDisruptionBudget, no NetworkPolicy and no backup job: these depend on the cluster of the operator.
 The daily `hune export` of 5.41 is a job of the operator (`hune export -c <file> --to <empty dir>`, 5.38).
 
 | File | Content |
 |---|---|
-| `10-config.yaml` | The ConfigMap `hune-config-0-4-0` with two complete files (5.25): `config.hcl` (application role) and `migrate.hcl` (owner role). Its name holds the version. |
-| `20-migrate-job.yaml` | The Job of `hune migrate-store` for one version, with `migrate.hcl`. Its name holds the version. |
+| `10-config.yaml` | The ConfigMap `hune-config-0-4-0` with one complete file, `config.hcl`. It names the application role and, in the block `storage.postgres.owner`, the owner role (5.25). Its name holds the version. |
 | `30-deployment.yaml` | The Deployment (2 replicas) and the Service `hune` (ports 8080 and 9090). |
 | `cnpg/database.yaml` | The CloudNativePG `Database` resource, in the namespace `data`. |
 
@@ -3383,7 +3368,8 @@ kubectl -n hune create secret generic hune-pdp \
   --from-file=token=/path/to/pdp_token --from-file=ca.crt=/path/to/pdp_ca.pem
 ```
 
-The two roles of 5.25 go in the `spec` of the `Cluster` of the operator. Neither role is a superuser:
+The platform makes the database and the two roles of 5.25. Hune makes neither. The two roles go in the `spec` of the
+`Cluster` of the operator. Neither role is a superuser:
 
 ```yaml
 spec:
@@ -3416,20 +3402,14 @@ spec:
   owner: hune_owner
 ```
 
-The owner of the database owns its schema `public`, so `hune_owner` can create the tables of Hune. After the first
-`migrate-store`, the operator gives the rights of 5.25 to `hune_app`, on the primary:
+The owner of the database owns its schema `public`, so `hune_owner` can create the tables of Hune. Each pod of Hune makes
+the tables and the rights of 5.25 at its start, with the owner role (14.12). No Job and no `psql` step does it.
 
-```sh
-primary="$(kubectl -n data get pod -l cnpg.io/cluster=postgresql,cnpg.io/instanceRole=primary -o name)"
-kubectl -n data exec "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -d hune \
-  -c "GRANT SELECT ON hune_schema TO hune_app" \
-  -c "GRANT SELECT, INSERT, UPDATE, DELETE ON hune_folders, hune_dashboards, hune_versions TO hune_app"
-```
+The Deployment mounts the secret `hune-pg-owner` in each pod, for the life of the pod. A process in the pod can read it
+and change the schema. The runtime role of the pool still cannot change the schema (12.13).
 
 `10-config.yaml` holds the mode `authzen` behind the ProcurAuth edge. Its key `config.hcl` starts from the file of 13.17,
-with the telemetry off, and names the application role. Its key `migrate.hcl` holds the same text, except two lines of
-`storage.postgres`: `user = "hune_owner"` and `password_file = "/etc/hune/secrets/pg-owner/password"`. The file of the
-repository holds both keys in full. The key `config.hcl`:
+with the telemetry off. It names the application role and the owner role. The key `config.hcl`:
 
 ```yaml
 apiVersion: v1
@@ -3475,9 +3455,22 @@ data:
         primary           = true
         history_keep      = 100
 
+        # The wait for the schema lock at start. Keep it shorter than the startupProbe of 30-deployment.yaml.
+        schema_lock_timeout = "60s"
+
         tls {
           ca_file     = "/etc/hune/secrets/pg-ca/ca.crt"
           server_name = "postgresql-rw.data.svc"
+        }
+
+        # The owner role makes and upgrades the schema at each start (14.12). The connection goes direct
+        # to the primary: never use a pooler for "host" here. The database name and the TLS keys are those above.
+        owner {
+          host              = "postgresql-rw.data.svc"
+          port              = 5432
+          user              = "hune_owner"
+          password_file     = "/etc/hune/secrets/pg-owner/password"
+          statement_timeout = "120s"
         }
       }
     }
@@ -3527,53 +3520,6 @@ data:
     }
 ```
 
-`20-migrate-job.yaml` (the name holds the version, so each version has its own Job). `migrate-store` uses only the block
-`storage`, so the Job mounts only the PostgreSQL secrets. This needs the rule of 13.18 by which a subcommand reads only
-the `_env` and `_file` values of the blocks that it uses:
-
-```yaml
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: hune-migrate-0-4-0
-  namespace: hune
-spec:
-  backoffLimit: 0
-  ttlSecondsAfterFinished: 86400
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: hune-migrate
-    spec:
-      restartPolicy: Never
-      automountServiceAccountToken: false
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
-        fsGroup: 65532
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: migrate
-          image: hune:0.3.4
-          imagePullPolicy: Never
-          args: ["migrate-store", "-c", "/etc/hune/migrate.hcl"]
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            - { name: config, mountPath: /etc/hune/migrate.hcl, subPath: migrate.hcl, readOnly: true }
-            - { name: pg-owner, mountPath: /etc/hune/secrets/pg-owner, readOnly: true }
-            - { name: pg-ca, mountPath: /etc/hune/secrets/pg-ca, readOnly: true }
-      volumes:
-        - { name: config, configMap: { name: hune-config-0-4-0 } }
-        - { name: pg-owner, secret: { secretName: hune-pg-owner, defaultMode: 0440 } }
-        - { name: pg-ca, secret: { secretName: hune-pg-ca, defaultMode: 0440 } }
-```
-
 `30-deployment.yaml`. `terminationGracePeriodSeconds` (30 s) is `server.shutdown_grace` (20 s) plus `SHUTDOWN_DRAIN`
 (5 s) plus 5 s, the minimum of 14.13:
 
@@ -3588,6 +3534,7 @@ metadata:
 spec:
   replicas: 2
   revisionHistoryLimit: 3
+  # A rolling update with no Recreate: an old pod keeps working while a new pod upgrades the schema (14.19).
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -3629,6 +3576,12 @@ spec:
           ports:
             - { name: http, containerPort: 8080 }
             - { name: ops, containerPort: 9090 }
+          # The schema work runs before the pod is ready (14.12). The startup budget (36 x 5 s = 180 s)
+          # must stay longer than storage.postgres.schema_lock_timeout plus the longest schema step.
+          startupProbe:
+            httpGet: { path: /readyz, port: ops }
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             httpGet: { path: /readyz, port: ops }
             periodSeconds: 5
@@ -3648,6 +3601,8 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /etc/hune/config.hcl, subPath: config.hcl, readOnly: true }
             - { name: pg-app, mountPath: /etc/hune/secrets/pg-app, readOnly: true }
+            # The pod keeps the owner secret for its life: the process makes the schema at each start (17.8).
+            - { name: pg-owner, mountPath: /etc/hune/secrets/pg-owner, readOnly: true }
             - { name: pg-ca, mountPath: /etc/hune/secrets/pg-ca, readOnly: true }
             - { name: clickhouse, mountPath: /etc/hune/secrets/clickhouse, readOnly: true }
             - { name: edge, mountPath: /etc/hune/secrets/edge, readOnly: true }
@@ -3655,6 +3610,7 @@ spec:
       volumes:
         - { name: config, configMap: { name: hune-config-0-4-0 } }
         - { name: pg-app, secret: { secretName: hune-pg-app, defaultMode: 0440 } }
+        - { name: pg-owner, secret: { secretName: hune-pg-owner, defaultMode: 0440 } }
         - { name: pg-ca, secret: { secretName: hune-pg-ca, defaultMode: 0440 } }
         - { name: clickhouse, secret: { secretName: hune-clickhouse, defaultMode: 0440 } }
         - { name: edge, secret: { secretName: hune-edge, defaultMode: 0440 } }
@@ -3677,10 +3633,8 @@ The order of a rollout:
 
 1. Build the image and import it on each node.
 2. Make the namespace and the secrets. Apply the two roles, `cnpg/database.yaml` and `10-config.yaml`.
-3. Apply `20-migrate-job.yaml`. Wait:
-   `kubectl -n hune wait --for=condition=complete --timeout=5m job/hune-migrate-0-4-0`.
-4. Give the rights of 5.25 to `hune_app` (the `psql` command above).
-5. Apply `30-deployment.yaml`. Wait: `kubectl -n hune rollout status deployment/hune`.
+3. Apply `30-deployment.yaml`. Wait: `kubectl -n hune rollout status deployment/hune`. The pods make the schema and the
+   rights at their start: one pod makes them, and the others wait for the lock (14.12).
 
 The edge routes the prefix of Hune to port 8080 of the Service `hune`. Prometheus reads `/metrics` on its port 9090; the
 edge never routes to this port. The CloudNativePG backups are the backup of the database. `hune export` (5.38), from a
@@ -3795,9 +3749,9 @@ same binary (section 6).
 | Change | Before 1.0.0 | From 1.0.0 |
 |---|---|---|
 | A key, a subcommand, a metric or an event is removed or renamed | minor | major |
-| A new `format_version` (stop, `migrate-documents`, start) | minor | major |
-| A store migration that an old binary cannot read | minor | major |
-| A new key, subcommand, metric, event or additive store migration | minor | minor |
+| A new `format_version` that the previous release cannot read | minor | major |
+| A schema step that leaves an old binary outside the window of the schema (`min_reader`, 14.12) | minor | major |
+| A new key, subcommand, metric, event or additive schema step that keeps the old binary inside the window | minor | minor |
 | A fix with no change of the contract | patch | patch |
 
 `CHANGELOG.md` uses ASD-STE100. Its rules:
@@ -3808,6 +3762,9 @@ same binary (section 6).
 - A commit can change the contract, the behaviour, a dependency or a deployment file. Such a commit adds its line under
   `## Unreleased`. The reviewer refuses a change without its line.
 - The line of a change that breaks the contract starts with `BREAKING:`. It names the update step of 17.11 that it needs.
+- The line of a change of the PostgreSQL schema starts with `Schema step k:`, where k is the number of the step. It says
+  whether the step is one way and which `min_reader` the new schema has. The operator reads these lines before an update
+  (14.19).
 - The release commit renames `## Unreleased` to the version and the date, and adds a new empty `## Unreleased`. The release
   notes are that section (17.3).
 
@@ -3822,22 +3779,22 @@ Volume, compose:
 
 1. Make a backup: `hune export -c config.hcl --to <dir>` (5.38), or copy the dashboard folder.
 2. Build the new image from the new release archive (17.5).
-3. When the new version has a new `format_version`, stop Hune. Run `hune migrate-documents -c config.hcl` with the new
-   image, read its dry run, then run it with `--write` (4.42, 14.20).
-4. Change the image tag in the compose file. Run `docker compose up -d --no-deps hune`.
-5. Check: `/readyz` gives 200, `hune version` prints the new version, and the start log holds the configuration.
+3. Change the image tag in the compose file. Run `docker compose up -d --no-deps hune`. A new `format_version` needs no
+   other step: the server reads every released format (4.42, 14.20).
+4. Check: `/readyz` gives 200, `hune version` prints the new version, and the start log holds the configuration.
 
 PostgreSQL, compose or Kubernetes:
 
-1. Make a backup: `hune export` to a directory, and check the last backup of CloudNativePG.
+1. Make a backup: `hune export` to a directory, and check the last backup of CloudNativePG. Make this backup before each
+   release that has a schema step.
 2. Build and import the new image (17.8).
-3. When the new version has a new store schema, scale the Deployment to 0 (or stop the compose instances). Then run
-   `hune migrate-store` with the new image and `migrate.hcl`, as the Job of 17.8 (14.19). An old binary refuses the new
-   schema. Then give to the application role the grants that the `CHANGELOG.md` names for this migration (5.25).
-4. When the new version has a new `format_version`, scale the Deployment to 0 and run `hune migrate-documents` as in the
-   volume case (4.42).
-5. Set the new image in the compose file or the Deployment, and apply it. Check as in step 5 above, on each instance.
+3. Set the new image in the compose file or in the Deployment, and apply it. The Deployment uses `RollingUpdate` with
+   `maxUnavailable: 0`. The new pod upgrades the schema at its start, with the owner role (14.12, 14.19). No command and no
+   Job does it. A new `format_version` needs no other step (14.20).
+4. Check as in step 4 above, on each instance. The log of the first new pod has `store.schema.migrated` for each schema
+   step.
 
-No step migrates down. A return to the old version after a migration of the store or of the documents needs a new store.
-Start the old version on a new empty store, and run `hune import` of the backup of step 1. Without a migration, the old
-image tag is enough.
+The first update from a release 0.3.x stops the old pods first, because a 0.3.x binary refuses the schema 3 (14.19).
+
+No schema step goes down. A return to the old version after a schema step needs a new database (14.22, procedure F).
+Without a schema step, the old image tag is enough.

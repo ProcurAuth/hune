@@ -1,3 +1,5 @@
+# The platform makes the database and the roles (17.8). The owner of the database is the owner role.
+# Hune makes the schema and the grants at start, with the owner role. It never makes a role or a database.
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:

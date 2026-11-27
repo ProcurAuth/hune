@@ -1,5 +1,7 @@
 # Hune with PostgreSQL: two instances, one PostgreSQL and a small load balancer.
 # NOT high availability: the one PostgreSQL is a single point of failure.
+# The first start of Hune makes the schema and the grants. The roles script below makes only the two roles
+# and gives the database to the owner role. The two instances can start together: one makes the schema.
 name: hune-postgres
 services:
   postgres:
@@ -21,38 +23,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  migrate:
-    image: hune:0.3.4
-    pull_policy: never
-    user: "65532:65532"
-    read_only: true
-    cap_drop: [ALL]
-    command: ["migrate-store", "-c", "/etc/hune/migrate.hcl"]
-    volumes:
-      - ./migrate.hcl:/etc/hune/migrate.hcl:ro
-    secrets:
-      - source: pg_owner_password
-        target: pg_owner_password
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: "no"
-
-  grant:
-    image: postgres:18.4-trixie
-    entrypoint: ["sh", "-c"]
-    command:
-      - >-
-        PGPASSWORD="$$(cat /run/secrets/pg_super_password)"
-        psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d hune
-        -c "GRANT SELECT ON hune_schema TO hune_app"
-        -c "GRANT SELECT, INSERT, UPDATE, DELETE ON hune_folders, hune_dashboards, hune_versions TO hune_app"
-    secrets: [pg_super_password]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    restart: "no"
-
   hune-a: &hune
     image: hune:0.3.4
     pull_policy: never
@@ -66,6 +36,8 @@ services:
     secrets:
       - source: pg_app_password
         target: pg_app_password
+      - source: pg_owner_password
+        target: pg_owner_password
       - source: clickhouse_password
         target: clickhouse_password
       - source: clickhouse_ca
@@ -86,8 +58,8 @@ services:
       retries: 3
     stop_grace_period: 30s
     depends_on:
-      grant:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   hune-b: *hune
@@ -116,9 +88,7 @@ configs:
         -v app_pw="$$(cat /run/secrets/pg_app_password)" <<'SQL'
       CREATE ROLE hune_owner LOGIN PASSWORD :'owner_pw';
       CREATE ROLE hune_app LOGIN PASSWORD :'app_pw';
-      GRANT CONNECT ON DATABASE hune TO hune_owner, hune_app;
-      GRANT CREATE, USAGE ON SCHEMA public TO hune_owner;
-      GRANT USAGE ON SCHEMA public TO hune_app;
+      ALTER DATABASE hune OWNER TO hune_owner;
       SQL
   lb_conf:
     content: |

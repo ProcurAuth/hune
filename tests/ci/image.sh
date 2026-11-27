@@ -383,11 +383,8 @@ g09_case() {
 
 g09_case G09-volume "$ROOT/deploy/compose/volume/config.hcl" volume
 g09_case G09-postgres-config "$ROOT/deploy/compose/postgres/config.hcl" pg-config
-g09_case G09-postgres-migrate "$ROOT/deploy/compose/postgres/migrate.hcl" pg-migrate
 extract_key "$ROOT/deploy/kubernetes/10-config.yaml" config.hcl >"$work/k8s-config.hcl"
-extract_key "$ROOT/deploy/kubernetes/10-config.yaml" migrate.hcl >"$work/k8s-migrate.hcl"
 g09_case G09-kube-config "$work/k8s-config.hcl" kube-config
-g09_case G09-kube-migrate "$work/k8s-migrate.hcl" kube-migrate
 # Group the sub-cases in the two cases of the gate list.
 grp() {
     # grp ID SUB... : PASS when all PASS; FAIL when one FAIL; else SKIP.
@@ -405,8 +402,8 @@ grp() {
     done
     result "$id" "$st" "from $*"
 }
-grp G09-postgres G09-postgres-config G09-postgres-migrate
-grp G09-kubernetes G09-kube-config G09-kube-migrate
+grp G09-postgres G09-postgres-config
+grp G09-kubernetes G09-kube-config
 
 # ---- I14 ----
 args_file=$ROOT/tests/fixtures/grafana/i14.args

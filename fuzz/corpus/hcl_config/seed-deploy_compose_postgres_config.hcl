@@ -36,6 +36,18 @@ storage {
     poll_interval     = "5s"
     primary           = true
     history_keep      = 100
+
+    # The schema work at start. The wait for the schema lock is at most "schema_lock_timeout".
+    schema_lock_timeout = "60s"
+
+    # The owner role makes and upgrades the schema at each start. The connection goes direct to the primary.
+    owner {
+      host              = "postgres"
+      port              = 5432
+      user              = "hune_owner"
+      password_file     = "/run/secrets/pg_owner_password"
+      statement_timeout = "120s"
+    }
   }
 }
 

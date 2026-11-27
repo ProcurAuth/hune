@@ -38,7 +38,7 @@ The column "State" gives the state at version 0.1.1. The file `implementation-st
 | M3b | Viewer and visual verification | Front end of section 9, front-end units, V4 and V5 | Browser and front-end units green; V4 and V5 pass | Partial. The viewer exists. V4 and V5 are not done. |
 | M4 | Editor and volume writes | Volume writes, history, editor of section 10, conflicts, restore | Volume conformance and editor tests green | Done |
 | Cutover | Cutover from Grafana | The criteria of 18.8 and the plan of 15.15 | T + 14 d without rollback; Grafana stopped | Planned. Each operator runs it. |
-| M5 | PostgreSQL backend and failover test | PostgreSQL store, `migrate-store`, `copy-store`, failover test, compose and Kubernetes examples | Conformance on PostgreSQL 15 and 18; failover F1 to F9 | Partial. The failover test is not done. |
+| M5 | PostgreSQL backend and failover test | PostgreSQL store with the schema work at start, `copy-store`, failover test, compose and Kubernetes examples | Conformance on PostgreSQL 15 and 18; failover F1 to F9 | Partial. The failover test is not done. |
 | M6 | ProcurAuth | Mode `authzen`, PEP, action document, options route, display filter, ceilings | Series U clean | Done |
 | M7 | Hardening and 1.0.0 | OTLP exporter, audit lines, fuzz, load test, CloudNativePG drill, documentation | Fuzz, load and drill pass; release 1.0.0 | Partial. The fuzz campaigns, the 30-minute load run and the drill are not done. |
 | MPG | PostgreSQL data source | Dialect, client, role checks, block, importer rows and tests (18.10a) | `pgsource` job and the cases of 18.10a green | Done |
@@ -238,7 +238,7 @@ The failover test with Patroni (16.11) is not done. The compose cases G07 pass i
 Content:
 
 - The PostgreSQL store of section 5: documents as text, the tables, the polling of the catalog, the `save_id`.
-- `hune migrate-store` under an advisory lock, and the schema check at the start of `serve`.
+- The schema work at the start of `serve` (14.12). It runs under an advisory lock. It makes the schema in an empty database and upgrades an older one.
 - `copy-store`, `export` and `import` on both backends. The restore drill (16.14).
 - The failover test with Patroni (16.11).
 - The compose example with PostgreSQL (17.7) and the Kubernetes examples (17.8).
@@ -1297,7 +1297,7 @@ The owner set the shape of the blocks and the key `primary` on a block. The owne
 - The files that are not valid. A file of a volume that cannot be read, or that is not valid, stops the start. This holds for each volume, also the primary volume. The message has the label, the file and the reason. A foreign entry is still ignored, as before. A row of the PostgreSQL store that is not valid stays an invalid entry.
 - The last valid state. After the start, a file that becomes not valid keeps its last valid state. The dashboard has `stale = "file_invalid"` for each subject that can read it. The member never holds the path or the message of the parser. A new file that is not valid is ignored. The log line is `store.rescan_rejected`, and the gauge is `hune_store_invalid_files{store}`.
 - The period of the poll. Each store has its own period. The poller wakes at the shortest period.
-- The commands. They work on the primary store only. `migrate-store` needs `storage.postgres` as the primary store.
+- The commands. They work on the primary store only.
 - The replicas. A primary volume that more than one instance writes needs a shared volume and the lock. A read-only volume can be a copy for each instance. For the homelab, the PostgreSQL store is the primary store, and the volumes of the repository are read-only stores.
 - The loss. A replica cannot be made view-only on a shared PostgreSQL primary with the same file any more. Each file needs exactly one primary store (19.39).
 - The version. The change removes keys, so it is a minor version.
@@ -1318,7 +1318,7 @@ The owner set the form `null` in the API and the file at the root of a volume. T
 - The rights. A person who has rights on real folders only does not see a dashboard without a folder (fail closed). The author of a policy adds a grant on `folder:_root`. The portal list of folders gets the item `_root`, "Root (no folder)", as the first item.
 - The root of each store is the same node `_root`, because a uid is unique in all stores. A dashboard without a folder in a read-only store is read-only, and each write to it gives `read_only_store`.
 - The break for a volume. A file `<name>.json` at the root of a volume, with a name that fits the uid rule, was ignored before. It is now a dashboard. A file that is not a valid dashboard, for example `package.json`, stops the start. The message names the volume, the file and the reason. A file with another kind of name is still ignored.
-- The break for PostgreSQL. The schema version goes from 1 to 2. Run `hune migrate-store` before `serve`. The step is one way. A binary of schema version 1 refuses a database of schema version 2.
+- The schema. The column `folder_id` of the PostgreSQL store accepts `NULL` (schema step 2). The schema work of 14.12 applies this step at the start of `serve`. The step is one way (14.19).
 - The importer of Grafana puts the dashboards of the root of Grafana in no folder. The id `general` is no more reserved: a folder map can name a folder `general`.
 - The version. This change moves the schema, so the release is a minor version.
 
