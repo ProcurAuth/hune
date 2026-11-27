@@ -146,9 +146,11 @@ pub(crate) fn upgrade(chain: &Chain<'_>, bytes: &[u8]) -> Result<(Json, u32), Ve
 /// `expected_uid` is the location of the document (4.5): `None` skips that check. The result holds the upgraded
 /// document and the stored format. The bytes of a document of format 3 give the same result as `validate`. A
 /// format above 3, and the format 0, give one error `format_version` ("not loadable: format N"). A document that
-/// is not valid gives the errors of format 3 at the pointers of the stored document. A document of format 1
-/// that has `transparent`, and a document of format 1 or 2 that has `links`, give `unknown_member`: the
-/// stored format has no such member. The function is pure: the same bytes give the same result.
+/// is not valid gives the errors of format 3 at the pointers of the stored document.
+///
+/// A document of format 1 that has `transparent` gives `unknown_member`. A document of format 1 or 2 that has
+/// `links` gives `unknown_member` too: the stored format has no such member. The function is pure: the same bytes
+/// give the same result.
 pub fn read_stored(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<StoredDocument, Vec<ValidationError>> {
     let (tree, format) = upgrade(&CHAIN, bytes)?;
     validate_tree(tree, expected_uid).map(|doc| StoredDocument { doc, format })
