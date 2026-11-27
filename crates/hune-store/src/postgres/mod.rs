@@ -57,11 +57,13 @@ use crate::types::{
 /// The cause of a start error of the PostgreSQL backend (5.29).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PgOpenErrorKind {
-    /// A network failure, a timeout, SQLSTATE `57P03`, or a node in recovery. `serve` waits
-    /// and tries again.
+    /// A network failure, a timeout, SQLSTATE `57P03`, a node in recovery, or any database error that is not a
+    /// permission or definition error: a statement cut by a timeout (`57014`), a lock wait (`55P03`), a deadlock
+    /// (`40P01`) or a resource error (class `53`). `serve` waits and tries again.
     Temporary,
-    /// A wrong role or password (class `28`), no such database (`3D000`), a failed certificate
-    /// check, or a configuration that cannot work. The process stops.
+    /// A wrong role or password (class `28`), no `CONNECT` right (`42501`), no such database (`3D000`), no such
+    /// schema (`3F000`), a missing right or object (class `42`), a failed certificate check, or a configuration
+    /// that cannot work. The process stops.
     Permanent,
     /// The database encoding is not `UTF8`.
     Encoding,

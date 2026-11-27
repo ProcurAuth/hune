@@ -826,8 +826,8 @@ mod tests {
         }
     }
 
-    /// The holes of the first lint: each form below changes an existing table in a way that blocks the writers, that
-    /// rewrites the table, that adds a trigger to it, or that an old binary cannot follow.
+    /// Each form below changes an existing table in a way that blocks the writers, that rewrites the table, that adds
+    /// a trigger to it, or that an old binary cannot follow.
     #[test]
     fn the_expand_only_lint_refuses_each_hole() {
         let cases = [

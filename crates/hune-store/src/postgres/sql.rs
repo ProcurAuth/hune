@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The statements of 5.26. The backend sends only these statements and the transaction
-//! control of 5.27. The names P1 to P32 are the names of 5.26 (P3 and P31 are merged into P32).
+//! control of 5.27. The names P1 to P32 are the names of 5.26. There is no P3 and no P31: P32 reads N and K.
 //!
 //! A statement can differ from the text of 5.26 in these ways:
 //! - It selects more columns, so that one statement gives what a later check needs.
