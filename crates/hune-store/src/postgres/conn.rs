@@ -9,7 +9,7 @@ use deadpool_postgres::{Hook, HookError, Manager, ManagerConfig, Pool, PoolError
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_postgres::config::{SslMode, TargetSessionAttrs};
+use tokio_postgres::config::{ChannelBinding, SslMode, TargetSessionAttrs};
 use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{Config, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
@@ -180,6 +180,10 @@ fn config_of(t: &Target<'_>, sslmode: &PgSslMode) -> Config {
         PgSslMode::Disable => SslMode::Disable,
         PgSslMode::VerifyFull { .. } => SslMode::Require,
     });
+    // With TLS, the SCRAM exchange is tied to the TLS session: a server that offers no channel binding is refused.
+    if matches!(sslmode, PgSslMode::VerifyFull { .. }) {
+        c.channel_binding(ChannelBinding::Require);
+    }
     c
 }
 
@@ -202,7 +206,7 @@ pub(crate) fn build_config(opts: &PgOptions) -> Config {
 
 /// The configuration of the owner session. It takes any node, so that the schema work can name a
 /// standby in its own message. The database, the TLS settings and the connect timeout are those of `app`.
-fn build_owner_config(app: &PgOptions, owner: &super::PgOwnerOptions) -> Config {
+pub(super) fn build_owner_config(app: &PgOptions, owner: &super::PgOwnerOptions) -> Config {
     let target = Target {
         host: &owner.host,
         port: owner.port,
@@ -333,16 +337,37 @@ pub(crate) fn classify_connect(e: &tokio_postgres::Error) -> PgOpenErrorKind {
     if is_tls_failure(e) { PgOpenErrorKind::Permanent } else { PgOpenErrorKind::Temporary }
 }
 
-/// The text of a database error with its SQLSTATE, for the log.
+/// Tells if a character must not reach a log line or a terminal: a control character, a line or paragraph
+/// separator, a bidirectional control or a zero-width mark.
+fn is_unsafe_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// Replaces each unsafe character of a text from the database by its code, for example `\u{1b}`.
+pub(crate) fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_unsafe_char(c) {
+            out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The text of a database error with its SQLSTATE, for the log. A name in the message cannot hold a line end or
+/// an escape sequence: each unsafe character shows as its code.
 pub(crate) fn describe(e: &tokio_postgres::Error) -> String {
     use std::error::Error as _;
-    match e.as_db_error() {
+    escape(&match e.as_db_error() {
         Some(db) => format!("{} (SQLSTATE {})", db.message(), db.code().code()),
         None => match e.source() {
             Some(s) => format!("{e}: {s}"),
             None => e.to_string(),
         },
-    }
+    })
 }
 
 /// Classifies the error of the pool: the cause of a failed connection.

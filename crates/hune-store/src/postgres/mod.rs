@@ -523,6 +523,18 @@ impl PgStore {
                 ),
             });
         }
+        // The same powers as the schema work refuses for the application role (P1).
+        let rows = cl_q(obj, schema::ROLE_POWERS, &[&o.user]).await.map_err(fail)?;
+        if let Some((text, rule)) = schema::first_power(&rows) {
+            return Err(PgOpenError {
+                kind: PgOpenErrorKind::RoleRefused,
+                message: format!(
+                    "storage.postgres: the role {} {text}; serve needs a role with only SELECT, INSERT, UPDATE and \
+                     DELETE: the role {rule}",
+                    o.user
+                ),
+            });
+        }
         Ok(())
     }
 

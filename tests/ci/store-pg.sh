@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `store-pg` (5.33 to 5.36, 16.6, 16.14): the PostgreSQL tests of the store on PostgreSQL 15 and 18.
-# Use: tests/ci/store-pg.sh [--versions "15 18"] [--tests "pg_suite pg_transfer pg_sp pg_unit pg_schema"]
+# Use: tests/ci/store-pg.sh [--versions "15 18"] [--tests "pg_suite pg_transfer pg_sp pg_unit pg_schema pg_priv"]
 #   For each version, the script starts one primary container on 127.0.0.1 with TLS, creates the
 #   two roles of the store (owner and application) and one role for replication, and starts a
 #   second container as a hot standby of the primary (pg_basebackup -R). It runs the tests of the
@@ -21,7 +21,7 @@ if [ -d "$HOME/.cargo/bin" ]; then
 fi
 DOCKER=${DOCKER:-docker}
 VERSIONS=${HUNE_PG_VERSIONS:-"15 18"}
-TESTS="pg_suite pg_transfer pg_sp pg_unit pg_schema"
+TESTS="pg_suite pg_transfer pg_sp pg_unit pg_schema pg_priv"
 while [ $# -gt 0 ]; do
     case $1 in
     --versions) VERSIONS=$2; shift 2 ;;

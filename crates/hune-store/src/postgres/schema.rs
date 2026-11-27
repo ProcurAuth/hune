@@ -3,13 +3,15 @@
 //! opens the pool. The work runs on one direct session of the owner role, in one transaction, under
 //! one advisory lock. It never repairs a schema.
 //!
-//! The statements of the owner session are named `O1` to `O18` in the doc comments of their constants.
+//! The statements of the owner session are named `O1` to `O21` in the doc comments of their constants.
 
-use std::collections::BTreeMap;
+mod fingerprint;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use tokio_postgres::Client;
+use tokio_postgres::{Client, Row};
 
 use super::PgOptions;
 use super::conn::{self, describe};
@@ -216,6 +218,34 @@ pub struct SchemaPlan {
     pub min_reader: i32,
     /// The tables of the schema, with the schema number that adds each one.
     pub tables: Vec<SchemaTable>,
+    /// The functions of the schema, with the schema number that adds each one.
+    pub functions: Vec<SchemaFunction>,
+    /// The fingerprints of the tables. A table without a fingerprint is checked for its existence only.
+    pub fingerprints: Vec<SchemaFingerprint>,
+}
+
+/// One function of a plan.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct SchemaFunction {
+    /// The schema number that adds the function.
+    pub since: i32,
+    /// The signature as the server writes it (`regprocedure`), for example `public.hune_f(integer)`.
+    pub signature: String,
+    /// `true` when the application role has EXECUTE on the function. Otherwise it has no right on it.
+    pub app_execute: bool,
+}
+
+/// The fingerprint of one table from one schema number (see the module `fingerprint`).
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct SchemaFingerprint {
+    /// The first schema number for which the fingerprint holds.
+    pub since: i32,
+    /// The name of the table in the schema `public`.
+    pub table: String,
+    /// The lines of the fingerprint, one on each line of the text.
+    pub lines: String,
 }
 
 impl SchemaPlan {
@@ -234,11 +264,29 @@ impl SchemaPlan {
                     app_privileges: rights.iter().map(|r| (*r).to_owned()).collect(),
                 })
                 .collect(),
+            functions: Vec::new(),
+            fingerprints: fingerprint::FINGERPRINTS
+                .iter()
+                .map(|(since, table, lines)| SchemaFingerprint {
+                    since: *since,
+                    table: (*table).to_owned(),
+                    lines: (*lines).to_owned(),
+                })
+                .collect(),
         }
     }
 
     fn tables_at(&self, version: i32) -> Vec<&SchemaTable> {
         self.tables.iter().filter(|t| t.since <= version).collect()
+    }
+
+    fn functions_at(&self, version: i32) -> Vec<&SchemaFunction> {
+        self.functions.iter().filter(|f| f.since <= version).collect()
+    }
+
+    /// The fingerprint that a table has at a schema number: the last one that starts at or below it.
+    fn fingerprint_at(&self, table: &str, version: i32) -> Option<&SchemaFingerprint> {
+        self.fingerprints.iter().filter(|f| f.table == table && f.since <= version).max_by_key(|f| f.since)
     }
 }
 
@@ -261,8 +309,25 @@ const O5: &str = "SELECT pg_current_wal_lsn()::text";
 const O6: &str = "SET LOCAL lock_timeout = ";
 /// O7: the schema lock.
 const O7: &str = "SELECT pg_advisory_xact_lock($1)";
-/// O8: flags of the owner role.
-const O8: &str = "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user";
+/// O8: the powers of a role (`$1`): its own attributes and each role of which it is a member, at any depth and
+/// with or without INHERIT. A role that has `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, `CREATEROLE` or `CREATEDB`
+/// has a power. A predefined role other than `pg_database_owner` is a power. The application role runs it at
+/// open: the catalog `pg_roles` is public.
+pub(super) const ROLE_POWERS: &str = "SELECT 'own'::text AS kind, r.rolname::text AS via, a.attr
+  FROM pg_roles r,
+       LATERAL (VALUES (1, 'SUPERUSER', r.rolsuper), (2, 'BYPASSRLS', r.rolbypassrls),
+                       (3, 'REPLICATION', r.rolreplication), (4, 'CREATEROLE', r.rolcreaterole),
+                       (5, 'CREATEDB', r.rolcreatedb)) a(n, attr, has)
+ WHERE r.rolname = $1::name AND a.has
+UNION ALL
+SELECT 'member', g.rolname::text, a.attr
+  FROM pg_roles g,
+       LATERAL (VALUES (1, 'SUPERUSER', g.rolsuper), (2, 'BYPASSRLS', g.rolbypassrls),
+                       (3, 'REPLICATION', g.rolreplication), (4, 'CREATEROLE', g.rolcreaterole),
+                       (5, 'CREATEDB', g.rolcreatedb),
+                       (6, 'predefined', g.oid < 16384 AND g.rolname ~ '^pg_' AND g.rolname <> 'pg_database_owner')) a(n, attr, has)
+ WHERE g.rolname <> $1::name AND a.has AND pg_has_role($1::name, g.oid, 'MEMBER')
+ ORDER BY 1 DESC, 3, 2";
 /// O9: the application role, and the two directions of membership.
 const O9: &str = "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1),
        CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) THEN pg_has_role(current_user, $1, 'MEMBER') END,
@@ -272,32 +337,127 @@ const O10: &str =
     "SELECT pg_get_userbyid(d.datdba), d.datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user),
        has_database_privilege(current_user, d.oid, 'CREATE')
   FROM pg_database d WHERE d.datname = current_database()";
-/// O11: owner of the schema `public`, and the rights of the owner role on it.
-const O11: &str = "SELECT pg_get_userbyid(n.nspowner), pg_has_role(current_user, n.nspowner, 'MEMBER'),
+/// O11: owner of the schema `public` (the name; the owner role or `pg_database_owner`; the owner role holds the
+/// ownership by inheritance; the application role `$1` is a member of the owner of the schema), and the rights of
+/// the owner role on it.
+const O11: &str = "SELECT pg_get_userbyid(n.nspowner)::text,
+       (n.nspowner = r.oid OR n.nspowner = 'pg_database_owner'::regrole),
+       pg_has_role(current_user, n.nspowner, 'USAGE'),
+       pg_has_role($1::name, n.nspowner, 'MEMBER'),
        has_schema_privilege(current_user, n.oid, 'CREATE'), has_schema_privilege(current_user, n.oid, 'USAGE')
-  FROM pg_namespace n WHERE n.nspname = 'public'";
-/// O12: the user objects: relations, functions, types and schemas that no extension owns.
-const O12: &str = "WITH o AS (
+  FROM pg_namespace n, pg_roles r WHERE n.nspname = 'public' AND r.rolname = current_user";
+/// The namespaces that are not system schemas.
+macro_rules! user_ns {
+    () => {
+        "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'"
+    };
+}
+
+/// O12: the user objects. These are the relations, the functions, the types (not the implicit array types), the
+/// schemas, the non-internal triggers, the rules other than `_RETURN`, the policies, the tables with row level
+/// security, the event triggers, the publications, the large objects, the foreign data wrappers, servers and user
+/// mappings, the casts that a user made, the operators, the operator classes and families, the collations, the
+/// conversions, the text search objects, the extended statistics and the extensions that a role other than a
+/// superuser or the owner role made. An object that a trusted extension owns (`pg_depend` type `e`) does not count.
+const O12: &str = concat!(
+    "WITH o AS (
   SELECT 'relation' AS kind, n.nspname::text AS ns, c.relname::text AS name, c.relkind::text AS sub,
-         pc.relname::text AS parent, c.oid AS oid, 'pg_class'::regclass AS cls
+         pc.relname::text AS parent, NULL::text AS ident, c.oid AS oid, 'pg_class'::regclass AS cls
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     LEFT JOIN pg_index i ON i.indexrelid = c.oid LEFT JOIN pg_class pc ON pc.oid = i.indrelid
-   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+   WHERE ", user_ns!(), "
   UNION ALL
-  SELECT 'function', n.nspname::text, p.proname::text, p.prokind::text, NULL, p.oid, 'pg_proc'::regclass
+  SELECT 'function', n.nspname::text, p.proname::text, p.prokind::text, NULL, p.oid::regprocedure::text, p.oid, 'pg_proc'::regclass
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+   WHERE ", user_ns!(), "
   UNION ALL
-  SELECT 'type', n.nspname::text, t.typname::text, t.typtype::text, NULL, t.oid, 'pg_type'::regclass
+  SELECT 'type', n.nspname::text, t.typname::text, t.typtype::text, NULL, NULL, t.oid, 'pg_type'::regclass
     FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND t.typtype <> 'c' AND t.typcategory <> 'A'
+   WHERE ", user_ns!(), " AND t.typtype <> 'c'
+     AND NOT EXISTS (SELECT 1 FROM pg_type e WHERE e.typarray = t.oid)
+     AND NOT EXISTS (SELECT 1 FROM pg_range r WHERE r.rngmultitypid = t.oid)
   UNION ALL
-  SELECT 'schema', n.nspname::text, n.nspname::text, '', NULL, n.oid, 'pg_namespace'::regclass
+  SELECT 'schema', n.nspname::text, n.nspname::text, '', NULL, NULL, n.oid, 'pg_namespace'::regclass
     FROM pg_namespace n
-   WHERE n.nspname !~ '^pg_' AND n.nspname NOT IN ('public', 'information_schema'))
-SELECT kind, ns, name, sub, parent FROM o
- WHERE NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = o.cls AND d.objid = o.oid AND d.deptype = 'e')
- ORDER BY kind, ns, name";
+   WHERE n.nspname !~ '^pg_' AND n.nspname NOT IN ('public', 'information_schema')
+  UNION ALL
+  SELECT 'trigger', n.nspname::text, g.tgname::text, '', c.relname::text, NULL, g.oid, 'pg_trigger'::regclass
+    FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE NOT g.tgisinternal AND ", user_ns!(), "
+  UNION ALL
+  SELECT 'rule', n.nspname::text, r.rulename::text, '', c.relname::text, NULL, r.oid, 'pg_rewrite'::regclass
+    FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE r.rulename <> '_RETURN' AND ", user_ns!(), "
+  UNION ALL
+  SELECT 'policy', n.nspname::text, p.polname::text, '', c.relname::text, NULL, p.oid, 'pg_policy'::regclass
+    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'row security', n.nspname::text, c.relname::text, '', c.relname::text, NULL, c.oid, 'pg_class'::regclass
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE (c.relrowsecurity OR c.relforcerowsecurity) AND ", user_ns!(), "
+  UNION ALL
+  SELECT 'event trigger', e.evtname::text, e.evtname::text, '', NULL, NULL, e.oid, 'pg_event_trigger'::regclass
+    FROM pg_event_trigger e
+  UNION ALL
+  SELECT 'publication', p.pubname::text, p.pubname::text, '', NULL, NULL, p.oid, 'pg_publication'::regclass
+    FROM pg_publication p
+  UNION ALL
+  SELECT 'large object', m.oid::text, m.oid::text, '', NULL, NULL, m.oid, 'pg_largeobject_metadata'::regclass
+    FROM pg_largeobject_metadata m
+  UNION ALL
+  SELECT 'foreign data wrapper', w.fdwname::text, w.fdwname::text, '', NULL, NULL, w.oid, 'pg_foreign_data_wrapper'::regclass
+    FROM pg_foreign_data_wrapper w
+  UNION ALL
+  SELECT 'foreign server', s.srvname::text, s.srvname::text, '', NULL, NULL, s.oid, 'pg_foreign_server'::regclass
+    FROM pg_foreign_server s
+  UNION ALL
+  SELECT 'user mapping', u.usename::text || ' on ' || u.srvname::text, u.usename::text || ' on ' || u.srvname::text,
+         '', NULL, NULL, u.umid, 'pg_user_mapping'::regclass
+    FROM pg_user_mappings u
+  UNION ALL
+  SELECT 'cast', format_type(c.castsource, NULL) || ' as ' || format_type(c.casttarget, NULL),
+         format_type(c.castsource, NULL) || ' as ' || format_type(c.casttarget, NULL), '', NULL, NULL, c.oid, 'pg_cast'::regclass
+    FROM pg_cast c WHERE c.oid >= 16384
+  UNION ALL
+  SELECT 'operator', n.nspname::text, o.oprname::text, '', NULL, NULL, o.oid, 'pg_operator'::regclass
+    FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'operator class', n.nspname::text, k.opcname::text, '', NULL, NULL, k.oid, 'pg_opclass'::regclass
+    FROM pg_opclass k JOIN pg_namespace n ON n.oid = k.opcnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'operator family', n.nspname::text, f.opfname::text, '', NULL, NULL, f.oid, 'pg_opfamily'::regclass
+    FROM pg_opfamily f JOIN pg_namespace n ON n.oid = f.opfnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'collation', n.nspname::text, k.collname::text, '', NULL, NULL, k.oid, 'pg_collation'::regclass
+    FROM pg_collation k JOIN pg_namespace n ON n.oid = k.collnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'conversion', n.nspname::text, k.conname::text, '', NULL, NULL, k.oid, 'pg_conversion'::regclass
+    FROM pg_conversion k JOIN pg_namespace n ON n.oid = k.connamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'text search configuration', n.nspname::text, k.cfgname::text, '', NULL, NULL, k.oid, 'pg_ts_config'::regclass
+    FROM pg_ts_config k JOIN pg_namespace n ON n.oid = k.cfgnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'text search dictionary', n.nspname::text, k.dictname::text, '', NULL, NULL, k.oid, 'pg_ts_dict'::regclass
+    FROM pg_ts_dict k JOIN pg_namespace n ON n.oid = k.dictnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'text search parser', n.nspname::text, k.prsname::text, '', NULL, NULL, k.oid, 'pg_ts_parser'::regclass
+    FROM pg_ts_parser k JOIN pg_namespace n ON n.oid = k.prsnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'text search template', n.nspname::text, k.tmplname::text, '', NULL, NULL, k.oid, 'pg_ts_template'::regclass
+    FROM pg_ts_template k JOIN pg_namespace n ON n.oid = k.tmplnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'statistics', n.nspname::text, k.stxname::text, '', NULL, NULL, k.oid, 'pg_statistic_ext'::regclass
+    FROM pg_statistic_ext k JOIN pg_namespace n ON n.oid = k.stxnamespace WHERE ", user_ns!(), "
+  UNION ALL
+  SELECT 'extension', x.extname::text, x.extname::text, '', NULL, NULL, x.oid, 'pg_extension'::regclass
+    FROM pg_extension x JOIN pg_roles r ON r.oid = x.extowner WHERE NOT r.rolsuper AND r.rolname <> current_user)
+SELECT kind, ns, name, sub, parent, ident FROM o
+ WHERE NOT EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension x ON x.oid = d.refobjid AND d.refclassid = 'pg_extension'::regclass
+                     JOIN pg_roles r ON r.oid = x.extowner
+                    WHERE d.classid = o.cls AND d.objid = o.oid AND d.deptype = 'e' AND (r.rolsuper OR r.rolname = current_user))
+ ORDER BY kind, ns, name"
+);
 /// O13: the expected tables that the owner role does not own.
 const O13: &str = "SELECT c.relname::text, pg_get_userbyid(c.relowner)
   FROM pg_class c
@@ -310,42 +470,75 @@ const O14: &str = "INSERT INTO public.hune_schema (id, version, updated_at, min_
 const O15: &str = "UPDATE public.hune_schema SET version = $1, min_reader = $2, updated_at = now() WHERE id";
 /// O16: the name of the owner role.
 const O16: &str = "SELECT current_user::text";
-/// O17: the ACL entries of the schema `public`, of its relations, of its columns and of its functions, for
-/// each grantee that is not the owner of the object and not the owner role.
+/// O17: the ACL entries of the schema `public`, of the database, of the relations, of the columns and of the
+/// functions, for each grantee that is neither the owner of the object nor the owner role. The names are plain:
+/// the caller quotes them. `by_owner` tells that the owner of the object gave the right.
 const O17: &str = "WITH me AS (SELECT oid FROM pg_roles WHERE rolname = current_user),
  e AS (
-  SELECT 'SCHEMA public' AS object, NULL::text AS col, a.grantee, a.privilege_type AS priv, a.is_grantable AS grantable
+  SELECT 'SCHEMA' AS kind, n.nspname::text AS name, NULL::text AS col, a.grantee, a.privilege_type AS priv,
+         a.is_grantable AS grantable, a.grantor = n.nspowner AS by_owner
     FROM pg_namespace n, LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
    WHERE n.nspname = 'public' AND a.grantee <> n.nspowner
   UNION ALL
-  SELECT CASE c.relkind WHEN 'S' THEN 'SEQUENCE ' ELSE 'TABLE ' END || 'public.' || quote_ident(c.relname),
-         NULL, a.grantee, a.privilege_type, a.is_grantable
+  SELECT 'DATABASE', d.datname::text, NULL, a.grantee, a.privilege_type, a.is_grantable, a.grantor = d.datdba
+    FROM pg_database d, me, LATERAL aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a
+   WHERE d.datname = current_database() AND d.datdba = me.oid AND a.grantee <> d.datdba
+  UNION ALL
+  SELECT CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, c.relname::text, NULL, a.grantee, a.privilege_type,
+         a.is_grantable, a.grantor = c.relowner
     FROM pg_class c, me,
          LATERAL aclexplode(COALESCE(c.relacl, acldefault((CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END)::\"char\", c.relowner))) a
    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
      AND c.relowner = me.oid AND a.grantee <> c.relowner
      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
   UNION ALL
-  SELECT 'TABLE public.' || quote_ident(c.relname), quote_ident(t.attname), a.grantee, a.privilege_type, a.is_grantable
+  SELECT 'TABLE', c.relname::text, t.attname::text, a.grantee, a.privilege_type, a.is_grantable, a.grantor = c.relowner
     FROM pg_class c, me, pg_attribute t, LATERAL aclexplode(t.attacl) a
    WHERE t.attrelid = c.oid AND t.attacl IS NOT NULL AND NOT t.attisdropped
      AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
      AND c.relowner = me.oid AND a.grantee <> c.relowner
      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
   UNION ALL
-  SELECT 'FUNCTION ' || p.oid::regprocedure::text, NULL, a.grantee, a.privilege_type, a.is_grantable
+  SELECT 'FUNCTION', p.oid::regprocedure::text, NULL, a.grantee, a.privilege_type, a.is_grantable, a.grantor = p.proowner
     FROM pg_proc p, me, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
    WHERE p.pronamespace = 'public'::regnamespace AND p.prokind IN ('f', 'p', 'a', 'w')
      AND p.proowner = me.oid AND a.grantee <> p.proowner
      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'))
-SELECT e.object, e.col, CASE e.grantee WHEN 0 THEN NULL ELSE pg_get_userbyid(e.grantee) END, e.priv, e.grantable
+SELECT e.kind, e.name, e.col, CASE e.grantee WHEN 0 THEN NULL ELSE pg_get_userbyid(e.grantee)::text END, e.priv,
+       e.grantable, e.by_owner
   FROM e, me WHERE e.grantee <> me.oid
- ORDER BY 1, 2, 3, 4";
+ ORDER BY 1, 2, 3, 4, 5";
 /// O18: the default privileges of the owner role in the schema `public`.
 const O18: &str = "SELECT d.defaclobjtype::text, CASE a.grantee WHEN 0 THEN NULL ELSE pg_get_userbyid(a.grantee) END
   FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
  WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
    AND d.defaclnamespace = 'public'::regnamespace AND a.grantee <> d.defaclrole";
+/// O19: the fingerprint of the table `$1` of the schema `public`: one text for each column, each constraint (not the
+/// not-null constraints that PostgreSQL 18 stores) and each index.
+const O19: &str = "SELECT x FROM pg_class t, LATERAL (
+  SELECT 'column ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' notnull=' || a.attnotnull::text
+         || ' default=' || COALESCE(pg_get_expr(d.adbin, d.adrelid), '-')
+         || CASE WHEN a.attidentity <> '' THEN ' identity=' || a.attidentity::text ELSE '' END
+         || CASE WHEN a.attgenerated <> '' THEN ' generated=' || a.attgenerated::text ELSE '' END AS x
+    FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+   WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+  UNION ALL
+  SELECT 'constraint ' || c.conname || ' ' || pg_get_constraintdef(c.oid)
+    FROM pg_constraint c WHERE c.conrelid = t.oid AND c.contype <> 'n'
+  UNION ALL
+  SELECT 'index ' || i.relname || ' ' || pg_get_indexdef(x.indexrelid)
+    FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid WHERE x.indrelid = t.oid) f
+ WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r' AND t.relname = $1::name";
+/// O20: the session that holds the advisory lock `$1` in this database: its pid and its role. Only these two facts are read.
+const O20: &str = "SELECT l.pid, a.usename::text
+  FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+ WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1 AND l.pid <> pg_backend_pid()
+   AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+   AND l.classid = (($1::bigint >> 32) & 4294967295)::oid AND l.objid = ($1::bigint & 4294967295)::oid
+ ORDER BY l.pid LIMIT 1";
+/// O21: the kind of the relation `public.hune_schema`, and whether the owner role owns it.
+const O21: &str = "SELECT c.relkind::text, c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+  FROM pg_class c WHERE c.oid = to_regclass('public.hune_schema')";
 
 /// Where a failure happened. It decides the class of a statement timeout.
 #[derive(Clone, Copy)]
@@ -360,6 +553,20 @@ enum Phase {
 /// Quotes an identifier for a statement.
 fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// Replaces each unsafe character of a text from the database by its code, for example `\u{1b}`.
+fn escape(text: &str) -> String {
+    conn::escape(text)
+}
+
+/// Renders a name from the database for a message with the rule of `quote_ident`: a simple lowercase name stays
+/// as it is, any other name is in double quotes with each double quote doubled. No unsafe character stays.
+fn show_name(name: &str) -> String {
+    let mut chars = name.chars();
+    let simple = chars.next().is_some_and(|c| c.is_ascii_lowercase() || c == '_')
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '$');
+    if simple { name.to_owned() } else { escape(&quote_ident(name)) }
 }
 
 fn ms_text(d: Duration) -> String {
@@ -482,21 +689,37 @@ struct Found {
     name: String,
     sub: String,
     parent: Option<String>,
+    /// For a function: its signature as the server writes it.
+    ident: Option<String>,
 }
 
 impl Found {
+    /// The text for a message. Each name is quoted when needed and holds no control character.
     fn label(&self) -> String {
-        if self.ns == self.name {
-            format!("{} {}", self.kind, self.name)
-        } else {
-            format!("{} {}.{}", self.kind, self.ns, self.name)
+        let name = show_name(&self.name);
+        match (self.kind.as_str(), &self.parent) {
+            ("trigger" | "rule" | "policy", Some(parent)) => {
+                format!("{} {name} on {}.{}", self.kind, show_name(&self.ns), show_name(parent))
+            }
+            ("row security", _) => format!("row security of {}.{name}", show_name(&self.ns)),
+            ("large object", _) => format!("large object {}", escape(&self.name)),
+            _ if self.ns == self.name => format!("{} {name}", self.kind),
+            _ => format!("{} {}.{name}", self.kind, show_name(&self.ns)),
         }
+    }
+
+    /// Tells if the object is a trigger, a rule, a policy or a row security flag of a table in `tables`.
+    fn is_on_table_of(&self, tables: &[&str]) -> bool {
+        matches!(self.kind.as_str(), "trigger" | "rule" | "policy" | "row security")
+            && self.ns == "public"
+            && self.parent.as_deref().is_some_and(|p| tables.contains(&p))
     }
 }
 
 async fn user_objects(c: &Client, owner: &PgOwnerOptions) -> Result<Vec<Found>, SchemaError> {
     let rows = c.query(O12, &[]).await.map_err(|e| db_error(&e, Phase::Check, owner))?;
-    rows.iter()
+    let mut found = rows
+        .iter()
         .map(|r| {
             let g = |i: usize| r.try_get::<_, String>(i).map_err(|e| internal("O12", &e));
             Ok(Found {
@@ -505,9 +728,13 @@ async fn user_objects(c: &Client, owner: &PgOwnerOptions) -> Result<Vec<Found>, 
                 name: g(2)?,
                 sub: g(3)?,
                 parent: r.try_get(4).map_err(|e| internal("O12", &e))?,
+                ident: r.try_get(5).map_err(|e| internal("O12", &e))?,
             })
         })
-        .collect()
+        .collect::<Result<Vec<Found>, SchemaError>>()?;
+    // An extension of an untrusted role comes first: it is the cause of the objects that follow.
+    found.sort_by_key(|f| f.kind != "extension");
+    Ok(found)
 }
 
 fn list_names(items: &[String]) -> String {
@@ -531,7 +758,7 @@ fn not_empty(database: &str, found: &[Found]) -> SchemaError {
     let hune: Vec<String> = found
         .iter()
         .filter(|f| f.kind == "relation" && f.ns == "public" && f.sub != "i" && f.name.starts_with("hune_"))
-        .map(|f| format!("public.{}", f.name))
+        .map(|f| format!("public.{}", show_name(&f.name)))
         .collect();
     if !hune.is_empty() {
         return partial(database, &format!("the table hune_schema does not exist but {} does", list_names(&hune)));
@@ -546,8 +773,9 @@ fn not_empty(database: &str, found: &[Found]) -> SchemaError {
     )
 }
 
-/// Checks that the objects of the database are the tables of schema `version` and their indexes.
-/// With `exact` false, other objects are allowed (a newer binary made them).
+/// Checks that the objects of the database are the tables of schema `version`, their indexes and its
+/// functions. With `exact` false, other objects are allowed (a newer binary made them), except a trigger, a
+/// rule, a policy or a row security flag on a Hune table.
 fn check_objects(
     plan: &SchemaPlan,
     version: i32,
@@ -565,18 +793,28 @@ fn check_objects(
     if !missing.is_empty() {
         return Err(partial(database, &format!("the table {} of schema {version} is missing", list_names(&missing))));
     }
-    if !exact {
-        return Ok(());
+    let functions = plan.functions_at(version);
+    let is_function = |f: &Found, w: &SchemaFunction| {
+        f.kind == "function" && f.ns == "public" && f.ident.as_deref() == Some(w.signature.as_str())
+    };
+    let lost: Vec<String> =
+        functions.iter().filter(|w| !found.iter().any(|f| is_function(f, w))).map(|w| escape(&w.signature)).collect();
+    if !lost.is_empty() {
+        return Err(partial(database, &format!("the function {} of schema {version} is missing", list_names(&lost))));
     }
     let foreign: Vec<String> = found
         .iter()
         .filter(|f| {
+            if !exact {
+                return f.is_on_table_of(&names);
+            }
             let table = f.kind == "relation" && f.ns == "public" && f.sub == "r" && names.contains(&f.name.as_str());
             let index = f.kind == "relation"
                 && f.ns == "public"
                 && f.sub == "i"
                 && f.parent.as_deref().is_some_and(|p| names.contains(&p));
-            !(table || index)
+            let function = functions.iter().any(|w| is_function(f, w));
+            !(table || index || function)
         })
         .map(Found::label)
         .collect();
@@ -592,27 +830,123 @@ fn check_objects(
     ))
 }
 
-/// The role checks of step 6 of the start sequence.
-async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Result<(), SchemaError> {
-    let map = |e: tokio_postgres::Error| db_error(&e, Phase::Check, owner);
-    let row = c.query_one(O8, &[]).await.map_err(map)?;
-    let (superuser, bypass): (bool, bool) =
-        (row.try_get(0).map_err(|e| internal("O8", &e))?, row.try_get(1).map_err(|e| internal("O8", &e))?);
-    if superuser {
-        return Err(SchemaError::refused(
-            KEY_OWNER,
-            format!(
-                "{KEY_OWNER} = {}: the owner role is a superuser; the owner role must not be a superuser",
-                owner.user
+/// Reads the fingerprint of a table of the schema `public` (statement O19). The session must have the search path
+/// `pg_catalog, pg_temp`, so that the definitions name the schema of each table.
+#[doc(hidden)]
+pub async fn read_fingerprint(c: &Client, table: &str) -> Result<BTreeSet<String>, tokio_postgres::Error> {
+    let rows = c.query(O19, &[&table]).await?;
+    Ok(rows.iter().map(|r| r.get::<_, String>(0)).collect())
+}
+
+/// Checks the fingerprint of each table of schema `version`. An older or the same schema must match exactly. With
+/// `exact` false (a newer schema made by a newer binary) each line of the fingerprint must be present.
+async fn check_fingerprints(
+    c: &Client,
+    plan: &SchemaPlan,
+    version: i32,
+    database: &str,
+    exact: bool,
+    owner: &PgOwnerOptions,
+) -> Result<(), SchemaError> {
+    for table in plan.tables_at(version) {
+        let Some(fp) = plan.fingerprint_at(&table.name, version) else { continue };
+        let want = fingerprint::lines(&fp.lines);
+        let have = read_fingerprint(c, &table.name).await.map_err(|e| db_error(&e, Phase::Check, owner))?;
+        let absent: Vec<String> = want.difference(&have).map(|l| escape(l)).take(3).collect();
+        let extra: Vec<String> =
+            if exact { have.difference(&want).map(|l| escape(l)).take(3).collect() } else { Vec::new() };
+        if absent.is_empty() && extra.is_empty() {
+            continue;
+        }
+        let mut what = Vec::new();
+        if !absent.is_empty() {
+            what.push(format!("missing: {}", list_names(&absent)));
+        }
+        if !extra.is_empty() {
+            what.push(format!("not in schema {version}: {}", list_names(&extra)));
+        }
+        return Err(partial(
+            database,
+            &format!(
+                "the table public.{} does not match schema {version} ({})",
+                show_name(&table.name),
+                what.join("; ")
             ),
         ));
     }
-    if bypass {
-        return Err(SchemaError::refused(
-            KEY_OWNER,
-            format!("{KEY_OWNER} = {}: the owner role has BYPASSRLS; the owner role must not have it", owner.user),
-        ));
+    Ok(())
+}
+
+/// The shape of the Hune objects: the objects of schema `version` (and no other when `exact`), the owner of
+/// each table, and the fingerprint of each table.
+async fn check_schema_objects(
+    c: &Client,
+    plan: &SchemaPlan,
+    version: i32,
+    found: &[Found],
+    database: &str,
+    exact: bool,
+    owner: &PgOwnerOptions,
+) -> Result<(), SchemaError> {
+    check_objects(plan, version, found, database, exact)?;
+    check_owned(c, plan, version, owner).await?;
+    check_fingerprints(c, plan, version, database, exact, owner).await
+}
+
+/// The text of the first power of a role and the rule that it breaks, from the rows of [`ROLE_POWERS`]. `None` when
+/// the role has no power.
+pub(super) fn first_power(rows: &[Row]) -> Option<(String, &'static str)> {
+    let rank = |attr: &str| {
+        ["SUPERUSER", "BYPASSRLS", "REPLICATION", "CREATEROLE", "CREATEDB", "predefined"]
+            .iter()
+            .position(|a| *a == attr)
+            .unwrap_or(9)
+    };
+    let mut list: Vec<(bool, usize, String, String)> = rows
+        .iter()
+        .filter_map(|r| {
+            let own = r.try_get::<_, String>(0).ok()? == "own";
+            let attr: String = r.try_get(2).ok()?;
+            Some((!own, rank(&attr), r.try_get::<_, String>(1).ok()?, attr))
+        })
+        .collect();
+    list.sort();
+    let (member, _, via, attr) = list.into_iter().next()?;
+    Some(match (member, attr.as_str()) {
+        (false, "SUPERUSER") => ("is a superuser".to_owned(), "must not be a superuser"),
+        (false, a) => (format!("has {a}"), "must not have it"),
+        (true, "predefined") => (
+            format!("is a member of the predefined role {}", show_name(&via)),
+            "must not be a member of a predefined role",
+        ),
+        (true, a) => (
+            format!("is a member of the role {}, which has {a}", show_name(&via)),
+            "must not be a member of such a role",
+        ),
+    })
+}
+
+/// The refusal of a role that has a power (P1): the role, the key and the attribute.
+async fn check_powers(
+    c: &Client,
+    who: &str,
+    key: &'static str,
+    user: &str,
+    owner: &PgOwnerOptions,
+) -> Result<(), SchemaError> {
+    let rows = c.query(ROLE_POWERS, &[&user]).await.map_err(|e| db_error(&e, Phase::Check, owner))?;
+    match first_power(&rows) {
+        Some((text, rule)) => {
+            Err(SchemaError::refused(key, format!("{key} = {user}: the {who} role {text}; the {who} role {rule}")))
+        }
+        None => Ok(()),
     }
+}
+
+/// The role checks of step 6 of the start sequence.
+async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Result<(), SchemaError> {
+    let map = |e: tokio_postgres::Error| db_error(&e, Phase::Check, owner);
+    check_powers(c, "owner", KEY_OWNER, &owner.user, owner).await?;
     if owner.user == app.user {
         return Err(SchemaError::refused(
             KEY_OWNER,
@@ -633,6 +967,7 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             ),
         ));
     }
+    check_powers(c, "application", KEY_APP, &app.user, owner).await?;
     let owner_in_app: Option<bool> = row.try_get(1).map_err(|e| internal("O9", &e))?;
     let app_in_owner: Option<bool> = row.try_get(2).map_err(|e| internal("O9", &e))?;
     if owner_in_app == Some(true) {
@@ -661,8 +996,10 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
         return Err(SchemaError::refused(
             KEY_OWNER,
             format!(
-                "{KEY_OWNER} = {}: the owner role lacks ownership of the database {}; its owner is {dba}",
-                owner.user, app.database
+                "{KEY_OWNER} = {}: the owner role lacks ownership of the database {}; its owner is {}",
+                owner.user,
+                app.database,
+                show_name(&dba)
             ),
         ));
     }
@@ -672,21 +1009,39 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             format!("{KEY_OWNER} = {}: the owner role lacks CREATE on the database {}", owner.user, app.database),
         ));
     }
-    let Some(row) = c.query_opt(O11, &[]).await.map_err(map)? else {
+    let Some(row) = c.query_opt(O11, &[&app.user]).await.map_err(map)? else {
         return Err(SchemaError::refused(
             KEY_DATABASE,
             format!("{KEY_DATABASE} = {}: the schema public does not exist", app.database),
         ));
     };
     let schema_owner: String = row.try_get(0).map_err(|e| internal("O11", &e))?;
-    let own_schema: bool = row.try_get(1).map_err(|e| internal("O11", &e))?;
-    let create_schema: bool = row.try_get(2).map_err(|e| internal("O11", &e))?;
-    if !own_schema {
+    let allowed: bool = row.try_get(1).map_err(|e| internal("O11", &e))?;
+    let inherits: bool = row.try_get(2).map_err(|e| internal("O11", &e))?;
+    let app_member: bool = row.try_get(3).map_err(|e| internal("O11", &e))?;
+    let create_schema: bool = row.try_get(4).map_err(|e| internal("O11", &e))?;
+    if !allowed || !inherits {
+        let who = show_name(&schema_owner);
+        let reason = if allowed {
+            "the owner role holds the ownership without INHERIT"
+        } else {
+            "the owner of the schema public must be the owner role or pg_database_owner"
+        };
         return Err(SchemaError::refused(
             KEY_OWNER,
             format!(
-                "{KEY_OWNER} = {}: the owner role lacks ownership of the schema public; its owner is {schema_owner}",
+                "{KEY_OWNER} = {}: the owner role lacks ownership of the schema public; its owner is {who}; {reason}",
                 owner.user
+            ),
+        ));
+    }
+    if app_member {
+        return Err(SchemaError::refused(
+            KEY_APP,
+            format!(
+                "{KEY_APP} = {}: the application role is a member of {}, the owner of the schema public; it must not be a member",
+                app.user,
+                show_name(&schema_owner)
             ),
         ));
     }
@@ -710,7 +1065,7 @@ async fn check_owned(c: &Client, plan: &SchemaPlan, version: i32, owner: &PgOwne
     for r in &rows {
         let table: String = r.try_get(0).map_err(|e| internal("O13", &e))?;
         let by: String = r.try_get(1).map_err(|e| internal("O13", &e))?;
-        items.push(format!("public.{table} (owner {by})"));
+        items.push(format!("public.{} (owner {})", show_name(&table), show_name(&by)));
     }
     Err(SchemaError::refused(
         KEY_OWNER,
@@ -725,38 +1080,61 @@ async fn check_owned(c: &Client, plan: &SchemaPlan, version: i32, owner: &PgOwne
 /// One ACL entry that the grants must look at.
 #[derive(Debug, Clone)]
 struct AclRow {
+    /// The object as a statement names it, from [`acl_object`].
     object: String,
     column: Option<String>,
     grantee: Option<String>,
     privilege: String,
     grantable: bool,
+    /// The owner of the object gave the right.
+    by_owner: bool,
+}
+
+/// The key of a table in the list of grants and in the statements. One function builds it for the wanted list
+/// and for the ACL entries that the server returns.
+fn table_key(name: &str) -> String {
+    format!("TABLE public.{}", quote_ident(name))
+}
+
+/// The key of an object from its kind and its plain name, as the statement O17 returns them. A function name is
+/// the signature that the server writes: it is already a valid name.
+fn acl_object(kind: &str, name: &str) -> String {
+    match kind {
+        "SCHEMA" => "SCHEMA public".to_owned(),
+        "DATABASE" => format!("DATABASE {}", quote_ident(name)),
+        "SEQUENCE" => format!("SEQUENCE public.{}", quote_ident(name)),
+        "FUNCTION" => format!("FUNCTION {name}"),
+        _ => table_key(name),
+    }
 }
 
 /// Builds the statements of the exact list of grants from the ACL entries. `wanted` maps an object to the
-/// rights of the application role. It is pure, so the unit tests check it.
+/// rights of the application role. It is pure, so the unit tests check it. An entry that a role other than the
+/// owner of the object gave to the application role does not count: the revoke of that role removes it, and
+/// the statements give the right again.
 fn grant_statements(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<String>>) -> Vec<String> {
     let who = |g: &Option<String>| g.as_ref().map_or_else(|| "PUBLIC".to_owned(), |n| quote_ident(n));
     let mut out = vec!["REVOKE CREATE ON SCHEMA public FROM PUBLIC".to_owned()];
     // Each grantee that is neither the owner nor the application role loses each right.
-    let mut revoked = std::collections::BTreeSet::new();
+    let mut revoked = BTreeSet::new();
     for r in rows.iter().filter(|r| r.grantee.as_deref() != Some(app)) {
         let key = (r.object.clone(), r.column.clone(), r.grantee.clone());
         if !revoked.insert(key) {
             continue;
         }
-        let cols = r.column.as_ref().map_or_else(String::new, |c| format!(" ({c})"));
+        let cols = r.column.as_ref().map_or_else(String::new, |c| format!(" ({})", quote_ident(c)));
         out.push(format!("REVOKE ALL{cols} ON {} FROM {} CASCADE", r.object, who(&r.grantee)));
     }
     // The application role has its exact list.
     let app_q = quote_ident(app);
     let mut have: BTreeMap<&str, Vec<&AclRow>> = BTreeMap::new();
-    for r in rows.iter().filter(|r| r.grantee.as_deref() == Some(app)) {
+    for r in rows.iter().filter(|r| r.grantee.as_deref() == Some(app) && r.by_owner) {
         have.entry(r.object.as_str()).or_default().push(r);
     }
     for (object, rows) in &have {
         let list = wanted.get(*object);
         for r in rows {
-            let cols = r.column.as_ref().map_or_else(String::new, |c| format!(" ({c})"));
+            let cols = r.column.as_ref().map_or_else(String::new, |c| format!(" ({})", quote_ident(c)));
             let keep = r.column.is_none() && list.is_some_and(|l| l.contains(&r.privilege));
             if !keep {
                 out.push(format!("REVOKE {}{cols} ON {object} FROM {app_q} CASCADE", r.privilege));
@@ -782,17 +1160,77 @@ fn grant_statements(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<St
     out
 }
 
+/// The problems of the ACL entries after the grants: a grantee that is neither the owner of the object, the owner
+/// role nor the application role keeps a right, or the application role has a right outside its list, or has
+/// a column right or a grant option, or has a right that another role gave, or lacks a right of its list.
+/// An empty list means the exact list.
+fn grant_problems(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let who = |g: &Option<String>| g.as_ref().map_or_else(|| "PUBLIC".to_owned(), |n| show_name(n));
+    let mut out = Vec::new();
+    for r in rows {
+        let col = r.column.as_ref().map_or_else(String::new, |c| format!(" ({})", show_name(c)));
+        if r.grantee.as_deref() != Some(app) {
+            out.push(format!("{} keeps {}{col} on {}", who(&r.grantee), r.privilege, escape(&r.object)));
+        } else if r.column.is_some()
+            || r.grantable
+            || !r.by_owner
+            || !wanted.get(&r.object).is_some_and(|l| l.contains(&r.privilege))
+        {
+            out.push(format!("{} has {}{col} on {} outside its list", show_name(app), r.privilege, escape(&r.object)));
+        }
+    }
+    for (object, list) in wanted {
+        for p in list {
+            let present = rows.iter().any(|r| {
+                r.grantee.as_deref() == Some(app)
+                    && r.object == *object
+                    && r.column.is_none()
+                    && r.privilege == *p
+                    && r.by_owner
+            });
+            if !present {
+                out.push(format!("{} lacks {p} on {}", show_name(app), escape(object)));
+            }
+        }
+    }
+    out
+}
+
 /// The exact list of rights of the application role.
-fn wanted_rights(plan: &SchemaPlan) -> BTreeMap<String, Vec<String>> {
+fn wanted_rights(plan: &SchemaPlan, database: &str) -> BTreeMap<String, Vec<String>> {
     let mut wanted = BTreeMap::new();
     wanted.insert("SCHEMA public".to_owned(), vec!["USAGE".to_owned()]);
+    wanted.insert(acl_object("DATABASE", database), vec!["CONNECT".to_owned()]);
     for t in plan.tables_at(plan.version) {
-        wanted.insert(format!("TABLE public.{}", quote_ident(&t.name)), t.app_privileges.clone());
+        wanted.insert(table_key(&t.name), t.app_privileges.clone());
+    }
+    for f in plan.functions_at(plan.version).iter().filter(|f| f.app_execute) {
+        wanted.insert(acl_object("FUNCTION", &f.signature), vec!["EXECUTE".to_owned()]);
     }
     wanted
 }
 
-/// Step 8: the grants as an exact list.
+/// Reads the ACL entries of the statement O17.
+async fn read_acl(c: &Client, phase: Phase, owner: &PgOwnerOptions) -> Result<Vec<AclRow>, SchemaError> {
+    let acl = c.query(O17, &[]).await.map_err(|e| db_error(&e, phase, owner))?;
+    let mut rows = Vec::new();
+    for r in &acl {
+        let kind: String = r.try_get(0).map_err(|e| internal("O17", &e))?;
+        let name: String = r.try_get(1).map_err(|e| internal("O17", &e))?;
+        rows.push(AclRow {
+            object: acl_object(&kind, &name),
+            column: r.try_get(2).map_err(|e| internal("O17", &e))?,
+            grantee: r.try_get(3).map_err(|e| internal("O17", &e))?,
+            privilege: r.try_get(4).map_err(|e| internal("O17", &e))?,
+            grantable: r.try_get(5).map_err(|e| internal("O17", &e))?,
+            by_owner: r.try_get(6).map_err(|e| internal("O17", &e))?,
+        });
+    }
+    Ok(rows)
+}
+
+/// Step 8: the grants as an exact list, and the check that the list is exact. The check reads the ACL entries again:
+/// a revoke without authority gives only a warning, so the work trusts the catalog and not the statements.
 async fn apply_grants(
     c: &Client,
     plan: &SchemaPlan,
@@ -801,18 +1239,9 @@ async fn apply_grants(
 ) -> Result<(), SchemaError> {
     let map = |e: tokio_postgres::Error| db_error(&e, Phase::Grants, owner);
     let me: String = c.query_one(O16, &[]).await.map_err(map)?.try_get(0).map_err(|e| internal("O16", &e))?;
-    let acl = c.query(O17, &[]).await.map_err(map)?;
-    let mut rows = Vec::new();
-    for r in &acl {
-        rows.push(AclRow {
-            object: r.try_get(0).map_err(|e| internal("O17", &e))?,
-            column: r.try_get(1).map_err(|e| internal("O17", &e))?,
-            grantee: r.try_get(2).map_err(|e| internal("O17", &e))?,
-            privilege: r.try_get(3).map_err(|e| internal("O17", &e))?,
-            grantable: r.try_get(4).map_err(|e| internal("O17", &e))?,
-        });
-    }
-    let mut statements = grant_statements(&app.user, &rows, &wanted_rights(plan));
+    let rows = read_acl(c, Phase::Grants, owner).await?;
+    let wanted = wanted_rights(plan, &app.database);
+    let mut statements = grant_statements(&app.user, &rows, &wanted);
     // The default privileges of the owner role in the schema public give nothing to another role.
     for r in c.query(O18, &[]).await.map_err(map)? {
         let kind: String = r.try_get(0).map_err(|e| internal("O18", &e))?;
@@ -830,7 +1259,48 @@ async fn apply_grants(
             quote_ident(&me)
         ));
     }
-    c.batch_execute(&statements.join(";\n")).await.map_err(map)
+    c.batch_execute(&statements.join(";\n")).await.map_err(map)?;
+    let problems = grant_problems(&app.user, &read_acl(c, Phase::Grants, owner).await?, &wanted);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(SchemaError::refused(
+        KEY_OWNER,
+        format!(
+            "{KEY_OWNER} = {}: the grants cannot make the exact list of rights: {}; the schema work stops and the transaction rolls back",
+            owner.user,
+            list_names(&problems)
+        ),
+    ))
+}
+
+/// Takes the schema lock, as the first query of the transaction (never a try-lock). When the wait ends with
+/// 55P03, the error names the pid and the role of the session that holds the lock. Then takes the table of the
+/// version row in a mode that conflicts with each writer, so that no trigger, rule or policy can join the table
+/// until the commit.
+async fn lock_schema(c: &Client, owner: &PgOwnerOptions) -> Result<(), SchemaError> {
+    if let Err(e) = c.query_one(O7, &[&LOCK_KEY]).await {
+        let mut err = db_error(&e, Phase::Lock, owner);
+        if e.code().map(|c| c.code()) == Some("55P03")
+            && c.batch_execute("ROLLBACK").await.is_ok()
+            && let Ok(Some(row)) = c.query_opt(O20, &[&LOCK_KEY]).await
+            && let (Ok(pid), Ok(role)) = (row.try_get::<_, i32>(0), row.try_get::<_, Option<String>>(1))
+        {
+            let role = role.map_or_else(|| "unknown".to_owned(), |r| show_name(&r));
+            err.message.push_str(&format!("; the session with pid {pid} of the role {role} holds the schema lock"));
+        }
+        return Err(err);
+    }
+    if let Some(row) = c.query_opt(O21, &[]).await.map_err(|e| db_error(&e, Phase::Lock, owner))? {
+        let kind: String = row.try_get(0).map_err(|e| internal("O21", &e))?;
+        let mine: bool = row.try_get(1).map_err(|e| internal("O21", &e))?;
+        if kind == "r" && mine {
+            c.batch_execute("LOCK TABLE public.hune_schema IN SHARE ROW EXCLUSIVE MODE")
+                .await
+                .map_err(|e| db_error(&e, Phase::Lock, owner))?;
+        }
+    }
+    Ok(())
 }
 
 fn millis(t: Instant) -> u64 {
@@ -911,7 +1381,7 @@ pub async fn prepare_schema_with(
     c.batch_execute("BEGIN").await.map_err(map(Phase::Read))?;
     let lock_ms = owner.lock_timeout.as_millis().max(1);
     c.batch_execute(&format!("{O6}{lock_ms}")).await.map_err(map(Phase::Read))?;
-    c.query_one(O7, &[&LOCK_KEY]).await.map_err(map(Phase::Lock))?;
+    lock_schema(c, owner).await?;
     // Step 6: the roles and the rights.
     check_roles(c, app, owner).await?;
     // Step 7: the version under the lock, and the classification.
@@ -960,8 +1430,7 @@ pub async fn prepare_schema_with(
                     ),
                 ));
             }
-            check_objects(plan, n.min(plan.version), &found, db, n <= plan.version)?;
-            check_owned(c, plan, n.min(plan.version), owner).await?;
+            check_schema_objects(c, plan, n.min(plan.version), &found, db, n <= plan.version, owner).await?;
             if n > plan.version {
                 grants = false;
                 (version_now, reader_now) = (n, k);
@@ -1020,14 +1489,41 @@ pub async fn prepare_schema_with(
 mod tests {
     use super::*;
 
-    fn row(object: &str, column: Option<&str>, grantee: Option<&str>, privilege: &str, grantable: bool) -> AclRow {
+    /// An ACL entry as the statement O17 returns it: the kind and the plain name of the object.
+    fn row(
+        kind: &str,
+        name: &str,
+        column: Option<&str>,
+        grantee: Option<&str>,
+        privilege: &str,
+        grantable: bool,
+    ) -> AclRow {
         AclRow {
-            object: object.to_owned(),
+            object: acl_object(kind, name),
             column: column.map(str::to_owned),
             grantee: grantee.map(str::to_owned),
             privilege: privilege.to_owned(),
             grantable,
+            by_owner: true,
         }
+    }
+
+    fn wanted() -> BTreeMap<String, Vec<String>> {
+        wanted_rights(&SchemaPlan::current(), "hune")
+    }
+
+    /// The entries of a complete and exact state: what the server returns after the grants.
+    fn exact_rows() -> Vec<AclRow> {
+        let mut rows = vec![
+            row("SCHEMA", "public", None, Some("app"), "USAGE", false),
+            row("DATABASE", "hune", None, Some("app"), "CONNECT", false),
+        ];
+        for t in SchemaPlan::current().tables {
+            for r in &t.app_privileges {
+                rows.push(row("TABLE", &t.name, None, Some("app"), r, false));
+            }
+        }
+        rows
     }
 
     #[test]
@@ -1038,39 +1534,45 @@ mod tests {
 
     #[test]
     fn grants_are_the_exact_list() {
-        let plan = SchemaPlan::current();
-        let wanted = wanted_rights(&plan);
+        let wanted = wanted();
         // Nothing granted yet: one grant for each object.
         let s = grant_statements("app", &[], &wanted);
         assert_eq!(s[0], "REVOKE CREATE ON SCHEMA public FROM PUBLIC");
         assert!(s.contains(&"GRANT USAGE ON SCHEMA public TO \"app\"".to_owned()), "{s:?}");
+        assert!(s.contains(&"GRANT CONNECT ON DATABASE \"hune\" TO \"app\"".to_owned()), "{s:?}");
         assert!(s.contains(&"GRANT SELECT ON TABLE public.\"hune_schema\" TO \"app\"".to_owned()), "{s:?}");
         assert!(
             s.contains(&"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.\"hune_folders\" TO \"app\"".to_owned())
         );
         // Everything granted: only the revoke of the first statement stays.
-        let mut rows = vec![row("SCHEMA public", None, Some("app"), "USAGE", false)];
-        for (obj, rights) in &wanted {
-            if obj.starts_with("TABLE") {
-                for r in rights {
-                    rows.push(row(obj, None, Some("app"), r, false));
-                }
-            }
-        }
-        assert_eq!(grant_statements("app", &rows, &wanted), vec!["REVOKE CREATE ON SCHEMA public FROM PUBLIC"]);
+        assert_eq!(grant_statements("app", &exact_rows(), &wanted), vec!["REVOKE CREATE ON SCHEMA public FROM PUBLIC"]);
+    }
+
+    /// The server returns the plain name `hune_folders`, and the wanted list quotes it. Both keys come from one
+    /// function, so a complete state needs no statement (P5).
+    #[test]
+    fn the_key_of_a_table_is_the_same_for_the_server_form_and_the_wanted_list() {
+        assert_eq!(acl_object("TABLE", "hune_folders"), table_key("hune_folders"));
+        assert!(wanted().contains_key(&acl_object("TABLE", "hune_folders")));
+        let rows = exact_rows();
+        assert!(rows.iter().any(|r| r.object == "TABLE public.\"hune_folders\""), "{rows:?}");
+        assert!(grant_problems("app", &rows, &wanted()).is_empty());
+        // A name with a quote or an upper case letter stays the same key.
+        assert_eq!(acl_object("TABLE", "A\"b"), "TABLE public.\"A\"\"b\"");
     }
 
     #[test]
     fn grants_remove_what_is_not_in_the_list() {
-        let plan = SchemaPlan::current();
-        let wanted = wanted_rights(&plan);
+        let wanted = wanted();
         let rows = vec![
-            row("TABLE public.\"hune_schema\"", None, Some("app"), "SELECT", true),
-            row("TABLE public.\"hune_schema\"", None, Some("app"), "INSERT", false),
-            row("TABLE public.\"hune_folders\"", None, None, "SELECT", false),
-            row("TABLE public.\"hune_folders\"", None, Some("other"), "SELECT", false),
-            row("TABLE public.\"hune_folders\"", Some("\"title\""), Some("app"), "UPDATE", false),
-            row("SCHEMA public", None, Some("app"), "CREATE", false),
+            row("TABLE", "hune_schema", None, Some("app"), "SELECT", true),
+            row("TABLE", "hune_schema", None, Some("app"), "INSERT", false),
+            row("TABLE", "hune_folders", None, None, "SELECT", false),
+            row("TABLE", "hune_folders", None, Some("other"), "SELECT", false),
+            row("TABLE", "hune_folders", Some("title"), Some("app"), "UPDATE", false),
+            row("SCHEMA", "public", None, Some("app"), "CREATE", false),
+            row("DATABASE", "hune", None, None, "CONNECT", false),
+            row("DATABASE", "hune", None, Some("app"), "CREATE", false),
         ];
         let s = grant_statements("app", &rows, &wanted);
         let has = |t: &str| s.iter().any(|x| x == t);
@@ -1080,7 +1582,141 @@ mod tests {
         assert!(has("REVOKE ALL ON TABLE public.\"hune_folders\" FROM \"other\" CASCADE"), "{s:?}");
         assert!(has("REVOKE UPDATE (\"title\") ON TABLE public.\"hune_folders\" FROM \"app\" CASCADE"), "{s:?}");
         assert!(has("REVOKE CREATE ON SCHEMA public FROM \"app\" CASCADE"), "{s:?}");
+        assert!(has("REVOKE ALL ON DATABASE \"hune\" FROM PUBLIC CASCADE"), "{s:?}");
+        assert!(has("REVOKE CREATE ON DATABASE \"hune\" FROM \"app\" CASCADE"), "{s:?}");
         assert!(has("GRANT USAGE ON SCHEMA public TO \"app\""), "{s:?}");
+        assert!(has("GRANT CONNECT ON DATABASE \"hune\" TO \"app\""), "{s:?}");
+    }
+
+    /// A right that a third role gave to the application role does not count (P5b): the statements give it
+    /// again, and they revoke the third role first.
+    #[test]
+    fn a_right_that_a_third_role_gave_does_not_count() {
+        let wanted = wanted();
+        let mut rows = exact_rows();
+        let at = rows.iter().position(|r| r.object.ends_with("\"hune_schema\"")).unwrap();
+        rows[at].by_owner = false;
+        rows.push(row("TABLE", "hune_schema", None, Some("peer"), "SELECT", true));
+        let s = grant_statements("app", &rows, &wanted);
+        let revoke = s.iter().position(|x| x == "REVOKE ALL ON TABLE public.\"hune_schema\" FROM \"peer\" CASCADE");
+        let grant = s.iter().position(|x| x == "GRANT SELECT ON TABLE public.\"hune_schema\" TO \"app\"");
+        assert!(revoke.is_some() && grant.is_some() && revoke < grant, "{s:?}");
+        assert!(grant_problems("app", &rows[..rows.len() - 1], &wanted).iter().any(|p| p.contains("outside its list")));
+    }
+
+    /// The check after the grants names each right that stays (P4).
+    #[test]
+    fn the_check_after_the_grants_finds_each_right_that_stays() {
+        let wanted = wanted();
+        assert!(grant_problems("app", &exact_rows(), &wanted).is_empty());
+        let mut rows = exact_rows();
+        rows.push(row("SCHEMA", "public", None, None, "USAGE", false));
+        rows.push(row("TABLE", "hune_folders", Some("title"), Some("peer"), "UPDATE", false));
+        rows.push(row("TABLE", "hune_schema", None, Some("app"), "INSERT", false));
+        rows.push(row("TABLE", "hune_schema", None, Some("app"), "TRUNCATE", false));
+        rows.push(row("DATABASE", "hune", None, Some("app"), "CREATE", false));
+        let p = grant_problems("app", &rows, &wanted);
+        assert!(p.iter().any(|x| x == "PUBLIC keeps USAGE on SCHEMA public"), "{p:?}");
+        assert!(p.iter().any(|x| x.starts_with("peer keeps UPDATE (title)")), "{p:?}");
+        assert!(p.iter().any(|x| x.contains("INSERT on TABLE public.\"hune_schema\" outside its list")), "{p:?}");
+        assert!(p.iter().any(|x| x.contains("TRUNCATE on TABLE public.\"hune_schema\" outside its list")), "{p:?}");
+        assert!(p.iter().any(|x| x.contains("CREATE on DATABASE \"hune\" outside its list")), "{p:?}");
+        // A missing right and a grant option.
+        let mut rows = exact_rows();
+        rows.retain(|r| !(r.object.contains("hune_versions") && r.privilege == "DELETE"));
+        rows.iter_mut().find(|r| r.object.contains("hune_schema")).unwrap().grantable = true;
+        let p = grant_problems("app", &rows, &wanted);
+        assert!(p.iter().any(|x| x.contains("lacks DELETE on TABLE public.\"hune_versions\"")), "{p:?}");
+        assert!(p.iter().any(|x| x.contains("SELECT on TABLE public.\"hune_schema\" outside its list")), "{p:?}");
+    }
+
+    #[test]
+    fn a_function_of_the_plan_has_a_right_only_when_it_says_so() {
+        let mut plan = SchemaPlan::current();
+        plan.functions.push(SchemaFunction { since: 3, signature: "public.hune_a(integer)".into(), app_execute: true });
+        plan.functions.push(SchemaFunction { since: 3, signature: "public.hune_b()".into(), app_execute: false });
+        let w = wanted_rights(&plan, "hune");
+        assert_eq!(w.get("FUNCTION public.hune_a(integer)"), Some(&vec!["EXECUTE".to_owned()]));
+        assert!(!w.contains_key("FUNCTION public.hune_b()"));
+        let rows = vec![row("FUNCTION", "public.hune_b()", None, None, "EXECUTE", false)];
+        let s = grant_statements("app", &rows, &w);
+        assert!(s.contains(&"REVOKE ALL ON FUNCTION public.hune_b() FROM PUBLIC CASCADE".to_owned()), "{s:?}");
+        assert!(s.contains(&"GRANT EXECUTE ON FUNCTION public.hune_a(integer) TO \"app\"".to_owned()), "{s:?}");
+    }
+
+    /// A name from the database never puts a line end or an escape sequence into a message (P7).
+    #[test]
+    fn a_name_from_the_database_is_quoted_and_has_no_control_character() {
+        assert_eq!(show_name("hune_folders"), "hune_folders");
+        assert_eq!(show_name("Folders"), "\"Folders\"");
+        assert_eq!(show_name("a b"), "\"a b\"");
+        assert_eq!(show_name("a\"b"), "\"a\"\"b\"");
+        assert_eq!(show_name("x\ny"), "\"x\\u{a}y\"");
+        assert_eq!(show_name("x\u{1b}[31my"), "\"x\\u{1b}[31my\"");
+        assert_eq!(show_name("a\u{202e}b\u{200b}"), "\"a\\u{202e}b\\u{200b}\"");
+        assert_eq!(show_name("tab\there\r"), "\"tab\\u{9}here\\u{d}\"");
+        assert_eq!(show_name(""), "\"\"");
+        assert_eq!(escape("a\nb"), "a\\u{a}b");
+        // The label of an object and the grant text use it too.
+        let f = Found {
+            kind: "relation".into(),
+            ns: "public".into(),
+            name: "t\nx".into(),
+            sub: "r".into(),
+            parent: None,
+            ident: None,
+        };
+        assert!(!f.label().contains('\n') && f.label().contains("\\u{a}"), "{}", f.label());
+        let t = Found {
+            kind: "trigger".into(),
+            ns: "public".into(),
+            name: "g\u{1b}".into(),
+            sub: String::new(),
+            parent: Some("hune_schema".into()),
+            ident: None,
+        };
+        assert_eq!(t.label(), "trigger \"g\\u{1b}\" on public.hune_schema");
+        let p = grant_problems(
+            "app",
+            &[row("TABLE", "hune_schema", None, Some("pe\ner"), "SELECT", false)],
+            &BTreeMap::new(),
+        );
+        assert!(p.iter().all(|x| !x.contains('\n')), "{p:?}");
+    }
+
+    #[test]
+    fn the_foreign_objects_of_a_hune_table_are_named() {
+        let plan = SchemaPlan::current();
+        let tables = ["hune_schema", "hune_folders"];
+        let mk = |kind: &str, parent: &str| Found {
+            kind: kind.into(),
+            ns: "public".into(),
+            name: "x".into(),
+            sub: String::new(),
+            parent: Some(parent.into()),
+            ident: None,
+        };
+        assert!(mk("trigger", "hune_schema").is_on_table_of(&tables));
+        assert!(mk("rule", "hune_folders").is_on_table_of(&tables));
+        assert!(mk("policy", "hune_folders").is_on_table_of(&tables));
+        assert!(mk("row security", "hune_schema").is_on_table_of(&tables));
+        assert!(!mk("trigger", "other").is_on_table_of(&tables));
+        assert!(!mk("relation", "hune_schema").is_on_table_of(&tables));
+        // An older binary inside the window refuses them and allows the objects of a newer schema.
+        let tbl = |n: &str| Found {
+            kind: "relation".into(),
+            ns: "public".into(),
+            name: n.into(),
+            sub: "r".into(),
+            parent: None,
+            ident: None,
+        };
+        let mut found: Vec<Found> = plan.tables.iter().map(|t| tbl(&t.name)).collect();
+        found.push(tbl("hune_newer"));
+        assert!(check_objects(&plan, 3, &found, "db", false).is_ok());
+        found.push(mk("trigger", "hune_schema"));
+        let e = check_objects(&plan, 3, &found, "db", false).unwrap_err();
+        assert!(e.message.contains("trigger x on public.hune_schema"), "{e}");
     }
 
     const _: () = assert!(MIN_READER <= SCHEMA_VERSION);
@@ -1091,6 +1727,62 @@ mod tests {
         assert!(plan.tables.iter().all(|t| !t.app_privileges.is_empty()));
         assert_eq!(plan.steps.iter().map(|s| s.version).collect::<Vec<_>>(), vec![2, 3]);
         assert_eq!(plan.version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn each_table_has_a_fingerprint_for_each_schema_number() {
+        let plan = SchemaPlan::current();
+        for v in 1..=3 {
+            for t in plan.tables_at(v) {
+                let fp = plan.fingerprint_at(&t.name, v).unwrap_or_else(|| panic!("{} at {v}", t.name));
+                assert!(fingerprint::lines(&fp.lines).len() >= 6, "{} at {v}", t.name);
+            }
+        }
+        assert_ne!(
+            plan.fingerprint_at("hune_dashboards", 1).unwrap().lines,
+            plan.fingerprint_at("hune_dashboards", 2).unwrap().lines
+        );
+        assert_eq!(
+            plan.fingerprint_at("hune_dashboards", 3).unwrap().lines,
+            plan.fingerprint_at("hune_dashboards", 2).unwrap().lines
+        );
+        assert_ne!(
+            plan.fingerprint_at("hune_schema", 2).unwrap().lines,
+            plan.fingerprint_at("hune_schema", 3).unwrap().lines
+        );
+    }
+
+    /// With `verify-full`, the pool and the owner session require channel binding (P8). Without TLS, they do not.
+    #[test]
+    fn channel_binding_is_required_with_tls_only() {
+        use tokio_postgres::config::ChannelBinding;
+        let owner = PgOwnerOptions {
+            host: "h".into(),
+            port: 1,
+            user: "u".into(),
+            password: None,
+            statement_timeout: Duration::from_secs(1),
+            lock_timeout: Duration::from_secs(1),
+        };
+        let mut app = PgOptions {
+            host: "h".into(),
+            port: 1,
+            database: "d".into(),
+            user: "u".into(),
+            password: None,
+            sslmode: crate::postgres::PgSslMode::Disable,
+            max_connections: 1,
+            connect_timeout: Duration::from_secs(1),
+            statement_timeout: Duration::from_secs(1),
+            poll_interval: Duration::from_secs(1),
+            history_keep: 1,
+            check_role: false,
+        };
+        assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Prefer);
+        assert_eq!(conn::build_owner_config(&app, &owner).get_channel_binding(), ChannelBinding::Prefer);
+        app.sslmode = crate::postgres::PgSslMode::VerifyFull { ca_pem: Vec::new(), server_name: "h".into() };
+        assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Require);
+        assert_eq!(conn::build_owner_config(&app, &owner).get_channel_binding(), ChannelBinding::Require);
     }
 
     #[test]
