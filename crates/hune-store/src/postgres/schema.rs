@@ -636,6 +636,22 @@ fn ms_text(d: Duration) -> String {
 fn connect_error(e: &tokio_postgres::Error, app: &PgOptions, owner: &PgOwnerOptions) -> SchemaError {
     let text = format!("cannot connect to {}:{} as {}: {}", owner.host, owner.port, owner.user, describe(e));
     let sqlstate = e.code().map(|c| c.code().to_owned());
+    if conn::is_channel_binding_failure(e) {
+        return SchemaError::refused(
+            KEY_OWNER_HOST,
+            format!(
+                "{KEY_OWNER_HOST} = {host}: the server at {host}:{} did not use channel binding for the owner role {}; \
+                 the owner connection must reach PostgreSQL directly and not a pooler, the server must offer SCRAM-SHA-256 \
+                 with channel binding (SCRAM-SHA-256-PLUS) over TLS, so the method of pg_hba.conf for the owner role must \
+                 be scram-sha-256 and not password, md5 or trust, and the certificate of the server (the CA is {KEY_TLS}) \
+                 must have a signature algorithm with a channel binding digest: RSA with SHA-1, SHA-256, SHA-384 or \
+                 SHA-512, or ECDSA with SHA-256 or SHA-384, and not Ed25519, RSA-PSS or ECDSA with SHA-512: {text}",
+                owner.port,
+                owner.user,
+                host = owner.host,
+            ),
+        );
+    }
     match conn::classify_connect(e) {
         super::PgOpenErrorKind::Permanent => {
             let code = sqlstate.as_deref().unwrap_or("");
@@ -1911,9 +1927,10 @@ mod tests {
         );
     }
 
-    /// With `verify-full`, the pool and the owner session require channel binding. Without TLS, they do not.
+    /// With `verify-full`, the owner session requires channel binding and the pool prefers it. Without TLS, both
+    /// prefer it.
     #[test]
-    fn channel_binding_is_required_with_tls_only() {
+    fn channel_binding_is_required_for_the_owner_session_with_tls_only() {
         use tokio_postgres::config::ChannelBinding;
         let owner = PgOwnerOptions {
             host: "h".into(),
@@ -1940,7 +1957,7 @@ mod tests {
         assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Prefer);
         assert_eq!(conn::build_owner_config(&app, &owner).get_channel_binding(), ChannelBinding::Prefer);
         app.sslmode = crate::postgres::PgSslMode::VerifyFull { ca_pem: Vec::new(), server_name: "h".into() };
-        assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Require);
+        assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Prefer);
         assert_eq!(conn::build_owner_config(&app, &owner).get_channel_binding(), ChannelBinding::Require);
     }
 

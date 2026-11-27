@@ -1268,3 +1268,45 @@ async fn p16_the_fingerprint_sees_persistence_collation_options_identity_and_sto
     }
     ctx.finish().await;
 }
+
+/// A server that does not use channel binding over TLS (the method `password` or `trust` of `pg_hba.conf`): the owner
+/// session is refused with the key of the owner host, and the message says what the server must offer. The pool prefers
+/// channel binding, so the store opens on the same server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p17_a_server_without_channel_binding_refuses_the_owner_session_and_lets_the_pool_open() {
+    for (group, tag) in [("hune_cb_pw", "p17pw"), ("hune_cb_trust", "p17tr")] {
+        let ctx = Ctx::new(tag).await;
+        let admin = ctx.admin("postgres").await;
+        admin
+            .client
+            .batch_execute(&format!("GRANT {group} TO \"{}\", \"{}\"", ctx.owner, ctx.app))
+            .await
+            .expect("the group of the hba line: run tests/ci/store-pg.sh");
+        // Without TLS the default method applies: the schema is made.
+        ctx.prepare(&ctx.db).await.unwrap();
+        let mut app = ctx.app_options(&ctx.db);
+        app.sslmode = PgSslMode::VerifyFull { ca_pem: ca_pem(), server_name: server_name() };
+        let e = prepare_schema_with(&app, &ctx.owner_options(), &SchemaPlan::current(), &mut |_| {}).await.unwrap_err();
+        assert_eq!(e.kind, SchemaErrorKind::Refused, "{group}: {e}");
+        assert_eq!(e.key, "storage.postgres.owner.host", "{group}: {e}");
+        assert!(e.sqlstate.is_none(), "{e}");
+        for needle in [
+            "storage.postgres.owner.host = 127.0.0.1",
+            "did not use channel binding",
+            &ctx.owner,
+            "SCRAM-SHA-256-PLUS",
+            "scram-sha-256",
+            "not a pooler",
+            "storage.postgres.tls.ca_file",
+            "Ed25519",
+        ] {
+            assert!(e.message.contains(needle), "{group}: the message must hold {needle:?}: {e}");
+        }
+        assert!(!e.message.contains(PW), "no secret in the message");
+        // The pool prefers channel binding: it opens and reads the schema on the same server.
+        let store = PgStore::open(app.clone()).await.expect("the pool opens without channel binding");
+        store.check_schema().await.unwrap();
+        ctx.finish().await;
+    }
+}

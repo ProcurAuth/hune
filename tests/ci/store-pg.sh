@@ -101,8 +101,14 @@ start_pg() {
     $DOCKER exec "$name" psql -U postgres -v ON_ERROR_STOP=1 \
         -c "CREATE ROLE hune_owner LOGIN PASSWORD 'ownerpw'" \
         -c "CREATE ROLE hune_app LOGIN PASSWORD 'apppw'" \
-        -c "CREATE ROLE hune_repl REPLICATION LOGIN PASSWORD 'replpw'" >/dev/null
-    $DOCKER exec "$name" sh -c 'echo "host replication hune_repl all scram-sha-256" >>"$PGDATA/pg_hba.conf"'
+        -c "CREATE ROLE hune_repl REPLICATION LOGIN PASSWORD 'replpw'" \
+        -c "CREATE ROLE hune_cb_pw NOLOGIN" -c "CREATE ROLE hune_cb_trust NOLOGIN" >/dev/null
+    # The tests of the channel binding make roles that are members of the two groups: a TLS connection of a member uses
+    # the method `password` or `trust`, which have no channel binding. A connection without TLS keeps the default method.
+    $DOCKER exec "$name" sh -c 'f="$PGDATA/pg_hba.conf" &&
+        { echo "hostssl all +hune_cb_pw all password"; echo "hostssl all +hune_cb_trust all trust"; cat "$f"; } >"$f.new" &&
+        cat "$f.new" >"$f" && rm "$f.new" &&
+        echo "host replication hune_repl all scram-sha-256" >>"$f"'
     $DOCKER exec "$name" psql -U postgres -c "SELECT pg_reload_conf()" >/dev/null
     PORT=$($DOCKER port "$name" 5432/tcp | head -n 1 | sed 's/.*://')
     CURRENT=$name
