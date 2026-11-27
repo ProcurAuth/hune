@@ -38,6 +38,7 @@ In the mode `authzen`, Hune asks the PDP before each operation. A refusal gives 
 - A person with write access to the volume or to the database can change any dashboard and its history. The history is not tamper-evident.
 - A compromised edge can sign any identity. A compromised PDP can grant anything.
 - A person who runs code in a pod of Hune can read the secret of the owner role of PostgreSQL and change the schema.
+- The application role of PostgreSQL can make a large object, because PostgreSQL needs no right for it. The next start then refuses the database until the operator removes the object.
 - Hune does not encrypt the volume or the database at rest.
 - The ad hoc filters expose the listed columns to each viewer of a dashboard that uses them (12.9).
 - A valid person can load a data source up to the limits. The limits bound the cost. They do not remove it.
