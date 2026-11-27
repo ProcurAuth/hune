@@ -1,23 +1,69 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The migrations of the document format (4.42).
+//! The reader chain of the document format (4.42).
 //!
-//! Each migration is a pure function. It reads the bytes of a document of an older format,
-//! changes the JSON tree by the rules of the format change, and then runs the validation of the
-//! current format (4.36) on the result. Thus a document that migrates has passed every check,
-//! and the result holds the canonical bytes.
+//! A stored document can have any format that a release wrote. [`read_stored`] reads it, upgrades it in memory
+//! to the current format, and validates it with the rules of the current format (4.36). The stored bytes never
+//! change: a store keeps them until a save writes the current format.
 //!
-//! - Format 2 adds the panel member `transparent` (4.13). [`migrate_1_to_2`] adds it.
-//! - Format 3 adds the top-level member `links` (4.5a). [`migrate_2_to_3`] adds it.
-//! - [`migrate_1_to_3`] applies both steps in one call, and gives one result.
+//! The chain is a table of steps. Each step is a pure function of the JSON tree. It changes the tree of
+//! format `from` to the tree of format `from + 1`. The chain applies the steps in order, from the stored format
+//! to the current one, then it sets `format_version` and runs the validation. A document that is not valid gives
+//! the errors of the current format at the pointers of the stored document.
+//!
+//! - Format 2 adds the panel member `transparent` (4.13). [`step_1_to_2`] adds it.
+//! - Format 3 adds the top-level member `links` (4.5a). [`step_2_to_3`] adds it.
 //!
 //! The errors of the steps make one list with the cap of 4.36, step 7. The list has `MAX_ERRORS` items at
 //! most. When the list stops, its last item is `too_many_errors`.
+//!
+//! To change the format (expand and contract over two releases): release k adds the step to the table and reads
+//! the new format, but it still writes the old format. Release k + 1 sets `FORMAT_VERSION` to the new format and
+//! writes it. Each release keeps every step of the table, so it reads every format that a release wrote.
 
 use super::json::{Json, Num};
-use super::{CanonicalDocument, FORMAT_VERSION, canonical, parse_object, validate_tree};
+use super::{CanonicalDocument, FORMAT_VERSION, parse_object, validate_tree};
 use crate::error::{ErrorCode, ValidationError};
 use crate::ids::Uid;
 use crate::report::SaveReport;
+
+/// A stored document that the chain read: the document in the current format and the format of the stored bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredDocument {
+    /// The document, upgraded in memory to the current format ([`FORMAT_VERSION`]). Its bytes and its etag are
+    /// those of the upgraded document, not those of the stored bytes.
+    pub doc: CanonicalDocument,
+    /// The format version of the stored bytes: 1, 2 or [`FORMAT_VERSION`].
+    pub format: u32,
+}
+
+/// One step of the chain: the function that changes a tree of format `from` to the tree of format `from + 1`.
+/// The function gets the format of the stored document, for its messages.
+pub(crate) struct Step {
+    pub from: u32,
+    pub apply: fn(&mut Json, u32, &mut SaveReport),
+}
+
+/// A chain: the steps in order and the current format. The first step names the oldest format. The step `i`
+/// has `from` equal to the oldest format plus `i`, and the last step ends at `current`.
+pub(crate) struct Chain<'a> {
+    pub current: u32,
+    pub steps: &'a [Step],
+}
+
+impl Chain<'_> {
+    fn oldest(&self) -> u32 {
+        self.steps.first().map_or(self.current, |s| s.from)
+    }
+}
+
+/// The steps of this release (4.42).
+static STEPS: [Step; 2] = [
+    Step { from: 1, apply: step_1_to_2 },
+    Step { from: 2, apply: step_2_to_3 },
+];
+
+/// The chain of this release: formats 1, 2 and 3.
+pub(crate) static CHAIN: Chain<'static> = Chain { current: FORMAT_VERSION, steps: &STEPS };
 
 /// Sets the member `format_version` of the top-level object.
 fn set_version(tree: &mut Json, version: u32) {
@@ -33,7 +79,7 @@ fn set_version(tree: &mut Json, version: u32) {
 /// Step 1 to 2 on the tree: adds `transparent` with the value `false` to each panel. A panel
 /// that already has the member gives `unknown_member`: format 1 has no such member. The step
 /// stops when the list of errors stops (4.36, step 7).
-fn step_1_to_2(tree: &mut Json, report: &mut SaveReport) {
+fn step_1_to_2(tree: &mut Json, _from: u32, report: &mut SaveReport) {
     let Json::Obj(top) = tree else { return };
     let Some((_, Json::Arr(sections))) = top.iter_mut().find(|(k, _)| k == "sections") else { return };
     for (si, section) in sections.iter_mut().enumerate() {
@@ -61,7 +107,7 @@ fn step_1_to_2(tree: &mut Json, report: &mut SaveReport) {
 
 /// Step 2 to 3 on the tree: adds `links` with the value `[]` to the top-level object. A document
 /// that already has `links` gives `unknown_member`: formats 1 and 2 have no such member.
-/// `from` is the format of the input, for the message.
+/// `from` is the stored format of the document, for the message.
 fn step_2_to_3(tree: &mut Json, from: u32, report: &mut SaveReport) {
     let Json::Obj(top) = tree else { return };
     if top.iter().any(|(k, _)| k == "links") {
@@ -77,54 +123,48 @@ fn step_2_to_3(tree: &mut Json, from: u32, report: &mut SaveReport) {
     top.push(("links".to_owned(), Json::Arr(Vec::new())));
 }
 
-/// Runs the steps that `steps` names on the tree of `bytes`, which has the format `from`, and
-/// validates the result in format 3.
-fn run(bytes: &[u8], expected_uid: Option<&Uid>, from: u32) -> Result<CanonicalDocument, Vec<ValidationError>> {
-    let mut tree = parse_object(bytes, from).map_err(|e| vec![e])?;
+/// Reads the bytes and applies the steps from the stored format to the current format of `chain`. Gives the
+/// tree of the current format and the stored format. The steps of one run put their errors into one list.
+pub(crate) fn upgrade(chain: &Chain<'_>, bytes: &[u8]) -> Result<(Json, u32), Vec<ValidationError>> {
+    debug_assert!(chain.steps.iter().enumerate().all(|(i, s)| u32::try_from(i).is_ok_and(|i| s.from == chain.oldest() + i)));
+    debug_assert!(chain.steps.last().is_none_or(|s| s.from + 1 == chain.current));
+    let (mut tree, stored) = parse_object(bytes, chain.oldest()..=chain.current).map_err(|e| vec![e])?;
     let mut report = SaveReport::new();
-    if from == 1 {
-        step_1_to_2(&mut tree, &mut report);
+    for step in chain.steps.iter().filter(|s| s.from >= stored) {
+        (step.apply)(&mut tree, stored, &mut report);
     }
-    step_2_to_3(&mut tree, from, &mut report);
     let (errors, _) = report.into_parts();
     if !errors.is_empty() {
         return Err(errors);
     }
-    set_version(&mut tree, FORMAT_VERSION);
-    validate_tree(tree, expected_uid)
+    set_version(&mut tree, chain.current);
+    Ok((tree, stored))
 }
 
-/// Migrates the bytes of a document of format 2 to a document of format 3 (4.42, steps 1 to 5).
+/// Reads the bytes of a stored document of format 1, 2 or 3 (4.42). A document of an older format is upgraded in
+/// memory by the pure steps 1 to 2 and 2 to 3, then validated with the rules of format 3 (4.36).
 ///
-/// The input is any valid JSON layout of a format 2 document. `expected_uid` is the location of
-/// the document (4.5): `None` skips that check. The result is the canonical document of format
-/// 3, or the errors. A document that is not valid in format 2 gives the errors of format 3 at the
-/// same pointers. The rules of format 3 only add members and values to the rules of format 2.
-/// The migration does not check for these new optional members. A document that is not format 2
-/// gives the error `format_version`. A document that has `links` gives `unknown_member`.
-pub fn migrate_2_to_3(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<CanonicalDocument, Vec<ValidationError>> {
-    run(bytes, expected_uid, 2)
+/// `expected_uid` is the location of the document (4.5): `None` skips that check. The result holds the upgraded
+/// document and the stored format. The bytes of a document of format 3 give the same result as `validate`. A
+/// format above 3, and the format 0, give one error `format_version` ("not loadable: format N"). A document that
+/// is not valid gives the errors of format 3 at the pointers of the stored document. A document of format 1
+/// that has `transparent`, and a document of format 1 or 2 that has `links`, give `unknown_member`: the
+/// stored format has no such member. The function is pure: the same bytes give the same result.
+pub fn read_stored(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<StoredDocument, Vec<ValidationError>> {
+    let (tree, format) = upgrade(&CHAIN, bytes)?;
+    validate_tree(tree, expected_uid).map(|doc| StoredDocument { doc, format })
 }
 
-/// Migrates the bytes of a document of format 1 to a document of format 3 in one call (4.42,
-/// items 8 and 9). It applies the first change (`transparent`) and then the second (`links`).
-///
-/// The result is the canonical document of format 3. It has the same bytes as
-/// [`migrate_2_to_3`] gives for the output of [`migrate_1_to_2`]. A document that is not valid
-/// gives the errors of format 3 at the pointers of the input. A document that is not format 1
-/// gives the error `format_version`.
-pub fn migrate_1_to_3(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<CanonicalDocument, Vec<ValidationError>> {
-    run(bytes, expected_uid, 1)
+/// The format version that the bytes name, or `None` when the bytes are not JSON, not an object, or have no
+/// integer `format_version`. It parses the text and walks no member, so it costs much less than a validation.
+/// A store uses it to find the documents that need an upgrade.
+pub fn stored_format(bytes: &[u8]) -> Option<u32> {
+    // The canonical bytes of the current format start with the member `format_version` (4.38).
+    if bytes.starts_with(format!("{{\n  \"format_version\": {FORMAT_VERSION},\n").as_bytes()) {
+        return Some(FORMAT_VERSION);
+    }
+    parse_object(bytes, 0..=u32::MAX).ok().map(|(_, format)| format)
 }
 
-/// Migrates the bytes of a document of format 1 to the canonical bytes of format 2 (4.42).
-///
-/// The result is the first step of the chain. It holds no member of format 3, so it is not a
-/// [`CanonicalDocument`] and no store accepts it. The migration also runs the validation, with
-/// the rules of format 3 that include the rules of format 2. A document of format 1 that has
-/// `links` gives `unknown_member`, as in [`migrate_1_to_3`].
-pub fn migrate_1_to_2(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<Vec<u8>, Vec<ValidationError>> {
-    let document = migrate_1_to_3(bytes, expected_uid)?;
-    let out = canonical::to_format_2(canonical::document_out(document.document()));
-    Ok(canonical::write(&out))
-}
+#[cfg(test)]
+mod tests;

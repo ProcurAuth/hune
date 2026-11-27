@@ -188,7 +188,7 @@ fn format_version_4_gives_one_error() {
     assert_eq!(e[0].message, "not loadable: format 4");
 }
 
-/// A stored document of format 2 is "not loadable" until `migrate-documents` rewrites it (4.42, item 2).
+/// `validate` accepts format 3 only (4.36): a document of format 2 is "not loadable" for it. `read_stored` reads it (4.42).
 #[test]
 fn format_version_2_is_not_loadable() {
     let e = validate(FORMAT_2, None).unwrap_err();
@@ -197,7 +197,7 @@ fn format_version_2_is_not_loadable() {
     assert_eq!(e[0].message, "not loadable: format 2");
 }
 
-/// A stored document of format 1 is "not loadable" until `migrate-documents` rewrites it (4.42, item 2).
+/// `validate` accepts format 3 only (4.36): a document of format 1 is "not loadable" for it. `read_stored` reads it (4.42).
 #[test]
 fn format_version_1_is_not_loadable() {
     let e = validate(FORMAT_1, None).unwrap_err();
