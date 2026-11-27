@@ -1814,7 +1814,8 @@ async fn the_plan_of_a_replica_that_waited_has_no_step() {
 }
 
 /// The owner role lacks CONNECT on the database: the schema work is refused and names the key and the right. The
-/// application role without CONNECT gives a permanent error at the open (L6).
+/// application role without CONNECT gives a permanent error at the open (L6). The start gave the application role an
+/// explicit CONNECT, so the revoke names it, the owner role and PUBLIC.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn a_role_without_connect_is_refused() {
@@ -1823,7 +1824,10 @@ async fn a_role_without_connect_is_refused() {
     let admin = ctx.admin(&ctx.db).await;
     admin
         .client
-        .batch_execute(&format!("REVOKE CONNECT ON DATABASE \"{}\" FROM PUBLIC, \"{}\"", ctx.db, ctx.owner))
+        .batch_execute(&format!(
+            "REVOKE CONNECT ON DATABASE \"{}\" FROM PUBLIC, \"{}\", \"{}\"",
+            ctx.db, ctx.owner, ctx.app
+        ))
         .await
         .unwrap();
     let e = expect_refused(

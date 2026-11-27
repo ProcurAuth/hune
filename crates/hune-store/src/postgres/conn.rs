@@ -262,7 +262,9 @@ impl Drop for Direct {
     }
 }
 
-/// The batch of the owner session: a fixed search path, the timeouts of the schema work, and the settings that
+/// The batch of the owner session: a fixed search path, `row_security = off` (a statement that a row level security
+/// policy would change fails, so no policy of a foreign role runs as the owner role), the timeouts of the schema
+/// work, and the settings that
 /// make the server end a dead session quickly. The owner session never idles on purpose, so
 /// `idle_in_transaction_session_timeout` is the connect timeout. The server settings repeat the keepalive values
 /// of the client (5.23), and `client_connection_check_interval` lets a backend that waits for a lock notice a
@@ -272,8 +274,8 @@ fn owner_session_batch(app: &PgOptions, owner: &super::PgOwnerOptions) -> String
     let lock = owner.lock_timeout.as_millis().max(1);
     let idle = app.connect_timeout.as_millis().max(1);
     format!(
-        "SET search_path = pg_catalog, pg_temp; SET statement_timeout = {statement}; SET lock_timeout = {lock}; \
-         SET idle_in_transaction_session_timeout = {idle}; SET timezone = 'UTC'; \
+        "SET search_path = pg_catalog, pg_temp; SET row_security = off; SET statement_timeout = {statement}; \
+         SET lock_timeout = {lock}; SET idle_in_transaction_session_timeout = {idle}; SET timezone = 'UTC'; \
          SET client_connection_check_interval = 1000; SET tcp_keepalives_idle = 10; SET tcp_keepalives_interval = 5; \
          SET tcp_keepalives_count = 3; SET tcp_user_timeout = 10000"
     )

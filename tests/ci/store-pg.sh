@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `store-pg` (5.33 to 5.36, 16.6, 16.14): the PostgreSQL tests of the store on PostgreSQL 15 and 18.
 # Use: tests/ci/store-pg.sh [--versions "15 18"] [--tests "pg_suite pg_transfer pg_sp pg_unit pg_schema pg_priv"]
+#   [--filter "TEST_NAME_PART"]
 #   For each version, the script starts one primary container on 127.0.0.1 with TLS, creates the
 #   two roles of the store (owner and application) and one role for replication, and starts a
 #   second container as a hot standby of the primary (pg_basebackup -R). It runs the tests of the
@@ -22,10 +23,12 @@ fi
 DOCKER=${DOCKER:-docker}
 VERSIONS=${HUNE_PG_VERSIONS:-"15 18"}
 TESTS="pg_suite pg_transfer pg_sp pg_unit pg_schema pg_priv"
+FILTER=""
 while [ $# -gt 0 ]; do
     case $1 in
     --versions) VERSIONS=$2; shift 2 ;;
     --tests) TESTS=$2; shift 2 ;;
+    --filter) FILTER=$2; shift 2 ;;
     -h | --help)
         grep '^#' "$0" | sed 's/^# \{0,1\}//'
         exit 0
@@ -138,7 +141,7 @@ for v in $VERSIONS; do
     export HUNE_TEST_PG_SERVER_NAME=localhost
     set --
     for t in $TESTS; do set -- "$@" --test "$t"; done
-    cargo test -p hune-store --features conformance --locked "$@" -- --include-ignored --test-threads=8 \
+    cargo test -p hune-store --features conformance --locked "$@" -- $FILTER --include-ignored --test-threads=8 \
         >"$LOG.run" 2>&1 || status=1
     cat "$LOG.run" | tee -a "$LOG"
     $DOCKER rm -f -v "$CURRENT" "$CURRENT-standby" >/dev/null 2>&1 || true

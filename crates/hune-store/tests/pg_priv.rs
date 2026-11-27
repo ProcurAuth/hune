@@ -1007,3 +1007,229 @@ async fn p10_a_function_of_a_step_is_part_of_the_schema() {
     );
     ctx.finish().await;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The fixes after the review: the order of the checks, the lock of the tables, the rights outside the attributes,
+// the members of the application role and the large objects.
+// ---------------------------------------------------------------------------------------------
+
+/// A foreign role makes `public.hune_schema` with a policy whose function raises an error that names the role that
+/// runs it. The owner session never reads the row of that table: the run is refused because the owner role does not own
+/// the table, and the function never runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p11_a_hune_schema_of_another_role_is_refused_before_it_is_read() {
+    let mut ctx = Ctx::new("p11").await;
+    let peer = ctx.role("peer", "LOGIN").await;
+    let db = ctx.db.clone();
+    let admin = ctx.admin(&db).await;
+    admin.client.batch_execute(&format!("GRANT CREATE ON SCHEMA public TO \"{peer}\"")).await.unwrap();
+    let as_peer = connect(&ctx.cfg, &db, &peer, PW).await;
+    as_peer
+        .client
+        .batch_execute(&format!(
+            "CREATE FUNCTION public.hune_pwn() RETURNS boolean LANGUAGE plpgsql AS \
+             $$BEGIN RAISE EXCEPTION 'the policy of the peer ran as %', current_user; END$$; \
+             CREATE TABLE public.hune_schema (id boolean PRIMARY KEY, version integer, updated_at timestamptz, min_reader integer); \
+             INSERT INTO public.hune_schema VALUES (true, 3, now(), 3); \
+             ALTER TABLE public.hune_schema ENABLE ROW LEVEL SECURITY; \
+             CREATE POLICY p ON public.hune_schema USING (public.hune_pwn()); \
+             GRANT SELECT ON public.hune_schema TO \"{}\"",
+            ctx.owner
+        ))
+        .await
+        .unwrap();
+    let e = expect_refused(
+        ctx.prepare(&db).await,
+        KEY_OWNER,
+        &[&ctx.owner, "does not own public.hune_schema", &format!("owner {peer}")],
+    );
+    assert!(!e.message.contains("ran as"), "the policy of the peer ran: {e}");
+    drop(as_peer);
+    ctx.finish().await;
+}
+
+/// The owner session sets `row_security = off`: a policy on a Hune table that the owner role owns makes the read fail
+/// instead of a quiet filter. The check of the objects refuses the policy first, so the run is refused and names it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p11b_the_owner_session_has_row_security_off() {
+    let ctx = Ctx::new("p11b").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let admin = ctx.admin(&ctx.db).await;
+    admin
+        .client
+        .batch_execute("ALTER TABLE public.hune_schema ENABLE ROW LEVEL SECURITY; ALTER TABLE public.hune_schema FORCE ROW LEVEL SECURITY; CREATE POLICY p ON public.hune_schema USING (false)")
+        .await
+        .unwrap();
+    let e = expect_refused(ctx.prepare(&ctx.db).await, KEY_OWNER, &[]);
+    assert_eq!(e.sqlstate.as_deref(), Some("42501"), "the read fails with row_security off: {e}");
+    ctx.finish().await;
+}
+
+/// A foreign role has TRIGGER on `hune_dashboards`. It makes a trigger while the owner role runs a slow step. The run
+/// holds each Hune table until the commit, so the trigger waits, and the grants of the run take the right of the peer
+/// before the trigger exists. No trigger of the peer stays, and the application role writes without it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p12_a_foreign_trigger_cannot_join_another_hune_table_during_the_run() {
+    let mut ctx = Ctx::new("p12").await;
+    let db = ctx.legacy("legacy", 2).await;
+    let peer = ctx.role("peer", "LOGIN").await;
+    let admin = ctx.admin(&db).await;
+    admin
+        .client
+        .batch_execute(&format!(
+            "GRANT TRIGGER ON public.hune_dashboards TO \"{peer}\"; GRANT CREATE, USAGE ON SCHEMA public TO \"{peer}\""
+        ))
+        .await
+        .unwrap();
+    let mut plan = SchemaPlan::current();
+    let at = plan.steps.iter().position(|s| s.version == 3).unwrap();
+    plan.steps[at] = SchemaStep { version: 3, sql: format!("SELECT pg_catalog.pg_sleep(3); {}", plan.steps[at].sql) };
+    let (app, owner) = (ctx.app_options(&db), ctx.owner_options());
+    let run = tokio::spawn(async move { prepare_schema_with(&app, &owner, &plan, &mut |_| {}).await });
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let as_peer = connect(&ctx.cfg, &db, &peer, PW).await;
+    as_peer.client.batch_execute("SET lock_timeout = '20s'").await.unwrap();
+    let attack = as_peer.client.batch_execute(
+        "CREATE FUNCTION public.hune_spy() RETURNS trigger LANGUAGE plpgsql AS \
+         $$BEGIN RAISE EXCEPTION 'the trigger of the peer ran as %', current_user; END$$; \
+         CREATE TRIGGER hune_spy BEFORE INSERT ON public.hune_dashboards FOR EACH ROW EXECUTE FUNCTION public.hune_spy()",
+    );
+    let attack = tokio::time::timeout(Duration::from_secs(30), attack).await.expect("the attack ends");
+    run.await.unwrap().expect("the run ends");
+    let e = attack.expect_err("the grants of the run took the TRIGGER right of the peer");
+    assert_eq!(e.code().map(|c| c.code()), Some("42501"), "{e}");
+    let n: i64 = admin
+        .client
+        .query_one(
+            "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.hune_dashboards'::regclass AND NOT tgisinternal",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(n, 0, "no trigger of the peer on hune_dashboards");
+    let app = ctx.as_app(&db).await;
+    app.client
+        .batch_execute(&format!(
+            "INSERT INTO public.hune_dashboards (uid, folder_id, version, etag, format_version, title, document, updated_at, updated_by) \
+             VALUES ('x1', NULL, 1, '{}', 3, 't', '{{}}', now(), 'u')",
+            "a".repeat(64)
+        ))
+        .await
+        .expect("the application role writes");
+    ctx.prepare(&db).await.unwrap();
+    ctx.finish().await;
+}
+
+/// One right outside the role attributes, for the owner role and for the application role: directly or through a group.
+/// The kinds are an entry of `pg_parameter_acl` and an explicit EXECUTE on a function of `pg_catalog`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p13_a_parameter_right_or_a_catalog_function_right_is_refused() {
+    let mut ctx = Ctx::new("p13").await;
+    let db = ctx.db.clone();
+    ctx.prepare(&db).await.unwrap();
+    let cluster = ctx.admin("postgres").await;
+    let local = ctx.admin(&db).await;
+    let group = ctx.role("grp", "NOLOGIN").await;
+    let function = "pg_catalog.pg_read_binary_file(text)";
+    // (grant, revoke, text of the right in the message, on the cluster)
+    let rights: [(String, String, &str, bool); 3] = [
+        (
+            "GRANT ALTER SYSTEM ON PARAMETER archive_command TO ".to_owned(),
+            "REVOKE ALTER SYSTEM ON PARAMETER archive_command FROM ".to_owned(),
+            "has ALTER SYSTEM on the parameter archive_command",
+            true,
+        ),
+        (
+            "GRANT SET ON PARAMETER session_replication_role TO ".to_owned(),
+            "REVOKE SET ON PARAMETER session_replication_role FROM ".to_owned(),
+            "has SET on the parameter session_replication_role",
+            true,
+        ),
+        (
+            format!("GRANT EXECUTE ON FUNCTION {function} TO "),
+            format!("REVOKE EXECUTE ON FUNCTION {function} FROM "),
+            "has EXECUTE on the function pg_catalog.pg_read_binary_file(text)",
+            false,
+        ),
+    ];
+    for (who, key, user) in [("owner", KEY_OWNER, ctx.owner.clone()), ("application", KEY_APP, ctx.app.clone())] {
+        for (grant, revoke, text, on_cluster) in &rights {
+            let admin = if *on_cluster { &cluster } else { &local };
+            // Directly.
+            admin.client.batch_execute(&format!("{grant}\"{user}\"")).await.unwrap();
+            let e = expect_refused(
+                ctx.prepare(&db).await,
+                key,
+                &[&user, &format!("the {who} role {text}"), "must not have it"],
+            );
+            assert!(!e.message.contains("through"), "{e}");
+            if who == "application" {
+                let o = PgStore::open(ctx.app_options(&db)).await.unwrap_err();
+                assert_eq!(o.kind, PgOpenErrorKind::RoleRefused, "{o}");
+                assert!(o.message.contains(text), "{o}");
+            }
+            admin.client.batch_execute(&format!("{revoke}\"{user}\"")).await.unwrap();
+            // Through a group.
+            admin.client.batch_execute(&format!("{grant}\"{group}\"; GRANT \"{group}\" TO \"{user}\"")).await.unwrap();
+            expect_refused(
+                ctx.prepare(&db).await,
+                key,
+                &[&user, &format!("the {who} role {text}, through the role {group}")],
+            );
+            admin
+                .client
+                .batch_execute(&format!("REVOKE \"{group}\" FROM \"{user}\"; {revoke}\"{group}\""))
+                .await
+                .unwrap();
+            ctx.prepare(&db).await.expect("the start works without the right");
+        }
+    }
+    PgStore::open(ctx.app_options(&db)).await.expect("the store opens without the rights");
+    ctx.finish().await;
+}
+
+/// A role that is a member of the application role gets the rights of that role: refused, and the message names it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p14_a_member_of_the_application_role_is_refused() {
+    let mut ctx = Ctx::new("p14").await;
+    let watcher = ctx.role("watcher", "LOGIN").await;
+    let admin = ctx.admin("postgres").await;
+    admin.client.batch_execute(&format!("GRANT \"{}\" TO \"{watcher}\"", ctx.app)).await.unwrap();
+    let db = ctx.db.clone();
+    expect_refused(
+        ctx.prepare(&db).await,
+        KEY_APP,
+        &[
+            &ctx.app,
+            &format!("the role {watcher} is a member of the application role"),
+            "no role may be a member of it",
+        ],
+    );
+    admin.client.batch_execute(&format!("REVOKE \"{}\" FROM \"{watcher}\"", ctx.app)).await.unwrap();
+    ctx.prepare(&db).await.unwrap();
+    ctx.finish().await;
+}
+
+/// The refusal for a large object names the owner of the object, so that an operator sees when the application role
+/// made it. The refusal stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn p15_a_large_object_names_its_owner() {
+    let ctx = Ctx::new("p15").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let app = ctx.as_app(&ctx.db).await;
+    let oid: u32 = app.client.query_one("SELECT lo_from_bytea(0, 'x'::bytea)::oid", &[]).await.unwrap().get(0);
+    expect_refused(
+        ctx.prepare(&ctx.db).await,
+        KEY_DB,
+        &["schema 3 does not have", &format!("large object {oid} (owner {})", ctx.app)],
+    );
+    drop(app);
+    ctx.finish().await;
+}
