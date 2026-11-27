@@ -32,7 +32,7 @@ Rules of this document:
 
 Hune is a dashboard product in Rust. It shows dashboards of SQL panels and document panels over ClickHouse, PostgreSQL and MongoDB sources. It imports Grafana dashboards.
 
-Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, storage migration, export, import and restore.
+Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, the copy of a store, export, import and restore.
 
 The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). The design lets Kafka come later as a data source, but Hune builds it not. ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
 
@@ -124,7 +124,7 @@ The rule is: "minimise the work to the measured use of 1.3". A feature that the 
 |---|---|---|
 | Viewer | A person who reads dashboards, behind the login of a proxy or with a ProcurAuth subject (52 browsers in 2 months in the measure) | Opens dashboards, selects the time range and the variable values, shares the URL |
 | Author | A person who changes dashboards (138 saves in the measure) | Edits SQL, panels, layout and variables; reads the history; restores a version |
-| Operator | The person who runs Hune | Writes the configuration, runs the server, the migrations, the backups and the restores |
+| Operator | The person who runs Hune | Writes the configuration, runs the server, the backups and the restores |
 | Migration operator | The person who runs the migration from Grafana | Runs `hune import-grafana`, checks the report and the side-by-side comparison, does the cutover |
 
 In mode `open`, every request has the same subject `-`. The keys `server.history` and `server.export` set the ceiling of the history and of the export. In mode `authzen`, the ProcurAuth subject decides each operation (section 11).
@@ -167,14 +167,14 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D10 | SQL is an array of lines. | 4.16 |
 | D11 | Canonical bytes: fixed member order, two-space indent, final line end. The etag is the SHA-256 (hex) of the canonical bytes. | 4.38, 4.39 |
 | D12 | The limits are constants of the format. | 4.35 |
-| D13 | The server reads only the current `format_version`. A change of format: stop, `hune migrate-documents`, start. A stored document that is invalid or of another version is never served: 422 `stored_document_invalid`. | 4.42, 5.6, 5.8 |
+| D13 | The server reads every released `format_version`. A pure reader chain upgrades an older document in memory when the server reads it. A save writes the current format. A format change follows expand and contract over two releases. A stored document that is invalid, or of a format above the current one, is never served: 422 `stored_document_invalid`. | 4.42, 5.6, 5.8 |
 | D14 | Volume layout: `<root>/<folder>/<uid>.json`, `_folder.json`, `.history/<uid>/<n>.json` and `<n>.meta.json`. | 5.9, 5.11 |
 | D15 | Volume write order: history first, temporary file with `O_EXCL`, write, fsync, etag check under the lock of the uid, rename, directory fsync. | 5.13, 5.14 |
 | D16 | Volume: polling every `rescan_interval` of its block. No inotify. | 5.17 |
 | D17 | Volume: one writer process with `flock` on `<root>/.hune/lock`. Several writers on one shared volume are not supported. | 5.16 |
 | D18 | Volume: no symbolic link is followed or created. The root is absolute and canonical. A volume that is not the primary store is read-only. | 5.12, 5.19, 5.21 |
 | D19 | PostgreSQL: the document is `text`, not JSONB. Four tables. Client `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`. | 5.23, 5.24 |
-| D20 | Schema migrations only by `hune migrate-store` under an advisory lock, with its own file and the owner role. `serve` uses a role with DML rights only, and stops at start when the schema version differs. | 5.25, 5.28, 5.29 |
+| D20 | The PostgreSQL store makes and upgrades its own schema at start, in the same binary, with the owner role under an advisory lock. No command, no Job and no init container does it. The pool uses a role with DML rights only. A binary of schema number M works when K <= M <= N, where N and K are in the schema row. | 5.24, 5.25, 5.28, 5.29 |
 | D21 | Optimistic lock by etag and expected folder in one transaction that also inserts the version row (409 `conflict`). Idempotent saves by `save_id`; a reused `save_id` gives `idempotency_key_reused`. | 5.5, 5.27 |
 | D22 | No LISTEN/NOTIFY. Each instance polls the catalog every `storage.postgres.poll_interval`. Each panel query carries the etag of its dashboard. | 5.30, 3.13, 7 |
 | D23 | Reads come from the in-memory catalog while the primary is away. Writes need the primary. PostgreSQL 15 to 18. | 5.31, 5.32 |
@@ -230,10 +230,12 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D73 | Eight history version kinds: `create`, `save`, `restore`, `move`, `delete`, `import`, `external`, `migrate`. `saved_by` is a subject, `-`, `external` or `import-grafana`; these three texts are reserved. | 5.2, 5.11 |
 | D74 | A validation error has the members `pointer`, `code`, `message`, `line` and `column`. | 4.37 |
 | D75 | The client always gives the uid in the document that it creates. The server never makes a uid; a uid that exists gives `already_exists`. | 4.3, 5.4 |
-| D76 | `serve` stops at start when its PostgreSQL role is a superuser or owns the Hune tables. `migrate-store` uses the owner role through `migrate.hcl`. | 5.25, 5.28, 5.29 |
+| D76 | The block `storage.postgres.owner` is mandatory. The start stops when the owner role is a superuser, has `BYPASSRLS`, is the application role or is a member of it, or when the application role is a superuser. The platform makes the database and both roles. Hune never makes a role or a database. | 5.25, 5.28, 5.29 |
 | D77 | The document member `refresh` is `null` or one value of the constant `REFRESH_CHOICES`: `10s`, `30s`, `1m`, `5m`, `15m`, `30m`, `1h`, `2h`, `1d` (the `refresh_choices` of section 6). The importer maps another Grafana value to the next larger choice, class `changed`. | 4.6, 4.35, 6, 15 |
 | D78 | A regular expression of a document uses one common subset that `hune-core` checks and the browser uses. | 4.24 |
 | D79 | PostgreSQL is a data source from the milestone MPG: the block `postgres "<id>"`, the dialect of 7.19 to 7.26 and the client of section 8a. It reads only: the role, the session, the transaction and the grammar all refuse a write. The security choices are open questions, with the defaults of section 8a (19.32). | 7.19 to 7.26, 8a, 13.12a, 19.32 |
+| D80 | A schema step is released once and never edited. Each later change is a new numbered step that loses no data and only adds. A step that can lose data is never automatic. | 5.24, 5.28 |
+| D81 | The update of a PostgreSQL deployment is progressive. The old and the new binary run together inside the window, with no stop of the Deployment. A return to an old schema is a restore of a backup. | 5.28, 5.41 |
 
 ## 3. Architecture
 
@@ -253,8 +255,6 @@ The product is one static binary, `hune`, linked with musl for `x86_64` and `aar
 | `print-reference` | Print a complete configuration file from the key table | 13 |
 | `health` | Call `/livez` on the ops listener (container health check) | 14 |
 | `import-grafana` | Read exported Grafana files, report, write through the `Store` trait | 15 |
-| `migrate-store` | Apply the PostgreSQL schema migrations | 5.28 |
-| `migrate-documents` | Migrate stored documents to the current `format_version` | 4.42 |
 | `copy-store` | Copy a store into an empty store of either kind | 5.37 |
 | `export` | Write a store as a volume layout in a directory | 5.38 |
 | `import` | Read a volume layout into an empty store | 5.39 |
@@ -321,7 +321,7 @@ Section 14 owns the exact start sequence and the exit codes. In summary, the pro
 4. Write the effective configuration to the log, with the secrets hidden (section 13).
 5. Build the `tokio` runtime with the values of 3.6. Build the TLS configurations, the source clients and the PEP. This step sends nothing on the network.
 6. Bind `server.ops_listen`. A bind error stops the process with exit code 1. The ops listener serves at once, and `/readyz` answers 503.
-7. Open the store. The volume backend does its start checks (5.21). The PostgreSQL backend connects and checks the schema (5.29).
+7. Open the store. The volume backend does its start checks (5.21). The PostgreSQL backend makes or upgrades its schema with the owner role (5.28). Then it connects with the application role and checks the schema window (5.29).
 8. Load the catalog one time (5.8). Then start the poller of the catalog and the other tasks of 3.6.
 9. Bind `server.listen` and accept connections on it. A bind error stops the process with exit code 1. From this point, `/readyz` answers 200. Before this step, a connection to `server.listen` is refused.
 
@@ -486,10 +486,10 @@ One process holds the lock of the volume. The ops port is on the compose network
     +-------------------------------+------> Service postgresql-rw (CloudNativePG)
                                                primary + 2 standbys, synchronous ANY 1
 
- Job "hune migrate-store": runs before each rollout that changes the schema
+ Each pod makes or upgrades the schema at start (5.28): no Job, no init container
 ```
 
-The instances do not talk to each other. Each instance polls the catalog every `storage.postgres.poll_interval`. A failover of PostgreSQL stops the saves for 1 to 2 minutes, and the reads continue from the catalog (5.31).
+The instances do not talk to each other. Each instance polls the catalog every `storage.postgres.poll_interval`. The update is progressive. An old pod and a new pod run together while the schema stays in the window of both (5.28). A failover of PostgreSQL stops the saves for 1 to 2 minutes, and the reads continue from the catalog (5.31).
 
 ### 3.17 Sizing assumptions
 
