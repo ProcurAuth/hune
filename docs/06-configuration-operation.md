@@ -241,7 +241,7 @@ Each other store is read-only, and its `title` is the name of its root folder in
 | `storage.postgres.owner.password` | Text of 1 to 1024 bytes. The password of the owner role. | yes | E, F | always | never | `password_file = "/run/secrets/pg-owner/password"` |
 | `storage.postgres.owner.statement_timeout` | Duration, 1s to 1h. The longest statement of the schema work. It is more than `storage.postgres.schema_lock_timeout` (C38). | no | V | always | never | `"120s"` |
 
-The block `storage.postgres.owner` is necessary when the block `storage.postgres` exists. Without it, the start stops with the error `storage.postgres.owner: missing block`. Hune uses the owner role at start to create or upgrade the schema (section 5). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings of this connection are those of `storage.postgres`.
+The block `storage.postgres.owner` is necessary when the block `storage.postgres` exists. Without it, the start stops with the error `storage.postgres.owner: missing block`. Hune uses the owner role at start to create or upgrade the schema (section 5). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings of this connection are those of `storage.postgres`. With `sslmode = "verify-full"`, this connection requires channel binding, and the pool prefers it (5.23, item 6).
 
 The key `storage.postgres.schema_lock_timeout` has no default. It is the longest wait for the schema lock and for each lock of the schema work. Give `60s`, and give the pod a startupProbe budget of 180 seconds. The owner role is not the role of `serve` (C37). The owner statement timeout is more than the lock timeout (C38): the wait for the schema lock is one statement.
 
@@ -1471,28 +1471,35 @@ Job and no init container does it. The platform makes the database and the two r
 Hune never makes a role or a database. The work runs one attempt at a time:
 
 1. Open one direct connection to the primary. Use `storage.postgres.owner.host` and `storage.postgres.owner.port`.
-   The database name and the TLS keys are those of `storage.postgres`. Send the session values of 5.28, step 1. Refuse
-   a server that is a standby or that is read only. Refuse an encoding other than `UTF8`.
+   The database name and the TLS keys are those of `storage.postgres`. Send the session values of 5.28, step 1. With
+   `verify-full`, the connection requires channel binding (5.23, item 6). Refuse a standby, a read only session and an
+   encoding other than `UTF8`.
 2. Begin a transaction at the level `READ COMMITTED`. Set `lock_timeout` to `storage.postgres.schema_lock_timeout`. Take
    the advisory lock `pg_advisory_xact_lock` as the first query. Hune waits for the lock. It never tries and leaves.
-3. Check the roles. The owner role has none of the powers of 5.25, item 1. It owns the database and has `CREATE` on the
-   database and on the schema `public`. The owner of the schema `public` is the owner role or `pg_database_owner`.
-   The application role exists, and neither role is a member of the other.
-4. Read the version again under the lock. Read the user objects of the database. Check the objects, the owners and the
-   fingerprints of the tables.
-5. Write `store.schema.plan`. It holds the locked schema number (0 for an empty database), the steps to apply and the
+3. Check that the owner role has none of the powers of 5.25, item 1, and that it owns the database. The check of the
+   ownership reads the catalog, so it needs no `USAGE` on the schema `public`.
+4. When the owner role has `USAGE` on the schema `public`, lock each Hune table. The table must exist, be a table and
+   have the owner role as its owner. Lock `hune_schema` first in the mode `SHARE ROW EXCLUSIVE`. Lock each of the three other
+   tables in the mode `SHARE UPDATE EXCLUSIVE`. The application role continues to read and to write. No other role can
+   join a trigger, a rule or a policy to these tables until the commit.
+5. Check the other roles and rights. The application role exists, has no power and has no member. Neither role is a
+   member of the other. The owner role has `CREATE` on the database and on the schema `public`. The owner of the schema
+   `public` is the owner role or `pg_database_owner`.
+6. Read the version again under the lock. Refuse a table `hune_schema` that another role owns before any read of its
+   rows. Read the user objects of the database. Check the objects, the owners and the fingerprints of the tables.
+7. Write `store.schema.plan`. It holds the locked schema number (0 for an empty database), the steps to apply and the
    log position at this moment.
-6. Then do one of these:
+8. Then do one of these:
    - The database is empty: make the full schema of the binary.
    - The schema is older: apply each step that the database does not have, in order, and write the new version row.
    - The schema has the number of the binary: change nothing.
    - The schema is newer and the binary is inside its window: change nothing and do not run the grants. The newer
      binary owns them.
    - Anything else is a refusal. Hune makes no repair.
-7. Set the grants as the exact list of 5.25, and read the ACLs again. This step runs at each start, also when no step
+9. Set the grants as the exact list of 5.25, and read the ACLs again. This step runs at each start, also when no step
    ran. It does not run for a newer schema that the binary only uses.
-8. Commit. Close the owner connection. Write `store.schema.created`, one `store.schema.migrated` for each step, or
-   `store.schema.current`. Then open the pool of the application role.
+10. Commit. Close the owner connection. Write `store.schema.created`, one `store.schema.migrated` for each step, or
+    `store.schema.current`. Then open the pool of the application role.
 
 The database is empty when the owner role owns it and it holds no user object. An object that a trusted extension owns
 does not count. The table `hune_schema` alone is not proof of a Hune schema. A helper object of the platform in the
@@ -1536,15 +1543,16 @@ reason.
 |---|---|
 | The block `storage.postgres.owner` is absent (the check of the file) | `storage.postgres.owner` |
 | The server of the owner connection is a standby or is read only | `storage.postgres.owner.host` |
-| The owner role has a power of 5.25, item 1 | `storage.postgres.owner.user` |
+| The server does not use channel binding for the owner connection | `storage.postgres.owner.host` |
+| The owner role has a power of 5.25, item 1: an attribute, a predefined role, a parameter right or a function right | `storage.postgres.owner.user` |
 | The owner role lacks `CONNECT`, `CREATE` on the database, `CREATE` on the schema `public`, or ownership of the database or of a table | `storage.postgres.owner.user` |
 | The owner of the schema `public` is not the owner role or `pg_database_owner`, or the owner role holds it without `INHERIT` | `storage.postgres.owner.user` |
 | The login of the owner role fails | `storage.postgres.owner.user` |
 | The owner role is the application role, or a member of it | `storage.postgres.owner.user` |
 | The grants cannot make the exact list | `storage.postgres.owner.user` |
-| The application role does not exist, or has a power of 5.25, item 1 | `storage.postgres.user` |
+| The application role does not exist, has a power of 5.25, item 1, or has a member | `storage.postgres.user` |
 | The application role is a member of the owner role, or of the owner of the schema `public` | `storage.postgres.user` |
-| The encoding, the schema `public`, a partial schema, a foreign object, a missing step, a database that does not exist | `storage.postgres.database` |
+| The encoding, the schema `public`, a partial schema, a table that does not match its fingerprint, a foreign object (a large object too), a missing step, a database that does not exist | `storage.postgres.database` |
 | The schema is outside the window of the binary (M is lower than K) | `storage.postgres.database` |
 | The check of the certificate fails | `storage.postgres.tls.ca_file` |
 | A step or the grants run longer than the statement timeout of the schema work | `storage.postgres.owner.statement_timeout` |
@@ -1553,8 +1561,12 @@ reason.
 The message of a lock wait names the holder when Hune finds it. It gives the pid and the role of the session that
 holds the schema lock.
 
-The role check of the pool is still in force. A pool role that is a superuser, that owns a table of Hune or that has
-another power stops the start. The message says that `serve` needs a role with only `SELECT`, `INSERT`, `UPDATE` and
+The message of a refusal for a large object has the form `large object <oid> (owner <role>)`. The owner shows when the
+application role made the object. PostgreSQL needs no right to make a large object, so this can happen. The next start
+refuses the database until the operator removes the object (14.25). For the action after any refusal, use 14.25.
+
+The role check of the pool is also in force at the open. A pool role that is a superuser, that owns a table of Hune or
+that has another power stops the start. The powers include a parameter right and a function right (5.25, item 1). The message says that `serve` needs a role with only `SELECT`, `INSERT`, `UPDATE` and
 `DELETE` (5.25, 12.13).
 
 Before step 10, a connection to `server.listen` is refused, so the proxy answers 502 at once and does not wait.
@@ -1887,3 +1899,25 @@ holds it now, or an NFS server keeps the lock of a client that crashed.
 4. Do not delete the lock file to start a second writer. A delete does not release the lock of a process that runs, and
    two writers then race.
 5. When a volume must have more readers, give each reader the volume as a read-only store. A read-only store takes no lock. Several instances that write one primary volume need a shared volume and the lock above.
+
+### 14.25 Runbook: a refused schema work
+
+The symptom: `serve` stops at start with the lines `store.schema.refused` and `server.start_failed`, and the exit code is 1.
+The field `key` names the configuration key. The field `reason` gives the value and the cause. Hune never repairs a
+database. The operator corrects the cause, then starts Hune again.
+
+1. Read the line `store.schema.refused`. Find its `key` in the table of 14.12.
+2. For the key `storage.postgres.owner.host` with a channel binding message, check three facts. The owner connection
+   reaches PostgreSQL directly and not a pooler. `pg_hba.conf` gives the owner role `scram-sha-256`, and not `password`,
+   `md5` or `trust`. The server certificate has a signature algorithm with a channel binding digest (5.23, item 6).
+3. For the key of a role, correct the role in PostgreSQL. Remove the power, the membership or the right that the reason
+   names (5.25).
+4. For the key `storage.postgres.database` with a foreign object, read the names in the reason. Move each object to
+   another database, or remove it.
+5. For a large object, read its owner in the reason: `large object <oid> (owner <role>)`. Connect to the Hune database
+   as a superuser or as that owner. Run `SELECT lo_unlink(<oid>)` for each large object that the reason names. When the
+   owner is the application role, find why this role made the object.
+6. For a table that does not match its fingerprint, read the lines `missing` and `not in schema` of the reason. Undo the
+   change as the owner of the table, for example `ALTER TABLE public.<table> SET LOGGED`. Or restore a backup into a new
+   database (14.22).
+7. Start Hune again. The schema work reads the database from the start.

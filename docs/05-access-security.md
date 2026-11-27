@@ -1375,10 +1375,11 @@ The names of the tests in this section are the layers of section 16:
 | T105 | Data, privacy | A dashboard sends data of the page to a host outside Hune through the map: a tile URL in the document, a value in the URL of a tile, a view that follows the data, or a policy that permits more than the tile host. The tile host learns the address of each viewer and the area of the map. | The feature is off by default. The tile source comes only from the closed block `geomap` (13.12c): value form only, no environment variable, the strict grammar of 13.13. The document holds no tile URL (4.33g). The policy gets one source from the parsed parts only, in `img-src`, and `connect-src` does not change (12.8). The URL of a tile holds three whole numbers only. With tiles, the view `fit` does not apply. A tile is an image with `crossOrigin` "anonymous" (no cookie) and `referrerPolicy` "no-referrer". W9 and the privacy note of 12.8b tell the operator. | Unit: each refusal of the grammar (the shared list FE-85), the header from the parts, the header of 12.8 byte for byte with no block, the session member. Front unit FE-85. Browser cases B226 and B227 (no Referer, no cookie, z/x/y only, no request off the page origin with no block). |
 | T106 | Availability, integrity | A hostile or broken tile host sends large images, images of another size, slow answers or redirects, or a map makes many requests to the host, which then refuses the instance. | The page asks only for the tiles of a map in the viewport, 200 ms after the last pan or zoom, with 6 requests in flight on a page, 256 tiles for one view, no prefetch and a cache of 256 tiles. It does not ask again for a failed tile in the same view, also after a refresh or a new result: the view and its failed tiles stay through a new draw of the map. It drops a tile that is not 256 x 256. The cache keeps decoded bitmaps, 64 MiB at most: the image and its downloaded bytes go after the decode. A host with no CORS header gives no tile. The policy permits only the path of the template, so a redirect to another host gives no tile. An image runs no script (9.19i). Residual risk: the page cannot cap the downloaded bytes of a tile, because it loads the tile as an image and `connect-src` stays `'self'`. A hostile tile host can use the bandwidth of each viewer (12.8b). | Front unit FE-85 (the queue, the cache of bitmaps and their close, the caps, the size check, and the real panel frame through the refreshes). Browser case B227 (6 in flight, the delay after a pan, CORS fail closed, a tile of 512 px, one request for each failed tile through refreshes of 10 s, and the memory of 24 tiles of 16 MiB). |
 | T107 | Data, availability | The schema work at start changes or damages a database that is not a Hune database, or a schema that a newer binary owns. | The owner role MUST own the database. A database counts as empty only with no user object. A foreign object, a partial schema, a table that does not match its fingerprint and a window that does not hold stop the start. The work never repairs. One advisory lock serialises the instances, and one transaction holds the whole work (5.28). | Store suite: SP-25 to SP-28, SP-43 and SP-68 to SP-74. |
-| T108 | Credentials, data | A role of Hune has a power that lets it leave its own limits: `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, `CREATEROLE` or `CREATEDB`, directly, through a group role, or through a predefined role. | The schema work refuses the owner role and the application role in these cases. The open of `serve` checks the application role again. The message names the role, the attribute and the key (5.25, item 1). | Store suite: SP-38 and SP-59 to SP-61. |
+| T108 | Credentials, data | A role of Hune has a power that lets it leave its own limits: `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, `CREATEROLE` or `CREATEDB`, a predefined role, an entry of `pg_parameter_acl` (`SET` or `ALTER SYSTEM` on a parameter), or `EXECUTE` on a function of `pg_catalog` that is not open to `PUBLIC`. The role has it directly or through a group role. A parameter right can also come through `PUBLIC`. A role that is a member of the application role gets the rights of that role. | The schema work refuses the owner role and the application role in these cases. It also refuses each member of the application role. The open of `serve` checks the powers of the application role again, the parameter rights and the function rights included. The message names the role, the right and the key (5.25, items 1 and 2). | Store suite: SP-38, SP-59 to SP-61, SP-82 and SP-83. |
 | T109 | Data | A role other than the two roles of Hune, or `PUBLIC`, gets a right on the database, the schema `public` or a table of Hune, and reads or changes the data. | At each start, the work revokes each right of each other grantee. The application role has an exact list. The work reads the ACLs again and refuses when any right differs. A monitoring or backup role that is not a superuser loses `CONNECT` on the database (5.25). | Store suite: SP-44, SP-63, SP-66 and SP-67. |
-| T110 | Credentials | A person in the middle of the link to the PostgreSQL store forces a weak authentication method, or the pool password goes to a false server. | With `verify-full`, the pool and the owner session check the certificate and the name, and they require channel binding. The certificate MUST use an RSA key or an ECDSA key (12.14). | Store suite: SP-15 and SP-76. |
-| T111 | Data, integrity | A trigger, a rule, a policy or a row security flag on a table of Hune runs code with the rights of the owner role at a later step, or hides a row. | The check of the objects refuses each such object on a Hune table, also for an older binary inside the window. The lock on `hune_schema` stops a new trigger during the work (5.28, step 4). | Store suite: SP-69 to SP-73. |
+| T110 | Credentials | A person in the middle of the link to the PostgreSQL store forces a weak authentication method, or the pool password goes to a false server. | With `verify-full`, the pool and the owner session check the certificate and the name. The owner session also requires channel binding, so it refuses a server that does not use it. The pool prefers channel binding, because it can go through PgBouncer in session mode. The method `scram-sha-256` in `pg_hba.conf` is the control of the pool login (12.13, 12.14). | Store suite: SP-15, SP-76 and SP-86. |
+| T111 | Data, integrity | A trigger, a rule, a policy or a row security flag on a table of Hune runs code with the rights of the owner role at a later step, or hides a row. | The check of the objects refuses each such object on a Hune table, also for an older binary inside the window. The work locks each Hune table that the owner role owns until the commit, so no other role can join a trigger, a rule or a policy to it during the work (5.28, step 4). A table `hune_schema` that another role owns is refused before any read of its rows. The owner session sets `row_security = off`. | Store suite: SP-69 to SP-73 and SP-79 to SP-81. |
+| T112 | Availability | The application role makes a large object. PostgreSQL needs no right for it, so a flaw in a query of Hune, or a person with the password of the pool, can make one. The next start then refuses the database because of a foreign object. | Hune never makes a large object. The refusal names the owner of each large object, so an operator sees that the application role made it (5.28). A superuser or the owner removes the object with `lo_unlink`, then the start works (14.25). This is a known limit: the work does not remove an object by itself (12.18). | Store suite: SP-64 and SP-84. |
 
 ### 12.5 The open mode warning
 
@@ -1575,7 +1576,8 @@ The secrets are the passwords of the ClickHouse, `postgres` and `mongodb` source
 - The password of a `mongodb` source goes in the SCRAM-SHA-256 exchange of the driver. Hune offers no other mechanism, so a server cannot make it send the password in clear text (8b.4). Hune sets the options of the driver in code, never in a connection string.
 - The PDP token goes in `Authorization: Bearer` on the link to the PDP (11.12).
 - The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`,
-  Hune also requires channel binding (12.13). The password of the owner role goes the same way.
+  the pool prefers channel binding and the owner session requires it (12.13). The password of the owner role goes the
+  same way.
 - A secret file is readable by the user 65532 (the user of the image) and by no other user of the host. Hune does not
   check the mode of the file. Hune writes no secret to a file.
 - The identity token is not a secret of Hune, but Hune never logs it (12.15).
@@ -1647,6 +1649,12 @@ each check of 8.12, with the database `analytics`.
 - Neither role has `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, `CREATEROLE` or `CREATEDB`, directly or through a group
   role. Neither role is a member of a predefined role other than `pg_database_owner`. The two roles are not the same
   role, and neither is a member of the other. The start stops in each of these cases (5.25, 5.28, 13.14).
+- Neither role has an entry in `pg_parameter_acl` (`SET` or `ALTER SYSTEM` on a parameter), directly, through a group
+  role or through `PUBLIC`. Neither role has `EXECUTE` on a function of `pg_catalog` that is not open to `PUBLIC`,
+  directly or through a group role. Such a right can change a setting of the server or read its files. The start stops
+  in each of these cases.
+- No role is a member of the application role, because a member gets the rights of that role. The start stops, and the
+  message names the member and the key `storage.postgres.user`.
 - The owner role owns the database and each table of Hune. The start stops when another role owns a table.
 - The owner of the schema `public` is the owner role or `pg_database_owner`. The application role is not a member of
   that owner.
@@ -1658,12 +1666,25 @@ each check of 8.12, with the database `analytics`.
   writes `server.start_failed` and exits with 1 (14.12).
 - The start stops for a foreign object in the database (5.28). A trigger, a rule, a policy or a row security flag on a
   table of Hune is one. It can run code with the rights of the owner role.
+- The owner session holds a lock on each Hune table that the owner role owns until the commit (5.28, step 4). Thus no
+  other role can join a trigger, a rule or a policy to such a table during the work. The session sets
+  `row_security = off`, and it refuses a table `hune_schema` that another role owns before it reads any row of it.
+- A large object in the database stops the start, as any foreign object does (5.28). The application role can make a
+  large object, because PostgreSQL needs no right for it. This is a known limit (12.18, T112). The message names the
+  owner of the large object.
 - The message of a refusal names the key, the value and the reason. It never gives the DETAIL of a PostgreSQL error.
 - The server authenticates the roles with `scram-sha-256` in `pg_hba.conf`.
-- With `sslmode = "verify-full"`, Hune sets `channel_binding = require` in `tokio-postgres`. The server must then
-  authenticate with SCRAM-SHA-256 with channel binding, and the methods `password` and `md5` fail.
-- The server certificate MUST use an RSA key or an ECDSA key: the connector has no channel binding for Ed25519.
-- With `sslmode = "disable"`, Hune cannot refuse a weak method. `pg_hba.conf` is then the only control.
+- With `sslmode = "verify-full"`, the owner session sets `channel_binding = require` in `tokio-postgres`. The server
+  must then authenticate the owner role with SCRAM-SHA-256 with channel binding. The methods `password`, `md5` and
+  `trust` fail. A server that does not use channel binding gives a refusal with the key `storage.postgres.owner.host`.
+- The pool sets `channel_binding = prefer`. The pool can go through PgBouncer in session mode, and PgBouncer never
+  offers `SCRAM-SHA-256-PLUS`. The check of the certificate and of the name still holds for the pool.
+- For the owner session, the owner connection MUST reach PostgreSQL directly and not a pooler. `pg_hba.conf` MUST give
+  the owner role `scram-sha-256`.
+- The server certificate MUST have a signature algorithm with a channel binding digest. These are RSA (PKCS#1 v1.5)
+  with SHA-1, SHA-256, SHA-384 or SHA-512, and ECDSA with SHA-256 or SHA-384. Ed25519, RSA-PSS and ECDSA with SHA-512
+  have none.
+- With `sslmode = "disable"`, both sessions prefer channel binding, and so they do not use it. Hune cannot refuse a weak method. `pg_hba.conf` is then the only control.
 - `storage.postgres.sslmode = "verify-full"` is the rule. `sslmode = "disable"` is only for a private network or the
   loopback interface. Hune writes a `config.warning` for it when the host is not a loopback address (13.15).
 
@@ -1681,7 +1702,7 @@ each check of 8.12, with the database `analytics`.
 Rules for all links:
 
 - One `rustls` version with the provider `ring`, TLS 1.2 and TLS 1.3 only.
-- For the PostgreSQL store, the pool and the owner session also require channel binding (12.13).
+- For the PostgreSQL store, the owner session requires channel binding and the pool prefers it (12.13).
 - No key skips the check of the certificate or of the name. Grafana skips it today. Hune does not.
 - Hune uses no system CA store. The scratch image has none, and `cargo deny` bans `rustls-native-certs`,
   `webpki-roots`, `openssl` and `native-tls` (12.17).
@@ -1822,6 +1843,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - A person with write access to the volume or to the database can change any dashboard and its history. The history is
   not tamper-evident. On the volume, a change outside Hune shows as an external change (section 5).
 - The file of the owner secret stays mounted for the life of the pod. A person who runs code in the pod can read it and change the schema. The role of the pool cannot (12.13, T33).
+- The application role can make a large object, because PostgreSQL needs no right for it. The next start then refuses the database. The operator removes the large object (12.13, T112, 14.25).
 - Several writers on one shared volume (NFS, FUSE) are not supported. `flock` on these file systems is best effort.
 - A compromised edge can sign any identity. A compromised PDP can grant anything.
 - The draft of the editor stays in `localStorage` of the browser until the save succeeds (section 10). Another program
