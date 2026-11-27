@@ -2,7 +2,56 @@
 
 This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses ASD-STE100 Simplified Technical English. The versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version can change a key, a route or the format of a document.
 
-Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased
+Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
+
+## 0.4.0 - 2026-11-27
+
+Schema step 2 -> 3. This release changes the PostgreSQL schema one way. Make a backup before the update (14.22). Version 0.3.x refuses schema 3 at its start, so the first update from 0.3.x stops the old pods first (14.19). To return to 0.3.x, restore the backup into a new database.
+
+### Changed (breaking)
+
+- A process with a PostgreSQL store makes or upgrades its schema at start, in the same binary. `serve` does this work before it opens the pool, while `/readyz` answers 503. `import`, `copy-store` (target) and `import-grafana --write` do it one time before they write. No command, Job or initContainer does it.
+- The schema work uses one direct session of the owner role, one transaction and the advisory lock `8532464671393841153`. It creates the full schema in an empty database, applies the absent steps to an older schema, or changes nothing. It never repairs a schema.
+- The block `storage.postgres.owner` is necessary in each file that has `storage.postgres`. It holds `host`, `port`, `user` (or `user_env`, `user_file`), `password_env` or `password_file`, and `statement_timeout`. The owner connection goes direct to the primary, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.
+- The key `storage.postgres.schema_lock_timeout` is necessary. It is the longest wait for the schema lock and for each lock of the schema work. Give `60s`, with a startupProbe budget of 180 seconds.
+- The contradictions C37 and C38. The owner role differs from the role of the pool. `owner.statement_timeout` is more than `schema_lock_timeout`.
+- The warning for `sslmode = "disable"` also covers an `owner.host` that is not a loopback address.
+- The platform makes the database and the two roles. The owner role owns the database, and the schema `public` belongs to the owner role or to `pg_database_owner`. Hune never makes a role or a database.
+- The start refuses an owner role or an application role with one of these powers, directly or through a membership:
+  - SUPERUSER, BYPASSRLS, REPLICATION, CREATEROLE or CREATEDB;
+  - a membership in a predefined role other than `pg_database_owner`;
+  - a right on a server parameter;
+  - EXECUTE on a `pg_catalog` function that is not open to PUBLIC.
+- The start also refuses two roles that are members of each other, and a role that is a member of the application role.
+- At each start, Hune sets the exact rights. The application role has CONNECT on the database and USAGE on the schema `public`. It has SELECT on `hune_schema`, and SELECT, INSERT, UPDATE and DELETE on the three other tables. Each other role, PUBLIC included, loses its rights on the database, on the schema `public` and on the Hune objects. A monitoring role that is not a superuser cannot connect to this database after the start.
+- The start refuses a database with one of these faults. The message gives the key, the value and the reason.
+  - objects that are not of Hune, a large object included;
+  - a partial schema, or a Hune table that differs from its schema;
+  - a trigger, a rule or a policy on a Hune table;
+  - a standby, or a read-only session.
+- The table `hune_schema` records the schema number N and the column `min_reader` K. A binary of schema number M works with the database when K <= M <= N.
+- An instance that serves reads N and K at each poll of the catalog. It stops with exit code 1 when the schema leaves its window, or when the table `hune_schema` is not there. A lock wait or a timeout never stops it.
+- With `sslmode = "verify-full"`, the owner session requires channel binding, and the pool uses it when the server offers it. The owner role needs `scram-sha-256` in `pg_hba.conf`. The server certificate needs RSA (PKCS#1 v1.5) or ECDSA with SHA-256 or SHA-384. An Ed25519 or RSA-PSS certificate stops the start.
+- The server reads the document formats 1, 2 and 3. It upgrades a document of format 1 or 2 in memory when it reads it. The stored bytes and the etag stay until a save, and a save writes format 3. A history version of format 1 or 2 is readable and restorable. `download=true` gives the stored bytes.
+
+### Added
+
+- The log events `store.schema.plan`, `store.schema.created`, `store.schema.migrated`, `store.schema.current`, `store.schema.waiting` and `store.schema.refused`.
+- `print-config` shows the owner block with the source of each value and the password hidden. It also shows the derived line `storage.postgres.schema_version`.
+
+### Removed
+
+- The commands `hune migrate-store` and `hune migrate-documents`, and the file `migrate.hcl`.
+- `deploy/kubernetes/20-migrate-job.yaml`, the compose services `migrate` and `grant`, and the `psql` step of the grants and of `ALTER DEFAULT PRIVILEGES`.
+- The log event `store.migrated`.
+
+### Fixed
+
+- `hune import` and `hune copy-store` into PostgreSQL stopped on a dashboard with no folder (SQLSTATE 23514). They now copy it.
+
+### Security
+
+- The pod of `serve` holds the secret of the owner role for its life. The pool role still cannot change the schema. T33 states this accepted risk.
 
 ## 0.3.4 - 2026-11-27
 
