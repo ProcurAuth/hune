@@ -46,7 +46,6 @@ commands:\n\
 \x20 import --config <path> --from <dir>\n\
 \x20 copy-store --from <path> --to <path>\n\
 \x20 restore --config <path> --uid <uid> [--version <n>]\n\
-\x20 migrate-store --config <path>\n\
 \x20 import-grafana --in <dir> --source-map <grafana-key>=<source-id> [--folders <file>] [--link-prefix <old>=<new>]\n\
 \x20     [--accept <file>] [--report <path>] [--nginx-map <file>] [-c <config>] [--write [--replace]]\n\
 \x20 version                           (also --version and -V)\n\
@@ -499,7 +498,6 @@ mod tests {
             &["config-reference", "-h"],
             &["import-grafana", "--help"],
             &["export", "--help"],
-            &["migrate-store", "-h"],
         ];
         for case in cases {
             let (code, out, err) = run_text(case);

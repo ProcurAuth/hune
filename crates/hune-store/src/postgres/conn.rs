@@ -148,32 +148,71 @@ pub(crate) fn build_tls(mode: &PgSslMode) -> Result<Tls, PgOpenError> {
     Ok(Tls::Rustls(FixedNameTls { inner: MakeRustlsConnect::new(config), name: server_name.clone() }))
 }
 
-/// Builds the `tokio-postgres` configuration of 5.23.
-///
-/// The settings: `application_name` `hune`, `target_session_attrs` `read-write`, the connect
-/// timeout, TCP keepalive (idle 10 s, interval 5 s, 3 probes) and `tcp_user_timeout` 10 s.
-pub(crate) fn build_config(opts: &PgOptions) -> Config {
+/// The parts of a connection that differ between the pool and the owner session.
+struct Target<'a> {
+    host: &'a str,
+    port: u16,
+    database: &'a str,
+    user: &'a str,
+    password: Option<&'a str>,
+    connect_timeout: Duration,
+    attrs: TargetSessionAttrs,
+}
+
+fn config_of(t: &Target<'_>, sslmode: &PgSslMode) -> Config {
     let mut c = Config::new();
-    c.host(&opts.host);
-    c.port(opts.port);
-    c.dbname(&opts.database);
-    c.user(&opts.user);
-    if let Some(p) = &opts.password {
+    c.host(t.host);
+    c.port(t.port);
+    c.dbname(t.database);
+    c.user(t.user);
+    if let Some(p) = t.password {
         c.password(p);
     }
     c.application_name("hune");
-    c.connect_timeout(opts.connect_timeout);
+    c.connect_timeout(t.connect_timeout);
     c.keepalives(true);
     c.keepalives_idle(Duration::from_secs(10));
     c.keepalives_interval(Duration::from_secs(5));
     c.keepalives_retries(3);
     c.tcp_user_timeout(Duration::from_secs(10));
-    c.target_session_attrs(TargetSessionAttrs::ReadWrite);
-    c.ssl_mode(match opts.sslmode {
+    c.target_session_attrs(t.attrs);
+    c.ssl_mode(match sslmode {
         PgSslMode::Disable => SslMode::Disable,
         PgSslMode::VerifyFull { .. } => SslMode::Require,
     });
     c
+}
+
+/// Builds the `tokio-postgres` configuration of 5.23.
+///
+/// The settings: `application_name` `hune`, `target_session_attrs` `read-write`, the connect
+/// timeout, TCP keepalive (idle 10 s, interval 5 s, 3 probes) and `tcp_user_timeout` 10 s.
+pub(crate) fn build_config(opts: &PgOptions) -> Config {
+    let target = Target {
+        host: &opts.host,
+        port: opts.port,
+        database: &opts.database,
+        user: &opts.user,
+        password: opts.password.as_deref(),
+        connect_timeout: opts.connect_timeout,
+        attrs: TargetSessionAttrs::ReadWrite,
+    };
+    config_of(&target, &opts.sslmode)
+}
+
+/// The configuration of the owner session. It takes any node, so that the schema work can name a
+/// standby in its own message. The database, the TLS settings and the connect timeout are those of `app`.
+fn build_owner_config(app: &PgOptions, owner: &super::PgOwnerOptions) -> Config {
+    let target = Target {
+        host: &owner.host,
+        port: owner.port,
+        database: &app.database,
+        user: &owner.user,
+        password: owner.password.as_deref(),
+        connect_timeout: app.connect_timeout,
+        attrs: TargetSessionAttrs::Any,
+    };
+    config_of(&target, &app.sslmode)
 }
 
 /// The batch that each new connection receives (5.23, item 1).
@@ -207,7 +246,7 @@ pub(crate) fn build_pool(opts: &PgOptions, tls: &Tls) -> Result<Pool, PgOpenErro
         .map_err(|e| config_error(format!("storage.postgres: the pool cannot be built: {e}")))
 }
 
-/// One direct session, outside the pool (5.28, step 2). The connection task stops on drop.
+/// One direct session, outside the pool. The connection task stops on drop.
 pub(crate) struct Direct {
     pub client: tokio_postgres::Client,
     task: tokio::task::JoinHandle<()>,
@@ -219,9 +258,23 @@ impl Drop for Direct {
     }
 }
 
-/// Opens a direct session and sends the session batch.
-pub(crate) async fn connect_direct(opts: &PgOptions, tls: &Tls) -> Result<Direct, tokio_postgres::Error> {
-    let cfg = build_config(opts);
+/// The batch of the owner session: a fixed search path, and the timeouts of the schema work.
+fn owner_session_batch(owner: &super::PgOwnerOptions) -> String {
+    let statement = owner.statement_timeout.as_millis().max(1);
+    let lock = owner.lock_timeout.as_millis().max(1);
+    format!(
+        "SET search_path = pg_catalog, pg_temp; SET statement_timeout = {statement}; SET lock_timeout = {lock}; \
+         SET idle_in_transaction_session_timeout = {statement}; SET timezone = 'UTC'"
+    )
+}
+
+/// Opens the direct session of the owner role and sends the session batch.
+pub(crate) async fn connect_owner(
+    app: &PgOptions,
+    owner: &super::PgOwnerOptions,
+    tls: &Tls,
+) -> Result<Direct, tokio_postgres::Error> {
+    let cfg = build_owner_config(app, owner);
     let (client, task) = match tls {
         Tls::None => {
             let (client, conn) = cfg.connect(NoTls).await?;
@@ -233,7 +286,7 @@ pub(crate) async fn connect_direct(opts: &PgOptions, tls: &Tls) -> Result<Direct
         }
     };
     let direct = Direct { client, task };
-    direct.client.batch_execute(&session_batch(opts)).await?;
+    direct.client.batch_execute(&owner_session_batch(owner)).await?;
     Ok(direct)
 }
 

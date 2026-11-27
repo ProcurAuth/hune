@@ -4,7 +4,8 @@
 //!
 //! The caller gives the connection data of a server in a [`PgTestConfig`]. The suite never reads
 //! the environment. Each store gets its own database, copied from one template database that
-//! holds the schema (migrated by the owner role) and the grants of 5.25.
+//! holds the schema and the grants. The database owner is the owner role, and
+//! [`prepare_schema`] makes the schema, as `serve` does at start.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -15,7 +16,7 @@ use tokio_postgres::types::ToSql;
 
 use super::{Backend, Fixture, Hooks};
 use crate::postgres::testing::{PgFaultPoint, PgFaults};
-use crate::postgres::{MigrateReport, PgOptions, PgSslMode, PgStore, migrate_store};
+use crate::postgres::{PgOptions, PgOwnerOptions, PgSslMode, PgStore, SchemaError, SchemaEvent, prepare_schema};
 use crate::store::AnyStore;
 use crate::types::{Etag, FolderId, Uid, VersionMeta};
 
@@ -30,7 +31,7 @@ pub struct PgTestConfig {
     pub admin_user: String,
     /// The password of the superuser.
     pub admin_password: String,
-    /// The owner role of 5.25 (`migrate-store`).
+    /// The owner role: it owns the databases of the tests and makes the schema.
     pub owner_user: String,
     /// The password of the owner role.
     pub owner_password: String,
@@ -62,7 +63,8 @@ impl PgTestConfig {
         Admin { client, task: tokio::spawn(async move { drop(conn.await) }) }
     }
 
-    fn options(&self, database: &str, user: &str, password: &str, history_keep: u32) -> PgOptions {
+    /// The options of any role on a database, with the common settings of the tests.
+    pub fn options(&self, database: &str, user: &str, password: &str, history_keep: u32) -> PgOptions {
         PgOptions {
             host: self.host.clone(),
             port: self.port,
@@ -84,53 +86,52 @@ impl PgTestConfig {
         PgOptions { check_role: true, ..self.options(database, &self.app_user, &self.app_password, history_keep) }
     }
 
-    /// The options of the owner role on a database (`migrate.hcl`).
-    pub fn owner_options(&self, database: &str) -> PgOptions {
-        self.options(database, &self.owner_user, &self.owner_password, 100)
+    /// The options of the owner role (`storage.postgres.owner`) on the server of the tests.
+    pub fn owner_options(&self) -> PgOwnerOptions {
+        PgOwnerOptions {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.owner_user.clone(),
+            password: Some(self.owner_password.clone()),
+            statement_timeout: Duration::from_secs(60),
+            lock_timeout: Duration::from_secs(30),
+        }
     }
 
-    /// Makes an empty database with the grants of 5.25 for the two roles and the default
-    /// privileges of the owner role. The database has no Hune table.
+    /// Makes an empty database that the owner role owns. The database has no Hune table.
     pub async fn empty_database(&self, name: &str) {
         let admin = self.admin("postgres").await;
-        let q = format!("CREATE DATABASE \"{name}\"");
+        let q = format!("CREATE DATABASE \"{name}\" OWNER \"{}\"", self.owner_user);
         admin.client.batch_execute(&q).await.expect("create database");
-        drop(admin);
-        self.grant(name).await;
     }
 
-    /// Makes an empty database with the encoding `SQL_ASCII` (SP-03).
+    /// Makes an empty database with the encoding `SQL_ASCII` (SP-03). The owner role owns it.
     pub async fn ascii_database(&self, name: &str) {
         let admin = self.admin("postgres").await;
-        let q =
-            format!("CREATE DATABASE \"{name}\" TEMPLATE template0 ENCODING 'SQL_ASCII' LC_COLLATE 'C' LC_CTYPE 'C'");
-        admin.client.batch_execute(&q).await.expect("create database");
-        drop(admin);
-        self.grant(name).await;
-    }
-
-    async fn grant(&self, name: &str) {
-        let a = self.admin(name).await;
-        let (o, p) = (&self.owner_user, &self.app_user);
-        let sql = format!(
-            "GRANT CONNECT ON DATABASE \"{name}\" TO \"{o}\"; GRANT CREATE, USAGE ON SCHEMA public TO \"{o}\"; \
-             GRANT CONNECT ON DATABASE \"{name}\" TO \"{p}\"; GRANT USAGE ON SCHEMA public TO \"{p}\"; \
-             ALTER DEFAULT PRIVILEGES FOR ROLE \"{o}\" IN SCHEMA public \
-             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO \"{p}\""
+        let q = format!(
+            "CREATE DATABASE \"{name}\" TEMPLATE template0 ENCODING 'SQL_ASCII' LC_COLLATE 'C' LC_CTYPE 'C' OWNER \"{}\"",
+            self.owner_user
         );
-        a.client.batch_execute(&sql).await.expect("grants of 5.25");
+        admin.client.batch_execute(&q).await.expect("create database");
     }
 
-    /// Makes a database, with the grants, and applies `migrate-store` with the owner role.
-    pub async fn migrated_database(&self, name: &str) -> MigrateReport {
+    /// Makes the schema in a database with [`prepare_schema`] and the roles of the config. It returns the events.
+    pub async fn prepare(&self, database: &str) -> Result<Vec<SchemaEvent>, SchemaError> {
+        let mut events = Vec::new();
+        prepare_schema(&self.app_options(database, 100), &self.owner_options(), &mut |e| events.push(e)).await?;
+        Ok(events)
+    }
+
+    /// Makes a database that the owner role owns, and makes its schema.
+    pub async fn migrated_database(&self, name: &str) {
         self.empty_database(name).await;
-        migrate_store(&self.owner_options(name)).await.expect("migrate-store")
+        self.prepare(name).await.expect("prepare_schema");
     }
 
     /// Makes a database as a copy of a template. It retries while the template is in use.
     async fn copy_database(&self, name: &str, template: &str) {
         let admin = self.admin("postgres").await;
-        let q = format!("CREATE DATABASE \"{name}\" TEMPLATE \"{template}\"");
+        let q = format!("CREATE DATABASE \"{name}\" TEMPLATE \"{template}\" OWNER \"{}\"", self.owner_user);
         for attempt in 0..100 {
             match admin.client.batch_execute(&q).await {
                 Ok(()) => return,

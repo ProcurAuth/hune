@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The PostgreSQL backend (5.23 to 5.32).
 //!
-//! The backend sends the statements of 5.26 in the transactions of 5.27. It never migrates the
-//! schema at start (D20): only [`migrate_store`] changes the schema. It never sends a write
-//! again after an error (5.5, rule 11).
+//! The backend sends the statements of 5.26 in the transactions of 5.27. The application role
+//! never changes the schema: [`prepare_schema`] does it with the owner role, before the pool opens.
+//! The backend never sends a write again after an error (5.5, rule 11).
 
 macro_rules! with_read {
     ($self:expr, |$c:ident| $body:expr) => {{
@@ -23,9 +23,11 @@ macro_rules! with_read {
 }
 
 mod conn;
-mod migrate;
+#[cfg(test)]
+mod lint;
 mod read;
 mod rows;
+pub mod schema;
 mod sql;
 #[cfg(any(test, feature = "conformance"))]
 pub mod testing;
@@ -41,8 +43,9 @@ use tokio_postgres::Row;
 use tokio_postgres::types::ToSql;
 
 pub use self::conn::{PgOptions, PgSslMode};
-pub use self::migrate::{
-    MIGRATIONS, MigrateError, MigrateReport, Migration, SCHEMA_VERSION, migrate_store, migrate_store_with,
+pub use self::schema::{
+    MIN_READER, PgOwnerOptions, SCHEMA_VERSION, SchemaError, SchemaErrorKind, SchemaEvent, prepare_schema,
+    prepare_schema_with,
 };
 pub use self::transfer::{PgExporter, PgImporter};
 use crate::store::{Delta, EntryProbe, Exporter, FolderMark, FolderState, Importer, Marks, Problem, Snapshot};
@@ -64,9 +67,9 @@ pub enum PgOpenErrorKind {
     Encoding,
     /// The database has no Hune schema.
     NoSchema,
-    /// The schema version is older than the binary.
+    /// The schema number N of the database is lower than the schema number M of the binary.
     SchemaOlder,
-    /// The schema version is newer than the binary.
+    /// The schema is outside the window of the binary: `min_reader` K is higher than M.
     SchemaNewer,
     /// The role of `serve` is a superuser or owns the Hune tables (D76).
     RoleRefused,
@@ -105,6 +108,33 @@ impl std::error::Error for PgOpenError {}
 impl From<PgOpenError> for StoreError {
     fn from(e: PgOpenError) -> Self {
         StoreError::Unavailable(e.message)
+    }
+}
+
+/// The place of the schema number M of a binary against the stored N and K.
+enum Window {
+    /// K <= M <= N.
+    Inside,
+    /// N < M.
+    Older,
+    /// M < K.
+    Outside(i32),
+    /// N is 3 or above and K is missing, or K is above N.
+    Partial,
+}
+
+fn window(n: i32, k: Option<i32>, m: i32) -> Window {
+    if n < m {
+        return Window::Older;
+    }
+    if n < schema::FIRST_WINDOW {
+        return Window::Inside;
+    }
+    match k {
+        None => Window::Partial,
+        Some(k) if k > n => Window::Partial,
+        Some(k) if k > m => Window::Outside(k),
+        Some(_) => Window::Inside,
     }
 }
 
@@ -185,6 +215,8 @@ const CHECK_PERMITS: usize = 8;
 struct Inner {
     pool: Pool,
     opts: PgOptions,
+    /// The schema number M of the binary.
+    binary: i32,
     /// The semaphore of the checks of stored documents (`CHECK_PERMITS`).
     checks: Arc<tokio::sync::Semaphore>,
     /// The number of versions that this store validated for a restore (see `PgStore::restore_checks`).
@@ -207,13 +239,13 @@ impl fmt::Debug for PgStore {
 
 impl PgStore {
     /// Opens the backend with the start checks of 5.29. The checks cover the connection, the
-    /// encoding, the schema table and the schema version. With `check_role` they also cover the
-    /// rights of the role. It never changes the schema (D20).
+    /// encoding, the schema table and the window of the schema (K <= M <= N). With `check_role`
+    /// they also cover the rights of the role. It never changes the schema.
     pub async fn open(opts: PgOptions) -> Result<PgStore, PgOpenError> {
         Self::open_expecting(opts, SCHEMA_VERSION).await
     }
 
-    /// Like [`PgStore::open`] with another schema version for the binary. For the tests of 5.36 (SP-02).
+    /// Like [`PgStore::open`] with another schema number M for the binary. For the tests of 5.36 (SP-02).
     #[doc(hidden)]
     pub async fn open_expecting(opts: PgOptions, expected: i32) -> Result<PgStore, PgOpenError> {
         let tls = conn::build_tls(&opts.sslmode)?;
@@ -222,6 +254,7 @@ impl PgStore {
             inner: Arc::new(Inner {
                 pool,
                 opts,
+                binary: expected,
                 checks: Arc::new(tokio::sync::Semaphore::new(CHECK_PERMITS)),
                 restore_checks: std::sync::atomic::AtomicU64::new(0),
                 #[cfg(any(test, feature = "conformance"))]
@@ -320,13 +353,23 @@ impl PgStore {
                 message: format!("storage.postgres: database encoding is {encoding}; Hune needs UTF8"),
             });
         }
-        let has_table: bool =
-            cl_opt(&obj, sql::P2, &[]).await.map_err(fail)?.and_then(|r| r.try_get(0).ok()).unwrap_or(false);
+        // A role without USAGE on the schema `public` fails here, before it can read `hune_schema`: see SP-17.
+        let has_table: bool = match cl_opt(&obj, sql::P2, &[]).await {
+            Ok(r) => r.and_then(|r| r.try_get(0).ok()).unwrap_or(false),
+            Err(e) => {
+                if o.check_role && e.code() == Some(&tokio_postgres::error::SqlState::INSUFFICIENT_PRIVILEGE) {
+                    self.check_role_rights(&obj).await?;
+                }
+                return Err(fail(e));
+            }
+        };
         if !has_table {
             return Err(PgOpenError {
                 kind: PgOpenErrorKind::NoSchema,
-                message: "storage.postgres: the database has no Hune schema; run: hune migrate-store -c <file>"
-                    .to_owned(),
+                message: format!(
+                    "storage.postgres: the database has no Hune schema; a start of serve, import or copy-store \
+                     with a binary of schema number {expected} makes it"
+                ),
             });
         }
         // A role without the right to read `hune_schema` can be a member of the owner role
@@ -340,28 +383,122 @@ impl PgStore {
                 return Err(fail(e));
             }
         };
-        if found < expected {
-            return Err(PgOpenError {
-                kind: PgOpenErrorKind::SchemaOlder,
-                message: format!(
-                    "storage.postgres: database schema version {found} is older than this binary ({expected}); \
-                     run: hune migrate-store -c <file>"
-                ),
-            });
-        }
-        if found > expected {
-            return Err(PgOpenError {
-                kind: PgOpenErrorKind::SchemaNewer,
-                message: format!(
-                    "storage.postgres: database schema version {found} is newer than this binary ({expected}); \
-                     use a binary of schema version {found}"
-                ),
-            });
+        let reader = if found >= schema::FIRST_WINDOW { self.read_min_reader(&obj).await? } else { None };
+        match window(found, reader, expected) {
+            Window::Inside => {}
+            Window::Older => {
+                return Err(PgOpenError {
+                    kind: PgOpenErrorKind::SchemaOlder,
+                    message: format!(
+                        "storage.postgres: database schema number {found} is lower than the schema number {expected} \
+                         of this binary; a start of serve, import or copy-store with this binary upgrades it"
+                    ),
+                });
+            }
+            Window::Outside(k) => {
+                return Err(PgOpenError {
+                    kind: PgOpenErrorKind::SchemaNewer,
+                    message: format!(
+                        "storage.postgres: database schema number {found} is outside the window of this binary: its \
+                         min_reader is {k} and this binary has schema number {expected}; use a binary of schema number {k} or newer"
+                    ),
+                });
+            }
+            Window::Partial => {
+                return Err(PgOpenError {
+                    kind: PgOpenErrorKind::Permanent,
+                    message: format!(
+                        "storage.postgres: database schema number {found} has no usable min_reader; the schema is partial"
+                    ),
+                });
+            }
         }
         if o.check_role {
             self.check_role_rights(&obj).await?;
         }
         Ok(())
+    }
+
+    /// Reads `min_reader` K of the version row (P31, P32). `None` when the column or the value is missing.
+    async fn read_min_reader(&self, obj: &Object) -> Result<Option<i32>, PgOpenError> {
+        let fail = |e: tokio_postgres::Error| PgOpenError {
+            kind: if conn::is_broken(&e) { PgOpenErrorKind::Temporary } else { PgOpenErrorKind::Permanent },
+            message: format!("storage.postgres: start check failed: {}", conn::describe(&e)),
+        };
+        let has: bool =
+            cl_opt(obj, sql::P31, &[]).await.map_err(fail)?.and_then(|r| r.try_get(0).ok()).unwrap_or(false);
+        if !has {
+            return Ok(None);
+        }
+        Ok(cl_opt(obj, sql::P32, &[]).await.map_err(fail)?.and_then(|r| r.try_get::<_, Option<i32>>(1).ok()).flatten())
+    }
+
+    /// Reads N and K again and checks the window K <= M <= N. For each poll of the catalog. The application
+    /// role reads; it never changes the schema. A missing table or a window that the schema left gives
+    /// `Refused`. A failed connection gives `Temporary`.
+    pub async fn check_schema(&self) -> Result<(), SchemaError> {
+        let m = self.inner.binary;
+        let temporary = |e: &tokio_postgres::Error| SchemaError {
+            kind: SchemaErrorKind::Temporary,
+            key: "storage.postgres.host",
+            message: format!("storage.postgres: the schema check failed: {}", conn::describe(e)),
+            sqlstate: e.code().map(|c| c.code().to_owned()),
+        };
+        let obj = self.inner.pool.get().await.map_err(|e| SchemaError {
+            kind: SchemaErrorKind::Temporary,
+            key: "storage.postgres.host",
+            message: format!("storage.postgres: the schema check has no connection: {}", conn::describe_pool(&e)),
+            sqlstate: None,
+        })?;
+        let refused = |message: String| SchemaError {
+            kind: SchemaErrorKind::Refused,
+            key: "storage.postgres.database",
+            message,
+            sqlstate: None,
+        };
+        let found: i32 = match cl_opt(&obj, sql::P3, &[]).await {
+            Ok(r) => r.and_then(|r| r.try_get(0).ok()).unwrap_or(0),
+            Err(e) if e.code() == Some(&tokio_postgres::error::SqlState::UNDEFINED_TABLE) => {
+                return Err(refused(
+                    "storage.postgres.database: the table hune_schema is missing; the schema is gone".to_owned(),
+                ));
+            }
+            Err(e) if conn::is_broken(&e) => return Err(temporary(&e)),
+            Err(e) => {
+                return Err(refused(format!(
+                    "storage.postgres.database: cannot read the schema: {}",
+                    conn::describe(&e)
+                )));
+            }
+        };
+        let reader = if found >= schema::FIRST_WINDOW {
+            self.read_min_reader(&obj).await.map_err(|e| {
+                if e.is_temporary() {
+                    SchemaError {
+                        kind: SchemaErrorKind::Temporary,
+                        key: "storage.postgres.host",
+                        message: e.message,
+                        sqlstate: None,
+                    }
+                } else {
+                    refused(e.message)
+                }
+            })?
+        } else {
+            None
+        };
+        match window(found, reader, m) {
+            Window::Inside => Ok(()),
+            Window::Older => Err(refused(format!(
+                "storage.postgres.database: the schema number {found} is lower than the schema number {m} of this binary; the schema left the window"
+            ))),
+            Window::Outside(k) => Err(refused(format!(
+                "storage.postgres.database: the schema number {found} has min_reader {k}, above the schema number {m} of this binary; the schema left the window"
+            ))),
+            Window::Partial => Err(refused(format!(
+                "storage.postgres.database: the schema number {found} has no usable min_reader; the schema is partial"
+            ))),
+        }
     }
 
     /// Step 6 of 5.29: the role is not a superuser and owns no Hune table (D76, P30).

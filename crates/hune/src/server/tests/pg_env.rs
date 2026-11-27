@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Helpers of the PostgreSQL tests: the connection data from the environment,
-//! the databases with the grants of 5.25, and the configuration files for the binary.
+//! the databases that the owner role owns, and the configuration files for the binary.
 //!
 //! The file uses only the standard library. The integration test `tests/pg_cli.rs` includes it
 //! with `#[path]`. The tests that use a server are ignored: `tests/ci/pgwire.sh` starts
@@ -21,7 +21,7 @@ fn var(name: &str) -> String {
 /// The two roles of 5.25.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
-    /// The owner role: `migrate-store` only.
+    /// The owner role: it owns the database and makes the schema.
     Owner,
     /// The application role: `serve` and the other commands.
     App,
@@ -82,22 +82,12 @@ impl PgEnv {
         );
     }
 
-    /// Makes an empty database with the grants of 5.25. A database of the same name is dropped first.
+    /// Makes an empty database that the owner role owns. A database of the same name is dropped first.
     /// The name is unique for the run: it holds the process id.
     pub fn fresh_database(&self, label: &str) -> String {
         let name = format!("vgw_{label}_{}", std::process::id());
         self.admin("postgres", &format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"));
-        self.admin("postgres", &format!("CREATE DATABASE \"{name}\""));
-        let (o, p) = (&self.owner_user, &self.app_user);
-        self.admin(
-            &name,
-            &format!(
-                "GRANT CONNECT ON DATABASE \"{name}\" TO \"{o}\"; GRANT CREATE, USAGE ON SCHEMA public TO \"{o}\"; \
-                 GRANT CONNECT ON DATABASE \"{name}\" TO \"{p}\"; GRANT USAGE ON SCHEMA public TO \"{p}\"; \
-                 ALTER DEFAULT PRIVILEGES FOR ROLE \"{o}\" IN SCHEMA public \
-                 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO \"{p}\""
-            ),
-        );
+        self.admin("postgres", &format!("CREATE DATABASE \"{name}\" OWNER \"{}\"", self.owner_user));
         name
     }
 
