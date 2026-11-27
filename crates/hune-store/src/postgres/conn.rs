@@ -258,15 +258,27 @@ impl Drop for Direct {
     }
 }
 
-/// The batch of the owner session: a fixed search path, and the timeouts of the schema work.
-fn owner_session_batch(owner: &super::PgOwnerOptions) -> String {
+/// The batch of the owner session: a fixed search path, the timeouts of the schema work, and the settings that
+/// make the server end a dead session quickly. The owner session never idles on purpose, so
+/// `idle_in_transaction_session_timeout` is the connect timeout. The server settings repeat the keepalive values
+/// of the client (5.23), and `client_connection_check_interval` lets a backend that waits for a lock notice a
+/// closed client connection.
+fn owner_session_batch(app: &PgOptions, owner: &super::PgOwnerOptions) -> String {
     let statement = owner.statement_timeout.as_millis().max(1);
     let lock = owner.lock_timeout.as_millis().max(1);
+    let idle = app.connect_timeout.as_millis().max(1);
     format!(
         "SET search_path = pg_catalog, pg_temp; SET statement_timeout = {statement}; SET lock_timeout = {lock}; \
-         SET idle_in_transaction_session_timeout = {statement}; SET timezone = 'UTC'"
+         SET idle_in_transaction_session_timeout = {idle}; SET timezone = 'UTC'; \
+         SET client_connection_check_interval = 1000; SET tcp_keepalives_idle = 10; SET tcp_keepalives_interval = 5; \
+         SET tcp_keepalives_count = 3; SET tcp_user_timeout = 10000"
     )
 }
+
+/// The statement that removes the transaction timeout of the role, for a server that has the setting (PostgreSQL 17
+/// and later). A server before 17 has no such setting, so the statement does nothing there.
+const OWNER_TRANSACTION_TIMEOUT: &str = "SELECT pg_catalog.set_config('transaction_timeout', '0', false) \
+     WHERE pg_catalog.current_setting('server_version_num')::integer >= 170000";
 
 /// Opens the direct session of the owner role and sends the session batch.
 pub(crate) async fn connect_owner(
@@ -286,7 +298,8 @@ pub(crate) async fn connect_owner(
         }
     };
     let direct = Direct { client, task };
-    direct.client.batch_execute(&owner_session_batch(owner)).await?;
+    direct.client.batch_execute(&owner_session_batch(app, owner)).await?;
+    direct.client.simple_query(OWNER_TRANSACTION_TIMEOUT).await?;
     Ok(direct)
 }
 
@@ -321,11 +334,27 @@ fn is_tls_failure(e: &tokio_postgres::Error) -> bool {
     text.contains("TLS") || text.contains("certificate")
 }
 
-/// Classifies a connect error as temporary or permanent (5.29, step 1).
+/// The class of an error of a start check (5.29, steps 2 to 6). A permission or definition error is permanent:
+/// SQLSTATE class `28` (authorization), `3D000` (no database), `3F000` (no schema) and class `42` (a right, a name
+/// or a statement that is wrong, for example `42501` and `42P01`). Any other database error is temporary: a
+/// statement cut by a timeout (`57014`), a lock wait (`55P03`), a deadlock (`40P01`), a serialization failure
+/// (`40001`) and a resource error (class `53`) pass when the load passes. An error without SQLSTATE is a
+/// network failure: it is temporary.
+pub(crate) fn start_kind(sqlstate: Option<&str>) -> PgOpenErrorKind {
+    match sqlstate {
+        Some(s) if s.starts_with("28") || s.starts_with("42") || s == "3D000" || s == "3F000" => {
+            PgOpenErrorKind::Permanent
+        }
+        _ => PgOpenErrorKind::Temporary,
+    }
+}
+
+/// Classifies a connect error as temporary or permanent (5.29, step 1). The SQLSTATE `42501` (no `CONNECT`
+/// right on the database) is permanent, as class `28` is.
 pub(crate) fn classify_connect(e: &tokio_postgres::Error) -> PgOpenErrorKind {
     if let Some(c) = e.code() {
         let s = c.code();
-        if s.starts_with("28") || s == "3D000" {
+        if s.starts_with("28") || s == "3D000" || s == "42501" {
             return PgOpenErrorKind::Permanent;
         }
         return PgOpenErrorKind::Temporary;
@@ -361,5 +390,21 @@ pub(crate) fn describe_pool(e: &PoolError) -> String {
         PoolError::PostCreateHook(HookError::Backend(pe)) => describe(pe),
         PoolError::Timeout(t) => format!("timeout while waiting for a connection ({t:?})"),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_check_error_is_permanent_only_for_a_right_or_a_definition() {
+        for code in ["28P01", "28000", "3D000", "3F000", "42501", "42P01", "42703"] {
+            assert_eq!(start_kind(Some(code)), PgOpenErrorKind::Permanent, "{code}");
+        }
+        for code in ["57014", "55P03", "40P01", "40001", "53300", "53200", "08006", "57P01", "57P03", "25006"] {
+            assert_eq!(start_kind(Some(code)), PgOpenErrorKind::Temporary, "{code}");
+        }
+        assert_eq!(start_kind(None), PgOpenErrorKind::Temporary);
     }
 }

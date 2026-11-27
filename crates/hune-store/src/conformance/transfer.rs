@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 use super::{Backend, Fixture, doc, fid, meta, uid};
 use crate::copy::{copy_store, export_to_dir, import_from_dir};
 use crate::store::Store;
-use crate::types::{Etag, FolderTitle, VersionKind};
+use crate::types::{Etag, FolderId, FolderTitle, VersionKind};
 
 /// Fills an empty store with the cases that 5.34 names for SC-44. The store gets three folders
 /// (one is empty), saves, a move, a delete (a tombstone) and a restore of a deleted dashboard.
-/// It also gets a restore of a version and an outside change. At last, an invalid outside file
+/// It also gets a restore of a version and an outside change. Two dashboards have no folder: one has two
+/// versions, and one has a tombstone. At last, an invalid outside file
 /// is replaced by a save: this gives an `external` version without bytes.
 pub async fn populate(fx: &Fixture) {
     let s = &fx.store;
@@ -59,6 +60,15 @@ pub async fn populate(fx: &Fixture) {
     let d7b = doc("d7", "Seventh again");
     s.save(&d7b, d7.etag(), &f, VersionKind::Save, &meta(31)).await.expect("save d7");
     s.restore(&uid("d7"), 1, Some(d7b.etag()), Some(&f), &meta(32)).await.expect("restore d7");
+    // d8: a dashboard without a folder, with two versions. d9: one without a folder, and deleted.
+    let root = FolderId::root();
+    let d8 = doc("d8", "Rooted");
+    s.create(&root, &d8, VersionKind::Create, &meta(40)).await.expect("create d8");
+    let d8b = doc("d8", "Rooted again");
+    s.save(&d8b, d8.etag(), &root, VersionKind::Save, &meta(41)).await.expect("save d8");
+    let d9 = doc("d9", "Rooted and deleted");
+    s.create(&root, &d9, VersionKind::Create, &meta(42)).await.expect("create d9");
+    s.delete(&uid("d9"), d9.etag(), &root, &meta(43)).await.expect("delete d9");
 }
 
 /// The files of a directory tree: the relative path of each file and its bytes, and each directory.
@@ -122,7 +132,7 @@ pub async fn sc_47(a: &impl Backend, b: &impl Backend, scratch: &Path) {
     export_to_dir(&back.store, &two).await.expect("SC-47 export of the copy");
     assert_dirs_equal(&one, &two, "SC-47");
     // The etags of each current document agree on the three stores.
-    for u in ["d1", "d2", "d4", "d5", "d6", "d7"] {
+    for u in ["d1", "d2", "d4", "d5", "d6", "d7", "d8"] {
         let (x, y, z) = (
             src.store.get(&uid(u)).await.expect("get"),
             mid.store.get(&uid(u)).await.expect("get"),

@@ -289,6 +289,21 @@ fn download_response(uid: &Uid, bytes: Bytes, etag: &Etag) -> Response {
     r
 }
 
+/// The answer of `download=true` from the stored bytes of the current document of `uid` in `folder`: the bytes as the
+/// store holds them, and the etag of these bytes.
+async fn download_stored(
+    ctx: &Ctx,
+    services: &crate::server::state::Services,
+    uid: &Uid,
+    folder: &hune_core::ids::FolderId,
+) -> Result<Response, ApiError> {
+    let op = StoreOp::begin(ctx, "raw_current");
+    let read = services.store.raw_current(uid, folder).await;
+    op.end(&ctx.state, "raw_current", &read);
+    let (bytes, etag) = read.map_err(|e| map_store_error(&e))?;
+    Ok(download_response(uid, Bytes::from(bytes), &etag))
+}
+
 /// `GET /api/dashboards/{uid}` (6.14).
 pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let uid = path_uid(&ctx)?;
@@ -308,11 +323,7 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
             return Err(ApiError::stored_document_invalid(errors));
         }
         // The download of an invalid entry gives the stored bytes as they are (6.14, 4.39).
-        let op = StoreOp::begin(&ctx, "raw_current");
-        let read = services.store.raw_current(&uid, folder).await;
-        op.end(&ctx.state, "raw_current", &read);
-        let (bytes, etag) = read.map_err(|e| map_store_error(&e))?;
-        return Ok(download_response(&uid, Bytes::from(bytes), &etag));
+        return download_stored(&ctx, services, &uid, folder).await;
     };
     if !download && ctx.if_none_match.as_ref() == Some(&current.etag) {
         let mut r = empty_response(StatusCode::NOT_MODIFIED);
@@ -320,7 +331,9 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         return Ok(r);
     }
     if download {
-        return Ok(download_response(&uid, Bytes::copy_from_slice(doc.bytes()), &current.etag));
+        // The download gives the stored bytes with their etag, also for a document of an older format: the bytes
+        // and the `ETag` match, and a client that sends the bytes back finds the etag that it holds (6.14, 4.42).
+        return download_stored(&ctx, services, &uid, &current.folder).await;
     }
     let (store, read_only) = store_facts(services, &uid);
     let flags = gate::flags(&ctx, current.folder.as_str(), uid.as_str(), read_only).await?;
