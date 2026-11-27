@@ -58,11 +58,14 @@ static BLOCKS: [BlockDesc; 18] = [
     .manual("no `storage.volume` block exists", "never"),
     BlockDesc::new("storage.postgres.tls", "storage.postgres.tls", "The TLS link to PostgreSQL (12.14).")
         .when(SSL_VERIFY_FULL),
-    BlockDesc::new(
-        "storage.postgres.owner",
-        "storage.postgres.owner",
-        "The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The block is necessary when `storage.postgres` exists. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.",
-    ),
+    BlockDesc {
+        necessary_text: "the block `storage.postgres` exists",
+        ..BlockDesc::new(
+            "storage.postgres.owner",
+            "storage.postgres.owner",
+            "The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.",
+        )
+    },
     BlockDesc::new("access", "access", "The access mode (section 11)."),
     BlockDesc::new("access.identity", "access.identity", "The identity token of the edge (11.4).").when(AUTHZEN),
     BlockDesc::new("access.pdp", "access.pdp", "The link to the policy decision point (11.5).").when(AUTHZEN),

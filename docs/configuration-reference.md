@@ -23,7 +23,7 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `storage.volume "<id>"` | 0 to 16 | always | never |
 | `storage.postgres` | 0 or 1 | no `storage.volume` block exists | never |
 | `storage.postgres.tls` | 0 or 1 | `storage.postgres.sslmode = "verify-full"` | `storage.postgres.sslmode = "disable"` |
-| `storage.postgres.owner` | 1 | always | never |
+| `storage.postgres.owner` | 1 | the block `storage.postgres` exists | never |
 | `access` | 1 | always | never |
 | `access.identity` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
 | `access.pdp` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
@@ -131,7 +131,7 @@ The TLS link to PostgreSQL (12.14).
 
 ## Block `storage.postgres.owner`
 
-The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The block is necessary when `storage.postgres` exists. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.
+The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|

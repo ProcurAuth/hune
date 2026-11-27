@@ -105,6 +105,8 @@ These keys accept the indirection:
 |---|---|---|
 | `storage.postgres.user` | V, E, F | no |
 | `storage.postgres.password` | E, F | yes |
+| `storage.postgres.owner.user` | V, E, F | no |
+| `storage.postgres.owner.password` | E, F | yes |
 | `access.identity.public_keys` | V, E, F | no |
 | `access.pdp.url` | V, E, F | no |
 | `access.pdp.token` | E, F | yes |
@@ -138,6 +140,7 @@ Each other key accepts only the form V.
 | `storage.volume "<id>"` | 0 to 16 | always | never |
 | `storage.postgres` | 0 or 1 | no `storage.volume` block exists | never |
 | `storage.postgres.tls` | 0 or 1 | `storage.postgres.sslmode = "verify-full"` | `storage.postgres.sslmode = "disable"` |
+| `storage.postgres.owner` | 1 | the block `storage.postgres` exists | never |
 | `access` | 1 | always | never |
 | `access.identity` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
 | `access.pdp` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
@@ -228,9 +231,19 @@ Each other store is read-only, and its `title` is the name of its root folder in
 | `storage.postgres.connect_timeout` | Duration, 1s to 60s. | no | V | always | never | `"5s"` |
 | `storage.postgres.statement_timeout` | Duration, 100ms to 60s. Also `idle_in_transaction_session_timeout` (section 5). | no | V | always | never | `"10s"` |
 | `storage.postgres.poll_interval` | Duration, 1s to 5m. The period of the poll of the catalog (section 5). | no | V | always | never | `"5s"` |
+| `storage.postgres.schema_lock_timeout` | Duration, 1s to 10m. The longest wait for the schema lock, and for each lock of the schema work, at start. No default. | no | V | always | never | `"60s"` |
 | `storage.postgres.title` | Text of 1 to 128 bytes, no control character. The name of the root folder of the store in the page (C30, C34). | no | V | the store is not the primary store | the store is the primary store | `"Archive"` (shown in the reference document only) |
 | `storage.postgres.primary` | Boolean. `true` makes this store the primary store. Exactly one store has it (C10). | no | V | never (the key is optional) | another store has `primary = true` | `true` (distributed), absent (local) |
 | `storage.postgres.history_keep` | Integer, 1 to 10000. The versions kept for each dashboard (C31). | no | V | the store is the primary store and `server.history` is `true` | the store is not the primary store, or `server.history` is `false` | `100` (distributed), absent (local) |
+| `storage.postgres.owner.host` | A DNS name of 1 to 253 bytes, or an IP address. The primary server itself, never a pooler. | no | V | always | never | `"hune-pg-rw"` |
+| `storage.postgres.owner.port` | Integer, 1 to 65535. | no | V | always | never | `5432` |
+| `storage.postgres.owner.user` | Text of 1 to 63 bytes, no control character. The owner role, the role that owns the database. It differs from `storage.postgres.user` (C37). | no | V, E, F | always | never | `user_file = "/run/secrets/pg-owner/username"` |
+| `storage.postgres.owner.password` | Text of 1 to 1024 bytes. The password of the owner role. | yes | E, F | always | never | `password_file = "/run/secrets/pg-owner/password"` |
+| `storage.postgres.owner.statement_timeout` | Duration, 1s to 1h. The longest statement of the schema work. It is more than `storage.postgres.schema_lock_timeout` (C38). | no | V | always | never | `"120s"` |
+
+The block `storage.postgres.owner` is necessary when the block `storage.postgres` exists. Without it, the start stops with the error `storage.postgres.owner: missing block`. Hune uses the owner role at start to create or upgrade the schema (section 5). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings of this connection are those of `storage.postgres`.
+
+The key `storage.postgres.schema_lock_timeout` has no default. It is the longest wait for the schema lock and for each lock of the schema work. Give `60s`, and give the pod a startupProbe budget of 180 seconds. The owner role is not the role of `serve` (C37). The owner statement timeout is more than the lock timeout (C38): the wait for the schema lock is one statement.
 
 The label of a volume matches `^[a-z0-9][a-z0-9-]{0,39}$`, and it is not `postgres` (C33). A file has 16 volumes at most. Each value of a store that is not a key of 13.2, rule 7 has no default.
 
@@ -453,7 +466,7 @@ The reference files of 13.16 and 13.17 hold no block `geomap`, so `print-referen
 | `mongodb "<id>".host`, and each item of `mongodb "<id>".hosts` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket, a connection string or the scheme `mongodb+srv`. An item of `hosts` is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. A port with a leading zero is refused. |
 | `mongodb "<id>".hosts`, `databases`, `collections` | A list holds no duplicate item. A comparison of names is exact and case-sensitive. A host name is compared without regard to case. Two items of `hosts` are equal when their hosts are equal and their ports are equal. Two IP addresses are equal when they have the same value. |
 | `clickhouse "<id>".adhoc_columns` | Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`: a plain column name, with no dot and no map access. No item is repeated, and the comparison is exact and case-sensitive. A bad item gives `expected an item that matches ^[A-Za-z_][A-Za-z0-9_]{0,63}$, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. |
-| A build without the cargo feature `mongo-driver` | Stage 2 refuses each `mongodb` block with the error `mongodb "<id>": this build has no MongoDB driver`. The error has the line of the block. The modes of `migrate-store` and `import-grafana` do not make this check (13.18). |
+| A build without the cargo feature `mongo-driver` | Stage 2 refuses each `mongodb` block with the error `mongodb "<id>": this build has no MongoDB driver`. The error has the line of the block. The modes of the store commands and of `import-grafana` do not make this check (13.18). |
 | `server.base_path` | The rule of 13.8. |
 | A URL | `url`, `access.pdp.url` and `telemetry.otlp_endpoint` parse as absolute URLs in canonical form, with the parts that their row permits. |
 | A whole number of seconds | `access.identity.max_age`, `access.identity.clock_skew` and `max_execution_time` of each source block (13.4). |
@@ -541,10 +554,14 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C34 | `storage.volume "<id>".title`, `storage.postgres.title` | The titles of two stores that are not the primary store are different. | ``storage.volume "a".title, storage.volume "b".title: `storage.volume "a".title` ("Lab") and `storage.volume "b".title` ("Lab") name the same root folder`` |
 | C35 | `storage.read_only`, `server.history` | With `storage.read_only = true`, `server.history` is `false`: only the primary store has history. | ``storage.read_only, server.history: `server.history` (true) and `storage.read_only` (true): only the primary store has history; give `server.history = false` `` |
 | C36 | `storage.read_only`, `server.query_inspect` | With `storage.read_only = true`, `server.query_inspect` is not `true`: the SQL needs the right to write. | ``storage.read_only, server.query_inspect: `server.query_inspect` (true) and `storage.read_only` (true): the SQL needs the right to write, and no store accepts a write; remove the key or give `false` `` |
+| C37 | `storage.postgres.owner.user`, `storage.postgres.user` | The owner role is not the role of `serve`. The check compares the effective values of the two users. | ``storage.postgres.owner.user, storage.postgres.user: `storage.postgres.owner.user` ("app") equals `storage.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
+| C38 | `storage.postgres.owner.statement_timeout`, `storage.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout: the wait for the schema lock is one statement. | ``storage.postgres.owner.statement_timeout, storage.postgres.schema_lock_timeout: `storage.postgres.owner.statement_timeout` ("30s") is not more than `storage.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 
-The checks C26 and C27 are in stage 3 of 13.19. The checks C2, C10 and C30 to C34 are in stage 3 too. They use the values of the file only, and no read mode skips them. A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
+The checks C26 and C27 are in stage 3 of 13.19. The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 is the exception: it uses the effective values of the two users.
 
-The checks C17, C20 and C23 need the values of `user`, `password` and the memory budget. C20 skips a read mode that does not read the values of `user` (13.18).
+A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
+
+The checks C17, C20, C23 and C37 need the values of `user`, `password` and the memory budget. C20 and C37 skip a read mode that does not read the values of `user` (13.18). The check C38 uses the values of the file only, and no read mode skips it.
 
 In C15, `<n>` is the line of the first block, and `<m>` is the line of the later block that has the error. In C20, two hosts are the same when they are equal without regard to case, or when both are IP addresses with the same value. The check never resolves a name.
 
@@ -645,7 +662,7 @@ This file gives one warning: W1.
 ### 13.17 Example file DISTRIBUTED
 
 This is the output of `hune print-reference --format hcl --profile distributed`: the PostgreSQL backend, the mode
-`authzen` and no telemetry. The block `telemetry` of 14.9 can replace the block of this file. The PostgreSQL names are those of a CloudNativePG cluster `hune-pg` (section 5).
+`authzen` and no telemetry. The block `telemetry` of 14.9 can replace the block of this file. The PostgreSQL names are those of a CloudNativePG cluster `hune-pg` (section 5). The block `owner` names the owner role of the database, with its own secret files. Both connections go to the primary server `hune-pg-rw`.
 
 ```hcl
 # Hune configuration, profile distributed: PostgreSQL storage, access mode authzen, no telemetry.
@@ -674,22 +691,31 @@ telemetry {
 
 storage {
   postgres {
-    host              = "hune-pg-rw"
-    port              = 5432
-    database          = "hune"
-    user_file         = "/run/secrets/pg/username"
-    password_file     = "/run/secrets/pg/password"
-    sslmode           = "verify-full"
-    max_connections   = 8
-    connect_timeout   = "5s"
-    statement_timeout = "10s"
-    poll_interval     = "5s"
-    primary           = true
-    history_keep      = 100
+    host                = "hune-pg-rw"
+    port                = 5432
+    database            = "hune"
+    user_file           = "/run/secrets/pg/username"
+    password_file       = "/run/secrets/pg/password"
+    sslmode             = "verify-full"
+    max_connections     = 8
+    connect_timeout     = "5s"
+    statement_timeout   = "10s"
+    poll_interval       = "5s"
+    schema_lock_timeout = "60s"
+    primary             = true
+    history_keep        = 100
 
     tls {
       ca_file     = "/run/secrets/pg-ca/ca.crt"
       server_name = "hune-pg-rw"
+    }
+
+    owner {
+      host              = "hune-pg-rw"
+      port              = 5432
+      user_file         = "/run/secrets/pg-owner/username"
+      password_file     = "/run/secrets/pg-owner/password"
+      statement_timeout = "120s"
     }
   }
 }
@@ -750,12 +776,12 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 | `check-config` | yes | all | None (13.19). |
 | `print-config` | yes | all | Prints the effective configuration (13.20). |
 | `health` | no; each such value is `<not read>` | all, except the checks of the values that it does not read | `GET /livez` on `server.ops_listen` (14.5). |
-| `migrate-store`, `migrate-documents`, `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
-| `import-grafana` with `--write` | only the values of the block `storage`; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres` and `mongodb` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. |
+| `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
+| `import-grafana` with `--write` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres` and `mongodb` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. |
 | `print-reference`, `version` | no file | none | 13.21; `version` prints the version and the commit. |
 
 These subcommands skip each check of 13.13 for the blocks that they do not use, for example the CA file of a
-`clickhouse` block. Thus the Job of `migrate-store` needs only the files of the block `storage` (17.8). No subcommand of this table
+`clickhouse` block. Thus a store command needs only the files of the block `storage`, the owner files included. No subcommand of this table
 contacts a network before its checks of section 13 pass. `check-config` and `print-config`
 never contact a network, never bind a port and never open the volume.
 
@@ -807,6 +833,7 @@ order of the key table. The `clickhouse` blocks come first, then the `postgres` 
 - The source is `file` (the value is in the configuration file), `env:<VAR>`, `file:<path>` or `default`. A key that the file omits and that has a default shows with the source `default`.
 - The key `clickhouse "<id>".adhoc_columns` is optional and has no default. When the file omits it, no value applies, and the output and the start log have no line for it. No ad hoc filter then applies on that source (4.10c).
 - The block `geomap` adds one line after `geomap.max_zoom`: `geomap.img_src = "<value>"  # derived`. The value is the value of the directive `img-src` of 12.8 with the tile source. The line is not a key: a file that sets `img_src` stops the start with `unknown attribute`.
+- The block `storage.postgres` adds one line after its last key: `storage.postgres.schema_version = <n>  # derived`. The value `<n>` is the schema number that this binary makes or needs in the database (section 5). The line is not a key: a file that sets `schema_version` stops the start with `unknown attribute`. `print-config` never connects to PostgreSQL, so the line shows the binary and never the database. A file with no PostgreSQL store has no such line.
 
 Example:
 
@@ -911,6 +938,13 @@ Lines of the output for the file of 13.17 that show the other sources:
 ```text
 storage.postgres.user = "app"  # file:/run/secrets/pg/username
 storage.postgres.password = <hidden>  # file:/run/secrets/pg/password
+storage.postgres.schema_lock_timeout = "1m"  # file
+storage.postgres.owner.host = "hune-pg-rw"  # file
+storage.postgres.owner.port = 5432  # file
+storage.postgres.owner.user = "hune_owner"  # file:/run/secrets/pg-owner/username
+storage.postgres.owner.password = <hidden>  # file:/run/secrets/pg-owner/password
+storage.postgres.owner.statement_timeout = "2m"  # file
+storage.postgres.schema_version = 3  # derived
 access.identity.public_keys = ["Ed25519 kid=edge-2026-11", "ES256 kid=edge-2026-05"]  # file:/run/secrets/edge/jwks.json
 access.pdp.token = <hidden>  # file:/run/secrets/pdp/token
 ```
@@ -944,7 +978,7 @@ After the checks pass, `serve` writes these lines, in this order, before any oth
    name is the key path. A text, a duration and `<hidden>` are JSON strings. An integer is a JSON number. A boolean is a
    JSON boolean, and a list is a JSON array.
 2. `server.config.sources`: the field `sources` is a JSON object with one member for each key whose source is not
-   `file`. The value is the source, for example `"file:/run/secrets/clickhouse/password"`. A key that the file omits and that has a default shows with the source `default`. The derived line `geomap.img_src` of 13.20 has the source `derived`.
+   `file`. The value is the source, for example `"file:/run/secrets/clickhouse/password"`. A key that the file omits and that has a default shows with the source `default`. The derived lines `geomap.img_src` and `storage.postgres.schema_version` of 13.20 have the source `derived`.
 3. One `config.warning` line for each warning of 13.15.
 
 An example of the second line, for the file of 13.16:

@@ -449,5 +449,5 @@ fn the_reference_document_and_the_key_table_hold_the_new_rows() {
     for row in rows {
         assert!(REFERENCE_DOC.contains(row.split(" | absent").next().unwrap()), "{row}");
     }
-    assert!(REFERENCE_DOC.contains("| `storage.postgres.owner` | 1 | always | never |"));
+    assert!(REFERENCE_DOC.contains("| `storage.postgres.owner` | 1 | the block `storage.postgres` exists | never |"));
 }
