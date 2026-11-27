@@ -304,6 +304,22 @@ where
             return EXIT_OK;
         }
     };
-    let first = signals.recv().await.unwrap_or("SIGTERM");
-    running.stop(first, &mut signals).await
+    // A signal starts the stop with the exit code of the stop. A task that asks for a failure exit starts the same
+    // stop, and the exit code is 1 whatever the stop gives (the schema left the window: 5.30).
+    let mut failure = running.state.failure_exit_signal();
+    let by_failure = tokio::select! {
+        s = signals.recv() => Err(s.unwrap_or("SIGTERM")),
+        asked = failure.wait_for(|asked| *asked) => Ok(asked.is_ok()),
+    };
+    match by_failure {
+        Err(signal) => running.stop(signal, &mut signals).await,
+        Ok(_) => {
+            running.stop(FAILURE_EXIT_SIGNAL, &mut signals).await;
+            EXIT_FAILURE
+        }
+    }
 }
+
+/// The value of the field `signal` of `server.stopping` when a task asked for the exit: the name of the event that
+/// gave the reason.
+pub const FAILURE_EXIT_SIGNAL: &str = "store.schema.refused";

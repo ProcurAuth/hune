@@ -7,8 +7,8 @@ use super::state::{AppState, Services, StopStage};
 use crate::config::{LogLevel, POSTGRES_STORE_ID, PostgresConfig, SslMode};
 use crate::log::StoreCounts;
 use hune_store::{
-    AnyStore, Catalog, PgOptions, PgSslMode, PgStore, StoreEvent, StoreInfo, StoreKind, StoreSpec, Stores,
-    SyncTransition, VolumeOptions, VolumeStore,
+    AnyStore, Catalog, PgOptions, PgOwnerOptions, PgSslMode, PgStore, SchemaError, SchemaErrorKind, StoreEvent,
+    StoreInfo, StoreKind, StoreSpec, Stores, SyncTransition, VolumeOptions, VolumeStore, prepare_schema,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -48,10 +48,62 @@ pub(crate) fn pg_options(pg: &PostgresConfig, check_role: bool) -> Result<PgOpti
     })
 }
 
-/// Opens the PostgreSQL backend for `serve` (14.12 steps 6 and 7). A temporary error writes
-/// `store.sync_failed` one time and the function tries again. A permanent error stops the start.
-async fn open_postgres(state: &AppState, pg: &PostgresConfig) -> Result<AnyStore, StartError> {
+/// Builds the options of the owner role from the block `storage.postgres.owner` and the key
+/// `storage.postgres.schema_lock_timeout` (13.10, 5.28). The function changes no value.
+///
+/// The database, the TLS settings and the connect timeout of the owner connection are those of [`pg_options`].
+pub(crate) fn owner_options(pg: &PostgresConfig) -> PgOwnerOptions {
+    PgOwnerOptions {
+        host: pg.owner.host.clone(),
+        port: pg.owner.port,
+        user: pg.owner.user.clone(),
+        password: Some(pg.owner.password.expose().to_owned()),
+        statement_timeout: pg.owner.statement_timeout,
+        lock_timeout: pg.schema_lock_timeout,
+    }
+}
+
+/// Tells if two errors of the schema work have the same cause: the same SQLSTATE and the same message.
+fn same_cause(a: &SchemaError, b: &SchemaError) -> bool {
+    a.sqlstate == b.sqlstate && a.message == b.message
+}
+
+/// Does the schema work of 5.28 for `serve` (14.12 step 6). A temporary error writes `store.schema.waiting` one
+/// time for each change of the cause, and the function waits `connect_timeout` and tries again with no limit. A
+/// refusal writes `store.schema.refused` and stops the start. Each fact of the work becomes its log line.
+async fn prepare_postgres(state: &AppState, pg: &PostgresConfig, options: &PgOptions) -> Result<(), StartError> {
+    let owner = owner_options(pg);
+    let log = state.logger.clone();
+    let mut waiting: Option<SchemaError> = None;
+    loop {
+        let result = prepare_schema(options, &owner, &mut |event| log.store_schema_event(&event)).await;
+        let error = match result {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        match error.kind {
+            SchemaErrorKind::Refused => {
+                log.store_schema_refused(error.key, &error.message);
+                return Err(StartError::new("store.open", error.message));
+            }
+            SchemaErrorKind::Temporary => {
+                if !waiting.as_ref().is_some_and(|w| same_cause(w, &error)) {
+                    log.store_schema_waiting(&error.message, error.sqlstate.as_deref());
+                }
+                state.metrics.store_up(false);
+                waiting = Some(error);
+                tokio::time::sleep(options.connect_timeout).await;
+            }
+        }
+    }
+}
+
+/// Opens the PostgreSQL backend for `serve` (14.12 steps 6 and 7). The schema work runs first (5.28). Then a
+/// temporary error of the open writes `store.sync_failed` one time and the function tries again. A permanent error
+/// stops the start.
+async fn open_postgres(state: &AppState, pg: &PostgresConfig) -> Result<PgStore, StartError> {
     let options = pg_options(pg, true).map_err(|e| StartError::new("store.open", e))?;
+    prepare_postgres(state, pg, &options).await?;
     let log = state.logger.clone();
     let mut down_since: Option<Instant> = None;
     let result = PgStore::open_waiting(options, |e| {
@@ -67,7 +119,7 @@ async fn open_postgres(state: &AppState, pg: &PostgresConfig) -> Result<AnyStore
             if let Some(since) = down_since {
                 state.logger.store_sync_recovered("postgres", since.elapsed().as_secs());
             }
-            Ok(AnyStore::Postgres(store))
+            Ok(store)
         }
         Err(e) => Err(StartError::new("store.open", e.message)),
     }
@@ -137,8 +189,11 @@ pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
             store: AnyStore::Volume(volume),
         });
     }
+    let mut pg_store: Option<PgStore> = None;
     if let Some(pg) = &storage.postgres {
         let store = open_postgres(&state, pg).await?;
+        pg_store = Some(store.clone());
+        let store = AnyStore::Postgres(store);
         specs.push(StoreSpec {
             info: StoreInfo {
                 id: POSTGRES_STORE_ID.to_owned(),
@@ -172,7 +227,7 @@ pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
     state.metrics.store_up(true);
     update_document_metrics(&state, &catalog);
     update_invalid_file_metrics(&state, &store);
-    spawn_poller(state.clone(), store.clone(), catalog.clone());
+    spawn_poller(state.clone(), store.clone(), catalog.clone(), pg_store);
     Ok(Services { store, catalog })
 }
 
@@ -183,8 +238,25 @@ pub fn update_invalid_file_metrics(state: &AppState, store: &Stores) {
     }
 }
 
-/// Starts the task that polls the catalog every `poll_interval` (14.12 step 9).
-fn spawn_poller(state: Arc<AppState>, store: Stores, catalog: Arc<Catalog>) {
+/// Reads the version of the schema again with the application role, before a poll of the catalog (5.30). A schema
+/// that is missing or outside the window of the binary writes `store.schema.refused` and asks for the exit with the
+/// code 1: no poll makes or repairs a schema. The function gives `true` in this case. A temporary error gives
+/// `false`: the poll of the catalog that follows fails by itself and writes the usual lines.
+async fn schema_left_the_window(state: &AppState, pg: &PgStore) -> bool {
+    match pg.check_schema().await {
+        Ok(()) => false,
+        Err(e) if e.kind == SchemaErrorKind::Temporary => false,
+        Err(e) => {
+            state.logger.store_schema_refused(e.key, &e.message);
+            state.request_failure_exit();
+            true
+        }
+    }
+}
+
+/// Starts the task that polls the catalog every `poll_interval` (14.12 step 9). Before each poll the task checks the
+/// schema of the PostgreSQL store (5.30). A refusal ends the task and asks for the exit with the code 1.
+fn spawn_poller(state: Arc<AppState>, store: Stores, catalog: Arc<Catalog>, pg: Option<PgStore>) {
     let mut stop = state.stop_signal();
     tokio::spawn(async move {
         let interval = store.poll_interval();
@@ -195,6 +267,11 @@ fn spawn_poller(state: Arc<AppState>, store: Stores, catalog: Arc<Catalog>) {
                     if *stop.borrow() != StopStage::Running { return; }
                     continue;
                 }
+            }
+            if let Some(pg) = &pg
+                && schema_left_the_window(&state, pg).await
+            {
+                return;
             }
             let result = catalog.poll(&store).await;
             log_store_events(&state, result.events);

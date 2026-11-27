@@ -422,7 +422,7 @@ pub enum ReadMode {
     /// Read each `_env` and `_file` value, and run each check of 13.13. This is the mode of
     /// `serve`, `check-config` and `print-config`.
     All,
-    /// The mode of `migrate-store`, `copy-store`, `export`, `import` and
+    /// The mode of `copy-store`, `export`, `import` and
     /// `restore`. Read only the `_env` and `_file` values of the block `storage`. Run the
     /// checks of 13.13 for the block `storage` only.
     StoreCommands,

@@ -655,11 +655,13 @@ enum StoreEnd {
 }
 
 /// Opens the volume of the configuration. A writer takes the lock (5.16).
-/// A PostgreSQL store gets the start checks of 5.29. `config_path` names the file in its errors.
+/// A PostgreSQL store gets the start checks of 5.29. With `--write` it gets the schema work of 5.28 first, one time and
+/// with no retry: its events go to `out` as JSON lines before the summary. `config_path` names the file in its errors.
 async fn open_volume(
     loaded: &LoadedConfig,
     config_path: Option<&std::path::Path>,
     write: bool,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<AnyStore, u8> {
     let fail_code = if write { EXIT_WRITE } else { EXIT_INPUT };
@@ -672,6 +674,10 @@ async fn open_volume(
         Some(PrimaryRef::Volume(v)) => v,
         Some(PrimaryRef::Postgres(pg)) => {
             let path = config_path.unwrap_or_else(|| std::path::Path::new("<file>"));
+            if write && let Err(e) = super::store_cmds::prepare_postgres(pg, out).await {
+                let _ = writeln!(err, "hune import-grafana: {e}");
+                return Err(fail_code);
+            }
             return match super::store_cmds::open_postgres(pg, path).await {
                 Ok(store) => Ok(store),
                 Err(e) => {
@@ -709,10 +715,11 @@ async fn store_step(
     loaded: &LoadedConfig,
     result: &mut ImportResult,
     sources: &BTreeMap<String, (String, String)>,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> StoreEnd {
     let abort = if cmd.write { EXIT_WRITE } else { EXIT_INPUT };
-    let store = match open_volume(loaded, cmd.config.as_deref(), cmd.write, err).await {
+    let store = match open_volume(loaded, cmd.config.as_deref(), cmd.write, out, err).await {
         Ok(s) => s,
         Err(code) => return StoreEnd::Abort(code),
     };
@@ -1067,7 +1074,8 @@ pub fn run(cmd: ImportCommand, env: &CapturedEnvironment, out: &mut dyn Write, e
             Ok(r) => r,
             Err(e) => return fail(err, format!("cannot build the runtime: {e}")),
         };
-        if let StoreEnd::Abort(code) = runtime.block_on(store_step(&cmd, loaded, &mut result, &read.sources, err)) {
+        if let StoreEnd::Abort(code) = runtime.block_on(store_step(&cmd, loaded, &mut result, &read.sources, out, err))
+        {
             return code;
         }
     }

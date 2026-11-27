@@ -196,6 +196,7 @@ pub struct AppState {
     pub validations_run: AtomicU64,
     phase: AtomicU8,
     stop_tx: watch::Sender<StopStage>,
+    exit_tx: watch::Sender<bool>,
     services: OnceLock<Services>,
     open_connections: AtomicU64,
 }
@@ -215,6 +216,7 @@ impl AppState {
         timing: super::limits::Timing,
     ) -> Arc<AppState> {
         let (stop_tx, _) = watch::channel(StopStage::Running);
+        let (exit_tx, _) = watch::channel(false);
         let source_ids: Vec<String> = super::source_blocks::blocks(&config).iter().map(|b| b.id.to_owned()).collect();
         let csp = super::headers::csp_header_value(config.geomap.as_ref());
         Arc::new(AppState {
@@ -238,6 +240,7 @@ impl AppState {
             validations_run: AtomicU64::new(0),
             phase: AtomicU8::new(Phase::Running as u8),
             stop_tx,
+            exit_tx,
             services: OnceLock::new(),
             open_connections: AtomicU64::new(0),
         })
@@ -281,6 +284,17 @@ impl AppState {
     /// Moves to a stop stage.
     pub fn set_stop_stage(&self, stage: StopStage) {
         self.stop_tx.send_replace(stage);
+    }
+
+    /// Asks the process to stop with the exit code 1. A task that finds a fault that no retry repairs calls it, for
+    /// example the poller when the schema leaves the window of the binary (5.30). `run` starts the stop of 14.13.
+    pub fn request_failure_exit(&self) {
+        self.exit_tx.send_replace(true);
+    }
+
+    /// Gives a receiver that turns to `true` after `request_failure_exit`.
+    pub fn failure_exit_signal(&self) -> watch::Receiver<bool> {
+        self.exit_tx.subscribe()
     }
 
     /// Finds a source by its id.

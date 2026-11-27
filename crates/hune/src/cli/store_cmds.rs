@@ -6,6 +6,9 @@
 //! the block `storage` says. The commands that write take the lock of the volume (5.16). A
 //! command that only reads opens the volume read-only, so it takes no lock. A PostgreSQL store
 //! gets the start checks of 5.29 and no retry: any failure stops the command with exit code 1.
+//! `import` and `copy-store` (for its target) run the schema work of 5.28 one time before they open a
+//! PostgreSQL store. They write its events on the standard output as JSON lines, before the report.
+//! `export`, `restore` and `copy-store` (for its source) never change the schema.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -16,12 +19,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use hune_core::ids::Uid;
 use hune_store::{
     AnyStore, ImportReport, Message, PgStore, Store, StoreError, Subject, TransferError, UtcMillis, VolumeOptions,
-    VolumeStore, WriteMeta, copy_store, export_to_dir, import_from_dir,
+    VolumeStore, WriteMeta, copy_store, export_to_dir, import_from_dir, prepare_schema,
 };
 
 use super::{EXIT_CONFIG, EXIT_OK};
-use crate::config::{self, CapturedEnvironment, PostgresConfig, PrimaryRef, StorageConfig};
-use crate::server::startup::pg_options;
+use crate::config::{self, CapturedEnvironment, LogLevel, PostgresConfig, PrimaryRef, StorageConfig};
+use crate::log::Logger;
+use crate::server::startup::{owner_options, pg_options};
 
 /// A parsed command of this module.
 #[derive(Debug, PartialEq, Eq)]
@@ -147,6 +151,30 @@ pub(super) async fn open_postgres(pg: &PostgresConfig, config_path: &Path) -> Re
         .map_err(|e| e.with_config_file(&config_path.display().to_string()).message)
 }
 
+/// Runs the schema work of 5.28 one time for a command that writes to a PostgreSQL store: it makes the schema of an
+/// empty database or upgrades an older one. The function does not wait and does not retry: a temporary error is an
+/// error here. Each event of the work is written on `out` as a JSON line (14.7), also when the work fails. The error
+/// is the message of the schema work: it names the key, the value and the reason.
+pub(super) async fn prepare_postgres(pg: &PostgresConfig, out: &mut dyn Write) -> Result<(), String> {
+    let options = pg_options(pg, false)?;
+    let owner = owner_options(pg);
+    let log = Logger::memory(LogLevel::Info);
+    let result = prepare_schema(&options, &owner, &mut |event| log.store_schema_event(&event)).await;
+    for line in log.memory_lines() {
+        let _ = writeln!(out, "{line}");
+    }
+    result.map_err(|e| e.message)
+}
+
+/// Opens the primary store of a configuration for a command that writes: `import` and the target of `copy-store`. A
+/// PostgreSQL store gets the schema work first ([`prepare_postgres`]). A volume opens with the lock.
+async fn open_for_write(storage: &StorageConfig, config_path: &Path, out: &mut dyn Write) -> Result<AnyStore, String> {
+    if let Some(PrimaryRef::Postgres(pg)) = storage.primary() {
+        prepare_postgres(pg, out).await?;
+    }
+    open(storage, false, config_path).await
+}
+
 /// The text of the error of a command that needs the primary store when the file has none (5.42).
 pub(super) const NO_PRIMARY: &str =
     "the file has no primary store; the command works on the primary store, so give `primary = true` to one store";
@@ -221,7 +249,7 @@ async fn run_async(cmd: StoreCommand, env: &CapturedEnvironment, out: &mut dyn W
         }
         StoreCommand::Import { config, from } => {
             let Some(loaded) = load(&config, env, err) else { return EXIT_CONFIG };
-            let store = match open(&loaded.config.storage, false, &config).await {
+            let store = match open_for_write(&loaded.config.storage, &config, out).await {
                 Ok(s) => s,
                 Err(e) => return fail(err, e),
             };
@@ -240,7 +268,7 @@ async fn run_async(cmd: StoreCommand, env: &CapturedEnvironment, out: &mut dyn W
                 Ok(s) => s,
                 Err(e) => return fail(err, format!("source: {e}")),
             };
-            let target = match open(&target_cfg.config.storage, false, &to).await {
+            let target = match open_for_write(&target_cfg.config.storage, &to, out).await {
                 Ok(s) => s,
                 Err(e) => return fail(err, format!("target: {e}")),
             };
