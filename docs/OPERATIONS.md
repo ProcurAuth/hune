@@ -13,6 +13,10 @@ Hune runs as one process: `hune serve -c <file>`. The release archive has a `Doc
 
 The `deploy/compose/postgres/` example is not highly available: its one PostgreSQL is a single point of failure. The Kubernetes example uses CloudNativePG.
 
+A process with a PostgreSQL store makes and upgrades its own schema at start, in the same binary. No command and no Job does it. The platform makes the database and two roles. The owner role owns the database. The application role has only the data rights. The block `storage.postgres.owner` names the owner role.
+
+Section 14.12 of the specification has the details.
+
 Before the first start, run `hune check-config -c <file>`. It finds each error that `serve` finds. Then run `hune print-config -c <file>`. It shows the value and the source of each key, and it hides secrets.
 
 ## Network
@@ -26,7 +30,7 @@ In the mode `open`, a reverse proxy must authenticate each request. Put it in fr
 | Route | Answer |
 | --- | --- |
 | `/livez` | `200` while the process runs. The command `hune health -c <file>` calls it. |
-| `/readyz` | `503` before the first load of the catalog and after the stop signal, else `200`. The body is JSON. A source that is down never makes it fail. |
+| `/readyz` | `503` during the schema work, before the first load of the catalog and after the stop signal, else `200`. The body is JSON. A source that is down never makes it fail. |
 | `/metrics` | The Prometheus text format. |
 
 The metrics have the prefix `hune_`. They count requests, query time and rows for each source, the queue wait, the store state and the PDP calls.
@@ -55,8 +59,9 @@ The command `hune export --to <dir>` writes a store as a volume layout. The comm
 2. Run `hune check-config` of the new binary on your file.
 3. Make a backup with `hune export`.
 4. Replace the binary. With a volume, stop the old process first, because the lock lets one writer run.
-5. When the release changes the PostgreSQL schema, stop each instance and run `hune migrate-store`. When it changes the document format, run `hune migrate-documents`.
-6. Find the log line `server.ready` and read each `config.warning`.
+5. With PostgreSQL, update the Deployment with `RollingUpdate` and `maxUnavailable: 0`. The new pod upgrades the schema at its start. Before a release with a schema step, make a backup. A release 0.3.x binary refuses the new schema, so the first update from 0.3.x stops the old pods first (section 14.19).
+6. A change of the document format needs no step. The server reads every released format and writes the current format at a save (section 14.20).
+7. Find the log line `server.ready` and read each `config.warning`.
 
 ## Find a problem
 
