@@ -523,7 +523,7 @@ impl PgStore {
                 ),
             });
         }
-        // The same powers as the schema work refuses for the application role (P1).
+        // The same powers as the schema work refuses for the application role.
         let rows = cl_q(obj, schema::ROLE_POWERS, &[&o.user]).await.map_err(fail)?;
         if let Some((text, rule)) = schema::first_power(&rows) {
             return Err(PgOpenError {

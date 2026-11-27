@@ -926,7 +926,7 @@ pub(super) fn first_power(rows: &[Row]) -> Option<(String, &'static str)> {
     })
 }
 
-/// The refusal of a role that has a power (P1): the role, the key and the attribute.
+/// The refusal of a role that has a power: the role, the key and the attribute.
 async fn check_powers(
     c: &Client,
     who: &str,
@@ -1549,7 +1549,7 @@ mod tests {
     }
 
     /// The server returns the plain name `hune_folders`, and the wanted list quotes it. Both keys come from one
-    /// function, so a complete state needs no statement (P5).
+    /// function, so a complete state needs no statement.
     #[test]
     fn the_key_of_a_table_is_the_same_for_the_server_form_and_the_wanted_list() {
         assert_eq!(acl_object("TABLE", "hune_folders"), table_key("hune_folders"));
@@ -1588,7 +1588,7 @@ mod tests {
         assert!(has("GRANT CONNECT ON DATABASE \"hune\" TO \"app\""), "{s:?}");
     }
 
-    /// A right that a third role gave to the application role does not count (P5b): the statements give it
+    /// A right that a third role gave to the application role does not count: the statements give it
     /// again, and they revoke the third role first.
     #[test]
     fn a_right_that_a_third_role_gave_does_not_count() {
@@ -1604,7 +1604,7 @@ mod tests {
         assert!(grant_problems("app", &rows[..rows.len() - 1], &wanted).iter().any(|p| p.contains("outside its list")));
     }
 
-    /// The check after the grants names each right that stays (P4).
+    /// The check after the grants names each right that stays.
     #[test]
     fn the_check_after_the_grants_finds_each_right_that_stays() {
         let wanted = wanted();
@@ -1644,7 +1644,7 @@ mod tests {
         assert!(s.contains(&"GRANT EXECUTE ON FUNCTION public.hune_a(integer) TO \"app\"".to_owned()), "{s:?}");
     }
 
-    /// A name from the database never puts a line end or an escape sequence into a message (P7).
+    /// A name from the database never puts a line end or an escape sequence into a message.
     #[test]
     fn a_name_from_the_database_is_quoted_and_has_no_control_character() {
         assert_eq!(show_name("hune_folders"), "hune_folders");
@@ -1752,7 +1752,7 @@ mod tests {
         );
     }
 
-    /// With `verify-full`, the pool and the owner session require channel binding (P8). Without TLS, they do not.
+    /// With `verify-full`, the pool and the owner session require channel binding. Without TLS, they do not.
     #[test]
     fn channel_binding_is_required_with_tls_only() {
         use tokio_postgres::config::ChannelBinding;

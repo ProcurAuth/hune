@@ -222,7 +222,7 @@ fn plan4_with(sql: &str) -> SchemaPlan {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P1: the powers of the two roles.
+// The powers of the two roles.
 // ---------------------------------------------------------------------------------------------
 
 /// The owner role has an attribute that gives power, or is a member of a role that has one, or of a predefined role:
@@ -344,7 +344,7 @@ async fn p1_open_refuses_an_application_role_with_a_power() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P2: the owner of the schema public.
+// The owner of the schema public.
 // ---------------------------------------------------------------------------------------------
 
 /// The schema public belongs to a group role that holds both roles: refused. The owner role must be the owner of the
@@ -383,14 +383,19 @@ async fn p2_the_schema_public_that_a_group_owns_is_refused() {
         .await
         .unwrap();
     expect_refused(ctx.prepare(&b).await, KEY_OWNER, &["lacks ownership of the schema public", &group]);
-    // The schema of a new database (owned by pg_database_owner) works.
+    // The schema of a new database (owned by pg_database_owner) works when the owner role inherits again.
+    admin_cluster
+        .client
+        .batch_execute(&format!("REVOKE \"{group}\" FROM \"{o}\"; ALTER ROLE \"{o}\" INHERIT"))
+        .await
+        .unwrap();
     let c = ctx.database("plain").await;
     ctx.prepare(&c).await.unwrap();
     ctx.finish().await;
 }
 
 // ---------------------------------------------------------------------------------------------
-// P3: the ACL of the database, and the large objects.
+// The ACL of the database, and the large objects.
 // ---------------------------------------------------------------------------------------------
 
 /// The ACL of the database is the exact list: the application role has CONNECT and nothing else, a foreign role has
@@ -472,7 +477,7 @@ async fn p3_a_large_object_is_a_user_object() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P4 and P5: the check after the grants, and the keys of the grants.
+// The check after the grants, and the keys of the grants.
 // ---------------------------------------------------------------------------------------------
 
 /// The owner role is a member of the owner of the schema public without INHERIT, with a direct CREATE on the schema. A
@@ -591,7 +596,7 @@ async fn p5b_a_right_that_a_peer_gave_is_given_again_by_the_owner() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P6: the object checks.
+// The object checks.
 // ---------------------------------------------------------------------------------------------
 
 /// Objects that make a database not empty and that a schema must not hold beside the Hune tables. Each item is
@@ -753,14 +758,14 @@ async fn p6_an_extension_of_an_untrusted_role_makes_its_objects_foreign() {
         .await
         .unwrap();
     expect_refused(ctx.prepare(&db).await, KEY_DB, &["no Hune schema and holds other objects", "extension citext"]);
-    // An extension that a superuser made does not count (existing rule), in a second database.
+    // An extension that a superuser made does not count, in a second database.
     let ok = ctx.database("super").await;
     ctx.admin(&ok).await.client.batch_execute("CREATE EXTENSION citext").await.unwrap();
     ctx.prepare(&ok).await.unwrap();
     ctx.finish().await;
 }
 
-/// A foreign role has TRIGGER on `hune_schema`, as the 0.3.x grants left it. It makes a trigger while the owner role
+/// A foreign role has TRIGGER on `hune_schema`, as the grants of an older store leave it. It makes a trigger while the owner role
 /// runs a slow step. The owner role holds the table until the commit, so the trigger waits and cannot run in
 /// the version write of the upgrade.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -860,7 +865,7 @@ async fn the_fingerprint_constants_match_real_databases() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P7: the names in the messages.
+// The names in the messages.
 // ---------------------------------------------------------------------------------------------
 
 /// A table with a line end and an escape sequence in its name does not put them into the message.
@@ -889,7 +894,7 @@ async fn p7_a_name_with_control_characters_is_escaped_in_the_message() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P8: the channel binding.
+// The channel binding.
 // ---------------------------------------------------------------------------------------------
 
 /// The pool and the owner session use TLS with the rustls connector and channel binding `require`: the start works
@@ -922,7 +927,7 @@ async fn p8_the_owner_session_and_the_pool_work_with_tls_and_channel_binding() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P9: the holder of the schema lock.
+// The holder of the schema lock.
 // ---------------------------------------------------------------------------------------------
 
 /// A foreign session holds the advisory lock of the schema: the temporary error names its pid and its role.
@@ -951,7 +956,7 @@ async fn p9_the_lock_wait_names_the_holder() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P10: the functions of a step.
+// The functions of a step.
 // ---------------------------------------------------------------------------------------------
 
 /// A step makes a function. The first start migrates, the second finds the schema current. The application role calls
