@@ -1094,13 +1094,17 @@ The two addresses must not overlap (13.14, C9). A bind error stops the start wit
 
 `GET /readyz` follows these rules:
 
-1. It answers 503 before the first complete load of the catalog.
+1. It answers 503 during the schema work and the open of the store (steps 6 and 7 of 14.12). It also answers 503
+   before the first complete load of the catalog.
 2. It answers 200 after the first complete load, while the process does not stop.
 3. It answers 503 from the signal of a stop (14.13).
 4. After the first load, a down PostgreSQL, volume, ClickHouse source or PDP never makes it answer 503.
 
 Rule 4 prevents a full outage. A readiness that fails on each instance at the same time removes all of them. But the
 catalog in memory can still serve the dashboards.
+
+The schema is the one exception to rule 4. When the schema of the database leaves the window of the binary, the
+process stops with the exit code 1 (14.12). The platform then starts the pod again.
 
 The body is JSON with `Content-Type: application/json`. Example:
 
@@ -1124,14 +1128,23 @@ The body is JSON with `Content-Type: application/json`. Example:
 
 The members after `catalog_loaded` are for people. They never change the status after the first load.
 
-An example for Kubernetes, with `server.shutdown_grace = "30s"` and the drain of 14.13:
+An example for Kubernetes, with `server.shutdown_grace = "30s"`, the drain of 14.13 and
+`storage.postgres.schema_lock_timeout = "60s"`:
 
 ```yaml
 livenessProbe:  { httpGet: { path: /livez,  port: 9090 }, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3 }
 readinessProbe: { httpGet: { path: /readyz, port: 9090 }, periodSeconds: 5,  timeoutSeconds: 3, failureThreshold: 1 }
-startupProbe:   { httpGet: { path: /livez,  port: 9090 }, periodSeconds: 2,  failureThreshold: 30 }
+startupProbe:   { httpGet: { path: /readyz, port: 9090 }, periodSeconds: 5,  timeoutSeconds: 3, failureThreshold: 36 }
 terminationGracePeriodSeconds: 40
 ```
+
+The startup probe uses `/readyz`, not `/livez`. `/livez` answers 200 from the bind of the ops listener, so it cannot see
+the schema work. The liveness probe starts only after the startup probe succeeds. Thus it never stops a pod during the
+schema work.
+
+Make the startup budget longer than `schema_lock_timeout` plus the time of the longest schema step. The budget of the
+example is 36 x 5 s = 180 s. It covers a lock wait of 60 s and a step of less than 2 minutes. When the budget ends before
+`/readyz` answers 200, the platform stops the container and starts it again.
 
 ### 14.5 The subcommand health
 
@@ -1172,8 +1185,8 @@ The request id:
 
 ### 14.7 The log events
 
-This is the complete list of the log events of Hune. `serve` writes each event, except `store.migrated`, which
-`hune migrate-store` writes (section 5). Each event has the fields of 14.6 and the fields of this table.
+This is the complete list of the log events of Hune. `serve` writes each event. Each event has the fields of 14.6 and
+the fields of this table.
 
 | Event | Level | When | Fields |
 |---|---|---|---|
@@ -1202,7 +1215,12 @@ This is the complete list of the log events of Hune. `serve` writes each event, 
 | `store.sync_recovered` | info | The poll or the scan changes back to a success. | `backend`, `down_seconds` |
 | `store.lock_unsupported` | warn | The file system of the volume has no `flock`, and the writer continues (section 5). | `path`, `errno` |
 | `store.query_failed` | warn | PostgreSQL gives a SQLSTATE that section 5 does not map. | `request_id`, `op`, `sqlstate` |
-| `store.migrated` | info | `hune migrate-store` applied one step of the schema (section 5). | `step` |
+| `store.schema.plan` | info | Before the transaction of the schema work (14.12). | `from` (the schema number in the database, 0 when none), `to` (the number of the binary), `min_reader`, `steps` (the list of the steps to apply), `wal_lsn` (the result of `pg_current_wal_lsn()` before the first step) |
+| `store.schema.created` | info | The schema work made the full schema in an empty database. | `from` (0), `to`, `min_reader`, `duration_ms` |
+| `store.schema.migrated` | info | The schema work applied one step. One line for each step, after the commit. | `from`, `to`, `step`, `duration_ms` |
+| `store.schema.current` | info | The schema work changed nothing: the schema has the number of the binary, or a higher number inside the window. | `from` (the number in the database), `to` (the same number), `min_reader`, `binary` (the number of the binary), `duration_ms` |
+| `store.schema.waiting` | warn | The schema work cannot go on and tries again (14.12). One line for each change of cause. | `reason`, `sqlstate` |
+| `store.schema.refused` | error | The schema work or a poll finds a schema that the binary must not use. The process stops with the exit code 1. | `key`, `reason` |
 | `dashboard.changed` | info | After each change of a dashboard (14.11). | `request_id`, `action`, `uid`, `folder`, `from_folder`, `version`, `etag_before`, `etag_after`, `subject`, `save_id`, `bytes` |
 | `folder.changed` | info | After each change of a folder. | `request_id`, `action` (`create`, `rename`, `delete`), `folder`, `subject` |
 | `access.unauthenticated` | info | Hune refuses a token (11.8). | `request_id`, `method`, `route`, `reason` |
@@ -1247,6 +1265,8 @@ Rules for the fields:
   of another instance writes no line. On the volume, a scan that finds a change made outside Hune writes the line with
   `action = "external"`.
 - An event "changes to" is written one time for each change of state, not at each try.
+- The events `store.schema.*` never hold the DETAIL of a PostgreSQL error. `reason` holds the message and the SQLSTATE
+  only. `key` is the configuration key that the message names, for example `storage.postgres.owner.user`.
 
 ### 14.8 The metrics
 
@@ -1388,12 +1408,14 @@ Rules:
    gzip copies of the static files (9.3). This step sends nothing on the network.
 5. Bind `server.ops_listen`. A bind error: `server.start_failed`, exit 1. The ops listener serves at once: `/livez`
    answers 200, and `/readyz` answers 503.
-6. Open the store (section 5). For the volume, do its checks and take its lock. For PostgreSQL, do the checks of 5.29:
-   the connection, the encoding, the schema version and the role (12.13). Each check that fails writes
-   `server.start_failed` with the message of 5.29, and exits with 1.
-7. A failed connection to PostgreSQL gets a retry only for four causes. They are a network failure, a timeout, the
-   SQLSTATE `57P03`, and a server that is a standby. Hune then retries each `storage.postgres.connect_timeout`, with no limit.
-   Each such failure writes `store.sync_failed` one time for each change of state. `/readyz` stays 503.
+6. Open the store (section 5). For the volume, do its checks and take its lock. For PostgreSQL, do the schema work
+   below, with the owner role, before the pool opens. Then open the pool of the application role. Do the checks
+   of 5.29: the connection, the encoding, the window of the schema and the role (12.13). Each refusal writes
+   `server.start_failed` and exits with 1.
+7. A failed connection of the pool to PostgreSQL gets a retry only for four causes. They are a network failure, a
+   timeout, the SQLSTATE `57P03`, and a server that is a standby. Hune then retries each
+   `storage.postgres.connect_timeout`, with no limit. Each such failure writes `store.sync_failed` one time for each
+   change of state. `/readyz` stays 503.
 8. Load the catalog: `store.loaded`.
 9. Start the tasks: the poll or the scan of the store, the pings of the sources and the OTLP exporter.
 10. Bind `server.listen` and accept on it. A bind error: `server.start_failed`, exit 1. `/readyz` answers 200. Write
@@ -1403,13 +1425,75 @@ Three connection failures stop the start at step 7 with `server.start_failed` an
 SQLSTATE of the class `28` (the authentication failed) and the SQLSTATE `3D000` (the database does not exist). The third
 is a failed check of the certificate or of its name. They are errors of the configuration or of the account, and a retry cannot repair them.
 
-The messages of 5.29 for the schema version and the role:
+#### The schema work
 
-| Case | Message |
+The schema work makes and upgrades the schema of the PostgreSQL store (5.28). It is part of the binary: no command, no
+Job and no init container does it. The platform makes the database and the two roles. The owner role owns the database.
+Hune never makes a role or a database. The work runs one attempt at a time:
+
+1. Open one direct connection to the primary. Use `storage.postgres.owner.host` and `storage.postgres.owner.port`.
+   The database name and the TLS keys are those of `storage.postgres`. Refuse a server that is a standby or that is
+   read only.
+2. Write `store.schema.plan`. It holds the schema numbers, the steps to apply and the WAL position.
+3. Begin a transaction. Set `lock_timeout` to `storage.postgres.schema_lock_timeout`. Take the advisory lock
+   `pg_advisory_xact_lock` as the first query. Hune waits for the lock. It never tries and leaves.
+4. Check the roles. The owner role is not a superuser and has no `BYPASSRLS`. It owns the database. It has `CREATE` on
+   the database and `CREATE` on the schema `public`. The application role exists. Neither role is a member of the other.
+5. Read the version again under the lock. Then do one of these:
+   - The database is empty: make the full schema of the binary. Write `store.schema.created`.
+   - The schema is older: apply each step that the database does not have, in order. Write `store.schema.migrated` for each step.
+   - The schema has the number of the binary: change nothing. Write `store.schema.current`.
+   - The schema is newer and the binary is inside its window: change nothing and do not run the grants. The newer
+     binary owns them. Write `store.schema.current`.
+   - Anything else is a refusal. Hune makes no repair.
+6. Set the grants as the exact list of 5.25. This step runs at each start, also when no step ran.
+7. Commit. Close the owner connection. Then open the pool of the application role.
+
+The database is empty when the owner role owns it and it holds no user object. An object that an extension owns does not
+count. The table `hune_schema` alone is not proof of a Hune schema.
+
+The version table holds two numbers. The number N is the schema number of the database. The number `min_reader` K is the
+lowest schema number that a binary can have and still use this schema. A binary with the schema number M works when
+K <= M <= N. When M is higher than N, the binary upgrades the schema. When M is lower than K, the binary refuses it.
+
+Two instances that start together wait for each other on the lock. The first one makes the schema. The second one reads
+the new version and changes nothing. Each schema step is one transaction. A process that dies during a step leaves the
+version unchanged, and the next start does the step again.
+
+A Temporary error does not stop the process. It is a lock wait that reaches `schema_lock_timeout`, a broken connection,
+or a connection that fails for a cause that a retry can repair. Hune writes `store.schema.waiting` one time for each
+change of cause. It waits `storage.postgres.connect_timeout` and tries again, with no limit. `/readyz` stays 503.
+
+A refusal stops the process. Hune writes `store.schema.refused` and `server.start_failed`, and exits with 1. A wait for
+PostgreSQL never stops the process. A wrong schema or a wrong role does.
+
+The commands `import`, `copy-store` and `import-grafana --write` call the same schema work one time, with no retry. A
+Temporary error is an error for them, and they exit with 1. The commands `export` and `restore` never change the schema.
+On a database with no schema or an older schema, they stop and say that a start of `serve` makes the schema.
+
+After the start, the poll of the catalog reads the version again. When the schema is absent or leaves the window of the
+binary, Hune writes `store.schema.refused` and exits with 1. Hune never repairs a schema at run time.
+
+The refusals of the schema work, with the key that the message names. Each message gives the key, the value and the
+reason.
+
+<!-- PGSM: check against lot C (the keys and the reasons of the messages) -->
+
+| Case | Key |
 |---|---|
-| The database has an older schema | `storage.postgres: database schema version V is older than this binary (M); run: hune migrate-store -c <file>` |
-| The database has a newer schema | `storage.postgres: database schema version V is newer than this binary (M); use a binary of schema version V` |
-| The role is a superuser or owns a table | `storage.postgres: the role <user> is a superuser or owns the Hune tables; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)` |
+| The block `storage.postgres.owner` is absent | `storage.postgres.owner` |
+| The server of the owner connection is a standby or is read only | `storage.postgres.owner.host` |
+| The owner role is a superuser, has `BYPASSRLS`, or lacks `CREATE` on the database or on the schema `public` | `storage.postgres.owner.user` |
+| The owner role does not own the database | `storage.postgres.owner.user` |
+| The owner role and the application role are the same, or one is a member of the other | `storage.postgres.owner.user` |
+| The application role does not exist | `storage.postgres.user` |
+| The database has no Hune schema and holds other objects, or the Hune schema is partial | `storage.postgres.database` |
+| A Hune table has another owner than the owner role | `storage.postgres.owner.user` |
+| The schema is outside the window of the binary (M is lower than K) | `storage.postgres.database` |
+| A step runs longer than the statement timeout of the schema work | `storage.postgres.owner.statement_timeout` |
+
+The role check of the pool is still in force. A pool role that is a superuser or that owns a table of Hune stops the
+start. The message says that `serve` needs a role with only `SELECT`, `INSERT`, `UPDATE` and `DELETE` (5.25, 12.13).
 
 Before step 10, a connection to `server.listen` is refused, so the proxy answers 502 at once and does not wait.
 
@@ -1418,7 +1502,7 @@ The exit codes of `serve`:
 | Code | Meaning |
 |---|---|
 | 0 | A graceful stop that ended in time. |
-| 1 | A configuration error, a start check that failed, the end of the grace with requests in flight, or a second signal. |
+| 1 | A configuration error, a start check that failed, a refusal of the schema (at start or at run time), the end of the grace with requests in flight, or a second signal. |
 | 2 | A command line that is not valid. |
 
 ### 14.13 The graceful stop
@@ -1475,11 +1559,13 @@ The bounded items that are not in 12.16:
 |---|---|---|---|
 | One source (ClickHouse or PostgreSQL) | The panels of that source show the error of section 8 or 8a, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
 | PostgreSQL | The catalog serves the lists, the dashboards and the panel SQL. The saves get `503 storage_unavailable` with `Retry-After: 5`. | `hune_store_up` is 0; `hune_store_catalog_age_seconds` grows; `store.sync_failed`. | Automatic: the next poll; `store.sync_recovered` (14.23). |
+| PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). | `store.schema.waiting` with the `reason` and the `sqlstate`. | Automatic: the next try. Find and end the session that holds the lock. |
+| The schema of the database leaves the window of the binary | The process writes `store.schema.refused` and exits with 1. | `store.schema.refused` with the key and the reason. | Update the binary to a release that has this schema, or restore a backup into a new database (14.22). |
 | The volume (read error) | The catalog keeps the last good state. The saves fail with the error of section 5. | `hune_store_up` is 0; `store.sync_failed`. | Repair the mount. The next scan recovers. |
 | The PDP | Each operation that needs a question gets `503 pdp_unavailable`, after the kept answers end (11.28). | `hune_pdp_requests_total{result!="ok"}`; `access.pdp_failed`; `/readyz` member `pdp` is `down`. | Automatic: the next question. |
 | The OTLP collector | Hune drops the spans. Requests do not change. | `hune_telemetry_dropped_spans_total` grows; `telemetry.export_failed`. | Automatic: the next export. |
 
-In each case `/readyz` stays 200 after the first load (14.4).
+In each case, except the last one, `/readyz` stays 200 after the first load (14.4).
 
 ### 14.16 Runbook: start of the LOCAL case
 
@@ -1500,69 +1586,100 @@ To bring the Grafana dashboards, follow section 15.
 ### 14.17 Runbook: start of the DISTRIBUTED case
 
 1. Copy the directory `deploy/kubernetes/` of the release (17.8).
-2. Edit the two files of the ConfigMap of `10-config.yaml`. `config.hcl` names the application role, and `migrate.hcl`
-   names the owner role (5.25).
-3. Create the database and the two roles of 5.25 and 12.13, as 17.8 gives.
-4. Make the Kubernetes Secrets with the commands of 17.8. They mount under `/etc/hune/secrets/`.
+2. Edit the ConfigMap of `10-config.yaml`. The file `config.hcl` names the application role in `storage.postgres` and
+   the owner role in the block `storage.postgres.owner` (5.25).
+3. Make sure that the platform made the database and the two roles of 5.25 and 12.13, as 17.8 gives. The owner role owns
+   the database. The two roles are not members of each other. Hune makes no role and no database.
+4. Make the Kubernetes Secrets with the commands of 17.8. There is one Secret for each role. They mount under
+   `/etc/hune/secrets/`.
 5. Make sure that only the user 65532 of the node can read each secret file (12.10).
 6. Give the operator of the edge and of the PDP the facts of 11.7.
-7. Run `hune check-config` on `config.hcl` in a container with the mounts of the Deployment. Run it on `migrate.hcl`
-   in a container that has each file that `migrate.hcl` names.
-8. Apply `20-migrate-job.yaml`. Wait for the exit code 0 of the Job.
-9. Give the grants of 5.25 to the application role, with the `psql` command of 17.8.
-10. Apply `30-deployment.yaml` and the other files of 17.8, with 2 replicas or more.
-11. Find the log line `server.ready` in each pod. Make sure that `hune_store_up` is 1.
-12. Fill the store with `hune import` of an export, or with `hune import-grafana --write` (section 15).
+7. Run `hune check-config` on `config.hcl` in a container with the mounts of the Deployment.
+8. Apply `30-deployment.yaml` and the other files of 17.8, with 2 replicas or more. The pods make the schema at their
+   start: one pod makes it, and the others wait for the lock. There is no Job and no grant step.
+9. Find `store.schema.created` in one pod and `store.schema.current` in the others. Then find the log line
+   `server.ready` in each pod. Make sure that `hune_store_up` is 1.
+10. Fill the store with `hune import` of an export, or with `hune import-grafana --write` (section 15).
 
-### 14.18 Runbook: upgrade with no change of the schema or of the format
+### 14.18 Runbook: upgrade with no schema step
 
-The `CHANGELOG.md` of each release says when a release changes the PostgreSQL schema or the document format. For such
-a release, use 14.19 or 14.20.
+The `CHANGELOG.md` of each release marks each change of the PostgreSQL schema as "schema step k". A release with no such
+mark has no schema step. For a release with a schema step, use 14.19. A change of the document format needs no special
+runbook (14.20).
 
 1. Read the `CHANGELOG.md` of the new release. Note each change of a key.
 2. Run `hune check-config --config <path>` with the new binary on the current file. Correct the file.
 3. Make a backup with `hune export` (14.22).
 4. LOCAL: stop the old container, then start the new one. The lock of the volume goes to the new process.
-5. DISTRIBUTED: update the Deployment one pod at a time. A new pod gets traffic after `/readyz` answers 200.
-6. Find `server.ready` and read each `config.warning`.
+5. DISTRIBUTED: update the Deployment with the strategy `RollingUpdate` and `maxUnavailable: 0`. A new pod gets
+   traffic after `/readyz` answers 200. The old pods continue to work until the update replaces them.
+6. Find `server.ready` and read each `config.warning`. In the DISTRIBUTED case, the log of each new pod has
+   `store.schema.current`.
 
 In the LOCAL case, the proxy answers 502 for some seconds during step 4. For a rollback, start the old binary with the old
 file.
 
 In the DISTRIBUTED case, the ConfigMap carries the version in its name (17.8), and each Deployment names its own
 ConfigMap. For a rollback, apply the old Deployment. It names the old ConfigMap, so the old binary reads the old file.
+The schema is the same, so the old binary works with it.
 
-### 14.19 Runbook: upgrade with migrate-store
+### 14.19 Runbook: upgrade with a schema step
 
-`serve` stops at start when the schema version of the database differs from the version of the binary (section 5).
-Thus a change of the schema stops each instance for some minutes.
+The new binary upgrades the schema at its start, with the owner role (14.12). No command and no Job does it. A schema step
+is one way: no step goes down. Thus make a backup before each release that has a schema step.
 
-1. Run `hune check-config` of the new binary on `config.hcl` and on `migrate.hcl`.
-2. Make a backup with `hune export` of the old binary. Also make a CloudNativePG backup.
-3. Scale the Deployment to 0. Wait until no pod runs.
-4. Run `hune migrate-store --config /etc/hune/migrate.hcl` of the new binary as a Job. Wait for the exit code 0.
-5. Apply the grants that the `CHANGELOG.md` of the release names (5.25).
-6. Scale the Deployment back with the new binary.
-7. Find `server.ready` in each pod.
+1. Read the `CHANGELOG.md` of the new release. Note each "schema step k" and the `min_reader` of the new schema.
+2. Run `hune check-config` of the new binary on `config.hcl`.
+3. Make a backup with `hune export` of the old binary. Also make a CloudNativePG backup.
+4. Make sure that the startup probe has a budget longer than `schema_lock_timeout` plus the longest step (14.4).
+5. Update the Deployment with the strategy `RollingUpdate` and `maxUnavailable: 0`. The first new pod takes the lock and
+   applies the steps in one transaction each. The other new pods wait for the lock, then read the new version.
+6. Watch the log. The first new pod writes `store.schema.plan` and one `store.schema.migrated` for each step. Each other
+   new pod writes `store.schema.current`.
+7. Find `server.ready` in each new pod. Make sure that `hune_store_up` is 1.
 
-From step 3 to step 6, the dashboards are not available. The old binary refuses the new schema. For a rollback, restore
-the backup of step 2 into a new database (14.22). Then start the old binary on it. The saves made after step 6 are lost in
-this case.
+During the update, the new pod answers `/readyz` with 503 while it does the schema work. The old pods continue to serve.
 
-### 14.20 Runbook: upgrade with migrate-documents
+The window decides if an old pod continues to work after the schema step. An old pod with the schema number M works when
+K <= M <= N, where K is the `min_reader` of the new schema. The `CHANGELOG.md` says whether the new schema keeps the old
+binary inside the window. An old pod outside the window writes `store.schema.refused` and exits with 1. The update
+then replaces it.
 
-The server reads only the current `format_version` (section 4). A change of the format thus needs a stop.
+For a rollback, restore the backup of step 3 into a new database (14.22). Then start the old binary on it. The saves made
+after the schema step are lost in this case.
 
-1. Run `hune check-config` of the new binary on the current file.
-2. Make a backup with `hune export` of the old binary.
-3. Stop each instance.
-4. Run `hune migrate-documents` of the new binary as section 4 gives. Run the dry run first and read its report. A warning names a document that the command does not migrate (4.42, item 8).
-5. Run the command again in the mode that writes.
-6. In the LOCAL case with git, commit the changed files in one commit.
-7. Start the new binary.
-8. Check that the log has no `store.document_invalid` line.
+The first update from a release 0.3.x is an exception. A 0.3.x binary refuses the schema 3, because it has no window. Thus
+this update stops the old pods first:
 
-For a rollback, restore the backup of step 2 (14.22) and start the old binary.
+1. Do steps 1 to 3 above.
+2. Make sure that the owner role owns the database and each Hune table. The platform operator can change the owner of the
+   database with `ALTER DATABASE <database> OWNER TO <owner role>`.
+3. Add the Secret of the owner role and the block `storage.postgres.owner` to the configuration (17.8).
+4. Scale the Deployment to 0. Wait until no pod runs.
+5. Apply the new ConfigMap and the new Deployment.
+6. Find `store.schema.migrated` with `from` 2 and `to` 3, then `server.ready` in each pod.
+
+From step 4 to step 6, the dashboards are not available.
+
+### 14.20 Runbook: upgrade with a change of the document format
+
+No command changes the documents. A change of the document format follows expand and contract over two releases:
+
+- Release k reads the old format and the new format. It still writes the old format.
+- Release k+1 writes the new format.
+
+The server reads every released format (section 4, 4.42). It upgrades a document in memory when it reads it. The stored
+bytes and the etag stay those of the stored bytes until a save. A save writes the current format. A volume store that is
+read only is never rewritten.
+
+1. Read the `CHANGELOG.md` of the new release. Note the formats that it reads and the format that it writes.
+2. Run `hune check-config` of the new binary on the current file.
+3. Make a backup with `hune export` of the old binary.
+4. Update as 14.18 gives, or as 14.19 when the release also has a schema step.
+5. Check that the log has no `store.document_invalid` line.
+
+For a rollback from release k+1 to release k, apply the old Deployment. Release k reads the new format, so no restore is
+needed. For a rollback to a release below k, restore the backup of step 3 (14.22).
 
 ### 14.21 Runbook: rotation of a key or a secret
 
@@ -1601,6 +1718,9 @@ The PostgreSQL password:
 
 Between step 2 and step 3, the saves fail and the reads continue from the catalog.
 
+The password of the owner role (`storage.postgres.owner.password_file`) follows the same steps. The instance uses the
+owner connection only at start. Thus an instance that runs does not see the change, and the restart of step 3 applies it.
+
 A CA certificate of ClickHouse, PostgreSQL, the PDP or the collector:
 
 1. Add the new CA certificate to the CA file, next to the old one. Restart each instance.
@@ -1615,12 +1735,14 @@ tests the procedure A.
 Procedure A, a whole store from an export:
 
 1. Stop each instance.
-2. Make an empty store: an empty directory for the volume, or a new database with `hune migrate-store`.
-3. Run `hune import --config <path>` with the directory of the export.
+2. Make an empty store: an empty directory for the volume, or a new empty database that the owner role owns.
+3. Run `hune import --config <path>` with the directory of the export. For PostgreSQL, the command makes the schema
+   first, with `storage.postgres.owner` (14.12).
 4. Start the instances.
 5. Compare the counts of folders and dashboards of `store.loaded` with the export.
 
-Procedure B, one deleted dashboard, with `hune restore` and its uid (section 5):
+Procedure B, one deleted dashboard, with `hune restore` and its uid (section 5). The command restores data only. It
+never changes the schema.
 
 - Volume: stop `serve`, because `hune restore` takes the lock of the volume. Run `hune restore`, then start `serve`.
 - PostgreSQL: run `hune restore` while `serve` runs. The next poll shows the dashboard.
@@ -1636,8 +1758,20 @@ Procedure D, PostgreSQL to a point in time:
 3. Run `hune check-config` on the changed file.
 4. Restart each instance.
 
+A recovery gives the schema of that point in time. The binary upgrades it at its start (14.12).
+
 Procedure E, the volume from git: run `git checkout` of the commit in the volume. The scan finds the changes and records each one as
 an external change (section 5).
+
+Procedure F, an older binary after a schema step. No step goes down, so use a new database:
+
+1. Stop each instance.
+2. Make a new empty database that the owner role owns.
+3. Put the data of the backup that you made before the update into it. Use the CloudNativePG recovery of procedure D,
+   or the import of the export as the documents of the old release say.
+4. Point the configuration of the old binary at the new database. Start the old binary.
+
+The saves made after the schema step are lost in this case.
 
 ### 14.23 Runbook: PostgreSQL failover
 
@@ -1658,6 +1792,11 @@ The operator does these steps:
 3. When the cluster has a primary and `hune_store_up` stays 0, check the network policy and the Secret of the role.
 4. Restart one instance and read its log. A wrong password, an absent database or a failed certificate check stops it
    with `server.start_failed` (14.12). A network failure gives `store.sync_failed` while it retries.
+
+An instance that starts during the failover does its schema work first (14.12). While the primary is absent, the owner
+connection fails and the log has `store.schema.waiting`. The instance does not exit, and `/readyz` stays 503. When the
+owner connection reaches a server that is a standby, the schema work refuses it with `store.schema.refused`. The platform
+then starts the pod again.
 
 ### 14.24 Runbook: a stuck volume lock
 
