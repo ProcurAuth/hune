@@ -77,8 +77,22 @@ def command_config(args):
             "    port              = %d\n    database          = \"%s\"\n    user              = \"%s\"\n"
             '    password_file     = "%s"\n    sslmode           = "disable"\n    max_connections   = 8\n'
             '    connect_timeout   = "5s"\n    statement_timeout = "30s"\n    poll_interval     = "1s"\n'
-            "    primary           = true\n    history_keep      = 100\n  }\n}\n\n"
-            % (args.host, args.port, args.database, args.user, args.password_file)
+            '    schema_lock_timeout = "10s"\n'
+            "    primary           = true\n    history_keep      = 100\n"
+            '    owner {\n      host              = "%s"\n      port              = %d\n'
+            '      user              = "%s"\n      password_file     = "%s"\n'
+            '      statement_timeout = "120s"\n    }\n  }\n}\n\n'
+            % (
+                args.host,
+                args.port,
+                args.database,
+                args.user,
+                args.password_file,
+                args.host,
+                args.port,
+                args.owner_user,
+                args.owner_password_file,
+            )
         )
     text = head + storage + "access {" + tail
     # The ClickHouse block of the template needs two files. The drill never queries ClickHouse.
@@ -400,6 +414,8 @@ def main():
     p.add_argument("--database")
     p.add_argument("--user")
     p.add_argument("--password-file")
+    p.add_argument("--owner-user")
+    p.add_argument("--owner-password-file")
     p.set_defaults(run=command_config)
     p = sub.add_parser("seed")
     p.add_argument("--binary", required=True)
@@ -421,8 +437,20 @@ def main():
     if args.command == "config":
         if args.backend == "volume" and not args.path:
             die("config: --path is necessary for a volume")
-        if args.backend == "postgres" and not all([args.host, args.port, args.database, args.user, args.password_file]):
-            die("config: --host --port --database --user --password-file are necessary for postgres")
+        needed = [
+            args.host,
+            args.port,
+            args.database,
+            args.user,
+            args.password_file,
+            args.owner_user,
+            args.owner_password_file,
+        ]
+        if args.backend == "postgres" and not all(needed):
+            die(
+                "config: --host --port --database --user --password-file --owner-user --owner-password-file "
+                "are necessary for postgres"
+            )
     args.run(args)
 
 

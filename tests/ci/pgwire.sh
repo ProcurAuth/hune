@@ -3,9 +3,11 @@
 # Job `pgwire` (5.23 to 5.31, 14.12): the PostgreSQL tests of the crate `hune` on PostgreSQL 15 and 18.
 # Use: tests/ci/pgwire.sh [--versions "15 18"]
 #   For each version, the script starts one container on 127.0.0.1 with TLS, creates the two roles
-#   of 5.25 (owner and application), and runs the ignored tests of the crate `hune` that start with
-#   `pg_`: the tests of `serve` in the module `server::tests::pg_serve` and the tests of the binary in
-#   `tests/pg_cli.rs`. The tests make their databases. The script removes the container at the end.
+#   of 5.25 (owner and application), and runs the ignored tests of the crate `hune`: the tests of
+#   `serve` in the module `server::tests::pg_serve` and the tests of the binary in `tests/pg_cli.rs`.
+#   The tests make their databases with the owner role as database owner. They make no grant: the
+#   start of `serve`, `import` or `copy-store` makes the schema and the grants (5.28). The script
+#   removes the container at the end.
 #   Names of the containers start with `hune-test-pgwire-`. The script reads the images from the
 #   local cache and sends nothing to a registry.
 #   Variables: DOCKER (the docker command, default `docker`), HUNE_PG_VERSIONS.
@@ -82,7 +84,7 @@ start_pg() {
     # The first server of the image stops after its init: wait for the final one.
     sleep 2
     until $DOCKER exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done
-    # The two roles of 5.25. The tests make their databases and the grants of 5.25 in them.
+    # The two roles of 5.25. The tests make their databases (owned by the owner role). No grant is made here.
     $DOCKER exec "$name" psql -U postgres -v ON_ERROR_STOP=1 \
         -c "CREATE ROLE hune_owner LOGIN PASSWORD 'ownerpw'" \
         -c "CREATE ROLE hune_app LOGIN PASSWORD 'apppw'" >/dev/null

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Restore drill (16.14, 5.37 to 5.41): export, migrate-store, import and copy-store lose nothing.
+# Restore drill (16.14, 5.37 to 5.41): export, import and copy-store lose nothing.
 # Use: tests/ci/restore-drill.sh [--versions "15 18"] [--binary PATH]
 #   The script needs Docker, python3 and a Hune binary. It sends nothing to a registry.
 #   Without --binary, it takes HUNE_BINARY, or it builds target/debug/hune with cargo.
@@ -13,12 +13,12 @@
 #           One dashboard has a version of kind `external` without bytes (the hook of 5.14).
 #   For each PostgreSQL version, the script starts one container on 127.0.0.1 and does these steps:
 #     2. `hune export` of the volume to out/a.
-#     3. `hune migrate-store` as the owner role, the grants of 5.25, then `hune import` as the
-#        application role.
+#     3. `hune import` into the empty database. The import makes the schema with the owner role
+#        (5.28), then it writes with the application role. The database is owned by the owner role.
 #     4. `hune export` of PostgreSQL to out/b.
 #     5. `diff -r out/a out/b` finds no difference.
 #     6. `hune copy-store` from PostgreSQL to a new volume, and from the volume to a second
-#        database. Each result equals out/a.
+#        empty database. The copy makes the schema of the second database. Each result equals out/a.
 #     7. `hune restore` of the deleted dashboard on each store. Then `hune serve` on each store
 #        gives the same list of dashboards.
 #   Each export, import and copy keeps the version of kind `external` without bytes.
@@ -127,7 +127,8 @@ case $BINARY in /*) ;; *) BINARY="$ROOT/$BINARY" ;; esac
 command -v python3 >/dev/null || fail "python3 is absent"
 $DOCKER version >/dev/null 2>&1 || fail "Docker does not answer"
 
-# start_pg VERSION : start a container, wait for it, make the two roles of 5.25 and two databases.
+# start_pg VERSION : start a container, wait for it, make the two roles of 5.25 and two empty databases that the
+# owner role owns. No grant is made: the schema work gives them (5.28).
 # Sets CURRENT, PORT and the files OWNER_PW and APP_PW.
 start_pg() {
     v=$1
@@ -156,29 +157,18 @@ start_pg() {
     {
         printf "CREATE ROLE hune_owner LOGIN PASSWORD '%s';\n" "$(cat "$OWNER_PW")"
         printf "CREATE ROLE hune_app LOGIN PASSWORD '%s';\n" "$(cat "$APP_PW")"
-        echo "CREATE DATABASE hune_drill;"
-        echo "CREATE DATABASE hune_drill2;"
+        echo "CREATE DATABASE hune_drill OWNER hune_owner;"
+        echo "CREATE DATABASE hune_drill2 OWNER hune_owner;"
     } | $DOCKER exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 >/dev/null
     PORT=$($DOCKER port "$name" 5432/tcp | head -n 1 | sed 's/.*://')
     CURRENT=$name
 }
 
-# grants DATABASE : the grants of 5.25 for the two roles, before the first migrate-store.
-grants() {
-    $DOCKER exec -i "$CURRENT" psql -U postgres -X -q -v ON_ERROR_STOP=1 -d "$1" >/dev/null <<EOF
-GRANT CONNECT ON DATABASE $1 TO hune_owner;
-GRANT CREATE, USAGE ON SCHEMA public TO hune_owner;
-GRANT CONNECT ON DATABASE $1 TO hune_app;
-GRANT USAGE ON SCHEMA public TO hune_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE hune_owner IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hune_app;
-EOF
-}
-
-# pg_config FILE DATABASE ROLE PASSWORD_FILE : write a configuration file for a PostgreSQL store.
+# pg_config FILE DATABASE : write a configuration file for a PostgreSQL store. The application role is the user and
+# the owner role is in the block `owner`.
 pg_config() {
     tool config --backend postgres --out "$1" --host 127.0.0.1 --port "$PORT" --database "$2" \
-        --user "$3" --password-file "$4"
+        --user hune_app --password-file "$APP_PW" --owner-user hune_owner --owner-password-file "$OWNER_PW"
 }
 
 # ---- Step 1: the seed volume (the same for each PostgreSQL version) ----
@@ -208,12 +198,8 @@ for v in $VERSIONS; do
     # The configuration of the copy: same files, its own path and ports.
     tool config --backend volume --out "$D/volume.hcl" --path "$D/volume"
     start_pg "$v"
-    grants hune_drill
-    grants hune_drill2
-    pg_config "$D/migrate.hcl" hune_drill hune_owner "$OWNER_PW"
-    pg_config "$D/postgres.hcl" hune_drill hune_app "$APP_PW"
-    pg_config "$D/migrate2.hcl" hune_drill2 hune_owner "$OWNER_PW"
-    pg_config "$D/postgres2.hcl" hune_drill2 hune_app "$APP_PW"
+    pg_config "$D/postgres.hcl" hune_drill
+    pg_config "$D/postgres2.hcl" hune_drill2
     mkdir -p "$D/volume2"
     tool config --backend volume --out "$D/volume2.hcl" --path "$D/volume2"
 
@@ -225,10 +211,9 @@ for v in $VERSIONS; do
     pass "PostgreSQL $v, step 2: export of the volume ($counts_a)"
 
     # Step 3.
-    hune migrate-store -c "$D/migrate.hcl"
     hune import -c "$D/postgres.hcl" --from "$D/a"
     [ "$(counts_of "$LAST")" = "$counts_a" ] || fail "PostgreSQL $v, step 3: the import counts differ from the export counts"
-    pass "PostgreSQL $v, step 3: migrate-store and import ($(counts_of "$LAST"))"
+    pass "PostgreSQL $v, step 3: import into the empty database ($(counts_of "$LAST"))"
 
     # Step 4 and step 5.
     hune export -c "$D/postgres.hcl" --to "$D/b"
@@ -245,7 +230,6 @@ for v in $VERSIONS; do
     tool check --what external --dir "$D/volume2" --summary "$SEED/summary.json" >>"$LOG" 2>&1 \
         || { tail -n 5 "$LOG" >&2; fail "PostgreSQL $v, step 6: copy-store lost the external version"; }
     pass "PostgreSQL $v, step 6: copy-store keeps the external version without bytes"
-    hune migrate-store -c "$D/migrate2.hcl"
     hune copy-store --from "$D/volume.hcl" --to "$D/postgres2.hcl"
     [ "$(counts_of "$LAST")" = "$counts_a" ] || fail "PostgreSQL $v, step 6: the second copy counts differ"
     hune export -c "$D/postgres2.hcl" --to "$D/b2"
