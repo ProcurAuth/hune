@@ -3,18 +3,18 @@
 //!
 //! The tests of the option mapping run always. The tests with a server are ignored. Start them
 //! with `tests/ci/pgwire.sh`, which runs PostgreSQL 15 and 18 in containers and sets the variables
-//! that `pg_env` reads.
+//! that `pg_env` reads. The databases are empty and owned by the owner role: the start makes the schema (5.28).
 
 use super::api::{JSON, doc_text, etag_of, key, post_body, put};
 use super::harness::*;
-use super::pg_env::{PgEnv, Role};
+use super::pg_env::{ALL_ROWS, PgEnv, Role, legacy_rows};
 use crate::config::{Config, PostgresConfig, PostgresOwnerConfig, Secret, SslMode, StorageConfig, TlsConfig};
 use crate::log::Logger;
 use crate::server::lifecycle::{self, Running};
 use crate::server::startup::{self, pg_options};
-use hune_store::{PgOwnerOptions, PgSslMode, prepare_schema};
+use hune_store::PgSslMode;
 use serde_json::{Value, json};
-use std::net::TcpListener as StdListener;
+use std::net::{SocketAddr, TcpListener as StdListener};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::copy_bidirectional;
@@ -56,26 +56,21 @@ fn pg_config(env: &PgEnv, database: &str, role: Role, tls: bool) -> PostgresConf
     }
 }
 
-/// Makes the schema with the owner role, through the library, as the start of `serve` does.
-async fn migrate(env: &PgEnv, database: &str) {
-    let app = pg_options(&pg_config(env, database, Role::App, false), false).unwrap();
-    let owner = PgOwnerOptions {
-        host: env.host.clone(),
-        port: env.port,
-        user: env.owner_user.clone(),
-        password: Some(env.owner_password.clone()),
-        statement_timeout: Duration::from_secs(60),
-        lock_timeout: Duration::from_secs(30),
-    };
-    prepare_schema(&app, &owner, &mut |_| {}).await.expect("prepare_schema");
-}
-
 /// The configuration of a server on PostgreSQL.
 fn config_for(pg: PostgresConfig) -> Config {
     let dir = tempfile::tempdir().unwrap();
     let mut config = test_config(dir.path());
     config.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
     config
+}
+
+/// The configuration of a server on PostgreSQL with a known address of the ops listener, so a test can ask
+/// `/readyz` while the start is not finished.
+fn config_with_ops(pg: PostgresConfig) -> (Arc<Config>, SocketAddr) {
+    let mut config = config_for(pg);
+    let ops: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().unwrap();
+    config.server.ops_listen = ops;
+    (Arc::new(config), ops)
 }
 
 /// Starts the server and gives the error of the start, if any.
@@ -181,6 +176,50 @@ fn pg_options_ignore_the_tls_block_with_sslmode_disable() {
     assert_eq!(o.sslmode, PgSslMode::Disable);
 }
 
+#[test]
+fn owner_options_map_each_key_without_a_change() {
+    let o = startup::owner_options(&sample(SslMode::Disable, None));
+    assert_eq!((o.host.as_str(), o.port, o.user.as_str()), ("pg.example.internal", 5433, "hune_owner"));
+    assert_eq!(o.password.as_deref(), Some("0wner-s3cret"));
+    assert_eq!(o.statement_timeout, Duration::from_secs(120));
+    assert_eq!(o.lock_timeout, Duration::from_secs(60));
+    // The owner block has its own host and port: the owner connection never uses the pool address.
+    let mut pg = sample(SslMode::Disable, None);
+    pg.owner.host = "pg-direct.example.internal".to_owned();
+    pg.owner.port = 5432;
+    let o = startup::owner_options(&pg);
+    assert_eq!((o.host.as_str(), o.port), ("pg-direct.example.internal", 5432));
+    assert_eq!(pg_options(&pg, false).unwrap().host, "pg.example.internal");
+    // The debug text hides the password.
+    assert!(!format!("{o:?}").contains("0wner-s3cret"));
+}
+
+/// A task that asks for the failure exit stops the server with the stop of 14.13, and the exit code is 1. The reason
+/// is in the field `signal` of `server.stopping`. A signal gives the code 0 (see the tests of the stop).
+#[tokio::test]
+async fn a_failure_exit_request_stops_the_server_with_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Arc::new(test_config(dir.path()));
+    let logger = Logger::memory(crate::config::LogLevel::Debug);
+    let (_tx, rx) = mpsc::unbounded_channel();
+    let hook = |state: Arc<crate::server::state::AppState>| async move {
+        let services = startup::open_store(state.clone()).await?;
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            state.request_failure_exit();
+        });
+        Ok(services)
+    };
+    let code =
+        tokio::time::timeout(Duration::from_secs(20), lifecycle::run(config, logger.clone(), test_timing(), hook, rx))
+            .await
+            .expect("the server stops");
+    assert_eq!(code, 1);
+    let events = events_of(&logger);
+    assert_eq!(find(&events, "server.stopping")["signal"], "store.schema.refused");
+    assert_eq!(count(&events, "server.stopped"), 1);
+}
+
 // ---- A TCP forward (ignored tests) ----
 
 /// Forwards each connection on `127.0.0.1:listen` to `127.0.0.1:target`.
@@ -209,7 +248,6 @@ fn free_port() -> u16 {
 async fn pg_serve_over_tls_runs_the_api_on_postgres() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_api");
-    migrate(&env, &db).await;
     let mut h = start_pg(pg_config(&env, &db, Role::App, true)).await;
     let ready = get(h.ops, "/readyz").await;
     assert_eq!(ready.status, 200, "{}", ready.text());
@@ -270,73 +308,379 @@ async fn pg_serve_over_tls_runs_the_api_on_postgres() {
     assert_eq!(h.stop().await, 0);
 }
 
+/// The lines of the schema work in the log, in order: the names of the events `store.schema.*`.
+fn schema_events(logger: &Logger) -> Vec<String> {
+    events_of(logger)
+        .iter()
+        .filter_map(|e| e["event"].as_str().filter(|n| n.starts_with("store.schema.")).map(str::to_owned))
+        .collect()
+}
+
+fn find<'a>(events: &'a [Value], name: &str) -> &'a Value {
+    events.iter().find(|e| e["event"] == name).unwrap_or_else(|| panic!("no {name} in {events:?}"))
+}
+
+/// SP-01. `serve` on an empty database that the owner role owns makes the schema before `/readyz` answers 200. The log
+/// has `store.schema.plan` and then `store.schema.created`.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
-async fn pg_serve_refuses_the_owner_role() {
+async fn pg_serve_on_an_empty_database_makes_the_schema() {
     let env = PgEnv::from_env();
-    let db = env.fresh_database("serve_owner");
-    migrate(&env, &db).await;
-    let (result, logger) = try_start(pg_config(&env, &db, Role::Owner, false)).await;
-    let e = result.err().expect("the start fails");
-    assert_eq!(e.step, "store.open");
+    let db = env.fresh_database("serve_empty");
+    let mut h = start_pg(pg_config(&env, &db, Role::App, false)).await;
+    assert_eq!(get(h.ops, "/readyz").await.status, 200);
+    let events = events_of(&h.logger);
+    assert_eq!(schema_events(&h.logger), ["store.schema.plan", "store.schema.created"], "{events:?}");
+    let plan = find(&events, "store.schema.plan");
+    assert_eq!(plan["level"], "info");
     assert_eq!(
-        e.error,
-        format!(
-            "storage.postgres: the role {} is a superuser or owns the Hune tables; serve needs a role with only \
-             SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)",
-            env.owner_user
-        )
+        (plan["from"].as_i64(), plan["to"].as_i64(), plan["min_reader"].as_i64(), plan["steps"].as_str()),
+        (Some(0), Some(3), Some(3), Some(""))
     );
+    assert!(plan["wal_lsn"].as_str().is_some_and(|l| l.contains('/')), "{plan}");
+    let created = find(&events, "store.schema.created");
+    assert_eq!(created["level"], "info");
+    assert_eq!(
+        (created["from"].as_i64(), created["to"].as_i64(), created["min_reader"].as_i64()),
+        (Some(0), Some(3), Some(3))
+    );
+    assert!(created["duration_ms"].is_u64(), "{created}");
+    let names: Vec<&str> = events.iter().map(|e| e["event"].as_str().unwrap()).collect();
+    let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
+    assert!(at("store.schema.plan") < at("store.schema.created") && at("store.schema.created") < at("store.loaded"));
+    assert!(at("store.loaded") < at("server.ready"));
+    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "3,3");
+    assert_eq!(h.stop().await, 0);
+}
+
+/// `serve` two times on one database: the second start changes nothing and writes `store.schema.current`.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_twice_gives_current_the_second_time() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_twice");
+    let mut first = start_pg(pg_config(&env, &db, Role::App, false)).await;
+    assert_eq!(schema_events(&first.logger), ["store.schema.plan", "store.schema.created"]);
+    assert_eq!(first.stop().await, 0);
+    let mut second = start_pg(pg_config(&env, &db, Role::App, false)).await;
+    assert_eq!(schema_events(&second.logger), ["store.schema.plan", "store.schema.current"]);
+    let events = events_of(&second.logger);
+    let current = find(&events, "store.schema.current");
+    assert_eq!(
+        (current["from"].as_i64(), current["to"].as_i64(), current["min_reader"].as_i64(), current["binary"].as_i64()),
+        (Some(3), Some(3), Some(3), Some(3))
+    );
+    assert!(current["duration_ms"].is_u64());
+    let plan = find(&events, "store.schema.plan");
+    assert_eq!((plan["from"].as_i64(), plan["steps"].as_str()), (Some(3), Some("")));
+    assert_eq!(second.stop().await, 0);
+}
+
+/// SP-20. `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the step 3, the
+/// rows stay byte-identical and the API serves the old dashboard.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_upgrades_a_store_of_schema_2_and_serves_its_dashboards() {
+    let env = PgEnv::from_env();
+    let (rows, etag) = legacy_rows();
+    let db = env.legacy_database("serve_old", 2, &rows);
+    let before = env.query(&db, ALL_ROWS);
+    assert!(before.contains("Transit desk") && before.contains(&etag), "{before}");
+    assert_eq!(env.query(&db, "SELECT version FROM public.hune_schema"), "2");
+    let mut h = start_pg(pg_config(&env, &db, Role::App, false)).await;
+    assert_eq!(schema_events(&h.logger), ["store.schema.plan", "store.schema.migrated"], "{:?}", events_of(&h.logger));
+    let events = events_of(&h.logger);
+    let plan = find(&events, "store.schema.plan");
+    assert_eq!((plan["from"].as_i64(), plan["to"].as_i64(), plan["steps"].as_str()), (Some(2), Some(3), Some("3")));
+    let migrated = find(&events, "store.schema.migrated");
+    assert_eq!(
+        (migrated["from"].as_i64(), migrated["to"].as_i64(), migrated["step"].as_i64()),
+        (Some(2), Some(3), Some(3))
+    );
+    assert!(migrated["duration_ms"].is_u64());
+    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "3,3");
+    assert_eq!(env.query(&db, ALL_ROWS), before, "the rows are byte-identical after the upgrade");
+    // The API serves the old dashboard with its stored etag.
+    let got = get(h.addr, "/api/dashboards/nodes").await;
+    assert_eq!(got.status, 200, "{}", got.text());
+    assert_eq!(etag_of(&got), etag);
+    assert_eq!(get(h.addr, "/api/dashboards").await.json()["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(h.stop().await, 0);
+}
+
+/// A lock that a foreign session holds (the key of the schema lock) stops the start from going on. The ops listener
+/// answers 503 and `store.schema.waiting` has the SQLSTATE 55P03 one time. The process does not stop. After the release
+/// the start ends and `/readyz` answers 200.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_lock");
+    let mut pg = pg_config(&env, &db, Role::App, false);
+    pg.schema_lock_timeout = Duration::from_secs(1);
+    pg.connect_timeout = Duration::from_millis(300);
+    let holder = env.hold_schema_lock(&db);
+    let logger = Logger::memory(crate::config::LogLevel::Debug);
+    let (config, ops) = config_with_ops(pg);
+    let task: JoinHandle<Result<Running, lifecycle::StartError>> =
+        tokio::spawn(lifecycle::start(config, logger.clone(), test_timing(), startup::open_store));
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    assert!(!task.is_finished(), "the start waits and does not stop");
+    let ready = get(ops, "/readyz").await;
+    assert_eq!(ready.status, 503, "{}", ready.text());
     let events = events_of(&logger);
-    let failed = events.iter().find(|e| e["event"] == "server.start_failed").expect("server.start_failed");
-    assert_eq!(failed["step"], "store.open");
-    assert_eq!(failed["error"], e.error.as_str());
-    assert_eq!(count(&events, "store.sync_failed"), 0, "a refused role is permanent: no retry");
+    assert_eq!(count(&events, "store.schema.waiting"), 1, "one line for one cause: {events:?}");
+    let waiting = find(&events, "store.schema.waiting");
+    assert_eq!((waiting["level"].as_str(), waiting["sqlstate"].as_str()), (Some("warn"), Some("55P03")));
+    let reason = waiting["reason"].as_str().unwrap();
+    assert!(reason.contains("storage.postgres.schema_lock_timeout") && reason.contains("55P03"), "{reason}");
+    assert!(!reason.contains("DETAIL"), "{reason}");
+    assert!(count(&events, "store.schema.plan") >= 2, "each try writes the plan");
+    assert_eq!(count(&events, "store.schema.created"), 0);
+    assert_eq!((count(&events, "server.start_failed"), count(&events, "server.ready")), (0, 0));
+    holder.release();
+    let running = tokio::time::timeout(Duration::from_secs(20), task).await.expect("the start ends").unwrap().unwrap();
+    assert_eq!(get(running.ops_addr, "/readyz").await.status, 200);
+    let events = events_of(&logger);
+    assert_eq!(count(&events, "store.schema.waiting"), 1);
+    assert_eq!(count(&events, "store.schema.created"), 1);
+    let (_tx, mut rx) = mpsc::unbounded_channel();
+    assert_eq!(running.stop("SIGTERM", &mut rx).await, 0);
+}
+
+/// An owner connection that does not answer is a temporary error: `store.schema.waiting` one time, no stop, and the
+/// start ends when the connection works.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_waits_for_the_owner_connection() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_owner_wait");
+    let port = free_port();
+    let mut pg = pg_config(&env, &db, Role::App, false);
+    pg.owner.port = port;
+    pg.connect_timeout = Duration::from_millis(300);
+    let logger = Logger::memory(crate::config::LogLevel::Debug);
+    let (config, ops) = config_with_ops(pg);
+    let task: JoinHandle<Result<Running, lifecycle::StartError>> =
+        tokio::spawn(lifecycle::start(config, logger.clone(), test_timing(), startup::open_store));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!task.is_finished(), "the start waits and does not stop");
+    assert_eq!(get(ops, "/readyz").await.status, 503);
+    let events = events_of(&logger);
+    assert_eq!(count(&events, "store.schema.waiting"), 1, "{events:?}");
+    let waiting = find(&events, "store.schema.waiting");
+    assert!(waiting["sqlstate"].is_null(), "{waiting}");
+    assert!(waiting["reason"].as_str().unwrap().starts_with("storage.postgres.owner: cannot connect to 127.0.0.1:"));
+    assert!(!waiting["reason"].as_str().unwrap().contains("ownerpw"));
+    assert_eq!((count(&events, "store.schema.refused"), count(&events, "server.start_failed")), (0, 0));
+    let relay = forward(port, env.port).await;
+    let running = tokio::time::timeout(Duration::from_secs(15), task).await.expect("the start ends").unwrap().unwrap();
+    assert_eq!(get(running.ops_addr, "/readyz").await.status, 200);
+    assert_eq!(count(&events_of(&logger), "store.schema.waiting"), 1);
+    let (_tx, mut rx) = mpsc::unbounded_channel();
+    assert_eq!(running.stop("SIGTERM", &mut rx).await, 0);
+    relay.abort();
+}
+
+/// A refusal stops the start at once: `store.schema.refused` with the key, then `server.start_failed`, and no retry.
+///
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_stops_at_once_on_a_foreign_table_in_public() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_foreign");
+    env.admin(&db, "CREATE TABLE public.not_hune (id integer)");
+    let (result, logger) = try_start(pg_config(&env, &db, Role::App, false)).await;
+    let e = result.err().expect("the start is refused");
+    assert_eq!(e.step, "store.open");
+    assert!(e.error.starts_with("storage.postgres.database"), "{}", e.error);
+    assert!(e.error.contains("not_hune"), "{}", e.error);
+    let events = events_of(&logger);
+    let refused = find(&events, "store.schema.refused");
+    assert_eq!(refused["level"], "error");
+    assert_eq!(refused["key"], "storage.postgres.database");
+    assert_eq!(refused["reason"], e.error.as_str());
+    let failed = find(&events, "server.start_failed");
+    assert_eq!((failed["step"].as_str(), failed["error"].as_str()), (Some("store.open"), Some(e.error.as_str())));
+    assert_eq!(schema_events(&logger), ["store.schema.plan", "store.schema.refused"], "one try, no waiting, no retry");
+    assert_eq!(count(&events, "store.sync_failed"), 0);
+    assert_eq!(env.query(&db, "SELECT count(*) FROM pg_tables WHERE tablename LIKE 'hune_%'"), "0", "nothing is made");
+}
+
+/// The owner role that is a member of the application role is a refusal that names `storage.postgres.owner.user`.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_stops_at_once_when_the_owner_is_a_member_of_the_application_role() {
+    let env = PgEnv::from_env().with_roles("member");
+    let db = env.fresh_database("serve_member");
+    env.admin("postgres", &format!("GRANT \"{}\" TO \"{}\"", env.app_user, env.owner_user));
+    let (result, logger) = try_start(pg_config(&env, &db, Role::App, false)).await;
+    let e = result.err().expect("the start is refused");
+    assert!(e.error.starts_with("storage.postgres.owner.user"), "{}", e.error);
+    let events = events_of(&logger);
+    assert_eq!(find(&events, "store.schema.refused")["key"], "storage.postgres.owner.user");
+    assert_eq!(find(&events, "server.start_failed")["step"], "store.open");
+    assert_eq!(count(&events, "store.schema.waiting"), 0);
+    assert_eq!(env.query(&db, "SELECT count(*) FROM pg_tables WHERE tablename LIKE 'hune_%'"), "0");
 }
 
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_stops_at_once_on_a_permanent_error() {
     let env = PgEnv::from_env();
-    // No schema: the message of 5.29 step 3 keeps the text `<file>`.
-    let empty = env.fresh_database("serve_empty");
-    let (result, logger) = try_start(pg_config(&env, &empty, Role::App, false)).await;
-    let e = result.err().expect("no schema");
-    assert_eq!(e.step, "store.open");
-    assert!(
-        e.error
-            .starts_with("storage.postgres: the database has no Hune schema; a start of serve, import or copy-store"),
-        "{}",
-        e.error
-    );
-    assert_eq!(count(&events_of(&logger), "server.start_failed"), 1);
-    // A wrong password: SQLSTATE class 28.
+    let empty = env.fresh_database("serve_perm");
+    // A wrong password of the application role: the schema work passes, the open fails with the class 28.
     let mut wrong = pg_config(&env, &empty, Role::App, false);
     wrong.password = Secret::new("not-the-password".to_owned());
     let (result, logger) = try_start(wrong).await;
     let e = result.err().expect("wrong password");
     assert!(e.error.starts_with("storage.postgres: cannot connect to "), "{}", e.error);
     assert!(!e.error.contains("not-the-password"));
-    assert_eq!(count(&events_of(&logger), "store.sync_failed"), 0);
+    let events = events_of(&logger);
+    assert_eq!(count(&events, "store.sync_failed"), 0);
+    assert_eq!(schema_events(&logger), ["store.schema.plan", "store.schema.created"]);
+    // A wrong password of the owner role: SQLSTATE class 28 is a refusal that names the owner user.
+    let mut wrong_owner = pg_config(&env, &empty, Role::App, false);
+    wrong_owner.owner.password = Secret::new("not-the-owner-password".to_owned());
+    let (result, logger) = try_start(wrong_owner).await;
+    let e = result.err().expect("wrong owner password");
+    assert!(e.error.starts_with("storage.postgres.owner.user: the server refused the owner role"), "{}", e.error);
+    assert!(!e.error.contains("not-the-owner-password"));
+    let events = events_of(&logger);
+    assert_eq!(find(&events, "store.schema.refused")["key"], "storage.postgres.owner.user");
+    assert_eq!(count(&events, "store.schema.waiting"), 0);
     // No such database: SQLSTATE 3D000.
-    let (result, _) = try_start(pg_config(&env, "vgw_no_such_database", Role::App, false)).await;
-    assert!(result.err().expect("no database").error.contains("3D000"));
+    let (result, logger) = try_start(pg_config(&env, "vgw_no_such_database", Role::App, false)).await;
+    let e = result.err().expect("no database").error;
+    assert!(e.starts_with("storage.postgres.database") && e.contains("3D000"), "{e}");
+    assert_eq!(find(&events_of(&logger), "store.schema.refused")["key"], "storage.postgres.database");
     // A CA that did not sign the certificate.
     let mut bad_ca = pg_config(&env, &empty, Role::App, true);
     let wrong_ca = std::env::var("HUNE_PGW_WRONG_CA_FILE").expect("HUNE_PGW_WRONG_CA_FILE");
     bad_ca.tls.as_mut().unwrap().ca_pem = std::fs::read(wrong_ca).unwrap();
     let (result, logger) = try_start(bad_ca).await;
     result.err().expect("the certificate check fails");
-    assert_eq!(count(&events_of(&logger), "store.sync_failed"), 0, "a failed certificate check is permanent");
-    // The old schema and the new one: the version check.
-    migrate(&env, &empty).await;
-    env.admin(&empty, "UPDATE hune_schema SET version = 2");
-    let (result, _) = try_start(pg_config(&env, &empty, Role::App, false)).await;
-    let e = result.err().expect("newer schema");
-    assert_eq!(
-        e.error,
-        "storage.postgres: database schema version 2 is newer than this binary (1); use a binary of schema version 2"
+    let events = events_of(&logger);
+    assert_eq!(count(&events, "store.schema.waiting") + count(&events, "store.sync_failed"), 0);
+    assert_eq!(find(&events, "store.schema.refused")["key"], "storage.postgres.tls.ca_file");
+    // A schema that left the window of the binary: K is above M.
+    env.admin(&empty, "UPDATE public.hune_schema SET version = 4, min_reader = 4");
+    let (result, logger) = try_start(pg_config(&env, &empty, Role::App, false)).await;
+    let e = result.err().expect("outside the window");
+    assert!(e.error.starts_with("storage.postgres.database"), "{}", e.error);
+    assert!(e.error.contains("min_reader is 4") && e.error.contains("schema number 3"), "{}", e.error);
+    assert_eq!(find(&events_of(&logger), "store.schema.refused")["key"], "storage.postgres.database");
+}
+
+/// The application role as the owner role is a refusal of the schema work (the owner is a member of itself). The
+/// message names `storage.postgres.owner.user`. C37 stops the same file before it runs.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_refuses_the_owner_role_as_the_application_role() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_owner");
+    let (result, logger) = try_start(pg_config(&env, &db, Role::Owner, false)).await;
+    let e = result.err().expect("the start fails");
+    assert_eq!(e.step, "store.open");
+    assert!(e.error.starts_with("storage.postgres.owner.user"), "{}", e.error);
+    let events = events_of(&logger);
+    assert_eq!(find(&events, "server.start_failed")["error"], e.error.as_str());
+    assert_eq!(count(&events, "store.sync_failed"), 0, "a refused role is permanent: no retry");
+}
+
+/// Starts `run` (the loop of `serve` with the exit code) on PostgreSQL. It gives the task, the logger, the addresses
+/// and the sender of the signals.
+async fn run_pg(pg: PostgresConfig) -> (JoinHandle<u8>, Arc<Logger>, SocketAddr, mpsc::UnboundedSender<&'static str>) {
+    let logger = Logger::memory(crate::config::LogLevel::Debug);
+    let (config, ops) = config_with_ops(pg);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let task = tokio::spawn(lifecycle::run(config, logger.clone(), test_timing(), startup::open_store, rx));
+    for _ in 0..200 {
+        if matches!(try_get(ops, "/readyz").await, Some(r) if r.status == 200) {
+            return (task, logger, ops, tx);
+        }
+        assert!(!task.is_finished(), "the server stopped before it was ready: {:?}", logger.memory_lines());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the server is not ready");
+}
+
+/// Asks the ops listener. It gives `None` while nothing listens on the address.
+async fn try_get(addr: SocketAddr, path: &str) -> Option<Resp> {
+    TcpStream::connect(addr).await.ok()?;
+    tokio::time::timeout(Duration::from_secs(2), get(addr, path)).await.ok()
+}
+
+async fn wait_for_end(task: JoinHandle<u8>) -> u8 {
+    tokio::time::timeout(Duration::from_secs(15), task).await.expect("the process ends").unwrap()
+}
+
+/// The schema of a running server moves to N = 4 and K = 3 (a newer binary made an expand-only step 4): the window
+/// holds, so the server keeps serving, and it writes no `store.schema.refused`. Then K moves to 4: the next poll
+/// writes `store.schema.refused` and the exit code is 1 after the stop.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_a_running_server_follows_the_window_of_its_schema() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_window");
+    let (task, logger, ops, _tx) = run_pg(pg_config(&env, &db, Role::App, false)).await;
+    // The expand-only step 4 of a newer binary: a new table, then N = 4 and K = 3.
+    env.admin(
+        &db,
+        "CREATE TABLE public.hune_x (id integer); UPDATE public.hune_schema SET version = 4, min_reader = 3",
     );
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(get(ops, "/readyz").await.status, 200, "the old server keeps serving inside the window");
+    assert!(!task.is_finished());
+    assert_eq!(count(&events_of(&logger), "store.schema.refused"), 0);
+    // The server still writes through the API.
+    let state_ok = get(ops, "/readyz").await.json();
+    assert_eq!(state_ok["store"]["state"], "up", "{state_ok}");
+    // K moves above the number of the binary: the schema leaves the window.
+    env.admin(&db, "UPDATE public.hune_schema SET min_reader = 4");
+    assert_eq!(wait_for_end(task).await, 1);
+    let events = events_of(&logger);
+    let refused = find(&events, "store.schema.refused");
+    assert_eq!(
+        (refused["level"].as_str(), refused["key"].as_str()),
+        (Some("error"), Some("storage.postgres.database"))
+    );
+    let reason = refused["reason"].as_str().unwrap();
+    assert!(reason.contains("min_reader 4") && reason.contains("left the window"), "{reason}");
+    assert_eq!(count(&events, "store.schema.refused"), 1, "one line");
+    let names: Vec<&str> = events.iter().map(|e| e["event"].as_str().unwrap()).collect();
+    let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
+    assert!(at("store.schema.refused") < at("server.stopping") && at("server.stopping") < at("server.stopped"));
+    assert_eq!(find(&events, "server.stopping")["signal"], "store.schema.refused");
+}
+
+/// The table `hune_schema` is dropped under a running server: the next poll writes `store.schema.refused`, the server
+/// stops and the exit code is 1. It never makes the schema again (S5).
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_a_running_server_exits_with_1_when_the_schema_is_dropped() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_dropped");
+    let (task, logger, _ops, _tx) = run_pg(pg_config(&env, &db, Role::App, false)).await;
+    env.admin(&db, "DROP TABLE public.hune_versions, public.hune_dashboards, public.hune_folders, public.hune_schema");
+    assert_eq!(wait_for_end(task).await, 1);
+    let events = events_of(&logger);
+    let refused = find(&events, "store.schema.refused");
+    assert_eq!(refused["key"], "storage.postgres.database");
+    assert!(refused["reason"].as_str().unwrap().contains("hune_schema"), "{refused}");
+    assert_eq!(count(&events, "store.schema.created"), 1, "only the first start made the schema");
+    assert_eq!(env.query(&db, "SELECT count(*) FROM pg_tables WHERE tablename LIKE 'hune_%'"), "0", "no repair");
+}
+
+/// A signal still stops a running server with 0 (the failure exit is only for a refusal).
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_a_signal_stops_a_running_server_with_0() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_signal");
+    let (task, _logger, _ops, tx) = run_pg(pg_config(&env, &db, Role::App, false)).await;
+    tx.send("SIGTERM").unwrap();
+    assert_eq!(wait_for_end(task).await, 0);
 }
 
 #[tokio::test]
@@ -344,7 +688,6 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
 async fn pg_serve_waits_for_postgres_and_logs_one_sync_failed() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_wait");
-    migrate(&env, &db).await;
     // Nothing listens on the port that the configuration names.
     let port = free_port();
     let mut pg = pg_config(&env, &db, Role::App, false);
@@ -381,7 +724,6 @@ async fn pg_serve_waits_for_postgres_and_logs_one_sync_failed() {
 async fn pg_two_instances_share_the_store_through_the_poll() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_two");
-    migrate(&env, &db).await;
     let mut a = start_pg(pg_config(&env, &db, Role::App, false)).await;
     let mut b = start_pg(pg_config(&env, &db, Role::App, false)).await;
     let r = call(a.addr, "POST", "/api/folders", &[JSON], br#"{"id":"shared","title":"Shared"}"#).await;
@@ -425,7 +767,6 @@ async fn pg_two_instances_share_the_store_through_the_poll() {
 async fn pg_serve_a_restore_validates_its_version_one_time() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_restore_once");
-    migrate(&env, &db).await;
     let mut h = start_pg(pg_config(&env, &db, Role::App, false)).await;
     let r = call(h.addr, "POST", "/api/folders", &[JSON], br#"{"id":"transit","title":"Transit desk"}"#).await;
     assert_eq!(r.status, 201, "{}", r.text());
