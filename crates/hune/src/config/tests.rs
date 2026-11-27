@@ -30,16 +30,18 @@ fn stores_read_only_main(text: &str) -> String {
 
 /// The distributed file with its PostgreSQL store as a read-only store.
 fn stores_read_only_postgres(text: &str) -> String {
-    let t = replace_once(text, "    primary           = true\n", "    title             = \"Archive\"\n");
-    replace_once(&t, "    history_keep      = 100\n", "")
+    let t = replace_once(text, "    primary             = true\n", "    title               = \"Archive\"\n");
+    replace_once(&t, "    history_keep        = 100\n", "")
 }
 
 /// The secret files that the example files name, and the test files that replace them.
-const FILES: [(&str, &str, &str); 14] = [
+const FILES: [(&str, &str, &str); 16] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", CA_A),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
     ("/run/secrets/pg/password", "pg-pw", "pgpass\r\n"),
+    ("/run/secrets/pg-owner/username", "pg-owner-user", "hune_owner\n"),
+    ("/run/secrets/pg-owner/password", "pg-owner-pw", "ownerpass\n"),
     ("/run/secrets/pg-ca/ca.crt", "pg-ca.crt", CA_B),
     ("/run/secrets/edge/jwks.json", "jwks.json", JWKS),
     ("/run/secrets/pdp/token", "pdp-token", "pdptoken\n"),
@@ -313,7 +315,8 @@ fn print_config_lists_keys_in_the_order_of_the_key_table() {
     let loaded = fx.load(&fx.distributed()).unwrap();
     let position = |p: &str| SCHEMA.keys.iter().position(|k| k.path == p).unwrap();
     let mut last = 0;
-    for entry in &loaded.effective {
+    // A derived line is not a key (13.20): it has no row in the key table.
+    for entry in loaded.effective.iter().filter(|e| e.source != "derived") {
         let path = entry.key.clone();
         let schema_path = if path.starts_with("clickhouse \"prod\"") {
             path.replacen("clickhouse \"prod\"", "clickhouse", 1)
@@ -1010,7 +1013,7 @@ fn c3_the_keys_of_telemetry_exist_only_with_enabled_true() {
 fn c4_the_block_tls_of_postgres_exists_only_with_verify_full() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    let text = replace_once(&dist, "sslmode           = \"verify-full\"", "sslmode           = \"disable\"");
+    let text = replace_once(&dist, "sslmode             = \"verify-full\"", "sslmode             = \"disable\"");
     assert_eq!(
         fx.one(&text),
         format!(
@@ -1027,8 +1030,8 @@ fn c4_the_block_tls_of_postgres_exists_only_with_verify_full() {
     // sslmode = disable with no block is valid, with the warning W5.
     let text = replace_once(
         &format!("{before}{after}"),
-        "sslmode           = \"verify-full\"",
-        "sslmode           = \"disable\"",
+        "sslmode             = \"verify-full\"",
+        "sslmode             = \"disable\"",
     );
     let loaded = fx.load(&text).unwrap();
     assert!(loaded.warnings.iter().any(|w| w.key == "storage.postgres.sslmode"));
@@ -1598,7 +1601,7 @@ fn w4_a_loopback_host_gives_no_warning_and_w5_too() {
     let (before, rest) = dist.split_once("\n    tls {").unwrap();
     let (_, after) = rest.split_once("    }\n").unwrap();
     let base = format!("{before}{after}");
-    let base = replace_once(&base, "sslmode           = \"verify-full\"", "sslmode           = \"disable\"");
+    let base = replace_once(&base, "sslmode             = \"verify-full\"", "sslmode             = \"disable\"");
     for host in ["127.0.0.1", "localhost", "::1"] {
         let loaded = fx.load(&set(&base, "storage.postgres.host", &quoted(host))).unwrap();
         assert!(loaded.warnings.iter().all(|w| w.key != "storage.postgres.sslmode"), "{host}");

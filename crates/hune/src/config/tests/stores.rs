@@ -7,8 +7,8 @@ use super::*;
 const MAIN_PRIMARY: &str = "    primary         = true\n";
 const MAIN_HISTORY: &str = "    history_keep    = 100\n";
 const MAIN_BLOCK: &str = "  volume \"main\" {\n";
-const PG_PRIMARY: &str = "    primary           = true\n";
-const PG_HISTORY: &str = "    history_keep      = 100\n";
+const PG_PRIMARY: &str = "    primary             = true\n";
+const PG_HISTORY: &str = "    history_keep        = 100\n";
 
 /// The local file with its volume as a read-only store: no primary store, a title, no history. The file does not
 /// load: C10 needs exactly one primary store.

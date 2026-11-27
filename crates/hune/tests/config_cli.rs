@@ -9,11 +9,13 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 14] = [
+const FILES: [(&str, &str, &str); 16] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
     ("/run/secrets/pg/password", "pg-pw", "pgpass\n"),
+    ("/run/secrets/pg-owner/username", "pg-owner-user", "hune_owner\n"),
+    ("/run/secrets/pg-owner/password", "pg-owner-pw", "ownerpass\n"),
     ("/run/secrets/pg-ca/ca.crt", "pg-ca.crt", "@ca-b.pem"),
     ("/run/secrets/edge/jwks.json", "jwks.json", "@jwks.json"),
     ("/run/secrets/pdp/token", "pdp-token", "pdptoken\n"),
@@ -288,8 +290,8 @@ fn print_config_shows_the_key_query_inspect_with_its_default_and_its_source() {
             "  base_path               = \"/\"\n",
             "  base_path               = \"/\"\n  query_inspect           = true\n",
         )
-        .replace("    primary           = true\n", "    title             = \"Archive\"\n")
-        .replace("    history_keep      = 100\n", "");
+        .replace("    primary             = true\n", "    title               = \"Archive\"\n")
+        .replace("    history_keep        = 100\n", "");
     let config = s.write("c10.hcl", &dist);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(1));

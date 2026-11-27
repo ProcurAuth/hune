@@ -259,6 +259,26 @@ pub struct PostgresConfig {
     pub poll_interval: Duration,
     /// The versions kept for each dashboard. `Some` for the primary store only.
     pub history_keep: Option<u32>,
+    /// The longest wait for the schema lock and for each lock of the schema work.
+    pub schema_lock_timeout: Duration,
+    /// The owner role and its direct connection, for the schema work at start.
+    pub owner: PostgresOwnerConfig,
+}
+
+/// The block `storage.postgres.owner` (13.10). The database name and the TLS settings of the owner
+/// connection are those of `PostgresConfig`.
+#[derive(Debug, Clone)]
+pub struct PostgresOwnerConfig {
+    /// The host of the primary server. A direct connection, never a pooler.
+    pub host: String,
+    /// The port.
+    pub port: u16,
+    /// The owner role.
+    pub user: String,
+    /// The password of the owner role.
+    pub password: Secret,
+    /// The longest statement of the schema work.
+    pub statement_timeout: Duration,
 }
 
 /// A block `tls`.
@@ -510,6 +530,8 @@ fn defaulted_keys() -> [(&'static str, String, &'static str); 7] {
     ]
 }
 const DEFAULT_SOURCE: &str = "default";
+/// The derived line of `print-config` that shows the schema number of the binary (13.20). It is not a key.
+const SCHEMA_VERSION_KEY: &str = "storage.postgres.schema_version";
 
 fn effective_entries(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<EffectiveEntry> {
     let mut entries = effective_of_keys(checked, stage);
@@ -534,6 +556,20 @@ fn effective_entries(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<
                 key: "geomap.img_src".to_string(),
                 value: text.clone(),
                 json: text,
+                source: "derived".to_string(),
+            },
+        );
+    }
+    // The derived line of 13.20: the schema number of this binary, after the last key of the block `storage.postgres`.
+    // It is not a key: the file cannot set it. No line is made for a file without a PostgreSQL store.
+    if let Some(at) = entries.iter().rposition(|e| e.key.starts_with("storage.postgres.")) {
+        let number = hune_store::SCHEMA_VERSION.to_string();
+        entries.insert(
+            at + 1,
+            EffectiveEntry {
+                key: SCHEMA_VERSION_KEY.to_string(),
+                value: number.clone(),
+                json: number,
                 source: "derived".to_string(),
             },
         );

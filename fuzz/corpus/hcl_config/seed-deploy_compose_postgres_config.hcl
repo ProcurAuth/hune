@@ -36,6 +36,15 @@ storage {
     poll_interval     = "5s"
     primary           = true
     history_keep      = 100
+    schema_lock_timeout = "60s"
+
+    owner {
+      host              = "postgres"
+      port              = 5432
+      user              = "hune_owner"
+      password_file     = "/run/secrets/pg_owner_password"
+      statement_timeout = "120s"
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29 and C30 to C34 (stage 3 of 13.19)
+//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29 and C30 to C38 (stage 3 of 13.19)
 //! and the warnings W1 to W9 (13.15).
 //!
 //! The engine finds C1, C3, C4, C6, C13, C19 and C25 as mode errors in stage 1.
@@ -167,8 +167,10 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         ));
     }
 
-    // C2, C10 and C30 to C34: the stores.
+    // C2, C10 and C30 to C36: the stores.
     store_rules(c, &mut errors);
+    // C37 and C38: the owner block of the PostgreSQL store.
+    postgres_owner_rules(c, &mut errors);
 
     // C28 and C29: the repeat limits of the dashboard. A key that is absent has its default (13.7).
     let repeat = |key: &str, default: usize| match c.get(key).map(|k| &k.value) {
@@ -613,6 +615,39 @@ fn store_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
                 ));
             }
         }
+    }
+}
+
+/// C37 and C38: the owner block of `storage.postgres`. C37 compares the effective values of the two users, and a
+/// read mode that does not read a user value skips it, as C20 does.
+fn postgres_owner_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
+    // C37: the owner role is not the role of `serve`. The role of `serve` has no right to change the schema.
+    if let (Some(owner), Some(app)) = (text(c, "storage.postgres.owner.user"), text(c, "storage.postgres.user"))
+        && owner == app
+    {
+        errors.push(contradiction(
+            "storage.postgres.owner.user, storage.postgres.user",
+            format!(
+                "`storage.postgres.owner.user` ({}) equals `storage.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role",
+                quote(owner)
+            ),
+        ));
+    }
+    // C38: the wait for the schema lock is one statement of the owner session.
+    if let (Some(Value::DurationMs(statement)), Some(Value::DurationMs(lock))) = (
+        c.get("storage.postgres.owner.statement_timeout").map(|k| &k.value),
+        c.get("storage.postgres.schema_lock_timeout").map(|k| &k.value),
+    ) && statement <= lock
+    {
+        let shown = |key: &str| c.get(key).map(|k| k.value.print()).unwrap_or_default();
+        errors.push(contradiction(
+            "storage.postgres.owner.statement_timeout, storage.postgres.schema_lock_timeout",
+            format!(
+                "`storage.postgres.owner.statement_timeout` ({}) is not more than `storage.postgres.schema_lock_timeout` ({}): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout",
+                shown("storage.postgres.owner.statement_timeout"),
+                shown("storage.postgres.schema_lock_timeout")
+            ),
+        ));
     }
 }
 

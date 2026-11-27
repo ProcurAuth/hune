@@ -96,7 +96,7 @@ fn the_keys_are_mandatory_in_the_mode_open_and_in_the_mode_authzen() {
     }
     // With a `false` value, the file loads in both modes.
     let off =
-        with_lines(&dist, "  history = false\n", "  export = false\n").replace("    history_keep      = 100\n", "");
+        with_lines(&dist, "  history = false\n", "  export = false\n").replace("    history_keep        = 100\n", "");
     let loaded = fx.load(&off).unwrap();
     assert!(!loaded.config.server.history && !loaded.config.server.export);
 }
