@@ -237,6 +237,21 @@ impl fmt::Debug for PgStore {
     }
 }
 
+/// Reads N and K with one statement (P32), so the two numbers come from one snapshot. A missing row gives N = 0.
+/// K is `None` for a schema without the column `min_reader`.
+async fn read_version(obj: &Object) -> Result<(i32, Option<i32>), tokio_postgres::Error> {
+    let Some(row) = cl_opt(obj, sql::P32, &[]).await? else { return Ok((0, None)) };
+    Ok((row.try_get(0)?, row.try_get(1)?))
+}
+
+/// The error of a start check: the class of the cause and the message.
+fn start_failure(e: tokio_postgres::Error) -> PgOpenError {
+    PgOpenError {
+        kind: conn::start_kind(e.code().map(|c| c.code())),
+        message: format!("storage.postgres: start check failed: {}", conn::describe(&e)),
+    }
+}
+
 impl PgStore {
     /// Opens the backend with the start checks of 5.29. The checks cover the connection, the
     /// encoding, the schema table and the window of the schema (K <= M <= N). With `check_role`
@@ -341,10 +356,7 @@ impl PgStore {
             kind: conn::classify_pool(&e),
             message: format!("storage.postgres: cannot connect to {}:{}: {}", o.host, o.port, conn::describe_pool(&e)),
         })?;
-        let fail = |e: tokio_postgres::Error| PgOpenError {
-            kind: if conn::is_broken(&e) { PgOpenErrorKind::Temporary } else { PgOpenErrorKind::Permanent },
-            message: format!("storage.postgres: start check failed: {}", conn::describe(&e)),
-        };
+        let fail = start_failure;
         let encoding: String =
             cl_opt(&obj, sql::P1, &[]).await.map_err(fail)?.and_then(|r| r.try_get(0).ok()).unwrap_or_default();
         if !encoding.eq_ignore_ascii_case("UTF8") {
@@ -374,8 +386,8 @@ impl PgStore {
         }
         // A role without the right to read `hune_schema` can be a member of the owner role
         // without `INHERIT` (SP-17): `serve` then gives the message of step 6.
-        let found: i32 = match cl_opt(&obj, sql::P3, &[]).await {
-            Ok(r) => r.and_then(|r| r.try_get(0).ok()).unwrap_or(0),
+        let (found, reader) = match read_version(&obj).await {
+            Ok(v) => v,
             Err(e) => {
                 if o.check_role && e.code() == Some(&tokio_postgres::error::SqlState::INSUFFICIENT_PRIVILEGE) {
                     self.check_role_rights(&obj).await?;
@@ -383,7 +395,6 @@ impl PgStore {
                 return Err(fail(e));
             }
         };
-        let reader = if found >= schema::FIRST_WINDOW { self.read_min_reader(&obj).await? } else { None };
         match window(found, reader, expected) {
             Window::Inside => {}
             Window::Older => {
@@ -419,31 +430,13 @@ impl PgStore {
         Ok(())
     }
 
-    /// Reads `min_reader` K of the version row (P31, P32). `None` when the column or the value is missing.
-    async fn read_min_reader(&self, obj: &Object) -> Result<Option<i32>, PgOpenError> {
-        let fail = |e: tokio_postgres::Error| PgOpenError {
-            kind: if conn::is_broken(&e) { PgOpenErrorKind::Temporary } else { PgOpenErrorKind::Permanent },
-            message: format!("storage.postgres: start check failed: {}", conn::describe(&e)),
-        };
-        let has: bool =
-            cl_opt(obj, sql::P31, &[]).await.map_err(fail)?.and_then(|r| r.try_get(0).ok()).unwrap_or(false);
-        if !has {
-            return Ok(None);
-        }
-        Ok(cl_opt(obj, sql::P32, &[]).await.map_err(fail)?.and_then(|r| r.try_get::<_, Option<i32>>(1).ok()).flatten())
-    }
-
     /// Reads N and K again and checks the window K <= M <= N. For each poll of the catalog. The application
-    /// role reads; it never changes the schema. A missing table or a window that the schema left gives
-    /// `Refused`. A failed connection gives `Temporary`.
+    /// role reads; it never changes the schema. `Refused` only when the table `hune_schema` or the schema `public`
+    /// is missing (SQLSTATE `42P01`, `3F000`), or when the read gives N and K and the schema left the window. Any
+    /// other failure, such as a lock wait that cuts the statement (`57014`), a deadlock or a lost connection, is
+    /// `Temporary`: a wait never stops the process.
     pub async fn check_schema(&self) -> Result<(), SchemaError> {
         let m = self.inner.binary;
-        let temporary = |e: &tokio_postgres::Error| SchemaError {
-            kind: SchemaErrorKind::Temporary,
-            key: "storage.postgres.host",
-            message: format!("storage.postgres: the schema check failed: {}", conn::describe(e)),
-            sqlstate: e.code().map(|c| c.code().to_owned()),
-        };
         let obj = self.inner.pool.get().await.map_err(|e| SchemaError {
             kind: SchemaErrorKind::Temporary,
             key: "storage.postgres.host",
@@ -456,36 +449,34 @@ impl PgStore {
             message,
             sqlstate: None,
         };
-        let found: i32 = match cl_opt(&obj, sql::P3, &[]).await {
-            Ok(r) => r.and_then(|r| r.try_get(0).ok()).unwrap_or(0),
-            Err(e) if e.code() == Some(&tokio_postgres::error::SqlState::UNDEFINED_TABLE) => {
-                return Err(refused(
-                    "storage.postgres.database: the table hune_schema is missing; the schema is gone".to_owned(),
-                ));
-            }
-            Err(e) if conn::is_broken(&e) => return Err(temporary(&e)),
+        let (found, reader) = match read_version(&obj).await {
+            Ok(v) => v,
             Err(e) => {
-                return Err(refused(format!(
-                    "storage.postgres.database: cannot read the schema: {}",
-                    conn::describe(&e)
-                )));
-            }
-        };
-        let reader = if found >= schema::FIRST_WINDOW {
-            self.read_min_reader(&obj).await.map_err(|e| {
-                if e.is_temporary() {
-                    SchemaError {
-                        kind: SchemaErrorKind::Temporary,
-                        key: "storage.postgres.host",
-                        message: e.message,
-                        sqlstate: None,
+                let code = e.code().map(|c| c.code().to_owned());
+                return Err(match code.as_deref() {
+                    Some("42P01") => refused(
+                        "storage.postgres.database: the table hune_schema is missing; the schema is gone".to_owned(),
+                    ),
+                    Some("3F000") => refused(
+                        "storage.postgres.database: the schema public is missing; the schema is gone".to_owned(),
+                    ),
+                    _ => {
+                        if conn::is_broken(&e) || obj.is_closed() {
+                            drop(Object::take(obj));
+                        }
+                        SchemaError {
+                            kind: SchemaErrorKind::Temporary,
+                            key: if code.as_deref() == Some("57014") {
+                                "storage.postgres.statement_timeout"
+                            } else {
+                                "storage.postgres.host"
+                            },
+                            message: format!("storage.postgres: the schema check failed: {}", conn::describe(&e)),
+                            sqlstate: code,
+                        }
                     }
-                } else {
-                    refused(e.message)
-                }
-            })?
-        } else {
-            None
+                });
+            }
         };
         match window(found, reader, m) {
             Window::Inside => Ok(()),
@@ -504,11 +495,7 @@ impl PgStore {
     /// Step 6 of 5.29: the role is not a superuser and owns no Hune table (D76, P30).
     async fn check_role_rights(&self, obj: &Object) -> Result<(), PgOpenError> {
         let o = &self.inner.opts;
-        let fail = |e: tokio_postgres::Error| PgOpenError {
-            kind: if conn::is_broken(&e) { PgOpenErrorKind::Temporary } else { PgOpenErrorKind::Permanent },
-            message: format!("storage.postgres: start check failed: {}", conn::describe(&e)),
-        };
-        let row = cl_opt(obj, sql::P30, &[]).await.map_err(fail)?;
+        let row = cl_opt(obj, sql::P30, &[]).await.map_err(start_failure)?;
         let (superuser, owner) = match row {
             Some(r) => (r.try_get::<_, bool>(0).unwrap_or(true), r.try_get::<_, bool>(1).unwrap_or(true)),
             None => (true, true),

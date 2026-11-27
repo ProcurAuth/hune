@@ -1,4 +1,4 @@
--- The DML of schema 3: the statements of the binary of schema 3 (P1 to P27, P30 to P32 and the two helper
+-- The DML of schema 3: the statements of the binary of schema 3 (P1 to P27, P30, P32 and the two helper
 -- statements), frozen. A unit test of hune-store compares each entry with the constant of the binary.
 -- Format: see schema-2.sql. A schema step of number 4 or more adds a new file of this kind.
 
@@ -8,15 +8,8 @@ SHOW server_encoding
 -- @stmt P2
 SELECT to_regclass('public.hune_schema') IS NOT NULL
 
--- @stmt P3
-SELECT version FROM hune_schema WHERE id
-
--- @stmt P31
-SELECT EXISTS (SELECT 1 FROM pg_attribute
-                WHERE attrelid = to_regclass('public.hune_schema') AND attname = 'min_reader' AND NOT attisdropped)
-
 -- @stmt P32
-SELECT version, min_reader FROM hune_schema WHERE id
+SELECT s.version, (to_jsonb(s) ->> 'min_reader')::integer FROM hune_schema s WHERE s.id
 
 -- @stmt P22
 -- @param text:f1

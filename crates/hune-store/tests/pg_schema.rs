@@ -1231,3 +1231,490 @@ async fn run_dml(ctx: &Ctx, db: &str, fixture: &str) {
         app.client.query(&stmt, &refs).await.unwrap_or_else(|e| panic!("{id} on {db}: {e}"));
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Lot F2: the classification of lock waits, the owner session settings and the events.
+// ---------------------------------------------------------------------------------------------
+
+/// A TCP proxy that records the text of each Parse message that a client sends. It lets a test count the
+/// statements that a store sends. `cut` closes each open connection.
+struct SniffProxy {
+    port: u16,
+    parses: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    cut: tokio::sync::watch::Sender<u64>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl SniffProxy {
+    async fn start(host: &str, port: u16) -> SniffProxy {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind the proxy");
+        let local = listener.local_addr().expect("proxy address").port();
+        let target: std::net::SocketAddr = format!("{host}:{port}").parse().expect("target address");
+        let parses = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (cut, _) = tokio::sync::watch::channel(0u64);
+        let (log, tx) = (parses.clone(), cut.clone());
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((inbound, _)) = listener.accept().await else { return };
+                let (log, mut rx) = (log.clone(), tx.subscribe());
+                tokio::spawn(async move {
+                    let Ok(outbound) = tokio::net::TcpStream::connect(target).await else { return };
+                    let (mut ci, mut co) = inbound.into_split();
+                    let (mut si, mut so) = outbound.into_split();
+                    let up = async move {
+                        // The startup message has no type byte. Each later message is a type byte, a length
+                        // that counts itself, and the body.
+                        let (mut buf, mut started, mut chunk) = (Vec::<u8>::new(), false, vec![0u8; 8192]);
+                        loop {
+                            let Ok(n) = ci.read(&mut chunk).await else { return };
+                            if n == 0 {
+                                return;
+                            }
+                            buf.extend_from_slice(&chunk[..n]);
+                            loop {
+                                let skip = usize::from(started);
+                                if buf.len() < skip + 4 {
+                                    break;
+                                }
+                                let len = u32::from_be_bytes([buf[skip], buf[skip + 1], buf[skip + 2], buf[skip + 3]])
+                                    as usize;
+                                if buf.len() < skip + len {
+                                    break;
+                                }
+                                if started && buf[0] == b'P' {
+                                    let body = &buf[5..1 + len];
+                                    let name_end = body.iter().position(|b| *b == 0).unwrap_or(0);
+                                    let rest = &body[name_end + 1..];
+                                    let end = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
+                                    log.lock().unwrap().push(String::from_utf8_lossy(&rest[..end]).into_owned());
+                                }
+                                started = true;
+                                buf.drain(..skip + len);
+                            }
+                            if so.write_all(&chunk[..n]).await.is_err() {
+                                return;
+                            }
+                        }
+                    };
+                    let down = async move {
+                        let _ = tokio::io::copy(&mut si, &mut co).await;
+                    };
+                    tokio::select! { _ = up => {} _ = down => {} _ = rx.changed() => {} }
+                });
+            }
+        });
+        SniffProxy { port: local, parses, cut, task }
+    }
+
+    /// The texts of the Parse messages since the last call.
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.parses.lock().unwrap())
+    }
+
+    fn cut(&self) {
+        self.cut.send_modify(|n| *n += 1);
+    }
+}
+
+impl Drop for SniffProxy {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// An admin DDL waits behind a long reader, and the read of `check_schema` queues behind the DDL for longer than
+/// the statement timeout of the pool. This is a wait, not a refusal: the process must not stop (L1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn check_schema_lock_wait_is_temporary() {
+    let ctx = Ctx::new("l1").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let mut o = ctx.app_options(&ctx.db);
+    o.statement_timeout = Duration::from_secs(1);
+    let store = PgStore::open(o).await.unwrap();
+    store.check_schema().await.unwrap();
+    let reader = ctx.admin(&ctx.db).await;
+    reader.client.batch_execute("BEGIN; SELECT version FROM public.hune_schema").await.unwrap();
+    let ddl = ctx.admin(&ctx.db).await;
+    let ddl = tokio::spawn(async move {
+        let r = ddl
+            .client
+            .batch_execute("BEGIN; SET LOCAL lock_timeout = '6s'; ALTER TABLE public.hune_schema ADD COLUMN rv integer")
+            .await;
+        drop(ddl);
+        r
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let r = store.check_schema().await;
+    reader.client.batch_execute("ROLLBACK").await.unwrap();
+    let _ = ddl.await;
+    let e = r.expect_err("the read waits behind the DDL");
+    assert_eq!(e.kind, SchemaErrorKind::Temporary, "a lock wait must not stop the process: {e:?}");
+    assert_eq!(e.sqlstate.as_deref(), Some("57014"), "{e:?}");
+    ctx.finish().await;
+}
+
+/// The same wait at the open of the store: a start check that waits behind a lock is a wait (L2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn open_lock_wait_is_temporary() {
+    let ctx = Ctx::new("l2").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let blocker = ctx.admin(&ctx.db).await;
+    blocker.client.batch_execute("BEGIN; LOCK TABLE public.hune_schema IN ACCESS EXCLUSIVE MODE").await.unwrap();
+    let mut o = ctx.app_options(&ctx.db);
+    o.statement_timeout = Duration::from_secs(1);
+    let r = PgStore::open(o).await;
+    blocker.client.batch_execute("ROLLBACK").await.unwrap();
+    let e = r.expect_err("the open waits");
+    assert_eq!(e.kind, PgOpenErrorKind::Temporary, "{e:?}");
+    ctx.finish().await;
+}
+
+/// A permission error and a missing table at the open are not waits: the open gives a permanent error (L2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn open_permission_error_is_permanent() {
+    let ctx = Ctx::new("l2p").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    ctx.admin(&ctx.db)
+        .await
+        .client
+        .batch_execute(&format!("REVOKE SELECT ON public.hune_schema FROM \"{}\"", ctx.app))
+        .await
+        .unwrap();
+    let e = PgStore::open(ctx.app_options(&ctx.db)).await.expect_err("no right to read the version");
+    assert_ne!(e.kind, PgOpenErrorKind::Temporary, "{e:?}");
+    ctx.finish().await;
+}
+
+/// The open and `check_schema` read N and K with one statement, so the two numbers come from one snapshot (L3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn open_and_check_schema_read_the_version_with_one_statement() {
+    let ctx = Ctx::new("l3").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let proxy = SniffProxy::start(&ctx.cfg.host, ctx.cfg.port).await;
+    let mut o = ctx.app_options(&ctx.db);
+    o.host = "127.0.0.1".to_owned();
+    o.port = proxy.port;
+    let store = PgStore::open(o).await.unwrap();
+    // The statements that read the version row, and the statements that look at the column in the catalog.
+    let reads = |texts: Vec<String>| {
+        let version_reads = texts.iter().filter(|t| t.contains("FROM hune_schema")).count();
+        let catalog_reads = texts.iter().filter(|t| t.contains("pg_attribute")).count();
+        let one = texts.iter().filter(|t| t.contains("FROM hune_schema")).all(|t| t.contains("min_reader"));
+        (version_reads, catalog_reads, one)
+    };
+    assert_eq!(reads(proxy.take()), (1, 0, true), "open");
+    // A new connection has no cached statement: the check shows every statement that it sends.
+    proxy.cut();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    store.check_schema().await.unwrap();
+    assert_eq!(reads(proxy.take()), (1, 0, true), "check_schema");
+    ctx.finish().await;
+}
+
+/// The platform sets `default_transaction_isolation = 'repeatable read'` on the owner role. Two replicas upgrade a
+/// schema-2 store together: one migrates, the other finds the schema current (L4).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn repeatable_read_default_concurrent_upgrade() {
+    let mut ctx = Ctx::new("l4a").await;
+    let db = ctx.legacy("legacy", 2).await;
+    let admin = ctx.admin("postgres").await;
+    admin
+        .client
+        .batch_execute(&format!("ALTER ROLE \"{}\" SET default_transaction_isolation = 'repeatable read'", ctx.owner))
+        .await
+        .unwrap();
+    let mut plan = SchemaPlan::current();
+    for s in &mut plan.steps {
+        if s.version == 3 {
+            s.sql = format!("SELECT pg_catalog.pg_sleep(2); {}", s.sql);
+        }
+    }
+    let out = two_replicas(&ctx, &db, &plan).await;
+    for r in &out {
+        assert!(r.is_ok(), "each replica starts: {r:?}");
+    }
+    let names: Vec<_> = out.iter().map(|r| kinds(r.as_ref().unwrap())).collect();
+    assert!(names.contains(&vec!["plan", "migrated"]) && names.contains(&vec!["plan", "current"]), "{names:?}");
+    ctx.finish().await;
+}
+
+/// The same with an empty database: one replica creates the schema, the other finds it current (L4).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn repeatable_read_default_concurrent_create() {
+    let ctx = Ctx::new("l4b").await;
+    ctx.admin("postgres")
+        .await
+        .client
+        .batch_execute(&format!("ALTER ROLE \"{}\" SET default_transaction_isolation = 'repeatable read'", ctx.owner))
+        .await
+        .unwrap();
+    let mut plan = SchemaPlan::current();
+    plan.base = format!("{} SELECT pg_catalog.pg_sleep(2);", plan.base);
+    let out = two_replicas(&ctx, &ctx.db, &plan).await;
+    for r in &out {
+        assert!(r.is_ok(), "each replica starts: {r:?}");
+    }
+    let names: Vec<_> = out.iter().map(|r| kinds(r.as_ref().unwrap())).collect();
+    assert!(names.contains(&vec!["plan", "created"]) && names.contains(&vec!["plan", "current"]), "{names:?}");
+    ctx.finish().await;
+}
+
+/// Two replicas start with 300 ms between them. Each result is the list of events, or the error.
+async fn two_replicas(ctx: &Ctx, db: &str, plan: &SchemaPlan) -> Vec<Result<Vec<SchemaEvent>, SchemaError>> {
+    let mut tasks = Vec::new();
+    for i in 0..2 {
+        let (app, owner, plan) = (ctx.app_options(db), ctx.owner_options(), plan.clone());
+        tasks.push(tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300 * i)).await;
+            let mut events = Vec::new();
+            prepare_schema_with(&app, &owner, &plan, &mut |e| events.push(e)).await.map(|()| events)
+        }));
+    }
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.unwrap());
+    }
+    out
+}
+
+/// The platform sets `transaction_timeout = '1s'` on the owner role (PostgreSQL 17 and later). A step that runs
+/// longer than that still works: the owner session sets its own value (L4).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn transaction_timeout_on_the_owner_role_does_not_stop_the_start() {
+    let ctx = Ctx::new("l4c").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let admin = ctx.admin("postgres").await;
+    let version: i32 =
+        admin.client.query_one("SELECT current_setting('server_version_num')::int", &[]).await.unwrap().get(0);
+    if version < 170_000 {
+        println!("transaction_timeout does not exist before PostgreSQL 17: the case does not apply");
+        ctx.finish().await;
+        return;
+    }
+    admin.client.batch_execute(&format!("ALTER ROLE \"{}\" SET transaction_timeout = '1s'", ctx.owner)).await.unwrap();
+    let plan = plan4("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(2.5)", 3);
+    let events = ctx.prepare_with(&ctx.db, &plan).await.expect("the step runs longer than the role timeout");
+    assert_eq!(kinds(&events), ["plan", "migrated"], "{events:?}");
+    ctx.finish().await;
+}
+
+/// The owner session sets the values of the schema work: a step reads them from the session (L4).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_owner_session_has_the_settings_of_the_schema_work() {
+    let ctx = Ctx::new("l4d").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let admin = ctx.admin(&ctx.db).await;
+    let version: i32 =
+        admin.client.query_one("SELECT current_setting('server_version_num')::int", &[]).await.unwrap().get(0);
+    admin
+        .client
+        .batch_execute(&format!("ALTER ROLE \"{}\" SET default_transaction_isolation = 'repeatable read'", ctx.owner))
+        .await
+        .unwrap();
+    let step = "CREATE TABLE public.hune_sp AS SELECT name::text AS name, setting::text AS setting FROM pg_catalog.pg_settings \
+                WHERE name IN ('client_connection_check_interval', 'tcp_keepalives_idle', 'tcp_keepalives_interval', \
+                'tcp_keepalives_count', 'tcp_user_timeout', 'idle_in_transaction_session_timeout', 'transaction_isolation', \
+                'statement_timeout', 'lock_timeout', 'transaction_timeout')";
+    ctx.prepare_with(&ctx.db, &plan4(step, 3)).await.expect("step 4");
+    let rows = admin.client.query("SELECT name, setting FROM public.hune_sp", &[]).await.unwrap();
+    let get = |n: &str| rows.iter().find(|r| r.get::<_, String>(0) == n).map(|r| r.get::<_, String>(1));
+    assert_eq!(get("client_connection_check_interval").as_deref(), Some("1000"));
+    assert_eq!(get("tcp_keepalives_idle").as_deref(), Some("10"));
+    assert_eq!(get("tcp_keepalives_interval").as_deref(), Some("5"));
+    assert_eq!(get("tcp_keepalives_count").as_deref(), Some("3"));
+    assert_eq!(get("tcp_user_timeout").as_deref(), Some("10000"));
+    assert_eq!(get("idle_in_transaction_session_timeout").as_deref(), Some("5000"), "the connect timeout");
+    assert_eq!(get("transaction_isolation").as_deref(), Some("read committed"));
+    assert_eq!(get("statement_timeout").as_deref(), Some("60000"));
+    assert_eq!(get("lock_timeout").as_deref(), Some("30000"));
+    if version >= 170_000 {
+        assert_eq!(get("transaction_timeout").as_deref(), Some("0"));
+    }
+    ctx.finish().await;
+}
+
+/// The number of sessions of a role on a database, without the session of the caller.
+async fn owner_backends(admin: &Conn, db: &str, owner: &str) -> i64 {
+    admin
+        .client
+        .query_one(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND usename = $2 AND pid <> pg_backend_pid()",
+            &[&db, &owner],
+        )
+        .await
+        .unwrap()
+        .get(0)
+}
+
+/// The child of the test `a_dead_client_frees_the_owner_backend_in_a_lock_wait`: its step waits for a lock.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "child of a_dead_client_frees_the_owner_backend_in_a_lock_wait"]
+async fn kill_9_lock_child() {
+    let Ok(db) = std::env::var("HUNE_SCHEMA_CHILD_DB") else { return };
+    let (owner, app) =
+        (std::env::var("HUNE_SCHEMA_CHILD_OWNER").unwrap(), std::env::var("HUNE_SCHEMA_CHILD_APP").unwrap());
+    let cfg = PgTestConfig {
+        owner_user: owner,
+        owner_password: PW.to_owned(),
+        app_user: app,
+        app_password: PW.to_owned(),
+        ..config()
+    };
+    let plan = plan4("CREATE TABLE public.hune_sp (id integer); ALTER TABLE public.hune_folders ADD COLUMN lw text", 3);
+    let r = prepare_schema_with(&cfg.app_options(&db, 100), &cfg.owner_options(), &plan, &mut |_| {}).await;
+    println!("child ended: {r:?}");
+}
+
+/// A client that dies with SIGKILL while its step waits for a lock: the server notices the closed connection and
+/// ends the owner backend within seconds, so the backend does not hold its place in the lock queue (L4).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn a_dead_client_frees_the_owner_backend_in_a_lock_wait() {
+    let ctx = Ctx::new("l4e").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let admin = ctx.admin(&ctx.db).await;
+    let blocker = ctx.admin(&ctx.db).await;
+    blocker.client.batch_execute("BEGIN; LOCK TABLE public.hune_folders IN ACCESS SHARE MODE").await.unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "kill_9_lock_child", "--include-ignored", "--nocapture", "--test-threads=1"])
+        .env("HUNE_SCHEMA_CHILD_DB", &ctx.db)
+        .env("HUNE_SCHEMA_CHILD_OWNER", &ctx.owner)
+        .env("HUNE_SCHEMA_CHILD_APP", &ctx.app)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("start the child");
+    // Wait until the owner backend waits for the lock.
+    let t = Instant::now();
+    loop {
+        let n: i64 = admin
+            .client
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND usename = $2 AND wait_event_type = 'Lock' \
+                 AND wait_event = 'relation'",
+                &[&ctx.db, &ctx.owner],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        if n > 0 {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "the step does not wait");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    child.kill().expect("SIGKILL");
+    child.wait().unwrap();
+    let killed = Instant::now();
+    loop {
+        if owner_backends(&admin, &ctx.db, &ctx.owner).await == 0 {
+            break;
+        }
+        assert!(killed.elapsed() < Duration::from_secs(3), "the owner backend stays after the death of its client");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    blocker.client.batch_execute("ROLLBACK").await.unwrap();
+    ctx.finish().await;
+}
+
+/// The Plan event comes after the lock: the version moves between the first attempt and the lock, and `Migrated`
+/// starts from the version that the run read under the lock (L5).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_plan_and_migrated_start_from_the_locked_version() {
+    let mut ctx = Ctx::new("l5a").await;
+    let db = ctx.legacy("legacy", 2).await;
+    let admin = ctx.admin(&db).await;
+    admin.client.query_one("SELECT pg_advisory_lock($1)", &[&LOCK_KEY]).await.unwrap();
+    let (app, owner) = (ctx.app_options(&db), ctx.owner_options());
+    let run = tokio::spawn(async move {
+        let mut events = Vec::new();
+        prepare_schema_with(&app, &owner, &plan4(STEP_4, 3), &mut |e| events.push(e)).await.map(|()| events)
+    });
+    // Wait until the run waits for the advisory lock.
+    let t = Instant::now();
+    loop {
+        let n: i64 = admin
+            .client
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND usename = $2 AND wait_event_type = 'Lock' \
+                 AND wait_event = 'advisory'",
+                &[&db, &ctx.owner],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        if n > 0 {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Another binary (M = 3) upgrades 2 to 3 while it holds the lock.
+    let step3 = STEP_SQL.iter().find(|(v, _)| *v == 3).unwrap().1;
+    admin
+        .client
+        .batch_execute(&format!("{step3}; UPDATE public.hune_schema SET version = 3, min_reader = 3"))
+        .await
+        .unwrap();
+    admin.client.query_one("SELECT pg_advisory_unlock($1)", &[&LOCK_KEY]).await.unwrap();
+    let events = run.await.unwrap().unwrap();
+    assert_eq!(kinds(&events), ["plan", "migrated"], "{events:?}");
+    assert!(matches!(&events[0], SchemaEvent::Plan { from: 3, to: 4, steps, .. } if steps == &[4]), "{events:?}");
+    assert!(matches!(events[1], SchemaEvent::Migrated { from: 3, to: 4, step: 4, .. }), "{events:?}");
+    ctx.finish().await;
+}
+
+/// A replica that waited for the lock finds the schema made: its Plan says from = M and has no step (L5).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_plan_of_a_replica_that_waited_has_no_step() {
+    let mut ctx = Ctx::new("l5b").await;
+    let db = ctx.legacy("legacy", 2).await;
+    let mut plan = SchemaPlan::current();
+    for s in &mut plan.steps {
+        if s.version == 3 {
+            s.sql = format!("SELECT pg_catalog.pg_sleep(2); {}", s.sql);
+        }
+    }
+    let out = two_replicas(&ctx, &db, &plan).await;
+    let second = out[1].as_ref().expect("the second replica starts");
+    assert_eq!(kinds(second), ["plan", "current"], "{second:?}");
+    assert!(matches!(&second[0], SchemaEvent::Plan { from: 3, to: 3, steps, .. } if steps.is_empty()), "{second:?}");
+    let first = out[0].as_ref().expect("the first replica starts");
+    assert!(matches!(&first[0], SchemaEvent::Plan { from: 2, to: 3, steps, .. } if steps == &[3]), "{first:?}");
+    ctx.finish().await;
+}
+
+/// The owner role lacks CONNECT on the database: the schema work is refused and names the key and the right. The
+/// application role without CONNECT gives a permanent error at the open (L6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn a_role_without_connect_is_refused() {
+    let ctx = Ctx::new("l6").await;
+    ctx.prepare(&ctx.db).await.unwrap();
+    let admin = ctx.admin(&ctx.db).await;
+    admin
+        .client
+        .batch_execute(&format!("REVOKE CONNECT ON DATABASE \"{}\" FROM PUBLIC, \"{}\"", ctx.db, ctx.owner))
+        .await
+        .unwrap();
+    let e = expect_refused(
+        ctx.prepare(&ctx.db).await,
+        "storage.postgres.owner.user",
+        &["storage.postgres.owner.user", &ctx.owner, "lacks CONNECT on the database", &ctx.db],
+    );
+    assert_eq!(e.sqlstate.as_deref(), Some("42501"));
+    let e = PgStore::open(ctx.app_options(&ctx.db)).await.expect_err("no CONNECT right");
+    assert_eq!(e.kind, PgOpenErrorKind::Permanent, "{e:?}");
+    ctx.finish().await;
+}

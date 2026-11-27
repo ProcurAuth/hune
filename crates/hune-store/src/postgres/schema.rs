@@ -79,10 +79,13 @@ impl fmt::Debug for PgOwnerOptions {
 /// A fact of the schema work. The caller writes each one as a log line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaEvent {
-    /// Before the transaction: the plan, from an unlocked read. `from` is 0 when the database has no schema.
-    /// `steps` lists the steps that an upgrade applies, and is empty for a new schema (`store.schema.plan`).
+    /// The plan of the run, inside the transaction. It comes after the schema lock, the re-read of the version
+    /// under the lock, the role checks and the object checks, and before the first change. `from` is the schema
+    /// number that the run read under the lock, or 0 when the database has no schema. `steps` lists the steps that
+    /// the run applies to an older schema, and is empty for a new schema and for a current schema
+    /// (`store.schema.plan`). A run that a check refuses gives no plan.
     Plan {
-        /// The schema number of the database before the run, or 0.
+        /// The schema number of the database under the lock, or 0.
         from: i32,
         /// The schema number of this binary.
         to: i32,
@@ -90,7 +93,7 @@ pub enum SchemaEvent {
         min_reader: i32,
         /// The steps that the run applies to an older schema.
         steps: Vec<i32>,
-        /// `pg_current_wal_lsn()` before the first step.
+        /// `pg_current_wal_lsn()` at the moment of the plan, before the first change.
         wal_lsn: String,
     },
     /// The run made the full schema in an empty database (`store.schema.created`).
@@ -102,7 +105,10 @@ pub enum SchemaEvent {
         /// The time of the transaction, in milliseconds.
         duration_ms: u64,
     },
-    /// One step is committed (`store.schema.migrated`).
+    /// One step of an upgrade (`store.schema.migrated`). All the steps of a run, the version row and the grants are
+    /// ONE transaction. The run gives the events of all its steps after the `COMMIT` of that transaction: when a
+    /// step event exists, every step of the run is committed. `from` of the first event is the schema number that
+    /// the run read under the lock.
     Migrated {
         /// The schema number before the step.
         from: i32,
@@ -110,7 +116,7 @@ pub enum SchemaEvent {
         to: i32,
         /// The step number.
         step: i32,
-        /// The time of the step, in milliseconds.
+        /// The time that the step took in the transaction, in milliseconds.
         duration_ms: u64,
     },
     /// The schema needed no change (`store.schema.current`).
@@ -373,7 +379,15 @@ fn connect_error(e: &tokio_postgres::Error, app: &PgOptions, owner: &PgOwnerOpti
     match conn::classify_connect(e) {
         super::PgOpenErrorKind::Permanent => {
             let code = sqlstate.as_deref().unwrap_or("");
-            let (key, reason) = if code == "3D000" {
+            let (key, reason) = if code == "42501" {
+                (
+                    KEY_OWNER,
+                    format!(
+                        "{KEY_OWNER} = {}: the owner role lacks CONNECT on the database {}: {text}",
+                        owner.user, app.database
+                    ),
+                )
+            } else if code == "3D000" {
                 (KEY_DATABASE, format!("{}: the database {} does not exist: {text}", KEY_DATABASE, app.database))
             } else if code.starts_with("28") {
                 (KEY_OWNER, format!("{KEY_OWNER}: the server refused the owner role: {text}"))
@@ -392,7 +406,10 @@ fn db_error(e: &tokio_postgres::Error, phase: Phase, owner: &PgOwnerOptions) -> 
     let code = sqlstate.as_deref().unwrap_or("");
     let text = describe(e);
     let waits = matches!(phase, Phase::Lock | Phase::Read);
-    if conn::is_broken(e) || matches!(code, "55P03" | "40P01" | "40001") || (code == "57014" && waits) {
+    if conn::is_broken(e)
+        || matches!(code, "55P03" | "40P01" | "40001" | "25P03" | "25P04")
+        || (code == "57014" && waits)
+    {
         let reason = match code {
             "55P03" => format!(
                 "storage.postgres.schema_lock_timeout: a lock of the schema work is not free after {}: {text}",
@@ -833,6 +850,21 @@ async fn apply_grants(
     c.batch_execute(&statements.join(";\n")).await.map_err(map)
 }
 
+/// Gives the `Plan` event: the version that the run read under the lock, the steps that it will apply, and the
+/// position in the write-ahead log at this moment.
+async fn plan_event(
+    c: &Client,
+    plan: &SchemaPlan,
+    owner: &PgOwnerOptions,
+    (from, steps): (i32, Vec<i32>),
+    on_event: &mut (dyn FnMut(SchemaEvent) + Send),
+) -> Result<(), SchemaError> {
+    let row = c.query_one(O5, &[]).await.map_err(|e| db_error(&e, Phase::Check, owner))?;
+    let wal_lsn: String = row.try_get(0).map_err(|e| internal("O5", &e))?;
+    on_event(SchemaEvent::Plan { from, to: plan.version, min_reader: plan.min_reader, steps, wal_lsn });
+    Ok(())
+}
+
 fn millis(t: Instant) -> u64 {
     u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
@@ -883,43 +915,21 @@ pub async fn prepare_schema_with(
             format!("{KEY_DATABASE} = {}: the database encoding is {encoding}; Hune needs UTF8", app.database),
         ));
     }
-    // Step 4: the unlocked read and the plan.
-    let first = match read_stored(c, Phase::Read, owner).await {
-        Ok(first) => first,
-        Err(e) => {
-            // A missing right on the schema public: give the right by name, as the role checks do.
-            if e.sqlstate.as_deref() == Some("42501") {
-                check_roles(c, app, owner).await?;
-            }
-            return Err(e);
-        }
-    };
-    let from = match &first {
-        Stored::Row { version, .. } => *version,
-        _ => 0,
-    };
-    let steps: Vec<i32> = if from > 0 && from < plan.version {
-        plan.steps.iter().filter(|s| s.version > from && s.version <= plan.version).map(|s| s.version).collect()
-    } else {
-        Vec::new()
-    };
-    let row = c.query_one(O5, &[]).await.map_err(map(Phase::Read))?;
-    let wal_lsn: String = row.try_get(0).map_err(|e| internal("O5", &e))?;
-    on_event(SchemaEvent::Plan { from, to: plan.version, min_reader: plan.min_reader, steps, wal_lsn });
-    // Step 5: the transaction and the lock.
+    // Step 4: the transaction and the lock. The isolation level is explicit: a role setting of `repeatable read`
+    // would take the snapshot before the lock and hide the work of a replica that held the lock.
     let started = Instant::now();
-    c.batch_execute("BEGIN").await.map_err(map(Phase::Read))?;
+    c.batch_execute("BEGIN ISOLATION LEVEL READ COMMITTED").await.map_err(map(Phase::Read))?;
     let lock_ms = owner.lock_timeout.as_millis().max(1);
     c.batch_execute(&format!("{O6}{lock_ms}")).await.map_err(map(Phase::Read))?;
     c.query_one(O7, &[&LOCK_KEY]).await.map_err(map(Phase::Lock))?;
-    // Step 6: the roles and the rights.
+    // Step 5: the roles and the rights.
     check_roles(c, app, owner).await?;
-    // Step 7: the version under the lock, and the classification.
+    // Step 6: the version under the lock, and the classification.
     let stored = read_stored(c, Phase::Check, owner).await?;
     let db = app.database.as_str();
     let found = user_objects(c, owner).await?;
     let mut done: Vec<(i32, u64)> = Vec::new();
-    let created;
+    let (created, from);
     let mut grants = true;
     let (version_now, reader_now);
     match stored {
@@ -931,13 +941,14 @@ pub async fn prepare_schema_with(
             if !found.is_empty() {
                 return Err(not_empty(db, &found));
             }
+            plan_event(c, plan, owner, (0, Vec::new()), on_event).await?;
             c.batch_execute(&plan.base).await.map_err(map(Phase::Step(plan.version)))?;
             c.execute(O14, &[&plan.version, &plan.min_reader]).await.map_err(map(Phase::Step(plan.version)))?;
-            created = true;
+            (created, from) = (true, 0);
             (version_now, reader_now) = (plan.version, plan.min_reader);
         }
         Stored::Row { version: n, min_reader, has_column } => {
-            created = false;
+            (created, from) = (false, n);
             if n < 1 {
                 return Err(partial(db, &format!("the version row holds the schema number {n}")));
             }
@@ -962,6 +973,9 @@ pub async fn prepare_schema_with(
             }
             check_objects(plan, n.min(plan.version), &found, db, n <= plan.version)?;
             check_owned(c, plan, n.min(plan.version), owner).await?;
+            let steps: Vec<i32> =
+                plan.steps.iter().filter(|s| s.version > n && s.version <= plan.version).map(|s| s.version).collect();
+            plan_event(c, plan, owner, (n, steps), on_event).await?;
             if n > plan.version {
                 grants = false;
                 (version_now, reader_now) = (n, k);
@@ -990,11 +1004,11 @@ pub async fn prepare_schema_with(
             }
         }
     }
-    // Step 8: the grants.
+    // Step 7: the grants.
     if grants {
         apply_grants(c, plan, app, owner).await?;
     }
-    // Step 9: commit, then the events.
+    // Step 8: commit, then the events.
     c.batch_execute("COMMIT").await.map_err(map(Phase::Grants))?;
     let duration_ms = millis(started);
     if created {

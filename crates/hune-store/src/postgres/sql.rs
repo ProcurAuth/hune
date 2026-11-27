@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The statements of 5.26. The backend sends only these statements and the transaction
-//! control of 5.27. The names P1 to P32 are the names of 5.26.
+//! control of 5.27. The names P1 to P32 are the names of 5.26 (P3 and P31 are merged into P32).
 //!
 //! A statement can differ from the text of 5.26 in these ways:
 //! - It selects more columns, so that one statement gives what a later check needs.
@@ -11,8 +11,6 @@
 pub(super) const P1: &str = "SHOW server_encoding";
 /// P2: the schema table exists.
 pub(super) const P2: &str = "SELECT to_regclass('public.hune_schema') IS NOT NULL";
-/// P3: schema version N.
-pub(super) const P3: &str = "SELECT version FROM hune_schema WHERE id";
 /// P4: all folders.
 pub(super) const P4: &str = r#"SELECT id, title FROM hune_folders ORDER BY id COLLATE "C""#;
 /// P5: all current dashboards, with the head version of each.
@@ -100,11 +98,9 @@ pub(super) const P30: &str = "SELECT r.rolsuper,
                   AND t.tablename IN ('hune_schema', 'hune_folders', 'hune_dashboards', 'hune_versions')
                   AND pg_has_role(current_user, t.tableowner, 'MEMBER'))
   FROM pg_roles r WHERE r.rolname = current_user";
-/// P31: the table `hune_schema` has the column `min_reader`. A schema below 3 has no such column.
-pub(super) const P31: &str = "SELECT EXISTS (SELECT 1 FROM pg_attribute
-                WHERE attrelid = to_regclass('public.hune_schema') AND attname = 'min_reader' AND NOT attisdropped)";
-/// P32: schema version N and `min_reader` K, for a schema of version 3 or above.
-pub(super) const P32: &str = "SELECT version, min_reader FROM hune_schema WHERE id";
+/// P32: schema version N and `min_reader` K in one statement, so the two numbers come from one snapshot. A schema
+/// below 3 has no column `min_reader`: the JSON form of the row gives no key, and K is null.
+pub(super) const P32: &str = "SELECT s.version, (to_jsonb(s) ->> 'min_reader')::integer FROM hune_schema s WHERE s.id";
 /// The folder of the current dashboard of one uid. Used for the `Exists` answer of a `create`.
 pub(super) const P_FOLDER_OF: &str = "SELECT folder_id FROM hune_dashboards WHERE uid = $1";
 /// The uid has a current dashboard or a version. Used for an empty page of `history`.
@@ -116,7 +112,6 @@ pub(super) const P_UID_KNOWN: &str = "SELECT EXISTS (SELECT 1 FROM hune_dashboar
 pub(super) const ALL: &[(&str, &str)] = &[
     ("P1", P1),
     ("P2", P2),
-    ("P3", P3),
     ("P4", P4),
     ("P5", P5),
     ("P6", P6),
@@ -142,7 +137,6 @@ pub(super) const ALL: &[(&str, &str)] = &[
     ("P26", P26),
     ("P27", P27),
     ("P30", P30),
-    ("P31", P31),
     ("P32", P32),
     ("P_FOLDER_OF", P_FOLDER_OF),
     ("P_UID_KNOWN", P_UID_KNOWN),
