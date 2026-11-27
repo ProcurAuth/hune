@@ -331,6 +331,11 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         return Ok(r);
     }
     if download {
+        // A stale entry keeps its last valid state while the stored file is not valid: the download gives this
+        // state, never the invalid bytes of the file (5.44).
+        if services.store.is_stale(&uid) {
+            return Ok(download_response(&uid, Bytes::copy_from_slice(doc.bytes()), &current.etag));
+        }
         // The download gives the stored bytes with their etag, also for a document of an older format: the bytes
         // and the `ETag` match, and a client that sends the bytes back finds the etag that it holds (6.14, 4.42).
         return download_stored(&ctx, services, &uid, &current.folder).await;
