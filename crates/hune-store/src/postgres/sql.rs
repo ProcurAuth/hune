@@ -152,6 +152,8 @@ mod tests {
                 out.push((id.trim().to_owned(), Vec::new()));
             } else if let Some((_, lines)) = out.last_mut()
                 && !line.starts_with("-- @param ")
+                && !line.starts_with("-- @result ")
+                && line != "-- @set"
             {
                 lines.push(line);
             }

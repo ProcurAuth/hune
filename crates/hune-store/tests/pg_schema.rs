@@ -1183,52 +1183,165 @@ async fn the_dml_of_the_previous_schemas_runs_on_the_new_schemas() {
     ctx.prepare_with(&db4, &plan4(step, 3)).await.unwrap();
     run_dml(&ctx, &db4, DML_2).await;
     run_dml(&ctx, &db4, DML_3).await;
+    // The new objects hold rows: a row in the new table, and rows with a value in the new columns. The old
+    // DML runs again, with rows that it does not know in the tables that it uses.
+    let admin = ctx.admin(&db4).await;
+    admin
+        .client
+        .batch_execute(
+            "INSERT INTO public.hune_sp VALUES (1), (2); \
+             INSERT INTO public.hune_folders (id, title, created_at, updated_at, note) \
+               VALUES ('n9', 'Nine', now(), now(), 'a note'); \
+             INSERT INTO public.hune_dashboards (uid, folder_id, version, etag, format_version, title, document, \
+               updated_at, updated_by, extra) \
+               VALUES ('n9', 'n9', 1, repeat('a', 64), 3, 'Nine', '{}', now(), 'fixture', 'other'), \
+                      ('n8', NULL, 1, repeat('b', 64), 3, 'Eight', '{}', now(), 'fixture', 'other')",
+        )
+        .await
+        .unwrap();
+    run_dml(&ctx, &db4, DML_2).await;
+    run_dml(&ctx, &db4, DML_3).await;
     ctx.finish().await;
 }
 
-/// A parameter of a fixture statement, from a `-- @param <kind>:<value>` line.
-fn param_of(
-    kind: &str,
-    value: &str,
-    ty: &tokio_postgres::types::Type,
-) -> Box<dyn tokio_postgres::types::ToSql + Sync + Send> {
-    use tokio_postgres::types::Type;
-    match (kind, ty) {
-        ("text", _) => Box::new(value.to_owned()),
-        ("int", t) if *t == Type::INT4 => Box::new(value.parse::<i32>().unwrap()),
-        ("int", _) => Box::new(value.parse::<i64>().unwrap()),
-        ("time", _) => Box::new(std::time::SystemTime::now()),
-        ("texts", _) => Box::new(value.split(',').map(str::to_owned).collect::<Vec<String>>()),
+/// The compat test binds and decodes the types of the old binary, not the types that the server infers. A scratch
+/// schema where `format_version` is `bigint` makes the old binary fail at the write (it binds an `i32`), so the run
+/// fails; a column of the answer that changes its type fails the decode in the same way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_dml_run_fails_when_a_column_changes_its_type() {
+    let mut ctx = Ctx::new("compat2").await;
+    for (suffix, alter, needle) in [
+        ("fv", "ALTER TABLE public.hune_dashboards ALTER COLUMN format_version TYPE bigint", "P16"),
+        ("ver", "ALTER TABLE public.hune_versions ALTER COLUMN version TYPE integer", "P15"),
+    ] {
+        let db = ctx.database(suffix).await;
+        ctx.prepare(&db).await.unwrap();
+        ctx.admin(&db).await.client.batch_execute(alter).await.unwrap();
+        let e = try_dml(&ctx, &db, DML_2).await.expect_err(alter);
+        assert!(e.contains(needle), "{alter}: {e}");
+    }
+    ctx.finish().await;
+}
+
+/// One parameter of a fixture statement, from a `-- @param <kind>:<value>` line. The Rust type is the one that the
+/// old binary binds: the test never takes the type that the server infers for the parameter.
+fn param_of(kind: &str, value: &str) -> Box<dyn tokio_postgres::types::ToSql + Sync + Send> {
+    match kind {
+        "text" => Box::new(value.to_owned()),
+        "text?" => Box::new((value != "NULL").then(|| value.to_owned())),
+        "i32" => Box::new(value.parse::<i32>().unwrap()),
+        "i64" => Box::new(value.parse::<i64>().unwrap()),
+        "time" => Box::new(std::time::SystemTime::now()),
+        "texts" => Box::new(value.split(',').map(str::to_owned).collect::<Vec<String>>()),
         other => panic!("unknown parameter kind {other:?}"),
     }
 }
 
-/// Runs each statement of a DML fixture, in order, as the application role. Each one must pass.
-async fn run_dml(ctx: &Ctx, db: &str, fixture: &str) {
-    let app = ctx.as_app(db).await;
-    app.client.batch_execute("SET search_path = public").await.unwrap();
-    type Entry = (String, Vec<(String, String)>, Vec<String>);
-    let mut entries: Vec<Entry> = Vec::new();
+/// Decodes one column of a result row with exactly the Rust type of the fixture. A wrong column type is an error.
+fn decode_column(row: &tokio_postgres::Row, column: &str, ty: &str) -> Result<(), String> {
+    let by_index = column.strip_prefix('#').map(|i| i.parse::<usize>().unwrap());
+    macro_rules! get {
+        ($t:ty) => {
+            match by_index {
+                Some(i) => row.try_get::<_, $t>(i).map(drop),
+                None => row.try_get::<_, $t>(column).map(drop),
+            }
+        };
+    }
+    let r = match ty {
+        "text" => get!(String),
+        "text?" => get!(Option<String>),
+        "i32" => get!(i32),
+        "i32?" => get!(Option<i32>),
+        "i64" => get!(i64),
+        "i64?" => get!(Option<i64>),
+        "bool" => get!(bool),
+        "time" => get!(std::time::SystemTime),
+        other => panic!("unknown result type {other:?}"),
+    };
+    r.map_err(|e| format!("the column {column} as {ty}: {e}"))
+}
+
+/// One entry of a DML fixture: the id, the parameter sets, the columns to decode and the SQL text.
+struct DmlEntry {
+    id: String,
+    sets: Vec<Vec<(String, String)>>,
+    result: Vec<(String, String)>,
+    sql: String,
+}
+
+fn dml_entries(fixture: &str) -> Vec<DmlEntry> {
+    let mut entries: Vec<DmlEntry> = Vec::new();
     for line in fixture.lines() {
         if let Some(id) = line.strip_prefix("-- @stmt ") {
-            entries.push((id.trim().to_owned(), Vec::new(), Vec::new()));
-        } else if let Some((_, params, sql)) = entries.last_mut() {
+            entries.push(DmlEntry {
+                id: id.trim().to_owned(),
+                sets: vec![Vec::new()],
+                result: Vec::new(),
+                sql: String::new(),
+            });
+        } else if let Some(e) = entries.last_mut() {
             if let Some(p) = line.strip_prefix("-- @param ") {
                 let (k, v) = p.split_once(':').expect("kind:value");
-                params.push((k.to_owned(), v.to_owned()));
+                e.sets.last_mut().unwrap().push((k.to_owned(), v.to_owned()));
+            } else if line == "-- @set" {
+                e.sets.push(Vec::new());
+            } else if let Some(r) = line.strip_prefix("-- @result ") {
+                e.result = r
+                    .split(',')
+                    .map(|c| {
+                        let (name, ty) = c.rsplit_once(':').expect("column:type");
+                        (name.to_owned(), ty.to_owned())
+                    })
+                    .collect();
             } else {
-                sql.push(line.to_owned());
+                e.sql.push_str(line);
+                e.sql.push('\n');
             }
         }
     }
+    entries
+}
+
+/// Runs each statement of a DML fixture, in order, as the application role, once for each parameter set. Each run
+/// binds the parameters with the types of the fixture, and decodes each row with the types of the fixture. It gives
+/// the first failure.
+async fn try_dml(ctx: &Ctx, db: &str, fixture: &str) -> Result<(), String> {
+    let app = ctx.as_app(db).await;
+    app.client.batch_execute("SET search_path = public").await.unwrap();
+    let entries = dml_entries(fixture);
     assert!(entries.len() >= 30);
-    for (id, params, sql) in entries {
-        let text = sql.join("\n");
-        let stmt = app.client.prepare(&text).await.unwrap_or_else(|e| panic!("{id} on {db}: prepare: {e}"));
-        assert_eq!(stmt.params().len(), params.len(), "{id}: the fixture gives the parameters");
-        let values: Vec<_> = params.iter().zip(stmt.params()).map(|((k, v), t)| param_of(k, v, t)).collect();
-        let refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = values.iter().map(|b| &**b as _).collect();
-        app.client.query(&stmt, &refs).await.unwrap_or_else(|e| panic!("{id} on {db}: {e}"));
+    for e in entries {
+        let stmt = app.client.prepare(&e.sql).await.map_err(|err| format!("{} on {db}: prepare: {err}", e.id))?;
+        for (n, set) in e.sets.iter().enumerate() {
+            assert_eq!(stmt.params().len(), set.len(), "{}: the fixture gives the parameters", e.id);
+            let values: Vec<_> = set.iter().map(|(k, v)| param_of(k, v)).collect();
+            let refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = values.iter().map(|b| &**b as _).collect();
+            let rows = app.client.query(&stmt, &refs).await.map_err(|err| {
+                format!(
+                    "{} (set {n}) on {db}: {err}: {}",
+                    e.id,
+                    err.as_db_error().map_or_else(String::new, |d| d.message().to_owned())
+                )
+            })?;
+            if !e.result.is_empty() {
+                assert!(!rows.is_empty(), "{} (set {n}) on {db}: the statement gives no row to decode", e.id);
+            }
+            for row in &rows {
+                for (column, ty) in &e.result {
+                    decode_column(row, column, ty).map_err(|err| format!("{} (set {n}) on {db}: {err}", e.id))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Runs a DML fixture and fails the test on the first failure.
+async fn run_dml(ctx: &Ctx, db: &str, fixture: &str) {
+    if let Err(e) = try_dml(ctx, db, fixture).await {
+        panic!("{e}");
     }
 }
 

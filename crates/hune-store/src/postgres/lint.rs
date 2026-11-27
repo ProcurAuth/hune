@@ -346,22 +346,236 @@ pub(super) fn lint_transactional(name: &str, sql: &str) -> Vec<String> {
     out
 }
 
-/// The expand-only lint of the step `step`: CREATE TABLE, ALTER TABLE ... ADD COLUMN (nullable, or NOT NULL
-/// with DEFAULT), non-unique CREATE INDEX, and CREATE FUNCTION (not OR REPLACE).
+/// The first step that the expand-only lint covers. Step 3 makes the column `min_reader` on the table of one row
+/// `hune_schema`, with a CHECK that the lint refuses for a table of many rows. Each later step follows the lint.
+pub(super) const EXPAND_ONLY_FROM: i32 = 4;
+
+/// The type words that a serial column uses.
+const SERIAL_TYPES: &[&str] = &["serial", "bigserial", "smallserial", "serial2", "serial4", "serial8"];
+
+/// The words that follow the first word of a type name or its modifiers, for example `double precision`.
+const TYPE_WORDS: &[&str] = &["precision", "varying", "with", "without", "time", "zone"];
+
+/// The names `public.<name>` that a statement holds outside strings, in order.
+fn public_names(st: &Stmt<'_>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 2 < st.toks.len() {
+        let is_public = match st.name_at(i) {
+            Some((n, true)) => n == "public",
+            Some((n, false)) => n.eq_ignore_ascii_case("public"),
+            None => false,
+        };
+        if is_public
+            && st.sym(i + 1, '.')
+            && let Some((name, _)) = st.name_at(i + 2)
+        {
+            out.push(name.to_owned());
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The text of the type that starts at `i` in `toks`, as the index after it. `None` when no type starts there.
+fn skip_type(toks: &[&Tk], mut i: usize) -> Option<usize> {
+    let word = |i: usize| match toks.get(i).map(|t| &t.tok) {
+        Some(Tok::Word(w)) => Some(w.as_str()),
+        _ => None,
+    };
+    let sym = |i: usize, c: char| matches!(toks.get(i).map(|t| &t.tok), Some(Tok::Sym(s)) if *s == c);
+    match toks.get(i).map(|t| &t.tok) {
+        Some(Tok::Word(_) | Tok::Quoted(_)) => i += 1,
+        _ => return None,
+    }
+    if sym(i, '.') && matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Word(_) | Tok::Quoted(_))) {
+        i += 2;
+    }
+    loop {
+        if word(i).is_some_and(|w| TYPE_WORDS.iter().any(|t| t.eq_ignore_ascii_case(w))) {
+            i += 1;
+        } else if sym(i, '(') {
+            // A list of numbers: a length, or a precision and a scale.
+            let mut j = i + 1;
+            while matches!(toks.get(j).map(|t| &t.tok), Some(Tok::Num | Tok::Sym(','))) {
+                j += 1;
+            }
+            if !sym(j, ')') {
+                return None;
+            }
+            i = j + 1;
+        } else if sym(i, '[') {
+            let mut j = i + 1;
+            if matches!(toks.get(j).map(|t| &t.tok), Some(Tok::Num)) {
+                j += 1;
+            }
+            if !sym(j, ']') {
+                return None;
+            }
+            i = j + 1;
+        } else {
+            return Some(i);
+        }
+    }
+}
+
+/// Reads a constant default that starts at `i` in `toks`: a number with an optional sign, a string, `NULL`, `TRUE` or
+/// `FALSE`, a typed literal (`date '2020-01-01'`), `CAST(literal AS type)`, and each of these followed by casts
+/// `::type`. It gives the index after the default and whether the default is the plain `NULL`.
+fn constant_default(toks: &[&Tk], mut i: usize) -> Option<(usize, bool)> {
+    let word = |i: usize| match toks.get(i).map(|t| &t.tok) {
+        Some(Tok::Word(w)) => Some(w.as_str()),
+        _ => None,
+    };
+    let sym = |i: usize, c: char| matches!(toks.get(i).map(|t| &t.tok), Some(Tok::Sym(s)) if *s == c);
+    let kind = |i: usize| toks.get(i).map(|t| &t.tok);
+    let mut plain_null = false;
+    if sym(i, '+') || sym(i, '-') {
+        i += 1;
+        if !matches!(kind(i), Some(Tok::Num)) {
+            return None;
+        }
+        i += 1;
+    } else if matches!(kind(i), Some(Tok::Num | Tok::Str)) {
+        i += 1;
+    } else {
+        let w = word(i)?;
+        if w.eq_ignore_ascii_case("null") {
+            plain_null = true;
+            i += 1;
+        } else if w.eq_ignore_ascii_case("true") || w.eq_ignore_ascii_case("false") {
+            i += 1;
+        } else if w.eq_ignore_ascii_case("cast") && sym(i + 1, '(') {
+            let literal = i + 2;
+            if !matches!(kind(literal), Some(Tok::Num | Tok::Str))
+                || !word(literal + 1).is_some_and(|a| a.eq_ignore_ascii_case("as"))
+            {
+                return None;
+            }
+            let end = skip_type(toks, literal + 2)?;
+            if !sym(end, ')') {
+                return None;
+            }
+            i = end + 1;
+        } else if matches!(kind(i + 1), Some(Tok::Str)) {
+            // A typed literal: a type name and a string.
+            i += 2;
+        } else {
+            return None;
+        }
+    }
+    while sym(i, ':') && sym(i + 1, ':') {
+        i = skip_type(toks, i + 2)?;
+        plain_null = false;
+    }
+    Some((i, plain_null))
+}
+
+/// The checks of one action `ADD [COLUMN] ...` of an ALTER TABLE. It gives the reason of a refusal.
+fn check_add_column(a: &[&Tk]) -> Option<&'static str> {
+    let word = |k: usize, w: &str| matches!(a.get(k).map(|t| &t.tok), Some(Tok::Word(x)) if x.eq_ignore_ascii_case(w));
+    let has_word = |w: &str| (0..a.len()).any(|k| word(k, w));
+    let has = |seq: &[&str]| (0..a.len()).any(|k| seq.iter().enumerate().all(|(j, w)| word(k + j, w)));
+    let column = word(1, "COLUMN");
+    if !column && ["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "EXCLUDE"].iter().any(|w| word(1, w)) {
+        return Some("ADD of a constraint is not allowed");
+    }
+    for w in ["CONSTRAINT", "CHECK"] {
+        if has_word(w) {
+            return Some("a new column cannot have a CHECK or a named constraint");
+        }
+    }
+    if has_word("REFERENCES") {
+        return Some("a new column cannot have a REFERENCES");
+    }
+    if has(&["PRIMARY", "KEY"]) || has_word("UNIQUE") {
+        return Some("a new column cannot have a key or a unique constraint");
+    }
+    if has_word("GENERATED") || has_word("IDENTITY") {
+        return Some("a new column cannot have a generated value or an identity");
+    }
+    if SERIAL_TYPES.iter().any(|t| has_word(t)) {
+        return Some("a new column cannot have a serial type");
+    }
+    let not_null = has(&["NOT", "NULL"]);
+    let Some(d) = (0..a.len()).find(|k| word(*k, "DEFAULT")) else {
+        return not_null.then_some("a NOT NULL column needs a DEFAULT");
+    };
+    match constant_default(a, d + 1) {
+        None => Some("the default of a new column must be a constant"),
+        Some((end, plain_null)) => {
+            // After the default, only a null mark or a collation can follow: words, names and dots.
+            let rest_ok = a[end..].iter().all(|t| matches!(t.tok, Tok::Word(_) | Tok::Quoted(_) | Tok::Sym('.')));
+            if !rest_ok {
+                Some("the default of a new column must be a constant")
+            } else if not_null && plain_null {
+                Some("a NOT NULL column cannot have the default NULL")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The expand-only lint of the step `step`: CREATE TABLE, ALTER TABLE ... ADD COLUMN, CREATE INDEX on a table that
+/// the same step creates, and CREATE FUNCTION (not OR REPLACE). A new column is nullable, or NOT NULL with a constant
+/// DEFAULT, and has no CHECK, no constraint, no REFERENCES, no key, no serial type and no identity. A new table has no
+/// INHERITS, no PARTITION OF, no serial or identity column, and no REFERENCES to a table that the step does not
+/// create. A statement names at most one table that the step does not create.
 pub(super) fn lint_expand_only(step: i32, sql: &str) -> Vec<String> {
     let mut out = Vec::new();
+    let mut created: Vec<String> = Vec::new();
     for st in statements(sql) {
         let mut bad = |why: &str| out.push(format!("step {step}: {why}: {}", st.text()));
-        if st.kw(0, "CREATE") && st.kw(1, "TABLE") {
-            continue;
-        }
-        if st.kw(0, "CREATE") && st.kw(1, "INDEX") {
-            continue;
-        }
+        let has_word = |w: &str| (0..st.toks.len()).any(|i| st.kw(i, w));
+        let temp: &[&[&str]] = &[&["GLOBAL"], &["LOCAL"], &["TEMPORARY"], &["TEMP"], &["UNLOGGED"]];
+        let mut own: Option<String> = None;
         if st.kw(0, "CREATE") && (st.kw(1, "FUNCTION") || st.kw(1, "PROCEDURE")) {
             continue;
         }
-        if st.kw(0, "ALTER") && st.kw(1, "TABLE") {
+        let table_at = skip_words(&st, 1, temp);
+        if st.kw(0, "CREATE") && st.kw(table_at, "TABLE") {
+            let at = skip_words(&st, table_at + 1, &[&["IF", "NOT", "EXISTS"]]);
+            let name = if st.sym(at + 1, '.') { st.name_at(at + 2).map(|n| n.0.to_owned()) } else { None };
+            if has_word("INHERITS") {
+                bad("a new table cannot inherit from a table");
+            }
+            if (0..st.toks.len()).any(|k| st.kw(k, "PARTITION") && st.kw(k + 1, "OF")) {
+                bad("a new table cannot be a partition");
+            }
+            if has_word("IDENTITY")
+                || (0..st.toks.len()).any(|k| {
+                    st.kw(k, "GENERATED") && st.kw(k + 1, "ALWAYS") && st.kw(k + 2, "AS") && st.kw(k + 3, "IDENTITY")
+                })
+            {
+                bad("a new table cannot have an identity column");
+            }
+            if SERIAL_TYPES.iter().any(|t| has_word(t)) {
+                bad("a new table cannot have a serial column");
+            }
+            for k in 0..st.toks.len() {
+                if st.kw(k, "REFERENCES") {
+                    let target = if st.sym(k + 2, '.') { st.name_at(k + 3).map(|n| n.0.to_owned()) } else { None };
+                    let ok = target.as_ref().is_some_and(|t| created.contains(t) || Some(t) == name.as_ref());
+                    if !ok {
+                        bad("a new table can reference only a table that the same step creates");
+                    }
+                }
+            }
+            own = name;
+        } else if st.kw(0, "CREATE") && st.kw(1, "INDEX") {
+            let Some(on) = (2..st.toks.len()).find(|k| st.kw(*k, "ON")) else {
+                bad("the index has no table");
+                continue;
+            };
+            let at = skip_words(&st, on + 1, &[&["ONLY"]]);
+            let table = if st.sym(at + 1, '.') { st.name_at(at + 2).map(|n| n.0.to_owned()) } else { None };
+            if !table.as_ref().is_some_and(|t| created.contains(t)) {
+                bad("CREATE INDEX is allowed only on a table that the same step creates");
+            }
+        } else if st.kw(0, "ALTER") && st.kw(1, "TABLE") {
             let mut i = skip_words(&st, 2, &[&["IF", "EXISTS"], &["ONLY"]]);
             // The table name: `public.name`.
             i = if st.sym(i + 1, '.') { i + 3 } else { i + 1 };
@@ -382,38 +596,29 @@ pub(super) fn lint_expand_only(step: i32, sql: &str) -> Vec<String> {
                     last.push(t);
                 }
             }
-            let word = |a: &[&Tk], k: usize, w: &str| matches!(a.get(k).map(|t| &t.tok), Some(Tok::Word(x)) if x.eq_ignore_ascii_case(w));
-            let mut ok = true;
             for a in &actions {
-                if !word(a, 0, "ADD") {
+                let adds = matches!(a.first().map(|t| &t.tok), Some(Tok::Word(x)) if x.eq_ignore_ascii_case("ADD"));
+                if !adds {
                     bad("only ADD COLUMN is allowed in ALTER TABLE");
-                    ok = false;
                     break;
                 }
-                let column = word(a, 1, "COLUMN");
-                let constraint =
-                    ["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "EXCLUDE"].iter().any(|w| word(a, 1, w));
-                if !column && constraint {
-                    bad("ADD of a constraint is not allowed");
-                    ok = false;
-                    break;
-                }
-                let has = |seq: &[&str]| (0..a.len()).any(|k| seq.iter().enumerate().all(|(j, w)| word(a, k + j, w)));
-                if has(&["NOT", "NULL"]) && !has(&["DEFAULT"]) {
-                    bad("a NOT NULL column needs a DEFAULT");
-                    ok = false;
-                    break;
-                }
-                if has(&["PRIMARY", "KEY"]) || has(&["UNIQUE"]) || has(&["REFERENCES"]) || has(&["GENERATED"]) {
-                    bad("a new column cannot have a key, a unique constraint, a reference or a generated value");
-                    ok = false;
+                if let Some(why) = check_add_column(a) {
+                    bad(why);
                     break;
                 }
             }
-            let _ = ok;
+        } else {
+            bad("the statement is not allowed in an expand-only step");
             continue;
         }
-        bad("the statement is not allowed in an expand-only step");
+        let existing: std::collections::BTreeSet<String> =
+            public_names(&st).into_iter().filter(|n| !created.contains(n) && Some(n) != own.as_ref()).collect();
+        if existing.len() > 1 {
+            bad("the statement names two tables that the step does not create");
+        }
+        if let Some(n) = own {
+            created.push(n);
+        }
     }
     out
 }
@@ -436,8 +641,8 @@ mod tests {
     }
 
     #[test]
-    fn the_steps_from_3_pass_the_expand_only_lint() {
-        for (n, sql) in STEP_SQL.iter().filter(|s| s.0 >= 3) {
+    fn the_steps_from_4_pass_the_expand_only_lint() {
+        for (n, sql) in STEP_SQL.iter().filter(|s| s.0 >= EXPAND_ONLY_FROM) {
             assert_eq!(lint_expand_only(*n, sql), Vec::<String>::new(), "step {n}");
         }
     }
@@ -547,15 +752,39 @@ mod tests {
         assert_eq!(statements("SELECT ';'; SELECT $$;$$; SELECT 1").len(), 3);
     }
 
+    /// Step 3 is the one step that the lint does not cover: it adds the column `min_reader` with a CHECK to the
+    /// table of one row.
     #[test]
-    fn the_expand_only_lint_allows_four_forms() {
+    fn the_first_covered_step_is_the_first_after_the_window_step() {
+        assert_eq!(EXPAND_ONLY_FROM, 4);
+        assert!(STEP_SQL.iter().any(|s| s.0 == 3), "the window step exists");
+        assert!(
+            !lint_expand_only(3, STEP_SQL.iter().find(|s| s.0 == 3).unwrap().1).is_empty(),
+            "the lint would refuse it"
+        );
+    }
+
+    #[test]
+    fn the_expand_only_lint_allows_the_expand_forms() {
         let ok = [
             "CREATE TABLE public.t (id integer PRIMARY KEY)",
+            "CREATE TABLE public.t (id integer PRIMARY KEY, name text NOT NULL DEFAULT 'x', n bigint CHECK (n > 0))",
+            "CREATE TABLE public.t (id integer PRIMARY KEY); CREATE TABLE public.u (t integer REFERENCES public.t (id))",
+            "CREATE TABLE public.t (id integer PRIMARY KEY REFERENCES public.t (id))",
+            "CREATE TABLE public.t (id integer); CREATE INDEX t_id ON public.t (id)",
             "ALTER TABLE public.t ADD COLUMN a integer",
             "ALTER TABLE public.t ADD COLUMN a integer NOT NULL DEFAULT 0",
-            "ALTER TABLE public.t ADD COLUMN a integer, ADD COLUMN b text CHECK (b <> '')",
+            "ALTER TABLE public.t ADD COLUMN a integer NOT NULL DEFAULT -1",
+            "ALTER TABLE public.t ADD COLUMN a text NOT NULL DEFAULT 'x'::text",
+            "ALTER TABLE public.t ADD COLUMN a text DEFAULT CAST('x' AS text)",
+            "ALTER TABLE public.t ADD COLUMN a numeric(10, 2) NOT NULL DEFAULT 0.5::numeric(10, 2)",
+            "ALTER TABLE public.t ADD COLUMN a boolean NOT NULL DEFAULT false",
+            "ALTER TABLE public.t ADD COLUMN a text[] DEFAULT '{}'::text[]",
+            "ALTER TABLE public.t ADD COLUMN a timestamptz DEFAULT timestamptz '2020-01-01 00:00:00+00'",
+            "ALTER TABLE public.t ADD COLUMN a integer DEFAULT NULL",
+            "ALTER TABLE public.t ADD COLUMN a integer, ADD COLUMN b text",
             "ALTER TABLE ONLY public.t ADD a text",
-            "CREATE INDEX t_a ON public.t (a)",
+            "ALTER TABLE public.t ADD COLUMN IF NOT EXISTS a text COLLATE \"C\"",
             "CREATE FUNCTION public.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
         ];
         for sql in ok {
@@ -595,5 +824,60 @@ mod tests {
             assert!(v[0].starts_with("step 4: "), "{v:?}");
             assert!(v[0].contains(&sql[..sql.len().min(30)]), "the message gives the statement: {v:?}");
         }
+    }
+
+    /// The holes of the first lint: each form below changes an existing table in a way that blocks the writers, that
+    /// rewrites the table, that adds a trigger to it, or that an old binary cannot follow.
+    #[test]
+    fn the_expand_only_lint_refuses_each_hole() {
+        let cases = [
+            ("CREATE INDEX i ON public.hune_versions (saved_at)", "only on a table that the same step creates"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN r float8 DEFAULT random()", "must be a constant"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN c integer CHECK (c > 0)", "CHECK"),
+            (
+                "CREATE TABLE public.hune_tags (uid text REFERENCES public.hune_dashboards (uid))",
+                "reference only a table that the same step creates",
+            ),
+            ("CREATE TABLE public.hune_v2 () INHERITS (public.hune_versions)", "inherit"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN x integer DEFAULT 0 CHECK (folder_id IS NOT NULL)", "CHECK"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN x integer CHECK (coalesce(x,0) > 0)", "CHECK"),
+            (
+                "ALTER TABLE public.hune_versions ADD COLUMN x integer NOT NULL DEFAULT NULL",
+                "cannot have the default NULL",
+            ),
+            ("ALTER TABLE public.hune_versions ADD COLUMN x integer CONSTRAINT c CHECK (x > 0)", "named constraint"),
+            ("CREATE TABLE public.hune_s (id serial)", "serial"),
+            (
+                "ALTER TABLE public.hune_versions ADD COLUMN t timestamptz DEFAULT clock_timestamp()",
+                "must be a constant",
+            ),
+            ("ALTER TABLE public.hune_versions ADD COLUMN t timestamptz DEFAULT now()", "must be a constant"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN t uuid DEFAULT gen_random_uuid()", "must be a constant"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN n integer DEFAULT 1 + 1", "must be a constant"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN n integer DEFAULT (1)", "must be a constant"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN n bigserial", "serial"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN n integer GENERATED ALWAYS AS IDENTITY", "generated"),
+            ("ALTER TABLE public.hune_versions ADD COLUMN n integer GENERATED ALWAYS AS (1) STORED", "generated"),
+            ("CREATE TABLE public.hune_i (id integer GENERATED BY DEFAULT AS IDENTITY)", "identity"),
+            ("CREATE TABLE public.hune_p PARTITION OF public.hune_versions DEFAULT", "partition"),
+            (
+                "CREATE TABLE public.hune_n AS SELECT a.uid FROM public.hune_dashboards a JOIN public.hune_versions b ON true",
+                "names two tables",
+            ),
+        ];
+        let missed: Vec<String> = cases
+            .iter()
+            .filter(|(sql, why)| !has(&lint_expand_only(4, sql), why))
+            .map(|(sql, why)| format!("{sql:?} must fail with {why:?}"))
+            .collect();
+        assert!(missed.is_empty(), "{missed:#?}");
+        // Each hole is refused, even after the step creates a table of its own.
+        let v = lint_expand_only(
+            4,
+            "CREATE TABLE public.hune_t (id integer); CREATE INDEX i ON public.hune_versions (saved_at)",
+        );
+        assert!(has(&v, "only on a table that the same step creates"), "{v:?}");
+        // The statement of the text above is the second one, and the first passes.
+        assert_eq!(v.len(), 1, "{v:?}");
     }
 }
