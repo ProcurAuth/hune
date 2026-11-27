@@ -20,8 +20,8 @@ pub mod conformance;
 pub use catalog::{Catalog, CatalogStats, PollResult, PollSummary, Source, SyncTransition};
 pub use copy::{TransferError, copy_store, export_to_dir, import_from_dir, verify_equal};
 pub use postgres::{
-    MigrateError, MigrateReport, PgOpenError, PgOpenErrorKind, PgOptions, PgSslMode, PgStore, SCHEMA_VERSION,
-    migrate_store,
+    MIN_READER, PgOpenError, PgOpenErrorKind, PgOptions, PgOwnerOptions, PgSslMode, PgStore, SCHEMA_VERSION,
+    SchemaError, SchemaErrorKind, SchemaEvent, prepare_schema,
 };
 pub use store::{
     AnyStore, CurrentRecord, DashboardRecord, Delta, EntryKey, EntryMark, EntryProbe, Exporter, FileSig, FolderMark,

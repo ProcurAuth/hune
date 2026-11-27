@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The PostgreSQL tests of 5.36 (SP-01 to SP-19), the start checks of 5.29 and `migrate-store`
-//! of 5.28. Each test makes its own databases on the server of the test run.
+//! The PostgreSQL tests of 5.36 (SP-01 to SP-19), the start checks of 5.29 and the schema work
+//! at start. Each test makes its own databases on the server of the test run.
 //!
 //! The tests are ignored without a server: run `tests/ci/store-pg.sh`.
 #![cfg(feature = "conformance")]
@@ -10,10 +10,11 @@ mod pg_support;
 use std::time::{Duration, Instant};
 
 use hune_store::conformance::{doc, fid, meta, uid};
-use hune_store::postgres::{MIGRATIONS, MigrateError, Migration, migrate_store_with};
+use hune_store::postgres::prepare_schema_with;
+use hune_store::postgres::schema::{SchemaPlan, SchemaStep, SchemaTable};
 use hune_store::{
-    AnyStore, Catalog, CatalogEntry, FolderTitle, Outcome, PgOpenErrorKind, PgSslMode, PgStore, Store, StoreError,
-    VersionKind, migrate_store,
+    AnyStore, Catalog, CatalogEntry, FolderTitle, Outcome, PgOpenErrorKind, PgSslMode, PgStore, SchemaErrorKind,
+    SchemaEvent, Store, StoreError, VersionKind, prepare_schema,
 };
 use pg_support::{Proxy, backend, ca_pem, config, server_name, wrong_ca_pem};
 
@@ -40,7 +41,7 @@ async fn numbers(s: &AnyStore, u: &str) -> Vec<u64> {
     s.history(&uid(u), None, 100).await.unwrap().iter().map(|v| v.version).collect()
 }
 
-/// SP-01: `serve` on an empty database stops with the message that names `hune migrate-store`.
+/// SP-01: `serve` on an empty database stops with the message that says which process makes the schema.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn sp_01_empty_database() {
@@ -50,28 +51,40 @@ async fn sp_01_empty_database() {
     cfg.empty_database(&db).await;
     let e = PgStore::open(cfg.app_options(&db, 100)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::NoSchema, "{e}");
-    assert!(e.message.contains("hune migrate-store"), "{e}");
     assert!(e.message.contains("the database has no Hune schema"), "{e}");
-    let e = e.with_config_file("/etc/hune/migrate.hcl");
-    assert!(e.message.contains("-c /etc/hune/migrate.hcl"), "{e}");
+    assert!(e.message.contains("serve, import or copy-store") && e.message.contains("schema number 3"), "{e}");
+    assert!(!e.message.contains("migrate-store"), "{e}");
 }
 
-/// SP-02: a schema version above the binary, and a binary of version 2 on a database at 1.
+/// SP-02: a schema number below the binary, a schema inside the window, a schema outside the window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn sp_02_schema_version() {
     let cfg = config();
     let db = backend().new_database().await;
-    let e = PgStore::open_expecting(cfg.app_options(&db, 100), 2).await.unwrap_err();
+    // A test binary with M = 4 on a database at 3: older.
+    let e = PgStore::open_expecting(cfg.app_options(&db, 100), 4).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::SchemaOlder, "{e}");
-    assert!(e.message.contains("older") && e.message.contains("hune migrate-store"), "{e}");
+    assert!(e.message.contains("schema number 3 is lower than the schema number 4"), "{e}");
+    assert!(!e.message.contains("migrate-store"), "{e}");
+    // N = 7 and K = 3: this binary (M = 3) is inside the window.
     let admin = cfg.admin(&db).await;
     admin.client.execute("UPDATE hune_schema SET version = 7 WHERE id", &[]).await.unwrap();
+    PgStore::open(cfg.app_options(&db, 100)).await.expect("SP-02 inside the window");
+    // N = 7 and K = 7: outside the window.
+    admin.client.execute("UPDATE hune_schema SET min_reader = 7 WHERE id", &[]).await.unwrap();
     let e = PgStore::open(cfg.app_options(&db, 100)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::SchemaNewer, "{e}");
-    assert!(e.message.contains("newer") && e.message.contains("schema version 7"), "{e}");
-    let e = migrate_store(&cfg.owner_options(&db)).await.unwrap_err();
-    assert_eq!(e, MigrateError::Newer { database: 7, binary: 1 });
+    assert!(e.message.contains("schema number 7") && e.message.contains("min_reader is 7"), "{e}");
+    assert!(e.message.contains("this binary has schema number 3"), "{e}");
+    let mut events = Vec::new();
+    let e =
+        prepare_schema(&cfg.app_options(&db, 100), &cfg.owner_options(), &mut |ev| events.push(ev)).await.unwrap_err();
+    assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
+    assert!(
+        e.message.contains("outside the window") && e.message.contains("is 7") && e.message.contains("number is 7"),
+        "{e}"
+    );
 }
 
 /// SP-03: a database with the encoding `SQL_ASCII`.
@@ -84,23 +97,25 @@ async fn sp_03_encoding() {
     let e = PgStore::open(cfg.app_options(&db, 100)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::Encoding, "{e}");
     assert!(e.message.contains("database encoding is SQL_ASCII; Hune needs UTF8"), "{e}");
-    let e = migrate_store(&cfg.owner_options(&db)).await.unwrap_err();
-    assert!(matches!(e, MigrateError::Encoding(ref x) if x == "SQL_ASCII"), "{e:?}");
+    let e = cfg.prepare(&db).await.unwrap_err();
+    assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
+    assert_eq!(e.key, "storage.postgres.database");
+    assert!(e.message.contains("database encoding is SQL_ASCII; Hune needs UTF8"), "{e}");
 }
 
-/// SP-04: `migrate-store` on an empty database, two times. The grants of 5.25 hold.
+/// SP-04: the schema work on an empty database, two times. The grants hold.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
-async fn sp_04_migrate_twice() {
+async fn sp_04_prepare_twice() {
     let cfg = config();
     let db = backend().fresh_name();
     cfg.empty_database(&db).await;
-    let first = migrate_store(&cfg.owner_options(&db)).await.unwrap();
-    assert_eq!((first.from, first.to, first.applied.clone()), (0, 1, vec![1]));
-    assert_eq!(first.to_string(), "schema version 1");
-    let second = migrate_store(&cfg.owner_options(&db)).await.unwrap();
-    assert_eq!((second.from, second.to, second.applied.clone()), (1, 1, vec![]));
-    assert_eq!(second.to_string(), "schema version 1, nothing to do");
+    let first = cfg.prepare(&db).await.unwrap();
+    assert!(matches!(first[0], SchemaEvent::Plan { from: 0, to: 3, .. }), "{first:?}");
+    assert!(matches!(first[1], SchemaEvent::Created { to: 3, min_reader: 3, .. }), "{first:?}");
+    let second = cfg.prepare(&db).await.unwrap();
+    assert!(matches!(second[0], SchemaEvent::Plan { from: 3, to: 3, .. }), "{second:?}");
+    assert!(matches!(second[1], SchemaEvent::Current { version: 3, min_reader: 3, binary: 3, .. }), "{second:?}");
     // The application role reads hune_schema only, and has the four rights on the other tables.
     let admin = cfg.admin(&db).await;
     let app = &cfg.app_user;
@@ -130,36 +145,46 @@ async fn sp_04_migrate_twice() {
     drop(store);
 }
 
-const SLOW: Migration = Migration {
-    version: 2,
-    sql: "SELECT pg_sleep(2); UPDATE hune_schema SET version = 2, updated_at = now() WHERE id",
-};
+/// A plan with the version 4 and one step 4 (an expand-only step) that runs `body` after it makes a table.
+fn plan_with_step_4(body: &str) -> SchemaPlan {
+    let mut plan = SchemaPlan::current();
+    plan.version = 4;
+    plan.steps.push(SchemaStep { version: 4, sql: format!("CREATE TABLE public.hune_sp (id integer); {body}") });
+    plan.tables.push(SchemaTable { since: 4, name: "hune_sp".to_owned(), app_privileges: Vec::new() });
+    plan
+}
 
-/// SP-05: two `migrate-store` at the same time. One applies, the other stops on the lock.
+/// A plan whose base waits two seconds, so that two starts overlap.
+fn slow_base() -> SchemaPlan {
+    let mut plan = SchemaPlan::current();
+    plan.base = format!("{} SELECT pg_catalog.pg_sleep(2);", plan.base);
+    plan
+}
+
+/// SP-05: two starts at the same time. One makes the schema, the other finds it current.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
-async fn sp_05_two_migrations_at_once() {
+async fn sp_05_two_starts_at_once() {
     let cfg = config();
     let db = backend().fresh_name();
     cfg.empty_database(&db).await;
-    let list = [MIGRATIONS[0], SLOW];
-    let opts = cfg.owner_options(&db);
-    let first = {
-        let opts = opts.clone();
-        tokio::spawn(async move { migrate_store_with(&opts, &list).await })
+    let plan = slow_base();
+    let run = |plan: SchemaPlan| {
+        let (app, owner) = (cfg.app_options(&db, 100), cfg.owner_options());
+        async move {
+            let mut events = Vec::new();
+            prepare_schema_with(&app, &owner, &plan, &mut |e| events.push(e)).await.map(|()| events)
+        }
     };
-    tokio::time::sleep(Duration::from_millis(700)).await;
-    let second = migrate_store_with(&opts, &list).await;
-    assert_eq!(second, Err(MigrateError::LockHeld), "SP-05 second run");
-    assert_eq!(second.unwrap_err().to_string(), "another hune migrate-store holds the lock");
-    let first = first.await.unwrap().expect("SP-05 first run");
-    assert_eq!((first.from, first.to, first.applied), (0, 2, vec![1, 2]));
-    // The lock is free again.
-    let third = migrate_store_with(&opts, &list).await.unwrap();
-    assert!(third.applied.is_empty());
+    let (a, b) = tokio::join!(run(plan.clone()), run(plan));
+    let (a, b) = (a.expect("SP-05 first"), b.expect("SP-05 second"));
+    let created = |ev: &[SchemaEvent]| ev.iter().any(|e| matches!(e, SchemaEvent::Created { .. }));
+    let current = |ev: &[SchemaEvent]| ev.iter().any(|e| matches!(e, SchemaEvent::Current { .. }));
+    assert!(created(&a) != created(&b), "SP-05: exactly one Created: {a:?} {b:?}");
+    assert!(current(&a) != current(&b), "SP-05: exactly one Current: {a:?} {b:?}");
 }
 
-/// SP-05, second form: a session that holds the advisory lock stops `migrate-store`.
+/// SP-05, second form: a session that holds the advisory lock gives a temporary error after the lock timeout.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn sp_05_lock_held_by_a_session() {
@@ -168,9 +193,15 @@ async fn sp_05_lock_held_by_a_session() {
     cfg.empty_database(&db).await;
     let admin = cfg.admin(&db).await;
     admin.client.query_one("SELECT pg_advisory_lock(8532464671393841153)", &[]).await.unwrap();
-    assert_eq!(migrate_store(&cfg.owner_options(&db)).await, Err(MigrateError::LockHeld));
+    let mut owner = cfg.owner_options();
+    owner.lock_timeout = Duration::from_secs(1);
+    let t = Instant::now();
+    let e = prepare_schema(&cfg.app_options(&db, 100), &owner, &mut |_| {}).await.unwrap_err();
+    assert_eq!(e.kind, SchemaErrorKind::Temporary, "{e}");
+    assert_eq!(e.sqlstate.as_deref(), Some("55P03"), "{e}");
+    assert!(t.elapsed() >= Duration::from_millis(900), "the run waits for the lock timeout");
     admin.client.query_one("SELECT pg_advisory_unlock(8532464671393841153)", &[]).await.unwrap();
-    assert!(migrate_store(&cfg.owner_options(&db)).await.is_ok());
+    assert!(cfg.prepare(&db).await.is_ok());
 }
 
 /// SP-06: a step that fails is rolled back. The version does not change.
@@ -178,30 +209,25 @@ async fn sp_05_lock_held_by_a_session() {
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn sp_06_failing_step() {
     let cfg = config();
-    let db = backend().fresh_name();
-    cfg.empty_database(&db).await;
-    let bad = Migration {
-        version: 2,
-        sql: "CREATE TABLE hune_sp06 (id int); SELECT 1 / 0; UPDATE hune_schema SET version = 2 WHERE id",
-    };
-    let r = migrate_store_with(&cfg.owner_options(&db), &[MIGRATIONS[0], bad]).await;
-    match r {
-        Err(MigrateError::Step { version: 2, ref message }) => assert!(message.contains("division by zero"), "{r:?}"),
-        other => panic!("SP-06: {other:?}"),
-    }
+    let db = backend().new_database().await;
+    let plan = plan_with_step_4("SELECT 1 / 0;");
+    let e =
+        prepare_schema_with(&cfg.app_options(&db, 100), &cfg.owner_options(), &plan, &mut |_| {}).await.unwrap_err();
+    assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
+    assert!(e.message.contains("division by zero") && e.message.contains("step 4"), "{e}");
+    assert_eq!(e.sqlstate.as_deref(), Some("22012"));
     let admin = cfg.admin(&db).await;
     let v: i32 = admin.client.query_one("SELECT version FROM hune_schema WHERE id", &[]).await.unwrap().get(0);
-    assert_eq!(v, 1, "SP-06 version");
-    let t: bool =
-        admin.client.query_one("SELECT to_regclass('public.hune_sp06') IS NOT NULL", &[]).await.unwrap().get(0);
+    assert_eq!(v, 3, "SP-06 version");
+    let t: bool = admin.client.query_one("SELECT to_regclass('public.hune_sp') IS NOT NULL", &[]).await.unwrap().get(0);
     assert!(!t, "SP-06 the table of the failed step must not exist");
-    // The lock is free: the next run applies the good step 2 only.
-    let ok = Migration {
-        version: 2,
-        sql: "CREATE TABLE hune_sp06 (id int); UPDATE hune_schema SET version = 2, updated_at = now() WHERE id",
-    };
-    let r = migrate_store_with(&cfg.owner_options(&db), &[MIGRATIONS[0], ok]).await.unwrap();
-    assert_eq!((r.from, r.to, r.applied), (1, 2, vec![2]));
+    // The lock is free: the next run applies the good step 4 only.
+    let ok = plan_with_step_4("");
+    let mut events = Vec::new();
+    prepare_schema_with(&cfg.app_options(&db, 100), &cfg.owner_options(), &ok, &mut |ev| events.push(ev))
+        .await
+        .unwrap();
+    assert!(events.iter().any(|e| matches!(e, SchemaEvent::Migrated { from: 3, to: 4, step: 4, .. })), "{events:?}");
 }
 
 /// SP-07: direct inserts that break a `CHECK` are refused.
@@ -536,10 +562,12 @@ async fn sp_15_tls() {
     assert_eq!(e.kind, PgOpenErrorKind::Permanent, "SP-15 wrong CA: {e}");
     let e = PgStore::open(tls(ca_pem(), "other.example".to_owned())).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::Permanent, "SP-15 wrong server name: {e}");
-    // The migration also uses TLS with the same rules.
-    let mut o = cfg.owner_options(&db);
+    // The schema work also uses TLS with the same rules.
+    let mut o = cfg.app_options(&db, 100);
     o.sslmode = PgSslMode::VerifyFull { ca_pem: wrong_ca_pem(), server_name: server_name() };
-    assert!(matches!(migrate_store(&o).await, Err(MigrateError::Connect(_))));
+    let e = prepare_schema(&o, &cfg.owner_options(), &mut |_| {}).await.unwrap_err();
+    assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
+    assert_eq!(e.key, "storage.postgres.tls.ca_file");
 }
 
 /// SP-16: the order of the uids is the byte order.
@@ -595,7 +623,7 @@ async fn sp_17_roles() {
     }
     PgStore::open(cfg.app_options(&db, 100)).await.expect("SP-17: the application role starts");
     // The other commands do not check the role: the owner role opens without `check_role`.
-    let mut o = cfg.owner_options(&db);
+    let mut o = opts_of(&cfg.owner_user, &cfg.owner_password);
     o.check_role = false;
     PgStore::open(o).await.expect("SP-17: no role check for a command that is not serve");
     for name in [&member, &noinherit] {

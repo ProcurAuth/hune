@@ -8,7 +8,7 @@ mod pg_support;
 use std::time::Duration;
 
 use hune_store::{
-    MigrateError, MigrateReport, PgOpenErrorKind, PgOptions, PgSslMode, PgStore, migrate_store, postgres,
+    PgOpenErrorKind, PgOptions, PgOwnerOptions, PgSslMode, PgStore, SchemaErrorKind, postgres, prepare_schema,
 };
 
 fn options(port: u16, sslmode: PgSslMode) -> PgOptions {
@@ -63,27 +63,29 @@ async fn a_ca_file_without_certificate_is_permanent() {
 }
 
 #[tokio::test]
-async fn migrate_store_without_server_gives_a_connect_error() {
+async fn prepare_schema_without_server_is_temporary() {
     let port = pg_support::free_port();
-    let e = migrate_store(&options(port, PgSslMode::Disable)).await.unwrap_err();
-    assert!(matches!(e, MigrateError::Connect(_)), "{e:?}");
+    let owner = PgOwnerOptions {
+        host: "127.0.0.1".to_owned(),
+        port,
+        user: "hune_owner".to_owned(),
+        password: Some("owner-secret-123".to_owned()),
+        statement_timeout: Duration::from_secs(1),
+        lock_timeout: Duration::from_secs(1),
+    };
+    let e = prepare_schema(&options(port, PgSslMode::Disable), &owner, &mut |_| {}).await.unwrap_err();
+    assert_eq!(e.kind, SchemaErrorKind::Temporary, "{e}");
+    assert!(e.message.contains(&format!("127.0.0.1:{port}")), "{e}");
+    assert!(!e.message.contains("owner-secret-123"), "{e}");
+    assert!(!format!("{owner:?}").contains("owner-secret-123"));
 }
 
 #[test]
-fn migration_texts() {
-    assert_eq!(MigrateReport { from: 0, to: 1, applied: vec![1] }.to_string(), "schema version 1");
-    assert_eq!(MigrateReport { from: 1, to: 1, applied: vec![] }.to_string(), "schema version 1, nothing to do");
-    assert_eq!(MigrateError::LockHeld.to_string(), "another hune migrate-store holds the lock");
-    assert_eq!(
-        MigrateError::Newer { database: 3, binary: 1 }.to_string(),
-        "database schema 3 is newer than this binary (1)"
-    );
-    assert_eq!(postgres::SCHEMA_VERSION, 2);
-    assert_eq!(postgres::MIGRATIONS.len(), 2);
-    assert!(postgres::MIGRATIONS[0].sql.contains("CREATE TABLE hune_versions"));
-    // Migration 2: a dashboard can have no folder (5.24, rule 9).
-    let m2 = postgres::MIGRATIONS[1].sql;
-    assert!(m2.contains("ALTER TABLE hune_dashboards ALTER COLUMN folder_id DROP NOT NULL"));
-    assert!(m2.contains("ALTER TABLE hune_versions ALTER COLUMN folder_id DROP NOT NULL"));
-    assert!(m2.contains("UPDATE hune_schema SET version = 2"));
+fn schema_constants() {
+    assert_eq!(postgres::SCHEMA_VERSION, 3);
+    assert_eq!(postgres::MIN_READER, 3);
+    assert!(postgres::schema::BASE_SQL.contains("CREATE TABLE public.hune_versions"));
+    let steps: Vec<i32> = postgres::schema::STEP_SQL.iter().map(|s| s.0).collect();
+    assert_eq!(steps, vec![2, 3]);
+    assert!(postgres::schema::STEP_SQL[1].1.contains("ADD COLUMN min_reader integer CHECK (min_reader >= 1)"));
 }
