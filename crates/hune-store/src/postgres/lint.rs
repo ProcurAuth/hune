@@ -251,6 +251,13 @@ const FIRST_FORBIDDEN: &[&str] = &[
     "RESET",
     "GRANT",
     "REVOKE",
+    // A step makes no session change and runs no program: the runner sets its own settings, and a DO block, a CALL,
+    // a SELECT or a WITH can run any statement through a function.
+    "SET",
+    "DO",
+    "CALL",
+    "SELECT",
+    "WITH",
 ];
 const PAIRS_FORBIDDEN: &[(&str, &str)] = &[
     ("CREATE", "EXTENSION"),
@@ -281,9 +288,6 @@ pub(super) fn lint_transactional(name: &str, sql: &str) -> Vec<String> {
         };
         if FIRST_FORBIDDEN.contains(&first.as_str()) {
             found.push(format!("the statement {first} is not allowed in a step: {}", st.text()));
-        }
-        if first == "SET" && !st.kw(1, "LOCAL") {
-            found.push(format!("SET without LOCAL changes the session: {}", st.text()));
         }
         for (a, b) in PAIRS_FORBIDDEN {
             if st.kw(0, a) && st.kw(1, b) {
@@ -379,22 +383,58 @@ fn public_names(st: &Stmt<'_>) -> Vec<String> {
     out
 }
 
-/// The text of the type that starts at `i` in `toks`, as the index after it. `None` when no type starts there.
-fn skip_type(toks: &[&Tk], mut i: usize) -> Option<usize> {
+/// The built-in types that a new column can have: the name (lowercase, words joined by one space) and whether the type
+/// can have a list of numbers (a length, a precision or a scale). A type with a schema, a quoted type and any other
+/// name are not in the list.
+const CLOSED_TYPES: &[(&str, bool)] = &[
+    ("text", false),
+    ("varchar", true),
+    ("character varying", true),
+    ("boolean", false),
+    ("bool", false),
+    ("smallint", false),
+    ("int2", false),
+    ("integer", false),
+    ("int", false),
+    ("int4", false),
+    ("bigint", false),
+    ("int8", false),
+    ("numeric", true),
+    ("decimal", true),
+    ("real", false),
+    ("float4", false),
+    ("double precision", false),
+    ("float8", false),
+    ("date", false),
+    ("time", true),
+    ("time with time zone", true),
+    ("time without time zone", true),
+    ("timetz", true),
+    ("timestamp", true),
+    ("timestamp with time zone", true),
+    ("timestamp without time zone", true),
+    ("timestamptz", true),
+    ("interval", true),
+    ("uuid", false),
+    ("jsonb", false),
+    ("bytea", false),
+];
+
+/// Reads a type of the closed list that starts at `i` in `toks`: the name, a list of numbers, and the array marks. It
+/// gives the index after the type. `None` when no type of the list starts there.
+fn closed_type(toks: &[&Tk], mut i: usize) -> Option<usize> {
     let word = |i: usize| match toks.get(i).map(|t| &t.tok) {
-        Some(Tok::Word(w)) => Some(w.as_str()),
+        Some(Tok::Word(w)) => Some(w.to_ascii_lowercase()),
         _ => None,
     };
     let sym = |i: usize, c: char| matches!(toks.get(i).map(|t| &t.tok), Some(Tok::Sym(s)) if *s == c);
-    match toks.get(i).map(|t| &t.tok) {
-        Some(Tok::Word(_) | Tok::Quoted(_)) => i += 1,
-        _ => return None,
-    }
-    if sym(i, '.') && matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Word(_) | Tok::Quoted(_))) {
-        i += 2;
-    }
+    let mut name = word(i)?;
+    i += 1;
+    let mut args = false;
     loop {
-        if word(i).is_some_and(|w| TYPE_WORDS.iter().any(|t| t.eq_ignore_ascii_case(w))) {
+        if let Some(w) = word(i).filter(|w| TYPE_WORDS.contains(&w.as_str())) {
+            name.push(' ');
+            name.push_str(&w);
             i += 1;
         } else if sym(i, '(') {
             // A list of numbers: a length, or a precision and a scale.
@@ -405,6 +445,7 @@ fn skip_type(toks: &[&Tk], mut i: usize) -> Option<usize> {
             if !sym(j, ')') {
                 return None;
             }
+            args = true;
             i = j + 1;
         } else if sym(i, '[') {
             let mut j = i + 1;
@@ -416,14 +457,17 @@ fn skip_type(toks: &[&Tk], mut i: usize) -> Option<usize> {
             }
             i = j + 1;
         } else {
-            return Some(i);
+            break;
         }
     }
+    let (_, allows_args) = CLOSED_TYPES.iter().find(|(n, _)| *n == name)?;
+    (*allows_args || !args).then_some(i)
 }
 
 /// Reads a constant default that starts at `i` in `toks`: a number with an optional sign, a string, `NULL`, `TRUE` or
 /// `FALSE`, a typed literal (`date '2020-01-01'`), `CAST(literal AS type)`, and each of these followed by casts
-/// `::type`. It gives the index after the default and whether the default is the plain `NULL`.
+/// `::type`. Each type is a type of the closed list. It gives the index after the default and whether the default is the
+/// plain `NULL`.
 fn constant_default(toks: &[&Tk], mut i: usize) -> Option<(usize, bool)> {
     let word = |i: usize| match toks.get(i).map(|t| &t.tok) {
         Some(Tok::Word(w)) => Some(w.as_str()),
@@ -454,20 +498,19 @@ fn constant_default(toks: &[&Tk], mut i: usize) -> Option<(usize, bool)> {
             {
                 return None;
             }
-            let end = skip_type(toks, literal + 2)?;
+            let end = closed_type(toks, literal + 2)?;
             if !sym(end, ')') {
                 return None;
             }
             i = end + 1;
-        } else if matches!(kind(i + 1), Some(Tok::Str)) {
-            // A typed literal: a type name and a string.
-            i += 2;
         } else {
-            return None;
+            // A typed literal: a type of the list and a string.
+            let end = closed_type(toks, i).filter(|end| matches!(kind(*end), Some(Tok::Str)))?;
+            i = end + 1;
         }
     }
     while sym(i, ':') && sym(i + 1, ':') {
-        i = skip_type(toks, i + 2)?;
+        i = closed_type(toks, i + 2)?;
         plain_null = false;
     }
     Some((i, plain_null))
@@ -499,24 +542,46 @@ fn check_add_column(a: &[&Tk]) -> Option<&'static str> {
     if SERIAL_TYPES.iter().any(|t| has_word(t)) {
         return Some("a new column cannot have a serial type");
     }
-    let not_null = has(&["NOT", "NULL"]);
-    let Some(d) = (0..a.len()).find(|k| word(*k, "DEFAULT")) else {
-        return not_null.then_some("a NOT NULL column needs a DEFAULT");
+    // The name, then the type, then only the options of the list.
+    let mut i = 1;
+    if column {
+        i += 1;
+    }
+    if has(&["IF", "NOT", "EXISTS"]) && word(i, "IF") {
+        i += 3;
+    }
+    i += 1;
+    let Some(mut i) = closed_type(a, i) else {
+        return Some("the type of a new column must be a built-in type of the closed list");
     };
-    match constant_default(a, d + 1) {
-        None => Some("the default of a new column must be a constant"),
-        Some((end, plain_null)) => {
-            // After the default, only a null mark or a collation can follow: words, names and dots.
-            let rest_ok = a[end..].iter().all(|t| matches!(t.tok, Tok::Word(_) | Tok::Quoted(_) | Tok::Sym('.')));
-            if !rest_ok {
-                Some("the default of a new column must be a constant")
-            } else if not_null && plain_null {
-                Some("a NOT NULL column cannot have the default NULL")
-            } else {
-                None
-            }
+    let (mut not_null, mut has_default, mut plain_null) = (false, false, false);
+    while i < a.len() {
+        if word(i, "NOT") && word(i + 1, "NULL") {
+            not_null = true;
+            i += 2;
+        } else if word(i, "NULL") {
+            i += 1;
+        } else if word(i, "COLLATE") {
+            let dotted = matches!(a.get(i + 2).map(|t| &t.tok), Some(Tok::Sym('.')));
+            i += if dotted { 4 } else { 2 };
+        } else if word(i, "DEFAULT") && !has_default {
+            let Some((end, null)) = constant_default(a, i + 1) else {
+                return Some("the default of a new column must be a constant");
+            };
+            (has_default, plain_null, i) = (true, null, end);
+        } else if has_default {
+            return Some("the default of a new column must be a constant");
+        } else {
+            return Some("a new column can have only NOT NULL, NULL, COLLATE and a constant DEFAULT after its type");
         }
     }
+    if not_null && !has_default {
+        return Some("a NOT NULL column needs a DEFAULT");
+    }
+    if not_null && plain_null {
+        return Some("a NOT NULL column cannot have the default NULL");
+    }
+    None
 }
 
 /// The expand-only lint of the step `step`: CREATE TABLE, ALTER TABLE ... ADD COLUMN, CREATE INDEX on a table that
@@ -539,8 +604,29 @@ pub(super) fn lint_expand_only(step: i32, sql: &str) -> Vec<String> {
         if st.kw(0, "CREATE") && st.kw(table_at, "TABLE") {
             let at = skip_words(&st, table_at + 1, &[&["IF", "NOT", "EXISTS"]]);
             let name = if st.sym(at + 1, '.') { st.name_at(at + 2).map(|n| n.0.to_owned()) } else { None };
+            if table_at > 1 {
+                bad("a new table must be a plain table: no UNLOGGED, TEMPORARY, GLOBAL or LOCAL");
+            }
             if has_word("INHERITS") {
                 bad("a new table cannot inherit from a table");
+            }
+            let mut depth = 0i32;
+            for (k, t) in st.toks.iter().enumerate().skip(at) {
+                match t.tok {
+                    Tok::Sym('(') => depth += 1,
+                    Tok::Sym(')') => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 && st.kw(k, "AS") {
+                    bad("CREATE TABLE AS is not allowed: a step names each column");
+                    break;
+                }
+            }
+            if (0..st.toks.len()).any(|k| st.kw(k, "PARTITION") && st.kw(k + 1, "BY")) {
+                bad("a new table cannot be partitioned");
+            }
+            if (1..st.toks.len()).any(|k| st.kw(k, "LIKE") && (st.sym(k - 1, '(') || st.sym(k - 1, ','))) {
+                bad("a new table cannot copy another table with LIKE");
             }
             if (0..st.toks.len()).any(|k| st.kw(k, "PARTITION") && st.kw(k + 1, "OF")) {
                 bad("a new table cannot be a partition");
@@ -668,13 +754,33 @@ mod tests {
             ("GRANT SELECT ON public.a TO x", "GRANT"),
             ("REVOKE SELECT ON public.a FROM x", "REVOKE"),
             ("ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO x", "ALTER DEFAULT"),
-            ("SET statement_timeout = 1", "SET without LOCAL"),
+            ("SET statement_timeout = 1", "the statement SET"),
+            ("SET LOCAL statement_timeout = 0", "the statement SET"),
+            ("SET LOCAL ROLE r", "the statement SET"),
+            ("SET LOCAL search_path = public", "the statement SET"),
+            ("DO $$ BEGIN EXECUTE 'CREATE ROLE x'; END $$", "the statement DO"),
+            ("DO $$ BEGIN EXECUTE 'CREATE EXTENSION hstore'; END $$", "the statement DO"),
+            ("CALL public.p()", "the statement CALL"),
+            ("SELECT pg_catalog.set_config('search_path', 'public', false)", "the statement SELECT"),
+            ("SELECT 1", "the statement SELECT"),
+            (
+                "WITH x AS (SELECT pg_catalog.set_config('role', 'x', false)) INSERT INTO public.a SELECT 1",
+                "the statement WITH",
+            ),
         ];
         for (sql, needle) in cases {
             let v = lint_transactional("t", sql);
             assert!(has(&v, needle), "{sql:?} must fail with {needle:?}: {v:?}");
         }
-        assert!(lint_transactional("t", "SET LOCAL statement_timeout = 1").is_empty());
+        // A word that only looks like a refused statement is allowed: the first word decides.
+        assert!(lint_transactional("t", "INSERT INTO public.a SELECT 1").is_empty());
+        assert!(
+            lint_transactional(
+                "t",
+                "CREATE TABLE public.a (x int DEFAULT 1); ALTER TABLE public.a SET (fillfactor = 70)"
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -879,5 +985,117 @@ mod tests {
         assert!(has(&v, "only on a table that the same step creates"), "{v:?}");
         // The statement of the text above is the second one, and the first passes.
         assert_eq!(v.len(), 1, "{v:?}");
+    }
+
+    /// A new table is a plain logged table with its own columns: no copy of a table, no query result, no partitions and
+    /// no UNLOGGED, TEMPORARY, GLOBAL or LOCAL word.
+    #[test]
+    fn the_expand_only_lint_refuses_the_forms_of_a_new_table_that_copy_or_change_the_kind() {
+        let cases = [
+            ("CREATE UNLOGGED TABLE public.t (i int)", "plain table"),
+            ("CREATE TEMPORARY TABLE public.t (i int)", "plain table"),
+            ("CREATE TEMP TABLE public.t (i int)", "plain table"),
+            ("CREATE GLOBAL TEMPORARY TABLE public.t (i int)", "plain table"),
+            ("CREATE TABLE public.t AS SELECT * FROM public.hune_versions", "CREATE TABLE AS"),
+            ("CREATE TABLE public.t (i int) AS SELECT 1", "CREATE TABLE AS"),
+            ("CREATE TABLE IF NOT EXISTS public.t AS SELECT 1", "CREATE TABLE AS"),
+            ("CREATE TABLE public.t (LIKE public.hune_versions INCLUDING ALL)", "LIKE"),
+            ("CREATE TABLE public.t (i int, LIKE public.hune_versions)", "LIKE"),
+            ("CREATE TABLE public.t (i int) PARTITION BY RANGE (i)", "partitioned"),
+        ];
+        for (sql, why) in cases {
+            let v = lint_expand_only(4, sql);
+            assert!(has(&v, why), "{sql:?} must fail with {why:?}: {v:?}");
+        }
+        // The words in a name, a string or a CHECK expression are not these forms.
+        for sql in [
+            "CREATE TABLE public.t (i int, name text CHECK (name LIKE 'a%'))",
+            "CREATE TABLE public.t (i int GENERATED ALWAYS AS (i + 1) STORED)",
+            "CREATE TABLE public.t (\"as\" text DEFAULT 'AS SELECT PARTITION BY LIKE')",
+        ] {
+            assert_eq!(lint_expand_only(4, sql), Vec::<String>::new(), "{sql:?}");
+        }
+    }
+
+    /// A new column has a type of the closed list of built-in types, with its length, precision and array marks. It has
+    /// no schema in the type, no quoted type and no type from `information_schema`, and nothing after the type but
+    /// NOT NULL, NULL, COLLATE and a constant DEFAULT.
+    #[test]
+    fn the_expand_only_lint_checks_the_type_and_the_options_of_a_new_column() {
+        let ok = [
+            "text",
+            "text[]",
+            "text[][]",
+            "varchar(20)",
+            "varchar",
+            "character varying(20)",
+            "boolean",
+            "smallint",
+            "integer",
+            "bigint",
+            "numeric(10, 2)",
+            "numeric",
+            "real",
+            "double precision",
+            "double precision[]",
+            "date",
+            "time",
+            "time with time zone",
+            "timestamp",
+            "timestamp(3) with time zone",
+            "timestamp without time zone",
+            "timestamptz",
+            "interval",
+            "uuid",
+            "uuid[]",
+            "jsonb",
+            "bytea",
+            "INTEGER",
+            "integer NOT NULL DEFAULT 0",
+            "integer DEFAULT 0 NOT NULL",
+            "text COLLATE \"C\"",
+            "text DEFAULT 'a' COLLATE \"C\"",
+            "text COLLATE pg_catalog.\"C\" NULL",
+        ];
+        for ty in ok {
+            let sql = format!("ALTER TABLE public.t ADD COLUMN x {ty}");
+            assert_eq!(lint_expand_only(4, &sql), Vec::<String>::new(), "{sql:?}");
+        }
+        let bad = [
+            ("information_schema.cardinal_number DEFAULT 0", "closed list"),
+            ("public.mytype", "closed list"),
+            ("pg_catalog.text", "closed list"),
+            ("mytype", "closed list"),
+            ("\"text\"", "closed list"),
+            ("hstore", "closed list"),
+            ("citext", "closed list"),
+            ("oid", "closed list"),
+            ("regclass", "closed list"),
+            ("char(3)", "closed list"),
+            ("text(5)", "closed list"),
+            ("point", "closed list"),
+            ("integer[", "closed list"),
+            ("boolean DEFAULT true AND current_timestamp IS NOT NULL", "constant"),
+            ("integer DEFAULT 0 + 1", "constant"),
+            ("integer DEFAULT 0 DEFAULT 1", "DEFAULT"),
+            ("integer STORAGE EXTERNAL", "only NOT NULL"),
+            ("text COMPRESSION lz4", "only NOT NULL"),
+            ("integer DEFAULT 0 GENERATED ALWAYS AS (1) STORED", "generated"),
+            ("integer NOT NULL", "needs a DEFAULT"),
+            ("text DEFAULT public.hune_secret()", "constant"),
+            ("text DEFAULT 'a'::public.mytype", "constant"),
+            ("text DEFAULT CAST('a' AS public.mytype)", "constant"),
+            ("text DEFAULT mytype 'a'", "constant"),
+            ("text DEFAULT 'a' COLLATE \"C\" COLLATE \"C\" WITH", "constant"),
+        ];
+        for (ty, why) in bad {
+            let sql = format!("ALTER TABLE public.t ADD COLUMN x {ty}");
+            let v = lint_expand_only(4, &sql);
+            assert!(has(&v, why), "{sql:?} must fail with {why:?}: {v:?}");
+        }
+        // The options and the types follow the same rules without the word COLUMN and with IF NOT EXISTS.
+        assert!(!lint_expand_only(4, "ALTER TABLE ONLY public.t ADD x hstore").is_empty());
+        assert!(!lint_expand_only(4, "ALTER TABLE IF EXISTS public.t ADD COLUMN IF NOT EXISTS x hstore").is_empty());
+        assert!(lint_expand_only(4, "ALTER TABLE IF EXISTS public.t ADD COLUMN IF NOT EXISTS x text").is_empty());
     }
 }
