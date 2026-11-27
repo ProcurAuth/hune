@@ -57,10 +57,7 @@ impl Chain<'_> {
 }
 
 /// The steps of this release (4.42).
-static STEPS: [Step; 2] = [
-    Step { from: 1, apply: step_1_to_2 },
-    Step { from: 2, apply: step_2_to_3 },
-];
+static STEPS: [Step; 2] = [Step { from: 1, apply: step_1_to_2 }, Step { from: 2, apply: step_2_to_3 }];
 
 /// The chain of this release: formats 1, 2 and 3.
 pub(crate) static CHAIN: Chain<'static> = Chain { current: FORMAT_VERSION, steps: &STEPS };
@@ -126,7 +123,9 @@ fn step_2_to_3(tree: &mut Json, from: u32, report: &mut SaveReport) {
 /// Reads the bytes and applies the steps from the stored format to the current format of `chain`. Gives the
 /// tree of the current format and the stored format. The steps of one run put their errors into one list.
 pub(crate) fn upgrade(chain: &Chain<'_>, bytes: &[u8]) -> Result<(Json, u32), Vec<ValidationError>> {
-    debug_assert!(chain.steps.iter().enumerate().all(|(i, s)| u32::try_from(i).is_ok_and(|i| s.from == chain.oldest() + i)));
+    debug_assert!(
+        chain.steps.iter().enumerate().all(|(i, s)| u32::try_from(i).is_ok_and(|i| s.from == chain.oldest() + i))
+    );
     debug_assert!(chain.steps.last().is_none_or(|s| s.from + 1 == chain.current));
     let (mut tree, stored) = parse_object(bytes, chain.oldest()..=chain.current).map_err(|e| vec![e])?;
     let mut report = SaveReport::new();

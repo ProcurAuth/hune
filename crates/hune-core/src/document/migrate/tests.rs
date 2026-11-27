@@ -15,7 +15,11 @@ fn fake_step_3_to_4(tree: &mut Json, from: u32, report: &mut SaveReport) {
     let has_fake = top.iter().any(|(k, _)| k == "fake");
     if has_fake {
         report.error_with(|| {
-            ValidationError::new("/fake", ErrorCode::UnknownMember, format!("member fake is not permitted in format {from}"))
+            ValidationError::new(
+                "/fake",
+                ErrorCode::UnknownMember,
+                format!("member fake is not permitted in format {from}"),
+            )
         });
         return;
     }
@@ -45,8 +49,10 @@ fn fake_chain() -> Chain<'static> {
 }
 
 fn doc(format: u32, extra: &str) -> Vec<u8> {
-    format!("{{\"format_version\": {format}, \"title\": \"t\", \"sections\": [{{\"panels\": [{{\"id\": 1}}]}}]{extra}}}")
-        .into_bytes()
+    format!(
+        "{{\"format_version\": {format}, \"title\": \"t\", \"sections\": [{{\"panels\": [{{\"id\": 1}}]}}]{extra}}}"
+    )
+    .into_bytes()
 }
 
 fn member<'a>(tree: &'a Json, name: &str) -> Option<&'a Json> {

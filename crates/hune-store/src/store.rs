@@ -223,12 +223,15 @@ impl Exporter {
             Exporter::Postgres(e) => e.uids().await,
         }
     }
-    /// One uid with all its versions and its current document.
+    /// One uid with all its versions and its current document. The record shows the upgraded form (4.42): the
+    /// current document and each version of an older format are in the current format, and the etag of each
+    /// version is the etag of its bytes. The stored bytes of the store do not change.
     pub async fn dashboard(&self, uid: &Uid) -> Result<DashboardRecord, StoreError> {
-        match self {
-            Exporter::Volume(e) => e.dashboard(uid).await,
-            Exporter::Postgres(e) => e.dashboard(uid).await,
-        }
+        let rec = match self {
+            Exporter::Volume(e) => e.dashboard(uid).await?,
+            Exporter::Postgres(e) => e.dashboard(uid).await?,
+        };
+        crate::upgrade::upgrade_versions_off_thread(rec).await
     }
     /// Ends the export.
     pub async fn end(self) -> Result<(), StoreError> {

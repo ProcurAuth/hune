@@ -178,7 +178,8 @@ fn the_worked_example_grows_by_one_line() {
 
 #[test]
 fn the_reader_is_pure_and_its_result_is_valid() {
-    for input in [IN1_MINIMAL, IN1_NODES, IN1_ALL, IN1_ALL_COMPACT, V2_MINIMAL, V2_NODES, V2_ALL, V2_ALL_COMPACT, V2_F_MEMBERS]
+    for input in
+        [IN1_MINIMAL, IN1_NODES, IN1_ALL, IN1_ALL_COMPACT, V2_MINIMAL, V2_NODES, V2_ALL, V2_ALL_COMPACT, V2_F_MEMBERS]
     {
         let a = read(input);
         let b = read(input);

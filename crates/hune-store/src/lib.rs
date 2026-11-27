@@ -12,6 +12,7 @@ pub mod postgres;
 pub mod store;
 pub mod stores;
 pub mod types;
+mod upgrade;
 pub mod volume;
 
 #[cfg(feature = "conformance")]

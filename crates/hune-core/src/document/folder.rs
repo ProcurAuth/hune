@@ -16,8 +16,8 @@ pub struct FolderFile {
 /// Validates the bytes of a folder file (4.41). The file is closed: it has `format_version`
 /// and `title` only.
 pub fn parse_folder_file(bytes: &[u8]) -> Result<FolderFile, Vec<ValidationError>> {
-    let (tree, _) = super::parse_object(bytes, super::FOLDER_FORMAT_VERSION..=super::FOLDER_FORMAT_VERSION)
-        .map_err(|e| vec![e])?;
+    let (tree, _) =
+        super::parse_object(bytes, super::FOLDER_FORMAT_VERSION..=super::FOLDER_FORMAT_VERSION).map_err(|e| vec![e])?;
     let mut cx = Ctx::default();
     let title = Obj::root(&tree, "folder file").and_then(|mut obj| {
         obj.opt("format_version");

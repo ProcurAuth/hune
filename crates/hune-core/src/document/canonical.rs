@@ -296,9 +296,9 @@ fn map_members(value: Out, f: impl Fn(Out) -> Out) -> Out {
 /// Applies `f` to the member `name` of an object value.
 fn map_members_of(value: Out, name: &str, f: impl Fn(Out) -> Out) -> Out {
     match value {
-        Out::Obj(members) => {
-            Out::Obj(members.into_iter().map(|(n, v)| if n == name { (n, map_members(v, &f)) } else { (n, v) }).collect())
-        }
+        Out::Obj(members) => Out::Obj(
+            members.into_iter().map(|(n, v)| if n == name { (n, map_members(v, &f)) } else { (n, v) }).collect(),
+        ),
         other => other,
     }
 }
