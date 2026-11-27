@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The subcommands that work on a store: `export`, `import`, `copy-store`, `restore`,
-//! `migrate-documents` and `migrate-store` (5.28, 5.37 to 5.40, 4.42).
+//! `migrate-documents` (5.37 to 5.40, 4.42).
 //!
 //! Each command reads the configuration file with the checks of section 13, opens the store
 //! through `hune-store` and calls its functions. The store is the volume or PostgreSQL, as
@@ -19,12 +19,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use hune_core::ids::Uid;
 use hune_store::{
     AnyStore, ImportReport, Message, PgStore, Store, StoreError, Subject, TransferError, UtcMillis, VolumeOptions,
-    VolumeStore, WriteMeta, copy_store, export_to_dir, import_from_dir, migrate_store,
+    VolumeStore, WriteMeta, copy_store, export_to_dir, import_from_dir,
 };
 
 use super::{EXIT_CONFIG, EXIT_OK};
-use crate::config::{self, CapturedEnvironment, LogLevel, PostgresConfig, PrimaryRef, StorageConfig};
-use crate::log::Logger;
+use crate::config::{self, CapturedEnvironment, PostgresConfig, PrimaryRef, StorageConfig};
 use crate::server::startup::pg_options;
 
 /// A parsed command of this module.
@@ -40,12 +39,10 @@ pub enum StoreCommand {
     Restore { config: PathBuf, uid: String, version: Option<u64> },
     /// `hune migrate-documents -c <file> [--write]` (4.42).
     MigrateDocuments { config: PathBuf, write: bool },
-    /// `hune migrate-store -c <file>` (5.28). The file names the owner role.
-    MigrateStore { config: PathBuf },
 }
 
 /// The names of the commands of this module.
-pub const NAMES: [&str; 6] = ["export", "import", "copy-store", "restore", "migrate-documents", "migrate-store"];
+pub const NAMES: [&str; 5] = ["export", "import", "copy-store", "restore", "migrate-documents"];
 
 /// How an option takes its value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -132,10 +129,6 @@ pub fn parse(name: &str, rest: &[OsString]) -> Result<StoreCommand, String> {
         "migrate-documents" => {
             let m = parse_named(name, rest, &[("config", Value), ("write", Switch)])?;
             StoreCommand::MigrateDocuments { config: need(name, &m, "config")?.into(), write: m.contains_key("write") }
-        }
-        "migrate-store" => {
-            let m = parse_named(name, rest, &[("config", Value)])?;
-            StoreCommand::MigrateStore { config: need(name, &m, "config")?.into() }
         }
         other => return Err(format!("unknown command {other:?}")),
     })
@@ -279,7 +272,6 @@ async fn run_async(cmd: StoreCommand, env: &CapturedEnvironment, out: &mut dyn W
             let Some(loaded) = load(&config, env, err) else { return EXIT_CONFIG };
             migrate::run(&loaded, &config, write, out, err).await
         }
-        StoreCommand::MigrateStore { config } => migrate_store_command(&config, env, out, err).await,
     }
 }
 
@@ -337,41 +329,6 @@ async fn highest_version_with_document(store: &AnyStore, uid: &Uid) -> Result<Op
             Some(last) if page.len() == hune_store::MAX_HISTORY_PAGE as usize => before = Some(last.version),
             _ => return Ok(None),
         }
-    }
-}
-
-/// `hune migrate-store` (5.28). The file names the owner role. The command writes one
-/// `store.migrated` line for each step that it applied, and then the report.
-async fn migrate_store_command(
-    config: &Path,
-    env: &CapturedEnvironment,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> u8 {
-    let Some(loaded) = load(config, env, err) else { return EXIT_CONFIG };
-    let Some(PrimaryRef::Postgres(pg)) = loaded.config.storage.primary() else {
-        return fail(
-            err,
-            "migrate-store: the primary store is not the PostgreSQL store; this command needs `primary = true` on `storage.postgres`",
-        );
-    };
-    let options = match pg_options(pg, false) {
-        Ok(o) => o,
-        Err(e) => return fail(err, e),
-    };
-    match migrate_store(&options).await {
-        Ok(report) => {
-            let log = Logger::memory(LogLevel::Info);
-            for step in &report.applied {
-                log.event(LogLevel::Info, "store.migrated").field("step", *step).emit();
-            }
-            for line in log.memory_lines() {
-                let _ = writeln!(out, "{line}");
-            }
-            let _ = writeln!(out, "{report}");
-            EXIT_OK
-        }
-        Err(e) => fail(err, e),
     }
 }
 
@@ -464,8 +421,6 @@ mod tests {
             p("migrate-documents", &["-c", "/a"]),
             Ok(StoreCommand::MigrateDocuments { config: "/a".into(), write: false })
         );
-        assert_eq!(p("migrate-store", &["-c", "/m"]), Ok(StoreCommand::MigrateStore { config: "/m".into() }));
-        assert_eq!(p("migrate-store", &["--config=/m"]), Ok(StoreCommand::MigrateStore { config: "/m".into() }));
     }
 
     #[test]
@@ -488,10 +443,6 @@ mod tests {
             ("restore", &["-c", "/a", "--uid", "x", "--version", "01"]),
             ("migrate-documents", &["-c", "/a", "--write=yes"]),
             ("migrate-documents", &["--write"]),
-            ("migrate-store", &[]),
-            ("migrate-store", &["-c", "/a", "--write"]),
-            ("migrate-store", &["-c", "/a", "-c", "/b"]),
-            ("migrate-store", &["-c", "/a", "extra"]),
         ];
         for (name, list) in cases {
             assert!(parse(name, &args(list)).is_err(), "{name} {list:?}");

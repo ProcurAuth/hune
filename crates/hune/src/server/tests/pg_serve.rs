@@ -12,7 +12,7 @@ use crate::config::{Config, PostgresConfig, Secret, SslMode, StorageConfig, TlsC
 use crate::log::Logger;
 use crate::server::lifecycle::{self, Running};
 use crate::server::startup::{self, pg_options};
-use hune_store::{PgSslMode, migrate_store};
+use hune_store::{PgOwnerOptions, PgSslMode, prepare_schema};
 use serde_json::{Value, json};
 use std::net::TcpListener as StdListener;
 use std::sync::Arc;
@@ -47,11 +47,18 @@ fn pg_config(env: &PgEnv, database: &str, role: Role, tls: bool) -> PostgresConf
     }
 }
 
-/// Applies the migrations with the owner role, through the library, as `migrate-store` does.
+/// Makes the schema with the owner role, through the library, as the start of `serve` does.
 async fn migrate(env: &PgEnv, database: &str) {
-    let options = pg_options(&pg_config(env, database, Role::Owner, false), false).unwrap();
-    let report = migrate_store(&options).await.expect("migrate-store");
-    assert_eq!(report.to, 1);
+    let app = pg_options(&pg_config(env, database, Role::App, false), false).unwrap();
+    let owner = PgOwnerOptions {
+        host: env.host.clone(),
+        port: env.port,
+        user: env.owner_user.clone(),
+        password: Some(env.owner_password.clone()),
+        statement_timeout: Duration::from_secs(60),
+        lock_timeout: Duration::from_secs(30),
+    };
+    prepare_schema(&app, &owner, &mut |_| {}).await.expect("prepare_schema");
 }
 
 /// The configuration of a server on PostgreSQL.
@@ -279,7 +286,12 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     let (result, logger) = try_start(pg_config(&env, &empty, Role::App, false)).await;
     let e = result.err().expect("no schema");
     assert_eq!(e.step, "store.open");
-    assert_eq!(e.error, "storage.postgres: the database has no Hune schema; run: hune migrate-store -c <file>");
+    assert!(
+        e.error
+            .starts_with("storage.postgres: the database has no Hune schema; a start of serve, import or copy-store"),
+        "{}",
+        e.error
+    );
     assert_eq!(count(&events_of(&logger), "server.start_failed"), 1);
     // A wrong password: SQLSTATE class 28.
     let mut wrong = pg_config(&env, &empty, Role::App, false);
