@@ -5951,7 +5951,7 @@ The key is `hune.draft.v1.<uid>`. The value is:
   The page shows the same notice when the browser "Back" or "Forward" ends edit mode while the draft has changes (10.2a, rule 9).
 - When `base_etag` differs from the current etag, the notice adds: "The dashboard changed since then." The next save
   then gives the conflict screen (10.10).
-- The page removes, with a notice, a draft that is not valid JSON, and a draft whose `document.uid` differs from its key. It also removes a draft whose `document.format_version` is not the current one (4.42). The server refuses such a document. After the upgrade to format 3, the page removes a draft of format 2 with the notice "A draft of an older format was removed. Save or discard your drafts before an upgrade." So the people save or discard their drafts before the migration (4.42, item 5).
+- The page removes, with a notice, a draft that is not valid JSON, and a draft whose `document.uid` differs from its key. It also removes a draft whose `document.format_version` is not the current one (4.42, item 7). A save accepts the current format only, so the server refuses such a document. The page shows the notice "A draft of an older format was removed. Save or discard your drafts before an upgrade." Thus the people save or discard their drafts before an upgrade of the format.
 - The member `subject` is the `subject` of the session (6.10) that wrote the draft. When it differs from the subject of
   the current session, the page removes the draft and does not show it. Thus a second person on a shared browser does
   not see the draft of the first person in the page. This removal loses the draft of the first person. Until a page of
@@ -6076,6 +6076,7 @@ View (`editview=history&version=<n>`):
   and each source of the version is in `GET api/sources`.
 - "Show data" runs each panel of the version that has a query with the preview route (6.22), three at a time. It uses the variables of the version.
   The options of its `query` variables come from the preview with `variable`.
+- A version of an older format is readable. The page shows its document in the current format (6.17, 4.42). "Restore" is active for it. The restore saves the upgraded document in the current format (5.4, item 4). The diff and the export of this version read its stored bytes, so they show the older format.
 - A version that the current rules cannot read (`422 stored_document_invalid`) shows its errors. It also shows its
   stored text from `download=true` (6.17, 4.42). "Restore" is not active for it.
 - An `external` version without bytes (6.17) has no document to show. The view shows the text "The file of this

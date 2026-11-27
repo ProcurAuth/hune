@@ -586,6 +586,7 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W3 | `access.pdp.plain_http = true` | `access.pdp.plain_http` | `access.pdp.plain_http is true: the PDP token and the questions go without TLS.` |
 | W4 | A `clickhouse` URL with the scheme `http` and a host that is not a loopback address | `clickhouse "<id>".url` | `clickhouse "<id>".url has no TLS to a host that is not a loopback address.` |
 | W5 | `storage.postgres.sslmode = "disable"` and a host that is not a loopback address | `storage.postgres.sslmode` | `storage.postgres.sslmode is disable for a host that is not a loopback address.` |
+| W5a | `storage.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `storage.postgres.owner.host` | `storage.postgres.sslmode is disable for storage.postgres.owner.host, which is not a loopback address.` |
 | W6 | `telemetry.otlp_endpoint` with the scheme `http` and a host that is not a loopback address | `telemetry.otlp_endpoint` | `telemetry.otlp_endpoint has no TLS to a host that is not a loopback address.` |
 | W7 | `postgres "<id>".sslmode = "disable"` and a host that is not a loopback address | `postgres "<id>".sslmode` | `postgres "<id>".sslmode is disable for a host that is not a loopback address.` |
 | W8 | `mongodb "<id>".tls_mode = "disable"` and a host that is not a loopback address. In the topology `replica_set`, one such host in `hosts` is enough. | `mongodb "<id>".tls_mode` | `mongodb "<id>".tls_mode is disable for a host that is not a loopback address.` |
@@ -1137,8 +1138,8 @@ The two addresses must not overlap (13.14, C9). A bind error stops the start wit
 Rule 4 prevents a full outage. A readiness that fails on each instance at the same time removes all of them. But the
 catalog in memory can still serve the dashboards.
 
-The schema is the one exception to rule 4. When the schema of the database leaves the window of the binary, the
-process stops with the exit code 1 (14.12). The platform then starts the pod again.
+The schema is the one exception to rule 4. The process stops with the exit code 1 in two cases (14.12). The schema of
+the database leaves the window of the binary, or the table `hune_schema` is gone. The platform then starts the pod again.
 
 The body is JSON with `Content-Type: application/json`. Example:
 
@@ -1179,6 +1180,10 @@ schema work.
 Make the startup budget longer than `schema_lock_timeout` plus the time of the longest schema step. The budget of the
 example is 36 x 5 s = 180 s. It covers a lock wait of 60 s and a step of less than 2 minutes. When the budget ends before
 `/readyz` answers 200, the platform stops the container and starts it again.
+
+A blocker can hold a lock longer than the budget, for example a long transaction of another session. The platform then
+restarts the pod, and each restart is one more attempt. The owner session ends at once when the process ends: the
+server notices the closed connection at its next check, within seconds.
 
 ### 14.5 The subcommand health
 
@@ -1231,7 +1236,7 @@ the fields of this table.
 | `server.start_failed` | error | A start check fails after the log configuration is known (14.12). | `step`, `error` |
 | `store.loaded` | info | The first complete load of the catalog, and each later complete load. | `backend`, `folders`, `dashboards`, `invalid`, `ignored`, `elapsed_ms` |
 | `server.ready` | info | `/readyz` answers 200 for the first time. | `elapsed_ms` (from the start of the process) |
-| `server.stopping` | info | A signal of stop. | `signal`, `in_flight` |
+| `server.stopping` | info | A signal of stop, or a poll that finds a schema that the binary must not use. | `signal` (the name of the signal, or `store.schema.refused`), `in_flight` |
 | `server.stopped` | info | Just before the exit with 0. | `elapsed_ms` (from the signal) |
 | `server.shutdown_timeout` | error | The grace ends with requests in flight (14.13). | `in_flight` |
 | `server.signal_again` | error | A second signal during a stop. | `signal` |
@@ -1249,12 +1254,12 @@ the fields of this table.
 | `store.sync_recovered` | info | The poll or the scan changes back to a success. | `backend`, `down_seconds` |
 | `store.lock_unsupported` | warn | The file system of the volume has no `flock`, and the writer continues (section 5). | `path`, `errno` |
 | `store.query_failed` | warn | PostgreSQL gives a SQLSTATE that section 5 does not map. | `request_id`, `op`, `sqlstate` |
-| `store.schema.plan` | info | Before the transaction of the schema work (14.12). | `from` (the schema number in the database, 0 when none), `to` (the number of the binary), `min_reader`, `steps` (the list of the steps to apply), `wal_lsn` (the result of `pg_current_wal_lsn()` before the first step) |
-| `store.schema.created` | info | The schema work made the full schema in an empty database. | `from` (0), `to`, `min_reader`, `duration_ms` |
-| `store.schema.migrated` | info | The schema work applied one step. One line for each step, after the commit. | `from`, `to`, `step`, `duration_ms` |
+| `store.schema.plan` | info | In the transaction of the schema work, after the checks and before the first change (14.12). A run that a check refuses, and a wait for the lock, write no plan. | `from` (the schema number that the work read under the lock, 0 when none), `to` (the number of the binary), `min_reader`, `steps` (the schema numbers of the steps to apply, separated by commas, and empty when none), `wal_lsn` (the result of `pg_current_wal_lsn()` at this moment) |
+| `store.schema.created` | info | The schema work made the full schema in an empty database. One line, after the commit. | `from` (0), `to`, `min_reader`, `duration_ms` |
+| `store.schema.migrated` | info | The schema work applied one step. One line for each step, after the commit. | `from` (the number before the step; the first line has the locked number), `to`, `step`, `duration_ms` |
 | `store.schema.current` | info | The schema work changed nothing: the schema has the number of the binary, or a higher number inside the window. | `from` (the number in the database), `to` (the same number), `min_reader`, `binary` (the number of the binary), `duration_ms` |
-| `store.schema.waiting` | warn | The schema work cannot go on and tries again (14.12). One line for each change of cause. | `reason`, `sqlstate` |
-| `store.schema.refused` | error | The schema work or a poll finds a schema that the binary must not use. The process stops with the exit code 1. | `key`, `reason` |
+| `store.schema.waiting` | warn | The schema work cannot go on and tries again (14.12). One line for each change of cause: the same SQLSTATE and the same message are one cause. | `reason` (the full message, with the key and the text of the SQLSTATE), `sqlstate` (or `null`) |
+| `store.schema.refused` | error | The schema work or a poll finds a schema that the binary must not use. At start, `server.start_failed` follows and the exit code is 1. At run time, `server.stopping` and `server.stopped` follow and the exit code is 1. | `key`, `reason` |
 | `dashboard.changed` | info | After each change of a dashboard (14.11). | `request_id`, `action`, `uid`, `folder`, `from_folder`, `version`, `etag_before`, `etag_after`, `subject`, `save_id`, `bytes` |
 | `folder.changed` | info | After each change of a folder. | `request_id`, `action` (`create`, `rename`, `delete`), `folder`, `subject` |
 | `access.unauthenticated` | info | Hune refuses a token (11.8). | `request_id`, `method`, `route`, `reason` |
@@ -1466,68 +1471,91 @@ Job and no init container does it. The platform makes the database and the two r
 Hune never makes a role or a database. The work runs one attempt at a time:
 
 1. Open one direct connection to the primary. Use `storage.postgres.owner.host` and `storage.postgres.owner.port`.
-   The database name and the TLS keys are those of `storage.postgres`. Refuse a server that is a standby or that is
-   read only.
-2. Write `store.schema.plan`. It holds the schema numbers, the steps to apply and the WAL position.
-3. Begin a transaction. Set `lock_timeout` to `storage.postgres.schema_lock_timeout`. Take the advisory lock
-   `pg_advisory_xact_lock` as the first query. Hune waits for the lock. It never tries and leaves.
-4. Check the roles. The owner role is not a superuser and has no `BYPASSRLS`. It owns the database. It has `CREATE` on
-   the database and `CREATE` on the schema `public`. The application role exists. Neither role is a member of the other.
-5. Read the version again under the lock. Then do one of these:
-   - The database is empty: make the full schema of the binary. Write `store.schema.created`.
-   - The schema is older: apply each step that the database does not have, in order. Write `store.schema.migrated` for each step.
-   - The schema has the number of the binary: change nothing. Write `store.schema.current`.
+   The database name and the TLS keys are those of `storage.postgres`. Send the session values of 5.28, step 1. Refuse
+   a server that is a standby or that is read only. Refuse an encoding other than `UTF8`.
+2. Begin a transaction at the level `READ COMMITTED`. Set `lock_timeout` to `storage.postgres.schema_lock_timeout`. Take
+   the advisory lock `pg_advisory_xact_lock` as the first query. Hune waits for the lock. It never tries and leaves.
+3. Check the roles. The owner role has none of the powers of 5.25, item 1. It owns the database and has `CREATE` on the
+   database and on the schema `public`. The owner of the schema `public` is the owner role or `pg_database_owner`.
+   The application role exists, and neither role is a member of the other.
+4. Read the version again under the lock. Read the user objects of the database. Check the objects, the owners and the
+   fingerprints of the tables.
+5. Write `store.schema.plan`. It holds the locked schema number (0 for an empty database), the steps to apply and the
+   log position at this moment.
+6. Then do one of these:
+   - The database is empty: make the full schema of the binary.
+   - The schema is older: apply each step that the database does not have, in order, and write the new version row.
+   - The schema has the number of the binary: change nothing.
    - The schema is newer and the binary is inside its window: change nothing and do not run the grants. The newer
-     binary owns them. Write `store.schema.current`.
+     binary owns them.
    - Anything else is a refusal. Hune makes no repair.
-6. Set the grants as the exact list of 5.25. This step runs at each start, also when no step ran.
-7. Commit. Close the owner connection. Then open the pool of the application role.
+7. Set the grants as the exact list of 5.25, and read the ACLs again. This step runs at each start, also when no step
+   ran. It does not run for a newer schema that the binary only uses.
+8. Commit. Close the owner connection. Write `store.schema.created`, one `store.schema.migrated` for each step, or
+   `store.schema.current`. Then open the pool of the application role.
 
-The database is empty when the owner role owns it and it holds no user object. An object that an extension owns does not
-count. The table `hune_schema` alone is not proof of a Hune schema.
+The database is empty when the owner role owns it and it holds no user object. An object that a trusted extension owns
+does not count. The table `hune_schema` alone is not proof of a Hune schema. A helper object of the platform in the
+schema `public`, for example a lookup function of a pooler, is a user object. Put such an object in another database.
 
 The version table holds two numbers. The number N is the schema number of the database. The number `min_reader` K is the
 lowest schema number that a binary can have and still use this schema. A binary with the schema number M works when
 K <= M <= N. When M is higher than N, the binary upgrades the schema. When M is lower than K, the binary refuses it.
 
 Two instances that start together wait for each other on the lock. The first one makes the schema. The second one reads
-the new version and changes nothing. Each schema step is one transaction. A process that dies during a step leaves the
-version unchanged, and the next start does the step again.
+the new version and changes nothing. All the steps, the version row and the grants are one transaction. A process that
+dies during the work leaves the version unchanged, and the next start does the work again.
 
-A Temporary error does not stop the process. It is a lock wait that reaches `schema_lock_timeout`, a broken connection,
-or a connection that fails for a cause that a retry can repair. Hune writes `store.schema.waiting` one time for each
-change of cause. It waits `storage.postgres.connect_timeout` and tries again, with no limit. `/readyz` stays 503.
+A Temporary error does not stop the process. Examples are a lock wait that reaches `schema_lock_timeout`, a broken
+connection and a lost lock conflict. A connection that fails for a cause that a retry can repair is one too.
+
+Hune writes `store.schema.waiting` one time for each change of cause. It waits `storage.postgres.connect_timeout` and
+tries again, with no limit. `/readyz` stays 503. A signal during the wait stops the process with exit code 0.
 
 A refusal stops the process. Hune writes `store.schema.refused` and `server.start_failed`, and exits with 1. A wait for
 PostgreSQL never stops the process. A wrong schema or a wrong role does.
 
-The commands `import`, `copy-store` and `import-grafana --write` call the same schema work one time, with no retry. A
-Temporary error is an error for them, and they exit with 1. The commands `export` and `restore` never change the schema.
-On a database with no schema or an older schema, they stop and say that a start of `serve` makes the schema.
+The commands `import`, `copy-store` and `import-grafana --write` call the same schema work one time, with no retry. They
+write its events on the standard output as JSON lines, before their report. A refusal or a Temporary error goes to the
+standard error. `import` and `copy-store` exit with 1. `import-grafana --write` exits with 3, its code for a write that
+fails (15.13).
 
-After the start, the poll of the catalog reads the version again. When the schema is absent or leaves the window of the
-binary, Hune writes `store.schema.refused` and exits with 1. Hune never repairs a schema at run time.
+The commands `export`, `restore`, `import-grafana` without `--write` and
+`copy-store` for its source never change the schema. On a database with no schema or an older schema, they stop and say
+that a start of `serve` makes the schema.
+
+After the start, the poll of the catalog reads the version again. When the table `hune_schema` or the schema `public`
+is absent, or the schema leaves the window of the binary, Hune writes `store.schema.refused`. It then writes
+`server.stopping` with the `signal` `store.schema.refused` and `server.stopped`, and exits with 1. Hune never repairs a
+schema at run time.
 
 The refusals of the schema work, with the key that the message names. Each message gives the key, the value and the
 reason.
 
-<!-- PGSM: check against lot C (the keys and the reasons of the messages) -->
-
 | Case | Key |
 |---|---|
-| The block `storage.postgres.owner` is absent | `storage.postgres.owner` |
+| The block `storage.postgres.owner` is absent (the check of the file) | `storage.postgres.owner` |
 | The server of the owner connection is a standby or is read only | `storage.postgres.owner.host` |
-| The owner role is a superuser, has `BYPASSRLS`, or lacks `CREATE` on the database or on the schema `public` | `storage.postgres.owner.user` |
-| The owner role does not own the database | `storage.postgres.owner.user` |
-| The owner role and the application role are the same, or one is a member of the other | `storage.postgres.owner.user` |
-| The application role does not exist | `storage.postgres.user` |
-| The database has no Hune schema and holds other objects, or the Hune schema is partial | `storage.postgres.database` |
-| A Hune table has another owner than the owner role | `storage.postgres.owner.user` |
+| The owner role has a power of 5.25, item 1 | `storage.postgres.owner.user` |
+| The owner role lacks `CONNECT`, `CREATE` on the database, `CREATE` on the schema `public`, or ownership of the database or of a table | `storage.postgres.owner.user` |
+| The owner of the schema `public` is not the owner role or `pg_database_owner`, or the owner role holds it without `INHERIT` | `storage.postgres.owner.user` |
+| The login of the owner role fails | `storage.postgres.owner.user` |
+| The owner role is the application role, or a member of it | `storage.postgres.owner.user` |
+| The grants cannot make the exact list | `storage.postgres.owner.user` |
+| The application role does not exist, or has a power of 5.25, item 1 | `storage.postgres.user` |
+| The application role is a member of the owner role, or of the owner of the schema `public` | `storage.postgres.user` |
+| The encoding, the schema `public`, a partial schema, a foreign object, a missing step, a database that does not exist | `storage.postgres.database` |
 | The schema is outside the window of the binary (M is lower than K) | `storage.postgres.database` |
-| A step runs longer than the statement timeout of the schema work | `storage.postgres.owner.statement_timeout` |
+| The check of the certificate fails | `storage.postgres.tls.ca_file` |
+| A step or the grants run longer than the statement timeout of the schema work | `storage.postgres.owner.statement_timeout` |
+| The wait for the lock reaches `schema_lock_timeout` (a wait, not a refusal) | `storage.postgres.schema_lock_timeout` |
 
-The role check of the pool is still in force. A pool role that is a superuser or that owns a table of Hune stops the
-start. The message says that `serve` needs a role with only `SELECT`, `INSERT`, `UPDATE` and `DELETE` (5.25, 12.13).
+The message of a lock wait names the holder when Hune finds it. It gives the pid and the role of the session that
+holds the schema lock.
+
+The role check of the pool is still in force. A pool role that is a superuser, that owns a table of Hune or that has
+another power stops the start. The message says that `serve` needs a role with only `SELECT`, `INSERT`, `UPDATE` and
+`DELETE` (5.25, 12.13).
 
 Before step 10, a connection to `server.listen` is refused, so the proxy answers 502 at once and does not wait.
 
@@ -1593,7 +1621,7 @@ The bounded items that are not in 12.16:
 |---|---|---|---|
 | One source (ClickHouse or PostgreSQL) | The panels of that source show the error of section 8 or 8a, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
 | PostgreSQL | The catalog serves the lists, the dashboards and the panel SQL. The saves get `503 storage_unavailable` with `Retry-After: 5`. | `hune_store_up` is 0; `hune_store_catalog_age_seconds` grows; `store.sync_failed`. | Automatic: the next poll; `store.sync_recovered` (14.23). |
-| PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). | `store.schema.waiting` with the `reason` and the `sqlstate`. | Automatic: the next try. Find and end the session that holds the lock. |
+| PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). A blocker that outlasts the start budget makes the platform restart the pod: each restart is one more attempt (14.4). | `store.schema.waiting` with the `reason` and the `sqlstate`. The `reason` names the holder of the schema lock when Hune finds it. | Automatic: the next try. Find and end the session that holds the lock. |
 | The schema of the database leaves the window of the binary | The process writes `store.schema.refused` and exits with 1. | `store.schema.refused` with the key and the reason. | Update the binary to a release that has this schema, or restore a backup into a new database (14.22). |
 | The volume (read error) | The catalog keeps the last good state. The saves fail with the error of section 5. | `hune_store_up` is 0; `store.sync_failed`. | Repair the mount. The next scan recovers. |
 | The PDP | Each operation that needs a question gets `503 pdp_unavailable`, after the kept answers end (11.28). | `hune_pdp_requests_total{result!="ok"}`; `access.pdp_failed`; `/readyz` member `pdp` is `down`. | Automatic: the next question. |
@@ -1665,12 +1693,18 @@ is one way: no step goes down. Thus make a backup before each release that has a
 1. Read the `CHANGELOG.md` of the new release. Note each "schema step k" and the `min_reader` of the new schema.
 2. Run `hune check-config` of the new binary on `config.hcl`.
 3. Make a backup with `hune export` of the old binary. Also make a CloudNativePG backup.
-4. Make sure that the startup probe has a budget longer than `schema_lock_timeout` plus the longest step (14.4).
-5. Update the Deployment with the strategy `RollingUpdate` and `maxUnavailable: 0`. The first new pod takes the lock and
-   applies the steps in one transaction each. The other new pods wait for the lock, then read the new version.
-6. Watch the log. The first new pod writes `store.schema.plan` and one `store.schema.migrated` for each step. Each other
+4. Make sure that the owner role owns the database, and that the schema `public` has the owner role or
+   `pg_database_owner` as its owner. A database that a restore or `pg_upgrade` made can have another owner. For it, run
+   `ALTER SCHEMA public OWNER TO pg_database_owner` (5.25, item 4).
+5. Make sure that the database holds only Hune objects. A helper function of a pooler in the schema `public` is not
+   one (5.28).
+6. Make sure that the startup probe has a budget longer than `schema_lock_timeout` plus the longest step (14.4).
+7. Update the Deployment with the strategy `RollingUpdate` and `maxUnavailable: 0`. The first new pod takes the lock and
+   applies all the steps, the version row and the grants in one transaction. The other new pods wait for the lock, then
+   read the new version.
+8. Watch the log. The first new pod writes `store.schema.plan` and one `store.schema.migrated` for each step. Each other
    new pod writes `store.schema.current`.
-7. Find `server.ready` in each new pod. Make sure that `hune_store_up` is 1.
+9. Find `server.ready` in each new pod. Make sure that `hune_store_up` is 1.
 
 During the update, the new pod answers `/readyz` with 503 while it does the schema work. The old pods continue to serve.
 
@@ -1682,12 +1716,14 @@ then replaces it.
 For a rollback, restore the backup of step 3 into a new database (14.22). Then start the old binary on it. The saves made
 after the schema step are lost in this case.
 
-The first update from a release 0.3.x is an exception. A 0.3.x binary refuses the schema 3, because it has no window. Thus
+The first update from a release 0.3.x is an exception. A 0.3.x binary refuses the schema 3, because it has no window.
+A 0.3.x pod that already runs reads the version at its start only, so it continues, but it cannot restart on the schema 3. Thus
 this update stops the old pods first:
 
-1. Do steps 1 to 3 above.
+1. Do steps 1 to 6 above.
 2. Make sure that the owner role owns the database and each Hune table. The platform operator can change the owner of the
-   database with `ALTER DATABASE <database> OWNER TO <owner role>`.
+   database with `ALTER DATABASE <database> OWNER TO <owner role>`. For each table, the command is
+   `ALTER TABLE public.<table> OWNER TO <owner role>`.
 3. Add the Secret of the owner role and the block `storage.postgres.owner` to the configuration (17.8).
 4. Scale the Deployment to 0. Wait until no pod runs.
 5. Apply the new ConfigMap and the new Deployment.
@@ -1754,6 +1790,10 @@ Between step 2 and step 3, the saves fail and the reads continue from the catalo
 
 The password of the owner role (`storage.postgres.owner.password_file`) follows the same steps. The instance uses the
 owner connection only at start. Thus an instance that runs does not see the change, and the restart of step 3 applies it.
+
+A rotation changes the password of the same roles. It never changes the name of a role. A new name in
+`storage.postgres.user` removes the rights of the old name at the first new start, because the rights are an exact list
+(5.25). The old pods then lose their access during a progressive update. In that case, stop the old pods first.
 
 A CA certificate of ClickHouse, PostgreSQL, the PDP or the collector:
 

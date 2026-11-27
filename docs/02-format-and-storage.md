@@ -2277,12 +2277,12 @@ A folder has one folder file. In a volume, it is `<root>/<folder id>/_folder.jso
 
 ### 4.42 Change of `format_version`
 
-1. The binary reads every released format version. In this version, they are 1, 2 and 3. The binary writes only format 3 (`FORMAT_VERSION`). <!-- PGSM: check against lot D (the formats that the reader chain knows, and the name of the constant) -->
+1. The binary reads every released format version. In this version, they are 1, 2 and 3. The binary writes only format 3. The constant `FORMAT_VERSION` of `hune-core` holds the number 3.
 2. A stored document of a format above 3 has one error `format_version`, with the message `not loadable: format N`. The list shows it, and the server does not serve it. The other documents stay served.
 3. `hune-core` holds the reader chain. It has one pure function for each step from format N to format N+1. A step reads the JSON tree of format N and gives the tree of format N+1. It does no I/O, and it reads no clock and no random value.
 4. To read a stored document of format N, the reader applies the steps from N to the current format in order. Then it validates the result in the current format (4.36, steps 4 to 8). A document that is not valid gives the errors at the same pointers, and the server does not serve it.
 5. The reader chain applies to each read of stored bytes. These are a file of a volume, a row of PostgreSQL, a version of the history, and the source of `hune import` and `hune copy-store`. The list, the export and the restore show the upgraded form. The export writes the upgraded canonical bytes with their own etags.
-6. The stored bytes do not change on a read. The etag of a stored document of an older format is the SHA-256 of its stored bytes (4.39, item 3). The column `format_version` of PostgreSQL keeps the stored format. <!-- PGSM: check against lot D (etag and bytes of Current for an older format) -->
+6. The stored bytes do not change on a read. The etag of a stored document is the SHA-256 of its stored bytes (4.39, item 3). For format 3, these bytes are the canonical bytes. For an older format, this etag differs from the etag of the upgraded document, and it stays until a save writes format 3. `Current` gives the upgraded document with this stored etag, and a write compares `If-Match` with it. The column `format_version` of PostgreSQL keeps the stored format.
 7. A save always writes the current format, with its canonical bytes and its etag. A read-only volume (5.19) never rewrites a file. For such a volume, the upgrade in memory is the only form.
 8. A change of the document schema raises the current format version by 1. A new necessary member, or a new rule that makes a valid document invalid, is a change. An optional member, and a new value of an enum, join without a change of the version.
 9. A binary that does not know an optional member refuses the document with `unknown_member`. A binary that does not know a new value refuses it with `bad_format`. Both refusals are safe. During a progressive update (5.28), a pod of the previous release lists such a document as not valid until that pod leaves.
@@ -2290,7 +2290,8 @@ A folder has one folder file. In a volume, it is `<root>/<folder id>/_folder.jso
 11. Two releases are necessary because the update is progressive. During a progressive update, a pod of the previous release still runs. That pod reads only the formats of its own release. Release k writes the old format, so a pod of release k-1 reads each saved document. Release k+1 writes the new format, and a pod of release k reads it.
 12. A change comes with the step function and with the new table in this section. It also comes with the golden fixtures of each released format: the input and the output of the current format. The test of the chain uses a fake step, so it does not depend on a real format.
 13. The folder file and the history metadata file (5.11) have their own `format_version`. It changes only when their schema changes. Then the same rule applies. The changes of the document format to 2 and to 3 do not change them: they stay at 1.
-14. The versions of the history keep their bytes and their format. The chain upgrades a version in memory when a reader asks for it. `download=true` gives its stored bytes (6.17). `Store::restore` upgrades the version and saves the current format (5.4, item 4). <!-- PGSM: check against lot D (restore and history of an older format) -->
+14. The versions of the history keep their bytes and their format. The chain upgrades a version in memory when a reader asks for it. `download=true` gives its stored bytes (6.17). `Store::restore` upgrades the version and saves the current format (5.4, item 4). It compares the stored etag of the version with the etag in its metadata. It writes the etag of the upgraded document.
+15. The code uses the one constant `FORMAT_VERSION` for the format that the chain reads to and for the format that a save writes. The release that adds a format makes a second constant for the write format. In release k, the chain ends at the new format and the write format stays the old one. In release k+1, the write format becomes the new one.
 
 Format 2 and format 3 each have one step in the chain. The table below gives the parts of each format. The reader applies both steps to a document of format 1.
 
@@ -2467,7 +2468,7 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 | `external` | The store, when the current document differs from the head version (5.5, rule 7). It holds the canonical bytes of a valid current document. For a current document that is not valid, it holds no bytes, and its etag is the SHA-256 of the raw bytes. |
 | `migrate` | No command writes it. A store can hold a version of this kind, and the history shows it. |
 
-`Store::create` accepts the kinds `create` and `import`. `Store::save` accepts the kinds `save` and `import`. `hune import` and `hune copy-store` copy each version with its own kind, `migrate` included. <!-- PGSM: check against lot D (the kinds that Store::save accepts) -->
+The API calls `Store::create` with the kind `create`, and `Store::save` with the kind `save`. `hune import-grafana --write` calls both with the kind `import`. The store never checks the kind. `hune import` and `hune copy-store` copy each version with its own kind, `migrate` included.
 
 The time `saved_at` comes from the clock of the instance that writes, cut to the millisecond. The version number, not the time, gives the order of the versions.
 
@@ -2918,7 +2919,7 @@ The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 
 
 1. After each new connection, the backend sends one batch: `SET statement_timeout`, `SET idle_in_transaction_session_timeout` (both to `storage.postgres.statement_timeout`), `SET search_path = public` and `SET timezone = 'UTC'`.
 2. A cut node never resets a connection. The keepalive and `tcp_user_timeout` close such a connection in about 25 s.
-3. With `storage.postgres.sslmode = "verify-full"`, the backend uses TLS through `tokio-postgres-rustls`. The root store holds only the certificates of `storage.postgres.tls.ca_file`. The backend checks the server name `storage.postgres.tls.server_name`. It accepts TLS 1.2 and TLS 1.3.
+3. With `storage.postgres.sslmode = "verify-full"`, the backend uses TLS through `tokio-postgres-rustls`. The root store holds only the certificates of `storage.postgres.tls.ca_file`. The backend checks the server name `storage.postgres.tls.server_name`. It accepts TLS 1.2 and TLS 1.3. The pool and the owner session also require channel binding. The server certificate MUST use an RSA key or an ECDSA key: the connector has no channel binding for Ed25519.
 4. With `verify-full`, the backend never uses plain TCP. With `sslmode = "disable"`, it uses plain TCP. Section 13 gives the keys, the contradictions and the warning for a host that is not a loopback address.
 5. The pool connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported. The owner connection of the schema work (5.28) is always direct to the primary. It never goes through a pooler, because the schema lock needs one session. The block `storage.postgres.owner` has its own `host` and `port`.
 
@@ -2935,12 +2936,13 @@ A read (`load`, `poll`, `get`, `history`, `version`) that meets a connection err
 
 ### 5.24 PostgreSQL: DDL
 
-The schema has a number. The binary has the schema number M (3 in this version) and the lowest reader number K (3). The SQL is in the binary, in the folder `hune-store/schema/`. The file `base.sql` makes the full schema M in an empty database. The files `step-0002.sql` and `step-0003.sql` upgrade a schema of number N to the number N+1. <!-- PGSM: check against lot A (file names, the number of steps) -->
+The schema has a number. The binary has the schema number M (3 in this version) and the lowest reader number K (3). The SQL is in the binary, in the folder `hune-store/schema/`. The file `base.sql` makes the full schema M in an empty database. The files `step-0002.sql` and `step-0003.sql` upgrade a schema of number N-1 to the number N.
 
-Each file qualifies every name with `public.`. No file holds `BEGIN`, `COMMIT`, a grant or a write to `hune_schema`. The schema work of 5.28 runs the files in one transaction, writes the version row and gives the rights (5.25).
+Each file qualifies every name with `public.`. No file holds `BEGIN`, `COMMIT`, a grant or a write to `hune_schema`. The schema work of 5.28 runs the files in one transaction, writes the version row and gives the rights (5.25). The files are in the form below, byte for byte.
 
 ```sql
--- Base of the Hune schema (schema 3).
+-- The Hune schema, version 3, for an empty database.
+-- Each name is qualified. The runner writes the table hune_schema and the grants.
 CREATE TABLE public.hune_schema (
     id         boolean     PRIMARY KEY DEFAULT true CHECK (id),
     version    integer     NOT NULL CHECK (version >= 1),
@@ -2987,16 +2989,17 @@ CREATE TABLE public.hune_versions (
 );
 ```
 
-The schema work inserts the version row after the base: `version` is M, `min_reader` is K and `updated_at` is `now()`. The table `hune_schema` has one row.
+The schema work writes the version row, because the files never write it. After the base, it inserts the row with `version` M, `min_reader` K and `updated_at` `now()`. After a step, it updates the row with `version` M, `updated_at` `now()` and `min_reader` equal to the higher of the stored K' and K. A schema below 3 has no K', so `min_reader` is K. The table `hune_schema` has one row.
 
-The base is the result of the steps 1 to 3. A database of an older number gets the steps that it lacks. These are the steps:
+The base is the result of the released steps 1 and 2 and of step 3. A database of an older number gets the steps that it lacks. These are the steps:
 
 ```sql
 -- Step 2 of the Hune schema: a dashboard can have no folder.
 ALTER TABLE public.hune_dashboards ALTER COLUMN folder_id DROP NOT NULL;
 ALTER TABLE public.hune_versions ALTER COLUMN folder_id DROP NOT NULL;
 
--- Step 3 of the Hune schema: the lowest reader number.
+-- Step 3 of the Hune schema: the window of the readers. The column min_reader holds the
+-- lowest schema number that a binary can have to use this schema.
 ALTER TABLE public.hune_schema ADD COLUMN min_reader integer CHECK (min_reader >= 1);
 ```
 
@@ -3007,11 +3010,17 @@ ALTER TABLE public.hune_schema ADD COLUMN min_reader integer CHECK (min_reader >
 5. The database encoding MUST be `UTF8` (5.28).
 6. A `delete` version has no document and no etag. An `external` version of a current document that is not valid has no document, and its etag is the SHA-256 of the stored text (5.2). Each other version has a document and an etag.
 7. A dashboard without a folder has `folder_id` null in `hune_dashboards`, and in each of its rows of `hune_versions`.
-8. Hune writes `etag` and `document` of a row together, and `etag` is the SHA-256 of the stored bytes of `document`. For the current format, these bytes are the canonical form. `load`, `poll` (P7) and `get` compute the etag of `document` again. The entry is invalid when this etag differs from the column `etag`, or when a document of the current format is not canonical. The one error has the code `not_permitted` and names the column (4.37). A tool that changes a row outside Hune MUST write both columns. <!-- PGSM: check against lot D (the canonical check of a row of an older format) -->
+8. Hune writes `etag` and `document` of a row together, and `etag` is the SHA-256 of the stored bytes of `document`. A tool that changes a row outside Hune MUST write both columns.
+   - For the current format, the stored bytes are the canonical form. For an older format, they are the canonical form in that format.
+   - `load`, `poll` (P7) and `get` read `document` with the reader chain (4.42) and compute its SHA-256 again.
+   - The entry is invalid when the chain refuses the document, or when `document` is not canonical in its own format.
+   - The entry is also invalid when the SHA-256 differs from the column `etag`. These two last causes give one error `not_permitted` that names the column (4.37).
 9. The version row holds N in `version` and K in `min_reader`. A binary of schema number M works with the database when K <= M <= N (5.28). A row with N of 3 or more and `min_reader` null is a partial schema.
 10. A released step is never edited. Each later change of the schema is a new numbered step. A step is non-lossy: it adds a table, a column that is nullable or has a default, a non-unique index or a function. A step that can lose data is never automatic.
 11. A step runs in the transaction of the schema work (5.28). It holds no statement that a transaction refuses, and no statement that makes a role, a database or an extension. The tests of 5.28 check this rule and the rule 10 on each step.
-12. The binary writes K, the constant `MIN_READER`. An expand-only step keeps the DML of the previous schema valid, so K stays as it is. A change that breaks this DML is not an expand-only step. It raises K and needs an explicit decision of the maintainers.
+12. The binary writes K, the constant `MIN_READER`, or the stored K' when K' is higher. An expand-only step keeps the DML of the previous schema valid, so K stays as it is. A change that breaks this DML is not an expand-only step. It raises K and needs an explicit decision of the maintainers.
+13. A later step that changes a table other than `hune_schema` takes a lock on it. The queries of the application on that table wait behind the lock, for up to `schema_lock_timeout`. A step that locks two such tables can deadlock with the application. PostgreSQL then stops the application transaction. The expand-only lint refuses a statement that names two such tables (5.28, rule S4).
+14. The plan of the binary lists the tables, the functions and the fingerprints of each schema number (5.28, rule S4). A later step that adds a table, a column or a function MUST update the plan and the fingerprints. The plan also says if the application role has `EXECUTE` on a function.
 
 ### 5.25 PostgreSQL: roles and rights
 
@@ -3031,24 +3040,34 @@ CREATE DATABASE hune OWNER hune_owner;
 GRANT CONNECT ON DATABASE hune TO hune_app;
 ```
 
-At each start, the schema work gives the rights as an exact list. The list is part of the transaction of 5.28, step 8:
+At each start, the schema work gives the rights as an exact list. The list is part of the transaction of 5.28, step 8. The work reads each ACL with `aclexplode`. It does these things in order:
 
 1. `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
-2. Do this for the schema `public`, each table, each sequence, each function and each column ACL. Revoke every privilege from each grantee that is not the owner of the object or the application role. `PUBLIC` is a grantee. The query reads the ACLs with `aclexplode`.
-3. Revoke from the application role each privilege that is not in the list of step 4.
-4. Grant to the application role: `USAGE` on the schema `public`; `SELECT` on `public.hune_schema`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `public.hune_folders`, `public.hune_dashboards` and `public.hune_versions`.
+2. Revoke every privilege from each grantee that is neither the owner of the object nor the application role. `PUBLIC` is a grantee. This covers the database, the schema `public`, each table, each sequence, each function and each column ACL of the objects that the owner role owns.
+3. Revoke from the application role each privilege that is not in the list of step 5. This covers a column privilege, a grant option and a right that a role other than the owner of the object gave.
+4. Remove the default privileges of the owner role in the schema `public`.
+5. Grant to the application role these rights:
+   - `CONNECT` on the database and `USAGE` on the schema `public`.
+   - `SELECT` on `public.hune_schema`.
+   - `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `public.hune_folders`, `public.hune_dashboards` and `public.hune_versions`.
+   - `EXECUTE` on a function, only when the plan of the binary says so (5.24, item 14).
 
-The rights of the application role are on the tables and not on the schema. A table of a later step gets its grants in the list of the release that adds it. Hune never runs `ALTER DEFAULT PRIVILEGES`.
+   The application role gets no right on a sequence.
+6. Read the ACLs again in the same transaction. When any right differs from the list, the work refuses with the key `storage.postgres.owner.user` and the transaction rolls back.
 
-1. Neither role is a superuser. The owner role has no `BYPASSRLS`.
+The rights of the application role are on the tables and not on the schema. A table of a later step gets its grants in the list of the release that adds it. Hune never gives a right with `ALTER DEFAULT PRIVILEGES`. It only removes the default privileges of the owner role in the schema `public`.
+
+1. Neither role has `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, `CREATEROLE` or `CREATEDB`. This holds for the attributes of the role and for those of each role that it is a member of, at any depth. Neither role is a member of a predefined role (`pg_*`) other than `pg_database_owner`. The message names the role, the attribute and the key.
 2. The two roles are two roles. Neither is a member of the other, with `INHERIT` or with `NOINHERIT` (13.14, C37).
 3. The owner role owns the database (`pg_database.datdba`) and every table of Hune. A table that another role owns stops the start (5.28).
-4. The start stops when the application role is a superuser. The check is step 6 of 5.29. <!-- PGSM: check against lot A (the P30 check of the application role) -->
-5. The operator sets the passwords outside this SQL. The block `storage.postgres.owner` gives its password with `password_env` or `password_file`. The pool gives its password with the same keys of `storage.postgres` (section 13).
-6. `pg_hba.conf` authenticates both roles with `scram-sha-256` (12.13).
-7. The owner connection is direct to the primary (5.23, item 5). It uses the database name and the TLS settings of `storage.postgres`.
-8. The pod keeps the secret of the owner role for its life: the mounted file stays in the pod. The security model names this risk (12.13, T33).
-9. Both blocks are in one configuration file, and `hune check-config` checks the file (13.18).
+4. The owner of the schema `public` is the owner role or `pg_database_owner`, and the owner role holds it with `INHERIT`. The application role is not a member of that owner. For a database that a restore or `pg_upgrade` made, run `ALTER SCHEMA public OWNER TO pg_database_owner`.
+5. The check of the application role also runs at the open of `serve` (5.29, step 6).
+6. After the start, a role that is not a superuser, not the owner role and not the application role cannot connect to this database. A monitoring role or a backup role of this kind loses its access, because it reads the database through the rights of `PUBLIC`.
+7. The operator sets the passwords outside this SQL. The block `storage.postgres.owner` gives its password with `password_env` or `password_file`. The pool gives its password with the same keys of `storage.postgres` (section 13).
+8. `pg_hba.conf` authenticates both roles with `scram-sha-256` (12.13).
+9. The owner connection is direct to the primary (5.23, item 5). It uses the database name and the TLS settings of `storage.postgres`.
+10. The pod keeps the secret of the owner role for its life: the mounted file stays in the pod. The security model names this risk (12.13, T33).
+11. Both blocks are in one configuration file, and `hune check-config` checks the file (13.18).
 
 ### 5.26 PostgreSQL: queries
 
@@ -3059,8 +3078,6 @@ The backend sends only these statements. Each one is a prepared statement with t
 SHOW server_encoding;
 -- P2  The schema table exists (start)
 SELECT to_regclass('public.hune_schema') IS NOT NULL;
--- P3  Schema number N and lowest reader number K (start, poll of the schema)
-SELECT version, min_reader FROM hune_schema WHERE id;
 -- P4  All folders (load, poll, export)
 SELECT id, title FROM hune_folders ORDER BY id COLLATE "C";
 -- P5  All current dashboards (load)
@@ -3122,10 +3139,6 @@ SELECT version, kind, folder_id, document, etag, saved_at, saved_by, message, sa
 -- P27 The store is empty (import)
 SELECT (SELECT count(*) FROM hune_folders) + (SELECT count(*) FROM hune_dashboards)
      + (SELECT count(*) FROM hune_versions);
--- P28 Lock of the schema work (owner session, first query of the transaction)
-SELECT pg_catalog.pg_advisory_xact_lock(8532464671393841153);
--- P29 Position of the write-ahead log, for the log line before the first step (owner session)
-SELECT pg_catalog.pg_current_wal_lsn()::text;
 -- P30 Rights of the role (start of serve): superuser, and owner of a table of Hune
 SELECT r.rolsuper,
        EXISTS (SELECT 1 FROM pg_tables t
@@ -3133,9 +3146,19 @@ SELECT r.rolsuper,
                   AND t.tablename IN ('hune_schema', 'hune_folders', 'hune_dashboards', 'hune_versions')
                   AND pg_has_role(current_user, t.tableowner, 'MEMBER'))
   FROM pg_roles r WHERE r.rolname = current_user;
+-- P32 Schema number N and lowest reader number K (start, poll of the schema).
+--     A schema below 3 has no column min_reader: K is null.
+SELECT s.version, (to_jsonb(s) ->> 'min_reader')::integer FROM hune_schema s WHERE s.id;
+-- P_FOLDER_OF The folder of the current dashboard of one uid (create: the answer Exists)
+SELECT folder_id FROM hune_dashboards WHERE uid = $1;
+-- P_UID_KNOWN The uid has a current dashboard or a version (history: an empty page)
+SELECT EXISTS (SELECT 1 FROM hune_dashboards WHERE uid = $1)
+    OR EXISTS (SELECT 1 FROM hune_versions WHERE uid = $1);
 ```
 
-The key 8532464671393841153 is `0x7669676965000001` (the ASCII text `hune` and the number 1). The key of the creates is this key plus 1. The other statements of the schema work (5.28) are DDL and queries of the catalog. They run on the owner session and are not part of this list. <!-- PGSM: check against lot A (P3 shape for an older schema, P28 and P29 numbers, P30) -->
+The lock key of the schema work is 8532464671393841153. The key of the creates (P12) is this key plus 1. The statements of the owner session are DDL and queries of the catalog (the statements `O1` to `O21` of `schema.rs`). They run on the owner session and are not part of this list.
+
+At the open of `serve`, the application role also reads the powers of a role (5.25, item 1). A statement in the code can select more columns than the text above. It can also join the head version of the dashboard (P5, P7, P8).
 
 ### 5.27 PostgreSQL: transactions of each operation
 
@@ -3153,7 +3176,7 @@ Each write is one transaction at the level `READ COMMITTED`. A step that returns
 | `rename_folder` | P23 alone (0 rows: `FolderNotFound`) |
 | `delete_folder` | P24 alone (SQLSTATE `23503`: `FolderNotEmpty`; 0 rows: `FolderNotFound`) |
 | `get` | P8 (no row: `NotFound`); validate the bytes and compare the etag (5.24, item 8; `Invalid`) |
-| `history` | P20; with no row and no `before`, P8 (no row: `NotFound`; a row: an empty list) |
+| `history` | P20; with no row and no `before`, `P_UID_KNOWN` (false: `NotFound`; true: an empty list) |
 | `version` | P21 (no row: `VersionNotFound`; `document` null: the metadata without bytes) |
 | `load` | `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`; P4; P5; `COMMIT` |
 | `poll` | `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`; P4; P6; `COMMIT`; then P7 for the changed uids |
@@ -3170,7 +3193,9 @@ Each write is one transaction at the level `READ COMMITTED`. A step that returns
 
 ### 5.28 PostgreSQL: the schema work at start
 
-A process with a PostgreSQL store makes or upgrades its schema at start, in its own binary. No command, no Job and no init container does this work. The commands `serve`, `import`, `copy-store` (for its target) and `import-grafana --write` run the schema work one time before they open the pool. `serve` runs it for the block `storage.postgres` also when the store is not the primary store. The commands `export`, `restore` and `copy-store` (for its source) never change the schema. They open the store and check the window (5.29).
+A process with a PostgreSQL store makes or upgrades its schema at start, in its own binary. No command, no Job and no init container does this work. The commands `serve`, `import`, `copy-store` (for its target) and `import-grafana --write` run the schema work one time before they open the pool. `serve` runs it for the block `storage.postgres` also when the store is not the primary store. The three other commands run it only when the primary store of their file is the PostgreSQL store. 
+
+The commands `export`, `restore`, `import-grafana` without `--write` and `copy-store` (for its source) never change the schema. They open the store and check the window (5.29).
 
 Let M be the schema number of the binary and K its lowest reader number (5.24). Let N and K' be the numbers in the version row of the database. A binary works with the database when K' <= M <= N. This is the window.
 
@@ -3180,64 +3205,111 @@ Let M be the schema number of the binary and K its lowest reader number (5.24). 
 
 The schema work is one attempt. It never tries again by itself (the caller does, below). These are its steps:
 
-1. Open one direct session as the owner role. Use `host` and `port` of the block `storage.postgres.owner`. Use the database and the TLS settings of `storage.postgres`. Set `application_name` to `hune`, and use the connect timeout and the keepalive of 5.23. Send `SET search_path = pg_catalog, pg_temp`, `SET statement_timeout` and `SET idle_in_transaction_session_timeout` (both to `storage.postgres.owner.statement_timeout`), and `SET timezone = 'UTC'`.
+1. Open one direct session as the owner role. Use `host` and `port` of the block `storage.postgres.owner`. Use the database and the TLS settings of `storage.postgres`. Set `application_name` to `hune`, and use the connect timeout and the keepalive of 5.23. Accept any server: step 2 refuses a standby with a clear message. Then send one batch that sets these values:
+   - `search_path = pg_catalog, pg_temp`.
+   - `statement_timeout` to `storage.postgres.owner.statement_timeout`.
+   - `lock_timeout` to `storage.postgres.schema_lock_timeout`.
+   - `idle_in_transaction_session_timeout` to `storage.postgres.connect_timeout`.
+   - `timezone = 'UTC'`.
+   - `client_connection_check_interval = 1000`, `tcp_keepalives_idle = 10`, `tcp_keepalives_interval = 5`, `tcp_keepalives_count = 3` and `tcp_user_timeout = 10000`. With these values, the server ends the session of a dead client within seconds, also during a lock wait.
+   - On PostgreSQL 17 and later: `transaction_timeout = 0`. A value on the role never stops the schema work.
 2. Check that the session is on the primary: `pg_is_in_recovery()` is false and `transaction_read_only` is off. If not, refuse. The message names `storage.postgres.owner.host` and says that the owner connection MUST reach the primary.
 3. Send P1. When the encoding is not `UTF8`, refuse. The message names `storage.postgres.database`.
-4. Read the version row without a lock. Send P29. Write the event `store.schema.plan`, with the plan and the log position. This is the line before the first step.
-5. Send `BEGIN` and `SET LOCAL lock_timeout` with the value of `storage.postgres.schema_lock_timeout`. Then send P28 as the first query of the transaction. P28 waits for the lock. It never tries and gives up.
-6. Check the roles in the transaction. Refuse when the owner role is a superuser or has `BYPASSRLS`. Refuse when the application role is absent. Refuse when one role is a member of the other (`pg_has_role`). Refuse when the owner role does not own the database, or has no `CREATE` on the database or on the schema `public`. The message names the right that the owner role lacks.
-7. Read the version row again. Then classify the database (table below), and do the action of its row.
+4. Send `BEGIN ISOLATION LEVEL READ COMMITTED` and `SET LOCAL lock_timeout` with the value of `storage.postgres.schema_lock_timeout`. Then take the lock.
+   - Send `pg_advisory_xact_lock` as the first query of the transaction. The query waits for the lock. It never tries and gives up.
+   - The isolation level is explicit, because a default of `repeatable read` on the role would take the snapshot before the lock.
+   - When the table `hune_schema` exists and the owner role owns it, send `LOCK TABLE public.hune_schema IN SHARE ROW EXCLUSIVE MODE`.
+   - This lock stays until the commit. No other session can add a trigger, a rule or a policy to the table before then.
+5. Check the roles in the transaction. The table of refusals below gives each check, its key and its message.
+6. Read the version row again under the lock. Read the user objects of the database. Classify the database (table below) and check the objects, the owners and the fingerprints. Then write the event `store.schema.plan`. It holds the locked N (0 for an empty database), the steps to run, and the log position at this moment (`pg_current_wal_lsn()`). A run that a check refuses, and a wait for the lock, write no plan.
+7. Do the action of the row of the table below: the base, the steps, and the version row.
 8. Give the rights (5.25). Run this step at each start, also when nothing changed. Skip it only in the case of an older binary inside the window (row 4 of the table).
-9. Send `COMMIT` and close the owner session. Then the caller opens the pool with the application role (5.29).
+9. Send `COMMIT` and close the owner session. All the steps, the version row and the rights are one transaction. Then write the events `store.schema.created`, `store.schema.migrated` or `store.schema.current`. Then the caller opens the pool with the application role (5.29).
 
 | Row | State of the database | Action | Event |
 |---|---|---|---|
 | 1 | Empty (S1 below) | Run `base.sql`. Insert the version row with M and K. | `store.schema.created` |
-| 2 | The table `hune_schema` exists and N < M | Check the objects and the owners. Run each missing step in order. Update the version row to M and K. | `store.schema.migrated` for each step |
-| 3 | N = M | Check the objects and the owners. Change nothing. | `store.schema.current` |
-| 4 | N > M and K' <= M | Check that the objects of schema M exist and that the owner role owns them. Change nothing and give no right: the newer binary owns the rights. | `store.schema.current` |
+| 2 | The table `hune_schema` exists and N < M | Check the objects, the owners and the fingerprints of schema N. Run each missing step in order. Update the version row: `version` is M, and `min_reader` is the higher of K' and K. | `store.schema.migrated` for each step |
+| 3 | N = M | Check the objects, the owners and the fingerprints. Change nothing. | `store.schema.current` |
+| 4 | N > M and K' <= M | Check that the objects of schema M exist and that the owner role owns them. Check that each line of the fingerprint of each table is present. Allow the objects of the newer schema. Change nothing and give no right: the newer binary owns the rights. | `store.schema.current` |
 | 5 | N > M and K' > M | Refuse: outside the window. The message gives N, K' and M. | `store.schema.refused` |
 | 6 | No table `hune_schema` and not empty | Refuse. The message names up to 5 foreign objects, or the `hune_` relation that has no `hune_schema`. | `store.schema.refused` |
-| 7 | No version row, N < 1, or N >= 3 with `min_reader` null | Refuse: partial schema. | `store.schema.refused` |
+| 7 | `hune_schema` is not a table, it has no version row, N < 1, N >= 3 with `min_reader` null, N < 3 with a column `min_reader`, or K' > N | Refuse: partial schema. | `store.schema.refused` |
 
-The check of the objects compares the objects of the database with the objects of schema N. An absent object, a foreign object or a table of another owner makes the schema partial or foreign. The work then refuses. The work never repairs a schema.
+The check of the objects has three parts. First, each table of schema N exists, and so does each function that the plan of the binary lists. An older or the same schema has no other object than the tables, their indexes and these functions. A newer schema (row 4) can have other objects.
 
-When the schema work refuses, the message names the key, the value and the reason. It never gives the DETAIL of a PostgreSQL error. The log has only the message and the SQLSTATE. The keys that the messages name are:
+Second, the owner role owns each table. Third, each table matches the fingerprint of its schema number: its columns, its constraints and its indexes. The fingerprints are in `crates/hune-store/src/postgres/schema/fingerprint.rs`.
 
-| Cause | Key that the message names |
-|---|---|
-| Role checks and rights of the owner role (step 6) | `storage.postgres.owner.user` |
-| The application role does not exist | `storage.postgres.user` |
-| A connection to a standby, or a read-only session (step 2) | `storage.postgres.owner.host` |
-| Encoding, window, partial schema, foreign objects (steps 3 and 7) | `storage.postgres.database` |
-| A statement timeout in a step | `storage.postgres.owner.statement_timeout` |
+In every case, a trigger, a rule, a policy or a row security flag on a Hune table is a refusal. The work never repairs a schema.
 
-<!-- PGSM: check against lot A (the key of each message, and the exact text of each message) -->
+An object is foreign when it is none of the objects above. These kinds count as user objects:
+
+- A relation, a function, a type and a schema other than `public`. An implicit array type does not count, but a domain over an array does.
+- A large object, a trigger that is not internal, a rule other than `_RETURN`, a policy, and the row security of a table.
+- An event trigger, a publication, a foreign data wrapper, a foreign server and a user mapping.
+- A cast with an oid of 16384 or more, an operator, an operator class and an operator family. A collation, a conversion and each text search object.
+- An extended statistics object.
+- An extension, unless its owner is a superuser or the owner role. The objects of such an extension do not count.
+
+A helper object of the platform in the schema `public`, for example a lookup function of a pooler, makes the start refuse the database. Put such an object in another database.
+
+When the schema work refuses, the message names the key, the value and the reason. It names each name from the database in quotes, and it escapes each control character. It never gives the DETAIL of a PostgreSQL error. The log has only the message and the SQLSTATE. The keys that the messages name are:
+
+| Cause | Key that the message names | Class |
+|---|---|---|
+| The login of the owner role fails (class `28`), or the owner role has no `CONNECT` on the database (`42501`) | `storage.postgres.owner.user` | Refusal |
+| The database does not exist (`3D000`) | `storage.postgres.database` | Refusal |
+| The check of the certificate fails | `storage.postgres.tls.ca_file` | Refusal |
+| A connection that fails for another cause | `storage.postgres.owner.host` | Temporary |
+| A connection to a standby, or a read-only session (step 2) | `storage.postgres.owner.host` | Refusal |
+| The owner role has `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, `CREATEROLE` or `CREATEDB`, or is a member of a role that has one, or of a predefined role (step 5) | `storage.postgres.owner.user` | Refusal |
+| The owner role is the application role, or a member of it | `storage.postgres.owner.user` | Refusal |
+| The application role does not exist, or has a power of the line above | `storage.postgres.user` | Refusal |
+| The application role is a member of the owner role | `storage.postgres.user` | Refusal |
+| The owner role lacks ownership of the database, `CREATE` on the database or `CREATE` on the schema `public` | `storage.postgres.owner.user` | Refusal |
+| The schema `public` has an owner other than the owner role and `pg_database_owner`, or the owner role holds it without `INHERIT` | `storage.postgres.owner.user` | Refusal |
+| The application role is a member of the owner of the schema `public` | `storage.postgres.user` | Refusal |
+| A Hune table has another owner than the owner role | `storage.postgres.owner.user` | Refusal |
+| The rights cannot make the exact list (5.25, item 6) | `storage.postgres.owner.user` | Refusal |
+| The encoding, the schema `public`, the window, a partial schema, a foreign object, a missing step (steps 3 and 6) | `storage.postgres.database` | Refusal |
+| A statement timeout in a step or in the rights | `storage.postgres.owner.statement_timeout` | Refusal |
+| Another database error in a step: `42501` (a right that is missing) | `storage.postgres.owner.user` | Refusal |
+| Another database error in a step: each other SQLSTATE | `storage.postgres.database` | Refusal |
+| A lock wait that ends: `55P03`, or `57014` before the first step | `storage.postgres.schema_lock_timeout` | Temporary |
+| A lost lock conflict (`40P01`, `40001`), `25P03`, `25P04`, a broken connection (class `08`, `57P01`, `57P02`, `57P03`) | `storage.postgres.owner.host` | Temporary |
+
+The message of a lock wait names the holder when it can find it: `the session with pid <pid> of the role <role> holds the schema lock`. The query reads the pid and the role only. The block `storage.postgres.owner` is also necessary in the file: without it, the start stops at the check of the configuration (13.10).
 
 An error is temporary or it is a refusal:
 
-- Temporary: SQLSTATE `55P03` or `57014` during the wait for the lock. A broken connection is also temporary (class `08`, `57P01`, `57P02`, `57P03`), as is each connect error that is not a refusal.
-- Refusal: SQLSTATE class `28`, `3D000`, a failure of the certificate check, and each cause of the table above. `57014` in a step is a refusal: the message gives the step and the value of `owner.statement_timeout`. Each other database error is a refusal.
-- A temporary error rolls the transaction back. A crash of the process in a step also rolls it back. The version does not change, and no step stays half done. The next start does the step again.
+- Temporary: the causes of the table above. A temporary error rolls the transaction back.
+- Refusal: each other cause. `57014` in a step or in the rights is a refusal: the message gives the step and the value of `owner.statement_timeout`.
+- A crash of the process in a step also rolls the transaction back. The version does not change, and no step stays half done. The next start does the work again.
 
-`serve` tries again after a temporary error. It writes `store.schema.waiting` one time for each change of cause. It waits `storage.postgres.connect_timeout` and tries again. It never stops for a temporary error. After a refusal, `serve` writes `store.schema.refused` and `server.start_failed`, and stops with exit code 1.
+`serve` tries again after a temporary error. It writes `store.schema.waiting` one time for each change of cause: the same SQLSTATE and the same message are one cause. It waits `storage.postgres.connect_timeout` and tries again. It never stops for a temporary error. After a refusal, `serve` writes `store.schema.refused` and `server.start_failed`, and stops with exit code 1. A signal during the schema work or during the wait stops `serve` at once with exit code 0.
 
-The ops listener answers `/readyz` 503 for the whole schema work and the whole wait (section 14). The other commands do not try again. A temporary error stops them with exit code 1.
+The ops listener answers `/readyz` 503 for the whole schema work and the whole wait (section 14). The other commands do not try again. A temporary error stops them with exit code 1, and `import-grafana --write` uses its code 3 for a failed write (15.13). They write the events of the work on the standard output as JSON lines, before their report. They write a refusal on the standard error.
+
+A blocker that holds a lock longer than the start probe budget makes the platform stop the pod. Each restart is one more attempt, and the owner session ends at once: the server notices the closed connection at its next check (step 1).
 
 Safety rules:
 
 1. S1 (empty). A database is empty when the owner role owns it (`pg_database.datdba`) and it holds no user object.
-   - A user object is a relation (`pg_class`), a function (`pg_proc`), a type (`pg_type`) or a schema.
-   - These are not user objects: the schema `public`, `plpgsql`, and each object that an extension owns (`pg_depend` with the type `e`).
-   - The system schemas are not user objects: `pg_catalog`, `information_schema`, `pg_toast` and the temporary schemas.
+   - The kinds of user object are the list above.
+   - The schema `public` is not a user object. The system schemas `pg_catalog`, `information_schema`, `pg_toast` and the temporary schemas are not user objects. `plpgsql` is not one. An object that a trusted extension owns (`pg_depend` with the type `e`) is not one.
    - The table `hune_schema` alone is not proof that the database is empty.
 2. S2 (primary). The schema work runs on the primary only (step 2).
 3. S3 (search path). The owner session has the search path `pg_catalog, pg_temp`. Each name in a step is qualified. A function with `SECURITY DEFINER` has `SET search_path`.
-4. S4 (steps). A step is transactional and adds only (5.24, items 10 and 11).
-   - A lint test refuses `BEGIN`, `COMMIT`, `ROLLBACK`, `START TRANSACTION`, `CONCURRENTLY`, `VACUUM`, `CREATE EXTENSION`, `CREATE ROLE`, `CREATE DATABASE` and `ALTER SYSTEM`.
-   - The same test refuses a name that is not qualified, and a `SECURITY DEFINER` function without `SET search_path`.
-   - A second lint test (expand-only) permits only `CREATE TABLE`, `ADD COLUMN` that is nullable or has a default, a non-unique `CREATE INDEX` and a new function.
-   - A compat test runs the DML of the previous schema against the new schema. The DML is a fixture for each released step. The test MUST pass.
+4. S4 (steps). A step is transactional and adds only (5.24, items 10 and 11). The lints are tests of the crate `hune-store`, in `crates/hune-store/src/postgres/lint.rs`.
+   - The transactional lint covers `base.sql` and each step. It refuses the transaction statements `BEGIN`, `COMMIT`, `ROLLBACK`, `ABORT`, `END`, `START`, `SAVEPOINT` and `RELEASE`. It refuses `VACUUM`, `RESET`, `GRANT`, `REVOKE`, `CONCURRENTLY` and `SET` without `LOCAL`.
+   - The same lint refuses `CREATE`, `ALTER` and `DROP` of a role, a user, a database and an extension. It also refuses `CREATE GROUP`, `CREATE TABLESPACE`, `ALTER SYSTEM` and `ALTER DEFAULT`.
+   - The same lint refuses a name that is not qualified with `public`, and a `SECURITY DEFINER` function without `SET search_path`. It reads tokens: a word in a comment, a string or a dollar-quoted body is not a statement.
+   - The expand-only lint covers each step from step 4. Step 3 is the window step and is exempt. It permits `CREATE TABLE`, `ALTER TABLE ... ADD COLUMN`, `CREATE INDEX` and `CREATE FUNCTION`, with the limits below.
+   - A new table has no `INHERITS`, no `PARTITION OF`, no serial column and no identity column. It has no `REFERENCES` to a table that the step does not make.
+   - A new column is nullable, or it is `NOT NULL` with a constant `DEFAULT`. It has no `CONSTRAINT`, `CHECK`, `REFERENCES`, `UNIQUE`, `PRIMARY KEY`, `GENERATED`, `IDENTITY` or serial type. `NOT NULL DEFAULT NULL` is refused.
+   - `CREATE INDEX` is permitted only on a table that the same step makes. A new function is `CREATE FUNCTION`, not `CREATE OR REPLACE`. The plan of the binary MUST list it.
+   - A statement names at most one table that the step does not make. This limit prevents a deadlock between two such tables and the application.
+   - A compat test runs the DML of the previous schemas against the new schema, as the application role. The DML is a fixture for each released schema. The fixtures hold the types of the parameters and of the results of the old binary. The test MUST pass.
    - `SET LOCAL lock_timeout` bounds each lock wait of a step. The steps use `owner.statement_timeout`, not the statement timeout of the pool.
 5. S5 (no repair). A process that finds no schema at run time (5.30) stops. It never makes or repairs a schema outside the schema work at start.
 6. S6 (lock timeout). A lock timeout is a temporary error: `/readyz` stays 503 and the work tries again. The budget of the start probe of the pod MUST be longer than `schema_lock_timeout` plus the longest step. The documentation recommends 60 s for `schema_lock_timeout` and 180 s for the budget (section 14).
@@ -3246,20 +3318,22 @@ Events (14.7):
 
 | Event | Level | Fields | When |
 |---|---|---|---|
-| `store.schema.plan` | info | `from`, `to`, `min_reader`, `steps`, `wal_lsn` | Before the transaction |
-| `store.schema.created` | info | `from` (0), `to`, `min_reader`, `duration_ms` | After row 1 |
-| `store.schema.migrated` | info | `from`, `to`, `step`, `duration_ms` | After the commit, for each step of row 2 |
-| `store.schema.current` | info | `from` (N), `to` (N), `min_reader`, `binary` (M), `duration_ms` | After row 3 or row 4 |
+| `store.schema.plan` | info | `from`, `to`, `min_reader`, `steps`, `wal_lsn` | In the transaction, after the checks and before the first change (step 6) |
+| `store.schema.created` | info | `from` (0), `to`, `min_reader`, `duration_ms` | After the commit of row 1 |
+| `store.schema.migrated` | info | `from`, `to`, `step`, `duration_ms` | After the commit, for each step of row 2. `from` of the first line is the locked N. |
+| `store.schema.current` | info | `from` (N), `to` (N), `min_reader`, `binary` (M), `duration_ms` | After the commit of row 3 or row 4 |
 | `store.schema.waiting` | warn | `reason`, `sqlstate` | One time for each change of the cause of a wait |
 | `store.schema.refused` | error | `key`, `reason` | After a refusal, and when the schema leaves the window at run time (5.30) |
 
-<!-- PGSM: check against lot A and lot C (names and fields of the events, semantics of `from` and `to` in `store.schema.current`) -->
+The field `steps` of the plan is a text of schema numbers, separated by commas: `2,3`, or the empty text when no step runs. The field `reason` of `store.schema.waiting` is the full message, with the key and the text of the SQLSTATE. The field `sqlstate` is null when the error has none. A replica that waited for the lock and finds the schema made writes a plan with no step.
 
-The update is progressive. A deployment uses the strategy `RollingUpdate`, not `Recreate`. A new pod runs the schema work and upgrades the schema. An old pod keeps its connections and continues while the schema stays in its window. The steps of 5.24 only add, so the DML of the old binary stays valid.
+The update is progressive. A deployment uses the strategy `RollingUpdate`, not `Recreate`. A new pod runs the schema work and upgrades the schema. An old pod keeps its connections and continues while the schema stays in its window.
+
+A step of 5.24 only adds, so the DML of the old binary stays valid. A step that changes a table other than `hune_schema` takes a lock on it. The queries of the old pods on that table wait behind the lock, for up to `schema_lock_timeout` (5.24, item 13).
 
 A pod that leaves the window stops at its next poll (5.30). No step goes down. The way back to an older schema is a restore of a backup (5.41).
 
-A binary of a schema number below 3 refuses a database of schema 3 or above, because it does not read the window columns. Stop the pods of such a binary before the first start of a binary that has this schema. <!-- PGSM: check against lot A (the exact old-binary behaviour) -->
+A binary of a schema number below 3 refuses a database of schema 3 or above at its start. It does not read the window columns. A process of such a binary that already runs continues: it reads the version at its start only. It cannot restart on the new schema. Stop the pods of such a binary before the first start of a binary that has schema 3 (14.19).
 
 The tests of 5.36 check each rule of this section on a real PostgreSQL.
 
@@ -3269,15 +3343,15 @@ The tests of 5.36 check each rule of this section on a real PostgreSQL.
 
 1. Connect. A failure is temporary or permanent:
    - Temporary: a network failure, a timeout, SQLSTATE `57P03` (the server starts), or a node in recovery that `target_session_attrs` refuses. `serve` writes the log line `store.sync_failed` one time and tries again after each `storage.postgres.connect_timeout`. `/readyz` stays at 503 (section 14).
-   - Permanent: SQLSTATE class `28` (a wrong role or password), `3D000` (no such database), or a failure of the certificate check. `serve` writes `server.start_failed` with the error and stops with exit code 1.
+   - Permanent: SQLSTATE class `28` (a wrong role or password), `42501` (no `CONNECT` right), `3D000` (no such database), or a failure of the certificate check. `serve` writes `server.start_failed` with the error and stops with exit code 1.
    - The other commands stop with exit code 1 after any failure.
 2. Send P1. When the encoding is not `UTF8`, stop with exit code 1: `storage.postgres: database encoding is <X>; Hune needs UTF8`.
-3. Send P2. When the table does not exist, stop with exit code 1. The message says that the database has no Hune schema. It says that a start of `serve`, `import` or `copy-store` makes it. It never tells the operator to run a command.
-4. Send P3. When N < M, stop with exit code 1. The message gives N and M, and says that a start of `serve`, `import` or `copy-store` of this binary upgrades the schema.
-5. When M < K', stop with exit code 1. The message gives K', N and M, and says that the schema needs a binary with a schema number from K' to N. A binary with K' <= M <= N continues. A row with N of 3 or more and `min_reader` null is a partial schema: the process stops.
-6. `serve` only: send P30. When `rolsuper` is true, stop with exit code 1. The message is `storage.postgres: the role <user> is a superuser; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)`.
+3. Send P2. When the table does not exist, stop with exit code 1: `storage.postgres: the database has no Hune schema; a start of serve, import or copy-store with a binary of schema number <M> makes it`. The message never tells the operator to run a command.
+4. Send P32. When N < M, stop with exit code 1: `storage.postgres: database schema number <N> is lower than the schema number <M> of this binary; a start of serve, import or copy-store with this binary upgrades it`.
+5. When M < K', stop with exit code 1: `storage.postgres: database schema number <N> is outside the window of this binary: its min_reader is <K'> and this binary has schema number <M>; use a binary of schema number <K'> or newer`. A binary with K' <= M <= N continues. A row with N of 3 or more and `min_reader` null is a partial schema: the process stops with `database schema number <N> has no usable min_reader; the schema is partial`.
+6. `serve` only: check the application role. Send P30. When the role is a superuser or owns a table of Hune, stop with exit code 1: `storage.postgres: the role <user> is a superuser or owns the Hune tables; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)`. Then read the powers of the role (5.25, item 1). A power gives the message `storage.postgres: the role <user> <power>; serve needs a role with only SELECT, INSERT, UPDATE and DELETE: the role <rule>`.
 
-<!-- PGSM: check against lot A (the exact messages of steps 3, 4 and 5, and the check P30) -->
+A database error in steps 2 to 6 is permanent for SQLSTATE class `28`, class `42` (for example `42501` and `42P01`), `3D000` and `3F000`. Each other database error is temporary. Examples are `57014` (a timeout), `55P03` (a lock wait), `40P01` (a deadlock), `40001` (a serialisation failure) and class `53` (a resource error). An error with no SQLSTATE is a network failure, and it is temporary.
 
 A wait for PostgreSQL never stops the process. A PostgreSQL outage at start, a lock timeout of the schema work and a standby at connect cause no restart loop of the pods. A refusal for a wrong schema stops the process. Examples are a binary outside the window, a partial schema, a foreign object and a wrong right. A configuration error stops the start at once (section 13).
 
@@ -3285,12 +3359,13 @@ A wait for PostgreSQL never stops the process. A PostgreSQL outage at start, a l
 
 Hune does not use `LISTEN` and `NOTIFY`. Each instance polls the catalog every `storage.postgres.poll_interval`:
 
-1. Send P3 with the application role. The poll reads N and K' again.
-2. When the table `hune_schema` does not exist, or the window K' <= M <= N does not hold, stop the process with exit code 1. Write `store.schema.refused` first. A connection error is a failed poll (rule 6 of 5.8). No poll makes or repairs a schema.
-3. In one read-only transaction, send P4 and P6.
-4. Compare the result with the marks of the catalog. A new folder title is a change. A new uid, an absent uid, and a uid with another etag or folder are changes.
-5. Send P7 for the changed uids, in groups of at most 1000.
-6. Return the changes.
+1. Send P32 with the application role, before the poll. The poll reads N and K' again.
+2. Refuse when the table `hune_schema` does not exist (SQLSTATE `42P01`) or the schema `public` does not exist (`3F000`). Refuse when the window K' <= M <= N does not hold: N below M, M below K' and a partial row break it. Then write `store.schema.refused` and `server.stopping` with `signal` equal to `store.schema.refused`. Stop the process with exit code 1. No poll makes or repairs a schema.
+3. Every other error of this read is a failed poll (rule 6 of 5.8). Examples are a lock wait that a timeout cuts, a deadlock and a lost connection. It never stops the process.
+4. In one read-only transaction, send P4 and P6.
+5. Compare the result with the marks of the catalog. A new folder title is a change. A new uid, an absent uid, and a uid with another etag or folder are changes.
+6. Send P7 for the changed uids, in groups of at most 1000.
+7. Return the changes.
 
 A change on one instance is visible on the other instances after at most `poll_interval` plus the time of the poll. Every panel query carries the etag of its dashboard. Thus a page that shows an old version gets 409 and loads the new version (3.13).
 
@@ -3427,49 +3502,90 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 
 ### 5.36 Conformance suite: PostgreSQL tests
 
+The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP-20 to SP-58 are in `crates/hune-store/tests/pg_schema.rs`, in the order of the file. The tests SP-59 to SP-78 are in `crates/hune-store/tests/pg_priv.rs`, in the order of the file. The test names in the files tell the cases. Each test makes its own roles and databases on the server of the test run (`tests/ci/store-pg.sh`).
+
 | Id | Test | Pass criterion |
 |---|---|---|
-| SP-01 | `serve` on an empty database that the owner role owns | Makes the full schema: the version row has N = M and `min_reader` = K. Event `store.schema.created`. `/readyz` answers 503 until the catalog loads. |
-| SP-02 | The version row changed by the test: N above M with K' above M; K' <= M <= N; N below M; N of 3 with `min_reader` null | Refuses with the message "outside the window"; starts and changes nothing; upgrades the schema; refuses the partial schema |
-| SP-03 | Database encoding `SQL_ASCII` | Stops with the encoding message |
-| SP-04 | The schema work on an empty database, two times | Version M after the first run; the second run changes nothing and writes `store.schema.current` |
-| SP-05 | Two instances start at the same time on an empty database | One writes `store.schema.created` and the other writes `store.schema.current`. Neither fails. |
-| SP-06 | A step that fails (test step) | The transaction rolls back; the version does not change; the process refuses with the step in the message |
-| SP-07 | Direct inserts that break a `CHECK` (bad uid, bad etag, document of 4 MiB plus 1 byte, `delete` with a document) | PostgreSQL refuses each one |
-| SP-08 | Delete a folder with a dashboard | The foreign key gives `FolderNotEmpty` |
-| SP-09 | PostgreSQL down at start, then available | `serve` waits, not ready, and does not stop; then does the schema work and loads the catalog |
+| SP-01 | The open of the store on an empty database | `NoSchema`. The message says that a start of `serve`, `import` or `copy-store` with a binary of schema number 3 makes the schema. It names no command. |
+| SP-02 | A binary of schema number 4 on schema 3; N of 7 with K' of 3; N of 7 with K' of 7 | `SchemaOlder` with the numbers; the open works; `SchemaNewer`, and the schema work refuses with "outside the window" and the numbers |
+| SP-03 | Database encoding `SQL_ASCII` | The open gives `Encoding`. The schema work refuses with the key `storage.postgres.database`. Both messages say "database encoding is SQL_ASCII; Hune needs UTF8". |
+| SP-04 | The schema work on an empty database, two times | The first run writes the plan (from 0, to 3) and `created`. The second run writes the plan (from 3) and `current`. The application role reads `hune_schema` and has the four rights on the three other tables. The open works. |
+| SP-05 | Two schema works at the same time on an empty database with a slow base; a session that holds the schema lock | Exactly one `created` and one `current`. With the held lock: a temporary error with SQLSTATE `55P03` after the lock timeout. After the release, the work ends. |
+| SP-06 | A step that fails (a division by zero in step 4) | A refusal that names step 4 and the SQLSTATE `22012`. The version stays 3 and the table of the step does not exist. The next run applies a good step 4. |
+| SP-07 | Direct inserts that break a `CHECK` (bad uid, bad etag, document of 4 MiB plus 1 byte, `delete` with a document, bad kind, message of 501 characters) | PostgreSQL refuses each one with SQLSTATE `23514`. A document of exactly 4 MiB works. |
+| SP-08 | Delete a folder with a dashboard | The foreign key gives `FolderNotEmpty`. A direct delete gives a SQLSTATE of class `23`. |
+| SP-09 | PostgreSQL down at start, then available | The open waits and tries again, not ready. It does not stop. Then it opens and the catalog loads. |
 | SP-10 | The TCP proxy closes the connection during a save | `Unavailable`; the connection leaves the pool; the save with the same `save_id` gives one version |
 | SP-11 | `get` on a pooled connection that is broken | Sent again on a new connection; it succeeds |
 | SP-12 | A write on a node in recovery (`25006`) | `Unavailable`; the connection leaves the pool |
-| SP-13 | A save while another session holds the row with `FOR UPDATE` | `Unavailable` after `statement_timeout` (`57014`) |
+| SP-13 | A save while another session holds the row with `FOR UPDATE` | `Unavailable` after `statement_timeout` (`57014`); the connection stays in the pool |
 | SP-14 | Two instances; a save on A | Visible on B after at most `poll_interval` plus 1 s |
 | SP-15 | TLS with the right CA; with a wrong CA; with a wrong `server_name` | Connects; connection refused; connection refused |
 | SP-16 | Order of the uids `a-b`, `a0`, `ab` | `load` gives the byte order: `a-b`, `a0`, `ab` |
-| SP-17 | The owner role is the application role; one is a member of the other, with `INHERIT` and with `NOINHERIT`; the owner role is a superuser; the owner role has `BYPASSRLS`; the application role is a superuser | The schema work refuses each case with the message of 5.28. The pool never opens. |
-| SP-18 | `serve` with a wrong password; with an absent database; with a wrong CA; with PostgreSQL in recovery, then primary | `server.start_failed` and exit code 1 three times; for the last case, `serve` waits and then starts. The owner connection to a standby is refused (SP-26). |
-| SP-19 | A row whose `etag` differs from the SHA-256 of `document` (hook) | `load` and `get` give an invalid entry with one error `not_permitted` |
-| SP-20 | A store as an older release made it (steps 1 and 2 of the released files, with rows), then the start of a binary of schema M | The missing steps run. Each row has the same bytes as before. The version row has N = M. One `store.schema.migrated` for each step. |
-| SP-21 | A foreign table in `public`, in a database with no `hune_schema` | The work refuses and names the table. It changes nothing. |
-| SP-22 | A database that another role owns | The work refuses and names the right "ownership of the database" |
-| SP-23 | An owner role with no `CREATE` on the database; with no `CREATE` on the schema `public` | The work refuses. The message names the missing right. |
-| SP-24 | The application role does not exist | The work refuses and names `storage.postgres.user` |
-| SP-25 | A partial schema: a table of Hune is missing or has another owner | The work refuses and does not repair |
-| SP-26 | The owner connection reaches a standby | The work refuses and names `storage.postgres.owner.host`. The process stops with exit code 1. |
-| SP-27 | A session of the test holds the schema lock (key 8532464671393841153) | The work waits `schema_lock_timeout`, writes `store.schema.waiting`, and tries again. `/readyz` answers 503. When the session ends, the work finishes. |
-| SP-28 | A long transaction of the test blocks the DDL of a step | The step ends by `lock_timeout`. The transaction rolls back and the version does not change. The next attempt works when the transaction has ended. |
-| SP-29 | `kill -9` of the process in the middle of a step | The version does not change. The next start finishes the step. |
-| SP-30 | An old binary (M below N, K' <= M) runs while a new binary upgrades the schema | The old binary keeps its reads and saves working. It stays up at its next poll. |
-| SP-31 | A binary with M below K' on a newer schema | `serve` stops with exit code 1 at start. A running pod stops at its next poll with `store.schema.refused`. |
-| SP-32 | A running pod, and the test drops the table `hune_schema` | The pod stops at its next poll. It does not make the schema again. |
-| SP-33 | The application role runs DDL (`CREATE TABLE`, `ALTER TABLE`, `DROP TABLE`) and a write to `hune_schema` | PostgreSQL refuses each statement |
-| SP-34 | Objects that an extension owns, in a database with no `hune_schema` | The database counts as empty (S1). The work makes the schema. |
-| SP-35 | A grant to `PUBLIC` and a grant to a third role on a table of Hune, then a start | The start revokes both. The application role keeps exactly the list of 5.25. |
-| SP-36 | The lint tests (transactional and expand-only), each with negative cases | A forbidden statement in a step fails the test with the step number and the statement |
-| SP-37 | The compat test: the DML of schema 2 on schema 3, as the application role | Each statement passes |
-| SP-38 | `copy-store` and `import` into an empty database that has no schema | The schema is made with the owner block of the target file, then the data is copied |
-| SP-39 | `restore` and `export` on a database with no schema | Both stop with the message of 5.29, step 3. They make no object. |
+| SP-17 | The open of `serve` with the owner role, a member of it, a member with `NOINHERIT`, and a superuser | `RoleRefused` with the message of 5.29, step 6, each time. The application role starts. A command that is not `serve` opens with the owner role. |
+| SP-18 | The open with a wrong password; with an absent database; with a wrong CA; on a node in recovery, then on a primary | Permanent errors three times; for the last case, the open waits and then starts |
+| SP-19 | A row whose `etag` differs from the SHA-256 of `document` (hook) | `load`, `poll` and `get` give an invalid entry with one error `not_permitted` that names the column. A write on the row gives `Conflict`. |
+| SP-20 | `empty_store_is_created`: the schema work on an empty database that the owner role owns | The events are `plan` (from 0, to 3, no step, a valid LSN) and `created`. The version row is 3 and 3. The owner role owns the tables. The application role opens the store. |
+| SP-21 | `same_version_is_current_and_the_grants_run_again`: a second run on schema 3 | The schema and the version row do not change. The grants run again. |
+| SP-22 | `older_store_with_rows_is_upgraded`: a store that the released SQL made, at schema 1 and at schema 2, with rows | The plan lists the steps. One `migrated` for each step. The rows keep their bytes. The catalog and the grants equal those of a new store. |
+| SP-23 | `base_sql_makes_the_catalog_of_the_released_steps` | The catalog of `base.sql` equals the catalog of the released steps 1 and 2 and of step 3 |
+| SP-24 | `newer_version_inside_the_window_is_current_without_grants`: an old binary on N of 4 with K' of 3 | `plan` and `current` (`binary` 3). The schema, the version row and the grants do not change. The old binary opens the store. A binary of schema 4 runs the grants. |
+| SP-25 | `outside_the_window_is_refused`: N of 5 with K' of 4 | The work refuses with the key `storage.postgres.database` and gives N, K' and M. The open gives `SchemaNewer`. The rows do not change. |
+| SP-26 | `partial_schema_is_refused`: tables with no `hune_schema`; `min_reader` null at N of 3; a missing table; a missing version row | Each case is a refusal that says "partial Hune schema". The work repairs nothing. |
+| SP-27 | `foreign_objects_are_refused`: a foreign object in the schema `public`, with and without a Hune schema | The work refuses and names the object. It makes nothing beside it. |
+| SP-28 | `database_owned_by_another_role_is_refused` | The work refuses and names the right "ownership of the database" |
+| SP-29 | `standby_is_refused`: the owner connection reaches a server in recovery | The work refuses with the key `storage.postgres.owner.host`. The message says that the owner connection must reach the primary. |
+| SP-30 | `replicas_start_together`: four replicas start together on an empty database | One makes the schema and the three others find it current |
+| SP-31 | `kill_9_in_the_middle_of_a_step`: `kill -9` of a process in a slow step | The version does not change. The lock goes with the session. The next run finishes the step. |
+| SP-32 | `lock_held_by_a_foreign_session_is_temporary` | A temporary error with `55P03` after the lock timeout. The store does not change. After the release, the run works. |
+| SP-33 | `long_transaction_blocks_the_ddl`: a long transaction holds a lock on `hune_schema` in a store of schema 2 | A temporary error after the lock timeout. The store does not change. After the end of the transaction, the run works. |
+| SP-34 | `a_step_over_the_statement_timeout_is_refused` | A refusal with the key `storage.postgres.owner.statement_timeout` |
+| SP-35 | `owner_without_a_right_is_refused` | The message names the missing right |
+| SP-36 | `members_of_each_other_are_refused`: the owner role is a member of the application role, the reverse, and one role for both | A refusal in each case |
+| SP-37 | `no_application_role_is_refused` | A refusal that names `storage.postgres.user` |
+| SP-38 | `owner_superuser_bypassrls_and_wrong_password_are_refused` | A refusal in each case. The wrong password names `storage.postgres.owner.user`. |
+| SP-39 | `an_old_binary_keeps_working_during_and_after_step_4`: a slow expand-only step 4 runs while a binary of schema 3 works | The old binary keeps working during the step and after it. `check_schema` of the old binary refuses when K' moves above 3. |
+| SP-40 | `check_schema_refuses_a_missing_table_and_an_older_schema` | `Refused` for each case |
+| SP-41 | `check_schema_is_temporary_when_the_connection_breaks` | `Temporary` |
+| SP-42 | `the_application_role_cannot_do_ddl`: `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE` and a write to `hune_schema` | Each statement fails with SQLSTATE `42501` |
+| SP-43 | `extension_objects_are_not_user_objects`: `citext` and `hstore` in the schema `public` | The work makes the schema. A second run finds it current. |
+| SP-44 | `grants_are_the_exact_list` | `PUBLIC` has no right on the schema. A foreign role loses its right on a table. The application role has exactly its list, and `hune_schema` is `SELECT` only. The default privileges and the column rights are gone. |
+| SP-45 | `the_dml_of_the_previous_schemas_runs_on_the_new_schemas`: the compat test | The DML fixtures of schema 2 and schema 3 run as the application role on schema 3, and on a schema 4 that an expand-only step made. They also run on schema 2. |
+| SP-46 | `the_dml_run_fails_when_a_column_changes_its_type` | The compat run fails when a column changes its type |
+| SP-47 | `check_schema_lock_wait_is_temporary`: a DDL waits behind a long reader and the read of `check_schema` waits behind the DDL | A wait, not a refusal. The process does not stop. |
+| SP-48 | `open_lock_wait_is_temporary`: the same wait at the open | `Temporary` |
+| SP-49 | `open_permission_error_is_permanent`: a permission error and a missing table at the open | `Permanent` |
+| SP-50 | `open_and_check_schema_read_the_version_with_one_statement` | One statement (P32) reads N and K' |
+| SP-51 | `repeatable_read_default_concurrent_upgrade`: the owner role has `default_transaction_isolation = 'repeatable read'`; two replicas upgrade a store of schema 2 | One migrates and the other finds the schema current |
+| SP-52 | `repeatable_read_default_concurrent_create`: the same, on an empty database | One creates and the other finds the schema current |
+| SP-53 | `transaction_timeout_on_the_owner_role_does_not_stop_the_start`: PostgreSQL 17 and later | A step that is longer than the value on the role still works |
+| SP-54 | `the_owner_session_has_the_settings_of_the_schema_work` | A step reads the values of 5.28, step 1, from the session |
+| SP-55 | `a_dead_client_frees_the_owner_backend_in_a_lock_wait`: `kill -9` of a client whose step waits for a lock | The server ends the owner backend within seconds |
+| SP-56 | `the_plan_and_migrated_start_from_the_locked_version`: the version moves between the first attempt and the lock | The plan and the first `migrated` start from the version that the run read under the lock |
+| SP-57 | `the_plan_of_a_replica_that_waited_has_no_step`: a replica waits for the lock | Its plan has `from` equal to M and no step |
+| SP-58 | `a_role_without_connect_is_refused`: the owner role has no `CONNECT` | The work refuses and names the key and the right. The application role without `CONNECT` gives a permanent error at the open. |
+| SP-59 | `p1_an_owner_role_with_a_power_is_refused`: an attribute that gives power, a membership of a role that has one, a membership of a predefined role | A refusal that names the role, the key and the attribute |
+| SP-60 | `p1_an_application_role_with_a_power_is_refused` | A refusal with the key `storage.postgres.user` |
+| SP-61 | `p1_open_refuses_an_application_role_with_a_power`: the check at open | The store opens, then each power is refused |
+| SP-62 | `p2_the_schema_public_that_a_group_owns_is_refused` | A refusal. The owner role must own the schema, or be a member of `pg_database_owner`, with `INHERIT`. |
+| SP-63 | `p3_the_acl_of_the_database_is_the_exact_list` | The application role has `CONNECT` only. A foreign role has no right. `PUBLIC` has no `TEMPORARY` and no `CONNECT`. |
+| SP-64 | `p3_a_large_object_is_a_user_object` | A large object makes a database not empty, and it is foreign beside a Hune schema |
+| SP-65 | `p4_a_revoke_without_authority_does_not_pass`: the owner role is a member of the owner of the schema `public` without `INHERIT` | The start is refused and the work makes nothing |
+| SP-66 | `p5_a_second_start_runs_no_grant_on_the_tables` | The `xmin` and the ACL of the four tables stay the same. The application role keeps its list. |
+| SP-67 | `p5b_a_right_that_a_peer_gave_is_given_again_by_the_owner` | After the start, the application role has exactly its list, and the owner role gave each right |
+| SP-68 | `p6_each_kind_of_foreign_object_is_refused_and_named` | Each kind makes an empty database not empty, and is refused beside a Hune schema. The message names it. |
+| SP-69 | `p6_a_hune_table_that_has_been_changed_is_refused`: a trigger, a rule, a policy, a row security flag, an extra column, a changed default | A refusal that names the change |
+| SP-70 | `p6_an_older_store_that_has_been_changed_is_refused`: a trigger on a table of schema 2 | A refusal, with the fingerprint of schema 2 |
+| SP-71 | `p6_an_old_binary_inside_the_window_refuses_a_trigger_and_allows_a_newer_column` | The old binary allows the newer column, and it refuses a trigger, a rule and a policy |
+| SP-72 | `p6_an_extension_of_an_untrusted_role_makes_its_objects_foreign` | The extension and its objects are foreign. Only an extension of a superuser does not count. |
+| SP-73 | `p6_a_foreign_trigger_cannot_join_the_version_table_during_the_run`: a foreign role with `TRIGGER` on `hune_schema` | The trigger waits for the commit. It cannot run in the write of the version. |
+| SP-74 | `the_fingerprint_constants_match_real_databases` | Each constant of the fingerprints equals the fingerprint of a real database of schema 1, 2 and 3 |
+| SP-75 | `p7_a_name_with_control_characters_is_escaped_in_the_message` | The message holds no line end and no escape sequence |
+| SP-76 | `p8_the_owner_session_and_the_pool_work_with_tls_and_channel_binding` | The start works with the right CA, and the sessions show TLS |
+| SP-77 | `p9_the_lock_wait_names_the_holder` | The temporary error names the pid and the role of the holder |
+| SP-78 | `p10_a_function_of_a_step_is_part_of_the_schema` | The first start migrates and the second finds the schema current. The application role calls the function when the plan says so, and has no right on it otherwise. |
 
-<!-- PGSM: check against lot A and lot C (ids, titles and pass criteria of SP-20 to SP-39; fill from the tests that lot A makes) -->
+The unit tests of the crate `hune-store` check the lints and the DML fixtures: `the_schema_files_pass_the_transactional_lint`, `the_steps_from_4_pass_the_expand_only_lint`, `the_transactional_lint_refuses_each_forbidden_statement`, `the_expand_only_lint_refuses_the_rest` and `the_expand_only_lint_refuses_each_hole` (each with negative cases), `the_fixture_of_schema_3_is_the_set_of_statements_of_the_binary` and `the_fixture_of_schema_2_has_the_statements_of_the_old_binary`. The tests of `serve` on PostgreSQL are in `crates/hune/src/server/tests/pg_serve.rs` (`tests/ci/pgwire.sh`). They check the events `store.schema.*`, the wait, the refusals and the exit codes of 5.28 and 14.12.
 
 ### 5.37 `hune copy-store`
 
@@ -3477,13 +3593,15 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 
 1. Read and check both configuration files (section 13).
 2. Open the source. A volume source is read without the lock, with the rule of 5.38, item 3.
-3. Open the target. A volume target takes the lock (5.16). A PostgreSQL target runs the schema work of 5.28 with the owner block of its file, as `serve` does. It makes the schema in an empty database and upgrades an older schema. Then it does the checks of 5.29.
+3. Open the target; a volume target takes the lock (5.16). A PostgreSQL target runs the schema work of 5.28 with the owner block of its file, as `serve` does. It makes the schema in an empty database and upgrades an older one. The events of the work go to the standard output as JSON lines. A refusal or a temporary error stops the command with exit code 1. The checks of 5.29 follow.
 4. Read the folders and the current entries of the source. When one is invalid, print the list and stop with exit code 1. Nothing is written.
 5. Call `import_begin` on the target. When the target is not empty, stop with exit code 1.
 6. Copy the folders. Then copy the record of each uid: its versions from the lowest number to the highest, and its current document.
 7. Commit. A PostgreSQL target commits one transaction. A volume target has its files in place.
 8. Verify: read both stores again and compare each folder, each version (metadata and bytes) and each current document. A difference stops the command with exit code 1.
 9. Print the counts of folders, dashboards and versions. Exit with code 0.
+
+A dashboard without a folder stays without a folder in a PostgreSQL target: `folder_id` is null (5.24, item 7).
 
 After a failure, a volume target can hold a partial copy. The message says so, and the operator removes the target directory before the next attempt.
 
@@ -3507,7 +3625,7 @@ The export format is the volume layout of 5.9 to 5.11. The directory is a valid 
 1. Read `<dir>` with the rules of a read-only volume (5.10 to 5.12). The source takes no lock and follows no symbolic link.
 2. Check everything before any write. Each folder is valid. Each current document is valid with the uid of its file. Each metadata file is valid (5.11). The SHA-256 of each `<n>.json` equals its `etag`.
 3. When a check fails, print all errors and stop with exit code 1. Nothing is written.
-4. Open the target. A PostgreSQL target runs the schema work of 5.28 with the owner block of the configuration, as `serve` does. Then it does the checks of 5.29. A volume target takes the lock.
+4. Open the target. A PostgreSQL target runs the schema work of 5.28 with the owner block of the configuration, as `serve` does. The events of the work go to the standard output as JSON lines. A refusal or a temporary error stops the command with exit code 1. Then it does the checks of 5.29. A volume target takes the lock.
 5. Call `import_begin`. When the target is not empty, stop with exit code 1.
 6. Write the folders, then each uid: its versions from the lowest number to the highest, then its current document. A PostgreSQL target writes one transaction.
 7. Verify as 5.37, item 8. Print the counts and exit with code 0.
