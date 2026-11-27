@@ -578,7 +578,7 @@ fn pg_serve_binary_makes_the_schema_runs_the_api_and_refuses_the_owner_role() {
 }
 
 /// A refusal of the schema work stops the process with 1 at once: `store.schema.refused` with the key,
-/// `server.start_failed`, no `server.ready`, no retry.
+/// `server.start_failed`, no plan, no `server.ready`, no retry.
 #[test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 fn pg_serve_binary_stops_with_1_on_a_foreign_table() {
@@ -595,8 +595,8 @@ fn pg_serve_binary_stops_with_1_on_a_foreign_table() {
     assert!(started.elapsed() < Duration::from_secs(10), "no retry");
     let log = events(&out.stdout);
     let list = names(&log);
-    let tail: Vec<&str> = list.iter().copied().skip_while(|n| *n != "store.schema.plan").collect();
-    assert_eq!(tail, ["store.schema.plan", "store.schema.refused", "server.start_failed"], "{list:?}");
+    let tail: Vec<&str> = list.iter().copied().skip_while(|n| !n.starts_with("store.schema.")).collect();
+    assert_eq!(tail, ["store.schema.refused", "server.start_failed"], "no plan, no retry: {list:?}");
     let refused = log.iter().find(|e| e["event"] == "store.schema.refused").unwrap();
     assert_eq!(
         (refused["level"].as_str(), refused["key"].as_str()),

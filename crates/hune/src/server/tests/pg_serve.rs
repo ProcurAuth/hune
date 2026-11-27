@@ -409,8 +409,8 @@ async fn pg_serve_upgrades_a_store_of_schema_2_and_serves_its_dashboards() {
 }
 
 /// A lock that a foreign session holds (the key of the schema lock) stops the start from going on. The ops listener
-/// answers 503 and `store.schema.waiting` has the SQLSTATE 55P03 one time. The process does not stop. After the release
-/// the start ends and `/readyz` answers 200.
+/// answers 503 and `store.schema.waiting` has the SQLSTATE 55P03 one time. The wait writes no plan. The process does not
+/// stop. After the release the log has one plan, the start ends and `/readyz` answers 200.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
@@ -435,7 +435,7 @@ async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
     let reason = waiting["reason"].as_str().unwrap();
     assert!(reason.contains("storage.postgres.schema_lock_timeout") && reason.contains("55P03"), "{reason}");
     assert!(!reason.contains("DETAIL"), "{reason}");
-    assert!(count(&events, "store.schema.plan") >= 2, "each try writes the plan");
+    assert_eq!(count(&events, "store.schema.plan"), 0, "a wait for the lock writes no plan: {events:?}");
     assert_eq!(count(&events, "store.schema.created"), 0);
     assert_eq!((count(&events, "server.start_failed"), count(&events, "server.ready")), (0, 0));
     holder.release();
@@ -443,7 +443,9 @@ async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
     assert_eq!(get(running.ops_addr, "/readyz").await.status, 200);
     let events = events_of(&logger);
     assert_eq!(count(&events, "store.schema.waiting"), 1);
+    assert_eq!(count(&events, "store.schema.plan"), 1, "the plan comes one time, after the lock is free");
     assert_eq!(count(&events, "store.schema.created"), 1);
+    assert_eq!(schema_events(&logger), ["store.schema.waiting", "store.schema.plan", "store.schema.created"]);
     let (_tx, mut rx) = mpsc::unbounded_channel();
     assert_eq!(running.stop("SIGTERM", &mut rx).await, 0);
 }
@@ -483,7 +485,7 @@ async fn pg_serve_waits_for_the_owner_connection() {
 }
 
 /// A refusal stops the start at once: `store.schema.refused` with the key, then `server.start_failed`, and no retry.
-///
+/// A refused run writes no plan.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn pg_serve_stops_at_once_on_a_foreign_table_in_public() {
@@ -502,7 +504,7 @@ async fn pg_serve_stops_at_once_on_a_foreign_table_in_public() {
     assert_eq!(refused["reason"], e.error.as_str());
     let failed = find(&events, "server.start_failed");
     assert_eq!((failed["step"].as_str(), failed["error"].as_str()), (Some("store.open"), Some(e.error.as_str())));
-    assert_eq!(schema_events(&logger), ["store.schema.plan", "store.schema.refused"], "one try, no waiting, no retry");
+    assert_eq!(schema_events(&logger), ["store.schema.refused"], "one try, no plan, no waiting, no retry");
     assert_eq!(count(&events, "store.sync_failed"), 0);
     assert_eq!(env.query(&db, "SELECT count(*) FROM pg_tables WHERE tablename LIKE 'hune_%'"), "0", "nothing is made");
 }
