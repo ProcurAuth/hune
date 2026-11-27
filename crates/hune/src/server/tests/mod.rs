@@ -33,6 +33,7 @@ mod root_dashboards;
 mod same_cost;
 mod same_refusal;
 mod static_gzip;
+mod stored_formats;
 mod stores;
 mod telemetry;
 mod text_panel;

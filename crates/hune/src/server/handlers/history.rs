@@ -16,7 +16,7 @@ use crate::server::response::{Response, bytes_response, json_response};
 use bytes::Bytes;
 use http::StatusCode;
 use http::header::{CONTENT_DISPOSITION, ETAG, HeaderValue};
-use hune_core::document::validate;
+use hune_core::document::read_stored;
 use hune_store::{Etag, MAX_HISTORY_PAGE, Outcome, Store, ValidVersion, VersionKind, VersionMeta};
 use serde::Serialize;
 
@@ -136,18 +136,17 @@ pub async fn version(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let document: Vec<u8> = match (v.bytes, permit) {
         (None, _) => b"null".to_vec(),
         (Some(bytes), Some(permit)) => {
-            // The current rules of section 4 must read the version (6.17): the validation runs in `spawn_blocking`,
-            // never on an async worker (6.27). The etag of the bytes does not replace it, because a version of
-            // format 2 has a matching etag and gives 422.
-            let (bytes, read) = run_check(&ctx.state, permit, None, move || {
-                let read = validate(&bytes, None).map(|_| ());
-                (bytes, read)
-            })
-            .await?;
-            if let Err(errors) = read {
-                return Err(ApiError::stored_document_invalid(&errors));
-            }
-            let mut bytes = bytes;
+            // The reader chain of section 4 must read the version (6.17, 4.42): the validation runs in
+            // `spawn_blocking`, never on an async worker (6.27). A version of format 1 or 2 is upgraded in memory:
+            // the answer shows the document in the current format, and the member `etag` and the header `ETag`
+            // stay the etag of the stored bytes. The etag of the bytes does not replace the validation.
+            let read =
+                run_check(&ctx.state, permit, None, move || read_stored(&bytes, None).map(|s| s.doc.bytes().to_vec()))
+                    .await?;
+            let mut bytes = match read {
+                Ok(bytes) => bytes,
+                Err(errors) => return Err(ApiError::stored_document_invalid(&errors)),
+            };
             bytes.truncate(trim_end(&bytes).len());
             bytes
         }
