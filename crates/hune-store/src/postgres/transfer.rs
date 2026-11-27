@@ -255,11 +255,12 @@ impl PgImporter {
             let etag = m.etag.map(|e| e.to_hex());
             let at = to_system(m.saved_at);
             let sid = m.save_id.map(|s| s.to_string());
+            let folder = m.folder.wire();
             let p: [&(dyn ToSql + Sync); 10] = [
                 &uid.as_str(),
                 &n,
                 &m.kind.as_str(),
-                &m.folder.as_str(),
+                &folder,
                 &document,
                 &etag,
                 &at,
@@ -290,8 +291,9 @@ impl PgImporter {
                 None => (1, now(), "external".to_owned()),
             };
             let format_version = i32::try_from(doc.format_version()).unwrap_or(i32::MAX);
+            let folder = cur.folder.wire();
             let p: [&(dyn ToSql + Sync); 9] =
-                [&uid.as_str(), &cur.folder.as_str(), &version, &hex, &format_version, &doc.title(), &text, &at, &by];
+                [&uid.as_str(), &folder, &version, &hex, &format_version, &doc.title(), &text, &at, &by];
             let st = c.prepare_cached(sql::P16).await.map_err(db)?;
             if c.execute(&st, &p).await.map_err(db_fk)? == 0 {
                 return Err(StoreError::Exists { folder: None });
