@@ -656,6 +656,44 @@ async fn pg_a_running_server_follows_the_window_of_its_schema() {
     assert_eq!(find(&events, "server.stopping")["signal"], "store.schema.refused");
 }
 
+/// A foreign session holds `ACCESS EXCLUSIVE` on `hune_schema` for 3 times the statement timeout of the application
+/// role. Each schema check of the poll runs into the statement timeout (SQLSTATE 57014): the check is a failed poll, not a
+/// refusal. The process does not stop, `/readyz` answers 200, `store.schema.refused` is not written, and after the
+/// release the poll sees the changes of the database again.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_a_running_server_survives_a_lock_on_the_version_table_longer_than_its_statement_timeout() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("serve_vlock");
+    let mut pg = pg_config(&env, &db, Role::App, false);
+    pg.statement_timeout = Duration::from_secs(1);
+    let (task, logger, ops, tx) = run_pg(pg).await;
+    let holder = env.hold_schema_table_exclusive(&db);
+    // 3 times the statement timeout: at least two checks of the poll run into it.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!task.is_finished(), "the process does not stop: {:?}", logger.memory_lines());
+    assert_eq!(get(ops, "/readyz").await.status, 200, "the server stays ready");
+    assert_eq!(count(&events_of(&logger), "store.schema.refused"), 0, "a lock wait is not a refusal");
+    holder.release();
+    // The poll works again: it sees a dashboard that the administrator writes now.
+    let (rows, _) = legacy_rows();
+    env.admin(&db, &rows);
+    let mut seen = false;
+    for _ in 0..100 {
+        let metrics = get(ops, "/metrics").await.text();
+        if metrics.contains("hune_documents{state=\"valid\"} 1\n") {
+            seen = true;
+            break;
+        }
+        assert!(!task.is_finished(), "the process stopped: {:?}", logger.memory_lines());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(seen, "the poll sees the new dashboard after the release");
+    assert_eq!(count(&events_of(&logger), "store.schema.refused"), 0);
+    tx.send("SIGTERM").unwrap();
+    assert_eq!(wait_for_end(task).await, 0);
+}
+
 /// The table `hune_schema` is dropped under a running server: the next poll writes `store.schema.refused`, the server
 /// stops and the exit code is 1. It never makes the schema again (S5).
 #[tokio::test]
