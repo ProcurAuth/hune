@@ -3,7 +3,7 @@
 //! opens the pool. The work runs on one direct session of the owner role, in one transaction, under
 //! one advisory lock. It never repairs a schema.
 //!
-//! The statements of the owner session are named `O1` to `O16` in the doc comments of their constants.
+//! The statements of the owner session are named `O1` to `O18` in the doc comments of their constants.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -257,6 +257,8 @@ const O4: &str = "SELECT version FROM public.hune_schema WHERE id";
 const O4B: &str = "SELECT version, min_reader FROM public.hune_schema WHERE id";
 /// O5: the position in the write-ahead log.
 const O5: &str = "SELECT pg_current_wal_lsn()::text";
+/// O6: the lock wait of the transaction. The text holds the lock timeout in milliseconds.
+const O6: &str = "SET LOCAL lock_timeout = ";
 /// O7: the schema lock.
 const O7: &str = "SELECT pg_advisory_xact_lock($1)";
 /// O8: flags of the owner role.
@@ -908,7 +910,7 @@ pub async fn prepare_schema_with(
     let started = Instant::now();
     c.batch_execute("BEGIN").await.map_err(map(Phase::Read))?;
     let lock_ms = owner.lock_timeout.as_millis().max(1);
-    c.batch_execute(&format!("SET LOCAL lock_timeout = {lock_ms}")).await.map_err(map(Phase::Read))?;
+    c.batch_execute(&format!("{O6}{lock_ms}")).await.map_err(map(Phase::Read))?;
     c.query_one(O7, &[&LOCK_KEY]).await.map_err(map(Phase::Lock))?;
     // Step 6: the roles and the rights.
     check_roles(c, app, owner).await?;

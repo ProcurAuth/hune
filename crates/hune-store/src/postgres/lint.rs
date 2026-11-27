@@ -323,10 +323,10 @@ pub(super) fn lint_transactional(name: &str, sql: &str) -> Vec<String> {
         }
         if st.kw(0, "CREATE") {
             let i = skip_words(&st, 1, &[&["UNIQUE"]]);
-            if st.kw(i, "INDEX") {
-                if let Some(on) = (i..st.toks.len()).find(|k| st.kw(*k, "ON")) {
-                    check(&mut found, qualified(&st, skip_words(&st, on + 1, &[&["ONLY"]])));
-                }
+            if st.kw(i, "INDEX")
+                && let Some(on) = (i..st.toks.len()).find(|k| st.kw(*k, "ON"))
+            {
+                check(&mut found, qualified(&st, skip_words(&st, on + 1, &[&["ONLY"]])));
             }
             let i = skip_words(&st, 1, &[&["OR", "REPLACE"]]);
             if st.kw(i, "FUNCTION") || st.kw(i, "PROCEDURE") {

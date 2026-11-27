@@ -121,8 +121,8 @@ impl Ctx {
         Ok(events)
     }
 
-    /// Makes a database as 0.3.4 made it: the grants of 5.25 with the default privileges, then the released
-    /// SQL of the steps up to `version`, run by the owner role. It holds rows.
+    /// Makes a database as the released steps made it: the grants of 5.25 with the default privileges, then the
+    /// released SQL of the steps up to `version`, run by the owner role. It holds rows.
     async fn legacy(&mut self, suffix: &str, version: i32) -> String {
         let db = self.database(suffix).await;
         let admin = self.admin(&db).await;
@@ -299,8 +299,6 @@ fn expect_refused(r: Result<Vec<SchemaEvent>, SchemaError>, key: &str, needles: 
 // ---------------------------------------------------------------------------------------------
 
 /// An empty database owned by the owner role: the full schema, the version row 3/3, the events Plan and Created.
-/// Old code: `migrate_store` made version 2 without `min_reader` and without grants (the platform made them), and
-/// `serve` stopped on an empty database. The API `prepare_schema` did not exist.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn empty_store_is_created() {
@@ -333,7 +331,6 @@ async fn empty_store_is_created() {
 }
 
 /// The same version: nothing changes in the schema or in the version row, and the grants run again.
-/// Old code: no such start existed; `migrate_store` never touched the grants.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn same_version_is_current_and_the_grants_run_again() {
@@ -363,9 +360,8 @@ async fn same_version_is_current_and_the_grants_run_again() {
     ctx.finish().await;
 }
 
-/// An older store with rows, made by the released SQL as 0.3.4 made it, at version 1 and at version 2: upgraded
+/// An older store with rows, made by the released SQL, at version 1 and at version 2: upgraded
 /// to 3, the rows byte-identical, the catalog the same as the one of a new store, the grants exact.
-/// Old code: `migrate_store` stopped at version 2; with `serve` of 0.3.4 a store at 3 is refused ("newer").
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn older_store_with_rows_is_upgraded() {
@@ -414,7 +410,6 @@ async fn older_store_with_rows_is_upgraded() {
 }
 
 /// The catalog of `base.sql` is the catalog of the released step 1, the released step 2 and the step 3.
-/// Old code: `base.sql` did not exist.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn base_sql_makes_the_catalog_of_the_released_steps() {
@@ -438,7 +433,6 @@ async fn base_sql_makes_the_catalog_of_the_released_steps() {
 
 /// A newer schema inside the window: an old binary (M = 3, plan of this binary) finds N = 4, K = 3. It changes
 /// nothing, and it does not run the grants. A binary of M = 4 runs them.
-/// Old code: `serve` of 0.3.4 refused any schema above its own version.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn newer_version_inside_the_window_is_current_without_grants() {
@@ -468,7 +462,6 @@ async fn newer_version_inside_the_window_is_current_without_grants() {
 }
 
 /// The schema is outside the window (K = 4 above M = 3): refused. The message gives N, K and M.
-/// Old code: `migrate_store` gave "newer than this binary" for N alone; no window existed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn outside_the_window_is_refused() {
@@ -498,7 +491,6 @@ async fn outside_the_window_is_refused() {
 
 /// A partial schema: some `hune_*` tables without `hune_schema`; `min_reader` null at N = 3; a missing table;
 /// a version row that is missing. Each one is refused, and nothing is repaired.
-/// Old code: `migrate_store` made `hune_schema` and failed on "relation already exists" in the middle of step 1.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn partial_schema_is_refused() {
@@ -552,7 +544,6 @@ async fn partial_schema_is_refused() {
 }
 
 /// A foreign object in the schema public, with or without a Hune schema: refused, and the message names it.
-/// Old code: `migrate_store` made the Hune tables beside the foreign objects.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn foreign_objects_are_refused() {
@@ -605,7 +596,6 @@ async fn foreign_objects_are_refused() {
 }
 
 /// A database that another role owns: refused, and the message names "ownership of the database".
-/// Old code: `migrate_store` did not look at the owner of the database.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn database_owned_by_another_role_is_refused() {
@@ -636,7 +626,6 @@ async fn database_owned_by_another_role_is_refused() {
 }
 
 /// A standby: the owner connection reaches a server in recovery. Refused with a clear message.
-/// Old code: `migrate_store` had no such check and failed on the first write ("read-only transaction").
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn standby_is_refused() {
@@ -664,7 +653,6 @@ async fn standby_is_refused() {
 }
 
 /// Four replicas start together on an empty database: one makes the schema, the three others find it current.
-/// Old code: the second `migrate-store` stopped with "another hune migrate-store holds the lock".
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn replicas_start_together() {
@@ -712,8 +700,6 @@ async fn kill_9_child() {
 
 /// A process that dies with SIGKILL in the middle of a step: the version does not change, the lock goes with the
 /// session, and the next run finishes the step.
-/// Old code: a session lock of `migrate-store` also went with the session, but each step was its own transaction
-/// and `migrate-store` was a command that nobody ran again; the start routine with a retry did not exist.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn kill_9_in_the_middle_of_a_step() {
@@ -769,7 +755,6 @@ async fn kill_9_in_the_middle_of_a_step() {
 
 /// A foreign session holds the advisory lock of the schema: a temporary error with SQLSTATE 55P03 after the lock
 /// timeout, the store unchanged; after the release, the run succeeds.
-/// Old code: `migrate-store` gave "another hune migrate-store holds the lock" at once and never waited.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn lock_held_by_a_foreign_session_is_temporary() {
@@ -795,7 +780,6 @@ async fn lock_held_by_a_foreign_session_is_temporary() {
 
 /// A long transaction holds a lock on `hune_schema` in a store at version 2: the DDL waits, the run gives a
 /// temporary error after the lock timeout, and the store is unchanged. After the end of the transaction it succeeds.
-/// Old code: `migrate-store` had no lock timeout and waited until the statement timeout of the session (none).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn long_transaction_blocks_the_ddl() {
@@ -823,7 +807,6 @@ async fn long_transaction_blocks_the_ddl() {
 }
 
 /// A step that runs longer than the statement timeout of the owner block: refused, and the message names the key.
-/// Old code: no statement timeout of the migration existed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn a_step_over_the_statement_timeout_is_refused() {
@@ -848,7 +831,6 @@ async fn a_step_over_the_statement_timeout_is_refused() {
 // ---------------------------------------------------------------------------------------------
 
 /// The owner role lacks a right: the message names the right.
-/// Old code: `migrate_store` failed on the first DDL with "permission denied for schema public".
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn owner_without_a_right_is_refused() {
@@ -872,7 +854,6 @@ async fn owner_without_a_right_is_refused() {
 
 /// The owner role is a member of the application role, the application role is a member of the owner role, or both
 /// are one role: refused.
-/// Old code: no check; `migrate-store` ran with any role.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn members_of_each_other_are_refused() {
@@ -905,7 +886,6 @@ async fn members_of_each_other_are_refused() {
 }
 
 /// No application role: refused, and the message names the key of the role.
-/// Old code: no check; the start of `serve` failed later on a missing grant.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn no_application_role_is_refused() {
@@ -928,7 +908,6 @@ async fn no_application_role_is_refused() {
 }
 
 /// The owner role is a superuser or has BYPASSRLS: refused. A wrong password is refused with the key of the user.
-/// Old code: `migrate-store` ran with a superuser.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn owner_superuser_bypassrls_and_wrong_password_are_refused() {
@@ -964,7 +943,6 @@ async fn owner_superuser_bypassrls_and_wrong_password_are_refused() {
 
 /// An old binary (M = 3) keeps working while a new binary runs a slow expand-only step 4, and after it. The window
 /// holds. `check_schema` of the old binary refuses when K moves above 3.
-/// Old code: `serve` of 0.3.4 refused each schema above its own number, and `migrate-store` ran with the pods stopped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn an_old_binary_keeps_working_during_and_after_step_4() {
@@ -1009,7 +987,6 @@ async fn an_old_binary_keeps_working_during_and_after_step_4() {
 }
 
 /// `check_schema` refuses a missing table and a version that is below the binary; a broken connection is temporary.
-/// Old code: `check_schema` did not exist; the poll of the catalog never looked at the schema.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn check_schema_refuses_a_missing_table_and_an_older_schema() {
@@ -1030,7 +1007,6 @@ async fn check_schema_refuses_a_missing_table_and_an_older_schema() {
 }
 
 /// `check_schema` gives a temporary error when the connection breaks.
-/// Old code: `check_schema` did not exist.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn check_schema_is_temporary_when_the_connection_breaks() {
@@ -1050,8 +1026,6 @@ async fn check_schema_is_temporary_when_the_connection_breaks() {
 
 /// The application role tries DDL: CREATE TABLE, ALTER TABLE and DROP TABLE each fail with 42501, and it cannot
 /// write the table of the version.
-/// Old code: the same grants were made by hand; no test showed the exact failure. (This test passes on the old
-/// schema too when the grants of 5.25 are made; it guards the new exact grants.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn the_application_role_cannot_do_ddl() {
@@ -1084,7 +1058,6 @@ async fn the_application_role_cannot_do_ddl() {
 
 /// Objects that an extension owns do not count as user objects: the start makes the schema in a database that holds
 /// `citext` and `hstore` in the schema public, and a second start finds it current.
-/// Old code: `migrate_store` did not look at the content of the database, so this passed; the test guards S1.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn extension_objects_are_not_user_objects() {
@@ -1117,7 +1090,6 @@ async fn extension_objects_are_not_user_objects() {
 /// The grants are the exact list after the start: PUBLIC has no right on the schema; a foreign role loses its right on
 /// a table; the application role has exactly its list; `hune_schema` is SELECT only; the default privileges of 5.25
 /// and the column rights are gone.
-/// Old code: no grant was made by the binary, and the default privileges of 5.25 stayed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn grants_are_the_exact_list() {
@@ -1178,15 +1150,14 @@ async fn grants_are_the_exact_list() {
     ctx.finish().await;
 }
 
-/// The DML of schema 2 (the statements of 0.3.4, frozen) and of schema 3 run as the application role against schema 3
+/// The DML of schema 2 (the statements of the released binary, frozen) and of schema 3 run as the application role against schema 3
 /// and against a schema 4 that an expand-only step made (a table, a column with a default, an index). They also run
 /// against the schema 2 that they were made for, so the fixtures are valid.
-/// Old code: the compat test did not exist.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn the_dml_of_the_previous_schemas_runs_on_the_new_schemas() {
     let mut ctx = Ctx::new("compat").await;
-    // Schema 2 as 0.3.4 made it, with the grants of 5.25.
+    // Schema 2 as the released steps made it, with the grants of 5.25.
     let legacy = ctx.legacy("legacy", 2).await;
     ctx.admin(&legacy)
         .await
@@ -1236,7 +1207,8 @@ fn param_of(
 async fn run_dml(ctx: &Ctx, db: &str, fixture: &str) {
     let app = ctx.as_app(db).await;
     app.client.batch_execute("SET search_path = public").await.unwrap();
-    let mut entries: Vec<(String, Vec<(String, String)>, Vec<String>)> = Vec::new();
+    type Entry = (String, Vec<(String, String)>, Vec<String>);
+    let mut entries: Vec<Entry> = Vec::new();
     for line in fixture.lines() {
         if let Some(id) = line.strip_prefix("-- @stmt ") {
             entries.push((id.trim().to_owned(), Vec::new(), Vec::new()));
