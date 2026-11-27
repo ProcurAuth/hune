@@ -528,11 +528,11 @@ fn partial(database: &str, reason: &str) -> SchemaError {
 fn not_empty(database: &str, found: &[Found]) -> SchemaError {
     let hune: Vec<String> = found
         .iter()
-        .filter(|f| f.kind == "relation" && f.ns == "public" && f.name.starts_with("hune_"))
-        .map(Found::label)
+        .filter(|f| f.kind == "relation" && f.ns == "public" && f.sub != "i" && f.name.starts_with("hune_"))
+        .map(|f| format!("public.{}", f.name))
         .collect();
     if !hune.is_empty() {
-        return partial(database, &format!("{} exists but the table hune_schema does not", list_names(&hune)));
+        return partial(database, &format!("the table hune_schema does not exist but {} does", list_names(&hune)));
     }
     let labels: Vec<String> = found.iter().map(Found::label).collect();
     SchemaError::refused(
@@ -882,7 +882,16 @@ pub async fn prepare_schema_with(
         ));
     }
     // Step 4: the unlocked read and the plan.
-    let first = read_stored(c, Phase::Read, owner).await?;
+    let first = match read_stored(c, Phase::Read, owner).await {
+        Ok(first) => first,
+        Err(e) => {
+            // A missing right on the schema public: give the right by name, as the role checks do.
+            if e.sqlstate.as_deref() == Some("42501") {
+                check_roles(c, app, owner).await?;
+            }
+            return Err(e);
+        }
+    };
     let from = match &first {
         Stored::Row { version, .. } => *version,
         _ => 0,
