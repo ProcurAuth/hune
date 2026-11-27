@@ -451,3 +451,41 @@ fn the_reference_document_and_the_key_table_hold_the_new_rows() {
     }
     assert!(REFERENCE_DOC.contains("| `storage.postgres.owner` | 1 | the block `storage.postgres` exists | never |"));
 }
+
+/// The file DISTRIBUTED without TLS: no block `tls` in the block `postgres`, and `sslmode = "disable"`.
+fn without_tls(fx: &Fx) -> String {
+    let dist = fx.distributed();
+    let (before, rest) = dist.split_once("\n    tls {").unwrap();
+    let (_, after) = rest.split_once("    }\n").unwrap();
+    let base = format!("{before}{after}");
+    replace_once(&base, "sslmode             = \"verify-full\"", "sslmode             = \"disable\"")
+}
+
+#[test]
+fn sslmode_disable_with_an_owner_host_that_is_not_a_loopback_address_gives_a_warning() {
+    let fx = Fx::new();
+    let base = without_tls(&fx);
+    let message =
+        "storage.postgres.sslmode is disable for storage.postgres.owner.host, which is not a loopback address.";
+    let owner_warnings = |text: &str| -> Vec<String> {
+        fx.load(text)
+            .unwrap()
+            .warnings
+            .iter()
+            .filter(|w| w.key == "storage.postgres.owner.host")
+            .map(|w| w.message.clone())
+            .collect()
+    };
+    assert_eq!(owner_warnings(&base), [message]);
+    // The host of the pool is a loopback address and the host of the owner is not: only the owner gives a warning.
+    let text = set(&base, "storage.postgres.host", "\"127.0.0.1\"");
+    assert_eq!(owner_warnings(&text), [message]);
+    // A loopback owner host gives no warning, whatever the pool host is.
+    for host in ["127.0.0.1", "localhost", "::1"] {
+        let text =
+            replace_once(&base, "host              = \"hune-pg-rw\"", &format!("host              = {}", quoted(host)));
+        assert!(owner_warnings(&text).is_empty(), "{host}");
+    }
+    // With TLS there is no warning.
+    assert!(fx.load(&fx.distributed()).unwrap().warnings.iter().all(|w| w.key != "storage.postgres.owner.host"));
+}

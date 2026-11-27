@@ -615,10 +615,15 @@ async fn database_owned_by_another_role_is_refused() {
     // An existing store in a database that the owner role lost.
     let db = ctx.database("lost").await;
     ctx.prepare(&db).await.unwrap();
+    // The start took CONNECT from PUBLIC, and a new owner replaces the rights of the old one. The platform
+    // gives CONNECT to the old owner role again, so that the role can still connect.
     ctx.admin("postgres")
         .await
         .client
-        .batch_execute(&format!("ALTER DATABASE \"{db}\" OWNER TO postgres"))
+        .batch_execute(&format!(
+            "ALTER DATABASE \"{db}\" OWNER TO postgres; GRANT CONNECT ON DATABASE \"{db}\" TO \"{}\"",
+            ctx.owner
+        ))
         .await
         .unwrap();
     expect_refused(ctx.prepare(&db).await, "storage.postgres.owner.user", &["ownership of the database"]);
