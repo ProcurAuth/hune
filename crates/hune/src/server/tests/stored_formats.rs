@@ -64,11 +64,12 @@ async fn an_old_format_dashboard_is_served_with_its_stored_etag() {
         let hdr = format!("\"{}\"", stored(&raw));
         let r = call(h.addr, "GET", &format!("/api/dashboards/{uid}"), &[("If-None-Match", &hdr)], b"").await;
         assert_eq!(r.status, 304, "{uid}");
-        // The download shows the upgraded bytes with the stored etag.
+        // The download gives the stored bytes with the stored etag: the bytes and the etag match.
         let r = get(h.addr, &format!("/api/dashboards/{uid}?download=true")).await;
         assert_eq!(r.status, 200, "{uid}");
         assert_eq!(etag_of(&r), stored(&raw), "{uid}");
-        assert_eq!(r.text(), with_uid(NODES, uid), "{uid}");
+        assert_eq!(r.text(), raw, "{uid}: the download gives the stored bytes");
+        assert_eq!(etag_of(&r), stored(&r.text()), "{uid}: the etag is the etag of the downloaded bytes");
     }
     // The list has both dashboards as valid, with their stored etags.
     let list = get(h.addr, "/api/dashboards").await.json();
