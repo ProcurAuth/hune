@@ -494,9 +494,14 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 read_onl
 - The page offers the permitted keys only (9.10a). The member `adhoc` comes after `names`. It is not in the etag,
   because the configuration can change.
 - A request with `If-None-Match` equal to the current etag gets `304` with no body.
-- The query parameter `download=true` gives the canonical bytes of the document, exactly (4.38). The answer has no `names`. The answer has
-  `Content-Type: application/json`, `Content-Disposition: attachment; filename="<uid>.json"` and `ETag`. The export of
-  10.12 uses it.
+- The query parameter `download=true` gives the stored bytes of the document, with the `ETag` of these bytes. The store
+  reads them one time. A document of the current format has the canonical bytes (4.38). A document of an older format
+  has its stored bytes and its stored etag (4.42, item 6). The answer has no `names`.
+- The answer of `download=true` has `Content-Type: application/json`, `Content-Disposition: attachment;
+  filename="<uid>.json"` and `ETag`. The export of 10.12 uses it.
+- The plain `GET` of a document of an older format gives the document in the current format (4.42). The member `etag`
+  and the header `ETag` stay the stored etag. A save with `If-Match` equal to this etag applies, and it writes the
+  current format.
 - For an `invalid` entry (6.12), `download=true` gives the stored bytes, with the `ETag` of these bytes (4.39). The
   plain `GET` gives `422 stored_document_invalid`. Thus a person can read the bytes and replace them (9.7, 10.12).
 
@@ -610,8 +615,8 @@ Order of the checks of both history routes and of the restore (6.18):
   `404 not_found`: the store holds no bytes for them (5.4).
 - A version that no reader of section 4 can read gives `422 stored_document_invalid`. A version of a format above the
   current one, and a version with bytes that are not valid, are examples (4.42). A version of an older format is
-  read through the reader chain and shows its upgraded form. `download=true` gives its stored bytes (4.42, item 14).
-  <!-- PGSM: check against lot D (the answer for a version of an older format) -->
+  read through the reader chain and shows its upgraded form. The member `etag` and the header `ETag` stay the etag of
+  the stored bytes. `download=true` gives its stored bytes (4.42, item 14).
 
 Errors of both routes: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 history_disabled`, `404 not_found`, `404 history_unavailable`,
 `422 stored_document_invalid`, `503 pdp_unavailable`, `503 storage_unavailable`. These routes read the store, not the
