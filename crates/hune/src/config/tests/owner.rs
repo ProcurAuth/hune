@@ -477,7 +477,7 @@ fn sslmode_disable_with_an_owner_host_that_is_not_a_loopback_address_gives_a_war
             .collect()
     };
     assert_eq!(owner_warnings(&base), [message]);
-    // The host of the pool is a loopback address and the host of the owner is not: only the owner gives a warning.
+    // The host of the pool is a loopback address and the host of the owner is not: the warning is about the host of the owner.
     let text = set(&base, "storage.postgres.host", "\"127.0.0.1\"");
     assert_eq!(owner_warnings(&text), [message]);
     // A loopback owner host gives no warning, whatever the pool host is.

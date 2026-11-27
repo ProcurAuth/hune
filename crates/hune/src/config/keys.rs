@@ -392,7 +392,7 @@ static KEYS: [KeyDesc; 123] = [
     KeyDesc::new(
         "storage.postgres.owner.statement_timeout",
         seconds(1, 3600),
-        "The longest statement of the schema work. Hune also uses it as `idle_in_transaction_session_timeout` of the owner session. It is more than `storage.postgres.schema_lock_timeout` (C38).",
+        "The longest statement of the schema work. The owner session uses `storage.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `storage.postgres.schema_lock_timeout` (C38).",
     )
     .refs(Ref::Absent, Ref::Str("120s")),
     // 13.11: access

@@ -320,7 +320,7 @@ fn find<'a>(events: &'a [Value], name: &str) -> &'a Value {
     events.iter().find(|e| e["event"] == name).unwrap_or_else(|| panic!("no {name} in {events:?}"))
 }
 
-/// SP-01. `serve` on an empty database that the owner role owns makes the schema before `/readyz` answers 200. The log
+/// `serve` on an empty database that the owner role owns makes the schema before `/readyz` answers 200. The log
 /// has `store.schema.plan` and then `store.schema.created`.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
@@ -376,7 +376,7 @@ async fn pg_serve_twice_gives_current_the_second_time() {
     assert_eq!(second.stop().await, 0);
 }
 
-/// SP-20. `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the step 3, the
+/// `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the step 3, the
 /// rows stay byte-identical and the API serves the old dashboard.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
