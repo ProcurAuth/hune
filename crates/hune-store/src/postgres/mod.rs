@@ -23,6 +23,8 @@ macro_rules! with_read {
 }
 
 mod conn;
+#[cfg(test)]
+mod lint;
 mod read;
 mod rows;
 pub mod schema;

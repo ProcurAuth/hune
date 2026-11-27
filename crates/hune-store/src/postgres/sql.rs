@@ -147,3 +147,42 @@ pub(super) const ALL: &[(&str, &str)] = &[
     ("P_FOLDER_OF", P_FOLDER_OF),
     ("P_UID_KNOWN", P_UID_KNOWN),
 ];
+
+#[cfg(test)]
+mod tests {
+    /// The entries of a DML fixture: the id and the SQL text of each `-- @stmt` block.
+    fn entries(text: &str) -> Vec<(String, String)> {
+        let mut out: Vec<(String, Vec<&str>)> = Vec::new();
+        for line in text.lines() {
+            if let Some(id) = line.strip_prefix("-- @stmt ") {
+                out.push((id.trim().to_owned(), Vec::new()));
+            } else if let Some((_, lines)) = out.last_mut()
+                && !line.starts_with("-- @param ")
+            {
+                lines.push(line);
+            }
+        }
+        out.into_iter().map(|(id, lines)| (id, lines.join("\n").trim().to_owned())).collect()
+    }
+
+    /// The DML fixture of schema 3 holds exactly the statements of the binary. A change of a statement
+    /// needs a new fixture file, so that the fixtures of the older schemas stay as the old binaries sent them.
+    #[test]
+    fn the_fixture_of_schema_3_is_the_set_of_statements_of_the_binary() {
+        let fixture = entries(include_str!("../../tests/fixtures/dml/schema-3.sql"));
+        let mut have: Vec<(String, String)> = fixture.clone();
+        have.sort();
+        let mut want: Vec<(String, String)> =
+            super::ALL.iter().map(|(id, sql)| ((*id).to_owned(), sql.trim().to_owned())).collect();
+        want.sort();
+        assert_eq!(have, want);
+    }
+
+    #[test]
+    fn the_fixture_of_schema_2_has_the_statements_of_the_old_binary() {
+        let fixture = entries(include_str!("../../tests/fixtures/dml/schema-2.sql"));
+        assert_eq!(fixture.len(), 30);
+        assert!(fixture.iter().all(|(id, _)| id != "P28" && id != "P29"), "no statement of the old session lock");
+        assert!(fixture.iter().any(|(id, sql)| id == "P3" && sql == "SELECT version FROM hune_schema WHERE id"));
+    }
+}
