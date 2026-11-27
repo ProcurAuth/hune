@@ -761,6 +761,17 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             "storage.postgres.sslmode is disable for a host that is not a loopback address.".to_string(),
         ));
     }
+    // The owner connection has its own host. Its password goes without TLS to a host that is not a loopback address.
+    if text(c, "storage.postgres.sslmode") == Some("disable")
+        && let Some(host) = text(c, "storage.postgres.owner.host")
+        && !is_loopback_host(host)
+    {
+        out.push(warning(
+            "storage.postgres.owner.host",
+            "storage.postgres.sslmode is disable for storage.postgres.owner.host, which is not a loopback address."
+                .to_string(),
+        ));
+    }
     if let Some((url, _)) = stage.urls.get("telemetry.otlp_endpoint")
         && !url.https
         && !is_loopback_host(&url.host)
