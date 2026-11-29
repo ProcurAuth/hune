@@ -134,6 +134,8 @@ export function render(host, ctx) {
   }
 
   paint();
+  // The padding has its full value from the first draw, so a new draw of the same card has the same markup. `fit` lowers it for a small box.
+  root.style.setProperty("--status-pad", `${PAD}px`);
   fit();
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
   if (observer) observer.observe(host);

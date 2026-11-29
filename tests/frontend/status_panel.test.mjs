@@ -7,6 +7,7 @@ import { NAMED, NAMED_LIGHT, relativeLuminance, resolveFill } from "../../web/js
 import { computeFieldConfig } from "../../web/js/fields.js";
 import { baseDisplayNames, displayNames } from "../../web/js/names.js";
 import { render, inkOf } from "../../web/js/panels/status.js";
+import { combine } from "../../web/js/queries.js";
 import { buildCard } from "../../web/js/status_model.js";
 import { FakeNode, installFakeDom } from "./fake_dom.mjs";
 
@@ -185,4 +186,10 @@ test("FE-101: the model takes 20 ms or less and the draw 60 ms or less for 200 i
   console.log(`status: model ${model.toFixed(2)} ms, draw ${drawn.toFixed(2)} ms for 200 items`);
   assert.ok(model <= 20, `model ${model} ms`);
   assert.ok(drawn <= 60, `draw ${drawn} ms`);
+});
+
+test("FE-101: the fields of several queries come one after the other for a status panel, as for a stat (9.22a)", () => {
+  const lists = [{ ref: "A", fields: [numberField("a", [1])] }, { ref: "B", fields: [numberField("b", [2]), numberField("c", [3])] }];
+  assert.deepEqual(combine("status", lists).map((f) => f.name), ["a", "b", "c"]);
+  assert.deepEqual(combine("status", lists), combine("stat", lists));
 });

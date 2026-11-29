@@ -52,6 +52,7 @@ const TYPES = [
   ["status_history", (id) => timeline(id, "status_history", "Status history")],
   ["gauge", (id) => ({ ...panel(id, "stat", "Gauge", "SELECT 50 AS a, 150 AS b", { grid: g(12, 12, 12, 6) }), type: "gauge", options: { reduce: { calc: "last_not_null", fields: null, values: false } } })],
   ["logs", (id) => logs(id)],
+  ["status", (id) => ({ ...panel(id, "stat", "Status", "SELECT 50 AS a, 150 AS b", { grid: g(12, 18, 12, 6) }), type: "status", options: { reduce: { calc: "last_not_null", fields: null, values: false }, show: "problems" } })],
 ];
 // The id of the control is apart from the ids of the types, so that a new type takes the next id (logs, F33).
 const CONTROL = 99;
@@ -68,6 +69,8 @@ const AUDIT_SQL = {
   piechart: ["SELECT node, blocks, weight, 1 AS n, 150 AS big", "FROM analytics.seed", "ORDER BY event_time"],
   // Two gauges (a title shows, so the title size acts) on the scale 10 to 190 (the arc, the band and the labels show).
   gauge: ["SELECT 10 + number * 20 AS a, 190 - number * 10 AS b FROM numbers(10)"],
+  // Three items: one good, one in trouble and one at the good step at the end (a calculation changes the text, `show` adds the second list, `worse_when` flips the ranks).
+  status: ["SELECT 10 + number AS a, 150 - number AS b, 20 AS c FROM numbers(10)"],
 };
 // The panels of the states (a document of their own: the error panel makes the console report a failed request on purpose).
 const ERROR = 1;
@@ -499,6 +502,8 @@ function auditDoc(uid, panels) {
 async function openEditor(t, uid, id, rows) {
   for (let attempt = 0; ; attempt++) {
     const p = await t.page({ width: 1400, height: 900 });
+    // A pattern of `reduce.fields` that no field matches is an error of a status panel (9.19j): the audit types such a pattern on purpose.
+    t.allow(p, /The data has no number field\./);
     try {
       await p.goto(t.dash(uid, `edit=1&editPanel=${id}`));
       await p.waitSel(p.tid("panel-editor"), { timeout: 20000 });

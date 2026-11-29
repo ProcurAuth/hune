@@ -384,6 +384,8 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   function showError(message, code, retryId) {
     destroyInstance();
     clear(content);
+    // An error leaves nothing on the screen: the next answer with the same data draws again ("Retry" after a failed module or a failed sheet).
+    rendered = null;
     const headLine = el("div", { class: "panel__error-head" }, icon("error", 14), code ? el("code", { class: "panel__error-code", text: code }) : el("span", { text: "Error" }));
     const text = el("p", { class: "panel__error-text", text: message });
     const retry = button("Retry", { dataset: { testid: `panel-${key}-retry` }, on: { click: () => rt.retry(retryId) } }, "refresh", { size: "sm" });

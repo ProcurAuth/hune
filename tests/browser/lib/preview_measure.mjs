@@ -468,6 +468,8 @@ export const EXTRACTORS = {
       h.add("track", [lv[0], ln[1] + 7, ln[0] + ln[2] - lv[0], 8]);
     }
   },
+  // `box` (the types status, treemap, service_graph and xyzchart): the plot is the box of the holder (9.11).
+  box: (panel, h) => h.add("plot", h.rel(h.holder)),
   // `geomap`: the map box and the two zoom squares (the `hidden` column of `show_zoom` = false has no box).
   geomap: (panel, h) => {
     const canvas = h.holder.querySelector(".geo__canvas");
