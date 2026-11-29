@@ -6,12 +6,16 @@
 //! `fields.defaults.unit`. The colour scheme of the plugin becomes the colour scale of 4.33c, with four steps.
 
 use hune_core::document::is_valid_unit;
+use serde_json::Value;
 
 use crate::item::{Ctx, Fallback};
 use crate::out::Out;
 use crate::walk::Node;
 
 use super::{OptWalk, Row, bool_opt, default_fallback, enum_opt, int_opt, same};
+
+/// The default `customColor` of the plugin.
+const DEFAULT_CUSTOM: &str = "#22c55e";
 
 /// The colour scale of 4.33c for a scheme of Hune, with four steps that start at 0 (9.19n, section 11).
 fn scale(mode: &str, scheme: &str, fill: &str, steps: i64) -> Out {
@@ -35,6 +39,7 @@ fn colour_scale(
     custom: Option<Node>,
     low: Option<Node>,
     high: Option<Node>,
+    at: &str,
 ) -> Out {
     let default = scale("scheme", "greens", "dark-green", 4);
     let name = scheme.as_ref().and_then(Node::str);
@@ -81,13 +86,10 @@ fn colour_scale(
             let fill = match custom.as_ref() {
                 Some(c) => crate::colour::colour(ctx, c, Fallback::other("the scheme greens")),
                 None => {
-                    ctx.unsupported(
-                        &node.ptr,
-                        Some(node.v),
-                        "the scheme custom needs a customColor",
-                        Fallback::other("the scheme greens"),
-                    );
-                    None
+                    // The plugin has the default colour when the member is absent.
+                    let value = Value::String(DEFAULT_CUSTOM.to_owned());
+                    let absent = Node::root(&value, &format!("{at}/customColor"));
+                    crate::colour::colour(ctx, &absent, Fallback::other("the scheme greens"))
                 }
             };
             match fill {
@@ -165,7 +167,7 @@ fn remove_default_links(fields: &mut Out) {
 
 /// Maps the `options` of the plugin. `fields` is the field configuration: the unit goes in, and the data links go out
 /// when the plugin has them off.
-pub(super) fn calendar_options(ctx: &mut Ctx, options: Option<Node>, fields: &mut Out) -> Out {
+pub(super) fn calendar_options(ctx: &mut Ctx, options: Option<Node>, fields: &mut Out, at: &str) -> Out {
     let mut w = OptWalk::new(ctx, options, "options");
     let aggregation = w.take("aggregation");
     let use_data = w.take("useTimeRangeOfData");
@@ -201,7 +203,10 @@ pub(super) fn calendar_options(ctx: &mut Ctx, options: Option<Node>, fields: &mu
             _ => "panel",
         },
     };
-    let color = colour_scale(ctx, scheme, custom, low, high);
+    // An absent scheme is the default of the plugin, `green`, with its item.
+    let green = Value::String("green".to_owned());
+    let scheme = scheme.or_else(|| Some(Node::root(&green, &format!("{at}/colorScheme"))));
+    let color = colour_scale(ctx, scheme, custom, low, high, at);
     // The colour of an empty day is a token of the theme: another colour is listed.
     if let Some(n) = empty.as_ref() {
         if n.str().is_some_and(str::is_empty) || n.v.is_null() {

@@ -83,9 +83,24 @@ fn the_default_panel_of_the_plugin_gives_the_new_panel_with_one_item() {
         })
     );
     assert_eq!(p["fields"], json!({"defaults": {}, "overrides": []}));
-    // A panel with no options gives the same options and no item.
-    let r = run_plain(&dash(vec![calendar(json!({}), json!({"defaults": {}, "overrides": []}))], vec![]));
-    no_items(&r);
+    // A panel with no options gives the same options, with the item of the default scheme `green`.
+    let empty = json!({"defaults": {}, "overrides": []});
+    let r = run_plain(&dash(vec![calendar(json!({}), empty.clone())], vec![]));
+    assert_eq!(r.items.len(), 1, "{:#?}", r.items);
+    assert_eq!((r.items[0].class, r.items[0].member.as_str()), (Class::Changed, "options.colorScheme"));
+    assert_eq!(out_options(json!({}), empty), p["options"]);
+}
+
+#[test]
+fn the_scheme_custom_with_no_colour_takes_the_default_colour_of_the_plugin() {
+    let mut o = plugin_defaults();
+    o["colorScheme"] = json!("custom");
+    o.as_object_mut().unwrap().remove("customColor");
+    let r = one(o.clone());
+    assert_eq!(r.items.len(), 1, "{:#?}", r.items);
+    assert_eq!(r.items[0].class, Class::Changed);
+    let got = out_options(o, grafana_field_config());
+    assert_eq!(got["color"], colour("opacity", "greens", "#22c55e", 4));
 }
 
 #[test]

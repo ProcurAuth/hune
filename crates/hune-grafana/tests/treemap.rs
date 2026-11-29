@@ -381,3 +381,17 @@ fn a_control_character_in_a_name_or_the_separator_is_one_item_and_the_dashboard_
         );
     }
 }
+
+#[test]
+fn a_huge_array_of_extra_labels_gives_few_items() {
+    let p = tree(json!({"labelFields": (0..5000).collect::<Vec<i32>>()}), json!({}));
+    let r = one(p.clone());
+    assert!(r.items.len() <= 80, "{} items", r.items.len());
+    assert_eq!(options_of(p)["label_fields"], json!([]));
+    // Names after the 16th, up to the 64th item, keep one item each.
+    let names: Vec<String> = (0..40).map(|i| format!("f{i}")).collect();
+    let p = tree(json!({"labelFields": names}), json!({}));
+    let r = one(p.clone());
+    assert_eq!(items_with(&r, "options.labelFields").len(), 24, "{:#?}", r.items);
+    assert_eq!(options_of(p)["label_fields"].as_array().unwrap().len(), 16);
+}

@@ -183,7 +183,7 @@ fn the_drill_down_link_becomes_one_data_link_of_the_source_field() {
     o["drillDownLink"] = json!("javascript:alert({})");
     let r = one(o.clone());
     let it = one_item(&r, "options.drillDownLink");
-    assert_eq!((it.class, it.fallback.clone()), (Class::Unsupported, Some(Fallback::other("the link is removed"))));
+    assert_eq!((it.class, it.fallback.clone()), (Class::Unsupported, Some(Fallback::LinkRemoved)));
     assert!(fields_of(graph(o))["defaults"].get("links").is_none());
     // An empty text is metadata.
     let r = one(default_options());
@@ -386,11 +386,7 @@ fn a_control_character_in_a_column_name_or_the_link_is_one_item_and_the_dashboar
             );
         }
         let item = one_item(&r, "options.drillDownLink");
-        assert_eq!(
-            (item.class, item.fallback.clone()),
-            (Class::Unsupported, Some(Fallback::other("the link is removed"))),
-            "{bad:?}"
-        );
+        assert_eq!((item.class, item.fallback.clone()), (Class::Unsupported, Some(Fallback::LinkRemoved)), "{bad:?}");
         let d = doc(&run(&dash(vec![graph(o)], vec![])));
         let p = first_panel(&d);
         assert_eq!(
@@ -400,4 +396,51 @@ fn a_control_character_in_a_column_name_or_the_link_is_one_item_and_the_dashboar
         );
         assert!(p["fields"]["defaults"].get("links").is_none(), "{bad:?}");
     }
+}
+
+#[test]
+fn an_absent_option_takes_the_plugin_default_and_gives_the_item_of_that_default() {
+    let want = classes(&one(default_options()));
+    assert!(want.contains(&pair("options.sumTimings", Class::Unsupported)), "{want:?}");
+    // No member, an empty object, and a `dataMapping` and a `style` with one member each.
+    let mut none = graph(json!({}));
+    none.as_object_mut().unwrap().remove("options");
+    let mut partial = default_options();
+    partial["dataMapping"] = json!({"aggregationType": "service"});
+    partial["style"] = json!({"healthyColor": "rgb(87, 148, 242)"});
+    for p in [none, graph(json!({})), graph(partial)] {
+        let r = run_plain(&dash(vec![p.clone()], vec![]));
+        assert_eq!(classes(&r), want, "{:#?}", r.items);
+        assert_eq!(doc(&run(&dash(vec![p], vec![]))), doc(&run(&dash(vec![graph(default_options())], vec![]))));
+    }
+}
+
+/// Imports a dashboard with the link prefix `/grafana/` to `/dashboards/` and the dashboard `abc` as `hune-abc`.
+fn run_with_prefix(d: &Value) -> DashboardImport {
+    let mut o = base_options();
+    o.uid_map.insert("abc".to_owned(), "hune-abc".to_owned());
+    o.link_prefix = Some(hune_grafana::LinkPrefix::new("/grafana/", "/dashboards/").expect("prefix"));
+    let first = import_dashboard(d, &o);
+    let ids: Vec<String> = first.items.iter().map(|i| i.id.clone()).collect();
+    o.accept = parse_acceptance_file(&ids.join("\n")).expect("acceptance");
+    import_dashboard(d, &o)
+}
+
+#[test]
+fn the_drill_down_link_follows_the_token_rule_and_the_link_prefix_of_the_other_links() {
+    // A token outside 9.18 is unsupported, and the link leaves.
+    let mut o = default_options();
+    o["drillDownLink"] = json!("/x/{}?a=${__foo}");
+    let r = one(o.clone());
+    let it = one_item(&r, "options.drillDownLink");
+    assert_eq!((it.class, it.fallback.clone()), (Class::Unsupported, Some(Fallback::LinkRemoved)));
+    assert!(fields_of(graph(o))["defaults"].get("links").is_none());
+    // A link to a Grafana dashboard takes the Hune uid with the prefix.
+    let mut o = default_options();
+    o["drillDownLink"] = json!("/grafana/d/abc/trace?svc={}");
+    let d = doc(&run_with_prefix(&dash(vec![graph(o)], vec![])));
+    assert_eq!(
+        first_panel(&d)["fields"]["defaults"]["links"][0]["url"],
+        json!("/dashboards/d/hune-abc/trace?svc=${__value.text}")
+    );
 }

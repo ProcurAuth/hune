@@ -15,6 +15,8 @@ use super::{OptWalk, custom, enum_opt, text_or_null_with};
 
 /// The most names in `label_fields` (4.33j, `MAX_LABEL_FIELDS`).
 const MAX_LABELS: usize = 16;
+/// The most items of `labelFields` that the importer reads one by one. The items after them give one item of the report.
+const MAX_READ: usize = 64;
 /// The most bytes of a field name (4.35, `MAX_VALUE_BYTES`).
 const MAX_NAME: usize = 1024;
 /// The most characters of `path_separator` (4.33j).
@@ -40,7 +42,12 @@ fn label_fields(ctx: &mut Ctx, node: Option<Node>) -> Out {
         return Out::Arr(Vec::new());
     }
     let mut kept: Vec<String> = Vec::new();
-    for item in node.items() {
+    let total = node.v.as_array().map_or(0, Vec::len);
+    if total > MAX_READ {
+        let reason = "the array has more than 64 items: the items after the 64th are not read (4.33j)";
+        ctx.unsupported(&node.ptr, None, reason, Fallback::other("items removed"));
+    }
+    for item in (0..total.min(MAX_READ)).filter_map(|i| node.at(i)) {
         let Some(name) = item.str().filter(|t| !t.is_empty() && t.len() <= MAX_NAME && !has_control(t)) else {
             let reason = "the item must be a text of 1 to 1024 bytes with no control character";
             ctx.unsupported(&item.ptr, Some(item.v), reason, Fallback::other("item removed"));

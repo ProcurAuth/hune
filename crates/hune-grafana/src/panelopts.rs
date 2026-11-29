@@ -6,6 +6,7 @@ use hune_core::limits::{MAX_MATCHER_NAMES, MAX_SORT_KEYS, MAX_VALUE_BYTES};
 
 use crate::fields::Customs;
 use crate::item::{Ctx, Fallback};
+use crate::options::ImportOptions;
 use crate::out::Out;
 use crate::util::{as_flag, as_int, as_num, chars, has_control};
 use crate::walk::{Node, Walk};
@@ -1130,18 +1131,20 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
 /// `fields` is the field configuration.
 pub(crate) fn options_with_fields(
     ctx: &mut Ctx,
+    opts: &ImportOptions,
     ptype: Pt,
     options: Option<Node>,
     customs: &Customs,
     mut fields: Out,
+    at: &str,
 ) -> (Out, Out) {
     if ptype == Pt::ServiceGraph {
-        let mapped = service_graph::service_graph_options(ctx, options);
+        let mapped = service_graph::service_graph_options(ctx, opts, options, at);
         service_graph::merge_fields(&mut fields, &mapped);
         return (mapped.options, fields);
     }
     if ptype == Pt::CalendarHeatmap {
-        let mapped = calendar::calendar_options(ctx, options, &mut fields);
+        let mapped = calendar::calendar_options(ctx, options, &mut fields, at);
         return (mapped, fields);
     }
     if ptype != Pt::Heatmap {

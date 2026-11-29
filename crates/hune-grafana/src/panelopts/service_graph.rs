@@ -6,13 +6,13 @@
 //! plugin give the edge columns. The plugin ignores `fieldConfig`, so the importer builds `fields` from the rows of
 //! 15.6 only: the thresholds of the two health colours and the link of the drill-down.
 
-use hune_core::document::is_valid_url_prefix;
-use hune_core::limits::MAX_URL_BYTES;
 use serde_json::{Value, json};
 
 use super::{Ctx, Fallback, Node, OptWalk, Out};
 use crate::colour::colour;
+use crate::fields::check_link;
 use crate::item::is_trivial;
+use crate::options::ImportOptions;
 use crate::util::has_control;
 
 /// The members that the importer moves to the field configuration.
@@ -119,8 +119,72 @@ fn default_external_icons() -> Value {
     ])
 }
 
-/// Maps the `options` of a panel of the plugin to the `options` of a `service_graph` (15.6).
-pub(crate) fn service_graph_options(ctx: &mut Ctx, options: Option<Node>) -> Mapped {
+/// The options of a new panel of the plugin: the value of each member that the plugin takes when the member is absent.
+fn plugin_defaults() -> Value {
+    let mut mapping = serde_json::Map::new();
+    let named = [
+        ("aggregationType", "service"),
+        ("targetColumn", "target_service"),
+        ("errorRateOutgoingColumn", "error-rate-out"),
+        ("requestRateOutgoingColumn", "request-rate-out"),
+    ];
+    for (key, default) in named.iter().chain(NO_EQUAL.iter()).chain(SHOWN_IN_CARD.iter()) {
+        mapping.insert((*key).to_owned(), json!(default));
+    }
+    mapping.insert("namespaceDelimiter".to_owned(), json!("."));
+    mapping.insert("showDummyData".to_owned(), json!(false));
+    json!({
+        "dataMapping": mapping,
+        "drillDownLink": "",
+        "externalIcons": default_external_icons(),
+        "filterEmptyConnections": true,
+        "icons": default_icons(),
+        "showBaselines": false,
+        "showConnectionStats": true,
+        "showDebugInformation": false,
+        "style": {"dangerColor": DEFAULT_DANGER, "healthyColor": DEFAULT_HEALTHY, "noDataColor": DEFAULT_NO_DATA},
+        "sumTimings": true,
+        "timeFormat": "m"
+    })
+}
+
+/// Gives the options with the plugin default for each absent member, or `None` when the value is not an object. The
+/// two objects `dataMapping` and `style` take the default of each absent member. A default member gives the item that
+/// the same member gives when the plugin writes it (15.6).
+fn with_defaults(options: Option<&Node>) -> Option<Value> {
+    let given = options.map(|n| n.v).filter(|v| !v.is_null());
+    if given.is_some_and(|v| !v.is_object()) {
+        return None;
+    }
+    let Value::Object(defaults) = plugin_defaults() else { return None };
+    let mut merged = given.and_then(Value::as_object).cloned().unwrap_or_default();
+    for (key, default) in defaults {
+        match merged.get_mut(&key) {
+            Some(Value::Object(have)) if matches!(key.as_str(), "dataMapping" | "style") => {
+                if let Value::Object(inner) = default {
+                    for (k, v) in inner {
+                        have.entry(k).or_insert(v);
+                    }
+                }
+            }
+            Some(Value::Null) | None => {
+                merged.insert(key, default);
+            }
+            Some(_) => {}
+        }
+    }
+    Some(Value::Object(merged))
+}
+
+/// Maps the `options` of a panel of the plugin to the `options` of a `service_graph` (15.6). `at` is the pointer of
+/// `options` in the input, for the members that the input leaves out.
+pub(crate) fn service_graph_options(ctx: &mut Ctx, opts: &ImportOptions, options: Option<Node>, at: &str) -> Mapped {
+    let merged = with_defaults(options.as_ref());
+    let base = options.as_ref().map_or_else(|| at.to_owned(), |n| n.ptr.clone());
+    let options = match &merged {
+        Some(v) => Some(Node::root(v, &base)),
+        None => options,
+    };
     let mut w = OptWalk::new(ctx, options, "options");
     let mapping = w.take("dataMapping");
     let style = w.take("style");
@@ -290,7 +354,7 @@ pub(crate) fn service_graph_options(ctx: &mut Ctx, options: Option<Node>) -> Map
     no_equal(ctx, icons.as_ref(), Some(&default_icons()), "Hune loads no icon image");
     no_equal(ctx, external_icons.as_ref(), Some(&default_external_icons()), "Hune loads no icon image");
     style_rest(ctx, &style, color.is_some());
-    let link = drill_down(ctx, drill.as_ref());
+    let link = drill_down(ctx, opts, drill.as_ref());
 
     Mapped {
         options: Out::obj([
@@ -344,26 +408,17 @@ fn style_rest(ctx: &mut Ctx, style: &Option<Node>, has_colour: bool) {
 }
 
 /// The drill-down link of the plugin: the first `{}` is the node. It becomes one data link of the source field.
-fn drill_down(ctx: &mut Ctx, node: Option<&Node>) -> Option<Out> {
+fn drill_down(ctx: &mut Ctx, opts: &ImportOptions, node: Option<&Node>) -> Option<Out> {
     let n = node?;
     let Some(text) = n.str() else {
-        ctx.unsupported(&n.ptr, Some(n.v), "the link must be a text", Fallback::other("the link is removed"));
+        ctx.unsupported(&n.ptr, Some(n.v), "the link must be a text", Fallback::LinkRemoved);
         return None;
     };
     if text.is_empty() {
         ctx.meta();
         return None;
     }
-    let url = text.replacen("{}", "${__value.text}", 1);
-    if url.len() > MAX_URL_BYTES || has_control(&url) || !is_valid_url_prefix(&url) {
-        ctx.unsupported(
-            &n.ptr,
-            Some(n.v),
-            "the URL must start with /, ?, #, http:// or https:// (4.23), have 2048 bytes at most and have no control character",
-            Fallback::other("the link is removed"),
-        );
-        return None;
-    }
+    let url = check_link(ctx, opts, n, "Open", &text.replacen("{}", "${__value.text}", 1))?;
     ctx.changed(
         &n.ptr,
         Some(n.v),
