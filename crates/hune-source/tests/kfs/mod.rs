@@ -437,7 +437,7 @@ pub fn admin_sh_input(script: &str, input: &str) -> String {
 pub fn admin_groups() -> Vec<String> {
     let text = admin_tool("kafka-consumer-groups.sh --list", "group list");
     let mut names: Vec<String> = if is_redpanda() {
-        text.lines().skip(1).filter_map(|l| l.split_whitespace().next()).map(str::to_owned).collect()
+        text.lines().skip(1).filter_map(|l| l.split_whitespace().nth(1)).map(str::to_owned).collect()
     } else {
         text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect()
     };
