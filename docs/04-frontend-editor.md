@@ -3709,6 +3709,7 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
    - The page never shows the time of the browser under another zone name.
    - The zone of the dashboard falls back to `browser` (9.9), because an axis needs a zone. A clock shows its zone, so it refuses.
    - `<name>` is cut to 64 characters and `…`.
+   - A name of more than 64 code units is not known. The page refuses it before any other work, and it builds the message from the first 128 code units of the name. A variable with a large value costs no more than a short one at each tick.
 4. The page builds the zone clock (`zoneClock`, 9.2) one time for each zone value. It does not build it again at each tick (the cost of `formatTime` is 77 microseconds, and the cost of `parts` is 6 microseconds).
 5. A change of the zone of the page (the time picker) draws the clock again when `timezone` is `dashboard`.
 
@@ -3745,6 +3746,7 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
    - A colour with an alpha below 1 goes over `--panel` first.
    - The token `transparent` gives the fill of the panel and the ink `--text`.
 7. The message of section 2 and section 3 has the muted colour (`--text-faint`) and the size of the main line. It has the weight 400.
+   - With `background`, the message has the ink of the fill (rule 6) in place of the muted colour. The muted colour has no 4.5:1 contrast with every fill.
 8. In the forced-colour mode, the text has the system colour. The fill of `background` goes, and the text stays readable.
 9. The clock has no animation, no transition and no blink. The text changes in place. The preference "reduce motion" changes nothing, because the clock has no motion. A text that changes in place is content. A clock that stops shows a wrong time.
 10. The page draws the clock again in three cases. The box changes size, a font loads (`document.fonts`, event `loadingdone`) or the zone of the page changes. `destroy()` removes each listener and observer.
@@ -3753,6 +3755,8 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
 
 1. The page has one scheduler for all the clocks of the page. It is state of the module `panels/clock.js`: a `Set` of the clocks with `tick` = `second`, and one timer handle. The code never uses `setInterval`.
 2. A clock joins the set when it is drawn, and it draws at once. It leaves the set at `destroy()`. When the set is empty, the scheduler clears its timer. A clock with `tick` = `dashboard` never joins the set.
+   - A clock whose node is out of the page leaves the set at the next wake. The edit mode keeps such a frame in the base grid after a change of the type of the panel.
+   - The observer of the clock puts it in the set again when its node returns to the page.
 3. The wake time. The scheduler sets `setTimeout` for `1000 - (Date.now() mod 1000) + 5` milliseconds. At each wake it reads `Date.now()` one time, draws each clock with that time, and sets the next timer from `Date.now()`. So the timer does not drift, and the second of the text changes with the real second.
 4. A draw of a clock writes the DOM only for a line whose text changed. A pattern with no seconds draws each second and writes at the change of the minute.
 5. The page is hidden. While `document.hidden` is `true`, the scheduler clears its timer. At the event `visibilitychange` to visible, it draws each clock at once and sets the timer again (as the refresh of 9.9 does).
@@ -5022,6 +5026,7 @@ JavaScript.
 | `.cell-inspect`, `data-testid="inspect-value"`, `"inspect-value-text"` | The button "Inspect value" of a cell, the drawer and its text block (9.20). |
 | `data-testid="text-<id>"`, `"text-<id>-note"` | The root of the text of a text panel, and the message of the state `text-limit` (9.19b). |
 | `data-testid="text-content"`, `"text-count"`, `"text-error"`, `"text-no-query"`, `"text-help"` | The text area of the content in the panel editor, the line "<n> of 65,536 bytes", the error under it, the note of the tab "Query" and the help text (10.3). |
+| `data-testid="clock-no-query"` | The note of the tab "Query" of a clock panel: "A clock panel has no query." (10.3). |
 | `data-testid="sql-format"`, `"sql-unfold-all"`, `"sql-undo-format"`, `"sql-status"`, `"sql-info"`, `"sql-keys"` | The buttons "Format", "Unfold all" and "Undo format" of the SQL area, its status line, the text of its block and its list of keys (10.3g). |
 | `data-testid="sql-folded"`, `"sql-fold"`, `"sql-chip"`, `"sql-block"`, `"sql-pair"` | The folded view, a fold marker (with `data-from`, the offset of the first folded character), the chip of a fold, the band of the current block (with `data-type`) and a mark of the bracket pair (10.3e, 10.3f). |
 | `data-testid="add-text"`, `"section-<index>-add-text"`, `"type-change-dialog"` | The item "Add text panel" of the menu of "Add", the item "Add text panel here" of the menu "Section actions", and the dialog of a change of the type to or from `text` or `clock` (10.2, 10.3, 10.6). |
@@ -5586,6 +5591,7 @@ Tab "JSON":
 The editor of a text panel (4.33a, 9.19b):
 
 - The type is `text`. The options pane has the groups "Panel options", "Visualisation", "Text", "Panel links" and "Position". It has no "Standard options", "Thresholds", "Colour", "Value mappings", "Data links", "Transformations" or "Overrides".
+- The tab "Query" of a clock panel shows the note "A clock panel has no query." (`clock-no-query`), with no "Source", no "Run" and no field.
 - The tab "Query" shows the note "A text panel has no query." (`text-no-query`). It has no "Source", no "Run" and no field. The tab "Panel" shows the type, the place and the number of lines. The tab "JSON" works as for the other types.
 - The group "Text" has the field "Content" (`text-content`). It is a `<textarea>` with 12 rows, in the font `--font-mono`. It grows to the height that the person gives it. It has `spellcheck="true"`, `autocomplete="off"`, `autocapitalize="off"` and `wrap="soft"`. The text is prose, so the wavy line of the browser helps.
 - The field is a plain `<textarea>`. It has no second layer and no colour. The rules of the SQL area for the two layers do not apply.
@@ -5599,7 +5605,8 @@ The editor of a text panel (4.33a, 9.19b):
   3. The count of lines and the count of bytes.
   4. The messages of the limits of 9.19b.
 - The text `text-help` says "Markdown. HTML shows as text. Images do not show. A link starts with /, ?, #, http:// or https://. $name shows the values of a variable."
-- The choice of `text` or `clock` for a panel that has a query opens the dialog "Change to Text?" or "Change to Clock?" (`type-change-dialog`). The dialog says that the query, the transformations and the field options of this panel leave the draft. The choice of another type for a text panel or a clock opens the same dialog. The dialog says that the text or the clock options leave the draft, and that the panel gets the query of a new panel (10.6). The button "Change" applies the change to the draft. "Cancel" does nothing. A "Revert" restores the saved panel, as for each edit.
+- The choice of `text` or `clock` for a panel that has a query opens the dialog "Change to Text?" or "Change to Clock?" (`type-change-dialog`). The dialog says that the query, the transformations and the field options of this panel leave the draft. The choice of another type for a text panel or a clock opens the same dialog. The dialog says that the text or the clock options leave the draft, and that the panel gets the query of a new panel (10.6).
+  - A change between `text` and `clock` has no query on either side. Its dialog says: "The options of this panel leave the draft. The panel takes the options of the new type." The button "Change" applies the change to the draft. "Cancel" does nothing. A "Revert" restores the saved panel, as for each edit.
 - When no source is available to the person, the change from `text` shows "No source is available to you." and changes nothing.
 - The list of the source panels of "Reuse a panel" has no text panel.
 
@@ -6556,11 +6563,11 @@ Groups: Clock, Time, Date, Zone line, Caption, Count, Style. The type has no fie
 | Clock | Time zone | `timezone` | Text | `browser`, `utc`, `dashboard`, a zone name, or `$name` | `browser` | always | `clock-timezone` |
 | Clock | Update | `tick` | Choice | `second` "Every second", `dashboard` "With the dashboard" | `second` | always | `clock-tick` |
 | Time | Time format | `time_format` | Text | a pattern, 1 to 64 bytes | `HH:mm:ss` | `mode` is `time` | `clock-time-format` |
-| Time | Size | `time_size` | Number | 1 to 200, or empty | `null` | always | `clock-time-size` |
-| Time | Bold | `time_bold` | Switch |  | `false` | always | `clock-time-bold` |
+| Time | Time size | `time_size` | Number | 1 to 200, or empty | `null` | always | `clock-time-size` |
+| Time | Time bold | `time_bold` | Switch |  | `false` | always | `clock-time-bold` |
 | Date | Date format | `date_format` | Text | a pattern, 1 to 64 bytes, or empty | `null` | always | `clock-date-format` |
-| Date | Size | `date_size` | Number | 1 to 200, or empty | `null` | `date_format` is not `null` | `clock-date-size` |
-| Date | Bold | `date_bold` | Switch |  | `false` | `date_format` is not `null` | `clock-date-bold` |
+| Date | Date size | `date_size` | Number | 1 to 200, or empty | `null` | `date_format` is not `null` | `clock-date-size` |
+| Date | Date bold | `date_bold` | Switch |  | `false` | `date_format` is not `null` | `clock-date-bold` |
 | Zone line | Show | `zone_format` | Select | `null` "Hidden", `name` "Name", `name_offset` "Name and offset", `offset` "Offset" | `null` | always | `clock-zone-format` |
 | Caption | Text | `caption` | Text | 1 to 256 characters, or empty | `null` | always | `clock-caption` |
 | Count | Target | `target` | Text | a time `YYYY-MM-DD HH:mm:ss`, a text with `$`, or empty | `null` | `mode` is `countdown` or `countup` | `clock-target` |
@@ -6571,8 +6578,13 @@ Groups: Clock, Time, Date, Zone line, Caption, Count, Style. The type has no fie
 
 The labels follow the labels of the Grafana plugin where it has the option.
 
+- Each control has a name that no other control of the form has. The two sizes and the two bold switches carry the name of their line, because a group has no accessible name.
+
 - The row "Time format" has a hint. It says that `HH:mm:ss` is the 24-hour clock and `h:mm:ss A` is the 12-hour clock. It lists the tokens (9.19k, section 1).
 - A pattern with a letter that is not a token shows the error of 4.33i (rule 3) under the control and writes nothing.
+- The readers of the text rows never trim or repair a text. A text with a space around it is refused with an error.
+  - The exception is a `target` with a `$`. The format accepts it as it is (4.33i, rule 5).
+  - A `target` with a `$` and a control character is refused.
 - An empty field of a nullable row writes `null`.
 - The row "Target" has the hint "A clock time in the zone of the clock. A variable of the kind query can give it: write $name."
 - A row that a rule hides keeps its member in the draft (rule 8).

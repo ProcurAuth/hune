@@ -27,9 +27,14 @@ function wake() {
   arm();
 }
 
+// A clock whose node is out of the page (the base grid of the edit mode keeps the frame of a panel that the draft changed) leaves the set at the
+// next wake, so that the page holds no timer for a node that nobody sees. The observer of the clock joins the set again when the node returns.
 function drawAll() {
   const now = Date.now();
-  for (const c of [...clocks]) c.draw(now);
+  for (const c of [...clocks]) {
+    if (c.attached()) c.draw(now);
+    else leave(c);
+  }
 }
 
 // The page hides: the timer stops. The page shows again: each clock draws at once and the timer starts again (as the refresh of 9.9 does).
@@ -107,14 +112,17 @@ export function render(holder, ctx) {
   let family = "";
   let lastNow = Date.now();
 
-  const clock = { draw };
+  // A node of a fake document has no `isConnected`: only a node that says `false` is out of the page.
+  const clock = { draw, attached: () => root.isConnected !== false };
 
   function colours() {
     holder.style.backgroundColor = "";
     root.style.color = "";
+    root.classList.toggle("clock--fill", false);
     if (o.background === null || o.background === "transparent") return;
     const fill = resolveFill(o.background, isDarkTheme());
     holder.style.backgroundColor = fill;
+    root.classList.toggle("clock--fill", true);
     const p = parseCss(fill);
     if (!p) {
       root.style.color = "var(--panel)";
@@ -198,6 +206,7 @@ export function render(holder, ctx) {
   }
 
   const observer = new ResizeObserver((entries) => {
+    if (!destroyed && o.tick === "second" && clock.attached()) join(clock);
     const r = entries[entries.length - 1].contentRect;
     if (Math.round(r.width) === box.w && Math.round(r.height) === box.h) return;
     box = { w: Math.round(r.width), h: Math.round(r.height) };

@@ -59,6 +59,15 @@ const TRACK = `(() => {
     RO.prototype.disconnect = function (...a) { T.observers.delete(this); return dis.apply(this, a); };
   }
 })();`;
+// The wrapper of the case of the tick time: the duration of each timer callback that the scheduler of the clock sets, in milliseconds.
+const TICKS = `(() => {
+  window.__ticks = [];
+  const st = window.setTimeout;
+  window.setTimeout = function (fn, ms, ...a) {
+    if (typeof fn !== "function" || !(new Error().stack || "").includes("panels/clock.js")) return st.call(this, fn, ms, ...a);
+    return st.call(this, function (...x) { const t0 = performance.now(); try { return fn.apply(this, x); } finally { window.__ticks.push(performance.now() - t0); } }, ms, ...a);
+  };
+})();`;
 const tracked = (p) => p.eval(`({ timers: window.__ct.timers.size, listeners: window.__ct.listeners.length, observers: window.__ct.observers.size })`);
 
 /** Opens a dashboard in a page with the zone of the browser, the theme and the time of the case. */
@@ -116,11 +125,12 @@ async function b460(t) {
     clock(6, "Background", { timezone: "utc", background: "semi-dark-blue", caption: "Blue", time_size: 30 }, grid(5)),
     clock(7, "Countdown", { mode: "countdown", timezone: "utc", target: "2026-07-15 14:05:09", count_unit: "dthms", time_size: 30 }, grid(6)),
     clock(8, "Countup", { mode: "countup", timezone: "utc", target: "2026-07-14 13:05:09", count_unit: "dtdhms", time_size: 30 }, grid(7)),
+    clock(9, "Note on a fill", { mode: "countdown", timezone: "utc", target: null, background: "semi-dark-blue", time_size: 30 }, grid(8)),
   ];
   await ensure(t, dashboard(uid, panels));
   for (const theme of ["dark", "light"]) {
     const p = await open(t, t.dash(uid), { theme });
-    await waitClocks(p, [1, 2, 3, 4, 5, 6, 7, 8]);
+    await waitClocks(p, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
     t.eq(await texts(p, 1), ["time:06:05:09"], `${theme}: default, browser zone`);
     t.eq(await texts(p, 2), ["date:Wednesday, July 15th 2026", "time:3:05:09 PM"], `${theme}: twelve hours`);
     t.eq(await texts(p, 3), ["date:2026-07-15", "time:15:05:09", "zone:Europe/Paris", "zone:(UTC+02:00)", "caption:Office Paris"], `${theme}: lines`);
@@ -146,6 +156,11 @@ async function b460(t) {
     const fill = rgbOf(resolveFill("semi-dark-blue", theme === "dark"));
     t.eq(look[6].fill, fill, `${theme}: the fill of the body`);
     t.assert(contrast(look[6].root.color, fill) >= 4.5, `${theme}: ink ${look[6].root.color} on ${fill}: ${contrast(look[6].root.color, fill)}`);
+    // The note on a fill has the ink of the fill, with 4.5:1 contrast (9.19k, section 4, rule 7).
+    t.eq(await texts(p, 9), ["note:no value found"], `${theme}: the note on a fill`);
+    const note = await p.eval(`(() => { const n = document.querySelector('[data-testid="clock-9-note"]'); const r = document.querySelector('[data-testid="clock-9"]'); return { ink: getComputedStyle(n).color, root: getComputedStyle(r).color, fill: getComputedStyle(r.parentElement).backgroundColor }; })()`);
+    t.eq(note.ink, note.root, `${theme}: the note takes the ink of the root`);
+    t.assert(contrast(note.ink, note.fill) >= 4.5, `${theme}: the note ${note.ink} on ${note.fill}: ${contrast(note.ink, note.fill)}`);
     // No animation and no transition.
     t.assert([look[3].root.transition, look[3].root.animation].every((v) => v === "0s" || v === "none"), `${theme}: no motion ${look[3].root.transition} ${look[3].root.animation}`);
     t.assert(look[3].lines.every((l) => l.transition === "0s" && l.animation === "none"), `${theme}: no motion on the lines`);
@@ -303,6 +318,7 @@ async function b463(t) {
   const many = Array.from({ length: 200 }, (_, i) => clock(i + 1, `M${i}`, { timezone: ["Europe/Paris", "Asia/Tokyo", "utc", "America/New_York"][i % 4], date_format: "YYYY-MM-DD", zone_format: "offset" }, grid(i, 2, 2)));
   await ensure(t, dashboard("clock-many", many));
   const q = await t.page({ width: 1500, height: 1000 });
+  await q.send("Page.addScriptToEvaluateOnNewDocument", { source: TICKS });
   await q.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__long = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push(e.duration); }).observe({ entryTypes: ["longtask"] }); } catch (e) {}` });
   await q.goto(t.dash("clock-many"));
   await q.idle();
@@ -312,6 +328,11 @@ async function b463(t) {
   await sleep(5000);
   const long = await q.eval(`window.__long`);
   t.assert(long.every((d) => d <= 50), `a long task: ${JSON.stringify(long)}`);
+  // The tick of the 200 clocks (the timer callback of the scheduler, measured in the page): the median is 16 ms or less (9.19k, section 5, rule 7).
+  const ticks = await q.eval(`window.__ticks`);
+  t.assert(ticks.length >= 4, `${ticks.length} ticks measured`);
+  const median = [...ticks].sort((a, b) => a - b)[Math.floor(ticks.length / 2)];
+  t.assert(median <= 16, `the median tick of 200 clocks: ${median} ms, ticks ${JSON.stringify(ticks)}`);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ B464
@@ -349,6 +370,39 @@ async function b464(t) {
   await p.waitFor(`!document.querySelector('[data-testid^="clock-"]')`, { what: "no clock" });
   await sleep(500);
   t.eq(await tracked(p), { timers: 0, listeners: 0, observers: 0 }, "all deleted and saved");
+  // A change of the type of a clock in the panel editor: the base grid keeps the frame out of the page, and the page holds no timer of the clock
+  // and draws no more text while the edit mode goes on (9.19k, section 5, rule 8).
+  await ensure(t, dashboard("clock-leak-type", [clock(1, "A", {}, grid(0))]));
+  const q = await open(t, t.dash("clock-leak-type"), { now: FIXED, freeze: false, track: true });
+  await waitClocks(q, [1]);
+  t.eq((await tracked(q)).timers, 1, "the clock has its timer");
+  await enterEdit(q);
+  await openPanelEditor(q, 1);
+  await q.click(q.tid("change-type"));
+  await q.click('.typelist__item[data-type="text"]');
+  await q.waitSel(q.tid("type-change-dialog"));
+  await q.clickText(`${q.tid("type-change-dialog")} button`, "Change");
+  await sleep(500);
+  await q.click(q.tid("editor-back"));
+  await q.waitGone(q.tid("panel-editor"));
+  await q.idle();
+  t.assert(!(await q.exists('[data-testid="clock-1"]')), "no clock is in the page");
+  await sleep(2600);
+  t.eq((await tracked(q)).timers, 0, "no timer of the clock after the change of type");
+  // A style sheet that fails to load gives the state `error` with "Retry", and "Retry" loads the module and the sheet again and draws the clock (9.11).
+  const s = await t.page({ width: 1400, height: 900 });
+  t.allow(s, /./);
+  let blocked = true;
+  s.failWhen((req) => blocked && /css\/panel-clock\.css/.test(req.url));
+  await s.goto(t.dash("clock-leak-type"));
+  await s.idle();
+  await s.waitSel('[data-testid="panel-1-error"]', { timeout: 20000 });
+  t.assert((await s.text('[data-testid="panel-1-error"]')).includes("did not load"), "the message names the sheet");
+  t.assert(!(await s.exists('[data-testid="clock-1"]')), "no clock without its sheet");
+  blocked = false;
+  await s.clickText('[data-testid="panel-1"] button', "Retry");
+  await s.waitSel('[data-testid="clock-1"]', { timeout: 20000 });
+  t.assert(!(await s.exists('[data-testid="panel-1-error"]')), "the error leaves with the first draw");
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ B465
@@ -469,6 +523,11 @@ async function b467(t) {
     await p.eval(`(() => { const e = document.querySelector('[data-testid="${hook}"]'); const i = e.matches("input,textarea") ? e : e.querySelector("input,textarea"); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await sleep(500);
   };
+  // The controls have names that no other control has: the two sizes and the two bold switches name their line (10.3h).
+  const names = await p.eval(`[...document.querySelectorAll('.peditor__obody [data-row]')].filter((r) => !r.hidden).map((r) => (r.querySelector(".field__label") || r.querySelector("label") || {}).textContent || "")`);
+  t.assert(names.length >= 10 && names.every((n) => n !== ""), `the names of the visible rows: ${JSON.stringify(names)}`);
+  t.eq(names.filter((n, i) => names.indexOf(n) !== i), [], "no name is used twice");
+  t.assert(names.includes("Time size") && names.includes("Time bold"), `the names tell the line: ${JSON.stringify(names)}`);
   await typeInto("clock-time-size", "0");
   const err = await p.eval(`[...document.querySelectorAll('.peditor__obody .field-error')].map((e) => e.textContent).filter(Boolean)`);
   t.assert(err.some((e) => /whole number from 1 to 200/.test(e)), `the error of a size of 0: ${err}`);

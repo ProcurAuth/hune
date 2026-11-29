@@ -279,6 +279,28 @@ fn the_zone_is_a_fixed_value_a_name_or_one_placeholder() {
 }
 
 #[test]
+fn a_placeholder_name_has_1_to_64_characters_as_a_variable_name_does() {
+    for n in [1, 63, 64] {
+        for form in [format!("${}", "a".repeat(n)), format!("${{{}}}", "a".repeat(n))] {
+            assert!(errors_of(&with("timezone", json!(form))).is_empty(), "{form}");
+        }
+    }
+    for form in [format!("${}", "a".repeat(65)), format!("${{{}}}", "a".repeat(65))] {
+        expect(&with("timezone", json!(form)), &format!("{P}/options/timezone"), ErrorCode::BadFormat);
+    }
+}
+
+#[test]
+fn the_message_of_a_control_character_in_a_pattern_gives_its_place() {
+    for (pattern, at) in [("H\tH", 1), ("\u{7f}", 0), ("[a\nb]", 2), ("HH:\u{0}", 3)] {
+        for member in ["time_format", "date_format"] {
+            let e = expect(&with(member, json!(pattern)), &format!("{P}/options/{member}"), ErrorCode::BadFormat);
+            assert!(e.message.contains(&format!("control character at position {at}")), "{pattern:?}: {}", e.message);
+        }
+    }
+}
+
+#[test]
 fn the_target_follows_the_grammar_or_has_a_placeholder() {
     for ok in [
         "2026-12-01T09:00:00",
@@ -311,7 +333,8 @@ fn the_target_follows_the_grammar_or_has_a_placeholder() {
     ] {
         expect(&with("target", json!(bad)), &format!("{P}/options/target"), ErrorCode::BadFormat);
     }
-    expect(&with("target", json!("")), &format!("{P}/options/target"), ErrorCode::OutOfRange);
+    // An empty text has no `$`, so it has to match the grammar (4.33i, rule 5).
+    expect(&with("target", json!("")), &format!("{P}/options/target"), ErrorCode::BadFormat);
     let at = |n: usize| format!("${}", "a".repeat(n - 1));
     assert!(errors_of(&with("target", json!(at(MAX_CLOCK_TARGET_BYTES)))).is_empty());
     expect(&with("target", json!(at(MAX_CLOCK_TARGET_BYTES + 1))), &format!("{P}/options/target"), ErrorCode::TooLarge);

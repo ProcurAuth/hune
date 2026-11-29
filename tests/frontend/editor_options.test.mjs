@@ -177,6 +177,13 @@ test("FE-79: the code tables are the tables of 10.3h: rows, order, labels, membe
   assert.equal(total, 257, "the 18 tables have 257 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52; the 5 rows of the service graph, F53; the 19 rows of the calendar heatmap, F54; the 16 rows of the clock, F51; the 6 rows of the 3-D chart, F55; the 5 rows of the status panel, F50)");
 });
 
+test("FE-79: the controls of the clock form have unique names, and the two sizes and the two bold switches name their line", () => {
+  const labels = TABLES.clock.rows.map((r) => r.label);
+  assert.deepEqual(labels.filter((l, i) => labels.indexOf(l) !== i), [], "a label is used by two rows");
+  const label = (id) => TABLES.clock.rows.find((r) => r.id === id).label;
+  assert.deepEqual(["time-size", "date-size", "time-bold", "date-bold"].map(label), ["Time size", "Date size", "Time bold", "Date bold"]);
+});
+
 test("FE-79: each member of a new panel and each optional member has a row or an entry of NO_CONTROL", () => {
   const OPTIONAL = {
     timeseries: ["options.thresholds_style", "options.tooltip.sort", "options.tooltip.hide_zeros", "options.legend.sort_by", "options.legend.sort_desc", "options.gradient_mode", "options.log_base", "options.span_nulls_ms", "options.bar_alignment"],

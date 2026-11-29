@@ -6,8 +6,10 @@
 
 use super::canonical::Out;
 use super::grammar::{is_valid_colour, is_valid_zone_name};
+use super::json::Json;
 use super::model::TextEnum;
 use super::read::{Ctx, Field, Obj, TextRule};
+
 use crate::error::ErrorCode;
 use crate::limits::{MAX_CLOCK_PATTERN_BYTES, MAX_CLOCK_TARGET_BYTES, MAX_CLOCK_TEXT_CHARS};
 
@@ -224,11 +226,11 @@ pub fn is_clock_target(s: &str) -> bool {
     (CLOCK_FIRST_YEAR..=CLOCK_LAST_YEAR).contains(&y) && (1..=days).contains(&d) && h < 24 && mi < 60 && se < 60
 }
 
-/// Tells if a text is one placeholder of a variable: `$name` or `${name}` with a name of 1 to 63 letters, digits
-/// and `_` (4.33i, rule 4).
+/// Tells if a text is one placeholder of a variable: `$name` or `${name}` with a name of 1 to 64 letters, digits
+/// and `_` (4.33i, rule 4; 4.3).
 pub fn is_whole_placeholder(s: &str) -> bool {
     let name = if let Some(inner) = s.strip_prefix("${") { inner.strip_suffix('}') } else { s.strip_prefix('$') };
-    name.is_some_and(|n| (1..=63).contains(&n.len()) && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
+    name.is_some_and(|n| (1..=64).contains(&n.len()) && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
 }
 
 /// A text with a length rule that gives `too_large` above the maximum and `out_of_range` below the minimum.
@@ -250,7 +252,19 @@ fn text_in(cx: &mut Ctx, f: &Field<'_>, min: usize, max: usize, bytes: bool, tab
 }
 
 fn pattern(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
-    let s = text_in(cx, f, 1, MAX_CLOCK_PATTERN_BYTES, true, false)?;
+    // The length comes first, then the grammar. The grammar finds a control character with its place, so the message names it (4.33i, rule 3).
+    let s = match f.json {
+        Json::Str(s) if s.len() > MAX_CLOCK_PATTERN_BYTES => {
+            f.fail(cx, ErrorCode::TooLarge, &format!("must be 1 to {MAX_CLOCK_PATTERN_BYTES} bytes"));
+            return None;
+        }
+        Json::Str(s) if s.is_empty() => {
+            f.fail(cx, ErrorCode::OutOfRange, &format!("must be 1 to {MAX_CLOCK_PATTERN_BYTES} bytes"));
+            return None;
+        }
+        Json::Str(s) => s.clone(),
+        _ => text_in(cx, f, 1, MAX_CLOCK_PATTERN_BYTES, true, false)?,
+    };
     match check_clock_pattern(&s) {
         Ok(()) => Some(s),
         Err((fault, at, c)) => {
@@ -285,7 +299,8 @@ fn timezone(cx: &mut Ctx, obj: &mut Obj<'_>) -> Option<String> {
 fn target(cx: &mut Ctx, obj: &mut Obj<'_>) -> Option<Option<String>> {
     let f = obj.get(cx, "target")?;
     f.nullable(|f| {
-        let s = text_in(cx, f, 1, MAX_CLOCK_TARGET_BYTES, true, false)?;
+        // An empty text has no `$`, so it fails the grammar with `bad_format` (4.33i, rule 5).
+        let s = text_in(cx, f, 0, MAX_CLOCK_TARGET_BYTES, true, false)?;
         if s.contains('$') || is_clock_target(&s) {
             Some(s)
         } else {
@@ -457,7 +472,7 @@ mod tests {
         for bad in ["", "$", "${}", "$a$b", "$a b", "x$a", "$a ", "${a:text}", "$é"] {
             assert!(!is_whole_placeholder(bad), "{bad}");
         }
-        assert!(is_whole_placeholder(&format!("${}", "a".repeat(63))));
-        assert!(!is_whole_placeholder(&format!("${}", "a".repeat(64))));
+        assert!(is_whole_placeholder(&format!("${}", "a".repeat(64))));
+        assert!(!is_whole_placeholder(&format!("${}", "a".repeat(65))));
     }
 }

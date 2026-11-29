@@ -27,7 +27,12 @@ doc.addEventListener = (t, fn) => listeners.set(t, [...(listeners.get(t) || []),
 doc.removeEventListener = (t, fn) => listeners.set(t, (listeners.get(t) || []).filter((f) => f !== fn));
 const count = (t) => (listeners.get(t) || []).length;
 const fire = (t) => (listeners.get(t) || []).slice().forEach((fn) => fn({ type: t }));
+const observers = [];
 globalThis.ResizeObserver = class {
+  constructor(cb) {
+    this.cb = cb;
+    observers.push(this);
+  }
   observe() {}
   disconnect() {}
 };
@@ -163,4 +168,33 @@ test("a tick of 200 clocks takes 8 ms or less (best of 7)", () => {
   for (const x of all) x.instance.destroy();
   assert.equal(timers.size, 0);
   assert.ok(best < 8, `${best} ms`);
+});
+
+test("a clock whose node leaves the page leaves the set at the next wake, and it joins again when the node returns", () => {
+  now = Date.UTC(2026, 6, 15, 13, 5, 9, 250);
+  const a = make({}, 1);
+  const b = make({}, 2);
+  assert.equal(timers.size, 1);
+  // The edit mode keeps the frame of a panel that the draft changed, out of the page (9.19k, section 5, rule 8).
+  a.root.isConnected = false;
+  now += 755;
+  run();
+  assert.equal(a.text(), "13:05:09", "the detached clock draws no more");
+  assert.equal(b.text(), "13:05:10");
+  assert.equal(timers.size, 1, "the clock in the page keeps the timer");
+  b.root.isConnected = false;
+  now += 1000;
+  run();
+  assert.equal(timers.size, 0, "no timer when no clock is in the page");
+  assert.equal(count("visibilitychange"), 0, "and no listener");
+  // The node returns: the observer reports its size and the clock joins the set again.
+  a.root.isConnected = true;
+  observers[observers.length - 2].cb([{ contentRect: { width: 100, height: 50 } }]);
+  assert.equal(timers.size, 1);
+  now += 1000;
+  run();
+  assert.equal(a.text(), "13:05:12");
+  a.instance.destroy();
+  b.instance.destroy();
+  assert.equal(timers.size, 0);
 });

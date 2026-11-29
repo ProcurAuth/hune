@@ -121,6 +121,22 @@ test("the automatic size is the formula of 9.19k for 30 boxes", () => {
   assert.equal(fixed.data().lines[0].size, 77);
 });
 
+test("a fill marks the root, so that the note takes the ink of the fill and not the muted colour", () => {
+  const has = (background) => {
+    const c = make({ background });
+    const out = c.root.className.split(" ").includes("clock--fill");
+    c.instance.destroy();
+    return out;
+  };
+  assert.equal(has(null), false);
+  assert.equal(has("transparent"), false);
+  assert.equal(has("semi-dark-blue"), true);
+  const c = make({ background: "semi-dark-blue" });
+  c.instance.refresh({ panel: { options: { ...OPT, background: null } } });
+  assert.equal(c.root.className.split(" ").includes("clock--fill"), false, "the mark leaves with the fill");
+  c.instance.destroy();
+});
+
 test("the background gives the fill and the ink of the best contrast, in both themes", () => {
   const ink = (background, theme) => {
     doc.documentElement.dataset.theme = theme;
