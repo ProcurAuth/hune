@@ -364,8 +364,11 @@ export function render(host, ctx) {
   const onKey = (ev) => {
     if (ev.ctrlKey || ev.altKey || ev.metaKey || !lay) return;
     if (ev.key === "Escape") {
-      active = -1;
+      // Escape hides the card and keeps the active day (9.19n, section 6, rule 3): the next key moves from it.
       hover = -1;
+      showCard(-1, 0, 0);
+      ev.preventDefault();
+      return redraw();
     } else if (ev.key === "Enter") {
       if (active >= 0) follow(active);
     } else if (["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End", "PageDown", "PageUp"].includes(ev.key)) {

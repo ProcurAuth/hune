@@ -1818,7 +1818,7 @@ The object `options` has these members:
 1. The canonical order. The members of `options` come in the order of the table (4.38). Each member is necessary. A member that is absent gives `missing_member`. A member of another type gives `unknown_member`.
 2. The ranges. A name or a separator outside its length gives `out_of_range`. A value of `tiling` that is not in the table gives `bad_format`. More than 16 items in `label_fields` give `too_large`. A name that occurs two times in `label_fields` gives `not_unique` at the second item.
 3. The names. A name is the display name of a field (9.13), as in 4.33g. The check at save does not look at the data. A name that no field has gives an error of the panel (9.19l, section 1).
-4. One frame. A `treemap` draws the frame of one query. It MUST NOT have `extra_queries` (`not_permitted` at `data/extra_queries`, 4.15a, rule 7). A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6).
+4. One frame. A `treemap` draws the frame of one query. It MUST NOT have `extra_queries` (`not_permitted` at `data/extra_queries`, 4.15a, rule 7). A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6). The format of its query MUST be `table`. The format `time_series` gives `not_permitted` at `data/query/format`, because the page reads one table with a text column and a number column.
 5. The field settings. The members `unit`, `decimals`, `mappings` and `display_name` of 4.18 apply to the values of the size field in the card. The members `color`, `thresholds`, `min`, `max` and `mappings` of the colour field give the colour of a tile (9.16). The member `links` of the size field gives the links of a tile (9.18). The other members of 4.18 that all types have are valid and have no effect.
 6. The style members of a series are not for this type: `draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max` and `axis_grid`. The members of a table are not for this type: `width`, `align`, `cell`, `filterable`, `hidden`, `footer` and `inspect`. In a property set, all these members give `not_permitted` (4.18, rule 5).
 7. The caps. The page has the caps `MAX_TREEMAP_ROWS`, `MAX_TREEMAP_NODES` and `MAX_TREEMAP_DEPTH` (4.35, 9.19l). A document that breaks a cap is valid, and the page shows a message.
@@ -1967,12 +1967,12 @@ The object `options` has these members. Each member is necessary.
 | `show_legend` | boolean | `true`: the legend shows under the grid. | `options.showLegend` |
 | `tooltip` | object | The card of a day. The member is below. | `options.showTooltip` |
 
-The object `tooltip` has one member `mode`. `single`: the card of the day under the pointer. `hidden`: no card.
+The object `tooltip` has the member `mode`. `single`: the card of the day under the pointer. `hidden`: no card. Rule 3 names the two other members of 4.33c, `sort` and `hide_zeros`, which can be present with their default values.
 
 1. The canonical order. The members of `options`, `color` and `tooltip` come in the order of their tables (4.38). Each member is necessary. An absent member gives `missing_member`. A member of another type gives `unknown_member`.
 2. The object `color`. All its nine members are necessary (4.33c). Its ranges are the ranges of 4.33c. When `min` and `max` are both numbers, `min` MUST be lower than `max` (`out_of_range` at `color/max`). The members `fill`, `scale` and `exponent` are necessary also when `mode` is `scheme`.
 3. The tooltip. The value `multi` gives `not_permitted` at `tooltip/mode`, because a day has one card only. The members `sort` and `hide_zeros` MUST be absent or have their default values, as in 4.33c rule 4. Else the validation gives `not_permitted` at the member.
-4. The ranges. `cell_gap` is a whole number from 0 to 25: another value gives `out_of_range`. `hide_le` is a number or `null`.
+4. The ranges. `cell_gap` is a whole number from 0 to 25: a number outside this range gives `out_of_range`. A value with a fraction gives `wrong_type` (4.37). `hide_le` is a number or `null`.
 5. One frame. A `calendar_heatmap` draws the frame of one query. It MUST NOT have `extra_queries` (`not_permitted` at `data/extra_queries`, 4.15a, rule 7). A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6).
 6. The field settings. The members `unit`, `decimals`, `display_name` and `no_value` of 4.18 apply to the value of a day. The member `links` makes each day with a value a link (9.18). A field with `hide_from.viz` equal to `true` is not a value field (9.19n). The members `min`, `max`, `color`, `thresholds` and `mappings` are valid and have no effect, because the colours come from `options.color`.
 7. The style members of a series (`draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max` and `axis_grid`) are not for this type. In a property set they give `not_permitted` (4.18, rule 5).
@@ -2183,6 +2183,7 @@ The validation checks these rules after the member checks. Each rule gives its e
 | The `reduce` of a `status` has `values` = `false` (4.33h) | `not_permitted` | `options/reduce/values` |
 | The names `source_field` and `target_field` of a `service_graph` differ when both are set (4.33k) | `not_unique` | `options/target_field` |
 | The query of a `service_graph` has the format `table` (4.33k) | `not_permitted` | `data/query/format` |
+| The query of a `treemap` has the format `table` (4.33j) | `not_permitted` | `data/query/format` |
 | The names `x_field`, `y_field` and `z_field` of an `xyzchart` differ when set (4.33m) | `not_unique` | the later member: `options/y_field` or `options/z_field` |
 
 ### 4.35 Limits

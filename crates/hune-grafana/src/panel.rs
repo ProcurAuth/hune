@@ -508,7 +508,20 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     let QueryOut { mut data, sqls, refs } =
         convert_queries(ctx, &qc, raw.queries.clone(), &panel_ds, &raw.query_options, tr.format, single_frame)?;
     if ptype == Pt::ServiceGraph {
-        service_graph_query(ctx, node, &mut data);
+        table_query(
+            ctx,
+            node,
+            &mut data,
+            "the format of the query becomes table: a service graph reads an edge list, and a long-to-wide frame has none (4.33k)",
+        );
+    }
+    if ptype == Pt::Treemap {
+        table_query(
+            ctx,
+            node,
+            &mut data,
+            "the format of the query becomes table: a treemap reads one table with a text column and a number column (4.33j)",
+        );
     }
     // The field configuration first: it gives the values of the options.
     let fcx = FieldCx { opts: pc.opts, ptype, refs: &refs, status: None };
@@ -553,16 +566,13 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     })
 }
 
-/// A `service_graph` has the format `table` (4.33k, rule 3): a query of the format `time_series` is `changed`.
-fn service_graph_query(ctx: &mut Ctx, node: &Node, data: &mut DataOut) {
+/// A `service_graph` and a `treemap` have the format `table` (4.33k, rule 3 and 4.33j, rule 4): a query of the format
+/// `time_series` is `changed`, and `why` is the reason of the item.
+fn table_query(ctx: &mut Ctx, node: &Node, data: &mut DataOut, why: &str) {
     if let DataOut::Query { format, .. } = data
         && *format == "time_series"
     {
-        ctx.changed(
-            &node.child_ptr("targets"),
-            None,
-            "the format of the query becomes table: a service graph reads an edge list, and a long-to-wide frame has none (4.33k)",
-        );
+        ctx.changed(&node.child_ptr("targets"), None, why);
         *format = "table";
     }
 }

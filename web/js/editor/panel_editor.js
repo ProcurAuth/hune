@@ -528,7 +528,7 @@ export function createPanelEditor(E, id) {
       apply((x) => setQueryAt(x, state.qi, { source: source.control.value }));
       paintRun();
     });
-    const format = segmentedField("Format", [{ value: "table", label: "Table" }, ...(p.type === "service_graph" ? [] : [{ value: "time_series", label: "Time series" }]), ...(p.type === "logs" ? [{ value: "logs", label: "Logs" }] : [])], q.format, (value) => apply((x) => setQueryAt(x, state.qi, { format: value })));
+    const format = segmentedField("Format", [{ value: "table", label: "Table" }, ...(p.type === "service_graph" || p.type === "treemap" ? [] : [{ value: "time_series", label: "Time series" }]), ...(p.type === "logs" ? [{ value: "logs", label: "Logs" }] : [])], q.format, (value) => apply((x) => setQueryAt(x, state.qi, { format: value })));
     // The group of the two choices has the name "Format" (aria-label), so the visible label of the field leaves the row.
     format.node.querySelector(".field__label").remove();
     const minInterval = field("Min interval", el("input", { class: "input", type: "text", value: panelQuery.min_interval || "", placeholder: "1ms", title: "Minimum interval. Empty (1ms), or a duration from 1ms to 1d." }));

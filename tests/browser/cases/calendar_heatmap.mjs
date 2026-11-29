@@ -365,6 +365,18 @@ export const cases = [
           t.eq(await p.text('[data-testid="calendar-1-note"]'), "Too many rows: 500,001. The limit is 500,000. Group the rows by day in the SQL.", "the message of the rows");
         }
       }
+      // A row outside the range gives the empty grid of the range (9.19n, section 2, rule 4). A day sum that passes the largest number gives an error (section 1, rule 7).
+      const range = [utc(2026, 3, 1), utc(2026, 3, 31, 23, 59)];
+      const sums = sqlOfRows([["2026-03-05 10:00:00", 1e308], ["2026-03-05 11:00:00", 1e308]]);
+      await ensure(t, dashboard("cal495-x", [cal(1, "Outside", sqlOfRows([["2026-01-05 10:00:00", 3]]), { hide_le: null }), cal(2, "Overflow", sums, { hide_le: null }, { grid: { x: 0, y: 10, w: 24, h: 10 } })], range));
+      const x = await open(t, "cal495-x", range);
+      t.allow(x, /console\.error: Error: The values of a day are too large to add up\./);
+      await drawn(x, [1, 2]);
+      t.eq(await state(x, 1), "ready", "a row outside the range: the panel is ready");
+      const outside = await hook(x, 1);
+      t.eq([outside.first, outside.last, outside.days, outside.value_days, outside.legend], ["2026-03-01", "2026-03-31", 31, 0, null], "the empty grid of the range");
+      t.eq(await state(x, 2), "error", "a day sum that passes the largest number is an error");
+      t.eq(await x.text('[data-testid="panel-2-error"] .panel__error-text'), "The values of a day are too large to add up.", "the message of the sum");
     },
   },
   {
@@ -494,6 +506,10 @@ export const cases = [
       // A modifier key does nothing.
       await p.press("ArrowLeft", { modifiers: 2 });
       t.eq(await head(), null, "no card for a key with a modifier");
+      // Escape keeps the active day: the next key moves from 2026-05-31 and not from the last day (9.19n, section 6, rule 3).
+      await p.press("ArrowUp");
+      await sleep(60);
+      t.eq(await head(), "2026-05-30", "ArrowUp after Escape moves from the active day");
       // "View data": the second table has one row for each value day.
       await p.click(p.tid("panel-1-menu"));
       await p.click(p.tid("panel-1-view-data"));

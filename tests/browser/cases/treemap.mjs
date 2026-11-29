@@ -271,6 +271,8 @@ export const cases = [
       await openPanelEditor(e, 1);
       await e.waitSel('[data-testid="color-mode"]', { timeout: 30000 });
       t.eq(await e.eval(`document.querySelector('[data-testid="color-mode"]').value`), "thresholds", "the editor shows the colour mode thresholds");
+      // The format of the query is `table` only (4.33j, rule 4).
+      t.eq(await e.eval(`document.querySelector('[aria-label="Format"]')?.textContent.trim()`), "Table", "the format control offers the format table only");
     },
   },
   {

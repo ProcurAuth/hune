@@ -86,8 +86,18 @@ test("FE-124 render: the states data-limit and empty, with the text of the messa
   assert.equal(note.getAttribute("role"), "note");
   assert.equal(many.host.querySelector("canvas"), null);
   // A frame with no kept row.
-  const empty = await renderCalendar([time([Date.UTC(2026, 6, 1)]), num("value", [1])], ["time", "value"], { ...OPTS, range: "panel" });
+  const empty = await renderCalendar([time([NaN]), num("value", [1])], ["time", "value"], { ...OPTS, range: "panel" });
   assert.equal(empty.handle.state, "empty");
+  // A kept row outside the range of the panel: the grid of the range with no value day (9.19n, section 2, rule 4). The panel is ready and has no legend.
+  const outside = await renderCalendar([time([Date.UTC(2026, 6, 1)]), num("value", [1])], ["time", "value"], { ...OPTS, range: "panel" });
+  assert.equal(outside.handle.state, undefined);
+  outside.flush();
+  const hook = JSON.parse(outside.host.dataset.calendar);
+  assert.deepEqual([hook.first, hook.last, hook.days, hook.value_days, hook.legend], ["2026-03-01", "2026-03-31", 31, 0, null]);
+  assert.equal(outside.host.querySelector(".cal__legend").hidden, true);
+  assert.equal(outside.host.querySelector("[data-testid=\"calendar-9-desc\"]").textContent, "31 days from 2026-03-01 to 2026-03-31. 0 days have a value.");
+  // A day whose sum passes the largest number is an error of the frame (9.19n, section 1, rule 7).
+  await assert.rejects(async () => { const { render } = await import("../../web/js/panels/calendar_heatmap.js"); installFakeDom(); const t = Date.UTC(2026, 2, 1, 10); render(new FakeNode("div"), { panel: { id: 1, options: OPTS }, fields: [time([t, t + 1000]), num("value", [1e308, 1e308])], names: ["time", "value"], zone: "utc", linkContext: () => ({ from: Date.UTC(2026, 2, 1), to: Date.UTC(2026, 2, 31), dashboardUid: "d" }) }); }, /The values of a day are too large to add up\./);
   // A missing column is an error of the frame.
   await assert.rejects(async () => { const { render } = await import("../../web/js/panels/calendar_heatmap.js"); installFakeDom(); render(new FakeNode("div"), { panel: { id: 1, options: OPTS }, fields: [num("value", [1])], names: ["value"], zone: "utc" }); }, /The data has no time column\./);
 });
@@ -137,6 +147,10 @@ test("FE-124 render: the hook, the card with a hostile name as text, the table D
   key("Escape");
   assert.equal(card.hidden, true);
   assert.equal(key("x"), false, "another key is not handled");
+  // Escape hides the card and keeps the active day: the next key moves from it (9.19n, section 6, rule 3).
+  key("ArrowRight");
+  assert.equal(card.hidden, false);
+  assert.equal(card.querySelector(".cal__head").textContent, "2026-03-08");
   // The table "Days": one row for each value day.
   const table = r.handle.table();
   assert.deepEqual([table.id, table.title, table.headers, table.rows.length, table.rows[0], table.rows.at(-1)], ["days", "Days", ["Day", EVIL], 24, ["2026-03-02", "1"], ["2026-03-30", "29"]]);

@@ -253,8 +253,31 @@ test("FE-123: the fields: the error texts, the first number field, a hidden fiel
   // A frame with no row or no kept row is `empty`.
   assert.deepEqual(run([], []), { empty: true });
   assert.deepEqual(run([NaN, 5], [1, NaN]), { empty: true });
-  // A row of a day outside the range leaves no value day: empty.
-  assert.deepEqual(run([utc(2026, 3, 1, 10)], [1], { range: "panel" }, { from: utc(2026, 4, 1), to: utc(2026, 4, 10) }), { empty: true });
+});
+
+test("FE-123: a row outside the range of the panel leaves the empty grid of the range, not the state empty (9.19n, section 2, rule 4)", () => {
+  const m = run([utc(2026, 3, 1, 10)], [1], { range: "panel" }, { from: utc(2026, 4, 1), to: utc(2026, 4, 10) });
+  assert.equal(m.empty, undefined);
+  assert.deepEqual([m.first, m.last, m.days, m.kept], [20260401, 20260410, 10, 1]);
+  assert.ok(Array.from(m.value).every(Number.isNaN), "no value day");
+  const c = colourDays(m, OPTS);
+  assert.deepEqual([c.count, c.min, c.max, c.top], [0, 0, 0, -1]);
+  assert.equal(describe(m, c, String), "10 days from 2026-04-01 to 2026-04-10. 0 days have a value.");
+  // A frame with no kept row stays empty, also with the range of the panel.
+  assert.deepEqual(run([NaN], [1], { range: "panel" }, { from: utc(2026, 4, 1), to: utc(2026, 4, 10) }), { empty: true });
+});
+
+test("FE-123: a day whose sum passes the largest number is an error for the calculations total and mean, and not for the others (9.19n, section 1, rule 7)", () => {
+  const same = [utc(2026, 3, 1, 10), utc(2026, 3, 1, 11)];
+  const text = "The values of a day are too large to add up.";
+  for (const calc of ["total", "mean"]) assert.deepEqual(run(same, [1e308, 1e308], { calc }), { error: text }, calc);
+  assert.deepEqual(run(same, [-1e308, -1e308], { calc: "total" }), { error: text });
+  for (const calc of ["count", "min", "max", "first_not_null", "last_not_null"]) {
+    const m = run(same, [1e308, 1e308], { calc });
+    assert.equal(m.error, undefined, calc);
+    assert.ok(Number.isFinite(m.value[0]), calc);
+  }
+  assert.equal(run(same, [1e308, 1e307], { calc: "total" }).value[0], 1.1e308);
 });
 
 test("FE-123: the caps: the messages, the count before any work, and the text of a count of 1e15", () => {

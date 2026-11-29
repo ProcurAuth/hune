@@ -1061,6 +1061,7 @@ fn data(cx: &mut Ctx, f: &Field<'_>, panel_type: Option<PanelType>, facts: &mut 
             if let Some(d) = &read {
                 super::logs::check_logs_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
                 super::service_graph::check_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
+                super::treemap::check_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
             }
             read.map(PanelData::Query)
         }
