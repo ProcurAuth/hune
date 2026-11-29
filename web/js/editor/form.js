@@ -163,6 +163,7 @@ export const TYPE_INFO = {
   logs: ["Logs", "Lines of text with time and level"],
   geomap: ["Geomap", "Markers on a map"],
   text: ["Text", "Markdown text, no query"],
+  clock: ["Clock", "Time, countdown or count-up, no query"],
 };
 
 // A small picture of a type, drawn with CSS only (the rules are in css/editor.css).

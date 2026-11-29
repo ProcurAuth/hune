@@ -5,6 +5,7 @@ import { applies, readAnswer } from "./annotations.js";
 import { adhocRequest, adhocSelection, readAdhocKeys } from "./adhoc.js";
 import * as busy from "./busy.js";
 import { MD_MAX_EXPANDED_BYTES } from "./markdown.js";
+import { hasQuery } from "./panel_kind.js";
 import { hasTimeOverride, panelRange } from "./panel_time.js";
 import { DEFAULT_LIMITS, buildPlan, canRepeatBy, copyVariables, orderedValues, splitKey } from "./repeat.js";
 import { failedSlots, isWholeError, panelState, queriesOf, requestBody } from "./queries.js";
@@ -235,7 +236,7 @@ export class Runtime {
     const next = new Map();
     for (const inst of plan.instances.values()) {
       // A placed control has no query and no record. A text panel has no query and a record in the state `ready` (9.19b).
-      if (!inst.panel.data && inst.panel.type !== "text") continue;
+      if (!inst.panel.data && hasQuery(inst.panel.type)) continue;
       const sig = `${inst.variable ?? ""}\u0000${inst.value ?? ""}`;
       let rec = this.panels.get(inst.key);
       if (!rec || rec.sig !== sig || rec.provisional) rec = this.makeRecord(inst, sig);
@@ -270,7 +271,7 @@ export class Runtime {
   }
 
   makeRecord(inst, sig) {
-    const text = inst.panel.type === "text";
+    const text = !hasQuery(inst.panel.type);
     const query = text ? null : inst.panel.data.query;
     const skip = inst.variable !== null && inst.value !== null ? inst.variable : null;
     const rec = {

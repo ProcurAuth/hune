@@ -73,6 +73,7 @@ export const OPTIONS_ORDER = Object.freeze({
   histogram: ["bucket_count", "bucket_size", "bucket_offset", "combine", "stacking", "line_width", "fill_opacity", "legend", "tooltip"],
   logs: ["show_time", "wrap", "details", "order"],
   geomap: ["view", "layer", "tooltip", "show_zoom", "mouse_wheel_zoom"],
+  clock: ["mode", "timezone", "tick", "time_format", "time_size", "time_bold", "date_format", "date_size", "date_bold", "zone_format", "caption", "target", "count_unit", "edge_text", "font_mono", "background"],
   gauge: ["reduce", "orientation", "show_threshold_labels", "show_threshold_markers", "neutral", "title_size", "value_size", "sizing", "min_width", "min_height"],
 });
 const NESTED_ORDER = {
@@ -251,6 +252,8 @@ function moves(table) {
     let values = [];
     if ((r.kind === "radio" || r.kind === "select") && r.items) values = r.items.map(([v]) => v);
     else if (r.kind === "switch") values = [true, false];
+    // A row can name values that a state needs (`moves`): the date pattern of a clock gives the rows of the date line a state.
+    if (r.moves) values = [...values, ...r.moves];
     for (const v of values) out.push([r.member, v]);
   }
   return out;

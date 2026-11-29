@@ -12,6 +12,7 @@ import { isUnitValid } from "./validators.js";
 import { anchorPopup, button, clear, el, icon, notify, openDialog, toggle, uniqueId } from "../ui.js";
 import { PANEL_TYPES, REDUCE_TYPES, TIMELINE_TYPES, allPanels, canBeReuseSource, changeType, locatePanel, defaultThresholds, panelRepeatRefusal, repeatableVariables, reuseFits, setPanelRepeat, updatePanel } from "./draft.js";
 import { MAX_IN_FLIGHT } from "../runtime.js";
+import { hasQuery } from "../panel_kind.js";
 import { queriesOf, visibleQueries } from "../queries.js";
 import { addQuery, addRefusal, deleteQuery, hideQuery, matchersOf, refError, renameQuery, setQueryAt } from "./query_ops.js";
 import { createJsonArea } from "./json_area.js";
@@ -98,7 +99,7 @@ export function createPanelEditor(E, id) {
     if (topFrame) topFrame.destroy();
     // A type that the page cannot draw (for example from the JSON tab) gets a stub, never an exception.
     // The preview is one panel with the selection of the draft, also for a panel that repeats: it reads the plain record (9.8c, 10.3).
-    topFrame = PANEL_TYPES.includes(p.type) && (p.type === "text" || p.data) ? createPanelFrame({ panel: p, page: E.editPage, lookup: () => E.draftRt.single(id) }) : stubFrame(p);
+    topFrame = PANEL_TYPES.includes(p.type) && (!hasQuery(p.type) || p.data) ? createPanelFrame({ panel: p, page: E.editPage, lookup: () => E.draftRt.single(id) }) : stubFrame(p);
     topFrame.el.style.gridColumn = "";
     topFrame.el.style.gridRow = "";
     topFrame.el.classList.add("panel--view", "panel--editing");
@@ -460,9 +461,9 @@ export function createPanelEditor(E, id) {
   function queryTab() {
     const p = panel();
     const box = el("div", { class: "qarea" });
-    // A text panel has no query (4.33a): the tab has a note and no field, no "Source" and no "Run".
-    if (p.type === "text") {
-      box.append(el("p", { class: "qhint", dataset: { testid: "text-no-query" }, text: "A text panel has no query." }));
+    // A text panel and a clock panel have no query (4.33a, 4.33i): the tab has a note and no field, no "Source" and no "Run".
+    if (!hasQuery(p.type)) {
+      box.append(el("p", { class: "qhint", dataset: { testid: `${p.type}-no-query` }, text: `A ${p.type} panel has no query.` }));
       return box;
     }
     // A draft that has neither a query nor a reuse (the JSON tab can make it for a moment) shows a note and no field.
@@ -707,8 +708,9 @@ export function createPanelEditor(E, id) {
 
   // The choice of a type. A change to or from `text` asks first: the members of one kind leave the draft. "Change" applies it to the draft.
   function pickType(type) {
-    const fromText = panel().type === "text";
-    const toText = type === "text";
+    const fromType = panel().type;
+    const fromText = !hasQuery(fromType);
+    const toText = !hasQuery(type);
     const change = () => {
       scope.flush();
       const had = !!(panel().data && panel().data.extra_queries);
@@ -731,12 +733,21 @@ export function createPanelEditor(E, id) {
         buttons: [{ label: "Cancel" }, { label: "Change", primary: true, onClick: change }],
       });
     }
+    // Text and clock have no query: a change between them drops the options of the old type (10.3).
+    if (fromText && toText && fromType !== type) {
+      return openDialog({
+        title: `Change to ${TYPE_INFO[type][0]}?`,
+        testid: "type-change-dialog",
+        build: (b) => b.append(el("p", { text: "The options of this panel leave the draft. The panel takes the options of the new type." })),
+        buttons: [{ label: "Cancel" }, { label: "Change", primary: true, onClick: change }],
+      });
+    }
     if (fromText === toText) return change();
     if (fromText && !E.sources.length) return notify({ level: "warning", text: "No source is available to you." });
     return openDialog({
-      title: toText ? "Change to Text?" : `Change to ${TYPE_INFO[type][0]}?`,
+      title: `Change to ${TYPE_INFO[type][0]}?`,
       testid: "type-change-dialog",
-      build: (b) => b.append(el("p", { text: toText ? "The query, the transformations and the field options of this panel leave the draft." : "The text of this panel leaves the draft. The panel gets the query of a new panel." })),
+      build: (b) => b.append(el("p", { text: toText ? "The query, the transformations and the field options of this panel leave the draft." : fromType === "text" ? "The text of this panel leaves the draft. The panel gets the query of a new panel." : "The options of this panel leave the draft. The panel gets the query of a new panel." })),
       buttons: [{ label: "Cancel" }, { label: "Change", primary: true, onClick: change }],
     });
   }
@@ -828,13 +839,14 @@ export function createPanelEditor(E, id) {
     pos.append(posGrid, posError);
 
     // Repeat options (4.13a, 10.3)
-    const repeatBox = p.type === "text" ? [] : repeatOptions(p);
+    const repeatBox = !hasQuery(p.type) ? [] : repeatOptions(p);
 
     // Visualisation
     const types = typeList(p.type, pickType);
 
-    // A text panel (4.33a, 9.19b, 10.3): no standard options, thresholds, colour, mappings, data links, transformations or overrides.
-    if (p.type === "text") {
+    // A text panel and a clock panel (4.33a, 4.33i, 10.3): no standard options, thresholds, colour, mappings, data links, transformations or overrides.
+    if (!hasQuery(p.type)) {
+      if (p.type === "clock") optForm = optionForm({ type: "clock", scope, getPanel: panel, apply, hints: () => [], open, counter: optionsPane2 });
       const links = own("links", linksForm(scope, { scopeName: "panel", get: () => panel().links || [], set: (arr) => apply((x) => ({ ...x, links: arr })) }));
       const linkBadge = () => ((panel().links || []).length ? String((panel().links || []).length) : null);
       const linkGroup = optionGroup({ key: "panellinks", title: "Panel links", open, badge: linkBadge(), children: [links] });
@@ -842,7 +854,7 @@ export function createPanelEditor(E, id) {
       return [
         optionGroup({ key: "panel", title: "Panel options", open, children: [own("title", title.node), own("description", description.node), own("transparent", el("div", { class: "field field--switch" }, transparent.el))] }),
         optionGroup({ key: "viz", title: "Visualisation", open, children: [types] }),
-        optionGroup({ key: "text", title: "Text", open, children: [own("options.content", textField(p))] }),
+        ...(p.type === "text" ? [optionGroup({ key: "text", title: "Text", open, children: [own("options.content", textField(p))] })] : optForm.groups),
         linkGroup,
         optionGroup({ key: "position", title: "Position", open, children: [pos] }),
       ];
@@ -1016,6 +1028,7 @@ export function createPanelEditor(E, id) {
     const d = (p.fields && p.fields.defaults) || {};
     add("Type", p.type);
     if (p.type === "text") add("Lines", String((p.options.content || []).length));
+    else if (p.type === "clock") add("Mode", p.options.mode);
     else if (p.data && p.data.query) add("Data", `${{ time_series: "Time series", logs: "Logs" }[p.data.query.format] || "Table"} from ${p.data.query.source}`);
     else if (p.data && p.data.reuse) add("Data", `Result of panel ${p.data.reuse.panel}${p.data.reuse.with_transforms ? " with its transformations" : ""}`);
     else add("Data", "No query and no reuse: correct the JSON of the panel");
@@ -1024,7 +1037,7 @@ export function createPanelEditor(E, id) {
       add("Queries", `${queriesOf(p).length}, ${hidden} hidden`);
     }
     add("Place", `column ${p.grid.x}, row ${p.grid.y}, ${p.grid.w} wide, ${p.grid.h} high`);
-    if (p.type !== "text") {
+    if (hasQuery(p.type)) {
       add("Unit", d.unit || "none");
       add("Thresholds", d.thresholds ? `${d.thresholds.steps.length} steps, ${d.thresholds.mode}` : "default");
       add("Overrides", String(((p.fields && p.fields.overrides) || []).length));

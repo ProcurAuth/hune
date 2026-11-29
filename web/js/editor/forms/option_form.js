@@ -9,6 +9,7 @@ import { tableOf } from "./options/index.js";
 import { checkChecks, checkSlider, numberText, parseText, shownIds, statusText, unknownValueError, valueOf, writeOption } from "./options/rows.js";
 import { defaultsControl } from "./properties.js";
 import { buildSortList } from "./sort_list.js";
+import { CLOCK_PARSERS } from "./clock_parse.js";
 import { checkPattern } from "./rules.js";
 
 const NOT_IN_DATA = "(not in the data)";
@@ -19,7 +20,8 @@ const patternParse = (text) => {
   const error = checkPattern(text);
   return error ? { error } : { value: text };
 };
-const reader = (row) => (row.pattern && !row.parse ? { ...row, parse: patternParse } : row);
+// A row of the clock form names its reader (`parser`, forms/clock_parse.js).
+const reader = (row) => (row.pattern && !row.parse ? { ...row, parse: patternParse } : row.parser ? { ...row, parse: CLOCK_PARSERS[row.parser] } : row);
 
 // The words of a select of fields: the item `null`, the names of the last result, and a name of the draft that the result does not hold.
 function fieldItems(names, current, nullText) {
@@ -121,10 +123,12 @@ export function optionForm({ type, scope, getPanel, apply, hints = () => [], ope
       }
       case "select": {
         const options = [...(row.none ? [["", row.none]] : []), ...row.items];
-        const f = selectField({ label: row.label, options, value: value === undefined ? "" : value, testid: row.hook, apply: (v) => put(v === "" ? undefined : v), hint: row.hint || null });
+        // The item "not set" removes an optional member. A necessary member that can be `null` (a clock, 4.33i) writes `null`.
+        const unset = row.nullable && !row.optional ? null : undefined;
+        const f = selectField({ label: row.label, options, value: value ?? "", testid: row.hook, apply: (v) => put(v === "" ? unset : v), hint: row.hint || null });
         const check = (v) => f.error(unknownValueError(row, v));
         check(value);
-        return { node: f.node, set(v) { f.control.value = v === undefined ? "" : v; check(v); }, error: f.error };
+        return { node: f.node, set(v) { f.control.value = v ?? ""; check(v); }, error: f.error };
       }
       case "switch": {
         const f = switchField({ label: row.label, checked: value === true, testid: row.hook, apply: put });
