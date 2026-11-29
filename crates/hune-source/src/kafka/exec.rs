@@ -54,8 +54,8 @@ use crate::kafka::batch::{DecodeParams, PartitionDecoder};
 use crate::kafka::erased::ErasedClient;
 use crate::kafka::errors::{self, LimitValues, code};
 use crate::kafka::iface::{
-    BrokerId, FetchCaps, FetchPartition, FetchRequest, KafkaError, KafkaErrorClass, ListOffsetsPartition,
-    ListOffsetsRequest, MetadataAnswer, PartitionData,
+    BrokerId, FetchCaps, FetchPartition, FetchRequest, FetchedPartition, KafkaError, KafkaErrorClass,
+    ListOffsetsPartition, ListOffsetsRequest, MetadataAnswer, PartitionData,
 };
 use crate::kafka::wire::fetch_answer_cap;
 use crate::types::{EffectiveLimits, Uuid};
@@ -368,11 +368,12 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
             }
             // The room for the decompressed batches of the answer: the rest of `max_fetch_bytes`.
             let mut budget = config.max_fetch_bytes - consumed;
+            // One pass over the answer: a table gives the entry of each partition in one step.
+            let entries: HashMap<(&str, i32), &FetchedPartition> =
+                answer.partitions.iter().map(|f| ((f.topic.as_str(), f.partition), f)).collect();
             for i in &idx {
                 let part = &mut parts[*i];
-                let Some(got) =
-                    answer.partitions.iter().find(|f| f.topic == part.topic && f.partition == part.partition)
-                else {
+                let Some(got) = entries.get(&(part.topic.as_str(), part.partition)) else {
                     return Err(ctx.bad("A Fetch answer has no entry for a partition."));
                 };
                 if got.error_code != 0 {
@@ -780,6 +781,45 @@ mod tests {
         assert_eq!(req.max_bytes, 1 << 18);
         assert_eq!(req.partitions[1].max_bytes, 1 << 18);
         assert_eq!(caps.max_answer_bytes, 2 * (1 << 18) + 65_536);
+    }
+
+    #[tokio::test]
+    async fn v_04_a_query_of_4096_partitions_finds_the_answer_of_each_one_in_linear_time() {
+        // One topic of 200 bytes: each comparison of two names costs 200 bytes.
+        let topic = "t".repeat(200);
+        let n = 4_096;
+        let values = resolve_values(&[], &RequestValues::new()).unwrap();
+        let range = check_time_range(FROM_MS, TO_MS).unwrap();
+        let topics = vec![topic.clone()];
+        let text = format!(
+            r#"{{"messages":{{"topic":"{topic}","from":"earliest","until":"end","limit":100,"value":"text"}}}}"#
+        );
+        let plan =
+            prepare(&[text.as_str()], &KafkaExpandRequest { values: &values, range, topics: &topics, groups: None })
+                .unwrap();
+        let mut config = config();
+        config.topics = topics;
+        config.max_partitions = n;
+        config.max_scan_offsets = 100_000;
+        let rows = |end: i64| -> Vec<OffsetPartition> {
+            (0..n as i32).map(|p| OffsetPartition { partition: p, error_code: 0, timestamp: -1, offset: end }).collect()
+        };
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata(&topic, (0..n as i32).map(|p| partition(p, 1)).collect())));
+        fake.push_list_offsets(Reply::ok(ListOffsetsAnswer { topics: vec![(topic.clone(), rows(0))] }));
+        fake.push_list_offsets(Reply::ok(ListOffsetsAnswer { topics: vec![(topic.clone(), rows(1))] }));
+        fake.push_fetch(Reply::ok(fetch_answer(
+            (0..n as i32)
+                .map(|p| FetchedPartition::with_records(&topic, p, vec![record(p, 0, "x")], Some(1)))
+                .collect(),
+        )));
+        let mut limits = limits();
+        limits.max_result_rows = 10_000;
+        let started = std::time::Instant::now();
+        let frame = run_with(&fake, &config, &plan, limits, Duration::from_secs(60)).await;
+        let spent = started.elapsed();
+        assert_eq!(frame.unwrap().rows, 100);
+        assert!(spent < Duration::from_millis(400), "the query took {spent:?}");
     }
 
     #[tokio::test]

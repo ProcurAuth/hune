@@ -153,6 +153,14 @@ pub(crate) struct Answer {
 }
 
 impl Answer {
+    /// Makes an answer from a body: the tests use it. The correlation id is 0.
+    #[cfg(test)]
+    pub fn from_body(body: &[u8]) -> Answer {
+        let mut frame = vec![0u8; 4];
+        frame.extend_from_slice(body);
+        Answer { frame: bytes::Bytes::from(frame) }
+    }
+
     /// Gives the body of the answer, after the answer header.
     pub fn body(&self) -> &[u8] {
         &self.frame[4..]
