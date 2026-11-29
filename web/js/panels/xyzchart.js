@@ -276,7 +276,10 @@ export function render(host, ctx) {
     }
     const tickHook = [];
     labels(g, cam, tickHook);
-    for (const [action, b] of buttons) b.disabled = action === "reset" ? false : !hasEffect(action, view);
+    for (const [action, b] of buttons) {
+      if (action !== "reset" && !hasEffect(action, view)) b.setAttribute("aria-disabled", "true");
+      else b.removeAttribute("aria-disabled");
+    }
     draws += 1;
     lastMs = performance.now() - t0;
     describe();
@@ -373,7 +376,8 @@ export function render(host, ctx) {
     setView(ACTIONS[action](view));
     ev.preventDefault();
   };
-  const clicks = [...buttons].map(([action, b]) => [b, () => setView(ACTIONS[action](view))]);
+  // A button that is off keeps the focus: it has `aria-disabled`, and its click does nothing.
+  const clicks = [...buttons].map(([action, b]) => [b, () => { if (b.getAttribute("aria-disabled") !== "true") setView(ACTIONS[action](view)); }]);
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerup", endDrag);
