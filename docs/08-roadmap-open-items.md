@@ -354,12 +354,12 @@ Content:
 - The query language, the record model, the filter and the frame types (7.16f, 7.38 to 7.47) in `hune-core`.
 - The client of `hune-source` (section 8c): the codec of the nine requests, the record batch decoder, the login and the connections. Also the limits, the cancellation, the probe and the ACL checks.
 - The block and its keys (13.12d, 13.14), and the access rules (11.36). Also the logs and the spans (section 14), and the JSON mode of the editor for the kind (10).
-- The tests of 16.9c, the random tests R11, the fuzz targets `kafka_query_parse` and `kafka_wire_decode`, and the cases A147 to A151, K25, B401 and B402.
+- The tests of 16.9c, the random tests R11, the fuzz targets `kafka_query_parse` and `kafka_wire_decode`, and the cases A147 to A151, K25, B414 and B415.
 
 Exit criteria:
 
 - The unit tests, the vectors and the random tests R11 pass.
-- The `kafkasource` job passes: KF01 to KF20 on the newest Apache Kafka 4.x release and on the newest Redpanda release. The cases A147 to A151, K25, B401 and B402 pass.
+- The `kafkasource` job passes: KF01 to KF20 on the newest Apache Kafka 4.x release and on the newest Redpanda release. The cases A147 to A151, K25, B414 and B415 pass.
 - The security choices of 19.41 are settled, or their defaults apply.
 
 ### 18.11 Assumptions of the roadmap
