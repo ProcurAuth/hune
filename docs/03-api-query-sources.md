@@ -4461,7 +4461,7 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 | Limit | Rule | Result |
 |---|---|---|
 | Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The heap of 8c.6 holds `min(limit, R + 1)` rows at most. A row that would be number `R + 1` of the result is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8c.9). |
-| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. It also counts 64 bytes for each row. It checks the count after each row that the heap takes, and before it makes the text of a large value. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. For a query `messages`, it also counts 64 bytes for each row. It checks the count after each row that the heap takes, and before it makes the text of a large value. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Offsets of the scan | The key `max_scan_offsets`, before the first fetch (7.41). | `422 query_limit` with `limit` = `max_scan_offsets` and `value` = the sum. |
 | Bytes of the fetch | The key `max_fetch_bytes`. Hune adds the size of each Fetch answer and the size of each decompressed batch. | `422 query_limit` with `limit` = `max_fetch_bytes` and `value` = the key. |
 | One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74), and Redpanda can end an answer with one batch past the request. Hune reads an answer of `2 × max_batch_bytes` plus 65,536 bytes at most. A batch, compressed or decompressed, holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
@@ -4471,7 +4471,7 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 
 Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connection of the request in flight. A connection with no request in flight goes back to the pool.
 
-One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `3 × max_batch_bytes` plus 65,536 bytes at most. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
+One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `3 × max_batch_bytes` plus 65,536 bytes at most. The decoder gives the records of a batch one at a time, so it holds one record at a time. A record whose structures need more than `2 × max_batch_bytes`, for example a record of 500,000 empty headers, gives `422 query_limit` with `limit` = `max_batch_bytes` before Hune builds them. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
 
 ### 8c.8 Time limits and cancellation
 
@@ -4481,6 +4481,7 @@ A broker runs no query, so Hune has no time limit to send to it. The deadline of
 - The browser aborts a query when the time range, a variable or the page changes (9.8). Hune MUST find the close of the client connection while it waits for a broker. It MUST then close the connections of the query at once.
 - A fetch with no fetch session holds no state on the broker. A close of the connection thus leaves nothing on the broker: no group, no committed offset, no session. The same holds after a stop of the Hune process by the signal KILL. The test KF05 proves both.
 - Hune sends `max_wait_ms` = 0, so a broker never holds a fetch to wait for new records.
+- The plan gives the runtime a turn after each batch and after each 4,096 records. Thus the deadline and the close of the client act during the decode of a large answer.
 - A connection that carried a cancelled, dropped or failed request never goes back to the pool.
 - At a stop, the queries in flight continue for the time of 14.13. Then Hune closes their connections, and the requests get `503 server_stopping`.
 - The log line of a query that the client left has the outcome `cancelled` and the status 499 (14.7).
