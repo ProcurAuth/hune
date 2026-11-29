@@ -736,7 +736,8 @@ Grafana data source. The type `grafana-clickhouse-datasource` gives a `clickhous
 The type `haohanyang-mongodb-datasource` gives a `mongodb` block. With `-c`, the id must name a block of that
 kind, else exit code 2. Without `-c`, the importer takes the dialect of 7.19 from the type.
 
-The importer checks the kind of the block after the conversion. This check runs for each source id that a panel or a variable uses with a typed data source. A block of another kind stops the command with exit code 2, before any write. A reference with no type, such as an old data source name, takes the kind of the block. Without `-c`, such a reference has the dialect `clickhouse`. With `-c`, each source id of the map MUST name a block of the kind `clickhouse`, `postgres` or `mongodb`, else exit code 2. 
+The importer checks the kind of the block after the conversion. This check runs for each source id that a panel or a variable uses with a typed data source. A block of another kind stops the command with exit code 2, before any write. A reference with no type, such as an old data source name, takes the kind of the block. Without `-c`, such a reference has the dialect `clickhouse`. With `-c`, each source id of the map MUST name a block of the kind `clickhouse`, `postgres` or `mongodb`, else exit code 2.
+
 A source id that names a `kafka` block gives exit code 2 too, because no Grafana data source type gives the kind `kafka`. A `kafka` block in the configuration has no other effect on the importer.
 
 ### 15.10 The acceptance file
