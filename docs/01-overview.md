@@ -30,11 +30,11 @@ Rules of this document:
 
 ### 1.1 What Hune is
 
-Hune is a dashboard product in Rust. It shows dashboards of SQL panels and document panels over ClickHouse, PostgreSQL and MongoDB sources. It imports Grafana dashboards.
+Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels and record panels over ClickHouse, PostgreSQL, MongoDB and Kafka sources. It imports Grafana dashboards.
 
 Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, the copy of a store, export, import and restore.
 
-The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). The design lets Kafka come later as a data source, but Hune builds it not. ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
+The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). Kafka is the fourth data source, for Apache Kafka and Redpanda (section 8c, milestone MKF). ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
 
 ### 1.2 The two use cases
 
@@ -97,7 +97,7 @@ The rule is: "minimise the work to the measured use of 1.3". A feature that the 
 | Importer of Grafana dashboards | In | The 10 measured dashboards move to Hune | 15 |
 | Alerting and contact points | Out | 0 alert rules; Alertmanager configuration empty | none |
 | MongoDB as a data source | In (milestone MMG; in the release 0.1.0) | 2 queries (1 percent); the importer maps them from MMG (15.6) | 8b, 15 |
-| Kafka as a data source | Out | Not used; the `DataSource` trait lets it come later | 8 |
+| Kafka as a data source (Apache Kafka and Redpanda) | In (milestone MKF) | Read-only panels of records, offsets and consumer lag; no store of past lag | 8c |
 | PostgreSQL as a data source | In (milestone MPG; in the release 0.1.0) | Second SQL source of the query engine | 8a |
 | Annotations from a query on a time series (saved query on a ClickHouse, PostgreSQL or MongoDB source, read only, with caps). The built-in annotations and the alerts of Grafana stay out. | In | Common Grafana feature | 4.5b, 9.19d, 15 |
 | Library panels, playlists, snapshots | Out | 0 uses | none |
@@ -216,7 +216,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D59 | GitHub release with amd64 and arm64 tarballs and `SHA256SUMS`. Image `FROM scratch`, built locally, never pushed. Compose examples; K3s example. | 17 |
 | D60 | Milestones M0 to M7. The use of Hune in place of Grafana starts after M4, in volume storage and mode `open`. | 1.6, 15, 18 |
 | D61 | Unused. | 18, 19 |
-| D62 | Out of scope: alerting, MongoDB (until the milestone MMG, 18.10b), Kafka, annotations other than the query annotations of 4.5b, library panels, organisations, teams, plugins, public dashboards, short links. | 1.4, 1.7 |
+| D62 | Out of scope: alerting, MongoDB (until the milestone MMG, 18.10b), annotations other than the query annotations of 4.5b, library panels, organisations, teams, plugins, public dashboards, short links. | 1.4, 1.7 |
 | D63 | URL contract: `/d/<uid>/<slug>`; query names `from`, `to`, `var-<name>`, `refresh`, `viewPanel`; `server.base_path`; relative URLs; an nginx `map` for the old Grafana URLs. | 6, 9, 15 |
 | D64 | Time model: the browser resolves relative times to epoch milliseconds; the server gets absolute values and checks `from < to`; `timezone` is `browser` or `utc`. | 4.4, 4.6, 7, 9 |
 | D65 | API: the specification lists every route; errors are `{"error": {"code", "message", "retryable"}}` with a closed code table; the API has no version. | 6 |
@@ -236,6 +236,14 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D79 | PostgreSQL is a data source from the milestone MPG: the block `postgres "<id>"`, the dialect of 7.19 to 7.26 and the client of section 8a. It reads only: the role, the session, the transaction and the grammar all refuse a write. The security choices are open questions, with the defaults of section 8a (19.32). | 7.19 to 7.26, 8a, 13.12a, 19.32 |
 | D80 | A schema step is released once and never edited. Each later change is a new numbered step that loses no data and only adds. A step that can lose data is never automatic. | 5.24, 5.28 |
 | D81 | The update of a PostgreSQL deployment is progressive. The old and the new binary run together inside the window, with no stop of the Deployment. A return to an old schema is a restore of a backup. | 5.28, 5.41 |
+| D82 | Kafka is a data source from the milestone MKF: the block `kafka "<id>"`, the query language of 7.38 to 7.47 and the client of section 8c. One kind serves Apache Kafka and Redpanda. The security choices are open questions, with the defaults of section 8c (19.41). | 7.38 to 7.47, 8c, 13.12d, 19.41 |
+| D83 | A Kafka source only reads. It never produces, commits an offset, joins a group or changes a topic. The client sends only the nine requests of 8c.5, at fixed versions, and the encoder holds no other API key. | 8c.3, 8c.5, 16.18 |
+| D84 | The Kafka client is code of Hune on the wire protocol, with no Kafka crate. The decompressors of gzip, snappy, lz4 and zstd are crates behind the feature `kafka-codecs`, off in `hune-source` and on in `hune`. | 8c.1, 8c.2, 17.9 |
+| D85 | A query `messages` reads a range of offsets that Hune knows before the first fetch. A range above `max_scan_offsets` is refused before the first fetch. The filter runs in Hune. | 7.41, 7.42, 8c.6, 8c.7 |
+| D86 | A key or a value is text, JSON or base64 by the mode of the query. A decode fault is an error, never a repair. Avro, Protobuf and a schema registry are out. | 7.16f, 7.41 |
+| D87 | The Kafka account is read-only by its ACLs: `Read` on the listed topics and `Describe` on the listed groups. The probe refuses more rights with the authorized operations of KIP-430, and refuses a broker address outside `brokers`. | 8c.4, 8c.13, 8c.14 |
+| D88 | A value of a variable is a typed operand of a Kafka filter and nothing else. A topic, a group, a partition, a name, a pointer and a time of the range never take a value. | 7.45, 7.46 |
+| D89 | The query `lag` reads the committed offsets with OffsetFetch and never joins the group. Lag is a value at the time of the query: Hune keeps no past series. | 7.43, 8c.16 |
 
 ## 3. Architecture
 

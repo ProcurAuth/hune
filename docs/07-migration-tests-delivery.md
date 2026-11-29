@@ -1545,6 +1545,14 @@ The values are hostile: `$`, `$$ROOT`, `$secret`, `.`, `{"$out": "x"}`, a JSON t
 
 The same inputs give the same bytes. The parser of 7.28 never panics, and it gives the same tree for the same text.
 
+The kind `kafka` has its own generator and the property R11 in place of R1 to R9. The generator makes query trees of the three query types of 7.40, with filters of each operator of 7.42. It puts whole-leaf and embedded placeholders at the operand places, in member names and in the name places of 7.45. The values are hostile: `$`, `$__from`, `{"and": []}`, a JSON text, quote marks, NUL, U+2028, long texts and lists of 0 to 1,001 items. The property R11 has three parts:
+
+- The expansion gives an error. Else it gives a tree T1 with the member names and the structure of T0 (the property PK of 7.46).
+- A placeholder in a member name or in a name place always gives an error.
+- An operand of T1 and an `in` of T1 stay within the limits of 7.39.
+
+The same inputs give the same bytes. The parser of 7.39 never panics, and it gives the same tree for the same text.
+
 Each seeded test runs two times for a `custom` variable: once closed and once open, with the same values. For a `query` variable it runs two times: with `allow_custom_value` true and false. The property P, PG or PM holds in each run, and the output of the two runs of a `query` variable is the same.
 
 The `rust` job runs the seeds 1 to 64 with 5,000 cases each. The `nightly` job runs 1,000 seeds with 20,000 cases each, and
@@ -1587,6 +1595,7 @@ sample, unchanged.
 | K22 | The key `server.list_filters_min_dashboards` (13.8, 9.7): 6 tests in `crates/hune/src/config/tests/list_filters.rs`. An absent key is 6 with the source `default`. The values 0, 1, 25 and 1000 have the source `file`. The values 1001 and 4294967296, a wrong type, `_env` or `_file`, a duplicate and a near name stop the start, and the error names the key, the range and the value. No environment variable gives the value. The member `list_filters_min_dashboards` of `GET /api/session` (6.10) has 2 tests in `crates/hune/src/server/tests/core.rs`. |
 | K23 | The stores of 13.10: 17 tests in `crates/hune/src/config/tests/stores.rs`. One test for each of C2, C10 and C30 to C36, the labels, the limit of 16 volumes, the removed keys (`unknown attribute`), a file with no primary store (the exact message of C10), a file with two primary stores, and a read-only PostgreSQL store next to a primary volume. |
 | K24 | The keys `server.history` and `server.export` (13.8): 7 tests in `crates/hune/src/config/tests/rights.rs`. An absent key stops the start, with the key, the type and the value. A value that is not a Boolean stops the start. `true` and `false` give their value with the source `file`. The effective configuration shows both keys. The keys also apply in the mode `open`. |
+| K25 | The block `kafka "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `sasl_mechanism` and of `tls_mode`, with the keys that the mode forbids; a topic that starts with `__`; a broker with `://`, `@` or a blank; the contradictions C14, C15 and C39 to C45; the warnings W10 and W11; the output of `print-config` for the example of 13.12d; the tables of 13.12d in the reference document. |
 
 ### 16.6 Store conformance suite
 
@@ -1725,6 +1734,11 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A144 | The actions `dashboard.history` and `dashboard.export` (11.18, 11.21). `fake-pdp` refuses one of them for one subject: the history routes or `download=true` give 403 for this subject only, and the flags `access.history` and `access.export` are `false`. A restore needs `dashboard.history` and `dashboard.write`. The order of the questions is `dashboard.read` first. |
 | A145 | The action document holds `dashboard.history` and `dashboard.export` only when the keys are `true`, in the order of 11.18. The golden file of A45 shows both. |
 | A146 | The flags (6.12, 6.14, 11.25). Each item of the list, each folder and each read gives `access` with `write`, `history` and `export`. `history` is `false` in a read-only store. The session has no member that names a mode without a primary store. |
+| A147 | The milestone MKF. A panel query on a `kafka` source gives a frame with the expected columns and kinds (7.16f), for each query type of 7.40. A dashboard with one panel on each of the four kinds of source works. |
+| A148 | `GET /api/sources` lists the `kafka` source with `kind` `kafka` and its state, and no broker, user, topic, group or secret. |
+| A149 | A save, a restore and a preview with a query for a `kafka` source that breaks 7.39 to 7.44 are refused, with the pointer of the line (7.47). The set holds an unknown query type, an unknown member, a topic and a group that the source does not list, a placeholder in each name place, a macro in a text place, and a `lag` on a source with no key `groups`. |
+| A150 | Mode `authzen`: the ceilings `max_rows` and `max_duration` lower the limits of a Kafka query. A result above the ceiling gives `403 ceiling_exceeded`. |
+| A151 | The log holds no query text, no record and no value of a Kafka query. `query.run` has `source_kind` `kafka` and the field `kafka_code`. The action document holds the `kafka` source in `resources`. |
 | A100 | A document with one transform of each of the eleven kinds is saved and read back with the same canonical bytes (4.38). The etag is the same for the same bytes. |
 | A101 | Each of 20 invalid transforms of 4.25a gives `422 invalid_document` with the code and the pointer of 4.37 (`unknown_member`, `missing_member`, `wrong_type`, `out_of_range`, `too_large`, `not_unique`, `bad_format`, `not_permitted`). No other error stops the list. |
 | A102 | The import of a Grafana dashboard with the 11 ids gives the rows of 15.6: the classes, the fallbacks and the report. The saved document has the new kinds and the same bytes again after a second save. |
@@ -1875,6 +1889,56 @@ Each of these five cases has a second part that runs on a real server. The cases
 The test file `crates/hune-source/tests/mongosource_hello.rs` makes sure that the `hello` of the driver holds no value of the environment (8b.15). It is not a case MS.
 
 A test cannot set a variable in its own process, so a parent test starts the test binary again with the variables set. It sets `AWS_EXECUTION_ENV`, `AWS_REGION`, `K_SERVICE`, `VERCEL`, `FUNCTIONS_WORKER_RUNTIME` and `KUBERNETES_SERVICE_HOST`, together and in groups. A stub server records the `hello`, or the proxy of this section does so with a real server. The test fails when the key `client.env` is present, or when the name or the value of a variable is in the message. The tests with the stub need no server. The test with the proxy runs in the job `mongosource`.
+
+### 16.9c Kafka source integration cases
+
+The `kafkasource` job runs these cases on the newest Apache Kafka 4.x release in the mode KRaft and on the newest Redpanda release. Each image has a tag and a digest in `tests/images.lock`. Each broker runs in a disposable container on `127.0.0.1`, with synthetic data only. Each port is a free port of `127.0.0.1`, taken at the start of the job (16.17a). The two brokers start at the same time, and the job builds its tests while they start.
+
+Each broker has one listener with TLS and SASL (SCRAM-SHA-256, SCRAM-SHA-512 and PLAIN), and one listener with SASL and no TLS on the loopback interface. It has an authorizer with ACLs, no automatic topic creation, and an administrator user for the fixture only. The certificate holds the name `localhost` only.
+
+At its first start, each broker gets the fixture of `tests/fixtures/kafka-source/`. The fixture uses the tools of the image: the scripts `kafka-*.sh` for Apache Kafka, and `rpk` for Redpanda. The fixture holds these items:
+
+- the topic `orders`: 3 partitions, 3,000 records with keys, JSON values, headers and times that the producer sets;
+- the topic `bytes`: keys and values that are not UTF-8, headers with no value, records with no key or no value;
+- the topics `big` (one record of 5 MiB), `logtime` (the timestamp type `LogAppendTime`) and `txn` (committed transactions of the transactional producer of the image);
+- one topic for each codec: `codec-gzip`, `codec-snappy`, `codec-lz4` and `codec-zstd`;
+- the topic `secret`, which the key `topics` of the tests does not list;
+- the user `hune_ro` of 8c.14, with `Read` on the listed topics and `Describe` on the groups `g1` and `g2`;
+- deviant users, one for each check: `Write` on `orders` (K2), `All` on `orders` (K2), `Read` on the group `g1` (K4), and `Describe` and `Create` on the cluster (K3);
+- the group `g1`, which the console consumer of the image commits on `orders` after 1,000 records. The group `g2` has no commit.
+
+The file `tests/fixtures/kafka-source/apply.sh` gives the passwords to the tools in variables, so no fixture file holds a password.
+
+The cases use three clients. The first is the binary of the build, or the server of the crate `hune` in the process of the test. The second is the client of the crate `hune-source`, called directly. The third is a plain client of the image of the broker, with no option of Hune.
+
+A proxy on `127.0.0.1` sits between a client and a broker in the cases that name it. It passes the bytes, records the API key of each request, can delay the answers and can close the connections. A fake broker in the tests answers scripted bytes for the cases that a real broker cannot give.
+
+The name of each test starts with its case id in lower case, for example `kf06_row_limit_is_exact`. The script `tests/ci/kafkasource.sh` reports each case KF01 to KF20 as PASS, FAIL or SKIP, and it prints a summary for each broker. It gives the connection to the tests in variables with the prefix `HUNE_TEST_KFS_`. The program of Hune reads none of them. A run with no network sets `HUNE_KFS_NO_PULL=1`.
+
+The cases of the first part need no broker. They run with the fake client of 8c.17 and the fake broker: KF01, KF03, KF04, KF07 and KF09 (each for its part with no broker), KF12, KF14 (the build without codecs) and KF15 (the aborted transactions). They are in the job `rust`. Each case that names a real broker has its second part in the job `kafkasource`.
+
+| Case | Check |
+|---|---|
+| KF01 | The probe. The user `hune_ro` gives `up` on both brokers. Each deviant user gives `misconfigured`, and the log line `source.misconfigured` names its check (K2, K3 or K4). The advice A1 and A2 each write one `source.advice` line for one change. The part with no broker runs the check functions on the structures of 8c.17, K0 included. |
+| KF02 | Each form of `from` and `until` of 7.41 on `orders` gives the records of its golden file in `tests/golden/kafka/`: `earliest`, an offset, a time, `last`, `end`, and the times of the macros `$__from` and `$__to`. Both orders and the member `limit` keep the expected rows. The members `partitions` and `columns` give their rows and columns. |
+| KF03 | For 2,000 random values of each run (16.4), a query that holds the value in a whole-leaf placeholder and in an embedded placeholder of a filter finds exactly the records that hold the value. The values hold `$`, `$__from`, quote marks, backslashes, `{`, `}`, U+2028 and long texts. A placeholder in each name place is refused at save and at run. |
+| KF04 | Each operator of 7.42 on the key, the value, a header and a field gives the frame of its golden file. The part with no broker runs the same vectors on the record model. |
+| KF05 | Cancellation. A query on a scan of 3,000,000 offsets, behind the proxy, and a close of the client connection: the proxy sees the close of each broker connection within 2 s. The same scan and a stop of the Hune process by the signal KILL: as the administrator, the broker shows no group with the client id of Hune, the committed offsets of `g1` do not change, and the end offsets do not change. |
+| KF06 | Limits. A result of exactly `max_result_rows` rows passes, and one more gives `422 query_limit`. A result above `max_result_bytes` gives its code. A range above `max_scan_offsets` gives `422 query_limit`, and the proxy sees no Fetch. A scan above `max_fetch_bytes` gives its code. The record of 5 MiB passes with `max_batch_bytes` of 8 MiB, and gives `422 query_limit` with 1 MiB. A topic with more partitions than `max_partitions` gives its code. Answers that the proxy delays give `504 query_timeout` at the deadline. |
+| KF07 | Each type of 7.16f gives its kind and its value: text, base64, JSON, the headers with a value that is not UTF-8 and a header with no value, a record with no key or no value, a time of `LogAppendTime`, each field type and a field that is absent. A value that is not UTF-8 in the mode `text`, a value that is not JSON in the mode `json`, and a field of another type each give `422 query_error` with `kafka_code` `null` and no byte of the record in the message. |
+| KF08 | Errors of names. A listed topic that does not exist gives `422 query_error` with `kafka_code` 3. The topic `secret` gives `422 sql_invalid` at run and `422 invalid_document` at save, and the proxy sees no request for it. A partition that the topic does not have gives `422 query_error`. |
+| KF09 | The login. SCRAM-SHA-256, SCRAM-SHA-512 and PLAIN over TLS succeed. A wrong password gives `502 source_misconfigured` and the state `misconfigured`. A mechanism that the listener does not offer gives the same state. The part with no broker checks the SCRAM exchange with the vectors of RFC 7677, and a server signature that does not verify fails the login. |
+| KF10 | The link. The test CA succeeds. A CA that did not sign the certificate gives `misconfigured`. A connection to `127.0.0.1` fails the name check, because the certificate holds `localhost` only. `tls_mode = "disable"` works on the loopback interface. The environment variables of 13.24 change nothing. |
+| KF11 | A stopped broker: the panel query fails with a retryable `source_unavailable`, `/readyz` stays 200, and the state is `down`. After the restart, the state is `up`. |
+| KF12 | A partition with no leader. The fake broker gives the leader `-1` for one partition of the topic. The query gives `503 source_unavailable`, and the query `offsets` of the other partitions works. The CI has one broker of each kind, so no real broker gives this answer. |
+| KF13 | The account alone. A plain client of the image logs in as `hune_ro`. Each attempt of 8c.14 fails with the code that 8c.14 gives, on both brokers. A fetch of `orders` with no group works. |
+| KF14 | The codecs. The records of `codec-gzip`, `codec-snappy`, `codec-lz4` and `codec-zstd`, made by the tools of each image, give the same frame as the records with no codec. A build with no feature `kafka-codecs` gives `422 query_error` that names the codec. |
+| KF15 | Transactions. On `txn`, no transaction marker gives a row, and its offsets count in the scan bound. The part with no broker gives the decoder batches of an aborted transaction with the list `aborted_transactions`: `read_committed` drops them and `read_uncommitted` keeps them. |
+| KF16 | Lag. The query `lag` on `g1` and `g2` gives the committed offset, the end offset and the lag of each partition, and the sums of `by` = `topic` and `group`. A partition with no commit and a group that does not exist give `null`. After 100 queries, as the administrator, the group `g1` has the same committed offsets and no member with the client id of Hune. |
+| KF17 | The query `offsets`. The start, the end and the count of each partition of `orders`. After a delete of records by the administrator, the start moves and the count follows. |
+| KF18 | The closed list of brokers. A block whose `brokers` holds `127.0.0.1:<port>`, while the broker announces `localhost:<port>`, gives `misconfigured` with the check K1. Hune opens no connection to the announced address. |
+| KF19 | The server path, with the real client in the server of the tests. An options query, a preview, an annotation query and a panel query run on a `kafka` source. With `server.query_inspect = true`, the inspect text is the compact JSON of T1. The line `query.run` has `source_kind` `kafka`, the field `kafka_code` and the SHA-256 of T1. |
+| KF20 | The closed list of requests. The proxy records the API key of each request for a run of the cases KF02, KF06, KF16 and KF17. Each key is one of the nine keys of 8c.5. No Fetch holds a group, and each Metadata request has `allow_auto_topic_creation` = `false`. No API key of a write exists in the code (16.18). |
 
 ### 16.10 Browser tests
 
@@ -2205,6 +2269,8 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B391 | A line of the logs panel with no text in its cells (9.19h). The line is 28 px high, with and without `wrap`. |
 | B392 | The header of a table (9.20). On a fine pointer, the header is 34 px high with and without a filter button, and 0 with `show_header` = `false`. On a coarse pointer, it is 47 px with a filter button, and 34 px with none. A body row is 36 px high in all cases. |
 | B400 | The circle of the loaded pie chart (9.19a, 9.29). A dashboard has three pie charts: a legend at the right, a donut with a legend at the bottom, and a pie with no legend. At five widths and zoom levels (1000 px, 1283 px, and 1183, 1011 and 1366 px at the zoom 1.1, 1.25 and 0.9), the box of a canvas has a fraction of a pixel. The hook `data-geometry` gives a centre at half of the real rect and a radius of half of the shorter side less 8 px, within 0.02 px. The donut has a hole of 0.55 of the radius. The case fails if no box has a fraction. |
+| B401 | A dashboard with a table and a logs panel of a query `messages` and a stat of a query `lag`, on a `kafka` source of a disposable Redpanda with TLS and SASL. `GET /api/sources` gives the kind, and the picker shows `Label (Kafka, <state>)`. The editor shows the query as JSON, formats it as JSON, and shows the save error of a topic that the source does not list at its line. The logs panel shows the value as the body of each line. |
+| B402 | A query `messages` that finds no record shows the state `empty` with its columns. A value of the mode `json` shows as a JSON text in its cell. A field of the type `time_ms` gives the time axis of a time series. |
 
 A build made with `--no-default-features` has no MongoDB driver and refuses the `mongodb` block at start (8b.2). The runner then reports B47 and B48 as `skip`, with the reason "no MongoDB driver in this build". It detects this case from the exit status and the message of `hune check-config`. A build with the driver (the default build) runs both cases against a disposable MongoDB 8.0 with `openssl` and `docker`.
 
@@ -2615,8 +2681,10 @@ Fuzz tests run from M7. `tests/images.lock` has no image with a nightly toolchai
 `rust:nightly-trixie` does not exist (2026-11-22). Thus the `nightly` job prints a note and runs no fuzz target. A person
 runs the targets with `tests/ci/fuzz.sh` or `tests/ci/nightly.sh --local`, on a host with the nightly toolchain.
 
-The targets of `fuzz/` are `lexer`, `lexer_pg`, `expand`, `document_parse`, `hcl_config`, `grafana_import` and `frame_decode`. Each target
+The targets of `fuzz/` are `lexer`, `lexer_pg`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse` and `kafka_wire_decode`. Each target
 runs 10 minutes, with a corpus from the fixtures. A crash fails the job, and its input becomes a regression test.
+
+The target `kafka_query_parse` gives random texts to the parser, the grammar and the save checks of the Kafka query language (7.39 to 7.47). The target `kafka_wire_decode` gives random bytes to the decoders of the answers of 8c.5 and to the record batch decoder of 8c.6, with the codecs. Neither target may panic, allocate above the caps of 8c.7, or loop.
 
 The target `lexer_pg` reads the lexer and the statement check of the dialect `postgres` (7.20, 7.25). Bit 3 of the flags
 byte of `expand` selects the dialect `postgres`. With bit 3 clear, the dialect is `clickhouse`.
@@ -2645,7 +2713,7 @@ The scripts `tests/ci/all.sh` and `tests/ci/release.sh` are the release path of 
 with no GitHub Actions and no GitHub billing. The workflows in `.github/workflows` are an option. They run the same jobs on GitHub.
 
 The script `tests/ci/all.sh` runs the jobs of the merge gate at the same time: `policy`, `rust`, `store`, `pgsource`,
-`mongosource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
+`mongosource`, `kafkasource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
 long as its longest chain of jobs, and not the sum of the jobs. 16.17a gives the order, the options and the isolation of the jobs.
 
 The script runs `procurauth` and `failover` on each full run, with no path filter. The job `failover` is a stub until M5.
@@ -2663,13 +2731,14 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `source` | push | `tests/ci/source.sh` | The cases of 16.9 on the two ClickHouse versions. |
 | `pgsource` | push | `tests/ci/pgsource.sh` | The cases of 16.9a on PostgreSQL 15 and 18, with the compose project `tests/compose/pgsource.yaml`. The job also runs the ignored tests `pg_real` of the binary `hune`, which hold the cases A47, A50 and A51. |
 | `mongosource` | push | `tests/ci/mongosource.sh` | The cases of 16.9b on MongoDB 7.0 and 8.x, with the compose project `tests/compose/mongosource.yaml`. A build with no `mongo-driver` feature runs only the cases of the first part. |
+| `kafkasource` | push | `tests/ci/kafkasource.sh` | The cases of 16.9c on Apache Kafka 4.x and Redpanda, with the compose project `tests/compose/kafkasource.yaml`. The two brokers run at the same time. The job takes about one minute. |
 | `frontend` | push | `tests/ci/frontend.sh` | Build the browser test image; `node --test tests/frontend/` in it (16.10a). |
 | `browser` | push | `tests/ci/browser.sh` | Build the test image; `npx playwright test` in it. |
 | `import` | push | `tests/ci/import.sh` | `cargo test -p hune-grafana --locked`; the CLI cases of 16.13 on the release binary; the expansion vectors from `tests/compose/grafana.yaml`. The job runs the service `import-tests` with `docker compose run` (`ci_compose_exec`), because the service `plugin-fetch` ends early with the code 0. A time limit of 25 minutes ends the run. |
 | `image` | push | `tests/ci/image.sh` | The musl builds of 17.2 on an amd64 and an arm64 runner; the cases of 16.15; the case I14. |
 | `procurauth` | pull request that changes `crates/hune/src/access/`, the configuration code (`crates/hune/src/config/`, `crates/hclconf/`), `tests/conformance/` or the ProcurAuth commit (11.32); nightly; release | `tests/conformance/run.sh` | 16.12. |
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
-| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource` and `mongosource` jobs on both versions again. The job `pgsource` runs after the job `source`. |
+| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource` and `kafkasource` jobs on both versions again. The job `pgsource` runs after the job `source`. |
 | `load` | manual | `tests/load/run.sh` | 16.16. |
 
 A pull request merges only when the jobs of the merge gate pass. The gate grows with the milestones of section 18, because
@@ -2687,6 +2756,7 @@ a job can only pass when its code exists:
 | M7 | no new job | `api`: also K14c, with the OTLP exporter |
 | MPG | also `pgsource` | `api`: also A47 to A51 |
 | MMG | also `mongosource` | `api`: also A52 to A56 |
+| MKF | also `kafkasource` | `api`: also A147 to A151 |
 
 The file `tests/ci/gate-cases.txt` holds this table as data: one line `<milestone> <job> <case ids>` for each cell. The
 file `tests/ci/milestone` holds the last milestone that passed, for example `M2`. The jobs `store` and `api` run every
@@ -2749,6 +2819,8 @@ are split with `''` where they would match the policy script itself.
 | No write call of the driver (8b.5) | `grep -rnE --include='*.rs' '\.(insert_one\|insert_many\|update_one\|update_many\|replace_one\|delete_one\|delete_many\|drop\|create_collection\|create_index\|create_indexes\|drop_index\|find_one_and_[a-z_]+)\(' crates/hune-source/src/mongo \| grep -vE '/tests/\|/tests\.rs:'` prints nothing |
 | No SRV lookup (8b.4) | `grep -rnE 'mongodb\+srv\|dns-resolver\|srv_service_name\|hickory' Cargo.toml crates/*/Cargo.toml deps.lock.txt` prints nothing |
 | No simple protocol for the SQL of a caller (8a.5) | `grep -rnE --include='*.rs' 'simple_query\|batch_execute\|copy_in\|copy_out' crates \| grep -vE '^crates/hune-store/\|^crates/hune-source/src/postgres/fixed\.rs:\|/tests/'` prints nothing |
+| Closed list of Kafka requests (8c.5) | The constant `API_KEYS` of `crates/hune-source/src/kafka/wire.rs` holds exactly the keys 18, 17, 36, 3, 2, 1, 10, 9 and 15. No other file of `crates/` outside the tests defines an API key: `grep -rnE --include='*.rs' 'api_key *[:=] *[0-9]+' crates/hune-source/src/kafka` prints only the lines of `API_KEYS`. The names `Produce`, `OffsetCommit`, `JoinGroup`, `SyncGroup`, `Heartbeat`, `CreateTopics`, `DeleteTopics`, `DeleteRecords`, `InitProducerId`, `AlterConfigs` and `CreateAcls` do not appear in `crates/*/src/kafka/` outside the comments and the tests. |
+| No decompressor crate outside its module (8c.2) | `grep -rnE --include='*.rs' '(^\|[^[:alnum:]_:])(miniz_oxide\|snap\|lz4_flex\|ruzstd)::' crates \| grep -vE '^crates/hune-source/src/kafka/codecs\.rs:\|/tests/'` prints nothing |
 | No unsafe code | each crate root holds `#![forbid(unsafe_code)]`: `grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs` prints nothing |
 | No remote load in the front end | `grep -rnE "(src\|href)=[\"']?https?:\|import[^;]*[\"']https?:\|url\([\"']?https?:" web` |
 | No inline script | `grep -rnP '<script(?![^>]*\bsrc=)(?![^>]*type="application/json")' web` |

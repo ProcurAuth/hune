@@ -1191,6 +1191,18 @@ A `mongodb` block is a node `source:<id>` of the tree of 11.15, as a `clickhouse
 - The query text, the collection and the database are not facts of a question. A rule of the PDP cannot permit one collection and refuse another. The operator uses one source block for each set of collections that needs another rule.
 - The series U (11.32) needs no change. Its fixtures use ClickHouse.
 
+### 11.36 The Kafka source in the access layer
+
+A `kafka` block is a node `source:<id>` of the tree of 11.15, as the blocks of the other kinds are. The access layer does not tell the kinds apart. The rules of 11.34 apply, with these changes:
+
+- The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a Kafka source. `dashboard.read` covers a panel query and an options query.
+- The PDP never gets the kind of a source, the topic, the group or the query. A rule of the PDP names the source id only. The page gets the kind from `GET /api/sources` (6.22).
+- The action document (11.18) holds one resource for each source block of the four kinds. Its description of the type `source` does not name a kind.
+- The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8c.7 and 8c.8. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a request.
+- A grant of `source.query` gives each read that the account of the source permits (8c.14), on the topics and the groups of the block. It gives no write: the account cannot write, and the connection sends only read requests.
+- The content of a record can be personal or secret data. A grant of `source.query` on a Kafka source gives the content of each listed topic. The operator uses one source block for each set of topics that needs another rule, because the topic is not a fact of a question.
+- The series U (11.32) needs no change. Its fixtures use ClickHouse.
+
 ### 11.35 A write into a read-only store
 
 A configuration can have a primary store. Each other store is read-only (5.42). Hune never writes into a read-only store, whatever the PDP says.
@@ -1890,3 +1902,13 @@ The user of a `mongodb` source is the real boundary of its queries. 8b.13 gives 
 - The server settings of 8b.13, as advice: `security.authorization`, `security.javascriptEnabled: false` and TLS only. Hune cannot check the second one, because the user cannot read it.
 
 The probe of 8b.12 checks the mandatory items with `connectionStatus` and `showPrivileges`, and gives the state `misconfigured` when one fails. The test of 16.9b creates the user with the commands of 8b.13 and logs in as this user. It checks each write attempt of 8b.13 with a plain client.
+
+### 12.21 The Kafka source account
+
+The account of a `kafka` source is the real boundary of its queries. 8c.14 gives the contract of this account, and it is the only contract. This paragraph is a summary, and 8c.14 wins over it. The contract has these items:
+
+- A dedicated user, which is not a super user. The mechanism is SCRAM-SHA-512, SCRAM-SHA-256, or PLAIN over TLS.
+- The ACL `Read` on each topic of the key `topics`, and the ACL `Describe` on each group of the key `groups`. No other ACL: no `Write`, no `Create`, no `Delete`, no `Alter`, no ACL on the cluster and no ACL on a transactional id.
+- A broker with an authorizer. The broker settings of 8c.14, as advice: no open topic when no ACL exists, and no automatic topic creation.
+
+The probe of 8c.13 checks the mandatory items with the authorized operations of Metadata and DescribeGroups, and gives the state `misconfigured` when one fails. The test of 16.9c creates the user with the commands of 8c.14 and logs in as this user. It checks each write attempt of 8c.14 with a plain client of the image of the broker.

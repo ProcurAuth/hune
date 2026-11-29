@@ -163,12 +163,12 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `idempotency_key_reused` | 422 | false | The `save_id` belongs to a different request (6.6). | none |
 | `invalid_time_range` | 422 | false | A time range that breaks 7.3. | none |
 | `variable_value_refused` | 422 | false | A variable value that the rules of 7.7 or 7.8 refuse. | `variable`, `reason` |
-| `sql_invalid` | 422 | false | The SQL fails the lexer or the statement check (7.5, 7.12), or the query of a `mongodb` source fails the parser or the grammar (7.28 to 7.33, 7.35). | `line`, `column` (optional) |
+| `sql_invalid` | 422 | false | The SQL fails the lexer or the statement check (7.5, 7.12), or the query of a `mongodb` source fails the parser or the grammar (7.28 to 7.33, 7.35), or the query of a `kafka` source does (7.39 to 7.44, 7.46). | `line`, `column` (optional) |
 | `sql_too_large` | 422 | false | The expanded SQL is larger than `max_query_size` (7.13), or the command of a `mongodb` source is (7.35, step 7). | `size`, `limit` |
-| `query_limit` | 422 | false | The query stopped at a row, byte or read limit of the source (8.5, 8a.8). | `limit`, `value` |
+| `query_limit` | 422 | false | The query stopped at a row, byte or read limit of the source (8.5, 8a.8, 8c.7). | `limit`, `value` |
 | `annotation_invalid` | 422 | false | The result of an annotation query breaks a rule of 7.37: a column, a value, a character, a size or a form of text. The answer holds no value of the result. | `reason` (a text of the closed list of 7.37), `row` (the row, from 1, or `null`) |
 | `query_memory_limit` | 422 | false | The source stopped the query at its memory limit: ClickHouse code 241, PostgreSQL SQLSTATE 53200 or 53400, or MongoDB code 146 or 292 (8.5, 8a.8, 8b.8). | none |
-| `query_error` | 422 | false | The source refused the query for another reason (8.5, 8a.8, 8b.8). | `source`, `query_id`, and `clickhouse_code` for a ClickHouse source, `sqlstate` for a PostgreSQL source or `mongo_code` for a MongoDB source |
+| `query_error` | 422 | false | The source refused the query for another reason (8.5, 8a.8, 8b.8, 8c.9). | `source`, `query_id`, and `clickhouse_code` for a ClickHouse source, `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source or `kafka_code` for a Kafka source |
 | `precondition_required` | 428 | false | A write without `If-Match` or without `Idempotency-Key`. | `header` |
 | `headers_too_large` | 431 | false | The request has more than 100 headers, or its headers are larger than 16 KiB. | none |
 | `internal_error` | 500 | false | A fault of Hune. The log line `http.request` has the details (14). | none |
@@ -194,7 +194,7 @@ holds at most `MAX_ERRORS` items (4.35). When the validation stops there, the la
 | `invalid_document` of a preview, and `bad_request` | The request body, for example `/panel/title`. |
 | `stored_document_invalid` | The stored document or version. |
 
-The members of `query_error` are `source`, `query_id` and one of `clickhouse_code`, `sqlstate` and `mongo_code`, by the kind of the source. The three members never appear together. The member `sqlstate` or `mongo_code` is `null` when the error comes from Hune and not from the server (8a.8, 8b.8). The member `clickhouse_code` is `null` when a proxy in front of ClickHouse refuses the request with the status 414 or 431 (8.5).
+The members of `query_error` are `source`, `query_id` and one of `clickhouse_code`, `sqlstate`, `mongo_code` and `kafka_code`, by the kind of the source. Two of these members never appear together. The member `sqlstate`, `mongo_code` or `kafka_code` is `null` when the error comes from Hune and not from the server (8a.8, 8b.8, 8c.9). The member `clickhouse_code` is `null` when a proxy in front of ClickHouse refuses the request with the status 414 or 431 (8.5).
 
 The member `reason` of `annotation_invalid` has one of seven values, a closed list: `no_time`, `bad_time`, `bad_end`, `bad_text`, `bad_chars`, `too_long` and `duplicate_column`. 7.37 gives each one. The member `row` is the row of the first fault, counted from 1. It is `null` for a fault of a column. The answer never holds the text of a cell.
 
@@ -708,6 +708,7 @@ The answer has one more optional last member, `sql` (text). The rules of this me
 - In the mode `authzen`, the subject needs `source.query` on S(id) and `dashboard.write` on N(uid) (11.21). S(id) is the source of the query that the request runs (4.15a).
 - A subject with only `dashboard.read` gets the frame without `sql`, with the status `200`.
 - For a source of the kind `mongodb`, the value is the compact Extended JSON text of the expanded tree (7.35, step 7). It holds no member that Hune adds to the command.
+- For a source of the kind `kafka`, the value is the compact JSON text of the expanded tree T1 (7.46, step 7).
 - Hune never writes `sql` to a log, a span or a metric.
 
 Errors of the request: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_site_request`,
@@ -775,7 +776,7 @@ The members follow 6.21: `etag`, `from_ms`, `to_ms` and `variables` are necessar
 
 - An index that is not a whole number from 0 to 7 gives `404 not_found` with the message "No such annotation.". An index that no annotation has gives the same answer.
 - An annotation with `enabled` equal to `false` gives `400 bad_request` with the message "This annotation is disabled.". The server runs no query for it.
-- The source of an annotation can have the kind `clickhouse`, `postgres` or `mongodb`. The route, the frame shape, the caps and the access question are the same for the three kinds (7.37). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
+- The source of an annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`. The route, the frame shape, the caps and the access question are the same for the four kinds (7.37). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
 - A source that the configuration does not declare gives `404 not_found`.
 - The answer has no member `sql`. The route has no inspect view.
 - Hune never writes the title, the text or a tag to a log, a span or a metric (14.7).
@@ -789,7 +790,7 @@ The members follow 6.21: `etag`, `from_ms`, `to_ms` and `variables` are necessar
 { "items": [ { "id": "prod", "label": "Production", "kind": "clickhouse", "state": "up" } ] }
 ```
 
-`kind` is `clickhouse`, `postgres` or `mongodb`. `state` is `unknown`, `up`, `down` or `misconfigured` (8.11, 8a.12, 8b.12). In mode `authzen`, the list holds only the sources that
+`kind` is `clickhouse`, `postgres`, `mongodb` or `kafka`. `state` is `unknown`, `up`, `down` or `misconfigured` (8.11, 8a.12, 8b.12, 8c.13). In mode `authzen`, the list holds only the sources that
 the display filter keeps for `source.query` (11.25). In mode `open`, it holds every source.
 
 `POST /api/sources/{id}/preview` runs a draft panel or the options query of a draft variable. The editor uses it for
@@ -830,7 +831,7 @@ The example cuts the variable and the panel: a real body holds each member of 4.
 - A draft panel of the type `text` has no query. The request gives `400 bad_request`. The message is "This panel has no query." The editor never sends this request (10.3).
 - A draft panel with the member `data.extra_queries` gives `400 bad_request` with the message "A preview runs one query.". The editor sends the selected query as `data.query` of the draft panel, with the members of the panel (10.3). The route does not change, and the body keeps its limit of 512 KiB (6.27).
 
-With `panel`, the answer is the frame of 7.16 without `etag`. It can have the member `sql`, with the rules of 6.20. For a source of the kind `postgres`, the frame follows 7.16a, and the preview applies 7.16b to the format of the draft panel. For a source of the kind `mongodb`, the frame follows 7.16c and 7.16d. With `variable`, it is the answer of 6.21 without `etag`.
+With `panel`, the answer is the frame of 7.16 without `etag`. It can have the member `sql`, with the rules of 6.20. For a source of the kind `postgres`, the frame follows 7.16a, and the preview applies 7.16b to the format of the draft panel. For a source of the kind `mongodb` or `kafka`, the frame follows 7.16c and 7.16d, or 7.16f. With `variable`, it is the answer of 6.21 without `etag`.
 Errors: the errors of 6.20 without `409 dashboard_changed`, and `403 read_only_store`, `422 invalid_document`.
 
 ### 6.23 ProcurAuth routes
@@ -975,6 +976,8 @@ A source of the kind `postgres` has its own dialect (7.19 to 7.26) and its own a
 
 A source of the kind `mongodb` has no SQL. It has its own query language, a JSON tree with a closed grammar (7.27 to 7.36), and its own account (8b.13). The engine puts each value in the tree as a typed value, and it never writes a value in the text of the query (7.34).
 
+A source of the kind `kafka` has no SQL either. It has its own query language, a JSON tree with a closed grammar (7.38 to 7.47), and its own account (8c.14). A value of a variable becomes a typed operand of a filter, and nothing else (7.45).
+
 ### 7.2 Pipeline for one panel query
 
 After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashboards/{uid}/panels/{id}/query`:
@@ -1002,6 +1005,8 @@ A failure at a step gives the error of that step, and the next steps do not occu
 step 15.
 
 For a source of the kind `mongodb`, the steps 8 to 12 are the steps of 7.35. The step 15 follows 8b.5, and the frame follows 7.16c. The step 15a does not exist for this kind (7.16d). The errors of 7.35 are `422 sql_invalid`, `422 variable_value_refused` and `422 sql_too_large`.
+
+For a source of the kind `kafka`, the steps 8 to 12 are the steps of 7.46. The step 15 follows 8c.6, and the frame follows 7.16f. The step 15a does not exist for this kind (7.16f). The errors of 7.46 are `422 sql_invalid` and `422 variable_value_refused`.
 
 ### 7.3 Time model
 
@@ -1229,7 +1234,7 @@ ClickHouse 26.8 refuses a quoted name in the braces with a syntax error. Hune re
 - A `${name:format}` is a placeholder of 7.6, not a query parameter. A `{` that a number follows, such as `{1:2}`, is not a candidate.
 - The engine never expands the name in the braces as text. The name has no `$`, so the scan of 7.6 never reads it.
 
-Places. A query parameter is permitted only on a ClickHouse source. The SQL of a panel, of an extra query, of a `query` variable and of an annotation can hold it. On a `postgres` source, a candidate is a document error (7.26). The query of a `mongodb` source is JSON, and its grammar has no such form (7.28).
+Places. A query parameter is permitted only on a ClickHouse source. The SQL of a panel, of an extra query, of a `query` variable and of an annotation can hold it. On a `postgres` source, a candidate is a document error (7.26). The query of a `mongodb` source is JSON, and its grammar has no such form (7.28). The same holds for the query of a `kafka` source (7.39).
 
 Variables. The name MUST be a variable of the kind `text`, `custom` (closed or open), `query` or `constant`. These names are refused:
 
@@ -1576,7 +1581,7 @@ ORDER BY t
 The macro `$__adhocFilters` puts the filters of the `adhoc` variable of the source in the SQL of a panel. The SQL can also write it `${__adhocFilters}`. It takes no argument and no format.
 
 1. It is permitted in the SQL of a panel and of an extra query (4.15a) of a `clickhouse` source. The document MUST have an `adhoc` variable whose `source` is the source of the query.
-2. It is refused in the SQL of a variable and of an annotation, and inside the argument of another macro. It is refused on a `postgres` or a `mongodb` source.
+2. It is refused in the SQL of a variable and of an annotation, and inside the argument of another macro. It is refused on a `postgres`, a `mongodb` or a `kafka` source.
 3. It expands only in code. In a string, a quoted name or a comment, its text stays (7.10).
 4. It MUST be one term of the top-level `AND` of the `WHERE` or `PREWHERE` clause of the outer statement. So a filter never adds a row that the rest of the clause refuses. These six conditions apply to the code tokens of the stored text. Blanks and comments can be between the tokens, and the words match in any case.
    1. The `$` is at depth 0: the count of `(` and `[` before it equals the count of `)` and `]`. Thus a subquery, a CTE, a function argument or a parenthesis cannot hold the macro.
@@ -1734,9 +1739,11 @@ The server makes the options from the frame, in row order, with no other change:
 
 For a source of the kind `mongodb`, the first column is the first field of the first document. The second column is the second field. The author orders the fields with `$project`. A row whose first value is `null` is left out, as above (7.16c). The effective `max_result_rows` is the lowest of the source key, the ceiling `max_rows` and 10,000. Hune adds the stage `$limit` of one more row (8b.6).
 
+For a source of the kind `kafka`, the first column is the first column of the frame of 7.16f. For a query `messages`, the author names it with the member `columns`, for example `["key"]`. The effective `max_result_rows` is the same lowest value.
+
 The page applies the variable `regex`, removes duplicate values and sorts the options (9.10).
 
-The member `allow_custom_value` changes no rule of this section. The caps of the options query stay: 10,000 rows, the deadline, the read-only account, `dashboard.read` and the rights on the source. They are the same for ClickHouse, PostgreSQL and MongoDB.
+The member `allow_custom_value` changes no rule of this section. The caps of the options query stay: 10,000 rows, the deadline, the read-only account, `dashboard.read` and the rights on the source. They are the same for ClickHouse, PostgreSQL, MongoDB and Kafka.
 
 ### 7.15 Stale etag and 409
 
@@ -1972,6 +1979,52 @@ Examples: the value `Error` gives `error`. The number 4 gives `warning`. The bod
 A word boundary is the boundary of the regular expressions of the browser (ECMAScript `\b`): it is between a character of `[A-Za-z0-9_]` and another character. The page finds all the words in one pass of the body, so the work is linear in the length of the body. The vectors FE-81 hold the levels that the code of Grafana 12.4.2 gives (16.10a).
 
 A text value of the level field that is the name of a member of a JavaScript object, such as `constructor`, gives `unknown`. Grafana reads such a name as a level by mistake.
+
+### 7.16f Frame types for Kafka
+
+A query of a `kafka` source (7.38) gives a frame of 7.16. The columns of each query type are fixed: 7.41 and 7.43 give them. The member `type` of a column holds a type name of the table below. The member `stats` has `read_rows` and `read_bytes` set to `null`, and `result_bytes` holds the count of 8c.7.
+
+| Type name | Kind | Frame value |
+|---|---|---|
+| `timestamp` | `time` | Unix seconds with 3 decimals at most and no trailing zero, computed from the integer milliseconds. The time 1794211200125 gives `1794211200.125`. |
+| `int32` | `number` | The JSON integer. |
+| `int64` | `number_text` | The text of the digits, with `-` for a negative value. |
+| `double` | `number` | The JSON number as `serde_json` writes it. |
+| `bool` | `bool` | `true` or `false`. |
+| `text` | `text` | The text. |
+| `json` | `text` | The compact JSON text of the value, with the members in the order of the message. |
+| `base64` | `text` | The standard base64 text of the bytes (RFC 4648, section 4), with padding. |
+| `headers` | `text` | The compact JSON text of the headers (rule below). |
+
+Each kind also takes `null`. A record with no key, or with no value, gives `null` in that column.
+
+The time of a record. The time is the timestamp of the record: the base timestamp of its batch plus the delta of the record. When the batch has the timestamp type `LogAppendTime`, the time of each record is the maximum timestamp of the batch. A timestamp of `-1` gives `null`. A timestamp below `-1` or above 253402300799999 gives `502 source_bad_response`.
+
+The headers rule. The value is a JSON array with one item for each header, in the order of the record. An item is an array of two items: the name and the value.
+
+The value is a JSON string when its bytes are valid UTF-8, and `null` for a header with no value. Other bytes give the object `{"base64": "<text>"}`. A record with no header gives `[]`. A header name that is not valid UTF-8 gives `502 source_bad_response`.
+
+Example: the headers `type=order` and `trace=<bytes FF 00>` give the text `[["type","order"],["trace",{"base64":"/wA="}]]`.
+
+The decode of a key and of a value follows the member `key` or `value` of the query (7.41):
+
+| Mode | Column type | Rule |
+|---|---|---|
+| `text` | `text` | The bytes MUST be valid UTF-8. Other bytes give `422 query_error` (rule below). |
+| `json` | `json` | The bytes MUST be one JSON text of RFC 8259 in UTF-8, with a depth of 64 at most. The frame value is its compact JSON text. Other bytes give `422 query_error`. Only the value has this mode. |
+| `base64` | `base64` | Any bytes. |
+
+The rule of a decode fault. The server never repairs a key or a value. A fault gives `422 query_error` with `kafka_code` set to `null`. The message names the topic, the partition, the offset and the mode, and it holds no byte of the record. Example: "The value at orders/2/1234 is not valid UTF-8; use the mode base64.".
+
+The time column of a time series. The column `time` of a `messages` query has the kind `time`. A field of the type `time_ms` or `time_s` (7.41) has it too. Hune does not change a number to a time: no rule like 7.16b exists for this kind. The format `time_series` of a panel (4.15) needs a column of the kind `time`, as for the other kinds (9.22). The page uses the first column of the kind `time`, so the author orders the columns with the member `columns` (7.41).
+
+The value column. Each query type has one value column, which a reader of the frame can use as the value of a frame of one row. A rule of an alert can read a frame as rows, columns, a count, a first row, a scalar and an elapsed time. The scalar is the value column of the first row of a frame with one row. The elapsed time is `stats.elapsed_ms`.
+
+| Query type | Value column |
+|---|---|
+| `messages` | none: the frame has no scalar. |
+| `offsets` | `count` |
+| `lag` | `lag` |
 
 ### 7.17 Other users of the engine
 
@@ -2671,7 +2724,8 @@ A warning never stops a save. The checks use the kind of the source of the panel
 The route of 6.21a runs the SQL of an annotation (4.5b). The pipeline is the pipeline of 7.2 with these changes.
 
 - There is no panel and no `max_data_points`. The macros that need only the time range use the range of the request (7.14). Placeholders work as in the SQL of a panel (7.6 to 7.11), and the property P applies.
-- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres` or `mongodb`. The expansion follows the kind: 7.5 to 7.13 and the property P for `clickhouse`, 7.21 to 7.24 and the property P for `postgres`, 7.35 and the property PM for `mongodb`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
+- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`.
+- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and the property PM for `mongodb`, and 7.46 and the property PK for `kafka`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
 - The effective `max_result_rows` is the lowest of the source key, the ceiling `max_rows` and `MAX_ANNOTATION_ROWS` (1,000). A result with more rows gives `422 query_limit`, or `403 ceiling_exceeded` when the ceiling lowered the limit (8.5). The page never gets a cut result.
 - The query takes its permits, its reservation and its place in the queue like a panel query (8.8). The log line has `kind` = `annotation` (14.7).
 
@@ -2692,7 +2746,7 @@ The server makes the marks from the frame of 7.16 with the function `annotations
 10. The marks come in the order of `time`, then of the row. The answer holds each row of the result and no other mark. The server drops nothing and merges nothing.
 11. Any other fault of the first 10 rules gives `422 annotation_invalid` and no mark. The answer is one error and never a partial list (fail closed). The member `row` is the first row that breaks a rule. The message is one fixed English sentence for each reason, with no cell value.
 12. A column of the kind `null` (for example `NULL AS timeEnd`) holds `null` in each row. It is valid for the roles `timeend`, `title`, `text` and `tags`, and it gives `bad_time` for the role `time`.
-13. A frame with no column and no row gives no mark and no fault. A `mongodb` source gives this frame for a result with no document (7.16c). A frame with columns and no row also gives no mark.
+13. A frame with no column and no row gives no mark and no fault. A `mongodb` source gives this frame for a result with no document (7.16c). A frame with columns and no row also gives no mark. A `kafka` query `messages` gives such a frame when no record matches.
 
 The server checks the kind of each column before the first row, and it checks the rows in this order: `time`, `timeend`, `title`, `text`, `tags`. For one value, the length check comes before the check of the characters.
 
@@ -2706,15 +2760,15 @@ The server checks the kind of each column before the first row, and it checks th
 | `too_long` | A title, a text, a tag or the count of tags is above its limit. |
 | `duplicate_column` | Two columns have the same role. |
 
-The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for the three kinds. The table gives the types that each role accepts, from 7.16, 7.16a and 7.16c.
+The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for the four kinds. The table gives the types that each role accepts, from 7.16, 7.16a, 7.16c and 7.16f.
 
-| Role | `clickhouse` | `postgres` | `mongodb` |
-|---|---|---|---|
-| `time`, `timeend`: a time (rule 4) | `Date`, `Date32`, `DateTime`, `DateTime64` | `timestamptz`, `timestamp` (read as UTC), `date` | Date |
-| `time`, `timeend`: a whole number of epoch milliseconds (rule 4) | The integer types, `Float32`, `Float64`, `Decimal` | `int2`, `int4`, `int8`, `oid`, `float4`, `float8`, `numeric` | Int32, Int64, Double, Decimal128 |
-| `title`, `text` (rule 6) | Each type of the kind `text` | `text`, `varchar`, `bpchar`, `name`, `uuid`, `json`, `jsonb`, `inet`, `cidr`, an enum, `time`, an array | String, ObjectId, UUID, Document, Array |
-| `tags` (rule 7) | As `title`. An `Array(String)` gives its items. | As `title`. A `text[]` or a `varchar[]` gives its items. | As `title`. An Array of String gives its items. |
-| Refused: `bad_time`, `bad_end` or `bad_text` | `Bool`. A type of the kind `text` for a time. A number for a text. | `bool`. A type of the kind `text` for a time. A number for a text. | Boolean. A String, a Document or an Array for a time. A number for a text. |
+| Role | `clickhouse` | `postgres` | `mongodb` | `kafka` |
+|---|---|---|---|---|
+| `time`, `timeend`: a time (rule 4) | `Date`, `Date32`, `DateTime`, `DateTime64` | `timestamptz`, `timestamp` (read as UTC), `date` | Date | `timestamp`: the column `time`, or a field `time_ms` or `time_s` |
+| `time`, `timeend`: a whole number of epoch milliseconds (rule 4) | The integer types, `Float32`, `Float64`, `Decimal` | `int2`, `int4`, `int8`, `oid`, `float4`, `float8`, `numeric` | Int32, Int64, Double, Decimal128 | `int32`, `int64`, `double` |
+| `title`, `text` (rule 6) | Each type of the kind `text` | `text`, `varchar`, `bpchar`, `name`, `uuid`, `json`, `jsonb`, `inet`, `cidr`, an enum, `time`, an array | String, ObjectId, UUID, Document, Array | `text`, `json`, `base64`, `headers` |
+| `tags` (rule 7) | As `title`. An `Array(String)` gives its items. | As `title`. A `text[]` or a `varchar[]` gives its items. | As `title`. A field of the type `json` that holds an array of strings gives its items. |
+| Refused: `bad_time`, `bad_end` or `bad_text` | `Bool`. A type of the kind `text` for a time. A number for a text. | `bool`. A type of the kind `text` for a time. A number for a text. | Boolean. A String, a Document or an Array for a time. A number for a text. | `bool`. A text for a time. A number for a text. |
 
 - A `mongodb` document that lacks a field gives `null` in that column (7.16c). Rules 4 to 7 apply to the `null`.
 - An infinite `date`, `timestamp` or `timestamptz` value is `null` in the frame (7.16a). It gives `bad_time` for `time` and a point for `timeend`.
@@ -2726,6 +2780,336 @@ The server makes the marks, not the page. The rules are in Rust, in one pure fun
 
 A row that holds the text `<b>x</b>` gives `bad_chars`. The page would show it as text, but the refusal is a rule of the product. The text of Grafana is HTML, and the text of Hune never is. The author sees the error and removes the markup. The importer lists the difference (15.6, 19.20e).
 
+### 7.38 The Kafka query language: scope and status
+
+The kind `kafka` is the fourth kind of data source. One kind serves Apache Kafka and Redpanda, because both speak the Kafka wire protocol (8c.1, 8c.15). It follows the steps of 8.14. This section and 7.39 to 7.47 give its query language. Section 8c gives its client, its limits, its probe and its account. Section 13 gives its keys (13.12d).
+
+- The query is data, not code. It is one JSON object with a closed grammar. A Kafka broker runs no query: Hune reads records in a bounded range of offsets, and it filters and shapes them itself.
+- The document format does not change (4.15). The member `sql` of a panel query or of a variable holds the lines of the JSON text. There is no new `format_version` and no new optional member.
+- The engine selects this language from the kind of the source (7.19). The steps of 7.2 apply, with the changes of 7.46.
+- The grammar is an allowlist. A member that 7.40 to 7.43 do not list is refused.
+- A query reads. No query type and no member can produce a record, commit an offset, join a group or change a topic. The boundary is the account of 8c.14 and the closed list of requests of 8c.5.
+- This section is the design for the milestone MKF (18.10c). Its security choices are open questions (19.41). Each open question has the default that this section states.
+- Avro, Protobuf and a schema registry are not part of this version. A value is text, JSON or bytes (7.16f).
+
+### 7.39 The query text and its JSON profile
+
+The query text is the SQL lines of the panel, joined with one LF between two lines (7.2, step 8). It is one JSON text with one object. The parser is in `hune-core`, and it needs no Kafka code. It reads the text with the profile J of 7.28, with these changes:
+
+- A typed object of 7.28 does not exist in this language. A member name that starts with `$` is an error.
+- An integer literal is an Int64 when it is in the range of Int64 (J4). A larger literal is an error. A literal with a fraction or an exponent is a Double (J5).
+- A value of the tree is one of: null, boolean, Int64, Double, string, array, object.
+
+The limits of the parser are constants in `crates/hune-core/src/kafka/limits.rs`. They are not keys of the configuration, so a text is valid on every instance. A breach gives `422 sql_invalid` at run time and `422 invalid_document` at save, with the code `too_deep` or `too_large` of 4.37.
+
+| Constant | Value | Applies to |
+|---|---|---|
+| `MAX_QUERY_DEPTH` | 16 | The depth of objects and arrays. The top object has depth 1. |
+| `MAX_QUERY_NODES` | 10,000 | The values of the tree. |
+| `MAX_FILTER_NODES` | 64 | The conditions and the logic objects of one filter (7.42). |
+| `MAX_FILTER_DEPTH` | 8 | The levels of `and`, `or` and `not` in one filter. |
+| `MAX_QUERY_STRING_BYTES` | 4,096 | One string value. |
+| `MAX_IN_ITEMS` | 1,000 | The items of one `in`, before and after the expansion. |
+| `MAX_POINTER_BYTES` | 256 | One JSON pointer (7.42). |
+| `MAX_FIELDS` | 64 | The items of `fields` (7.41). |
+| `MAX_QUERY_NAMES` | 64 | The items of `partitions` (with a cap of 1,024 for this member), `groups` and `topics` of one query. |
+
+The stored text has at most `MAX_SQL_BYTES` (4.35). Each error of the parser or of the grammar has a pointer in the form of 4.37. It names the SQL line that holds the fault, as in 7.28. The message gives the JSON pointer inside the query text, for example `/messages/filter/and/2/key`, and the column in the line.
+
+### 7.40 The top object and the query types
+
+The text is one object with exactly one member. The name of the member is the query type, and its value is an object.
+
+| Query type | Reads | Section |
+|---|---|---|
+| `messages` | The records of one topic in a bounded range of offsets. | 7.41 |
+| `offsets` | The start offset, the end offset and the count of each partition of one topic. | 7.43 |
+| `lag` | The committed offsets of consumer groups, the end offsets and the lag. | 7.43 |
+
+Another member name gives the code `not_permitted` of 4.37 at save and `422 sql_invalid` at run time. An unknown member of a query object gives the same refusal. A member that this section marks "necessary" and that is absent gives `bad_format`.
+
+A Kafka source gives no other data. A query of topic metadata, a rate of messages and a time series of past lag are not part of this version. Lag is a value at the time of the query: a past series needs a store of measures, and Hune has none (8c.16).
+
+Example. The newest 200 error records of the time range of the page, with a field of the value as a column:
+
+```json
+{
+  "messages": {
+    "topic": "orders",
+    "from": { "time": "$__from" },
+    "until": { "time": "$__to" },
+    "limit": 200,
+    "order": "newest_first",
+    "value": "json",
+    "filter": { "and": [
+      { "field": { "path": "/level", "in": "${level:json}" } },
+      { "header": { "name": "source", "eq": "$service" } }
+    ] },
+    "columns": ["time", "value", "key"],
+    "fields": [ { "name": "amount", "path": "/amount", "type": "number" } ]
+  }
+}
+```
+
+### 7.41 The query `messages`
+
+The query reads the records of one topic. For each partition, Hune finds a range of offsets first, from the members `from` and `until` and from the offsets of the broker (8c.6). It then reads each record of the range, drops the records that the filter refuses, sorts the rest, and keeps the first `limit` rows.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `topic` | yes | A text: a topic of the key `topics` of the source (7.44). |
+| `partitions` | no | An array of 1 to 1,024 integers from 0 to 2,147,483,647, with no duplicate. Absent: each partition of the topic. A partition that the topic does not have gives `422 query_error` at run time. |
+| `from` | yes | Where the range starts in each partition: a form of the first table below. |
+| `until` | yes | Where the range stops in each partition: a form of the second table below. |
+| `limit` | yes | An integer from 1 to 1,000,000,000. The most rows of the result. |
+| `order` | no | `"oldest_first"` or `"newest_first"`. The default is `"oldest_first"`. |
+| `filter` | no | A filter of 7.42. Absent: each record of the range. |
+| `key` | no | The decode of the key: `"text"` or `"base64"` (7.16f). The default is `"text"`. |
+| `value` | yes | The decode of the value: `"text"`, `"json"` or `"base64"` (7.16f). |
+| `columns` | no | An array of 1 to 6 names of the base columns below, with no duplicate, in the order of the frame. The default is the six names in the order of the table. |
+| `fields` | no | An array of 1 to `MAX_FIELDS` field objects (below). Only with `"value": "json"`. |
+
+The forms of `from`. `T` is a time in epoch milliseconds: an integer from 0 to 253402300799999, or the macro `$__from` or `$__to` (7.45).
+
+| Form | The range starts at |
+|---|---|
+| `"earliest"` | The start offset of the partition. |
+| `{"offset": N}` | The offset `N`, an integer from 0 to 9,223,372,036,854,775,807. The range holds the records whose offset is `N` or more. |
+| `{"time": T}` | The first offset whose record has a time of `T` or later, by the time index of the broker. Hune also drops each record with a time below `T`. |
+| `{"last": N}` | The end offset minus `N`, with `N` from 1 to 1,000,000,000. The range holds the last `N` offsets of the partition. |
+
+The forms of `until`:
+
+| Form | The range stops before |
+|---|---|
+| `"end"` | The end offset of the partition at the start of the query (8c.6). |
+| `{"offset": N}` | The offset `N`, an integer from 0 to 9,223,372,036,854,775,807. |
+| `{"time": T}` | The first offset whose record has a time later than `T`. Hune also drops each record with a time above `T`. |
+
+For each partition, the range is `[start, stop)`. `start` is the larger of the value of `from` and the start offset of the partition. `stop` is the smaller of the value of `until` and the end offset of the partition at the start of the query. A partition with `start` at or above `stop` gives no record. The range never grows during the query, so a scan always ends.
+
+The scan bound. Before the first fetch, Hune adds `stop - start` over the partitions of the query. A sum above the key `max_scan_offsets` gives `422 query_limit` with `limit` = `max_scan_offsets` and `value` = the sum. Hune then fetches nothing. An offset of a transaction marker or of a removed record counts in the sum. Thus the sum is an upper bound of the records.
+
+The sort. The rows come in the order of the time, then of the partition, then of the offset. The first row is the oldest with `oldest_first`, and the newest with `newest_first`. A record with no time (7.16f) is older than each record with a time. Hune keeps the first `limit` rows of this order. A `limit` of the query is part of the question, not a cap: the caps of 8c.7 still apply to the rows that Hune keeps.
+
+The base columns:
+
+| Column | Type | Value |
+|---|---|---|
+| `time` | `timestamp` | The time of the record (7.16f). |
+| `partition` | `int32` | The partition of the record. |
+| `offset` | `int64` | The offset of the record. |
+| `value` | the type of the mode of `value` | The value, decoded (7.16f), or `null`. |
+| `key` | the type of the mode of `key` | The key, decoded (7.16f), or `null`. |
+| `headers` | `headers` | The headers (7.16f). |
+
+The default order puts `value` before `key`, so the body of a line of the format `logs` is the value (7.16e, rule 2).
+
+A field object has exactly the members `name`, `path` and `type`. It adds one column after the base columns, in the order of `fields`.
+
+| Member | Rule |
+|---|---|
+| `name` | A text that matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. It is not a name of `columns` and not the name of another field. |
+| `path` | A JSON pointer of 7.42 into the value. |
+| `type` | One of the types of the table below. |
+
+| Field type | Column type | The value of the field gives |
+|---|---|---|
+| `text` | `text` | A JSON string: its text. |
+| `number` | `double` | A JSON number: the double that `serde_json` reads. An integer above 2^53 loses precision, as in the page (9.12). |
+| `bool` | `bool` | A JSON boolean. |
+| `time_ms` | `timestamp` | A JSON integer from 0 to 253402300799999: epoch milliseconds. |
+| `time_s` | `timestamp` | A JSON integer from 0 to 253402300799: epoch seconds. |
+| `json` | `json` | Any JSON value: its compact JSON text. |
+
+A pointer that finds no value gives `null`. A JSON `null` gives `null`. A value of another JSON type gives `422 query_error` with the field name, the topic, the partition and the offset, and no byte of the record. The server never changes the type of a field.
+
+With `"value": "json"`, Hune decodes the value of each record of the range, also the records that the filter then drops. A value that is not JSON gives the fault of 7.16f. A topic that holds text and JSON values needs the mode `text`.
+
+### 7.42 The filter
+
+The filter runs in Hune, on each record of the range. The broker gets no filter. The cost of a query is thus the size of its range, which the scan bound of 7.41 caps.
+
+A filter is an object with exactly one member:
+
+| Member | Value | It holds when |
+|---|---|---|
+| `and` | An array of 1 to 32 filters. | Each filter holds. |
+| `or` | An array of 1 to 32 filters. | One filter or more holds. |
+| `not` | A filter. | The filter does not hold. |
+| `key` | A match object on bytes. | The key matches. |
+| `value` | A match object on bytes. | The value matches. |
+| `header` | A match object on bytes, with the member `name`. | A header with this name matches. |
+| `field` | A match object on JSON, with the member `path`. Only with `"value": "json"`. | The value at the pointer matches. |
+
+A match object has exactly one operator, and the member `name` or `path` where the table above names it. A match on bytes compares the bytes of the record with the UTF-8 bytes of the operand. It decodes nothing, so it works on keys and values of each mode.
+
+| Operator | Operand | A match on bytes holds when | A match on JSON holds when |
+|---|---|---|---|
+| `eq` | A text for bytes. A string, a number, a boolean or `null` for JSON. | The bytes equal the operand. | The value has the type of the operand and the same value. Two numbers compare as doubles. |
+| `ne` | As `eq`. | `eq` does not hold. | `eq` does not hold. |
+| `in` | An array of 1 to `MAX_IN_ITEMS` operands of `eq`. | `eq` holds for one item. | `eq` holds for one item. |
+| `prefix` | A text of 1 byte or more. | The bytes start with the operand. | The value is a string that starts with the operand. |
+| `contains` | A text of 1 byte or more. | The bytes hold the operand. | The value is a string that holds the operand. |
+| `exists` | `true` or `false`. | The record has the key, the value or the header (`true`), or not (`false`). | The pointer finds a value, `null` included (`true`), or not (`false`). |
+| `gt`, `gte`, `lt`, `lte` | A number. Only for JSON. | Not permitted. | The value is a number, and the comparison of the doubles holds. |
+
+- A key or a value that the record does not have (`null`) matches no operator other than `exists: false` and `ne`.
+- `header` holds when a header of the record has exactly the name of the member `name` and matches. A record with two headers of the same name holds when one of them matches. For `ne` and `exists: false`, it holds when no header of this name matches `eq` or exists.
+- The member `name` of `header` is a text of 1 to 256 bytes.
+- The member `path` is a JSON pointer of RFC 6901 with 1 to 16 steps, of `MAX_POINTER_BYTES` at most. It starts with `/`. A step is a member name, or an array index of digits with no 0 before another digit. The escapes `~0` and `~1` apply. The empty pointer is refused.
+- A comparison of texts compares bytes. It does not fold case and it does not normalise Unicode.
+- The work of one record is linear in the size of the record for each condition. Hune finds a text inside bytes with a linear search.
+
+Example. The records whose key starts with `eu-` and whose header `type` is not `test`:
+
+```json
+{ "and": [ { "key": { "prefix": "eu-" } }, { "not": { "header": { "name": "type", "eq": "test" } } } ] }
+```
+
+### 7.43 The queries `offsets` and `lag`
+
+The query `offsets` reads the offsets of the partitions of one topic. It reads no record.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `topic` | yes | A topic of the key `topics` (7.44). |
+| `partitions` | no | As in `messages` (7.41). Absent: each partition of the topic. |
+
+The frame has one row for each partition, in the order of the partition:
+
+| Column | Type | Value |
+|---|---|---|
+| `partition` | `int32` | The partition. |
+| `start` | `int64` | The start offset of the partition. |
+| `end` | `int64` | The end offset (8c.6). |
+| `count` | `int64` | `end` minus `start`. It counts offsets, so it can be above the number of records of a compacted topic. |
+
+The query `lag` reads the committed offsets of consumer groups. Hune reads them from the group coordinator with a read request (8c.5). It never joins a group, never sends a heartbeat and never commits an offset.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `groups` | yes | An array of 1 to `MAX_QUERY_NAMES` texts, with no duplicate. Each text is a group of the key `groups` (7.44). |
+| `topics` | yes | An array of 1 to `MAX_QUERY_NAMES` texts, with no duplicate. Each text is a topic of the key `topics`. |
+| `by` | no | `"partition"`, `"topic"` or `"group"`. The default is `"partition"`. |
+
+Hune asks the committed offsets of the listed topics only, so the answer never shows a topic that the query does not name. The lag of a partition is `end` minus the committed offset. Hune never changes it: the value is negative when the committed offset is above the end offset. A partition with no committed offset of the group has a committed offset and a lag of `null`. A group that does not exist gives such rows.
+
+The frame with `"by": "partition"` has one row for each group, topic and partition, in the order of `groups`, then of `topics`, then of the partition:
+
+| Column | Type | Value |
+|---|---|---|
+| `group` | `text` | The group. |
+| `topic` | `text` | The topic. |
+| `partition` | `int32` | The partition. |
+| `committed` | `int64` | The committed offset, or `null`. |
+| `end` | `int64` | The end offset (8c.6). |
+| `lag` | `int64` | The lag, or `null`. |
+
+The frame with `"by": "topic"` has one row for each group and topic, and the frame with `"by": "group"` has one row for each group. Each has these columns after `group` (and `topic` for `"by": "topic"`):
+
+| Column | Type | Value |
+|---|---|---|
+| `lag` | `int64` | The sum of the lag of the partitions that have a committed offset. `0` when no partition has one. |
+| `partitions` | `int32` | The number of partitions of the row. |
+| `uncommitted` | `int32` | The number of partitions of the row with no committed offset. |
+
+Example. The total lag of one group on two topics, for a stat panel:
+
+```json
+{ "lag": { "groups": ["billing"], "topics": ["orders", "refunds"], "by": "group" } }
+```
+
+### 7.44 Topics and groups
+
+- The key `topics` of the block (13.12d) is the list of the topics that a query can name. The key `groups` is the list of the consumer groups that a query `lag` can name. A source with no key `groups` refuses each query `lag`.
+- Each of these names MUST be on its list: the member `topic` of `messages` and `offsets`, and each item of `groups` and `topics` of `lag`. The comparison is exact and it is case-sensitive.
+- The checks run at save, with the configuration of that moment, and again at run time. A name that is not on the list gives `422 invalid_document` with the code `bad_reference` at save, and `422 sql_invalid` at run time.
+- The lists are a defence in depth. The ACLs of the account of 8c.14 are the boundary: the account reads only the topics and the groups of the lists.
+- No wildcard and no prefix exist in the lists. A new topic needs a change of the configuration. An internal topic, whose name starts with `__`, cannot be on the list (13.13).
+
+### 7.45 Variables and macros for Kafka
+
+The variables of the document (4.7 to 4.11) and the values of a request (7.7) keep their rules. The engine puts a value in the parsed tree as a typed value. It never writes a value in the text of the query. A value can become an operand of a filter, and nothing else. It can never become a member name, a query type, a topic, a group or a partition. It can never become a header name, a pointer, a column name or a time of the range.
+
+The macros are built-in names. A string value that is exactly one macro, as `$__from` or `${__from}`, becomes the typed value of the table. The time model of 7.3 gives `from_ms` and `to_ms`.
+
+| Macro | Typed value |
+|---|---|
+| `$__from` | The Int64 `from_ms`. |
+| `$__to` | The Int64 `to_ms`. |
+
+A macro is permitted in two places only. The first is a time `T` of `from` and `until` (7.41). The second is the number operand of `eq`, `ne`, `in`, `gt`, `gte`, `lt` and `lte` of a match on JSON. Another place refuses it. A macro name inside a longer string stays text. Another name that starts with `$__` is an error.
+
+A placeholder is a form of 7.6 in a string value. Its name MUST be a variable of the document, else the text stays. The operand places are the only places that accept a placeholder:
+
+| Place | Whole-leaf placeholder: formats | Embedded placeholder |
+|---|---|---|
+| The operand of `eq`, `ne`, `prefix` and `contains` of a match on bytes | none or `text`: a string | Permitted |
+| The operand of `in` of a match on bytes | `json`: an array of strings | Not permitted |
+| An operand of `eq` and `ne` of a match on JSON | none or `text`: a string. `number`: a number. `bool`: a boolean. | Permitted |
+| An item of `in` of a match on JSON | As the row above | Permitted |
+| The operand of `in` of a match on JSON | `json`: an array of strings. `json_number`: an array of numbers. | Not permitted |
+| The operand of `gt`, `gte`, `lt` and `lte` | `number`: a number | Not permitted |
+| The operand of `prefix` and `contains` of a match on JSON | none or `text`: a string | Permitted |
+
+The formats `text`, `number`, `bool`, `json` and `json_number` follow the table of 7.34. A list with no format in a whole-leaf placeholder is an error. A value that breaks its rule gives `422 variable_value_refused` with the reason. A list with 0 values gives the empty array, and an `in` with no item holds for no record. The embedded placeholders follow the rules of 7.34 for an embedded placeholder.
+
+A placeholder in another place is an error at save and at run time. These places are the name places: `topic`, `groups`, `topics`, `partitions`, `columns`, the members of `fields`, the `name` of `header` and the `path` of `field`. They are also the values `key`, `value`, `order`, `by` and `limit`, and the forms of `from` and `until`. A placeholder in a member name is an error, because a member name holds no `$` (7.39).
+
+Free text follows the property PK of 7.46. Author text has the trust of the query text, as in 7.7. It is an option of a `custom` variable, or an `all_value`.
+
+The macro `$__conditionalAll` and the macros of time groups have no equivalent in this language. A query of a variable (7.14) or of an annotation (7.37) uses the same rules as a panel query.
+
+### 7.46 The expansion and the property PK
+
+For a source of the kind `kafka`, the steps 8 to 12 of 7.2 are these steps:
+
+1. The server joins the lines of the panel (the text of 7.39).
+2. It parses the text with the profile of 7.39. A fault gives `422 sql_invalid`.
+3. It checks the grammar of 7.40 to 7.44 on the tree T0 (the stored tree). Each placeholder is a value of an unknown type, and the check of its place is the check of a value. A fault gives `422 sql_invalid`.
+4. It expands the macros and the placeholders of T0 (7.45) into the tree T1. It never reads an inserted value again. A value that holds `$x` or `$__from` stays text.
+5. It checks the property PK for each inserted free value.
+6. It checks the grammar again on T1, with the types of the values now known. A fault at an inserted leaf is a fault of the value. It gives `422 variable_value_refused` with the reason "The value does not fit its place: <message>.". Another fault gives `422 sql_invalid`.
+7. It builds the plan of 8c.6 from T1. The text of the inspect member (6.20) is the compact JSON text of T1.
+
+The property PK: each free value stays inside its leaf.
+
+- PK1. T1 and T0 have the same member names and the same structure of objects. The only change is a leaf that becomes a typed value. The array of a format `json` or `json_number` replaces the operand of one `in`, and its length is free within `MAX_IN_ITEMS`.
+- PK2. A free value is never in a name place of 7.45. The save refuses the place, and the run refuses it again.
+- PK3. A free value of the format `number` or `bool` follows the grammar of its format. Else the engine refuses it.
+- PK4. An operand of T1 holds at most `MAX_QUERY_STRING_BYTES`, and an `in` of T1 holds at most `MAX_IN_ITEMS` items.
+
+A failure of PK gives `422 variable_value_refused` with the reason "The value changes the structure of the query.", or the reason of the limit for PK4.
+
+Example. The leaf `"$service"` of the operand of `eq` with the free value `{"a":1}` gives the string `{"a":1}`, and the record must hold these bytes. The leaf `"${n:number}"` with the value `12abc` gives `422 variable_value_refused`.
+
+The seeded random tests of 16.4 include a generator for this language. The property R11 states PK. The case KF03 (16.9c) runs the expanded queries on a real broker.
+
+### 7.47 Checks at save for Kafka
+
+The checks of 7.18 run for a source of the kind `kafka` with the items of this table. They come after the validation of 4.36. Each fault is one item of `invalid_document`, with the pointer of the SQL line (7.39). Item 9 of 7.18 stays as it is. The other items of 7.18 do not apply.
+
+| Item | Fault | Code of 4.37 |
+|---|---|---|
+| KQ1 | A fault of the profile of 7.39, or a limit of 7.39. | `bad_format`, `too_deep` or `too_large` |
+| KQ2 | A top object with not exactly one member, or a necessary member that is absent (7.40 to 7.43). | `bad_format` |
+| KQ3 | An unknown query type, an unknown member of a query object, of a form, of a filter, of a match object or of a field object. | `not_permitted` |
+| KQ4 | A value that breaks its row of 7.41 to 7.43: a type, a range, a duplicate, a pointer, a form of `from` or `until`, `fields` without `"value": "json"`, a `field` filter without `"value": "json"`, an operator that its match does not permit. | `bad_format` |
+| KQ5 | A `$__name` that is not a macro of 7.45, or a macro in a place that refuses it. | `bad_format` |
+| KQ6 | A placeholder in a member name or in a name place (7.45). | `not_permitted` |
+| KQ7 | A format that 7.45 does not list for the place of the placeholder, or a list with no format in a whole-leaf placeholder. | `bad_format` |
+| KQ8 | A topic or a group that the source does not list, or a query `lag` on a source with no key `groups` (7.44). | `bad_reference` |
+
+Warnings, in the member `warnings` of 6.13 and 6.15:
+
+1. A `${name}` or a `${name:format}` whose name is not a variable of the document.
+2. A `[[name]]` whose name is a variable of the document.
+3. A macro name in a longer string. The text stays as it is.
+4. A placeholder of 7.6 in a display text, as in warning 6 of 7.18.
+
+A warning never stops a save. The checks use the kind of the source of the panel. An unknown source id gives only item 9 of 7.18.
+
 ## 8. Data sources
 
 ### 8.1 The DataSource trait
@@ -2734,11 +3118,11 @@ The crate `hune-source` holds the trait `DataSource`, the enum `AnySource` and t
 are normative. The code can change a signature when the behaviour stays the same.
 
 ```rust
-/// One data source of the configuration. Three kinds: ClickHouse (8), PostgreSQL (8a) and MongoDB (8b).
+/// One data source of the configuration. Four kinds: ClickHouse (8), PostgreSQL (8a), MongoDB (8b) and Kafka (8c).
 pub trait DataSource: Send + Sync {
     /// The id of the block, for example "prod" for `clickhouse "prod" { ... }`.
     fn id(&self) -> &SourceId;
-    /// The kind of the source: SourceKind::ClickHouse, SourceKind::Postgres or SourceKind::MongoDb.
+    /// The kind of the source: SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb or SourceKind::Kafka.
     fn kind(&self) -> SourceKind;
     /// The state of 8.11.
     fn state(&self) -> SourceState;
@@ -2750,11 +3134,11 @@ pub trait DataSource: Send + Sync {
 }
 
 /// Enum dispatch: no `dyn`. A new kind adds a variant (8.14).
-pub enum AnySource { ClickHouse(ClickHouseSource), Postgres(PostgresSource), Mongo(MongoSource) }
+pub enum AnySource { ClickHouse(ClickHouseSource), Postgres(PostgresSource), Mongo(MongoSource), Kafka(KafkaSource) }
 
 /// The final text from the query engine (7.11). A new kind adds a variant. `params` holds the
 /// values of the query parameters of 7.6a: the names in byte order and the escaped texts.
-pub enum PreparedQuery { ClickHouseSql { sql: String, params: QueryParams }, PostgresSql { sql: String }, MongoQuery { command: MongoCommand } }
+pub enum PreparedQuery { ClickHouseSql { sql: String, params: QueryParams }, PostgresSql { sql: String }, MongoQuery { command: MongoCommand }, KafkaQuery { plan: KafkaPlan } }
 
 pub struct EffectiveLimits {
     pub max_execution_time: Duration, // whole seconds
@@ -2776,7 +3160,7 @@ pub struct QueryCtx {
 
 - The types `Frame` and `Kind` are in `hune-core` (7.16). The ClickHouse lexer, the escape rules and the macros are
   in `hune-core` as the dialect of ClickHouse (7). The dialect of PostgreSQL is in `hune-core` too (7.19 to 7.26).
-- `SourceError` has one variant for each Hune code of 8.5, 8a.8 and 8b.8.
+- `SourceError` has one variant for each Hune code of 8.5, 8a.8, 8b.8 and 8c.9.
 - A ceiling is the effective value when it is at or below each other bound of its limit. These bounds are the source
   key and the cap of 10,000 rows of an options query (7.14). Example: an options query with the ceiling `max_rows = 50000` and the cap of
   10,000 has `rows_from_ceiling = false`, so a large result gives `422 query_limit`.
@@ -2785,7 +3169,7 @@ pub struct QueryCtx {
 ### 8.2 Declaration of the sources
 
 Each ClickHouse source is a labelled block `clickhouse "<id>" { ... }` of the configuration (13). A PostgreSQL source
-is a block `postgres "<id>"` (8a.2). A MongoDB source is a block `mongodb "<id>"` (8b.2). The file has 1 to 64 source blocks in all. An id is unique across all kinds of
+is a block `postgres "<id>"` (8a.2). A MongoDB source is a block `mongodb "<id>"` (8b.2), and a Kafka source a block `kafka "<id>"` (8c.2). The file has 1 to 64 source blocks in all. An id is unique across all kinds of
 source, now and later. The id is the value of the member `source` in a
 document (4.3, 4.15) and the ProcurAuth node `source:<id>` (11).
 
@@ -3179,8 +3563,9 @@ A new kind of source (for example PostgreSQL or MongoDB) needs these changes, in
 
 The kind `postgres` is the first kind that follows this list. Section 8a, 7.19 to 7.26 and 13.12a give its items. The kind `mongodb` is the second one. Section 8b, 7.16c, 7.27 to 7.36 and 13.12b give its items. Its query is not SQL text, but it fits the member `sql` of 4.15, so item 6 needs no new `format_version`.
 
-The ProcurAuth type `source` already covers each kind (11). A source of streams, for example Kafka, needs a panel model
-for streams, which v1 does not define.
+The kind `kafka` is the third one. Section 8c, 7.16f, 7.38 to 7.47 and 13.12d give its items. Its query is a JSON text in the member `sql` too.
+
+The ProcurAuth type `source` already covers each kind (11).
 
 ## 8a. PostgreSQL data source
 
@@ -3940,3 +4325,397 @@ pub trait MongoClient: Send + Sync {
 - The value model has a constructor from Extended JSON v2 text, for the golden vectors of 16.9b and the unit tests. The fake client reads its batches from such text.
 - The probe of 8b.12 reads `ServerInfo` and `AuthInfo`, two plain structures. The role checks M0 to M4 are pure functions of these structures, so a unit test covers them with no server.
 - The driver module converts the options of `ConnectOptions` to the options of the driver. It sets nothing that 8b.4 does not name.
+
+## 8c. Kafka data source
+
+### 8c.1 Scope and status
+
+The kind `kafka` is the fourth kind of data source. It follows the steps of 8.14. This section gives the client, the limits, the probe and the account of the kind. Section 7 gives its query language (7.38 to 7.47) and its frame types (7.16f). Section 13 gives its keys (13.12d).
+
+- One kind serves Apache Kafka and Redpanda. Both speak the Kafka wire protocol, and each request of 8c.5 has the same version and the same sense on both (8c.15). The page shows the kind as "Kafka".
+- The document format does not change. A panel or a variable of a Kafka source has the same member `data.query` or `query` as the other kinds (4.15). The member `source` holds the id of a `kafka` block. There is no new `format_version` (4.42).
+- A Kafka source reads data. It never produces a record, never commits an offset and never joins a consumer group. It never creates, changes or deletes a topic. It never opens a connection to a host that the block does not list.
+- This section is the design for the milestone MKF (18.10c). The security choices of this section are open questions (19.41). Each open question has the default that this section states.
+- The client is code of Hune on the Kafka wire protocol. It uses no Kafka crate. It encodes the nine requests of 8c.5 and decodes their answers and the record batches. The decompressors of 8c.6 are crates behind the cargo feature `kafka-codecs` (8c.2).
+
+### 8c.2 Declaration and code
+
+Each source is a labelled block `kafka "<id>" { ... }` of the configuration (13.12d). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb` and `kafka`. An id is unique across the four kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+
+The code follows the rules of 8.1 and 8.14:
+
+- The crate `hune-source` gets the variant `AnySource::Kafka(KafkaSource)`, the variant `PreparedQuery::KafkaQuery { plan }` and the value `SourceKind::Kafka`. The enum stays an enum, with no `dyn` (R8).
+- The crate `hune-core` gets the query language (7.38 to 7.47), the plan of a query, the filter, the record model and the frame of 7.16f. These parts are pure: they do no I/O and they read no clock.
+- The crate `hune-source` holds the module `kafka`. The module has the wire codec, the record batch decoder, the SASL exchanges and the connections. It has the interface `KafkaClient` (8c.17) and a fake client for the unit tests. It also has the logic of the source: the plans of 8c.6, the limits, the error map, the probe and the pool. The codec and the decoder are pure functions of bytes, with a fuzz target (16.16).
+- The record batch decoder reads the codecs gzip, snappy, lz4 and zstd only with the cargo feature `kafka-codecs` of `hune-source`. The feature is off by default in `hune-source`, and the crate `hune` turns it on by default. A build without it refuses a compressed batch with `422 query_error` (8c.9). Each other part of the source is in each build.
+- The module `crates/hune-source/src/kafka/codecs.rs` is the only file that names the crates of the decompressors (16.18).
+- The trait `DataSource` has no method that writes data. The interface has no function that sends a request of a caller: each request is a value of a closed enum (8c.5).
+
+### 8c.3 The security model
+
+The read-only rule holds on three sides. The account cannot write. The connection sends only read requests. The text of the query can only describe a read. The table gives the ten rules. Each rule has a test in 16.9c.
+
+| # | Rule | Where |
+|---|---|---|
+| 1 | The configuration is closed and strict. A secret comes only from `_env` or `_file`. No environment variable, property file or JAAS file has an effect. | 13.2, 13.5, 13.12d |
+| 2 | The account is read-only by its ACLs: `Read` on the listed topics and `Describe` on the listed groups, and no other ACL. The probe reads the authorized operations of the account and refuses an account that can do more (K2 to K4). | 8c.13, 8c.14 |
+| 3 | The connection sends only the nine requests of the closed list of 8c.5. The encoder takes a value of a closed enum, and the code holds no other API key. A Metadata request never asks to create a topic. | 8c.5, 8c.17, 16.18 |
+| 4 | A fetch is the fetch of a consumer with no group: the replica id `-1`, no fetch session, no group id. Hune never sends a heartbeat, a commit or a join. | 8c.5 |
+| 5 | The query is a validated JSON tree with a closed grammar. The broker gets no query text: Hune filters the records itself. | 7.39 to 7.44 |
+| 6 | A value of a variable becomes a typed operand of a filter. It never becomes a topic, a group, a partition, a name, a pointer or a time of the range. | 7.45, 7.46 |
+| 7 | A query reads a bounded range of offsets. The range is known before the first fetch, and a range above the cap is refused before the first fetch. The bytes, the batches, the partitions, the rows and the time have caps. | 7.41, 8c.7, 8c.8 |
+| 8 | Hune connects only to the brokers of the key `brokers`. A broker address of an answer that is not on the list stops the query and gives the state `misconfigured` (K1). | 8c.4, 8c.13 |
+| 9 | The link uses TLS with the configured CA file and a name check. The login uses SCRAM-SHA-256, SCRAM-SHA-512, or PLAIN over TLS only (C39). No key skips a check. | 8c.4 |
+| 10 | No query text, value, record, key, header or secret goes to a log, a metric or a span. A log line holds the Kafka error code and the SHA-256 of the expanded query only. | 12.15 |
+
+### 8c.4 Connection, TLS and login
+
+- Hune reads no environment variable, no client property file and no JAAS file. It builds the options of the link in code, from the keys of the block only (13.24).
+- The key `brokers` is the list of the hosts that Hune can reach. For a request that needs no particular broker, Hune uses a broker of the list. It tries the brokers in the order of the list. For a partition, it connects to the leader that the Metadata answer names. For a group, it connects to the coordinator that the FindCoordinator answer names.
+- An address of an answer is the host and the port of a broker. Hune compares it with each item of `brokers`. The hosts compare without regard to case, and the ports compare exactly. An address that no item holds stops the query with `502 source_misconfigured`, and the state becomes `misconfigured` (K1 of 8c.13). Hune never connects to that address.
+- A DNS name resolves at each new connection. A list of brokers behind one name of a load balancer is not supported, because the answers name each broker.
+- TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `tls.ca_file`. Hune checks the certificate against the host of the address that it connects to, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
+- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W10), and the contradiction for PLAIN (C39).
+- The first request on each new connection is ApiVersions (8c.5). An answer whose range does not hold the version of each request of 8c.5 stops the connection with `502 source_misconfigured` (K0).
+- The login follows ApiVersions when `sasl_mechanism` is not `none`. Hune sends SaslHandshake with the mechanism of the key, and then the messages of the mechanism in SaslAuthenticate. It never offers another mechanism. A broker that refuses the mechanism gives `502 source_misconfigured`.
+- PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
+- The answer of SaslAuthenticate gives a session lifetime when the broker has one. Hune never reuses a connection after 90 percent of this lifetime, and it never sends a second login on a connection.
+- The connection, TLS, ApiVersions and the login must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
+- TCP keepalive is on, and the Nagle delay is off.
+- Each request has a new correlation id. An answer with another correlation id stops the connection with `502 source_bad_response`. Hune sends one request at a time on a connection.
+- Each answer starts with its size. Hune reads the size first. A size below 4, or above the cap of the request (8c.7), stops the connection before Hune reads the body.
+
+### 8c.5 The requests
+
+Hune sends the requests of this closed table, at these versions only. No other request exists in the code. A test with a proxy that logs the API key of each request checks it (KF20).
+
+| API key | Request | Version | Use |
+|---|---|---|---|
+| 18 | ApiVersions | 2 | The first request of each connection (8c.4). |
+| 17 | SaslHandshake | 1 | The login (8c.4). |
+| 36 | SaslAuthenticate | 1 | The login (8c.4). |
+| 3 | Metadata | 8 | The partitions and the leaders of the topics of a query, and the probe. |
+| 2 | ListOffsets | 5 | The start offset, the end offset and the offset for a time (8c.6). |
+| 1 | Fetch | 11 | The record batches of a query `messages`. |
+| 10 | FindCoordinator | 2 | The coordinator of a group, for a query `lag`. |
+| 9 | OffsetFetch | 5 | The committed offsets of a group, for a query `lag`. |
+| 15 | DescribeGroups | 4 | The authorized operations of the listed groups, in the probe only. |
+
+No version of the table uses the flexible encoding. Each request has the request header version 1, with the client id of the key `client_id`. Each answer has the answer header version 0.
+
+The members that Hune sets:
+
+- Metadata: the topics of the query, never the list of all topics. `allow_auto_topic_creation` is `false`, so a Metadata request never creates a topic. `include_cluster_authorized_operations` and `include_topic_authorized_operations` are `true` in the probe and `false` in a query.
+- ListOffsets: the replica id `-1` and the isolation level of the key `isolation`. The time is `-2` for the start offset, `-1` for the end offset, or a time in milliseconds. The current leader epoch is `-1`.
+- Fetch: the replica id `-1`, `max_wait_ms` = 0, `min_bytes` = 1 and the isolation level of the key `isolation`. Also the session id 0 and the session epoch `-1` (no fetch session), an empty list of forgotten topics, and the empty rack id. `max_bytes` and `partition_max_bytes` follow 8c.7. For each partition: the next offset, the current leader epoch `-1` and the log start offset `-1`.
+- FindCoordinator: the group as the key, and the key type 0 (a group).
+- OffsetFetch: the group, and the topics and the partitions of the query. Hune never asks for all topics of a group.
+- DescribeGroups: the groups of the key `groups`, with `include_authorized_operations` = `true`.
+
+Hune sends no other request. Examples of requests that do not exist in the code: Produce, OffsetCommit, JoinGroup, SyncGroup, Heartbeat, LeaveGroup, CreateTopics, DeleteTopics, DeleteRecords, CreatePartitions, AlterConfigs, IncrementalAlterConfigs, InitProducerId, AddPartitionsToTxn, EndTxn, TxnOffsetCommit, CreateAcls, DeleteAcls, DeleteGroups and OffsetDelete. The list of the API keys of the encoder is one constant, and a policy check reads it (16.18).
+
+- A request never gets a second send after Hune wrote it to a connection.
+- A reused connection can fail before the first byte of the request goes out. Hune then opens a new connection and starts again one time. After that, it never sends the request again.
+- The text of an author is never a member of a request, except the names of topics and groups of the lists of the block.
+
+### 8c.6 The plan of a query
+
+The engine gives a plan (7.46, step 7). The source runs it with these steps. Each step that talks to a broker uses the deadline of 8c.8.
+
+A query `messages`:
+
+1. It passes the admission of 8.8 (8c.11).
+2. It sends Metadata for the topic. A topic error gives the error of 8c.9. It checks each address of the answer (8c.4), each partition of the member `partitions`, and the count of partitions against `max_partitions` (8c.7). A partition with no leader gives `503 source_unavailable`.
+3. It sends ListOffsets to the leader of each partition: `-2`, `-1`, and the times of `from` and `until` that the query names. For `until`, the time is `T + 1`. An answer of `-1` for a time means "no record at or after this time": the offset is then the end offset. The end offset is the high watermark with `read_uncommitted`, and the last stable offset with `read_committed`.
+4. It computes the range of each partition (7.41) and checks the scan bound (7.41).
+5. It sends Fetch requests to the leaders until each partition reaches its stop. It decodes each batch (below), drops each record outside the range, and gives each record to the filter. It keeps the rows that pass in a bounded heap of the order of 7.41, with `min(limit, R + 1)` rows at most (8c.7).
+6. It makes the frame (7.16f) from the rows of the heap, in the order of 7.41.
+7. It releases the permits.
+
+A query `offsets` does the steps 1 and 2, and then ListOffsets with `-2` and `-1` for each partition. A query `lag` does these steps:
+
+1. It passes the admission.
+2. It sends Metadata for the topics of the query, and it checks the addresses, the partitions and `max_partitions`. The count is the sum of the partitions of the topics.
+3. It sends ListOffsets with `-1` for each partition.
+4. For each group, it sends FindCoordinator, checks the address of the coordinator (8c.4), and sends OffsetFetch to it with the topics and their partitions.
+5. It makes the frame of 7.43.
+
+The decode of a batch. A Fetch answer holds record batches of the magic 2.
+
+- The decoder checks the CRC-32C of each batch. A wrong CRC gives `502 source_bad_response`. So do a magic other than 2, a length that leaves the answer, and a varint of more than 10 bytes. A count of records that the bytes do not hold, and a negative length other than `-1`, give it too.
+- A batch can start before the next offset, because a broker sends whole batches. The decoder drops the records below the next offset.
+- A control batch (a transaction marker) gives no row. Its offset counts in the range.
+- With `read_committed`, the decoder drops the records of the aborted transactions of the answer. It uses the list `aborted_transactions` and the abort markers, as a Kafka consumer does.
+- The codec of a batch is in its attributes: none, gzip, snappy, lz4 or zstd. Snappy has the frame form of the Java client, or the plain Snappy form. Lz4 has the LZ4 frame format. Another codec gives `502 source_bad_response`.
+- The decoder stops a decompression when the output reaches `max_batch_bytes`. Such a batch gives `422 query_limit` with `limit` = `max_batch_bytes` (8c.7).
+- Each answer MUST move the next offset of a partition forward, or end its range. The next offset becomes the last offset of the last batch plus 1. An answer that gives no batch for a partition below its stop ends the range of that partition.
+
+### 8c.7 The answer and the limits
+
+| Limit | Rule | Result |
+|---|---|---|
+| Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The heap of 8c.6 holds `min(limit, R + 1)` rows at most. A row that would be number `R + 1` of the result is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8c.9). |
+| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its compact JSON text (7.16f), plus 1. It checks the count after each row that the heap takes. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Offsets of the scan | The key `max_scan_offsets`, before the first fetch (7.41). | `422 query_limit` with `limit` = `max_scan_offsets` and `value` = the sum. |
+| Bytes of the fetch | The key `max_fetch_bytes`. Hune adds the size of each Fetch answer and the size of each decompressed batch. | `422 query_limit` with `limit` = `max_fetch_bytes` and `value` = the key. |
+| One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74). Hune reads an answer of `max_batch_bytes` plus 65,536 bytes at most. A decompressed batch holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
+| Partitions | The key `max_partitions`, on the partitions that one query reads, before the first ListOffsets. | `422 query_limit` with `limit` = `max_partitions` and `value` = the count. |
+| Other answers | ApiVersions, the login, Metadata, ListOffsets, FindCoordinator, OffsetFetch and DescribeGroups: 4 MiB at most for each answer (`MAX_CONTROL_ANSWER_BYTES`). | `502 source_bad_response` |
+| Time | 8c.8. | 8c.9. |
+
+Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connections of the query.
+
+One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `2 × max_batch_bytes` at most. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
+
+### 8c.8 Time limits and cancellation
+
+A broker runs no query, so Hune has no time limit to send to it. The deadline of the client is the bound of the whole query.
+
+- The deadline starts at step 2 of 8c.6. It is the effective `max_execution_time`. At the deadline, Hune closes the connections of the query and answers `504 query_timeout`, or `403 ceiling_exceeded` when `time_from_ceiling` is true (8c.9).
+- The browser aborts a query when the time range, a variable or the page changes (9.8). Hune MUST find the close of the client connection while it waits for a broker. It MUST then close the connections of the query at once.
+- A fetch with no fetch session holds no state on the broker. A close of the connection thus leaves nothing on the broker: no group, no committed offset, no session. The same holds after a stop of the Hune process by the signal KILL. The test KF05 proves both.
+- Hune sends `max_wait_ms` = 0, so a broker never holds a fetch to wait for new records.
+- A connection that carried a cancelled, dropped or failed request never goes back to the pool.
+- At a stop, the queries in flight continue for the time of 14.13. Then Hune closes their connections, and the requests get `503 server_stopping`.
+- The log line of a query that the client left has the outcome `cancelled` and the status 499 (14.7).
+
+### 8c.9 Error mapping
+
+Hune maps an error by the error code of the answer, never by a message. A code is the int16 member `error_code` of the answer, of a topic, of a partition or of a group. Hune never shows a message of the broker. The message of each Hune error is a fixed English text with the code, the topic and the partition when they apply.
+
+| Code or event | Hune code | Members |
+|---|---|---|
+| The deadline of 8c.8 | `504 query_timeout` | `source`, `query_id` |
+| The same, when `time_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_duration`, `limit` = the effective seconds |
+| The row check of 8c.7 | `422 query_limit` | `limit` = `max_result_rows`, `value` = the effective rows |
+| The row check, when `rows_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_rows`, `limit` = the effective rows |
+| The other checks of 8c.7 | `422 query_limit` | `limit` = the name of the key, `value` as 8c.7 gives |
+| 29 `TOPIC_AUTHORIZATION_FAILED`, 30 `GROUP_AUTHORIZATION_FAILED`, 31 `CLUSTER_AUTHORIZATION_FAILED` | `502 source_access_denied` | `source`, `query_id` |
+| 58 `SASL_AUTHENTICATION_FAILED`, 33 `UNSUPPORTED_SASL_MECHANISM`, 34 `ILLEGAL_SASL_STATE`, 35 `UNSUPPORTED_VERSION`; a version range of ApiVersions that does not hold a version of 8c.5; a failed certificate check (8c.4); an address that `brokers` does not hold; a failed probe check of 8c.13 | `502 source_misconfigured` | `source` |
+| 5 `LEADER_NOT_AVAILABLE`, 6 `NOT_LEADER_OR_FOLLOWER`, 7 `REQUEST_TIMED_OUT`, 8 `BROKER_NOT_AVAILABLE`, 13 `NETWORK_EXCEPTION`, 14 `COORDINATOR_LOAD_IN_PROGRESS`, 15 `COORDINATOR_NOT_AVAILABLE`, 16 `NOT_COORDINATOR`, 56 `KAFKA_STORAGE_ERROR`, 74 `FENCED_LEADER_EPOCH`, 75 `UNKNOWN_LEADER_EPOCH`, 78 `OFFSET_NOT_AVAILABLE`; a partition with no leader; a refused, reset or timed-out connection; a TLS fault other than the certificate check | `503 source_unavailable` | `source` |
+| A close of the client connection (8c.8) | no answer: the client left | none |
+| 2 `CORRUPT_MESSAGE`; an answer or a batch that breaks 8c.4 or 8c.6 | `502 source_bad_response` | `source`, `query_id` |
+| A key or a value that breaks its mode, a field of another type (7.16f, 7.41), a compressed batch in a build without the feature `kafka-codecs` | `422 query_error` | `source`, `kafka_code` = `null`, `query_id` |
+| 3 `UNKNOWN_TOPIC_OR_PARTITION`, 1 `OFFSET_OUT_OF_RANGE`, a partition of `partitions` that the topic does not have, and any other code | `422 query_error` | `source`, `kafka_code`, `query_id` |
+
+- A Kafka source gives no `query_memory_limit`. The member `limit` of `query_limit` has these values for this kind: `max_result_rows`, `max_result_bytes`, `max_scan_offsets`, `max_fetch_bytes`, `max_batch_bytes` and `max_partitions`.
+- A query never gets a retry after a send (8c.5). A code of the class `503` on a moved leader gives the error at once. The next refresh of the page runs the query again with a new Metadata answer.
+- The code 1 means that retention removed records of the range during the query. The message says "The offsets of the range moved; run the query again.".
+- The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8, 11.36). A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a request, as in 8.5.
+- A `query_error` of a source of this kind has the member `kafka_code` and no member `clickhouse_code`, `sqlstate` or `mongo_code`.
+- `source_misconfigured` and `source_unavailable` change the state of the source (8c.13).
+
+### 8c.10 Connections
+
+- Each source has one pool of connections for each item of `brokers`. Each pool keeps at most `max_concurrent` idle connections. It closes an idle connection after 60 s.
+- A query holds at most one connection to each broker. One more connection serves the probe. A source thus holds up to `(max_concurrent + 1) × n` connections, with `n` the number of brokers. The operator sets the connection limits of the brokers with this number in mind.
+- A new connection does the TCP connect, the TLS handshake, ApiVersions and the login within `connect_timeout` (8c.4).
+- A connection never goes back to the pool in the cases of 8c.5, 8c.7 and 8c.8 that close it.
+
+### 8c.11 Admission control
+
+The admission of 8.8 applies to each panel query, options query, annotation query and preview of a Kafka source. It uses the keys `max_concurrent`, `queue_wait` and `max_concurrent_per_subject` of the block. The probe takes no permit. The metrics of 14.8 apply with the label `source`.
+
+### 8c.12 Attribution
+
+- `query_id` is a UUID version 7 for each query, as in 8.10. The frame, the error members and the log line `query.run` give it.
+- A Kafka request has no member for a comment. Each request has the client id of the key `client_id`, and the broker knows the user of the login. A broker can log both, and a quota of the broker can use the client id.
+- The log of Hune never holds the query text, only its SHA-256 (12.15). The hash covers the compact JSON text of T1 (7.46).
+
+### 8c.13 Probe and state of a source
+
+At start, and then every 30 s, Hune runs a probe on each source. The start does not wait for it, and the readiness does not depend on it (14.4). The probe uses the extra connection of 8c.10 and the rules of 8c.4. The deadline of the whole probe is `connect_timeout` plus 10 s. A probe writes no `query.run` line.
+
+The mandatory checks give the state `misconfigured` when one of them fails. The probe sends Metadata for the topics of the key `topics`, with the authorized operations. It sends DescribeGroups for the groups of the key `groups` when the key exists. An operation set is a bit field of the codes of the Kafka ACL operations (KIP-430): `READ` 3, `WRITE` 4, `CREATE` 5, `DELETE` 6, `ALTER` 7, `DESCRIBE` 8, `CLUSTER_ACTION` 9, `DESCRIBE_CONFIGS` 10, `ALTER_CONFIGS` 11, `IDEMPOTENT_WRITE` 12.
+
+| Check | Source | It passes when |
+|---|---|---|
+| K0 | ApiVersions | The range of each API of 8c.5 holds the version of 8c.5. |
+| K1 | Metadata | The address of each broker of the answer is on the list `brokers` (8c.4). |
+| K2 | Metadata | For each topic of the list that exists and that the account can describe: the set is known (not -2147483648) and holds only `READ`, `DESCRIBE` and `DESCRIBE_CONFIGS`. |
+| K3 | Metadata | The set of the cluster holds only `DESCRIBE` and `DESCRIBE_CONFIGS`. The value 0 and the value -2147483648 pass: the broker shows no cluster right to an account without `Describe` on the cluster. |
+| K4 | DescribeGroups | For each group of the list that the account can describe: the set is known and holds only `DESCRIBE`. |
+
+Check K2 refuses each right that can write: `WRITE`, `CREATE`, `DELETE`, `ALTER` and `ALTER_CONFIGS` on a listed topic. A cluster with no authorizer gives each right to each account, so the probe refuses it at K2. Check K3 refuses a right on the cluster, for example `CREATE`, `ALTER` or `IDEMPOTENT_WRITE`. Check K4 refuses `READ` and `DELETE` on a group: `READ` on a group lets an account join it and commit its offsets.
+
+The probe runs the checks in the order K0, K1, K2, K3, K4. The first failure gives the state and the reason, and the later checks do not run. A failed login gives `misconfigured` before K1.
+
+The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7). The line holds the check and the first names.
+
+| Check | Source | The advice |
+|---|---|---|
+| A1 | Metadata | A topic of the key `topics` does not exist. A new topic can come later, so this is advice only. |
+| A2 | Metadata, DescribeGroups | The account cannot describe a topic or a group of the lists, or the set of a topic does not hold `READ`. The queries on it fail with `502 source_access_denied`. |
+
+| State | When |
+|---|---|
+| `unknown` | Before the first result of the probe. |
+| `up` | The probe succeeded and each mandatory check passed. |
+| `misconfigured` | A mandatory check failed; the login failed; the certificate check failed. |
+| `down` | The probe failed for another reason, or a query got `source_unavailable` after the last good probe. |
+
+- A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
+- A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to a broker until a probe succeeds. The pools close their idle connections at the change.
+- A query on a `down` source still goes to the brokers. A success sets the state `up`.
+- A change of state writes the log line `source.up`, `source.down` or `source.misconfigured` and sets the metric `hune_source_up` (14.7, 14.8). The line `source.misconfigured` has the check, for example `K2`, and the first names in the field `reason`.
+- A Kafka broker gives no product version, so a Kafka source never writes `source.version_unsupported`. Check K0 is the check of the versions.
+
+### 8c.14 Account contract
+
+The account of the source is the real security boundary of this kind. This paragraph is the only contract of the account, and 12.21 refers to it. The broker MUST have an authorizer with ACLs. The account MUST have:
+
+- a dedicated user, which is not a super user and not a user of another application;
+- the ACL `Read` on each topic of the key `topics`, and no other ACL on a topic. `Read` gives `Describe`;
+- the ACL `Describe` on each group of the key `groups`, and no other ACL on a group;
+- no ACL on the cluster and no ACL on a transactional id;
+- the mechanism of the key `sasl_mechanism`: SCRAM-SHA-512 or SCRAM-SHA-256 is the advice. PLAIN needs TLS (C39).
+
+The ACLs give these rights and no other. `Read` on a topic lets the account fetch and list offsets. `Describe` on a group lets it find the coordinator and fetch the committed offsets.
+
+A produce needs `Write` on the topic. A commit and a join need `Read` on the group. A topic change needs `Create`, `Alter` or `Delete`. The account has none of them.
+
+The broker SHOULD also have these settings. Hune cannot check them all:
+
+- `allow.everyone.if.no.acl.found = false` on Apache Kafka. With `true`, each topic with no ACL is open to each account. Check K2 sees it on a listed topic, but not on another topic.
+- Automatic topic creation off: `auto.create.topics.enable = false` on Apache Kafka and `auto_create_topics_enabled = false` on Redpanda. Hune never asks for it, and the account has no `Create`.
+- TLS on the listener of Hune, and the users of the other applications on other principals.
+
+Example commands for Apache Kafka, as an administrator of the cluster:
+
+```sh
+kafka-configs.sh --bootstrap-server kafka-0:9093 --command-config admin.properties \
+  --alter --add-config 'SCRAM-SHA-512=[password=<the password of the secret store>]' --entity-type users --entity-name hune_ro
+kafka-acls.sh --bootstrap-server kafka-0:9093 --command-config admin.properties \
+  --add --allow-principal User:hune_ro --operation Read --topic orders --topic refunds
+kafka-acls.sh --bootstrap-server kafka-0:9093 --command-config admin.properties \
+  --add --allow-principal User:hune_ro --operation Describe --group billing --group audit
+```
+
+Example commands for Redpanda, as a super user:
+
+```sh
+rpk security user create hune_ro --mechanism SCRAM-SHA-512 --password '<the password of the secret store>'
+rpk security acl create --allow-principal User:hune_ro --operation read --topic orders --topic refunds
+rpk security acl create --allow-principal User:hune_ro --operation describe --group billing --group audit
+```
+
+The block of the configuration names this user (13.12d). The user name comes from exactly one of `user`, `user_env` and `user_file`. The password comes from exactly one of `password_env` and `password_file`, never from the file:
+
+```hcl
+kafka "events" {
+  brokers        = ["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]
+  sasl_mechanism = "scram-sha-512"
+  user_file      = "/run/secrets/kafka-events/username"
+  password_file  = "/run/secrets/kafka-events/password"
+  topics         = ["orders", "refunds"]
+  groups         = ["billing", "audit"]
+}
+```
+
+The example shows only the keys of the account. Section 13 gives the complete block (13.12d).
+
+The table gives each hazard, what the client does, and what closes it on the broker. The client column is a defence in depth. The last column is the boundary.
+
+| Hazard | The client | The broker |
+|---|---|---|
+| A produce, a delete of records | The closed list of requests (8c.5) | No `Write` and no `Delete` on a topic (K2) |
+| A commit of an offset, a join of a group | The closed list; no group in a fetch | No `Read` on a group (K4) |
+| A topic change (create, alter, delete) | The closed list; `allow_auto_topic_creation = false` | No `Create`, `Alter` or `Delete` (K2, K3) |
+| Another topic or group | The lists `topics` and `groups` (7.44); OffsetFetch with the listed topics only | ACLs on the listed names only |
+| Another host | The closed list `brokers` (8c.4, K1) | The advertised addresses that the operator sets |
+| Cost on the broker | The scan bound, the caps of 8c.7, `max_wait_ms` = 0, the deadline | The quotas of the broker for the client id or the user |
+| Capacity of connections | `max_concurrent`; the admission | The connection limits of the broker |
+| Content of the records | `source.query` (11.36) and the list `topics` | The ACLs on the listed topics |
+
+The test of 16.9c logs in as `hune_ro` with a plain client of the image of the broker, without Hune, and checks the account alone. Each attempt below MUST fail with the code that the line gives:
+
+```text
+produce one record to orders                               -> 29 TOPIC_AUTHORIZATION_FAILED
+commit an offset of the group billing on orders            -> 30 GROUP_AUTHORIZATION_FAILED
+consume orders with the group billing (a join)             -> 30 GROUP_AUTHORIZATION_FAILED
+create the topic x                                         -> 29 TOPIC_AUTHORIZATION_FAILED
+delete the topic orders                                    -> 29 TOPIC_AUTHORIZATION_FAILED
+delete the records of orders                               -> 29 TOPIC_AUTHORIZATION_FAILED
+change a configuration of orders                           -> 29 TOPIC_AUTHORIZATION_FAILED
+create an ACL                                              -> 31 CLUSTER_AUTHORIZATION_FAILED
+consume the topic secret (not on the list) with no group   -> 29 TOPIC_AUTHORIZATION_FAILED
+```
+
+The same test runs the probe against this user and expects the state `up`. It then runs the probe against deviant users and expects `misconfigured`, with the name of the check in the reason. The users have `Write` or `All` on a listed topic (K2), `Read` on a listed group (K4), or `Describe` and `Create` on the cluster (K3).
+
+### 8c.15 Supported versions: Apache Kafka and Redpanda
+
+- Hune supports each broker whose ApiVersions answer holds the nine versions of 8c.5. Check K0 tells. The versions of 8c.5 exist in Apache Kafka 3.9 and in each 4.x release up to 4.4, and in Redpanda 25.1 and newer.
+- The CI tests the newest Apache Kafka 4.x release in the mode KRaft and the newest Redpanda release (16.9c). Each image has a tag and a digest in `tests/images.lock`.
+- The same client and the same rules serve both. The differences that a client can see do not change a request of 8c.5:
+  - Redpanda stores the metadata in Raft groups, and Apache Kafka 4 in KRaft. The client protocol does not show it.
+  - Redpanda gives ListOffsets up to version 6 and Fetch up to version 13. Apache Kafka 4 removed Fetch below version 4 and ListOffsets version 0. The versions of 8c.5 are inside both ranges.
+  - Redpanda has the mechanism PLAIN from the release 25.1 on, and it needs a SCRAM mechanism next to it. Apache Kafka has PLAIN as an option of the listener.
+  - Redpanda gives the authorized operations of the cluster only to an account with `Describe` on the cluster. Apache Kafka gives 0 to such an account. Check K3 passes both.
+  - The commands of the administrator differ (`kafka-acls.sh` and `rpk`). 8c.14 gives both.
+- The Schema Registry, the HTTP Proxy and the Admin API of Redpanda are not part of this version.
+
+### 8c.16 Known limits
+
+- Lag is a value at the time of the query. Hune has no store of measures, so it gives no past series of lag. A time series panel of lag needs an external store.
+- The filter runs in Hune. A query reads each record of its range, so a narrow range is the way to a fast query. The scan bound refuses a range that is too wide.
+- A value is text, JSON or bytes. Avro, Protobuf and a schema registry are not part of this version.
+- The time index of the broker gives the first offset at or after a time. Records with times that are not in order (`CreateTime` of the producers) can be outside the range of a time. Hune drops the records of the range outside the times, but it does not read outside the range.
+- A count of `offsets` and the scan bound count offsets. A compacted topic, a transaction marker and an aborted record give offsets with no row.
+- The checks K2 to K4 see the rights on the listed topics and groups, and on the cluster for an account with `Describe` on it. A right on another topic, or a right of a prefix ACL on a future topic, is not visible to the account. The ACLs of the operator close it (8c.14).
+- One Fetch answer and one decompressed batch are outside the memory budget (8c.7). The key `max_batch_bytes` bounds them.
+- A broker can apply a quota to the client id or the user. A throttled answer counts in the deadline.
+- The broker never gets a filter, so the records of the range cross the network, also the records that the filter drops.
+- Hune sets one account for all viewers. It filters no record by subject (12.18). The content of a record can be sensitive: the access is `source.query` on the source and the list `topics` (11.36).
+- A broker that moves a leader during a query gives `503 source_unavailable`. The next query reads the new leader.
+- Hune reads from the leader of each partition. It sends the empty rack id, so a broker never names a follower for the fetch.
+
+### 8c.17 The client interface
+
+The interface is the only way from the logic of the source to a broker. It has one operation for each request of 8c.5. It has no operation that writes and no operation that takes a request of a caller. The code of the logic is generic over the interface. The real client implements it with the connections of 8c.4. The unit tests implement it with a fake client that returns scripted answers, errors and delays.
+
+```rust
+/// One record of a batch, after the decode of 8c.6. The crate `hune-core` has this type.
+pub struct KafkaRecord {
+    pub partition: i32, pub offset: i64, pub timestamp_ms: Option<i64>,
+    pub key: Option<Bytes>, pub value: Option<Bytes>, pub headers: Vec<(Bytes, Option<Bytes>)>,
+}
+
+/// One request that Hune can send. The enum is closed: no other request exists (8c.5).
+pub enum KafkaRequest {
+    ApiVersions, SaslHandshake { mechanism: SaslMechanism }, SaslAuthenticate { bytes: Vec<u8> },
+    Metadata { topics: Vec<String>, authorized_operations: bool },
+    ListOffsets { isolation: Isolation, partitions: Vec<(String, i32, i64)> },
+    Fetch { isolation: Isolation, max_bytes: i32, partitions: Vec<FetchPartition> },
+    FindCoordinator { group: String },
+    OffsetFetch { group: String, topics: Vec<(String, Vec<i32>)> },
+    DescribeGroups { groups: Vec<String> },
+}
+
+/// The narrow client of a Kafka source (8c.5). No method writes data.
+pub trait KafkaClient: Send + Sync {
+    /// Metadata of the named topics, from a broker of the list (8c.4).
+    fn metadata(&self, topics: &[String], authorized_operations: bool)
+        -> impl Future<Output = Result<MetadataAnswer, KafkaError>> + Send;
+    /// ListOffsets on one broker.
+    fn list_offsets(&self, broker: BrokerId, request: ListOffsetsRequest)
+        -> impl Future<Output = Result<ListOffsetsAnswer, KafkaError>> + Send;
+    /// One Fetch on one broker, with the caps of 8c.7. Gives the decoded records of each partition.
+    fn fetch(&self, broker: BrokerId, request: FetchRequest, caps: FetchCaps)
+        -> impl Future<Output = Result<FetchAnswer, KafkaError>> + Send;
+    /// FindCoordinator for one group.
+    fn find_coordinator(&self, group: &str) -> impl Future<Output = Result<BrokerId, KafkaError>> + Send;
+    /// OffsetFetch for one group, with the listed topics and partitions only.
+    fn offset_fetch(&self, broker: BrokerId, group: &str, topics: &[(String, Vec<i32>)])
+        -> impl Future<Output = Result<OffsetFetchAnswer, KafkaError>> + Send;
+    /// DescribeGroups with the authorized operations (8c.13, K4).
+    fn describe_groups(&self, groups: &[String]) -> impl Future<Output = Result<Vec<GroupAnswer>, KafkaError>> + Send;
+    /// The ApiVersions ranges of the last new connection (8c.13, K0).
+    fn api_versions(&self) -> impl Future<Output = Result<ApiVersionsAnswer, KafkaError>> + Send;
+}
+```
+
+- `KafkaError` carries the Kafka error code when there is one, the topic and the partition when they apply, and a class: `Broker`, `Network`, `Tls`, `Auth`, `Timeout`, `Decode`, `Limit` or `Address`. The error map of 8c.9 reads the code and the class.
+- The interface is the whole surface that the real client has to give. The code of 8c.6 to 8c.13 has no other call to the network.
+- The probe of 8c.13 reads `ApiVersionsAnswer`, `MetadataAnswer` and the group answers, plain structures. The checks K0 to K4 are pure functions of these structures, so a unit test covers them with no broker.
+- The codec of 8c.5 and the decoder of 8c.6 are pure functions from bytes to these structures. The fuzz target `kafka_wire_decode` (16.16) gives them random bytes.

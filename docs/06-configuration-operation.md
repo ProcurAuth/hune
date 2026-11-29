@@ -451,20 +451,88 @@ An IP address is personal data: read the terms of the provider. Your own tile se
 
 The reference files of 13.16 and 13.17 hold no block `geomap`, so `print-reference` writes none. The reference values appear in `docs/configuration-reference.md` only.
 
+### 13.12d Key table: kafka
+
+The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8c). The cluster is an Apache Kafka cluster or a Redpanda cluster: one kind serves both (8c.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the four kinds of source (C15). In this table, `<id>` stands for the label. No key sets a client property, a JAAS text, a group id or a property file.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
+|---|---|---|---|---|---|---|
+| `kafka "<id>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document. | no | V | always | never | `"Events"` |
+| `kafka "<id>".brokers` | List of 1 to 64 texts. Each text has 1 to 262 bytes, with no blank and no control character, and has the form `host:port`. The brokers of the cluster, all of them: Hune connects to no other host (8c.4). | no | V | always | never | `["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]` |
+| `kafka "<id>".tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the host name (12.14). | no | V | always | never | `"verify-full"` |
+| `kafka "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/kafka-events-ca/ca.crt"` |
+| `kafka "<id>".sasl_mechanism` | `"none"`, `"plain"`, `"scram-sha-256"` or `"scram-sha-512"`. The SASL mechanism of the login (8c.4). `none` sends no login. | no | V | always | never | `"scram-sha-512"` |
+| `kafka "<id>".user` | Text of 1 to 255 bytes, no control character. The read-only user of 8c.14. | no | V, E, F | `sasl_mechanism` is not `"none"` | `sasl_mechanism = "none"` | `user_file = "/run/secrets/kafka-events/username"` |
+| `kafka "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | `sasl_mechanism` is not `"none"` | `sasl_mechanism = "none"` | `password_file = "/run/secrets/kafka-events/password"` |
+| `kafka "<id>".client_id` | Text that matches `^[A-Za-z0-9._-]{1,64}$`. The client id of each request (8c.12). | no | V | always | never | `"hune"` |
+| `kafka "<id>".topics` | List of 1 to 256 texts. Each text matches `^[A-Za-z0-9._-]{1,249}$`, is not `.` or `..`, and does not start with `__`. The topics that a query can read (7.44). | no | V | always | never | `["orders", "refunds"]` |
+| `kafka "<id>".groups` | List of 1 to 256 texts. Each text matches `^[A-Za-z0-9._:-]{1,249}$`. The consumer groups that a query `lag` can read (7.44). The key is optional and has no default: absent, no query `lag` runs on this source. | no | V | never (the key is optional) | never | `["billing", "audit"]` |
+| `kafka "<id>".isolation` | `"read_committed"` or `"read_uncommitted"`. `read_committed` hides the records of aborted transactions and reads up to the last stable offset (8c.6). | no | V | always | never | `"read_committed"` |
+| `kafka "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS, version check and login of one broker (8c.4). | no | V | always | never | `"5s"` |
+| `kafka "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8c). The deadline of one query. | no | V | always | never | `"1m"` |
+| `kafka "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `100000` |
+| `kafka "<id>".max_result_bytes` | Size, 1048576 to 1073741824. | no | V | always | never | `33554432` |
+| `kafka "<id>".max_scan_offsets` | Integer, 1 to 100000000. The most offsets in the ranges of one query `messages` (7.41). | no | V | always | never | `1000000` |
+| `kafka "<id>".max_fetch_bytes` | Size, 1048576 to 1073741824. The most bytes of fetch answers and of decompressed records for one query (8c.7). | no | V | always | never | `268435456` |
+| `kafka "<id>".max_batch_bytes` | Size, 1048576 to 67108864, at most `max_fetch_bytes`. The largest record batch, compressed or decompressed, that Hune reads (8c.7). | no | V | always | never | `8388608` |
+| `kafka "<id>".max_partitions` | Integer, 1 to 4096. The most partitions that one query reads (8c.7). | no | V | always | never | `256` |
+| `kafka "<id>".max_concurrent` | Integer, 1 to 256. The most queries at one time on this source (8c.10). | no | V | always | never | `16` |
+| `kafka "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
+| `kafka "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
+
+Only the seven keys of 13.2, rule 7, have a default value. The keys `sasl_mechanism`, `isolation`, `client_id`, `topics` and `tls_mode` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `kafka` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
+
+An example block, with the keys in the order of the table:
+
+```hcl
+kafka "events" {
+  label                      = "Events"
+  brokers                    = ["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]
+  tls_mode                   = "verify-full"
+  sasl_mechanism             = "scram-sha-512"
+  user_file                  = "/run/secrets/kafka-events/username"
+  password_file              = "/run/secrets/kafka-events/password"
+  client_id                  = "hune"
+  topics                     = ["orders", "refunds"]
+  groups                     = ["billing", "audit"]
+  isolation                  = "read_committed"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_scan_offsets           = 1000000
+  max_fetch_bytes            = 268435456
+  max_batch_bytes            = 8388608
+  max_partitions             = 256
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 6
+
+  tls {
+    ca_file = "/run/secrets/kafka-events-ca/ca.crt"
+  }
+}
+```
+
+This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. The certificate of each broker MUST hold the host name of its item of `brokers` (8c.4).
+
 ### 13.13 Checks of values after the key table
 
 `hclconf` checks the type, the range and the form of each key. Hune then checks these values:
 
 | Value | Check |
 |---|---|
-| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
+| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `kafka "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
 | `access.identity.public_keys` | The rules of 11.9. |
 | `access.identity.audience` | 1 to 256 bytes of UTF-8, no control character. |
-| The label of a `clickhouse`, `postgres` or `mongodb` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
+| The label of a `clickhouse`, `postgres`, `mongodb` or `kafka` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
 | `postgres "<id>".search_path` | 1 to 8 names, each one matches `^[a-z_][a-z0-9_]{0,62}$`, none starts with `pg_temp`, and no name is repeated. The names are separated by `,` with no blank. |
 | `postgres "<id>".host` | A DNS name or an IP address. A text that starts with `/` is refused, so no key can name a Unix socket. |
 | `mongodb "<id>".host`, and each item of `mongodb "<id>".hosts` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket, a connection string or the scheme `mongodb+srv`. An item of `hosts` is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. A port with a leading zero is refused. |
 | `mongodb "<id>".hosts`, `databases`, `collections` | A list holds no duplicate item. A comparison of names is exact and case-sensitive. A host name is compared without regard to case. Two items of `hosts` are equal when their hosts are equal and their ports are equal. Two IP addresses are equal when they have the same value. |
+| Each item of `kafka "<id>".brokers` | `host:port`. The host is a DNS name or an IP address, with an IPv6 address in brackets, and the port is from 1 to 65535 with no leading zero. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused. |
+| `kafka "<id>".brokers`, `topics`, `groups` | A list holds no duplicate item. Two items of `brokers` are equal when their hosts are equal without regard to case and their ports are equal. A topic and a group compare exactly and case-sensitively. |
+| Each item of `kafka "<id>".topics` | `^[A-Za-z0-9._-]{1,249}$`, not `.` and not `..`. An item that starts with `__` is refused: it names an internal topic, for example `__consumer_offsets`. The error is `expected a topic that does not start with "__", found "__consumer_offsets"`. |
 | `clickhouse "<id>".adhoc_columns` | Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`: a plain column name, with no dot and no map access. No item is repeated, and the comparison is exact and case-sensitive. A bad item gives `expected an item that matches ^[A-Za-z_][A-Za-z0-9_]{0,63}$, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. |
 | A build without the cargo feature `mongo-driver` | Stage 2 refuses each `mongodb` block with the error `mongodb "<id>": this build has no MongoDB driver`. The error has the line of the block. The modes of the store commands and of `import-grafana` do not make this check (13.18). |
 | `server.base_path` | The rule of 13.8. |
@@ -474,7 +542,7 @@ The reference files of 13.16 and 13.17 hold no block `geomap`, so `print-referen
 | `geomap.tile_url` | The grammar of 13.12c. The error has the form `expected <rule> (<reason>), found <value>`. The reason names the first fault, for example `the host is an IP address`. Stage 2 parses the text one time, and the policy of 12.8 and the session use the parts. |
 | `geomap.attribution` | 1 to 200 characters, and none of the characters of the list of 7.37, item 9. |
 
-Stage 2 gives these messages for a list of a `mongodb` block. A bad item gives `expected an item that matches <rule>, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. The error of stage 1 for `hosts` is `expected a list of 2 to 7 texts, each of 1 to 262 bytes with no space and no control character, found <value>`.
+Stage 2 gives these messages for a list of a `mongodb` block or of a `kafka` block. A bad item gives `expected an item that matches <rule>, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. The error of stage 1 for `hosts` is `expected a list of 2 to 7 texts, each of 1 to 262 bytes with no space and no control character, found <value>`.
 
 The values that come from E and F get the same checks after Hune reads them. These checks are stage 2 of 13.19, so
 `check-config`, `print-config` and `serve` find the same errors.
@@ -531,8 +599,8 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C11 | `server.max_result_memory_bytes`, `clickhouse "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, clickhouse "prod".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `clickhouse "prod".max_result_bytes` (33554432)`` |
 | C12 | `clickhouse "<id>".max_concurrent_per_subject`, `clickhouse "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``clickhouse "prod".max_concurrent_per_subject, clickhouse "prod".max_concurrent: `clickhouse "prod".max_concurrent_per_subject` (20) is more than `clickhouse "prod".max_concurrent` (16)`` |
 | C13 | `access.mode`, `clickhouse "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C14 | `clickhouse`, `postgres`, `mongodb` | The file has 1 to 64 source blocks in all, of the three kinds. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"` or `mongodb "<label>"` in all, found <n>`` |
-| C15 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"` | A label is unique across the three kinds. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
+| C14 | `clickhouse`, `postgres`, `mongodb`, `kafka` | The file has 1 to 64 source blocks in all, of the four kinds. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb, kafka: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"`, `mongodb "<label>"` or `kafka "<label>"` in all, found <n>`` |
+| C15 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"`, `kafka "<id>"` | A label is unique across the four kinds. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
 | C16 | `postgres "<id>".sslmode`, `postgres "<id>".tls` | The block `tls` exists only with `verify-full`. | ``postgres "x".tls: missing block; expected when `postgres "x".sslmode` is "verify-full"`` and ``postgres "x".tls: not permitted when `postgres "x".sslmode` is "disable"; the key is only for `postgres "x".sslmode` = "verify-full"``. |
 | C17 | `server.max_result_memory_bytes`, `postgres "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, postgres "metrics".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `postgres "metrics".max_result_bytes` (33554432)`` |
 | C18 | `postgres "<id>".max_concurrent_per_subject`, `postgres "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``postgres "metrics".max_concurrent_per_subject, postgres "metrics".max_concurrent: `postgres "metrics".max_concurrent_per_subject` (20) is more than `postgres "metrics".max_concurrent` (16)`` |
@@ -556,6 +624,13 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C36 | `storage.read_only`, `server.query_inspect` | With `storage.read_only = true`, `server.query_inspect` is not `true`: the SQL needs the right to write. | ``storage.read_only, server.query_inspect: `server.query_inspect` (true) and `storage.read_only` (true): the SQL needs the right to write, and no store accepts a write; remove the key or give `false` `` |
 | C37 | `storage.postgres.owner.user`, `storage.postgres.user` | The owner role is not the role of `serve`. The check compares the effective values of the two users. | ``storage.postgres.owner.user, storage.postgres.user: `storage.postgres.owner.user` ("app") equals `storage.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
 | C38 | `storage.postgres.owner.statement_timeout`, `storage.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout: the wait for the schema lock is one statement. | ``storage.postgres.owner.statement_timeout, storage.postgres.schema_lock_timeout: `storage.postgres.owner.statement_timeout` ("30s") is not more than `storage.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
+| C39 | `kafka "<id>".tls_mode`, `kafka "<id>".tls` | The block `tls` exists only with `verify-full`. | ``kafka "x".tls: missing block; expected when `kafka "x".tls_mode` is "verify-full"`` and ``kafka "x".tls: not permitted when `kafka "x".tls_mode` is "disable"; the key is only for `kafka "x".tls_mode` = "verify-full"``. |
+| C40 | `server.max_result_memory_bytes`, `kafka "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, kafka "events".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `kafka "events".max_result_bytes` (33554432)`` |
+| C41 | `kafka "<id>".max_concurrent_per_subject`, `kafka "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``kafka "events".max_concurrent_per_subject, kafka "events".max_concurrent: `kafka "events".max_concurrent_per_subject` (20) is more than `kafka "events".max_concurrent` (16)`` |
+| C42 | `access.mode`, `kafka "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
+| C43 | `kafka "<id>".sasl_mechanism`, `user`, `password` | The keys `user` and `password` exist only when `sasl_mechanism` is not `none`, and then both are necessary. | The mode errors of the engine, with the mode key `kafka "<id>".sasl_mechanism`. |
+| C44 | `kafka "<id>".sasl_mechanism`, `kafka "<id>".tls_mode` | The mechanism `plain` needs `tls_mode = "verify-full"`: PLAIN sends the password as it is. | ``kafka "events".sasl_mechanism, kafka "events".tls_mode: `kafka "events".sasl_mechanism` ("plain") sends the password in clear text, and `kafka "events".tls_mode` is "disable"; give tls_mode = "verify-full" or a SCRAM mechanism`` |
+| C45 | `kafka "<id>".max_batch_bytes`, `kafka "<id>".max_fetch_bytes` | One batch fits in the bytes of one query: `max_batch_bytes` is at most `max_fetch_bytes`. | ``kafka "events".max_batch_bytes, kafka "events".max_fetch_bytes: `kafka "events".max_batch_bytes` (67108864) is more than `kafka "events".max_fetch_bytes` (33554432)`` |
 
 The checks C26 and C27 are in stage 3 of 13.19. The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 is the exception: it uses the effective values of the two users.
 
@@ -591,6 +666,8 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W7 | `postgres "<id>".sslmode = "disable"` and a host that is not a loopback address | `postgres "<id>".sslmode` | `postgres "<id>".sslmode is disable for a host that is not a loopback address.` |
 | W8 | `mongodb "<id>".tls_mode = "disable"` and a host that is not a loopback address. In the topology `replica_set`, one such host in `hosts` is enough. | `mongodb "<id>".tls_mode` | `mongodb "<id>".tls_mode is disable for a host that is not a loopback address.` |
 | W9 | The block `geomap` exists | `geomap.tile_url` | `geomap.tile_url is set: the browser of each viewer contacts <origin>. That host sees the address of the viewer and the area of the map.` The origin is `https://`, the host and the port. |
+| W10 | `kafka "<id>".tls_mode = "disable"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".tls_mode` | `kafka "<id>".tls_mode is disable for a host that is not a loopback address.` |
+| W11 | `kafka "<id>".sasl_mechanism = "none"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".sasl_mechanism` | `kafka "<id>".sasl_mechanism is none for a host that is not a loopback address: the broker sees no user.` |
 
 A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`.
 
@@ -1241,12 +1318,12 @@ the fields of this table.
 | `server.shutdown_timeout` | error | The grace ends with requests in flight (14.13). | `in_flight` |
 | `server.signal_again` | error | A second signal during a stop. | `signal` |
 | `http.request` | info | Each answer of `server.listen`. | `request_id`, `method`, `route`, `status`, `code`, `duration_ms`, `request_bytes`, `response_bytes`, `subject`, `client` |
-| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
+| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
 | `query.adhoc` | info | A panel query with the filters of an `adhoc` variable (7.7a), before the query runs. | `request_id`, `uid`, `panel`, `ref`, `source`, `variable`, `count`, `keys` |
-| `source.down` | warn | The ping of a source changes to a failure (section 8, 8a, 8b). | `source`, `source_kind`, `error` |
+| `source.down` | warn | The ping of a source changes to a failure (section 8, 8a, 8b, 8c). | `source`, `source_kind`, `error` |
 | `source.up` | info | The ping of a source changes to a success. | `source`, `source_kind`, `down_seconds` |
-| `source.misconfigured` | error | The state of a source changes to `misconfigured` (8.11): `readonly` is not 2, the login failed, the certificate check failed, or a key is above a constraint of the profile. For a PostgreSQL source (8a.12): a mandatory check fails, the login failed, the certificate check failed, or the server refused a startup parameter. For a MongoDB source (8b.12): a mandatory check fails, the login failed or the certificate check failed. | `source`, `source_kind`, `reason`, `clickhouse_code`, `sqlstate`, `mongo_code` |
-| `source.advice` | warn | An advice check of 8a.12 fails on a PostgreSQL source, or an advice check of 8b.12 fails on a MongoDB source. One line for each change. | `source`, `check`, `names` (at most 5) |
+| `source.misconfigured` | error | The state of a source changes to `misconfigured` (8.11): `readonly` is not 2, the login failed, the certificate check failed, or a key is above a constraint of the profile. For a PostgreSQL source (8a.12): a mandatory check fails, the login failed, the certificate check failed, or the server refused a startup parameter. For a MongoDB source (8b.12): a mandatory check fails, the login failed or the certificate check failed. For a Kafka source (8c.13): a mandatory check fails, the login failed, the certificate check failed, or an answer named a broker that `brokers` does not hold. | `source`, `source_kind`, `reason`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code` |
+| `source.advice` | warn | An advice check of 8a.12 fails on a PostgreSQL source, an advice check of 8b.12 fails on a MongoDB source, or an advice check of 8c.13 fails on a Kafka source. One line for each change. | `source`, `check`, `names` (at most 5) |
 | `source.version_unsupported` | warn | The version of a source is below the oldest supported release (8.13, 8a.14, 8b.14). One line for each change. | `source`, `source_kind`, `version` |
 | `store.document_invalid` | warn | A document fails the closed parse (section 4). | `uid`, `folder`, `errors` (at most 20 objects with `pointer` and `message`) |
 | `store.entry_ignored` | warn | The scan of the volume ignores an entry (section 5). | `path` (relative to the root), `reason` |
@@ -1292,7 +1369,7 @@ Rules for the fields:
 - `client` is the address of the TCP peer. Hune does not read `X-Forwarded-For`.
 - `resource` is the text form of a chain (11.16), for example `service:dashboards/folder:transit/dashboard:score`.
 - `ceiling` in `query.run` is `true` when a ceiling lowered a limit of the query.
-- `source_kind` is `clickhouse`, `postgres` or `mongodb`. Of the three fields `clickhouse_code`, `sqlstate` and `mongo_code`, only the one of the kind of the source is not `null`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
+- `source_kind` is `clickhouse`, `postgres`, `mongodb` or `kafka`. Of the four fields `clickhouse_code`, `sqlstate`, `mongo_code` and `kafka_code`, only the one of the kind of the source is not `null`. For a Kafka source, `reason` of `source.misconfigured` is the check of 8c.13 and its first names, for example `K2: orders`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
 - `status` in `query.run` is the HTTP status of the answer, or 499 when the client closed the connection before the
   answer (8.9). `outcome` is `ok`, `timeout`, `limit`, `ceiling`, `sql_error`, `unavailable` or `cancelled`: the
   values of the label `status` of `hune_query_duration_seconds` (14.8).

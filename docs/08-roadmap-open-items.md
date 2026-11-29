@@ -43,6 +43,7 @@ The column "State" gives the state at version 0.1.1. The file `implementation-st
 | M7 | Hardening and 1.0.0 | OTLP exporter, audit lines, fuzz, load test, CloudNativePG drill, documentation | Fuzz, load and drill pass; release 1.0.0 | Partial. The fuzz campaigns, the 30-minute load run and the drill are not done. |
 | MPG | PostgreSQL data source | Dialect, client, role checks, block, importer rows and tests (18.10a) | `pgsource` job and the cases of 18.10a green | Done |
 | MMG | MongoDB data source | Query language, client behind a narrow interface, user checks, block, importer rows and tests (18.10b) | `mongosource` job and the cases of 18.10b green | Done |
+| MKF | Kafka data source | Query language, client on the wire protocol, ACL checks, block and tests, for Apache Kafka and Redpanda (18.10c) | `kafkasource` job and the cases of 18.10c green | Done |
 
 ### 18.3 M0: Measure
 
@@ -340,6 +341,27 @@ Exit criteria:
 - The macro vectors of `tests/golden/expansion-mongo/` agree with the pinned plugin, or each difference is recorded.
 - The security choices of 19.33 are settled, or their defaults apply.
 
+### 18.10c MKF: Kafka data source
+
+State: Done. The client is code of Hune; the decompressors are behind the feature `kafka-codecs`.
+
+MKF comes after MMG. It is outside the milestones M0 to M7. It needs the generic parts of MPG and MMG: the source type, the admission, the probe loop, the access rules and the JSON editor. It does not need M7.
+
+It follows the rule of 18.14 and the steps of 8.14. The query fits the member `sql` (4.15), so item 7 of 18.14 needs no new `format_version`. The owner asked for the source and approved it. No Grafana dashboard of 1.3 reads Kafka, so the importer maps no query to it.
+
+Content:
+
+- The query language, the record model, the filter and the frame types (7.16f, 7.38 to 7.47) in `hune-core`.
+- The client of `hune-source` (section 8c): the codec of the nine requests, the record batch decoder, the login and the connections. Also the limits, the cancellation, the probe and the ACL checks.
+- The block and its keys (13.12d, 13.14), and the access rules (11.36). Also the logs and the spans (section 14), and the JSON mode of the editor for the kind (10).
+- The tests of 16.9c, the random tests R11, the fuzz targets `kafka_query_parse` and `kafka_wire_decode`, and the cases A147 to A151, K25, B401 and B402.
+
+Exit criteria:
+
+- The unit tests, the vectors and the random tests R11 pass.
+- The `kafkasource` job passes: KF01 to KF20 on the newest Apache Kafka 4.x release and on the newest Redpanda release. The cases A147 to A151, K25, B401 and B402 pass.
+- The security choices of 19.41 are settled, or their defaults apply.
+
 ### 18.11 Assumptions of the roadmap
 
 This paragraph gives the assumptions of the roadmap. It gives no effort and no schedule.
@@ -382,8 +404,8 @@ It is not after M7, because M5 to M7 give such an installation nothing that it u
 These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 
 - alerts, alert rules and contact points;
-- data sources other than ClickHouse, PostgreSQL and MongoDB (milestones MPG and MMG): Kafka;
-- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL or a MongoDB source are in scope (4.5b);
+- data sources other than ClickHouse, PostgreSQL, MongoDB and Kafka (milestones MPG, MMG and MKF);
+- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source are in scope (4.5b);
 - library panels, playlists, snapshots, correlations and Explore;
 - ad hoc filters with an operator other than `=` and `!=`;
 - organisations, teams, users, roles and a login page inside Hune (identity comes from the edge or from ProcurAuth);
@@ -1354,12 +1376,40 @@ The owner asked for the case with no primary store and for an explicit statement
 
 Open question: are these choices right? Default today: the text of the sections above.
 
+### 19.41 The security choices of the Kafka source
+
+The design of section 8c and of 7.38 to 7.47 has choices that no review of real use has validated. Each choice has a default, and the code follows the default. Each one is an open question, and a review can change a default.
+
+| Choice | Default | Where |
+|---|---|---|
+| One kind for two products | The kind `kafka` serves Apache Kafka and Redpanda. The nine requests have the same versions on both. | 8c.1, 8c.15 |
+| The client | Code of Hune on the wire protocol, with no Kafka crate. The decompressors are crates behind the feature `kafka-codecs`. | 8c.1, 8c.2, 17.9 |
+| The read-only rule | Three sides: the ACLs of the account, the closed list of requests, and the closed grammar. | 8c.3 |
+| The account | `Read` on the listed topics and `Describe` on the listed groups. The probe refuses more rights on the listed names and on the cluster (K2 to K4). A cluster with no authorizer is refused. | 8c.13, 8c.14 |
+| The brokers | A closed list: an answer that names another broker stops the query and gives `misconfigured` (K1). | 8c.4 |
+| The login | `none`, PLAIN over TLS only, SCRAM-SHA-256 or SCRAM-SHA-512, by a necessary key. No OAUTHBEARER and no GSSAPI. | 8c.4, 13.12d |
+| The isolation | A necessary key, with no default: `read_committed` or `read_uncommitted`. | 13.12d, 8c.6 |
+| The scan | A range of offsets known before the first fetch, the scan bound `max_scan_offsets`, the filter in Hune, `max_wait_ms` = 0. | 7.41, 8c.6, 8c.7 |
+| The values | Text, JSON or base64 by the mode of the query. A fault is an error. The headers are a JSON text with a base64 object for bytes. | 7.16f, 7.41 |
+| The variables | A typed operand of a filter only. No placeholder in a name place or in a time of the range. | 7.45, 7.46 |
+| The retry | No retry after a send. A moved leader gives `503 source_unavailable`. | 8c.5, 8c.9 |
+| The query types | `messages`, `offsets` and `lag`. No metadata query, no rate query and no past lag. | 7.40, 8c.16 |
+| The limits | Six keys of caps, a deadline of the client, and one answer and one batch outside the memory budget. | 8c.7, 8c.8 |
+
+Open question: do these defaults fit the real use of the clusters? Default today: the table as written.
+
 ## 20. Glossary and references
 
 ### 20.1 Glossary
 
 | Term | Meaning in this specification |
 |---|---|
+| Broker | A server of a Kafka cluster (8c). |
+| Consumer group | A named set of consumers that commits offsets for each partition. Hune reads the committed offsets and never joins a group (7.43). |
+| Lag | The end offset of a partition minus the committed offset of a group (7.43). |
+| Offset | The position of a record in a partition of a Kafka topic (7.41). |
+| Partition | One ordered log of records of a Kafka topic (7.41). |
+| Record batch | The unit that a Kafka broker stores and sends: a header and one or more records (8c.6). |
 | action document | The JSON document at `/.well-known/procurauth/actions` that lists the resource types, the actions and the limits of a service (protocol section 5). |
 | AuthZEN | The authorization API of the OpenID Foundation. ProcurAuth is a profile of it. |
 | `authzen` (mode) | The access mode in which Hune is a PEP of ProcurAuth (section 11). |
