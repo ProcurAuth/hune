@@ -26,7 +26,7 @@ use tokio_rustls::TlsConnector;
 use crate::config::{KafkaBroker, KafkaSaslMechanism, SourceTls};
 use crate::kafka::api::{self, ApiVersionsAnswer, KafkaRequest};
 use crate::kafka::errors::code;
-use crate::kafka::iface::{KafkaError, KafkaErrorClass};
+use crate::kafka::iface::{KafkaError, KafkaErrorClass, KafkaLimit};
 use crate::kafka::probe::check_k0;
 use crate::kafka::sasl::{self, SaslError, ScramClient, ScramHash};
 use crate::kafka::wire::{self, MAX_CONTROL_ANSWER_BYTES};
@@ -307,8 +307,16 @@ impl Conn {
 
         let mut size = [0u8; 4];
         self.io.read_exact(&mut size).await.map_err(|_| after(network(LINK)))?;
-        let size = wire::check_answer_size(i32::from_be_bytes(size), cap)
-            .map_err(|_| after(KafkaError::decode("The size of a broker answer is not valid.")))?;
+        let size = i32::from_be_bytes(size);
+        let size = match wire::check_answer_size(size, cap) {
+            Ok(size) => size,
+            // A broker sends a first batch that is larger than the request (KIP-74). A Fetch answer above the cap
+            // of `max_batch_bytes` plus the room for the headers is such a batch (8c.6, 8c.7): `query_limit`.
+            Err(_) if request.api() == wire::ApiKey::Fetch && usize::try_from(size).is_ok_and(|s| s > cap) => {
+                return Err(after(KafkaError::limit(KafkaLimit::MaxBatchBytes)));
+            }
+            Err(_) => return Err(after(KafkaError::decode("The size of a broker answer is not valid."))),
+        };
         let mut buf = vec![0u8; size];
         self.io.read_exact(&mut buf).await.map_err(|_| after(network(LINK)))?;
         let (id, _) =
