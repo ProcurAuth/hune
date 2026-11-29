@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The queries of a panel in the draft (10.3): add, delete, rename, hide, and the dialogs' rules (4.15a).
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { changeType, panelRepeatRefusal, reuseFits, sectionRepeatRefusal } from "../../web/js/editor/draft.js";
 import { addQuery, addRefusal, deleteQuery, dropExtra, freeRef, hideQuery, matchersOf, refError, renameQuery, setQueryAt } from "../../web/js/editor/query_ops.js";
@@ -33,6 +34,29 @@ test("Add query: the 26 letters then AA to AZ, and the limit of 8", () => {
   assert.equal(addRefusal(one(), true), "A panel with a repeat has one query.");
   assert.match(addRefusal({ ...one(), type: "barchart" }, false), /draw one query/);
   assert.equal(addRefusal(one(), false), "");
+});
+
+// A type that draws one frame: a change to it drops the extra queries (4.15a, rule 7).
+// The types with no query (`text`, `clock`) are not in the list.
+const WITH_QUERY = PANEL_TYPES.filter((type) => type !== "text" && type !== "clock");
+const ONE_FRAME = WITH_QUERY.filter((type) => !changeType(three(), type).data.extra_queries);
+
+test("each type that draws one frame refuses a second query, and no other type refuses it", () => {
+  assert.ok(ONE_FRAME.includes("treemap"));
+  assert.ok(!ONE_FRAME.includes("status"), "a status panel takes several queries");
+  for (const type of WITH_QUERY) {
+    const refusal = addRefusal({ ...one(), type }, false);
+    assert.equal(refusal !== "", ONE_FRAME.includes(type), `${type}: "${refusal}"`);
+  }
+  assert.equal(addRefusal({ ...one(), type: "treemap" }, false), "A treemap draws one query.");
+});
+
+test("the question of a change of type lists the types that draw one frame", () => {
+  const source = readFileSync(new URL("../../web/js/editor/panel_editor.js", import.meta.url), "utf8");
+  const line = source.split("\n").find((l) => l.includes("askQueriesLeave(`Change to"));
+  assert.ok(line, "the question of the change is in panel_editor.js");
+  const listed = [...line.matchAll(/type === "([a-z_]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(listed, [...ONE_FRAME].sort());
 });
 
 test("the members of the panel stay in the first query, and the canonical order puts ref and hide last", () => {
