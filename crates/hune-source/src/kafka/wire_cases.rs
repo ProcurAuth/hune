@@ -172,7 +172,9 @@ async fn kf20_each_request_has_a_key_of_the_table_its_version_and_the_client_id(
     c.list_offsets(
         BrokerId(0),
         ListOffsetsRequest {
-            partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -2 }],
+            partitions: (0..2)
+                .map(|partition| ListOffsetsPartition { topic: "orders".to_owned(), partition, timestamp: -2 })
+                .collect(),
         },
     )
     .await
@@ -401,7 +403,9 @@ async fn kf12_the_client_gives_a_leader_of_minus_one_as_it_is() {
         .list_offsets(
             broker_id,
             ListOffsetsRequest {
-                partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -1 }],
+                partitions: (0..2)
+                    .map(|partition| ListOffsetsPartition { topic: "orders".to_owned(), partition, timestamp: -1 })
+                    .collect(),
             },
         )
         .await
@@ -598,6 +602,52 @@ async fn kf09_an_iteration_count_outside_the_range_fails_the_login() {
     let e = c.metadata(&orders(), false).await.unwrap_err();
     assert_eq!(e.class, KafkaErrorClass::Auth);
     assert!(e.detail.contains("iteration"), "{}", e.detail);
+}
+
+#[tokio::test]
+async fn l2_09_an_iteration_count_above_65536_is_refused_before_the_derivation() {
+    for count in [65_537u32, 1_000_000] {
+        let password = random_text();
+        let server = Arc::new(ScramServer {
+            password: password.clone(),
+            iterations: count,
+            wrong_signature: false,
+            state: Mutex::default(),
+        });
+        let broker = scram_broker(server).await;
+        let c = WireClient::connect(login_options(&broker, KafkaSaslMechanism::ScramSha256, &password)).await.unwrap();
+        let e = c.metadata(&orders(), false).await.unwrap_err();
+        assert_eq!(e.class, KafkaErrorClass::Auth, "{count}");
+        assert!(e.detail.contains("iteration"), "{}", e.detail);
+        // Only the first SCRAM message went to the broker: the count is refused before the derivation.
+        assert_eq!(broker.requests_of(36).len(), 1, "{count}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn l2_09_one_scram_derivation_runs_at_a_time_for_each_client() {
+    let password = random_text();
+    let server = Arc::new(ScramServer {
+        password: password.clone(),
+        iterations: 16_384,
+        wrong_signature: false,
+        state: Mutex::default(),
+    });
+    let broker = scram_broker(server).await;
+    // A debug build needs seconds for four derivations in a row: the wait for the gate is inside the timeout.
+    let mut options = login_options(&broker, KafkaSaslMechanism::ScramSha256, &password);
+    options.connect_timeout = Duration::from_secs(60);
+    let c = Arc::new(WireClient::connect(options).await.unwrap());
+    // Four logins at once: each one opens its own connection.
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let c = Arc::clone(&c);
+        tasks.push(tokio::spawn(async move { c.metadata(&orders(), false).await }));
+    }
+    for t in tasks {
+        t.await.unwrap().unwrap();
+    }
+    assert_eq!(c.scram_peak(), 1);
 }
 
 // ---- KF10: the link ----
@@ -879,6 +929,26 @@ async fn the_answer_cap_closes_the_connection_and_a_batch_above_the_cap_is_a_fau
     assert!(broker.wait_closed(1).await);
     c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
     assert_eq!(broker.connections(), 2);
+}
+
+#[tokio::test]
+async fn e2_3_a_fetch_answer_may_pass_the_request_by_one_batch_and_no_more() {
+    // `max_batch_bytes` 1,000: the request asks for 1,000 bytes. A broker adds one batch of 999 bytes (Redpanda
+    // does so), so the answer holds about 2,000 bytes. The cap is 2 x 1,000 + 65,536.
+    let cap = crate::kafka::wire::fetch_answer_cap(1000);
+    assert_eq!(cap, 2 * 1000 + 65_536);
+    let h = Healthy::new();
+    // The record bytes of the answer: the client does not read them. The size is the whole body, with the headers.
+    *h.fetch_records.lock().unwrap() = vec![0u8; 1000 + 999];
+    let broker = h.start().await;
+    let c = client(&broker).await;
+    let a = c.fetch(BrokerId(0), fetch_request(0), FetchCaps { max_answer_bytes: cap }).await.unwrap();
+    assert!(a.answer_bytes < cap as u64);
+    // An answer above the cap is a batch above `max_batch_bytes`: `query_limit`.
+    *h.fetch_records.lock().unwrap() = vec![0u8; cap];
+    let e = c.fetch(BrokerId(0), fetch_request(0), FetchCaps { max_answer_bytes: cap }).await.unwrap_err();
+    assert_eq!(e.class, KafkaErrorClass::Limit);
+    assert_eq!(e.limit, Some(crate::kafka::iface::KafkaLimit::MaxBatchBytes));
 }
 
 #[tokio::test]

@@ -12,6 +12,8 @@
 //! - `in` with no item holds for no record. Numbers compare as doubles. Texts compare as bytes.
 //! - The search of `contains` is linear in the size of the haystack and of the operand.
 
+use std::borrow::Cow;
+
 use crate::kafka::jsondoc::{JsonDoc, JsonKind, JsonRef};
 use crate::kafka::plan::{BytesMatch, Filter, JsonMatch, JsonScalar};
 use crate::kafka::record::KafkaRecord;
@@ -95,9 +97,14 @@ pub fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 /// A match on the JSON value that a pointer found. `None` is a pointer that found no value.
 fn json_match(m: &JsonMatch, found: Option<JsonRef<'_>>) -> bool {
     match m {
-        JsonMatch::Eq(op) => scalar_eq(op, found),
-        JsonMatch::Ne(op) => !scalar_eq(op, found),
-        JsonMatch::In(items) => items.iter().any(|op| scalar_eq(op, found)),
+        JsonMatch::Eq(op) => scalar_eq(op, decode(found).as_ref()),
+        JsonMatch::Ne(op) => !scalar_eq(op, decode(found).as_ref()),
+        JsonMatch::In(items) => {
+            // The found value is decoded one time, before the loop: a string with an escape costs its
+            // size once, not once for each item.
+            let value = decode(found);
+            items.iter().any(|op| scalar_eq(op, value.as_ref()))
+        }
         JsonMatch::Prefix(op) => {
             found.and_then(|f| f.as_string()).is_some_and(|s| s.as_bytes().starts_with(op.as_bytes()))
         }
@@ -116,20 +123,76 @@ fn number(found: Option<JsonRef<'_>>) -> Option<f64> {
     found.and_then(|f| f.as_f64())
 }
 
+/// A found value that is read one time, for the items of an `in`.
+enum Decoded<'a> {
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(Cow<'a, str>),
+    /// An array or an object: it equals no scalar.
+    Other,
+}
+
+/// Reads the found value. `None` is a pointer that found no value.
+fn decode(found: Option<JsonRef<'_>>) -> Option<Decoded<'_>> {
+    let f = found?;
+    Some(match f.kind() {
+        JsonKind::Null => Decoded::Null,
+        JsonKind::Bool => Decoded::Bool(f.as_bool().unwrap_or(false)),
+        JsonKind::Number => Decoded::Number(f.as_f64().unwrap_or(f64::NAN)),
+        JsonKind::String => Decoded::String(f.as_string().unwrap_or(Cow::Borrowed(""))),
+        JsonKind::Array | JsonKind::Object => Decoded::Other,
+    })
+}
+
 /// `eq` of 7.42: the value has the type of the operand and the same value.
-fn scalar_eq(op: &JsonScalar, found: Option<JsonRef<'_>>) -> bool {
-    let Some(f) = found else { return false };
-    match op {
-        JsonScalar::Null => f.kind() == JsonKind::Null,
-        JsonScalar::Bool(b) => f.as_bool() == Some(*b),
-        JsonScalar::Number(n) => f.as_f64() == Some(*n),
-        JsonScalar::String(s) => f.as_string().is_some_and(|v| v.as_bytes() == s.as_bytes()),
+fn scalar_eq(op: &JsonScalar, value: Option<&Decoded<'_>>) -> bool {
+    let Some(v) = value else { return false };
+    match (op, v) {
+        (JsonScalar::Null, Decoded::Null) => true,
+        (JsonScalar::Bool(b), Decoded::Bool(x)) => b == x,
+        (JsonScalar::Number(n), Decoded::Number(x)) => n == x,
+        (JsonScalar::String(s), Decoded::String(x)) => x.as_bytes() == s.as_bytes(),
+        _ => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l2_06_an_in_decodes_the_found_value_one_time() {
+        use crate::kafka::plan::Pointer;
+        // A string value of 1 MiB with one escape, and an `in` of 1,000 items.
+        let value = format!("{{\"a\":\"{}\\n\"}}", "x".repeat(1 << 20));
+        let doc = JsonDoc::parse(value.as_bytes()).unwrap();
+        let record = KafkaRecord {
+            partition: 0,
+            offset: 0,
+            timestamp_ms: None,
+            key: None,
+            value: Some(value.into_bytes()),
+            headers: vec![],
+        };
+        let pointer = Pointer { text: "/a".to_owned(), steps: vec!["a".to_owned()] };
+        let items: Vec<JsonScalar> = (0..1_000).map(|i| JsonScalar::String(format!("item{i}"))).collect();
+        let before = crate::kafka::jsondoc::unescape_count();
+        let filter = Filter::Field { pointer: pointer.clone(), matcher: JsonMatch::In(items) };
+        assert!(!filter_holds(&filter, &record, Some(&doc)));
+        assert_eq!(crate::kafka::jsondoc::unescape_count() - before, 1, "one decode for the whole list");
+        // The result is the same as the result of `eq` for each item: the last item matches.
+        let mut items: Vec<JsonScalar> = (0..1_000).map(|i| JsonScalar::String(format!("item{i}"))).collect();
+        items.push(JsonScalar::String(format!("{}\n", "x".repeat(1 << 20))));
+        let filter = Filter::Field { pointer, matcher: JsonMatch::In(items) };
+        assert!(filter_holds(&filter, &record, Some(&doc)));
+        // The other scalars and the missing value keep their rules.
+        let none = Filter::Field {
+            pointer: Pointer { text: "/b".to_owned(), steps: vec!["b".to_owned()] },
+            matcher: JsonMatch::In(vec![JsonScalar::Null]),
+        };
+        assert!(!filter_holds(&none, &record, Some(&doc)));
+    }
 
     #[test]
     fn linear_search() {

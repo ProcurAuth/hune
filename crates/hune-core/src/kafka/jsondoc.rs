@@ -13,6 +13,18 @@ use std::borrow::Cow;
 use crate::kafka::json::scan_number;
 use crate::kafka::limits::MAX_VALUE_DEPTH;
 
+#[cfg(test)]
+thread_local! {
+    /// The count of strings that `unescape` decoded on this thread. The tests read it.
+    static UNESCAPES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Gives the count of strings that `unescape` decoded on this thread.
+#[cfg(test)]
+pub(crate) fn unescape_count() -> usize {
+    UNESCAPES.with(std::cell::Cell::get)
+}
+
 /// A value that is valid JSON, in its compact text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonDoc {
@@ -227,6 +239,8 @@ fn unescape(inner: &str) -> Cow<'_, str> {
     if !inner.contains('\\') {
         return Cow::Borrowed(inner);
     }
+    #[cfg(test)]
+    UNESCAPES.with(|c| c.set(c.get() + 1));
     let b = inner.as_bytes();
     let mut out = String::with_capacity(inner.len());
     let mut i = 0;

@@ -34,6 +34,7 @@
 //! `min(max_batch_bytes, the rest of max_fetch_bytes)` for `max_bytes` and `partition_max_bytes`. The
 //! rows and the bytes of the result are the caps of the frame builder.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -48,6 +49,7 @@ use tokio::time::timeout;
 use crate::admission::Permits;
 use crate::config::KafkaSourceConfig;
 use crate::error::{ErrorCtx, LimitName, SourceError};
+use crate::kafka::api::{CommittedPartition, MetaPartition, OffsetPartition};
 use crate::kafka::batch::{DecodeParams, PartitionDecoder};
 use crate::kafka::erased::ErasedClient;
 use crate::kafka::errors::{self, LimitValues, code};
@@ -55,7 +57,7 @@ use crate::kafka::iface::{
     BrokerId, FetchCaps, FetchPartition, FetchRequest, KafkaError, KafkaErrorClass, ListOffsetsPartition,
     ListOffsetsRequest, MetadataAnswer, PartitionData,
 };
-use crate::kafka::wire::FETCH_ANSWER_SLACK;
+use crate::kafka::wire::fetch_answer_cap;
 use crate::types::{EffectiveLimits, Uuid};
 
 /// The parameters of one query.
@@ -138,7 +140,9 @@ impl Ctx<'_> {
                 "A broker address of an answer is not in the key brokers.",
             )));
         }
-        let mut chosen: Vec<(String, i32, i32, i16)> = Vec::new();
+        // The partitions are picked as references into the answer: no name is copied before the count
+        // of partitions has passed `max_partitions` (8c.7).
+        let mut chosen: Vec<(&String, &MetaPartition)> = Vec::new();
         for name in topics {
             let Some(topic) = md.topics.iter().find(|t| &t.name == name) else {
                 return Err(self.fail(&KafkaError::broker_at(code::UNKNOWN_TOPIC_OR_PARTITION, name, None)));
@@ -148,18 +152,28 @@ impl Ctx<'_> {
             }
             match wanted {
                 Some(list) => {
+                    // The member `partitions` holds 1,024 numbers at most. A set of the partitions of the
+                    // answer makes each look-up cost one step, so the answer is read once.
+                    let index: HashMap<i32, &MetaPartition> = topic.partitions.iter().map(|x| (x.index, x)).collect();
                     for p in list {
-                        let Some(found) = topic.partitions.iter().find(|x| x.index == *p) else {
+                        let Some(found) = index.get(p) else {
                             return Err(self.fail(&KafkaError::broker_at(
                                 code::UNKNOWN_TOPIC_OR_PARTITION,
                                 name,
                                 Some(*p),
                             )));
                         };
-                        chosen.push((name.clone(), found.index, found.leader, found.error_code));
+                        chosen.push((name, found));
                     }
                 }
-                None => chosen.extend(topic.partitions.iter().map(|p| (name.clone(), p.index, p.leader, p.error_code))),
+                None => {
+                    // Count first: a hostile answer can hold 174,000 partitions of one topic.
+                    let count = chosen.len() as u64 + topic.partitions.len() as u64;
+                    if count > u64::from(self.run.config.max_partitions) {
+                        return Err(errors::limit_error(LimitName::MaxPartitions, count));
+                    }
+                    chosen.extend(topic.partitions.iter().map(|p| (name, p)));
+                }
             }
         }
         // The count of partitions, before the first ListOffsets (8c.7).
@@ -167,13 +181,14 @@ impl Ctx<'_> {
             return Err(errors::limit_error(LimitName::MaxPartitions, chosen.len() as u64));
         }
         let mut out = Vec::with_capacity(chosen.len());
-        for (topic, partition, leader, error_code) in chosen {
+        for (topic, found) in chosen {
+            let (partition, leader, error_code) = (found.index, found.leader, found.error_code);
             // A partition with a code gives its error. A partition with no leader gives `503 source_unavailable`.
             if error_code != 0 {
-                return Err(self.fail(&KafkaError::broker_at(error_code, &topic, Some(partition))));
+                return Err(self.fail(&KafkaError::broker_at(error_code, topic, Some(partition))));
             }
             if leader < 0 {
-                return Err(self.fail(&KafkaError::broker_at(code::LEADER_NOT_AVAILABLE, &topic, Some(partition))));
+                return Err(self.fail(&KafkaError::broker_at(code::LEADER_NOT_AVAILABLE, topic, Some(partition))));
             }
             let broker = md.broker_of(leader).ok_or_else(|| {
                 self.fail(&KafkaError::new(
@@ -181,7 +196,7 @@ impl Ctx<'_> {
                     "The leader of a partition is not in the key brokers.",
                 ))
             })?;
-            out.push((topic, partition, broker));
+            out.push((topic.clone(), partition, broker));
         }
         Ok(out)
     }
@@ -205,14 +220,28 @@ impl Ctx<'_> {
                     .collect(),
             };
             let answer = self.client.list_offsets(broker, request).await.map_err(|e| self.fail(&e))?;
-            for i in idx {
+            // One pass over the answer, whatever its size: a table of the asked partitions of each topic gives
+            // the place of a row. The real client refuses a row that Hune did not ask for when it decodes the
+            // answer. A row that is not asked and reaches this point is ignored: it holds no name that a
+            // message can show.
+            let mut places: HashMap<&str, HashMap<i32, usize>> = HashMap::new();
+            for (place, i) in idx.iter().enumerate() {
+                places.entry(parts[*i].0.as_str()).or_default().insert(parts[*i].1, place);
+            }
+            let mut rows: Vec<Option<&OffsetPartition>> = vec![None; idx.len()];
+            for (name, list) in &answer.topics {
+                let Some(by_partition) = places.get(name.as_str()) else { continue };
+                for r in list {
+                    if let Some(place) = by_partition.get(&r.partition)
+                        && rows[*place].replace(r).is_some()
+                    {
+                        return Err(self.bad("A ListOffsets answer repeats a partition."));
+                    }
+                }
+            }
+            for (place, i) in idx.into_iter().enumerate() {
                 let (topic, partition, _) = &parts[i];
-                let row = answer
-                    .topics
-                    .iter()
-                    .find(|(name, _)| name == topic)
-                    .and_then(|(_, rows)| rows.iter().find(|r| r.partition == *partition))
-                    .ok_or_else(|| self.bad("A ListOffsets answer has no entry for a partition."))?;
+                let row = rows[place].ok_or_else(|| self.bad("A ListOffsets answer has no entry for a partition."))?;
                 if row.error_code != 0 {
                     return Err(self.fail(&KafkaError::broker_at(row.error_code, topic, Some(*partition))));
                 }
@@ -331,7 +360,7 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
                     })
                     .collect(),
             };
-            let caps = FetchCaps { max_answer_bytes: batch_cap.saturating_add(FETCH_ANSWER_SLACK) };
+            let caps = FetchCaps { max_answer_bytes: fetch_answer_cap(batch_cap) };
             let answer = ctx.client.fetch(broker, request, caps).await.map_err(|e| ctx.fail(&e))?;
             consumed = consumed.saturating_add(answer.answer_bytes);
             if consumed > config.max_fetch_bytes {
@@ -371,7 +400,7 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
                             max_batch_bytes: batch_cap,
                         };
                         let mut decoder = PartitionDecoder::new(&raw.bytes, params);
-                        let walked = decode_batches(ctx, &mut decoder, &mut budget, part, builder);
+                        let walked = decode_batches(ctx, &mut decoder, &mut budget, part, builder).await;
                         ctx.note_peak(decoder.peak_record_bytes());
                         walked?;
                         decoder.next_offset()
@@ -393,22 +422,37 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
     Ok(())
 }
 
-/// Reads the batches of a partition one at a time, and gives the records of each batch to the builder.
-fn decode_batches(
+/// How many records the plan reads between two yields to the runtime inside one batch.
+const YIELD_EVERY_RECORDS: u32 = 4096;
+
+/// Reads the batches of a partition one at a time, and gives each record to the builder before it reads the
+/// next one. So the decoded structures of one record exist at a time (8c.7).
+///
+/// The function gives the runtime a chance after each batch, and after each 4,096 records inside a batch.
+/// So the deadline of 8c.8 and the close of the client act while a large answer is still in work: the work
+/// between two yields is bounded by one batch of `max_batch_bytes`.
+async fn decode_batches(
     ctx: &Ctx<'_>,
     decoder: &mut PartitionDecoder<'_>,
     budget: &mut u64,
     part: &Part,
     builder: &mut MessagesFrameBuilder,
 ) -> Result<(), SourceError> {
-    while let Some(records) = decoder.next_batch(budget).map_err(|e| ctx.fail(&errors::batch_error(e)))? {
-        for record in records {
+    while let Some(mut batch) = decoder.next_batch(budget).map_err(|e| ctx.fail(&errors::batch_error(e)))? {
+        let mut since_yield = 0u32;
+        while let Some(record) = batch.next_record().map_err(|e| ctx.fail(&errors::batch_error(e)))? {
             // A record at or above the stop is outside the range: the range never grows.
             if record.offset >= part.stop {
                 continue;
             }
             builder.push(&part.topic, record).map_err(|f| ctx.fault(f))?;
+            since_yield += 1;
+            if since_yield >= YIELD_EVERY_RECORDS {
+                since_yield = 0;
+                tokio::task::yield_now().await;
+            }
         }
+        tokio::task::yield_now().await;
     }
     Ok(())
 }
@@ -423,6 +467,53 @@ async fn offsets(ctx: &Ctx<'_>, plan: &OffsetsPlan, started: std::time::Instant)
         .map(|(i, (_, partition, _))| PartitionOffsets { partition: *partition, start: starts[i], end: ends[i] })
         .collect();
     offsets_frame(&rows, ctx.caps(), ctx.run.query_id.to_string(), ctx.stats(started)).map_err(|f| ctx.fault(f))
+}
+
+/// Reads the OffsetFetch answer for the pairs that Hune asked for. It walks the asked pairs, finds each one
+/// in the answer, and gives the asked topic name to each commit. An entry that Hune did not ask for, and a
+/// pair that comes twice, give `502 source_bad_response`: no name of the answer reaches a commit or a message.
+fn commits_of(
+    ctx: &Ctx<'_>,
+    asked: &[(String, Vec<i32>)],
+    answer: &[(String, Vec<CommittedPartition>)],
+) -> Result<Vec<LagCommit>, SourceError> {
+    let asked_pairs: usize = asked.iter().map(|(_, partitions)| partitions.len()).sum();
+    let rows: usize = answer.iter().map(|(_, list)| list.len()).sum();
+    // A count above the asked count is refused before the answer is read.
+    if rows > asked_pairs {
+        return Err(ctx.bad("An OffsetFetch answer has an entry that Hune did not ask for."));
+    }
+    let mut index: HashMap<(&str, i32), &CommittedPartition> = HashMap::with_capacity(rows);
+    for (name, list) in answer {
+        for r in list {
+            if index.insert((name.as_str(), r.partition), r).is_some() {
+                return Err(ctx.bad("An OffsetFetch answer repeats a partition."));
+            }
+        }
+    }
+    let found = asked
+        .iter()
+        .flat_map(|(topic, partitions)| partitions.iter().map(move |p| (topic.as_str(), *p)))
+        .filter(|pair| index.contains_key(pair))
+        .count();
+    if found != rows {
+        return Err(ctx.bad("An OffsetFetch answer has an entry that Hune did not ask for."));
+    }
+    let mut commits = Vec::with_capacity(rows);
+    for (topic, partitions) in asked {
+        for p in partitions {
+            let Some(r) = index.get(&(topic.as_str(), *p)) else { continue };
+            if r.error_code != 0 {
+                return Err(ctx.fail(&KafkaError::broker_at(r.error_code, topic, Some(r.partition))));
+            }
+            commits.push(LagCommit {
+                topic: topic.clone(),
+                partition: r.partition,
+                offset: (r.committed_offset >= 0).then_some(r.committed_offset),
+            });
+        }
+    }
+    Ok(commits)
 }
 
 async fn lag(ctx: &Ctx<'_>, plan: &LagPlan, started: std::time::Instant) -> Result<Frame, SourceError> {
@@ -443,19 +534,7 @@ async fn lag(ctx: &Ctx<'_>, plan: &LagPlan, started: std::time::Instant) -> Resu
     for group in &plan.groups {
         let coordinator = ctx.client.find_coordinator(group).await.map_err(|e| ctx.fail(&e))?;
         let answer = ctx.client.offset_fetch(coordinator, group, &asked).await.map_err(|e| ctx.fail(&e))?;
-        let mut commits = Vec::new();
-        for (topic, rows) in &answer.topics {
-            for r in rows {
-                if r.error_code != 0 {
-                    return Err(ctx.fail(&KafkaError::broker_at(r.error_code, topic, Some(r.partition))));
-                }
-                commits.push(LagCommit {
-                    topic: topic.clone(),
-                    partition: r.partition,
-                    offset: (r.committed_offset >= 0).then_some(r.committed_offset),
-                });
-            }
-        }
+        let commits = commits_of(ctx, &asked, &answer.topics)?;
         input.groups.push(LagGroup { group: group.clone(), commits });
     }
     lag_frame(plan, &input, ctx.caps(), ctx.run.query_id.to_string(), ctx.stats(started)).map_err(|f| ctx.fault(f))
@@ -700,7 +779,7 @@ mod tests {
         // `max_bytes` is min(max_batch_bytes, the rest of max_fetch_bytes).
         assert_eq!(req.max_bytes, 1 << 18);
         assert_eq!(req.partitions[1].max_bytes, 1 << 18);
-        assert_eq!(caps.max_answer_bytes, (1 << 18) + 65_536);
+        assert_eq!(caps.max_answer_bytes, 2 * (1 << 18) + 65_536);
     }
 
     #[tokio::test]
@@ -1004,8 +1083,47 @@ mod tests {
         c.max_batch_bytes = 2000;
         let (result, peak) = run_peak(&raw_fake(data), &c, &messages_plan("")).await;
         assert_eq!(result.unwrap().rows, 3);
-        assert_eq!(peak, 1500);
-        assert!(peak <= 2000);
+        // The peak counts the structures of one record: its struct and its bytes (8c.7).
+        assert!((1500 + std::mem::size_of::<KafkaRecord>()..=2000).contains(&peak), "{peak}");
+    }
+
+    #[tokio::test]
+    async fn l2_05_the_deadline_acts_while_a_large_fetch_answer_is_in_work() {
+        use crate::kafka::batch::testbatch::{batch, encode, rec};
+        // One Fetch answer of 200 batches of 1,000 records: it takes seconds of work in a debug build.
+        let mut data = Vec::new();
+        for b in 0..200i64 {
+            let records = (0..1_000).map(|i| rec(i, Some("k"), Some("a value of some bytes"))).collect();
+            data.extend(encode(&batch(b * 1_000, records)));
+        }
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 200_000)])));
+        let raw = crate::kafka::iface::RawRecords {
+            bytes: bytes::Bytes::from(data),
+            aborted: vec![],
+            isolation: crate::config::KafkaIsolation::ReadCommitted,
+            fetch_offset: 0,
+        };
+        fake.push_fetch(Reply::ok(fetch_answer(vec![FetchedPartition {
+            topic: "orders".to_owned(),
+            partition: 0,
+            error_code: 0,
+            high_watermark: 200_000,
+            last_stable_offset: 200_000,
+            log_start_offset: 0,
+            data: PartitionData::Raw(raw),
+        }])));
+        let mut c = config();
+        c.max_scan_offsets = 1_000_000;
+        c.max_batch_bytes = 1 << 20;
+        c.max_fetch_bytes = 1 << 28;
+        // The work takes more than 3 s here. With a deadline of 100 ms, the run must end near the deadline.
+        let started = std::time::Instant::now();
+        let e = run_with(&fake, &c, &messages_plan(""), limits(), Duration::from_millis(100)).await.unwrap_err();
+        assert_eq!(e.code(), "query_timeout", "{}", e.message());
+        assert!(started.elapsed() < Duration::from_millis(1_500), "{:?}", started.elapsed());
     }
 
     /// Three gzip batches. Each one decompresses to 3,009 bytes of records (one value of 3,000 bytes).
@@ -1029,8 +1147,8 @@ mod tests {
         // 3 x 3,009 = 9,027 bytes decompressed, above 2 x 4,096 = 8,192.
         let (result, peak) = run_peak(&raw_fake(data.clone()), &c, &messages_plan("")).await;
         assert_eq!(result.unwrap().rows, 3);
-        assert_eq!(peak, 3000);
-        assert!(peak <= 4096);
+        // The peak counts the struct of the record and its bytes (8c.7).
+        assert!((3000 + std::mem::size_of::<KafkaRecord>()..=4096).contains(&peak), "{peak}");
         // The decompressed batches count in `max_fetch_bytes`: a cap of 9,000 bytes minus the answer stops it.
         c.max_fetch_bytes = 9000;
         let (result, _) = run_peak(&raw_fake(data), &c, &messages_plan("")).await;
@@ -1241,6 +1359,139 @@ mod tests {
         let fake = lag_fake();
         let e = run_plan(&fake, &c, &p).await.unwrap_err();
         assert_eq!((e.limit_name(), e.limit_value()), (Some("max_partitions"), Some(3)));
+        assert!(seen_list_offsets(&fake).is_empty());
+    }
+
+    /// A topic name of 32,767 bytes, the largest that a Kafka string holds.
+    fn huge_topic() -> String {
+        "t".repeat(32_767)
+    }
+
+    #[tokio::test]
+    async fn l2_02_the_lag_gives_a_bad_response_for_a_topic_that_it_did_not_ask() {
+        // A topic of 32,767 bytes with 2,000 rows: the old code cloned the name for each row.
+        let fake = lag_fake();
+        let rows: Vec<CommittedPartition> =
+            (0..2_000).map(|p| CommittedPartition { partition: p, committed_offset: 1, error_code: 0 }).collect();
+        fake.push_offset_fetch(Reply::ok(OffsetFetchAnswer { topics: vec![(huge_topic(), rows)], error_code: 0 }));
+        let p = plan(r#"{"lag":{"groups":["billing"],"topics":["orders","refunds"]}}"#);
+        let e = run_plan(&fake, &config(), &p).await.unwrap_err();
+        assert_eq!(e.code(), "source_bad_response");
+        assert!(e.message().len() < 500, "the name of the answer is not in the message");
+    }
+
+    #[tokio::test]
+    async fn l3_01_the_name_of_an_unasked_topic_never_reaches_the_error() {
+        let p = plan(r#"{"lag":{"groups":["billing"],"topics":["orders","refunds"]}}"#);
+        // An extra topic with the error 29, and a partition that was not asked on an asked topic.
+        for topics in [
+            vec![("x https://evil.example".to_owned(), vec![(0, 29)])],
+            vec![("orders".to_owned(), vec![(0, 0), (9, 29)])],
+            vec![("orders".to_owned(), vec![(0, 29)]), ("x https://evil.example".to_owned(), vec![(0, 29)])],
+        ] {
+            let fake = lag_fake();
+            let topics = topics
+                .into_iter()
+                .map(|(t, rows)| {
+                    let rows = rows
+                        .into_iter()
+                        .map(|(p, e)| CommittedPartition { partition: p, committed_offset: 1, error_code: e })
+                        .collect();
+                    (t, rows)
+                })
+                .collect();
+            fake.push_offset_fetch(Reply::ok(OffsetFetchAnswer { topics, error_code: 0 }));
+            let e = run_plan(&fake, &config(), &p).await.unwrap_err();
+            assert_eq!(e.code(), "source_bad_response", "{}", e.message());
+            assert!(!e.message().contains("evil.example"), "{}", e.message());
+        }
+        // A code on an asked partition names the asked topic.
+        let fake = lag_fake();
+        fake.push_offset_fetch(Reply::ok(OffsetFetchAnswer {
+            topics: vec![(
+                "orders".to_owned(),
+                vec![CommittedPartition { partition: 1, committed_offset: -1, error_code: 29 }],
+            )],
+            error_code: 0,
+        }));
+        let e = run_plan(&fake, &config(), &p).await.unwrap_err();
+        assert_eq!(e.code(), "source_access_denied");
+        assert!(e.message().contains("\"orders\""), "{}", e.message());
+    }
+
+    #[tokio::test]
+    async fn l2_07_a_list_offsets_answer_of_160000_rows_is_read_in_linear_time() {
+        // 4,096 asked partitions come last in an answer of 160,000 rows: the old code scanned the answer for
+        // each of them.
+        let fake = FakeKafka::new();
+        let parts: Vec<MetaPartition> = (0..4_096).map(|i| partition(i, 1)).collect();
+        fake.push_metadata(Reply::ok(metadata("orders", parts)));
+        let mut rows: Vec<(i32, i64)> = (100_000..256_000).map(|p| (p, 1)).collect();
+        rows.extend((0..4_096).rev().map(|p| (p, 5)));
+        fake.default_list_offsets(Reply::ok(offsets_answer(&rows)));
+        let mut c = config();
+        c.max_partitions = 4_096;
+        let mut wide = limits();
+        wide.max_result_rows = 10_000;
+        let started = std::time::Instant::now();
+        let frame = run_with(&fake, &c, &plan(r#"{"offsets":{"topic":"orders"}}"#), wide, Duration::from_secs(30))
+            .await
+            .unwrap();
+        // The rows that were not asked are ignored: the frame has the asked partitions.
+        assert_eq!(frame.rows, 4_096);
+        assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
+        // A row of another topic gives no entry for the asked partitions: `502`, and no name in the message.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(two_partitions()));
+        fake.push_list_offsets(Reply::ok(ListOffsetsAnswer {
+            topics: vec![(
+                "x https://evil.example".to_owned(),
+                vec![
+                    OffsetPartition { partition: 0, error_code: 29, timestamp: -1, offset: 0 },
+                    OffsetPartition { partition: 1, error_code: 29, timestamp: -1, offset: 0 },
+                ],
+            )],
+        }));
+        let e = run_plan(&fake, &config(), &plan(r#"{"offsets":{"topic":"orders"}}"#)).await.unwrap_err();
+        assert_eq!(e.code(), "source_bad_response");
+        assert!(!e.message().contains("evil.example"));
+    }
+
+    #[tokio::test]
+    async fn l2_07_the_member_partitions_is_checked_against_a_set_of_the_metadata_partitions() {
+        // 174,000 partitions in the answer and a member `partitions` of 1,024 numbers that come last in the
+        // answer: linear, not 1,024 scans of the answer.
+        let fake = FakeKafka::new();
+        let parts: Vec<MetaPartition> = (0..174_000).map(|i| partition(i, 1)).collect();
+        fake.push_metadata(Reply::ok(metadata("orders", parts)));
+        let mut c = config();
+        c.max_partitions = 4_096;
+        let list: Vec<String> = (0..1_024).map(|i| (173_999 - i).to_string()).collect();
+        let p = plan(&format!(r#"{{"offsets":{{"topic":"orders","partitions":[{}]}}}}"#, list.join(",")));
+        // The ListOffsets answer has no scripted reply: the run stops there, after the layout.
+        let started = std::time::Instant::now();
+        let _ = run_plan(&fake, &c, &p).await;
+        assert!(started.elapsed() < Duration::from_millis(300), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn l2_08_the_partition_limit_is_checked_before_the_partitions_are_built() {
+        // 174,000 partitions and `max_partitions` 1: `query_limit`, with no row built for a partition.
+        let fake = FakeKafka::new();
+        let parts: Vec<MetaPartition> = (0..174_000).map(|i| partition(i, 1)).collect();
+        fake.push_metadata(Reply::ok(metadata(&huge_topic(), parts)));
+        let mut c = config();
+        c.max_partitions = 1;
+        c.topics = vec![huge_topic()];
+        let mut q = plan(r#"{"offsets":{"topic":"orders"}}"#);
+        if let PlanBody::Offsets(o) = &mut q.body {
+            o.topic = huge_topic();
+        }
+        let started = std::time::Instant::now();
+        let e = run_plan(&fake, &c, &q).await.unwrap_err();
+        assert_eq!((e.limit_name(), e.limit_value()), (Some("max_partitions"), Some(174_000)));
+        // The old code copied the name of 32,767 bytes for each partition: 5.7 GB and seconds of work.
+        assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
         assert!(seen_list_offsets(&fake).is_empty());
     }
 

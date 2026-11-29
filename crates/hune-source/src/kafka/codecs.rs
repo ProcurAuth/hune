@@ -114,11 +114,33 @@ mod real {
         !crc
     }
 
+    /// The size of the first allocation of [`read_capped`] and of each read.
+    const READ_CHUNK: usize = 16 * 1024;
+
     /// Reads a stream up to `cap` bytes. One more byte than the cap is a bomb.
-    fn read_capped(reader: impl Read, cap: usize) -> Result<Vec<u8>, CodecError> {
-        let mut out = Vec::new();
-        reader.take(cap as u64 + 1).read_to_end(&mut out).map_err(|_| CodecError::Corrupt)?;
-        if out.len() > cap { Err(CodecError::Limit) } else { Ok(out) }
+    ///
+    /// The buffer grows by doubling, but its capacity never passes `cap`: a stream of `cap` bytes holds
+    /// no spare room that doubles the size of the output.
+    pub(super) fn read_capped(mut reader: impl Read, cap: usize) -> Result<Vec<u8>, CodecError> {
+        let mut out: Vec<u8> = Vec::with_capacity(cap.min(READ_CHUNK));
+        let mut chunk = [0u8; READ_CHUNK];
+        loop {
+            let n = match reader.read(&mut chunk) {
+                Ok(0) => return Ok(out),
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return Err(CodecError::Corrupt),
+            };
+            let need = out.len() + n;
+            if need > cap {
+                return Err(CodecError::Limit);
+            }
+            if need > out.capacity() {
+                let target = out.capacity().saturating_mul(2).max(need).min(cap);
+                out.reserve_exact(target - out.len());
+            }
+            out.extend_from_slice(&chunk[..n]);
+        }
     }
 
     /// Finds the end of the gzip header (RFC 1952): the ten fixed bytes and the optional parts.
@@ -234,6 +256,21 @@ mod tests {
         for c in [Codec::Gzip, Codec::Snappy, Codec::Lz4, Codec::Zstd] {
             assert_eq!(decompress(c, &[1, 2, 3], 100), Err(CodecError::Disabled));
         }
+    }
+
+    #[cfg(feature = "kafka-codecs")]
+    #[test]
+    fn l2_10_the_buffer_of_a_capped_read_never_passes_the_cap() {
+        // A stream that fills the cap exactly: the doubling of a plain `Vec` ends above the cap.
+        for (len, cap) in [(5_000usize, 5_000usize), (1_000_000, 1_000_000), (70_000, 100_000), (0, 10), (1, 1)] {
+            let data = vec![7u8; len];
+            let out = super::real::read_capped(&data[..], cap).unwrap();
+            assert_eq!(out, data);
+            assert!(out.capacity() <= cap + 1, "len {len} cap {cap}: capacity {}", out.capacity());
+        }
+        // One byte above the cap is a bomb.
+        assert_eq!(super::real::read_capped(&[7u8; 5_001][..], 5_000), Err(CodecError::Limit));
+        assert_eq!(super::real::read_capped(&vec![7u8; 1_000_000][..], 10), Err(CodecError::Limit));
     }
 
     /// The vectors come from the tools `gzip` and `zstd`, and from blocks written by hand from the

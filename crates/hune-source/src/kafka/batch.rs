@@ -22,6 +22,7 @@
 //! - A batch that the answer cuts at its end is ignored, as a Kafka consumer ignores it. A cut first
 //!   batch is a fault, because a broker never sends it (KIP-74).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use hune_core::kafka::{KafkaHeader, KafkaRecord};
@@ -128,6 +129,7 @@ pub fn crc32c(data: &[u8]) -> u32 {
 const BAD_LENGTH: BatchError = BatchError::Bad("the length of a batch is not valid");
 
 /// The fields of a batch header that the decoder keeps.
+#[derive(Debug)]
 struct Header {
     base_offset: i64,
     last_offset: i64,
@@ -191,46 +193,129 @@ fn read_header(body: &[u8]) -> Result<(Header, &[u8]), BatchError> {
     ))
 }
 
-/// Decodes the records of one batch from their bytes (decompressed when the batch had a codec).
-fn read_records(
-    header: &Header,
-    payload: &[u8],
-    params: &DecodeParams<'_>,
-    out: &mut Vec<KafkaRecord>,
-) -> Result<(), BatchError> {
-    let count = usize::try_from(header.record_count).map_err(|_| BatchError::Bad("a record count is negative"))?;
-    if count > payload.len() / MIN_RECORD_BYTES {
-        return Err(BatchError::Bad("a record count is larger than the bytes of the batch"));
+/// Reads a key or a value of a record as a slice of the record bytes: a varint length, -1 for `null`, and
+/// the bytes. It makes no copy.
+fn read_nullable_ref<'r>(r: &mut Reader<'r>) -> Result<Option<&'r [u8]>, BatchError> {
+    match r.varint()? {
+        -1 => Ok(None),
+        n if n < 0 => Err(BatchError::Bad("a length of a record is negative")),
+        n => {
+            let n = usize::try_from(n).map_err(|_| BatchError::Bad("a length of a record is negative"))?;
+            Ok(Some(r.take(n)?))
+        }
     }
-    let mut r = Reader::new(payload);
-    out.reserve(count);
-    for _ in 0..count {
+}
+
+/// Reads a key or a value of a record and copies its bytes.
+fn read_nullable(r: &mut Reader<'_>) -> Result<Option<Vec<u8>>, BatchError> {
+    Ok(read_nullable_ref(r)?.map(<[u8]>::to_vec))
+}
+
+/// The cost of the structures that the decoder holds for one record: the struct, its headers and its
+/// bytes. The bytes of the record bound the bytes of the key, the value and the header texts.
+fn record_cost(record_bytes: usize, header_count: usize) -> usize {
+    std::mem::size_of::<KafkaRecord>()
+        .saturating_add(header_count.saturating_mul(std::mem::size_of::<KafkaHeader>()))
+        .saturating_add(record_bytes)
+}
+
+/// The records of ONE batch, decoded one at a time (8c.7).
+///
+/// [`BatchRecords::next_record`] reads the bytes of the next record and gives it. The caller gives the record
+/// to the frame builder before it asks for the next one. So the decoder holds one decoded record at a time:
+/// the structures of a batch never exist together. The bytes of the batch (decompressed when it had a codec)
+/// stay until the value is dropped: one batch of `max_batch_bytes` at most.
+///
+/// The check of the format that needs the whole batch comes at the end: [`BatchRecords::next_record`] gives
+/// an error when bytes stay after the last record. A record before the fault was given already. An error
+/// ends the query, so no frame holds those records.
+#[derive(Debug)]
+pub struct BatchRecords<'a, 'd> {
+    header: Header,
+    payload: Cow<'a, [u8]>,
+    pos: usize,
+    left: usize,
+    /// The offset delta of the last record that was read, or -1 before the first one.
+    last_delta: i64,
+    params: DecodeParams<'a>,
+    /// The peak of the structures of one record, in the counter of the decoder.
+    peak: &'d mut usize,
+    ended: bool,
+}
+
+impl BatchRecords<'_, '_> {
+    /// Gives the next record at or after the fetch offset. A record below it is read and dropped. Gives
+    /// `None` after the last record of the batch.
+    ///
+    /// # Errors
+    ///
+    /// [`BatchError`]. The reader MUST NOT be used again after an error.
+    pub fn next_record(&mut self) -> Result<Option<KafkaRecord>, BatchError> {
+        loop {
+            if self.left == 0 {
+                if !self.ended {
+                    self.ended = true;
+                    if self.pos != self.payload.len() {
+                        return Err(BatchError::Bad("a batch has bytes left after its records"));
+                    }
+                }
+                return Ok(None);
+            }
+            self.left -= 1;
+            if let Some(record) = self.read_one()? {
+                return Ok(Some(record));
+            }
+        }
+    }
+
+    /// Reads one record. Gives `None` for a record below the fetch offset.
+    fn read_one(&mut self) -> Result<Option<KafkaRecord>, BatchError> {
+        let header = &self.header;
+        let params = &self.params;
+        let mut r = Reader::new(&self.payload[self.pos..]);
         let length = r.varint()?;
         let length = usize::try_from(length).map_err(|_| BatchError::Bad("a record length is negative"))?;
         let mut rec = Reader::new(r.take(length)?);
+        self.pos += r.position();
         rec.i8()?;
         let timestamp_delta = rec.varlong()?;
         let offset_delta = rec.varint()?;
-        let key = read_nullable(&mut rec)?;
-        let value = read_nullable(&mut rec)?;
+        // The deltas of a batch increase (a compacted batch has gaps). So a batch holds no more records
+        // than offsets, and a hostile batch cannot repeat one offset (8c.6).
+        let delta = i64::from(offset_delta);
+        if delta < 0 || delta > header.last_offset - header.base_offset {
+            return Err(BatchError::Bad("the offset delta of a record is outside its batch"));
+        }
+        if delta <= self.last_delta {
+            return Err(BatchError::Bad("the offset deltas of a batch do not increase"));
+        }
+        self.last_delta = delta;
+        let key = read_nullable_ref(&mut rec)?;
+        let value = read_nullable_ref(&mut rec)?;
         let header_count = rec.varint()?;
         let header_count = usize::try_from(header_count).map_err(|_| BatchError::Bad("a header count is negative"))?;
         if header_count > rec.remaining() / 2 {
             return Err(BatchError::Bad("a header count is larger than the bytes of the record"));
         }
-        let mut headers = Vec::with_capacity(header_count);
+        // The structures of the record come to at most twice `max_batch_bytes`: the check comes before the
+        // headers are built, because a header takes 48 bytes for 2 bytes on the wire.
+        let cost = record_cost(length, header_count);
+        if cost > params.max_batch_bytes.saturating_mul(2) {
+            return Err(BatchError::Limit(BatchLimit::MaxBatchBytes));
+        }
+        let offset = header.base_offset + delta;
+        let keep = offset >= params.fetch_offset;
+        let mut headers = Vec::with_capacity(if keep { header_count } else { 0 });
         for _ in 0..header_count {
-            let name = read_nullable(&mut rec)?.ok_or(BatchError::Bad("a header name is null"))?;
-            let value = read_nullable(&mut rec)?;
-            headers.push(KafkaHeader { name, value });
+            let name = read_nullable_ref(&mut rec)?.ok_or(BatchError::Bad("a header name is null"))?;
+            let value = read_nullable_ref(&mut rec)?;
+            if keep {
+                headers.push(KafkaHeader { name: name.to_vec(), value: value.map(<[u8]>::to_vec) });
+            }
         }
         rec.finish().map_err(|_| BatchError::Bad("a record has bytes left"))?;
-        if offset_delta < 0 || i64::from(offset_delta) > header.last_offset - header.base_offset {
-            return Err(BatchError::Bad("the offset delta of a record is outside its batch"));
-        }
-        let offset = header.base_offset + i64::from(offset_delta);
-        if offset < params.fetch_offset {
-            continue;
+        if !keep {
+            return Ok(None);
         }
         let timestamp = if header.log_append_time() {
             header.max_timestamp
@@ -240,28 +325,15 @@ fn read_records(
                 .checked_add(timestamp_delta)
                 .ok_or(BatchError::Bad("the timestamp of a record overflows"))?
         };
-        out.push(KafkaRecord {
+        *self.peak = (*self.peak).max(cost);
+        Ok(Some(KafkaRecord {
             partition: params.partition,
             offset,
             timestamp_ms: (timestamp != -1).then_some(timestamp),
-            key,
-            value,
+            key: key.map(<[u8]>::to_vec),
+            value: value.map(<[u8]>::to_vec),
             headers,
-        });
-    }
-    r.finish().map_err(|_| BatchError::Bad("a batch has bytes left after its records"))?;
-    Ok(())
-}
-
-/// Reads a key or a value of a record: a varint length, -1 for `null`, and the bytes.
-fn read_nullable(r: &mut Reader<'_>) -> Result<Option<Vec<u8>>, BatchError> {
-    match r.varint()? {
-        -1 => Ok(None),
-        n if n < 0 => Err(BatchError::Bad("a length of a record is negative")),
-        n => {
-            let n = usize::try_from(n).map_err(|_| BatchError::Bad("a length of a record is negative"))?;
-            Ok(Some(r.take(n)?.to_vec()))
-        }
+        }))
     }
 }
 
@@ -284,24 +356,12 @@ fn is_abort_marker(header: &Header, payload: &[u8]) -> Result<bool, BatchError> 
     Ok(i16::from_be_bytes([key[2], key[3]]) == 0)
 }
 
-/// The bytes of the keys, the values and the headers of some records: what the decoder holds for them.
-fn held_bytes(records: &[KafkaRecord]) -> usize {
-    records
-        .iter()
-        .map(|r| {
-            r.key.as_ref().map_or(0, Vec::len)
-                + r.value.as_ref().map_or(0, Vec::len)
-                + r.headers.iter().map(|h| h.name.len() + h.value.as_ref().map_or(0, Vec::len)).sum::<usize>()
-        })
-        .sum()
-}
-
 /// A decoder of the record bytes of one partition of a Fetch answer, batch after batch.
 ///
-/// [`PartitionDecoder::next_batch`] decodes ONE batch and gives its records. The caller gives them to the
-/// frame builder, and then asks for the next batch. So the decoded records of at most one batch exist at
-/// a time (8c.7), and one decompressed batch of `max_batch_bytes` at most. The decoder keeps the state of
-/// the transactions from one batch to the next.
+/// [`PartitionDecoder::next_batch`] reads the header of ONE batch and gives its records as a
+/// [`BatchRecords`], one record at a time. The caller gives each record to the frame builder, and then asks
+/// for the next one. So one decoded record exists at a time (8c.7), with one decompressed batch of
+/// `max_batch_bytes` at most. The decoder keeps the state of the transactions from one batch to the next.
 #[derive(Debug)]
 pub struct PartitionDecoder<'a> {
     data: &'a [u8],
@@ -346,14 +406,15 @@ impl<'a> PartitionDecoder<'a> {
         self.decoded_bytes
     }
 
-    /// Gives the largest count of record bytes that one batch held at one time. It is the peak of the
-    /// decoded records that the decoder holds: it stays at or below `max_batch_bytes`.
+    /// Gives the largest cost of the structures of one record: its struct, its headers and its bytes. It is
+    /// the peak of the decoded structures that the decoder holds: it stays at or below `2 x max_batch_bytes`.
     pub fn peak_record_bytes(&self) -> usize {
         self.peak_record_bytes
     }
 
-    /// Decodes the next batch that gives records, and gives its records. A control batch and a batch of
-    /// an aborted transaction give none and the decoder goes on. Gives `None` at the end of the bytes.
+    /// Reads the next batch that gives records, and gives its records one at a time. A control batch and a
+    /// batch of an aborted transaction give none and the decoder goes on. Gives `None` at the end of the
+    /// bytes.
     ///
     /// `budget` is the room that the query has left for decompressed batches (the rest of
     /// `max_fetch_bytes`). The decoder takes the size of each decompressed batch from it.
@@ -362,7 +423,7 @@ impl<'a> PartitionDecoder<'a> {
     ///
     /// [`BatchError`]: a fault of the format, a cap, or a codec that the build lacks. The decoder MUST NOT
     /// be used again after an error.
-    pub fn next_batch(&mut self, budget: &mut u64) -> Result<Option<Vec<KafkaRecord>>, BatchError> {
+    pub fn next_batch<'d>(&'d mut self, budget: &mut u64) -> Result<Option<BatchRecords<'a, 'd>>, BatchError> {
         if self.done {
             return Ok(None);
         }
@@ -419,9 +480,15 @@ impl<'a> PartitionDecoder<'a> {
                 continue;
             }
 
-            let mut records = Vec::new();
-            match header.codec_bits() {
-                0 => read_records(&header, payload, &params, &mut records)?,
+            let count =
+                usize::try_from(header.record_count).map_err(|_| BatchError::Bad("a record count is negative"))?;
+            // A batch has one offset for each record at most: the count of records is at most the last
+            // offset delta plus 1 (a compacted batch has fewer).
+            if i64::try_from(count).unwrap_or(i64::MAX) > header.last_offset - header.base_offset + 1 {
+                return Err(BatchError::Bad("a batch has more records than offsets"));
+            }
+            let payload: Cow<'a, [u8]> = match header.codec_bits() {
+                0 => Cow::Borrowed(payload),
                 bits => {
                     let codec =
                         Codec::from_attributes(bits).ok_or(BatchError::Bad("the codec of a batch is unknown"))?;
@@ -437,11 +504,22 @@ impl<'a> PartitionDecoder<'a> {
                     }
                     *budget -= size;
                     self.decoded_bytes += size;
-                    read_records(&header, &plain, &params, &mut records)?;
+                    Cow::Owned(plain)
                 }
+            };
+            if count > payload.len() / MIN_RECORD_BYTES {
+                return Err(BatchError::Bad("a record count is larger than the bytes of the batch"));
             }
-            self.peak_record_bytes = self.peak_record_bytes.max(held_bytes(&records));
-            return Ok(Some(records));
+            return Ok(Some(BatchRecords {
+                header,
+                payload,
+                pos: 0,
+                left: count,
+                last_delta: -1,
+                params,
+                peak: &mut self.peak_record_bytes,
+                ended: false,
+            }));
         }
         self.done = true;
         if self.complete == 0 && !data.is_empty() {
@@ -464,8 +542,10 @@ impl<'a> PartitionDecoder<'a> {
 pub fn decode_partition(data: &[u8], params: &DecodeParams<'_>, budget: &mut u64) -> Result<Decoded, BatchError> {
     let mut decoder = PartitionDecoder::new(data, *params);
     let mut out = Decoded::default();
-    while let Some(mut records) = decoder.next_batch(budget)? {
-        out.records.append(&mut records);
+    while let Some(mut batch) = decoder.next_batch(budget)? {
+        while let Some(record) = batch.next_record()? {
+            out.records.push(record);
+        }
     }
     out.next_offset = decoder.next_offset();
     out.decoded_bytes = decoder.decoded_bytes();
@@ -999,22 +1079,110 @@ mod tests {
         let mut decoder = PartitionDecoder::new(&data, p);
         let mut total = 0;
         let mut batches = 0;
-        while let Some(records) = decoder.next_batch(&mut budget).unwrap() {
-            // Only the records of this batch exist now: the caller gives them away before the next call.
-            assert_eq!(records.len(), 1);
-            total += held_bytes(&records);
+        while let Some(mut batch) = decoder.next_batch(&mut budget).unwrap() {
+            // Only one record exists now: the caller gives it away before the next call.
+            let mut in_batch = 0;
+            while let Some(record) = batch.next_record().unwrap() {
+                in_batch += 1;
+                total += record.value.as_ref().map_or(0, Vec::len);
+            }
+            assert_eq!(in_batch, 1);
             batches += 1;
         }
         assert_eq!((batches, total, decoder.next_offset()), (5, 7500, Some(5)));
-        assert_eq!(decoder.peak_record_bytes(), 1500);
+        // The peak counts the struct of the record and its bytes. It is below `max_batch_bytes`.
+        assert!(decoder.peak_record_bytes() >= 1500 + std::mem::size_of::<KafkaRecord>());
         assert!(decoder.peak_record_bytes() <= p.max_batch_bytes);
         // The function that keeps all the records holds the whole sum: it is not for the plans.
         let mut budget = u64::MAX;
         let all = decode_partition(&data, &p, &mut budget).unwrap();
-        assert_eq!(held_bytes(&all.records), 7500);
-        assert!(held_bytes(&all.records) > 2 * p.max_batch_bytes);
+        let held: usize = all.records.iter().map(|r| r.value.as_ref().map_or(0, Vec::len)).sum();
+        assert_eq!(held, 7500);
+        assert!(held > 2 * p.max_batch_bytes);
         // After the end, the decoder gives `None` again.
         assert!(decoder.next_batch(&mut budget).unwrap().is_none());
+    }
+
+    /// The structures that the decoder holds for one record: the struct, the headers and the bytes.
+    fn structure_bytes(r: &KafkaRecord) -> usize {
+        std::mem::size_of::<KafkaRecord>()
+            + r.key.as_ref().map_or(0, Vec::len)
+            + r.value.as_ref().map_or(0, Vec::len)
+            + r.headers.len() * std::mem::size_of::<KafkaHeader>()
+            + r.headers.iter().map(|h| h.name.len() + h.value.as_ref().map_or(0, Vec::len)).sum::<usize>()
+    }
+
+    #[test]
+    fn l2_03_140000_tiny_records_stay_within_twice_max_batch_bytes() {
+        // A batch of 140,000 records of 1 byte: about 1.6 MB on the wire. A `KafkaRecord` takes more than
+        // 100 bytes, so the structures of the whole batch are about 9 times the batch.
+        let records: Vec<R> = (0..140_000).map(|i| rec(i, None, Some("v"))).collect();
+        let bytes = encode(&batch(0, records));
+        let mut p = params(0, KafkaIsolation::ReadUncommitted, &[]);
+        p.max_batch_bytes = 2 << 20;
+        assert!(bytes.len() < p.max_batch_bytes);
+        let mut budget = u64::MAX;
+        let mut decoder = PartitionDecoder::new(&bytes, p);
+        let (mut count, mut held) = (0, 0);
+        while let Some(mut batch) = decoder.next_batch(&mut budget).unwrap() {
+            // One record exists at a time: the structures of the record are the peak.
+            while let Some(record) = batch.next_record().unwrap() {
+                count += 1;
+                held = held.max(structure_bytes(&record));
+            }
+        }
+        assert_eq!(count, 140_000);
+        assert!(held <= 2 * p.max_batch_bytes, "the structures of a batch hold {held} bytes");
+        assert!(decoder.peak_record_bytes() <= 2 * p.max_batch_bytes);
+        // The counter of the decoder counts the struct of the record too.
+        assert!(decoder.peak_record_bytes() >= std::mem::size_of::<KafkaRecord>());
+    }
+
+    #[test]
+    fn l2_03_a_record_with_500000_empty_headers_is_refused_before_its_headers_are_built() {
+        // The record has 1 MB on the wire. Its 500,000 headers take 24 MB as structures.
+        let mut r = rec(0, None, Some("v"));
+        r.headers = (0..500_000).map(|_| (Vec::new(), None)).collect();
+        let bytes = encode(&batch(0, vec![r]));
+        let mut p = params(0, KafkaIsolation::ReadUncommitted, &[]);
+        p.max_batch_bytes = 2 << 20;
+        assert!(bytes.len() < p.max_batch_bytes);
+        assert_eq!(run(&bytes, &p), Err(BatchError::Limit(BatchLimit::MaxBatchBytes)));
+        // A record with a few headers still decodes.
+        let mut r = rec(0, None, Some("v"));
+        r.headers = (0..100).map(|_| (b"h".to_vec(), Some(b"v".to_vec()))).collect();
+        assert_eq!(run(&encode(&batch(0, vec![r])), &p).unwrap().records[0].headers.len(), 100);
+    }
+
+    #[test]
+    fn l2_04_the_offset_deltas_of_a_batch_increase_and_the_count_fits_the_offsets() {
+        let mut p = params(0, KafkaIsolation::ReadUncommitted, &[]);
+        p.max_batch_bytes = 4 << 20;
+        // 140,000 records at one offset: the offsets of the batch cannot hold them.
+        let records: Vec<R> = (0..140_000).map(|_| rec(0, None, Some("v"))).collect();
+        assert!(matches!(run(&encode(&batch(5, records)), &p), Err(BatchError::Bad(_))));
+        // A delta that repeats, and a delta that goes down.
+        for deltas in [[0, 2, 2], [0, 2, 1], [1, 0, 2]] {
+            let records: Vec<R> = deltas.iter().map(|d| rec(*d, None, Some("v"))).collect();
+            let mut b = batch(5, records);
+            b.last_offset_delta = 2;
+            assert!(matches!(run(&encode(&b), &p), Err(BatchError::Bad(_))), "{deltas:?}");
+        }
+        // More records than offsets: three records for the offsets 0 and 1.
+        let mut b = batch(5, vec![rec(0, None, Some("a")), rec(1, None, Some("b")), rec(1, None, Some("c"))]);
+        b.last_offset_delta = 1;
+        assert!(matches!(run(&encode(&b), &p), Err(BatchError::Bad(_))));
+        // A compacted batch has gaps in its deltas: it passes, with a first delta above 0 too.
+        let mut b = batch(5, vec![rec(0, None, Some("a")), rec(3, None, Some("b")), rec(7, None, Some("c"))]);
+        b.last_offset_delta = 9;
+        let d = run(&encode(&b), &p).unwrap();
+        assert_eq!((offsets(&d), d.next_offset), (vec![5, 8, 12], Some(15)));
+        let mut b = batch(5, vec![rec(4, None, Some("a"))]);
+        b.last_offset_delta = 4;
+        assert_eq!(offsets(&run(&encode(&b), &p).unwrap()), [9]);
+        // Records that fill every offset pass: the count equals the last delta plus 1.
+        let records: Vec<R> = (0..10).map(|i| rec(i, None, Some("v"))).collect();
+        assert_eq!(run(&encode(&batch(0, records)), &p).unwrap().records.len(), 10);
     }
 
     #[test]

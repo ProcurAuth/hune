@@ -86,6 +86,9 @@ struct Inner {
     /// True after a probe that passed, until the next `misconfigured` verdict. A query reaches a broker
     /// only when it is true.
     verified: AtomicBool,
+    /// True when the last probe that ran passed. The state `up` needs it: a query that succeeds on a `down`
+    /// source gives `up` only when the last probe passed (8c.13).
+    last_probe_passed: AtomicBool,
     probe_lock: AsyncMutex<()>,
     probe_seq: AtomicU64,
     last_probe: Mutex<Option<Probe>>,
@@ -199,6 +202,7 @@ impl KafkaSource {
                 state: AtomicU8::new(SourceState::Unknown.to_u8()),
                 state_tx,
                 verified: AtomicBool::new(false),
+                last_probe_passed: AtomicBool::new(false),
                 probe_lock: AsyncMutex::new(()),
                 probe_seq: AtomicU64::new(0),
                 last_probe: Mutex::new(None),
@@ -295,11 +299,12 @@ impl KafkaSource {
     }
 
     /// Updates the state after a query (8c.13). A query never changes a `misconfigured` state to another
-    /// one: only a probe that passes does.
+    /// one: only a probe that passes does. A success sets `up` on a `down` source only when the last probe
+    /// passed.
     fn note_result(&self, result: &Result<Frame, SourceError>) {
         match result {
             Ok(_) => {
-                if self.inner.verified.load(Ordering::Acquire) {
+                if self.inner.verified.load(Ordering::Acquire) && self.inner.last_probe_passed.load(Ordering::Acquire) {
                     self.set_state_if(SourceState::Down, SourceState::Up);
                 }
             }
@@ -449,6 +454,8 @@ impl KafkaSource {
     async fn run_probe(&self) -> Probe {
         let previous = self.state();
         let (probe, report, client) = self.probe_steps(previous).await;
+        // The last probe decides if a query can set `up` again: a probe that faults keeps `down`.
+        self.inner.last_probe_passed.store(probe.state == SourceState::Up, Ordering::Release);
         if probe.state == SourceState::Up {
             // The client and the flag come before the state: a query that sees `up` finds both.
             self.set_client(client);
@@ -783,6 +790,34 @@ mod tests {
         assert_eq!(e.code(), "source_unavailable");
         assert_eq!(s.state(), SourceState::Down);
         // A query on a `down` source still goes to the brokers, and a success sets `up`.
+        script_query(&fake);
+        assert!(s.query(query(), limits(), ctx()).await.is_ok());
+        assert_eq!(s.state(), SourceState::Up);
+    }
+
+    #[tokio::test]
+    async fn l1_03_a_query_sets_up_only_when_the_last_probe_passed() {
+        let fake = healthy();
+        let s = source_with(config(), &fake);
+        assert_eq!(s.probe().await.state, SourceState::Up);
+        // Probe 2 faults on the network, while the metadata would give WRITE: the probe stops at the fault.
+        fake.default_metadata(Reply::ok(metadata(read_only() | (1 << 4))));
+        fake.default_api_versions(Reply::err(KafkaError::new(KafkaErrorClass::Network, "x")));
+        assert_eq!(s.probe().await.state, SourceState::Down);
+        // A query on a `down` source still runs (the client of probe 1 is kept), and it succeeds.
+        script_query(&fake);
+        assert!(s.query(query(), limits(), ctx()).await.is_ok());
+        // The last probe did not pass: the success of a query does not give `up`.
+        assert_eq!(s.state(), SourceState::Down);
+        // A probe that faults again keeps `down`. A probe that passes gives `up`.
+        assert_eq!(s.probe().await.state, SourceState::Down);
+        fake.default_api_versions(Reply::ok(versions()));
+        fake.default_metadata(Reply::ok(metadata(read_only())));
+        assert_eq!(s.probe().await.state, SourceState::Up);
+        // After a probe that passed, a failed query and a good one give `down` and then `up` again.
+        fake.push_metadata(Reply::err(KafkaError::new(KafkaErrorClass::Network, "x")));
+        assert_eq!(s.query(query(), limits(), ctx()).await.unwrap_err().code(), "source_unavailable");
+        assert_eq!(s.state(), SourceState::Down);
         script_query(&fake);
         assert!(s.query(query(), limits(), ctx()).await.is_ok());
         assert_eq!(s.state(), SourceState::Up);

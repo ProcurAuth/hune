@@ -83,9 +83,9 @@ async fn read_topic(client: &WireClient, topic: &str) -> Vec<(i32, i64, Option<S
             let mut decoder = PartitionDecoder::new(&raw.bytes, params);
             let mut budget = 1u64 << 28;
             let mut count = 0;
-            while let Some(records) = decoder.next_batch(&mut budget).expect("decode") {
-                count += records.len();
-                for r in records {
+            while let Some(mut batch) = decoder.next_batch(&mut budget).expect("decode") {
+                while let Some(r) = batch.next_record().expect("decode") {
+                    count += 1;
                     out.push((
                         r.partition,
                         r.offset,

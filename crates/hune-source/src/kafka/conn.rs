@@ -14,12 +14,14 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use rustls::pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpSocket, TcpStream};
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_rustls::TlsConnector;
 
@@ -49,6 +51,25 @@ pub(crate) struct Settings {
     pub user: Option<String>,
     pub password: Option<String>,
     pub connect_timeout: Duration,
+    /// Lets one SCRAM key derivation run at a time for this client (8c.4).
+    pub scram_gate: Arc<ScramGate>,
+}
+
+/// The gate of the SCRAM key derivations of one client. A derivation runs on a thread for heavy work, and
+/// a timeout drops the handle of the job but does not stop the job. The permit of the gate moves into the
+/// job, so it stays taken until the job ends: abandoned jobs cannot pile up.
+#[derive(Debug)]
+pub(crate) struct ScramGate {
+    permits: Arc<Semaphore>,
+    /// The count of derivations that run now, and the most that ran at one time. The tests read them.
+    pub(crate) running: AtomicUsize,
+    pub(crate) peak: AtomicUsize,
+}
+
+impl ScramGate {
+    pub(crate) fn new() -> ScramGate {
+        ScramGate { permits: Arc::new(Semaphore::new(1)), running: AtomicUsize::new(0), peak: AtomicUsize::new(0) }
+    }
 }
 
 impl std::fmt::Debug for Settings {
@@ -425,9 +446,20 @@ impl Conn {
         };
         let (mut client, first) = ScramClient::new(hash, user, password).map_err(auth)?;
         let server_first = self.authenticate(settings, first).await?;
-        // The derivation of the key is heavy for a large count of iterations: a worker thread for heavy work runs it.
+        // The derivation of the key is heavy: a worker thread for heavy work runs it. One derivation runs at a
+        // time for each client. The permit moves into the job: a timeout drops the handle of the job but not
+        // the job, so the permit stays taken until the job ends.
+        let permit = Arc::clone(&settings.scram_gate.permits)
+            .acquire_owned()
+            .await
+            .map_err(|_| KafkaError::new(KafkaErrorClass::Auth, "The SCRAM derivation did not start."))?;
+        let gate = Arc::clone(&settings.scram_gate);
         let (client, final_message) = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let now = gate.running.fetch_add(1, Ordering::SeqCst) + 1;
+            gate.peak.fetch_max(now, Ordering::SeqCst);
             let r = client.client_final(&server_first.auth_bytes);
+            gate.running.fetch_sub(1, Ordering::SeqCst);
             (client, r)
         })
         .await
