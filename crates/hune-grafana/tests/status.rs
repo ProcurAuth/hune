@@ -426,3 +426,43 @@ fn the_panels_of_the_probe_import() {
     assert_eq!(out["fields"]["defaults"]["unit"], json!("percent"));
     assert!(out["fields"]["defaults"].get("mappings").is_none() && out["fields"]["defaults"].get("links").is_none());
 }
+
+#[test]
+fn a_control_character_in_the_cluster_name_or_url_is_one_item_and_the_dashboard_imports() {
+    for bad in ["a\u{1}", "a\tb", "a\u{7f}"] {
+        // The cluster name gives the title when the title is empty: a control character is refused, never copied.
+        let mut o = plugin_options();
+        o["clusterName"] = json!(bad);
+        let mut p = status(o, plugin_defaults(), vec![]);
+        p["title"] = json!("");
+        let r = run_plain(&dash(vec![p.clone()], vec![]));
+        let item = one_item(&r, "options.clusterName");
+        assert_eq!((item.class, item.fallback.clone()), (Class::Unsupported, Some(Fallback::MemberRemoved)), "{bad:?}");
+        assert_eq!(first_panel(&doc(&run(&dash(vec![p], vec![]))))["title"], json!(""), "{bad:?}");
+        // A title that is not empty gives the same single item.
+        let mut o = plugin_options();
+        o["clusterName"] = json!(bad);
+        let r = one(status(o, plugin_defaults(), vec![]));
+        assert_eq!(items_with(&r, "options.clusterName").len(), 1, "{:#?}", r.items);
+        assert_eq!(one_item(&r, "options.clusterName").class, Class::Unsupported, "{bad:?}");
+        // The cluster URL is a link of the panel: a control character removes the link.
+        let mut o = plugin_options();
+        o["clusterUrl"] = json!(format!("https://wiki.example.org/{bad}"));
+        let p = status(o, plugin_defaults(), vec![]);
+        let r = one(p.clone());
+        assert!(
+            r.items.iter().any(|i| i.class == Class::Unsupported && i.fallback == Some(Fallback::LinkRemoved)),
+            "{bad:?} {:#?}",
+            r.items
+        );
+        let d = doc(&run(&dash(vec![p], vec![])));
+        assert!(first_panel(&d).get("links").is_none_or(|l| l == &json!([])), "{bad:?}");
+        // The display name of the defaults is a text of 4.18: a control character is refused with its own item.
+        let mut d = plugin_defaults();
+        d["displayName"] = json!(bad);
+        let r = one(status(plugin_options(), d, vec![]));
+        let item = one_item(&r, "fieldConfig.defaults.displayName");
+        assert_eq!(item.class, Class::Unsupported, "{bad:?}");
+        assert!(item.reason.contains("control character"), "{}", item.reason);
+    }
+}

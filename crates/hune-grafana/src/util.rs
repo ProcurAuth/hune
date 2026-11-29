@@ -30,6 +30,12 @@ pub(crate) fn as_flag(v: &Value) -> Option<bool> {
     }
 }
 
+/// True when the text has a control character: U+0000 to U+001F, with the tab, and U+007F. The closed format
+/// refuses each one in a name, a title and a link (4.36).
+pub(crate) fn has_control(s: &str) -> bool {
+    s.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}')
+}
+
 /// The count of characters of a text.
 pub(crate) fn chars(s: &str) -> usize {
     s.chars().count()

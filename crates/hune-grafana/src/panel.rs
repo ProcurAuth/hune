@@ -169,6 +169,8 @@ struct Raw<'a> {
     description: Option<Node<'a>>,
     transparent: Option<Node<'a>>,
     options: Option<Node<'a>>,
+    /// The pointer where `options` is, or would be, in the input.
+    options_at: String,
     field_config: Option<Node<'a>>,
     links: Option<Node<'a>>,
     queries: Option<Node<'a>>,
@@ -201,6 +203,7 @@ fn read_raw<'a>(ctx: &mut Ctx, form: Form, node: &Node<'a>) -> Option<Raw<'a>> {
         description: w.take("description"),
         transparent: w.take("transparent"),
         options: None,
+        options_at: node.child_ptr("options"),
         field_config: None,
         links: w.take("links"),
         queries: None,
@@ -224,6 +227,7 @@ fn read_raw<'a>(ctx: &mut Ctx, form: Form, node: &Node<'a>) -> Option<Raw<'a>> {
             vw.take("group");
             vw.meta(ctx, &["version"]);
             let spec = vw.take("spec");
+            raw.options_at = format!("{}/spec/options", viz.ptr);
             vw.finish(ctx);
             if let Some(mut sw) = spec.as_ref().and_then(Walk::new) {
                 sw.meta(ctx, &["pluginVersion"]);
@@ -521,7 +525,8 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
         } else {
             field_config(&fcx, ctx, raw.field_config.clone())
         };
-        let (options, fields) = options_with_fields(ctx, ptype, raw.options.clone(), &customs, fields);
+        let (options, fields) =
+            options_with_fields(ctx, pc.opts, ptype, raw.options.clone(), &customs, fields, &raw.options_at);
         (fields, options, title, Vec::new())
     };
     let mut panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {

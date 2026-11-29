@@ -346,3 +346,52 @@ fn the_v2_forms_of_a_treemap() {
         assert_eq!(p["data"]["query"]["format"], "table", "{form}");
     }
 }
+
+#[test]
+fn a_control_character_in_a_name_or_the_separator_is_one_item_and_the_dashboard_imports() {
+    // The four field names, an extra label and the separator share the rule of 4.33j: no control character.
+    for bad in ["a\u{1}", "a\tb", "a\u{7f}", "\n"] {
+        let p = tree(
+            json!({"textField": bad, "sizeField": bad, "colorByField": bad, "groupByField": bad, "labelFields": ["ok", bad]}),
+            json!({"custom": {"separator": bad}}),
+        );
+        let r = run_plain(&dash(vec![p.clone()], vec![]));
+        for (member, fallback) in [
+            ("options.textField", "null"),
+            ("options.sizeField", "null"),
+            ("options.colorByField", "null"),
+            ("options.groupByField", "null"),
+            ("options.labelFields.1", "item removed"),
+            ("fieldConfig.defaults.custom.separator", "null"),
+        ] {
+            let item = one_item(&r, member);
+            assert_eq!(
+                (item.class, item.fallback.as_ref().map(|f| f.text().to_owned())),
+                (Class::Unsupported, Some(fallback.to_owned())),
+                "{member} {bad:?}"
+            );
+        }
+        assert_eq!(rest(&r).len(), 6, "{:#?}", r.items);
+        let got = options_of(p);
+        assert_eq!(
+            got,
+            json!({"tiling": "squarify", "label_field": null, "size_field": null, "color_field": null, "group_field": null,
+                   "label_fields": ["ok"], "path_separator": null}),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn a_huge_array_of_extra_labels_gives_few_items() {
+    let p = tree(json!({"labelFields": (0..5000).collect::<Vec<i32>>()}), json!({}));
+    let r = one(p.clone());
+    assert!(r.items.len() <= 80, "{} items", r.items.len());
+    assert_eq!(options_of(p)["label_fields"], json!([]));
+    // Names after the 16th, up to the 64th item, keep one item each.
+    let names: Vec<String> = (0..40).map(|i| format!("f{i}")).collect();
+    let p = tree(json!({"labelFields": names}), json!({}));
+    let r = one(p.clone());
+    assert_eq!(items_with(&r, "options.labelFields").len(), 24, "{:#?}", r.items);
+    assert_eq!(options_of(p)["label_fields"].as_array().unwrap().len(), 16);
+}

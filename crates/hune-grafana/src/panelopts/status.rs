@@ -13,7 +13,7 @@ use crate::fields::{FieldCx, Props, field_config, links, set_default_property};
 use crate::item::{Ctx, Fallback, is_trivial};
 use crate::options::ImportOptions;
 use crate::out::Out;
-use crate::util::{as_flag, as_int, chars};
+use crate::util::{as_flag, as_int, chars, has_control};
 use crate::walk::Node;
 
 use super::OptWalk;
@@ -420,12 +420,13 @@ pub(crate) fn convert(
 
     // The cluster name is the title when the panel has none. The cluster URL is a panel link.
     let mut title = title;
-    let cluster = name.as_ref().and_then(|n| n.str().map(|t| (n, t))).filter(|(_, t)| !t.is_empty());
+    let cluster = name.as_ref().and_then(|n| n.str().map(|t| (n, t))).filter(|(_, t)| !t.is_empty() && !has_control(t));
     if let Some(n) = name.as_ref().filter(|n| !n.is_null())
         && cluster.is_none()
         && n.str() != Some("")
     {
-        ctx.unsupported(&n.ptr, Some(n.v), "the cluster name must be a text", Fallback::MemberRemoved);
+        let reason = "the cluster name must be a text with no control character";
+        ctx.unsupported(&n.ptr, Some(n.v), reason, Fallback::MemberRemoved);
     }
     if let Some((n, text)) = cluster {
         if title.is_empty() && chars(text) <= 256 {

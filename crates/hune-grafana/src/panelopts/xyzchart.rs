@@ -9,6 +9,7 @@ use hune_core::document::is_valid_colour;
 use super::{Ctx, Fallback, Node, OptWalk, Out, as_int};
 use crate::fields::{Customs, set_default_property};
 use crate::item::is_trivial;
+use crate::util::has_control;
 use crate::walk::Walk;
 
 /// The hues of the 30 tokens that the colour picker of Grafana gives to the plugin.
@@ -82,13 +83,18 @@ fn point_scale(ctx: &mut Ctx, node: Option<&Node>) -> Out {
 /// Reads a field name: a text of 1 to 1024 bytes. Another value is `unsupported`, with the fallback `null`.
 fn name(ctx: &mut Ctx, node: Option<&Node>) -> Option<String> {
     let n = node?;
-    match n.str().filter(|t| !t.is_empty() && t.len() <= 1024) {
+    match n.str().filter(|t| !t.is_empty() && t.len() <= 1024 && !has_control(t)) {
         Some(t) => {
             ctx.ok();
             Some(t.to_owned())
         }
         None => {
-            ctx.unsupported(&n.ptr, Some(n.v), "the field must be a text of 1 to 1024 bytes", Fallback::other("null"));
+            ctx.unsupported(
+                &n.ptr,
+                Some(n.v),
+                "the field must be a text of 1 to 1024 bytes with no control character",
+                Fallback::other("null"),
+            );
             None
         }
     }
