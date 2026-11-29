@@ -80,10 +80,10 @@ mod real {
 
     use super::CodecError;
 
-    /// The magic of the snappy framing of the Java client (xerial): `\x82SNAPPY\0`.
+    /// The magic of the snappy frame form of the Java client (xerial): `\x82SNAPPY\0`.
     const XERIAL_MAGIC: [u8; 8] = [0x82, b'S', b'N', b'A', b'P', b'P', b'Y', 0];
 
-    /// The size of the header of the xerial framing: the magic, the version and the compatible version.
+    /// The size of the header of the xerial frame form: the magic, the version and the compatible version.
     const XERIAL_HEADER: usize = 16;
 
     /// The window that a zstd decoder accepts at least, as the format asks: 8 MiB.
@@ -178,7 +178,7 @@ mod real {
         Ok(())
     }
 
-    /// Snappy in the framing of the Java client (blocks of a 4-byte length and a raw block) or plain.
+    /// Snappy in the frame form of the Java client (blocks of a 4-byte length and a raw block) or plain.
     pub(super) fn snappy(input: &[u8], cap: usize) -> Result<Vec<u8>, CodecError> {
         let mut out = Vec::new();
         if input.starts_with(&XERIAL_MAGIC) {

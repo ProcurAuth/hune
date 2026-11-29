@@ -201,7 +201,8 @@ pub struct ListOffsetsPartition {
     pub timestamp: i64,
 }
 
-/// A ListOffsets request to one broker. The isolation level is the one of the client.
+/// A ListOffsets request to one broker. The isolation level is the one of the client. Each partition
+/// appears once: a request for the start, the end and a time of one partition is three requests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListOffsetsRequest {
     /// The partitions.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tests of the real client against the fake broker (a tokio TCP server in the tests): the closed list
-//! of requests (KF20), the closed list of brokers (KF18), K0, the login (KF09), the link (KF10), the
-//! pools and the cancellation (8c.8, 8c.10), and the reads of a Fetch answer.
+//! Tests of the real client against the fake broker, a tokio TCP server in the tests. They cover the
+//! closed list of requests (KF20), the closed list of brokers (KF18), K0, the login (KF09) and the link
+//! (KF10). They also cover the pools, the cancellation (8c.8, 8c.10) and the reads of a Fetch answer.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU16, Ordering};

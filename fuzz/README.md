@@ -15,6 +15,7 @@ The `nightly` job runs them. Each target runs 10 minutes.
 | `grafana_import` | A Grafana dashboard file | No panic. The bytes of a document validate again to the same bytes and the same etag. |
 | `frame_decode` | The text of an answer of ClickHouse (8.4) | No panic. A valid frame gives valid JSON with the right shape. |
 | `mongo_bson_decode` | A mode byte, then BSON bytes, Extended JSON, or the text of a MongoDB query | No panic in the conversion of a BSON reply to the value model (8b.16), in the reader of Extended JSON and in the parser of the query profile (7.28). The conversion is the same in two runs and its documents go through the frame builder. |
+| `kafka_wire_decode` | A mode byte, then an answer of one of the nine requests of 8c.5, record batches with the codecs, a Fetch answer, the messages of a SCRAM server, or primitive fields of the wire codec | No panic in any answer decoder (8c.5), in the record batch decoder with the decompressors (8c.6), in the SCRAM client (8c.4) or in the primitive reader. A reader gives the same result in two runs. The batch decoder gives no record below the fetch offset. |
 | `annotation_frame` | The text of an answer of ClickHouse (8.4), as for `frame_decode` | No panic in `annotations_from_frame` (7.37). A fault names a row that exists. A result has one mark for each row, in the order of the time, and each mark obeys the limits and the character rules. The result is the same in two runs. |
 
 The crate `hune-fuzz` is its own workspace. It has its own `Cargo.lock`. It uses the Hune crates by path.

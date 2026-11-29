@@ -149,6 +149,15 @@ impl KafkaRequest {
                 w.bool(*authorized_operations);
             }
             KafkaRequest::ListOffsets { isolation, partitions } => {
+                // A broker answers one entry for each partition. A partition that appears twice would get
+                // one answer only, so the encoder refuses it: the caller sends one request for each time.
+                let mut seen: Vec<(&str, i32)> = Vec::with_capacity(partitions.len());
+                for (topic, partition, _) in partitions {
+                    if seen.contains(&(topic.as_str(), *partition)) {
+                        w.refuse("a partition appears twice in a ListOffsets request");
+                    }
+                    seen.push((topic.as_str(), *partition));
+                }
                 w.i32(-1);
                 w.i8(isolation.level());
                 let items: Vec<(&str, (i32, i64))> =
@@ -197,10 +206,12 @@ impl KafkaRequest {
     }
 }
 
-/// Writes the body of a Fetch v11 request: the replica id -1, `max_wait_ms` 0, `min_bytes` 1, the
-/// `max_bytes`, the isolation level, the session id 0 and the session epoch -1 (no fetch session),
-/// the topics with their partitions (current leader epoch -1, the fetch offset, the log start offset
-/// -1, the partition `max_bytes`), an empty list of forgotten topics, and the empty rack id (8c.5).
+/// Writes the body of a Fetch v11 request (8c.5).
+///
+/// The request has the replica id -1, `max_wait_ms` 0 and `min_bytes` 1. It has no fetch session: the
+/// session id is 0 and the session epoch is -1. Each partition has the current leader epoch -1, the
+/// fetch offset, the log start offset -1 and its own `max_bytes`. The list of forgotten topics is empty,
+/// and so is the rack id.
 fn encode_fetch(w: &mut Writer, isolation: KafkaIsolation, max_bytes: i32, partitions: &[FetchPartition]) {
     w.i32(-1);
     w.i32(0);
@@ -959,6 +970,12 @@ mod tests {
         }
         .encode_body()
         .unwrap();
+        // A partition twice in one request is refused.
+        let twice = KafkaRequest::ListOffsets {
+            isolation: KafkaIsolation::ReadCommitted,
+            partitions: vec![(s("t"), 0, -2), (s("t"), 0, -1)],
+        };
+        assert!(matches!(twice.encode_body(), Err(EncodeError::Invalid(_))));
         let mut want = vec![0xff, 0xff, 0xff, 0xff, 1, 0, 0, 0, 2];
         want.extend([0, 1, b't', 0, 0, 0, 2]);
         want.extend([0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);

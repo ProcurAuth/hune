@@ -412,7 +412,7 @@ impl Conn {
         };
         let (mut client, first) = ScramClient::new(hash, user, password).map_err(auth)?;
         let server_first = self.authenticate(settings, first).await?;
-        // The derivation of the key is heavy for a large count of iterations: a blocking thread runs it.
+        // The derivation of the key is heavy for a large count of iterations: a worker thread for heavy work runs it.
         let (client, final_message) = tokio::task::spawn_blocking(move || {
             let r = client.client_final(&server_first.auth_bytes);
             (client, r)

@@ -9,10 +9,10 @@
 //!
 //! The group says if a fault leaves the state `down` or `misconfigured` (8c.13).
 //!
-//! Status: the variant of `SourceError` for a `query_error` of this kind (with the member
-//! `kafka_code`) and the names of the limits `max_scan_offsets`, `max_fetch_bytes`, `max_batch_bytes`
-//! and `max_partitions` belong to the source type of the next step. [`Mapped`] carries these two cases
-//! as plain values until then.
+//! Status: the source type of the next step adds two items to `SourceError`. One is the variant of a
+//! `query_error` with the member `kafka_code`. The other is the set of names for the limits
+//! `max_scan_offsets`, `max_fetch_bytes`, `max_batch_bytes` and `max_partitions`. Until then, [`Mapped`]
+//! carries these two cases as plain values.
 
 use crate::error::{ErrorCtx, SourceError};
 use crate::kafka::iface::{KafkaError, KafkaErrorClass, KafkaLimit};

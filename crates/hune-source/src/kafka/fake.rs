@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A fake client that scripts the answers of a broker, for the unit tests (8c.17).
 //!
-//! [`FakeKafka`] is a cheap handle: each clone shares the scripts and the record of the requests, so a
+//! [`FakeKafka`] is a cheap handle. Each clone shares the scripts and the record of the requests. A
 //! test keeps one handle and gives clones to the connector of a source. Each method has a queue of
 //! [`Reply`] values. A reply has a delay and a result. When the queue is empty, the method gives the
 //! default reply of its script, or an error of the class `Network`. Each call is recorded as a

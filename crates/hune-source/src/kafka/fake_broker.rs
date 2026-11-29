@@ -2,9 +2,9 @@
 //! A fake broker for the tests: a tokio TCP server on the loopback address that reads Kafka request
 //! frames and answers with the bytes that a handler gives. It records each request.
 //!
-//! The handler sees the header and the body of a request and chooses an [`Action`]: an answer body (the
-//! broker adds the size and the correlation id), an answer with another correlation id, raw bytes, a
-//! close of the connection, or no answer at all.
+//! The handler sees the header and the body of a request and chooses an [`Action`]. The action is an
+//! answer body (the broker adds the size and the correlation id), an answer with another correlation id,
+//! raw bytes, a close of the connection, or no answer at all.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};

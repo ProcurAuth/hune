@@ -139,7 +139,7 @@ pub enum DecodeError {
     TrailingBytes,
     /// The size prefix is below 4 or above the cap of the request.
     BadSize,
-    /// A field has a value that the layout does not allow. The text names the field.
+    /// A field has a value that the layout refuses. The text names the field.
     Invalid(&'static str),
 }
 
@@ -166,7 +166,7 @@ impl std::error::Error for DecodeError {}
 pub enum EncodeError {
     /// A length does not fit its field, or the request is larger than [`MAX_REQUEST_BYTES`].
     TooLong,
-    /// The request holds a value that the request does not allow.
+    /// The request holds a value that the encoder refuses.
     Invalid(&'static str),
 }
 

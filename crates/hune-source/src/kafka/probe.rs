@@ -38,7 +38,7 @@ pub fn probe_deadline(connect_timeout: Duration) -> Duration {
 }
 
 /// The codes of the Kafka ACL operations (KIP-430). A set of operations is a bit field: the bit `n`
-/// is set when the operation with the code `n` is allowed.
+/// is set when the set holds the operation with the code `n`.
 pub mod operation {
     /// `READ`.
     pub const READ: u32 = 3;
@@ -178,10 +178,10 @@ fn fail_text(check: Check, text: &str) -> Failure {
     Failure { check, detail: format!("{}: {text}", check.as_str()) }
 }
 
-/// Gives the names of the operations of a set that the `allowed` set does not hold, as
+/// Gives the names of the operations of a set that the set `accepted` does not hold, as
 /// `<owner>:<NAME>`. An unknown code has the name `OP<code>`.
-fn extra_operations(owner: &str, set: i32, allowed: i32) -> Vec<String> {
-    let extra = set & !allowed;
+fn extra_operations(owner: &str, set: i32, accepted: i32) -> Vec<String> {
+    let extra = set & !accepted;
     (0..31u32)
         .filter(|c| extra & operation::bit(*c) != 0)
         .map(|c| format!("{owner}:{}", operation::name(c).map_or_else(|| format!("OP{c}"), str::to_owned)))
@@ -315,8 +315,8 @@ impl Advice {
 /// Computes the advice A1 and A2.
 ///
 /// A1 lists the topics of the key that the answer lacks or that have the code 3. A2 lists the topics
-/// with the code 29 and the groups with the code 30 (as `topic:<name>` and `group:<name>`), and the
-/// topics that the account can describe and whose set does not hold `READ`.
+/// with the code 29 and the groups with the code 30, as `topic:<name>` and `group:<name>`. It also lists
+/// the topics that the account can describe and whose set does not hold `READ`.
 pub fn advice(metadata: &MetadataAnswer, topics: &[String], groups: &[GroupAnswer], listed: &[String]) -> Vec<Advice> {
     let mut out = Vec::new();
     let missing: Vec<String> = topics
@@ -440,9 +440,9 @@ pub fn finish(previous: SourceState, outcome: &Outcome) -> Probe {
     }
 }
 
-/// Runs the probe on a client (8c.13): ApiVersions and K0, then Metadata with the authorized
-/// operations and K1 to K3, then DescribeGroups and K4 when the block has groups, and the advice when no
-/// mandatory check failed.
+/// Runs the probe on a client (8c.13). It sends ApiVersions and runs K0. Then it sends Metadata with the
+/// authorized operations and runs K1 to K3. When the block has groups, it sends DescribeGroups and runs
+/// K4. It computes the advice when no mandatory check failed.
 ///
 /// # Errors
 ///

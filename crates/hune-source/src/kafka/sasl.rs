@@ -9,7 +9,7 @@
 //!
 //! Kafka applies no SASLprep to the password. This code does the same: it uses the bytes of the
 //! password. The functions do no I/O. [`ScramClient::client_final`] is heavy for a large count of
-//! iterations: the caller runs it on a blocking thread.
+//! iterations: the caller runs it on a worker thread for heavy work.
 
 use std::fmt;
 
