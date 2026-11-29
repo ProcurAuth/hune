@@ -173,6 +173,7 @@ vendored copy.
 
 | Crate | Version | Licence |
 | --- | --- | --- |
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | ahash | 0.8.12 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
 | async-trait | 0.1.92 | MIT OR Apache-2.0 |
@@ -260,12 +261,14 @@ vendored copy.
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
+| lz4_flex | 0.14.2 | MIT |
 | macro_magic | 0.5.1 | MIT |
 | macro_magic_core | 0.5.1 | MIT |
 | macro_magic_core_macros | 0.5.1 | MIT |
 | macro_magic_macros | 0.5.1 | MIT |
 | md-5 | 0.11.0 | MIT OR Apache-2.0 |
 | memchr | 2.8.3 | Unlicense OR MIT |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.4 | MIT |
 | mongocrypt | 0.4.0 | Apache-2.0 |
 | mongocrypt-sys | 0.1.6+1.18.2 | Apache-2.0 |
@@ -310,6 +313,7 @@ vendored copy.
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.16 | ISC |
+| ruzstd | 0.9.1 | MIT |
 | ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
 | sec1 | 0.7.3 | Apache-2.0 OR MIT |
@@ -331,6 +335,7 @@ vendored copy.
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | smallvec | 1.16.5 | MIT OR Apache-2.0 |
+| snap | 1.1.2 | BSD-3-Clause |
 | socket2 | 0.6.5 | MIT OR Apache-2.0 |
 | spki | 0.7.3 | Apache-2.0 OR MIT |
 | stringprep | 0.1.5 | MIT/Apache-2.0 |
@@ -360,6 +365,7 @@ vendored copy.
 | tracing-attributes | 0.1.31 | MIT |
 | tracing-core | 0.1.36 | MIT |
 | try-lock | 0.2.5 | MIT |
+| twox-hash | 2.1.5 | MIT |
 | typed-builder | 0.22.0 | MIT OR Apache-2.0 |
 | typed-builder-macro | 0.22.0 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
