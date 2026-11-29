@@ -24,6 +24,14 @@ pub const MAX_CONTROL_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 /// The room that a Fetch answer has above `max_batch_bytes` for its headers: 65,536 bytes (8c.7).
 pub const FETCH_ANSWER_SLACK: usize = 65_536;
 
+/// Gives the cap of the size of a Fetch answer for a `max_batch_bytes` (8c.7). The request asks for at most
+/// `max_batch_bytes`, and a broker can add one batch past the request: Redpanda does so. So the cap is
+/// `2 x max_batch_bytes` plus the room for the headers. The decoder still checks each batch against
+/// `max_batch_bytes`.
+pub fn fetch_answer_cap(max_batch_bytes: usize) -> usize {
+    max_batch_bytes.saturating_mul(2).saturating_add(FETCH_ANSWER_SLACK)
+}
+
 /// The size cap of a request that Hune sends: 1 MiB. A request holds names and a login message only.
 pub const MAX_REQUEST_BYTES: usize = 1 << 20;
 

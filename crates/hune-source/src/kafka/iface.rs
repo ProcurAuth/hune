@@ -224,7 +224,7 @@ pub struct FetchRequest {
 /// The cap of one Fetch (8c.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchCaps {
-    /// The cap of the size of the answer: `max_batch_bytes` plus 65,536.
+    /// The cap of the size of the answer: `2 x max_batch_bytes` plus 65,536.
     pub max_answer_bytes: usize,
 }
 

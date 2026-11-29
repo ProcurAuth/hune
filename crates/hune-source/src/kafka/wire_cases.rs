@@ -932,6 +932,26 @@ async fn the_answer_cap_closes_the_connection_and_a_batch_above_the_cap_is_a_fau
 }
 
 #[tokio::test]
+async fn e2_3_a_fetch_answer_may_pass_the_request_by_one_batch_and_no_more() {
+    // `max_batch_bytes` 1,000: the request asks for 1,000 bytes. A broker adds one batch of 999 bytes (Redpanda
+    // does so), so the answer holds about 2,000 bytes. The cap is 2 x 1,000 + 65,536.
+    let cap = crate::kafka::wire::fetch_answer_cap(1000);
+    assert_eq!(cap, 2 * 1000 + 65_536);
+    let h = Healthy::new();
+    // The record bytes of the answer: the client does not read them. The size is the whole body, with the headers.
+    *h.fetch_records.lock().unwrap() = vec![0u8; 1000 + 999];
+    let broker = h.start().await;
+    let c = client(&broker).await;
+    let a = c.fetch(BrokerId(0), fetch_request(0), FetchCaps { max_answer_bytes: cap }).await.unwrap();
+    assert!(a.answer_bytes < cap as u64);
+    // An answer above the cap is a batch above `max_batch_bytes`: `query_limit`.
+    *h.fetch_records.lock().unwrap() = vec![0u8; cap];
+    let e = c.fetch(BrokerId(0), fetch_request(0), FetchCaps { max_answer_bytes: cap }).await.unwrap_err();
+    assert_eq!(e.class, KafkaErrorClass::Limit);
+    assert_eq!(e.limit, Some(crate::kafka::iface::KafkaLimit::MaxBatchBytes));
+}
+
+#[tokio::test]
 async fn fetch_answers_that_break_the_rules_are_decode_faults() {
     let h = Healthy::new();
     let base = h.handler();

@@ -57,7 +57,7 @@ use crate::kafka::iface::{
     BrokerId, FetchCaps, FetchPartition, FetchRequest, KafkaError, KafkaErrorClass, ListOffsetsPartition,
     ListOffsetsRequest, MetadataAnswer, PartitionData,
 };
-use crate::kafka::wire::FETCH_ANSWER_SLACK;
+use crate::kafka::wire::fetch_answer_cap;
 use crate::types::{EffectiveLimits, Uuid};
 
 /// The parameters of one query.
@@ -360,7 +360,7 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
                     })
                     .collect(),
             };
-            let caps = FetchCaps { max_answer_bytes: batch_cap.saturating_add(FETCH_ANSWER_SLACK) };
+            let caps = FetchCaps { max_answer_bytes: fetch_answer_cap(batch_cap) };
             let answer = ctx.client.fetch(broker, request, caps).await.map_err(|e| ctx.fail(&e))?;
             consumed = consumed.saturating_add(answer.answer_bytes);
             if consumed > config.max_fetch_bytes {
@@ -779,7 +779,7 @@ mod tests {
         // `max_bytes` is min(max_batch_bytes, the rest of max_fetch_bytes).
         assert_eq!(req.max_bytes, 1 << 18);
         assert_eq!(req.partitions[1].max_bytes, 1 << 18);
-        assert_eq!(caps.max_answer_bytes, (1 << 18) + 65_536);
+        assert_eq!(caps.max_answer_bytes, 2 * (1 << 18) + 65_536);
     }
 
     #[tokio::test]
