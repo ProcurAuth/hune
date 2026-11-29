@@ -4676,7 +4676,7 @@ The same test runs the probe against this user and expects the state `up`. It th
 - One Fetch answer and one decompressed batch are outside the memory budget (8c.7). The key `max_batch_bytes` bounds them.
 - A broker can apply a quota to the client id or the user. A throttled answer counts in the deadline.
 - The broker never gets a filter, so the records of the range cross the network, also the records that the filter drops.
-- A pointer of a field or of a filter reads the value of a record from its start. A query has at most 64 fields and 64 filter nodes, so the work of one record is at most about 128 reads of its value. The author of the query sets this cost, and the deadline acts between two records.
+- A pointer of a field or of a filter reads the value of a record from its start. A query has at most 64 fields and 64 filter nodes. Thus the work of one record is at most about 128 reads of its value. The author of the query sets this cost, and the deadline acts between two records.
 - Hune sets one account for all viewers. It filters no record by subject (12.18). The content of a record can be sensitive: the access is `source.query` on the source and the list `topics` (11.36).
 - A broker that moves a leader during a query gives `503 source_unavailable`. The next query reads the new leader.
 - Hune reads from the leader of each partition. It sends the empty rack id, so a broker never names a follower for the fetch.
