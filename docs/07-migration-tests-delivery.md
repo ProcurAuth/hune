@@ -1896,9 +1896,9 @@ The `kafkasource` job runs these cases on the newest Apache Kafka 4.x release in
 
 Each broker has one listener with TLS and SASL (SCRAM-SHA-256, SCRAM-SHA-512 and PLAIN), and one listener with SASL and no TLS on the loopback interface. It has an authorizer with ACLs, no automatic topic creation, and an administrator user for the fixture only. The certificate holds the name `localhost` only.
 
-At its first start, each broker gets the fixture of `tests/fixtures/kafka-source/`. The job puts a container of the other image next to each broker, so both sets of tools reach both brokers: the scripts `kafka-*.sh` and `rpk`. Some data needs a tool of the other set, for example a header with no value, bytes that are not UTF-8, and the producer of transactions. The fixture holds these items:
+At its first start, each broker gets the fixture of `tests/fixtures/kafka-source/`. The job puts a container of the other image next to each broker. Thus both sets of tools reach both brokers: the scripts `kafka-*.sh` and `rpk`. Some data needs a tool of the other set: a header with no value, bytes that are not UTF-8, and transactions. The fixture holds these items:
 
-- the topic `orders`: 3 partitions, 3,000 records with keys, JSON values and headers, sent in three waves with 1 s between them. The tools cannot set the time of a record, so the tests read the times from the broker;
+- the topic `orders`: 3 partitions and 3,000 records with keys, JSON values and headers, in three waves 1 s apart. The tools cannot set the time of a record, so the tests read the times from the broker;
 - the topic `bytes`: keys and values that are not UTF-8, headers with no value, records with no key or no value;
 - the topics `big` (one record of 5 MiB), `logtime` (the timestamp type `LogAppendTime`) and `txn` (committed transactions of the transactional producer of the image);
 - one topic for each codec: `codec-gzip`, `codec-snappy`, `codec-lz4` and `codec-zstd`;
