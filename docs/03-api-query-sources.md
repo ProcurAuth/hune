@@ -4634,9 +4634,10 @@ The table gives each hazard, what the client does, and what closes it on the bro
 The test of 16.9c logs in as `hune_ro` with a plain client of the image of the broker, without Hune, and checks the account alone. Each attempt below MUST fail with the code that the line gives:
 
 ```text
-produce one record to orders                               -> 29 TOPIC_AUTHORIZATION_FAILED
-commit an offset of the group billing on orders            -> 30 GROUP_AUTHORIZATION_FAILED
-consume orders with the group billing (a join)             -> 30 GROUP_AUTHORIZATION_FAILED
+produce one record to orders, with no idempotence           -> 29 TOPIC_AUTHORIZATION_FAILED
+produce one record to orders, idempotent (InitProducerId)  -> 31 CLUSTER_AUTHORIZATION_FAILED
+commit an offset of the group g1 on orders                 -> 30 GROUP_AUTHORIZATION_FAILED
+consume orders with the group g1 (a join)                  -> 30 GROUP_AUTHORIZATION_FAILED
 create the topic x                                         -> 29 TOPIC_AUTHORIZATION_FAILED
 delete the topic orders                                    -> 29 TOPIC_AUTHORIZATION_FAILED
 delete the records of orders                               -> 29 TOPIC_AUTHORIZATION_FAILED
