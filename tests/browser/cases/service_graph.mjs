@@ -141,8 +141,10 @@ export const cases = [
       await move(p, ox, oy);
       await p.waitFor(`!document.querySelector('[data-testid="graph-1-card"]').hidden`, { what: "card of orders" });
       t.eq(await cardText(p, 1), ["orders", "errors6", "In1", "Out2", "<-gateway6", "->db10", "->billing25"], "the card of orders");
-      // The neighbours are near, the others have the opacity 0.4.
-      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"]')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "0.4", "1", "1"], "the dim: users is not a neighbour of orders");
+      // The neighbours are near, the circles of the others have the opacity 0.4, and the groups and the text keep the opacity 1.
+      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"] .sg__circle')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "0.4", "1", "1"], "the dim: users is not a neighbour of orders");
+      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"]')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "1", "1", "1"], "the node groups keep the opacity 1");
+      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"] .sg__id')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "1", "1", "1"], "the text keeps the opacity 1");
       // The card of an edge: one row for each field, and the field with hide_from.tooltip has no row.
       const [ex, ey] = await p.eval(`(() => { const b = document.querySelector('[data-testid="graph-1-edge-3"] .sg__hit').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
       await move(p, ex, ey);
@@ -284,6 +286,26 @@ export const cases = [
         t.eq(await css(p, `${node(1, 1)} .sg__ring`, "display"), "inline", `${scheme}: the focus ring shows`);
         t.eq(await css(p, `${node(1, 1)} .sg__ring`, "stroke"), await rgbOf(p, "var(--primary)"), `${scheme}: the colour of the ring`);
         t.eq(await css(p, `${node(1, 1)} .sg__ring`, "strokeWidth"), "2px", `${scheme}: the width of the ring`);
+        // While a node has the focus, the text of the nodes that are not near keeps 4.5:1 with the panel. The colour of a text is its fill
+        // at the product of the opacities of the text and of its ancestors, blended over the panel.
+        const blended = (sel) => p.eval(`(() => {
+          const t = document.querySelector(${JSON.stringify(sel)});
+          let o = 1;
+          for (let e = t; e && !e.classList?.contains("sg"); e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+          return { fill: getComputedStyle(t).fill, o };
+        })()`);
+        const mix = (fill, o, under) => {
+          const f = fill.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const u = under.match(/[\d.]+/g).slice(0, 3).map(Number);
+          return `rgb(${f.map((v, i) => v * o + u[i] * (1 - o)).join(", ")})`;
+        };
+        const far = await p.eval(`(() => { const n = [...document.querySelectorAll('[data-testid^="graph-1-node-"]')].findIndex((g) => !g.classList.contains("is-near")); const m = [...document.querySelectorAll('[data-testid^="graph-1-edge-"]')].findIndex((g) => !g.classList.contains("is-near") && g.querySelector(".sg__edge-label")); return [n, m]; })()`);
+        t.assert(far[0] >= 0 && far[1] >= 0, `${scheme}: a node and an edge with a label are not near the focus: ${JSON.stringify(far)}`);
+        for (const [what, sel] of [["the id of a node that is not near", `${node(1, far[0])} .sg__id`], ["the value of a node that is not near", `${node(1, far[0])} .sg__value`], ["the label of an edge that is not near", `${edge(1, far[1])} .sg__edge-label`]]) {
+          const c = await blended(sel);
+          const r = ratio(mix(c.fill, c.o, surface), surface);
+          t.assert(r >= 4.5, `${scheme}: ${what} has ${r.toFixed(2)}:1 with the panel (opacity ${c.o})`);
+        }
       }
       // Forced colours: the lines and the text have a colour that is not transparent, and the ring is visible.
       const p = await t.page({ width: 1400, height: 900 });
