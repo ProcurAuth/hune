@@ -393,7 +393,11 @@ fn the_run_error_names_the_pointer_the_line_and_the_column() {
         other => panic!("{other:?}"),
     }
     // The first fault in the text is the one that the error names.
-    let lines = ["{\"messages\":{", "\"zzz\":1,", "\"topic\":\"payments\"}}"];
+    let lines = [
+        "{\"messages\":{",
+        "\"zzz\":1,",
+        "\"topic\":\"payments\",\"from\":\"earliest\",\"until\":\"end\",\"limit\":5,\"value\":\"text\"}}",
+    ];
     match prepare(&lines, &KafkaExpandRequest { values: &values, range, topics: &t, groups: Some(&g) }) {
         Err(KafkaExpandError::Invalid(i)) => assert_eq!(i.pointer, "/messages/zzz"),
         other => panic!("{other:?}"),
