@@ -340,7 +340,7 @@ export function render(host, ctx) {
     if (ev && ev.type !== "lostpointercapture" && canvas.hasPointerCapture && canvas.hasPointerCapture(id2)) canvas.releasePointerCapture(id2);
   };
   const onDown = (ev) => {
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 || drag) return;
     drag = { x: ev.clientX, y: ev.clientY, view, id: ev.pointerId };
     canvas.setPointerCapture(ev.pointerId);
     showCard(-1);

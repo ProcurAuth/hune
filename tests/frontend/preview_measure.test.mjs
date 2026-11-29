@@ -82,7 +82,7 @@ test("the table has one line for each row, and hides the unclaimed labels unless
 });
 
 test("the harness has one extractor for each family of the registry, and no other", () => {
-  const types = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap"];
+  const types = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "xyzchart"];
   assert.deepEqual(Object.keys(EXTRACTORS).sort(), [...new Set(types.map(skeletonKind))].sort());
   for (const [family, fn] of Object.entries(EXTRACTORS)) assert.equal(typeof fn, "function", family);
 });

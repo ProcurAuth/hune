@@ -2055,9 +2055,9 @@ The object `options` has these members:
 
 | Member | Type | Rule | Grafana source |
 |---|---|---|---|
-| `x_field` | text or null | 1 to 1024 bytes: the display name of the field of the x axis. `null`: the first field of the kind `number`, `number_text` or `time` (9.19o). | `options.dims.x`, `options.series.x` (15.6) |
-| `y_field` | text or null | 1 to 1024 bytes: the display name of the field of the y axis. `null`: the first such field that is not the x field. | `options.series.y` (15.6) |
-| `z_field` | text or null | 1 to 1024 bytes: the display name of the field of the z axis. `null`: the first such field that is not the x field and not the y field. | `options.series.z` (15.6) |
+| `x_field` | text or null | 1 to 1024 bytes: the display name of the field of the x axis. `null`: the first field of the kind `number`, `number_text` or `time` that no name takes (9.19o). | `options.dims.x`, `options.series.x` (15.6) |
+| `y_field` | text or null | 1 to 1024 bytes: the display name of the field of the y axis. `null`: the first such field that no name and no earlier axis takes. | `options.series.y` (15.6) |
+| `z_field` | text or null | 1 to 1024 bytes: the display name of the field of the z axis. `null`: the first such field that no name and no earlier axis takes. | `options.series.z` (15.6) |
 | `point_scale` | integer | 1 to 20: the diameter of a point as a percent of the side of the cube. | `options.pointSize` |
 | `mouse_wheel_zoom` | boolean | `true`: the mouse wheel zooms the cube. `false`: the wheel scrolls the page. | none |
 

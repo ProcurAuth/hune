@@ -177,6 +177,12 @@ test("FE-128: a drag turns the view, and `pointercancel` ends it and releases th
   canvas.dispatch("pointermove", { pointerId: 3, clientX: 400, clientY: 400, clientTop: 0 });
   flush();
   assert.deepEqual(hook(host).view, v, "a move after the end changes nothing");
+  // A second pointer does not take the drag of the first.
+  canvas.dispatch("pointerdown", { button: 0, pointerId: 7, clientX: 0, clientY: 0 });
+  canvas.dispatch("pointerdown", { button: 0, pointerId: 8, clientX: 50, clientY: 50 });
+  assert.deepEqual([...captured], [7]);
+  canvas.dispatch("pointerup", { pointerId: 7 });
+  assert.equal(captured.size, 0);
   // Another button does not start a drag.
   canvas.dispatch("pointerdown", { button: 2, pointerId: 4, clientX: 0, clientY: 0 });
   assert.equal(captured.size, 0);

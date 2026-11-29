@@ -351,7 +351,7 @@ export const cases = [
       await enterEdit(p);
       await openPanelEditor(p, 1);
       t.eq(await p.eval(`[...document.querySelectorAll('.ogroup__title')].map((e) => e.textContent)`), ["Panel options", "Visualisation", "Text", "Panel links", "Position"], "the groups of a text panel");
-      t.eq(await p.eval(`[...document.querySelectorAll('.typelist__item')].map((e) => e.dataset.type)`), ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "text"], "15 types (9.19c; heatmap and histogram since F31; gauge since wave H, P12; logs since F33; geomap since F37)");
+      t.eq(await p.eval(`[...document.querySelectorAll('.typelist__item')].map((e) => e.dataset.type)`), ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "xyzchart", "text"], "16 types (9.19c; heatmap and histogram since F31; gauge since wave H, P12; logs since F33; geomap since F37; xyzchart)");
       t.eq(await edit(p, `[a.tagName, a.rows, a.getAttribute("spellcheck"), a.getAttribute("autocomplete"), a.getAttribute("autocapitalize"), a.getAttribute("wrap"), getComputedStyle(a).fontFamily.toLowerCase().includes("mono"), a.value]`), ["TEXTAREA", 12, "true", "off", "off", "soft", true, "# Hello\n\nText with $env."], "the field");
       t.eq(await p.text(p.tid("text-count")), "24 of 65,536 bytes, 3 of 2,000 lines", "the count");
       t.eq(await p.text(p.tid("text-help")), "Markdown. HTML shows as text. Images do not show. A link starts with /, ?, #, http:// or https://. $name shows the values of a variable.", "the help");

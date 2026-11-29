@@ -30,7 +30,7 @@ const HIST = { bucket_count: 30, bucket_size: null, bucket_offset: 0, combine: f
 
 const LOGS = "SELECT toDateTime64(1794211200 + number*60, 3, 'UTC') AS timestamp, concat('line ', toString(number)) AS body FROM numbers(3)";
 // The panel types, in the order of the panel ids 1 to n.
-const TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "text"];
+const TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "xyzchart", "text"];
 const MAKE = {
   table: (id) => panel(id, "table", "Table", SQL.table),
   timeseries: (id) => panel(id, "timeseries", "Series", SQL.series),
@@ -47,6 +47,7 @@ const MAKE = {
   logs: (id) => ({ ...panel(id, "table", "Logs", LOGS), type: "logs", options: {}, data: { query: { source: "prod", format: "logs", sql: [LOGS], min_interval: null, max_data_points: null } } }),
   // The map (F37): the defaults of 9.19i, section 8, on two positions.
   geomap: (id) => ({ ...panel(id, "table", "Geomap", "SELECT 48.85 AS lat, 2.35 AS lon UNION ALL SELECT 40.7, -74.0"), type: "geomap", options: { view: { mode: "fixed", lat: 0, lon: 0, zoom: 1 }, layer: { lat_field: null, lon_field: null, size: 5, size_min: 2, size_max: 15, size_field: null, color: "dark-green", color_field: null, opacity: 40 }, tooltip: "details", show_zoom: true, mouse_wheel_zoom: true } }),
+  xyzchart: (id) => ({ ...panel(id, "table", "3-D chart", "SELECT number AS x, number % 7 AS y, number % 5 AS z FROM numbers(30)"), type: "xyzchart", options: { x_field: null, y_field: null, z_field: null, point_scale: 5, mouse_wheel_zoom: true } }),
   text: (id) => ({ id, type: "text", title: "Text", description: "", transparent: false, grid: g(0, 0, 12, 6), options: { mode: "markdown", content: ["Some text"] }, links: [] }),
 };
 

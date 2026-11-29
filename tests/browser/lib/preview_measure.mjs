@@ -474,6 +474,8 @@ export const EXTRACTORS = {
     if (canvas) h.add("plot", h.rel(canvas));
     for (const e of h.all(".geo__zoom", h.holder)) h.add("zoom", h.rel(e));
   },
+  // `box` (status, treemap, service_graph and xyzchart): the plot is the box of the panel plot.
+  box: (panel, h) => h.add("plot", h.rel(h.holder)),
 };
 
 // ---- The comparison --------------------------------------------------------------------------------------------------------------------

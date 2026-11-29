@@ -14,6 +14,7 @@ const reduce = (over = {}) => ({ calc: "last_not_null", fields: null, values: fa
 const TIMES = "toDateTime('2026-11-13 00:00:00','UTC') + number*600 AS time";
 const TIMELINE = [`SELECT ${TIMES}, multiIf(number<5,0, number<9,1, 2) AS a`, "FROM numbers(30)"];
 const LOGS = ["SELECT now() - number AS timestamp, concat('line ', toString(number)) AS body, 'info' AS level", "FROM numbers(7)"];
+const XYZ = ["SELECT number AS x, number % 7 AS y, number % 5 AS z FROM numbers(30)"];
 const GEO = ["SELECT 48.85 AS lat, 2.35 AS lon, 'Paris' AS name, 10 AS value"];
 
 // A panel of a type that `defaultOptions` of docs.mjs does not know: the options and the fields of the demo panel, the query of the fixture.
@@ -24,7 +25,7 @@ function demoBased(id, type, title, sql, grid, over = {}) {
 }
 
 /** The ids of the panels of `allTypesPreviewDoc`, in the order of the types. */
-export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap"];
+export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "xyzchart"];
 
 /** The dashboard with one panel of each queried type. The panel `i` of the list FIXTURE_TYPES has the id `i + 1`. */
 export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h", to: "now", timezone: "utc", refresh: null }) {
@@ -50,6 +51,12 @@ export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h
       type: "geomap",
       fields: { defaults: {}, overrides: [] },
       options: { view: { mode: "fixed", lat: 0, lon: 0, zoom: 1 }, layer: { lat_field: null, lon_field: null, size: 5, size_min: 2, size_max: 15, size_field: null, color: "dark-green", color_field: null, opacity: 40 }, tooltip: "details", show_zoom: true, mouse_wheel_zoom: true },
+    },
+    {
+      ...panel(15, "table", "xyzchart", XYZ, { grid: g(14) }),
+      type: "xyzchart",
+      fields: { defaults: {}, overrides: [] },
+      options: { x_field: null, y_field: null, z_field: null, point_scale: 5, mouse_wheel_zoom: true },
     },
   ];
   // The panel 12 is a status history: the same options as a state timeline, less its own members.
