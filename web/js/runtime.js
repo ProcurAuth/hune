@@ -183,15 +183,17 @@ export class Runtime {
   }
 
   /** The text of a text panel with the placeholders replaced (9.19b): `$name` gives the values of the selection, joined with ", " (a title gives the option texts). */
-  interpolateContent(text) {
+  interpolateContent(text, key) {
     if (typeof text !== "string" || !text.includes("$")) return text;
+    // A clock in a copy of a repeat (9.8c) names the value of its copy: `key` is the key of the instance.
+    const copy = key === undefined ? null : this.panels.get(key) || null;
     // The budget is MD_MAX_EXPANDED_BYTES: the result has at least one byte for each character, so a longer result is over the cap.
     // It gives null when the budget ends (the text panel shows `text-limit`).
     let used = text.length;
     const out = text.replace(CONTENT_PLACEHOLDER, (whole, braced, format, bare) => {
       if (used > MD_MAX_EXPANDED_BYTES) return "";
       const name = braced || bare;
-      const info = name.startsWith("__") ? null : this.infoOf(name, null);
+      const info = name.startsWith("__") ? null : this.infoOf(name, copy);
       if (!info) return whole;
       const piece = format !== undefined ? expandText(whole, () => info, MD_MAX_EXPANDED_BYTES) : info.all && info.allValue !== null ? String(info.allValue) : info.values.join(", "); // text, csv, pipe and glob (9.13)
       if (piece === null) used = Infinity;

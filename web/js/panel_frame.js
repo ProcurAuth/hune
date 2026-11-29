@@ -735,7 +735,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   // zone of the page, the replacement of the placeholders and the name. The state is `ready` after the first draw.
   let clockLoading = false;
   function paintClock() {
-    const expand = (t) => (rt.interpolateContent ? rt.interpolateContent(t) : t);
+    const expand = (t) => (rt.interpolateContent ? rt.interpolateContent(t, key) : t);
     const next = { zone: page.zone, expand, label: titleNow() || "Clock" };
     if (instance) {
       instance.refresh(next);

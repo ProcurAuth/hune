@@ -58,8 +58,8 @@ export class DraftRuntime {
   }
 
   // The text of a text panel with the values of the variables (9.19b): the same helper as the view runtime.
-  interpolateContent(text) {
-    return this.base.interpolateContent(text);
+  interpolateContent(text, key) {
+    return this.base.interpolateContent(text, key);
   }
 
   // The values of a repeat variable of the draft (9.8c): the options in their order, null while they are not known, undefined when the
