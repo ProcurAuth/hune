@@ -14,8 +14,8 @@ await loadPreviewFamilies();
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
-const TYPES = ["timeseries", "xychart", "barchart", "stat", "gauge", "bargauge", "table", "piechart", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap"];
-const FAMILIES = ["timeseries", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "timeline", "logs", "geomap"];
+const TYPES = ["timeseries", "xychart", "barchart", "stat", "gauge", "bargauge", "table", "piechart", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "status", "treemap", "service_graph", "xyzchart"];
+const FAMILIES = ["timeseries", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "timeline", "logs", "geomap", "box"];
 const panel = (type, options = {}, fields = {}) => ({ id: 1, type, options, fields });
 
 // ---- The registry --------------------------------------------------------------------------------------------------------------

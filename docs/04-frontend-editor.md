@@ -1481,7 +1481,7 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
 | `timeline-limit` | The message of 9.19c: the data breaks the cap of the segments, or a status history has too many points for its width. The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. |
 | `bucket-limit` | The message of 9.19e or 9.19f: the data breaks a cap of the values, the cells or the buckets. The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. |
 | `geo-limit` | The message of 9.19i: the data has more rows than `MAX_GEO_POINTS`. The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. |
-| `data-limit` | The message of 9.19j, 9.19l, 9.19m, 9.19n or 9.19o: the data breaks a cap of the type (`MAX_STATUS_ITEMS`, the caps of the treemap, of the service graph and of the calendar, or `MAX_XYZ_POINTS`). The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. The message has `role="note"`. The clock has no such state. |
+| `data-limit` | The message of 9.19j, 9.19l, 9.19m, 9.19n or 9.19o: the data breaks a cap of the type (`MAX_STATUS_ITEMS`, the caps of the treemap, of the service graph and of the calendar, or `MAX_XYZ_POINTS`). The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. The message has `role="note"` and the class `panel-limit`. The clock has no such state. |
 | `repeat-empty` | The message of 9.8c: the selection of the repeat variable has no value. The frame sends no query. |
 | `repeat-limit` | The message of 9.8c: the count of values is above a limit. The frame sends no query. |
 
@@ -5090,7 +5090,7 @@ listeners (16).
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,283 KB at most (1,313,792 bytes), before compression. The limit is the measure (1,308,658 bytes) plus 4,096 bytes, rounded up to a whole KiB. The 5,134 bytes of room are for fixes that a test finds, not for a new feature.
+- The JavaScript of the dashboard page in view mode is 1,536 KB at most (1,572,864 bytes), before compression. This is a provisional limit for the work of 9.19j to 9.19o; the final limit is the measure plus 4 KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -5136,7 +5136,7 @@ listeners (16).
    - The code that no file uses is removed (`confirmDialog`, `relativeUrl`, `track`, `STYLES`). This saves 1,156 bytes.
    - A panel type that the page cannot draw shows a fixed message in the error state. This adds 311 bytes.
    - A static test refuses these routes outside `editor/` (16.10a).
-- The option forms of the data types (F43) are editor code. They are in `js/editor/forms/` and `js/editor/forms/options/`. The editor loads them on demand, so the measure above does not count them. The test `static_rules.test.mjs` already checks that no file of the measure imports a file of `js/editor/`. The estimate is 50 KB for these files (31 KB of tables, 14 KB of renderer and helpers, and 5 KB of other changes). The test FE-79 fails when the new files of the forms have more than 102,400 bytes.
+- The option forms of the data types (F43) are editor code. They are in `js/editor/forms/` and `js/editor/forms/options/`. The editor loads them on demand, so the measure above does not count them. The test `static_rules.test.mjs` already checks that no file of the measure imports a file of `js/editor/`. The estimate is 50 KB for these files (31 KB of tables, 14 KB of renderer and helpers, and 5 KB of other changes). The test FE-79 fails when the new files of the forms have more than 153,600 bytes (a provisional cap, 10.3h).
 - The closed or free value of a variable makes changes in `var_options.js`, `vars.js`, `runtime.js` and `dashboard.js`. It adds no module to the page. The form, the SQL examples and the preview of the options are in the editor, which is not in the measure.
 - The feature adds 10,407 bytes with its comments, so the page has 955,718 bytes after it.
 - The dashboard page did not need `list.js` (29,715 bytes), but it imported it for two functions. `groupDashboards` is now in `stores.js`, and `exportDashboard` with `saveTextFile` are in `export_file.js`. The dashboard page loads `export_file.js` (783 bytes). It does not load `list.js`.
@@ -6095,6 +6095,7 @@ A form writes only members that 4.18 and 4.27 to 4.33m list. A control of Grafan
 1. One table for each type.
    - The code has one table of rows for each type, in `js/editor/forms/options/<type>.js`. One renderer (`js/editor/forms/option_form.js`) reads a table and builds the groups.
    - The tables below are the authority. The test FE-79 compares them with the code, with the members of 4.27 to 4.33m and with `newOptions` of `draft.js`.
+   - The test FE-79 also checks the size of the new files. The cap is 153,600 bytes, a provisional cap for the work of 9.19j to 9.19o (9.30).
 2. The members of a row.
    - `id` is the name of the row, unique in its type. `member` is the path of the member from the panel. `kind` is the kind of control (rule 3). `label` is the visible text. `group` is the key of the group.
    - `items` is the list of values with their texts. `min`, `max` and `step` give a range. `default` is the value of a new panel (9.19).
