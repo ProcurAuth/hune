@@ -108,6 +108,8 @@ pub const MAX_FOOTER_REDUCERS: usize = 8;
 pub const REFRESH_CHOICES: [&str; 9] = ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"];
 /// The largest number of items in `y_fields`.
 pub const MAX_Y_FIELDS: usize = 32;
+/// The largest number of items in `label_fields` of a `treemap` (4.33j, 4.35).
+pub const MAX_LABEL_FIELDS: usize = 16;
 /// The largest number of errors in one validation result.
 pub const MAX_ERRORS: usize = 200;
 /// The largest number of warnings in one answer of a write or of `validate_only` (6.13, 7.18, 4.35).

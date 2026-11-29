@@ -136,6 +136,17 @@ text_enum! {
         Logs => "logs",
         Gauge => "gauge",
         Geomap => "geomap",
+        Treemap => "treemap",
+    }
+}
+text_enum! {
+    /// The option `tiling` of a `treemap` (4.33j).
+    pub enum TreemapTiling {
+        Squarify => "squarify",
+        Binary => "binary",
+        Slice => "slice",
+        Dice => "dice",
+        SliceDice => "slice_dice",
     }
 }
 text_enum! {
@@ -1539,6 +1550,8 @@ pub enum PanelOptions {
     Gauge(GaugeOptions),
     /// Options of `geomap` (4.33g).
     Geomap(super::geomap::GeomapOptions),
+    /// Options of `treemap` (4.33j).
+    Treemap(super::treemap::TreemapOptions),
 }
 
 impl PanelOptions {
@@ -1560,6 +1573,7 @@ impl PanelOptions {
             PanelOptions::Logs(_) => PanelType::Logs,
             PanelOptions::Gauge(_) => PanelType::Gauge,
             PanelOptions::Geomap(_) => PanelType::Geomap,
+            PanelOptions::Treemap(_) => PanelType::Treemap,
         }
     }
 }

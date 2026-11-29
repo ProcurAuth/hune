@@ -179,7 +179,7 @@ fn the_typed_document_reads_the_options() {
     assert_eq!((narrow.row_height, narrow.col_width, narrow.line_width, narrow.fill_opacity), (10, 10, 0, 0));
     let PanelOptions::StatusHistory(wide) = &panels[2].options else { panic!() };
     assert_eq!((wide.row_height, wide.col_width, wide.line_width, wide.fill_opacity), (100, 100, 10, 100));
-    assert_eq!(PanelType::ALL.len(), 15);
+    assert_eq!(PanelType::ALL.len(), 16);
     assert_eq!(PanelType::StateTimeline.to_string(), "state_timeline");
     assert_eq!(PanelType::StatusHistory.to_string(), "status_history");
 }
