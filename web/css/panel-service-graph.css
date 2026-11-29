@@ -1,0 +1,51 @@
+/* The service graph panel (9.19m): one SVG at its natural size in a scroll region, with a card for the node or the edge under the pointer or the focus.
+   The colours are tokens. A value colour comes as two variables on its node or edge, `--sg-dark` and `--sg-light`: the sheet picks the one of the theme,
+   so a change of the theme needs no new draw. A node or an edge with no variable has the neutral token. */
+.sg { position: relative; width: 100%; height: 100%; min-height: 0; overflow: auto; color: var(--text); font-size: var(--fs-sm); }
+.sg--limit { overflow: hidden; }
+.sg [hidden] { display: none !important; }
+.sg__svg { display: block; overflow: visible; }
+.sg__node, .sg__edge { --sg-c: var(--sg-dark); }
+html[data-theme="light"] .sg__node, html[data-theme="light"] .sg__edge { --sg-c: var(--sg-light); }
+
+/* The edges: a curve, an arrowhead and an optional label. The wide path under the curve gives the pointer a target. */
+.sg__hit { fill: none; stroke: transparent; stroke-width: 12px; pointer-events: stroke; }
+.sg__line { fill: none; stroke: var(--sg-c, var(--muted)); stroke-width: 1.5px; pointer-events: none; }
+.sg__arrow { fill: var(--sg-c, var(--muted)); stroke: none; pointer-events: none; }
+.sg__edge-label { fill: var(--text); font-size: var(--fs-sm); paint-order: stroke; stroke: var(--surface-panel); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+
+/* The nodes: a circle with the colour of the value, the id under it and the display text of the value under the id. */
+.sg__node { cursor: default; outline: none; }
+.sg__circle { fill: var(--surface-panel); stroke: var(--sg-c, var(--muted)); stroke-width: 3px; }
+.sg__circle--none { stroke: var(--muted); stroke-dasharray: 6 3; }
+.sg__id { fill: var(--text); font-size: var(--fs-sm); pointer-events: none; }
+.sg__value { fill: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
+.sg__ring { display: none; fill: none; stroke: var(--primary); stroke-width: 2px; pointer-events: none; }
+.sg__node:focus-visible .sg__ring { display: inline; }
+
+/* The nodes and the edges that are not near the hovered or focused node or edge. The dim is immediate. */
+.sg--dim .sg__node:not(.is-near), .sg--dim .sg__edge:not(.is-near) { opacity: 0.4; }
+
+/* The card: the look of the card of the map. A pinned card takes events, and the other cards do not. */
+.sg__card {
+  position: absolute; z-index: var(--z-float); display: grid; gap: 2px; min-width: 120px; max-width: 340px; padding: var(--space-8);
+  border: 1px solid var(--button-border); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-tooltip); pointer-events: none;
+}
+.sg__card:has(.sg__link) { pointer-events: auto; }
+.sg__row { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: var(--space-12); align-items: baseline; line-height: 20px; }
+.sg__row--strong { font-weight: 500; }
+.sg__name { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.sg__row--strong .sg__name { color: var(--text); }
+.sg__cell { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.sg__more { color: var(--muted); }
+.sg__link { color: var(--link); text-decoration: underline; }
+.sg__link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+@media (forced-colors: active) {
+  .sg__circle, .sg__line, .sg__hit { stroke: CanvasText; }
+  .sg__hit { stroke: transparent; }
+  .sg__arrow, .sg__id, .sg__value, .sg__edge-label { fill: CanvasText; }
+  .sg__edge-label { stroke: Canvas; }
+  .sg__ring { stroke: Highlight; }
+  .sg__card { border-color: CanvasText; }
+}

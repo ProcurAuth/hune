@@ -171,7 +171,13 @@ export function optionForm({ type, scope, getPanel, apply, hints = () => [], ope
           const current = valueOf(getPanel(), row);
           return fieldItems(list, current, row.nullText || "Not set");
         };
-        const f = selectField({ label: row.label, options: make(names()), value: value === null || value === undefined ? "" : value, testid: row.hook, apply: (v) => put(v === "" ? null : v) });
+        // A row with a `check` refuses a value that breaks a rule between two members: the error shows under the control and nothing is written.
+        const f = selectField({ label: row.label, options: make(names()), value: value === null || value === undefined ? "" : value, testid: row.hook, apply: (v) => {
+          const next = v === "" ? null : v;
+          const error = row.check ? row.check(next, live()) : "";
+          f.error(error);
+          if (!error) put(next);
+        } });
         const fill = (list) => {
           const current = valueOf(getPanel(), row);
           f.control.replaceChildren(...make(list).map(([v, text]) => el("option", { value: v, text })));

@@ -527,7 +527,7 @@ export function createPanelEditor(E, id) {
       apply((x) => setQueryAt(x, state.qi, { source: source.control.value }));
       paintRun();
     });
-    const format = segmentedField("Format", [{ value: "table", label: "Table" }, { value: "time_series", label: "Time series" }, ...(p.type === "logs" ? [{ value: "logs", label: "Logs" }] : [])], q.format, (value) => apply((x) => setQueryAt(x, state.qi, { format: value })));
+    const format = segmentedField("Format", [{ value: "table", label: "Table" }, ...(p.type === "service_graph" ? [] : [{ value: "time_series", label: "Time series" }]), ...(p.type === "logs" ? [{ value: "logs", label: "Logs" }] : [])], q.format, (value) => apply((x) => setQueryAt(x, state.qi, { format: value })));
     // The group of the two choices has the name "Format" (aria-label), so the visible label of the field leaves the row.
     format.node.querySelector(".field__label").remove();
     const minInterval = field("Min interval", el("input", { class: "input", type: "text", value: panelQuery.min_interval || "", placeholder: "1ms", title: "Minimum interval. Empty (1ms), or a duration from 1ms to 1d." }));
@@ -721,7 +721,7 @@ export function createPanelEditor(E, id) {
       if (again) again.focus();
     };
     // A change to a type that draws one frame asks first when the panel has extra queries: they leave the draft (10.3).
-    if ((type === "barchart" || type === "xychart" || type === "geomap" || type === "logs") && panel().data && panel().data.extra_queries) return askQueriesLeave(`Change to ${TYPE_INFO[type][0]}?`, change);
+    if ((type === "barchart" || type === "xychart" || type === "geomap" || type === "service_graph" || type === "logs") && panel().data && panel().data.extra_queries) return askQueriesLeave(`Change to ${TYPE_INFO[type][0]}?`, change);
     // A change from a type with a calculation (`reduce`) to a timeline asks first: the calculation leaves the draft (10.3).
     if (REDUCE_TYPES.includes(panel().type) && TIMELINE_TYPES.includes(type)) {
       return openDialog({
