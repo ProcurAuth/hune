@@ -4955,6 +4955,7 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 - The region of a `service_graph` has `role="group"` and the name `<title>, graph with <n> nodes and <m> edges`. Each node is a button with its own name, and all the nodes have one tab stop. The arrow keys move between the nodes. The table of "View data" is the text alternative (9.19m).
 - The scroll region of a `calendar_heatmap` has `role="img"`, `tabindex="0"` and a description (9.19n). The arrow keys move the active day, and `Escape` hides the card. The colour of a cell is data, and the card, the description and the table "Days" give each value.
 - The canvas of an `xyzchart` has `role="img"`, `tabindex="0"`, a name and a hidden description (9.19o). The arrow keys turn the cube, `+` and `-` zoom, `0` resets the view and `Escape` hides the card. Seven native buttons do the same actions, and each target is 24 × 24 px or more. The table "View data" is the text alternative.
+- The pointer target of a treemap tile or of a calendar day follows the data, so it can be smaller than 24 × 24 px. This is the essential presentation of WCAG 2.5.8. The keyboard path and "View data" give each value (9.19l, 9.19n).
 - The messages of the state `data-limit` have `role="note"`.
 - The marks of the annotations have a text alternative: the second table of "View data" (9.11). A mark is never the only sign, because the card, the keys and the table give its time, its title, its text and its tags.
 - The element `annot__keys` of a time series is in the Tab order. It has a name and a count. The arrow keys read the marks and the card shows what they read. Grafana has no keyboard access to its marks.
@@ -5110,7 +5111,7 @@ listeners (16).
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,536 KB at most (1,572,864 bytes), before compression. This is a provisional limit for the work of 9.19j to 9.19o; the final limit is the measure plus 4 KiB.
+- The JavaScript of the dashboard page in view mode is 1,478 KB at most (1,513,472 bytes), before compression. The measure is 1,508,736 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -5156,7 +5157,7 @@ listeners (16).
    - The code that no file uses is removed (`confirmDialog`, `relativeUrl`, `track`, `STYLES`). This saves 1,156 bytes.
    - A panel type that the page cannot draw shows a fixed message in the error state. This adds 311 bytes.
    - A static test refuses these routes outside `editor/` (16.10a).
-- The option forms of the data types (F43) are editor code. They are in `js/editor/forms/` and `js/editor/forms/options/`. The editor loads them on demand, so the measure above does not count them. The test `static_rules.test.mjs` already checks that no file of the measure imports a file of `js/editor/`. The estimate is 50 KB for these files (31 KB of tables, 14 KB of renderer and helpers, and 5 KB of other changes). The test FE-79 fails when the new files of the forms have more than 153,600 bytes (a provisional cap, 10.3h).
+- The option forms of the data types (F43) are editor code. They are in `js/editor/forms/` and `js/editor/forms/options/`. The editor loads them on demand, so the measure above does not count them. The test `static_rules.test.mjs` already checks that no file of the measure imports a file of `js/editor/`. The estimate is 50 KB for these files (31 KB of tables, 14 KB of renderer and helpers, and 5 KB of other changes). The test FE-79 fails when the tables, `option_form.js` and `clock_parse.js` have more than 102,400 bytes (10.3h), and they have 100,377 bytes.
 - The closed or free value of a variable makes changes in `var_options.js`, `vars.js`, `runtime.js` and `dashboard.js`. It adds no module to the page. The form, the SQL examples and the preview of the options are in the editor, which is not in the measure.
 - The feature adds 10,407 bytes with its comments, so the page has 955,718 bytes after it.
 - The dashboard page did not need `list.js` (29,715 bytes), but it imported it for two functions. `groupDashboards` is now in `stores.js`, and `exportDashboard` with `saveTextFile` are in `export_file.js`. The dashboard page loads `export_file.js` (783 bytes). It does not load `list.js`.
@@ -5207,6 +5208,47 @@ listeners (16).
 - The step adds 28,128 bytes. The comment share is 20 % in `panels/heatmap.js` and 28 % in `heat_model.js`.
 - The editor code is not in the measure (10.3). The glyph and the rules of the panel are in `panel-bucket.css`, which the measure does not count.
 - A front unit test checks the time of the grid for 500,000 values (16.10a). The browser case B146 checks the draw of a grid of 250,000 cells in 700 ms or less. It also checks that no task of the main thread is longer than 800 ms.
+- The six types `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` add the modules of the table below. The measure counts them.
+  Each type loads with `import()` from `LOADERS` (9.11), with one quoted path. A dashboard without the type downloads none of its bytes, and the measure still counts them.
+
+| Module | Bytes | What it holds |
+|---|---|---|
+| `panels/status.js` | 7,220 | The card, its lines and the count line |
+| `status_model.js` | 3,722 | The active step, the order of the lines, the worst item and the cap |
+| `panels/clock.js` | 8,875 | The clock lines, the scheduler of the second tick, the fill and the ink |
+| `clock_model.js` | 14,069 | The pattern, the zone, the target and the count |
+| `panels/treemap.js` | 16,337 | The tiles, the card, the keys and the menu of the links |
+| `treemap_model.js` | 15,376 | The tree of the rows, the sizes, the colours and the caps |
+| `treemap_layout.js` | 9,247 | The five tilings |
+| `panels/service_graph.js` | 18,914 | The nodes, the edges, the card, the keys and the table |
+| `graph_model.js` | 16,398 | The edge list, the layered layout and the caps |
+| `panels/calendar_heatmap.js` | 20,951 | The grid, the card, the keys, the table "Days" and the legend |
+| `calendar_model.js` | 16,869 | The days, the values, the grid, the levels and the caps |
+| `panels/xyzchart.js` | 18,270 | The canvas, the view, the keys and the table |
+| `xyz_model.js` | 17,248 | The fields, the projection, the ticks and the caps |
+| `preview/box.js` | 1,520 | The loading preview of the family `box` |
+| `preview/calendar_heatmap.js` | 4,021 | The loading preview of the family `calendar_heatmap` |
+| `panel_sheet.js` | 2,080 | The load of the style sheet of a type, with one link for each sheet |
+| `panel_kind.js` | 352 | The test of a type that has a query |
+
+- The total is 191,469 bytes: 90,567 bytes of panel modules, 92,929 bytes of model modules and layout, 5,541 bytes of previews, and 2,432 bytes of helpers.
+- The static closure of `main.js` and `dashboard.js` has 817,819 bytes in 67 files. The limit is that measure plus 4,096 bytes, rounded up to a whole KiB: 803 KB (822,272 bytes).
+  The test `static_rules.test.mjs` checks the limit. It also checks that no module of the table above is in the closure (D114). A static import of a panel module fails the test.
+- The six types add 7,359 bytes to the static closure of 810,460 bytes. The parts are in the table below. The panel modules and the model modules are not in the closure.
+
+| Module | Bytes added | What it holds |
+|---|---|---|
+| `panel_frame.js` | 3,675 | The lines of `LOADERS`, the draw of the clock, the second table of "View data" (9.11) and the call of the sheet helper |
+| `panel_sheet.js` | 2,080 | The sheet helper |
+| `ui.js` | 510 | The options `returnFocus` and `onClose` of `openMenu` |
+| `panel_kind.js` | 352 | The kind helper |
+| `panel_wait.js` | 270 | `KEPT_STATES` |
+| `runtime.js` | 229 | The kind helper and the argument `key` of `interpolateContent` |
+| `preview/index.js` | 210 | The lines of the families |
+| `queries.js` | 21 | `status` takes the fields of all the frames |
+| `fields.js` | 12 | `xyzchart` in the set of the panels with a palette |
+
+- The CSS of the six types is not in the measure. Each type loads its sheet on first use (9.11).
 
 ## 10. Editor, history and conflicts
 
@@ -6117,7 +6159,7 @@ A form writes only members that 4.18 and 4.27 to 4.33m list. A control of Grafan
 1. One table for each type.
    - The code has one table of rows for each type, in `js/editor/forms/options/<type>.js`. One renderer (`js/editor/forms/option_form.js`) reads a table and builds the groups.
    - The tables below are the authority. The test FE-79 compares them with the code, with the members of 4.27 to 4.33m and with `newOptions` of `draft.js`.
-   - The test FE-79 also checks the size of the new files. The cap is 153,600 bytes, a provisional cap for the work of 9.19j to 9.19o (9.30).
+   - The test FE-79 also checks the size of the form files: the tables, `option_form.js` and `clock_parse.js`. The cap is 102,400 bytes, and they have 100,377 bytes (9.30).
 2. The members of a row.
    - `id` is the name of the row, unique in its type. `member` is the path of the member from the panel. `kind` is the kind of control (rule 3). `label` is the visible text. `group` is the key of the group.
    - `items` is the list of values with their texts. `min`, `max` and `step` give a range. `default` is the value of a new panel (9.19).

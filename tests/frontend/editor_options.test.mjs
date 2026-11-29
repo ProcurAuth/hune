@@ -308,13 +308,13 @@ test("FE-79: a choice is 280 px wide or less, and each rule of display is true i
   }
 });
 
-test("FE-79: the new files of the forms have 153,600 bytes or less, the tables import the pure modules only, and the audit rule is a pure file", () => {
+test("FE-79: the files of the forms have 102,400 bytes or less, the tables import the pure modules only, and the audit rule is a pure file", () => {
   const dir = "../../web/js/editor/forms/options/";
-  const files = readdirSync(here(dir)).filter((f) => f.endsWith(".js")).map((f) => dir + f).concat("../../web/js/editor/forms/option_form.js");
+  const files = readdirSync(here(dir)).filter((f) => f.endsWith(".js")).map((f) => dir + f).concat("../../web/js/editor/forms/option_form.js", "../../web/js/editor/forms/clock_parse.js");
   let bytes = 0;
   for (const file of files) bytes += Buffer.byteLength(read(file));
-  // The cap is provisional (10.3h): 153,600 bytes for the work of 9.19j to 9.19o.
-  assert.ok(bytes <= 153600, `the new files have ${bytes} bytes`);
+  // The counted files are the tables, `option_form.js` and `clock_parse.js` (10.3h): 100,377 bytes, and the cap is 102,400 bytes.
+  assert.ok(bytes <= 102400, `the files of the forms have ${bytes} bytes`);
   const rule = read("../browser/lib/audit_rules.mjs");
   assert.ok(!/\b(document|window|page)\b\./.test(rule.replace(/^\s*\/\/.*$/gm, "")), "the audit rule has no page access");
 });
