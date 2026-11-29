@@ -185,7 +185,7 @@
   }
   :is(.dash__grid, .repeat-band) > .panel[data-span="half"] { grid-column: span 1 !important; }
   :is(.dash__grid, .repeat-band) > .panel[data-type="timeseries"], :is(.dash__grid, .repeat-band) > .panel[data-type="barchart"],
-  :is(.dash__grid, .repeat-band) > .panel[data-type="piechart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xychart"],
+  :is(.dash__grid, .repeat-band) > .panel[data-type="piechart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xychart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xyzchart"],
   :is(.dash__grid, .repeat-band) > .panel[data-type="histogram"], :is(.dash__grid, .repeat-band) > .panel[data-type="heatmap"] { --panel-floor: calc(var(--space-80) * 3 + var(--space-40)); }
   :is(.dash__grid, .repeat-band) > .panel[data-type="table"] { --panel-floor: calc(var(--space-80) * 3); }
   .panel--view { height: max(var(--view-min-h), calc(100dvh - var(--view-reserve) - var(--space-40))); }

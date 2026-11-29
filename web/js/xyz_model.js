@@ -344,3 +344,34 @@ export function hasEffect(action, view) {
   const next = ACTIONS[action](view);
   return next.az !== view.az || next.el !== view.el || next.dist !== view.dist;
 }
+
+// --- the views that the page keeps -----------------------------------------------------------------------------------------------
+
+/** The most views that the page keeps: a document has 200 panels at most (4.35). */
+export const MAX_VIEWS = 200;
+
+/** The view of each chart, by the key of the dashboard and the panel (9.19o, section 2). The entry that was used least recently goes first. */
+export class ViewTable {
+  constructor(max = MAX_VIEWS) {
+    this.max = max;
+    this.map = new Map();
+  }
+
+  get size() {
+    return this.map.size;
+  }
+
+  get(key) {
+    if (!this.map.has(key)) return undefined;
+    const value = this.map.get(key);
+    this.map.delete(key);
+    this.map.set(key, value);
+    return value;
+  }
+
+  set(key, value) {
+    this.map.delete(key);
+    this.map.set(key, value);
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value);
+  }
+}

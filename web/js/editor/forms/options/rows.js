@@ -73,6 +73,7 @@ export const OPTIONS_ORDER = Object.freeze({
   histogram: ["bucket_count", "bucket_size", "bucket_offset", "combine", "stacking", "line_width", "fill_opacity", "legend", "tooltip"],
   logs: ["show_time", "wrap", "details", "order"],
   geomap: ["view", "layer", "tooltip", "show_zoom", "mouse_wheel_zoom"],
+  xyzchart: ["x_field", "y_field", "z_field", "point_scale", "mouse_wheel_zoom"],
   gauge: ["reduce", "orientation", "show_threshold_labels", "show_threshold_markers", "neutral", "title_size", "value_size", "sizing", "min_width", "min_height"],
 });
 const NESTED_ORDER = {

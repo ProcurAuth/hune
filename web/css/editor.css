@@ -631,3 +631,8 @@ fieldset.field > legend + * { clear: both; }
   .panel__resize::after { background-color: CanvasText; }
   .tglyph { forced-color-adjust: none; }
 }
+
+/* The glyph of the 3-D chart: two squares that make a cube. */
+.tglyph--xyzchart { position: relative; }
+.tglyph--xyzchart::before { content: ""; position: absolute; left: 22%; top: 38%; width: 38%; height: 38%; border: 1px solid currentColor; opacity: 0.7; }
+.tglyph--xyzchart::after { content: ""; position: absolute; left: 40%; top: 22%; width: 38%; height: 38%; border: 1px solid currentColor; }

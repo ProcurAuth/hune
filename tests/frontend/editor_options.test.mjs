@@ -174,7 +174,7 @@ test("FE-79: the code tables are the tables of 10.3h: rows, order, labels, membe
     });
     assert.equal(table.rows.length, spec.length, `${type}: the number of rows`);
   }
-  assert.equal(total, 198, "the 12 tables have 198 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37)");
+  assert.equal(total, 204, "the 13 tables have 204 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 6 rows of the 3-D chart)");
 });
 
 test("FE-79: each member of a new panel and each optional member has a row or an entry of NO_CONTROL", () => {
@@ -191,6 +191,7 @@ test("FE-79: each member of a new panel and each optional member has a row or an
     gauge: ["options.orientation", "options.show_threshold_labels", "options.show_threshold_markers", "options.neutral", "options.title_size", "options.value_size", "options.sizing", "options.min_width", "options.min_height"],
     logs: ["options.show_time", "options.wrap", "options.details", "options.order"],
     geomap: [],
+    xyzchart: [],
   };
   for (const [type, table] of Object.entries(TABLES)) {
     const options = optionsOf(type);
@@ -213,7 +214,7 @@ test("FE-79: each member of a new panel and each optional member has a row or an
 });
 
 test("FE-79: each range of a row is the range of 4.27 to 4.33d, and each item is in the format", () => {
-  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g" };
+  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g", xyzchart: "4.33m" };
   const shared = sectionOf(format, "4.26");
   for (const [type, table] of Object.entries(TABLES)) {
     const own = sectionOf(format, SECTION[type]);

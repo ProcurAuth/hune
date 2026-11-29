@@ -721,7 +721,7 @@ export function createPanelEditor(E, id) {
       if (again) again.focus();
     };
     // A change to a type that draws one frame asks first when the panel has extra queries: they leave the draft (10.3).
-    if ((type === "barchart" || type === "xychart" || type === "geomap" || type === "logs") && panel().data && panel().data.extra_queries) return askQueriesLeave(`Change to ${TYPE_INFO[type][0]}?`, change);
+    if ((type === "barchart" || type === "xychart" || type === "geomap" || type === "logs" || type === "xyzchart") && panel().data && panel().data.extra_queries) return askQueriesLeave(`Change to ${TYPE_INFO[type][0]}?`, change);
     // A change from a type with a calculation (`reduce`) to a timeline asks first: the calculation leaves the draft (10.3).
     if (REDUCE_TYPES.includes(panel().type) && TIMELINE_TYPES.includes(type)) {
       return openDialog({

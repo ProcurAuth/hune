@@ -43,6 +43,7 @@ export function addRefusal(panel, repeats) {
   if (repeats) return "A panel with a repeat has one query.";
   if (panel.type === "barchart" || panel.type === "xychart") return "A bar chart and an XY chart draw one query.";
   if (panel.type === "geomap") return "A map draws one query.";
+  if (panel.type === "xyzchart") return "A 3-D chart draws one query.";
   return "";
 }
 
