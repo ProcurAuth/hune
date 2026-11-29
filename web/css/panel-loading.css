@@ -27,6 +27,8 @@
 .panel--wait[data-wait="first"] .panel__skeleton { display: block; }
 /* The preview of a chart panel follows the loaded panel: no padding above the plot (dashboard.css). */
 .panel:is([data-type="timeseries"], [data-type="barchart"], [data-type="xychart"], [data-type="timeline"], [data-type="heatmap"], [data-type="histogram"]) > .panel__body > .panel__skeleton { top: var(--panel-plot-top); }
+/* The preview of a treemap follows the loaded panel: no padding (dashboard.css). */
+.panel[data-type="treemap"] > .panel__body > .panel__skeleton { inset: 0; }
 /* The module of the family is not in the page yet: the preview has no shape, so it and its light stay invisible until the first drawing. */
 .panel__skeleton[data-unpainted] { opacity: 0; }
 /* The light: one band that crosses the preview from the left to the right, with a transform only (no repaint of the shapes). */
@@ -102,10 +104,10 @@
 }
 /* The hole of a donut is 0.55 of the radius. The gradient has a hard stop, so the hole is clear. */
 .skel--piechart .skel__ring--donut { background: radial-gradient(circle closest-side, transparent 55%, var(--skel-fill) 55%); }
-/* The warning line of a draft (the pie and the map). The icon holds its place and is not drawn. The text is not drawn as a glyph: each line of it is a bar
+/* The warning line of a draft (the pie, the map and the box). The icon holds its place and is not drawn. The text is not drawn as a glyph: each line of it is a bar
    of the measured width, 8 px high, with round ends (three layers: the middle and the two half caps, with no overlap; `clone` repeats them on each wrapped line). */
-.skel--piechart .skel__warning .icon, .skel--geomap .skel__warning .icon { opacity: 0; }
-.skel--piechart .skel__text, .skel--geomap .skel__text {
+.skel--piechart .skel__warning .icon, .skel--geomap .skel__warning .icon, .skel--box .skel__warning .icon { opacity: 0; }
+.skel--piechart .skel__text, .skel--geomap .skel__text, .skel--box .skel__text {
   color: transparent; box-decoration-break: clone; -webkit-box-decoration-break: clone;
   background-repeat: no-repeat; background-size: 4px 8px, 4px 8px, calc(100% - 8px) 8px; background-position: left center, right center, 4px center;
   background-image: radial-gradient(circle 4px at 100% 50%, var(--skel-edge) 94%, transparent 100%), radial-gradient(circle 4px at 0 50%, var(--skel-edge) 94%, transparent 100%), linear-gradient(var(--skel-edge), var(--skel-edge));
@@ -212,6 +214,14 @@
 .skel--geomap .skel__zoom:first-child { border-radius: 2px 2px 0 0; }
 .skel--geomap .skel__zoom:last-child { border-radius: 0 0 2px 2px; }
 
+/* ==== family: box (status, treemap, service_graph, xyzchart) ================================================================== */
+
+/* The root is a column: the warning line (its text is a bar, and it has the loaded height) and the plot node, which is the place of `.panel__plot`. The plot node has no
+   fill and no shape, because a shape would claim a fact that only the data give. */
+.skel--box { display: flex; flex-direction: column; }
+.skel--box .skel__warning { margin: 0; }
+.skel--box .skel__box { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+
 /* ==== end of the families ===================================================================================================== */
 
 @media (prefers-reduced-motion: reduce) {
@@ -219,3 +229,9 @@
   .panel__skeleton::after { animation: none; display: none; }
 }
 @media print { .panel__skeleton { display: none !important; } }
+
+/* ==== family: calendar_heatmap (web/js/preview/calendar_heatmap.js) ============================================================== */
+/* A day cell is a rounded square (the loaded cell has a radius of 2 px). The boxes of the plot and of the legend line paint nothing: they are parts
+   that the harness measures. */
+.skel--calendar_heatmap .skel__cell { border-radius: 2px; }
+.skel--calendar_heatmap .skel__plotbox { background: none; }

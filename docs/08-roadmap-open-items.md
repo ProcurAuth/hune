@@ -409,7 +409,7 @@ These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 - library panels, playlists, snapshots, correlations and Explore;
 - ad hoc filters with an operator other than `=` and `!=`;
 - organisations, teams, users, roles and a login page inside Hune (identity comes from the edge or from ProcurAuth);
-- plugins, and panel types other than the types of 9.19, 9.19b, 9.19c, 9.19e, 9.19f and 9.19h;
+- plugins as a mechanism, and panel types other than the types of 9.19, 9.19b, 9.19c, 9.19e, 9.19f, 9.19g, 9.19h, 9.19i and 9.19j to 9.19o;
 - public dashboards and short links;
 - API keys and service accounts;
 - traces panels (the logs panel is in scope: 4.33f, 9.19h);
@@ -420,7 +420,7 @@ These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 - a result cache shared between users or instances;
 - folders inside folders;
 - WebAssembly kernels before a measure shows a gain (section 9).
-- controls of the Grafana editor that have no member in the closed format of 4.27 to 4.33d (19.20m). A new member needs the rule of 18.14. It also needs a row in the table of 10.3h and a control that the audit B153 can prove.
+- controls of the Grafana editor that have no member in the closed format of 4.27 to 4.33m (19.20m). A new member needs the rule of 18.14. It also needs a row in the table of 10.3h and a control that the audit B153 can prove.
 
 ### 18.14 The rule to add a feature later
 

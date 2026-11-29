@@ -233,7 +233,7 @@ test("the three dropdowns use the one menu of the app, joined to their button", 
   // The menu of the selector has the width of its button exactly (fit): a long label ends with an ellipsis.
   assert.match(read("js/switcher.js"), /bindMenu\(trigger, items, \{ joined: true, fit: true, testid: MENU_TESTID \}\)/);
   const ui = read("js/ui.js");
-  assert.match(ui, /joined = false, fit = false \} = \{\}\)/);
+  assert.match(ui, /joined = false, fit = false, returnFocus = null, onClose = null \} = \{\}\)/);
   assert.match(ui, /const FIT_MIN_WIDTH = 224;/);
   assert.match(ui, /if \(joined && fit\) popup\.style\.width = popup\.style\.maxWidth = `\$\{Math\.min\(Math\.max\(Math\.round\(box\.width\), FIT_MIN_WIDTH\), window\.innerWidth - 8\)\}px`;/);
   assert.match(read("css/base.css"), /\.location \.switcher \{ flex: 0 1 22rem; min-width: 0; max-width: 22rem; \}/);

@@ -9,13 +9,15 @@ import { buildLink } from "./links.js";
 import { baseDisplayNames, displayNames } from "./names.js";
 import { noteTooltip, panelRange, timeNote } from "./panel_time.js";
 import { buildPreview, observePreview } from "./preview/index.js";
-import { rangeKey, sameFrames, WAITING, waitMode } from "./panel_wait.js";
+import { KEPT_STATES, rangeKey, sameFrames, WAITING, waitMode } from "./panel_wait.js";
+import { withSheet } from "./panel_sheet.js";
 import { mentionsVariable } from "./repeat.js";
 import { badgeText, failedRefs, failedSlots, firstError, hasExtra, maxRows, slotsOf } from "./queries.js";
 import { preparePanelFrames } from "./transform.js";
 import { app } from "./config.js";
 import { allRows, buildTable } from "./panels/annotate.js";
 import { createText } from "./panels/text.js";
+import { hasQuery } from "./panel_kind.js";
 import { createVariableFrame } from "./panels/variable.js";
 import { installCopyText } from "./panels/copy_text.js";
 import { installRowCopy } from "./panels/row_copy.js";
@@ -28,6 +30,8 @@ installCopyText();
 installTextLayer();
 installRowCopy();
 
+// The module of each panel type. A type that has its own style sheet joins the import and the sheet with `withSheet` (panel_sheet.js): the first
+// argument is the import of the module, and the second is the path of the sheet, such as "css/panel-clock.css". The path of the import stays quoted here (9.30).
 const LOADERS = {
   table: () => import("./panels/table.js"),
   timeseries: () => import("./panels/timeseries.js"),
@@ -43,6 +47,12 @@ const LOADERS = {
   logs: () => import("./panels/logs.js"),
   gauge: () => import("./panels/gauge.js"),
   geomap: () => import("./panels/geomap.js"),
+  status: () => withSheet(import("./panels/status.js"), "css/panel-status.css"),
+  clock: () => withSheet(import("./panels/clock.js"), "css/panel-clock.css"),
+  treemap: () => withSheet(import("./panels/treemap.js"), "css/panel-treemap.css"),
+  service_graph: () => withSheet(import("./panels/service_graph.js"), "css/panel-service-graph.css"),
+  calendar_heatmap: () => withSheet(import("./panels/calendar_heatmap.js"), "css/panel-calendar.css"),
+  xyzchart: () => withSheet(import("./panels/xyzchart.js"), "css/panel-xyzchart.css"),
 };
 
 const VALUE_TYPES = new Set(["stat", "bargauge", "piechart"]);
@@ -123,6 +133,9 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   const g = panel.grid;
   // A text panel (9.19b) has no query and no data frame: no state of the scheduler, and the menu has "View" only.
   const isText = panel.type === "text";
+  // A clock panel (9.19k) has no query either. Its module draws the lines and holds the timer.
+  const isClock = panel.type === "clock";
+  const noQuery = !hasQuery(panel.type);
   const key = keyArg !== null ? keyArg : instArg ? instArg.key : panel.id;
   const record = () => (lookup ? lookup() : rt.panels && rt.panels.get(key)) || null;
   // The view of a copy has the key only: the instance of its record (or the key alone while the options load) gives the hooks of 9.11.
@@ -168,6 +181,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   function paintTexts() {
     const title = titleNow();
     if (isText && rootMade) paintText(false);
+    if (isClock && rootMade) paintClock();
     if (panel.title) {
       if (titleEl.textContent !== title) titleEl.textContent = title;
       titleEl.title = title;
@@ -192,7 +206,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   let annotEl = null; // the note of the annotations (9.19d, rule 16)
 
   function noteQuery() {
-    if (isText) return null;
+    if (noQuery) return null;
     const reuse = panel.data.reuse;
     if (!reuse) return panel.data.query || null;
     const source = rt.panels && rt.panels.get(reuse.panel);
@@ -298,7 +312,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   // A time series draws its x axis over the range that its context gives (timeseries.js). For a panel with a time override that is the range of
   // the panel (9.8b), not the range of the dashboard. The other panel types read the context for their data links only: they keep the range
   // of the dashboard, which is the range of the tokens `${__from}` and `${__to}` (9.8b, step 8).
-  const drawsRange = panel.type === "timeseries" || panel.type === "state_timeline" || panel.type === "status_history" || panel.type === "heatmap";
+  const drawsRange = panel.type === "timeseries" || panel.type === "state_timeline" || panel.type === "status_history" || panel.type === "calendar_heatmap" || panel.type === "heatmap";
   const chartContext = drawsRange && typeof rt.rangeOf === "function"
     ? () => {
       const r = rt.rangeOf(key);
@@ -377,12 +391,15 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
     overlay.hidden = !node;
   }
 
-  function showError(message, code, retryId) {
+  // `onRetry` (optional) replaces the call `rt.retry(retryId)`: a clock has no query, so its "Retry" loads the module and the sheet again.
+  function showError(message, code, retryId, onRetry = null) {
     destroyInstance();
     clear(content);
+    // An error leaves nothing on the screen: the next answer with the same data draws again ("Retry" after a failed module or a failed sheet).
+    rendered = null;
     const headLine = el("div", { class: "panel__error-head" }, icon("error", 14), code ? el("code", { class: "panel__error-code", text: code }) : el("span", { text: "Error" }));
     const text = el("p", { class: "panel__error-text", text: message });
-    const retry = button("Retry", { dataset: { testid: `panel-${key}-retry` }, on: { click: () => rt.retry(retryId) } }, "refresh", { size: "sm" });
+    const retry = button("Retry", { dataset: { testid: `panel-${key}-retry` }, on: { click: () => (onRetry ? onRetry() : rt.retry(retryId)) } }, "refresh", { size: "sm" });
     const box = el("div", { class: "panel__error", role: "alert", dataset: { testid: `panel-${key}-error` } }, headLine, text, retry);
     showOverlay("error", box);
     setRootState("error");
@@ -527,6 +544,10 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       paintText(force);
       return;
     }
+    if (isClock) {
+      paintClock();
+      return;
+    }
     paintNote();
     paintAnnotNote();
     const info = resolve();
@@ -564,7 +585,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         rendered = info.items;
         renderedRange = at;
         draw(info);
-      } else setRootState(["empty", "error", "timeline-limit", "bucket-limit", "geo-limit"].includes(root.dataset.state) ? root.dataset.state : "ready");
+      } else setRootState(KEPT_STATES.includes(root.dataset.state) ? root.dataset.state : "ready");
       return;
     }
     // idle, queued or loading: the earlier content stays until the new result comes.
@@ -633,6 +654,14 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         // The text alternative of the marks (9.11, 9.26): the second table, after the table of the fields.
         const marked = allRows(annotationRecords(), page.zone);
         if (marked.length) bodyEl.append(buildTable(document, marked));
+        // A panel can give a second table: `table()` returns { id, title, headers, rows } of texts (the table "Days" of a calendar heatmap, 9.19n, section 10).
+        const more = instance && typeof instance.table === "function" ? instance.table() : null;
+        if (more) {
+          bodyEl.append(el("p", { class: "view-data__meta", text: more.title }));
+          const head = el("thead", {}, el("tr", {}, ...more.headers.map((h, i) => el("th", { scope: "col", class: i ? "num" : "", text: h }))));
+          const body = el("tbody", {}, ...more.rows.map((r) => el("tr", {}, ...r.map((c, i) => el("td", { class: i ? "num" : "", text: c })))));
+          bodyEl.append(el("div", { class: "view-data", tabIndex: 0, role: "region", "aria-label": more.title, dataset: { testid: `view-data-${key}-${more.id}` } }, el("table", { class: "dataTable dataTable--compact" }, head, body)));
+        }
       },
     });
     const csvButton = dialog.querySelector(".dialog__footer .btn");
@@ -718,6 +747,34 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
     setRootState(drawn.root ? "ready" : "text-limit");
   }
 
+  // A clock panel (9.19k): the module draws the lines at once and holds the one timer of the page. A later call gives it the new values: the
+  // zone of the page, the replacement of the placeholders and the name. The state is `ready` after the first draw.
+  let clockLoading = false;
+  function paintClock() {
+    const expand = (t) => (rt.interpolateContent ? rt.interpolateContent(t, key) : t);
+    const next = { zone: page.zone, expand, label: titleNow() || "Clock" };
+    if (instance) {
+      instance.refresh(next);
+      return;
+    }
+    if (clockLoading) return;
+    clockLoading = true;
+    const mine = ++token;
+    LOADERS.clock().then((mod) => {
+      clockLoading = false;
+      if (destroyed || mine !== token || instance) return;
+      instance = mod.render(content, { panel, key, ...next });
+      // "Retry" after a failed module or sheet: the error leaves with the first draw.
+      if (overlay.dataset.kind === "error") showOverlay("none", null);
+      setRootState("ready");
+    }).catch((error) => {
+      clockLoading = false;
+      if (destroyed || mine !== token) return;
+      console.error(error);
+      showError(error.message, null, null, paintClock);
+    });
+  }
+
   // A new frame waits for its first result: its loader shows after WAIT_MS (setRootState starts the timer).
   setRootState("idle");
 
@@ -733,8 +790,8 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       ...(noted ? [] : [{ icon: "download", label: "Download CSV", onSelect: downloadCsv, testid: `panel-${key}-csv` }]),
       ...(page.extraMenuItems ? page.extraMenuItems(panel, inst || { key }) : []).map((item) => (!item.separator && !item.heading && !item.icon && EXTRA_ICONS[item.label] ? { ...item, icon: EXTRA_ICONS[item.label] } : item)),
     ];
-    // A text panel has no data: no "View data", "Inspect" and "Download CSV" (9.19b).
-    openMenu(menuButton, isText ? items.filter((item) => !/-(view-data|inspect|csv)$/.test(item.testid || "")) : items, { align: "end", testid: `panel-${key}-menu-popup` });
+    // A text panel and a clock panel have no data: no "View data", "Inspect" and "Download CSV" (9.19b, 9.19k).
+    openMenu(menuButton, noQuery ? items.filter((item) => !/-(view-data|inspect|csv)$/.test(item.testid || "")) : items, { align: "end", testid: `panel-${key}-menu-popup` });
   });
 
   return {

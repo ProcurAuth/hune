@@ -1,0 +1,36 @@
+/* The calendar heatmap (9.19n): the scroll region with one canvas, the legend line, the card of a day. The colours are tokens. The canvas draws the
+   cells, the labels and the rings (web/js/panels/calendar_heatmap.js). The sizes are the sizes of 9.19n, section 3. */
+.cal { position: relative; width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; color: var(--text); font-size: var(--fs-sm); }
+.cal [hidden] { display: none !important; }
+/* The region scrolls to the side when the plot is wider than the body. The keys and the focus are on the region. */
+.cal__scroll { overflow-x: auto; overflow-y: hidden; }
+.cal__scroll:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.cal__plot { position: relative; min-width: 100%; }
+/* The canvas has the size of the body and stays at the left edge: it draws the visible weeks only. */
+.cal__canvas { position: sticky; left: 0; display: block; }
+.cal__canvas--link { cursor: pointer; }
+/* The legend line is under the plot: 12 px of gap and 17 px of line (9.19n, section 3, rule 1). */
+.cal__legend {
+  display: flex; align-items: center; justify-content: center; gap: 4px; height: 17px; margin-top: 12px; font-size: 11px; line-height: 17px;
+  color: color-mix(in srgb, var(--text) 61%, transparent);
+}
+.cal__swatch { display: block; width: 12px; height: 12px; border-radius: 1px; }
+.cal__max { margin-left: 8px; }
+/* The card of a day: the head is the day, the row has the name, the dot and the value. */
+.cal__card {
+  position: absolute; z-index: var(--z-float); display: grid; gap: 2px; min-width: 120px; max-width: 340px; padding: var(--space-8);
+  border: 1px solid var(--button-border); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-tooltip);
+  font-size: 12px; pointer-events: none;
+}
+.cal__head { font-weight: 500; }
+.cal__row { display: flex; align-items: center; gap: 4px; line-height: 20px; }
+.cal__name { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.cal__dot { display: block; flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.cal__value { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.cal__value--none { color: var(--muted); }
+/* The anchor of the menu of several links: a box at the cell, with no look. */
+.cal__anchor { position: absolute; opacity: 0; pointer-events: none; }
+@media (forced-colors: active) {
+  .cal__card { border-color: CanvasText; }
+  .cal__scroll:focus-visible { outline-color: Highlight; }
+}

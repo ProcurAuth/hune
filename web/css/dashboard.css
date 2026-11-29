@@ -123,10 +123,14 @@
 .panel__content { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--panel-pad); overflow: hidden; }
 /* A chart panel has no padding above its plot: the title bar and the engine margin (8 px, for the label of the top tick) are the whole space. */
 .panel:is([data-type="timeseries"], [data-type="barchart"], [data-type="xychart"], [data-type="timeline"], [data-type="heatmap"], [data-type="histogram"]) > .panel__body > .panel__content { padding-top: var(--panel-plot-top); }
+/* A treemap has no padding: its layout keeps its own edge of 4 px, so the plot has the size of the body (9.11). */
+.panel[data-type="treemap"] > .panel__body > .panel__content { padding: 0; }
 .panel__plot { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; }
 .panel__overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--panel-pad); background: var(--surface-panel); }
 .panel__overlay:empty { display: none; }
 .panel__warning { flex: 0 0 auto; padding: var(--space-2) 0; color: var(--warning); font-size: var(--fs-sm); }
+/* The message of the state `data-limit` (9.11), for the types status, treemap, service_graph, calendar_heatmap and xyzchart: the look of `.geo__limit`. */
+.panel-limit { margin: 0; padding: var(--space-16); color: var(--muted); font-size: var(--fs-md); }
 
 /* No data (the inline empty state of the design system) and a panel that waits for an action (the editor). */
 .panel__overlay[data-kind="empty"] .empty { flex-direction: row; gap: var(--space-8); max-width: 100%; margin: 0; padding: 0; }
@@ -183,7 +187,7 @@
   }
   :is(.dash__grid, .repeat-band) > .panel[data-span="half"] { grid-column: span 1 !important; }
   :is(.dash__grid, .repeat-band) > .panel[data-type="timeseries"], :is(.dash__grid, .repeat-band) > .panel[data-type="barchart"],
-  :is(.dash__grid, .repeat-band) > .panel[data-type="piechart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xychart"],
+  :is(.dash__grid, .repeat-band) > .panel[data-type="piechart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xychart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xyzchart"],
   :is(.dash__grid, .repeat-band) > .panel[data-type="histogram"], :is(.dash__grid, .repeat-band) > .panel[data-type="heatmap"] { --panel-floor: calc(var(--space-80) * 3 + var(--space-40)); }
   :is(.dash__grid, .repeat-band) > .panel[data-type="table"] { --panel-floor: calc(var(--space-80) * 3); }
   .panel--view { height: max(var(--view-min-h), calc(100dvh - var(--view-reserve) - var(--space-40))); }

@@ -1,0 +1,183 @@
+{
+ "description": "Vectors of the counts of a clock (9.19k section 3). The texts are the rules of 9.15.",
+ "counts": [
+  {
+   "seconds": 1,
+   "dtdurations": "1 second",
+   "dthms": "00:00:01",
+   "dtdhms": "00:00:01"
+  },
+  {
+   "seconds": 59,
+   "dtdurations": "59 seconds",
+   "dthms": "00:00:59",
+   "dtdhms": "00:00:59"
+  },
+  {
+   "seconds": 60,
+   "dtdurations": "1 minute, 0 seconds",
+   "dthms": "00:01:00",
+   "dtdhms": "00:01:00"
+  },
+  {
+   "seconds": 65,
+   "dtdurations": "1 minute, 5 seconds",
+   "dthms": "00:01:05",
+   "dtdhms": "00:01:05"
+  },
+  {
+   "seconds": 3599,
+   "dtdurations": "59 minutes, 59 seconds",
+   "dthms": "00:59:59",
+   "dtdhms": "00:59:59"
+  },
+  {
+   "seconds": 3600,
+   "dtdurations": "1 hour, 0 minutes, 0 seconds",
+   "dthms": "01:00:00",
+   "dtdhms": "01:00:00"
+  },
+  {
+   "seconds": 86399,
+   "dtdurations": "23 hours, 59 minutes, 59 seconds",
+   "dthms": "23:59:59",
+   "dtdhms": "23:59:59"
+  },
+  {
+   "seconds": 86400,
+   "dtdurations": "1 day, 0 hours, 0 minutes, 0 seconds",
+   "dthms": "24:00:00",
+   "dtdhms": "1 d 00:00:00"
+  },
+  {
+   "seconds": 604800,
+   "dtdurations": "1 week, 0 days, 0 hours, 0 minutes, 0 seconds",
+   "dthms": "168:00:00",
+   "dtdhms": "7 d 00:00:00"
+  },
+  {
+   "seconds": 2592000,
+   "dtdurations": "1 month, 0 weeks, 0 days, 0 hours, 0 minutes, 0 seconds",
+   "dthms": "720:00:00",
+   "dtdhms": "30 d 00:00:00"
+  },
+  {
+   "seconds": 34560000,
+   "dtdurations": "1 year, 1 month, 0 weeks, 5 days, 0 hours, 0 minutes, 0 seconds",
+   "dthms": "9600:00:00",
+   "dtdhms": "400 d 00:00:00"
+  },
+  {
+   "seconds": 69120000,
+   "dtdurations": "2 years, 2 months, 1 week, 3 days, 0 hours, 0 minutes, 0 seconds",
+   "dthms": "19200:00:00",
+   "dtdhms": "800 d 00:00:00"
+  }
+ ],
+ "edges": [
+  {
+   "mode": "countdown",
+   "now": 1800000000000,
+   "t": 1800000000000,
+   "expect": {
+    "edge": true
+   }
+  },
+  {
+   "mode": "countdown",
+   "now": 1800000000000,
+   "t": 1799999999999,
+   "expect": {
+    "edge": true
+   }
+  },
+  {
+   "mode": "countdown",
+   "now": 1800000000000,
+   "t": 1800000000001,
+   "expect": {
+    "seconds": 1
+   }
+  },
+  {
+   "mode": "countdown",
+   "now": 1800000000000,
+   "t": 1800000000999,
+   "expect": {
+    "seconds": 1
+   }
+  },
+  {
+   "mode": "countdown",
+   "now": 1800000000000,
+   "t": 1800000001000,
+   "expect": {
+    "seconds": 1
+   }
+  },
+  {
+   "mode": "countdown",
+   "now": 1800000000000,
+   "t": 1800000001001,
+   "expect": {
+    "seconds": 2
+   }
+  },
+  {
+   "mode": "countup",
+   "now": 1800000000000,
+   "t": 1800000000000,
+   "expect": {
+    "edge": true
+   }
+  },
+  {
+   "mode": "countup",
+   "now": 1800000000000,
+   "t": 1800000000001,
+   "expect": {
+    "edge": true
+   }
+  },
+  {
+   "mode": "countup",
+   "now": 1800000000000,
+   "t": 1799999999999,
+   "expect": {
+    "seconds": 0
+   }
+  },
+  {
+   "mode": "countup",
+   "now": 1800000000000,
+   "t": 1799999999001,
+   "expect": {
+    "seconds": 0
+   }
+  },
+  {
+   "mode": "countup",
+   "now": 1800000000000,
+   "t": 1799999999000,
+   "expect": {
+    "seconds": 1
+   }
+  },
+  {
+   "mode": "countup",
+   "now": 1800000000000,
+   "t": 1799999998001,
+   "expect": {
+    "seconds": 1
+   }
+  },
+  {
+   "mode": "countup",
+   "now": 1800000000000,
+   "t": 1799999998000,
+   "expect": {
+    "seconds": 2
+   }
+  }
+ ]
+}

@@ -2,13 +2,14 @@
 // A document is the JSON of section 4. Every function returns new objects and never changes its input.
 
 import { canRepeatBy } from "../repeat.js";
+import { hasQuery } from "../panel_kind.js";
 import { PLACED_TYPE, gridDoc, placedId } from "../var_layout.js";
 import { bottomOf, normalizeSection, setPosition } from "./layout.js";
 
 export const DRAFT_PREFIX = "hune.draft.v1.";
 export const TABLE_ONLY_PROPERTIES = ["width", "align", "cell", "filterable", "hidden", "inspect"];
-// The 12 types of the type list of the panel editor (10.3): the 11 that have a query (the last four are 4.33b, 9.19c, 4.33c, 9.19e and 4.33d, 9.19f), and the text panel (4.33a, 9.19b). The logs panel (4.33f, 9.19h) has a query too.
-export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "text"];
+// The types of the type list of the panel editor (10.3), in the order of the list. The types `text` and `clock` have no query (4.33a, 9.19b, 4.33i, 9.19k). Each other type has one.
+export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "status", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart", "text"];
 // The types that draw the state of each row over time (4.33b), and the types that have a `reduce` member (4.30 to 4.33).
 export const TIMELINE_TYPES = ["state_timeline", "status_history"];
 export const REDUCE_TYPES = ["stat", "piechart", "bargauge", "gauge"];
@@ -100,6 +101,8 @@ export function newOptions(type) {
     case "xychart": return { x_field: null, y_fields: [], draw: "points", point_size: 5, line_width: 1, legend: LEGEND(), tooltip: { mode: "single" } };
     case "bargauge": return { reduce: REDUCE(), orientation: "horizontal", display_mode: "gradient", show_unfilled: true };
     case "gauge": return { reduce: REDUCE() };
+    // A status panel (9.19j, section 11): the reduction of a stat with `values` false, and the list of the items in trouble.
+    case "status": return { reduce: REDUCE(), show: "problems" };
     case "state_timeline":
       return { merge_values: true, show_values: "auto", align_values: "left", row_height: 90, line_width: 0, fill_opacity: 70, span_nulls: false, show_labels: true, legend: LEGEND(), tooltip: { mode: "single", sort: "none" } };
     case "status_history":
@@ -113,7 +116,19 @@ export function newOptions(type) {
     // The defaults of Grafana 12.4.2 (9.19i, section 8): the view (0, 0) at zoom 1, the size 5 from 2 to 15, dark-green at 0.4.
     case "geomap":
       return { view: { mode: "fixed", lat: 0, lon: 0, zoom: 1 }, layer: { lat_field: null, lon_field: null, size: 5, size_min: 2, size_max: 15, size_field: null, color: "dark-green", color_field: null, opacity: 40 }, tooltip: "details", show_zoom: true, mouse_wheel_zoom: true };
+    // The values of a new treemap (9.19l, section 11): every member is necessary, `null` is the automatic choice.
+    case "treemap": return { tiling: "squarify", label_field: null, size_field: null, color_field: null, group_field: null, label_fields: [], path_separator: null };
+    // The four names are `null`: the fields named `source` and `target`, and no colour field and no edge label (9.19m, section 11).
+    case "service_graph": return { source_field: null, target_field: null, color_field: null, label_field: null };
+    // A new calendar has the colour scale of the plugin: four steps of `greens` from 0 (9.19n, section 11).
+    case "calendar_heatmap":
+      return { calc: "total", range: "panel", week_start: "sunday", color: { mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null }, hide_le: 0, cell_gap: 3, show_month_labels: true, show_weekday_labels: true, show_legend: true, tooltip: { mode: "single" } };
+    // The values of 9.19o, section 9: the three fields are automatic, a point is 5 percent of the cube, the wheel zooms.
+    case "xyzchart": return { x_field: null, y_field: null, z_field: null, point_scale: 5, mouse_wheel_zoom: true };
     case "text": return { mode: "markdown", content: ["# Title", "", "Write text in Markdown."] };
+    // The values of a new clock (9.19k, section 8): the time of day in the zone of the browser, with the 24-hour pattern and no other line.
+    case "clock":
+      return { mode: "time", timezone: "browser", tick: "second", time_format: "HH:mm:ss", time_size: null, time_bold: false, date_format: null, date_size: null, date_bold: false, zone_format: null, caption: null, target: null, count_unit: "dtdurations", edge_text: "00:00:00", font_mono: false, background: null };
     default: throw new Error(`Unknown panel type ${type}`);
   }
 }
@@ -234,7 +249,7 @@ export const repeatableVariables = (doc) => doc.variables.filter(canRepeatBy);
 export function panelRepeatRefusal(doc, id) {
   const at = locatePanel(doc, id);
   if (!at) return "";
-  if (at.panel.type === "text") return "A text panel has no query, so it cannot repeat.";
+  if (!hasQuery(at.panel.type)) return `A ${at.panel.type} panel has no query, so it cannot repeat.`;
   if (at.panel.data && at.panel.data.reuse) return "A panel that reuses another panel cannot repeat.";
   if (at.panel.data && at.panel.data.extra_queries) return "A panel with several queries cannot repeat.";
   if (doc.sections[at.section].repeat) return "This section repeats. A repeat has one level only.";
@@ -328,7 +343,7 @@ export const canBeReuseSource = (doc, panel) => {
 };
 
 /** True when a reuse panel of the type `type` can name `source` as its source: a bar chart and an XY chart draw one frame (4.15, rule 6). */
-export const reuseFits = (type, source) => !((type === "barchart" || type === "xychart" || type === "geomap") && source.data && source.data.extra_queries);
+export const reuseFits = (type, source) => !((type === "barchart" || type === "xychart" || type === "geomap" || type === "treemap" || type === "service_graph" || type === "calendar_heatmap" || type === "xyzchart") && source.data && source.data.extra_queries);
 
 export function duplicatePanel(doc, id) {
   const at = locatePanel(doc, id);
@@ -451,7 +466,7 @@ export function updatePanel(doc, id, fn) {
 }
 
 // A new type keeps the shared members and takes the "New" options (10.3). The table-only properties leave.
-// A text panel has no query, no transformations and no field options (4.33a): a change to `text` removes them, and a change from `text` gives
+// A text panel and a clock panel have no query, no transformations and no field options (4.33a, 4.33i): a change to one of them removes them, and a change from one gives
 // the panel the query of a new panel on `source` (10.6). The page asks a question first (10.3).
 export function changeType(panel, type, source = "") {
   const out = clone(panel);
@@ -459,17 +474,19 @@ export function changeType(panel, type, source = "") {
   out.type = type;
   out.options = newOptions(type);
   // A bar chart and an XY chart draw one frame, so the extra queries leave (4.15a, rule 7).
-  if ((type === "barchart" || type === "xychart" || type === "logs" || type === "geomap") && out.data && out.data.extra_queries) delete out.data.extra_queries;
+  if ((type === "barchart" || type === "xychart" || type === "logs" || type === "geomap" || type === "treemap" || type === "service_graph" || type === "calendar_heatmap" || type === "xyzchart") && out.data && out.data.extra_queries) delete out.data.extra_queries;
   // The format `logs` is for a logs panel only: a logs panel takes it, and another type goes back to `table` (4.33f).
   if (out.data && out.data.query) {
     if (type === "logs") out.data.query.format = "logs";
     else if (out.data.query.format === "logs") out.data.query.format = "table";
+    // A service graph reads an edge list: a long-to-wide frame has none (4.33k, rule 3). A treemap reads one table (4.33j, rule 4).
+    if ((type === "service_graph" || type === "treemap") && out.data.query.format === "time_series") out.data.query.format = "table";
   }
-  if (type === "text") {
+  if (!hasQuery(type)) {
     for (const key of ["data", "transforms", "fields", "repeat"]) delete out[key];
     return out;
   }
-  if (was === "text") {
+  if (!hasQuery(was)) {
     const fresh = newPanel({ sections: [{ panels: [] }] }, 0, source);
     if (type === "logs") fresh.data.query.format = "logs";
     return { ...out, data: fresh.data, transforms: fresh.transforms, fields: fresh.fields };
@@ -481,6 +498,14 @@ export function changeType(panel, type, source = "") {
     if (out.fields.defaults) strip(out.fields.defaults);
     out.fields.overrides = (out.fields.overrides || []).filter((o) => {
       strip(o.set);
+      return Object.keys(o.set).length > 0;
+    });
+  }
+  // The property `worse_when` is for a status panel only (4.18).
+  if (type !== "status" && out.fields) {
+    if (out.fields.defaults) delete out.fields.defaults.worse_when;
+    out.fields.overrides = (out.fields.overrides || []).filter((o) => {
+      delete o.set.worse_when;
       return Object.keys(o.set).length > 0;
     });
   }

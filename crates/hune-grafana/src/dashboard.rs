@@ -33,6 +33,9 @@ use crate::repeat::{
 };
 use crate::util::{as_flag, as_int, chars};
 use crate::variables::{VarKind, VarOut, apply_text_number_rule, convert_variables, data_source_names};
+
+/// The reason of the item of a dashboard that has a treemap: the data rules of the plugin differ from the rules of 9.19l (15.6).
+const TREEMAP_DATA_DIFFERENCES: &str = "the treemap of Hune has its own closed rules for the data (9.19l). The plugin drops the second row of a repeated label, and Hune gives an error. The plugin draws a tile with a negative or an infinite size without an error and stops on a null label, and Hune gives an error for each. The plugin ignores a group name or a label name that no field has, and Hune gives an error. The plugin keeps a trailing separator out of the label, and Hune gives an error for the empty part. The plugin draws an empty strip of 27 px at the top, and Hune draws a strip of 4 px. The plugin draws the label in the colour of the panel, and Hune uses the ink of the best contrast. The plugin matches the name of a field, and Hune matches the display name of a field (4.33j, rule 3)";
 use crate::walk::{Node, Walk};
 
 /// The form of an input dashboard file (15.4).
@@ -1715,6 +1718,10 @@ fn post_checks(
                         | crate::panelopts::Pt::Xychart
                         | crate::panelopts::Pt::Logs
                         | crate::panelopts::Pt::Geomap
+                        | crate::panelopts::Pt::Treemap
+                        | crate::panelopts::Pt::ServiceGraph
+                        | crate::panelopts::Pt::CalendarHeatmap
+                        | crate::panelopts::Pt::Xyzchart
                 )
                 && multi_ids.contains(panel)
                 && !ctx.is_removed(p.scope)
@@ -1724,13 +1731,21 @@ fn post_checks(
                     pointer,
                     None,
                     &format!(
-                        "the source panel {panel} has several queries, and a bar chart, an xy chart, a logs panel and a map draw one frame (4.15, rule 6)"
+                        "the source panel {panel} has several queries, and a panel of this type can draw one frame only (4.15, rule 6)"
                     ),
                     Fallback::PanelRemoved,
                 );
                 ctx.end_panel();
             }
         }
+    }
+    // A treemap draws the data with its own closed rules: one item for the dashboard lists the differences (15.6).
+    let first_treemap =
+        sections.iter().flat_map(|s| s.panels.iter()).find(|p| p.ptype == Pt::Treemap && !ctx.is_removed(p.scope));
+    if let Some(p) = first_treemap {
+        ctx.enter(p.scope);
+        ctx.changed(&format!("{}/type", p.pointer), None, TREEMAP_DATA_DIFFERENCES);
+        ctx.end_panel();
     }
     // Unique panel ids.
     let mut seen: BTreeSet<i64> = BTreeSet::new();

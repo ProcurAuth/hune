@@ -6,7 +6,8 @@
 //             back: boolean, skipped: string | null }
 //   `pointer` is the member of the control (the `data-option` of its root), as a dotted path from the panel: `options.draw`.
 //   `draft` lists the members that changed in the panel, as dotted paths of the leaves (an array is one leaf).
-// An entry of the closed list: { pointer, types: [type, ...] | null, cls: "design" | "data", cause }
+// An entry of the closed list: { pointer, types: [type, ...] | null, cls: "design" | "data", cause, label? }
+//   `label` (optional) narrows the entry to the one control of the member that has this label: two controls of one member can differ in effect.
 //   One entry covers its member and the members under it. A pointer with `=` and a value (`options.tooltip.mode=multi`) covers that choice only.
 //   `types` null means all types.
 // HOVER (the lists audit_a, audit_b and audit_c): { type: { sel?, x, y } }. `sel` is the element of the preview (default `.panel__plot`); `x` and `y` are
@@ -20,6 +21,7 @@ const under = (pointer, base) => pointer === base || pointer.startsWith(`${base}
 
 const covers = (entry, r) => {
   if (entry.types && !entry.types.includes(r.type)) return false;
+  if (entry.label !== undefined && entry.label !== r.label) return false;
   const p = entry.pointer;
   if (p.includes("=")) return `${r.pointer}=${r.value}` === p;
   return under(r.pointer, p);
@@ -33,7 +35,7 @@ export function mergeExempt(lists) {
   const out = [];
   for (const list of lists) {
     for (const entry of list) {
-      const same = out.find((e) => e.pointer === entry.pointer && e.cls === entry.cls && e.cause === entry.cause);
+      const same = out.find((e) => e.pointer === entry.pointer && e.label === entry.label && e.cls === entry.cls && e.cause === entry.cause);
       if (!same) {
         out.push({ ...entry, types: entry.types ? [...entry.types] : null });
         continue;
@@ -54,7 +56,7 @@ export function judge({ results, exempt = [], shown = {}, found = {} }) {
   const used = new Set();
   const seen = new Set();
   for (const e of exempt) {
-    const key = `${e.pointer}|${(e.types || ["*"]).slice().sort().join()}`;
+    const key = `${e.pointer}|${e.label ?? ""}|${(e.types || ["*"]).slice().sort().join()}`;
     if (!["design", "data"].includes(e.cls) || typeof e.cause !== "string" || e.cause.length < MIN_CAUSE) fail.push(`entry ${e.pointer}: the class or the cause is not valid`);
     if (seen.has(key)) fail.push(`entry ${e.pointer}: written twice`);
     seen.add(key);

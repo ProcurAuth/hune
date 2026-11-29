@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser cases B152 and B153 (4.13, 9.8, 10.3, 15.6): the switch "Transparent background" and the audit of the options of the panel editor.
-// B152: the switch changes the frame. For each of the 10 panel types, in the editor and in the saved view, in both themes, the computed
+// B152: the switch changes the frame. For each panel type of the case, in the editor and in the saved view, in both themes, the computed
 //       background and edge of the frame are opaque before and transparent after the switch. The title stays readable on the page.
 //       The states error, empty and loading of a transparent panel stay readable. A panel that was not changed keeps its fill.
 // B153: each option of the panel editor that applies to the type changes the draft and the preview (the table AUDIT of the case).
@@ -38,7 +38,7 @@ const logs = (id) => ({ ...panel(id, "table", "Logs", LOGS_SQL, { grid: g(0, 18,
 /** A text panel (no query). */
 const text = (id, title) => ({ id, type: "text", title, description: "", transparent: false, grid: g(0, 0, 12, 6), options: { mode: "markdown", content: ["Some text"] }, links: [] });
 
-// The ten types, then one panel that the case never changes (the control), and three panels in a state.
+// The types, then one panel that the case never changes (the control), and three panels in a state.
 const TYPES = [
   ["timeseries", (id) => panel(id, "timeseries", "Series", SQL.series, { grid: g(0, 0, 12, 6) })],
   ["stat", (id) => panel(id, "stat", "Stat", "SELECT 50 AS a, 150 AS b, CAST(NULL AS Nullable(Float64)) AS c", { grid: g(12, 0, 6, 6) })],
@@ -52,6 +52,7 @@ const TYPES = [
   ["status_history", (id) => timeline(id, "status_history", "Status history")],
   ["gauge", (id) => ({ ...panel(id, "stat", "Gauge", "SELECT 50 AS a, 150 AS b", { grid: g(12, 12, 12, 6) }), type: "gauge", options: { reduce: { calc: "last_not_null", fields: null, values: false } } })],
   ["logs", (id) => logs(id)],
+  ["status", (id) => ({ ...panel(id, "stat", "Status", "SELECT 50 AS a, 150 AS b", { grid: g(12, 18, 12, 6) }), type: "status", options: { reduce: { calc: "last_not_null", fields: null, values: false }, show: "problems" } })],
 ];
 // The id of the control is apart from the ids of the types, so that a new type takes the next id (logs, F33).
 const CONTROL = 99;
@@ -68,6 +69,8 @@ const AUDIT_SQL = {
   piechart: ["SELECT node, blocks, weight, 1 AS n, 150 AS big", "FROM analytics.seed", "ORDER BY event_time"],
   // Two gauges (a title shows, so the title size acts) on the scale 10 to 190 (the arc, the band and the labels show).
   gauge: ["SELECT 10 + number * 20 AS a, 190 - number * 10 AS b FROM numbers(10)"],
+  // Three items: one good, one in trouble and one at the good step at the end (a calculation changes the text, `show` adds the second list, `worse_when` flips the ranks).
+  status: ["SELECT 10 + number AS a, 150 - number AS b, 20 AS c FROM numbers(10)"],
 };
 // The panels of the states (a document of their own: the error panel makes the console report a failed request on purpose).
 const ERROR = 1;
@@ -172,11 +175,11 @@ async function session(t, scheme, uid) {
   await sleep(600);
   const saved = await t.api.dashboard(uid);
   const flags = saved.json.document.sections[0].panels.map((x) => [x.id, x.transparent]);
-  t.eq(flags, [...TYPES.map((_, i) => [i + 1, true]), [CONTROL, false]], `${scheme}: the saved document has transparent on the ten panels that the case changed`);
+  t.eq(flags, [...TYPES.map((_, i) => [i + 1, true]), [CONTROL, false]], `${scheme}: the saved document has transparent on the panels that the case changed`);
   return p;
 }
 
-/** The saved view: the ten panels are transparent, the control is not. */
+/** The saved view: the panels of the types are transparent, the control is not. */
 async function viewChecks(t, scheme, uid) {
   const p = await t.page({ width: 1400, height: 1200 });
   await p.emulateColorScheme(scheme);
@@ -499,6 +502,8 @@ function auditDoc(uid, panels) {
 async function openEditor(t, uid, id, rows) {
   for (let attempt = 0; ; attempt++) {
     const p = await t.page({ width: 1400, height: 900 });
+    // A pattern of `reduce.fields` that no field matches is an error of a status panel (9.19j): the audit types such a pattern on purpose.
+    t.allow(p, /The data has no number field\./);
     try {
       await p.goto(t.dash(uid, `edit=1&editPanel=${id}`));
       await p.waitSel(p.tid("panel-editor"), { timeout: 20000 });
@@ -702,7 +707,7 @@ async function viewStages(t) {
 export const cases = [
   {
     id: "B152",
-    name: "the switch Transparent background changes the frame of the preview and of the saved view, for the ten types, in both themes (4.13, 9.8, 10.3)",
+    name: "the switch Transparent background changes the frame of the preview and of the saved view, for each type, in both themes (4.13, 9.8, 10.3)",
     async run(t) {
       for (const scheme of ["dark", "light"]) {
         // Chrome reports a changed network now and then (another process on the host starts a container) and then fails a module fetch:

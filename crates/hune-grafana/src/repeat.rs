@@ -143,8 +143,13 @@ impl PanelRepeatOut {
 
 /// A text panel does not repeat (15.6, 4.33a rule 6). The repeat is `unsupported` with the fallback "no repeat".
 /// The direction and `maxPerRow` have no effect without a repeat: they are metadata.
-pub(crate) fn refuse_text_repeat(ctx: &mut Ctx, raw: &RepeatRaw) {
-    ctx.unsupported(&raw.at.ptr, Some(raw.at.v), "a text panel does not repeat (4.33a, rule 6)", no_repeat());
+pub(crate) fn refuse_text_repeat(ctx: &mut Ctx, raw: &RepeatRaw, clock: bool) {
+    let reason = if clock {
+        "a clock panel does not repeat (4.33i, rule 2)"
+    } else {
+        "a text panel does not repeat (4.33a, rule 6)"
+    };
+    ctx.unsupported(&raw.at.ptr, Some(raw.at.v), reason, no_repeat());
     for _ in [&raw.direction, &raw.max_per_row].into_iter().flatten() {
         ctx.meta();
     }

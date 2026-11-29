@@ -15,6 +15,12 @@ pub const MAX_TEXT_LINES: usize = 2_000;
 pub const MAX_TEXT_LINE_BYTES: usize = 8_192;
 /// The largest joined text of the `options.content` of a text panel, in bytes (4.33a, 4.35).
 pub const MAX_TEXT_BYTES: usize = 65_536;
+/// The largest length of the `options.time_format` and `options.date_format` of a clock, in bytes (4.33i, 4.35).
+pub const MAX_CLOCK_PATTERN_BYTES: usize = 64;
+/// The largest length of the `options.caption` and `options.edge_text` of a clock, in characters (4.33i, 4.35).
+pub const MAX_CLOCK_TEXT_CHARS: usize = 256;
+/// The largest length of an `options.target` of a clock that has a placeholder, in bytes (4.33i, 4.35).
+pub const MAX_CLOCK_TARGET_BYTES: usize = 128;
 /// The largest number of panels in one document.
 pub const MAX_PANELS: usize = 200;
 /// The largest number of sections in one document.
@@ -108,6 +114,8 @@ pub const MAX_FOOTER_REDUCERS: usize = 8;
 pub const REFRESH_CHOICES: [&str; 9] = ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"];
 /// The largest number of items in `y_fields`.
 pub const MAX_Y_FIELDS: usize = 32;
+/// The largest number of items in `label_fields` of a `treemap` (4.33j, 4.35).
+pub const MAX_LABEL_FIELDS: usize = 16;
 /// The largest number of errors in one validation result.
 pub const MAX_ERRORS: usize = 200;
 /// The largest number of warnings in one answer of a write or of `validate_only` (6.13, 7.18, 4.35).

@@ -174,7 +174,14 @@ test("FE-79: the code tables are the tables of 10.3h: rows, order, labels, membe
     });
     assert.equal(table.rows.length, spec.length, `${type}: the number of rows`);
   }
-  assert.equal(total, 198, "the 12 tables have 198 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37)");
+  assert.equal(total, 257, "the 18 tables have 257 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52; the 5 rows of the service graph, F53; the 19 rows of the calendar heatmap, F54; the 16 rows of the clock, F51; the 6 rows of the 3-D chart, F55; the 5 rows of the status panel, F50)");
+});
+
+test("FE-79: the controls of the clock form have unique names, and the two sizes and the two bold switches name their line", () => {
+  const labels = TABLES.clock.rows.map((r) => r.label);
+  assert.deepEqual(labels.filter((l, i) => labels.indexOf(l) !== i), [], "a label is used by two rows");
+  const label = (id) => TABLES.clock.rows.find((r) => r.id === id).label;
+  assert.deepEqual(["time-size", "date-size", "time-bold", "date-bold"].map(label), ["Time size", "Date size", "Time bold", "Date bold"]);
 });
 
 test("FE-79: each member of a new panel and each optional member has a row or an entry of NO_CONTROL", () => {
@@ -191,6 +198,8 @@ test("FE-79: each member of a new panel and each optional member has a row or an
     gauge: ["options.orientation", "options.show_threshold_labels", "options.show_threshold_markers", "options.neutral", "options.title_size", "options.value_size", "options.sizing", "options.min_width", "options.min_height"],
     logs: ["options.show_time", "options.wrap", "options.details", "options.order"],
     geomap: [],
+    clock: [],
+    xyzchart: [],
   };
   for (const [type, table] of Object.entries(TABLES)) {
     const options = optionsOf(type);
@@ -212,8 +221,8 @@ test("FE-79: each member of a new panel and each optional member has a row or an
   assert.deepEqual(Object.keys(NO_CONTROL.text), ["options.mode", "options.content"]);
 });
 
-test("FE-79: each range of a row is the range of 4.27 to 4.33d, and each item is in the format", () => {
-  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g" };
+test("FE-79: each range of a row is the range of 4.27 to 4.33m, and each item is in the format", () => {
+  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g", treemap: "4.33j", service_graph: "4.33k", calendar_heatmap: "4.33l", clock: "4.33i", xyzchart: "4.33m", status: "4.33h" };
   const shared = sectionOf(format, "4.26");
   for (const [type, table] of Object.entries(TABLES)) {
     const own = sectionOf(format, SECTION[type]);
@@ -228,10 +237,12 @@ test("FE-79: each range of a row is the range of 4.27 to 4.33d, and each item is
         text = shared.slice(at, next > 0 ? next : undefined);
       } else if (parts.length > 2) {
         // A sub-object of the type (`x_buckets`, `y_buckets`, `color`): the table after its sentence "The object `name` has these members".
-        const at = own.indexOf(`The object \`${parts.at(-2)}\``);
+        // The calendar heatmap uses the object `color` of 4.33c: its table is in that section.
+        const base = type === "calendar_heatmap" && parts.at(-2) === "color" ? sectionOf(format, "4.33c") : own;
+        const at = base.indexOf(`The object \`${parts.at(-2)}\``);
         assert.ok(at >= 0, `${type}: the format describes the object ${parts.at(-2)}`);
-        const next = own.indexOf("\nThe object ", at + 5);
-        text = own.slice(at, next > 0 ? next : undefined);
+        const next = base.indexOf("\nThe object ", at + 5);
+        text = base.slice(at, next > 0 ? next : undefined);
       }
       const line = text.split("\n").find((l) => l.startsWith(`| \`${leaf}\` |`));
       assert.ok(line, `${type}: no line of the format for ${r.member}`);
@@ -297,12 +308,13 @@ test("FE-79: a choice is 280 px wide or less, and each rule of display is true i
   }
 });
 
-test("FE-79: the new files of the forms have 102,400 bytes or less, the tables import the pure modules only, and the audit rule is a pure file", () => {
+test("FE-79: the files of the forms have 102,400 bytes or less, the tables import the pure modules only, and the audit rule is a pure file", () => {
   const dir = "../../web/js/editor/forms/options/";
-  const files = readdirSync(here(dir)).filter((f) => f.endsWith(".js")).map((f) => dir + f).concat("../../web/js/editor/forms/option_form.js");
+  const files = readdirSync(here(dir)).filter((f) => f.endsWith(".js")).map((f) => dir + f).concat("../../web/js/editor/forms/option_form.js", "../../web/js/editor/forms/clock_parse.js");
   let bytes = 0;
   for (const file of files) bytes += Buffer.byteLength(read(file));
-  assert.ok(bytes <= 102400, `the new files have ${bytes} bytes`);
+  // The counted files are the tables, `option_form.js` and `clock_parse.js` (10.3h): 100,377 bytes, and the cap is 102,400 bytes.
+  assert.ok(bytes <= 102400, `the files of the forms have ${bytes} bytes`);
   const rule = read("../browser/lib/audit_rules.mjs");
   assert.ok(!/\b(document|window|page)\b\./.test(rule.replace(/^\s*\/\/.*$/gm, "")), "the audit rule has no page access");
 });

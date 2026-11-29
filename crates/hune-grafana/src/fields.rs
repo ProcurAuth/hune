@@ -16,7 +16,7 @@ use crate::item::{Class, Ctx, Fallback};
 use crate::options::ImportOptions;
 use crate::out::Out;
 use crate::panelopts::{Pt, calc_name};
-use crate::util::{as_flag, as_int, as_num, chars};
+use crate::util::{as_flag, as_int, as_num, chars, has_control};
 use crate::walk::{Node, Walk};
 
 /// The context of the field configuration of one panel.
@@ -25,12 +25,14 @@ pub(crate) struct FieldCx<'a> {
     pub ptype: Pt,
     /// The refs of the queries of the panel: the Grafana `refId` and the ref of Hune (15.6).
     pub refs: &'a crate::query::RefMap,
+    /// The colours of the steps of a status panel (15.6), else `None`.
+    pub status: Option<crate::panelopts::StatusState>,
 }
 
 /// The values of `defaults.custom` that format 1 reads as panel options (4.28, 4.32).
 pub(crate) type Customs<'a> = BTreeMap<&'static str, Node<'a>>;
 
-const ORDER: [&str; 35] = [
+const ORDER: [&str; 36] = [
     "unit",
     "decimals",
     "min",
@@ -41,6 +43,7 @@ const ORDER: [&str; 35] = [
     "links",
     "display_name",
     "no_value",
+    "worse_when",
     "width",
     "align",
     "cell",
@@ -79,7 +82,7 @@ pub(crate) struct Props {
 }
 
 impl Props {
-    fn set(&mut self, name: &str, out: Out) {
+    pub(crate) fn set(&mut self, name: &str, out: Out) {
         let order = ORDER.iter().position(|n| *n == name).unwrap_or(ORDER.len());
         self.slots.retain(|(o, _)| *o != order);
         self.slots.push((order, out));
@@ -155,6 +158,15 @@ pub(crate) fn property<'a>(
         }
         return;
     }
+    if fcx.ptype == Pt::CalendarHeatmap && !(key == "links" && in_defaults) {
+        calendar_field_member(ctx, key, node);
+        return;
+    }
+    if let Some(st) = &fcx.status
+        && crate::panelopts::status_property(st, ctx, key, node, in_defaults, props)
+    {
+        return;
+    }
     let table_only = [
         "custom.width",
         "custom.align",
@@ -211,14 +223,14 @@ pub(crate) fn property<'a>(
         },
         "displayName" => match node.str() {
             Some("") => ctx.ok(),
-            Some(t) if (1..=256).contains(&chars(t)) => {
+            Some(t) if (1..=256).contains(&chars(t)) && !has_control(t) => {
                 props.set("display_name", Out::s(t));
                 ctx.ok();
             }
             _ => ctx.unsupported(
                 &node.ptr,
                 Some(node.v),
-                "the display name must be a text of 1 to 256 characters",
+                "the display name must be a text of 1 to 256 characters with no control character",
                 Fallback::DashboardNotImported,
             ),
         },
@@ -229,14 +241,14 @@ pub(crate) fn property<'a>(
             } else {
                 match node.str() {
                     Some("") => ctx.ok(),
-                    Some(t) if (1..=256).contains(&chars(t)) => {
+                    Some(t) if (1..=256).contains(&chars(t)) && !has_control(t) => {
                         props.set("no_value", Out::s(t));
                         ctx.ok();
                     }
                     _ => ctx.unsupported(
                         &node.ptr,
                         Some(node.v),
-                        "the text must have 1 to 256 characters",
+                        "the text must have 1 to 256 characters with no control character",
                         Fallback::DashboardNotImported,
                     ),
                 }
@@ -258,7 +270,7 @@ pub(crate) fn property<'a>(
             }
         }
         "links" => {
-            let list = links(ctx, fcx.opts, node);
+            let list = links_with(ctx, fcx.opts, node, fcx.ptype == Pt::CalendarHeatmap);
             if !list.is_empty() {
                 props.set("links", Out::Arr(list));
             }
@@ -582,6 +594,7 @@ fn custom_source_or_other<'a>(
         Pt::StatusHistory => &["lineWidth", "fillOpacity", "axisPlacement"],
         Pt::Histogram => &["lineWidth", "fillOpacity", "stacking"],
         Pt::Gauge => &["neutral"],
+        Pt::Treemap => &["separator"],
         _ => &[],
     };
     if let Some(name) = key.strip_prefix("custom.")
@@ -1530,6 +1543,89 @@ pub(crate) fn rewrite_link(ctx: &mut Ctx, opts: &ImportOptions, node: &Node, url
 
 /// Maps a list of links (panel links or data links). A link that format 1 refuses is removed.
 pub(crate) fn links(ctx: &mut Ctx, opts: &ImportOptions, node: &Node) -> Vec<Out> {
+    links_with(ctx, opts, node, false)
+}
+
+/// Rewrites the tokens of a data link of the Calendar Heatmap plugin (15.6). `${__rect.value}` is the value of the day.
+/// `${__rect.date}` is the date of the day: Hune has the start of the day in epoch milliseconds (9.19n). The tokens
+/// `${__value.time}` and `${__value.raw}` of the plugin name one row of the day, so they are `changed` too.
+fn calendar_tokens(ctx: &mut Ctx, node: &Node, url: &str) -> String {
+    let mut text = url.to_owned();
+    if text.contains("${__rect.value}") {
+        text = text.replace("${__rect.value}", "${__value.numeric}");
+        ctx.ok();
+    }
+    if text.contains("${__rect.date}") {
+        text = text.replace("${__rect.date}", "${__value.time}");
+        ctx.changed(
+            &node.ptr,
+            Some(node.v),
+            "the token __rect.date becomes __value.time: the start of the day in epoch milliseconds (9.19n)",
+        );
+    }
+    if url.contains("${__value.time}") || url.contains("${__value.raw}") {
+        let why = "the token names one row of the day in the plugin: Hune gives the start of the day and the value of the day (9.19n)";
+        ctx.changed(&node.ptr, Some(node.v), why);
+    }
+    text
+}
+
+/// A member of the field configuration of the Calendar Heatmap plugin that the plugin ignores (D115, 15.6): metadata when
+/// it has the default of Grafana, else a `dropped` item with the reason "ignored by the plugin". A `links` item of an
+/// override is `unsupported`.
+fn calendar_field_member(ctx: &mut Ctx, key: &str, node: &Node) {
+    if key == "links" {
+        ctx.unsupported(
+            &node.ptr,
+            Some(node.v),
+            "the links of an override are not read by the plugin (15.6)",
+            prop_removed(),
+        );
+        return;
+    }
+    let default_thresholds = |v: &Value| {
+        let steps = v.get("steps").and_then(Value::as_array);
+        v.get("mode").and_then(Value::as_str) == Some("absolute")
+            && steps.is_some_and(|s| {
+                s.len() == 2
+                    && s[0].get("color").and_then(Value::as_str) == Some("green")
+                    && s[0].get("value").is_none_or(|x| x.is_null() || x.as_f64() == Some(0.0))
+                    && s[1].get("color").and_then(Value::as_str) == Some("red")
+                    && s[1].get("value").and_then(Value::as_f64) == Some(80.0)
+            })
+    };
+    if crate::item::is_trivial(node.v) || (key == "thresholds" && default_thresholds(node.v)) {
+        ctx.meta();
+    } else {
+        ctx.dropped(&node.ptr, Some(node.v), "ignored by the plugin");
+    }
+}
+
+/// Checks the title and the URL of one link with the rules of 4.23 and 9.18, and applies the rewrite of 15.17. Gives
+/// the URL to write. A link that breaks a rule gives an `unsupported` item at `url`, with the fallback "link
+/// removed", and `None`.
+pub(crate) fn check_link(ctx: &mut Ctx, opts: &ImportOptions, url: &Node, title: &str, text: &str) -> Option<String> {
+    let text = rewrite_link(ctx, opts, url, text);
+    let fault = if !(1..=256).contains(&chars(title)) || has_control(title) {
+        Some("the title must have 1 to 256 characters with no control character".to_owned())
+    } else if text.is_empty() || text.len() > MAX_URL_BYTES || has_control(&text) {
+        Some("the url must have 1 to 2048 bytes with no control character".to_owned())
+    } else if !is_valid_url_prefix(&text) {
+        Some("the prefix of the url breaks the rule of 4.23".to_owned())
+    } else {
+        url_tokens_fault(&text)
+    };
+    match fault {
+        Some(why) => {
+            ctx.unsupported(&url.ptr, Some(url.v), &why, Fallback::LinkRemoved);
+            None
+        }
+        None => Some(text),
+    }
+}
+
+/// Maps a list of links. With `calendar` equal to `true`, the tokens of the Calendar Heatmap plugin are rewritten.
+fn links_with(ctx: &mut Ctx, opts: &ImportOptions, node: &Node, calendar: bool) -> Vec<Out> {
     let mut out = Vec::new();
     if node.v.as_array().is_none() {
         ctx.unsupported(&node.ptr, Some(node.v), "links must be an array", Fallback::LinkRemoved);
@@ -1553,20 +1649,9 @@ pub(crate) fn links(ctx: &mut Ctx, opts: &ImportOptions, node: &Node) -> Vec<Out
             continue;
         };
         // The link editor of Grafana writes U+FEFF around a token, and Grafana 12.4.2 builds the link without it (15.6).
-        let url_text = rewrite_link(ctx, opts, &url, &url_text.replace('\u{feff}', ""));
-        let fault = if !(1..=256).contains(&chars(&title)) {
-            Some("the title must have 1 to 256 characters".to_owned())
-        } else if url_text.is_empty() || url_text.len() > MAX_URL_BYTES {
-            Some("the url must have 1 to 2048 bytes".to_owned())
-        } else if !is_valid_url_prefix(&url_text) {
-            Some("the prefix of the url breaks the rule of 4.23".to_owned())
-        } else {
-            url_tokens_fault(&url_text)
-        };
-        if let Some(why) = fault {
-            ctx.unsupported(&url.ptr, Some(url.v), &why, Fallback::LinkRemoved);
-            continue;
-        }
+        let url_text = url_text.replace('\u{feff}', "");
+        let url_text = if calendar { calendar_tokens(ctx, &url, &url_text) } else { url_text };
+        let Some(url_text) = check_link(ctx, opts, &url, &title, &url_text) else { continue };
         let target_blank = blank.as_ref().and_then(|b| as_flag(b.v)).unwrap_or(false);
         out.push(Out::obj([
             ("title", Out::Str(title)),
@@ -1731,6 +1816,9 @@ fn override_out(fcx: &FieldCx<'_>, ctx: &mut Ctx, node: &Node) -> Option<Out> {
 /// Maps the field configuration of a panel. Gives the member `fields` and the custom values
 /// that the options of the panel read.
 pub(crate) fn field_config<'a>(fcx: &FieldCx<'_>, ctx: &mut Ctx, node: Option<Node<'a>>) -> (Out, Customs<'a>) {
+    if fcx.ptype == Pt::Xyzchart {
+        return crate::panelopts::ignored_field_config(ctx, node);
+    }
     let mut customs = Customs::new();
     let mut defaults = Props::default();
     let mut overrides: Vec<Out> = Vec::new();

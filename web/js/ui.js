@@ -199,12 +199,13 @@ let openMenuState = null;
 
 export function closeMenu({ restoreFocus = true } = {}) {
   if (!openMenuState) return;
-  const { popup, anchor, cleanup } = openMenuState;
+  const { popup, anchor, cleanup, returnFocus, onClose } = openMenuState;
   openMenuState = null;
   cleanup();
   popup.remove();
   anchor.setAttribute("aria-expanded", "false");
-  if (restoreFocus) anchor.focus();
+  if (restoreFocus) (returnFocus || anchor).focus();
+  if (onClose) onClose({ restoredFocus: restoreFocus });
 }
 
 // items: [{ label, onSelect, href, disabled, separator, icon, danger, heading, node, meta, checked, current, group }]. The anchor button opens it.
@@ -222,7 +223,10 @@ const FIT_MIN_WIDTH = 224;
 // anchor at least. The popup has `update(items)` to fill it again (the data came after the open) with the focus kept on the same `key`.
 // fit: the joined menu has the width of the anchor exactly (not at least), or FIT_MIN_WIDTH when the anchor is narrower. A long label ends with an
 // ellipsis and has its full text as a tooltip.
-export function openMenu(anchor, items, { testid = null, align = "start", gap = null, joined = false, fit = false } = {}) {
+// returnFocus: the element that gets the focus when the menu closes by a key or by a pick. It is the anchor when it is not set. A panel gives its
+// canvas, because its anchor is a zero-size element that cannot have the focus.
+// onClose: a function that runs after each close. It gets `{ restoredFocus }`: true when the menu gave the focus back.
+export function openMenu(anchor, items, { testid = null, align = "start", gap = null, joined = false, fit = false, returnFocus = null, onClose = null } = {}) {
   closeMenu({ restoreFocus: false });
   const popup = el("div", { class: joined ? "menu menu--joined" : "menu", role: "menu", dataset: testid ? { testid } : {} });
   const entries = () => [...popup.querySelectorAll(".menu__item:not([disabled])")].filter((node) => node.offsetParent !== null);
@@ -365,6 +369,8 @@ export function openMenu(anchor, items, { testid = null, align = "start", gap = 
   openMenuState = {
     popup,
     anchor,
+    returnFocus,
+    onClose,
     cleanup() {
       document.removeEventListener("pointerdown", onDocDown, true);
       anchor.removeEventListener("keydown", onKey);

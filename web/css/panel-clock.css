@@ -1,0 +1,20 @@
+/* The clock panel (9.19k, 4.33i). Colours are tokens. The sizes of the lines come from the options and are set by panels/clock.js.
+   The sheet loads with the module on first use (panel_sheet.js). The root fills the body of the frame, and the lines are centred in it. */
+.clock {
+  box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  color: var(--text); font-family: var(--font-sans); font-weight: 400; font-variant-numeric: tabular-nums;
+  letter-spacing: var(--letter-spacing-body); overflow-wrap: anywhere;
+}
+.clock--mono { font-family: var(--font-mono); }
+.clock__line { margin: 0; max-width: 100%; line-height: 1.2; }
+.clock__line[data-role="zone"] { line-height: 1.4; }
+.clock__line[data-bold] { font-weight: 500; }
+.clock__line[data-role="note"] { color: var(--text-faint); font-weight: 400; }
+/* With a fill, the note takes the ink of the root (the ink of the fill), because the muted colour has no 4.5:1 contrast with every fill. */
+.clock--fill .clock__line[data-role="note"] { color: inherit; }
+
+/* The system colours replace the colours of the clock in the forced-colour mode. */
+@media (forced-colors: active) {
+  .clock, .clock__line[data-role="note"] { color: CanvasText; }
+}

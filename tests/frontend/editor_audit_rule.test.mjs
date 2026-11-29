@@ -95,3 +95,11 @@ test("the changed members are the leaves of the difference", () => {
   assert.deepEqual(changedMembers(a, b).sort(), ["fields.defaults.unit", "options.draw", "options.legend.values"]);
   assert.deepEqual(changedMembers(a, a), []);
 });
+
+test("an entry with a label covers the control of that label only, and the other control of the member is judged on its own", () => {
+  const entry = { pointer: "fields.defaults.thresholds", label: "Step 0 colour", types: null, cls: "design", cause: "the card has the colour of the worst item only" };
+  const own = (label, preview) => ok({ pointer: "fields.defaults.thresholds", draft: ["fields.defaults.thresholds"], label, preview });
+  assert.deepEqual(run([own("Step 0 colour", false), own("Step 1 colour", true)], { exempt: [entry], shown: {}, found: {} }), []);
+  assert.match(run([own("Step 1 colour", false)], { exempt: [entry], shown: {}, found: {} })[0], /the preview does not change/);
+  assert.ok(run([own("Step 0 colour", true)], { exempt: [entry], shown: {}, found: {} }).some((m) => /stale/.test(m)));
+});

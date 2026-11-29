@@ -233,8 +233,10 @@ fn reuse(cx: &mut Ctx) {
         let message = match by_id.get(&target) {
             _ if p.id == Some(target) => format!("panel must name another panel; value {target} is this panel"),
             None => format!("panel must name a panel of the document; value {target}"),
-            Some(t) if t.is_text => {
-                format!("panel must name a panel with query: a text panel has no query (4.33a); value {target}")
+            Some(t) if t.no_query => {
+                let (kind, rule) =
+                    if t.panel_type == Some(PanelType::Clock) { ("clock", "4.33i") } else { ("text", "4.33a") };
+                format!("panel must name a panel with query: a {kind} panel has no query ({rule}); value {target}")
             }
             Some(t) if t.is_query == Some(false) => {
                 format!("panel must name a panel with query, not a reuse; value {target}")
@@ -244,16 +246,25 @@ fn reuse(cx: &mut Ctx) {
                     "panel must name a panel that has no repeat and is not in a section that has one (4.13a); value {target}"
                 )
             }
-            // A bar chart, an xy chart, a logs panel and a map draw one frame: no source with several queries (4.15, rule 6).
+            // A type that draws one frame (4.15, rule 6) takes no source with several queries.
             Some(t)
                 if t.extra_pointer.is_some()
                     && matches!(
                         p.panel_type,
-                        Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap)
+                        Some(
+                            PanelType::Barchart
+                                | PanelType::Xychart
+                                | PanelType::Logs
+                                | PanelType::Geomap
+                                | PanelType::Treemap
+                                | PanelType::ServiceGraph
+                                | PanelType::CalendarHeatmap
+                                | PanelType::Xyzchart
+                        )
                     ) =>
             {
                 format!(
-                    "panel must name a panel with one query, because a bar chart, an xy chart, a logs panel and a map draw one frame (4.15, rule 6); value {target}"
+                    "panel must name a panel with one query, because a panel of this type draws one frame (4.15, rule 6); value {target}"
                 )
             }
             Some(_) => continue,

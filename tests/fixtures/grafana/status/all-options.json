@@ -1,0 +1,193 @@
+{
+  "type": "vonage-status-panel",
+  "pluginVersion": "2.0.4",
+  "options": {
+    "clusterName": "Edge $env",
+    "clusterTargetBlank": true,
+    "clusterUrl": "https://example.com/c",
+    "colorMode": "Metric",
+    "colors": {
+      "crit": "#C4162A",
+      "disable": "#464C54",
+      "ok": "#37872D",
+      "warn": "#E0B400"
+    },
+    "cornerRadius": "8px",
+    "flipCard": true,
+    "flipTime": 7,
+    "isAutoScrollOnOverflow": true,
+    "isGrayOnNoData": true,
+    "isHideAlertsOnDisable": true,
+    "isIgnoreOKColors": true,
+    "maxAlertNumber": 3
+  },
+  "fieldConfig": {
+    "defaults": {
+      "custom": {
+        "aggregation": "max",
+        "dateFormat": "lll",
+        "disabledValue": "OFF",
+        "displayAliasType": "Always",
+        "displayType": "Annotation",
+        "displayValueWithAlias": "Warning / Critical",
+        "fontFormat": "Bold",
+        "thresholds": {
+          "crit": 80,
+          "valueHandler": "Number Threshold",
+          "warn": 50
+        },
+        "valueDisplayRegex": "[0-9]+"
+      },
+      "decimals": 1,
+      "displayName": "",
+      "links": [
+        {
+          "targetBlank": true,
+          "title": "runbook",
+          "url": "https://example.com/run/${__field.name}"
+        }
+      ],
+      "mappings": [
+        {
+          "options": {
+            "1": {
+              "text": "one"
+            }
+          },
+          "type": "value"
+        }
+      ],
+      "max": 100,
+      "min": 0,
+      "noValue": "n/a",
+      "thresholds": {
+        "mode": "absolute",
+        "steps": [
+          {
+            "color": "green",
+            "value": 0
+          },
+          {
+            "color": "red",
+            "value": 50
+          }
+        ]
+      },
+      "unit": "percent"
+    },
+    "overrides": [
+      {
+        "matcher": {
+          "id": "byFrameRefID",
+          "options": "A"
+        },
+        "properties": [
+          {
+            "id": "custom.thresholds",
+            "value": {
+              "crit": 70,
+              "valueHandler": "Number Threshold",
+              "warn": 90
+            }
+          },
+          {
+            "id": "custom.aggregation",
+            "value": "mean"
+          },
+          {
+            "id": "displayName",
+            "value": "CPU load"
+          },
+          {
+            "id": "custom.displayType",
+            "value": "Regular"
+          }
+        ]
+      },
+      {
+        "matcher": {
+          "id": "byFrameRefID",
+          "options": "B"
+        },
+        "properties": [
+          {
+            "id": "custom.thresholds",
+            "value": {
+              "crit": "DOWN",
+              "valueHandler": "String Threshold",
+              "warn": "DEGRADED"
+            }
+          },
+          {
+            "id": "custom.displayAliasType",
+            "value": "Always"
+          }
+        ]
+      },
+      {
+        "matcher": {
+          "id": "byFrameRefID",
+          "options": "C"
+        },
+        "properties": [
+          {
+            "id": "custom.thresholds",
+            "value": {
+              "crit": "",
+              "valueHandler": "Disable Criteria",
+              "warn": ""
+            }
+          },
+          {
+            "id": "custom.disabledValue",
+            "value": "OFF"
+          }
+        ]
+      },
+      {
+        "matcher": {
+          "id": "byName",
+          "options": "value"
+        },
+        "properties": [
+          {
+            "id": "custom.fontFormat",
+            "value": "Italic"
+          }
+        ]
+      },
+      {
+        "matcher": {
+          "id": "byFrameRefID",
+          "options": "D"
+        },
+        "properties": [
+          {
+            "id": "custom.thresholds",
+            "value": {
+              "crit": "",
+              "valueHandler": "Text Only",
+              "warn": ""
+            }
+          }
+        ]
+      },
+      {
+        "matcher": {
+          "id": "byFrameRefID",
+          "options": "E"
+        },
+        "properties": [
+          {
+            "id": "custom.thresholds",
+            "value": {
+              "crit": "2026-11-29T00:05",
+              "valueHandler": "Date Threshold",
+              "warn": "2026-11-29T00:00"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

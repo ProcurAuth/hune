@@ -4,6 +4,55 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.5.0 - 2026-11-29
+
+This release adds a data source for Apache Kafka and Redpanda and six panel types. The update from 0.4.x needs no change of the configuration file. A server of version 0.4.x refuses a document that uses one of the new panel types. Use the new types only after the last pod of 0.4.x stops.
+
+### Added
+
+- A data source of the kind `kafka` for Apache Kafka and Redpanda (section 8c). One kind serves both, because both speak the Kafka wire protocol. The tests run on Apache Kafka 4.4.0 in the mode KRaft and on Redpanda 26.3.1.
+- The block `kafka "<id>"` with the keys of 13.12d: `label`, `brokers`, `tls_mode`, `tls.ca_file`, `sasl_mechanism`, `user`, `password_env` or `password_file`, `client_id`, `topics`, `groups` and `isolation`. The limits are `connect_timeout`, `max_execution_time`, `max_result_rows`, `max_result_bytes`, `max_scan_offsets`, `max_fetch_bytes`, `max_batch_bytes`, `max_partitions`, `max_concurrent`, `queue_wait` and `max_concurrent_per_subject`.
+- The contradictions C39 to C45 and the warnings W10 and W11 of the block `kafka`.
+- A JSON query language for the kind (7.38 to 7.47). The query `messages` reads the records of one topic in a range of offsets. Its filter reads the key, a header, the value or a JSON field. The query `offsets` gives the start, the end and the count of each partition. The query `lag` gives the committed offset, the end offset and the lag of consumer groups.
+- The source only reads. It sends nine read requests at fixed versions, and the code holds no other request. It never produces a record, commits an offset or joins a group, and a Metadata request never creates a topic.
+- The probe checks the versions of the broker and the closed list of brokers. It also checks the authorized operations of the account on the listed topics, the listed groups and the cluster (K0 to K4). An account that can write gives the state `misconfigured`. A cluster with no authorizer gives the same state.
+- The limits of a Kafka query: the rows and the bytes of the result, and the offsets of the scan before the first fetch. Also the bytes of the fetch, the size of one batch, the partitions and the deadline. A query above a limit gives `422 query_limit`.
+- The decompressors of gzip, snappy, lz4 and zstd, behind the cargo feature `kafka-codecs`. The release build has the feature. A build without it refuses a compressed batch with `422 query_error`.
+- The editor shows a Kafka query as JSON, with the JSON tree and the JSON format, and the picker shows the kind Kafka. An annotation can come from a Kafka source.
+- The member `kafka_code` of `query_error`, the field `kafka_code` of the log lines `query.run` and `source.misconfigured`, and the span `kafka.query`.
+- The CI job `kafkasource` with the cases KF01 to KF20 on both brokers. The fuzz targets `kafka_query_parse` and `kafka_wire_decode`, and the browser cases B414 and B415.
+- The panel type `status` (4.33h, 9.19j). One card shows a set of series. The card takes the colour of the worst item and lists the items in trouble.
+- The property `worse_when` (4.18). It sets the bad end of the threshold steps of a field. It is valid in a `status` panel only.
+- The panel type `clock` (4.33i, 9.19k). It shows the time, a countdown or a count-up in a time zone, with a closed set of 21 pattern tokens. A clock has no query.
+- The panel type `treemap` (4.33j, 9.19l). It shows the rows of a table as nested tiles, with five tilings, a group field and a path separator.
+- The panel type `service_graph` (4.33k, 9.19m). It shows one frame of edges as a directed graph, with a layered layout, arrowheads and one tab stop.
+- The panel type `calendar_heatmap` (4.33l, 9.19n). It shows one cell for each day in the zone of the dashboard, with the colour scale of the heatmap.
+- The panel type `xyzchart` (4.33m, 9.19o). It shows a 3-D scatter on a canvas, with a perspective view. Buttons and keys turn and zoom the view.
+- The importer maps the Grafana panels `vonage-status-panel`, `grafana-clock-panel`, `marcusolsson-treemap-panel`, `novatec-sdg-panel`, `tim012432-calendarheatmap-panel` and `grafana-xyzchart-panel` to these types (15.6).
+  - A member that a plugin ignores is `dropped` and is never mapped.
+  - A panel with another shape in Hune is `changed` and needs an acceptance.
+- The frame state `data-limit` shows the message of a cap of the new types. The caps are:
+  - `status`: 200 items;
+  - `treemap`: 5,000 rows, 10,000 nodes and 8 levels;
+  - `service_graph`: 200 nodes and 1,000 edges;
+  - `calendar_heatmap`: 500,000 rows and 3,660 days;
+  - `xyzchart`: 20,000 points.
+- The preview family `box` (status, treemap, service graph, 3-D chart) and the family of the calendar heatmap (9.11).
+- "View data" shows a second table when the panel gives one, for example the table "Days" of the calendar heatmap (9.11).
+
+### Changed
+
+- The configuration accepts 1 to 64 source blocks of the four kinds `clickhouse`, `postgres`, `mongodb` and `kafka` (C14). A label is unique across the four kinds (C15).
+- The feature `kafka-codecs` adds six crates to the release build: `miniz_oxide` 0.9.1, `adler2` 2.0.1, `snap` 1.1.2, `lz4_flex` 0.14.2, `twox-hash` 2.1.5 and `ruzstd` 0.9.1. Each one is pure Rust with a permissive licence.
+- The six types are new values of `type` in format 3, with no new format version (4.42). A server of version 0.4.x refuses a document with such a panel and does not serve it. Use the new types only after the last pod of 0.4.x stops.
+- The code and the style sheet of each new type load on first use. A dashboard without these types loads none of their files.
+- The page budget of 9.30 is 1,478 KB. The static part of the dashboard page is 817,819 bytes, and a test keeps it under 803 KiB.
+- The importer refuses a control character in a field name or in a link with one `unsupported` item and the fallback of its row. The rule also covers the field names of `geomap` and `barchart`.
+
+### Fixed
+
+- "Retry" draws a panel again after its module or its style sheet failed to load.
+
 ## 0.4.0 - 2026-11-27
 
 Schema step 2 -> 3. This release changes the PostgreSQL schema one way. Make a backup before the update (14.22). Version 0.3.x refuses schema 3 at its start, so the first update from 0.3.x stops the old pods first (14.19). To return to 0.3.x, restore the backup into a new database.

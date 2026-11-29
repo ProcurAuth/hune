@@ -162,7 +162,13 @@ export const TYPE_INFO = {
   histogram: ["Histogram", "Counts of values in buckets"],
   logs: ["Logs", "Lines of text with time and level"],
   geomap: ["Geomap", "Markers on a map"],
+  status: ["Status", "One card for the worst item"],
+  treemap: ["Treemap", "Tiles sized by a number"],
+  service_graph: ["Service graph", "Arrows between connected services"],
+  calendar_heatmap: ["Calendar heatmap", "One cell for each day"],
+  xyzchart: ["3-D chart", "Three numbers as points in a cube"],
   text: ["Text", "Markdown text, no query"],
+  clock: ["Clock", "Time, countdown or count-up, no query"],
 };
 
 // A small picture of a type, drawn with CSS only (the rules are in css/editor.css).

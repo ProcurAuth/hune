@@ -896,12 +896,12 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
     let description = obj.text(cx, "description", TextRule::chars(0, MAX_DESCRIPTION_CHARS));
     let transparent = obj.boolean(cx, "transparent");
     let grid = obj.get(cx, "grid").and_then(|f| grid(cx, &f));
-    let is_text = panel_type == Some(PanelType::Text);
+    let no_query = panel_type.is_some_and(|t| !t.has_query());
     let mut facts = DataFacts::default();
-    // A text panel has no query, no transforms and no field options: the three members are refused (4.33a).
-    let (data, transforms, fields) = if is_text {
+    // A text panel and a clock panel have no query, no transforms and no field options: the three members are refused (4.33a, 4.33i).
+    let (data, transforms, fields) = if no_query {
         for name in ["data", "transforms", "fields"] {
-            refuse_in_text_panel(cx, &mut obj, name);
+            refuse_without_query(cx, &mut obj, name, panel_type);
         }
         (Some(PanelData::None), Some(Vec::new()), Some(Fields::default()))
     } else {
@@ -916,8 +916,8 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
     let options = obj.get(cx, "options").and_then(|f| options(cx, &f, panel_type?));
     let links = obj.get(cx, "links").and_then(|f| links(cx, &f, 0));
     let mut repeat_meta = None;
-    let repeat = if is_text {
-        refuse_in_text_panel(cx, &mut obj, "repeat");
+    let repeat = if no_query {
+        refuse_without_query(cx, &mut obj, "repeat", panel_type);
         Some(None)
     } else {
         optional(&mut obj, "repeat", |f| {
@@ -960,7 +960,7 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
             PanelData::Reuse { .. } => Some(false),
             PanelData::None => None,
         }),
-        is_text,
+        no_query,
         reuse_target: match &data {
             Some(PanelData::Reuse { panel, .. }) => Some(*panel),
             _ => None,
@@ -983,10 +983,16 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
     })
 }
 
-/// Adds `not_permitted` when a text panel has the member `name` (4.33a, 4.34). The page never reads the value.
-fn refuse_in_text_panel(cx: &mut Ctx, obj: &mut Obj<'_>, name: &str) {
+/// Adds `not_permitted` when a panel with no query (a `text` or a `clock`) has the member `name` (4.33a, 4.33i, 4.34).
+/// The page never reads the value.
+fn refuse_without_query(cx: &mut Ctx, obj: &mut Obj<'_>, name: &str, panel_type: Option<PanelType>) {
     if let Some(f) = obj.opt(name) {
-        f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a text panel: a text panel has no query (4.33a)");
+        let (kind, rule) = if panel_type == Some(PanelType::Clock) { ("clock", "4.33i") } else { ("text", "4.33a") };
+        f.fail(
+            cx,
+            ErrorCode::NotPermitted,
+            &format!("is not permitted in a {kind} panel: a {kind} panel has no query ({rule})"),
+        );
     }
 }
 
@@ -1054,6 +1060,8 @@ fn data(cx: &mut Ctx, f: &Field<'_>, panel_type: Option<PanelType>, facts: &mut 
             let read = query_with_extras(cx, &q, extra.as_ref(), panel_type);
             if let Some(d) = &read {
                 super::logs::check_logs_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
+                super::service_graph::check_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
+                super::treemap::check_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
             }
             read.map(PanelData::Query)
         }
@@ -1089,8 +1097,9 @@ fn query_with_extras(
     Some(first)
 }
 
-/// Reads the member `extra_queries` (4.15a): 1 to `MAX_QUERIES_PER_PANEL` minus 1 items. A `barchart` and an
-/// `xychart` have none. `first_ref` is the ref of `data.query`.
+/// Reads the member `extra_queries` (4.15a): 1 to `MAX_QUERIES_PER_PANEL` minus 1 items. A `barchart`, an
+/// `xychart`, a `logs`, a `geomap`, a `treemap`, a `service_graph`, a `calendar_heatmap` and an `xyzchart` have
+/// none. `first_ref` is the ref of `data.query`.
 fn extra_queries(
     cx: &mut Ctx,
     f: &Field<'_>,
@@ -1099,7 +1108,19 @@ fn extra_queries(
 ) -> Option<Vec<ExtraQuery>> {
     let items = f.items(cx, 1, MAX_QUERIES_PER_PANEL - 1, ErrorCode::OutOfRange)?;
     let mut ok = true;
-    if matches!(panel_type, Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap)) {
+    if matches!(
+        panel_type,
+        Some(
+            PanelType::Barchart
+                | PanelType::Xychart
+                | PanelType::Logs
+                | PanelType::Geomap
+                | PanelType::Treemap
+                | PanelType::ServiceGraph
+                | PanelType::CalendarHeatmap
+                | PanelType::Xyzchart
+        )
+    ) {
         f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a panel that draws one frame only (4.15a, rule 7)");
         ok = false;
     }
@@ -1368,6 +1389,7 @@ const TIMESERIES_SET: Place = Place { types: &[PanelType::Timeseries], defaults_
 const AXIS: Place =
     Place { types: &[PanelType::Timeseries, PanelType::Barchart], defaults_only: false, set_only: false };
 const BARCHART: Place = Place { types: &[PanelType::Barchart], defaults_only: false, set_only: false };
+const STATUS: Place = Place { types: &[PanelType::Status], defaults_only: false, set_only: false };
 
 impl Place {
     /// The text of the rule for the type of the panel.
@@ -1437,6 +1459,7 @@ fn property_set(cx: &mut Ctx, f: &Field<'_>, label: &'static str, pc: PropertyCo
     prop!("links", EVERYWHERE, f => links(cx, &f, 1), ps.links);
     prop!("display_name", EVERYWHERE, f => f.text(cx, TITLE), ps.display_name);
     prop!("no_value", DEFAULTS_ONLY, f => f.text(cx, TITLE), ps.no_value);
+    prop!("worse_when", STATUS, f => f.en::<WorseWhen>(cx), ps.worse_when);
     prop!("width", TABLE, f => f.int(cx, 10, 4000).and_then(|v| u32::try_from(v).ok()), ps.width);
     prop!("align", TABLE, f => f.en::<Align>(cx), ps.align);
     prop!("cell", TABLE, f => cell(cx, &f), ps.cell);
@@ -1476,6 +1499,7 @@ fn property_set(cx: &mut Ctx, f: &Field<'_>, label: &'static str, pc: PropertyCo
             "links",
             "display_name",
             "no_value",
+            "worse_when",
             "width",
             "align",
             "cell",
@@ -1867,6 +1891,12 @@ fn options(cx: &mut Ctx, f: &Field<'_>, panel_type: PanelType) -> Option<PanelOp
         PanelType::Logs => super::logs::logs_options(cx, f).map(PanelOptions::Logs),
         PanelType::Gauge => gauge_options(cx, f).map(PanelOptions::Gauge),
         PanelType::Geomap => super::geomap::options(cx, f).map(PanelOptions::Geomap),
+        PanelType::Status => super::status::options(cx, f).map(PanelOptions::Status),
+        PanelType::Treemap => super::treemap::options(cx, f).map(PanelOptions::Treemap),
+        PanelType::ServiceGraph => super::service_graph::options(cx, f).map(PanelOptions::ServiceGraph),
+        PanelType::CalendarHeatmap => super::calendar_heatmap::options(cx, f).map(PanelOptions::CalendarHeatmap),
+        PanelType::Clock => super::clock::options(cx, f).map(PanelOptions::Clock),
+        PanelType::Xyzchart => super::xyzchart::options(cx, f).map(PanelOptions::Xyzchart),
     }
 }
 
@@ -2060,7 +2090,7 @@ fn tooltip(cx: &mut Ctx, f: &Field<'_>) -> Option<Tooltip> {
     Some(Tooltip { mode: mode?, sort: sort?.unwrap_or(TooltipSort::None), hide_zeros: hide_zeros?.unwrap_or(false) })
 }
 
-fn reduce(cx: &mut Ctx, f: &Field<'_>) -> Option<Reduce> {
+pub(super) fn reduce(cx: &mut Ctx, f: &Field<'_>) -> Option<Reduce> {
     let mut obj = f.object(cx, "reduce")?;
     let calc = obj.en::<ReduceCalc>(cx, "calc");
     let fields = obj.get(cx, "fields").and_then(|f| f.nullable(|f| pattern(cx, f, PatternForm::Grafana)));
@@ -2418,9 +2448,26 @@ fn timeline_tooltip(cx: &mut Ctx, f: &Field<'_>) -> Option<Tooltip> {
 /// Reads a `tooltip` that has no sort and no hide-zeros: the one of a timeline (4.33b, rule 3) and the one of
 /// a `heatmap` (4.33c, rule 4). `section` is the section of the rule, for the message.
 fn reduced_tooltip(cx: &mut Ctx, f: &Field<'_>, section: &str) -> Option<Tooltip> {
+    reduced_tooltip_modes(cx, f, section, true)
+}
+
+/// Reads a reduced tooltip (see [`reduced_tooltip`]). With `multi` equal to `false`, the mode `multi` is `not_permitted`:
+/// the panel type has one card for each position (4.33l, rule 3).
+pub(super) fn reduced_tooltip_modes(cx: &mut Ctx, f: &Field<'_>, section: &str, multi: bool) -> Option<Tooltip> {
     let mut obj = f.object(cx, "tooltip")?;
-    let mode = obj.en::<TooltipMode>(cx, "mode");
+    let mode_field = obj.get(cx, "mode");
+    let mode = mode_field.as_ref().and_then(|m| m.en::<TooltipMode>(cx));
     let mut ok = true;
+    if let (false, Some(TooltipMode::Multi), Some(m)) = (multi, mode, &mode_field) {
+        m.fail(
+            cx,
+            ErrorCode::NotPermitted,
+            &format!(
+                "must be single or hidden: the tooltip of this panel type has one card for each position ({section})"
+            ),
+        );
+        ok = false;
+    }
     if let Some(m) = obj.opt("sort") {
         match m.en::<TooltipSort>(cx) {
             Some(TooltipSort::None) => {}
@@ -2607,13 +2654,13 @@ fn heat_y_buckets(cx: &mut Ctx, f: &Field<'_>) -> (Option<HeatYBuckets>, Option<
 }
 
 /// Reads a member that is a number or `null`.
-fn nullable_number(cx: &mut Ctx, f: &Field<'_>) -> Option<Option<f64>> {
+pub(super) fn nullable_number(cx: &mut Ctx, f: &Field<'_>) -> Option<Option<f64>> {
     f.nullable(|f| f.num(cx))
 }
 
 /// Reads `color` of a `heatmap` (4.33c). All members are necessary. `exponent` is 0.1 to 2 with one decimal at
 /// most. When `min` and `max` are numbers, `min` MUST be lower than `max`.
-fn heat_color(cx: &mut Ctx, f: &Field<'_>) -> Option<HeatColor> {
+pub(super) fn heat_color(cx: &mut Ctx, f: &Field<'_>) -> Option<HeatColor> {
     let mut obj = f.object(cx, "color")?;
     let mode = obj.en::<HeatColorMode>(cx, "mode");
     let scheme = obj.en::<HeatScheme>(cx, "scheme");

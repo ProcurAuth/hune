@@ -472,7 +472,7 @@ A section is a header of rows and its panels. A dashboard without rows has one s
 | Member | Type | Rule |
 |---|---|---|
 | `id` | integer | 4.3 |
-| `type` | enum | `table`, `timeseries`, `stat`, `barchart`, `piechart`, `xychart`, `bargauge`, `text`, `state_timeline`, `status_history`, `heatmap`, `histogram`, `gauge` (4.33e), `logs` (4.33f), `geomap` (4.33g) |
+| `type` | enum | `table`, `timeseries`, `stat`, `barchart`, `piechart`, `xychart`, `bargauge`, `text`, `state_timeline`, `status_history`, `heatmap`, `histogram`, `gauge` (4.33e), `logs` (4.33f), `geomap` (4.33g), `status` (4.33h), `clock` (4.33i), `treemap` (4.33j), `service_graph` (4.33k), `calendar_heatmap` (4.33l), `xyzchart` (4.33m) |
 | `title` | text | 0 to 256 characters |
 | `description` | text | 0 to 4096 characters |
 | `transparent` | boolean | `true`: the panel has no fill and no edge at rest (9.11). `false`: the panel has the fill and the edge of the theme. The member is necessary, and it comes after `description`. |
@@ -480,11 +480,11 @@ A section is a header of rows and its panels. A dashboard without rows has one s
 | `data` | object | 4.15 |
 | `transforms` | array of objects | 0 to 16 transforms (4.25) |
 | `fields` | object | 4.17 |
-| `options` | object | The options of the type: 4.27 to 4.33g |
+| `options` | object | The options of the type: 4.27 to 4.33m |
 | `links` | array of objects | 0 to 16 links (4.23) in the header of the panel |
 | `repeat` | object, optional | 4.13a. The page shows one copy of the panel for each value of a variable. It is the last member of a panel. Absent: the panel does not repeat. |
 
-A panel of the type `text` has no query. It has none of the members `data`, `transforms`, `fields` and `repeat`, and the members of its `options` are in 4.33a. The other types have the members of the table above.
+A panel of the type `text` or `clock` has no query. It has none of the members `data`, `transforms`, `fields` and `repeat`. The members of its `options` are in 4.33a for `text` and in 4.33i for `clock`. The other types have the members of the table above.
 
 The stored `title` and `description` of a panel, and the `title` of a section (4.12), are plain text. They can hold
 placeholders of variables, such as `$env`, `${env}` and `${env:text}`. The page replaces them when it shows the text
@@ -617,11 +617,11 @@ The members `min_interval`, `max_data_points`, `time_from`, `time_shift` and `hi
 | `with_transforms` | boolean | `true`: the transforms of the source panel apply first, then the transforms of this panel. `false`: only the transforms of this panel apply. |
 
 1. A `reuse` MUST NOT name its own panel.
-2. A `reuse` MUST name a panel with `query`. A chain of `reuse` is invalid (`bad_reference`). A text panel has no `data`, so a `reuse` that names it gives `bad_reference` at `data/reuse/panel` (4.33a).
+2. A `reuse` MUST name a panel with `query`. A chain of `reuse` is invalid (`bad_reference`). A panel with no query (`text` or `clock`) has no `data`, so a `reuse` that names it gives `bad_reference` at `data/reuse/panel` (4.33a, 4.33i).
 3. The source panel can be in another section.
 4. A `reuse` has no time member. It uses the frame of its source, so it uses the range of its source, with the time override of its source (9.8b).
 5. A `reuse` MUST NOT name a panel that has `repeat`, or a panel of a section that has `repeat` (4.13a, rule 8). A panel with `reuse` MUST NOT have `repeat` and MUST NOT be in a section that has `repeat`.
-6. A `reuse` shows all the visible queries of its source (9.23). A panel of the type `barchart`, `xychart` or `logs` with a `reuse` MUST NOT name a source that has `extra_queries` (`bad_reference` at `data/reuse/panel`). Such a panel draws one frame only.
+6. A `reuse` shows all the visible queries of its source (9.23). These types draw one frame only: `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. A panel of one of them with a `reuse` MUST NOT name a source that has `extra_queries` (`bad_reference` at `data/reuse/panel`). A panel of the type `status` can name such a source, because it takes several queries (4.33h).
 
 A panel on a `postgres` source uses the same member `query`. The dialect of its SQL is the dialect of the kind of its source (7.19). Thus the format has no kind member, and `format_version` does not change (4.42).
 
@@ -659,7 +659,7 @@ An item has no other member. The members `min_interval`, `max_data_points`, `tim
 4. The panel members. The interval rule (7.4), `max_data_points`, the time override (4.15, 9.8b) and `hide_time_override` come from `data.query` for each query of the panel. This is the rule of Grafana: it applies the interval, the maximum of points and the time shift to all the targets of a panel. The `format` and the `source` are the members of each query.
 5. The cap on one panel. A panel has 8 queries at most: `data.query` and 7 items (`MAX_QUERIES_PER_PANEL`, 4.35). Rule 1 checks it.
 6. The cap on a document. A document has 400 queries at most in all its panels (`MAX_QUERIES`, 4.35). A hidden query counts. The check gives `too_large` at `/sections`, as the cap of 200 panels does.
-7. The types. A panel of the type `table`, `timeseries`, `stat`, `bargauge`, `piechart`, `state_timeline`, `status_history`, `heatmap` or `histogram` can have `extra_queries`. A panel of the type `barchart`, `xychart`, `logs` or `geomap` MUST NOT have them (`not_permitted` at `data/extra_queries`). Each of these four types draws one frame. A panel of the type `text` has no `data`.
+7. The types. A panel of the type `table`, `timeseries`, `stat`, `status`, `bargauge`, `gauge`, `piechart`, `state_timeline`, `status_history`, `heatmap` or `histogram` can have `extra_queries`. A panel of the type `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` MUST NOT have them (`not_permitted` at `data/extra_queries`). Each of these eight types draws one frame. A panel of the type `text` or `clock` has no `data`.
    - A `data` that has `reuse` and `extra_queries` gives `not_permitted` at `data/extra_queries`.
    - The page applies a different rule to each type that can have them (9.22a). A `heatmap` joins the frames on time, as a time series does. A `histogram` collects the fields of the frames one after the other, as a bar gauge does.
 8. The repeat. A panel with `repeat` MUST NOT have `extra_queries`, and a panel of a section with `repeat` MUST NOT have them either (`not_permitted` at `data/extra_queries`). A copy would start one request for each query, so the number of requests of a repeat would be the product of two counts. With this rule, a copy is one request, and the bound of 9.8c does not change.
@@ -770,6 +770,7 @@ A property set is the only object of the format whose members are all optional. 
 | `links` | array of objects | 1 to 16 data links (4.23) | `links` | 20 | all |
 | `display_name` | text | 1 to 256 characters: the name that the panel shows for the field | `displayName` | not measured | all |
 | `no_value` | text | 1 to 256 characters: the text that the panel shows when the field has no value (section 9). Only in `fields.defaults`. | `noValue` | 12 panels | all |
+| `worse_when` | enum | `high`: the last step of `thresholds` is the bad end. `low`: the first step is the bad end. Absent: `high` (4.33h, 9.19j). It is permitted in `fields.defaults` and in an override `set`. The canonical writer keeps the value `high`, because an override can set it against a default of `low`. | none (the importer writes it, 15.6) | not applicable | `status` |
 | `width` | integer | 10 to 4000: the column width in CSS pixels | `custom.width` | 239 | `table` |
 | `align` | enum | `auto`, `left`, `center`, `right` | `custom.align` | 132 | `table` |
 | `cell` | object | The cell type (table below) | `custom.cellOptions` (`custom.displayMode` in older files) | 161 | `table` |
@@ -803,6 +804,7 @@ A property set is the only object of the format whose members are all optional. 
 5. A member of the column "Panel types" in a panel of another type gives `not_permitted`. The members `axis_placement`, `line_dash` and `transform` are permitted in `fields.defaults` and in an override `set`. The members `line_dash_array`, `axis_centered_zero`, `axis_width`, `axis_border` and `axis_color` are permitted in both places too.
 6. The members `draw`, `line_width`, `fill_opacity`, `show_points` and `point_size` are permitted in an override `set` only. In `fields.defaults` they give `not_permitted`, because the panel options of 4.28 hold the default values of these five.
 7. When one set has both `soft_min` and `soft_max`, `soft_min` MUST be less than `soft_max` (`out_of_range`). The members `soft_min` and `soft_max` do not depend on `min` and `max`: 9.19 gives the rule of the axis.
+8. The member `worse_when` is in a property set of a panel of the type `status` only. In another type it gives `not_permitted` (rule 5).
 
 The object `cell` has these members:
 
@@ -1172,15 +1174,17 @@ The members that Grafana has and that these kinds leave out are in 15.6. Section
 
 ### 4.26 Panel options: shared objects
 
-The member `options` of a panel is a closed object for each type (4.27 to 4.33e). All its members MUST be in it. The tables give the Grafana source of each member for the importer. Section 15 gives the value map of each enum whose Grafana values differ. M0 measures the options of the real panels (section 19). Before release 0.1.0, M0 can remove an option that no real panel uses.
+The member `options` of a panel is a closed object for each type (4.27 to 4.33m). All its members MUST be in it. The tables give the Grafana source of each member for the importer. Section 15 gives the value map of each enum whose Grafana values differ. M0 measures the options of the real panels (section 19). Before release 0.1.0, M0 can remove an option that no real panel uses.
 
 Some members are optional. They are `legend.sort_by`, `legend.sort_desc`, `tooltip.sort`, `tooltip.hide_zeros`, the option `thresholds_style` of `timeseries` and `barchart`, the option `justify` of `stat` and the option `wrap` of `table`. The options `fill_opacity`, `line_width` and `gradient_mode` of `barchart` and `gradient_mode`, `log_base`, `span_nulls_ms` and `bar_alignment` of `timeseries` are optional too. An absent optional member means its default value. The writer leaves out an optional member that has its default value (4.38, rule 6). An input that holds such a member with its default value is valid, and its canonical form does not hold the member.
 
 The nine optional members of a `gauge` are in 4.33e. Its member `reduce` is necessary.
 
+The types `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` (4.33h to 4.33m) have the necessary form only. Each member of their `options` is necessary, and an absent member gives `missing_member`. The value `null` means that the page chooses, where the table of the type says so. No default fills an absent member. Each of these sections has a rule that says which members of 4.18 apply (for example 4.33h, rule 5).
+
 The two types of 4.33b use the objects `legend` and `tooltip` with fewer members. The rules are in 4.33b. They have no `reduce` object, because they draw each sample and not a reduced value.
 
-A `heatmap` uses the object `tooltip` with fewer members (4.33c). It has no `legend` object, because its legend is a colour bar and the member `show_legend` turns it on and off. A `histogram` uses the objects `legend` and `tooltip` with all their members, as a `barchart` does.
+A `calendar_heatmap` uses the object `color` of 4.33c as its colour scale, and the object `tooltip` with fewer members (4.33l). A `heatmap` uses the object `tooltip` with fewer members (4.33c). It has no `legend` object, because its legend is a colour bar and the member `show_legend` turns it on and off. A `histogram` uses the objects `legend` and `tooltip` with all their members, as a `barchart` does.
 
 Object `legend`:
 
@@ -1208,6 +1212,8 @@ Object `reduce`:
 | `calc` | enum | `last`, `last_not_null`, `first`, `first_not_null`, `min`, `max`, `mean`, `total`, `count`, `median`, `std_dev`, `variance`, `range`, `diff`, `diff_percent`, `delta`, `distinct_count`, `change_count` (9.19 gives each one) | `options.reduceOptions.calcs`, an array of one item (section 15 gives the class of another length) |
 | `fields` | text or null | `null`: each field of the kind `number` or `number_text`. Else a pattern of the Grafana form (4.24) on the base display names (9.13). A pattern keeps a field of any kind. | `options.reduceOptions.fields`; the empty text gives `null` |
 | `values` | boolean | `true`: one item for each row, with no reduction. `false`: one item for each field, reduced with `calc`. | `options.reduceOptions.values` |
+
+The types `stat`, `piechart`, `bargauge`, `gauge` and `status` have a necessary `reduce`. In a `status`, the member `values` MUST be `false` (4.33h, rule 2).
 
 ### 4.27 Options of `table`
 
@@ -1598,6 +1604,514 @@ The object `layer` has these members:
 
 The values of a new panel are in 9.19i, section 8. The test file `crates/hune-core/tests/document_geomap.rs` holds the boundary cases of the options and one error for each rule.
 
+### 4.33h Panel type `status`
+
+A panel of the type `status` draws one card for all its items. An item is one field of the frame, reduced to one value. The card says how many items are in trouble, and it lists them with the worst first. The fill of the card has the colour of the worst item.
+
+The panel has the members of 4.13, with `data`, `transforms` and `fields`. The query can have the format `table` or `time_series`. The panel can have `extra_queries` (4.15a).
+
+9.19j gives the rules of the card.
+
+The object `options` has these members:
+
+| Member | Type | Rule | Grafana source |
+|---|---|---|---|
+| `reduce` | object | 4.26, with `values` equal to `false`. The items are the fields that `reduce` keeps, as in a `stat`. | none (the status panel has no reduce option) |
+| `show` | enum | `problems`: the card lists the items in trouble only. `all`: the card lists all the items, with the items in trouble first. | `fieldConfig.defaults.custom.displayAliasType` of the Vonage status panel: `Warning / Critical` gives `problems`, `Always` gives `all` (15.6) |
+
+1. The canonical order. The members of `options` come in the order of the table (4.38). Each member is necessary. A member of another type gives `unknown_member`.
+2. The reduction. The member `reduce.values` MUST be `false`. The value `true` gives `not_permitted` at `options/reduce/values`. A status panel draws one value for each field, and not one value for each row.
+3. The queries. A status panel can have `extra_queries` (4.15a, rule 7). The page puts the fields of the queries one after the other (9.22a). A `reuse` panel of this type shows all the visible queries of its source (4.15, rule 6).
+4. The rank. The rank of an item is the number of its active threshold step, counted from the good end of the steps (4.21). The property `worse_when` of its field (4.18) says which end is the bad end. A colour of a mapping changes the colour of an item and never its rank. 9.19j, section 2, gives the rule.
+5. The field settings. The members `unit`, `decimals`, `min`, `max`, `color`, `thresholds`, `mappings`, `display_name`, `no_value` and `worse_when` of 4.18 apply to an item. The members `min` and `max` serve the thresholds in the mode `percentage` and the colour modes. The colour mode `thresholds` is the default (9.14). The members `links` and `hide_from` are valid, and they have no effect on the card.
+6. The member `worse_when`. It is permitted in a panel of the type `status` only. In a panel of another type it gives `not_permitted` (4.18, rule 5). It is permitted in `fields.defaults` and in an override `set`, so a matcher `query` sets it for one query.
+7. The style members of a series and the members of a table are not for this type. The style members are `draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max`, `axis_grid`, `line_dash_array`, `axis_width`, `axis_color`, `axis_centered_zero` and `axis_border`. In a property set they give `not_permitted` (4.18, rules 1 and 5).
+8. The limits. The format has no limit of its own besides the members above. The page has the cap `MAX_STATUS_ITEMS` (4.35, 9.19j). A document that breaks the cap is valid, and the page shows a message.
+9. The format. The type `status` is a new value of the enum `type`, and `worse_when` is a new optional member of the property set. Both join format 3 with no new version and no reader step (4.42, rule 8). A binary that does not know the type refuses the document with `bad_format` at `type`.
+
+Example. The panel judges a cluster by two items. The item `cpu` is bad when it is high. The item `free` is bad when it is low. Its override sets `worse_when` and lists the steps from the bad colour to the good colour.
+
+```json
+{
+  "id": 7,
+  "type": "status",
+  "title": "Edge cluster",
+  "description": "",
+  "transparent": false,
+  "grid": { "x": 0, "y": 0, "w": 8, "h": 6 },
+  "data": {
+    "query": {
+      "source": "prod",
+      "format": "table",
+      "sql": ["SELECT avg(cpu) AS cpu, avg(free_pct) AS free FROM metrics.node WHERE $__timeFilter(ts)"],
+      "min_interval": null,
+      "max_data_points": null
+    }
+  },
+  "transforms": [],
+  "fields": {
+    "defaults": {
+      "unit": "percent",
+      "thresholds": {
+        "mode": "absolute",
+        "steps": [
+          { "value": null, "color": "green" },
+          { "value": 70, "color": "orange" },
+          { "value": 90, "color": "red" }
+        ]
+      }
+    },
+    "overrides": [
+      {
+        "match": { "by": "name", "value": "free" },
+        "set": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "value": null, "color": "red" },
+              { "value": 10, "color": "orange" },
+              { "value": 20, "color": "green" }
+            ]
+          },
+          "worse_when": "low"
+        }
+      }
+    ]
+  },
+  "options": {
+    "reduce": { "calc": "last_not_null", "fields": null, "values": false },
+    "show": "problems"
+  },
+  "links": []
+}
+```
+
+The values of a new panel are in 9.19j, section 11. The test file `crates/hune-core/tests/document_status.rs` holds the boundary cases of the options and one error for each rule.
+
+### 4.33i Panel type `clock`
+
+A panel of the type `clock` shows one of three things. It shows the time of day in a zone, a countdown to a date, or a count-up from a date. It has no query and no data frame. The page reads the clock of the browser and draws a few lines of text. This is the Clock panel of Grafana (plugin `grafana-clock-panel`), in its text style. 9.19k gives the rules of the lines, of the zone, of the counts and of the timer.
+
+The members of a panel of this type are:
+
+| Member | Type | Rule |
+|---|---|---|
+| `id`, `type`, `title`, `description`, `transparent`, `grid` | as 4.13 | `type` is `clock`. |
+| `options` | object | The closed object below. |
+| `links` | array of objects | 0 to 16 links in the header of the panel (4.23). |
+| `data`, `transforms`, `fields`, `repeat` | none | A clock panel MUST NOT have these members. The validation gives `not_permitted` at the member. |
+
+The object `options` has these members. Each member is necessary.
+
+| Member | Type | Rule | Grafana source |
+|---|---|---|---|
+| `mode` | enum | `time`: the time of day. `countdown`: the time left to `target`. `countup`: the time since `target`. | `options.mode` |
+| `timezone` | text | `browser`, `utc`, `dashboard`, a zone name (4.6, rule 5), or one placeholder: `$name` or `${name}` with nothing else. | `options.timezone` |
+| `tick` | enum | `second`: the page draws the clock each second. `dashboard`: the page draws the clock when it draws the panel and when the dashboard refreshes. | `options.refresh` |
+| `time_format` | text | A pattern (rule 3), 1 to 64 bytes. It gives the main line with `mode` = `time`. | `options.clockType`, `options.timeSettings.customFormat` |
+| `time_size` | integer or null | 1 to 200 (CSS pixels): the size of the main line. `null`: the automatic size of 9.19k. | `options.timeSettings.fontSize` |
+| `time_bold` | boolean | `true`: the main line has the weight 500. | `options.timeSettings.fontWeight` |
+| `date_format` | text or null | A pattern (rule 3), 1 to 64 bytes. `null`: the clock has no date line. | `options.dateSettings.showDate`, `.dateFormat` |
+| `date_size` | integer or null | 1 to 200 (CSS pixels). `null`: 20. | `options.dateSettings.fontSize` |
+| `date_bold` | boolean | `true`: the date line has the weight 500. | `options.dateSettings.fontWeight` |
+| `zone_format` | enum or null | `name`: the name of the zone. `offset`: the offset of the zone. `name_offset`: the name, and the offset in brackets on a second line. `null`: the clock has no zone line. | `options.timezoneSettings.showTimezone`, `.zoneFormat` |
+| `caption` | text or null | 1 to 256 characters. A line of fixed text under the other lines. `null`: no caption. | `options.descriptionSettings.descriptionText` |
+| `target` | text or null | The end of a countdown or the start of a count-up. A clock time (rule 5), or a text that has a `$`. `null`: no target. | `options.countdownSettings.endCountdownTime`, `options.countupSettings.beginCountupTime` |
+| `count_unit` | enum | The text of a count: `dtdurations`, `dthms` or `dtdhms` (the units of 4.20). | `options.countdownSettings.customFormat`, `options.countupSettings.customFormat` |
+| `edge_text` | text | 0 to 256 characters. The text that the main line shows when a countdown has reached its end, or when a count-up has not started. | `options.countdownSettings.endText`, `options.countupSettings.beginText` |
+| `font_mono` | boolean | `true`: the lines use the monospace font. | `options.fontMono` |
+| `background` | text or null | A colour of 4.19: the fill of the body of the panel. `null`: the fill of the theme. | `options.bgColor` |
+
+1. The canonical order. The members of `options` come in the order of the table (4.38). Each member is necessary: an absent member gives `missing_member`. The writer leaves out no member. A member of another type gives `unknown_member`.
+2. The panel. A clock panel has no query. 4.13 lists the members that it MUST NOT have. A `reuse` MUST NOT name a clock panel (4.15, rule 2). A clock panel MUST NOT repeat, and a repeated section can hold it (4.13a). The messages of the errors say that "a clock panel has no query".
+3. The patterns. A pattern of `time_format` or `date_format` has 1 to 64 bytes (`MAX_CLOCK_PATTERN_BYTES`). It is a list of tokens and literals. The grammar is:
+
+```abnf
+pattern = 1*( token / literal )
+token   = "YYYY" / "YY" / "MMMM" / "MMM" / "MM" / "M" / "Do" / "DD" / "D"
+        / "dddd" / "ddd" / "HH" / "H" / "hh" / "h" / "mm" / "m" / "ss" / "s" / "A" / "a"
+literal = "[" 1*( %x20-5C / %x5E-7E / UCHAR ) "]" / OTHER
+OTHER   = any character that is not an ASCII letter, "[", "]" or a control character
+```
+
+   - `UCHAR` is a character that is not ASCII. A control character is U+0000 to U+001F and U+007F.
+   - The page takes the longest token at each place. `Do` is one token, so `D` before `o` is the token `Do`.
+   - Five faults give `bad_format` at `options/time_format` or `options/date_format`.
+     - An ASCII letter that is not in a token.
+     - A `[` with no `]`, an empty `[]` and a `]` alone.
+     - A control character.
+   - The message names the character and its place.
+   - A `[` with no `]` is the fault `unclosed` at the `[`, also when a control character follows it. A control character inside a closed `[...]` is the fault `control` at that character. The Rust code and `clock_model.js` give the same fault and place.
+   - A pattern of more than 64 bytes gives `too_large`. A pattern of 0 bytes gives `out_of_range`.
+   - 9.19k, section 1 gives the text of each token. The names are English.
+   - The file `tests/frontend/vectors/FE-105-clock-patterns.json` holds the vectors. The Rust test and the front test read this one file.
+4. The zone. The value MUST be `browser`, `utc`, `dashboard`, a zone name of 4.6 or one placeholder. Another text gives `bad_format` at `options/timezone`.
+   - A zone name has 3 to 64 bytes (4.6, rules 5 and 6).
+   - A placeholder is `$name` or `${name}`, with a name of 1 to 64 letters, digits and `_`. This is the length of a variable name (4.3).
+   - The validation does not check that the variable exists. The browser checks the zone name (9.19k, section 2).
+5. The target. A text with no `$` MUST match this grammar. The date MUST exist in the calendar. The year MUST be 1970 to 2099. The hour MUST be 00 to 23, and the minute and the second 00 to 59. Else the validation gives `bad_format` at `options/target`.
+
+```abnf
+target = date ( "T" / SP ) time
+date   = 4DIGIT "-" 2DIGIT "-" 2DIGIT
+time   = 2DIGIT ":" 2DIGIT ":" 2DIGIT
+```
+
+   - An empty target has no `$`, so it gives `bad_format`.
+   - A text that has a `$` is a text with placeholders. It has 1 to 128 bytes (`MAX_CLOCK_TARGET_BYTES`), and the validation checks nothing more. The page replaces the placeholders and checks the result with the grammar (9.19k, section 3).
+   - The target has no offset and no zone. The page reads it as a clock time in the zone of `timezone`.
+   - A target of more than 128 bytes gives `too_large`.
+6. The numbers. A size MUST be an integer from 1 to 200. A value outside the range gives `out_of_range` at its member. The page never changes a size to make it fit.
+7. The texts. `caption` has 1 to 256 characters (`MAX_CLOCK_TEXT_CHARS`), and `edge_text` has 0 to 256. A text MUST NOT contain a control character other than U+0009 (`bad_format`). A longer text gives `too_large`. A `caption` of 0 characters gives `out_of_range`: use `null`.
+8. The colour. `background` follows 4.19. A text that is not a colour gives `bad_format`.
+9. The effect of a member in a mode. All the members are valid in all the modes. With `mode` = `time`, the members `target`, `count_unit` and `edge_text` have no effect. With `countdown` or `countup`, `time_format` has no effect. A size or a weight of a line that the panel does not show has no effect. The editor keeps these values (10.3h).
+10. The field settings. A clock panel has no `fields`, so no member of 4.18 applies. The style members of a series are not for this type (4.18, rule 5).
+11. The limits. The format has the limits of the table above and the three constants of 4.35. The page has no cap of its own for the clock: it draws at most four lines of text.
+12. The format. The type `clock` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42). A binary that does not know the type refuses the document with `bad_format` at `type`.
+
+The values of a new panel are in 9.19k, section 8. Example of a valid panel:
+
+```json
+{
+  "id": 9,
+  "type": "clock",
+  "title": "Paris and release",
+  "description": "",
+  "transparent": false,
+  "grid": { "x": 0, "y": 0, "w": 8, "h": 8 },
+  "options": {
+    "mode": "countdown",
+    "timezone": "Europe/Paris",
+    "tick": "second",
+    "time_format": "HH:mm:ss",
+    "time_size": null,
+    "time_bold": false,
+    "date_format": null,
+    "date_size": null,
+    "date_bold": false,
+    "zone_format": "name",
+    "caption": "Release",
+    "target": "$release_time",
+    "count_unit": "dthms",
+    "edge_text": "Done",
+    "font_mono": false,
+    "background": null
+  },
+  "links": []
+}
+```
+
+The test file `crates/hune-core/tests/document_clock.rs` holds the boundary cases of the options and one error for each rule. The fixture `tests/fixtures/dashboards/clock_panel.json` holds this panel and the boundary cases of rule 3 and rule 5. The files `tests/fixtures/dashboards/invalid/clock_*.json` hold one error each (16.3).
+
+### 4.33j Panel type `treemap`
+
+A panel of the type `treemap` draws the rows of a table as nested rectangles. The area of a tile follows a number column, the size. The colour of a tile follows a number column through the field colour (4.19, 4.21). A group column and a path in the label give the groups. The panel has the members of 4.13, with `data`, `transforms` and `fields`, and the query has the format `table`. 9.19l gives the rules of the data, of the layout and of the picture.
+
+The object `options` has these members:
+
+| Member | Type | Rule | Grafana source |
+|---|---|---|---|
+| `tiling` | enum | `squarify`, `binary`, `slice`, `dice` or `slice_dice`: the rule that places the tiles in a group (9.19l, section 2). | `options.tiling` (15.6) |
+| `label_field` | text or null | 1 to 1024 bytes: the display name of the field that gives the label of a tile. `null`: the first field of the kind `text`. | `options.textField` |
+| `size_field` | text or null | 1 to 1024 bytes: the display name of the field that gives the size. `null`: the first field of the kind `number` or `number_text`. | `options.sizeField` |
+| `color_field` | text or null | 1 to 1024 bytes: the display name of the field whose colour (9.16) gives the colour of a tile. `null`: the first field of the kind `number` or `number_text`. This is not the size field. | `options.colorByField` |
+| `group_field` | text or null | 1 to 1024 bytes: the display name of the field that gives the group of a tile. `null`: no group field. | `options.groupByField` |
+| `label_fields` | array of text | 0 to 16 (`MAX_LABEL_FIELDS`) display names of 1 to 1024 bytes each, no two equal: the extra rows of the card (9.19l, section 5). | `options.labelFields` |
+| `path_separator` | text or null | 1 to 16 characters: the text that splits a label into the levels of a path. `null`: a label is not split. | `fieldConfig.defaults.custom.separator` (15.6) |
+
+1. The canonical order. The members of `options` come in the order of the table (4.38). Each member is necessary. A member that is absent gives `missing_member`. A member of another type gives `unknown_member`.
+2. The ranges. A name or a separator outside its length gives `out_of_range`. A value of `tiling` that is not in the table gives `bad_format`. More than 16 items in `label_fields` give `too_large`. A name that occurs two times in `label_fields` gives `not_unique` at the second item.
+3. The names. A name is the display name of a field (9.13), as in 4.33g. The check at save does not look at the data. A name that no field has gives an error of the panel (9.19l, section 1).
+4. One frame. A `treemap` draws the frame of one query. It MUST NOT have `extra_queries` (`not_permitted` at `data/extra_queries`, 4.15a, rule 7). A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6). The format of its query MUST be `table`. The format `time_series` gives `not_permitted` at `data/query/format`, because the page reads one table with a text column and a number column.
+5. The field settings. The members `unit`, `decimals`, `mappings` and `display_name` of 4.18 apply to the values of the size field in the card. The members `color`, `thresholds`, `min`, `max` and `mappings` of the colour field give the colour of a tile (9.16). The member `links` of the size field gives the links of a tile (9.18). The other members of 4.18 that all types have are valid and have no effect.
+6. The style members of a series are not for this type: `draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max`, `axis_grid`, `line_dash_array`, `axis_width`, `axis_color`, `axis_centered_zero` and `axis_border`. The members of a table are not for this type: `width`, `align`, `cell`, `filterable`, `hidden`, `footer` and `inspect`. In a property set, all these members give `not_permitted` (4.18, rule 5).
+7. The caps. The page has the caps `MAX_TREEMAP_ROWS`, `MAX_TREEMAP_NODES` and `MAX_TREEMAP_DEPTH` (4.35, 9.19l). A document that breaks a cap is valid, and the page shows a message.
+8. The format. The type `treemap` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42). A binary that does not know the type refuses the document with `bad_format` at `type`.
+9. The default colour mode of the type is `thresholds` (9.14). The values of a new panel are in 9.19l, section 11.
+
+Example of a panel. The panel shows the size of the tables on disk, grouped by database. The colour follows the compression ratio.
+
+```json
+{
+  "id": 9,
+  "type": "treemap",
+  "title": "Disk use by table",
+  "description": "",
+  "transparent": false,
+  "grid": { "x": 0, "y": 0, "w": 12, "h": 10 },
+  "data": {
+    "query": {
+      "source": "prod",
+      "format": "table",
+      "sql": [
+        "SELECT database, table, sum(bytes_on_disk) AS size, any(ratio) AS ratio",
+        "FROM analytics.table_sizes",
+        "GROUP BY database, table"
+      ],
+      "min_interval": null,
+      "max_data_points": null
+    }
+  },
+  "transforms": [],
+  "fields": {
+    "defaults": {},
+    "overrides": [
+      { "match": { "by": "name", "value": "size" }, "set": { "unit": "bytes", "decimals": 1 } },
+      {
+        "match": { "by": "name", "value": "ratio" },
+        "set": {
+          "min": 0,
+          "max": 10,
+          "color": { "mode": "continuous_rd_yl_gr", "fixed": null }
+        }
+      }
+    ]
+  },
+  "options": {
+    "tiling": "squarify",
+    "label_field": "table",
+    "size_field": "size",
+    "color_field": "ratio",
+    "group_field": "database",
+    "label_fields": ["ratio"],
+    "path_separator": null
+  },
+  "links": []
+}
+```
+
+The test file `crates/hune-core/tests/document_treemap.rs` holds the boundary cases of the options and one error for each rule.
+
+### 4.33k Panel type `service_graph`
+
+A panel of the type `service_graph` draws a directed graph. Each row of the frame is one edge. A node is a distinct id of the source field or of the target field. The panel has the members of 4.13, with `data`, `transforms` and `fields`. The query has the format `table`. 9.19m gives the rules of the data, of the layout and of the picture.
+
+The object `options` has these members. Each member is necessary.
+
+| Member | Type | Rule | Grafana source |
+|---|---|---|---|
+| `source_field` | text or null | 1 to 1024 bytes: the display name of the field that holds the id of the source node. `null`: the first field whose name in lower case is `source`. | none (the field `source` of the edges frame of the built-in Node Graph) |
+| `target_field` | text or null | 1 to 1024 bytes: the display name of the field that holds the id of the target node. `null`: the first field whose name in lower case is `target`. | none (the field `target` of the edges frame of the built-in Node Graph) |
+| `color_field` | text or null | 1 to 1024 bytes: the display name of the number field whose value gives the colour of an edge and of a node (9.19m). `null`: no colour field, and each node and edge has the neutral colour. | `dataMapping.errorRateOutgoingColumn` of the plugin Novatec Service Dependency Graph (15.6) |
+| `label_field` | text or null | 1 to 1024 bytes: the display name of the field whose display text shows on each edge. `null`: no edge label. | `dataMapping.requestRateOutgoingColumn` of the same plugin (15.6) |
+
+1. The canonical order. The members of `options` come in the order of the table (4.38). Each member is necessary (`missing_member`). A member of another type gives `unknown_member`. There is no member for the layout, the size, the direction, the tooltip or the colour: the page has one fixed behaviour (9.19m).
+2. The names. A name that is not `null` has 1 to 1024 bytes (`out_of_range`). When `source_field` and `target_field` are both not `null` and equal, the validation gives `not_unique` at `options/target_field`. The check does not look at the frame. When the two names find the same field, the page gives an error (9.19m, section 1).
+3. One frame. A `service_graph` draws the frame of one query.
+   - It MUST NOT have `extra_queries` (`not_permitted` at `data/extra_queries`, 4.15a, rule 7).
+   - The format of its query MUST be `table`. The format `time_series` gives `not_permitted` at `data/query/format`, because a long-to-wide frame has no edge list.
+   - A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6).
+   - The rule of the format covers the own query only. A reuse of a `time_series` source is valid, and the page reports the frame (9.19m, section 1).
+4. The field settings. The members `unit`, `decimals`, `mappings` and `display_name` of 4.18 apply to the values that the card and the labels show. The members `color`, `thresholds`, `min` and `max` of the field `color_field` give the colour of an edge and of a node (9.16). The member `links` of the field `source_field` gives the links of a node. The member `hide_from.tooltip` removes a field from the card. The other members of 4.18 that all types have are valid and have no effect.
+5. The style members of a series are not for this type: `draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max`, `axis_grid`, `line_dash_array`, `axis_width`, `axis_color`, `axis_centered_zero` and `axis_border`. In a property set they give `not_permitted` (4.18, rule 5).
+6. The limits. The format has no limit of its own besides the ranges above. The page has the caps of 4.35 for the graph (9.19m). A document that breaks a cap is valid, and the panel shows a message. The data can hold a duplicate edge, a loop, an empty id or a value that is not a number. The page reports them, and the validation does not.
+7. The format. The type `service_graph` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42).
+
+Example:
+
+```json
+{
+  "id": 7,
+  "type": "service_graph",
+  "title": "Calls between services",
+  "description": "",
+  "transparent": false,
+  "grid": { "x": 0, "y": 0, "w": 24, "h": 12 },
+  "data": {
+    "query": {
+      "source": "prod",
+      "format": "table",
+      "sql": [
+        "SELECT caller AS source, callee AS target, count() AS calls,",
+        "  countIf(status >= 500) AS errors",
+        "FROM spans WHERE ts >= $__fromTime AND ts <= $__toTime",
+        "GROUP BY source, target"
+      ],
+      "min_interval": null,
+      "max_data_points": null
+    }
+  },
+  "transforms": [],
+  "fields": {
+    "defaults": {
+      "thresholds": {
+        "mode": "absolute",
+        "steps": [
+          { "value": null, "color": "green" },
+          { "value": 1, "color": "red" }
+        ]
+      }
+    },
+    "overrides": []
+  },
+  "options": {
+    "source_field": null,
+    "target_field": null,
+    "color_field": "errors",
+    "label_field": "calls"
+  },
+  "links": []
+}
+```
+
+The values of a new panel are in 9.19m, section 11. The test file `crates/hune-core/tests/document_service_graph.rs` holds the boundary cases of the options and one error for each rule.
+
+### 4.33l Panel type `calendar_heatmap`
+
+A panel of the type `calendar_heatmap` draws one cell for each day of a time range. The weeks are the columns, the weekdays are the rows, and the colour of a cell shows the value of its day. The rows of the frame that fall on a day give its value, in the zone of the dashboard. The panel has the members of 4.13. The query has the format `table` or `time_series`. 9.19n gives the rules of the data and of the picture.
+
+The object `options` has these members. Each member is necessary.
+
+| Member | Type | Rule | Grafana source |
+|---|---|---|---|
+| `calc` | enum | `total`, `count`, `mean`, `min`, `max`, `first_not_null` or `last_not_null`: the calculation of 4.26 that gives the value of a day from its rows. | `options.aggregation` (15.6) |
+| `range` | enum | `panel`: the grid covers the range of the panel (9.8b). `data`: the grid covers the days from the first row to the last row of the data. | `options.useTimeRangeOfData` |
+| `week_start` | enum | `sunday`, `monday` or `saturday`: the weekday of the first row of the grid. | `options.weekStart` |
+| `color` | object | The colour scale. It is the object `color` of 4.33c, with the same members, ranges and rules. | `options.colorScheme` (15.6) |
+| `hide_le` | number or null | A day with a value at or below this number has no colour: it is an empty day (9.19n). `null`: no such rule. | none |
+| `cell_gap` | integer | 0 to 25 (CSS pixels): the gap between two cells. | `options.space` |
+| `show_month_labels` | boolean | `true`: the month names show above the grid. | `options.showMonthLabels` |
+| `show_weekday_labels` | boolean | `true`: the weekday names show at the left of the grid. | `options.showWeekLabels` |
+| `show_legend` | boolean | `true`: the legend shows under the grid. | `options.showLegend` |
+| `tooltip` | object | The card of a day. The member is below. | `options.showTooltip` |
+
+The object `tooltip` has the member `mode`. `single`: the card of the day under the pointer. `hidden`: no card. Rule 3 names the two other members of 4.33c, `sort` and `hide_zeros`, which can be present with their default values.
+
+1. The canonical order. The members of `options`, `color` and `tooltip` come in the order of their tables (4.38). Each member is necessary. An absent member gives `missing_member`. A member of another type gives `unknown_member`.
+2. The object `color`. All its nine members are necessary (4.33c). Its ranges are the ranges of 4.33c. When `min` and `max` are both numbers, `min` MUST be lower than `max` (`out_of_range` at `color/max`). The members `fill`, `scale` and `exponent` are necessary also when `mode` is `scheme`.
+3. The tooltip. The value `multi` gives `not_permitted` at `tooltip/mode`, because a day has one card only. The members `sort` and `hide_zeros` MUST be absent or have their default values, as in 4.33c rule 4. Else the validation gives `not_permitted` at the member.
+4. The ranges. `cell_gap` is a whole number from 0 to 25: a number outside this range gives `out_of_range`. A value with a fraction gives `wrong_type` (4.37). `hide_le` is a number or `null`.
+5. One frame. A `calendar_heatmap` draws the frame of one query. It MUST NOT have `extra_queries` (`not_permitted` at `data/extra_queries`, 4.15a, rule 7). A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6).
+6. The field settings. The members `unit`, `decimals`, `display_name` and `no_value` of 4.18 apply to the value of a day. The member `links` makes each day with a value a link (9.18). A field with `hide_from.viz` equal to `true` is not a value field (9.19n). The members `min`, `max`, `color`, `thresholds` and `mappings` are valid and have no effect, because the colours come from `options.color`.
+7. The style members of a series are not for this type: `draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max`, `axis_grid`, `line_dash_array`, `axis_width`, `axis_color`, `axis_centered_zero` and `axis_border`. In a property set they give `not_permitted` (4.18, rule 5).
+8. The limits. The format has no limit of its own besides the ranges above. The page has the caps `MAX_CALENDAR_ROWS` and `MAX_CALENDAR_DAYS` (4.35, 9.19n). A document that breaks a cap is valid, and the page shows a message.
+9. The format. The type `calendar_heatmap` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42, rule 8). A binary that does not know the type refuses the document with `bad_format` at `type`.
+10. The values of a new panel are in 9.19n, section 11.
+
+Example of a panel:
+
+```json
+{
+  "id": 4,
+  "type": "calendar_heatmap",
+  "title": "Deploys each day",
+  "description": "",
+  "transparent": false,
+  "grid": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 8
+  },
+  "data": {
+    "query": {
+      "source": "prod",
+      "format": "table",
+      "sql": [
+        "SELECT toStartOfDay(ts) AS day, count() AS deploys",
+        "FROM ops.deploys",
+        "WHERE $__timeFilter(ts)",
+        "GROUP BY day",
+        "ORDER BY day"
+      ],
+      "min_interval": null,
+      "max_data_points": null
+    }
+  },
+  "transforms": [],
+  "fields": {
+    "defaults": {
+      "unit": "none"
+    },
+    "overrides": []
+  },
+  "options": {
+    "calc": "total",
+    "range": "panel",
+    "week_start": "monday",
+    "color": {
+      "mode": "scheme",
+      "scheme": "greens",
+      "fill": "dark-green",
+      "scale": "exponential",
+      "exponent": 0.5,
+      "steps": 4,
+      "reverse": false,
+      "min": 0,
+      "max": null
+    },
+    "hide_le": 0,
+    "cell_gap": 3,
+    "show_month_labels": true,
+    "show_weekday_labels": true,
+    "show_legend": true,
+    "tooltip": {
+      "mode": "single"
+    }
+  },
+  "links": []
+}
+```
+
+The test file `crates/hune-core/tests/document_calendar_heatmap.rs` holds the boundary cases of the options and one error for each rule.
+
+### 4.33m Panel type `xyzchart`
+
+A panel of the type `xyzchart` draws the rows of one frame as points in a cube. Three fields give the three axes. The cube turns when the viewer drags it, and the viewer can zoom and reset the view. The panel has the members of 4.13, with `data`, `transforms` and `fields`. The query can have the format `table` or `time_series`. 9.19o gives the rules of the data, the projection and the controls.
+
+The object `options` has these members:
+
+| Member | Type | Rule | Grafana source |
+|---|---|---|---|
+| `x_field` | text or null | 1 to 1024 bytes: the display name of the field of the x axis. `null`: the first field of the kind `number`, `number_text` or `time` that no name takes (9.19o). | `options.dims.x`, `options.series.x` (15.6) |
+| `y_field` | text or null | 1 to 1024 bytes: the display name of the field of the y axis. `null`: the first such field that no name and no earlier axis takes. | `options.series.y` (15.6) |
+| `z_field` | text or null | 1 to 1024 bytes: the display name of the field of the z axis. `null`: the first such field that no name and no earlier axis takes. | `options.series.z` (15.6) |
+| `point_scale` | integer | 1 to 20: the diameter of a point as a percent of the side of the cube. | `options.pointSize` |
+| `mouse_wheel_zoom` | boolean | `true`: the mouse wheel zooms the cube. `false`: the wheel scrolls the page. | none |
+
+1. The canonical order. The members of `options` come in the order of the table (4.38). Each member is necessary: an absent member gives `missing_member`. A member of another type, such as `legend`, `tooltip` or `draw`, gives `unknown_member`.
+2. The fields. A name that is not `null` MUST NOT equal the name in another of the three members. Else the validation gives `not_unique` at the pointer of the later member (`options/y_field` or `options/z_field`). The members can be `null` together.
+3. The scale of the points. A `point_scale` below 1 or above 20 gives `out_of_range` at `options/point_scale`. A value with a fraction gives `wrong_type`.
+4. The frame. An `xyzchart` draws the frame of one query. It MUST NOT have `extra_queries` (4.15a, rule 7). A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6).
+5. The field settings. The members `unit` and `decimals` of 4.18 apply to the tick labels and to the card. The members `display_name` and `mappings` apply to the card. The member `display_name` also gives the title of an axis. The members `color` and `thresholds` of the y field give the colour of the points (9.16). The other members of 4.18 that all types have are valid and have no effect.
+6. The style members of a series are not for this type: `draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max`, `axis_grid`, `line_dash_array`, `axis_width`, `axis_color`, `axis_centered_zero` and `axis_border`. In a property set they give `not_permitted` (4.18, rule 5).
+7. The limits. The format has no limit of its own besides the ranges above. The page has the cap of 4.35 (9.19o). A document that breaks the cap is valid, and the page shows a message.
+8. The format. The type `xyzchart` is a value of the enum `type`. It joins format 3 with no new version and no reader step (4.42).
+
+The values of a new panel are in 9.19o, section 9. The test file `crates/hune-core/tests/document_xyzchart.rs` holds the boundary cases of the options and one error for each rule.
+
+Example of a valid panel:
+
+```json
+{
+  "id": 7,
+  "type": "xyzchart",
+  "title": "Latency by size and age",
+  "description": "",
+  "transparent": false,
+  "grid": { "x": 0, "y": 0, "w": 12, "h": 8 },
+  "data": {
+    "query": {
+      "source": "prod",
+      "format": "table",
+      "sql": ["SELECT size, age, latency FROM calls"],
+      "min_interval": null,
+      "max_data_points": null
+    }
+  },
+  "transforms": [],
+  "fields": { "defaults": {}, "overrides": [] },
+  "options": {
+    "x_field": null,
+    "y_field": "age",
+    "z_field": "latency",
+    "point_scale": 5,
+    "mouse_wheel_zoom": true
+  },
+  "links": []
+}
+```
+
 ### 4.34 Rules across members
 
 The validation checks these rules after the member checks. Each rule gives its error code (4.37) and the pointer of the error.
@@ -1623,12 +2137,13 @@ The validation checks these rules after the member checks. Each rule gives its e
 | `max_per_row` is valid with `direction` = `h` only | `not_permitted` | `repeat/max_per_row` |
 | A panel with `data.reuse` has no `repeat`. A section with `repeat` has a `title`, no panel with `repeat` and no panel with `data.reuse`. | `not_permitted` | `repeat` of the panel or of the section, or `data/reuse` of the panel |
 | A panel with `repeat` and `direction` = `h` shares no row unit with another panel or a placement of its section | `overlap` | `repeat/direction` |
-| A panel of the type `text` has none of the members `data`, `transforms`, `fields` and `repeat` | `not_permitted` | the member |
+| A panel of the type `text` or `clock` has none of the members `data`, `transforms`, `fields` and `repeat` | `not_permitted` | the member |
 | The `legend` of a `state_timeline` or a `status_history` has `mode` = `list`, `values` = `[]`, and no `sort_by` and no `sort_desc` | `not_permitted` | the member |
 | The `tooltip` of a `state_timeline` or a `status_history` has no `sort` other than `none`, and no `hide_zeros` equal to `true` | `not_permitted` | the member |
 | The `y_buckets` of a `heatmap` has `scale` = `log2` or `log10` and `mode` = `count` | `not_permitted` | `y_buckets/mode` |
-| The `color` of a `heatmap` has `min` and `max` set, and `min` is not lower than `max` | `out_of_range` | `color/max` |
+| The `color` of a `heatmap` or of a `calendar_heatmap` has `min` and `max` set, and `min` is not lower than `max` | `out_of_range` | `color/max` |
 | The `tooltip` of a `heatmap` has `sort` other than `none`, or `hide_zeros` equal to `true` | `not_permitted` | the member |
+| The `tooltip` of a `calendar_heatmap` has `mode` = `multi`, `sort` other than `none`, or `hide_zeros` equal to `true` | `not_permitted` | the member |
 | The `x_buckets` or the `y_buckets` of a `heatmap` has a `value` that its `mode` and `scale` do not permit | `out_of_range` | `x_buckets/value` or `y_buckets/value` |
 | A `heatmap` has `y_min` or `y_max` at or below 0, and its `y_buckets` has `scale` = `log2` or `log10` | `out_of_range` | `y_min` or `y_max` |
 | The source of a `reuse` has no `repeat` and is not in a section with `repeat` | `bad_reference` | `data/reuse/panel` |
@@ -1639,7 +2154,7 @@ The validation checks these rules after the member checks. Each rule gives its e
 | The refs of the queries of a panel are unique. `data.query` has the ref `A` when `ref` is absent. | `not_unique` | `ref` of the second query in array order |
 | `extra_queries` is in a panel with `query`, of a type of 4.15a rule 7, with no `repeat` and not in a section with `repeat` | `not_permitted` | `data/extra_queries` |
 | The document has at most 400 queries | `too_large` | `/sections` |
-| A `reuse` panel of the type `barchart`, `xychart` or `logs` names a source with no `extra_queries` | `bad_reference` | `data/reuse/panel` |
+| A `reuse` panel of the type `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` names a source with no `extra_queries` | `bad_reference` | `data/reuse/panel` |
 | The format `logs` is in a panel of the type `logs` only (4.33f) | `not_permitted` | `data/query/format` or `data/extra_queries/<i>/format` |
 | A matcher `query` has a `value` of the grammar of 4.3 | `bad_format` | `value` |
 | `all_value` is `null` when `include_all` is `false` | `not_permitted` | `all_value` |
@@ -1651,7 +2166,7 @@ The validation checks these rules after the member checks. Each rule gives its e
 | `min` less than `max` in one set | `out_of_range` | `max` |
 | `soft_min` is less than `soft_max` in one set | `out_of_range` | `soft_max` |
 | The members `draw`, `line_width`, `fill_opacity`, `show_points` and `point_size` are in an override `set` only | `not_permitted` | the member |
-| A member of 4.18 for `timeseries` or `barchart` in a panel of another type | `not_permitted` | the member |
+| A member of 4.18 for `timeseries` or `barchart`, and `worse_when`, in a panel of another type | `not_permitted` | the member |
 | `title` of a dashboard link of the kind `dashboards` has 1 character or more when `as_dropdown` is `true` | `out_of_range` | `title` |
 | `cell.mode` is a mode exactly when `cell.type` is `color_background` or `gauge`; `lcd` is permitted with `gauge` only | `not_permitted` or `bad_format` | `cell/mode` |
 | `color.fixed` is a colour exactly when `color.mode` is `fixed` | `not_permitted` | `color/fixed` |
@@ -1661,7 +2176,7 @@ The validation checks these rules after the member checks. Each rule gives its e
 | A `range` matcher has `from` at most `to` | `out_of_range` | `to` |
 | Absolute `time.from` less than absolute `time.to` | `out_of_range` | `/time/to` |
 | A `text` variable with `number` has a decimal `default` | `bad_format` | `default` |
-| Items of `tags` (of the document and of a dashboard link), `values`, `labels` and `footer.reducers` are unique | `not_unique` | the second item |
+| Items of `tags` (of the document and of a dashboard link), `values`, `labels`, `footer.reducers` and `label_fields` are unique | `not_unique` | the second item |
 | The `query` variables have no cycle of references. A reference is a placeholder of section 7 in the SQL of a `query` variable that names a variable of the document. A variable that names itself is a cycle. The scan is the name scan of 7.19. | `bad_reference` | `sql` of the first variable of the cycle in array order |
 | An item of `intervals` matches the interval text of 4.10a and is 365 days or less | `bad_format`, `out_of_range` | the item |
 | `auto_min` is one of the 30 texts of 7.4a | `bad_format` | `auto_min` |
@@ -1673,6 +2188,11 @@ The validation checks these rules after the member checks. Each rule gives its e
 | Two items of one array of 4.25a are equal, or two items of `rename` or `conversions` have the same `field` | `not_unique` | the second item |
 | A pattern of 4.25a is not valid (4.24) | `bad_format` | the pattern |
 | `limit.count` is 0 to 1,000,000 | `out_of_range` | `count` |
+| The `reduce` of a `status` has `values` = `false` (4.33h) | `not_permitted` | `options/reduce/values` |
+| The names `source_field` and `target_field` of a `service_graph` differ when both are set (4.33k) | `not_unique` | `options/target_field` |
+| The query of a `service_graph` has the format `table` (4.33k) | `not_permitted` | `data/query/format` |
+| The query of a `treemap` has the format `table` (4.33j) | `not_permitted` | `data/query/format` |
+| The names `x_field`, `y_field` and `z_field` of an `xyzchart` differ when set (4.33m) | `not_unique` | the later member: `options/y_field` or `options/z_field` |
 
 ### 4.35 Limits
 
@@ -1686,6 +2206,9 @@ The limits are constants of format 3 in `hune-core` (`limits.rs`). They are not 
 | `MAX_TEXT_LINES` | 2,000 | Lines of `options.content` of a text panel (4.33a) |
 | `MAX_TEXT_LINE_BYTES` | 8,192 | One line of `options.content` |
 | `MAX_TEXT_BYTES` | 65,536 (64 KiB) | The joined text of `options.content`. The 200 panels of a document can hold 12.5 MiB of text in all, so the limit of the document (`MAX_DOCUMENT_BYTES`) applies first. |
+| `MAX_CLOCK_PATTERN_BYTES` | 64 | One pattern: `options.time_format` and `options.date_format` of a clock (4.33i) |
+| `MAX_CLOCK_TEXT_CHARS` | 256 | `options.caption` and `options.edge_text` of a clock |
+| `MAX_CLOCK_TARGET_BYTES` | 128 | A `options.target` that has a placeholder, and the value of a `target` or of a `timezone` after the replacement of its placeholder (9.19k) |
 | `MAX_PANELS` | 200 | Panels in one document |
 | `MAX_REPEAT_PER_PANEL` | 24 | Default of the copies of one panel: the values of its repeat variable (4.13a). |
 | `MAX_REPEAT_PER_SECTION` | 12 | Default of the copies of one section. Each copy repeats all the panels of the section. |
@@ -1731,6 +2254,7 @@ The limits are constants of format 3 in `hune-core` (`limits.rs`). They are not 
 | `MAX_FOOTER_REDUCERS` | 8 | Items of `footer.reducers` |
 | `REFRESH_CHOICES` | `10s`, `30s`, `1m`, `5m`, `15m`, `30m`, `1h`, `2h`, `1d` | The values of `time.refresh` (4.6), and `refresh_choices` of section 6 |
 | `MAX_Y_FIELDS` | 32 | Items of `y_fields` |
+| `MAX_LABEL_FIELDS` | 16 | Items of `label_fields` of a `treemap` (4.33j) |
 | `MAX_ERRORS` | 200 | Errors in one validation result (4.36), and faults of the checks at save of one document (7.18) |
 | `MAX_WARNINGS` | 200 | Warnings in one answer of a write or of `validate_only` (6.13, 7.18). The last item tells that the list stops. |
 
@@ -1749,6 +2273,44 @@ The map panel has the caps of the table below (9.19i). They are constants of `we
 | `MAX_GEO_TILES_IN_FLIGHT` | 6 | Tile requests in flight on one page, for all the maps together. |
 | `GEO_TILE_DELAY_MS` | 200 | The wait in milliseconds after the last pan or zoom, before the first tile request of a view. |
 | `MAX_GEO_TILE_CACHE` | 256 | Decoded tiles that one page keeps. The tile that the page used least recently goes first. |
+
+The status panel has the cap of the table below (9.19j). It is a constant of `web/js/status_model.js`. It is not a limit of the stored document, so the validation does not check it. The front test FE-104 compares the table with the constant (16.10a).
+
+| Constant | Value | Applies to |
+|---|---|---|
+| `MAX_STATUS_ITEMS` | 200 | Items of one status panel: the fields that `reduce` keeps, in all queries together. Above it the panel draws nothing and shows a message. |
+
+The treemap has the caps of the table below (9.19l). They are constants of `web/js/treemap_model.js`. They are not limits of the stored document, so the validation does not check them. The front test FE-113 compares the table with the constants (16.10a).
+
+| Constant | Value | Applies to |
+|---|---|---|
+| `MAX_TREEMAP_ROWS` | 5,000 | Rows of the frame of one treemap. Above it the panel draws nothing and shows a message. |
+| `MAX_TREEMAP_NODES` | 10,000 | Tiles and groups in the tree of one treemap. Above it the panel draws nothing and shows a message. |
+| `MAX_TREEMAP_DEPTH` | 8 | Levels of one path: the group, if there is one, and the parts of the label. Above it the panel draws nothing and shows a message. |
+
+The graph panel has the caps of the table below (9.19m). They are constants of `web/js/graph_model.js`. They are not limits of the stored document, so the validation does not check them. The front test FE-117 compares the table with the constants (16.10a).
+
+| Constant | Value | Applies to |
+|---|---|---|
+| `MAX_GRAPH_EDGES` | 1,000 | Rows of the frame of one graph. Above it the panel draws nothing and shows a message. |
+| `MAX_GRAPH_NODES` | 200 | Distinct ids of one graph. Above it the panel draws nothing and shows a message. |
+| `GRAPH_PASSES` | 24 | The passes of the order of the nodes in a layer (9.19m, section 2). |
+| `MAX_GRAPH_CARD_ROWS` | 32 | Rows of one card of a graph. |
+
+The calendar has the caps of the table below (9.19n). They are constants of `web/js/calendar_model.js`. They are not limits of the stored document, so the validation does not check them. The front test FE-124 compares the table with the constants (16.10a).
+
+| Constant | Value | Applies to |
+|---|---|---|
+| `MAX_CALENDAR_ROWS` | 500,000 | Rows of the frame of one calendar. Above it the panel draws nothing and shows a message. |
+| `MAX_CALENDAR_DAYS` | 3,660 | Days from the first day to the last day of the grid of one calendar. Above it the panel draws nothing and shows a message. |
+| `CALENDAR_MIN_CELL` | 8 | The least size of a cell in CSS pixels. A grid that needs a smaller cell scrolls to the side. |
+| `CALENDAR_MAX_CELL` | 64 | The largest size of a cell in CSS pixels. |
+
+The 3-D chart has the cap of the table below (9.19o). It is a constant of `web/js/xyz_model.js`. It is not a limit of the stored document, so the validation does not check it. The front test FE-126 compares the table with the constant (16.10a).
+
+| Constant | Value | Applies to |
+|---|---|---|
+| `MAX_XYZ_POINTS` | 20,000 | Rows of the frame of one 3-D chart. Above it the panel draws nothing and shows a message. |
 
 `MAX_TRANSFORM_CELLS` is not a constant. The key `server.transform_max_cells` sets it, and the page gets the value in force from `GET /api/session` (6.10). The page keeps no copy of the number: a test refuses the number 10,000,000 in the code of `web/js/`. Without a valid value in the session, each step that makes cells fails (9.21a, rule 13). One cell takes 9 bytes or more, so the fixed bound of 100,000,000 cells takes 900 MB or more (13.8). `limits.rs` does not hold `MAX_TRANSFORM_CELLS`, because the server never builds a frame.
 
@@ -1802,7 +2364,7 @@ Each error is one object:
 | `out_of_range` | A number or a length is outside its range |
 | `bad_format` | A text does not match its grammar: id, duration, time text, unit, colour, URL or pattern |
 | `not_unique` | A value occurs two times where it MUST be unique |
-| `bad_reference` | A `reuse` names a wrong panel, a placement names a section that does not exist, a `repeat` names a variable that does not exist, an annotation names a panel that does not exist, or the `query` variables have a cycle, or a `reuse` panel of the type `barchart` or `xychart` names a panel that has `extra_queries` |
+| `bad_reference` | A `reuse` names a wrong panel, a placement names a section that does not exist, a `repeat` names a variable that does not exist, an annotation names a panel that does not exist, or the `query` variables have a cycle, or a `reuse` panel of a type that draws one frame (4.15, rule 6) names a panel that has `extra_queries` |
 | `overlap` | Two panels of one section overlap, a placement overlaps a panel or a placement, or a panel with `repeat` and `direction` = `h` shares a row unit with another panel or a placement |
 | `not_permitted` | The value is valid alone but not in this place |
 | `uid_mismatch` | The `uid` differs from the location |
@@ -1863,6 +2425,8 @@ The member `extra_queries` comes after `query` in `data`. The members `ref` and 
 The members of an item of `extra_queries` come in the order `ref`, `source`, `format`, `sql`, `hide`. The writer always writes `ref` in an item, and it leaves out `hide` when it is `false`. The array keeps its order. Each line of `sql` is one element of the array on its own line (rule 3).
 
 A panel of the type `text` has the members `id`, `type`, `title`, `description`, `transparent`, `grid`, `options` and `links`, in this order. The members `data`, `transforms` and `fields` are not in it. Its `options` have `mode`, then `content`. Each line of `content` is one element of the array on its own line (rule 3). An empty `content` is `[]`.
+
+A panel of the type `clock` has the same panel members as a `text` panel, in the same order. Its `options` come in the order of the table of 4.33i. The writer leaves out no member of them.
 
 The members of `options` of a `state_timeline` and of a `status_history` come in the order of the tables of 4.33b. The members of the objects `legend` and `tooltip` come in the order of 4.26. The canonical form of a panel with these types has no member that 4.33b does not list.
 
@@ -2411,6 +2975,16 @@ Two values `logs` join format 3 with no new version. They are a value of the mem
 - The server of this version reads and writes the values. It runs a query of the format `logs` as a query of the format `table` (7.16e).
 
 The value `geomap` of the member `type` (4.13, 4.33g) joins format 3 with no new version. A new value of an enum is not a change of the format. No document that was valid becomes invalid. A document with no map keeps its bytes, and the reader chain changes nothing for it. The import of Grafana makes the value for a `geomap` of 15.6. Rule 8 of this section does not ask for a new version.
+
+The six values `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` of the member `type` (4.13, 4.33h to 4.33m) join format 3 with no new version. The member `worse_when` of a property set (4.18) is optional, so it joins format 3 too. A new value of an enum is not a change of the format. No document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
+
+- A document with no such panel keeps its bytes. The reader chain changes nothing for it.
+- A binary that does not know the values refuses a document that has such a panel. It gives `bad_format` at `/sections/<i>/panels/<j>/type`. It lists the document as not valid and never serves it (5.17). The other documents stay served.
+- A clock has no `data`, `transforms` and `fields`. The refusal of a clock also gives `missing_member` for these three members, because the table of that binary needs them. A panel of another new type has them, so no other error comes from the shared members.
+- A binary that does not know `worse_when` gives `unknown_member` at the member (rule 9 of this section).
+- During a progressive update (5.28), a pod of the previous release lists such a document as not valid until that pod leaves (rule 9). Use the new types after the last old pod leaves.
+- The import of Grafana makes the types for the cases of 15.6. A document that the import makes with no such panel has the same bytes as before.
+- The server of this version reads and writes the types. It runs no query for a clock. It runs the ordinary panel query for the other five types (6.20).
 
 The data source variable and the built-in Grafana annotations are not in format 3. The ad hoc variable is the new value `adhoc` of `kind` (4.10c). Three parts join format 3 with no new version. The first is the repeat, with optional members (4.13a). The second is the panel type `text`, a new value of `type` (4.33a). The third is the variable kinds `interval` and `constant`, new values of `kind` (4.10a, 4.10b).
 

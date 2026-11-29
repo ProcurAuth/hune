@@ -247,6 +247,12 @@ test("a change to text removes the query, the transformations and the fields; a 
   assert.equal(D.changeType(table, "stat").data.query.sql[0], "SELECT 2", "a change between two types with a query keeps the query");
 });
 
+test("a change to a treemap or a service graph turns the format time_series into table, and another type keeps it (4.33j, rule 4; 4.33k, rule 3)", () => {
+  const series = { id: 1, type: "timeseries", title: "T", description: "", transparent: false, grid: { x: 0, y: 0, w: 12, h: 8 }, data: { query: { source: "s1", format: "time_series", sql: ["SELECT 2"], min_interval: null, max_data_points: null } }, transforms: [], fields: { defaults: {}, overrides: [] }, options: D.newOptions("timeseries"), links: [] };
+  for (const type of ["treemap", "service_graph"]) assert.equal(D.changeType(series, type).data.query.format, "table", type);
+  assert.equal(D.changeType(series, "barchart").data.query.format, "time_series");
+});
+
 test("a text panel is never the source of a reuse and never repeats (4.33a, rule 6)", () => {
   const d = D.smallestDocument("abc", "T");
   d.sections[0].panels.push({ ...D.newTextPanel(d, 0), id: 1 });

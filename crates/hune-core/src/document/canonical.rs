@@ -443,8 +443,8 @@ fn panel(p: &Panel) -> Out {
 fn panel_members(p: &Panel) -> Vec<(&'static str, Out)> {
     let head = panel_head(p);
     let tail = [("options", options(&p.options)), ("links", list(&p.links, link))];
-    if p.panel_type == PanelType::Text {
-        // A text panel has no `data`, no `transforms` and no `fields` (4.38).
+    if !p.panel_type.has_query() {
+        // A text panel and a clock panel have no `data`, no `transforms` and no `fields` (4.38).
         return head.into_iter().chain(tail).collect();
     }
     let query = [
@@ -592,6 +592,9 @@ fn property_set(p: &PropertySet) -> Out {
     }
     if let Some(v) = &p.no_value {
         m.push(("no_value", s(v)));
+    }
+    if let Some(v) = p.worse_when {
+        m.push(("worse_when", e(v)));
     }
     if let Some(v) = p.width {
         m.push(("width", Out::Int(i64::from(v))));
@@ -854,7 +857,7 @@ fn thresholds_style(m: &mut Vec<(&'static str, Out)>, v: ThresholdsStyle) {
     }
 }
 
-fn reduce(r: &Reduce) -> Out {
+pub(super) fn reduce(r: &Reduce) -> Out {
     Out::Obj(vec![("calc", e(r.calc)), ("fields", opt_s(&r.fields)), ("values", Out::Bool(r.values))])
 }
 
@@ -1009,20 +1012,7 @@ fn options(o: &PanelOptions) -> Out {
             ("y_reverse", Out::Bool(t.y_reverse)),
             ("y_min", opt_n(t.y_min)),
             ("y_max", opt_n(t.y_max)),
-            (
-                "color",
-                Out::Obj(vec![
-                    ("mode", e(t.color.mode)),
-                    ("scheme", e(t.color.scheme)),
-                    ("fill", s(&t.color.fill)),
-                    ("scale", e(t.color.scale)),
-                    ("exponent", Out::Num(t.color.exponent)),
-                    ("steps", Out::Int(i64::from(t.color.steps))),
-                    ("reverse", Out::Bool(t.color.reverse)),
-                    ("min", opt_n(t.color.min)),
-                    ("max", opt_n(t.color.max)),
-                ]),
-            ),
+            ("color", heat_color_out(&t.color)),
             ("cell_gap", Out::Int(i64::from(t.cell_gap))),
             ("hide_le", opt_n(t.hide_le)),
             ("hide_ge", opt_n(t.hide_ge)),
@@ -1043,7 +1033,33 @@ fn options(o: &PanelOptions) -> Out {
         PanelOptions::Logs(t) => super::logs::logs_out(t),
         PanelOptions::Gauge(t) => gauge(t),
         PanelOptions::Geomap(t) => super::geomap::canonical(t),
+        PanelOptions::Status(t) => super::status::canonical(t),
+        PanelOptions::Treemap(t) => super::treemap::canonical(t),
+        PanelOptions::ServiceGraph(t) => super::service_graph::canonical(t),
+        PanelOptions::CalendarHeatmap(t) => super::calendar_heatmap::canonical(t),
+        PanelOptions::Clock(t) => super::clock::canonical(t),
+        PanelOptions::Xyzchart(t) => super::xyzchart::canonical(t),
     }
+}
+
+/// Writes the object `color` of a `heatmap` and of a `calendar_heatmap` (4.33c, 4.33l): all nine members, in the order of the table.
+pub(super) fn heat_color_out(c: &HeatColor) -> Out {
+    Out::Obj(vec![
+        ("mode", e(c.mode)),
+        ("scheme", e(c.scheme)),
+        ("fill", s(&c.fill)),
+        ("scale", e(c.scale)),
+        ("exponent", Out::Num(c.exponent)),
+        ("steps", Out::Int(i64::from(c.steps))),
+        ("reverse", Out::Bool(c.reverse)),
+        ("min", opt_n(c.min)),
+        ("max", opt_n(c.max)),
+    ])
+}
+
+/// Writes a tooltip (see [`tooltip`]).
+pub(super) fn tooltip_out(t: &Tooltip) -> Out {
+    tooltip(t)
 }
 
 /// The options of a `gauge` (4.33e): `reduce`, then each optional member that does not have its default (4.38, rule 6).

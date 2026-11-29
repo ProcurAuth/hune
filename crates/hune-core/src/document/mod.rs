@@ -5,7 +5,9 @@
 //! [`validate`] accepts format 3 only: it checks the bytes of a write. [`read_stored`] reads a stored document
 //! of any released format and upgrades it in memory (4.42). The rest of the code reads the typed [`Document`].
 
+mod calendar_heatmap;
 mod canonical;
+mod clock;
 mod cross;
 mod folder;
 mod geomap;
@@ -17,16 +19,25 @@ mod model;
 mod names;
 mod pattern;
 mod read;
+mod service_graph;
+mod status;
 mod text_warnings;
 mod time_text;
+mod treemap;
 mod walk;
 mod walk_transforms;
+mod xyzchart;
 
 use crate::error::{ErrorCode, ValidationError};
 use crate::etag::Etag;
 use crate::ids::Uid;
 use crate::limits::MAX_DOCUMENT_BYTES;
 
+pub use calendar_heatmap::{CalendarCalc, CalendarHeatmapOptions, CalendarRange, WeekStart};
+pub use clock::{
+    CLOCK_FIRST_YEAR, CLOCK_LAST_YEAR, CLOCK_MAX_SIZE, CLOCK_TOKENS, ClockCountUnit, ClockMode, ClockOptions,
+    ClockPatternFault, ClockTick, ClockZoneFormat, check_clock_pattern, is_clock_target, is_whole_placeholder,
+};
 pub use cross::{dependency_names, referenced_names};
 pub use folder::{FolderFile, folder_file_bytes, parse_folder_file};
 pub use geomap::{
@@ -40,10 +51,14 @@ pub use migrate::{StoredDocument, read_stored, stored_format};
 pub use model::*;
 pub use names::DocumentNames;
 pub use pattern::{PatternFault, PatternForm, check_pattern};
+pub use service_graph::ServiceGraphOptions;
+pub use status::{STATUS_OPTION_MEMBERS, StatusOptions};
 pub use text_warnings::{TextWarning, text_warnings, text_warnings_into};
 pub use time_text::{
     MAX_ABSOLUTE_MS, Offset, TimeText, TimeUnit, parse_duration_ms, parse_time_from, parse_time_shift, parse_time_text,
 };
+pub use treemap::TreemapOptions;
+pub use xyzchart::{XYZ_MAX_POINT_SCALE, XyzchartOptions};
 
 /// The format version of the document of this binary (4.42).
 pub const FORMAT_VERSION: u32 = 3;

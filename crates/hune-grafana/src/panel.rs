@@ -169,6 +169,8 @@ struct Raw<'a> {
     description: Option<Node<'a>>,
     transparent: Option<Node<'a>>,
     options: Option<Node<'a>>,
+    /// The pointer where `options` is, or would be, in the input.
+    options_at: String,
     field_config: Option<Node<'a>>,
     links: Option<Node<'a>>,
     queries: Option<Node<'a>>,
@@ -201,6 +203,7 @@ fn read_raw<'a>(ctx: &mut Ctx, form: Form, node: &Node<'a>) -> Option<Raw<'a>> {
         description: w.take("description"),
         transparent: w.take("transparent"),
         options: None,
+        options_at: node.child_ptr("options"),
         field_config: None,
         links: w.take("links"),
         queries: None,
@@ -224,6 +227,7 @@ fn read_raw<'a>(ctx: &mut Ctx, form: Form, node: &Node<'a>) -> Option<Raw<'a>> {
             vw.take("group");
             vw.meta(ctx, &["version"]);
             let spec = vw.take("spec");
+            raw.options_at = format!("{}/spec/options", viz.ptr);
             vw.finish(ctx);
             if let Some(mut sw) = spec.as_ref().and_then(Walk::new) {
                 sw.meta(ctx, &["pluginVersion"]);
@@ -372,8 +376,25 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
             return None;
         }
     };
+    if ptype == Pt::ServiceGraph {
+        let at = node.get("type").unwrap_or_else(|| node.clone());
+        ctx.changed(
+            &at.ptr,
+            Some(at.v),
+            "the panel reads one edge list, a row for each edge with a source and a target, and not the rows of the plugin: the query must return it (4.33k)",
+        );
+    }
     // The heatmap of Grafana 7 to 9 has panel members that the heatmap of Grafana 10 and later does not have (15.6).
     if ptype == Pt::Heatmap && !form.is_v2() && old_heatmap_member(ctx, node) {
+        return None;
+    }
+    // A panel of the Angular form of the status plugin keeps its options at the top level. Grafana converts it at the load (15.6).
+    if ptype == Pt::Status
+        && !form.is_v2()
+        && let Some(at) = node.get("clusterName")
+    {
+        let why = "the panel has the Angular form of the plugin: Grafana converts it when it opens the dashboard";
+        ctx.unsupported(&at.ptr, Some(at.v), why, Fallback::PanelRemoved);
         return None;
     }
     let raw = read_raw(ctx, form, node)?;
@@ -384,10 +405,10 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     }
     let v2_repeat = if form.is_v2() { src.repeat.as_ref().and_then(|n| crate::repeat::read_v2(ctx, n)) } else { None };
     let repeat_raw = v2_repeat.as_ref().or(raw.repeat.as_ref());
-    let repeat = if ptype == Pt::Text {
-        // A text panel does not repeat (4.33a, rule 6).
+    let repeat = if !ptype.has_query() {
+        // A text panel and a clock panel do not repeat (4.33a rule 6, 4.33i rule 2).
         if let Some(r) = repeat_raw {
-            crate::repeat::refuse_text_repeat(ctx, r);
+            crate::repeat::refuse_text_repeat(ctx, r, ptype == Pt::Clock);
         }
         None
     } else {
@@ -415,13 +436,12 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     let transparent = transparent_member(ctx, raw.transparent.as_ref());
     ctx.set_panel(Some(id), &title);
     let grid = grid_out(ctx, &src.grid, src.y_base)?;
-    if ptype == Pt::Text {
-        // A text panel (15.6, 4.33a): the options, the links, and the members that it does not use.
+    if !ptype.has_query() {
+        // A text panel or a clock panel (15.6, 4.33a, 4.33i): the options, the links, and the members that it does not use.
         let options_ptr =
             if form.is_v2() { format!("{}/vizConfig/spec/options", node.ptr) } else { format!("{}/options", node.ptr) };
-        let options = crate::text::options_out(ctx, raw.options.clone(), &options_ptr);
         let q = &raw.query_options;
-        for member in [
+        let members = [
             &raw.queries,
             &raw.transformations,
             &raw.panel_ds,
@@ -431,9 +451,22 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
             &q.time_from,
             &q.time_shift,
             &q.hide_time_override,
-        ] {
-            crate::text::drop_query_member(ctx, member.as_ref());
-        }
+        ];
+        let options = if ptype == Pt::Clock {
+            let options = crate::panelopts::clock_options(ctx, raw.options.clone(), &options_ptr);
+            // The editor of the plugin writes a data source and one target with a `refId` on each new panel (15.6).
+            let empty = crate::panelopts::clock_queries_empty(raw.queries.as_ref());
+            for member in members {
+                crate::panelopts::drop_clock_member(ctx, member.as_ref(), empty);
+            }
+            options
+        } else {
+            let options = crate::text::options_out(ctx, raw.options.clone(), &options_ptr);
+            for member in members {
+                crate::text::drop_query_member(ctx, member.as_ref());
+            }
+            options
+        };
         let panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {
             Some(l) => links(ctx, pc.opts, l),
             None => Vec::new(),
@@ -461,17 +494,59 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     let tr = transforms(ctx, form, raw.transformations.clone(), has_query);
     // The queries come before the field configuration: a matcher `byFrameRefID` needs the refs (15.6).
     let qc = QueryCx { form, opts: pc.opts, vars: pc.vars, logs: ptype == Pt::Logs };
-    let single_frame = matches!(ptype, Pt::Barchart | Pt::Xychart | Pt::Logs | Pt::Geomap);
-    let QueryOut { data, sqls, refs } =
+    let single_frame = matches!(
+        ptype,
+        Pt::Barchart
+            | Pt::Xychart
+            | Pt::Logs
+            | Pt::Geomap
+            | Pt::Treemap
+            | Pt::ServiceGraph
+            | Pt::CalendarHeatmap
+            | Pt::Xyzchart
+    );
+    let QueryOut { mut data, sqls, refs } =
         convert_queries(ctx, &qc, raw.queries.clone(), &panel_ds, &raw.query_options, tr.format, single_frame)?;
+    if ptype == Pt::ServiceGraph {
+        table_query(
+            ctx,
+            node,
+            &mut data,
+            "the format of the query becomes table: a service graph reads an edge list, and a long-to-wide frame has none (4.33k)",
+        );
+    }
+    if ptype == Pt::Treemap {
+        table_query(
+            ctx,
+            node,
+            &mut data,
+            "the format of the query becomes table: a treemap reads one table with a text column and a number column (4.33j)",
+        );
+    }
     // The field configuration first: it gives the values of the options.
-    let fcx = FieldCx { opts: pc.opts, ptype, refs: &refs };
-    let (fields, customs) = field_config(&fcx, ctx, raw.field_config.clone());
-    let (options, fields) = options_with_fields(ctx, ptype, raw.options.clone(), &customs, fields);
-    let panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {
+    let fcx = FieldCx { opts: pc.opts, ptype, refs: &refs, status: None };
+    let (fields, options, title, cluster_links) = if ptype == Pt::Status {
+        // A status panel maps its options and its field configuration together (15.6, 4.33h).
+        let c =
+            crate::panelopts::status_convert(ctx, pc.opts, &fcx, raw.field_config.clone(), raw.options.clone(), title);
+        (c.fields, c.options, c.title, c.links)
+    } else {
+        // The plugin ignores `fieldConfig`: the importer builds `fields` from its options (15.6).
+        let (fields, customs) = if ptype == Pt::ServiceGraph {
+            crate::panelopts::ignore_field_config(ctx, raw.field_config.clone());
+            field_config(&fcx, ctx, None)
+        } else {
+            field_config(&fcx, ctx, raw.field_config.clone())
+        };
+        let (options, fields) =
+            options_with_fields(ctx, pc.opts, ptype, raw.options.clone(), &customs, fields, &raw.options_at);
+        (fields, options, title, Vec::new())
+    };
+    let mut panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {
         Some(l) => links(ctx, pc.opts, l),
         None => Vec::new(),
     };
+    panel_links.extend(cluster_links);
     Some(PanelOut {
         scope,
         id,
@@ -489,6 +564,17 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
         pointer: node.ptr.clone(),
         repeat,
     })
+}
+
+/// A `service_graph` and a `treemap` have the format `table` (4.33k, rule 3 and 4.33j, rule 4): a query of the format
+/// `time_series` is `changed`, and `why` is the reason of the item.
+fn table_query(ctx: &mut Ctx, node: &Node, data: &mut DataOut, why: &str) {
+    if let DataOut::Query { format, .. } = data
+        && *format == "time_series"
+    {
+        ctx.changed(&node.child_ptr("targets"), None, why);
+        *format = "table";
+    }
 }
 
 /// Tells if the first query of the panel reuses a frame, with no item.

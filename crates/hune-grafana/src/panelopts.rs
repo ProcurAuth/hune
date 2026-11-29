@@ -6,15 +6,22 @@ use hune_core::limits::{MAX_MATCHER_NAMES, MAX_SORT_KEYS, MAX_VALUE_BYTES};
 
 use crate::fields::Customs;
 use crate::item::{Ctx, Fallback};
+use crate::options::ImportOptions;
 use crate::out::Out;
-use crate::util::{as_flag, as_int, as_num, chars};
+use crate::util::{as_flag, as_int, as_num, chars, has_control};
 use crate::walk::{Node, Walk};
 
 mod bucket;
+mod calendar;
+mod clock;
 mod gauge;
 mod geomap;
 mod logs;
+mod service_graph;
 mod stat;
+mod status;
+mod treemap;
+mod xyzchart;
 
 /// The 12 panel types (4.13, 4.33a to 4.33d).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,9 +41,20 @@ pub(crate) enum Pt {
     Logs,
     Gauge,
     Geomap,
+    Status,
+    Treemap,
+    ServiceGraph,
+    CalendarHeatmap,
+    Clock,
+    Xyzchart,
 }
 
 impl Pt {
+    /// Tells if a panel of this type has a query. A text panel and a clock panel have none (4.13).
+    pub(crate) fn has_query(self) -> bool {
+        !matches!(self, Pt::Text | Pt::Clock)
+    }
+
     pub(crate) fn parse(s: &str) -> Option<Pt> {
         Some(match s {
             "table" => Pt::Table,
@@ -54,6 +72,12 @@ impl Pt {
             "logs" => Pt::Logs,
             "gauge" => Pt::Gauge,
             "geomap" => Pt::Geomap,
+            "vonage-status-panel" => Pt::Status,
+            "marcusolsson-treemap-panel" => Pt::Treemap,
+            "novatec-sdg-panel" => Pt::ServiceGraph,
+            "tim012432-calendarheatmap-panel" => Pt::CalendarHeatmap,
+            "grafana-clock-panel" => Pt::Clock,
+            "grafana-xyzchart-panel" => Pt::Xyzchart,
             _ => return None,
         })
     }
@@ -75,6 +99,12 @@ impl Pt {
             Pt::Logs => "logs",
             Pt::Gauge => "gauge",
             Pt::Geomap => "geomap",
+            Pt::Status => "status",
+            Pt::Treemap => "treemap",
+            Pt::ServiceGraph => "service_graph",
+            Pt::CalendarHeatmap => "calendar_heatmap",
+            Pt::Clock => "clock",
+            Pt::Xyzchart => "xyzchart",
         }
     }
 }
@@ -179,6 +209,12 @@ fn bool_opt(ctx: &mut Ctx, node: Option<&Node>, default: bool) -> Out {
 }
 
 fn text_or_null(ctx: &mut Ctx, node: Option<&Node>) -> Out {
+    text_or_null_with(ctx, node, default_fallback)
+}
+
+/// A text of 1 to 1024 bytes with no control character, else `null` with an `unsupported` item that has the
+/// fallback `fallback`. An absent member and the empty text give `null`.
+fn text_or_null_with(ctx: &mut Ctx, node: Option<&Node>, fallback: fn() -> Fallback) -> Out {
     let Some(node) = node else {
         ctx.ok();
         return Out::Null;
@@ -188,12 +224,13 @@ fn text_or_null(ctx: &mut Ctx, node: Option<&Node>) -> Out {
             ctx.ok();
             Out::Null
         }
-        Some(t) if t.len() <= 1024 => {
+        Some(t) if t.len() <= 1024 && !has_control(t) => {
             ctx.ok();
             Out::s(t)
         }
         _ => {
-            ctx.unsupported(&node.ptr, Some(node.v), "the value must be a text of 1 to 1024 bytes", default_fallback());
+            let reason = "the value must be a text of 1 to 1024 bytes with no control character";
+            ctx.unsupported(&node.ptr, Some(node.v), reason, fallback());
             Out::Null
         }
     }
@@ -1070,7 +1107,7 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Xychart => xychart_options(ctx, options, customs),
         Pt::Bargauge => bargauge_options(ctx, options),
         // The importer maps the options of a text panel in `text.rs`: `panel.rs` never calls this arm.
-        Pt::Text => Out::obj([]),
+        Pt::Text | Pt::Clock => Out::obj([]),
         Pt::StateTimeline => timeline_options(ctx, options, customs, false),
         Pt::StatusHistory => timeline_options(ctx, options, customs, true),
         Pt::Heatmap => bucket::heatmap_options(ctx, options).options,
@@ -1078,6 +1115,14 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Logs => logs::logs_options(ctx, options),
         Pt::Gauge => gauge::gauge_options(ctx, options, customs),
         Pt::Geomap => geomap::geomap_options(ctx, options),
+        // The importer maps the options of a status panel in `status.rs`: `panel.rs` never calls this arm.
+        Pt::Status => Out::obj([]),
+        Pt::Treemap => treemap::treemap_options(ctx, options, customs),
+        // The importer maps the options of the plugin in `service_graph.rs`: `options_with_fields` never calls this arm.
+        Pt::ServiceGraph => Out::obj([]),
+        // The options of the calendar come with the field configuration: `options_with_fields` maps them.
+        Pt::CalendarHeatmap => Out::obj([]),
+        Pt::Xyzchart => xyzchart::xyzchart_options(ctx, options, fields),
     }
 }
 
@@ -1086,11 +1131,22 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
 /// `fields` is the field configuration.
 pub(crate) fn options_with_fields(
     ctx: &mut Ctx,
+    opts: &ImportOptions,
     ptype: Pt,
     options: Option<Node>,
     customs: &Customs,
     mut fields: Out,
+    at: &str,
 ) -> (Out, Out) {
+    if ptype == Pt::ServiceGraph {
+        let mapped = service_graph::service_graph_options(ctx, opts, options, at);
+        service_graph::merge_fields(&mut fields, &mapped);
+        return (mapped.options, fields);
+    }
+    if ptype == Pt::CalendarHeatmap {
+        let mapped = calendar::calendar_options(ctx, options, &mut fields, at);
+        return (mapped, fields);
+    }
     if ptype != Pt::Heatmap {
         return (options_out(ctx, ptype, options, customs, &mut fields), fields);
     }
@@ -1100,6 +1156,10 @@ pub(crate) fn options_with_fields(
 }
 
 pub(crate) use bucket::old_heatmap_member;
+pub(crate) use clock::{clock_options, drop_member as drop_clock_member, queries_empty as clock_queries_empty};
+pub(crate) use service_graph::ignore_field_config;
+pub(crate) use status::{StatusState, convert as status_convert, property as status_property};
+pub(crate) use xyzchart::ignored_field_config;
 
 /// The `legend` of a state timeline or a status history (15.6). The mode `table` becomes `list`. A list of
 /// calculations that is not empty, `sortBy` and `sortDesc` have no equal: the member is removed.

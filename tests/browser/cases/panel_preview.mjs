@@ -17,10 +17,10 @@ const HOLD = (req) => /\/panels\/[^/]+\/query/.test(req.url);
 // The family of each panel type (web/js/preview/index.js).
 const FAMILY = {
   timeseries: "timeseries", xychart: "timeseries", barchart: "barchart", piechart: "piechart", stat: "stat", gauge: "gauge", bargauge: "bargauge", table: "table",
-  heatmap: "heatmap", histogram: "histogram", state_timeline: "timeline", status_history: "timeline", logs: "logs", geomap: "geomap",
+  heatmap: "heatmap", histogram: "histogram", state_timeline: "timeline", status_history: "timeline", logs: "logs", geomap: "geomap", service_graph: "box", calendar_heatmap: "calendar_heatmap", xyzchart: "box", status: "box", treemap: "box",
 };
 // The families that draw shapes. A family module that draws its first shape adds its name here, and the neutral test no longer applies to it.
-const DRAWN = new Set(["piechart", "geomap", "stat", "gauge", "bargauge", "table", "logs", "heatmap", "histogram", "timeline", "timeseries", "barchart"]);
+const DRAWN = new Set(["box", "piechart", "geomap", "stat", "gauge", "bargauge", "table", "logs", "heatmap", "histogram", "timeline", "timeseries", "barchart", "calendar_heatmap"]);
 
 const create = async (t, uid) => {
   const r = await t.api.create("transit", allTypesPreviewDoc(uid, { from: "now-6h", to: "now", timezone: "utc", refresh: null }));

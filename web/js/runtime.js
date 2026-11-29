@@ -5,6 +5,7 @@ import { applies, readAnswer } from "./annotations.js";
 import { adhocRequest, adhocSelection, readAdhocKeys } from "./adhoc.js";
 import * as busy from "./busy.js";
 import { MD_MAX_EXPANDED_BYTES } from "./markdown.js";
+import { hasQuery } from "./panel_kind.js";
 import { hasTimeOverride, panelRange } from "./panel_time.js";
 import { DEFAULT_LIMITS, buildPlan, canRepeatBy, copyVariables, orderedValues, splitKey } from "./repeat.js";
 import { failedSlots, isWholeError, panelState, queriesOf, requestBody } from "./queries.js";
@@ -182,15 +183,17 @@ export class Runtime {
   }
 
   /** The text of a text panel with the placeholders replaced (9.19b): `$name` gives the values of the selection, joined with ", " (a title gives the option texts). */
-  interpolateContent(text) {
+  interpolateContent(text, key) {
     if (typeof text !== "string" || !text.includes("$")) return text;
+    // A clock in a copy of a repeat (9.8c) names the value of its copy: `key` is the key of the instance.
+    const copy = key === undefined ? null : this.panels.get(key) || null;
     // The budget is MD_MAX_EXPANDED_BYTES: the result has at least one byte for each character, so a longer result is over the cap.
     // It gives null when the budget ends (the text panel shows `text-limit`).
     let used = text.length;
     const out = text.replace(CONTENT_PLACEHOLDER, (whole, braced, format, bare) => {
       if (used > MD_MAX_EXPANDED_BYTES) return "";
       const name = braced || bare;
-      const info = name.startsWith("__") ? null : this.infoOf(name, null);
+      const info = name.startsWith("__") ? null : this.infoOf(name, copy);
       if (!info) return whole;
       const piece = format !== undefined ? expandText(whole, () => info, MD_MAX_EXPANDED_BYTES) : info.all && info.allValue !== null ? String(info.allValue) : info.values.join(", "); // text, csv, pipe and glob (9.13)
       if (piece === null) used = Infinity;
@@ -235,7 +238,7 @@ export class Runtime {
     const next = new Map();
     for (const inst of plan.instances.values()) {
       // A placed control has no query and no record. A text panel has no query and a record in the state `ready` (9.19b).
-      if (!inst.panel.data && inst.panel.type !== "text") continue;
+      if (!inst.panel.data && hasQuery(inst.panel.type)) continue;
       const sig = `${inst.variable ?? ""}\u0000${inst.value ?? ""}`;
       let rec = this.panels.get(inst.key);
       if (!rec || rec.sig !== sig || rec.provisional) rec = this.makeRecord(inst, sig);
@@ -270,7 +273,7 @@ export class Runtime {
   }
 
   makeRecord(inst, sig) {
-    const text = inst.panel.type === "text";
+    const text = !hasQuery(inst.panel.type);
     const query = text ? null : inst.panel.data.query;
     const skip = inst.variable !== null && inst.value !== null ? inst.variable : null;
     const rec = {

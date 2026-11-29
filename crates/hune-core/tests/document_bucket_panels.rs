@@ -273,7 +273,7 @@ fn the_typed_document_reads_the_histogram_options() {
     );
     assert_eq!(PanelType::Heatmap.to_string(), "heatmap");
     assert_eq!(PanelType::Histogram.to_string(), "histogram");
-    assert_eq!(PanelType::ALL.len(), 15);
+    assert_eq!(PanelType::ALL.len(), 21);
 }
 
 // ------------------------------------------------------------ boundaries

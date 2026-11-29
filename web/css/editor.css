@@ -246,6 +246,12 @@
 .tglyph { position: relative; display: flex; flex: 0 0 auto; width: 100%; height: var(--space-40); overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-page); color: var(--muted); }
 .typelist__item[aria-pressed="true"] .tglyph { color: var(--accent-text); }
 .tglyph i { display: block; }
+.tglyph--service_graph { position: relative; }
+.tglyph--service_graph::before { content: ""; position: absolute; left: 20%; right: 20%; top: 50%; border-top: 1px solid currentColor; opacity: 0.6; }
+.tglyph--service_graph::after { content: ""; position: absolute; left: 12%; top: 38%; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 14px -6px 0 currentColor, 28px 4px 0 currentColor; }
+/* The glyph of the calendar heatmap: a grid of small squares (stripes of the colour, cut by stripes of the page). */
+.tglyph--calendar_heatmap::before { content: ""; position: absolute; left: 20%; top: 22%; width: 60%; height: 56%; background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px); opacity: 0.6; }
+.tglyph--calendar_heatmap::after { content: ""; position: absolute; left: 20%; top: 22%; width: 60%; height: 56%; background: repeating-linear-gradient(0deg, var(--surface-page) 0 2px, transparent 2px 6px); }
 .tglyph--table { background-image: repeating-linear-gradient(to bottom, transparent 0 6px, var(--border-strong) 6px 7px), repeating-linear-gradient(to right, transparent 0 12px, var(--border-strong) 12px 13px); }
 .tglyph--timeseries::before { content: ""; position: absolute; inset: var(--space-4) var(--space-4) var(--space-4); background: currentColor; opacity: 0.55; clip-path: polygon(0 75%, 20% 45%, 40% 62%, 65% 18%, 100% 40%, 100% 100%, 0 100%); }
 .tglyph--stat { align-items: center; justify-content: center; }
@@ -269,8 +275,18 @@
 .tglyph--bargauge i:nth-child(3) { --w: 95%; }
 .tglyph--bargauge i:nth-child(4) { --w: 30%; }
 .tglyph--bargauge i:nth-child(n + 4) { display: none; }
+/* The glyph of the type treemap: two tiles of different size. */
+.tglyph--treemap::before { content: ""; position: absolute; left: 15%; top: 20%; width: 42%; height: 60%; border-radius: 2px; background: currentColor; opacity: 0.55; }
+.tglyph--treemap::after { content: ""; position: absolute; left: 62%; top: 20%; width: 23%; height: 60%; border-radius: 2px; background: currentColor; opacity: 0.3; }
+/* A status card: one filled box with a line of text (9.19j). */
+.tglyph--status { position: relative; }
+.tglyph--status::before { content: ""; position: absolute; inset: 20% 15%; border-radius: var(--r-xs); background: currentColor; opacity: 0.35; }
 /* A gauge: the arc of 216 degrees from the lower left, the first half filled (9.19g). */
 .tglyph--gauge::before { content: ""; position: absolute; top: var(--space-4); left: 50%; height: 90%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; background: conic-gradient(from 252deg, currentColor 0 30%, var(--border-strong) 0 60%, transparent 0); mask: radial-gradient(farthest-side, transparent 62%, currentColor 63%); }
+
+/* A clock: the face and two hands (9.19k). */
+.tglyph--clock { align-items: center; justify-content: center; }
+.tglyph--clock::before { content: ""; height: 70%; aspect-ratio: 1; border: 2px solid currentColor; border-radius: 50%; opacity: 0.75; background: linear-gradient(currentColor, currentColor) center 30% / 2px 28% no-repeat, linear-gradient(currentColor, currentColor) 62% 50% / 24% 2px no-repeat; }
 
 /* Colours: a swatch grid (five shades by six hues), a step dot, a mono text field for the value. */
 .swatches { display: flex; flex-wrap: wrap; gap: var(--space-4); }
@@ -631,3 +647,8 @@ fieldset.field > legend + * { clear: both; }
   .panel__resize::after { background-color: CanvasText; }
   .tglyph { forced-color-adjust: none; }
 }
+
+/* The glyph of the 3-D chart: two squares that make a cube. */
+.tglyph--xyzchart { position: relative; }
+.tglyph--xyzchart::before { content: ""; position: absolute; left: 22%; top: 38%; width: 38%; height: 38%; border: 1px solid currentColor; opacity: 0.7; }
+.tglyph--xyzchart::after { content: ""; position: absolute; left: 40%; top: 22%; width: 38%; height: 38%; border: 1px solid currentColor; }

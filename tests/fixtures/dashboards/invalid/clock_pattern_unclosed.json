@@ -1,0 +1,192 @@
+{
+  "format_version": 3,
+  "uid": "clock-panel",
+  "title": "Clock panel",
+  "description": "A text panel and the boundary cases of 4.33a.",
+  "tags": [],
+  "time": {
+    "from": "now-6h",
+    "to": "now",
+    "timezone": "utc",
+    "refresh": null
+  },
+  "cursor_sync": "off",
+  "links": [],
+  "variables": [],
+  "sections": [
+    {
+      "title": null,
+      "collapsed": false,
+      "panels": [
+        {
+          "id": 1,
+          "type": "table",
+          "title": "Table",
+          "description": "",
+          "transparent": false,
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "data": {
+            "query": {
+              "source": "prod",
+              "format": "table",
+              "sql": [
+                "SELECT 1"
+              ],
+              "min_interval": null,
+              "max_data_points": null
+            }
+          },
+          "transforms": [],
+          "fields": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {
+            "show_header": true,
+            "sort": []
+          },
+          "links": [
+            {
+              "title": "Docs",
+              "url": "https://example.org/${__url_time_range}",
+              "target_blank": true
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "clock",
+          "title": "Clock",
+          "description": "",
+          "transparent": false,
+          "grid": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "options": {
+            "mode": "time",
+            "timezone": "browser",
+            "tick": "second",
+            "time_format": "HH:mm:ss",
+            "time_size": null,
+            "time_bold": false,
+            "date_format": null,
+            "date_size": null,
+            "date_bold": false,
+            "zone_format": null,
+            "caption": null,
+            "target": null,
+            "count_unit": "dtdurations",
+            "edge_text": "00:00:00",
+            "font_mono": false,
+            "background": null
+          },
+          "links": []
+        },
+        {
+          "id": 3,
+          "type": "clock",
+          "title": "Paris and release",
+          "description": "",
+          "transparent": false,
+          "grid": {
+            "x": 0,
+            "y": 8,
+            "w": 8,
+            "h": 8
+          },
+          "options": {
+            "mode": "countdown",
+            "timezone": "Europe/Paris",
+            "tick": "second",
+            "time_format": "HH:mm:ss",
+            "time_size": null,
+            "time_bold": false,
+            "date_format": "[YYYY",
+            "date_size": null,
+            "date_bold": false,
+            "zone_format": "name",
+            "caption": "Release",
+            "target": "$release_time",
+            "count_unit": "dthms",
+            "edge_text": "Done",
+            "font_mono": false,
+            "background": null
+          },
+          "links": []
+        },
+        {
+          "id": 4,
+          "type": "clock",
+          "title": "Limits",
+          "description": "",
+          "transparent": false,
+          "grid": {
+            "x": 8,
+            "y": 8,
+            "w": 8,
+            "h": 8
+          },
+          "options": {
+            "mode": "countup",
+            "timezone": "${zone}",
+            "tick": "dashboard",
+            "time_format": "HH:mm [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]",
+            "time_size": 1,
+            "time_bold": true,
+            "date_format": "HH:mm [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]",
+            "date_size": 200,
+            "date_bold": true,
+            "zone_format": "name_offset",
+            "caption": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "target": "$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "count_unit": "dtdhms",
+            "edge_text": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "font_mono": true,
+            "background": "#12345678"
+          },
+          "links": []
+        },
+        {
+          "id": 5,
+          "type": "clock",
+          "title": "Twelve hour",
+          "description": "",
+          "transparent": false,
+          "grid": {
+            "x": 16,
+            "y": 8,
+            "w": 8,
+            "h": 8
+          },
+          "options": {
+            "mode": "countdown",
+            "timezone": "dashboard",
+            "tick": "second",
+            "time_format": "h:mm:ss A",
+            "time_size": null,
+            "time_bold": false,
+            "date_format": "dddd, MMMM Do YYYY",
+            "date_size": null,
+            "date_bold": false,
+            "zone_format": "offset",
+            "caption": null,
+            "target": "2026-12-01 09:00:00",
+            "count_unit": "dtdurations",
+            "edge_text": "00:00:00",
+            "font_mono": false,
+            "background": "semi-dark-blue"
+          },
+          "links": []
+        }
+      ]
+    }
+  ]
+}

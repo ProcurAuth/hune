@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser case B208 (9.6, 10.3): the gap under the sticky header.
 // The content of every view that has the page layout starts one token `--page-pad` under the header, and the panel editor too: the preview
-// and the options pane start at least that far under the header, in the editor of each of the 12 panel types, in the settings view, the JSON
+// and the options pane start at least that far under the header, in the editor of each panel type, in the settings view, the JSON
 // view and the history view. The view mode of the dashboard is the reference. At 1280, 1024, 768 and 390 px, in both themes, and at the
 // browser zoom 90 %. The editor, the options pane and the query area still fit the window: no page scroll bar, no overflow.
 import { doc, panel, section, SQL } from "../lib/docs.mjs";
@@ -30,7 +30,7 @@ const HIST = { bucket_count: 30, bucket_size: null, bucket_offset: 0, combine: f
 
 const LOGS = "SELECT toDateTime64(1794211200 + number*60, 3, 'UTC') AS timestamp, concat('line ', toString(number)) AS body FROM numbers(3)";
 // The panel types, in the order of the panel ids 1 to n.
-const TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "text"];
+const TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "status", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart", "text"];
 const MAKE = {
   table: (id) => panel(id, "table", "Table", SQL.table),
   timeseries: (id) => panel(id, "timeseries", "Series", SQL.series),
@@ -47,6 +47,16 @@ const MAKE = {
   logs: (id) => ({ ...panel(id, "table", "Logs", LOGS), type: "logs", options: {}, data: { query: { source: "prod", format: "logs", sql: [LOGS], min_interval: null, max_data_points: null } } }),
   // The map (F37): the defaults of 9.19i, section 8, on two positions.
   geomap: (id) => ({ ...panel(id, "table", "Geomap", "SELECT 48.85 AS lat, 2.35 AS lon UNION ALL SELECT 40.7, -74.0"), type: "geomap", options: { view: { mode: "fixed", lat: 0, lon: 0, zoom: 1 }, layer: { lat_field: null, lon_field: null, size: 5, size_min: 2, size_max: 15, size_field: null, color: "dark-green", color_field: null, opacity: 40 }, tooltip: "details", show_zoom: true, mouse_wheel_zoom: true } }),
+  // The status panel (4.33h): the options of a new panel, on the total of the other panels.
+  status: (id) => ({ ...panel(id, "stat", "Status", SQL.total), type: "status", options: { reduce: { calc: "last_not_null", fields: null, values: false }, show: "problems" } }),
+  // The calendar heatmap (4.33l): the options of a new panel, on the time series of the other panels.
+  calendar_heatmap: (id) => ({ ...panel(id, "table", "Calendar heatmap", TS), type: "calendar_heatmap", options: { calc: "total", range: "panel", week_start: "sunday", color: { mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null }, hide_le: 0, cell_gap: 3, show_month_labels: true, show_weekday_labels: true, show_legend: true, tooltip: { mode: "single" } } }),
+  xyzchart: (id) => ({ ...panel(id, "table", "3-D chart", "SELECT number AS x, number % 7 AS y, number % 5 AS z FROM numbers(30)"), type: "xyzchart", options: { x_field: null, y_field: null, z_field: null, point_scale: 5, mouse_wheel_zoom: true } }),
+  // The clock (4.33i) has no query: a new panel of the editor.
+  clock: (id) => ({ id, type: "clock", title: "Clock", description: "", transparent: false, grid: g(0, 0, 12, 6), options: { mode: "time", timezone: "browser", tick: "second", time_format: "HH:mm:ss", time_size: null, time_bold: false, date_format: null, date_size: null, date_bold: false, zone_format: null, caption: null, target: null, count_unit: "dtdurations", edge_text: "00:00:00", font_mono: false, background: null }, links: [] }),
+  // The treemap (4.33j) and the service graph (4.33k): the options of a new panel.
+  treemap: (id) => ({ ...panel(id, "table", "Treemap", SQL.bars), type: "treemap", options: { tiling: "squarify", label_field: null, size_field: null, color_field: null, group_field: null, label_fields: [], path_separator: null } }),
+  service_graph: (id) => ({ ...panel(id, "table", "Service graph", "SELECT 'a' AS source, 'b' AS target"), type: "service_graph", fields: { defaults: {}, overrides: [] }, options: { source_field: null, target_field: null, color_field: null, label_field: null } }),
   text: (id) => ({ id, type: "text", title: "Text", description: "", transparent: false, grid: g(0, 0, 12, 6), options: { mode: "markdown", content: ["Some text"] }, links: [] }),
 };
 
@@ -114,7 +124,7 @@ async function openAt(t, url, width, scheme, zoom) {
 export const cases = [
   {
     id: "B208",
-    name: "the gap under the header: the view, the panel editor of the 12 types, the settings, the JSON and the history views start one page padding under the header, and the editor still fits",
+    name: "the gap under the header: the view, the panel editor of each type, the settings, the JSON and the history views start one page padding under the header, and the editor still fits",
     timeout: 480000,
     async run(t) {
       const r = await t.api.create("transit", gapDoc());
@@ -153,7 +163,7 @@ export const cases = [
           check(label, route, await p.eval(MEASURE(rows)));
           await p.close();
         }
-        // 2. The panel editor of the 12 types: the preview and the options pane.
+        // 2. The panel editor of each type: the preview and the options pane.
         const p = await openAt(t, t.dash(UID, "refresh=off&edit=1&editPanel=1"), width, scheme, zoom);
         for (let i = 0; i < TYPES.length; i++) {
           if (i > 0) { await p.goto(t.dash(UID, `refresh=off&edit=1&editPanel=${i + 1}`)); await p.idle(); }

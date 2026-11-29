@@ -7,6 +7,7 @@
 // It has no DOM access.
 
 import { failedSlots, panelState, visibleQueries } from "../queries.js";
+import { hasQuery } from "../panel_kind.js";
 import { buildPlan, canRepeatBy, orderedValues } from "../repeat.js";
 import { gridDoc } from "../var_layout.js";
 import { optionsOf, resolveSelection } from "../var_options.js";
@@ -57,8 +58,8 @@ export class DraftRuntime {
   }
 
   // The text of a text panel with the values of the variables (9.19b): the same helper as the view runtime.
-  interpolateContent(text) {
-    return this.base.interpolateContent(text);
+  interpolateContent(text, key) {
+    return this.base.interpolateContent(text, key);
   }
 
   // The values of a repeat variable of the draft (9.8c): the options in their order, null while they are not known, undefined when the
@@ -88,7 +89,7 @@ export class DraftRuntime {
   // and the value is the same. A panel that repeats has no preview of "Run": the preview has the selection of the draft, not one value.
   record(inst) {
     // A text panel (9.19b) has no `data`: its record has an empty one, because the code of the runtimes reads `panel.data` of each record.
-    const text = inst.panel.type === "text";
+    const text = !hasQuery(inst.panel.type);
     const panel = text ? { ...inst.panel, data: {} } : inst.panel;
     const base = {
       id: panel.id,
@@ -148,7 +149,7 @@ export class DraftRuntime {
     const before = this.panels;
     this.panels = new Map();
     for (const inst of this.plan.instances.values()) {
-      if (!inst.panel.data && inst.panel.type !== "text") continue;
+      if (!inst.panel.data && hasQuery(inst.panel.type)) continue;
       const rec = this.record(inst);
       const old = before.get(inst.key);
       if (old && old.panel === inst.panel) {

@@ -145,7 +145,7 @@ export function combine(type, lists, choice = null) {
   if (lists.length < 2) return lists.length ? lists[0].fields : [];
   if (JOINED.has(type)) return joinByTime(lists);
   if (type === "table") return (lists.find((l) => l.ref === choice) || lists[0]).fields;
-  if (type === "stat" || type === "bargauge" || type === "piechart" || type === "histogram" || type === "gauge") return lists.flatMap((l) => l.fields);
+  if (type === "stat" || type === "bargauge" || type === "piechart" || type === "histogram" || type === "gauge" || type === "status") return lists.flatMap((l) => l.fields);
   return lists[0].fields;
 }
 
