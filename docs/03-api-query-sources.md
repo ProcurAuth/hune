@@ -2963,7 +2963,7 @@ A match object has exactly one operator, and the member `name` or `path` where t
 - The member `name` of `header` is a text of 1 to 256 bytes.
 - The member `path` is a JSON pointer of RFC 6901 with 1 to 16 steps, of `MAX_POINTER_BYTES` at most. It starts with `/`. A step is a member name, or an array index of digits with no 0 before another digit. The escapes `~0` and `~1` apply. The empty pointer is refused.
 - A comparison of texts compares bytes. It does not fold case and it does not normalise Unicode.
-- The work of one record is linear in the size of the record for each condition. Hune finds a text inside bytes with a linear search.
+- The work of one record is linear in the size of the record for each condition. Hune finds a text inside bytes with a linear search. The items of an `in` are a set that Hune makes one time for each query, so an `in` of 1,000 items costs one lookup for each header or value.
 
 Example. The records whose key starts with `eu-` and whose header `type` is not `test`:
 
@@ -4382,7 +4382,7 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 - With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W10), and the contradiction for PLAIN (C44).
 - The first request on each new connection is ApiVersions (8c.5). An answer whose range does not hold the version of each request of 8c.5 stops the connection with `502 source_misconfigured` (K0).
 - The login follows ApiVersions when `sasl_mechanism` is not `none`. Hune sends SaslHandshake with the mechanism of the key, and then the messages of the mechanism in SaslAuthenticate. It never offers another mechanism. A broker that refuses the mechanism gives `502 source_misconfigured`.
-- PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune accepts an iteration count from 4,096 to 65,536, and it runs one derivation at a time for each source. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
+- PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune accepts an iteration count from 4,096 to 65,536, and each client of a source runs one derivation at a time. The probe makes its own client, so a source runs two derivations at most. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
 - The answer of SaslAuthenticate gives a session lifetime when the broker has one. Hune never reuses a connection after 90 percent of this lifetime, and it never sends a second login on a connection.
 - The connection, TLS, ApiVersions and the login must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on, and the Nagle delay is off.
@@ -4461,7 +4461,7 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 | Limit | Rule | Result |
 |---|---|---|
 | Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The heap of 8c.6 holds `min(limit, R + 1)` rows at most. A row that would be number `R + 1` of the result is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8c.9). |
-| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. For a query `messages`, it also counts 64 bytes for each row. It checks the count after each row that the heap takes, and before it makes the text of a large value. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. For a query `messages`, it also counts 64 bytes for each row. It checks the count after each row that the heap takes. It computes the length of the text of a cell, with its escapes, before it makes the text, and it makes no text for a row that the heap does not take. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Offsets of the scan | The key `max_scan_offsets`, before the first fetch (7.41). | `422 query_limit` with `limit` = `max_scan_offsets` and `value` = the sum. |
 | Bytes of the fetch | The key `max_fetch_bytes`. Hune adds the size of each Fetch answer and the size of each decompressed batch. | `422 query_limit` with `limit` = `max_fetch_bytes` and `value` = the key. |
 | One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74), and Redpanda can end an answer with one batch past the request. Hune reads an answer of `2 × max_batch_bytes` plus 65,536 bytes at most. A batch, compressed or decompressed, holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
@@ -4682,7 +4682,7 @@ The same test runs the probe against this user and expects the state `up`. It th
 - Hune reads from the leader of each partition. It sends the empty rack id, so a broker never names a follower for the fetch.
 - The probe of a source with the key `groups` and a query `lag` send FindCoordinator. This request makes Apache Kafka create its internal topic `__consumer_offsets` when it does not exist yet. The broker does it whatever its setting of automatic topic creation is, and the account needs only `Describe` on the group. The topic holds no data of Hune.
 - Check K3 sees the rights of the cluster only for an account with `Describe` on the cluster. A right such as `Create` or `IdempotentWrite` with no `Describe` is not visible to the account. The ACLs of 8c.14 close it.
-- Hune decodes the records of one batch one at a time. It checks each answer against the request. A topic, a partition or a group that Hune did not ask gives `502 source_bad_response`. No name of an answer goes into a message.
+- Hune decodes the records of one batch one at a time. It checks each answer against the request. A topic, a partition or a group that Hune did not ask, or that comes twice, gives `502 source_bad_response`. So does a Metadata answer with more than 1,024 brokers. No name of an answer goes into a message.
 
 ### 8c.17 The client interface
 
