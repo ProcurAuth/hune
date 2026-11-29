@@ -281,7 +281,9 @@ produce_txn() {
 
 # produce_scan : 3,000,000 records of 10 bytes in one partition, with the perf producer of Apache Kafka.
 produce_scan() {
-    kt_sh "KFS_CLIENT_EXTRA='linger.ms=20
+    # A bigger heap than the default of kt.sh: a slow broker (the two brokers and the build run on one host) fills the
+    # buffers of the producer, and the heap of 192 MiB ended with an OutOfMemoryError in one run.
+    kt_sh "KAFKA_HEAP_OPTS='-Xms64m -Xmx768m' KFS_CLIENT_EXTRA='linger.ms=20
 batch.size=262144
 compression.type=none' $KT kafka-producer-perf-test.sh --topic scan3m --num-records 3000000 --record-size 10 --throughput -1"
 }
