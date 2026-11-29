@@ -128,13 +128,18 @@ pub(crate) struct RequestFailure {
 /// One answer: the bytes of the frame after the size prefix. The first 4 bytes are the correlation id.
 #[derive(Debug)]
 pub(crate) struct Answer {
-    frame: Vec<u8>,
+    frame: bytes::Bytes,
 }
 
 impl Answer {
     /// Gives the body of the answer, after the answer header.
     pub fn body(&self) -> &[u8] {
         &self.frame[4..]
+    }
+
+    /// Gives the body as shared bytes. A slice of it holds no copy of the answer.
+    pub fn shared_body(&self) -> bytes::Bytes {
+        self.frame.slice(4..)
     }
 
     /// Gives the size of the answer on the wire, with its size prefix.
@@ -311,7 +316,7 @@ impl Conn {
         if id != correlation {
             return Err(after(KafkaError::decode("An answer has another correlation id.")));
         }
-        Ok(Answer { frame: buf })
+        Ok(Answer { frame: bytes::Bytes::from(buf) })
     }
 
     /// Tells if the connection can serve a new request: the session lifetime has not passed, and the

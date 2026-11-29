@@ -54,7 +54,8 @@ pub use kafka::{
     ListOffsetsPartition as KafkaListOffsetsPartition, ListOffsetsRequest as KafkaListOffsetsRequest,
     MetaBroker as KafkaMetaBroker, MetaPartition as KafkaMetaPartition, MetaTopic as KafkaMetaTopic,
     MetadataAnswer as KafkaMetadataAnswer, OffsetFetchAnswer as KafkaOffsetFetchAnswer,
-    OffsetPartition as KafkaOffsetPartition, Reply as FakeKafkaReply, Seen as FakeKafkaSeen, WireClient,
+    OffsetPartition as KafkaOffsetPartition, PartitionData as KafkaPartitionData, RawRecords as KafkaRawRecords,
+    Reply as FakeKafkaReply, Seen as FakeKafkaSeen, WireClient,
 };
 pub use kafka::{api as kafka_api, batch as kafka_batch, codecs as kafka_codecs, errors as kafka_errors};
 pub use kafka::{probe as kafka_probe, sasl as kafka_sasl, wire as kafka_wire};

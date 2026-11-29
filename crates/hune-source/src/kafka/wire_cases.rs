@@ -19,8 +19,8 @@ use crate::kafka::batch::testbatch::{self, rec};
 use crate::kafka::client::WireClient;
 use crate::kafka::fake_broker::{Action, FakeBroker, Handler, Request, handler};
 use crate::kafka::iface::{
-    BrokerId, ConnectOptions, FetchCaps, FetchPartition, FetchRequest, KafkaClient, KafkaErrorClass, KafkaLimit,
-    ListOffsetsPartition, ListOffsetsRequest,
+    BrokerId, ConnectOptions, FetchCaps, FetchPartition, FetchRequest, KafkaClient, KafkaErrorClass,
+    ListOffsetsPartition, ListOffsetsRequest, PartitionData,
 };
 use crate::kafka::sasl::{base64_decode, base64_encode};
 use crate::kafka::wire::{API_KEYS, ApiKey};
@@ -145,7 +145,7 @@ fn orders() -> Vec<String> {
 }
 
 fn caps() -> FetchCaps {
-    FetchCaps { max_answer_bytes: 1 << 20, max_batch_bytes: 1 << 20, decoded_budget: 1 << 30 }
+    FetchCaps { max_answer_bytes: 1 << 20 }
 }
 
 fn fetch_request(offset: i64) -> FetchRequest {
@@ -816,10 +816,12 @@ async fn fetch_decodes_the_records_and_reports_the_next_offset_and_the_sizes() {
     let a = c.fetch(BrokerId(0), fetch_request(6), caps()).await.unwrap();
     let p = &a.partitions[0];
     assert_eq!((p.topic.as_str(), p.partition, p.error_code, p.high_watermark), ("orders", 0, 0, 100));
-    assert_eq!(p.records.iter().map(|r| r.offset).collect::<Vec<_>>(), [6, 7]);
-    assert_eq!(p.next_offset, Some(8));
+    let (records, next) = p.decode_all(1 << 20).unwrap();
+    assert_eq!(records.iter().map(|r| r.offset).collect::<Vec<_>>(), [6, 7]);
+    assert_eq!(next, Some(8));
     assert!(a.answer_bytes > bytes.len() as u64);
-    assert_eq!(a.decoded_bytes, 0);
+    // The answer holds the record bytes as a slice: the client decoded no record.
+    assert!(matches!(p.data, PartitionData::Raw(_)));
     // A request partition that the answer does not name stays out; the request holds the offset.
     let seen = &broker.requests_of(1)[0];
     assert!(seen.body.windows(8).any(|w| w == 6i64.to_be_bytes()));
@@ -839,39 +841,42 @@ async fn fetch_with_read_committed_drops_the_aborted_transaction() {
     let broker = h.start().await;
     let c = client(&broker).await;
     let a = c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
-    assert_eq!(a.partitions[0].records.iter().map(|r| r.offset).collect::<Vec<_>>(), [2]);
-    assert_eq!(a.partitions[0].next_offset, Some(3));
+    let (records, next) = a.partitions[0].decode_all(1 << 20).unwrap();
+    assert_eq!(records.iter().map(|r| r.offset).collect::<Vec<_>>(), [2]);
+    assert_eq!(next, Some(3));
     // The same data with read_uncommitted keeps the aborted record.
     let mut o = options(vec![broker.broker()]);
     o.isolation = KafkaIsolation::ReadUncommitted;
     let c = WireClient::connect(o).await.unwrap();
     let a = c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
-    assert_eq!(a.partitions[0].records.iter().map(|r| r.offset).collect::<Vec<_>>(), [0, 2]);
+    let (records, _) = a.partitions[0].decode_all(1 << 20).unwrap();
+    assert_eq!(records.iter().map(|r| r.offset).collect::<Vec<_>>(), [0, 2]);
     // The isolation level is in the request: byte 16 of the body.
     let levels: Vec<u8> = broker.requests_of(1).iter().map(|r| r.body[16]).collect();
     assert_eq!(levels, [1, 0]);
 }
 
 #[tokio::test]
-async fn fetch_caps_give_the_limit_and_the_connection_is_closed() {
+async fn the_answer_cap_closes_the_connection_and_a_batch_above_the_cap_is_a_fault_of_the_decoder() {
     let h = Healthy::new();
     let big = "x".repeat(5000);
     *h.fetch_records.lock().unwrap() = testbatch::encode(&testbatch::batch(0, vec![rec(0, None, Some(&big))]));
     let broker = h.start().await;
     let c = client(&broker).await;
-    let mut small = caps();
-    small.max_batch_bytes = 1000;
-    let e = c.fetch(BrokerId(0), fetch_request(0), small).await.unwrap_err();
-    assert_eq!((e.class, e.limit), (KafkaErrorClass::Limit, Some(KafkaLimit::MaxBatchBytes)));
-    // The connection of the fault is closed, and the next request opens a new one.
-    assert!(broker.wait_closed(1).await);
-    c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
-    assert_eq!(broker.connections(), 2);
-    // A cap of the size of the answer.
+    // The client gives the bytes. The decoder of the plan has the cap `max_batch_bytes`.
+    let a = c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
+    assert!(a.partitions[0].decode_all(1 << 20).is_ok());
+    let e = a.partitions[0].decode_all(1000).unwrap_err();
+    assert_eq!(e, crate::kafka::batch::BatchError::Limit(crate::kafka::batch::BatchLimit::MaxBatchBytes));
+    // A cap of the size of the answer: the size prefix is above it, the request is in flight, so the
+    // connection closes, and the next request opens a new one.
     let mut tiny = caps();
     tiny.max_answer_bytes = 100;
     let e = c.fetch(BrokerId(0), fetch_request(0), tiny).await.unwrap_err();
     assert_eq!(e.class, KafkaErrorClass::Decode);
+    assert!(broker.wait_closed(1).await);
+    c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
+    assert_eq!(broker.connections(), 2);
 }
 
 #[tokio::test]
@@ -918,8 +923,9 @@ async fn a_partition_error_goes_to_the_caller_and_a_top_level_error_is_a_broker_
     let c = client(&broker).await;
     let a = c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
     assert_eq!(a.partitions[0].error_code, 1);
-    assert!(a.partitions[0].records.is_empty());
-    assert_eq!(a.partitions[0].next_offset, None);
+    let (records, next) = a.partitions[0].decode_all(1 << 20).unwrap();
+    assert!(records.is_empty());
+    assert_eq!(next, None);
     let e = c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap_err();
     assert_eq!((e.class, e.code), (KafkaErrorClass::Broker, Some(6)));
 }
