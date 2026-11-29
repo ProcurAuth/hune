@@ -182,3 +182,48 @@ fn the_lists_of_the_block_decide_the_collections_only_with_a_configuration() {
     assert!(report(true).contains("the collection is not in the key collections of the source"));
     assert!(!report(false).contains("the collection is not in the key collections of the source"));
 }
+
+const KAFKA_BLOCK: &str = r#"
+kafka "bus" {
+  label                      = "Bus"
+  brokers                    = ["127.0.0.1:9092"]
+  tls_mode                   = "disable"
+  sasl_mechanism             = "none"
+  client_id                  = "hune"
+  topics                     = ["orders"]
+  isolation                  = "read_committed"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_scan_offsets           = 1000000
+  max_fetch_bytes            = 268435456
+  max_batch_bytes            = 8388608
+  max_partitions             = 256
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+}
+"#;
+
+#[test]
+fn a_configuration_with_a_kafka_block_does_not_break_the_import() {
+    let fx = Fx::new();
+    let mut text = fs::read_to_string(&fx.config).unwrap();
+    text.push_str(KAFKA_BLOCK);
+    fs::write(&fx.config, text).unwrap();
+    let out = fx.run(&MAP, true, &[]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.is_empty(), "{}", out.stderr);
+}
+
+#[test]
+fn a_source_map_to_a_kafka_block_gives_exit_code_2_with_its_own_message() {
+    let fx = Fx::new();
+    let mut text = fs::read_to_string(&fx.config).unwrap();
+    text.push_str(KAFKA_BLOCK);
+    fs::write(&fx.config, text).unwrap();
+    let out = fx.run(&["mongo=bus", "clickhouse=prod"], true, &[]);
+    assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.contains("--source-map mongo=bus"), "{}", out.stderr);
+    assert!(out.stderr.contains("the block kafka \"bus\" is not a target of the import"), "{}", out.stderr);
+}

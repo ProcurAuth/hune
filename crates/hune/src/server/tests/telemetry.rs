@@ -140,7 +140,7 @@ fn status_code(span: &Value) -> i64 {
 }
 
 /// The keys that 14.10 allows, over the four span types.
-const ALLOWED_KEYS: [&str; 17] = [
+const ALLOWED_KEYS: [&str; 18] = [
     "http.request.method",
     "http.route",
     "http.response.status_code",
@@ -149,6 +149,7 @@ const ALLOWED_KEYS: [&str; 17] = [
     "hune.dashboard.uid",
     "hune.panel.id",
     "error.type",
+    "messaging.system",
     "db.system.name",
     "server.address",
     "server.port",
@@ -525,6 +526,85 @@ async fn a_mongodb_query_has_the_span_mongodb_query_with_the_server_code_and_no_
     assert_eq!(attr(bad, "error.type"), Some(json!("9")));
     let all = serde_json::to_string(&spans).unwrap();
     for forbidden in ["span-value-marker", "secret_field_marker", "$match", "mongo-password-marker"] {
+        assert!(!all.contains(forbidden), "{forbidden} in the spans");
+    }
+    for s in &spans {
+        for a in s["attributes"].as_array().unwrap() {
+            let k = a["key"].as_str().unwrap();
+            assert!(ALLOWED_KEYS.contains(&k), "the key {k} is not in 14.10");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_kafka_query_has_the_span_kafka_query_with_the_system_and_no_address_and_no_text() {
+    use super::kafka_source::{kafka_block, offsets_answer_for_spans, push_fetch_for_spans};
+    use hune_source::{FakeKafka, FakeKafkaReply, KafkaConnector, KafkaError};
+    let collector = Collector::start().await;
+    let fake = super::kafka_source::healthy();
+    let shared = fake.clone();
+    let connector = KafkaConnector::from_fn(move |_options| {
+        let f = shared.clone();
+        async move { Ok::<FakeKafka, KafkaError>(f) }
+    });
+    crate::server::sources::test_connectors::put_kafka("events14k", connector);
+    let h = Harness::start_with(crate::server::limits::Timing { probe_sources: true, ..test_timing() }, fill, |c| {
+        enabled(c, &collector, Duration::from_millis(100));
+        c.kafka_sources.push(kafka_block("events14k", "Events"));
+    })
+    .await;
+    for _ in 0..200 {
+        if get(h.ops, "/readyz").await.json()["sources"]["events14k"] == "up" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let text = r#"{"messages":{"topic":"orders","partitions":[0],"from":"earliest","until":"end","limit":10,"value":"text","filter":{"key":{"ne":"secret_key_marker"}}}}"#;
+    let doc = super::pg_source::doc_on("kfspan", "events14k", "table", &[text]);
+    let r = call(h.addr, "POST", "/api/dashboards", &[JSON, ("Idempotency-Key", &key())], &post_body("transit", &doc))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let e = super::api::etag_of(&r);
+    // One good query, one with the broker code 3, and one with a value that is not UTF-8 (no Kafka code).
+    for step in 0..3 {
+        match step {
+            0 => {
+                offsets_answer_for_spans(&fake);
+                push_fetch_for_spans(&fake, b"span-value-marker".to_vec());
+            }
+            1 => {
+                fake.push_metadata(FakeKafkaReply::err(KafkaError::broker(3)));
+            }
+            _ => {
+                offsets_answer_for_spans(&fake);
+                push_fetch_for_spans(&fake, vec![0xFF, 0xFE]);
+            }
+        }
+        let want = if step == 0 { 200 } else { 422 };
+        let body = super::query::panel_body(&e, json!({"variables": {}}));
+        let r = call(h.addr, "POST", "/api/dashboards/kfspan/panels/1/query", &[JSON], &body).await;
+        assert_eq!(r.status, want, "{}", r.text());
+    }
+    wait_for("the spans", || named(&collector.spans(), "kafka.query").len() == 3).await;
+    let spans = collector.spans();
+    let queries = named(&spans, "kafka.query");
+    assert_eq!(queries[0]["kind"], 3);
+    assert_eq!(attr(queries[0], "messaging.system"), Some(json!("kafka")));
+    assert_eq!(attr(queries[0], "hune.source"), Some(json!("events14k")));
+    assert_eq!(attr(queries[0], "hune.rows"), Some(json!(1)));
+    assert_eq!(status_code(queries[0]), 0);
+    for q in &queries {
+        assert_eq!(attr(q, "server.address"), None);
+        assert_eq!(attr(q, "server.port"), None);
+        assert_eq!(attr(q, "db.system.name"), None);
+    }
+    // The Kafka error code, or the code of Hune when the error has no Kafka code, is the `error.type`.
+    assert_eq!((status_code(queries[1]), attr(queries[1], "error.type")), (2, Some(json!("3"))));
+    assert_eq!((status_code(queries[2]), attr(queries[2], "error.type")), (2, Some(json!("query_error"))));
+    let all = serde_json::to_string(&spans).unwrap();
+    for forbidden in
+        ["span-value-marker", "secret_key_marker", "\"messages\"", "kafka-password-marker", "kafka-host-marker"]
+    {
         assert!(!all.contains(forbidden), "{forbidden} in the spans");
     }
     for s in &spans {

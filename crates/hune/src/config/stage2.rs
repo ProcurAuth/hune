@@ -592,6 +592,27 @@ fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs> {
             max_seconds: seconds,
         });
     }
+    for label in checked.labels("kafka") {
+        let get_int = |p: &str| match checked.get_in(label, p)?.value {
+            Value::Int(n) => Some(n),
+            _ => None,
+        };
+        let seconds = match checked.get_in(label, "kafka.max_execution_time")?.value {
+            Value::DurationMs(ms) => ms / 1000,
+            _ => return None,
+        };
+        let id_label = match &checked.get_in(label, "kafka.label")?.value {
+            Value::Str(s) => s.clone(),
+            _ => return None,
+        };
+        sources.push(SourceInfo {
+            kind: hune_source::SourceKind::Kafka,
+            id: label.to_string(),
+            label: id_label,
+            max_rows: get_int("kafka.max_result_rows")?,
+            max_seconds: seconds,
+        });
+    }
     Some(PepInputs {
         audience: text_key(checked, "access.identity.audience")?,
         header: text_key(checked, "access.identity.header")?,

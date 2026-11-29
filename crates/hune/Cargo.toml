@@ -11,8 +11,11 @@ build = "build.rs"
 [features]
 # The MongoDB driver (8b.2). On by default: the release has the driver.
 # A build with `--no-default-features` has no driver and refuses a `mongodb` block at start.
-default = ["mongo-driver"]
+default = ["mongo-driver", "kafka-codecs"]
 mongo-driver = ["hune-source/mongo-driver"]
+# The decompressors of the Kafka source (8c.2): gzip, snappy, lz4 and zstd. On by default.
+# A build without them still accepts a `kafka` block. A compressed batch then gives `422 query_error`.
+kafka-codecs = ["hune-source/kafka-codecs"]
 
 [[bin]]
 name = "hune"

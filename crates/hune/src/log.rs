@@ -424,7 +424,7 @@ impl Logger {
     }
 
     /// Writes `source.down` (14.7). Call it one time for each change of state. `kind` is
-    /// `clickhouse`, `postgres` or `mongodb`.
+    /// `clickhouse`, `postgres`, `mongodb` or `kafka`.
     pub fn source_down(&self, source: &str, kind: &str, error: &str) {
         self.event(LogLevel::Warn, "source.down")
             .field("source", source)
@@ -442,9 +442,10 @@ impl Logger {
             .emit();
     }
 
-    /// Writes `source.misconfigured` (14.7). `clickhouse_code` is `null` for a PostgreSQL source and a
-    /// MongoDB source. `sqlstate` is `null` for a ClickHouse source, a MongoDB source, and a PostgreSQL
-    /// source that gave none. `mongo_code` is `null`: the probe of a MongoDB source gives no code.
+    /// Writes `source.misconfigured` (14.7). `clickhouse_code` is `null` for a PostgreSQL source, a
+    /// MongoDB source and a Kafka source. `sqlstate` is `null` for a ClickHouse source, a MongoDB source, a Kafka
+    /// source, and a PostgreSQL source that gave none. `mongo_code` and `kafka_code` are `null`: the probe of
+    /// a MongoDB source or of a Kafka source gives no code.
     pub fn source_misconfigured(&self, source: &str, kind: &str, reason: &str, sqlstate: Option<&str>) {
         self.event(LogLevel::Error, "source.misconfigured")
             .field("source", source)
@@ -453,6 +454,7 @@ impl Logger {
             .field("clickhouse_code", Value::Null)
             .opt_str("sqlstate", sqlstate)
             .field("mongo_code", Value::Null)
+            .field("kafka_code", Value::Null)
             .emit();
     }
 
