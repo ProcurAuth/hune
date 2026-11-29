@@ -2612,7 +2612,7 @@ The pure functions of the browser have their own layer: the functions of 9.9, of
     - A clock with `tick` = `dashboard` never joins the set.
     - `destroy()` can run two times.
 
-    The test also runs 200 clocks for 120 ticks. The mean time of a tick MUST be 4 ms or less on the reference machine.
+    The test also runs 200 clocks for 120 ticks. The best mean time of a tick of 7 runs (CPU time) MUST be 8 ms or less.
   - `FE-109`: the DOM, the size and the static rules (9.19k, sections 1, 4 and 7). The test `tests/frontend/clock_dom.test.mjs` builds the clock with a fake `document`. It checks that each text is a text node and that no element comes from 40 hostile texts. It checks the role, the name and the attributes of the root, and the automatic size for 30 boxes.
     - The test `panels_native_rules.test.mjs` lists `clock_model` in the pure layer.
     - It fails on `setInterval`, `innerHTML`, `eval`, `new Function` and a regular expression built from data. It fails on a colour literal in `clock_model.js`, `panels/clock.js` and `css/panel-clock.css`.

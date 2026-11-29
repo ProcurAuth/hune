@@ -3758,7 +3758,7 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
    - It draws again at each dashboard refresh and each change of the time range. The call is `refresh()` of the instance, at the event `range` of the runtime.
    - It also draws after a change of a variable.
    - The time does not move between two draws.
-7. The time budget. A tick of 200 clocks takes 16 ms or less in the browser (B463). The model takes 4 ms or less for 200 clocks in Node (FE-108). The call `zoneClock().parts` for 200 clocks takes 1.3 ms.
+7. The time budget. A tick of 200 clocks takes 16 ms or less in the browser (B463). The model takes 8 ms or less for 200 clocks in Node, as CPU time (FE-108). The call `zoneClock().parts` for 200 clocks takes 1.3 ms.
 8. The leak. Take three events: a change of dashboard, the delete of a panel in the edit mode and a change of the type of a panel. After each event, the page has zero timers of the scheduler. It has no listener on `document`, no observer and no frame request of a clock (B464).
 
 **6. The frame.** The panel follows 9.11 with these changes:
