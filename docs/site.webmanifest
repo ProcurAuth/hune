@@ -1,7 +1,7 @@
 {
   "name": "Hune",
   "short_name": "Hune",
-  "description": "A dashboard server for ClickHouse, PostgreSQL and MongoDB.",
+  "description": "A dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka.",
   "start_url": "index.html",
   "scope": "./",
   "display": "browser",

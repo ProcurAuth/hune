@@ -28,13 +28,12 @@ use tokio::time::Instant;
 
 use crate::config::{KafkaBroker, KafkaIsolation, KafkaTlsMode};
 use crate::kafka::api::{self, KafkaRequest, MetadataAnswer};
-use crate::kafka::batch::{self, BatchError, BatchLimit, DecodeParams};
-use crate::kafka::codecs::Codec;
 use crate::kafka::conn::{self, Answer, Conn, Settings};
 use crate::kafka::errors::code;
 use crate::kafka::iface::{
     ApiVersionsAnswer, BrokerId, ConnectOptions, FetchAnswer, FetchCaps, FetchRequest, FetchedPartition, GroupAnswer,
-    KafkaClient, KafkaError, KafkaErrorClass, KafkaLimit, ListOffsetsAnswer, ListOffsetsRequest, OffsetFetchAnswer,
+    KafkaClient, KafkaError, KafkaErrorClass, ListOffsetsAnswer, ListOffsetsRequest, OffsetFetchAnswer, PartitionData,
+    RawRecords,
 };
 use crate::kafka::wire::MAX_CONTROL_ANSWER_BYTES;
 
@@ -147,27 +146,6 @@ pub fn resolve_address(brokers: &[KafkaBroker], host: &str, port: i32) -> Option
         .iter()
         .position(|b| b.port == port && b.host.trim_start_matches('[').trim_end_matches(']').eq_ignore_ascii_case(host))
         .map(BrokerId)
-}
-
-/// Reads the codec name for the fixed text of a build that has no decompressors.
-fn codec_disabled(codec: Codec) -> KafkaError {
-    let detail = match codec {
-        Codec::Gzip => "A batch uses the codec gzip. This build has no decompressors.",
-        Codec::Snappy => "A batch uses the codec snappy. This build has no decompressors.",
-        Codec::Lz4 => "A batch uses the codec lz4. This build has no decompressors.",
-        Codec::Zstd => "A batch uses the codec zstd. This build has no decompressors.",
-    };
-    KafkaError::new(KafkaErrorClass::Query, detail)
-}
-
-/// Gives the error of a batch fault.
-fn batch_error(e: BatchError) -> KafkaError {
-    match e {
-        BatchError::Bad(_) => KafkaError::decode("A record batch of the broker is not valid."),
-        BatchError::Limit(BatchLimit::MaxBatchBytes) => KafkaError::limit(KafkaLimit::MaxBatchBytes),
-        BatchError::Limit(BatchLimit::MaxFetchBytes) => KafkaError::limit(KafkaLimit::MaxFetchBytes),
-        BatchError::CodecDisabled(c) => codec_disabled(c),
-    }
 }
 
 impl WireClient {
@@ -330,10 +308,9 @@ impl KafkaClient for WireClient {
             max_bytes: request.max_bytes,
             partitions: request.partitions.clone(),
         };
-        // A fault of the answer or of a batch closes the connection (8c.7).
+        // A fault of the answer closes the connection: the request is in flight until its answer is valid.
         let isolation = self.shared.isolation;
-        self.call_with(broker, &wire, caps.max_answer_bytes, |a| decode_fetch_answer(a, &request, caps, isolation))
-            .await
+        self.call_with(broker, &wire, caps.max_answer_bytes, |a| decode_fetch_answer(a, &request, isolation)).await
     }
 
     async fn find_coordinator(&self, group: &str) -> Result<BrokerId, KafkaError> {
@@ -431,24 +408,22 @@ impl KafkaClient for WireClient {
     }
 }
 
-/// Decodes the Fetch answer: the partitions, and the records of each one.
+/// Decodes the Fetch answer: the partitions, and the record bytes of each one. The bytes are slices of the
+/// answer: the plan decodes them batch after batch (8c.7).
 fn decode_fetch_answer(
     answer: &Answer,
     request: &FetchRequest,
-    caps: FetchCaps,
     isolation: KafkaIsolation,
 ) -> Result<FetchAnswer, KafkaError> {
+    let body = answer.body();
     let (error_code, wire) =
-        api::decode_fetch(answer.body()).map_err(|_| KafkaError::decode("The Fetch answer is not valid."))?;
+        api::decode_fetch(body).map_err(|_| KafkaError::decode("The Fetch answer is not valid."))?;
     if error_code != 0 {
         return Err(KafkaError::broker(error_code));
     }
-    let mut budget = caps.decoded_budget;
-    let mut out = FetchAnswer {
-        partitions: Vec::with_capacity(wire.partitions.len()),
-        answer_bytes: answer.wire_bytes(),
-        decoded_bytes: 0,
-    };
+    let shared = answer.shared_body();
+    let mut out =
+        FetchAnswer { partitions: Vec::with_capacity(wire.partitions.len()), answer_bytes: answer.wire_bytes() };
     for p in wire.partitions {
         let asked = request
             .partitions
@@ -458,32 +433,29 @@ fn decode_fetch_answer(
         if out.partitions.iter().any(|d| d.topic == p.topic && d.partition == p.partition) {
             return Err(KafkaError::decode("The Fetch answer repeats a partition."));
         }
-        let mut part = FetchedPartition {
+        let data = match p.records {
+            Some(bytes) if p.error_code == 0 => {
+                // The record bytes are a slice of the body: the offset of the slice is the difference of the
+                // two addresses.
+                let start = (bytes.as_ptr() as usize).saturating_sub(body.as_ptr() as usize);
+                PartitionData::Raw(RawRecords {
+                    bytes: shared.slice(start..start + bytes.len()),
+                    aborted: p.aborted.clone(),
+                    isolation,
+                    fetch_offset: asked.fetch_offset,
+                })
+            }
+            _ => PartitionData::Records { records: Vec::new(), next_offset: None },
+        };
+        out.partitions.push(FetchedPartition {
             topic: p.topic.clone(),
             partition: p.partition,
             error_code: p.error_code,
             high_watermark: p.high_watermark,
             last_stable_offset: p.last_stable_offset,
             log_start_offset: p.log_start_offset,
-            records: Vec::new(),
-            next_offset: None,
-        };
-        if p.error_code == 0
-            && let Some(bytes) = p.records
-        {
-            let params = DecodeParams {
-                partition: p.partition,
-                fetch_offset: asked.fetch_offset,
-                isolation,
-                aborted: &p.aborted,
-                max_batch_bytes: caps.max_batch_bytes,
-            };
-            let d = batch::decode_partition(bytes, &params, &mut budget).map_err(batch_error)?;
-            out.decoded_bytes += d.decoded_bytes;
-            part.records = d.records;
-            part.next_offset = d.next_offset;
-        }
-        out.partitions.push(part);
+            data,
+        });
     }
     Ok(out)
 }
@@ -508,16 +480,6 @@ mod tests {
         assert_eq!(resolve_address(&b, "kafka-1", 70_000), None);
         assert_eq!(resolve_address(&b, "", 9093), None);
         assert_eq!(resolve_address(&[], "kafka-1", 9093), None);
-    }
-
-    #[test]
-    fn a_batch_fault_maps_to_the_error_of_the_client() {
-        assert_eq!(batch_error(BatchError::Bad("x")).class, KafkaErrorClass::Decode);
-        assert_eq!(batch_error(BatchError::Limit(BatchLimit::MaxBatchBytes)).limit, Some(KafkaLimit::MaxBatchBytes));
-        assert_eq!(batch_error(BatchError::Limit(BatchLimit::MaxFetchBytes)).limit, Some(KafkaLimit::MaxFetchBytes));
-        let e = batch_error(BatchError::CodecDisabled(Codec::Snappy));
-        assert_eq!(e.class, KafkaErrorClass::Query);
-        assert!(e.detail.contains("snappy"));
     }
 
     #[test]

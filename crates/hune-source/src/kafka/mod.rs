@@ -56,7 +56,7 @@ pub use fake::{FakeKafka, Reply, Seen};
 pub use iface::{
     ApiVersionsAnswer, BrokerId, ConnectOptions, FetchAnswer, FetchCaps, FetchPartition, FetchRequest,
     FetchedPartition, GroupAnswer, KafkaClient, KafkaError, KafkaErrorClass, KafkaLimit, ListOffsetsAnswer,
-    ListOffsetsPartition, ListOffsetsRequest, MetadataAnswer, OffsetFetchAnswer,
+    ListOffsetsPartition, ListOffsetsRequest, MetadataAnswer, OffsetFetchAnswer, PartitionData, RawRecords,
 };
 pub use source::KafkaSource;
 pub use wire::API_KEYS;

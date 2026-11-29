@@ -415,6 +415,7 @@ impl KafkaSource {
             query_id: ctx.query_id,
             config: &self.inner.config,
             deadline: self.client_deadline(&limits),
+            peak_record_bytes: None,
         };
         let result = exec::run(client, permits, &run).await;
         self.note_result(&result);
@@ -598,18 +599,8 @@ mod tests {
             })
             .collect();
         f.push_fetch(Reply::ok(FetchAnswer {
-            partitions: vec![FetchedPartition {
-                topic: "orders".to_owned(),
-                partition: 0,
-                error_code: 0,
-                high_watermark: 3,
-                last_stable_offset: 3,
-                log_start_offset: 0,
-                records,
-                next_offset: Some(3),
-            }],
+            partitions: vec![FetchedPartition::with_records("orders", 0, records, Some(3))],
             answer_bytes: 100,
-            decoded_bytes: 0,
         }));
     }
 

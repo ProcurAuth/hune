@@ -24,7 +24,11 @@
 //! the plan did not finish never goes back to the pool. A request never gets a second send after Hune
 //! wrote it (8c.5).
 //!
-//! # Caps (8c.7)
+//! # Caps and memory (8c.7)
+//!
+//! The client gives the record bytes of an answer. The plan decodes them one batch at a time. It gives the
+//! records of a batch to the frame builder before it decodes the next batch. So the decoded records of
+//! at most one batch exist, and one decompressed batch of `max_batch_bytes` at most.
 //!
 //! `max_fetch_bytes` counts the size of each Fetch answer and of each decompressed batch. A Fetch asks
 //! `min(max_batch_bytes, the rest of max_fetch_bytes)` for `max_bytes` and `partition_max_bytes`. The
@@ -44,11 +48,12 @@ use tokio::time::timeout;
 use crate::admission::Permits;
 use crate::config::KafkaSourceConfig;
 use crate::error::{ErrorCtx, LimitName, SourceError};
+use crate::kafka::batch::{DecodeParams, PartitionDecoder};
 use crate::kafka::erased::ErasedClient;
 use crate::kafka::errors::{self, LimitValues, code};
 use crate::kafka::iface::{
     BrokerId, FetchCaps, FetchPartition, FetchRequest, KafkaError, KafkaErrorClass, ListOffsetsPartition,
-    ListOffsetsRequest, MetadataAnswer,
+    ListOffsetsRequest, MetadataAnswer, PartitionData,
 };
 use crate::kafka::wire::FETCH_ANSWER_SLACK;
 use crate::types::{EffectiveLimits, Uuid};
@@ -67,6 +72,8 @@ pub(crate) struct Run<'a> {
     pub config: &'a KafkaSourceConfig,
     /// The time from the start of step 1 to the deadline.
     pub deadline: Duration,
+    /// A counter that takes the largest count of decoded record bytes of one batch (8c.7). The tests read it.
+    pub peak_record_bytes: Option<&'a std::sync::atomic::AtomicUsize>,
 }
 
 /// Gives the deadline of a query: the effective `max_execution_time` (8c.8).
@@ -103,6 +110,13 @@ impl Ctx<'_> {
                 max_batch_bytes: self.run.config.max_batch_bytes,
             },
         )
+    }
+
+    /// Keeps the largest count of decoded record bytes of one batch in the counter of the run.
+    fn note_peak(&self, bytes: usize) {
+        if let Some(peak) = self.run.peak_record_bytes {
+            peak.fetch_max(bytes, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     fn bad(&self, message: &'static str) -> SourceError {
@@ -317,16 +331,14 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
                     })
                     .collect(),
             };
-            let caps = FetchCaps {
-                max_answer_bytes: batch_cap.saturating_add(FETCH_ANSWER_SLACK),
-                max_batch_bytes: batch_cap,
-                decoded_budget: left,
-            };
+            let caps = FetchCaps { max_answer_bytes: batch_cap.saturating_add(FETCH_ANSWER_SLACK) };
             let answer = ctx.client.fetch(broker, request, caps).await.map_err(|e| ctx.fail(&e))?;
-            consumed = consumed.saturating_add(answer.answer_bytes).saturating_add(answer.decoded_bytes);
+            consumed = consumed.saturating_add(answer.answer_bytes);
             if consumed > config.max_fetch_bytes {
                 return Err(errors::limit_error(LimitName::MaxFetchBytes, config.max_fetch_bytes));
             }
+            // The room for the decompressed batches of the answer: the rest of `max_fetch_bytes`.
+            let mut budget = config.max_fetch_bytes - consumed;
             for i in &idx {
                 let part = &mut parts[*i];
                 let Some(got) =
@@ -337,14 +349,35 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
                 if got.error_code != 0 {
                     return Err(ctx.fail(&KafkaError::broker_at(got.error_code, &part.topic, Some(part.partition))));
                 }
-                for record in &got.records {
-                    // A record at or above the stop is outside the range: the range never grows.
-                    if record.offset >= part.stop {
-                        continue;
+                let next = match &got.data {
+                    PartitionData::Records { records, next_offset } => {
+                        for record in records {
+                            // A record at or above the stop is outside the range: the range never grows.
+                            if record.offset >= part.stop {
+                                continue;
+                            }
+                            builder.push(&part.topic, record.clone()).map_err(|f| ctx.fault(f))?;
+                        }
+                        *next_offset
                     }
-                    builder.push(&part.topic, record.clone()).map_err(|f| ctx.fault(f))?;
-                }
-                match got.next_offset {
+                    PartitionData::Raw(raw) => {
+                        // The decoder gives the records of ONE batch. They go to the builder before the next
+                        // batch is decoded, so the decoded records of at most one batch exist (8c.7).
+                        let params = DecodeParams {
+                            partition: part.partition,
+                            fetch_offset: raw.fetch_offset,
+                            isolation: raw.isolation,
+                            aborted: &raw.aborted,
+                            max_batch_bytes: batch_cap,
+                        };
+                        let mut decoder = PartitionDecoder::new(&raw.bytes, params);
+                        let walked = decode_batches(ctx, &mut decoder, &mut budget, part, builder);
+                        ctx.note_peak(decoder.peak_record_bytes());
+                        walked?;
+                        decoder.next_offset()
+                    }
+                };
+                match next {
                     // No batch below the stop ends the range of the partition.
                     None => part.next = part.stop,
                     Some(next) if next <= part.next => {
@@ -353,6 +386,28 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
                     Some(next) => part.next = next,
                 }
             }
+            // The decompressed batches count in the bytes of the query.
+            consumed = config.max_fetch_bytes - budget;
+        }
+    }
+    Ok(())
+}
+
+/// Reads the batches of a partition one at a time, and gives the records of each batch to the builder.
+fn decode_batches(
+    ctx: &Ctx<'_>,
+    decoder: &mut PartitionDecoder<'_>,
+    budget: &mut u64,
+    part: &Part,
+    builder: &mut MessagesFrameBuilder,
+) -> Result<(), SourceError> {
+    while let Some(records) = decoder.next_batch(budget).map_err(|e| ctx.fail(&errors::batch_error(e)))? {
+        for record in records {
+            // A record at or above the stop is outside the range: the range never grows.
+            if record.offset >= part.stop {
+                continue;
+            }
+            builder.push(&part.topic, record).map_err(|f| ctx.fault(f))?;
         }
     }
     Ok(())
@@ -543,20 +598,11 @@ mod tests {
     }
 
     fn fetched(partition: i32, records: Vec<KafkaRecord>, next: Option<i64>) -> FetchedPartition {
-        FetchedPartition {
-            topic: "orders".to_owned(),
-            partition,
-            error_code: 0,
-            high_watermark: 100,
-            last_stable_offset: 100,
-            log_start_offset: 0,
-            records,
-            next_offset: next,
-        }
+        FetchedPartition::with_records("orders", partition, records, next)
     }
 
     fn fetch_answer(parts: Vec<FetchedPartition>) -> FetchAnswer {
-        FetchAnswer { partitions: parts, answer_bytes: 100, decoded_bytes: 0 }
+        FetchAnswer { partitions: parts, answer_bytes: 100 }
     }
 
     async fn run_plan(fake: &FakeKafka, config: &KafkaSourceConfig, plan: &KafkaPlan) -> Result<Frame, SourceError> {
@@ -579,7 +625,15 @@ mod tests {
         );
         let permits = admission.acquire("-", admission.deadline()).await.unwrap();
         let source = SourceId::parse("events").unwrap();
-        let run = Run { source: &source, plan, limits: &limits, query_id: Uuid::now_v7(), config, deadline };
+        let run = Run {
+            source: &source,
+            plan,
+            limits: &limits,
+            query_id: Uuid::now_v7(),
+            config,
+            deadline,
+            peak_record_bytes: None,
+        };
         super::run(Arc::new(fake.clone()), permits, &run).await
     }
 
@@ -646,9 +700,7 @@ mod tests {
         // `max_bytes` is min(max_batch_bytes, the rest of max_fetch_bytes).
         assert_eq!(req.max_bytes, 1 << 18);
         assert_eq!(req.partitions[1].max_bytes, 1 << 18);
-        assert_eq!(caps.max_batch_bytes, 1 << 18);
         assert_eq!(caps.max_answer_bytes, (1 << 18) + 65_536);
-        assert_eq!(caps.decoded_budget, 1 << 20);
     }
 
     #[tokio::test]
@@ -867,8 +919,7 @@ mod tests {
         fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
         fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 10)])));
         let mut a = fetch_answer(vec![fetched(0, vec![record(0, 0, "x")], Some(1))]);
-        a.answer_bytes = 500;
-        a.decoded_bytes = 100;
+        a.answer_bytes = 600;
         fake.push_fetch(Reply::ok(a));
         let mut b = fetch_answer(vec![fetched(0, vec![record(0, 1, "x")], Some(2))]);
         b.answer_bytes = 300;
@@ -882,8 +933,137 @@ mod tests {
         // The first Fetch asks min(600, 1000); the second asks min(600, 1000 - 600) = 400.
         assert_eq!(fetches[0].0.max_bytes, 600);
         assert_eq!(fetches[1].0.max_bytes, 400);
-        assert_eq!(fetches[1].1.decoded_budget, 400);
         assert_eq!(fetches.len(), 3);
+    }
+
+    /// Runs a plan and gives the largest count of decoded record bytes of one batch.
+    async fn run_peak(
+        fake: &FakeKafka,
+        config: &KafkaSourceConfig,
+        plan: &KafkaPlan,
+    ) -> (Result<Frame, SourceError>, usize) {
+        let admission = crate::admission::Admission::new(
+            4,
+            None,
+            Duration::from_secs(1),
+            crate::budget::ResultMemoryBudget::new(1 << 30),
+            1 << 20,
+        );
+        let permits = admission.acquire("-", admission.deadline()).await.unwrap();
+        let source = SourceId::parse("events").unwrap();
+        let peak = std::sync::atomic::AtomicUsize::new(0);
+        let limits = limits();
+        let run = Run {
+            source: &source,
+            plan,
+            limits: &limits,
+            query_id: Uuid::now_v7(),
+            config,
+            deadline: Duration::from_secs(30),
+            peak_record_bytes: Some(&peak),
+        };
+        let result = super::run(Arc::new(fake.clone()), permits, &run).await;
+        (result, peak.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// A fake whose Fetch answer holds the batches of `data` as bytes, for one partition with 3 offsets.
+    fn raw_fake(data: Vec<u8>) -> FakeKafka {
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 3)])));
+        let raw = crate::kafka::iface::RawRecords {
+            bytes: bytes::Bytes::from(data),
+            aborted: vec![],
+            isolation: crate::config::KafkaIsolation::ReadCommitted,
+            fetch_offset: 0,
+        };
+        fake.push_fetch(Reply::ok(fetch_answer(vec![FetchedPartition {
+            topic: "orders".to_owned(),
+            partition: 0,
+            error_code: 0,
+            high_watermark: 3,
+            last_stable_offset: 3,
+            log_start_offset: 0,
+            data: PartitionData::Raw(raw),
+        }])));
+        fake
+    }
+
+    #[tokio::test]
+    async fn the_plan_decodes_one_batch_at_a_time_and_the_peak_stays_below_max_batch_bytes() {
+        use crate::kafka::batch::testbatch::{batch, encode, rec};
+        // Three batches of one record of 1,500 bytes. The cap of a batch is 2,000 bytes: each batch is
+        // within the cap, and the sum of 4,500 bytes is above 2 x the cap of 2,000 bytes.
+        let value = "v".repeat(1500);
+        let mut data = Vec::new();
+        for i in 0..3 {
+            data.extend(encode(&batch(i, vec![rec(0, None, Some(&value))])));
+        }
+        let mut c = config();
+        c.max_batch_bytes = 2000;
+        let (result, peak) = run_peak(&raw_fake(data), &c, &messages_plan("")).await;
+        assert_eq!(result.unwrap().rows, 3);
+        assert_eq!(peak, 1500);
+        assert!(peak <= 2000);
+    }
+
+    /// Three gzip batches. Each one decompresses to 3,009 bytes of records (one value of 3,000 bytes).
+    #[cfg(feature = "kafka-codecs")]
+    #[tokio::test]
+    async fn kf14_compressed_batches_above_two_times_the_cap_pass_and_the_peak_stays_below_the_cap() {
+        use crate::kafka::batch::testbatch::{batch, encode, rec};
+        const GZIP: &str =
+            "1f8b08000000000002ffedc1311100200c04b0c7d07baaffa50a386c3024b94d72b60300007c2f0f11a58d54c10b0000";
+        let payload: Vec<u8> =
+            (0..GZIP.len()).step_by(2).map(|i| u8::from_str_radix(&GZIP[i..i + 2], 16).unwrap()).collect();
+        let mut data = Vec::new();
+        for i in 0..3 {
+            let mut b = batch(i, vec![rec(0, None, Some("x"))]);
+            b.attributes = 1;
+            b.raw_payload = Some(payload.clone());
+            data.extend(encode(&b));
+        }
+        let mut c = config();
+        c.max_batch_bytes = 4096;
+        // 3 x 3,009 = 9,027 bytes decompressed, above 2 x 4,096 = 8,192.
+        let (result, peak) = run_peak(&raw_fake(data.clone()), &c, &messages_plan("")).await;
+        assert_eq!(result.unwrap().rows, 3);
+        assert_eq!(peak, 3000);
+        assert!(peak <= 4096);
+        // The decompressed batches count in `max_fetch_bytes`: a cap of 9,000 bytes minus the answer stops it.
+        c.max_fetch_bytes = 9000;
+        let (result, _) = run_peak(&raw_fake(data), &c, &messages_plan("")).await;
+        let e = result.unwrap_err();
+        assert_eq!((e.limit_name(), e.limit_value()), (Some("max_fetch_bytes"), Some(9000)));
+    }
+
+    #[tokio::test]
+    async fn a_batch_above_max_batch_bytes_gives_the_limit_from_the_decoder() {
+        use crate::kafka::batch::testbatch::{batch, encode, rec};
+        let big = "v".repeat(3000);
+        let mut c = config();
+        c.max_batch_bytes = 2000;
+        let (result, _) =
+            run_peak(&raw_fake(encode(&batch(0, vec![rec(0, None, Some(&big))]))), &c, &messages_plan("")).await;
+        let e = result.unwrap_err();
+        assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_batch_bytes"), Some(2000)));
+        // A batch that breaks the format is `source_bad_response`.
+        let mut bad = batch(0, vec![rec(0, None, Some("v"))]);
+        bad.bad_crc = true;
+        let (result, _) = run_peak(&raw_fake(encode(&bad)), &config(), &messages_plan("")).await;
+        assert_eq!(result.unwrap_err().code(), "source_bad_response");
+        // A compressed batch in a build with no decompressors is a `query_error` that names the codec.
+        #[cfg(not(feature = "kafka-codecs"))]
+        {
+            let mut z = batch(0, vec![rec(0, None, Some("v"))]);
+            z.attributes = 1;
+            z.raw_payload = Some(vec![1, 2, 3]);
+            let (result, _) = run_peak(&raw_fake(encode(&z)), &config(), &messages_plan("")).await;
+            let e = result.unwrap_err();
+            assert_eq!((e.code(), e.kafka_code()), ("query_error", Some(None)));
+            assert!(e.message().contains("gzip"), "{}", e.message());
+        }
     }
 
     #[tokio::test]

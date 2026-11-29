@@ -498,6 +498,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.33 | The security choices of the MongoDB source | Open question |
 | 19.34 | The query model of the MongoDB plugin and the MongoDB version | Open question |
 | 19.35 | The card view of the list page, the threshold of its filters and the new look | Decision to read again |
+| 19.41 | The security choices of the Kafka source | Open question |
 
 ### 19.2 Unused
 
@@ -811,7 +812,7 @@ The facts of Grafana:
 
 The differences:
 
-- Hune runs the saved query on a ClickHouse, a PostgreSQL or a MongoDB source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
+- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
 - Hune reads each number in a time column as epoch milliseconds, for each kind of source (7.37, rule 4). A query that gives Unix seconds gives marks in January 1970 in Hune. The result of Grafana for such a number is not measured for the PostgreSQL and MongoDB plugins.
 - Hune reads the roles `time`, `timeend`, `title`, `text` and `tags` and ignores the others. It has no role `id`, no `mappings` and no `color` column. It has no fallback to the first time field when a column is named `time`. It has no fallback of `text` to the first text column.
 - A `NULL` or 0 in `timeEnd` gives a point, also in a Nullable column. Grafana loses the region of such a column. An end below the time gives an error in Hune. Grafana draws a region.
@@ -1404,16 +1405,11 @@ Open question: do these defaults fit the real use of the clusters? Default today
 
 | Term | Meaning in this specification |
 |---|---|
-| Broker | A server of a Kafka cluster (8c). |
-| Consumer group | A named set of consumers that commits offsets for each partition. Hune reads the committed offsets and never joins a group (7.43). |
-| Lag | The end offset of a partition minus the committed offset of a group (7.43). |
-| Offset | The position of a record in a partition of a Kafka topic (7.41). |
-| Partition | One ordered log of records of a Kafka topic (7.41). |
-| Record batch | The unit that a Kafka broker stores and sends: a header and one or more records (8c.6). |
 | action document | The JSON document at `/.well-known/procurauth/actions` that lists the resource types, the actions and the limits of a service (protocol section 5). |
 | AuthZEN | The authorization API of the OpenID Foundation. ProcurAuth is a profile of it. |
 | `authzen` (mode) | The access mode in which Hune is a PEP of ProcurAuth (section 11). |
 | backend | One implementation of the `Store` trait: the volume or PostgreSQL. |
+| Broker | A server of a Kafka cluster (8c). |
 | budget | A ProcurAuth limit that counts uses in a window. Hune has no budget. |
 | canonical bytes | The one byte form of a document: fixed member order, indent of two spaces, one line end at the end (section 4). |
 | catalog | The list of folders and documents that each instance keeps in memory. |
@@ -1421,6 +1417,7 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | class | The result of the importer for one Grafana member: `mapped`, `changed`, `dropped` or `unsupported` (15.5). |
 | CloudNativePG | A Kubernetes operator for PostgreSQL. The reference for high availability (17.8). |
 | conformance suite | The store tests that run on each backend with the same expected results (16.6). |
+| Consumer group | A named set of consumers that commits offsets for each partition. Hune reads the committed offsets and never joins a group (7.43). |
 | cutover | The move of an installation from Grafana to Hune (15.15). |
 | data link | A link in a cell or a point that a panel builds from the values. |
 | dialect | The SQL rules of one kind of source: the lexer, the escape rules, the macros and the statement check (7.19). |
@@ -1436,25 +1433,29 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | history version | A stored version of a document. Each save adds one. |
 | identity token | The signed JWT that the edge sends to Hune (protocol section 9). |
 | interval | The time step of `$__timeInterval` and `$__interval_s` (section 7). |
+| Lag | The end offset of a partition minus the committed offset of a group (7.43). |
 | lexer | The code that reads SQL into tokens: literals, identifiers, comments and code. |
 | literal | A string literal of SQL, between single quotes. |
 | long-to-wide | The step that gives one series for each set of label values (section 9). |
 | macro | A `$__name` form that the server expands (section 7). |
 | metadata member | A dropped Grafana member with no behaviour in Hune. It needs no acceptance (15.5). |
+| Offset | The position of a record in a partition of a Kafka topic (7.41). |
 | `open` (mode) | The access mode without authentication in Hune. A proxy guards the access. |
 | ops listener | The second listener, `server.ops_listen`, for `/livez`, `/readyz` and `/metrics` only. |
 | options route | `/.well-known/procurauth/resources`, which lists the child nodes of the tree (protocol section 5). |
 | panel | One chart or table of a dashboard. |
 | parity harness | The tool that compares the panels of Grafana and Hune (15.14b). |
+| Partition | One ordered log of records of a Kafka topic (7.41). |
 | Patroni | A high-availability manager for PostgreSQL. The failover test uses it (16.11). |
 | PDP | Policy decision point: the server that answers the questions of a PEP. |
 | PEP | Policy enforcement point: the service that asks the PDP before each operation. |
 | readiness | The state of `/readyz`. It fails only until the catalog has loaded one time (section 14). |
+| Record batch | The unit that a Kafka broker stores and sends: a header and one or more records (8c.6). |
 | reuse | A panel that shows the result of another panel, the Grafana "-- Dashboard --" source. |
 | `save_id` | The UUID of one save attempt, sent as `Idempotency-Key`. |
 | section | A row of a dashboard: an optional title and its panels. |
 | series U | The conformance cases of ProcurAuth for a PEP. |
-| source | One data source of the configuration: a `clickhouse "<id>"` or a `postgres "<id>"` block. |
+| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"` or `kafka "<id>"` block. |
 | SQLSTATE | The five-character error code of PostgreSQL. Hune maps it to a code of section 6 (8a.8). |
 | store | The place of the documents, behind the `Store` trait (section 5). |
 | subject | The person or key of a request. In mode `open`, the subject is `-`. |
@@ -1475,8 +1476,11 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | FAKE-PDP | The test PDP | `ProcurAuth/procurauth`, `crates/fake-pdp/` |
 | AUTHZEN | AuthZEN Authorization API 1.0, OpenID Foundation | `openid/authzen` |
 | RFC 2119, RFC 8174 | Key words for requirement levels | IETF |
+| RFC 4616 | The PLAIN SASL mechanism | IETF |
+| RFC 5802 | The SCRAM SASL mechanisms | IETF |
 | RFC 6901 | JSON Pointer | IETF |
 | RFC 7519 | JSON Web Token | IETF |
+| RFC 7677 | SCRAM-SHA-256 and SCRAM-SHA-256-PLUS | IETF |
 | RFC 8259 | The JSON data interchange format | IETF |
 | RFC 8615 | Well-known URIs | IETF |
 | RFC 9110 | HTTP semantics (`ETag`, `If-Match`) | IETF |
@@ -1491,6 +1495,11 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | CH-DOCS | ClickHouse documentation: HTTP interface, settings, `readonly`, settings constraints, `CHECK GRANT` | `clickhouse.com/docs` |
 | CNPG-DOCS | CloudNativePG 1.30 documentation: `Cluster`, `Database`, managed roles | `cloudnative-pg.io` |
 | PATRONI | Patroni documentation: REST API, synchronous mode | `patroni.readthedocs.io` |
+| KAFKA-PROTOCOL | The guide of the Apache Kafka protocol: the framing, the API keys, the versions of the nine requests of 8c.5, the error codes, the record batch format of magic 2 | `kafka.apache.org/protocol` |
+| KIP-74 | Add a Fetch response size limit in bytes: a first batch can be larger than the request (8c.7) | `cwiki.apache.org`, Kafka Improvement Proposals |
+| KIP-430 | Return authorized operations in the Describe responses: the checks K2 to K4 (8c.13) | `cwiki.apache.org`, Kafka Improvement Proposals |
+| KIP-896 | Remove the old protocol API versions in Kafka 4.0: the version range of 8c.15 | `cwiki.apache.org`, Kafka Improvement Proposals |
+| REDPANDA-DOCS | Redpanda documentation: the Kafka API compatibility, the ACLs, the SASL mechanisms, `rpk` | `docs.redpanda.com` |
 
 ### 20.3 Measured use of one Grafana instance
 

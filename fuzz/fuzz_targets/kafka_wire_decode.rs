@@ -14,11 +14,13 @@
 //! Property: no input makes a reader panic, a reader gives the same result in two runs, and a bad
 //! count never makes a large allocation. The batch decoder obeys its contract: no record below the fetch
 //! offset, each record has the partition of the call, and the budget of decompressed bytes only goes down.
+//! The reader of one batch at a time gives the same records as the function that keeps all of them, and its
+//! peak of decoded record bytes stays at or below the cap of a batch.
 //! With the feature `kafka-codecs`, the batch decoder also runs the decompressors.
 #![no_main]
 
 use hune_source::kafka_api as api;
-use hune_source::kafka_batch::{DecodeParams, decode_partition};
+use hune_source::kafka_batch::{DecodeParams, PartitionDecoder, decode_partition};
 use hune_source::kafka_sasl::{ScramClient, ScramHash};
 use hune_source::kafka_wire::Reader;
 use hune_source::{KafkaIsolation, KAFKA_API_KEYS};
@@ -37,6 +39,29 @@ fn batches(rest: &[u8], flags: u8, aborted: &[api::AbortedTransaction], fetch_of
     assert_eq!(format!("{first:?}"), format!("{again:?}"), "the batch decoder is not deterministic");
     assert_eq!(budget, again_budget);
     assert!(budget <= 4 << 20, "the budget grew");
+    // The plan reads the batches one at a time: it gives the same records as the function that keeps all.
+    let mut stream_budget = 4 << 20;
+    let mut decoder = PartitionDecoder::new(rest, params);
+    let mut streamed = Vec::new();
+    let mut streamed_ok = true;
+    loop {
+        match decoder.next_batch(&mut stream_budget) {
+            Ok(Some(mut records)) => {
+                streamed.append(&mut records);
+                assert!(decoder.peak_record_bytes() <= MAX_BATCH_BYTES, "a batch holds more than the cap");
+            }
+            Ok(None) => break,
+            Err(_) => {
+                streamed_ok = false;
+                break;
+            }
+        }
+    }
+    assert_eq!(streamed_ok, first.is_ok(), "the stream and the full decoder disagree");
+    if let Ok(decoded) = &first {
+        assert_eq!(decoded.records, streamed);
+        assert_eq!(decoded.next_offset, decoder.next_offset());
+    }
     if let Ok(decoded) = first {
         for r in &decoded.records {
             assert!(r.offset >= fetch_offset, "a record below the fetch offset");

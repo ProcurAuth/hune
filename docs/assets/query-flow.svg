@@ -38,8 +38,8 @@
     <text x="966" y="200" font-size="16" font-weight="700" fill="#e0f2fe" text-anchor="middle">5. Data source</text>
     <text x="966" y="222" font-size="12" fill="#bae6fd" text-anchor="middle" font-style="italic">runs a read</text>
     <text x="966" y="252" font-size="13" fill="#bae6fd" text-anchor="middle">ClickHouse,</text>
-    <text x="966" y="272" font-size="13" fill="#bae6fd" text-anchor="middle">PostgreSQL</text>
-    <text x="966" y="292" font-size="13" fill="#bae6fd" text-anchor="middle">or MongoDB</text>
+    <text x="966" y="272" font-size="13" fill="#bae6fd" text-anchor="middle">PostgreSQL, MongoDB</text>
+    <text x="966" y="292" font-size="13" fill="#bae6fd" text-anchor="middle">or Kafka</text>
     <path d="M230 240H246" stroke="#a5b4fc" stroke-width="2" fill="none" marker-end="url(#ar)"/>
     <path d="M438 240H454" stroke="#a5b4fc" stroke-width="2" fill="none" marker-end="url(#ar)"/>
     <path d="M646 240H662" stroke="#a5b4fc" stroke-width="2" fill="none" marker-end="url(#ar)"/>

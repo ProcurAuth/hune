@@ -4,23 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Hune is a dashboard server for ClickHouse, PostgreSQL and MongoDB. It is one static binary with one HCL file, and a viewer never sends SQL.">
+<meta name="description" content="Hune is a dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka. It is one static binary with one HCL file, and a viewer never sends SQL.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Hune">
-<meta property="og:title" content="Hune: dashboards over ClickHouse, PostgreSQL and MongoDB">
-<meta property="og:description" content="Hune is a dashboard server for ClickHouse, PostgreSQL and MongoDB. It is one static binary with one HCL file, and a viewer never sends SQL.">
+<meta property="og:title" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka">
+<meta property="og:description" content="Hune is a dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka. It is one static binary with one HCL file, and a viewer never sends SQL.">
 <meta property="og:url" content="https://procurauth.github.io/hune/">
 <meta property="og:image" content="https://procurauth.github.io/hune/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL and MongoDB. One static binary.">
+<meta property="og:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka. One static binary.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Hune: dashboards over ClickHouse, PostgreSQL and MongoDB">
-<meta name="twitter:description" content="Hune is a dashboard server for ClickHouse, PostgreSQL and MongoDB. It is one static binary with one HCL file, and a viewer never sends SQL.">
+<meta name="twitter:title" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka">
+<meta name="twitter:description" content="Hune is a dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka. It is one static binary with one HCL file, and a viewer never sends SQL.">
 <meta name="twitter:image" content="https://procurauth.github.io/hune/assets/og.png">
-<meta name="twitter:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL and MongoDB.">
+<meta name="twitter:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka.">
 <link rel="canonical" href="https://procurauth.github.io/hune/">
-<title>Hune: dashboards over ClickHouse, PostgreSQL and MongoDB</title>
+<title>Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka</title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48">
@@ -46,7 +46,7 @@
 <section class="hero" aria-labelledby="hero-title">
   <div class="wrap hero-grid">
     <div>
-      <p class="eyebrow"><span class="badge">Version 0.4.0</span> Dashboards over ClickHouse, PostgreSQL and MongoDB</p>
+      <p class="eyebrow"><span class="badge">Version 0.4.0</span> Dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka</p>
       <h1 id="hero-title">Hune</h1>
       <p class="promise">Dashboards as JSON, one static binary and one HCL file.</p>
       <p class="sub">The server builds every query from the saved document, so a viewer never sends SQL. It is for teams that keep their data in SQL and want a small, strict dashboard server.</p>
@@ -86,7 +86,7 @@
 <section class="section alt" aria-labelledby="features-h">
   <div class="wrap">
     <div class="section-head"><h2 id="features-h">What Hune does</h2></div>
-    <div class="tablewrap"><table class="feature-table"><thead><tr><th scope="col">Area</th><th scope="col">What Hune does</th></tr></thead><tbody><tr><th scope="row">Data sources</th><td data-label="What Hune does">ClickHouse, PostgreSQL and MongoDB. Each kind has a closed check of the query text, limits, a cancel and a probe.</td></tr><tr><th scope="row">Panels</th><td data-label="What Hune does">Table, time series, stat, bar chart, pie chart, XY chart, bar gauge, gauge, text, state timeline, status history, heatmap, histogram, logs and map.</td></tr><tr><th scope="row">Variables</th><td data-label="What Hune does">Query, custom, text box, interval, constant and ad hoc filters. A variable can repeat a panel or a row.</td></tr><tr><th scope="row">Editor</th><td data-label="What Hune does">Forms for each panel type, a query editor with a syntax tree, a history of versions, a conflict screen and restore.</td></tr><tr><th scope="row">Stores</th><td data-label="What Hune does">A folder of JSON files (a volume) or a PostgreSQL database. Commands move documents from one store to the other.</td></tr><tr><th scope="row">Grafana</th><td data-label="What Hune does">The command import-grafana reads the dashboards of a Grafana export, with a report, an acceptance file and an nginx map.</td></tr><tr><th scope="row">Access</th><td data-label="What Hune does">The mode authzen checks an identity token and asks a PDP. The mode open needs a proxy that signs users in.</td></tr><tr><th scope="row">Configuration</th><td data-label="What Hune does">One HCL file with a closed schema. A mistake stops the start. The command print-config shows each value and its source.</td></tr><tr><th scope="row">Operation</th><td data-label="What Hune does">Logs, metrics, audit lines, an OTLP exporter of traces and a second port for the operation routes.</td></tr><tr><th scope="row">Page</th><td data-label="What Hune does">Plain JavaScript, HTML and CSS with no framework and no build step. A light theme and a dark theme. No request goes to another origin.</td></tr></tbody></table></div>
+    <div class="tablewrap"><table class="feature-table"><thead><tr><th scope="col">Area</th><th scope="col">What Hune does</th></tr></thead><tbody><tr><th scope="row">Data sources</th><td data-label="What Hune does">ClickHouse, PostgreSQL, MongoDB and Kafka. Each kind has a closed check of the query text, limits, a cancel and a probe.</td></tr><tr><th scope="row">Panels</th><td data-label="What Hune does">Table, time series, stat, bar chart, pie chart, XY chart, bar gauge, gauge, text, state timeline, status history, heatmap, histogram, logs and map.</td></tr><tr><th scope="row">Variables</th><td data-label="What Hune does">Query, custom, text box, interval, constant and ad hoc filters. A variable can repeat a panel or a row.</td></tr><tr><th scope="row">Editor</th><td data-label="What Hune does">Forms for each panel type, a query editor with a syntax tree, a history of versions, a conflict screen and restore.</td></tr><tr><th scope="row">Stores</th><td data-label="What Hune does">A folder of JSON files (a volume) or a PostgreSQL database. Commands move documents from one store to the other.</td></tr><tr><th scope="row">Grafana</th><td data-label="What Hune does">The command import-grafana reads the dashboards of a Grafana export, with a report, an acceptance file and an nginx map.</td></tr><tr><th scope="row">Access</th><td data-label="What Hune does">The mode authzen checks an identity token and asks a PDP. The mode open needs a proxy that signs users in.</td></tr><tr><th scope="row">Configuration</th><td data-label="What Hune does">One HCL file with a closed schema. A mistake stops the start. The command print-config shows each value and its source.</td></tr><tr><th scope="row">Operation</th><td data-label="What Hune does">Logs, metrics, audit lines, an OTLP exporter of traces and a second port for the operation routes.</td></tr><tr><th scope="row">Page</th><td data-label="What Hune does">Plain JavaScript, HTML and CSS with no framework and no build step. A light theme and a dark theme. No request goes to another origin.</td></tr></tbody></table></div>
   </div>
 </section>
 <section class="section" aria-labelledby="run-h">
