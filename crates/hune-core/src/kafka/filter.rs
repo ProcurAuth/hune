@@ -343,10 +343,24 @@ mod tests {
         let record = KafkaRecord { partition: 0, offset: 0, timestamp_ms: None, key: None, value: None, headers };
         let items: Vec<Vec<u8>> = (0..1_000).map(|i| format!("v{i:07}").into_bytes()).collect();
         let filter = Filter::Header { name: b"h".to_vec(), matcher: BytesMatch::In(items) };
-        let started = std::time::Instant::now();
-        assert!(!filter_holds(&filter, &record, None));
-        let spent = started.elapsed();
-        assert!(spent < std::time::Duration::from_millis(400), "one record took {spent:?}");
+        // The cost of an `in` of 1,000 items is compared with the cost of an `in` of 1 item on the same
+        // record, so the check holds in a debug build and on a busy host. A search of each item for each
+        // header costs about 1,000 times more; a set costs about the same.
+        let one = Filter::Header { name: b"h".to_vec(), matcher: BytesMatch::In(vec![b"v0000000".to_vec()]) };
+        let time = |f: &Filter| {
+            let mut best = std::time::Duration::MAX;
+            for _ in 0..3 {
+                let started = std::time::Instant::now();
+                assert!(!filter_holds(f, &record, None));
+                best = best.min(started.elapsed());
+            }
+            best
+        };
+        let (spent_one, spent_many) = (time(&one), time(&filter));
+        assert!(
+            spent_many < spent_one * 20 + std::time::Duration::from_millis(50),
+            "1,000 items took {spent_many:?}, 1 item took {spent_one:?}"
+        );
         // The last header holds the last item: the result is the same as before.
         let mut r = record.clone();
         r.headers.push(KafkaHeader { name: b"h".to_vec(), value: Some(b"v0000999".to_vec()) });
