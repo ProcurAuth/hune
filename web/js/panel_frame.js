@@ -637,6 +637,14 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         // The text alternative of the marks (9.11, 9.26): the second table, after the table of the fields.
         const marked = allRows(annotationRecords(), page.zone);
         if (marked.length) bodyEl.append(buildTable(document, marked));
+        // A panel can give a second table: `table()` returns { id, title, headers, rows } of texts (the table "Days" of a calendar heatmap, 9.19n, section 10).
+        const more = instance && typeof instance.table === "function" ? instance.table() : null;
+        if (more) {
+          bodyEl.append(el("p", { class: "view-data__meta", text: more.title }));
+          const head = el("thead", {}, el("tr", {}, ...more.headers.map((h, i) => el("th", { scope: "col", class: i ? "num" : "", text: h }))));
+          const body = el("tbody", {}, ...more.rows.map((r) => el("tr", {}, ...r.map((c, i) => el("td", { class: i ? "num" : "", text: c })))));
+          bodyEl.append(el("div", { class: "view-data", tabIndex: 0, role: "region", "aria-label": more.title, dataset: { testid: `view-data-${key}-${more.id}` } }, el("table", { class: "dataTable dataTable--compact" }, head, body)));
+        }
       },
     });
     const csvButton = dialog.querySelector(".dialog__footer .btn");

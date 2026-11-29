@@ -45,7 +45,7 @@ export function build(panel, box, doc, ctx) {
   const [c0, c1] = visibleColumns(lay, box.w, 0, grid.nw);
   const pitch = lay.size + lay.gap;
   const out = [];
-  out.push(regionNode(rect(0, 0, Math.min(lay.plotW, box.w), lay.plotH), PARTS.PLOT, EXACT, "skel__r skel__plotbox"));
+  out.push(regionNode(rect(0, 0, box.w, lay.plotH), PARTS.PLOT, EXACT, "skel__r skel__plotbox"));
   for (let c = c0; c <= c1; c++) {
     for (let r = 0; r < 7; r++) {
       const d = c * 7 + r - grid.row0;
@@ -58,16 +58,16 @@ export function build(panel, box, doc, ctx) {
     const w = textWidth(name, LABEL);
     return barNode(cx - w / 2, cy - 4, w, PARTS.LABEL, EXACT);
   };
+  if (o.show_month_labels) {
+    for (const [c, name] of monthLabels(m, grid)) {
+      const cx = lay.left + c * pitch + 6;
+      if (c >= c0 && c <= c1) out.push(bar(name, cx, 11));
+    }
+  }
   if (o.show_weekday_labels) {
     const names = weekdayNames(o.week_start);
     for (const r of labelRows(lay.size, lay.gap)) out.push(bar(names[r], 15, lay.top + r * pitch + lay.size / 2));
   }
-  if (o.show_month_labels) {
-    for (const [c, name] of monthLabels(m, grid)) {
-      const cx = lay.left + c * pitch + 6;
-      if (c >= c0 && c <= c1 && cx - textWidth(name, LABEL) / 2 >= lay.left) out.push(bar(name, cx, 11));
-    }
-  }
   if (o.show_legend) out.push(regionNode(rect(0, lay.plotH + 12, box.w, 17), PARTS.LEGEND, EXACT, "skel__r skel__plotbox"));
-  return resultOf(out, { plotW: exact(Math.min(lay.plotW, box.w)), plotH: exact(lay.plotH), cell: exact(lay.size) }, ["grid"]);
+  return resultOf(out, { plotW: exact(box.w), plotH: exact(lay.plotH), cell: exact(lay.size) }, ["grid"]);
 }

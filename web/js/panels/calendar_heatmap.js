@@ -147,11 +147,6 @@ export function render(host, ctx) {
         }
       }
     }
-    g.font = `600 10px ${styles.family}`;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillStyle = styles.label;
-    for (const [col, name] of monthNames) g.fillText(name, columnX(lay, col, scroll) + 6, 11);
     // The ring of the day under the pointer (1 px) and of the active day (2 px).
     const ring = (d, width, color) => {
       if (d < 0) return;
@@ -166,6 +161,12 @@ export function render(host, ctx) {
     ring(hover, 1, styles.ring);
     ring(active, 2, styles.focus);
     g.restore();
+    // The month labels are in the band above the cells: the gutter does not clip them. The weekday labels come after them.
+    g.font = `600 10px ${styles.family}`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = styles.label;
+    for (const [col, name] of monthNames) if (col >= c0 && col <= c1) g.fillText(name, columnX(lay, col, scroll) + 6, 11);
     if (o.show_weekday_labels) {
       for (const r of labelRows(s, lay.gap)) g.fillText(weekNames[r], 15, rowY(lay, r) + s / 2);
     }
@@ -349,14 +350,21 @@ export function render(host, ctx) {
     ev.preventDefault();
     showActive();
   };
-  // At the first focus the active day is the last day (section 6, rule 4). A pointer click that gives the focus does not set it.
+  // At the first focus the active day is the last day (section 6, rule 4). A click of the pointer that gives the focus does not set it.
+  let pressed = false;
+  const onPress = () => {
+    pressed = true;
+  };
   const onFocus = () => {
-    if (active < 0 && !scroller.matches(":active")) {
+    const byPointer = pressed;
+    pressed = false;
+    if (active < 0 && !byPointer) {
       active = m.days - 1;
       showActive();
     }
   };
   const onBlur = () => {
+    pressed = false;
     active = -1;
     showActive();
   };
@@ -365,6 +373,7 @@ export function render(host, ctx) {
   canvas.addEventListener("click", onClick);
   scroller.addEventListener("scroll", onScroll, { passive: true });
   scroller.addEventListener("keydown", onKey);
+  scroller.addEventListener("pointerdown", onPress);
   scroller.addEventListener("focus", onFocus);
   scroller.addEventListener("blur", onBlur);
 
@@ -382,7 +391,14 @@ export function render(host, ctx) {
   const fonts = document.fonts;
   if (fonts && typeof fonts.addEventListener === "function") fonts.addEventListener("loadingdone", fit);
   fit();
+  // The table "Days" of "View data" (9.19n, section 10): one row for each value day, in day order.
+  const table = () => {
+    const rows = [];
+    for (let d = 0; d < m.days; d++) if (c.level[d] >= 0) rows.push([dayText(keyAtDay(m, d)), fmt(m.value[d])]);
+    return { id: "days", title: "Days", headers: ["Day", valueName], rows };
+  };
   return {
+    table,
     destroy() {
       destroyed = true;
       if (frame) cancelAnimationFrame(frame);
@@ -395,6 +411,7 @@ export function render(host, ctx) {
       canvas.removeEventListener("click", onClick);
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("keydown", onKey);
+      scroller.removeEventListener("pointerdown", onPress);
       scroller.removeEventListener("focus", onFocus);
       scroller.removeEventListener("blur", onBlur);
       root.remove();

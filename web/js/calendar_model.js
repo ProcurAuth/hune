@@ -54,46 +54,54 @@ function valueAt(field, i) {
 /** The time of a row, or NaN for a time that is null (9.19n, section 1, rule 3). */
 const timeAt = (field, i) => (field.nulls && field.nulls[i] ? NaN : field.values[i]);
 
+/** The offset of a zone at a time, in milliseconds: the wall clock of the zone less the time (to the second). `clock` is `zoneClock(zone)` of `zone.js`. */
+const offsetOf = (clock, ms) => {
+  const p = clock.parts(ms);
+  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000;
+};
+
 /**
- * The reader of the day of a time in a zone (9.19n, section 2, rules 1 and 2). `clock` is `zoneClock(zone)` of `zone.js`.
- * The reader finds the start and the end of a day once and uses them for the next times of that day. A day whose bounds the clock
- * does not confirm is read time by time. Only the days that the reader meets cost a call of the clock, so the work does not depend on the order of the rows.
+ * The reader of the day of a time in a zone (9.19n, section 2, rules 1 and 2). It gives `ordinal(t)`: the number of the day of `t` in the zone, counted
+ * from 1970-01-01 (`dayNumber` of the day key). The wall clock of a time is the time plus the offset of the zone, so a day is `floor((t + offset) / 86400000)`.
+ * The reader finds the offsets of the window `lo` to `hi` once: one call of the clock for each 24 hours, and a bisection to the second for each change
+ * of the offset. A zone does not change its offset two times in 24 hours. The work then does not depend on the number or on the order of the rows.
  */
-export function dayReader(clock) {
-  const keyAt = (ms) => {
-    const p = clock.parts(ms);
-    return keyOf(p.y, p.mo, p.d);
-  };
-  const runs = new Map(); // UTC day index -> the runs that touch it: { s, e, key }
-  let cur = null;
-  const make = (t) => {
-    const p = clock.parts(t);
-    const key = keyOf(p.y, p.mo, p.d);
-    const s = clock.epoch(p.y, p.mo, p.d, 0, 0, 0);
-    const e = clock.epoch(p.y, p.mo, p.d + 1, 0, 0, 0);
-    const sound = s <= t && t < e && keyAt(s) === key && keyAt(s - 1) !== key && keyAt(e - 1) === key && keyAt(e) !== key;
-    const run = sound ? { s, e, key } : { s: Math.floor(t), e: Math.floor(t) + 1, key };
-    for (let i = Math.floor(run.s / DAY_MS); i <= Math.floor((run.e - 1) / DAY_MS); i++) {
-      const list = runs.get(i);
-      if (list) list.push(run);
-      else runs.set(i, [run]);
-    }
-    return run;
-  };
-  return (t) => {
-    if (cur && t >= cur.s && t < cur.e) return cur.key;
-    const list = runs.get(Math.floor(t / DAY_MS));
-    if (list) {
-      for (const run of list) {
-        if (t >= run.s && t < run.e) {
-          cur = run;
-          return run.key;
-        }
+export function offsetTable(clock, lo, hi) {
+  const starts = [-Infinity];
+  const offsets = [offsetOf(clock, lo)];
+  let a = lo;
+  let before = offsets[0];
+  for (let t = lo + DAY_MS; a < hi; t += DAY_MS) {
+    const b = Math.min(t, hi);
+    const after = offsetOf(clock, b);
+    if (after !== before) {
+      // The first second at which the offset is the new one.
+      let x = a;
+      let y = b;
+      while (y - x > 1000) {
+        const mid = Math.floor((x + y) / 2000) * 1000;
+        if (offsetOf(clock, mid) === before) x = mid;
+        else y = mid;
       }
+      starts.push(y);
+      offsets.push(after);
+      before = after;
     }
-    cur = make(t);
-    return cur.key;
+    a = b;
+  }
+  let at = 0;
+  const find = (ms) => {
+    if (ms >= starts[at] && (at + 1 === starts.length || ms < starts[at + 1])) return at;
+    let l = 0;
+    let h = starts.length - 1;
+    while (l < h) {
+      const mid = (l + h + 1) >> 1;
+      if (starts[mid] <= ms) l = mid;
+      else h = mid - 1;
+    }
+    return (at = l);
   };
+  return (ms) => Math.floor((ms + offsets[find(ms)]) / DAY_MS);
 }
 
 /** The row of a day in the grid: the place of its weekday after the weekday that starts the week (0 to 6). */
@@ -128,17 +136,24 @@ export function buildDays({ fields, options: o, range, clock }) {
     if (t > hi) hi = t;
   }
   if (!kept) return { empty: true };
-  const dayOf = dayReader(clock);
   const fromPanel = o.range === "panel" && finite(range.from) && finite(range.to) && range.to >= range.from;
-  const first = dayOf(fromPanel ? range.from : lo);
-  const last = dayOf(fromPanel ? range.to : hi);
-  const n0 = dayNumber(first);
-  const days = dayNumber(last) - n0 + 1;
+  // The first and the last day: the day of one time each, with one call of the clock.
+  const ordinalAt = (ms) => Math.floor((ms + offsetOf(clock, ms)) / DAY_MS);
+  const n0 = ordinalAt(fromPanel ? range.from : lo);
+  const nLast = ordinalAt(fromPanel ? range.to : hi);
+  const days = nLast - n0 + 1;
   if (days > MAX_CALENDAR_DAYS) return { limit: tooManyDays(days) };
   if (days < 1) return { empty: true };
+  const keyOfOrdinal = (n) => {
+    const d = new Date(n * DAY_MS);
+    return keyOf(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  };
+  const first = keyOfOrdinal(n0);
+  const last = keyOfOrdinal(nLast);
   // The second pass: one linear pass. The window leaves out the rows that no day of the grid can hold, before any call of the clock.
-  const wLow = n0 * DAY_MS - 2 * DAY_MS;
-  const wHigh = (n0 + days) * DAY_MS + 2 * DAY_MS;
+  const wLow = (n0 - 2) * DAY_MS;
+  const wHigh = (n0 + days + 2) * DAY_MS;
+  const dayOf = offsetTable(clock, wLow, wHigh);
   const sum = new Float64Array(days);
   const count = new Uint32Array(days);
   const min = new Float64Array(days).fill(Infinity);
@@ -151,7 +166,7 @@ export function buildDays({ fields, options: o, range, clock }) {
     const t = times[i];
     const v = vals[i];
     if (!finite(t) || !finite(v) || t < wLow || t >= wHigh) continue;
-    const d = dayNumber(dayOf(t)) - n0;
+    const d = dayOf(t) - n0;
     if (d < 0 || d >= days) continue;
     sum[d] += v;
     count[d]++;
