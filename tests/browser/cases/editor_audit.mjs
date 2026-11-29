@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser cases B152 and B153 (4.13, 9.8, 10.3, 15.6): the switch "Transparent background" and the audit of the options of the panel editor.
-// B152: the switch changes the frame. For each of the 10 panel types, in the editor and in the saved view, in both themes, the computed
+// B152: the switch changes the frame. For each panel type of the case, in the editor and in the saved view, in both themes, the computed
 //       background and edge of the frame are opaque before and transparent after the switch. The title stays readable on the page.
 //       The states error, empty and loading of a transparent panel stay readable. A panel that was not changed keeps its fill.
 // B153: each option of the panel editor that applies to the type changes the draft and the preview (the table AUDIT of the case).
@@ -38,7 +38,7 @@ const logs = (id) => ({ ...panel(id, "table", "Logs", LOGS_SQL, { grid: g(0, 18,
 /** A text panel (no query). */
 const text = (id, title) => ({ id, type: "text", title, description: "", transparent: false, grid: g(0, 0, 12, 6), options: { mode: "markdown", content: ["Some text"] }, links: [] });
 
-// The ten types, then one panel that the case never changes (the control), and three panels in a state.
+// The types, then one panel that the case never changes (the control), and three panels in a state.
 const TYPES = [
   ["timeseries", (id) => panel(id, "timeseries", "Series", SQL.series, { grid: g(0, 0, 12, 6) })],
   ["stat", (id) => panel(id, "stat", "Stat", "SELECT 50 AS a, 150 AS b, CAST(NULL AS Nullable(Float64)) AS c", { grid: g(12, 0, 6, 6) })],
@@ -175,11 +175,11 @@ async function session(t, scheme, uid) {
   await sleep(600);
   const saved = await t.api.dashboard(uid);
   const flags = saved.json.document.sections[0].panels.map((x) => [x.id, x.transparent]);
-  t.eq(flags, [...TYPES.map((_, i) => [i + 1, true]), [CONTROL, false]], `${scheme}: the saved document has transparent on the ten panels that the case changed`);
+  t.eq(flags, [...TYPES.map((_, i) => [i + 1, true]), [CONTROL, false]], `${scheme}: the saved document has transparent on the panels that the case changed`);
   return p;
 }
 
-/** The saved view: the ten panels are transparent, the control is not. */
+/** The saved view: the panels of the types are transparent, the control is not. */
 async function viewChecks(t, scheme, uid) {
   const p = await t.page({ width: 1400, height: 1200 });
   await p.emulateColorScheme(scheme);
@@ -707,7 +707,7 @@ async function viewStages(t) {
 export const cases = [
   {
     id: "B152",
-    name: "the switch Transparent background changes the frame of the preview and of the saved view, for the ten types, in both themes (4.13, 9.8, 10.3)",
+    name: "the switch Transparent background changes the frame of the preview and of the saved view, for each type, in both themes (4.13, 9.8, 10.3)",
     async run(t) {
       for (const scheme of ["dark", "light"]) {
         // Chrome reports a changed network now and then (another process on the host starts a container) and then fails a module fetch:

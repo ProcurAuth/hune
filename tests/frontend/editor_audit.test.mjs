@@ -23,7 +23,7 @@ const docOf = (types) => ({
   sections: [{ title: null, collapsed: false, panels: types.map((type, i) => ({ id: i + 1, type, title: type, description: "", transparent: false, grid: { x: 0, y: i * 8, w: 24, h: 8 } })) }],
 });
 
-test("the draft carries the switch: transparent true then false, for each of the 11 types, and only on the panel that changes", () => {
+test("the draft carries the switch: transparent true then false, for each type of the type list, and only on the panel that changes", () => {
   assert.equal(PANEL_TYPES.length, 21);
   let doc = docOf(PANEL_TYPES);
   PANEL_TYPES.forEach((type, i) => {

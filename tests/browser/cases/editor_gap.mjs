@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser case B208 (9.6, 10.3): the gap under the sticky header.
 // The content of every view that has the page layout starts one token `--page-pad` under the header, and the panel editor too: the preview
-// and the options pane start at least that far under the header, in the editor of each of the 12 panel types, in the settings view, the JSON
+// and the options pane start at least that far under the header, in the editor of each panel type, in the settings view, the JSON
 // view and the history view. The view mode of the dashboard is the reference. At 1280, 1024, 768 and 390 px, in both themes, and at the
 // browser zoom 90 %. The editor, the options pane and the query area still fit the window: no page scroll bar, no overflow.
 import { doc, panel, section, SQL } from "../lib/docs.mjs";
@@ -124,7 +124,7 @@ async function openAt(t, url, width, scheme, zoom) {
 export const cases = [
   {
     id: "B208",
-    name: "the gap under the header: the view, the panel editor of the 12 types, the settings, the JSON and the history views start one page padding under the header, and the editor still fits",
+    name: "the gap under the header: the view, the panel editor of each type, the settings, the JSON and the history views start one page padding under the header, and the editor still fits",
     timeout: 480000,
     async run(t) {
       const r = await t.api.create("transit", gapDoc());
@@ -163,7 +163,7 @@ export const cases = [
           check(label, route, await p.eval(MEASURE(rows)));
           await p.close();
         }
-        // 2. The panel editor of the 12 types: the preview and the options pane.
+        // 2. The panel editor of each type: the preview and the options pane.
         const p = await openAt(t, t.dash(UID, "refresh=off&edit=1&editPanel=1"), width, scheme, zoom);
         for (let i = 0; i < TYPES.length; i++) {
           if (i > 0) { await p.goto(t.dash(UID, `refresh=off&edit=1&editPanel=${i + 1}`)); await p.idle(); }
