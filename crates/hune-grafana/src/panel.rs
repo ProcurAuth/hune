@@ -469,8 +469,10 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     let tr = transforms(ctx, form, raw.transformations.clone(), has_query);
     // The queries come before the field configuration: a matcher `byFrameRefID` needs the refs (15.6).
     let qc = QueryCx { form, opts: pc.opts, vars: pc.vars, logs: ptype == Pt::Logs };
-    let single_frame =
-        matches!(ptype, Pt::Barchart | Pt::Xychart | Pt::Logs | Pt::Geomap | Pt::Treemap | Pt::ServiceGraph);
+    let single_frame = matches!(
+        ptype,
+        Pt::Barchart | Pt::Xychart | Pt::Logs | Pt::Geomap | Pt::Treemap | Pt::ServiceGraph | Pt::CalendarHeatmap
+    );
     let QueryOut { mut data, sqls, refs } =
         convert_queries(ctx, &qc, raw.queries.clone(), &panel_ds, &raw.query_options, tr.format, single_frame)?;
     if ptype == Pt::ServiceGraph {

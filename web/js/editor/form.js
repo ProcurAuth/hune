@@ -164,6 +164,7 @@ export const TYPE_INFO = {
   geomap: ["Geomap", "Markers on a map"],
   treemap: ["Treemap", "Tiles sized by a number"],
   service_graph: ["Service graph", "Arrows between connected services"],
+  calendar_heatmap: ["Calendar heatmap", "One cell for each day"],
   text: ["Text", "Markdown text, no query"],
 };
 

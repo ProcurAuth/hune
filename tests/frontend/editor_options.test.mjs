@@ -174,7 +174,7 @@ test("FE-79: the code tables are the tables of 10.3h: rows, order, labels, membe
     });
     assert.equal(table.rows.length, spec.length, `${type}: the number of rows`);
   }
-  assert.equal(total, 211, "the 14 tables have 211 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52); the 5 rows of the service graph, F53)");
+  assert.equal(total, 230, "the 15 tables have 230 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52; the 5 rows of the service graph, F53; the 19 rows of the calendar heatmap, F54)");
 });
 
 test("FE-79: each member of a new panel and each optional member has a row or an entry of NO_CONTROL", () => {
@@ -213,7 +213,7 @@ test("FE-79: each member of a new panel and each optional member has a row or an
 });
 
 test("FE-79: each range of a row is the range of 4.27 to 4.33d, and each item is in the format", () => {
-  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g", treemap: "4.33j", service_graph: "4.33k" };
+  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g", treemap: "4.33j", service_graph: "4.33k", calendar_heatmap: "4.33l" };
   const shared = sectionOf(format, "4.26");
   for (const [type, table] of Object.entries(TABLES)) {
     const own = sectionOf(format, SECTION[type]);
@@ -228,10 +228,12 @@ test("FE-79: each range of a row is the range of 4.27 to 4.33d, and each item is
         text = shared.slice(at, next > 0 ? next : undefined);
       } else if (parts.length > 2) {
         // A sub-object of the type (`x_buckets`, `y_buckets`, `color`): the table after its sentence "The object `name` has these members".
-        const at = own.indexOf(`The object \`${parts.at(-2)}\``);
+        // The calendar heatmap uses the object `color` of 4.33c: its table is in that section.
+        const base = type === "calendar_heatmap" && parts.at(-2) === "color" ? sectionOf(format, "4.33c") : own;
+        const at = base.indexOf(`The object \`${parts.at(-2)}\``);
         assert.ok(at >= 0, `${type}: the format describes the object ${parts.at(-2)}`);
-        const next = own.indexOf("\nThe object ", at + 5);
-        text = own.slice(at, next > 0 ? next : undefined);
+        const next = base.indexOf("\nThe object ", at + 5);
+        text = base.slice(at, next > 0 ? next : undefined);
       }
       const line = text.split("\n").find((l) => l.startsWith(`| \`${leaf}\` |`));
       assert.ok(line, `${type}: no line of the format for ${r.member}`);

@@ -138,6 +138,7 @@ text_enum! {
         Geomap => "geomap",
         Treemap => "treemap",
         ServiceGraph => "service_graph",
+        CalendarHeatmap => "calendar_heatmap",
     }
 }
 text_enum! {
@@ -1555,6 +1556,8 @@ pub enum PanelOptions {
     Treemap(super::treemap::TreemapOptions),
     /// Options of `service_graph` (4.33k).
     ServiceGraph(super::service_graph::ServiceGraphOptions),
+    /// Options of `calendar_heatmap` (4.33l).
+    CalendarHeatmap(super::calendar_heatmap::CalendarHeatmapOptions),
 }
 
 impl PanelOptions {
@@ -1578,6 +1581,7 @@ impl PanelOptions {
             PanelOptions::Geomap(_) => PanelType::Geomap,
             PanelOptions::Treemap(_) => PanelType::Treemap,
             PanelOptions::ServiceGraph(_) => PanelType::ServiceGraph,
+            PanelOptions::CalendarHeatmap(_) => PanelType::CalendarHeatmap,
         }
     }
 }

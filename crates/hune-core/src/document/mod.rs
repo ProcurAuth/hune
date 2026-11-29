@@ -5,6 +5,7 @@
 //! [`validate`] accepts format 3 only: it checks the bytes of a write. [`read_stored`] reads a stored document
 //! of any released format and upgrades it in memory (4.42). The rest of the code reads the typed [`Document`].
 
+mod calendar_heatmap;
 mod canonical;
 mod cross;
 mod folder;
@@ -29,6 +30,7 @@ use crate::etag::Etag;
 use crate::ids::Uid;
 use crate::limits::MAX_DOCUMENT_BYTES;
 
+pub use calendar_heatmap::{CalendarCalc, CalendarHeatmapOptions, CalendarRange, WeekStart};
 pub use cross::{dependency_names, referenced_names};
 pub use folder::{FolderFile, folder_file_bytes, parse_folder_file};
 pub use geomap::{

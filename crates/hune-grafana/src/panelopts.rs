@@ -11,6 +11,7 @@ use crate::util::{as_flag, as_int, as_num, chars};
 use crate::walk::{Node, Walk};
 
 mod bucket;
+mod calendar;
 mod gauge;
 mod geomap;
 mod logs;
@@ -38,6 +39,7 @@ pub(crate) enum Pt {
     Geomap,
     Treemap,
     ServiceGraph,
+    CalendarHeatmap,
 }
 
 impl Pt {
@@ -60,6 +62,7 @@ impl Pt {
             "geomap" => Pt::Geomap,
             "marcusolsson-treemap-panel" => Pt::Treemap,
             "novatec-sdg-panel" => Pt::ServiceGraph,
+            "tim012432-calendarheatmap-panel" => Pt::CalendarHeatmap,
             _ => return None,
         })
     }
@@ -83,6 +86,7 @@ impl Pt {
             Pt::Geomap => "geomap",
             Pt::Treemap => "treemap",
             Pt::ServiceGraph => "service_graph",
+            Pt::CalendarHeatmap => "calendar_heatmap",
         }
     }
 }
@@ -1089,6 +1093,8 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Treemap => treemap::treemap_options(ctx, options, customs),
         // The importer maps the options of the plugin in `service_graph.rs`: `options_with_fields` never calls this arm.
         Pt::ServiceGraph => Out::obj([]),
+        // The options of the calendar come with the field configuration: `options_with_fields` maps them.
+        Pt::CalendarHeatmap => Out::obj([]),
     }
 }
 
@@ -1106,6 +1112,10 @@ pub(crate) fn options_with_fields(
         let mapped = service_graph::service_graph_options(ctx, options);
         service_graph::merge_fields(&mut fields, &mapped);
         return (mapped.options, fields);
+    }
+    if ptype == Pt::CalendarHeatmap {
+        let mapped = calendar::calendar_options(ctx, options, &mut fields);
+        return (mapped, fields);
     }
     if ptype != Pt::Heatmap {
         return (options_out(ctx, ptype, options, customs, &mut fields), fields);

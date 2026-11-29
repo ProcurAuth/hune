@@ -48,6 +48,7 @@ const LOADERS = {
   geomap: () => import("./panels/geomap.js"),
   treemap: () => withSheet(import("./panels/treemap.js"), "css/panel-treemap.css"),
   service_graph: () => withSheet(import("./panels/service_graph.js"), "css/panel-service-graph.css"),
+  calendar_heatmap: () => withSheet(import("./panels/calendar_heatmap.js"), "css/panel-calendar.css"),
 };
 
 const VALUE_TYPES = new Set(["stat", "bargauge", "piechart"]);
@@ -303,7 +304,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   // A time series draws its x axis over the range that its context gives (timeseries.js). For a panel with a time override that is the range of
   // the panel (9.8b), not the range of the dashboard. The other panel types read the context for their data links only: they keep the range
   // of the dashboard, which is the range of the tokens `${__from}` and `${__to}` (9.8b, step 8).
-  const drawsRange = panel.type === "timeseries" || panel.type === "state_timeline" || panel.type === "status_history" || panel.type === "heatmap";
+  const drawsRange = panel.type === "timeseries" || panel.type === "state_timeline" || panel.type === "status_history" || panel.type === "calendar_heatmap" || panel.type === "heatmap";
   const chartContext = drawsRange && typeof rt.rangeOf === "function"
     ? () => {
       const r = rt.rangeOf(key);
@@ -638,6 +639,14 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         // The text alternative of the marks (9.11, 9.26): the second table, after the table of the fields.
         const marked = allRows(annotationRecords(), page.zone);
         if (marked.length) bodyEl.append(buildTable(document, marked));
+        // A panel can give a second table: `table()` returns { id, title, headers, rows } of texts (the table "Days" of a calendar heatmap, 9.19n, section 10).
+        const more = instance && typeof instance.table === "function" ? instance.table() : null;
+        if (more) {
+          bodyEl.append(el("p", { class: "view-data__meta", text: more.title }));
+          const head = el("thead", {}, el("tr", {}, ...more.headers.map((h, i) => el("th", { scope: "col", class: i ? "num" : "", text: h }))));
+          const body = el("tbody", {}, ...more.rows.map((r) => el("tr", {}, ...r.map((c, i) => el("td", { class: i ? "num" : "", text: c })))));
+          bodyEl.append(el("div", { class: "view-data", tabIndex: 0, role: "region", "aria-label": more.title, dataset: { testid: `view-data-${key}-${more.id}` } }, el("table", { class: "dataTable dataTable--compact" }, head, body)));
+        }
       },
     });
     const csvButton = dialog.querySelector(".dialog__footer .btn");

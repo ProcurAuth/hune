@@ -24,6 +24,7 @@ const FAMILY_OF_TYPE = {
   status_history: "timeline",
   logs: "logs",
   geomap: "geomap",
+  calendar_heatmap: "calendar_heatmap",
   status: "box",
   treemap: "box",
   service_graph: "box",
@@ -46,6 +47,7 @@ const FAMILY_IMPORTS = {
   timeline: () => import("./timeline.js"),
   logs: () => import("./logs.js"),
   geomap: () => import("./geomap.js"),
+  calendar_heatmap: () => import("./calendar_heatmap.js"),
   box: () => import("./box.js"),
 };
 const LOADED = {};

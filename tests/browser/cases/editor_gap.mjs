@@ -30,7 +30,7 @@ const HIST = { bucket_count: 30, bucket_size: null, bucket_offset: 0, combine: f
 
 const LOGS = "SELECT toDateTime64(1794211200 + number*60, 3, 'UTC') AS timestamp, concat('line ', toString(number)) AS body FROM numbers(3)";
 // The panel types, in the order of the panel ids 1 to n.
-const TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "text"];
+const TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "calendar_heatmap", "text"];
 const MAKE = {
   table: (id) => panel(id, "table", "Table", SQL.table),
   timeseries: (id) => panel(id, "timeseries", "Series", SQL.series),
@@ -47,6 +47,8 @@ const MAKE = {
   logs: (id) => ({ ...panel(id, "table", "Logs", LOGS), type: "logs", options: {}, data: { query: { source: "prod", format: "logs", sql: [LOGS], min_interval: null, max_data_points: null } } }),
   // The map (F37): the defaults of 9.19i, section 8, on two positions.
   geomap: (id) => ({ ...panel(id, "table", "Geomap", "SELECT 48.85 AS lat, 2.35 AS lon UNION ALL SELECT 40.7, -74.0"), type: "geomap", options: { view: { mode: "fixed", lat: 0, lon: 0, zoom: 1 }, layer: { lat_field: null, lon_field: null, size: 5, size_min: 2, size_max: 15, size_field: null, color: "dark-green", color_field: null, opacity: 40 }, tooltip: "details", show_zoom: true, mouse_wheel_zoom: true } }),
+  // The calendar heatmap (4.33l): the options of a new panel, on the time series of the other panels.
+  calendar_heatmap: (id) => ({ ...panel(id, "table", "Calendar heatmap", TS), type: "calendar_heatmap", options: { calc: "total", range: "panel", week_start: "sunday", color: { mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null }, hide_le: 0, cell_gap: 3, show_month_labels: true, show_weekday_labels: true, show_legend: true, tooltip: { mode: "single" } } }),
   text: (id) => ({ id, type: "text", title: "Text", description: "", transparent: false, grid: g(0, 0, 12, 6), options: { mode: "markdown", content: ["Some text"] }, links: [] }),
 };
 

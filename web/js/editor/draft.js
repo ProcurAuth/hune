@@ -8,7 +8,7 @@ import { bottomOf, normalizeSection, setPosition } from "./layout.js";
 export const DRAFT_PREFIX = "hune.draft.v1.";
 export const TABLE_ONLY_PROPERTIES = ["width", "align", "cell", "filterable", "hidden", "inspect"];
 // The 12 types of the type list of the panel editor (10.3): the 11 that have a query (the last four are 4.33b, 9.19c, 4.33c, 9.19e and 4.33d, 9.19f), and the text panel (4.33a, 9.19b). The logs panel (4.33f, 9.19h) has a query too.
-export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "treemap", "service_graph", "text"];
+export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "treemap", "service_graph", "calendar_heatmap", "text"];
 // The types that draw the state of each row over time (4.33b), and the types that have a `reduce` member (4.30 to 4.33).
 export const TIMELINE_TYPES = ["state_timeline", "status_history"];
 export const REDUCE_TYPES = ["stat", "piechart", "bargauge", "gauge"];
@@ -117,6 +117,9 @@ export function newOptions(type) {
     case "treemap": return { tiling: "squarify", label_field: null, size_field: null, color_field: null, group_field: null, label_fields: [], path_separator: null };
     // The four names are `null`: the fields named `source` and `target`, and no colour field and no edge label (9.19m, section 11).
     case "service_graph": return { source_field: null, target_field: null, color_field: null, label_field: null };
+    // A new calendar has the colour scale of the plugin: four steps of `greens` from 0 (9.19n, section 11).
+    case "calendar_heatmap":
+      return { calc: "total", range: "panel", week_start: "sunday", color: { mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null }, hide_le: 0, cell_gap: 3, show_month_labels: true, show_weekday_labels: true, show_legend: true, tooltip: { mode: "single" } };
     case "text": return { mode: "markdown", content: ["# Title", "", "Write text in Markdown."] };
     default: throw new Error(`Unknown panel type ${type}`);
   }
@@ -332,7 +335,7 @@ export const canBeReuseSource = (doc, panel) => {
 };
 
 /** True when a reuse panel of the type `type` can name `source` as its source: a bar chart and an XY chart draw one frame (4.15, rule 6). */
-export const reuseFits = (type, source) => !((type === "barchart" || type === "xychart" || type === "geomap" || type === "treemap" || type === "service_graph") && source.data && source.data.extra_queries);
+export const reuseFits = (type, source) => !((type === "barchart" || type === "xychart" || type === "geomap" || type === "treemap" || type === "service_graph" || type === "calendar_heatmap") && source.data && source.data.extra_queries);
 
 export function duplicatePanel(doc, id) {
   const at = locatePanel(doc, id);
@@ -463,7 +466,7 @@ export function changeType(panel, type, source = "") {
   out.type = type;
   out.options = newOptions(type);
   // A bar chart and an XY chart draw one frame, so the extra queries leave (4.15a, rule 7).
-  if ((type === "barchart" || type === "xychart" || type === "logs" || type === "geomap" || type === "treemap" || type === "service_graph") && out.data && out.data.extra_queries) delete out.data.extra_queries;
+  if ((type === "barchart" || type === "xychart" || type === "logs" || type === "geomap" || type === "treemap" || type === "service_graph" || type === "calendar_heatmap") && out.data && out.data.extra_queries) delete out.data.extra_queries;
   // The format `logs` is for a logs panel only: a logs panel takes it, and another type goes back to `table` (4.33f).
   if (out.data && out.data.query) {
     if (type === "logs") out.data.query.format = "logs";

@@ -24,7 +24,7 @@ const docOf = (types) => ({
 });
 
 test("the draft carries the switch: transparent true then false, for each of the 11 types, and only on the panel that changes", () => {
-  assert.equal(PANEL_TYPES.length, 17);
+  assert.equal(PANEL_TYPES.length, 18);
   let doc = docOf(PANEL_TYPES);
   PANEL_TYPES.forEach((type, i) => {
     const id = i + 1;

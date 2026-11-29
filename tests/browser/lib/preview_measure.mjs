@@ -470,6 +470,40 @@ export const EXTRACTORS = {
   },
   // `box` (status, treemap, service_graph, xyzchart): the family claims the plot box only (9.11): the holder of the loaded panel.
   box: (panel, h) => h.add("plot", h.rel(h.holder)),
+  // `calendar_heatmap`: the canvas (the plot), the cells of the visible weeks, the labels (the months, then the weekdays: the order of the draw) and the legend line.
+  // The cells are not in the DOM: they come from the record of the loaded panel (`data-calendar`: the first day, the days, the size and the gap) and the rule of
+  // 9.19n, section 3 for the gutters of the fixture (the labels and the legend show: 28 and 20 px) and the week start Sunday.
+  calendar_heatmap: (panel, h) => {
+    const root = h.holder.querySelector(".cal");
+    const canvas = root && root.querySelector("canvas");
+    let rec = null;
+    try {
+      rec = JSON.parse(h.holder.dataset.calendar || "null");
+    } catch (error) {
+      rec = null;
+    }
+    if (!canvas || !rec) return;
+    const c = h.rel(canvas);
+    h.add("plot", c);
+    const pitch = rec.size + rec.gap;
+    const row0 = new Date(`${rec.first}T00:00:00Z`).getUTCDay();
+    const last = Math.min(rec.weeks - 1, Math.floor((c[2] - 28) / pitch));
+    for (let col = 0; col <= last; col++) {
+      for (let r = 0; r < 7; r++) {
+        const d = col * 7 + r - row0;
+        if (d >= 0 && d < rec.days) h.add("cell", [c[0] + 28 + col * pitch, c[1] + 20 + r * pitch, rec.size, rec.size]);
+      }
+    }
+    if (window.__previewTexts) {
+      for (const r of window.__previewTexts(canvas)) {
+        const px = r.align === "right" || r.align === "end" ? r.x - r.width : r.align === "center" ? r.x - r.width / 2 : r.x;
+        const top = r.baseline === "middle" ? r.y - (r.ascent + r.descent) / 2 : r.baseline === "top" || r.baseline === "hanging" ? r.y : r.y - r.ascent;
+        h.add("label", [c[0] + px, c[1] + top + (r.ascent + r.descent) / 2 - 4, r.width, 8], r.text);
+      }
+    }
+    const legend = root.querySelector(".cal__legend");
+    if (legend && h.visible(legend)) h.add("legend", h.rel(legend));
+  },
   // `geomap`: the map box and the two zoom squares (the `hidden` column of `show_zoom` = false has no box).
   geomap: (panel, h) => {
     const canvas = h.holder.querySelector(".geo__canvas");

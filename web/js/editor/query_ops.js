@@ -44,6 +44,7 @@ export function addRefusal(panel, repeats) {
   if (panel.type === "barchart" || panel.type === "xychart") return "A bar chart and an XY chart draw one query.";
   if (panel.type === "geomap") return "A map draws one query.";
   if (panel.type === "service_graph") return "A service graph draws one query.";
+  if (panel.type === "calendar_heatmap") return "A calendar draws one query.";
   return "";
 }
 

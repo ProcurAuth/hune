@@ -133,7 +133,7 @@ fn the_typed_document_reads_the_text_panels() {
     assert_eq!(content(1)[0], "Tab:\there");
     assert!(content(1)[1].contains('\u{2028}') && content(1)[2].contains('\u{1F600}'));
     assert!(cases[1].transparent);
-    assert_eq!(PanelType::ALL.len(), 17);
+    assert_eq!(PanelType::ALL.len(), 18);
 }
 
 #[test]

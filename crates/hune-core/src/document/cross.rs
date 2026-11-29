@@ -256,6 +256,7 @@ fn reuse(cx: &mut Ctx) {
                                 | PanelType::Geomap
                                 | PanelType::Treemap
                                 | PanelType::ServiceGraph
+                                | PanelType::CalendarHeatmap
                         )
                     ) =>
             {
