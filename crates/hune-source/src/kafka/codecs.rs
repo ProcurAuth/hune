@@ -81,7 +81,7 @@ mod real {
     use super::CodecError;
 
     /// The magic of the snappy frame form of the Java client (xerial): `\x82SNAPPY\0`.
-    const XERIAL_MAGIC: [u8; 8] = [0x82, b'S', b'N', b'A', b'P', b'P', b'Y', 0];
+    pub(super) const XERIAL_MAGIC: [u8; 8] = [0x82, b'S', b'N', b'A', b'P', b'P', b'Y', 0];
 
     /// The size of the header of the xerial frame form: the magic, the version and the compatible version.
     const XERIAL_HEADER: usize = 16;
@@ -106,7 +106,7 @@ mod real {
         table
     };
 
-    fn crc32(data: &[u8]) -> u32 {
+    pub(super) fn crc32(data: &[u8]) -> u32 {
         let mut crc = !0u32;
         for &b in data {
             crc = (crc >> 8) ^ CRC_TABLE[usize::from((crc as u8) ^ b)];
@@ -170,52 +170,93 @@ mod real {
     }
 
     /// One gzip member: the header, a raw deflate stream, and the trailer with the CRC-32 and the size.
+    /// The size of the trailer gives the output buffer: a size above the cap is the limit before the
+    /// inflate, and the buffer never grows. A stream with more or fewer bytes than the size is a fault.
     pub(super) fn gzip(input: &[u8], cap: usize) -> Result<Vec<u8>, CodecError> {
         let start = gzip_header_len(input).ok_or(CodecError::Corrupt)?;
         if input.len() < start + 8 {
             return Err(CodecError::Corrupt);
         }
         let (deflate, trailer) = input[start..].split_at(input.len() - start - 8);
-        let out = match miniz_oxide::inflate::decompress_to_vec_with_limit(deflate, cap) {
-            Ok(out) => out,
-            Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => return Err(CodecError::Limit),
-            Err(_) => return Err(CodecError::Corrupt),
-        };
         let crc = u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]);
         let size = u32::from_le_bytes([trailer[4], trailer[5], trailer[6], trailer[7]]);
-        if crc != crc32(&out) || size != out.len() as u32 {
+        let size = usize::try_from(size).unwrap_or(usize::MAX);
+        if size > cap {
+            // The trailer gives a size above the cap, or the member is cut and the size is not a size. A
+            // buffer of `cap + 1` bytes tells the two cases apart: a full buffer is the limit, and a stream
+            // that ends before is a fault.
+            let mut probe = vec![0u8; cap.saturating_add(1)];
+            return match miniz_oxide::inflate::decompress_slice_iter_to_slice(
+                &mut probe,
+                std::iter::once(deflate),
+                false,
+                false,
+            ) {
+                Ok(n) if n > cap => Err(CodecError::Limit),
+                Err(miniz_oxide::inflate::TINFLStatus::HasMoreOutput) => Err(CodecError::Limit),
+                _ => Err(CodecError::Corrupt),
+            };
+        }
+        let mut out = vec![0u8; size];
+        let written =
+            miniz_oxide::inflate::decompress_slice_iter_to_slice(&mut out, std::iter::once(deflate), false, false)
+                .map_err(|_| CodecError::Corrupt)?;
+        if written != size || crc != crc32(&out) {
             return Err(CodecError::Corrupt);
         }
         Ok(out)
     }
 
-    /// Decodes one raw snappy block. The length in the header is checked against the room left.
-    fn snappy_block(block: &[u8], out: &mut Vec<u8>, cap: usize) -> Result<(), CodecError> {
-        let len = snap::raw::decompress_len(block).map_err(|_| CodecError::Corrupt)?;
-        if len > cap - out.len() {
-            return Err(CodecError::Limit);
+    /// The decoded length of one raw snappy block, from its header.
+    fn snappy_len(block: &[u8]) -> Result<usize, CodecError> {
+        snap::raw::decompress_len(block).map_err(|_| CodecError::Corrupt)
+    }
+
+    /// Decodes one raw snappy block into the end of `out`, which holds the room for it.
+    fn snappy_block(block: &[u8], out: &mut Vec<u8>, len: usize) -> Result<(), CodecError> {
+        let at = out.len();
+        out.resize(at + len, 0);
+        let n = snap::raw::Decoder::new().decompress(block, &mut out[at..]).map_err(|_| CodecError::Corrupt)?;
+        if n != len {
+            return Err(CodecError::Corrupt);
         }
-        let plain = snap::raw::Decoder::new().decompress_vec(block).map_err(|_| CodecError::Corrupt)?;
-        out.extend_from_slice(&plain);
         Ok(())
     }
 
-    /// Snappy in the frame form of the Java client (blocks of a 4-byte length and a raw block) or plain.
-    pub(super) fn snappy(input: &[u8], cap: usize) -> Result<Vec<u8>, CodecError> {
-        let mut out = Vec::new();
-        if input.starts_with(&XERIAL_MAGIC) {
-            let mut rest = input.get(XERIAL_HEADER..).ok_or(CodecError::Corrupt)?;
-            while !rest.is_empty() {
-                let (len, tail) = rest.split_first_chunk::<4>().ok_or(CodecError::Corrupt)?;
-                let len = usize::try_from(u32::from_be_bytes(*len)).map_err(|_| CodecError::Corrupt)?;
-                if len > tail.len() {
-                    return Err(CodecError::Corrupt);
-                }
-                snappy_block(&tail[..len], &mut out, cap)?;
-                rest = &tail[len..];
+    /// The blocks of the frame form of the Java client: a 4-byte length and a raw block each.
+    fn xerial_blocks(input: &[u8]) -> Result<Vec<&[u8]>, CodecError> {
+        let mut rest = input.get(XERIAL_HEADER..).ok_or(CodecError::Corrupt)?;
+        let mut blocks = Vec::new();
+        while !rest.is_empty() {
+            let (len, tail) = rest.split_first_chunk::<4>().ok_or(CodecError::Corrupt)?;
+            let len = usize::try_from(u32::from_be_bytes(*len)).map_err(|_| CodecError::Corrupt)?;
+            if len > tail.len() {
+                return Err(CodecError::Corrupt);
             }
-        } else {
-            snappy_block(input, &mut out, cap)?;
+            blocks.push(&tail[..len]);
+            rest = &tail[len..];
+        }
+        Ok(blocks)
+    }
+
+    /// Snappy in the frame form of the Java client (blocks of a 4-byte length and a raw block) or plain.
+    /// The headers of the blocks give the whole length first: a length above the cap is the limit, and
+    /// the output buffer has the exact size, so it never grows past the cap.
+    pub(super) fn snappy(input: &[u8], cap: usize) -> Result<Vec<u8>, CodecError> {
+        let blocks = if input.starts_with(&XERIAL_MAGIC) { xerial_blocks(input)? } else { vec![input] };
+        let mut total = 0usize;
+        let mut lens = Vec::with_capacity(blocks.len());
+        for block in &blocks {
+            let len = snappy_len(block)?;
+            total = total.checked_add(len).ok_or(CodecError::Limit)?;
+            if total > cap {
+                return Err(CodecError::Limit);
+            }
+            lens.push(len);
+        }
+        let mut out = Vec::with_capacity(total);
+        for (block, len) in blocks.iter().zip(lens) {
+            snappy_block(block, &mut out, len)?;
         }
         Ok(out)
     }
@@ -414,6 +455,43 @@ mod tests {
             assert_eq!(decompress(Codec::Zstd, &hex(ZSTD_BOMB), 99_999), Err(CodecError::Limit));
             assert_eq!(decompress(Codec::Lz4, &hex(LZ4_BOMB), 6012).unwrap().len(), 6012);
             assert_eq!(decompress(Codec::Lz4, &hex(LZ4_BOMB), 6011), Err(CodecError::Limit));
+        }
+
+        #[test]
+        fn l2_10_the_buffers_of_gzip_and_snappy_never_pass_the_cap() {
+            use super::super::real::{XERIAL_MAGIC, crc32, gzip, snappy};
+            // A gzip member of 1,000,000 zeros: the header, the raw deflate stream, the CRC-32 and the size.
+            let plain = vec![0u8; 1_000_000];
+            let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+            gz.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&plain, 6));
+            gz.extend_from_slice(&crc32(&plain).to_le_bytes());
+            gz.extend_from_slice(&(plain.len() as u32).to_le_bytes());
+            let out = gzip(&gz, 1_000_000).unwrap();
+            assert_eq!(out, plain);
+            assert!(out.capacity() <= 1_000_001, "gzip: capacity {}", out.capacity());
+            // The size of the trailer above the cap is the limit, before the inflate.
+            assert_eq!(gzip(&gz, 999_999), Err(CodecError::Limit));
+            // A trailer that gives a smaller size than the stream is a fault.
+            let mut short = gz.clone();
+            let n = short.len();
+            short[n - 4..].copy_from_slice(&999_000u32.to_le_bytes());
+            assert_eq!(gzip(&short, 1_000_000), Err(CodecError::Corrupt));
+            // Snappy in the frame of the Java client: four blocks of 250,000 bytes.
+            let mut xerial = XERIAL_MAGIC.to_vec();
+            xerial.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1]);
+            for _ in 0..4 {
+                let block = snap::raw::Encoder::new().compress_vec(&plain[..250_000]).unwrap();
+                xerial.extend_from_slice(&(block.len() as u32).to_be_bytes());
+                xerial.extend_from_slice(&block);
+            }
+            let out = snappy(&xerial, 1_000_000).unwrap();
+            assert_eq!(out.len(), 1_000_000);
+            assert!(out.capacity() <= 1_000_001, "snappy: capacity {}", out.capacity());
+            assert_eq!(snappy(&xerial, 999_999), Err(CodecError::Limit));
+            // Plain snappy: one block.
+            let raw = snap::raw::Encoder::new().compress_vec(&plain).unwrap();
+            let out = snappy(&raw, 1_000_000).unwrap();
+            assert!(out.capacity() <= 1_000_001, "plain snappy: capacity {}", out.capacity());
         }
 
         #[test]
