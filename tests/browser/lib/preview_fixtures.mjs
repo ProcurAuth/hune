@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// A fixture dashboard for the tests of the loading previews (9.11): one panel for each of the 16 queried panel types, all on the seed table
+// A fixture dashboard for the tests of the loading previews (9.11): one panel for each of the 17 queried panel types, all on the seed table
 // `analytics.seed`. The options and the fields of the types that the helper `panel` does not know come from the demo dashboard of latency and from
 // the fixtures of the cases of the timelines and of the map. The validator of the server accepts them.
 import { readFileSync } from "node:fs";
@@ -14,6 +14,7 @@ const reduce = (over = {}) => ({ calc: "last_not_null", fields: null, values: fa
 const TIMES = "toDateTime('2026-11-13 00:00:00','UTC') + number*600 AS time";
 const TIMELINE = [`SELECT ${TIMES}, multiIf(number<5,0, number<9,1, 2) AS a`, "FROM numbers(30)"];
 const LOGS = ["SELECT now() - number AS timestamp, concat('line ', toString(number)) AS body, 'info' AS level", "FROM numbers(7)"];
+const XYZ = ["SELECT number AS x, number % 7 AS y, number % 5 AS z FROM numbers(30)"];
 const GEO = ["SELECT 48.85 AS lat, 2.35 AS lon, 'Paris' AS name, 10 AS value"];
 
 // A panel of a type that `defaultOptions` of docs.mjs does not know: the options and the fields of the demo panel, the query of the fixture.
@@ -24,7 +25,7 @@ function demoBased(id, type, title, sql, grid, over = {}) {
 }
 
 /** The ids of the panels of `allTypesPreviewDoc`, in the order of the types. */
-export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "service_graph", "calendar_heatmap"];
+export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "service_graph", "calendar_heatmap", "xyzchart"];
 
 /** The dashboard with one panel of each queried type. The panel `i` of the list FIXTURE_TYPES has the id `i + 1`. */
 export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h", to: "now", timezone: "utc", refresh: null }) {
@@ -65,6 +66,13 @@ export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h
     options: { calc: "total", range: "panel", week_start: "sunday", color: { mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null }, hide_le: 0, cell_gap: 3, show_month_labels: true, show_weekday_labels: true, show_legend: true, tooltip: { mode: "single" } },
   });
   panels[15].data.query.time_from = "now-200d";
+  // The panel 17 is a 3-D chart: the three number columns of the fixture XYZ.
+  panels.push({
+    ...panel(17, "table", "xyzchart", XYZ, { grid: { x: 0, y: 71, w: 12, h: 8 } }),
+    type: "xyzchart",
+    fields: { defaults: {}, overrides: [] },
+    options: { x_field: null, y_field: null, z_field: null, point_scale: 5, mouse_wheel_zoom: true },
+  });
   // The panel 12 is a status history: the same options as a state timeline, less its own members.
   panels[11] = { ...panels[11], type: "status_history", options: { show_values: "auto", row_height: 90, col_width: 90, line_width: 1, fill_opacity: 70, show_labels: true, legend: legend(), tooltip: { mode: "single", sort: "none" } } };
   return doc(uid, "Preview of the panel types", [section(null, panels)], { time });

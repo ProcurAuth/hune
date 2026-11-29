@@ -140,6 +140,7 @@ text_enum! {
         Treemap => "treemap",
         ServiceGraph => "service_graph",
         CalendarHeatmap => "calendar_heatmap",
+        Xyzchart => "xyzchart",
     }
 }
 impl PanelType {
@@ -1568,6 +1569,8 @@ pub enum PanelOptions {
     CalendarHeatmap(super::calendar_heatmap::CalendarHeatmapOptions),
     /// Options of `clock` (4.33i).
     Clock(super::clock::ClockOptions),
+    /// Options of `xyzchart` (4.33m).
+    Xyzchart(super::xyzchart::XyzchartOptions),
 }
 
 impl PanelOptions {
@@ -1593,6 +1596,7 @@ impl PanelOptions {
             PanelOptions::ServiceGraph(_) => PanelType::ServiceGraph,
             PanelOptions::CalendarHeatmap(_) => PanelType::CalendarHeatmap,
             PanelOptions::Clock(_) => PanelType::Clock,
+            PanelOptions::Xyzchart(_) => PanelType::Xyzchart,
         }
     }
 }

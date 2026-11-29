@@ -25,6 +25,7 @@ mod time_text;
 mod treemap;
 mod walk;
 mod walk_transforms;
+mod xyzchart;
 
 use crate::error::{ErrorCode, ValidationError};
 use crate::etag::Etag;
@@ -55,6 +56,7 @@ pub use time_text::{
     MAX_ABSOLUTE_MS, Offset, TimeText, TimeUnit, parse_duration_ms, parse_time_from, parse_time_shift, parse_time_text,
 };
 pub use treemap::TreemapOptions;
+pub use xyzchart::{XYZ_MAX_POINT_SCALE, XyzchartOptions};
 
 /// The format version of the document of this binary (4.42).
 pub const FORMAT_VERSION: u32 = 3;

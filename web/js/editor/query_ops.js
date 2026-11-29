@@ -45,6 +45,7 @@ export function addRefusal(panel, repeats) {
   if (panel.type === "geomap") return "A map draws one query.";
   if (panel.type === "service_graph") return "A service graph draws one query.";
   if (panel.type === "calendar_heatmap") return "A calendar draws one query.";
+  if (panel.type === "xyzchart") return "A 3-D chart draws one query.";
   return "";
 }
 

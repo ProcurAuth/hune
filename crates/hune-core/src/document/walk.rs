@@ -1116,6 +1116,7 @@ fn extra_queries(
                 | PanelType::Treemap
                 | PanelType::ServiceGraph
                 | PanelType::CalendarHeatmap
+                | PanelType::Xyzchart
         )
     ) {
         f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a panel that draws one frame only (4.15a, rule 7)");
@@ -1889,6 +1890,7 @@ fn options(cx: &mut Ctx, f: &Field<'_>, panel_type: PanelType) -> Option<PanelOp
         PanelType::ServiceGraph => super::service_graph::options(cx, f).map(PanelOptions::ServiceGraph),
         PanelType::CalendarHeatmap => super::calendar_heatmap::options(cx, f).map(PanelOptions::CalendarHeatmap),
         PanelType::Clock => super::clock::options(cx, f).map(PanelOptions::Clock),
+        PanelType::Xyzchart => super::xyzchart::options(cx, f).map(PanelOptions::Xyzchart),
     }
 }
 

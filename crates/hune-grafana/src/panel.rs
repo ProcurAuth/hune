@@ -483,7 +483,14 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     let qc = QueryCx { form, opts: pc.opts, vars: pc.vars, logs: ptype == Pt::Logs };
     let single_frame = matches!(
         ptype,
-        Pt::Barchart | Pt::Xychart | Pt::Logs | Pt::Geomap | Pt::Treemap | Pt::ServiceGraph | Pt::CalendarHeatmap
+        Pt::Barchart
+            | Pt::Xychart
+            | Pt::Logs
+            | Pt::Geomap
+            | Pt::Treemap
+            | Pt::ServiceGraph
+            | Pt::CalendarHeatmap
+            | Pt::Xyzchart
     );
     let QueryOut { mut data, sqls, refs } =
         convert_queries(ctx, &qc, raw.queries.clone(), &panel_ds, &raw.query_options, tr.format, single_frame)?;

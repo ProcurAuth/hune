@@ -1721,6 +1721,7 @@ fn post_checks(
                         | crate::panelopts::Pt::Treemap
                         | crate::panelopts::Pt::ServiceGraph
                         | crate::panelopts::Pt::CalendarHeatmap
+                        | crate::panelopts::Pt::Xyzchart
                 )
                 && multi_ids.contains(panel)
                 && !ctx.is_removed(p.scope)

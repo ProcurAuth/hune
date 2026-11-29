@@ -174,7 +174,7 @@ test("FE-79: the code tables are the tables of 10.3h: rows, order, labels, membe
     });
     assert.equal(table.rows.length, spec.length, `${type}: the number of rows`);
   }
-  assert.equal(total, 246, "the 16 tables have 246 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52; the 5 rows of the service graph, F53; the 19 rows of the calendar heatmap, F54; the 16 rows of the clock, F51)");
+  assert.equal(total, 252, "the 17 tables have 252 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52; the 5 rows of the service graph, F53; the 19 rows of the calendar heatmap, F54; the 16 rows of the clock, F51; the 6 rows of the 3-D chart, F55)");
 });
 
 test("FE-79: each member of a new panel and each optional member has a row or an entry of NO_CONTROL", () => {
@@ -192,6 +192,7 @@ test("FE-79: each member of a new panel and each optional member has a row or an
     logs: ["options.show_time", "options.wrap", "options.details", "options.order"],
     geomap: [],
     clock: [],
+    xyzchart: [],
   };
   for (const [type, table] of Object.entries(TABLES)) {
     const options = optionsOf(type);
@@ -214,7 +215,7 @@ test("FE-79: each member of a new panel and each optional member has a row or an
 });
 
 test("FE-79: each range of a row is the range of 4.27 to 4.33d, and each item is in the format", () => {
-  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g", treemap: "4.33j", service_graph: "4.33k", calendar_heatmap: "4.33l", clock: "4.33i" };
+  const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g", treemap: "4.33j", service_graph: "4.33k", calendar_heatmap: "4.33l", clock: "4.33i", xyzchart: "4.33m" };
   const shared = sectionOf(format, "4.26");
   for (const [type, table] of Object.entries(TABLES)) {
     const own = sectionOf(format, SECTION[type]);

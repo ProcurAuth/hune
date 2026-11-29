@@ -165,6 +165,7 @@ export const TYPE_INFO = {
   treemap: ["Treemap", "Tiles sized by a number"],
   service_graph: ["Service graph", "Arrows between connected services"],
   calendar_heatmap: ["Calendar heatmap", "One cell for each day"],
+  xyzchart: ["3-D chart", "Three numbers as points in a cube"],
   text: ["Text", "Markdown text, no query"],
   clock: ["Clock", "Time, countdown or count-up, no query"],
 };

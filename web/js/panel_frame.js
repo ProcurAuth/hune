@@ -51,6 +51,7 @@ const LOADERS = {
   treemap: () => withSheet(import("./panels/treemap.js"), "css/panel-treemap.css"),
   service_graph: () => withSheet(import("./panels/service_graph.js"), "css/panel-service-graph.css"),
   calendar_heatmap: () => withSheet(import("./panels/calendar_heatmap.js"), "css/panel-calendar.css"),
+  xyzchart: () => withSheet(import("./panels/xyzchart.js"), "css/panel-xyzchart.css"),
 };
 
 const VALUE_TYPES = new Set(["stat", "bargauge", "piechart"]);

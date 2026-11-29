@@ -1034,6 +1034,7 @@ fn options(o: &PanelOptions) -> Out {
         PanelOptions::ServiceGraph(t) => super::service_graph::canonical(t),
         PanelOptions::CalendarHeatmap(t) => super::calendar_heatmap::canonical(t),
         PanelOptions::Clock(t) => super::clock::canonical(t),
+        PanelOptions::Xyzchart(t) => super::xyzchart::canonical(t),
     }
 }
 

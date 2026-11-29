@@ -17,7 +17,7 @@ const HOLD = (req) => /\/panels\/[^/]+\/query/.test(req.url);
 // The family of each panel type (web/js/preview/index.js).
 const FAMILY = {
   timeseries: "timeseries", xychart: "timeseries", barchart: "barchart", piechart: "piechart", stat: "stat", gauge: "gauge", bargauge: "bargauge", table: "table",
-  heatmap: "heatmap", histogram: "histogram", state_timeline: "timeline", status_history: "timeline", logs: "logs", geomap: "geomap", service_graph: "box", calendar_heatmap: "calendar_heatmap",
+  heatmap: "heatmap", histogram: "histogram", state_timeline: "timeline", status_history: "timeline", logs: "logs", geomap: "geomap", service_graph: "box", calendar_heatmap: "calendar_heatmap", xyzchart: "box",
 };
 // The families that draw shapes. A family module that draws its first shape adds its name here, and the neutral test no longer applies to it.
 const DRAWN = new Set(["box", "piechart", "geomap", "stat", "gauge", "bargauge", "table", "logs", "heatmap", "histogram", "timeline", "timeseries", "barchart", "calendar_heatmap"]);

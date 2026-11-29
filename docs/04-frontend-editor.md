@@ -4204,7 +4204,7 @@ A 3-D chart draws the rows of one frame as points in a cube (4.33m). The pure mo
 **1. The data.**
 
 1. The chart reads the frame of its one query (4.15a). A field is eligible when its kind is `number`, `number_text` or `time`. A value of a `number_text` field MUST match the number grammar of 7.7.
-2. The x field is the field that `x_field` names. With `null`, it is the first eligible field in the order of the frame. The y field is the field that `y_field` names. With `null`, it is the first eligible field that is not the x field. The z field follows the same rule with `z_field`: it is not the x field and not the y field.
+2. The page first gives each axis the field that its member names. An axis with `null` takes the first eligible field, in the order of the frame, that no name and no earlier axis has taken. The order of the axes is x, y, z. With three `null` members, the axes take the first, the second and the third eligible field.
 3. A frame with fewer than three eligible fields gives the error `The data needs three fields of the kind number or time. It has <n>.`. A name that no field has gives `No field has the name <name>.`. A named field of another kind gives `The <x|y|z> field <name> is not a number or time field.`. The state of each error is `error` (9.11).
 4. A row with a value that is not finite in the x, y or z field is skipped. The values `null`, `NaN` and the infinities are not finite. The note `<n> rows have no valid position.` shows (`<n> row has` for 1). A frame with no valid row shows "No data".
 5. A negative value is valid. A value is never changed to fit the chart.
@@ -4261,7 +4261,7 @@ A 3-D chart draws the rows of one frame as points in a cube (4.33m). The pure mo
 1. `MAX_XYZ_POINTS` is 20,000 rows. The page counts the rows before it reads a value. Above the cap the panel draws nothing. It shows the message `Too many points: <n>. The limit is 20,000.` in the state `data-limit` (9.11). It takes no sample.
 2. The cap is a constant of the page (4.35). It is not a key of the configuration.
 3. The page draws on `requestAnimationFrame`, with one draw at most for each frame. It draws only after a change of the view, the box, the data or the picked point. A chart at rest asks for no frame.
-4. One draw of 20,000 points takes 32 ms or less. The projection, the sort and the draw are in this time. A pick scans the points once and takes less than 1 ms.
+4. One draw of 20,000 points takes 250 ms or less in the software canvas of the browser case B505. The projection, the sort and the draw are in this time. A canvas that a graphics card speeds up takes less. A pick scans the points once and takes less than 1 ms.
 5. `destroy()` removes each listener of the chart and of its buttons. It stops the `ResizeObserver` and cancels the frame that waits. It releases a captured pointer.
 
 **8. "View data".**

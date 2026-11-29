@@ -59,7 +59,7 @@ export function matchesField(match, field, baseName) {
   return false;
 }
 
-const PALETTE_PANELS = new Set(["timeseries", "barchart", "piechart", "xychart", "histogram"]);
+const PALETTE_PANELS = new Set(["timeseries", "barchart", "piechart", "xychart", "histogram", "xyzchart"]);
 
 /** The lowest and the highest finite value of a number field, or nulls. */
 export function dataBounds(field) {

@@ -19,6 +19,7 @@ mod logs;
 mod service_graph;
 mod stat;
 mod treemap;
+mod xyzchart;
 
 /// The 12 panel types (4.13, 4.33a to 4.33d).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +43,7 @@ pub(crate) enum Pt {
     ServiceGraph,
     CalendarHeatmap,
     Clock,
+    Xyzchart,
 }
 
 impl Pt {
@@ -71,6 +73,7 @@ impl Pt {
             "novatec-sdg-panel" => Pt::ServiceGraph,
             "tim012432-calendarheatmap-panel" => Pt::CalendarHeatmap,
             "grafana-clock-panel" => Pt::Clock,
+            "grafana-xyzchart-panel" => Pt::Xyzchart,
             _ => return None,
         })
     }
@@ -96,6 +99,7 @@ impl Pt {
             Pt::ServiceGraph => "service_graph",
             Pt::CalendarHeatmap => "calendar_heatmap",
             Pt::Clock => "clock",
+            Pt::Xyzchart => "xyzchart",
         }
     }
 }
@@ -1104,6 +1108,7 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::ServiceGraph => Out::obj([]),
         // The options of the calendar come with the field configuration: `options_with_fields` maps them.
         Pt::CalendarHeatmap => Out::obj([]),
+        Pt::Xyzchart => xyzchart::xyzchart_options(ctx, options, fields),
     }
 }
 
@@ -1137,6 +1142,7 @@ pub(crate) fn options_with_fields(
 pub(crate) use bucket::old_heatmap_member;
 pub(crate) use clock::{clock_options, drop_member as drop_clock_member, queries_empty as clock_queries_empty};
 pub(crate) use service_graph::ignore_field_config;
+pub(crate) use xyzchart::ignored_field_config;
 
 /// The `legend` of a state timeline or a status history (15.6). The mode `table` becomes `list`. A list of
 /// calculations that is not empty, `sortBy` and `sortDesc` have no equal: the member is removed.
