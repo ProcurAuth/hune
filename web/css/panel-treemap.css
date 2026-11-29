@@ -1,0 +1,20 @@
+/* The treemap panel (9.19l): the canvas, the card of a node, the note of the rows that are not drawn and the zero-size anchor of the menu.
+   The colours are tokens. The body of the panel has no padding (dashboard.css), so the canvas has the size of the body. */
+.tm { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; color: var(--text); font-size: var(--fs-sm); }
+.tm [hidden] { display: none !important; }
+.tm__canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: default; }
+.tm__canvas.is-link { cursor: pointer; }
+.tm__canvas:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.tm__anchor { position: absolute; width: 0; height: 0; pointer-events: none; }
+.tm__notes { position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 2px; max-width: 60%; pointer-events: none; }
+.tm__note { margin: 0; padding: 1px 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted); font-size: var(--fs-sm); }
+/* The card of a node: the title, then one row for each value (the name and the display text). */
+.tm__card {
+  position: absolute; z-index: var(--z-float); display: grid; gap: 2px; min-width: 120px; max-width: 340px; padding: var(--space-8);
+  border: 1px solid var(--button-border); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-tooltip);
+  pointer-events: none;
+}
+.tm__title { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; line-height: 20px; }
+.tm__row { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: var(--space-12); align-items: baseline; line-height: 20px; }
+.tm__name { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.tm__value { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }

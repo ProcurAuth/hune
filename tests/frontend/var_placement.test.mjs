@@ -150,8 +150,8 @@ test("a move of a section changes the index of the placements; a delete of a sec
 });
 
 test("the grid draws the 11 types and the placed control; the type list has the 10 types with a query and the type text (9.19b, 9.19c, 9.19f)", () => {
-  assert.equal(PANEL_TYPES.length, 15);
-  assert.deepEqual(PANEL_TYPES.slice(8), ["state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "text"]);
+  assert.equal(PANEL_TYPES.length, 16);
+  assert.deepEqual(PANEL_TYPES.slice(8), ["state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "treemap", "text"]);
   assert.equal(isDrawable("text"), true);
   assert.equal(PANEL_TYPES.includes("variable"), false);
   assert.equal(isDrawable("variable"), true);

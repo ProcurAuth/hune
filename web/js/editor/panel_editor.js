@@ -942,7 +942,7 @@ export function createPanelEditor(E, id) {
     const count = (n) => (n ? String(n) : null);
     // "Display name" comes after "Max" and before "No value" (10.3h, rule 6). "Show thresholds" is the last row of the group "Thresholds".
     const extra = optForm ? optForm.extra : { standard: [], thresholds: [] };
-    const standardGroup = optionGroup({ key: "standard", title: "Standard options", open, children: [own("fields.defaults.unit", unit.node, unitList), el("div", { class: "field-grid" }, own("fields.defaults.decimals", decimals.node), el("span", { class: "field-grid__fill" }), own("fields.defaults.min", numberRow("Min", "min")), own("fields.defaults.max", numberRow("Max", "max"))), ...extra.standard, own("fields.defaults.no_value", noValue.node)] });
+    const standardGroup = optionGroup({ key: "standard", title: "Standard options", open, children: [own("fields.defaults.unit", unit.node, unitList), el("div", { class: "field-grid" }, own("fields.defaults.decimals", decimals.node), el("span", { class: "field-grid__fill" }), own("fields.defaults.min", numberRow("Min", "min")), own("fields.defaults.max", numberRow("Max", "max"))), ...(p.type === "treemap" ? [el("p", { class: "field__hint", dataset: { testid: "treemap-range-hint" }, text: "The color scale reads all the number fields together. Set Min and Max when the size field has far larger values than the color field." })] : []), ...extra.standard, own("fields.defaults.no_value", noValue.node)] });
     const thresholdsGroup = optionGroup({ key: "thresholds", title: "Thresholds", open, badge: String(thresholds.steps.length), children: [own("fields.defaults.thresholds", thresholdsBox), ...extra.thresholds] });
     if (optForm) {
       optForm.setGroup("standard", standardGroup);

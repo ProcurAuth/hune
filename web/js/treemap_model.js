@@ -85,7 +85,7 @@ function countOf(text, sep) {
 
 /**
  * Builds the tree of the treemap from the rows (9.19l, section 1, rules 5 to 15, and section 4). `fields`, `names` and `o` are those of the
- * panel, and `rows` is the count of rows. The result is `{ limit, root, stats }`: `limit` is the message of the state `data-limit`, or
+ * panel, and `rows` is the count of rows. The result is `{ limit, root, stats, at }` (`at` is the result of `pickFields`, or null above the cap of the rows): `limit` is the message of the state `data-limit`, or
  * null; `root` is a node `{ name, path, value, children, parent, table, row }` (a tile has `row` and no children, `row` is the 0-based
  * row); `stats` has `rows`, `tiles`, `groups`, `levels` and `none` and `zero` (the rows that are not tiles). An error of the data is an
  * `Error` with the exact message, and the panel draws nothing.
@@ -94,7 +94,7 @@ export function buildTree(fields, names, o, rows) {
   const limit = rowsLimit(rows);
   const stats = { rows, tiles: 0, groups: 0, levels: 0, none: 0, zero: 0 };
   const root = { name: "", path: "", value: 0, children: [], parent: null, table: new Map(), row: -1, depth: 0 };
-  if (limit !== null) return { limit, root, stats };
+  if (limit !== null) return { limit, root, stats, at: null };
   const at = pickFields(fields, names, o);
   const labelField = fields[at.label];
   const sizeField = fields[at.size];
@@ -117,7 +117,7 @@ export function buildTree(fields, names, o, rows) {
     }
     const group = groupField ? groupOf(groupField, row) : null;
     const levels = (group === null ? 0 : 1) + (sep === null ? 1 : countOf(label, sep) + 1);
-    if (levels > MAX_TREEMAP_DEPTH) return { limit: `Row ${n} has ${levels} levels. The limit is ${MAX_TREEMAP_DEPTH}.`, root, stats };
+    if (levels > MAX_TREEMAP_DEPTH) return { limit: `Row ${n} has ${levels} levels. The limit is ${MAX_TREEMAP_DEPTH}.`, root, stats, at };
     const parts = sep === null ? [label] : label.split(sep);
     if (parts.some((p) => p === "")) throw new Error(`Row ${n}: the label ${label} has an empty part.`);
     if (group !== null) parts.unshift(group);
@@ -128,7 +128,7 @@ export function buildTree(fields, names, o, rows) {
       let child = node.table.get(parts[i]);
       if (child === undefined) {
         nodes += 1;
-        if (nodes > MAX_TREEMAP_NODES) return { limit: `The tree has more than ${num(MAX_TREEMAP_NODES)} tiles and groups. The limit is ${num(MAX_TREEMAP_NODES)}.`, root, stats };
+        if (nodes > MAX_TREEMAP_NODES) return { limit: `The tree has more than ${num(MAX_TREEMAP_NODES)} tiles and groups. The limit is ${num(MAX_TREEMAP_NODES)}.`, root, stats, at };
         child = { name: parts[i], path, value: 0, children: [], parent: node, table: new Map(), row: last ? row : -1, depth: node.depth + 1 };
         node.table.set(parts[i], child);
         node.children.push(child);
@@ -154,7 +154,7 @@ export function buildTree(fields, names, o, rows) {
   };
   total(root);
   stats.groups = nodes - stats.tiles;
-  return { limit: null, root, stats };
+  return { limit: null, root, stats, at };
 }
 
 /** The note of the rows that are not tiles (9.19l, section 1, rule 12), or the empty text. */

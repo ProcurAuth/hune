@@ -10,9 +10,10 @@ import piechart from "./piechart.js";
 import stat from "./stat.js";
 import table from "./table.js";
 import timeseries from "./timeseries.js";
+import treemap from "./treemap.js";
 import xychart from "./xychart.js";
 
-export const TABLES = Object.freeze({ timeseries, barchart, xychart, stat, bargauge, piechart, table, heatmap, histogram, gauge, logs, geomap });
+export const TABLES = Object.freeze({ timeseries, barchart, xychart, stat, bargauge, piechart, table, heatmap, histogram, gauge, logs, geomap, treemap });
 
 /** The table of a type, or `null` for a type with no table (the two timeline types and `text`). */
 export const tableOf = (type) => TABLES[type] || null;
@@ -43,5 +44,6 @@ export const OPTIONAL_MEMBERS = Object.freeze({
   histogram: ["options.tooltip.sort", "options.tooltip.hide_zeros", "options.legend.sort_by", "options.legend.sort_desc"],
   logs: ["options.show_time", "options.wrap", "options.details", "options.order"],
   geomap: [],
+  treemap: [],
   gauge: ["options.orientation", "options.show_threshold_labels", "options.show_threshold_markers", "options.neutral", "options.title_size", "options.value_size", "options.sizing", "options.min_width", "options.min_height"],
 });

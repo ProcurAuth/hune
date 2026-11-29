@@ -123,6 +123,8 @@
 .panel__content { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--panel-pad); overflow: hidden; }
 /* A chart panel has no padding above its plot: the title bar and the engine margin (8 px, for the label of the top tick) are the whole space. */
 .panel:is([data-type="timeseries"], [data-type="barchart"], [data-type="xychart"], [data-type="timeline"], [data-type="heatmap"], [data-type="histogram"]) > .panel__body > .panel__content { padding-top: var(--panel-plot-top); }
+/* A treemap has no padding: its layout keeps its own edge of 4 px, so the plot has the size of the body (9.11). */
+.panel[data-type="treemap"] > .panel__body > .panel__content { padding: 0; }
 .panel__plot { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; }
 .panel__overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--panel-pad); background: var(--surface-panel); }
 .panel__overlay:empty { display: none; }
