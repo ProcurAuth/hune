@@ -253,16 +253,40 @@ produce_orders() {
     fi
 }
 
+# bytes_end : print the end offset of the topic bytes (one partition).
+bytes_end() {
+    kt_sh "$KT kafka-get-offsets.sh --topic-partitions bytes --time -1" 2>/dev/null | awk -F: '$1 == "bytes" { print $3 }'
+}
+
+# bytes_step WANT SCRIPT : run the step SCRIPT with the tools of its container (kt or rp) until the end offset of
+# the topic bytes is WANT. A console producer can exit with code 0 and no record written; the offsets of the topic
+# follow the order of the steps, so a step runs again only when its records are absent. Three tries at most.
+bytes_step() {
+    want=$1
+    tool=$2
+    script=$3
+    tries=0
+    while [ "$tries" -lt 3 ]; do
+        if [ "$tool" = kt ]; then kt_sh "$script"; else rp_sh "$script"; fi
+        end=$(bytes_end)
+        [ "$end" = "$want" ] && return 0
+        [ "$end" -lt "$want" ] 2>/dev/null || break
+        tries=$((tries + 1))
+    done
+    echo "error: the topic bytes has the end offset ${end:-unknown}, expected $want" >&2
+    return 1
+}
+
 # produce_bytes : the topic bytes (the table in the header of this file). The offsets follow the order of the calls.
 produce_bytes() {
     # Offset 0 (kafka-console-producer).
-    kt_sh "printf 'type:text\tk-text\tv-text\n' | $KT kafka-console-producer.sh --topic bytes --reader-property parse.key=true --reader-property parse.headers=true"
+    bytes_step 1 kt "printf 'type:text\tk-text\tv-text\n' | $KT kafka-console-producer.sh --topic bytes --reader-property parse.key=true --reader-property parse.headers=true"
     # Offset 1 (rpk): bytes that are not UTF-8, in the key, the value and a header.
-    rp_sh "printf 'FFFE01 C328 name=74657874;bin=FF00;\n' | $RP topic produce bytes -f '%k{hex} %v{hex} %H{2}%h{%k=%v{hex};}\n' -z none"
+    bytes_step 2 rp "printf 'FFFE01 C328 name=74657874;bin=FF00;\n' | $RP topic produce bytes -f '%k{hex} %v{hex} %H{2}%h{%k=%v{hex};}\n' -z none"
     # Offsets 2 to 6: records with no header. NULL is the marker of a missing key or value.
-    kt_sh "printf 'NULL\tno key\nno value\tNULL\nNULL\tNULL\nk6\t{\"a\":1,\"b\":[true,null]}\nk7\tnot json\n' | $KT kafka-console-producer.sh --topic bytes --reader-property parse.key=true --reader-property null.marker=NULL"
+    bytes_step 7 kt "printf 'NULL\tno key\nno value\tNULL\nNULL\tNULL\nk6\t{\"a\":1,\"b\":[true,null]}\nk7\tnot json\n' | $KT kafka-console-producer.sh --topic bytes --reader-property parse.key=true --reader-property null.marker=NULL"
     # Offset 7: a header with no value and a header with an empty value.
-    kt_sh "printf 'novalue:NULL,empty:\tk8\tv8\n' | $KT kafka-console-producer.sh --topic bytes --reader-property parse.key=true --reader-property parse.headers=true --reader-property null.marker=NULL"
+    bytes_step 8 kt "printf 'novalue:NULL,empty:\tk8\tv8\n' | $KT kafka-console-producer.sh --topic bytes --reader-property parse.key=true --reader-property parse.headers=true --reader-property null.marker=NULL"
 }
 
 # produce_big : one record of 5 MiB.
