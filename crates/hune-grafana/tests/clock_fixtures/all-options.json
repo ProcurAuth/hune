@@ -1,0 +1,88 @@
+{
+  "datasource": {
+    "type": "grafana-testdata-datasource",
+    "uid": "testdata"
+  },
+  "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 0
+  },
+  "id": 1,
+  "options": {
+    "bgColor": "semi-dark-blue",
+    "clockType": "custom",
+    "countdownSettings": {
+      "customFormat": "d [days] hh:mm:ss",
+      "endCountdownTime": "2027-01-01T00:00:00",
+      "endText": "LIFTOFF",
+      "invalidValueText": "IV-D",
+      "noValueText": "NV-D",
+      "queryCalculation": "minFuture",
+      "queryField": "t",
+      "source": "query"
+    },
+    "countupSettings": {
+      "beginCountupTime": "2020-01-01T00:00:00",
+      "beginText": "BT",
+      "customFormat": "h:mm:ss",
+      "invalidValueText": "IV-U",
+      "noValueText": "NV-U",
+      "queryCalculation": "maxPast",
+      "queryField": "t2",
+      "source": "query"
+    },
+    "dateSettings": {
+      "dateFormat": "dddd, D MMMM YYYY",
+      "fontSize": "24px",
+      "fontWeight": "bold",
+      "locale": "fr",
+      "showDate": true
+    },
+    "descriptionSettings": {
+      "descriptionText": "Launch",
+      "fontSize": "18px",
+      "fontWeight": "bold",
+      "noValueText": "NO-D",
+      "queryField": "label",
+      "source": "query"
+    },
+    "digitalSettings": {
+      "fillColor": "green",
+      "glowSize": 7,
+      "strokeColor": "dark-green",
+      "strokeWidth": 3
+    },
+    "fontMono": true,
+    "mode": "countdown",
+    "refresh": "dashboard",
+    "style": "digital",
+    "timeSettings": {
+      "customFormat": "dddd HH:mm",
+      "fontSize": "48px",
+      "fontWeight": "bold"
+    },
+    "timezone": "Europe/Paris",
+    "timezoneSettings": {
+      "fontSize": "14px",
+      "fontWeight": "bold",
+      "showTimezone": true,
+      "zoneFormat": "nameOffset"
+    }
+  },
+  "pluginVersion": "3.2.5",
+  "targets": [
+    {
+      "csvContent": "t,t2,label\n2030-01-01T00:00:00Z,2020-01-01T00:00:00Z,Launch window\n",
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "testdata"
+      },
+      "refId": "A",
+      "scenarioId": "csv_content"
+    }
+  ],
+  "title": "All options",
+  "type": "grafana-clock-panel"
+}

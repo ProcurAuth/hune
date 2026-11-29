@@ -11,6 +11,7 @@ use crate::util::{as_flag, as_int, as_num, chars};
 use crate::walk::{Node, Walk};
 
 mod bucket;
+mod clock;
 mod gauge;
 mod geomap;
 mod logs;
@@ -34,9 +35,15 @@ pub(crate) enum Pt {
     Logs,
     Gauge,
     Geomap,
+    Clock,
 }
 
 impl Pt {
+    /// Tells if a panel of this type has a query. A text panel and a clock panel have none (4.13).
+    pub(crate) fn has_query(self) -> bool {
+        !matches!(self, Pt::Text | Pt::Clock)
+    }
+
     pub(crate) fn parse(s: &str) -> Option<Pt> {
         Some(match s {
             "table" => Pt::Table,
@@ -54,6 +61,7 @@ impl Pt {
             "logs" => Pt::Logs,
             "gauge" => Pt::Gauge,
             "geomap" => Pt::Geomap,
+            "grafana-clock-panel" => Pt::Clock,
             _ => return None,
         })
     }
@@ -75,6 +83,7 @@ impl Pt {
             Pt::Logs => "logs",
             Pt::Gauge => "gauge",
             Pt::Geomap => "geomap",
+            Pt::Clock => "clock",
         }
     }
 }
@@ -1070,7 +1079,7 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Xychart => xychart_options(ctx, options, customs),
         Pt::Bargauge => bargauge_options(ctx, options),
         // The importer maps the options of a text panel in `text.rs`: `panel.rs` never calls this arm.
-        Pt::Text => Out::obj([]),
+        Pt::Text | Pt::Clock => Out::obj([]),
         Pt::StateTimeline => timeline_options(ctx, options, customs, false),
         Pt::StatusHistory => timeline_options(ctx, options, customs, true),
         Pt::Heatmap => bucket::heatmap_options(ctx, options).options,
@@ -1100,6 +1109,7 @@ pub(crate) fn options_with_fields(
 }
 
 pub(crate) use bucket::old_heatmap_member;
+pub(crate) use clock::{clock_options, drop_member as drop_clock_member, queries_empty as clock_queries_empty};
 
 /// The `legend` of a state timeline or a status history (15.6). The mode `table` becomes `list`. A list of
 /// calculations that is not empty, `sortBy` and `sortDesc` have no equal: the member is removed.

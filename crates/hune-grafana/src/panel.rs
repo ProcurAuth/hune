@@ -384,10 +384,10 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     }
     let v2_repeat = if form.is_v2() { src.repeat.as_ref().and_then(|n| crate::repeat::read_v2(ctx, n)) } else { None };
     let repeat_raw = v2_repeat.as_ref().or(raw.repeat.as_ref());
-    let repeat = if ptype == Pt::Text {
-        // A text panel does not repeat (4.33a, rule 6).
+    let repeat = if !ptype.has_query() {
+        // A text panel and a clock panel do not repeat (4.33a rule 6, 4.33i rule 2).
         if let Some(r) = repeat_raw {
-            crate::repeat::refuse_text_repeat(ctx, r);
+            crate::repeat::refuse_text_repeat(ctx, r, ptype == Pt::Clock);
         }
         None
     } else {
@@ -415,13 +415,12 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     let transparent = transparent_member(ctx, raw.transparent.as_ref());
     ctx.set_panel(Some(id), &title);
     let grid = grid_out(ctx, &src.grid, src.y_base)?;
-    if ptype == Pt::Text {
-        // A text panel (15.6, 4.33a): the options, the links, and the members that it does not use.
+    if !ptype.has_query() {
+        // A text panel or a clock panel (15.6, 4.33a, 4.33i): the options, the links, and the members that it does not use.
         let options_ptr =
             if form.is_v2() { format!("{}/vizConfig/spec/options", node.ptr) } else { format!("{}/options", node.ptr) };
-        let options = crate::text::options_out(ctx, raw.options.clone(), &options_ptr);
         let q = &raw.query_options;
-        for member in [
+        let members = [
             &raw.queries,
             &raw.transformations,
             &raw.panel_ds,
@@ -431,9 +430,22 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
             &q.time_from,
             &q.time_shift,
             &q.hide_time_override,
-        ] {
-            crate::text::drop_query_member(ctx, member.as_ref());
-        }
+        ];
+        let options = if ptype == Pt::Clock {
+            let options = crate::panelopts::clock_options(ctx, raw.options.clone(), &options_ptr);
+            // The editor of the plugin writes a data source and one target with a `refId` on each new panel (15.6).
+            let empty = crate::panelopts::clock_queries_empty(raw.queries.as_ref());
+            for member in members {
+                crate::panelopts::drop_clock_member(ctx, member.as_ref(), empty);
+            }
+            options
+        } else {
+            let options = crate::text::options_out(ctx, raw.options.clone(), &options_ptr);
+            for member in members {
+                crate::text::drop_query_member(ctx, member.as_ref());
+            }
+            options
+        };
         let panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {
             Some(l) => links(ctx, pc.opts, l),
             None => Vec::new(),
