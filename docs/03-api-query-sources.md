@@ -2792,7 +2792,7 @@ The kind `kafka` is the fourth kind of data source. One kind serves Apache Kafka
 - The grammar is an allowlist. A member that 7.40 to 7.43 do not list is refused.
 - A query reads. No query type and no member can produce a record, commit an offset, join a group or change a topic. The boundary is the account of 8c.14 and the closed list of requests of 8c.5.
 - This section is the design for the milestone MKF (18.10c). Its security choices are open questions (19.41). Each open question has the default that this section states.
-- Avro, Protobuf and a schema registry are not part of this version. A value is text, JSON or bytes (7.16f).
+- Hune reads no Avro, no Protobuf and no schema registry. A value is text, JSON or bytes (7.16f).
 
 ### 7.39 The query text and its JSON profile
 
@@ -2830,7 +2830,7 @@ The text is one object with exactly one member. The name of the member is the qu
 
 Another member name gives the code `not_permitted` of 4.37 at save and `422 sql_invalid` at run time. An unknown member of a query object gives the same refusal. A member that this section marks "necessary" and that is absent gives `bad_format`.
 
-A Kafka source gives no other data. A query of topic metadata, a rate of messages and a time series of past lag are not part of this version. Lag is a value at the time of the query: a past series needs a store of measures, and Hune has none (8c.16).
+A Kafka source gives no other data. Hune has no query of topic metadata, no rate of messages and no time series of past lag. Lag is a value at the time of the query: a past series needs a store of measures, and Hune has none (8c.16).
 
 Example. The newest 200 error records of the time range of the page, with a field of the value as a column:
 
@@ -4369,7 +4369,7 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 | 6 | A value of a variable becomes a typed operand of a filter. It never becomes a topic, a group, a partition, a name, a pointer or a time of the range. | 7.45, 7.46 |
 | 7 | A query reads a bounded range of offsets. The range is known before the first fetch, and a range above the cap is refused before the first fetch. The bytes, the batches, the partitions, the rows and the time have caps. | 7.41, 8c.7, 8c.8 |
 | 8 | Hune connects only to the brokers of the key `brokers`. A broker address of an answer that is not on the list stops the query and gives the state `misconfigured` (K1). | 8c.4, 8c.13 |
-| 9 | The link uses TLS with the configured CA file and a name check. The login uses SCRAM-SHA-256, SCRAM-SHA-512, or PLAIN over TLS only (C39). No key skips a check. | 8c.4 |
+| 9 | The link uses TLS with the configured CA file and a name check. The login uses SCRAM-SHA-256, SCRAM-SHA-512, or PLAIN over TLS only (C44). No key skips a check. | 8c.4 |
 | 10 | No query text, value, record, key, header or secret goes to a log, a metric or a span. A log line holds the Kafka error code and the SHA-256 of the expanded query only. | 12.15 |
 
 ### 8c.4 Connection, TLS and login
@@ -4379,7 +4379,7 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 - An address of an answer is the host and the port of a broker. Hune compares it with each item of `brokers`. The hosts compare without regard to case, and the ports compare exactly. An address that no item holds stops the query with `502 source_misconfigured`, and the state becomes `misconfigured` (K1 of 8c.13). Hune never connects to that address.
 - A DNS name resolves at each new connection. A list of brokers behind one name of a load balancer is not supported, because the answers name each broker.
 - TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `tls.ca_file`. Hune checks the certificate against the host of the address that it connects to, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
-- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W10), and the contradiction for PLAIN (C39).
+- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W10), and the contradiction for PLAIN (C44).
 - The first request on each new connection is ApiVersions (8c.5). An answer whose range does not hold the version of each request of 8c.5 stops the connection with `502 source_misconfigured` (K0).
 - The login follows ApiVersions when `sasl_mechanism` is not `none`. Hune sends SaslHandshake with the mechanism of the key, and then the messages of the mechanism in SaslAuthenticate. It never offers another mechanism. A broker that refuses the mechanism gives `502 source_misconfigured`.
 - PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
@@ -4573,7 +4573,7 @@ The account of the source is the real security boundary of this kind. This parag
 - the ACL `Read` on each topic of the key `topics`, and no other ACL on a topic. `Read` gives `Describe`;
 - the ACL `Describe` on each group of the key `groups`, and no other ACL on a group;
 - no ACL on the cluster and no ACL on a transactional id;
-- the mechanism of the key `sasl_mechanism`: SCRAM-SHA-512 or SCRAM-SHA-256 is the advice. PLAIN needs TLS (C39).
+- the mechanism of the key `sasl_mechanism`: SCRAM-SHA-512 or SCRAM-SHA-256 is the advice. PLAIN needs TLS (C44).
 
 The ACLs give these rights and no other. `Read` on a topic lets the account fetch and list offsets. `Describe` on a group lets it find the coordinator and fetch the committed offsets.
 
@@ -4659,13 +4659,13 @@ The same test runs the probe against this user and expects the state `up`. It th
   - Redpanda has the mechanism PLAIN from the release 25.1 on, and it needs a SCRAM mechanism next to it. Apache Kafka has PLAIN as an option of the listener.
   - Redpanda gives the authorized operations of the cluster only to an account with `Describe` on the cluster. Apache Kafka gives 0 to such an account. Check K3 passes both.
   - The commands of the administrator differ (`kafka-acls.sh` and `rpk`). 8c.14 gives both.
-- The Schema Registry, the HTTP Proxy and the Admin API of Redpanda are not part of this version.
+- Hune does not use the Schema Registry, the HTTP Proxy or the Admin API of Redpanda.
 
 ### 8c.16 Known limits
 
 - Lag is a value at the time of the query. Hune has no store of measures, so it gives no past series of lag. A time series panel of lag needs an external store.
 - The filter runs in Hune. A query reads each record of its range, so a narrow range is the way to a fast query. The scan bound refuses a range that is too wide.
-- A value is text, JSON or bytes. Avro, Protobuf and a schema registry are not part of this version.
+- A value is text, JSON or bytes. Hune reads no Avro, no Protobuf and no schema registry.
 - The time index of the broker gives the first offset at or after a time. Records with times that are not in order (`CreateTime` of the producers) can be outside the range of a time. Hune drops the records of the range outside the times, but it does not read outside the range.
 - A count of `offsets` and the scan bound count offsets. A compacted topic, a transaction marker and an aborted record give offsets with no row.
 - The checks K2 to K4 see the rights on the listed topics and groups, and on the cluster for an account with `Describe` on it. A right on another topic, or a right of a prefix ACL on a future topic, is not visible to the account. The ACLs of the operator close it (8c.14).
