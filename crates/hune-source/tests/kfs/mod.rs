@@ -228,11 +228,39 @@ pub fn try_plan(
     from_ms: i64,
     to_ms: i64,
 ) -> Result<KafkaPlan, KafkaExpandError> {
+    try_plan_lists(text, defs, request, from_ms, to_ms, &topics(), &groups())
+}
+
+/// Expands a text against given lists of topics and groups.
+pub fn try_plan_lists(
+    text: &str,
+    defs: &[VariableDef],
+    request: &RequestValues,
+    from_ms: i64,
+    to_ms: i64,
+    topics: &[String],
+    groups: &[String],
+) -> Result<KafkaPlan, KafkaExpandError> {
     let values: ResolvedValues = resolve_values(defs, request).expect("the values of the request");
     let range = check_time_range(from_ms, to_ms).expect("range");
-    let topics = topics();
-    let groups = groups();
-    prepare(&[text], &KafkaExpandRequest { values: &values, range, topics: &topics, groups: Some(&groups) })
+    prepare(&[text], &KafkaExpandRequest { values: &values, range, topics, groups: Some(groups) })
+}
+
+/// Expands a text against the lists of a block.
+pub fn plan_for(text: &str, config: &KafkaSourceConfig) -> KafkaPlan {
+    let groups = config.groups.clone().unwrap_or_default();
+    try_plan_lists(text, &[], &RequestValues::new(), FROM_MS, TO_MS, &config.topics, &groups)
+        .unwrap_or_else(|e| panic!("the query is refused: {e}: {text}"))
+}
+
+/// Runs a text against the lists of a block.
+pub async fn run_cfg(
+    source: &KafkaSource,
+    config: &KafkaSourceConfig,
+    text: &str,
+    limits: EffectiveLimits,
+) -> Result<Frame, SourceError> {
+    source.query(PreparedQuery::KafkaQuery { plan: plan_for(text, config) }, limits, ctx()).await
 }
 
 pub async fn run(source: &KafkaSource, text: &str, limits: EffectiveLimits) -> Result<Frame, SourceError> {
