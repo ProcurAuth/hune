@@ -1,6 +1,6 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B404 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The range has 313 cases.
+This suite runs the browser cases B01 to B415 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The range has 315 cases.
 
 Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. Some cases also use a real PostgreSQL, a real MongoDB or the ProcurAuth tools (see "What you need").
 
@@ -12,6 +12,7 @@ Three cases have a letter: B101p, B145a and B145b. These numbers are reserved an
 - Docker with the image `clickhouse/clickhouse-server:26.8.34.13` in the local cache. Set `DOCKER` to use another command.
 - For the cases B44, B45 and B135: the local image `postgres:18`. B135 mixes a PostgreSQL source and a ClickHouse source in one panel.
 - For the cases B47 and B48: the local image `mongo:8.0`, `openssl` and a build of `hune` that has the MongoDB driver. Without the driver (a build with `--no-default-features`), the runner reports B47 and B48 as `skip`.
+- For the cases B414 and B415: the image of the line `redpanda` of `tests/images.lock` in the local cache, and `openssl`. A Kafka source needs no feature of the build.
 - For the case B217: the local images `postgres:18` and `mongo:8.0`, `openssl` and the MongoDB driver. Without the driver, the runner reports B217 as `skip`.
 - The debug binary. Build it with `cargo build -p hune --locked`.
 - For the cases B23, B35, B108, B124 and B214: `openssl`, and the tools `fake-pdp` and `access-token` of ProcurAuth. B23, B35 and B214 test the mode `authzen`. B108 and B124 test the access to the text panel and to the annotations in this mode. Without the tools, the runner reports these five cases as `skip`.
@@ -101,6 +102,13 @@ The module `cases/mongo.mjs` asks the binary first. It runs `hune check-config` 
 
 A build with the driver gets a disposable container from `startMongo`. The container has the name `hune-test-browser-mongo-<pid>`, with TLS made by `openssl`, and its port is bound to 127.0.0.1. The module starts it only when the run selects B47 or B48, and it removes the container at exit.
 
+The cases B414 and B415 test the Kafka source in the page. They run against a real Redpanda with TLS and SASL. The data is synthetic.
+
+- B414: a table and a logs panel of a query `messages`, and a stat of a query `lag`. The case also tests the kind of the source in `GET /api/sources` and in the source picker. It tests the query as JSON in the editor and its format. It tests the save error of a topic that the source does not list.
+- B415: a query that finds no record gives the state `empty`, and the frame holds its columns. A value of the mode `json` is a JSON text in its cell. A field of the type `time_ms` is the time axis of a time series.
+
+The module `cases/kafka.mjs` gets a disposable container from `startRedpanda`. The container has the name `hune-test-browser-redpanda-<pid>`. It uses the start script and the tool `rp.sh` of `tests/fixtures/kafka-source/`, so it is a smaller copy of the setup of the job `kafkasource`. Only the port with TLS is published, and it is bound to 127.0.0.1. The module starts the container only when the run selects B414 or B415, and it removes the container at exit.
+
 The cases B69 to B71 and B90 test the header (9.6, 9.9, 10.2). They use synthetic dashboards, and B70 and B71 also start a server with no primary store.
 
 - B69: the joined time control. The groups, the buttons that join, no second refresh button, and the keyboard.
@@ -149,6 +157,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/inspect.mjs` | The case B46: the item "Inspect" and the key `server.query_inspect` (9.11). |
 | `cases/inspect_value.mjs` | The case B213: the drawer "Inspect value" of a table cell, its keys and its targets (9.20, 4.18). |
 | `cases/mongo.mjs` | The cases B47 and B48: the MongoDB source in the page. |
+| `cases/kafka.mjs` | The cases B414 and B415: the Kafka source in the page, on a Redpanda with TLS and SASL. |
 | `cases/header_k.mjs` | The cases B69 to B71, B90, B150 and B151: the header (9.6, 9.9, 10.2). |
 | `cases/var_panel.mjs` | The cases B80 to B86: the placement of a variable in the grid (4.7a, 9.10). |
 | `cases/theme_k.mjs` | The case B91: the colour theme of the chrome (9.25, 9.26). |
