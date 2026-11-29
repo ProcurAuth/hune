@@ -1331,7 +1331,7 @@ The annotations (F25) add these tests to the groups of the table:
 - `hune-grafana`: one test for each new row of 15.6, in the form v1 and in a synthetic form v2. A test covers the 8 items and the 9th, the filter with `exclude` equal to `true`, and an `iconColor` that is not a colour. Other tests cover each unsupported case. The converter `tools/parity/to_grafana.py` writes the member, and the importer reads the output back to the same members.
 - `hune` (the server): 16 tests in `crates/hune/src/server/tests/annotation_query.rs` (k01 to k16). They cover the answer of 6.21a, an index that is not valid, a disabled annotation and a body with `max_data_points`. They cover a stale etag (`409`) and a variable value that breaks the property P.
   - They cover 1,000 and 1,001 rows, a ceiling `max_rows` of 10 (`403 ceiling_exceeded`) and `annotation_invalid` for each reason. They cover a viewer with `dashboard.read` only. A test checks that the log line holds no title, no text and no tag. A test checks that the route is in the table of 11.21.
-  - The save tests: a save with an annotation asks `source.query` for its source (11.21). A save with an interval macro in the SQL gives `invalid_document` with `not_permitted`. The three kinds of 8.2 are valid for an annotation. A unit test checks the closed list of `annotation_kind`, which the save and the route use.
+  - The save tests: a save with an annotation asks `source.query` for its source (11.21). A save with an interval macro in the SQL gives `invalid_document` with `not_permitted`. The four kinds of 8.2 are valid for an annotation. A unit test checks the closed list of `annotation_kind`, which the save and the route use.
 
 The annotations from PostgreSQL, MongoDB and Kafka sources add these tests:
 
