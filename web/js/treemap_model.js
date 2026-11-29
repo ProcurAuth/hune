@@ -6,6 +6,12 @@ import { fieldColorValue, fillOf, readableTextOn, resolveFill } from "./colors.j
 export const MAX_TREEMAP_ROWS = 5000;
 export const MAX_TREEMAP_NODES = 10000;
 export const MAX_TREEMAP_DEPTH = 8;
+// The bounds of a size above 0 (9.19l, section 1, rule 9). The layout squares the sums of sizes. Inside the bounds the squares and the sums of all the rows
+// stay finite and above 0, so the same proportions give the same picture. A size outside the bounds is an error of the row.
+export const MIN_SIZE = 1e-60;
+export const MAX_SIZE = 1e60;
+// The message of a layout that has a rectangle with no finite edge (9.19l, section 2): the sizes have a ratio that the arithmetic cannot hold.
+export const LAYOUT_ERROR = "The sizes are too far apart to draw.";
 // The geometry of a label (9.19l, section 3, rule 4): 10 px on each side, 20 px to the baseline, 30 px of height.
 export const LABEL_SIDE = 10;
 export const LABEL_BASELINE = 20;
@@ -115,6 +121,7 @@ export function buildTree(fields, names, o, rows) {
       stats.zero += 1;
       continue;
     }
+    if (size < MIN_SIZE || size > MAX_SIZE) throw new Error(`Row ${n} has the size ${String(size)}. A size above 0 must be from 1e-60 to 1e60.`);
     const group = groupField ? groupOf(groupField, row) : null;
     const levels = (group === null ? 0 : 1) + (sep === null ? 1 : countOf(label, sep) + 1);
     if (levels > MAX_TREEMAP_DEPTH) return { limit: `Row ${n} has ${levels} levels. The limit is ${MAX_TREEMAP_DEPTH}.`, root, stats, at };
@@ -148,13 +155,18 @@ export function buildTree(fields, names, o, rows) {
     if (node.row >= 0) return node.value;
     let sum = 0;
     for (const c of node.children) sum += total(c);
-    if (!Number.isFinite(sum)) throw new Error("The sizes are too large to add up.");
     node.value = sum;
     return sum;
   };
   total(root);
   stats.groups = nodes - stats.tiles;
   return { limit: null, root, stats, at };
+}
+
+/** The message of the error for a layout that has a rectangle with an edge that is not finite (9.19l, section 2), or null when all the edges are finite. */
+export function layoutError(rects) {
+  for (const r of rects) if (![r.x, r.y, r.w, r.h].every(Number.isFinite)) return LAYOUT_ERROR;
+  return null;
 }
 
 /** The note of the rows that are not tiles (9.19l, section 1, rule 12), or the empty text. */

@@ -3,7 +3,8 @@
 // row, the sizes, the tree with nested maps, the sums and the note. Each test fails on the base commit: `treemap_model.js` does not exist there.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, pickFields, skipNote } from "../../web/js/treemap_model.js";
+import { MAX_SIZE, MIN_SIZE, buildTree, layoutError, pickFields, skipNote } from "../../web/js/treemap_model.js";
+import { PAGE_PADDING, TILINGS, layoutTreemap } from "../../web/js/treemap_layout.js";
 import { displayNames } from "../../web/js/names.js";
 import { toFields } from "./helpers.mjs";
 
@@ -129,10 +130,40 @@ test("FE-111: the sizes: null and NaN and 0 are not tiles, and a negative or an 
   assert.equal(none.root.children.length, 0);
 });
 
-test("FE-111: the sum of the sizes must be finite", () => {
-  fails(table([text("name", ["a", "b"]), number("size", [1.7e308, 1.7e308])]), {}, "The sizes are too large to add up.");
-  const ok = build(table([text("name", ["a", "b"]), number("size", [1e308, 1e307])]));
-  assert.equal(ok.root.value, 1.1e308);
+test("FE-111: a size above 0 is from 1e-60 to 1e60, and the sum of such sizes is finite (rules 9 and 13)", () => {
+  assert.deepEqual([MIN_SIZE, MAX_SIZE], [1e-60, 1e60]);
+  const message = (n, v) => `Row ${n} has the size ${v}. A size above 0 must be from 1e-60 to 1e60.`;
+  for (const [v, shown] of [[1e61, "1e+61"], [1e154, "1e+154"], [1e155, "1e+155"], [1.7e308, "1.7e+308"], [5e-324, "5e-324"], [1e-61, "1e-61"]]) {
+    fails(table([text("name", ["a", "b"]), number("size", [1, v])]), {}, message(2, shown));
+  }
+  // The bounds are in the range, also for the sum of many rows.
+  const ok = build(table([text("name", ["a", "b"]), number("size", [1e60, 1e-60])]));
+  assert.equal(ok.root.value, 1e60);
+  const many = Array.from({ length: 5000 }, () => 1e60);
+  const names = many.map((_, i) => `n${i}`);
+  assert.ok(Number.isFinite(build(table([text("name", names), number("size", many)])).root.value));
+  // The check of the size is after the checks of 0, of no size and of the sign.
+  fails(table([text("name", ["a"]), number("size", [-1e61])]), {}, "Row 1 has the size -1e+61. A size must be 0 or more and finite.");
+  assert.equal(build(table([text("name", ["a", "b"]), number("size", [0, NaN])])).stats.tiles, 0);
+});
+
+test("FE-111: the same proportions give the same rectangles at the bounds of the sizes, and a layout that is not finite is an error (section 2)", () => {
+  const rectsOf = (size, tiling) => {
+    const t = build(table([text("name", ["a", "b", "c"]), number("size", [size, size, size])]));
+    return layoutTreemap(t.root, 800, 400, tiling, PAGE_PADDING).map((e) => [e.x, e.y, e.w, e.h]);
+  };
+  for (const tiling of TILINGS) {
+    assert.deepEqual(rectsOf(1e60, tiling), rectsOf(1, tiling), tiling);
+    assert.deepEqual(rectsOf(1e-60, tiling), rectsOf(1, tiling), `${tiling} at the small bound`);
+  }
+  // Sizes in the range with a ratio of 1e16 give a rectangle that is not finite: the model gives the error and no picture.
+  const t = build(table([text("name", ["a", "b", "c"]), number("size", [1, 1e-16, 1e-16])]));
+  const rects = layoutTreemap(t.root, 800, 400, "squarify", PAGE_PADDING);
+  assert.equal(layoutError(rects), "The sizes are too far apart to draw.");
+  assert.equal(layoutError(layoutTreemap(t.root, 800, 400, "binary", PAGE_PADDING)), "The sizes are too far apart to draw.");
+  const good = build(table([text("name", ["a", "b"]), number("size", [1, 1])]));
+  assert.equal(layoutError(layoutTreemap(good.root, 800, 400, "squarify", PAGE_PADDING)), null);
+  for (const bad of [NaN, Infinity, -Infinity]) assert.equal(layoutError([{ x: 0, y: 0, w: bad, h: 1 }]), "The sizes are too far apart to draw.");
 });
 
 test("FE-111: a repeated tile and a tile that is also a group, in both orders, and the row of the error is the later row", () => {

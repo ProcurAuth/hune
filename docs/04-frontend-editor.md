@@ -3834,7 +3834,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
 6. The group of a row is the value of the group field. A `null` value and the empty text mean no group. The text of a `number` value is its text form (9.12). The text of a `number_text` value is its text.
 7. The path of a row is the group, if there is one, then the parts of the label. With `path_separator` = `null` the label is one part. Else the page splits the label at each occurrence of the separator. The match is a plain text match, and the page builds no regular expression. A part that is the empty text gives the error `Row <n>: the label <label> has an empty part.` A separator at the end of the label gives this error too.
 8. The levels of a path are its parts. The page counts the occurrences of the separator in the label before it makes the parts.
-9. The size of a row is the value of the size field. A `number_text` value is read as its number (`num`, 9.12). A value that is `null` or `NaN` means no size. A value of `Infinity` or `-Infinity`, and a value below 0, give the error `Row <n> has the size <value>. A size must be 0 or more and finite.`
+9. The size of a row is the value of the size field. A `number_text` value is read as its number (`num`, 9.12). A value that is `null` or `NaN` means no size. A value of `Infinity` or `-Infinity`, and a value below 0, give the error `Row <n> has the size <value>. A size must be 0 or more and finite.` A size above 0 MUST be from `1e-60` to `1e60`. Another size gives the error `Row <n> has the size <value>. A size above 0 must be from 1e-60 to 1e60.` In this bound, the squares and the sums of the layout stay finite. The same proportions then give the same picture.
 10. A size of 0 and no size are not tiles. The page does not draw them. The note of rule 12 counts them.
 11. The tree. Each path is a chain of nodes. The last part of a path is a tile, and the earlier parts are groups.
     - The page finds a node by its part in a table of its parent. It never joins the parts into one key.
@@ -3842,7 +3842,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
     - A path that is a tile in one row and a group in another gives the error `Row <n>: the tile <path> has a size and also has sub-tiles.`
     - The row of the error is the later row.
 12. The note. Some rows can be not tiles (rule 10). Then the panel shows the note `<a> rows have no size and <b> rows have the size 0. They are not drawn.` The note shows at the bottom left, on an opaque background (the token `--panel`). Its text has 4.5:1 with that background over any tile. For a count of 1, the words `rows have` become `row has`. "View data" shows the note.
-13. The value of a node is the size of a tile, or the sum of the values of its children. The page adds in the order of the rows. A sum that is not finite gives the error `The sizes are too large to add up.` A group with no tile is not in the tree.
+13. The value of a node is the size of a tile, or the sum of the values of its children. The page adds in the order of the rows. The sum is finite, because of the bound of rule 9. A group with no tile is not in the tree.
 14. A panel with zero rows, and a panel in which no row is a tile, show "No data" in the state `empty` (9.11).
 15. The checks of the rows come in the order of the rows. In one row they come in this order: the label (rule 5), the size (rule 9), the path (rule 7) and the tree (rule 11). The first failure gives the message, and the panel draws nothing.
 
@@ -3879,6 +3879,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
     - In both sets, a tile of size 0 is in the list `not_drawn` and not in the rectangles.
     - A test builds the tree from the rows and compares all the rectangles in whole pixels.
 14. The time. The page builds the tree and computes the layout of 5,000 rows in 50 ms or less on the main thread. The test FE-114 checks this time.
+15. The check. After the layout, the page looks at the four edges of each rectangle. An edge that is not finite gives the error `The sizes are too far apart to draw.` The state is `error`, and the page draws no picture. Sizes that are in the bound of section 1, rule 9, but have a ratio near 1e16 or more, give this error.
 
 **3. The picture.**
 
