@@ -127,6 +127,8 @@
 .panel__overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--panel-pad); background: var(--surface-panel); }
 .panel__overlay:empty { display: none; }
 .panel__warning { flex: 0 0 auto; padding: var(--space-2) 0; color: var(--warning); font-size: var(--fs-sm); }
+/* The message of the state `data-limit` (9.11), for the types status, treemap, service_graph, calendar_heatmap and xyzchart: the look of `.geo__limit`. */
+.panel-limit { margin: 0; padding: var(--space-16); color: var(--muted); font-size: var(--fs-md); }
 
 /* No data (the inline empty state of the design system) and a panel that waits for an action (the editor). */
 .panel__overlay[data-kind="empty"] .empty { flex-direction: row; gap: var(--space-8); max-width: 100%; margin: 0; padding: 0; }
