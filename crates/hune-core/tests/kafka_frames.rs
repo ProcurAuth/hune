@@ -154,7 +154,7 @@ fn kf07_the_frame_json_of_one_row() {
     let f = ok(&p, vec![with_key(with_value(rec(0, 5, Some(1_794_211_200_100)), b"hello"), b"k")]);
     assert_eq!(
         f.to_json(),
-        r#"{"query_id":"q1","columns":[{"name":"time","type":"timestamp","kind":"time"},{"name":"offset","type":"int64","kind":"number_text"},{"name":"value","type":"text","kind":"text"},{"name":"key","type":"text","kind":"text"}],"values":[[1794211200.1],["5"],["hello"],["k"]],"rows":1,"stats":{"elapsed_ms":7,"read_rows":null,"read_bytes":null,"result_bytes":29}}"#
+        r#"{"query_id":"q1","columns":[{"name":"time","type":"timestamp","kind":"time"},{"name":"offset","type":"int64","kind":"number_text"},{"name":"value","type":"text","kind":"text"},{"name":"key","type":"text","kind":"text"}],"values":[[1794211200.1],["5"],["hello"],["k"]],"rows":1,"stats":{"elapsed_ms":7,"read_rows":null,"read_bytes":null,"result_bytes":93}}"#
     );
 }
 
@@ -162,8 +162,8 @@ fn kf07_the_frame_json_of_one_row() {
 fn kf07_stats_read_rows_and_read_bytes_are_null_and_result_bytes_is_the_count() {
     let p = plan(r#""columns":["partition"]"#);
     let f = ok(&p, vec![rec(0, 0, None), rec(1, 0, None), rec(10, 0, None)]);
-    // The cells "0", "1" and "10" count 1 + 1, 1 + 1 and 2 + 1.
-    assert_eq!(f.stats.result_bytes, Some(7));
+    // The cells "0", "1" and "10" count 1 + 1, 1 + 1 and 2 + 1. Each row adds 64 bytes (8c.7).
+    assert_eq!(f.stats.result_bytes, Some(7 + 3 * 64));
     assert_eq!(f.stats.read_rows, None);
     assert_eq!(f.stats.read_bytes, None);
     assert_eq!(f.stats.elapsed_ms, 7);
@@ -651,51 +651,75 @@ fn kf07_a_limit_at_or_below_r_is_never_a_row_fault() {
 
 #[test]
 fn kf07_the_byte_count_is_exact() {
+    // Each row adds 64 bytes to the text of its cells (8c.7).
+    const ROW: u64 = 64;
     // Columns offset and value: the cell "5" is a text `"5"` (3 bytes) and the value `hello` is 7 bytes.
     let p = plan(r#""columns":["offset","value"]"#);
     let r = || with_value(rec(0, 5, None), b"hello");
     // Each cell counts its length plus 1: (3 + 1) + (7 + 1) = 12.
-    assert_eq!(build(&p, caps(10, 12), vec![r()]).unwrap().stats.result_bytes, Some(12));
-    assert_eq!(build(&p, caps(10, 11), vec![r()]).unwrap_err(), BuildFault::ResultBytes);
+    assert_eq!(build(&p, caps(10, 12 + ROW), vec![r()]).unwrap().stats.result_bytes, Some(12 + ROW));
+    assert_eq!(build(&p, caps(10, 11 + ROW), vec![r()]).unwrap_err(), BuildFault::ResultBytes);
     // Two rows.
     assert_eq!(
-        build(&p, caps(10, 24), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap().stats.result_bytes,
-        Some(24)
+        build(&p, caps(10, 24 + 2 * ROW), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap().stats.result_bytes,
+        Some(24 + 2 * ROW)
     );
     assert_eq!(
-        build(&p, caps(10, 23), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap_err(),
+        build(&p, caps(10, 23 + 2 * ROW), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap_err(),
         BuildFault::ResultBytes
     );
     // A null counts 4 + 1.
     let p = plan(r#""columns":["key"]"#);
-    assert_eq!(build(&p, caps(10, 5), vec![rec(0, 0, None)]).unwrap().stats.result_bytes, Some(5));
-    assert_eq!(build(&p, caps(10, 4), vec![rec(0, 0, None)]).unwrap_err(), BuildFault::ResultBytes);
+    assert_eq!(build(&p, caps(10, 5 + ROW), vec![rec(0, 0, None)]).unwrap().stats.result_bytes, Some(5 + ROW));
+    assert_eq!(build(&p, caps(10, 4 + ROW), vec![rec(0, 0, None)]).unwrap_err(), BuildFault::ResultBytes);
     // The count uses the text of the frame: an escape counts its bytes, and a text of the type json is quoted.
     let p = plan(r#""value":"json","columns":["value"]"#);
     // The value `{"a":1}` is 7 bytes, as a JSON string 7 + 2 + 2 escapes = 11, plus 1.
     assert_eq!(
-        build(&p, caps(10, 12), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap().stats.result_bytes,
-        Some(12)
+        build(&p, caps(10, 12 + ROW), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap().stats.result_bytes,
+        Some(12 + ROW)
     );
     assert_eq!(
-        build(&p, caps(10, 11), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap_err(),
+        build(&p, caps(10, 11 + ROW), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap_err(),
         BuildFault::ResultBytes
     );
     // The time counts its text of seconds, the int32 its digits, the int64 a quoted text.
     let p = plan(r#""columns":["time","partition","offset"]"#);
     // 1794211200.125 is 14 bytes, "12" is 2, "\"34\"" is 4: (14 + 1) + (2 + 1) + (4 + 1) = 23.
     let r = || rec(12, 34, Some(1_794_211_200_125));
-    assert_eq!(build(&p, caps(10, 23), vec![r()]).unwrap().stats.result_bytes, Some(23));
-    assert_eq!(build(&p, caps(10, 22), vec![r()]).unwrap_err(), BuildFault::ResultBytes);
+    assert_eq!(build(&p, caps(10, 23 + ROW), vec![r()]).unwrap().stats.result_bytes, Some(23 + ROW));
+    assert_eq!(build(&p, caps(10, 22 + ROW), vec![r()]).unwrap_err(), BuildFault::ResultBytes);
+}
+
+#[test]
+fn l2_11_500000_one_column_rows_are_above_one_mebibyte_with_the_row_overhead() {
+    // A row of one cell "0" counts 2 bytes of text: 500,000 rows are 1,000,000 bytes, below 1 MiB. A held
+    // row costs about 72 bytes and its line, so the count adds 64 bytes for each row (8c.7).
+    let p = plan(r#""limit":1000000,"columns":["partition"]"#);
+    let caps = FrameCaps { max_rows: 1_000_000, max_result_bytes: 1 << 20 };
+    let mut b = MessagesFrameBuilder::new(&p, caps);
+    let mut fault = None;
+    for i in 0..500_000i64 {
+        if let Err(e) = b.push("orders", rec(0, i, Some(i))) {
+            fault = Some((i, e));
+            break;
+        }
+    }
+    let (at, e) = fault.expect("a fault");
+    assert_eq!(e, BuildFault::ResultBytes);
+    // 1 MiB holds 15,887 rows of 66 bytes.
+    assert_eq!(at, 15_887);
+    assert!(b.rows() <= 15_888);
 }
 
 #[test]
 fn kf07_the_byte_check_runs_after_each_row_that_the_heap_takes() {
     let p = plan(r#""columns":["partition"]"#);
-    let mut b = MessagesFrameBuilder::new(&p, caps(100, 5));
+    // A row of one cell "1" counts 1 + 1 and 64 more (8c.7): the cap of 133 holds two rows, not three.
+    let mut b = MessagesFrameBuilder::new(&p, caps(100, 133));
     b.push("orders", rec(1, 0, Some(1))).unwrap();
     b.push("orders", rec(2, 0, Some(2))).unwrap();
-    assert_eq!(b.bytes(), 4);
+    assert_eq!(b.bytes(), 132);
     assert_eq!(b.push("orders", rec(3, 0, Some(3))), Err(BuildFault::ResultBytes));
 }
 
@@ -703,15 +727,15 @@ fn kf07_the_byte_check_runs_after_each_row_that_the_heap_takes() {
 fn kf07_an_evicted_row_gives_its_bytes_back() {
     // newest_first with limit 1: each newer row evicts the older one. The cap holds one row only.
     let p = plan(r#""order":"newest_first","limit":1,"columns":["value"]"#);
-    // The count is (8 + 2) + 1 = 11 for a quoted text of 8 bytes: the cap holds one row and not two.
-    let mut b = MessagesFrameBuilder::new(&p, caps(100, 11));
+    // The count is (8 + 2) + 1 = 11 for a quoted text of 8 bytes, plus 64: the cap holds one row and not two.
+    let mut b = MessagesFrameBuilder::new(&p, caps(100, 75));
     for i in 0..50i64 {
         b.push("orders", with_value(rec(0, i, Some(i)), b"12345678")).unwrap();
-        assert_eq!(b.bytes(), 11, "{i}");
+        assert_eq!(b.bytes(), 75, "{i}");
         assert_eq!(b.rows(), 1);
     }
-    // A text of 9 bytes counts 12: above the cap of 10.
-    let mut b = MessagesFrameBuilder::new(&p, caps(100, 10));
+    // A text of 9 bytes counts 12 plus 64: above the cap of 75.
+    let mut b = MessagesFrameBuilder::new(&p, caps(100, 75));
     assert_eq!(b.push("orders", with_value(rec(0, 0, Some(0)), b"123456789")), Err(BuildFault::ResultBytes));
     // A row that the heap does not take adds nothing and gives no fault, also when it is large.
     let mut b = MessagesFrameBuilder::new(&p, caps(100, 100));
@@ -728,7 +752,7 @@ fn kf07_the_row_fault_comes_before_the_byte_fault() {
     let p = plan(r#""columns":["partition"]"#);
     let mut b = MessagesFrameBuilder::new(&p, caps(1, 0));
     b.push("orders", rec(1, 0, Some(1))).unwrap_err();
-    let mut b = MessagesFrameBuilder::new(&p, caps(1, 100));
+    let mut b = MessagesFrameBuilder::new(&p, caps(1, 200));
     b.push("orders", rec(1, 0, Some(1))).unwrap();
     assert_eq!(b.push("orders", rec(2, 0, Some(2))), Err(BuildFault::Rows { effective: 1 }));
 }

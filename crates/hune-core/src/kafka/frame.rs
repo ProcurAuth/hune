@@ -10,8 +10,12 @@
 //! # The count of bytes (8c.7)
 //!
 //! The count adds, for each value of a row that the heap holds, the length in bytes of its text in the
-//! frame, plus 1. A `null` counts 4 plus 1. The check runs after each row that the heap takes. A row that
-//! the heap evicts gives its bytes back.
+//! frame, plus 1. A `null` counts 4 plus 1. It adds [`ROW_OVERHEAD_BYTES`] more for each row: a held row
+//! costs a line, a heap entry and a sort key besides its text. The check runs after each row that the heap
+//! takes. A row that the heap evicts gives its bytes back.
+//!
+//! A cell is checked before it is made. The builder knows the bytes that the row can still take, so it
+//! refuses a value that is larger than this room before it makes one copy of the value.
 //!
 //! # The faults
 //!
@@ -35,6 +39,55 @@ use crate::kafka::plan::{
     BaseColumn, FieldSpec, FieldType, FromSpec, KeyMode, LagBy, LagPlan, MessagesPlan, Order, UntilSpec, ValueMode,
 };
 use crate::kafka::record::KafkaRecord;
+
+/// The bytes that the count adds for each row that the heap holds: the struct of the heap entry, the sort
+/// key and the header of the line (8c.7).
+pub const ROW_OVERHEAD_BYTES: u64 = 64;
+
+#[cfg(test)]
+thread_local! {
+    /// The bytes of cell text that the builder wrote on this thread. The tests read it.
+    static BUILT_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Gives the bytes of cell text that the builder wrote on this thread.
+#[cfg(test)]
+pub(crate) fn built_bytes() -> u64 {
+    BUILT_BYTES.with(std::cell::Cell::get)
+}
+
+fn note_built(_bytes: usize) {
+    #[cfg(test)]
+    BUILT_BYTES.with(|c| c.set(c.get() + _bytes as u64));
+}
+
+/// The bytes that the count of the rows can still take for one row. A cell that does not fit gives
+/// [`BuildFault::ResultBytes`] before the cell is made.
+struct RowRoom {
+    /// The bytes that the text of the row can take, or `None` when the row does not join the heap.
+    left: Option<u64>,
+    /// The bytes of the cells that the row has now, each plus 1.
+    used: u64,
+}
+
+impl RowRoom {
+    /// Checks that a cell of at least `bytes` bytes still fits. The count adds 1 for each cell.
+    fn need(&self, bytes: u64) -> Result<(), BuildFault> {
+        match self.left {
+            Some(left) if self.used.saturating_add(bytes).saturating_add(1) > left => Err(BuildFault::ResultBytes),
+            _ => Ok(()),
+        }
+    }
+
+    /// Takes the bytes of a cell that was made, plus 1.
+    fn take(&mut self, bytes: usize) -> Result<(), BuildFault> {
+        self.used += bytes as u64 + 1;
+        match self.left {
+            Some(left) if self.used > left => Err(BuildFault::ResultBytes),
+            _ => Ok(()),
+        }
+    }
+}
 
 /// The caps of one query (8c.7), from the effective limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +153,7 @@ pub fn seconds_text(ms: i64) -> String {
 fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     write_json_string(&mut out, s);
+    note_built(out.len());
     out
 }
 
@@ -206,6 +260,7 @@ fn row_bytes(cells: &[String]) -> u64 {
 
 fn row_line(cells: &[String]) -> String {
     let mut line = String::with_capacity(cells.iter().map(|c| c.len() + 1).sum::<usize>() + 2);
+    note_built(line.capacity());
     line.push('[');
     for (i, c) in cells.iter().enumerate() {
         if i > 0 {
@@ -344,14 +399,32 @@ impl MessagesFrameBuilder {
         {
             return Ok(());
         }
-        let cells = self.cells(topic, &record, time, doc.as_ref())?;
         let key: SortKey = (time, record.partition, record.offset);
         let newest = self.plan.order == Order::NewestFirst;
-        let row = HeldRow { key, newest, bytes: row_bytes(&cells), line: row_line(&cells) };
-        if self.heap.len() >= self.capacity && self.heap.peek().is_none_or(|top| row.order(top) != Ordering::Less) {
-            // The row is not in the first rows of the order: the heap does not take it.
+        // Does the heap take the row? The sort key tells it before any cell exists. A row that the heap
+        // refuses is built still, to find a decode fault, but the count of bytes never refuses it.
+        let probe = HeldRow { key, newest, bytes: 0, line: String::new() };
+        let full = self.heap.len() >= self.capacity;
+        let taken = !(full && self.heap.peek().is_none_or(|top| probe.order(top) != Ordering::Less));
+        let mut room = RowRoom { left: None, used: 0 };
+        // The fault of the rows comes before the fault of the bytes (8c.7): a row that leads to it has no room
+        // check.
+        let rows_after = if full { self.heap.len() } else { self.heap.len() + 1 };
+        if taken && rows_after as u64 <= self.caps.max_rows {
+            // The bytes that remain after the heap gives back the row that it evicts.
+            let freed = if full { self.heap.peek().map_or(0, |top| top.bytes) } else { 0 };
+            let kept = self.bytes.saturating_sub(freed);
+            // A row that cannot hold its overhead never fits.
+            if kept.saturating_add(ROW_OVERHEAD_BYTES) > self.caps.max_result_bytes {
+                return Err(BuildFault::ResultBytes);
+            }
+            room.left = Some(self.caps.max_result_bytes - kept - ROW_OVERHEAD_BYTES);
+        }
+        let line = self.line(topic, &record, time, doc.as_ref(), &mut room)?;
+        if !taken {
             return Ok(());
         }
+        let row = HeldRow { key, newest, bytes: room.used + ROW_OVERHEAD_BYTES, line };
         self.bytes += row.bytes;
         self.heap.push(row);
         if self.heap.len() > self.capacity
@@ -368,33 +441,45 @@ impl MessagesFrameBuilder {
         Ok(())
     }
 
-    /// The cells of one row, in the order of the frame: the base columns, then the fields.
-    fn cells(
+    /// The line of one row, in the order of the frame: the base columns, then the fields. Each cell goes
+    /// straight into the line. A cell that does not fit in `room` gives [`BuildFault::ResultBytes`] before
+    /// the builder makes it.
+    fn line(
         &self,
         topic: &str,
         record: &KafkaRecord,
         time: Option<i64>,
         doc: Option<&JsonDoc>,
-    ) -> Result<Vec<String>, BuildFault> {
-        let mut out = Vec::with_capacity(self.plan.columns.len() + self.plan.fields.len());
+        room: &mut RowRoom,
+    ) -> Result<String, BuildFault> {
+        let mut line = String::from("[");
+        let mut first = true;
         for c in &self.plan.columns {
-            out.push(match c {
-                BaseColumn::Time => time.map_or_else(|| "null".to_owned(), seconds_text),
-                BaseColumn::Partition => record.partition.to_string(),
-                BaseColumn::Offset => format!("\"{}\"", record.offset),
+            if !first {
+                line.push(',');
+            }
+            first = false;
+            let before = line.len();
+            match c {
+                BaseColumn::Time => line.push_str(&time.map_or_else(|| "null".to_owned(), seconds_text)),
+                BaseColumn::Partition => line.push_str(&record.partition.to_string()),
+                BaseColumn::Offset => line.push_str(&format!("\"{}\"", record.offset)),
                 BaseColumn::Value => {
                     let mode = self.plan.value;
-                    self.bytes_cell(topic, record, "value", record.value.as_deref(), mode, doc)?
+                    self.write_bytes_cell(&mut line, topic, record, "value", record.value.as_deref(), mode, doc, room)?;
                 }
                 BaseColumn::Key => {
                     let mode = match self.plan.key {
                         KeyMode::Text => ValueMode::Text,
                         KeyMode::Base64 => ValueMode::Base64,
                     };
-                    self.bytes_cell(topic, record, "key", record.key.as_deref(), mode, None)?
+                    self.write_bytes_cell(&mut line, topic, record, "key", record.key.as_deref(), mode, None, room)?;
                 }
                 BaseColumn::Headers => match headers_text(record) {
-                    Some(t) => json_string(&t),
+                    Some(t) => {
+                        room.need(t.len() as u64)?;
+                        line.push_str(&json_string(&t));
+                    }
                     None => {
                         return Err(BuildFault::BadResponse {
                             message: format!(
@@ -404,27 +489,49 @@ impl MessagesFrameBuilder {
                         });
                     }
                 },
-            });
+            }
+            room.take(line.len() - before)?;
         }
         for f in &self.plan.fields {
-            out.push(self.field_cell(topic, record, f, doc)?);
+            if !first {
+                line.push(',');
+            }
+            first = false;
+            let cell = self.field_cell(topic, record, f, doc)?;
+            room.take(cell.len())?;
+            line.push_str(&cell);
         }
-        Ok(out)
+        line.push(']');
+        note_built(line.len());
+        Ok(line)
     }
 
-    fn bytes_cell(
+    /// Writes the cell of a key or a value into the line. The check of the room comes after the check of the
+    /// mode and before the copy of the bytes.
+    #[allow(clippy::too_many_arguments)]
+    fn write_bytes_cell(
         &self,
+        line: &mut String,
         topic: &str,
         record: &KafkaRecord,
         what: &str,
         bytes: Option<&[u8]>,
         mode: ValueMode,
         doc: Option<&JsonDoc>,
-    ) -> Result<String, BuildFault> {
-        let Some(b) = bytes else { return Ok("null".to_owned()) };
-        Ok(match mode {
+        room: &RowRoom,
+    ) -> Result<(), BuildFault> {
+        let Some(b) = bytes else {
+            line.push_str("null");
+            return Ok(());
+        };
+        match mode {
             ValueMode::Text => match std::str::from_utf8(b) {
-                Ok(t) => json_string(t),
+                Ok(t) => {
+                    // The text of the cell has the quotes and the escapes: at least the length of the bytes.
+                    room.need(t.len() as u64 + 2)?;
+                    write_json_string(line, t);
+                    note_built(t.len());
+                }
                 Err(_) => {
                     return Err(BuildFault::Decode {
                         message: format!(
@@ -434,9 +541,22 @@ impl MessagesFrameBuilder {
                     });
                 }
             },
-            ValueMode::Json => doc.map_or_else(|| "null".to_owned(), |d| json_string(d.compact())),
-            ValueMode::Base64 => json_string(&base64_encode(b)),
-        })
+            ValueMode::Json => match doc {
+                Some(d) => {
+                    room.need(d.compact().len() as u64 + 2)?;
+                    write_json_string(line, d.compact());
+                    note_built(d.compact().len());
+                }
+                None => line.push_str("null"),
+            },
+            ValueMode::Base64 => {
+                room.need((b.len().div_ceil(3) * 4) as u64 + 2)?;
+                let text = base64_encode(b);
+                note_built(text.len());
+                write_json_string(line, &text);
+            }
+        }
+        Ok(())
     }
 
     fn field_cell(
@@ -748,6 +868,48 @@ mod tests {
         ] {
             assert_eq!(base64_encode(input), want);
         }
+    }
+
+    /// A plan of a query `messages` with the given members.
+    fn plan_of(members: &str) -> MessagesPlan {
+        use crate::kafka::{KafkaExpandRequest, PlanBody, prepare};
+        use crate::sql::{RequestValues, check_time_range, resolve_values};
+        let values = resolve_values(&[], &RequestValues::new()).unwrap();
+        let range = check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap();
+        let topics = vec!["orders".to_owned()];
+        let text =
+            format!(r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":100,{members}}}}}"#);
+        let req = KafkaExpandRequest { values: &values, range, topics: &topics, groups: None };
+        match prepare(&[text.as_str()], &req).unwrap().body {
+            PlanBody::Messages(m) => m,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn record_with(value: Vec<u8>) -> KafkaRecord {
+        KafkaRecord { partition: 0, offset: 0, timestamp_ms: Some(1), key: None, value: Some(value), headers: vec![] }
+    }
+
+    #[test]
+    fn l2_03_a_value_above_the_room_is_refused_before_any_copy_of_it() {
+        // A text value of 8 MiB, a base64 value of 6 MiB and a JSON value of 8 MiB, with a cap of 1 MiB.
+        let caps = FrameCaps { max_rows: 100, max_result_bytes: 1 << 20 };
+        let cases = [
+            (r#""value":"text","columns":["value"]"#, vec![b'x'; 8 << 20]),
+            (r#""value":"base64","columns":["value"]"#, vec![0xffu8; 6 << 20]),
+        ];
+        for (members, value) in cases {
+            let mut b = MessagesFrameBuilder::new(&plan_of(members), caps);
+            let before = built_bytes();
+            assert_eq!(b.push("orders", record_with(value)), Err(BuildFault::ResultBytes), "{members}");
+            let built = built_bytes() - before;
+            assert!(built < 1 << 20, "{members}: the builder wrote {built} bytes of cells");
+        }
+        // A value that fits is written once into the line, and the line is the one copy.
+        let mut b = MessagesFrameBuilder::new(&plan_of(r#""value":"text","columns":["value"]"#), caps);
+        let before = built_bytes();
+        b.push("orders", record_with(vec![b'x'; 100_000])).unwrap();
+        assert!(built_bytes() - before <= 2 * 100_100 + 100);
     }
 
     #[test]
