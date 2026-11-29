@@ -33,19 +33,22 @@ function fakePage() {
   };
   globalThis.window = { devicePixelRatio: 1, innerWidth: 1000, innerHeight: 800 };
   globalThis.getComputedStyle = () => ({ getPropertyValue: (name) => (name === "--primary" ? "#123456" : "#cccccc"), fontFamily: "sans-serif" });
-  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const watching = new Set();
+  globalThis.ResizeObserver = class { observe() { watching.add(this); } disconnect() { watching.delete(this); } };
   globalThis.matchMedia = () => ({ addEventListener() {}, removeEventListener() {} });
   globalThis.requestAnimationFrame = (cb) => { const id = nextFrame++; frames.set(id, cb); return id; };
   globalThis.cancelAnimationFrame = (id) => frames.delete(id);
   globalThis.document.documentElement = { dataset: { theme: "dark" } };
   globalThis.document.body = new FakeNode("body");
-  return { ops, frames, flush: () => { for (const [id, cb] of [...frames]) { frames.delete(id); cb(0); } } };
+  const docListeners = new Set();
+  globalThis.document.addEventListener = (type) => docListeners.add(type);
+  globalThis.document.removeEventListener = (type) => docListeners.delete(type);
+  return { ops, frames, watching, docListeners, flush: () => { for (const [id, cb] of [...frames]) { frames.delete(id); cb(0); } } };
 }
 
-async function renderTreemap(links = []) {
-  const page = fakePage();
+async function renderTreemap(links = [], sizes = [40, 30, 20], page = fakePage()) {
   const { render } = await import("../../web/js/panels/treemap.js");
-  const raw = toFields([{ name: "name", kind: "text", values: ["alpha", "beta", "gamma"] }, { name: "size", kind: "number", values: [40, 30, 20] }]);
+  const raw = toFields([{ name: "name", kind: "text", values: ["alpha", "beta", "gamma"] }, { name: "size", kind: "number", values: sizes }]);
   const fields = computeFieldConfig(raw, { defaults: { links }, overrides: [] }, "treemap").fields;
   const host = new FakeNode("div");
   const ctx = { panel: { id: 3, type: "treemap", title: "Tiles", options: OPTIONS }, fields, names: displayNames(fields), zone: "utc", linkContext: () => ({}) };
@@ -67,6 +70,21 @@ test("FE-112 render: two arrow keys before the frame give one draw in the frame"
   assert.equal(r.frames.size, 1, "one frame request");
   r.flush();
   assert.equal(clears(r), before + 1, "one draw in the frame");
+});
+
+test("FE-112 render: a layout that is not finite is an error of the panel, with no listener left (9.19l, section 2)", async () => {
+  // Sizes with a ratio of 1e16 are inside the bounds of the sizes, and the layout has no finite edge for them.
+  const page = fakePage();
+  await assert.rejects(renderTreemap([], [1, 1e-16, 1e-16], page), { message: "The sizes are too far apart to draw." });
+  assert.equal(page.watching.size, 0, "no observer");
+  assert.equal(page.docListeners.size, 0, "no listener of the document");
+  // A good panel observes its size and listens to the document until `destroy`.
+  const r = await renderTreemap();
+  assert.equal(r.watching.size, 1);
+  assert.ok(r.docListeners.size >= 2);
+  r.handle.destroy();
+  assert.equal(r.watching.size, 0);
+  assert.equal(r.docListeners.size, 0);
 });
 
 test("FE-112 render: the line of the cursor has the ink of the tile, not the colour --primary", async () => {

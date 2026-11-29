@@ -479,8 +479,8 @@ export function changeType(panel, type, source = "") {
   if (out.data && out.data.query) {
     if (type === "logs") out.data.query.format = "logs";
     else if (out.data.query.format === "logs") out.data.query.format = "table";
-    // A service graph reads an edge list: a long-to-wide frame has none (4.33k, rule 3).
-    if (type === "service_graph" && out.data.query.format === "time_series") out.data.query.format = "table";
+    // A service graph reads an edge list: a long-to-wide frame has none (4.33k, rule 3). A treemap reads one table (4.33j, rule 4).
+    if ((type === "service_graph" || type === "treemap") && out.data.query.format === "time_series") out.data.query.format = "table";
   }
   if (!hasQuery(type)) {
     for (const key of ["data", "transforms", "fields", "repeat"]) delete out[key];

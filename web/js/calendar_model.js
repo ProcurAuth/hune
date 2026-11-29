@@ -25,6 +25,8 @@ const START = Object.freeze({ monday: 0, saturday: 5, sunday: 6 });
 export const tooManyRows = (n) => `Too many rows: ${plain(n)}. The limit is ${plain(MAX_CALENDAR_ROWS)}. Group the rows by day in the SQL.`;
 /** The message of a range that has more days than the cap (9.19n, section 7, rule 2). */
 export const tooManyDays = (n) => `Too many days: ${plain(n)}. The limit is ${plain(MAX_CALENDAR_DAYS)}. Use a shorter time range.`;
+/** The error of a day whose sum passes the largest number (9.19n, section 1, rule 7). */
+const SUM_ERROR = "The values of a day are too large to add up.";
 
 /** The number of the day of a day key, counted from 1970-01-01. */
 export function dayNumber(key) {
@@ -109,7 +111,7 @@ export const rowOf = (key, weekStart) => (weekday(key) - START[weekStart] + 7) %
 
 /**
  * The days and their values (9.19n, sections 1, 2 and 7). `fields` and `names` are the fields after the transforms, `o` is the options object,
- * `range` is `{ from, to }` in milliseconds and `clock` is the zone clock. Gives `{ error }`, `{ limit }`, `{ empty: true }` or the model:
+ * `range` is `{ from, to }` in milliseconds and `clock` is the zone clock. Gives `{ error }`, `{ limit }`, `{ empty: true }` (no kept row) or the model:
  * `first`, `last` (day keys), `days`, `value` (a Float64Array: NaN for a day with no value), `kept` (the rows read), `valueIndex` and `timeIndex`.
  */
 export function buildDays({ fields, options: o, range, clock }) {
@@ -182,14 +184,15 @@ export function buildDays({ fields, options: o, range, clock }) {
     }
   }
   const value = new Float64Array(days).fill(NaN);
-  let any = false;
+  const adds = o.calc === "total" || o.calc === "mean";
   for (let d = 0; d < days; d++) {
     if (!count[d]) continue;
-    any = true;
+    // A sum that passes the largest number is no value: the page gives an error and never an empty day (9.19n, section 1, rule 7).
+    if (adds && sum[d] - sum[d] !== 0) return { error: SUM_ERROR };
     value[d] =
       o.calc === "total" ? sum[d] : o.calc === "count" ? count[d] : o.calc === "mean" ? sum[d] / count[d] : o.calc === "min" ? min[d] : o.calc === "max" ? max[d] : o.calc === "first_not_null" ? firstV[d] : lastV[d];
   }
-  if (!any) return { empty: true };
+  // A row of the frame outside the grid leaves a grid with no value day. It is not the state `empty` (9.19n, section 2, rule 4).
   return { first, last, days, value, kept, timeIndex: picked.time, valueIndex: picked.value };
 }
 

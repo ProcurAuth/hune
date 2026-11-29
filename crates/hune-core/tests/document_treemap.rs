@@ -275,6 +275,20 @@ fn the_members_of_a_series_and_of_a_table_are_not_for_a_treemap() {
     assert!(e.is_empty(), "{e:#?}");
 }
 
+#[test]
+fn a_treemap_has_the_format_table() {
+    let mut p = treemap_panel(1, options());
+    p["data"]["query"]["format"] = json!("time_series");
+    expect(&doc_of(vec![p]), &format!("{P}/data/query/format"), ErrorCode::NotPermitted);
+    let mut p = treemap_panel(1, options());
+    p["data"]["query"]["format"] = json!("logs");
+    expect(&doc_of(vec![p]), &format!("{P}/data/query/format"), ErrorCode::NotPermitted);
+    // Another type keeps the format time_series.
+    let mut p = table_panel(1, 0);
+    p["data"]["query"]["format"] = json!("time_series");
+    assert!(!errors_of(&doc_of(vec![p])).iter().any(|e| e.pointer.ends_with("/data/query/format")));
+}
+
 /// The panel of the example of 4.33j.
 fn spec_example() -> Value {
     let from = DOC_FORMAT.find("### 4.33j Panel type `treemap`").expect("section 4.33j");

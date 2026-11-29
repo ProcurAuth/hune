@@ -272,6 +272,20 @@ fn a_second_query_is_unsupported_and_the_target_is_removed() {
 }
 
 #[test]
+fn a_query_of_the_format_time_series_becomes_a_table() {
+    let mut p = default_panel();
+    p["targets"][0]["format"] = json!(0);
+    let r = run_plain(&dash(vec![p.clone()], vec![]));
+    let it = rest(&r).into_iter().find(|i| i.class == Class::Changed).expect("the format item");
+    assert!(it.reason.contains("format of the query becomes table"), "{}", it.reason);
+    assert_eq!(first_panel(&doc(&run(&dash(vec![p], vec![]))))["data"]["query"]["format"], "table");
+    // A query that has the format table gives no such item.
+    let mut p = default_panel();
+    p["targets"][0]["format"] = json!(1);
+    assert!(rest(&run_plain(&dash(vec![p], vec![]))).is_empty());
+}
+
+#[test]
 fn the_differences_of_the_data_show_once_for_a_dashboard() {
     let mut second = default_panel();
     second["id"] = json!(2);

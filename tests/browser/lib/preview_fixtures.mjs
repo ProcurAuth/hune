@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// A fixture dashboard for the tests of the loading previews (9.11): one panel for each of the 18 queried panel types, all on the seed table
+// A fixture dashboard for the tests of the loading previews (9.11): one panel for each of the 19 queried panel types, all on the seed table
 // `analytics.seed`. The options and the fields of the types that the helper `panel` does not know come from the demo dashboard of latency and from
 // the fixtures of the cases of the timelines and of the map. The validator of the server accepts them.
 import { readFileSync } from "node:fs";
@@ -25,7 +25,7 @@ function demoBased(id, type, title, sql, grid, over = {}) {
 }
 
 /** The ids of the panels of `allTypesPreviewDoc`, in the order of the types. */
-export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "service_graph", "calendar_heatmap", "xyzchart", "status"];
+export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "service_graph", "calendar_heatmap", "xyzchart", "status", "treemap"];
 
 /** The dashboard with one panel of each queried type. The panel `i` of the list FIXTURE_TYPES has the id `i + 1`. */
 export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h", to: "now", timezone: "utc", refresh: null }) {
@@ -78,6 +78,13 @@ export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h
     ...panel(18, "stat", "status", "SELECT 10 AS a, 95 AS b", { grid: { x: 12, y: 71, w: 12, h: 4 } }),
     type: "status",
     options: { reduce: reduce(), show: "problems" },
+  });
+  // The panel 19 is a treemap: the name and the number columns of the fixture table, with the plugin defaults of the options.
+  panels.push({
+    ...panel(19, "table", "treemap", ["SELECT concat('item ', toString(number)) AS name, number + 1 AS size FROM numbers(12)"], { grid: { x: 12, y: 75, w: 12, h: 8 } }),
+    type: "treemap",
+    fields: { defaults: {}, overrides: [] },
+    options: { tiling: "squarify", label_field: null, size_field: null, color_field: null, group_field: null, label_fields: [], path_separator: null },
   });
   // The panel 12 is a status history: the same options as a state timeline, less its own members.
   panels[11] = { ...panels[11], type: "status_history", options: { show_values: "auto", row_height: 90, col_width: 90, line_width: 1, fill_opacity: 70, show_labels: true, legend: legend(), tooltip: { mode: "single", sort: "none" } } };

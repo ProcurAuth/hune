@@ -10,7 +10,7 @@ import { buildLink, numericOf } from "../links.js";
 import { maxRows } from "../queries.js";
 import { PAGE_PADDING, childOrder, layoutTreemap } from "../treemap_layout.js";
 import {
-  LABEL_BASELINE, LABEL_SIDE, buildTree, cardOf, cardPlace, cornerRadius, describeTiles, hookOf, hitNode, labelFits, moveCursor, skipNote, tileFill, tileInk,
+  LABEL_BASELINE, LABEL_SIDE, buildTree, cardOf, cardPlace, cornerRadius, describeTiles, hookOf, hitNode, labelFits, layoutError, moveCursor, skipNote, tileFill, tileInk,
 } from "../treemap_model.js";
 import { closeMenu, el, emptyState, openMenu, uniqueId } from "../ui.js";
 import { canvasColor, isDarkTheme } from "./common.js";
@@ -104,7 +104,11 @@ export function render(host, ctx) {
     const key = `${w}x${h}`;
     if (!w || !h) return false;
     if (key !== laidAt) {
-      rects = layoutTreemap(built.root, w, h, o.tiling, PAGE_PADDING);
+      const laid = layoutTreemap(built.root, w, h, o.tiling, PAGE_PADDING);
+      // A rectangle with an edge that is not finite is an error, never a picture (9.19l, section 2).
+      const bad = layoutError(laid);
+      if (bad !== null) throw new Error(bad);
+      rects = laid;
       byDepth = [];
       for (const r of rects) (byDepth[r.depth - 1] ||= []).push(r);
       laidAt = key;
@@ -348,8 +352,7 @@ export function render(host, ctx) {
   const onShown = () => draw(); // 10.2a, rule 17: a panel that returns to the page draws in this task
   document.addEventListener("hune-theme", onTheme);
   document.addEventListener("hune-shown", onShown);
-  draw();
-  return {
+  const handle = {
     note,
     destroy() {
       destroyed = true;
@@ -364,4 +367,12 @@ export function render(host, ctx) {
       root.remove();
     },
   };
+  // The first draw gives the first layout. An error of the layout goes to the frame as an exception, after the panel has removed what it added.
+  try {
+    draw();
+  } catch (e) {
+    handle.destroy();
+    throw e;
+  }
+  return handle;
 }

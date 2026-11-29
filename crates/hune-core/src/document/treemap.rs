@@ -5,7 +5,7 @@
 //! the canonical form of the options are in this module. `walk.rs`, `model.rs` and `canonical.rs` call it.
 
 use super::canonical::Out;
-use super::model::{TextEnum, TreemapTiling};
+use super::model::{PanelType, QueryFormat, TextEnum, TreemapTiling};
 use super::read::{Ctx, Field, Obj, TextRule};
 use super::walk::unique;
 use crate::error::ErrorCode;
@@ -24,6 +24,19 @@ const SEPARATOR: TextRule = TextRule::chars(TREEMAP_SEPARATOR_MIN, TREEMAP_SEPAR
 /// The members of `options`, in the order of the table of 4.33j.
 const OPTION_MEMBERS: [&str; 7] =
     ["tiling", "label_field", "size_field", "color_field", "group_field", "label_fields", "path_separator"];
+
+/// Checks the rule of the query format (4.33j, rule 4): a `treemap` has no `time_series` query, because the page reads
+/// one table with a text column and a number column. `pointer` is the pointer of the member `format` of `data.query`.
+pub(super) fn check_format(cx: &mut Ctx, pointer: &str, format: QueryFormat, panel_type: Option<PanelType>) {
+    if format == QueryFormat::TimeSeries && panel_type == Some(PanelType::Treemap) {
+        cx.push(
+            pointer,
+            ErrorCode::NotPermitted,
+            "format time_series is not permitted in a panel of the type treemap (4.33j); value \"time_series\""
+                .to_owned(),
+        );
+    }
+}
 
 /// Options of `treemap` (4.33j).
 #[derive(Debug, Clone, PartialEq, Eq)]

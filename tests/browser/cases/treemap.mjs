@@ -8,6 +8,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { doc, section } from "../lib/docs.mjs";
+import { enterEdit, openPanelEditor } from "../lib/ed.mjs";
 import { ROOT } from "../lib/env.mjs";
 import { sleep, waitPanelsReady } from "../lib/h.mjs";
 
@@ -211,7 +212,9 @@ const ERRORS = [
   ["repeat", rows2("'a' AS name, toFloat64(1) AS size", "'a', 2"), {}, "Row 2 repeats the tile a. Each tile needs its own label."],
   ["tile and group", rows2("'a' AS name, toFloat64(1) AS size", "'a/b', 2"), { path_separator: "/" }, "Row 2: the tile a has a size and also has sub-tiles."],
   ["empty part", "SELECT 'a//b' AS name, 1 AS size", { path_separator: "/" }, "Row 1: the label a//b has an empty part."],
-  ["sum", rows2("'a' AS name, toFloat64('1.7e308') AS size", "'b', toFloat64('1.7e308')"), {}, "The sizes are too large to add up."],
+  ["too large", rows2("'a' AS name, toFloat64(1) AS size", "'b', toFloat64('1e155')"), {}, "Row 2 has the size 1e+155. A size above 0 must be from 1e-60 to 1e60."],
+  ["too small", rows2("'a' AS name, toFloat64(1) AS size", "'b', toFloat64('5e-324')"), {}, "Row 2 has the size 5e-324. A size above 0 must be from 1e-60 to 1e60."],
+  ["too far apart", rows2("'a' AS name, toFloat64(1) AS size", "'b', toFloat64('1e-16')"), {}, "The sizes are too far apart to draw."],
 ];
 
 // ---- B477 -----------------------------------------------------------------------------------------------------------------------------
@@ -262,6 +265,16 @@ export const cases = [
         t.eq(await p.attr(`[data-testid="panel-1"]`, "data-state"), "ready", `${scheme}: state`);
         t.eq(p.unexpectedProblems(), [], `${scheme}: page problems`);
       }
+      // The editor of a treemap with no `color` member shows the colour mode that the page draws: the thresholds (9.14).
+      const e = await t.page({ width: 1500, height: 1100 });
+      await e.goto(t.dash(uid));
+      await waitPanelsReady(e, [1]);
+      await enterEdit(e);
+      await openPanelEditor(e, 1);
+      await e.waitSel('[data-testid="color-mode"]', { timeout: 30000 });
+      t.eq(await e.eval(`document.querySelector('[data-testid="color-mode"]').value`), "thresholds", "the editor shows the colour mode thresholds");
+      // The format of the query is `table` only (4.33j, rule 4).
+      t.eq(await e.eval(`document.querySelector('[aria-label="Format"]')?.textContent.trim()`), "Table", "the format control offers the format table only");
     },
   },
   {
@@ -355,7 +368,7 @@ export const cases = [
       panels.push(treemap(7, "palette", COLOUR_SQL, g(0, 24, 12, 8), { label_field: "name", size_field: "size", color_field: "v" }, { color: { mode: "palette", fixed: null } }));
       await create(t, doc(uid, "Treemap B473", [section(null, panels)]));
       for (const scheme of ["dark", "light"]) {
-        const p = await t.page({ width: 1300, height: 1400 });
+        const p = await t.page({ width: 1300, height: 1800 });
         await p.emulateColorScheme(scheme);
         await record(p);
         await p.goto(t.dash(uid));
@@ -528,10 +541,10 @@ export const cases = [
       const uid = "b476-tree";
       const panels = ERRORS.map(([, sql, options], i) => treemap(i + 1, `error ${i + 1}`, sql, g((i % 3) * 8, Math.floor(i / 3) * 5, 8, 5), options));
       const n = panels.length;
-      panels.push(treemap(n + 1, "skipped", "SELECT * FROM (SELECT 'a' AS name, toFloat64(3) AS size UNION ALL SELECT 'b', CAST(NULL, 'Nullable(Float64)') UNION ALL SELECT 'c', 0 UNION ALL SELECT 'd', 0)", g(0, 25, 12, 6)));
-      panels.push(treemap(n + 2, "no tile", "SELECT * FROM (SELECT 'a' AS name, toFloat64(0) AS size UNION ALL SELECT 'b', 0)", g(12, 25, 12, 6)));
+      panels.push(treemap(n + 1, "skipped", "SELECT * FROM (SELECT 'a' AS name, toFloat64(3) AS size UNION ALL SELECT 'b', CAST(NULL, 'Nullable(Float64)') UNION ALL SELECT 'c', 0 UNION ALL SELECT 'd', 0)", g(0, 30, 12, 6)));
+      panels.push(treemap(n + 2, "no tile", "SELECT * FROM (SELECT 'a' AS name, toFloat64(0) AS size UNION ALL SELECT 'b', 0)", g(12, 30, 12, 6)));
       await create(t, doc(uid, "Treemap B476", [section(null, panels)]));
-      const p = await t.open(t.dash(uid), { width: 1300, height: 1400 });
+      const p = await t.open(t.dash(uid), { width: 1300, height: 1800 });
       const ids = ERRORS.map((_, i) => i + 1);
       await waitPanelsReady(p, ids, "error");
       for (const [i, [name, , , message]] of ERRORS.entries()) {

@@ -3838,7 +3838,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
 6. The group of a row is the value of the group field. A `null` value and the empty text mean no group. The text of a `number` value is its text form (9.12). The text of a `number_text` value is its text.
 7. The path of a row is the group, if there is one, then the parts of the label. With `path_separator` = `null` the label is one part. Else the page splits the label at each occurrence of the separator. The match is a plain text match, and the page builds no regular expression. A part that is the empty text gives the error `Row <n>: the label <label> has an empty part.` A separator at the end of the label gives this error too.
 8. The levels of a path are its parts. The page counts the occurrences of the separator in the label before it makes the parts.
-9. The size of a row is the value of the size field. A `number_text` value is read as its number (`num`, 9.12). A value that is `null` or `NaN` means no size. A value of `Infinity` or `-Infinity`, and a value below 0, give the error `Row <n> has the size <value>. A size must be 0 or more and finite.`
+9. The size of a row is the value of the size field. A `number_text` value is read as its number (`num`, 9.12). A value that is `null` or `NaN` means no size. A value of `Infinity` or `-Infinity`, and a value below 0, give the error `Row <n> has the size <value>. A size must be 0 or more and finite.` A size above 0 MUST be from `1e-60` to `1e60`. Another size gives the error `Row <n> has the size <value>. A size above 0 must be from 1e-60 to 1e60.` In this bound, the squares and the sums of the layout stay finite. The same proportions then give the same picture.
 10. A size of 0 and no size are not tiles. The page does not draw them. The note of rule 12 counts them.
 11. The tree. Each path is a chain of nodes. The last part of a path is a tile, and the earlier parts are groups.
     - The page finds a node by its part in a table of its parent. It never joins the parts into one key.
@@ -3846,7 +3846,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
     - A path that is a tile in one row and a group in another gives the error `Row <n>: the tile <path> has a size and also has sub-tiles.`
     - The row of the error is the later row.
 12. The note. Some rows can be not tiles (rule 10). Then the panel shows the note `<a> rows have no size and <b> rows have the size 0. They are not drawn.` The note shows at the bottom left, on an opaque background (the token `--panel`). Its text has 4.5:1 with that background over any tile. For a count of 1, the words `rows have` become `row has`. "View data" shows the note.
-13. The value of a node is the size of a tile, or the sum of the values of its children. The page adds in the order of the rows. A sum that is not finite gives the error `The sizes are too large to add up.` A group with no tile is not in the tree.
+13. The value of a node is the size of a tile, or the sum of the values of its children. The page adds in the order of the rows. The sum is finite, because of the bound of rule 9. A group with no tile is not in the tree.
 14. A panel with zero rows, and a panel in which no row is a tile, show "No data" in the state `empty` (9.11).
 15. The checks of the rows come in the order of the rows. In one row they come in this order: the label (rule 5), the size (rule 9), the path (rule 7) and the tree (rule 11). The first failure gives the message, and the panel draws nothing.
 
@@ -3883,6 +3883,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
     - In both sets, a tile of size 0 is in the list `not_drawn` and not in the rectangles.
     - A test builds the tree from the rows and compares all the rectangles in whole pixels.
 14. The time. The page builds the tree and computes the layout of 5,000 rows in 50 ms or less on the main thread. The test FE-114 checks this time.
+15. The check. After the layout, the page looks at the four edges of each rectangle. An edge that is not finite gives the error `The sizes are too far apart to draw.` The state is `error`, and the page draws no picture. Sizes that are in the bound of section 1, rule 9, but have a ratio near 1e16 or more, give this error.
 
 **3. The picture.**
 
@@ -4082,16 +4083,17 @@ The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applie
 
 ### 9.19n Calendar heatmap (type `calendar_heatmap`)
 
-A calendar heatmap draws one cell for each day of a range (4.33l). The pure module `calendar_model.js` (9.2) makes the days, the values, the grid, the sizes and the caps. It has no DOM access. The module `panels/calendar_heatmap.js` draws one canvas of the size of the body, and it builds the legend, the card and the text alternative. The colour scale is the scale of the heatmap. The module reuses `heat_model.js` (9.19e, section 5) for the palette and for the level of a value.
+A calendar heatmap draws one cell for each day of a range (4.33l). The pure module `calendar_model.js` (9.2) makes the days, the values, the grid, the sizes and the caps. It has no DOM access. The module `panels/calendar_heatmap.js` draws one canvas, and it builds the legend, the card and the text alternative. The colour scale is the scale of the heatmap. The module reuses `heat_model.js` (9.19e, section 5) for the palette and for the level of a value.
 
 **1. The data.**
 
 1. The page reads the frame of the one query of the panel (4.15a) after the transforms (9.21). The time field is the first field of the kind `time`. A frame with no such field gives the error `The data has no time column.` The state is `error` (9.11).
 2. The value field is the first field of the kind `number` or `number_text` that has no `hide_from.viz` equal to `true`. A frame with no such field gives the error `The data has no number column.` A value of the kind `number_text` is read with `Number(text)`. A text that is not a finite number is skipped.
 3. A row is kept when its time is a finite number and its value is a finite number. The page skips each other row and counts it nowhere. The value `Infinity` is skipped too.
-4. A frame with no row, or with no kept row, gives the state `empty` and the text "No data" (9.11).
+4. A frame with no row, or with no kept row, gives the state `empty` and the text "No data" (9.11). A frame with a kept row gives a grid, also when no kept row is in the range (section 2, rule 8).
 5. The other fields are not read. A `time_series` frame with several number fields gives its first number field only.
 6. A `Date` column reaches the page as the time 00:00:00 UTC of its day (7.16). A dashboard zone behind UTC then puts that day on the day before. A query for a calendar uses a `DateTime` column, for example `toStartOfDay(ts)`, or the zone `utc` for the dashboard.
+7. With `calc` = `total` or `mean`, the sum of the kept values of one day MUST be a finite number. When the sum is above the largest finite number, the page gives the error `The values of a day are too large to add up.` The state is `error` (9.11). The page never draws such a day as an empty day. The other calculations do not add the values.
 
 **2. The days and the grid.**
 
@@ -4102,6 +4104,7 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 5. A day before the first day or after the last day has no cell and no value. A row of such a day is ignored.
 6. The grid has one column for each week. The first column holds the first day, and the last column holds the last day. The rows are the weekdays in the order that `week_start` gives: from `sunday`, from `monday` or from `saturday`. The page does not draw the cells before the first day or after the last day.
 7. A day is an empty day when it has no value, or when its value is at or below `hide_le`. A day with a value is a value day. An empty day keeps its value for the card, but it has no colour of the scale.
+8. With `range` = `panel` and kept rows that are all outside the range, the panel draws the empty grid of the range. The state is `ready`, the grid has no value day, and the legend does not show (section 3, rule 11).
 
 **3. The geometry.** A length is in CSS pixels. The body is the content box of the panel body (9.11): `W` wide and `H` high.
 
@@ -4109,13 +4112,13 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 2. The number of weeks is `nw`. The gap is `g` = `cell_gap`. The size of a cell is automatic: `sw` is `floor((W - L - (nw - 1) × g) / nw)`, and `sh` is `floor((H - T - B - 6 × g) / 7)`. The size `s` is the smallest of `sw`, `sh` and `CALENDAR_MAX_CELL` (64).
 3. The smallest size is `CALENDAR_MIN_CELL` (8). When `s` is below 8, the size is 8. The page never cuts the grid, and it never draws a smaller cell.
 4. The plot is `L + nw × s + (nw - 1) × g` wide and `T + 7 × s + 6 × g` high. A plot wider than `W` scrolls to the side in a scroll region. A plot with the legend higher than `H` scrolls up and down in the body.
-5. The scroll region has the width of the body and the width of the plot as its scroll width. The canvas has the size of the body. It stays at the left edge of the region and draws the visible weeks only: a column whose box meets the visible part. The canvas size never grows with the number of weeks, so it never passes the size limit of the browser. The pixel size of the canvas is its size times the pixel ratio of the screen.
+5. The scroll region has the width of the body and the width of the plot as its scroll width. The canvas has the width of the body and the height of the plot. It stays at the left edge of the region and draws the visible weeks only: a column whose box meets the visible part. The canvas size never grows with the number of weeks, so it never passes the size limit of the browser. The pixel size of the canvas is its size times the pixel ratio of the screen.
 6. The gutter with the weekday labels stays at the left edge. The month labels and the cells move with the scroll.
 7. A cell in the column `c` and the row `r` has its left edge at `L + c × (s + g)`, less the scroll offset. Its top edge is at `T + r × (s + g)`. It is `s` wide and `s` high, with a corner radius of 2.
 8. A weekday label is the text of the day in English: `Sun`, `Mon`, `Tue`, `Wed`, `Thu`, `Fri`, `Sat`. It is 10 px, weight 600, centred on the row at x = 15. When the pitch `s + g` is below 13, the page draws the labels of the rows 1, 3 and 5 only.
 9. A month label is the English name `Jan` to `Dec`, 10 px, weight 600. Its centre is 6 px right of the column edge and 11 px under the top of the plot. The label of the column `c` shows when the first day of `c` is in another month than the first day of `c - 1`. For the column 0, the first day is the first day of the range. The label of the column 0 does not show when the column 1 has a label, because the two names would overlap.
 10. The text colour of a label is the text colour at 61 % of its alpha (9.19e). The empty-day fill is the token `--surface-page`. A cell has no edge.
-11. The legend line is centred under the plot, and it does not scroll. The page draws the legend only when the grid has a value day.
+11. The legend line is under the plot, and the legend is centred on the width of the body. It does not scroll. The page draws the legend only when the grid has a value day.
 
 **4. The colours and the legend.**
 
@@ -4137,9 +4140,9 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 
 **6. The keyboard and the text alternative.**
 
-1. The scroll region has `role="img"`, `tabindex="0"` and the `aria-label` "<title>, calendar heatmap". An `aria-describedby` names a visually hidden paragraph (class `visually-hidden`). It says the number of days, the first day and the last day, the number of value days, and the highest value with its day. It cuts a name at 120 characters and writes `…` after the cut.
+1. The scroll region has `role="img"`, `tabindex="0"` and the `aria-label` "<title>, calendar heatmap". An `aria-describedby` names a visually hidden paragraph (class `visually-hidden`). It says the number of days, the first day and the last day, the number of value days, and the highest value with its day.
 2. The weekdays run down and the weeks run to the side. With the focus on the region, `ArrowDown` and `ArrowUp` move the active day by one day. `ArrowRight` and `ArrowLeft` move it by one week. `Home` and `End` go to the first day and to the last day. `PageDown` and `PageUp` move it by one month, to the same day number or to the last day of that month. A move never leaves the grid.
-3. A key that moves the active day scrolls the region so that the day is visible. The keys do not scroll the region in other ways. `Escape` hides the card.
+3. A key that moves the active day scrolls the region so that the day is visible. The keys do not scroll the region in other ways. `Escape` hides the card and keeps the active day. The next key that moves the day starts from it.
 4. At the first focus, the active day is the last day of the grid. The card shows at the active day, also for an empty day. The active day has a ring of 2 px in the focus ring colour of 9.26 (`--focus-ring-color`). The outline of the region has the same colour.
 5. `Enter` follows the links of the active day (section 5, rule 4).
 6. The table of "View data" (9.11) and the second table "Days" (section 10) are the full text alternative. The cells are not tab stops.
@@ -5470,7 +5473,7 @@ The chip of a hidden query is muted. The button "Add query" (`query-add`) ends t
 | Name | `query.ref`, `extra_queries[i].ref` | A text (`query-ref`) of the grammar of 4.3. The error is "A name starts with a letter, then letters, digits or _, 16 characters at most.". A name that another query of the panel uses gives "Another query has this name.". `A` for the first query writes no member. |
 | Data | `data` | "Query" or "Reuse a panel". The choice is in the popover "Query options" (rules of the row below). |
 | Source | `query.source` or `extra_queries[i].source` | A select of the items of `GET api/sources` (6.22). An item shows the label, the kind and the state: `Label (MongoDB, <state>)` for a source of the kind `mongodb`. The kind names are `ClickHouse`, `PostgreSQL` and `MongoDB`. An unknown kind shows as the API gives it. A source that the list does not hold shows as `<id> (not available to you)`. |
-| Format | `query.format` or `extra_queries[i].format` | `table` or `time_series`. A panel of the type `logs` also has `logs` (4.33f). |
+| Format | `query.format` or `extra_queries[i].format` | `table` or `time_series`. A panel of the type `logs` also has `logs` (4.33f). A panel of the type `treemap` or `service_graph` has `table` only (4.33j, 4.33k). |
 | Minimum interval | `query.min_interval` | Empty, or a duration of 4.4 from `1ms` to `1d` (4.15). The visible label is "Min interval". |
 | Max data points | `query.max_data_points` | Empty, or 1 to 10,000. The visible label is "Max points". |
 | Relative time | `query.time_from` | Empty, or a text of 4.15, such as `now-6h` or `now/d`. The error is "A relative time starts with now-, as in now-6h, or with now/, as in now/d." |
