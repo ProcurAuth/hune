@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29 and C30 to C38 (stage 3 of 13.19)
-//! and the warnings W1 to W9 (13.15).
+//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41 and C43 to C45 (stage 3 of
+//! 13.19) and the warnings W1 to W11 (13.15).
 //!
-//! The engine finds C1, C3, C4, C6, C13, C19 and C25 as mode errors in stage 1.
+//! The engine finds C1, C3, C4, C6, C13, C19, C25 and C42 as mode errors in stage 1.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -228,27 +228,29 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     }
     postgres_limits(c, memory, &mut errors);
     mongodb_limits(c, memory, &mut errors);
+    kafka_limits(c, memory, &mut errors);
     errors
 }
 
-/// C14, C15, C16, C22, C26 and C27: the count of source blocks, the shared label space, the block
-/// `tls` of a `postgres` block and the rules of a `mongodb` block.
+/// C14, C15, C16, C22, C26, C27, C39, C43 and C44: the count of source blocks, the shared label space, the block
+/// `tls` of a `postgres` block and the rules of a `mongodb` block and of a `kafka` block.
 fn source_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
-    // C14: 1 to 64 source blocks of the three kinds.
-    let total = c.labels("clickhouse").len() + c.labels("postgres").len() + c.labels("mongodb").len();
+    // C14: 1 to 64 source blocks of the four kinds.
+    let total =
+        c.labels("clickhouse").len() + c.labels("postgres").len() + c.labels("mongodb").len() + c.labels("kafka").len();
     if !(1..=64).contains(&total) {
         errors.push(contradiction(
-            "clickhouse, postgres, mongodb",
+            "clickhouse, postgres, mongodb, kafka",
             format!(
-                "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"` or `mongodb \"<label>\"` in all, found {total}"
+                "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"` or `kafka \"<label>\"` in all, found {total}"
             ),
         ));
     }
-    // C15: a label is unique across the three kinds. The first block in the file owns the label.
+    // C15: a label is unique across the four kinds. The first block in the file owns the label.
     let mut blocks: Vec<_> = c
         .blocks()
         .iter()
-        .filter(|b| matches!(b.path, "clickhouse" | "postgres" | "mongodb") && b.label.is_some())
+        .filter(|b| matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka") && b.label.is_some())
         .collect();
     blocks.sort_by_key(|b| b.line);
     for (i, block) in blocks.iter().enumerate() {
@@ -286,6 +288,7 @@ fn source_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
         }
     }
     mongodb_structure(c, errors);
+    kafka_structure(c, errors);
 }
 
 /// The keys that exist only in one topology of a `mongodb` block (C26): the topology, then the keys.
@@ -387,6 +390,116 @@ fn mongodb_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError
         }
         if let (Some(per), Some(all)) =
             (int_in(c, label, "mongodb.max_concurrent_per_subject"), int_in(c, label, "mongodb.max_concurrent"))
+            && per > all
+        {
+            errors.push(contradiction(
+                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
+                format!(
+                    "`{}` ({per}) is more than `{}` ({all})",
+                    name("max_concurrent_per_subject"),
+                    name("max_concurrent")
+                ),
+            ));
+        }
+    }
+}
+
+/// The values of `sasl_mechanism` that need a user and a password (C43), as the text of a mode error.
+const KAFKA_SASL_LOGIN: &str = "\"plain\", \"scram-sha-256\" or \"scram-sha-512\"";
+
+/// C39, C43, C44 and C45 for each `kafka` block, in file order.
+fn kafka_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
+    for block in c.blocks().iter().filter(|b| b.path == "kafka") {
+        let Some(label) = block.label.as_deref() else { continue };
+        let name = |key: &str| format!("kafka {}.{key}", quote(label));
+        // C39: the block tls exists only with `verify-full`.
+        if let Some(mode) = text_in(c, label, "kafka.tls_mode") {
+            let mode_key = name("tls_mode");
+            let tls_key = name("tls");
+            match (mode, c.block_in(label, "kafka.tls")) {
+                ("verify-full", None) => errors.push(ConfigError::at(
+                    tls_key,
+                    format!("missing block; expected when `{mode_key}` is \"verify-full\""),
+                    block.line,
+                )),
+                ("disable", Some(tls)) => errors.push(ConfigError::at(
+                    tls_key,
+                    format!(
+                        "not permitted when `{mode_key}` is \"disable\"; the key is only for `{mode_key}` = \"verify-full\""
+                    ),
+                    tls.line,
+                )),
+                _ => {}
+            }
+        }
+        let Some(mechanism) = text_in(c, label, "kafka.sasl_mechanism") else { continue };
+        let mechanism_key = name("sasl_mechanism");
+        // C43: `user` and `password` exist exactly when the mechanism is not `none`.
+        for path in ["kafka.user", "kafka.password"] {
+            let attr = path.strip_prefix("kafka.").unwrap_or(path);
+            let present = c.get_in(label, path);
+            match (mechanism, present) {
+                ("none", Some(key)) => errors.push(ConfigError::at(
+                    key.display.clone(),
+                    format!(
+                        "not permitted when `{mechanism_key}` is \"none\"; the key is only for `{mechanism_key}` = {KAFKA_SASL_LOGIN}"
+                    ),
+                    key.line,
+                )),
+                ("none", None) => {}
+                (_, Some(_)) => {}
+                (_, None) => {
+                    let message = match path {
+                        "kafka.password" => format!("missing secret; give `{attr}_env` or `{attr}_file`"),
+                        _ => {
+                            let expected = SCHEMA.key(path).map(|k| k.kind.expected()).unwrap_or_default();
+                            format!("missing attribute; give `{attr}`, `{attr}_env` or `{attr}_file` ({expected})")
+                        }
+                    };
+                    errors.push(ConfigError::at(name(attr), message, block.line));
+                }
+            }
+        }
+        // C44: PLAIN sends the password as it is, so it needs TLS.
+        if mechanism == "plain" && text_in(c, label, "kafka.tls_mode") == Some("disable") {
+            errors.push(contradiction(
+                &format!("{}, {}", mechanism_key, name("tls_mode")),
+                format!(
+                    "`{mechanism_key}` (\"plain\") sends the password in clear text, and `{}` is \"disable\"; give tls_mode = \"verify-full\" or a SCRAM mechanism",
+                    name("tls_mode")
+                ),
+            ));
+        }
+        // C45: one batch fits in the bytes of one query.
+        if let (Some(batch), Some(fetch)) =
+            (int_in(c, label, "kafka.max_batch_bytes"), int_in(c, label, "kafka.max_fetch_bytes"))
+            && batch > fetch
+        {
+            errors.push(contradiction(
+                &format!("{}, {}", name("max_batch_bytes"), name("max_fetch_bytes")),
+                format!("`{}` ({batch}) is more than `{}` ({fetch})", name("max_batch_bytes"), name("max_fetch_bytes")),
+            ));
+        }
+    }
+}
+
+/// C40 and C41: the limits of each `kafka` block.
+fn kafka_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
+    for label in c.labels("kafka") {
+        let name = |key: &str| format!("kafka {}.{key}", quote(label));
+        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "kafka.max_result_bytes"))
+            && memory < bytes.saturating_mul(2)
+        {
+            errors.push(contradiction(
+                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
+                format!(
+                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
+                    name("max_result_bytes")
+                ),
+            ));
+        }
+        if let (Some(per), Some(all)) =
+            (int_in(c, label, "kafka.max_concurrent_per_subject"), int_in(c, label, "kafka.max_concurrent"))
             && per > all
         {
             errors.push(contradiction(
@@ -715,7 +828,7 @@ fn warning(key: &str, message: String) -> Warning {
     Warning { key: key.to_string(), message }
 }
 
-/// Make the warnings of 13.15, in the order W1 to W9 and, for W4, W7 and W8, in file order.
+/// Make the warnings of 13.15, in the order W1 to W11 and, for W4, W7, W8, W10 and W11, in file order.
 pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
     let mut out = Vec::new();
     let authzen = text(c, "access.mode") == Some("authzen");
@@ -820,6 +933,30 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
     // W9: the block `geomap` (13.12c). Each viewer contacts the tile host.
     if let Some(tile) = &stage.geomap_tile {
         out.push(warning("geomap.tile_url", super::geomap::w9_message(tile)));
+    }
+    // W10 and W11: a `kafka` block without TLS, or without a login, and with a broker whose host is not a loopback
+    // address. One such broker is enough. A host name is compared without case.
+    let remote_broker = |label: &str| match c.get_in(label, "kafka.brokers").map(|k| &k.value) {
+        Some(Value::List(items)) => items.iter().any(|item| match item {
+            Value::Str(text) => parse_host_port(text).is_some_and(|(h, _)| !is_loopback_host(&h.to_ascii_lowercase())),
+            _ => false,
+        }),
+        _ => false,
+    };
+    for label in c.labels("kafka") {
+        if text_in(c, label, "kafka.tls_mode") == Some("disable") && remote_broker(label) {
+            let key = format!("kafka {}.tls_mode", quote(label));
+            out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address.")));
+        }
+    }
+    for label in c.labels("kafka") {
+        if text_in(c, label, "kafka.sasl_mechanism") == Some("none") && remote_broker(label) {
+            let key = format!("kafka {}.sasl_mechanism", quote(label));
+            out.push(warning(
+                &key,
+                format!("{key} is none for a host that is not a loopback address: the broker sees no user."),
+            ));
+        }
     }
     out
 }

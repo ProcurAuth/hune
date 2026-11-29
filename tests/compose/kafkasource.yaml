@@ -1,0 +1,100 @@
+# Compose file of the job `kafkasource` (16.9c, 16.17): two disposable brokers with synthetic data.
+# The job starts the file twice, in two compose projects, so the brokers run at the same time:
+#   project of Apache Kafka: the services `kafka` and `kafka-tools`.
+#   project of Redpanda:     the services `redpanda` and `redpanda-tools`.
+#   kafka, redpanda  one broker each, with one node. Apache Kafka 4 runs in the mode KRaft with the roles broker and
+#                    controller. Each broker has two listeners that need SASL (SCRAM-SHA-256, SCRAM-SHA-512, PLAIN):
+#                    one with TLS and one with no TLS. The certificate has the name `localhost` only. An authorizer
+#                    with ACLs is on, automatic topic creation is off, and the user `admin` is a super user.
+#   kafka-tools      the image of Redpanda with `rpk`, on the network of `kafka`.
+#   redpanda-tools   the image of Apache Kafka with the scripts `kafka-*.sh`, on the network of `redpanda`.
+#   The tools services let the fixture use the tools of both images on each broker (tests/fixtures/kafka-source/apply.sh).
+#
+# Use: tests/ci/kafkasource.sh. It makes the passwords and the certificates, exports IMAGE_<NAME> from
+# tests/images.lock, and starts the services of one broker with `docker compose up -d --wait`.
+# The variables below are mandatory. The script sets them: KFS_TLS_DIR, KFS_ADMIN_PASSWORD, KFS_RO_PASSWORD,
+# KFS_RO256_PASSWORD, KFS_TLS_PORT_KAFKA, KFS_PLAIN_PORT_KAFKA, KFS_TLS_PORT_REDPANDA, KFS_PLAIN_PORT_REDPANDA,
+# IMAGE_KAFKA_4, IMAGE_REDPANDA.
+#
+# Each port is bound to 127.0.0.1 only. The broker listens on the same port number in the container, and it announces
+# `localhost:<port>`, so a client on the host reaches it. The data is in the file system of the container, so a stop and
+# a start of the broker keep it. Each password comes from the environment: no file of the repository holds a password.
+# The fixture is not part of the start. The job runs tests/fixtures/kafka-source/apply.sh after the start.
+
+x-kafka-env: &kafka-env
+  KFS_TLS_PORT: ${KFS_TLS_PORT_KAFKA:?run tests/ci/kafkasource.sh}
+  KFS_PLAIN_PORT: ${KFS_PLAIN_PORT_KAFKA:?run tests/ci/kafkasource.sh}
+  KFS_ADMIN_PASSWORD: ${KFS_ADMIN_PASSWORD:?run tests/ci/kafkasource.sh}
+  KFS_RO_PASSWORD: ${KFS_RO_PASSWORD:?run tests/ci/kafkasource.sh}
+  KFS_RO256_PASSWORD: ${KFS_RO256_PASSWORD:?run tests/ci/kafkasource.sh}
+
+x-volumes: &volumes
+  - ${KFS_TLS_DIR:?run tests/ci/kafkasource.sh}:/tls:ro
+  - ../fixtures/kafka-source:/fixtures:ro
+
+services:
+  kafka:
+    image: ${IMAGE_KAFKA_4:?run tests/ci/kafkasource.sh}
+    entrypoint: ["/bin/sh", "/fixtures/kafka-start.sh"]
+    environment: *kafka-env
+    ports:
+      - "127.0.0.1:${KFS_TLS_PORT_KAFKA:?run tests/ci/kafkasource.sh}:${KFS_TLS_PORT_KAFKA}"
+      - "127.0.0.1:${KFS_PLAIN_PORT_KAFKA:?run tests/ci/kafkasource.sh}:${KFS_PLAIN_PORT_KAFKA}"
+    volumes: *volumes
+    # The port 9094 of the container has no TLS and no login. It is not published.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9094 >/dev/null 2>&1
+      interval: 3s
+      timeout: 15s
+      retries: 100
+      start_period: 3s
+    restart: "no"
+
+  kafka-tools:
+    image: ${IMAGE_REDPANDA:?run tests/ci/kafkasource.sh}
+    entrypoint: ["sleep", "infinity"]
+    network_mode: "service:kafka"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    volumes: *volumes
+    restart: "no"
+
+  redpanda:
+    image: ${IMAGE_REDPANDA:?run tests/ci/kafkasource.sh}
+    entrypoint: ["/bin/sh", "/fixtures/redpanda-start.sh"]
+    environment:
+      KFS_TLS_PORT: ${KFS_TLS_PORT_REDPANDA:?run tests/ci/kafkasource.sh}
+      KFS_PLAIN_PORT: ${KFS_PLAIN_PORT_REDPANDA:?run tests/ci/kafkasource.sh}
+      KFS_ADMIN_PASSWORD: ${KFS_ADMIN_PASSWORD:?run tests/ci/kafkasource.sh}
+      # Redpanda reads this variable at its first start and makes the user `admin`, a super user of the cluster.
+      RP_BOOTSTRAP_USER: admin:${KFS_ADMIN_PASSWORD}:SCRAM-SHA-512
+    ports:
+      - "127.0.0.1:${KFS_TLS_PORT_REDPANDA:?run tests/ci/kafkasource.sh}:${KFS_TLS_PORT_REDPANDA}"
+      - "127.0.0.1:${KFS_PLAIN_PORT_REDPANDA:?run tests/ci/kafkasource.sh}:${KFS_PLAIN_PORT_REDPANDA}"
+    volumes: *volumes
+    # The Admin API listens on 127.0.0.1 inside the container. The check needs the login of the Kafka API too.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          rpk cluster health -X admin.hosts=127.0.0.1:9644 | grep -q 'Healthy: *true' &&
+          rpk cluster info -X brokers=127.0.0.1:$$KFS_PLAIN_PORT -X user=admin -X pass="$$KFS_ADMIN_PASSWORD"
+          -X sasl.mechanism=SCRAM-SHA-512 >/dev/null 2>&1
+      interval: 3s
+      timeout: 15s
+      retries: 100
+      start_period: 3s
+    restart: "no"
+
+  redpanda-tools:
+    image: ${IMAGE_KAFKA_4:?run tests/ci/kafkasource.sh}
+    entrypoint: ["sleep", "infinity"]
+    network_mode: "service:redpanda"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    volumes: *volumes
+    restart: "no"

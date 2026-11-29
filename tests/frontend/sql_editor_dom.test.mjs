@@ -391,6 +391,55 @@ test("a MongoDB source formats as one JSON value and a selection does not matter
   editor.destroy();
 });
 
+const KAFKA_TEXT = '{"messages":{"topic":"orders","from":{"time":"$__from"},"until":"end","limit":10,"value":"json","filter":{"value":{"eq":"${v}"}}}}';
+
+test("a Kafka source gives the JSON tree and the JSON format, as a MongoDB source does (7.38)", () => {
+  let kind = "kafka";
+  const { editor, input, press, settle } = setup({ lines: [KAFKA_TEXT], dialect: () => kind, variables: () => ["v"] });
+  settle(200);
+  assert.equal(status(editor), "");
+  input.focus();
+  input.setSelectionRange(2, 5);
+  press(FORMAT_KEY);
+  const formatted = input.value;
+  assert.notEqual(formatted, KAFKA_TEXT);
+  assert.ok(formatted.includes('"${v}"') && formatted.includes('"$__from"'), "the placeholder and the macro stay");
+  // The same text on a MongoDB source gives the same result: one JSON path for both kinds.
+  kind = "mongodb";
+  editor.setLines([KAFKA_TEXT]);
+  press(FORMAT_KEY);
+  assert.equal(input.value, formatted);
+  editor.destroy();
+});
+
+test("a Kafka text that is not valid JSON gives the JSON refusal, never the ClickHouse one", () => {
+  const { editor, input, press } = setup({ lines: ['{"messages":{"topic":'], dialect: () => "kafka" });
+  input.focus();
+  press(FORMAT_KEY);
+  assert.match(status(editor), /^Format needs a complete text: line 1, column 1: the text is not valid JSON\.$/);
+  assert.equal(input.value, '{"messages":{"topic":');
+  editor.destroy();
+});
+
+test("the dialect follows the source when it changes from ClickHouse to Kafka, and an unknown kind reads as ClickHouse", () => {
+  let kind = "clickhouse";
+  const { editor, input, press, settle } = setup({ lines: ["SELECT (1"], dialect: () => kind });
+  input.focus();
+  press(FORMAT_KEY);
+  assert.match(status(editor), /a bracket has no match/);
+  kind = "kafka";
+  editor.refresh();
+  settle(200);
+  press(FORMAT_KEY);
+  assert.match(status(editor), /the text is not valid JSON/);
+  kind = "prometheus";
+  editor.refresh();
+  settle(200);
+  press(FORMAT_KEY);
+  assert.match(status(editor), /a bracket has no match/);
+  editor.destroy();
+});
+
 test("a selection formats the statements that it touches and the dialect follows the function of the source", () => {
   let kind = "clickhouse";
   const { editor, input, press } = setup({ lines: ["select 1 from a where x=1;", "select 2 from b where y=2"], dialect: () => kind });

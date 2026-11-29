@@ -1896,16 +1896,18 @@ The `kafkasource` job runs these cases on the newest Apache Kafka 4.x release in
 
 Each broker has one listener with TLS and SASL (SCRAM-SHA-256, SCRAM-SHA-512 and PLAIN), and one listener with SASL and no TLS on the loopback interface. It has an authorizer with ACLs, no automatic topic creation, and an administrator user for the fixture only. The certificate holds the name `localhost` only.
 
-At its first start, each broker gets the fixture of `tests/fixtures/kafka-source/`. The fixture uses the tools of the image: the scripts `kafka-*.sh` for Apache Kafka, and `rpk` for Redpanda. The fixture holds these items:
+At its first start, each broker gets the fixture of `tests/fixtures/kafka-source/`. The job puts a container of the other image next to each broker. Thus both sets of tools reach both brokers: the scripts `kafka-*.sh` and `rpk`. Some data needs a tool of the other set: a header with no value, bytes that are not UTF-8, and transactions. The fixture holds these items:
 
-- the topic `orders`: 3 partitions, 3,000 records with keys, JSON values, headers and times that the producer sets;
+- the topic `orders`: 3 partitions and 3,000 records with keys, JSON values and headers, in three waves 1 s apart. The tools cannot set the time of a record, so the tests read the times from the broker;
 - the topic `bytes`: keys and values that are not UTF-8, headers with no value, records with no key or no value;
 - the topics `big` (one record of 5 MiB), `logtime` (the timestamp type `LogAppendTime`) and `txn` (committed transactions of the transactional producer of the image);
 - one topic for each codec: `codec-gzip`, `codec-snappy`, `codec-lz4` and `codec-zstd`;
 - the topic `secret`, which the key `topics` of the tests does not list;
 - the user `hune_ro` of 8c.14, with `Read` on the listed topics and `Describe` on the groups `g1` and `g2`;
 - deviant users, one for each check: `Write` on `orders` (K2), `All` on `orders` (K2), `Read` on the group `g1` (K4), and `Describe` and `Create` on the cluster (K3);
-- the group `g1`, which the console consumer of the image commits on `orders` after 1,000 records. The group `g2` has no commit.
+- the group `g1`, which the console consumer of the image commits on `orders` after 1,000 records. The tests read the committed offsets from the broker. The group `g2` has no commit;
+- the topic `codec-none` with the same 10 records as the codec topics, and the topic `scan3m` with 3,000,000 small records for KF05;
+- the user `hune_ro256`, with the ACLs of `hune_ro` and the mechanism SCRAM-SHA-256. A Redpanda user has one SCRAM mechanism only.
 
 The file `tests/fixtures/kafka-source/apply.sh` gives the passwords to the tools in variables, so no fixture file holds a password.
 
@@ -1927,7 +1929,7 @@ The cases of the first part need no broker. They run with the fake client of 8c.
 | KF06 | Limits. A result of exactly `max_result_rows` rows passes, and one more gives `422 query_limit`. A result above `max_result_bytes` gives its code. A range above `max_scan_offsets` gives `422 query_limit`, and the proxy sees no Fetch. A scan above `max_fetch_bytes` gives its code. The record of 5 MiB passes with `max_batch_bytes` of 8 MiB, and gives `422 query_limit` with 1 MiB. A topic with more partitions than `max_partitions` gives its code. Answers that the proxy delays give `504 query_timeout` at the deadline. |
 | KF07 | Each type of 7.16f gives its kind and its value: text, base64, JSON, the headers with a value that is not UTF-8 and a header with no value, a record with no key or no value, a time of `LogAppendTime`, each field type and a field that is absent. A value that is not UTF-8 in the mode `text`, a value that is not JSON in the mode `json`, and a field of another type each give `422 query_error` with `kafka_code` `null` and no byte of the record in the message. |
 | KF08 | Errors of names. A listed topic that does not exist gives `422 query_error` with `kafka_code` 3. The topic `secret` gives `422 sql_invalid` at run and `422 invalid_document` at save, and the proxy sees no request for it. A partition that the topic does not have gives `422 query_error`. |
-| KF09 | The login. SCRAM-SHA-256, SCRAM-SHA-512 and PLAIN over TLS succeed. A wrong password gives `502 source_misconfigured` and the state `misconfigured`. A mechanism that the listener does not offer gives the same state. The part with no broker checks the SCRAM exchange with the vectors of RFC 7677, and a server signature that does not verify fails the login. |
+| KF09 | The login. SCRAM-SHA-256, SCRAM-SHA-512 and PLAIN over TLS succeed. A wrong password gives `502 source_misconfigured` and the state `misconfigured`. The fake broker refuses a mechanism, and the state is the same. Each listener of the job offers the three mechanisms. The part with no broker checks the SCRAM exchange with the vectors of RFC 7677, and a server signature that does not verify fails the login. |
 | KF10 | The link. The test CA succeeds. A CA that did not sign the certificate gives `misconfigured`. A connection to `127.0.0.1` fails the name check, because the certificate holds `localhost` only. `tls_mode = "disable"` works on the loopback interface. The environment variables of 13.24 change nothing. |
 | KF11 | A stopped broker: the panel query fails with a retryable `source_unavailable`, `/readyz` stays 200, and the state is `down`. After the restart, the state is `up`. |
 | KF12 | A partition with no leader. The fake broker gives the leader `-1` for one partition of the topic. The query gives `503 source_unavailable`, and the query `offsets` of the other partitions works. The CI has one broker of each kind, so no real broker gives this answer. |

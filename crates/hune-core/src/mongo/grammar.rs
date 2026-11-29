@@ -635,20 +635,20 @@ pub enum Class<'s> {
 /// A warning that [`classify`] finds.
 pub type ClassWarning = (WarnKind, String);
 
-struct Found<'s> {
-    start: usize,
-    end: usize,
-    name: &'s str,
-    format: Option<&'s str>,
-    braced: bool,
+pub(crate) struct Found<'s> {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) name: &'s str,
+    pub(crate) format: Option<&'s str>,
+    pub(crate) braced: bool,
     /// `Some(may_list)` for a variable of the document. `None` for a macro candidate (`__`).
-    variable: Option<bool>,
+    pub(crate) variable: Option<bool>,
 }
 
 /// Finds the placeholders of 7.6 in `s[from..]`: the variables of the document and the `$__name` forms.
 /// An unbraced name takes the longest run of name bytes. A `${` that does not match 7.6 stays text. A
 /// `${name}` whose name is not a variable gives an `undeclared` entry (warning 1).
-fn scan<'s>(
+pub(crate) fn scan<'s>(
     s: &'s str,
     from: usize,
     vars: &dyn VariableNames,

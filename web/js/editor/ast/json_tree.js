@@ -1,4 +1,4 @@
-// The JSON tree of the query editor (F42): the text of a MongoDB pipeline (7.28, 7.34). Pure module: no DOM access.
+// The JSON tree of the query editor (F42): the text of a MongoDB pipeline (7.28, 7.34) or of a Kafka query (7.38). Pure module: no DOM access.
 // The tree gives structure only: the format, the folds, the bracket pairs and the current block. It is never a security
 // check. The server stays the only authority on the validity of a query, and a fault of the tree never stops a save or a run.
 // The editor loads this module on demand, so it is not in the page measure of 9.30.
