@@ -2791,14 +2791,14 @@ Some jobs wait for a build task. Each task runs one time, and its result serves 
 | `build-debug` | `cargo test --workspace --locked --no-run` in the builder: the debug artifacts of the test profile. | `policy`, `rust`, `frontend` |
 | `build-binary` | Fetch the sources of `Cargo.lock` one time, then build the release musl binary one time (17.2). | `store`, `image`, `procurauth`, `frontend`; `api` and `browser` when their compose files exist |
 
-The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource` and `source` run `cargo` on the host and wait for no task. 
-The jobs `pgsource` and `mongosource` build their tests in the background while their containers start. They also run their two versions at the same time. Each version has its own compose project, ports and output.
+The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource`, `kafkasource` and `source` run `cargo` on the host and wait for no task. 
+The jobs `pgsource`, `mongosource` and `kafkasource` build their tests in the background while their containers start. They also run their two versions (for `kafkasource`, the two brokers) at the same time. Each version has its own compose project, ports and output.
 
 Each job and each task writes its output to `target/ci-logs/<name>.log`. The script prints one line when a task starts and one line when it ends. It prints one line each minute that names the tasks that run. At the end it prints a table with the duration of each task and the total. It also shows the failed lines and the last 40 lines of the log of each failed task.
 
 **Isolation of the jobs.** Each job names its containers, networks, volumes, images and folders with its own process id. No job uses a fixed port of the host. A job that publishes a port takes a free port of `127.0.0.1` at its start, with `ci_free_port` of `tests/ci/ci-lib.sh`. The function takes a port from 20000 to 29999, which is below the ephemeral ports of Linux. It reserves the port in `target/ci-ports/`, so two jobs never take the same port. The default mode of `procurauth` and the restore drill publish no port of the host.
 
-**Cargo folders.** Each group of jobs has its own target folder, so the jobs do not wait for the build lock of one another. The folder `target` serves `build-debug` and `rust`. The folders `target/policy`, `target/import` and `target/host` serve `policy`, `import`, and the three jobs that run `cargo` on the host. The host builds cannot share artifacts with the builder builds, because the paths of the registry differ. The release binary is in `target/<triple>/release/`.
+**Cargo folders.** Each group of jobs has its own target folder, so the jobs do not wait for the build lock of one another. The folder `target` serves `build-debug` and `rust`. The folders `target/policy`, `target/import` and `target/host` serve `policy`, `import`, and the four jobs that run `cargo` on the host. The host builds cannot share artifacts with the builder builds, because the paths of the registry differ. The release binary is in `target/<triple>/release/`.
 
 The vendor step runs one time. It does nothing when `Cargo.lock` has not changed since its last run. A second vendor run writes each source file again, and cargo then builds the git dependencies and `hune` again, which takes more than 3 minutes. A new commit also builds the release binary again, because the binary holds the commit and its date (17.2).
 
@@ -2880,10 +2880,12 @@ hune/
   deps.lock.txt              the resolved crate list (17.9)
   CHANGELOG.md  README.md  LICENSE-MIT  LICENSE-APACHE  LICENSE-THIRD-PARTY
   crates/
-    hune-core/              format, limits, ids, canonical JSON, etag, lexer, macros, variables, frames; no I/O
+    hune-core/              format, limits, ids, canonical JSON, etag, lexer, macros, variables, frames; no I/O;
+                             src/mongo/ and src/kafka/ hold the JSON query languages of the two kinds
     hclconf/                 HCL engine of Hune, with PROVENANCE; edition = "2021" (below)
     hune-store/             Store trait, volume, PostgreSQL, conformance suite (feature "conformance")
-    hune-source/            DataSource trait, ClickHouse HTTP client, frames, limits
+    hune-source/            DataSource trait, ClickHouse HTTP client, frames, limits; src/postgres/, src/mongo/ and
+                             src/kafka/ hold the clients of the other kinds (src/kafka/codecs.rs names the decompressors)
     hune-grafana/           the importer (pure functions)
     hune/                   the binary: build.rs, src/main.rs, src/config/ (key table), src/cli/ (output.rs),
                              src/server/, src/access/, tests/ (api, failover)
@@ -2899,8 +2901,8 @@ hune/
   tests/
     images.lock              every test image and archive, with its digest
     ci/                      one script for each CI job, `all.sh` (the merge gate) and `release.sh` (16.17, 17.3)
-    compose/                 the compose projects of the test layers
-    fixtures/                synthetic data: grafana/, dashboards/, clickhouse/, sql-lex-vectors.json
+    compose/                 the compose projects of the test layers; kafkasource.yaml is the project of the Kafka brokers
+    fixtures/                synthetic data: grafana/, dashboards/, clickhouse/, kafka-source/, sql-lex-vectors.json
     golden/                  expansion vectors, reports, documents
     browser/  conformance/  failover/  load/
   tools/
@@ -2973,6 +2975,8 @@ incremental = false
 
 `build.rs` reads `HUNE_BUILD_COMMIT` at build time. `hune version` prints `hune <version> <commit of 12 characters>
 <target>`. The same sources, toolchain and builder image give the same bytes. The release job checks it (17.3).
+
+The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The feature `kafka-codecs` turns on the decompressors of the Kafka record batches: gzip, snappy, lz4 and zstd (8c.2, 17.9). A build with `--no-default-features` has neither. It refuses a `mongodb` block at start, and it answers a compressed Kafka batch with `422 query_error`.
 
 ### 17.3 Release workflow
 
@@ -3751,6 +3755,15 @@ The MongoDB source uses two crates from crates.io:
 - `mongodb` =3.10.0 (Apache-2.0), the official driver, as a dependency of `crates/hune-source` behind the cargo feature `mongo-driver`. It has no default features. The features are `compat-3-3-0`, `bson-3` and `rustls-tls`. The build uses the patched copy `vendor/mongodb/` (8b.2), and `deps.lock.txt` lists it as `mongodb 3.10.0 (vendor)`.
 - `bson` =3.1.0 (MIT), the BSON types of the driver. It reads no environment variable, so it is not a patched copy.
 - Two crates of the graph have a licence outside the `allow` list of `deny.toml`: `webpki-roots` (CDLA-Permissive-2.0) and `tiny-keccak` (CC0-1.0, a crate of the build). `deny.toml` gives each crate its own exception, and the list stays the same. `webpki-roots` is also a ban with the exception `wrappers = ["mongodb"]`: a test proves that the driver trusts no root other than `tls.ca_file`.
+
+The Kafka source uses four crates from crates.io for the decompressors of the record batches (8c.2). They are dependencies of `crates/hune-source` behind the cargo feature `kafka-codecs`. Each has an exact pin and no default features:
+
+- `miniz_oxide` =0.9.1 (MIT OR Zlib OR Apache-2.0), the inflater of gzip. It needs the crate `adler2` (0BSD OR MIT OR Apache-2.0).
+- `snap` =1.1.2 (BSD-3-Clause), the decoder of Snappy.
+- `lz4_flex` =0.14.2 (MIT), the decoder of the LZ4 frame format. It needs the crate `twox-hash` (MIT).
+- `ruzstd` =0.9.1 (MIT), the decoder of zstd. It needs the crate `twox-hash` too.
+
+Each licence expression holds a licence of the `allow` list, so `deny.toml` needs no new exception. A search of the sources of the six crates found no read of an environment variable (13.23). Only `crates/hune-source/src/kafka/codecs.rs` names them (16.18). The file `deps.lock.txt` gives the versions of `adler2` and `twox-hash`.
 
 `deny.toml`:
 
