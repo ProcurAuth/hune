@@ -38,6 +38,8 @@ serde = { version = "=1.0.229", default-features = false, features = ["std", "de
 serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
 # SHA-256 for the etag (4.39) and the static file hashes (9.3).
 sha2 = { version = "=0.11.1", default-features = false }
+# HMAC for the SCRAM login of the Kafka source (8c.4). The same version as the MongoDB driver uses.
+hmac = { version = "=0.13.0", default-features = false }
 # Shortest double text for the canonical number form (4.38, rule 9).
 ryu = { version = "=1.0.23", default-features = false }
 # Pattern check of the common regex subset (4.24).

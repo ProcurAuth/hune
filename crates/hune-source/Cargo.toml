@@ -24,6 +24,8 @@ rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 getrandom.workspace = true
+sha2.workspace = true
+hmac.workspace = true
 mongodb = { workspace = true, optional = true }
 bson = { workspace = true, optional = true }
 
@@ -31,6 +33,9 @@ bson = { workspace = true, optional = true }
 # The MongoDB driver (8b.2): the module `mongo/driver.rs` and its two crates. Off by default in this crate; the
 # crate `hune` turns it on.
 mongo-driver = ["dep:mongodb", "dep:bson"]
+# The decompressors of the Kafka source (8c.2): gzip, snappy, lz4 and zstd. Only `kafka/codecs.rs` names their
+# crates. Off by default in this crate; the crate `hune` turns it on.
+kafka-codecs = []
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

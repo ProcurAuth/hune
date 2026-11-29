@@ -25,6 +25,7 @@ mod config;
 mod conn;
 mod error;
 mod grants;
+mod kafka;
 mod mongo;
 mod postgres;
 mod request;
