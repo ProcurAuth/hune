@@ -16,6 +16,7 @@ The `nightly` job runs them. Each target runs 10 minutes.
 | `frame_decode` | The text of an answer of ClickHouse (8.4) | No panic. A valid frame gives valid JSON with the right shape. |
 | `mongo_bson_decode` | A mode byte, then BSON bytes, Extended JSON, or the text of a MongoDB query | No panic in the conversion of a BSON reply to the value model (8b.16), in the reader of Extended JSON and in the parser of the query profile (7.28). The conversion is the same in two runs and its documents go through the frame builder. |
 | `annotation_frame` | The text of an answer of ClickHouse (8.4), as for `frame_decode` | No panic in `annotations_from_frame` (7.37). A fault names a row that exists. A result has one mark for each row, in the order of the time, and each mark obeys the limits and the character rules. The result is the same in two runs. |
+| `kafka_query_parse` | A mode byte, then the text of a Kafka query, the bytes of a record value, or a query text with a record | No panic in the parser (7.39), the checks at save (7.47), the expansion (7.46), the compact JSON reader (7.16f) and the frame builder (7.41). A text that the save accepts has no fault of the document at run time. The text T1 and the compact text of a value read back to themselves. |
 
 The crate `hune-fuzz` is its own workspace. It has its own `Cargo.lock`. It uses the Hune crates by path.
 The target `hcl_config` includes the key table `crates/hune/src/config/keys.rs` with a `#[path]` attribute,

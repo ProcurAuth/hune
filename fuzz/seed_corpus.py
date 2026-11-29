@@ -748,6 +748,48 @@ def seed_annotation():
         put("annotation_frame", "vector-%02d-%s" % (index, case["name"]), "\n".join(lines) + "\n")
 
 
+def seed_kafka_query_parse():
+    """Seeds of the target kafka_query_parse: the texts of `tests/golden/kafka/queries.json` (mode 0), the values
+    of records (mode 1) and a query with a record (mode 2)."""
+    path = ROOT / "tests" / "golden" / "kafka" / "queries.json"
+    cases = json.loads(path.read_text())["cases"]
+    # The accepted texts, and each fourth refused text: the corpus stays small.
+    for index, case in enumerate(cases):
+        text = "\n".join(case["lines"])
+        if len(text) <= 2000 and (case["expect"] == "accepted" or index % 4 == 0):
+            put("kafka_query_parse", "query-%03d-%s" % (index, case["id"]), b"\x00" + text.encode("utf-8"))
+    values = [
+        '{"level":"error","amount":12.50,"tags":["a","b"],"nested":{"k":null}}',
+        '{"a":{"b":[10,{"c":"deep"}]},"a":"second","x/y":1}',
+        '[1,2.50,1E+2,-0,true,false,null,"\\u00e9\\ud83d\\ude00"]',
+        '  42  ',
+        '"text"',
+        '{"a":',
+        '{"a":1,}',
+        '"\\ud800"',
+        "[" * 64 + "]" * 64,
+        "[" * 65 + "]" * 65,
+    ]
+    for index, value in enumerate(values):
+        put("kafka_query_parse", "value-%02d" % index, b"\x01" + value.encode("utf-8"))
+    base = '{"messages":{"topic":"orders","from":"earliest","until":"end","limit":10,"value":"json",%s}}'
+    filters = [
+        '"filter":{"key":{"prefix":"eu-"}}',
+        '"filter":{"field":{"path":"/level","eq":"error"}},"fields":[{"name":"a","path":"/amount","type":"number"}]',
+        '"filter":{"header":{"name":"type","ne":"test"}},"columns":["time","headers","key"]',
+        '"order":"newest_first","key":"base64","columns":["value","key","time"]',
+    ]
+    records = [
+        b"key\x01{\"level\":\"error\",\"amount\":3}\x01type",
+        b"\xff\x01{\"level\":1}\x01\xfe",
+        b"\x01\x01",
+        b"eu-1\x01not json\x01x",
+    ]
+    for f_index, f in enumerate(filters):
+        for r_index, record in enumerate(records):
+            put("kafka_query_parse", "record-%02d-%02d" % (f_index, r_index), b"\x02" + (base % f).encode("utf-8") + b"\x00" + record)
+
+
 if __name__ == "__main__":
     seed_lexer()
     seed_lexer_pg()
@@ -759,3 +801,4 @@ if __name__ == "__main__":
     seed_grafana()
     seed_frame()
     seed_annotation()
+    seed_kafka_query_parse()
