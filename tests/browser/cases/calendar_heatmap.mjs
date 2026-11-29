@@ -5,6 +5,7 @@
 // B498: the colour scale. B499: the time budget and the leak after a change of the dashboard.
 // All the data is synthetic (SELECT with literals or `numbers(...)`).
 import { doc, panel, section } from "../lib/docs.mjs";
+import { enterEdit, openPanelEditor } from "../lib/ed.mjs";
 import { sleep } from "../lib/h.mjs";
 import { formatTable, measureDashboard } from "../lib/preview_measure.mjs";
 import { heatPalette } from "../../../web/js/heat_model.js";
@@ -125,6 +126,15 @@ export const cases = [
       t.assert(parts("label").length >= 8 && parts("plot").length === 1 && parts("legend").length === 1, "the labels, the plot and the legend");
       t.eq(rows.filter((r) => ["fail"].includes(r.verdict)).map((r) => `${r.part}#${r.index}`), [], `no part of the preview differs from the loaded panel:\n${formatTable(rows)}`);
       t.eq(rows.filter((r) => r.part !== "box" && r.verdict !== "ok").length, 0, "each claimed part agrees");
+      // The editor of the calendar shows the groups of 10.3h and not the groups Thresholds and Colour of the fields (4.33l, rule 6).
+      const e = await open(t, "cal490", Y2026, { width: 1500, height: 1100 });
+      await drawn(e, [1]);
+      await enterEdit(e);
+      await openPanelEditor(e, 1);
+      await e.waitSel(".peditor__obody .ogroup__title", { timeout: 30000 });
+      const titles = await e.eval(`[...document.querySelectorAll('.peditor__obody .ogroup__title')].map((x) => x.textContent)`);
+      t.eq(titles.filter((x) => x === "Thresholds" || x === "Colour"), [], `no group Thresholds or Colour: ${titles}`);
+      t.assert(titles.includes("Standard options") && titles.includes("Calendar") && titles.includes("Colors"), `the groups of the type show: ${titles}`);
     },
   },
   {

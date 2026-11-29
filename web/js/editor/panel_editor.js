@@ -902,7 +902,7 @@ export function createPanelEditor(E, id) {
     const thresholdsBox = thresholdsEditor(scope, { value: thresholds, onCommit: (t) => setDefaults({ thresholds: t }) });
     const colorBox = colorModeEditor({
       value: defaults.color,
-      fallback: p.type === "state_timeline" ? "continuous_gr_yl_rd" : p.type === "stat" || p.type === "bargauge" || p.type === "gauge" || p.type === "status" || p.type === "service_graph" || p.type === "table" || p.type === "status_history" ? "thresholds" : "palette",
+      fallback: p.type === "state_timeline" ? "continuous_gr_yl_rd" : p.type === "stat" || p.type === "bargauge" || p.type === "gauge" || p.type === "status" || p.type === "service_graph" || p.type === "treemap" || p.type === "table" || p.type === "status_history" ? "thresholds" : "palette",
       onCommit: (c) => setDefaults({ color: c }),
     });
 
@@ -966,7 +966,8 @@ export function createPanelEditor(E, id) {
       ...(timeline ? [optionGroup({ key: "timeline", title: p.type === "state_timeline" ? "State timeline" : "Status history", open, children: timeline.main }), optionGroup({ key: "legend", title: "Legend", open, children: timeline.legend }), optionGroup({ key: "tooltip", title: "Tooltip", open, children: timeline.tooltip })] : []),
       ...(optForm ? optForm.groups : []),
       // A logs panel has no groups of the field settings: they have no effect on the lines (4.33f, 10.3h).
-      ...(p.type === "logs" ? [] : [standardGroup, thresholdsGroup, optionGroup({ key: "color", title: "Colour", open, children: isTimeline ? [own("fields.defaults.color", colorBox), colourNote()] : [own("fields.defaults.color", colorBox)] })]),
+      // A calendar heatmap has no groups Thresholds and Colour: its colour comes from the member `color` (4.33l, rule 6, 10.3h).
+      ...(p.type === "logs" ? [] : p.type === "calendar_heatmap" ? [standardGroup] : [standardGroup, thresholdsGroup, optionGroup({ key: "color", title: "Colour", open, children: isTimeline ? [own("fields.defaults.color", colorBox), colourNote()] : [own("fields.defaults.color", colorBox)] })]),
       optionGroup({ key: "position", title: "Position", open, children: [pos] }),
       optionGroup({ key: "repeat", title: "Repeat options", open, children: repeatBox }),
     ];

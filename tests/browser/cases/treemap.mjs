@@ -8,6 +8,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { doc, section } from "../lib/docs.mjs";
+import { enterEdit, openPanelEditor } from "../lib/ed.mjs";
 import { ROOT } from "../lib/env.mjs";
 import { sleep, waitPanelsReady } from "../lib/h.mjs";
 
@@ -262,6 +263,14 @@ export const cases = [
         t.eq(await p.attr(`[data-testid="panel-1"]`, "data-state"), "ready", `${scheme}: state`);
         t.eq(p.unexpectedProblems(), [], `${scheme}: page problems`);
       }
+      // The editor of a treemap with no `color` member shows the colour mode that the page draws: the thresholds (9.14).
+      const e = await t.page({ width: 1500, height: 1100 });
+      await e.goto(t.dash(uid));
+      await waitPanelsReady(e, [1]);
+      await enterEdit(e);
+      await openPanelEditor(e, 1);
+      await e.waitSel('[data-testid="color-mode"]', { timeout: 30000 });
+      t.eq(await e.eval(`document.querySelector('[data-testid="color-mode"]').value`), "thresholds", "the editor shows the colour mode thresholds");
     },
   },
   {
