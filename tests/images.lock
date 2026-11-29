@@ -22,3 +22,5 @@ sql-lex-vectors-pg tests/fixtures/sql-lex-vectors-pg.json@sha256:b28c50b1f123faf
 # refuses an archive without it. The job `import` runs on amd64 only.
 grafana grafana/grafana-oss:12.4.2@sha256:83749231c3835e390a3144e5e940203e42b9589761f20ef3169c716e734ad505
 grafana-clickhouse-plugin https://grafana.com/api/plugins/grafana-clickhouse-datasource/versions/4.5.1/download?os=linux&arch=amd64@sha256:234cb01b654ec3ba4e55ecda7cc38b4e8791fedf7c6075daa9ba15a3c38c308c
+kafka-4 apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+redpanda redpandadata/redpanda:v26.3.1@sha256:260532f70fd840bf2159106bd4ef900f199c1f5ca2a23cb362642320513b90f5

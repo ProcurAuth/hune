@@ -101,6 +101,16 @@ jobs:
           persist-credentials: false
       - run: tests/ci/mongosource.sh
 
+  kafkasource:
+    # The cases KF01 to KF20 of 16.9c on Apache Kafka 4 and Redpanda, in disposable containers on 127.0.0.1.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: tests/ci/kafkasource.sh
+
   api:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
