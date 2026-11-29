@@ -4464,14 +4464,14 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 | Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. It also counts 64 bytes for each row. It checks the count after each row that the heap takes, and before it makes the text of a large value. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Offsets of the scan | The key `max_scan_offsets`, before the first fetch (7.41). | `422 query_limit` with `limit` = `max_scan_offsets` and `value` = the sum. |
 | Bytes of the fetch | The key `max_fetch_bytes`. Hune adds the size of each Fetch answer and the size of each decompressed batch. | `422 query_limit` with `limit` = `max_fetch_bytes` and `value` = the key. |
-| One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74). Hune reads an answer of `max_batch_bytes` plus 65,536 bytes at most. A decompressed batch holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
+| One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74), and Redpanda can end an answer with one batch past the request. Hune reads an answer of `2 × max_batch_bytes` plus 65,536 bytes at most. A batch, compressed or decompressed, holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
 | Partitions | The key `max_partitions`, on the partitions that one query reads, before the first ListOffsets. | `422 query_limit` with `limit` = `max_partitions` and `value` = the count. |
 | Other answers | ApiVersions, the login, Metadata, ListOffsets, FindCoordinator, OffsetFetch and DescribeGroups: 4 MiB at most for each answer (`MAX_CONTROL_ANSWER_BYTES`). | `502 source_bad_response` |
 | Time | 8c.8. | 8c.9. |
 
 Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connection of the request in flight. A connection with no request in flight goes back to the pool.
 
-One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `2 × max_batch_bytes` at most. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
+One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `3 × max_batch_bytes` plus 65,536 bytes at most. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
 
 ### 8c.8 Time limits and cancellation
 
@@ -4552,7 +4552,7 @@ The advice checks never change the state. Each one that fails writes the log lin
 
 | Check | Source | The advice |
 |---|---|---|
-| A1 | Metadata | A topic of the key `topics` does not exist. A new topic can come later, so this is advice only. |
+| A1 | Metadata | A topic of the key `topics` does not exist. A new topic can come later, so this is advice only. A broker checks the ACL before the topic, so the account sees A1 only with `Read` on the name; else it sees A2. |
 | A2 | Metadata, FindCoordinator, DescribeGroups | The account cannot describe a topic or a group of the lists (the code 29 or 30), or the set of a topic does not hold `READ`. The queries on it fail with `502 source_access_denied`. |
 
 | State | When |
