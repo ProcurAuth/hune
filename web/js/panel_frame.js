@@ -9,7 +9,7 @@ import { buildLink } from "./links.js";
 import { baseDisplayNames, displayNames } from "./names.js";
 import { noteTooltip, panelRange, timeNote } from "./panel_time.js";
 import { buildPreview, observePreview } from "./preview/index.js";
-import { rangeKey, sameFrames, WAITING, waitMode } from "./panel_wait.js";
+import { KEPT_STATES, rangeKey, sameFrames, WAITING, waitMode } from "./panel_wait.js";
 import { withSheet } from "./panel_sheet.js";
 import { mentionsVariable } from "./repeat.js";
 import { badgeText, failedRefs, failedSlots, firstError, hasExtra, maxRows, slotsOf } from "./queries.js";
@@ -567,7 +567,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         rendered = info.items;
         renderedRange = at;
         draw(info);
-      } else setRootState(["empty", "error", "timeline-limit", "bucket-limit", "geo-limit"].includes(root.dataset.state) ? root.dataset.state : "ready");
+      } else setRootState(KEPT_STATES.includes(root.dataset.state) ? root.dataset.state : "ready");
       return;
     }
     // idle, queued or loading: the earlier content stays until the new result comes.
