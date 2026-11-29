@@ -28,6 +28,10 @@ sha2.workspace = true
 hmac.workspace = true
 mongodb = { workspace = true, optional = true }
 bson = { workspace = true, optional = true }
+miniz_oxide = { workspace = true, optional = true }
+snap = { workspace = true, optional = true }
+lz4_flex = { workspace = true, optional = true }
+ruzstd = { workspace = true, optional = true }
 
 [features]
 # The MongoDB driver (8b.2): the module `mongo/driver.rs` and its two crates. Off by default in this crate; the
@@ -35,7 +39,7 @@ bson = { workspace = true, optional = true }
 mongo-driver = ["dep:mongodb", "dep:bson"]
 # The decompressors of the Kafka source (8c.2): gzip, snappy, lz4 and zstd. Only `kafka/codecs.rs` names their
 # crates. Off by default in this crate; the crate `hune` turns it on.
-kafka-codecs = []
+kafka-codecs = ["dep:miniz_oxide", "dep:snap", "dep:lz4_flex", "dep:ruzstd"]
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

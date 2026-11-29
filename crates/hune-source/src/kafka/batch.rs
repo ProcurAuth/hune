@@ -815,6 +815,67 @@ mod tests {
         );
     }
 
+    /// The two records of `compressed_batch`, as the bytes of the record format.
+    #[cfg(feature = "kafka-codecs")]
+    const PAYLOAD: &str = "12000000026b04763000100002020104763100";
+    #[cfg(feature = "kafka-codecs")]
+    const PAYLOAD_GZIP: &str = "1f8b08000000000002ff1362606060ca662933601060606262642933640000bbab8da713000000";
+    #[cfg(feature = "kafka-codecs")]
+    const PAYLOAD_ZSTD: &str = "28b52ffd045899000012000000026b04763000100002020104763100ded98a3e";
+
+    #[cfg(feature = "kafka-codecs")]
+    const GZIP_BOMB: &str = "1f8b08000000000002ffedc13101000000c2a0f54f6d0d0fa00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008057037d9511d4a0860100";
+
+    #[cfg(feature = "kafka-codecs")]
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[cfg(feature = "kafka-codecs")]
+    fn compressed_batch(bits: i16, payload: &str) -> Vec<u8> {
+        let mut b = batch(40, vec![rec(0, Some("k"), Some("v0")), rec(1, None, Some("v1"))]);
+        b.attributes = bits;
+        b.raw_payload = Some(unhex(payload));
+        encode(&b)
+    }
+
+    #[cfg(feature = "kafka-codecs")]
+    #[test]
+    fn kf14_a_gzip_batch_and_a_zstd_batch_give_the_records_of_a_plain_batch() {
+        let plain = encode(&batch(40, vec![rec(0, Some("k"), Some("v0")), rec(1, None, Some("v1"))]));
+        let want = run(&plain, &params(0, KafkaIsolation::ReadCommitted, &[])).unwrap();
+        assert_eq!(unhex(PAYLOAD).len(), 19);
+        for (bits, payload) in [(1, PAYLOAD_GZIP), (4, PAYLOAD_ZSTD)] {
+            let bytes = compressed_batch(bits, payload);
+            let got = run(&bytes, &params(0, KafkaIsolation::ReadCommitted, &[])).unwrap();
+            assert_eq!(got.records, want.records, "codec {bits}");
+            assert_eq!(got.next_offset, Some(42));
+            // The decoded size is the size of the record bytes.
+            assert_eq!(got.decoded_bytes, 19);
+        }
+    }
+
+    #[cfg(feature = "kafka-codecs")]
+    #[test]
+    fn kf14_the_decompressed_size_has_two_caps() {
+        let bytes = compressed_batch(1, PAYLOAD_GZIP);
+        let p = params(0, KafkaIsolation::ReadCommitted, &[]);
+        // `max_fetch_bytes`: the room left for decompressed batches is below 19 bytes.
+        let mut budget = 18;
+        assert_eq!(decode_partition(&bytes, &p, &mut budget), Err(BatchError::Limit(BatchLimit::MaxFetchBytes)));
+        let mut budget = 19;
+        assert!(decode_partition(&bytes, &p, &mut budget).is_ok());
+        assert_eq!(budget, 0);
+        // `max_batch_bytes`: a gzip bomb of 100,000 zero bytes in a batch of 200 bytes. The batch is
+        // below the cap of 5,000 bytes, and the output of the decompression reaches it.
+        let mut b = batch(0, vec![rec(0, None, Some("x"))]);
+        b.attributes = 1;
+        b.raw_payload = Some(unhex(GZIP_BOMB));
+        let mut tight = p;
+        tight.max_batch_bytes = 5000;
+        assert_eq!(run(&encode(&b), &tight), Err(BatchError::Limit(BatchLimit::MaxBatchBytes)));
+    }
+
     #[test]
     fn many_records_across_batches_keep_their_order() {
         let mut data = Vec::new();

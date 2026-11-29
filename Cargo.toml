@@ -40,6 +40,14 @@ serde_json = { version = "=1.0.154", default-features = false, features = ["std"
 sha2 = { version = "=0.11.1", default-features = false }
 # HMAC for the SCRAM login of the Kafka source (8c.4). The same version as the MongoDB driver uses.
 hmac = { version = "=0.13.0", default-features = false }
+# Inflate for the gzip batches of the Kafka source (8c.6), behind the feature `kafka-codecs`. Pure Rust.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+# Raw snappy decoder for the snappy batches of the Kafka source (8c.6), behind the feature `kafka-codecs`.
+snap = { version = "=1.1.2", default-features = false }
+# LZ4 frame decoder for the lz4 batches of the Kafka source (8c.6). Safe decode only, no unsafe code path.
+lz4_flex = { version = "=0.14.2", default-features = false, features = ["frame", "safe-decode"] }
+# Zstd decoder for the zstd batches of the Kafka source (8c.6), behind the feature `kafka-codecs`. Pure Rust.
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 # Shortest double text for the canonical number form (4.38, rule 9).
 ryu = { version = "=1.0.23", default-features = false }
 # Pattern check of the common regex subset (4.24).
