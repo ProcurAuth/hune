@@ -6658,7 +6658,7 @@ The labels are the labels of the Treemap plugin 2.1.1.
 
 - Hune adds the hint "Splits the label into levels. Empty: no split." under "Separator".
 - The rows "Label by", "Size by", "Color by" and "Group by" have the item `null` with the text of the table.
-- The hint under "Min" and "Max" says: "The color scale reads all the number fields together. Set Min and Max when the size field is far larger than the color field." Its hook is `treemap-range-hint`.
+- The hint under "Min" and "Max" says: "The color scale reads all the number fields together. Set Min and Max when the size field has far larger values than the color field." Its hook is `treemap-range-hint`.
 - A hint is not a control, so it has no `data-option`.
 - A name in the draft that the last result does not hold shows as "<name> (not in the data)".
 - An empty "Separator" writes `null`. A text of more than 16 characters is an error under the control, and nothing is written.

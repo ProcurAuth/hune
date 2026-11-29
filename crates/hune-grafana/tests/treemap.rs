@@ -46,7 +46,7 @@ fn default_panel() -> Value {
     )
 }
 
-/// The panel with each option changed (the file `all-options.json` of the brief, with synthetic names).
+/// The panel of the plugin with each option changed, with synthetic names.
 fn all_options_panel() -> Value {
     tree(
         json!({"colorByField": "val", "groupByField": "g", "labelFields": ["host", "val"], "sizeField": "size", "textField": "name", "tiling": "treemapBinary"}),

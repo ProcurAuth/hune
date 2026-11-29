@@ -221,7 +221,7 @@ test("FE-79: each member of a new panel and each optional member has a row or an
   assert.deepEqual(Object.keys(NO_CONTROL.text), ["options.mode", "options.content"]);
 });
 
-test("FE-79: each range of a row is the range of 4.27 to 4.33d, and each item is in the format", () => {
+test("FE-79: each range of a row is the range of 4.27 to 4.33m, and each item is in the format", () => {
   const SECTION = { table: "4.27", timeseries: "4.28", stat: "4.29", barchart: "4.30", piechart: "4.31", xychart: "4.32", bargauge: "4.33", heatmap: "4.33c", histogram: "4.33d", gauge: "4.33e", logs: "4.33f", geomap: "4.33g", treemap: "4.33j", service_graph: "4.33k", calendar_heatmap: "4.33l", clock: "4.33i", xyzchart: "4.33m", status: "4.33h" };
   const shared = sectionOf(format, "4.26");
   for (const [type, table] of Object.entries(TABLES)) {

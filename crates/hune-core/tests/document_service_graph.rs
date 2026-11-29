@@ -185,6 +185,24 @@ fn a_service_graph_draws_the_frame_of_one_query() {
 }
 
 #[test]
+fn a_reuse_of_a_time_series_source_is_valid_and_the_page_reports_the_frame() {
+    // 4.33k, rule 3: the rule of the format covers the own query only. A reuse takes the frame of its source.
+    let mut source = graph_panel(options());
+    source["id"] = json!(1);
+    source["type"] = json!("table");
+    source["options"] = json!({"show_header": true, "sort": [], "wrap": false});
+    source["data"]["query"]["format"] = json!("time_series");
+    let mut reuse = graph_panel(options());
+    reuse["id"] = json!(2);
+    reuse["grid"] = json!({"x": 12, "y": 0, "w": 12, "h": 9});
+    reuse["data"] = json!({"reuse": {"panel": 1, "with_transforms": false}});
+    let mut doc = doc_of(source);
+    doc["sections"][0]["panels"].as_array_mut().unwrap().push(reuse);
+    let e = errors_of(&doc);
+    assert!(e.is_empty(), "{e:#?}");
+}
+
+#[test]
 fn the_field_settings_apply_and_the_style_members_do_not() {
     // The members of 4.33k, rule 4, are valid in the defaults and in an override.
     let mut p = graph_panel(options());
@@ -199,7 +217,11 @@ fn the_field_settings_apply_and_the_style_members_do_not() {
         "overrides": [{"match": {"by": "name", "value": "n"}, "set": {"hide_from": {"legend": false, "tooltip": true, "viz": false}}}]
     });
     assert!(errors_of(&doc_of(p)).is_empty());
-    for member in ["line_width", "draw", "axis_placement", "soft_max", "axis_grid", "line_dash", "transform"] {
+    let extra = ["line_dash_array", "axis_width", "axis_color", "axis_centered_zero", "axis_border", "worse_when"];
+    for member in ["line_width", "draw", "axis_placement", "soft_max", "axis_grid", "line_dash", "transform"]
+        .into_iter()
+        .chain(extra)
+    {
         let mut p = graph_panel(options());
         let v = match member {
             "draw" => json!("line"),

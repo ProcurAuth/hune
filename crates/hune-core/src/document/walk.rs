@@ -1097,8 +1097,9 @@ fn query_with_extras(
     Some(first)
 }
 
-/// Reads the member `extra_queries` (4.15a): 1 to `MAX_QUERIES_PER_PANEL` minus 1 items. A `barchart` and an
-/// `xychart` have none. `first_ref` is the ref of `data.query`.
+/// Reads the member `extra_queries` (4.15a): 1 to `MAX_QUERIES_PER_PANEL` minus 1 items. A `barchart`, an
+/// `xychart`, a `logs`, a `geomap`, a `treemap`, a `service_graph`, a `calendar_heatmap` and an `xyzchart` have
+/// none. `first_ref` is the ref of `data.query`.
 fn extra_queries(
     cx: &mut Ctx,
     f: &Field<'_>,

@@ -435,6 +435,25 @@ fn a_clock_gives_not_permitted_for_each_query_member_at_once() {
 }
 
 #[test]
+fn a_repeated_section_can_hold_a_clock() {
+    // 4.33i, rule 2: a clock does not repeat, and a section that repeats can hold it.
+    let mut v = base();
+    v["variables"] = json!([{
+        "kind": "custom", "name": "host", "label": null, "hide": "none",
+        "options": [{"text": "Alpha", "value": "a"}, {"text": "Bravo", "value": "b"}],
+        "multi": true, "include_all": true, "all_value": null, "default": ["$__all"]
+    }]);
+    v["sections"][0]["title"] = json!("Host ${host}");
+    v["sections"][0]["repeat"] = json!({"variable": "host"});
+    let e = errors_of(&v);
+    assert!(e.is_empty(), "{e:#?}");
+    // The same section with a clock that repeats gives the refusal of the clock.
+    v["sections"][0]["panels"][2]["repeat"] = json!({"variable": "host", "direction": "h"});
+    let e = errors_of(&v);
+    assert!(e.iter().any(|e| e.pointer == format!("{P}/repeat") && e.code == ErrorCode::NotPermitted), "{e:#?}");
+}
+
+#[test]
 fn a_clock_has_the_ids_the_places_and_the_links_of_every_panel() {
     let mut v = base();
     v["sections"][0]["panels"][2]["id"] = json!(2);

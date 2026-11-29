@@ -210,12 +210,19 @@ fn a_3d_chart_draws_the_frame_of_one_query() {
     reuse["data"] = json!({"reuse": {"panel": 2, "with_transforms": false}});
     doc["sections"][0]["panels"].as_array_mut().unwrap().push(reuse);
     let e = errors_of(&doc);
-    assert!(e.iter().any(|e| e.code == ErrorCode::BadReference), "{e:#?}");
+    assert!(
+        e.iter().any(|e| e.pointer == "/sections/0/panels/1/data/reuse/panel" && e.code == ErrorCode::BadReference),
+        "{e:#?}"
+    );
 }
 
 #[test]
 fn the_style_members_of_a_series_are_not_for_a_3d_chart() {
-    for member in ["line_width", "fill_opacity", "show_points", "point_size", "axis_placement", "soft_min"] {
+    let extra = ["line_dash_array", "axis_width", "axis_color", "axis_centered_zero", "axis_border", "worse_when"];
+    for member in ["line_width", "fill_opacity", "show_points", "point_size", "axis_placement", "soft_min"]
+        .into_iter()
+        .chain(extra)
+    {
         let value = match member {
             "axis_placement" => json!("left"),
             "show_points" => json!("auto"),
