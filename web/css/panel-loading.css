@@ -227,3 +227,9 @@
   .panel__skeleton::after { animation: none; display: none; }
 }
 @media print { .panel__skeleton { display: none !important; } }
+
+/* ==== family: calendar_heatmap (web/js/preview/calendar_heatmap.js) ============================================================== */
+/* A day cell is a rounded square (the loaded cell has a radius of 2 px). The boxes of the plot and of the legend line paint nothing: they are parts
+   that the harness measures. */
+.skel--calendar_heatmap .skel__cell { border-radius: 2px; }
+.skel--calendar_heatmap .skel__plotbox { background: none; }

@@ -162,6 +162,7 @@ export const TYPE_INFO = {
   histogram: ["Histogram", "Counts of values in buckets"],
   logs: ["Logs", "Lines of text with time and level"],
   geomap: ["Geomap", "Markers on a map"],
+  calendar_heatmap: ["Calendar heatmap", "One cell for each day"],
   text: ["Text", "Markdown text, no query"],
 };
 

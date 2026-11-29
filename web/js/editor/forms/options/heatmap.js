@@ -6,7 +6,7 @@ import { displayNameRow, row, tooltipRows } from "./rows.js";
 
 const BUCKET_MODES = [["size", "Size"], ["count", "Count"]];
 const SCALES = [["linear", "Linear"], ["log2", "Log base 2"], ["log10", "Log base 10"]];
-const SCHEMES = [
+export const SCHEMES = [
   ["oranges", "Oranges"], ["blues", "Blues"], ["greens", "Greens"], ["greys", "Greys"], ["purples", "Purples"], ["reds", "Reds"],
   ["yl_or_rd", "YlOrRd"], ["rd_yl_gn", "RdYlGn"], ["spectral", "Spectral"], ["viridis", "Viridis"],
 ];
@@ -68,7 +68,7 @@ export function parseYValue(text, options) {
 }
 
 // A number that may be empty (`null`). `check(n, options)` gives the error text or "".
-function parseNumberOrNull(check) {
+export function parseNumberOrNull(check) {
   return (text, options) => {
     const t = text.trim();
     if (t === "") return { value: null };
@@ -81,7 +81,7 @@ function parseNumberOrNull(check) {
 }
 
 const logAbove0 = (n, o) => (o.y_buckets.scale !== "linear" && n <= 0 ? "A log scale needs a value above 0." : "");
-const colorMinMax = (key) => (n, o) => {
+export const colorMinMax = (key) => (n, o) => {
   const other = o.color[key === "min" ? "max" : "min"];
   if (typeof other !== "number") return "";
   return key === "min" ? (n < other ? "" : "Start must be lower than end.") : (other < n ? "" : "End must be higher than start.");
@@ -160,7 +160,7 @@ export default {
 };
 
 // The exponent is 0.1 to 2 with one decimal at most (4.33c).
-function parseExponent(text) {
+export function parseExponent(text) {
   const t = text.trim();
   const n = /^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$/.test(t) ? Number(t) : NaN;
   const tenths = n * 10;

@@ -246,6 +246,9 @@
 .tglyph { position: relative; display: flex; flex: 0 0 auto; width: 100%; height: var(--space-40); overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-page); color: var(--muted); }
 .typelist__item[aria-pressed="true"] .tglyph { color: var(--accent-text); }
 .tglyph i { display: block; }
+/* The glyph of the calendar heatmap: a grid of small squares (stripes of the colour, cut by stripes of the page). */
+.tglyph--calendar_heatmap::before { content: ""; position: absolute; left: 20%; top: 22%; width: 60%; height: 56%; background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px); opacity: 0.6; }
+.tglyph--calendar_heatmap::after { content: ""; position: absolute; left: 20%; top: 22%; width: 60%; height: 56%; background: repeating-linear-gradient(0deg, var(--surface-page) 0 2px, transparent 2px 6px); }
 .tglyph--table { background-image: repeating-linear-gradient(to bottom, transparent 0 6px, var(--border-strong) 6px 7px), repeating-linear-gradient(to right, transparent 0 12px, var(--border-strong) 12px 13px); }
 .tglyph--timeseries::before { content: ""; position: absolute; inset: var(--space-4) var(--space-4) var(--space-4); background: currentColor; opacity: 0.55; clip-path: polygon(0 75%, 20% 45%, 40% 62%, 65% 18%, 100% 40%, 100% 100%, 0 100%); }
 .tglyph--stat { align-items: center; justify-content: center; }
