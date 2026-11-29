@@ -311,6 +311,12 @@ impl ScramClient {
     }
 }
 
+/// The salted password of SCRAM-SHA-256, for the test server of the client tests.
+#[cfg(test)]
+pub(crate) fn pbkdf2_sha256_for_tests(password: &[u8], salt: &[u8], iterations: u32) -> Vec<u8> {
+    ScramHash::Sha256.salted_password(password, salt, iterations)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

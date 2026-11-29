@@ -503,6 +503,12 @@ async fn probe_within(
     (finish(previous, &outcome), advice)
 }
 
+/// A block of the tests of this crate, for the tests of the client.
+#[cfg(test)]
+pub(crate) fn tests_config() -> KafkaSourceConfig {
+    tests::config(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::operation as op;
@@ -513,7 +519,7 @@ mod tests {
     use crate::kafka::fake::{FakeKafka, Reply};
     use hune_core::ids::SourceId;
 
-    fn config(groups: Option<&[&str]>) -> KafkaSourceConfig {
+    pub(super) fn config(groups: Option<&[&str]>) -> KafkaSourceConfig {
         KafkaSourceConfig {
             id: SourceId::parse("events").unwrap(),
             label: "Events".to_owned(),
