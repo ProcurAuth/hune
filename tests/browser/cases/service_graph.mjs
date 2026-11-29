@@ -249,7 +249,7 @@ export const cases = [
       t.assert(h.ms <= 50, `the layout of the cap took ${h.ms} ms (the aim is 50 ms or less)`);
       const long = await p.eval("window.__long.slice()");
       t.note(`layout ${h.ms} ms; long tasks of the page: ${JSON.stringify(long.map(Math.round))}`);
-      t.assert(long.every((d) => d <= 200 + 300), `no task above the budget by much: ${JSON.stringify(long)}`);
+      t.assert(long.every((d) => d <= 200), `no task above 200 ms: ${JSON.stringify(long)}`);
     },
   },
   {
