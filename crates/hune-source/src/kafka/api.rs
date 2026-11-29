@@ -151,7 +151,8 @@ impl KafkaRequest {
             KafkaRequest::ListOffsets { isolation, partitions } => {
                 w.i32(-1);
                 w.i8(isolation.level());
-                let items: Vec<(&str, (i32, i64))> = partitions.iter().map(|(t, p, ts)| (t.as_str(), (*p, *ts))).collect();
+                let items: Vec<(&str, (i32, i64))> =
+                    partitions.iter().map(|(t, p, ts)| (t.as_str(), (*p, *ts))).collect();
                 let grouped = group_by_topic(&items);
                 w.array_len(grouped.len());
                 for (topic, list) in &grouped {
@@ -165,7 +166,9 @@ impl KafkaRequest {
                     }
                 }
             }
-            KafkaRequest::Fetch { isolation, max_bytes, partitions } => encode_fetch(&mut w, *isolation, *max_bytes, partitions),
+            KafkaRequest::Fetch { isolation, max_bytes, partitions } => {
+                encode_fetch(&mut w, *isolation, *max_bytes, partitions)
+            }
             KafkaRequest::FindCoordinator { group } => {
                 w.string(group);
                 // The key type 0 is a group.
@@ -794,7 +797,10 @@ pub(crate) mod testenc {
         w.finish().unwrap()
     }
 
-    pub fn list_offsets(topics: &[(&str, Vec<(i32, i16, i64, i64)>)]) -> Vec<u8> {
+    pub type OffsetRow = (i32, i16, i64, i64);
+    pub type CommitRow = (i32, i64, i16);
+
+    pub fn list_offsets(topics: &[(&str, Vec<OffsetRow>)]) -> Vec<u8> {
         let mut w = Writer::new();
         w.i32(0);
         w.array_len(topics.len());
@@ -875,7 +881,7 @@ pub(crate) mod testenc {
         w.finish().unwrap()
     }
 
-    pub fn offset_fetch(topics: &[(&str, Vec<(i32, i64, i16)>)], error: i16) -> Vec<u8> {
+    pub fn offset_fetch(topics: &[(&str, Vec<CommitRow>)], error: i16) -> Vec<u8> {
         let mut w = Writer::new();
         w.i32(0);
         w.array_len(topics.len());
@@ -935,10 +941,7 @@ mod tests {
             [&[0u8, 13][..], b"SCRAM-SHA-256"].concat()
         );
         assert!(KafkaRequest::SaslHandshake { mechanism: KafkaSaslMechanism::None }.encode_body().is_err());
-        assert_eq!(
-            KafkaRequest::SaslAuthenticate { bytes: vec![1, 2] }.encode_body().unwrap(),
-            [0, 0, 0, 2, 1, 2]
-        );
+        assert_eq!(KafkaRequest::SaslAuthenticate { bytes: vec![1, 2] }.encode_body().unwrap(), [0, 0, 0, 2, 1, 2]);
         // Metadata v8: [topic], allow_auto_topic_creation = false, two authorized operation flags.
         assert_eq!(
             KafkaRequest::Metadata { topics: vec![s("ab")], authorized_operations: true }.encode_body().unwrap(),
@@ -1005,9 +1008,10 @@ mod tests {
         want.extend([0, 0, 0, 0]); // forgotten topics
         want.extend([0, 0]); // rack id
         assert_eq!(b, want);
-        let committed = KafkaRequest::Fetch { isolation: KafkaIsolation::ReadCommitted, max_bytes: 1, partitions: vec![] }
-            .encode_body()
-            .unwrap();
+        let committed =
+            KafkaRequest::Fetch { isolation: KafkaIsolation::ReadCommitted, max_bytes: 1, partitions: vec![] }
+                .encode_body()
+                .unwrap();
         assert_eq!(committed[16], 1);
     }
 
@@ -1051,7 +1055,9 @@ mod tests {
     fn the_sasl_answers_decode() {
         let a = decode_sasl_handshake(&sasl_handshake(0, &["PLAIN", "SCRAM-SHA-256"])).unwrap();
         assert_eq!((a.error_code, a.mechanisms), (0, vec![s("PLAIN"), s("SCRAM-SHA-256")]));
-        let a = decode_sasl_authenticate(&sasl_authenticate(58, Some("Authentication failed: secret"), b"x", 3_600_000)).unwrap();
+        let a =
+            decode_sasl_authenticate(&sasl_authenticate(58, Some("Authentication failed: secret"), b"x", 3_600_000))
+                .unwrap();
         assert_eq!((a.error_code, a.auth_bytes.as_slice(), a.session_lifetime_ms), (58, &b"x"[..], 3_600_000));
         // The debug text holds no message and no byte.
         let text = format!("{a:?}");
@@ -1064,10 +1070,7 @@ mod tests {
     fn metadata_decodes_brokers_topics_partitions_and_operations() {
         let body = metadata(
             &[B(1, "kafka-0", 9092), B(2, "kafka-1", 9093)],
-            &[
-                T(0, "orders", vec![P(0, 0, 1), P(0, 1, -1)], 0b1_0000_1000),
-                T(3, "nope", vec![], OPERATIONS_UNKNOWN),
-            ],
+            &[T(0, "orders", vec![P(0, 0, 1), P(0, 1, -1)], 0b1_0000_1000), T(3, "nope", vec![], OPERATIONS_UNKNOWN)],
             0,
         );
         let m = decode_metadata(&body).unwrap();
@@ -1095,7 +1098,11 @@ mod tests {
         let o = decode_offset_fetch(&offset_fetch(&[("t", vec![(0, 7, 0), (1, -1, 0)])], 0)).unwrap();
         assert_eq!(o.topics[0].1[0], CommittedPartition { partition: 0, committed_offset: 7, error_code: 0 });
         assert_eq!(o.topics[0].1[1].committed_offset, -1);
-        let g = decode_describe_groups(&describe_groups(&[(0, "billing", 0b1_0000_0000), (30, "audit", OPERATIONS_UNKNOWN)])).unwrap();
+        let g = decode_describe_groups(&describe_groups(&[
+            (0, "billing", 0b1_0000_0000),
+            (30, "audit", OPERATIONS_UNKNOWN),
+        ]))
+        .unwrap();
         assert_eq!((g[0].group_id.as_str(), g[0].authorized_operations), ("billing", 0b1_0000_0000));
         assert_eq!((g[1].error_code, g[1].authorized_operations), (30, OPERATIONS_UNKNOWN));
     }
@@ -1132,7 +1139,18 @@ mod tests {
             ("list_offsets", list_offsets(&[("t", vec![(0, 0, 1, 2)])])),
             (
                 "fetch",
-                fetch(0, 0, &[FP { topic: "t", partition: 0, error: 0, high: 1, aborted: Some(vec![(1, 2)]), records: Some(vec![1; 9]) }]),
+                fetch(
+                    0,
+                    0,
+                    &[FP {
+                        topic: "t",
+                        partition: 0,
+                        error: 0,
+                        high: 1,
+                        aborted: Some(vec![(1, 2)]),
+                        records: Some(vec![1; 9]),
+                    }],
+                ),
             ),
             ("find_coordinator", find_coordinator(0, 1, "h", 1)),
             ("offset_fetch", offset_fetch(&[("t", vec![(0, 1, 0)])], 0)),
@@ -1140,7 +1158,9 @@ mod tests {
         ];
         let decode = |name: &str, b: &[u8]| -> bool {
             match name {
-                "api_versions" => decode_api_versions(b).map(|a| a.error_code == 0 && !a.apis.is_empty()).unwrap_or(false),
+                "api_versions" => {
+                    decode_api_versions(b).map(|a| a.error_code == 0 && !a.apis.is_empty()).unwrap_or(false)
+                }
                 "sasl_handshake" => decode_sasl_handshake(b).is_ok(),
                 "sasl_authenticate" => decode_sasl_authenticate(b).is_ok(),
                 "metadata" => decode_metadata(b).is_ok(),

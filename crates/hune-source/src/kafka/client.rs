@@ -172,7 +172,10 @@ fn batch_error(e: BatchError) -> KafkaError {
 
 impl WireClient {
     fn pool(&self, broker: BrokerId) -> Result<&Pool, KafkaError> {
-        self.shared.pools.get(broker.0).ok_or_else(|| KafkaError::new(KafkaErrorClass::Address, "The broker is not in the list."))
+        self.shared
+            .pools
+            .get(broker.0)
+            .ok_or_else(|| KafkaError::new(KafkaErrorClass::Address, "The broker is not in the list."))
     }
 
     /// Takes a connection of a broker: an idle one, or a new one.
@@ -243,8 +246,9 @@ impl WireClient {
 
     /// Resolves the coordinator of an answer to its item of `brokers`.
     fn coordinator(&self, host: &str, port: i32) -> Result<BrokerId, KafkaError> {
-        resolve_address(&self.brokers(), host, port)
-            .ok_or_else(|| KafkaError::new(KafkaErrorClass::Address, "The coordinator address is not in the list of brokers."))
+        resolve_address(&self.brokers(), host, port).ok_or_else(|| {
+            KafkaError::new(KafkaErrorClass::Address, "The coordinator address is not in the list of brokers.")
+        })
     }
 }
 
@@ -256,10 +260,9 @@ impl KafkaClient for WireClient {
         let tls = match options.tls_mode {
             KafkaTlsMode::Disable => None,
             KafkaTlsMode::VerifyFull => {
-                let pem = options
-                    .tls_ca_pem
-                    .as_deref()
-                    .ok_or_else(|| KafkaError::new(KafkaErrorClass::Certificate, "The block has no CA certificates."))?;
+                let pem = options.tls_ca_pem.as_deref().ok_or_else(|| {
+                    KafkaError::new(KafkaErrorClass::Certificate, "The block has no CA certificates.")
+                })?;
                 Some(conn::tls_connector(pem)?)
             }
         };
@@ -306,7 +309,11 @@ impl KafkaClient for WireClient {
         Ok(md)
     }
 
-    async fn list_offsets(&self, broker: BrokerId, request: ListOffsetsRequest) -> Result<ListOffsetsAnswer, KafkaError> {
+    async fn list_offsets(
+        &self,
+        broker: BrokerId,
+        request: ListOffsetsRequest,
+    ) -> Result<ListOffsetsAnswer, KafkaError> {
         let request = KafkaRequest::ListOffsets {
             isolation: self.shared.isolation,
             partitions: request.partitions.into_iter().map(|p| (p.topic, p.partition, p.timestamp)).collect(),
@@ -325,7 +332,8 @@ impl KafkaClient for WireClient {
         };
         // A fault of the answer or of a batch closes the connection (8c.7).
         let isolation = self.shared.isolation;
-        self.call_with(broker, &wire, caps.max_answer_bytes, |a| decode_fetch_answer(a, &request, caps, isolation)).await
+        self.call_with(broker, &wire, caps.max_answer_bytes, |a| decode_fetch_answer(a, &request, caps, isolation))
+            .await
     }
 
     async fn find_coordinator(&self, group: &str) -> Result<BrokerId, KafkaError> {
@@ -351,7 +359,8 @@ impl KafkaClient for WireClient {
         let request = KafkaRequest::OffsetFetch { group: group.to_owned(), topics: topics.to_vec() };
         let found = self
             .call_with(broker, &request, MAX_CONTROL_ANSWER_BYTES, |a| {
-                api::decode_offset_fetch(a.body()).map_err(|_| KafkaError::decode("The OffsetFetch answer is not valid."))
+                api::decode_offset_fetch(a.body())
+                    .map_err(|_| KafkaError::decode("The OffsetFetch answer is not valid."))
             })
             .await?;
         if found.error_code != 0 {
@@ -435,7 +444,11 @@ fn decode_fetch_answer(
         return Err(KafkaError::broker(error_code));
     }
     let mut budget = caps.decoded_budget;
-    let mut out = FetchAnswer { partitions: Vec::with_capacity(wire.partitions.len()), answer_bytes: answer.wire_bytes(), decoded_bytes: 0 };
+    let mut out = FetchAnswer {
+        partitions: Vec::with_capacity(wire.partitions.len()),
+        answer_bytes: answer.wire_bytes(),
+        decoded_bytes: 0,
+    };
     for p in wire.partitions {
         let asked = request
             .partitions

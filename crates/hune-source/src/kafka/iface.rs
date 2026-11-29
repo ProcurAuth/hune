@@ -18,8 +18,7 @@ use hune_core::kafka::KafkaRecord;
 
 use crate::config::{KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode};
 pub use crate::kafka::api::{
-    ApiRange, ApiVersionsAnswer, BrokerId, CommittedPartition, FetchPartition, GroupAnswer, ListOffsetsAnswer,
-    MetaBroker, MetaPartition, MetaTopic, MetadataAnswer, OffsetFetchAnswer, OffsetPartition,
+    ApiVersionsAnswer, BrokerId, FetchPartition, GroupAnswer, ListOffsetsAnswer, MetadataAnswer, OffsetFetchAnswer,
 };
 
 /// The options of a client. The real client builds its connections from them and sets nothing that
@@ -339,7 +338,10 @@ mod tests {
     #[test]
     fn an_error_carries_a_class_a_code_and_a_fixed_text() {
         let e = KafkaError::broker_at(3, "orders", Some(2));
-        assert_eq!((e.class, e.code, e.topic.as_deref(), e.partition), (KafkaErrorClass::Broker, Some(3), Some("orders"), Some(2)));
+        assert_eq!(
+            (e.class, e.code, e.topic.as_deref(), e.partition),
+            (KafkaErrorClass::Broker, Some(3), Some("orders"), Some(2))
+        );
         assert_eq!(KafkaError::limit(KafkaLimit::MaxBatchBytes).limit.map(KafkaLimit::as_str), Some("max_batch_bytes"));
         assert_eq!(KafkaError::decode("x").class, KafkaErrorClass::Decode);
         assert_eq!(format!("{}", KafkaError::broker(35)), "Broker: The broker gave an error code. (code 35)");

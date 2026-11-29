@@ -546,12 +546,7 @@ pub(crate) fn put_varlong(out: &mut Vec<u8>, v: i64) {
 ///
 /// [`EncodeError::TooLong`] when the client id is too long or the frame is larger than
 /// [`MAX_REQUEST_BYTES`].
-pub fn encode_request(
-    api: ApiKey,
-    correlation_id: i32,
-    client_id: &str,
-    body: &[u8],
-) -> Result<Vec<u8>, EncodeError> {
+pub fn encode_request(api: ApiKey, correlation_id: i32, client_id: &str, body: &[u8]) -> Result<Vec<u8>, EncodeError> {
     let mut head = Writer::new();
     head.i16(api.code());
     head.i16(api.version());

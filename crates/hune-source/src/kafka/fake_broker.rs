@@ -175,7 +175,8 @@ impl FakeBroker {
                 loop {
                     let Ok((tcp, _)) = listener.accept().await else { break };
                     let index = connections.fetch_add(1, Ordering::SeqCst);
-                    let (handler, requests, closed, kill) = (handler.clone(), requests.clone(), closed.clone(), kill.clone());
+                    let (handler, requests, closed, kill) =
+                        (handler.clone(), requests.clone(), closed.clone(), kill.clone());
                     let acceptor = acceptor.clone();
                     let task = tokio::spawn(async move {
                         let stream: Box<dyn Stream> = match acceptor {

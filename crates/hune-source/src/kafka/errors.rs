@@ -233,12 +233,13 @@ pub fn map_error(ectx: &ErrorCtx<'_>, error: &KafkaError, limits: LimitValues) -
             Mapped::Limit {
                 limit: limit.as_str(),
                 value,
-                message: format!("The records of the range are larger than the limit {} of {value} bytes.", limit.as_str()),
+                message: format!(
+                    "The records of the range are larger than the limit {} of {value} bytes.",
+                    limit.as_str()
+                ),
             }
         }
-        Group::Query { code } => {
-            Mapped::Query { kafka_code: code.map(i64::from), message: query_text(error) }
-        }
+        Group::Query { code } => Mapped::Query { kafka_code: code.map(i64::from), message: query_text(error) },
     }
 }
 
@@ -290,7 +291,10 @@ mod tests {
         let e = source_error(map_with(&KafkaError::new(KafkaErrorClass::Timeout, "x"), false));
         assert_eq!((e.code(), e.http_status(), e.retryable()), ("query_timeout", 504, false));
         let e = source_error(map_with(&KafkaError::new(KafkaErrorClass::Timeout, "x"), true));
-        assert_eq!((e.code(), e.http_status(), e.ceiling()), ("ceiling_exceeded", 403, Some(Ceiling::MaxDuration.as_str())));
+        assert_eq!(
+            (e.code(), e.http_status(), e.ceiling()),
+            ("ceiling_exceeded", 403, Some(Ceiling::MaxDuration.as_str()))
+        );
     }
 
     #[test]
@@ -375,7 +379,9 @@ mod tests {
             }
         }
         match broker(1) {
-            Mapped::Query { message, .. } => assert_eq!(message, "The offsets of the range moved; run the query again."),
+            Mapped::Query { message, .. } => {
+                assert_eq!(message, "The offsets of the range moved; run the query again.")
+            }
             other => panic!("{other:?}"),
         }
         match broker(3) {
@@ -383,7 +389,10 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // A compressed batch in a build without codecs: no Kafka code.
-        match map_with(&KafkaError::new(KafkaErrorClass::Query, "The batch uses the codec gzip. This build has no decompressors."), false) {
+        match map_with(
+            &KafkaError::new(KafkaErrorClass::Query, "The batch uses the codec gzip. This build has no decompressors."),
+            false,
+        ) {
             Mapped::Query { kafka_code, message } => {
                 assert_eq!(kafka_code, None);
                 assert!(message.contains("gzip"));

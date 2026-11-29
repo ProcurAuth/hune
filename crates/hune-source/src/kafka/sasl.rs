@@ -86,7 +86,7 @@ pub fn base64_encode(data: &[u8]) -> String {
 /// Decodes base64 with padding. It refuses other characters, a wrong padding and a wrong length.
 pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
@@ -98,11 +98,7 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
         }
         let mut n = 0u32;
         for (i, b) in chunk.iter().enumerate() {
-            let v = if i >= 4 - pad {
-                0
-            } else {
-                u32::try_from(B64.iter().position(|c| c == b)?).ok()?
-            };
+            let v = if i >= 4 - pad { 0 } else { u32::try_from(B64.iter().position(|c| c == b)?).ok()? };
             n |= v << (18 - 6 * i);
         }
         let all = n.to_be_bytes();
@@ -245,7 +241,8 @@ impl ScramClient {
     /// [`SaslError::Refused`] for an `e=` attribute, [`SaslError::Iterations`] for a count outside the
     /// range, [`SaslError::Protocol`] for any other fault of the message.
     pub fn client_final(&mut self, server_first: &[u8]) -> Result<Vec<u8>, SaslError> {
-        let text = std::str::from_utf8(server_first).map_err(|_| SaslError::Protocol("the server message is not UTF-8"))?;
+        let text =
+            std::str::from_utf8(server_first).map_err(|_| SaslError::Protocol("the server message is not UTF-8"))?;
         let mut parts = text.split(',');
         let first = parts.next().unwrap_or("");
         if first.starts_with("e=") {
@@ -255,10 +252,7 @@ impl ScramClient {
             return Err(SaslError::Protocol("a mandatory extension"));
         }
         let nonce = first.strip_prefix("r=").ok_or(SaslError::Protocol("the nonce is missing"))?;
-        let salt = parts
-            .next()
-            .and_then(|p| p.strip_prefix("s="))
-            .ok_or(SaslError::Protocol("the salt is missing"))?;
+        let salt = parts.next().and_then(|p| p.strip_prefix("s=")).ok_or(SaslError::Protocol("the salt is missing"))?;
         let iterations = parts
             .next()
             .and_then(|p| p.strip_prefix("i="))
@@ -269,11 +263,13 @@ impl ScramClient {
         if !nonce.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
             return Err(SaslError::Protocol("the nonce has a character that is not printable"));
         }
-        let salt = base64_decode(salt).filter(|s| !s.is_empty()).ok_or(SaslError::Protocol("the salt is not base64"))?;
+        let salt =
+            base64_decode(salt).filter(|s| !s.is_empty()).ok_or(SaslError::Protocol("the salt is not base64"))?;
         if iterations.is_empty() || iterations.len() > 9 || !iterations.bytes().all(|b| b.is_ascii_digit()) {
             return Err(SaslError::Protocol("the iteration count is not a number"));
         }
-        let iterations: u32 = iterations.parse().map_err(|_| SaslError::Protocol("the iteration count is not a number"))?;
+        let iterations: u32 =
+            iterations.parse().map_err(|_| SaslError::Protocol("the iteration count is not a number"))?;
         if !(MIN_ITERATIONS..=MAX_ITERATIONS).contains(&iterations) {
             return Err(SaslError::Iterations);
         }
@@ -300,7 +296,8 @@ impl ScramClient {
     pub fn verify_server_final(&self, server_final: &[u8]) -> Result<(), SaslError> {
         let (server_key, auth_message) =
             self.expected.as_ref().ok_or(SaslError::Protocol("the final message came before the first"))?;
-        let text = std::str::from_utf8(server_final).map_err(|_| SaslError::Protocol("the server message is not UTF-8"))?;
+        let text =
+            std::str::from_utf8(server_final).map_err(|_| SaslError::Protocol("the server message is not UTF-8"))?;
         let first = text.split(',').next().unwrap_or("");
         if first.starts_with("e=") {
             return Err(SaslError::Refused);
@@ -399,9 +396,7 @@ mod tests {
         let (mut c, first) =
             ScramClient::with_nonce(ScramHash::Sha512, "hune_ro", "s3cret-pass", "fyko+d2lbbFgONRv9qkxdawL".to_owned());
         assert_eq!(first, b"n,,n=hune_ro,r=fyko+d2lbbFgONRv9qkxdawL");
-        let fin = c
-            .client_final(b"r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,s=QSXCR+Q6sek8bf92,i=4096")
-            .unwrap();
+        let fin = c.client_final(b"r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,s=QSXCR+Q6sek8bf92,i=4096").unwrap();
         assert_eq!(
             String::from_utf8(fin).unwrap(),
             "c=biws,r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,p=7GoMu2fLr2ci5+YyUD1gBUpqNpufCZxWEquJqnZTs+Ku2rhSdeNg6fohp8rZylKJboTAw3wRw9gnNVzFKOg2Og=="

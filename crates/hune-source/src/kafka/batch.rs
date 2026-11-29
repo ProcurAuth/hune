@@ -178,7 +178,15 @@ fn read_header(body: &[u8]) -> Result<(Header, &[u8]), BatchError> {
     let record_count = r.i32()?;
     let payload = &body[body.len() - r.remaining()..];
     Ok((
-        Header { base_offset: 0, last_offset: i64::from(last_offset_delta), attributes, base_timestamp, max_timestamp, producer_id, record_count },
+        Header {
+            base_offset: 0,
+            last_offset: i64::from(last_offset_delta),
+            attributes,
+            base_timestamp,
+            max_timestamp,
+            producer_id,
+            record_count,
+        },
         payload,
     ))
 }
@@ -206,8 +214,7 @@ fn read_records(
         let key = read_nullable(&mut rec)?;
         let value = read_nullable(&mut rec)?;
         let header_count = rec.varint()?;
-        let header_count =
-            usize::try_from(header_count).map_err(|_| BatchError::Bad("a header count is negative"))?;
+        let header_count = usize::try_from(header_count).map_err(|_| BatchError::Bad("a header count is negative"))?;
         if header_count > rec.remaining() / 2 {
             return Err(BatchError::Bad("a header count is larger than the bytes of the record"));
         }
@@ -489,7 +496,13 @@ pub(crate) mod testbatch {
     pub fn control(base_offset: i64, producer_id: i64, kind: i16) -> Vec<u8> {
         let mut key = 0i16.to_be_bytes().to_vec();
         key.extend(kind.to_be_bytes());
-        let r = R { offset_delta: 0, timestamp_delta: 0, key: Some(key), value: Some(vec![0, 0, 0, 0, 0, 0]), headers: vec![] };
+        let r = R {
+            offset_delta: 0,
+            timestamp_delta: 0,
+            key: Some(key),
+            value: Some(vec![0, 0, 0, 0, 0, 0]),
+            headers: vec![],
+        };
         let mut b = batch(base_offset, vec![r]);
         b.attributes = 0x20 | 0x10;
         b.producer_id = producer_id;
@@ -543,10 +556,13 @@ mod tests {
         let a = &d.records[0];
         assert_eq!((a.partition, a.key.as_deref(), a.value.as_deref()), (3, Some(&b"k0"[..]), Some(&b"v0"[..])));
         assert_eq!(a.timestamp_ms, Some(1_700_000_000_000));
-        assert_eq!(a.headers, [
-            KafkaHeader { name: b"h".to_vec(), value: Some(b"x".to_vec()) },
-            KafkaHeader { name: b"n".to_vec(), value: None },
-        ]);
+        assert_eq!(
+            a.headers,
+            [
+                KafkaHeader { name: b"h".to_vec(), value: Some(b"x".to_vec()) },
+                KafkaHeader { name: b"n".to_vec(), value: None },
+            ]
+        );
         let b = &d.records[1];
         assert_eq!((b.key.as_deref(), b.value.as_deref(), b.timestamp_ms), (None, None, Some(1_700_000_000_001)));
     }

@@ -22,9 +22,7 @@
 use std::time::Duration;
 
 use crate::config::KafkaSourceConfig;
-use crate::kafka::api::{
-    ApiVersionsAnswer, GroupAnswer, MetadataAnswer, OPERATIONS_UNKNOWN,
-};
+use crate::kafka::api::{ApiVersionsAnswer, GroupAnswer, MetadataAnswer, OPERATIONS_UNKNOWN};
 use crate::kafka::erased::ErasedClient;
 use crate::kafka::errors::{self, Group, code};
 use crate::kafka::iface::{KafkaError, KafkaErrorClass};
@@ -337,12 +335,11 @@ pub fn advice(metadata: &MetadataAnswer, topics: &[String], groups: &[GroupAnswe
     }
     let mut denied: Vec<String> = Vec::new();
     for t in metadata.topics.iter().filter(|t| topics.contains(&t.name)) {
-        if t.error_code == code::TOPIC_AUTHORIZATION_FAILED {
-            denied.push(format!("topic:{}", t.name));
-        } else if topic_readable(t.error_code)
+        let cannot_describe = t.error_code == code::TOPIC_AUTHORIZATION_FAILED;
+        let cannot_read = topic_readable(t.error_code)
             && t.authorized_operations != OPERATIONS_UNKNOWN
-            && t.authorized_operations & operation::bit(operation::READ) == 0
-        {
+            && t.authorized_operations & operation::bit(operation::READ) == 0;
+        if cannot_describe || cannot_read {
             denied.push(format!("topic:{}", t.name));
         }
     }
@@ -397,7 +394,11 @@ impl Outcome {
 /// Keeps a `misconfigured` source in this state when a probe has a fault. Only a probe that passes
 /// gives another state: a fault gives no information about the account.
 pub fn sticky(previous: SourceState, state: SourceState) -> SourceState {
-    if previous == SourceState::Misconfigured && state == SourceState::Down { SourceState::Misconfigured } else { state }
+    if previous == SourceState::Misconfigured && state == SourceState::Down {
+        SourceState::Misconfigured
+    } else {
+        state
+    }
 }
 
 fn code_text(code: Option<i16>) -> String {
@@ -422,7 +423,9 @@ pub fn finish(previous: SourceState, outcome: &Outcome) -> Probe {
             let (raw, mut detail) = match group {
                 Group::Misconfigured | Group::AccessDenied => (
                     SourceState::Misconfigured,
-                    format!("The login, the certificate check or a version check failed{c}. The account or the link breaks the contract of the source."),
+                    format!(
+                        "The login, the certificate check or a version check failed{c}. The account or the link breaks the contract of the source."
+                    ),
                 ),
                 Group::Timeout | Group::Unavailable | Group::BadResponse | Group::Limit(_) | Group::Query { .. } => {
                     (SourceState::Down, format!("The probe did not get a good answer from the brokers{c}."))
@@ -444,6 +447,7 @@ pub fn finish(previous: SourceState, outcome: &Outcome) -> Probe {
 /// # Errors
 ///
 /// A request of the probe failed. The caller maps the error with [`Outcome::from_error`].
+#[allow(dead_code)] // The source type of the next step calls it.
 pub(crate) async fn run_probe(client: &dyn ErasedClient, config: &KafkaSourceConfig) -> Result<Report, KafkaError> {
     let stop = |failure: Failure| Report { failure: Some(failure), advice: Vec::new() };
     let versions = client.api_versions().await?;
@@ -457,7 +461,9 @@ pub(crate) async fn run_probe(client: &dyn ErasedClient, config: &KafkaSourceCon
             return Err(KafkaError::broker_at(t.error_code, &t.name, None));
         }
     }
-    if let Err(f) = check_k1(&metadata).and_then(|()| check_k2(&metadata, &config.topics)).and_then(|()| check_k3(&metadata)) {
+    if let Err(f) =
+        check_k1(&metadata).and_then(|()| check_k2(&metadata, &config.topics)).and_then(|()| check_k3(&metadata))
+    {
         return Ok(stop(f));
     }
     let listed: &[String] = config.groups.as_deref().unwrap_or(&[]);
@@ -475,6 +481,7 @@ pub(crate) async fn run_probe(client: &dyn ErasedClient, config: &KafkaSourceCon
 
 /// Runs one probe within its deadline (`connect_timeout` plus 10 s) and makes the [`Probe`]. Gives the
 /// advice too, when the checks ran to the end with no mandatory failure.
+#[allow(dead_code)] // The source type of the next step calls it.
 pub(crate) async fn probe_once(
     client: &dyn ErasedClient,
     config: &KafkaSourceConfig,
@@ -484,6 +491,7 @@ pub(crate) async fn probe_once(
 }
 
 /// [`probe_once`] with the deadline as an argument.
+#[allow(dead_code)]
 async fn probe_within(
     client: &dyn ErasedClient,
     config: &KafkaSourceConfig,
@@ -690,7 +698,8 @@ mod tests {
 
     #[test]
     fn kf01_k3_accepts_describe_and_describe_configs_and_the_two_empty_values() {
-        for ok in [0, OPERATIONS_UNKNOWN, op::bit(op::DESCRIBE), op::bit(op::DESCRIBE) | op::bit(op::DESCRIBE_CONFIGS)] {
+        for ok in [0, OPERATIONS_UNKNOWN, op::bit(op::DESCRIBE), op::bit(op::DESCRIBE) | op::bit(op::DESCRIBE_CONFIGS)]
+        {
             assert!(check_k3(&metadata(vec![], ok)).is_ok(), "{ok}");
         }
         for (bad, name) in [(op::CREATE, "CREATE"), (op::ALTER, "ALTER"), (op::IDEMPOTENT_WRITE, "IDEMPOTENT_WRITE")] {
@@ -735,16 +744,13 @@ mod tests {
     #[test]
     fn kf01_a2_lists_what_the_account_cannot_describe_or_read() {
         let topics = names(&["orders", "refunds"]);
-        let m = metadata(
-            vec![topic("orders", 29, OPERATIONS_UNKNOWN), topic("refunds", 0, op::bit(op::DESCRIBE))],
-            0,
-        );
+        let m = metadata(vec![topic("orders", 29, OPERATIONS_UNKNOWN), topic("refunds", 0, op::bit(op::DESCRIBE))], 0);
         let listed = names(&["billing"]);
         let a = advice(&m, &topics, &[group("billing", 30, OPERATIONS_UNKNOWN)], &listed);
-        assert_eq!(a, [Advice {
-            check: AdviceCheck::A2,
-            names: names(&["group:billing", "topic:orders", "topic:refunds"]),
-        }]);
+        assert_eq!(
+            a,
+            [Advice { check: AdviceCheck::A2, names: names(&["group:billing", "topic:orders", "topic:refunds"]) }]
+        );
         assert_eq!(a[0].check(), "A2");
     }
 
@@ -753,9 +759,9 @@ mod tests {
         let a1 = Advice { check: AdviceCheck::A1, names: names(&["x"]) };
         let a1b = Advice { check: AdviceCheck::A1, names: names(&["x", "y"]) };
         let a2 = Advice { check: AdviceCheck::A2, names: names(&["topic:t"]) };
-        assert_eq!(advice_changes(&[], &[a1.clone()]), [&a1]);
-        assert!(advice_changes(&[a1.clone()], &[a1.clone()]).is_empty());
-        assert_eq!(advice_changes(&[a1.clone()], &[a1b.clone(), a2.clone()]), [&a1b, &a2]);
+        assert_eq!(advice_changes(&[], std::slice::from_ref(&a1)), [&a1]);
+        assert!(advice_changes(std::slice::from_ref(&a1), std::slice::from_ref(&a1)).is_empty());
+        assert_eq!(advice_changes(std::slice::from_ref(&a1), &[a1b.clone(), a2.clone()]), [&a1b, &a2]);
         assert!(advice_changes(&[a1], &[]).is_empty());
     }
 
@@ -831,7 +837,10 @@ mod tests {
         let seen = fake.seen();
         assert_eq!(seen.len(), 3);
         assert_eq!(seen[0], crate::kafka::fake::Seen::ApiVersions);
-        assert_eq!(seen[1], crate::kafka::fake::Seen::Metadata { topics: cfg.topics.clone(), authorized_operations: true });
+        assert_eq!(
+            seen[1],
+            crate::kafka::fake::Seen::Metadata { topics: cfg.topics.clone(), authorized_operations: true }
+        );
         assert_eq!(seen[2], crate::kafka::fake::Seen::DescribeGroups { groups: names(&["billing", "audit"]) });
     }
 

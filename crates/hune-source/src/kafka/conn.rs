@@ -71,7 +71,9 @@ impl std::fmt::Debug for Settings {
 /// A `Certificate` error when the PEM bytes are not a valid CA list.
 pub(crate) fn tls_connector(ca_pem: &[u8]) -> Result<TlsConnector, KafkaError> {
     let config = crate::conn::tls_client_config(&SourceTls { ca_pem: ca_pem.to_vec(), server_name: String::new() })
-        .map_err(|_| KafkaError::new(KafkaErrorClass::Certificate, "The CA certificates of the block are not valid."))?;
+        .map_err(|_| {
+            KafkaError::new(KafkaErrorClass::Certificate, "The CA certificates of the block are not valid.")
+        })?;
     Ok(TlsConnector::from(Arc::new(config)))
 }
 
@@ -249,14 +251,13 @@ async fn open_inner(
             Io::Tls(Box::new(stream))
         }
     };
-    let mut conn = Conn {
-        io,
-        next_correlation: 1,
-        expires: None,
-        api_versions: ApiVersionsAnswer::default(),
-    };
-    let answer = conn.request(&settings.client_id, &KafkaRequest::ApiVersions, MAX_CONTROL_ANSWER_BYTES).await.map_err(|f| f.error)?;
-    let versions = api::decode_api_versions(answer.body()).map_err(|_| KafkaError::decode("The ApiVersions answer is not valid."))?;
+    let mut conn = Conn { io, next_correlation: 1, expires: None, api_versions: ApiVersionsAnswer::default() };
+    let answer = conn
+        .request(&settings.client_id, &KafkaRequest::ApiVersions, MAX_CONTROL_ANSWER_BYTES)
+        .await
+        .map_err(|f| f.error)?;
+    let versions = api::decode_api_versions(answer.body())
+        .map_err(|_| KafkaError::decode("The ApiVersions answer is not valid."))?;
     if enforce_k0 && check_k0(&versions).is_err() {
         return Err(KafkaError {
             detail: "The broker does not support a version of a request that Hune sends.",
@@ -281,9 +282,8 @@ impl Conn {
     ) -> Result<Answer, RequestFailure> {
         let before = |error: KafkaError| RequestFailure { error, sent: false };
         let after = |error: KafkaError| RequestFailure { error, sent: true };
-        let body = request
-            .encode_body()
-            .map_err(|_| before(KafkaError::decode("A request of Hune is too long to send.")))?;
+        let body =
+            request.encode_body().map_err(|_| before(KafkaError::decode("A request of Hune is too long to send.")))?;
         let correlation = self.next_correlation;
         self.next_correlation = self.next_correlation.wrapping_add(1);
         let frame = wire::encode_request(request.api(), correlation, client_id, &body)
@@ -306,7 +306,8 @@ impl Conn {
             .map_err(|_| after(KafkaError::decode("The size of a broker answer is not valid.")))?;
         let mut buf = vec![0u8; size];
         self.io.read_exact(&mut buf).await.map_err(|_| after(network(LINK)))?;
-        let (id, _) = wire::split_answer_header(&buf).map_err(|_| after(KafkaError::decode("An answer has no header.")))?;
+        let (id, _) =
+            wire::split_answer_header(&buf).map_err(|_| after(KafkaError::decode("An answer has no header.")))?;
         if id != correlation {
             return Err(after(KafkaError::decode("An answer has another correlation id.")));
         }
@@ -371,7 +372,11 @@ impl Conn {
     }
 
     /// One SaslAuthenticate. An error code other than 0 stops the login with that code (58 and others).
-    async fn authenticate(&mut self, settings: &Settings, bytes: Vec<u8>) -> Result<api::SaslAuthenticateAnswer, KafkaError> {
+    async fn authenticate(
+        &mut self,
+        settings: &Settings,
+        bytes: Vec<u8>,
+    ) -> Result<api::SaslAuthenticateAnswer, KafkaError> {
         let answer = self
             .request(&settings.client_id, &KafkaRequest::SaslAuthenticate { bytes }, MAX_CONTROL_ANSWER_BYTES)
             .await
@@ -385,15 +390,22 @@ impl Conn {
     }
 
     /// The SCRAM exchange (RFC 5802). Gives the session lifetime of the last answer.
-    async fn scram(&mut self, settings: &Settings, hash: ScramHash, user: &str, password: &str) -> Result<i64, KafkaError> {
+    async fn scram(
+        &mut self,
+        settings: &Settings,
+        hash: ScramHash,
+        user: &str,
+        password: &str,
+    ) -> Result<i64, KafkaError> {
         let auth = |e: SaslError| match e {
             SaslError::Random => KafkaError::new(KafkaErrorClass::Network, "The system gave no random bytes."),
             SaslError::BadServerSignature => {
                 KafkaError::new(KafkaErrorClass::Auth, "The server did not prove that it knows the password.")
             }
-            SaslError::Iterations => {
-                KafkaError::new(KafkaErrorClass::Auth, "The SCRAM iteration count of the broker is outside the accepted range.")
-            }
+            SaslError::Iterations => KafkaError::new(
+                KafkaErrorClass::Auth,
+                "The SCRAM iteration count of the broker is outside the accepted range.",
+            ),
             SaslError::Refused | SaslError::Protocol(_) => {
                 KafkaError::new(KafkaErrorClass::Auth, "A SCRAM message of the broker is not valid.")
             }

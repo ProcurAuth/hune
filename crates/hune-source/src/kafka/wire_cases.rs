@@ -13,14 +13,14 @@ use sha2::{Digest, Sha256};
 use tokio_rustls::TlsAcceptor;
 
 use crate::config::{KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaTlsMode};
-use crate::kafka::api::testenc::{self, B, FP, P, T};
 use crate::kafka::api::OPERATIONS_UNKNOWN;
+use crate::kafka::api::testenc::{self, B, FP, P, T};
 use crate::kafka::batch::testbatch::{self, rec};
 use crate::kafka::client::WireClient;
 use crate::kafka::fake_broker::{Action, FakeBroker, Handler, Request, handler};
 use crate::kafka::iface::{
-    BrokerId, ConnectOptions, FetchCaps, FetchPartition, FetchRequest, KafkaClient, KafkaErrorClass,
-    KafkaLimit, ListOffsetsPartition, ListOffsetsRequest,
+    BrokerId, ConnectOptions, FetchCaps, FetchPartition, FetchRequest, KafkaClient, KafkaErrorClass, KafkaLimit,
+    ListOffsetsPartition, ListOffsetsRequest,
 };
 use crate::kafka::sasl::{base64_decode, base64_encode};
 use crate::kafka::wire::{API_KEYS, ApiKey};
@@ -63,7 +63,6 @@ struct Healthy {
     leader_of_1: i32,
     fetch_records: Arc<Mutex<Vec<u8>>>,
     aborted: Arc<Mutex<Vec<(i64, i64)>>>,
-    login: Arc<dyn Fn(&Request) -> Option<Action> + Send + Sync>,
 }
 
 impl Healthy {
@@ -73,7 +72,6 @@ impl Healthy {
             leader_of_1: 1,
             fetch_records: Arc::new(Mutex::new(Vec::new())),
             aborted: Arc::new(Mutex::new(Vec::new())),
-            login: Arc::new(|_| None),
         }
     }
 
@@ -81,9 +79,6 @@ impl Healthy {
         let h = self.clone();
         handler(move |r| {
             let port = i32::from(h.port.load(Ordering::SeqCst));
-            if let Some(a) = (h.login)(r) {
-                return a;
-            }
             let key = ApiKey::from_code(r.api_key);
             Action::Answer(match key {
                 Some(ApiKey::ApiVersions) => testenc::api_versions(0, &testenc::good_ranges()),
@@ -156,7 +151,12 @@ fn caps() -> FetchCaps {
 fn fetch_request(offset: i64) -> FetchRequest {
     FetchRequest {
         max_bytes: 1 << 20,
-        partitions: vec![FetchPartition { topic: "orders".to_owned(), partition: 0, fetch_offset: offset, max_bytes: 1 << 20 }],
+        partitions: vec![FetchPartition {
+            topic: "orders".to_owned(),
+            partition: 0,
+            fetch_offset: offset,
+            max_bytes: 1 << 20,
+        }],
     }
 }
 
@@ -171,7 +171,9 @@ async fn kf20_each_request_has_a_key_of_the_table_its_version_and_the_client_id(
     c.metadata(&orders(), true).await.unwrap();
     c.list_offsets(
         BrokerId(0),
-        ListOffsetsRequest { partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -2 }] },
+        ListOffsetsRequest {
+            partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -2 }],
+        },
     )
     .await
     .unwrap();
@@ -274,8 +276,10 @@ async fn k0_a_range_without_a_version_stops_the_connection_with_the_code_35_and_
     let h2 = handler(move |r| {
         if r.api_key == 18 {
             // Fetch (key 1) tops at 10, below the version 11.
-            let ranges: Vec<(i16, i16, i16)> =
-                testenc::good_ranges().into_iter().map(|(k, lo, hi)| if k == 1 { (k, lo, 10) } else { (k, lo, hi) }).collect();
+            let ranges: Vec<(i16, i16, i16)> = testenc::good_ranges()
+                .into_iter()
+                .map(|(k, lo, hi)| if k == 1 { (k, lo, 10) } else { (k, lo, hi) })
+                .collect();
             return Action::Answer(testenc::api_versions(0, &ranges));
         }
         base(r)
@@ -354,7 +358,8 @@ async fn the_size_prefix_is_checked_before_the_body_is_read() {
 async fn a_body_that_breaks_the_layout_is_a_decode_fault() {
     let h = Healthy::new();
     let base = h.handler();
-    let broker = FakeBroker::start(handler(move |r| if r.api_key == 3 { Action::Answer(vec![1, 2, 3]) } else { base(r) })).await;
+    let broker =
+        FakeBroker::start(handler(move |r| if r.api_key == 3 { Action::Answer(vec![1, 2, 3]) } else { base(r) })).await;
     h.port.store(broker.addr.port(), Ordering::SeqCst);
     let c = client(&broker).await;
     assert_eq!(c.metadata(&orders(), false).await.unwrap_err().class, KafkaErrorClass::Decode);
@@ -395,7 +400,9 @@ async fn kf12_the_client_gives_a_leader_of_minus_one_as_it_is() {
     let a = c
         .list_offsets(
             broker_id,
-            ListOffsetsRequest { partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -1 }] },
+            ListOffsetsRequest {
+                partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -1 }],
+            },
         )
         .await
         .unwrap();
@@ -499,7 +506,8 @@ impl ScramServer {
         let without_proof = &msg[..proof_at];
         let proof = base64_decode(&msg[proof_at + 3..]).unwrap();
         let auth_message = format!("{bare},{first},{without_proof}");
-        let salted = crate::kafka::sasl::pbkdf2_sha256_for_tests(self.password.as_bytes(), b"saltsaltsalt", self.iterations);
+        let salted =
+            crate::kafka::sasl::pbkdf2_sha256_for_tests(self.password.as_bytes(), b"saltsaltsalt", self.iterations);
         let client_key = hmac256(&salted, b"Client Key");
         let stored = Sha256::digest(&client_key).to_vec();
         let signature = hmac256(&stored, auth_message.as_bytes());
@@ -528,7 +536,12 @@ async fn scram_broker(server: Arc<ScramServer>) -> FakeBroker {
 #[tokio::test]
 async fn kf09_scram_sha_256_logs_in_and_checks_the_server_signature() {
     let password = random_text();
-    let server = Arc::new(ScramServer { password: password.clone(), iterations: 4096, wrong_signature: false, state: Mutex::default() });
+    let server = Arc::new(ScramServer {
+        password: password.clone(),
+        iterations: 4096,
+        wrong_signature: false,
+        state: Mutex::default(),
+    });
     let broker = scram_broker(server).await;
     let c = WireClient::connect(login_options(&broker, KafkaSaslMechanism::ScramSha256, &password)).await.unwrap();
     c.metadata(&orders(), false).await.unwrap();
@@ -543,7 +556,12 @@ async fn kf09_scram_sha_256_logs_in_and_checks_the_server_signature() {
 
 #[tokio::test]
 async fn kf09_a_wrong_password_gives_the_code_58() {
-    let server = Arc::new(ScramServer { password: random_text(), iterations: 4096, wrong_signature: false, state: Mutex::default() });
+    let server = Arc::new(ScramServer {
+        password: random_text(),
+        iterations: 4096,
+        wrong_signature: false,
+        state: Mutex::default(),
+    });
     let broker = scram_broker(server).await;
     let c = WireClient::connect(login_options(&broker, KafkaSaslMechanism::ScramSha256, &random_text())).await.unwrap();
     let e = c.metadata(&orders(), false).await.unwrap_err();
@@ -553,7 +571,12 @@ async fn kf09_a_wrong_password_gives_the_code_58() {
 #[tokio::test]
 async fn kf09_a_server_signature_that_does_not_verify_fails_the_login() {
     let password = random_text();
-    let server = Arc::new(ScramServer { password: password.clone(), iterations: 4096, wrong_signature: true, state: Mutex::default() });
+    let server = Arc::new(ScramServer {
+        password: password.clone(),
+        iterations: 4096,
+        wrong_signature: true,
+        state: Mutex::default(),
+    });
     let broker = scram_broker(server).await;
     let c = WireClient::connect(login_options(&broker, KafkaSaslMechanism::ScramSha256, &password)).await.unwrap();
     let e = c.metadata(&orders(), false).await.unwrap_err();
@@ -564,7 +587,12 @@ async fn kf09_a_server_signature_that_does_not_verify_fails_the_login() {
 #[tokio::test]
 async fn kf09_an_iteration_count_outside_the_range_fails_the_login() {
     let password = random_text();
-    let server = Arc::new(ScramServer { password: password.clone(), iterations: 100, wrong_signature: false, state: Mutex::default() });
+    let server = Arc::new(ScramServer {
+        password: password.clone(),
+        iterations: 100,
+        wrong_signature: false,
+        state: Mutex::default(),
+    });
     let broker = scram_broker(server).await;
     let c = WireClient::connect(login_options(&broker, KafkaSaslMechanism::ScramSha256, &password)).await.unwrap();
     let e = c.metadata(&orders(), false).await.unwrap_err();
@@ -778,7 +806,8 @@ async fn a_session_lifetime_ends_the_reuse_at_90_percent() {
 #[tokio::test]
 async fn fetch_decodes_the_records_and_reports_the_next_offset_and_the_sizes() {
     let h = Healthy::new();
-    let mut bytes = testbatch::encode(&testbatch::batch(5, vec![rec(0, Some("k"), Some("a")), rec(1, None, Some("b"))]));
+    let mut bytes =
+        testbatch::encode(&testbatch::batch(5, vec![rec(0, Some("k"), Some("a")), rec(1, None, Some("b"))]));
     bytes.extend(testbatch::encode(&testbatch::batch(7, vec![rec(0, None, Some("c"))])));
     *h.fetch_records.lock().unwrap() = bytes.clone();
     let broker = h.start().await;
@@ -931,10 +960,7 @@ async fn offset_fetch_gives_the_committed_offsets_and_the_group_code_is_an_error
     let a = c.offset_fetch(BrokerId(0), "billing", &[("orders".to_owned(), vec![0, 1])]).await.unwrap();
     assert_eq!(a.topics[0].1[0].committed_offset, 7);
     assert_eq!(a.topics[0].1[1].committed_offset, -1);
-    let e = c
-        .offset_fetch(BrokerId(0), "g", &[("orders".to_owned(), (0..30).collect())])
-        .await
-        .unwrap_err();
+    let e = c.offset_fetch(BrokerId(0), "g", &[("orders".to_owned(), (0..30).collect())]).await.unwrap_err();
     assert_eq!(e.code, Some(30));
 }
 
@@ -952,7 +978,10 @@ async fn describe_groups_goes_to_the_coordinator_and_a_denied_group_gets_the_cod
     h.port.store(broker.addr.port(), Ordering::SeqCst);
     let c = client(&broker).await;
     let g = c.describe_groups(&["denied".to_owned(), "billing".to_owned()]).await.unwrap();
-    assert_eq!((g[0].group_id.as_str(), g[0].error_code, g[0].authorized_operations), ("denied", 30, OPERATIONS_UNKNOWN));
+    assert_eq!(
+        (g[0].group_id.as_str(), g[0].error_code, g[0].authorized_operations),
+        ("denied", 30, OPERATIONS_UNKNOWN)
+    );
     assert_eq!((g[1].group_id.as_str(), g[1].error_code), ("billing", 0));
     // The DescribeGroups request has only the group that was found.
     let d = broker.requests_of(15);

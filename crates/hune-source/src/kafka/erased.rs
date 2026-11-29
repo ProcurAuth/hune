@@ -27,10 +27,17 @@ pub(crate) trait ErasedClient: Send + Sync {
         topics: &'a [String],
         authorized_operations: bool,
     ) -> BoxFut<'a, Result<MetadataAnswer, KafkaError>>;
-    fn list_offsets(&self, broker: BrokerId, request: ListOffsetsRequest)
-    -> BoxFut<'_, Result<ListOffsetsAnswer, KafkaError>>;
-    fn fetch(&self, broker: BrokerId, request: FetchRequest, caps: FetchCaps)
-    -> BoxFut<'_, Result<FetchAnswer, KafkaError>>;
+    fn list_offsets(
+        &self,
+        broker: BrokerId,
+        request: ListOffsetsRequest,
+    ) -> BoxFut<'_, Result<ListOffsetsAnswer, KafkaError>>;
+    fn fetch(
+        &self,
+        broker: BrokerId,
+        request: FetchRequest,
+        caps: FetchCaps,
+    ) -> BoxFut<'_, Result<FetchAnswer, KafkaError>>;
     fn find_coordinator<'a>(&'a self, group: &'a str) -> BoxFut<'a, Result<BrokerId, KafkaError>>;
     fn offset_fetch<'a>(
         &'a self,
@@ -59,7 +66,12 @@ impl<C: KafkaClient> ErasedClient for C {
         Box::pin(KafkaClient::list_offsets(self, broker, request))
     }
 
-    fn fetch(&self, broker: BrokerId, request: FetchRequest, caps: FetchCaps) -> BoxFut<'_, Result<FetchAnswer, KafkaError>> {
+    fn fetch(
+        &self,
+        broker: BrokerId,
+        request: FetchRequest,
+        caps: FetchCaps,
+    ) -> BoxFut<'_, Result<FetchAnswer, KafkaError>> {
         Box::pin(KafkaClient::fetch(self, broker, request, caps))
     }
 
@@ -125,7 +137,10 @@ impl KafkaConnector {
         }
     }
 
-    pub(crate) fn connect(&self, options: ConnectOptions) -> BoxFut<'static, Result<Arc<dyn ErasedClient>, KafkaError>> {
+    pub(crate) fn connect(
+        &self,
+        options: ConnectOptions,
+    ) -> BoxFut<'static, Result<Arc<dyn ErasedClient>, KafkaError>> {
         (self.connect)(options)
     }
 }

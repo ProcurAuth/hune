@@ -207,7 +207,11 @@ impl KafkaClient for FakeKafka {
         FakeKafka::play(reply).await
     }
 
-    async fn list_offsets(&self, broker: BrokerId, request: ListOffsetsRequest) -> Result<ListOffsetsAnswer, KafkaError> {
+    async fn list_offsets(
+        &self,
+        broker: BrokerId,
+        request: ListOffsetsRequest,
+    ) -> Result<ListOffsetsAnswer, KafkaError> {
         self.record(Seen::ListOffsets { broker, request });
         let reply = lock(&self.inner.list_offsets).next();
         FakeKafka::play(reply).await
