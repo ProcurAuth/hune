@@ -163,6 +163,7 @@ export const TYPE_INFO = {
   logs: ["Logs", "Lines of text with time and level"],
   geomap: ["Geomap", "Markers on a map"],
   treemap: ["Treemap", "Tiles sized by a number"],
+  service_graph: ["Service graph", "Arrows between connected services"],
   text: ["Text", "Markdown text, no query"],
 };
 

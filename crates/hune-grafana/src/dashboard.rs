@@ -1719,6 +1719,7 @@ fn post_checks(
                         | crate::panelopts::Pt::Logs
                         | crate::panelopts::Pt::Geomap
                         | crate::panelopts::Pt::Treemap
+                        | crate::panelopts::Pt::ServiceGraph
                 )
                 && multi_ids.contains(panel)
                 && !ctx.is_removed(p.scope)
@@ -1728,7 +1729,7 @@ fn post_checks(
                     pointer,
                     None,
                     &format!(
-                        "the source panel {panel} has several queries, and a bar chart, an xy chart, a logs panel, a map and a treemap draw one frame (4.15, rule 6)"
+                        "the source panel {panel} has several queries, and a panel of this type can draw one frame only (4.15, rule 6)"
                     ),
                     Fallback::PanelRemoved,
                 );

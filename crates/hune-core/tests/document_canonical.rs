@@ -323,7 +323,7 @@ fn every_text_enum_round_trips() {
     check::<PanelType>();
     check::<ReduceCalc>();
     check::<VariableSort>();
-    assert_eq!(PanelType::ALL.len(), 16);
+    assert_eq!(PanelType::ALL.len(), 17);
 }
 
 // --------------------------------------------------- the grammar of 4.4

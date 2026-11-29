@@ -24,7 +24,7 @@ function demoBased(id, type, title, sql, grid, over = {}) {
 }
 
 /** The ids of the panels of `allTypesPreviewDoc`, in the order of the types. */
-export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap"];
+export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "service_graph"];
 
 /** The dashboard with one panel of each queried type. The panel `i` of the list FIXTURE_TYPES has the id `i + 1`. */
 export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h", to: "now", timezone: "utc", refresh: null }) {
@@ -50,6 +50,12 @@ export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h
       type: "geomap",
       fields: { defaults: {}, overrides: [] },
       options: { view: { mode: "fixed", lat: 0, lon: 0, zoom: 1 }, layer: { lat_field: null, lon_field: null, size: 5, size_min: 2, size_max: 15, size_field: null, color: "dark-green", color_field: null, opacity: 40 }, tooltip: "details", show_zoom: true, mouse_wheel_zoom: true },
+    },
+    {
+      ...panel(15, "table", "service_graph", ["SELECT 'a' AS source, 'b' AS target"], { grid: g(14, 6) }),
+      type: "service_graph",
+      fields: { defaults: {}, overrides: [] },
+      options: { source_field: null, target_field: null, color_field: null, label_field: null },
     },
   ];
   // The panel 12 is a status history: the same options as a state timeline, less its own members.

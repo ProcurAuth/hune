@@ -1044,6 +1044,7 @@ fn options(o: &PanelOptions) -> Out {
         PanelOptions::Gauge(t) => gauge(t),
         PanelOptions::Geomap(t) => super::geomap::canonical(t),
         PanelOptions::Treemap(t) => super::treemap::canonical(t),
+        PanelOptions::ServiceGraph(t) => super::service_graph::canonical(t),
     }
 }
 

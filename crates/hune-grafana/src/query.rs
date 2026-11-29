@@ -872,7 +872,7 @@ pub(crate) fn convert_queries(
     list.truncate(MAX_QUERIES_PER_PANEL);
     if single_frame {
         for extra in list.iter().skip(1) {
-            let why = "a bar chart, an xy chart, a logs panel and a map draw one frame: Hune keeps the first query (4.15a, rule 7)";
+            let why = "a bar chart, an xy chart, a logs panel, a map and a service graph draw one frame: Hune keeps the first query (4.15a, rule 7)";
             ctx.unsupported(&extra.ptr, Some(extra.v), why, removed());
         }
         list.truncate(1);

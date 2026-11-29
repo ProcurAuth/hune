@@ -1,0 +1,507 @@
+{
+ "id": "FE-115",
+ "about": "The layered layout of the service graph (9.19m, 4.33k). Each case gives the edges in the order of the frame; the result must not depend on that order. A node is [id, rank, slot, component, x, y]. reversed lists the back edges.",
+ "constants": {
+  "GRAPH_PASSES": 24,
+  "GRAPH_LAYER_GAP": 176,
+  "GRAPH_SLOT_GAP": 72,
+  "GRAPH_COMP_GAP": 72
+ },
+ "cases": [
+  {
+   "id": "G1",
+   "about": "chain",
+   "edges": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "b",
+     "c"
+    ]
+   ],
+   "nodes": [
+    [
+     "a",
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     "b",
+     1,
+     0,
+     0,
+     176,
+     0
+    ],
+    [
+     "c",
+     2,
+     0,
+     0,
+     352,
+     0
+    ]
+   ],
+   "reversed": []
+  },
+  {
+   "id": "G2",
+   "about": "diamond",
+   "edges": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "a",
+     "c"
+    ],
+    [
+     "b",
+     "d"
+    ],
+    [
+     "c",
+     "d"
+    ]
+   ],
+   "nodes": [
+    [
+     "a",
+     0,
+     0,
+     0,
+     0,
+     36
+    ],
+    [
+     "b",
+     1,
+     0,
+     0,
+     176,
+     0
+    ],
+    [
+     "c",
+     1,
+     1,
+     0,
+     176,
+     72
+    ],
+    [
+     "d",
+     2,
+     0,
+     0,
+     352,
+     36
+    ]
+   ],
+   "reversed": []
+  },
+  {
+   "id": "G3",
+   "about": "long edge: rank by the longest path",
+   "edges": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "b",
+     "c"
+    ],
+    [
+     "a",
+     "c"
+    ]
+   ],
+   "nodes": [
+    [
+     "a",
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     "b",
+     1,
+     0,
+     0,
+     176,
+     0
+    ],
+    [
+     "c",
+     2,
+     0,
+     0,
+     352,
+     0
+    ]
+   ],
+   "reversed": []
+  },
+  {
+   "id": "G4",
+   "about": "five services",
+   "edges": [
+    [
+     "gateway",
+     "orders"
+    ],
+    [
+     "gateway",
+     "users"
+    ],
+    [
+     "orders",
+     "db1"
+    ],
+    [
+     "orders",
+     "billing"
+    ],
+    [
+     "users",
+     "db1"
+    ]
+   ],
+   "nodes": [
+    [
+     "gateway",
+     0,
+     0,
+     0,
+     0,
+     36
+    ],
+    [
+     "orders",
+     1,
+     0,
+     0,
+     176,
+     0
+    ],
+    [
+     "users",
+     1,
+     1,
+     0,
+     176,
+     72
+    ],
+    [
+     "billing",
+     2,
+     0,
+     0,
+     352,
+     0
+    ],
+    [
+     "db1",
+     2,
+     1,
+     0,
+     352,
+     72
+    ]
+   ],
+   "reversed": []
+  },
+  {
+   "id": "G5",
+   "about": "cycle of three",
+   "edges": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "b",
+     "c"
+    ],
+    [
+     "c",
+     "a"
+    ]
+   ],
+   "nodes": [
+    [
+     "a",
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     "b",
+     1,
+     0,
+     0,
+     176,
+     0
+    ],
+    [
+     "c",
+     2,
+     0,
+     0,
+     352,
+     0
+    ]
+   ],
+   "reversed": [
+    [
+     "c",
+     "a"
+    ]
+   ]
+  },
+  {
+   "id": "G6",
+   "about": "two components, the larger first",
+   "edges": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "x",
+     "y"
+    ],
+    [
+     "y",
+     "z"
+    ],
+    [
+     "x",
+     "z"
+    ]
+   ],
+   "nodes": [
+    [
+     "x",
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     "y",
+     1,
+     0,
+     0,
+     176,
+     0
+    ],
+    [
+     "z",
+     2,
+     0,
+     0,
+     352,
+     0
+    ],
+    [
+     "a",
+     0,
+     0,
+     1,
+     0,
+     72
+    ],
+    [
+     "b",
+     1,
+     0,
+     1,
+     176,
+     72
+    ]
+   ],
+   "reversed": []
+  },
+  {
+   "id": "G7",
+   "about": "the sweep removes a crossing",
+   "edges": [
+    [
+     "a",
+     "y"
+    ],
+    [
+     "b",
+     "x"
+    ],
+    [
+     "c",
+     "x"
+    ],
+    [
+     "c",
+     "y"
+    ]
+   ],
+   "nodes": [
+    [
+     "a",
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     "c",
+     0,
+     1,
+     0,
+     0,
+     72
+    ],
+    [
+     "b",
+     0,
+     2,
+     0,
+     0,
+     144
+    ],
+    [
+     "y",
+     1,
+     0,
+     0,
+     176,
+     36
+    ],
+    [
+     "x",
+     1,
+     1,
+     0,
+     176,
+     108
+    ]
+   ],
+   "reversed": []
+  },
+  {
+   "id": "G8",
+   "about": "two-node cycle and a tail",
+   "edges": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "b",
+     "a"
+    ],
+    [
+     "b",
+     "c"
+    ]
+   ],
+   "nodes": [
+    [
+     "a",
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     "b",
+     1,
+     0,
+     0,
+     176,
+     0
+    ],
+    [
+     "c",
+     2,
+     0,
+     0,
+     352,
+     0
+    ]
+   ],
+   "reversed": [
+    [
+     "b",
+     "a"
+    ]
+   ]
+  },
+  {
+   "id": "G9",
+   "about": "id order is code unit order",
+   "edges": [
+    [
+     "B",
+     "a"
+    ],
+    [
+     "a",
+     "b"
+    ],
+    [
+     "Z",
+     "b"
+    ]
+   ],
+   "nodes": [
+    [
+     "B",
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     "Z",
+     0,
+     1,
+     0,
+     0,
+     72
+    ],
+    [
+     "a",
+     1,
+     0,
+     0,
+     176,
+     36
+    ],
+    [
+     "b",
+     2,
+     0,
+     0,
+     352,
+     36
+    ]
+   ],
+   "reversed": []
+  }
+ ]
+}

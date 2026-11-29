@@ -4003,7 +4003,7 @@ The pads are constants of the page:
 8. A hover on a node, or a focus on it, dims the nodes and the edges that are not its neighbours to the opacity 0.4. The neighbours are the node, its edges and the nodes at the other end of these edges. A hover on an edge keeps that edge and its two nodes. The dim is immediate.
 9. The focus ring of a node is a circle of radius 21 px with a line of 2 px in `--primary`. It shows with `:focus-visible` and has the contrast 3:1 with the panel.
 10. With `forced-colors: active`, the lines, the arrowheads and the text use the system colour `CanvasText`, and the focus ring uses `Highlight`. The dashed circle keeps the state with no value.
-11. The page draws the graph again when the theme changes. The colours of the named tokens depend on the theme (9.16).
+11. The picture holds the colours of both themes, and the style sheet picks the colours of the theme. A change of the theme needs no new draw. The colours of the named tokens depend on the theme (9.16).
 
 **5. The card.** The card shows on a hover and on the focus of a node or an edge. There is no member to turn it off.
 
@@ -4014,7 +4014,7 @@ The pads are constants of the page:
 3. The card of an edge has one row for each field of its row. A row has the display name and the display text of the value (9.13, 9.15). A field with `hide_from.tooltip` has no row. A `null` value shows the text `null`.
 4. A card has `MAX_GRAPH_CARD_ROWS` = 32 rows at most. The line `<n> more` counts the rest.
 5. A click on a node, and the key Enter or Space on a node, pins the card of the node. A pinned card takes events, and it holds the links of the node. A second click, the same key or the key Escape closes it. A pinned card of a node that leaves the data closes at the next draw.
-6. The links of a node are the links of the field `source_field` after the field settings (9.14). The card shows each link that passes the check of 9.18. For a node, `${__value.raw}` and `${__value.text}` are the id of the node. A token that needs a row (`${__data.fields.<name>}`, `${__value.time}` and `${__value.numeric}`) has an empty value. The card of an edge has no link.
+6. The links of a node are the links of the field `source_field` after the field settings (9.14). A pinned card shows each link that passes the check of 9.18. A card of the pointer or of the focus shows no link, because it takes no event. For a node, `${__value.raw}` and `${__value.text}` are the id of the node. A token that needs a row (`${__data.fields.<name>}`, `${__value.time}` and `${__value.numeric}`) has an empty value. The card of an edge has no link.
 7. Each text goes in with `textContent`. A link has its `href` set with a property setter.
 
 **6. The keyboard and the screen reader.**
@@ -4045,7 +4045,7 @@ The pads are constants of the page:
 
 **9. The view mode.** The panel in `viewPanel` (9.8) has a larger region. The picture keeps its natural size, and the region scrolls when the picture is larger.
 
-**10. The redraw.** The page draws the graph again after a new result, after a change of the theme and after a change of the options. A new draw keeps the active node, the pinned card and the scroll position of the region while the ids stay in the data.
+**10. The redraw.** The page draws the graph again after a new result and after a change of the options. A new draw keeps the active node, the pinned card and the scroll position of the region while the ids stay in the data.
 
 **11. The new panel.** The values of a new panel (10.6) are:
 

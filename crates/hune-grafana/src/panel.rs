@@ -372,6 +372,14 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
             return None;
         }
     };
+    if ptype == Pt::ServiceGraph {
+        let at = node.get("type").unwrap_or_else(|| node.clone());
+        ctx.changed(
+            &at.ptr,
+            Some(at.v),
+            "the panel reads one edge list, a row for each edge with a source and a target, and not the rows of the plugin: the query must return it (4.33k)",
+        );
+    }
     // The heatmap of Grafana 7 to 9 has panel members that the heatmap of Grafana 10 and later does not have (15.6).
     if ptype == Pt::Heatmap && !form.is_v2() && old_heatmap_member(ctx, node) {
         return None;
@@ -461,12 +469,22 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     let tr = transforms(ctx, form, raw.transformations.clone(), has_query);
     // The queries come before the field configuration: a matcher `byFrameRefID` needs the refs (15.6).
     let qc = QueryCx { form, opts: pc.opts, vars: pc.vars, logs: ptype == Pt::Logs };
-    let single_frame = matches!(ptype, Pt::Barchart | Pt::Xychart | Pt::Logs | Pt::Geomap | Pt::Treemap);
-    let QueryOut { data, sqls, refs } =
+    let single_frame =
+        matches!(ptype, Pt::Barchart | Pt::Xychart | Pt::Logs | Pt::Geomap | Pt::Treemap | Pt::ServiceGraph);
+    let QueryOut { mut data, sqls, refs } =
         convert_queries(ctx, &qc, raw.queries.clone(), &panel_ds, &raw.query_options, tr.format, single_frame)?;
+    if ptype == Pt::ServiceGraph {
+        service_graph_query(ctx, node, &mut data);
+    }
     // The field configuration first: it gives the values of the options.
     let fcx = FieldCx { opts: pc.opts, ptype, refs: &refs };
-    let (fields, customs) = field_config(&fcx, ctx, raw.field_config.clone());
+    // The plugin ignores `fieldConfig`: the importer builds `fields` from its options (15.6).
+    let (fields, customs) = if ptype == Pt::ServiceGraph {
+        crate::panelopts::ignore_field_config(ctx, raw.field_config.clone());
+        field_config(&fcx, ctx, None)
+    } else {
+        field_config(&fcx, ctx, raw.field_config.clone())
+    };
     let (options, fields) = options_with_fields(ctx, ptype, raw.options.clone(), &customs, fields);
     let panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {
         Some(l) => links(ctx, pc.opts, l),
@@ -489,6 +507,20 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
         pointer: node.ptr.clone(),
         repeat,
     })
+}
+
+/// A `service_graph` has the format `table` (4.33k, rule 3): a query of the format `time_series` is `changed`.
+fn service_graph_query(ctx: &mut Ctx, node: &Node, data: &mut DataOut) {
+    if let DataOut::Query { format, .. } = data
+        && *format == "time_series"
+    {
+        ctx.changed(
+            &node.child_ptr("targets"),
+            None,
+            "the format of the query becomes table: a service graph reads an edge list, and a long-to-wide frame has none (4.33k)",
+        );
+        *format = "table";
+    }
 }
 
 /// Tells if the first query of the panel reuses a frame, with no item.

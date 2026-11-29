@@ -349,7 +349,8 @@ test("the type list has the 12 types and the type text has a name and a text", (
   assert.deepEqual(TYPE_INFO.logs, ["Logs", "Lines of text with time and level"]);
   assert.deepEqual(TYPE_INFO.geomap, ["Geomap", "Markers on a map"]);
   assert.deepEqual(TYPE_INFO.treemap, ["Treemap", "Tiles sized by a number"]);
-  assert.equal(Object.keys(TYPE_INFO).length, 16);
+  assert.deepEqual(TYPE_INFO.service_graph, ["Service graph", "Arrows between connected services"]);
+  assert.equal(Object.keys(TYPE_INFO).length, 17);
 });
 
 // --- the tab "Annotations" (10.3b, 4.5b) ---------------------------------------------------------------------------------------

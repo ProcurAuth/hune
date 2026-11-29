@@ -14,6 +14,7 @@ mod bucket;
 mod gauge;
 mod geomap;
 mod logs;
+mod service_graph;
 mod stat;
 mod treemap;
 
@@ -36,6 +37,7 @@ pub(crate) enum Pt {
     Gauge,
     Geomap,
     Treemap,
+    ServiceGraph,
 }
 
 impl Pt {
@@ -57,6 +59,7 @@ impl Pt {
             "gauge" => Pt::Gauge,
             "geomap" => Pt::Geomap,
             "marcusolsson-treemap-panel" => Pt::Treemap,
+            "novatec-sdg-panel" => Pt::ServiceGraph,
             _ => return None,
         })
     }
@@ -79,6 +82,7 @@ impl Pt {
             Pt::Gauge => "gauge",
             Pt::Geomap => "geomap",
             Pt::Treemap => "treemap",
+            Pt::ServiceGraph => "service_graph",
         }
     }
 }
@@ -1083,6 +1087,8 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Gauge => gauge::gauge_options(ctx, options, customs),
         Pt::Geomap => geomap::geomap_options(ctx, options),
         Pt::Treemap => treemap::treemap_options(ctx, options, customs),
+        // The importer maps the options of the plugin in `service_graph.rs`: `options_with_fields` never calls this arm.
+        Pt::ServiceGraph => Out::obj([]),
     }
 }
 
@@ -1096,6 +1102,11 @@ pub(crate) fn options_with_fields(
     customs: &Customs,
     mut fields: Out,
 ) -> (Out, Out) {
+    if ptype == Pt::ServiceGraph {
+        let mapped = service_graph::service_graph_options(ctx, options);
+        service_graph::merge_fields(&mut fields, &mapped);
+        return (mapped.options, fields);
+    }
     if ptype != Pt::Heatmap {
         return (options_out(ctx, ptype, options, customs, &mut fields), fields);
     }
@@ -1105,6 +1116,7 @@ pub(crate) fn options_with_fields(
 }
 
 pub(crate) use bucket::old_heatmap_member;
+pub(crate) use service_graph::ignore_field_config;
 
 /// The `legend` of a state timeline or a status history (15.6). The mode `table` becomes `list`. A list of
 /// calculations that is not empty, `sortBy` and `sortDesc` have no equal: the member is removed.

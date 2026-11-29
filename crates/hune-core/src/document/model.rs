@@ -137,6 +137,7 @@ text_enum! {
         Gauge => "gauge",
         Geomap => "geomap",
         Treemap => "treemap",
+        ServiceGraph => "service_graph",
     }
 }
 text_enum! {
@@ -1552,6 +1553,8 @@ pub enum PanelOptions {
     Geomap(super::geomap::GeomapOptions),
     /// Options of `treemap` (4.33j).
     Treemap(super::treemap::TreemapOptions),
+    /// Options of `service_graph` (4.33k).
+    ServiceGraph(super::service_graph::ServiceGraphOptions),
 }
 
 impl PanelOptions {
@@ -1574,6 +1577,7 @@ impl PanelOptions {
             PanelOptions::Gauge(_) => PanelType::Gauge,
             PanelOptions::Geomap(_) => PanelType::Geomap,
             PanelOptions::Treemap(_) => PanelType::Treemap,
+            PanelOptions::ServiceGraph(_) => PanelType::ServiceGraph,
         }
     }
 }

@@ -1054,6 +1054,7 @@ fn data(cx: &mut Ctx, f: &Field<'_>, panel_type: Option<PanelType>, facts: &mut 
             let read = query_with_extras(cx, &q, extra.as_ref(), panel_type);
             if let Some(d) = &read {
                 super::logs::check_logs_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
+                super::service_graph::check_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
             }
             read.map(PanelData::Query)
         }
@@ -1101,7 +1102,14 @@ fn extra_queries(
     let mut ok = true;
     if matches!(
         panel_type,
-        Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap | PanelType::Treemap)
+        Some(
+            PanelType::Barchart
+                | PanelType::Xychart
+                | PanelType::Logs
+                | PanelType::Geomap
+                | PanelType::Treemap
+                | PanelType::ServiceGraph
+        )
     ) {
         f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a panel that draws one frame only (4.15a, rule 7)");
         ok = false;
@@ -1871,6 +1879,7 @@ fn options(cx: &mut Ctx, f: &Field<'_>, panel_type: PanelType) -> Option<PanelOp
         PanelType::Gauge => gauge_options(cx, f).map(PanelOptions::Gauge),
         PanelType::Geomap => super::geomap::options(cx, f).map(PanelOptions::Geomap),
         PanelType::Treemap => super::treemap::options(cx, f).map(PanelOptions::Treemap),
+        PanelType::ServiceGraph => super::service_graph::options(cx, f).map(PanelOptions::ServiceGraph),
     }
 }
 
