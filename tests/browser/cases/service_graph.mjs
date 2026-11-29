@@ -207,20 +207,63 @@ export const cases = [
       await p.click('[data-testid="refresh-now"]');
       await sleep(1500);
       t.eq(await p.eval(`document.querySelector('[data-testid="graph-1-node-3"]').getAttribute("tabindex")`), "0", "the active node after a refresh");
-      // The leak case (D116): leave the dashboard. The panels are gone, and the page holds no timer, frame callback or listener of the graph.
-      await p.eval(`(() => {
-        window.__timers = 0; window.__frames = 0; window.__listeners = 0;
-        const st = window.setTimeout, si = window.setInterval, ct = window.clearTimeout, raf = window.requestAnimationFrame;
-        window.__live = new Set();
-        window.setTimeout = (...a) => { const id = st(...a); window.__live.add("t" + id); return id; };
-        window.clearTimeout = (id) => { window.__live.delete("t" + id); return ct(id); };
-        window.setInterval = (...a) => { const id = si(...a); window.__live.add("i" + id); return id; };
-        window.requestAnimationFrame = (...a) => raf(...a);
-      })()`);
-      await p.goto(t.url(""));
-      await p.waitFor(`!document.querySelector('[data-testid="graph-1"]')`, { what: "the graph left the page" });
-      const live = await p.eval(`window.__live ? [...window.__live].filter((x) => x[0] === "i").length : 0`);
-      t.eq(live, 0, "no interval left");
+      // The leak case (D116): the page starts on a dashboard with no graph, goes to the graph and back with no reload. The init script counts the
+      // intervals, the long timeouts, the frame requests and the listeners of `window` and `document`. The counts after the return are the
+      // counts before the graph.
+      await create(t, "b483-other", [{ id: 1, type: "text", title: "T", description: "", transparent: false, grid: { x: 0, y: 0, w: 12, h: 4 }, options: { mode: "markdown", content: ["x"] }, links: [] }]);
+      const q = await t.page({ width: 1400, height: 1000 });
+      await q.send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `(() => {
+          const listeners = new Map(); const intervals = new Set(); const timeouts = new Set(); const frames = new Set();
+          const where = (tg) => (tg === window ? "window" : tg === document ? "document" : null);
+          const keyOf = (tg, type, opts) => where(tg) + ":" + type + ":" + (opts === true || (opts && opts.capture) ? "capture" : "bubble");
+          const add = EventTarget.prototype.addEventListener, del = EventTarget.prototype.removeEventListener;
+          const held = new Map();
+          EventTarget.prototype.addEventListener = function (type, fn, opts) {
+            if (where(this) && fn) {
+              const k = keyOf(this, type, opts);
+              const set = held.get(k) || new Set();
+              const before = set.size; set.add(fn); held.set(k, set);
+              if (set.size > before) listeners.set(k, (listeners.get(k) || 0) + 1);
+            }
+            return add.call(this, type, fn, opts);
+          };
+          EventTarget.prototype.removeEventListener = function (type, fn, opts) {
+            if (where(this) && fn) {
+              const k = keyOf(this, type, opts);
+              const set = held.get(k);
+              if (set && set.delete(fn)) listeners.set(k, listeners.get(k) - 1);
+            }
+            return del.call(this, type, fn, opts);
+          };
+          const si = window.setInterval.bind(window), ci = window.clearInterval.bind(window);
+          window.setInterval = (...a) => { const id = si(...a); intervals.add(id); return id; };
+          window.clearInterval = (id) => { intervals.delete(id); return ci(id); };
+          const st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
+          window.setTimeout = (fn, d, ...a) => { if (!(d >= 5000)) return st(fn, d, ...a); const id = st((...b) => { timeouts.delete(id); return fn(...b); }, d, ...a); timeouts.add(id); return id; };
+          window.clearTimeout = (id) => { timeouts.delete(id); return ct(id); };
+          const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+          window.requestAnimationFrame = (cb) => { const id = raf((ts) => { frames.delete(id); return cb(ts); }); frames.add(id); return id; };
+          window.cancelAnimationFrame = (id) => { frames.delete(id); return caf(id); };
+          window.__leak = { snap: () => ({ listeners: Object.fromEntries([...listeners].filter(([, n]) => n > 0).sort()), intervals: intervals.size, timeouts: timeouts.size, frames: frames.size }) };
+        })();`,
+      });
+      await q.goto(t.dash("b483-other"));
+      await ready(q, [1]);
+      await sleep(600);
+      const before = await q.eval("window.__leak.snap()");
+      await q.eval(`history.pushState({}, "", ${JSON.stringify(`/d/${uid}`)}); window.dispatchEvent(new PopStateEvent("popstate"));`);
+      await ready(q, [1, 3]);
+      await q.focus(node(1, 1));
+      await q.press("Enter");
+      await q.press("Escape");
+      const [hx, hy] = await q.eval(`(() => { const b = document.querySelector(${JSON.stringify(`${node(1, 2)} .sg__circle`)}).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+      await q.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: hx, y: hy });
+      await q.waitFor(`!document.querySelector('[data-testid="graph-1-card"]').hidden`, { what: "card of the hover" });
+      await q.eval(`history.pushState({}, "", "/d/b483-other"); window.dispatchEvent(new PopStateEvent("popstate"));`);
+      await q.waitFor(`!document.querySelector('[data-testid="graph-1"]')`, { what: "the graph left the page" });
+      await sleep(800);
+      t.eq(await q.eval("window.__leak.snap()"), before, "the intervals, the long timeouts, the frame requests and the listeners of window and document are as before the graph");
     },
   },
   {
