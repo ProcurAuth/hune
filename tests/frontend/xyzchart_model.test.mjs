@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { Worker } from "node:worker_threads";
 import {
   ACTIONS, BUCKETS, DIST_MAX, DIST_MIN, DRAG_DEGREES, EDGES, EL_LIMIT, FOV, MAX_XYZ_POINTS, MIN_DEPTH, PICK_REACH, ROTATE_STEP, START_VIEW,
   WHEEL_STEP, ZOOM_STEP, camera, corners, depthOrder, dragged, farWalls, fewFields, hasEffect, keyAction, labelEdges, limitMessage, limitView,
@@ -62,6 +63,44 @@ test("FE-125: the far walls and the edges of the labels for eight views", () => 
     assert.deepEqual(farWalls(cam), e.walls, JSON.stringify(e.view));
     assert.deepEqual(labelEdges(cam), e.edges, JSON.stringify(e.view));
   }
+});
+
+/** Runs `ticks` in a worker with a time limit: a call that never returns gives `null`. */
+function ticksInWorker(lo, hi) {
+  const url = new URL("../../web/js/xyz_model.js", import.meta.url).href;
+  const code = `import { parentPort, workerData } from "node:worker_threads"; const m = await import(workerData.url); parentPort.postMessage(m.ticks(workerData.lo, workerData.hi, false));`;
+  return new Promise((resolve) => {
+    const w = new Worker(code, { eval: true, workerData: { url, lo, hi } });
+    const timer = setTimeout(() => { w.terminate(); resolve(null); }, 1500);
+    w.on("message", (m) => { clearTimeout(timer); w.terminate(); resolve(m); });
+    w.on("error", () => { clearTimeout(timer); resolve(null); });
+  });
+}
+
+test("FE-125: the ticks of a range of a few ulps or above 2^53 end, with at most 6 different values", async () => {
+  const ranges = [[0.3, 0.1 + 0.2], [1, 1.0000000000000002], [100, 100.00000000000001], [1e17, 1e17 + 16], [1e17, 1e17 + 32], [1.7958e18, 1.7958e18 + 256], [1.7e18, 1.7e18 + 1024], [2e9 + 1e-7, 2e9 + 5e-7], [-1e308, 1e308]];
+  for (const [lo, hi] of ranges) {
+    const got = await ticksInWorker(lo, hi);
+    assert.notEqual(got, null, `ticks(${lo}, ${hi}) did not return in 1.5 s`);
+    assert.ok(got.length >= 1 && got.length <= 6, `${lo} ${hi}: ${got.length} ticks`);
+    assert.ok(got.every(Number.isFinite), `${lo} ${hi}: finite ticks`);
+    assert.equal(new Set(got).size, got.length, `${lo} ${hi}: the ticks differ`);
+  }
+});
+
+test("FE-125: a range that overflows when it is subtracted gives finite places and each point one time in the order", () => {
+  const fields = toFields([
+    { name: "x", kind: "number", values: [-1e308, 0, 1e308] },
+    { name: "y", kind: "number", values: [1, 2, 3] },
+    { name: "z", kind: "number", values: [3, 3, 3] },
+  ].map((c) => ({ name: c.name, kind: c.kind, values: c.values })));
+  const pos = readPoints(fields[0], fields[1], fields[2], 3);
+  near(unit(1e308, pos.lo[0], pos.hi[0]), 0.5, 1e-12);
+  near(unit(-1e308, pos.lo[0], pos.hi[0]), -0.5, 1e-12);
+  near(unit(0, pos.lo[0], pos.hi[0]), 0, 1e-12);
+  const p = projectPoints(camera(START_VIEW, 400, 300), pos, 5);
+  assert.ok(Array.from(p.sx).every(Number.isFinite));
+  assert.deepEqual(Array.from(p.order).sort(), [0, 1, 2]);
 });
 
 test("FE-125: the ticks of a number axis, of a time axis and of one value", () => {
@@ -162,6 +201,18 @@ test("FE-126: a row with a value that is not finite is skipped, and the ranges c
   assert.deepEqual([empty.n, empty.bad], [0, 0]);
 });
 
+test("FE-126: a number_text value is read with the number grammar of 7.7", () => {
+  const fields = toFields([
+    f("x", "number", [1, 2, 3, 4, 5, 6]),
+    f("y", "number", [1, 2, 3, 4, 5, 6]),
+    f("z", "number_text", ["12abc", "0x10", "1e3", " 4", "-5.25", "7"]),
+  ]);
+  const p = readPoints(fields[0], fields[1], fields[2], 6);
+  assert.deepEqual([p.n, p.bad], [2, 4]);
+  assert.deepEqual(Array.from(p.row), [4, 5]);
+  assert.deepEqual(Array.from(p.z), [-5.25, 7]);
+});
+
 // --- FE-127 ---------------------------------------------------------------------------------------------------------------------
 
 test("FE-127: each key and each button changes the view by the steps of 9.19o", () => {
@@ -220,6 +271,7 @@ test("FE-127: the wheel changes the distance by the sign of the turn, not by its
   near(wheeled(s, -500).dist, 4 / 1.1, 1e-12);
   near(wheeled(s, 1).dist, 4 * 1.1, 1e-12);
   near(wheeled(s, 120).dist, 4 * 1.1, 1e-12);
+  assert.deepEqual(wheeled(s, 0), s);
   assert.equal(wheeled({ ...s, dist: 1.25 }, -100).dist, 1.2);
   assert.equal(wheeled({ ...s, dist: 9.5 }, 100).dist, 10);
 });

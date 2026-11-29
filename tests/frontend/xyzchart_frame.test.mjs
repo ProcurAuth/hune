@@ -104,7 +104,7 @@ test("FE-128: the elements, their names, the hook and the draw", async () => {
   assert.equal(ops.filter((o) => o[0] === "arc").length, 50);
   assert.equal(ops.filter((o) => o[0] === "fill").length, 50);
   // At the start view the reset button is on and each other button is on: no end is reached.
-  assert.ok(bar.children.every((b) => !b.disabled));
+  assert.ok(bar.children.every((b) => !b.disabled && b.getAttribute("aria-disabled") === null));
   assert.equal(frames.size, 0, "a chart at rest asks for no frame");
   handle.destroy();
 });
@@ -150,15 +150,20 @@ test("FE-128: a button is off at an end of the view", async () => {
   for (let i = 0; i < 20; i++) btn("down").dispatch("click");
   flush();
   assert.equal(hook(host).view.el, 89);
-  assert.equal(btn("down").disabled, true);
-  assert.equal(btn("up").disabled, false);
+  assert.equal(btn("down").getAttribute("aria-disabled"), "true");
+  assert.equal(btn("up").getAttribute("aria-disabled"), null);
+  assert.equal(btn("down").disabled, false, "a button that is off keeps the focus");
   for (let i = 0; i < 12; i++) {
     btn("in").dispatch("click");
     flush();
   }
   assert.equal(hook(host).view.dist, 1.2);
-  assert.equal(btn("in").disabled, true);
-  assert.equal(btn("reset").disabled, false);
+  assert.equal(btn("in").getAttribute("aria-disabled"), "true");
+  assert.equal(btn("reset").getAttribute("aria-disabled"), null);
+  btn("down").dispatch("click");
+  flush();
+  assert.equal(hook(host).view.dist, 1.2);
+  assert.equal(hook(host).view.el, 89);
   handle.destroy();
 });
 

@@ -4211,7 +4211,7 @@ A 3-D chart draws the rows of one frame as points in a cube (4.33m). The pure mo
 
 **2. The cube and the projection.**
 
-1. The cube has the side 1 and its centre is the origin. Each axis maps its field to the range -0.5 to 0.5. The lowest finite value of the valid rows goes to -0.5, and the highest goes to 0.5. A field with one value, or with equal lowest and highest values, puts every point on 0.
+1. The cube has the side 1 and its centre is the origin. Each axis maps its field to the range -0.5 to 0.5. The lowest finite value of the valid rows goes to -0.5, and the highest goes to 0.5. A field with one value, or with equal lowest and highest values, puts every point on 0. The page reads a range that overflows when it is subtracted in halves, so the highest value still goes to 0.5.
 2. The view has three numbers. The azimuth is in degrees, from 0 up to 360 (it wraps). The elevation is in degrees, from -89 to 89. The distance is in sides of the cube, from 1.2 to 10. Each change of the view stops at these ends.
 3. The camera looks at the origin from `b = (cos(el) × sin(az), sin(el), cos(el) × cos(az))` times the distance. The right axis is `r = (cos(az), 0, -sin(az))`. The up axis is `u = (-sin(el) × sin(az), cos(el), -sin(el) × cos(az))`.
 4. For a point `p`, the page computes `xc = p · r`, `yc = p · u` and the depth `zc = distance - p · b`. A point with `zc` below 0.1 is not drawn and cannot be picked.
@@ -4231,6 +4231,7 @@ A 3-D chart draws the rows of one frame as points in a cube (4.33m). The pure mo
 8. A point is a disc with the diameter `point_scale / 100 × f / zc`, with no least size. The fill has the alpha 0.5 and the outline is 1 px with the alpha 0.85, as the points of an `xychart`. The colour is the colour of the y field (9.16). The mode `fixed` gives its colour, and `palette` gives the slot of its index. The mode `thresholds` or a continuous mode gives the colour of the last finite value of the field. The light theme draws a named colour with the table "Light marks" (9.16).
 9. The page draws the points from the far to the near. The depth order is a stable sort by 1,024 buckets. The range of the buckets is the lowest and the highest `zc` of the drawn points. The bucket of a point is `floor((zc - lowest) / (highest - lowest) × 1023)`, and it is 0 when the range is empty. The far buckets come first. Two points in one bucket keep the order of the data.
 10. The tokens give the colours in both themes. The panel draws no literal colour except the series palette and the tables of 9.16. In the mode of forced colours the buttons take the system colours. The canvas keeps its own colours, and "View data" gives the values (section 8).
+11. A step of the ticks is valid only when its first and last multiple are safe integers and the ticks are all different. A range with no valid step has one tick at its lowest value. The loop of the ticks has 6 turns at the most.
 
 **4. The pointer.**
 
@@ -4238,7 +4239,7 @@ A 3-D chart draws the rows of one frame as points in a cube (4.33m). The pure mo
 2. During a drag, a move of `dx` px and `dy` px changes the azimuth by `-0.4 × dx` degrees and the elevation by `0.4 × dy` degrees. A drag to the right turns the cube to the right. A drag down raises the camera.
 3. The events `pointerup`, `pointercancel` and `lostpointercapture` end the drag and release the pointer. A move after the end changes nothing.
 4. With `mouse_wheel_zoom` = `true`, a turn of the wheel over the canvas changes the distance. A turn up divides it by 1.1, and a turn down multiplies it by 1.1. The page stops the scroll of the page for this event. With `false`, the page has no listener for the wheel.
-5. The page changes the view by the sign of the wheel event, not by its size. It draws once for each frame (section 7).
+5. The page changes the view by the sign of the wheel event, not by its size. A turn with `deltaY` of 0 changes nothing. It draws once for each frame (section 7).
 
 **5. The card.**
 
@@ -4249,7 +4250,7 @@ A 3-D chart draws the rows of one frame as points in a cube (4.33m). The pure mo
 
 **6. The keyboard and the buttons.**
 
-1. The canvas has `role="img"`, the name `<title>, 3-D chart with <n> points`, and `tabindex="0"`. A title that is empty reads "Untitled". `<n>` is the number of valid rows. A hidden element gives the description. It has the name of the field of each axis with its lowest and highest display text, then the view in degrees. The page writes the description again after each change of the view.
+1. The canvas has `role="img"`, the name `<title>, 3-D chart with <n> points`, and `tabindex="0"`. A title that is empty reads "Untitled". `<n>` is the number of valid rows, and the word is `point` for 1 row. A hidden element gives the description. It has the name of the field of each axis with its lowest and highest display text, then the view in degrees. The page writes the description again after each change of the view.
 2. The canvas has these keys. `ArrowLeft` adds 5 degrees to the azimuth, and `ArrowRight` takes 5 degrees from it. `ArrowUp` takes 5 degrees from the elevation, and `ArrowDown` adds 5 degrees. The keys `+` and `=` divide the distance by 1.25, and `-` multiplies it by 1.25. The key `0` gives the start view, and `Escape` removes the card. A key with `Ctrl`, `Alt` or `Meta` does nothing.
 3. The panel has a toolbar with the role `toolbar` and the name "View controls". It has seven native buttons: "Rotate left", "Rotate right", "Rotate up", "Rotate down", "Zoom in", "Zoom out" and "Reset view". Each button has the effect of the key of the same name. Each button is 28 px by 28 px, with 4 px between two buttons. The toolbar is at the bottom left, 8 px from the edges, and it wraps when the box is narrow.
 4. Each button has a target of 24 × 24 px or more (WCAG 2.5.8). Each action of the pointer has a button or a key (WCAG 2.5.7). A button has `aria-disabled="true"` while its action has no effect at an end of the view. It stays in the tab order and keeps the focus, and its click does nothing.

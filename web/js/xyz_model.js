@@ -1,6 +1,7 @@
 // The pure model of the 3-D chart panel (9.19o, 4.33m): the pick of the three fields, the valid rows, the cube, the projection, the ticks,
 // the far walls, the edges of the labels, the depth order, the pick of a point, the view and the texts of the messages. No DOM access:
 // the Node tests load it (FE-125 to FE-127).
+import { numberAt } from "./geo_model.js";
 
 /** The most rows of the data of one 3-D chart (4.35). Above it the panel draws nothing and shows a message. */
 export const MAX_XYZ_POINTS = 20000;
@@ -37,8 +38,8 @@ const RAD = Math.PI / 180;
 /** The kinds of field that an axis can read. */
 export const isEligible = (f) => f.kind === "number" || f.kind === "number_text" || f.kind === "time";
 
-/** The numbers of a field of an eligible kind. A `number_text` field has its parsed numbers in `num`. */
-export const numbersOf = (f) => (f.kind === "number_text" ? f.num : f.values);
+/** The numbers of a field of an eligible kind. A text of a `number_text` field must match the number grammar of 7.7, or it gives NaN. */
+export const numbersOf = (f) => (f.kind === "number_text" ? Float64Array.from(f.values, (_, r) => numberAt(f, r)) : f.values);
 
 // --- the messages ----------------------------------------------------------------------------------------------------------------
 
@@ -122,8 +123,16 @@ export function readPoints(fx, fy, fz, rows) {
   return { x: x.subarray(0, n), y: y.subarray(0, n), z: z.subarray(0, n), row: row.subarray(0, n), n, bad: rows - n, lo, hi };
 }
 
-/** The place of a value in the cube, -0.5 to 0.5. A range of one value puts every point on 0. */
-export const unit = (v, lo, hi) => (hi > lo ? (v - lo) / (hi - lo) - 0.5 : 0);
+/**
+ * The place of a value in the cube, -0.5 to 0.5. A range of one value puts every point on 0. A range that overflows when it is
+ * subtracted is read in halves.
+ */
+export function unit(v, lo, hi) {
+  if (!(hi > lo)) return 0;
+  const span = hi - lo;
+  if (Number.isFinite(span)) return (v - lo) / span - 0.5;
+  return (v / 2 - lo / 2) / (hi / 2 - lo / 2) - 0.5;
+}
 
 // --- the view and the camera -----------------------------------------------------------------------------------------------------
 
@@ -212,27 +221,29 @@ export function labelEdges(cam) {
 
 /**
  * The ticks of an axis (9.19o, section 3). A number axis has the multiples of the smallest step of 1, 2, 2.5 and 5 times a power of ten
- * that puts 6 ticks or fewer in the range. A time axis has 5 ticks with equal steps from the lowest value to the highest value. A range of
- * one value has one tick. It gives the values.
+ * that puts 6 ticks or fewer in the range. A step is valid only when the first and the last multiple are safe integers and the ticks are
+ * finite and all different. The loop has at most 6 turns. A range with no valid step has one tick, at its lowest value.
+ * A time axis has 5 ticks with equal steps from the lowest value to the highest value. A range of one value has one tick. It gives the values.
  */
 export function ticks(lo, hi, isTime) {
   if (!(hi > lo)) return [lo];
   if (isTime) return Array.from({ length: TIME_TICKS }, (_, i) => (i === TIME_TICKS - 1 ? hi : lo + ((hi - lo) * i) / (TIME_TICKS - 1)));
-  const span = hi - lo;
-  const eps = span * 1e-9;
-  for (let power = Math.floor(Math.log10(span)) - 2; power < 400; power++) {
+  // The half span does not overflow when `hi - lo` does.
+  const half = hi / 2 - lo / 2;
+  const eps = half * 2e-9;
+  for (let power = Math.floor(Math.log10(half) + Math.LOG10E * Math.LN2) - 2; power < 309; power++) {
     for (const m of [1, 2, 2.5, 5]) {
       const step = m * 10 ** power;
+      if (!Number.isFinite(step) || step <= 0) continue;
       const first = Math.ceil((lo - eps) / step);
       const last = Math.floor((hi + eps) / step);
-      if (last - first + 1 <= MAX_TICKS) {
-        const out = [];
-        for (let i = first; i <= last; i++) out.push(Number((i * step).toPrecision(12)));
-        return out;
-      }
+      if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first || last - first + 1 > MAX_TICKS) continue;
+      const out = [];
+      for (let k = 0; k <= last - first; k++) out.push(Number(((first + k) * step).toPrecision(12)));
+      if (out.every((t, k) => Number.isFinite(t) && (k === 0 || t > out[k - 1]))) return out;
     }
   }
-  return [lo, hi];
+  return [lo];
 }
 
 // --- the points ------------------------------------------------------------------------------------------------------------------
@@ -310,8 +321,11 @@ export function pick(proj, px, py) {
 /** The view after a drag of `dx` and `dy` pixels from the view `from`. A drag to the right turns the cube to the right. */
 export const dragged = (from, dx, dy) => limitView({ az: from.az - DRAG_DEGREES * dx, el: from.el + DRAG_DEGREES * dy, dist: from.dist });
 
-/** The view after a turn of the wheel: a negative `deltaY` zooms in. The size of the turn does not count. */
-export const wheeled = (from, deltaY) => limitView({ ...from, dist: deltaY < 0 ? from.dist / WHEEL_STEP : from.dist * WHEEL_STEP });
+/** The view after a turn of the wheel: a negative `deltaY` zooms in, a positive one zooms out, and 0 changes nothing. The size of the turn does not count. */
+export const wheeled = (from, deltaY) => {
+  if (!(deltaY < 0 || deltaY > 0)) return { ...from };
+  return limitView({ ...from, dist: deltaY < 0 ? from.dist / WHEEL_STEP : from.dist * WHEEL_STEP });
+};
 
 /** The actions of the buttons and of the keys: the name, the key and the change. */
 export const ACTIONS = Object.freeze({
