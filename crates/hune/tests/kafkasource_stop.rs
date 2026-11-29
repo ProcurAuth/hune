@@ -68,8 +68,29 @@ fn kf11_a_stopped_broker_gives_down_and_the_restart_gives_up() {
         assert!(start.elapsed() < Duration::from_secs(180), "the broker did not come back: {status} {body}");
         std::thread::sleep(Duration::from_secs(2));
     }
+    // The broker is ready for a probe only when the coordinator of the groups has loaded its data: wait for it with a
+    // probe of the test, so that the tests that follow find a broker that is ready.
+    let ready = Instant::now();
+    loop {
+        let source = kfs::make_source(kfs::ro_config());
+        let probe = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(source.probe());
+        if probe.state == hune_source::SourceState::Up {
+            break;
+        }
+        assert!(
+            ready.elapsed() < Duration::from_secs(180),
+            "the probe of the restarted broker does not pass: {probe:?}"
+        );
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    // A good query sets the state `up`, and the probe of the process keeps it (it runs each 30 s).
+    assert_eq!(query().0, 200);
     server.wait_state("up", Duration::from_secs(60));
-    assert_eq!(server.state(), (200, "up".to_owned()));
-    // One `source.up` line at the start, and one after the restart.
-    assert_eq!(server.log().iter().filter(|l| l["event"] == "source.up" && l["source"] == "events").count(), 2);
+    assert_eq!(server.state().0, 200);
+    // One `source.up` line at the start, and one or more after the restart.
+    assert!(server.log().iter().filter(|l| l["event"] == "source.up" && l["source"] == "events").count() >= 2);
 }

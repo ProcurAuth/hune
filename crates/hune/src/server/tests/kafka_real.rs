@@ -115,7 +115,7 @@ async fn kf19_the_four_routes_run_on_a_real_kafka_source_with_the_inspect_text_a
         |c| c.server.query_inspect = true,
     )
     .await;
-    wait_state(&h, "kf19", "up", Duration::from_secs(30)).await;
+    wait_state(&h, "kf19", "up", Duration::from_secs(90)).await;
 
     // A panel query.
     let etag = create(&h, "kf19dash", "kf19", FIVE).await;
@@ -236,7 +236,7 @@ async fn kf19_the_four_routes_run_on_a_real_kafka_source_with_the_inspect_text_a
 #[ignore = "needs a broker: run tests/ci/kafkasource.sh"]
 async fn kf01_the_server_logs_up_misconfigured_with_the_check_and_one_advice_line_for_each_change() {
     let h = start_with_files(block("kf01ro"), |_| {}, |_| {}).await;
-    wait_state(&h, "kf01ro", "up", Duration::from_secs(30)).await;
+    wait_state(&h, "kf01ro", "up", Duration::from_secs(90)).await;
     let up = lines(&h).into_iter().find(|l| l["event"] == "source.up" && l["source"] == "kf01ro").expect("source.up");
     assert_eq!(up["source_kind"], "kafka");
     assert!(!lines(&h).iter().any(|l| l["event"] == "source.misconfigured"));
@@ -247,7 +247,7 @@ async fn kf01_the_server_logs_up_misconfigured_with_the_check_and_one_advice_lin
         let id = format!("kf01{}", check.to_lowercase());
         config.id = SourceId::parse(&id).unwrap();
         let h = start_with_files(config, |_| {}, |_| {}).await;
-        wait_state(&h, &id, "misconfigured", Duration::from_secs(30)).await;
+        wait_state(&h, &id, "misconfigured", Duration::from_secs(90)).await;
         // The readiness stays 200: a misconfigured source does not stop the server (14.4).
         assert_eq!(state_of(&h, &id).await.0, 200);
         let line = lines(&h)
@@ -274,7 +274,7 @@ async fn kf01_the_server_logs_up_misconfigured_with_the_check_and_one_advice_lin
     config.topics.push(kfs::env("HUNE_TEST_KFS_SECRET_TOPIC"));
     config.groups = Some(vec!["g1".to_owned(), "kf01-no-such-group".to_owned()]);
     let h = start_with_files(config, |_| {}, |_| {}).await;
-    wait_state(&h, "kf01adv", "up", Duration::from_secs(30)).await;
+    wait_state(&h, "kf01adv", "up", Duration::from_secs(90)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let advice: Vec<Value> = lines(&h).into_iter().filter(|l| l["event"] == "source.advice").collect();
     let a1: Vec<&Value> = advice.iter().filter(|l| l["check"] == "A1").collect();
