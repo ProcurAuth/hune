@@ -297,6 +297,16 @@ impl<'a> Reader<'a> {
         String::from_utf8(self.take(n)?.to_vec()).map_err(|_| DecodeError::BadUtf8)
     }
 
+    /// Reads a string that cannot be `null`, as a slice of the buffer. It makes no copy.
+    ///
+    /// # Errors
+    ///
+    /// [`DecodeError::NegativeLength`] for a `null`, [`DecodeError::Truncated`], [`DecodeError::BadUtf8`].
+    pub fn str_ref(&mut self) -> Result<&'a str, DecodeError> {
+        let n = self.string_len()?.ok_or(DecodeError::NegativeLength)?;
+        std::str::from_utf8(self.take(n)?).map_err(|_| DecodeError::BadUtf8)
+    }
+
     /// Reads a nullable string.
     ///
     /// # Errors

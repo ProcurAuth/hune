@@ -172,7 +172,9 @@ async fn kf20_each_request_has_a_key_of_the_table_its_version_and_the_client_id(
     c.list_offsets(
         BrokerId(0),
         ListOffsetsRequest {
-            partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -2 }],
+            partitions: (0..2)
+                .map(|partition| ListOffsetsPartition { topic: "orders".to_owned(), partition, timestamp: -2 })
+                .collect(),
         },
     )
     .await
@@ -401,7 +403,9 @@ async fn kf12_the_client_gives_a_leader_of_minus_one_as_it_is() {
         .list_offsets(
             broker_id,
             ListOffsetsRequest {
-                partitions: vec![ListOffsetsPartition { topic: "orders".to_owned(), partition: 0, timestamp: -1 }],
+                partitions: (0..2)
+                    .map(|partition| ListOffsetsPartition { topic: "orders".to_owned(), partition, timestamp: -1 })
+                    .collect(),
             },
         )
         .await

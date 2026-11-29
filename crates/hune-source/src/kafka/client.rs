@@ -292,12 +292,12 @@ impl KafkaClient for WireClient {
         broker: BrokerId,
         request: ListOffsetsRequest,
     ) -> Result<ListOffsetsAnswer, KafkaError> {
-        let request = KafkaRequest::ListOffsets {
-            isolation: self.shared.isolation,
-            partitions: request.partitions.into_iter().map(|p| (p.topic, p.partition, p.timestamp)).collect(),
-        };
+        let asked: Vec<(String, i32, i64)> =
+            request.partitions.into_iter().map(|p| (p.topic, p.partition, p.timestamp)).collect();
+        let request = KafkaRequest::ListOffsets { isolation: self.shared.isolation, partitions: asked.clone() };
         self.call_with(broker, &request, MAX_CONTROL_ANSWER_BYTES, |a| {
-            api::decode_list_offsets(a.body()).map_err(|_| KafkaError::decode("The ListOffsets answer is not valid."))
+            api::decode_list_offsets(a.body(), &asked)
+                .map_err(|_| KafkaError::decode("The ListOffsets answer is not valid."))
         })
         .await
     }
@@ -336,7 +336,7 @@ impl KafkaClient for WireClient {
         let request = KafkaRequest::OffsetFetch { group: group.to_owned(), topics: topics.to_vec() };
         let found = self
             .call_with(broker, &request, MAX_CONTROL_ANSWER_BYTES, |a| {
-                api::decode_offset_fetch(a.body())
+                api::decode_offset_fetch(a.body(), topics)
                     .map_err(|_| KafkaError::decode("The OffsetFetch answer is not valid."))
             })
             .await?;
@@ -416,8 +416,8 @@ fn decode_fetch_answer(
     isolation: KafkaIsolation,
 ) -> Result<FetchAnswer, KafkaError> {
     let body = answer.body();
-    let (error_code, wire) =
-        api::decode_fetch(body).map_err(|_| KafkaError::decode("The Fetch answer is not valid."))?;
+    let (error_code, wire) = api::decode_fetch(body, &request.partitions)
+        .map_err(|_| KafkaError::decode("The Fetch answer is not valid."))?;
     if error_code != 0 {
         return Err(KafkaError::broker(error_code));
     }
@@ -448,7 +448,7 @@ fn decode_fetch_answer(
             _ => PartitionData::Records { records: Vec::new(), next_offset: None },
         };
         out.partitions.push(FetchedPartition {
-            topic: p.topic.clone(),
+            topic: p.topic.to_owned(),
             partition: p.partition,
             error_code: p.error_code,
             high_watermark: p.high_watermark,

@@ -20,6 +20,8 @@
 //! Each decoder is total: it never panics. A count above the bytes left is an error before any
 //! allocation. A decoder reads the whole body: a byte left after the last field is an error.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::config::{KafkaIsolation, KafkaSaslMechanism};
 use crate::kafka::wire::{ApiKey, DecodeError, EncodeError, Reader, Writer};
 
@@ -390,8 +392,8 @@ pub struct AbortedTransaction {
 /// One partition of a Fetch answer, with the record bytes not yet decoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchPartitionWire<'a> {
-    /// The topic.
-    pub topic: String,
+    /// The topic. A slice of the answer body: the name of the topic that Hune asked for.
+    pub topic: &'a str,
     /// The partition.
     pub partition: i32,
     /// The error code.
@@ -457,6 +459,43 @@ pub struct GroupAnswer {
     pub group_id: String,
     /// The set of the authorized operations (KIP-430), or [`OPERATIONS_UNKNOWN`].
     pub authorized_operations: i32,
+}
+
+/// The (topic, partition) pairs that a request asked for. A decoder takes each pair of an answer out of
+/// this set, so that an answer cannot hold a pair that Hune did not ask for, or a pair twice. The decoder
+/// then clones no name that comes from a broker: the answer holds the names of the request only.
+struct AskedSet<'a> {
+    /// For each asked topic, the asked partitions that the answer did not give yet.
+    topics: HashMap<&'a str, HashSet<i32>>,
+}
+
+impl<'a> AskedSet<'a> {
+    fn new<I: IntoIterator<Item = (&'a str, i32)>>(pairs: I) -> AskedSet<'a> {
+        let mut topics: HashMap<&'a str, HashSet<i32>> = HashMap::new();
+        for (topic, partition) in pairs {
+            topics.entry(topic).or_default().insert(partition);
+        }
+        AskedSet { topics }
+    }
+
+    /// Adds a topic that has no partition yet: Hune asked for it, so the answer can name it.
+    fn add_topic(&mut self, topic: &'a str) {
+        self.topics.entry(topic).or_default();
+    }
+
+    /// Gives the name of the request for a topic of an answer, or refuses a topic that Hune did not ask for.
+    fn topic(&self, name: &str, what: &'static str) -> Result<&'a str, DecodeError> {
+        self.topics.get_key_value(name).map(|(k, _)| *k).ok_or(DecodeError::Invalid(what))
+    }
+
+    /// Takes a pair out of the set: a pair that is not in the set was not asked, or came twice.
+    fn take(&mut self, topic: &str, partition: i32, what: &'static str) -> Result<(), DecodeError> {
+        if self.topics.get_mut(topic).is_some_and(|partitions| partitions.remove(&partition)) {
+            Ok(())
+        } else {
+            Err(DecodeError::Invalid(what))
+        }
+    }
 }
 
 /// Reads the throttle time, which Hune ignores.
@@ -571,41 +610,47 @@ pub fn decode_metadata(body: &[u8]) -> Result<MetadataAnswer, DecodeError> {
     Ok(MetadataAnswer { brokers, topics, cluster_authorized_operations })
 }
 
-/// Decodes a ListOffsets v5 answer.
+/// Decodes a ListOffsets v5 answer for the partitions that Hune asked for. A topic or a partition that
+/// Hune did not ask for, and a partition that comes twice, are errors. The answer holds the asked names.
 ///
 /// # Errors
 ///
 /// [`DecodeError`].
-pub fn decode_list_offsets(body: &[u8]) -> Result<ListOffsetsAnswer, DecodeError> {
+pub fn decode_list_offsets(body: &[u8], asked: &[(String, i32, i64)]) -> Result<ListOffsetsAnswer, DecodeError> {
+    let mut set = AskedSet::new(asked.iter().map(|(t, p, _)| (t.as_str(), *p)));
     let mut r = Reader::new(body);
     throttle(&mut r)?;
     let nt = r.array_len(6)?;
-    let mut topics = Vec::with_capacity(nt);
+    let mut topics = Vec::with_capacity(nt.min(asked.len()));
     for _ in 0..nt {
-        let name = r.string()?;
+        let name = set.topic(r.str_ref()?, "list offsets topic not asked")?;
         let np = r.array_len(26)?;
         let mut parts = Vec::with_capacity(np);
         for _ in 0..np {
             let partition = r.i32()?;
+            set.take(name, partition, "list offsets partition not asked")?;
             let error_code = r.i16()?;
             let timestamp = r.i64()?;
             let offset = r.i64()?;
             r.i32()?;
             parts.push(OffsetPartition { partition, error_code, timestamp, offset });
         }
-        topics.push((name, parts));
+        topics.push((name.to_owned(), parts));
     }
     r.finish()?;
     Ok(ListOffsetsAnswer { topics })
 }
 
-/// Decodes a Fetch v11 answer. The record bytes of each partition stay as a slice of `body`: the batch
-/// decoder reads them. The answer has no fetch session: a session id other than 0 is an error.
+/// Decodes a Fetch v11 answer for the partitions that Hune asked for. The record bytes of each partition
+/// stay as a slice of `body`: the batch decoder reads them. The answer has no fetch session: a session id
+/// other than 0 is an error. A topic or a partition that Hune did not ask for, and a partition that comes
+/// twice, are errors: the decoder stops at the first one, before it reads the partitions that follow.
 ///
 /// # Errors
 ///
 /// [`DecodeError`].
-pub fn decode_fetch(body: &[u8]) -> Result<(i16, FetchWire<'_>), DecodeError> {
+pub fn decode_fetch<'a>(body: &'a [u8], asked: &[FetchPartition]) -> Result<(i16, FetchWire<'a>), DecodeError> {
+    let mut set = AskedSet::new(asked.iter().map(|p| (p.topic.as_str(), p.partition)));
     let mut r = Reader::new(body);
     throttle(&mut r)?;
     let error_code = r.i16()?;
@@ -615,10 +660,12 @@ pub fn decode_fetch(body: &[u8]) -> Result<(i16, FetchWire<'_>), DecodeError> {
     let nt = r.array_len(6)?;
     let mut partitions = Vec::new();
     for _ in 0..nt {
-        let topic = r.string()?;
+        let topic = r.str_ref()?;
+        set.topic(topic, "fetch topic not asked")?;
         let np = r.array_len(42)?;
         for _ in 0..np {
             let partition = r.i32()?;
+            set.take(topic, partition, "fetch partition not asked")?;
             let part_error = r.i16()?;
             let high_watermark = r.i64()?;
             let last_stable_offset = r.i64()?;
@@ -631,7 +678,7 @@ pub fn decode_fetch(body: &[u8]) -> Result<(i16, FetchWire<'_>), DecodeError> {
             r.i32()?;
             let records = r.nullable_bytes()?;
             partitions.push(FetchPartitionWire {
-                topic: topic.clone(),
+                topic,
                 partition,
                 error_code: part_error,
                 high_watermark,
@@ -663,29 +710,37 @@ pub fn decode_find_coordinator(body: &[u8]) -> Result<FindCoordinatorAnswer, Dec
     Ok(FindCoordinatorAnswer { error_code, node_id, host, port })
 }
 
-/// Decodes an OffsetFetch v5 answer.
+/// Decodes an OffsetFetch v5 answer for the topics and partitions that Hune asked for. A topic or a
+/// partition that Hune did not ask for, and a partition that comes twice, are errors. The answer holds the
+/// asked names: no name of a broker reaches the result.
 ///
 /// # Errors
 ///
 /// [`DecodeError`].
-pub fn decode_offset_fetch(body: &[u8]) -> Result<OffsetFetchAnswer, DecodeError> {
+pub fn decode_offset_fetch(body: &[u8], asked: &[(String, Vec<i32>)]) -> Result<OffsetFetchAnswer, DecodeError> {
+    let mut set = AskedSet::new(asked.iter().flat_map(|(t, ps)| ps.iter().map(move |p| (t.as_str(), *p))));
+    // A topic that Hune asked for with no partition is still an asked topic.
+    for (t, _) in asked {
+        set.add_topic(t);
+    }
     let mut r = Reader::new(body);
     throttle(&mut r)?;
     let nt = r.array_len(6)?;
-    let mut topics = Vec::with_capacity(nt);
+    let mut topics = Vec::with_capacity(nt.min(asked.len()));
     for _ in 0..nt {
-        let name = r.string()?;
+        let name = set.topic(r.str_ref()?, "offset fetch topic not asked")?;
         let np = r.array_len(18)?;
         let mut parts = Vec::with_capacity(np);
         for _ in 0..np {
             let partition = r.i32()?;
+            set.take(name, partition, "offset fetch partition not asked")?;
             let committed_offset = r.i64()?;
             r.i32()?;
             r.nullable_string()?;
             let error_code = r.i16()?;
             parts.push(CommittedPartition { partition, committed_offset, error_code });
         }
-        topics.push((name, parts));
+        topics.push((name.to_owned(), parts));
     }
     let error_code = r.i16()?;
     r.finish()?;
@@ -943,6 +998,10 @@ mod tests {
         v.to_owned()
     }
 
+    fn fp(topic: &str, partition: i32) -> FetchPartition {
+        FetchPartition { topic: s(topic), partition, fetch_offset: 0, max_bytes: 100 }
+    }
+
     /// The exact bytes of each request body, written by hand from the message definitions.
     #[test]
     fn the_request_bodies_have_the_exact_layout() {
@@ -1106,13 +1165,15 @@ mod tests {
 
     #[test]
     fn list_offsets_find_coordinator_offset_fetch_and_describe_groups_decode() {
-        let a = decode_list_offsets(&list_offsets(&[("t", vec![(0, 0, 5, 10), (1, 3, -1, -1)])])).unwrap();
+        let asked_lo = [(s("t"), 0, -1), (s("t"), 1, -1)];
+        let a = decode_list_offsets(&list_offsets(&[("t", vec![(0, 0, 5, 10), (1, 3, -1, -1)])]), &asked_lo).unwrap();
         assert_eq!(a.topics[0].0, "t");
         assert_eq!(a.topics[0].1[0], OffsetPartition { partition: 0, error_code: 0, timestamp: 5, offset: 10 });
         assert_eq!(a.topics[0].1[1].error_code, 3);
         let c = decode_find_coordinator(&find_coordinator(0, 4, "kafka-1", 9093)).unwrap();
         assert_eq!((c.error_code, c.node_id, c.host.as_str(), c.port), (0, 4, "kafka-1", 9093));
-        let o = decode_offset_fetch(&offset_fetch(&[("t", vec![(0, 7, 0), (1, -1, 0)])], 0)).unwrap();
+        let asked_of = [(s("t"), vec![0, 1])];
+        let o = decode_offset_fetch(&offset_fetch(&[("t", vec![(0, 7, 0), (1, -1, 0)])], 0), &asked_of).unwrap();
         assert_eq!(o.topics[0].1[0], CommittedPartition { partition: 0, committed_offset: 7, error_code: 0 });
         assert_eq!(o.topics[0].1[1].committed_offset, -1);
         let g = decode_describe_groups(&describe_groups(&[
@@ -1134,7 +1195,8 @@ mod tests {
                 FP { topic: "t", partition: 1, error: 1, high: 0, aborted: Some(vec![(9, 4)]), records: None },
             ],
         );
-        let (code, f) = decode_fetch(&body).unwrap();
+        let asked = [fp("t", 0), fp("t", 1)];
+        let (code, f) = decode_fetch(&body, &asked).unwrap();
         assert_eq!(code, 0);
         assert_eq!(f.partitions.len(), 2);
         assert_eq!(f.partitions[0].records, Some(&[1u8, 2, 3][..]));
@@ -1143,7 +1205,7 @@ mod tests {
         assert_eq!(f.partitions[0].topic, "t");
         // A fetch session id other than 0 is refused: Hune sends no session.
         let body = fetch(0, 5, &[]);
-        assert_eq!(decode_fetch(&body), Err(DecodeError::Invalid("fetch session id")));
+        assert_eq!(decode_fetch(&body, &asked), Err(DecodeError::Invalid("fetch session id")));
     }
 
     #[test]
@@ -1173,6 +1235,9 @@ mod tests {
             ("offset_fetch", offset_fetch(&[("t", vec![(0, 1, 0)])], 0)),
             ("describe_groups", describe_groups(&[(0, "g", 0)])),
         ];
+        let asked_lo = [(s("t"), 0, -1)];
+        let asked_of = [(s("t"), vec![0])];
+        let asked_f = [fp("t", 0)];
         let decode = |name: &str, b: &[u8]| -> bool {
             match name {
                 "api_versions" => {
@@ -1181,10 +1246,10 @@ mod tests {
                 "sasl_handshake" => decode_sasl_handshake(b).is_ok(),
                 "sasl_authenticate" => decode_sasl_authenticate(b).is_ok(),
                 "metadata" => decode_metadata(b).is_ok(),
-                "list_offsets" => decode_list_offsets(b).is_ok(),
-                "fetch" => decode_fetch(b).is_ok(),
+                "list_offsets" => decode_list_offsets(b, &asked_lo).is_ok(),
+                "fetch" => decode_fetch(b, &asked_f).is_ok(),
                 "find_coordinator" => decode_find_coordinator(b).is_ok(),
-                "offset_fetch" => decode_offset_fetch(b).is_ok(),
+                "offset_fetch" => decode_offset_fetch(b, &asked_of).is_ok(),
                 _ => decode_describe_groups(b).is_ok(),
             }
         };
@@ -1212,14 +1277,103 @@ mod tests {
         let mut m = vec![0, 0, 0, 0];
         m.extend(big);
         assert_eq!(decode_metadata(&m), Err(DecodeError::CountTooLarge));
-        assert_eq!(decode_list_offsets(&m), Err(DecodeError::CountTooLarge));
-        assert_eq!(decode_offset_fetch(&m), Err(DecodeError::CountTooLarge));
+        assert_eq!(decode_list_offsets(&m, &[]), Err(DecodeError::CountTooLarge));
+        assert_eq!(decode_offset_fetch(&m, &[]), Err(DecodeError::CountTooLarge));
         assert_eq!(decode_describe_groups(&m), Err(DecodeError::CountTooLarge));
         let mut h = vec![0, 0];
         h.extend(big);
         assert_eq!(decode_sasl_handshake(&h), Err(DecodeError::CountTooLarge));
         let mut f = vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         f.extend(big);
-        assert_eq!(decode_fetch(&f), Err(DecodeError::CountTooLarge));
+        assert_eq!(decode_fetch(&f, &[]), Err(DecodeError::CountTooLarge));
+    }
+
+    /// A topic name of the largest size that a Kafka string can hold.
+    fn huge_topic() -> &'static str {
+        Box::leak("t".repeat(32_767).into_boxed_str())
+    }
+
+    #[test]
+    fn l2_01_fetch_refuses_an_unknown_topic_before_it_reads_the_partitions() {
+        // One topic of 32,767 bytes with 3,000 partitions: the old decoder cloned the name for each one.
+        let parts: Vec<FP> = (0..3_000)
+            .map(|i| FP { topic: huge_topic(), partition: i, error: 0, high: 1, aborted: None, records: None })
+            .collect();
+        let body = fetch(0, 0, &parts);
+        let asked = [fp("orders", 0)];
+        assert!(matches!(decode_fetch(&body, &asked), Err(DecodeError::Invalid("fetch topic not asked"))));
+        // The same holds when the answer has a topic that Hune asked for and another one that it did not.
+        let mixed = fetch(
+            0,
+            0,
+            &[
+                FP { topic: "orders", partition: 0, error: 0, high: 1, aborted: None, records: None },
+                FP { topic: "x https://evil.example", partition: 0, error: 0, high: 1, aborted: None, records: None },
+            ],
+        );
+        assert!(decode_fetch(&mixed, &asked).is_err());
+    }
+
+    #[test]
+    fn l2_01_fetch_refuses_a_partition_that_is_not_asked_or_is_repeated() {
+        let one = |p: i32| FP { topic: "t", partition: p, error: 0, high: 1, aborted: None, records: None };
+        let asked = [fp("t", 0), fp("t", 1)];
+        assert!(decode_fetch(&fetch(0, 0, &[one(0), one(2)]), &asked).is_err());
+        assert!(decode_fetch(&fetch(0, 0, &[one(0), one(0)]), &asked).is_err());
+        assert!(decode_fetch(&fetch(0, 0, &[one(1)]), &asked).is_ok());
+    }
+
+    #[test]
+    fn l2_01_fetch_shares_the_topic_with_the_body_and_never_copies_it() {
+        let body = fetch(
+            0,
+            0,
+            &[
+                FP { topic: "t", partition: 0, error: 0, high: 1, aborted: None, records: None },
+                FP { topic: "t", partition: 1, error: 0, high: 1, aborted: None, records: None },
+            ],
+        );
+        let (_, f) = decode_fetch(&body, &[fp("t", 0), fp("t", 1)]).unwrap();
+        let range = body.as_ptr_range();
+        for p in &f.partitions {
+            assert!(range.contains(&p.topic.as_ptr()), "the topic is a slice of the body");
+        }
+    }
+
+    #[test]
+    fn l2_02_offset_fetch_refuses_a_topic_and_a_partition_that_are_not_asked() {
+        let asked = [(s("t"), vec![0, 1])];
+        let rows: Vec<CommitRow> = (0..3_000).map(|i| (i, 1, 0)).collect();
+        let body = offset_fetch(&[(huge_topic(), rows)], 0);
+        assert!(matches!(
+            decode_offset_fetch(&body, &asked),
+            Err(DecodeError::Invalid("offset fetch topic not asked"))
+        ));
+        let evil = offset_fetch(&[("x https://evil.example", vec![(0, 1, 29)])], 0);
+        assert!(decode_offset_fetch(&evil, &asked).is_err());
+        let extra = offset_fetch(&[("t", vec![(0, 1, 0), (7, 1, 0)])], 0);
+        assert!(decode_offset_fetch(&extra, &asked).is_err());
+        let twice = offset_fetch(&[("t", vec![(0, 1, 0), (0, 1, 0)])], 0);
+        assert!(decode_offset_fetch(&twice, &asked).is_err());
+        // An answer for the asked pairs gives the asked names.
+        let good = offset_fetch(&[("t", vec![(1, 5, 0), (0, 4, 0)])], 0);
+        assert_eq!(decode_offset_fetch(&good, &asked).unwrap().topics[0].0, "t");
+    }
+
+    #[test]
+    fn l2_07_list_offsets_refuses_a_row_that_is_not_asked() {
+        let asked = [(s("t"), 0, -1), (s("t"), 1, -1)];
+        let rows: Vec<OffsetRow> = (0..3_000).map(|i| (i, 0, 1, 1)).collect();
+        assert!(matches!(
+            decode_list_offsets(&list_offsets(&[("t", rows.clone())]), &asked),
+            Err(DecodeError::Invalid("list offsets partition not asked"))
+        ));
+        assert!(matches!(
+            decode_list_offsets(&list_offsets(&[(huge_topic(), rows)]), &asked),
+            Err(DecodeError::Invalid("list offsets topic not asked"))
+        ));
+        let twice = list_offsets(&[("t", vec![(0, 0, 1, 1), (0, 0, 1, 1)])]);
+        assert!(decode_list_offsets(&twice, &asked).is_err());
+        assert!(decode_list_offsets(&list_offsets(&[("t", vec![(1, 0, 1, 1), (0, 0, 1, 1)])]), &asked).is_ok());
     }
 }

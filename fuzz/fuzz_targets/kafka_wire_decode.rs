@@ -112,6 +112,12 @@ fn reader(rest: &[u8]) {
     }
 }
 
+/// The partitions that a request asked for: the topic of the seeds, with four partitions. The decoders of
+/// ListOffsets, Fetch and OffsetFetch refuse a pair that was not asked.
+fn asked_fetch() -> Vec<api::FetchPartition> {
+    (0..4).map(|partition| api::FetchPartition { topic: "orders".to_owned(), partition, fetch_offset: 0, max_bytes: 1 }).collect()
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((mode, rest)) = data.split_first() else {
         return;
@@ -125,13 +131,28 @@ fuzz_target!(|data: &[u8]| {
             format!("{:?}", api::decode_sasl_authenticate(rest))
         ),
         3 => assert_eq!(format!("{:?}", api::decode_metadata(rest)), format!("{:?}", api::decode_metadata(rest))),
-        4 => assert_eq!(format!("{:?}", api::decode_list_offsets(rest)), format!("{:?}", api::decode_list_offsets(rest))),
-        5 => assert_eq!(format!("{:?}", api::decode_fetch(rest)), format!("{:?}", api::decode_fetch(rest))),
+        4 => {
+            let asked: Vec<(String, i32, i64)> = (0..4).map(|p| ("orders".to_owned(), p, -1)).collect();
+            assert_eq!(
+                format!("{:?}", api::decode_list_offsets(rest, &asked)),
+                format!("{:?}", api::decode_list_offsets(rest, &asked))
+            );
+        }
+        5 => {
+            let asked = asked_fetch();
+            assert_eq!(format!("{:?}", api::decode_fetch(rest, &asked)), format!("{:?}", api::decode_fetch(rest, &asked)));
+        }
         6 => assert_eq!(
             format!("{:?}", api::decode_find_coordinator(rest)),
             format!("{:?}", api::decode_find_coordinator(rest))
         ),
-        7 => assert_eq!(format!("{:?}", api::decode_offset_fetch(rest)), format!("{:?}", api::decode_offset_fetch(rest))),
+        7 => {
+            let asked = vec![("orders".to_owned(), vec![0, 1, 2, 3])];
+            assert_eq!(
+                format!("{:?}", api::decode_offset_fetch(rest, &asked)),
+                format!("{:?}", api::decode_offset_fetch(rest, &asked))
+            );
+        }
         8 => assert_eq!(
             format!("{:?}", api::decode_describe_groups(rest)),
             format!("{:?}", api::decode_describe_groups(rest))
@@ -154,7 +175,7 @@ fuzz_target!(|data: &[u8]| {
             batches(tail, *flags, &aborted, i64::from(i16::from_be_bytes(*offset)));
         }
         10 => {
-            if let Ok((_, wire)) = api::decode_fetch(rest) {
+            if let Ok((_, wire)) = api::decode_fetch(rest, &asked_fetch()) {
                 for p in &wire.partitions {
                     if let Some(bytes) = p.records {
                         batches(bytes, 1, &p.aborted, 0);
