@@ -249,11 +249,17 @@ fn reuse(cx: &mut Ctx) {
                 if t.extra_pointer.is_some()
                     && matches!(
                         p.panel_type,
-                        Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap)
+                        Some(
+                            PanelType::Barchart
+                                | PanelType::Xychart
+                                | PanelType::Logs
+                                | PanelType::Geomap
+                                | PanelType::CalendarHeatmap
+                        )
                     ) =>
             {
                 format!(
-                    "panel must name a panel with one query, because a bar chart, an xy chart, a logs panel and a map draw one frame (4.15, rule 6); value {target}"
+                    "panel must name a panel with one query, because a bar chart, an xy chart, a logs panel, a map and a calendar draw one frame (4.15, rule 6); value {target}"
                 )
             }
             Some(_) => continue,

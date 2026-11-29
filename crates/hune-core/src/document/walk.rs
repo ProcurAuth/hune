@@ -1099,7 +1099,12 @@ fn extra_queries(
 ) -> Option<Vec<ExtraQuery>> {
     let items = f.items(cx, 1, MAX_QUERIES_PER_PANEL - 1, ErrorCode::OutOfRange)?;
     let mut ok = true;
-    if matches!(panel_type, Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap)) {
+    if matches!(
+        panel_type,
+        Some(
+            PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap | PanelType::CalendarHeatmap
+        )
+    ) {
         f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a panel that draws one frame only (4.15a, rule 7)");
         ok = false;
     }
@@ -1867,6 +1872,7 @@ fn options(cx: &mut Ctx, f: &Field<'_>, panel_type: PanelType) -> Option<PanelOp
         PanelType::Logs => super::logs::logs_options(cx, f).map(PanelOptions::Logs),
         PanelType::Gauge => gauge_options(cx, f).map(PanelOptions::Gauge),
         PanelType::Geomap => super::geomap::options(cx, f).map(PanelOptions::Geomap),
+        PanelType::CalendarHeatmap => super::calendar_heatmap::options(cx, f).map(PanelOptions::CalendarHeatmap),
     }
 }
 
@@ -2418,9 +2424,26 @@ fn timeline_tooltip(cx: &mut Ctx, f: &Field<'_>) -> Option<Tooltip> {
 /// Reads a `tooltip` that has no sort and no hide-zeros: the one of a timeline (4.33b, rule 3) and the one of
 /// a `heatmap` (4.33c, rule 4). `section` is the section of the rule, for the message.
 fn reduced_tooltip(cx: &mut Ctx, f: &Field<'_>, section: &str) -> Option<Tooltip> {
+    reduced_tooltip_modes(cx, f, section, true)
+}
+
+/// Reads a reduced tooltip (see [`reduced_tooltip`]). With `multi` equal to `false`, the mode `multi` is `not_permitted`:
+/// the panel type has one card for each position (4.33l, rule 3).
+pub(super) fn reduced_tooltip_modes(cx: &mut Ctx, f: &Field<'_>, section: &str, multi: bool) -> Option<Tooltip> {
     let mut obj = f.object(cx, "tooltip")?;
-    let mode = obj.en::<TooltipMode>(cx, "mode");
+    let mode_field = obj.get(cx, "mode");
+    let mode = mode_field.as_ref().and_then(|m| m.en::<TooltipMode>(cx));
     let mut ok = true;
+    if let (false, Some(TooltipMode::Multi), Some(m)) = (multi, mode, &mode_field) {
+        m.fail(
+            cx,
+            ErrorCode::NotPermitted,
+            &format!(
+                "must be single or hidden: the tooltip of this panel type has one card for each position ({section})"
+            ),
+        );
+        ok = false;
+    }
     if let Some(m) = obj.opt("sort") {
         match m.en::<TooltipSort>(cx) {
             Some(TooltipSort::None) => {}
@@ -2607,13 +2630,13 @@ fn heat_y_buckets(cx: &mut Ctx, f: &Field<'_>) -> (Option<HeatYBuckets>, Option<
 }
 
 /// Reads a member that is a number or `null`.
-fn nullable_number(cx: &mut Ctx, f: &Field<'_>) -> Option<Option<f64>> {
+pub(super) fn nullable_number(cx: &mut Ctx, f: &Field<'_>) -> Option<Option<f64>> {
     f.nullable(|f| f.num(cx))
 }
 
 /// Reads `color` of a `heatmap` (4.33c). All members are necessary. `exponent` is 0.1 to 2 with one decimal at
 /// most. When `min` and `max` are numbers, `min` MUST be lower than `max`.
-fn heat_color(cx: &mut Ctx, f: &Field<'_>) -> Option<HeatColor> {
+pub(super) fn heat_color(cx: &mut Ctx, f: &Field<'_>) -> Option<HeatColor> {
     let mut obj = f.object(cx, "color")?;
     let mode = obj.en::<HeatColorMode>(cx, "mode");
     let scheme = obj.en::<HeatScheme>(cx, "scheme");

@@ -1009,20 +1009,7 @@ fn options(o: &PanelOptions) -> Out {
             ("y_reverse", Out::Bool(t.y_reverse)),
             ("y_min", opt_n(t.y_min)),
             ("y_max", opt_n(t.y_max)),
-            (
-                "color",
-                Out::Obj(vec![
-                    ("mode", e(t.color.mode)),
-                    ("scheme", e(t.color.scheme)),
-                    ("fill", s(&t.color.fill)),
-                    ("scale", e(t.color.scale)),
-                    ("exponent", Out::Num(t.color.exponent)),
-                    ("steps", Out::Int(i64::from(t.color.steps))),
-                    ("reverse", Out::Bool(t.color.reverse)),
-                    ("min", opt_n(t.color.min)),
-                    ("max", opt_n(t.color.max)),
-                ]),
-            ),
+            ("color", heat_color_out(&t.color)),
             ("cell_gap", Out::Int(i64::from(t.cell_gap))),
             ("hide_le", opt_n(t.hide_le)),
             ("hide_ge", opt_n(t.hide_ge)),
@@ -1043,7 +1030,28 @@ fn options(o: &PanelOptions) -> Out {
         PanelOptions::Logs(t) => super::logs::logs_out(t),
         PanelOptions::Gauge(t) => gauge(t),
         PanelOptions::Geomap(t) => super::geomap::canonical(t),
+        PanelOptions::CalendarHeatmap(t) => super::calendar_heatmap::canonical(t),
     }
+}
+
+/// Writes the object `color` of a `heatmap` and of a `calendar_heatmap` (4.33c, 4.33l): all nine members, in the order of the table.
+pub(super) fn heat_color_out(c: &HeatColor) -> Out {
+    Out::Obj(vec![
+        ("mode", e(c.mode)),
+        ("scheme", e(c.scheme)),
+        ("fill", s(&c.fill)),
+        ("scale", e(c.scale)),
+        ("exponent", Out::Num(c.exponent)),
+        ("steps", Out::Int(i64::from(c.steps))),
+        ("reverse", Out::Bool(c.reverse)),
+        ("min", opt_n(c.min)),
+        ("max", opt_n(c.max)),
+    ])
+}
+
+/// Writes a tooltip (see [`tooltip`]).
+pub(super) fn tooltip_out(t: &Tooltip) -> Out {
+    tooltip(t)
 }
 
 /// The options of a `gauge` (4.33e): `reduce`, then each optional member that does not have its default (4.38, rule 6).

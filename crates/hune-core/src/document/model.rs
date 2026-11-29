@@ -136,6 +136,7 @@ text_enum! {
         Logs => "logs",
         Gauge => "gauge",
         Geomap => "geomap",
+        CalendarHeatmap => "calendar_heatmap",
     }
 }
 text_enum! {
@@ -1539,6 +1540,8 @@ pub enum PanelOptions {
     Gauge(GaugeOptions),
     /// Options of `geomap` (4.33g).
     Geomap(super::geomap::GeomapOptions),
+    /// Options of `calendar_heatmap` (4.33l).
+    CalendarHeatmap(super::calendar_heatmap::CalendarHeatmapOptions),
 }
 
 impl PanelOptions {
@@ -1560,6 +1563,7 @@ impl PanelOptions {
             PanelOptions::Logs(_) => PanelType::Logs,
             PanelOptions::Gauge(_) => PanelType::Gauge,
             PanelOptions::Geomap(_) => PanelType::Geomap,
+            PanelOptions::CalendarHeatmap(_) => PanelType::CalendarHeatmap,
         }
     }
 }
