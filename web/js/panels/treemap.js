@@ -168,7 +168,8 @@ export function render(host, ctx) {
       const r = rects.find((x) => x.node === cursor);
       if (r) {
         g.lineWidth = 2;
-        g.strokeStyle = canvasColor(root, "var(--primary)");
+        // The line has the ink of the tile (9.19l, section 6, rule 5): 4.5:1 with the fill. A group has the colour token `text`.
+        g.strokeStyle = r.node.row >= 0 ? tileInk(fills.get(r.node)) : text;
         g.strokeRect(r.x + 1, r.y + 1, Math.max(0, r.w - 2), Math.max(0, r.h - 2));
       }
     }
@@ -252,7 +253,7 @@ export function render(host, ctx) {
     anchor.style.left = `${Math.round(x)}px`;
     anchor.style.top = `${Math.round(y)}px`;
     const view = viewOf(node);
-    popup = openMenu(anchor, [{ heading: `${view.title}: ${view.rows[0].text}` }, ...items], { testid: `treemap-${id}-menu` });
+    popup = openMenu(anchor, [{ heading: `${view.title}: ${view.rows[0].text}` }, ...items], { testid: `treemap-${id}-menu`, returnFocus: canvas });
   }
   let pending = null;
   let hoverFrame = 0;
@@ -295,20 +296,39 @@ export function render(host, ctx) {
     if (next === null) return;
     ev.preventDefault();
     cursor = next;
-    const r = rects.find((x) => x.node === next);
-    draw();
-    if (r) {
-      shown = null;
-      showCard(next, r.x, r.y);
-      // The card shows at the top left corner of the rectangle of the cursor.
-      card.style.left = `${Math.round(r.x)}px`;
-      card.style.top = `${Math.round(r.y)}px`;
-    }
+    schedule(); // only the line of the cursor changes: the draw waits for the frame (section 3, rule 2)
+    showCursorCard();
+  };
+  // The card shows at the top left corner of the rectangle of the cursor (9.19l, section 6, rule 5).
+  function showCursorCard() {
+    const r = cursor && rects.find((x) => x.node === cursor);
+    if (!r) return;
+    shown = null;
+    showCard(cursor, r.x, r.y);
+    card.style.left = `${Math.round(r.x)}px`;
+    card.style.top = `${Math.round(r.y)}px`;
+  }
+  // The card goes when the canvas loses the focus, and it comes back for the cursor when the focus returns by a key or from the menu (section 5, rule 7).
+  let pressed = false;
+  const onPress = () => {
+    pressed = true;
+  };
+  const onFocus = () => {
+    const byPointer = pressed;
+    pressed = false;
+    if (!byPointer) showCursorCard();
+  };
+  const onBlur = () => {
+    pressed = false;
+    showCard(null);
   };
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerleave", onLeave);
   canvas.addEventListener("click", onClick);
   canvas.addEventListener("keydown", onKey);
+  canvas.addEventListener("pointerdown", onPress);
+  canvas.addEventListener("focus", onFocus);
+  canvas.addEventListener("blur", onBlur);
 
   // --- the size, the pixel ratio, the theme and the return to the page ----------------------------------------------------------------
   const observer = new ResizeObserver(schedule);

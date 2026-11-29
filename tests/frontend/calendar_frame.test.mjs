@@ -30,28 +30,40 @@ function fakePage({ w = 800, h = 400 } = {}) {
   const added = [];
   const removed = [];
   const frames = new Map();
+  const media = new Set();
+  const observers = [];
+  const reads = { n: 0 };
   let nextFrame = 1;
-  Object.defineProperty(FakeNode.prototype, "clientWidth", { configurable: true, get() { return w; } });
-  Object.defineProperty(FakeNode.prototype, "clientHeight", { configurable: true, get() { return h; } });
+  Object.defineProperty(FakeNode.prototype, "clientWidth", { configurable: true, get() { reads.n += 1; return w; } });
+  Object.defineProperty(FakeNode.prototype, "clientHeight", { configurable: true, get() { reads.n += 1; return h; } });
   FakeNode.prototype.getContext = function getContext() {
     const g = { ops };
+    Object.defineProperty(g, "strokeStyle", { set(v) { ops.push(["strokeStyle", v]); } });
     for (const m of ["setTransform", "clearRect", "beginPath", "fill", "stroke", "save", "restore", "clip", "rect", "roundRect", "fillText"]) g[m] = (...args) => ops.push([m, ...args]);
     return g;
   };
-  Object.defineProperty(FakeNode.prototype, "classList", { configurable: true, get() { return { toggle() {} }; } });
+  Object.defineProperty(FakeNode.prototype, "classList", { configurable: true, get() { return { toggle() {}, add() {}, remove() {}, contains: () => false }; } });
   FakeNode.prototype.removeEventListener = function removeEventListener(type, fn) { removed.push([this.tag, type]); this.listeners.set(type, (this.listeners.get(type) || []).filter((f) => f !== fn)); };
   const add = FakeNode.prototype.addEventListener;
   FakeNode.prototype.addEventListener = function addEventListener(type, fn) { added.push([this.tag, type]); return add.call(this, type, fn); };
   globalThis.window = { devicePixelRatio: 1 };
-  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "#123456", fontFamily: "sans-serif" });
-  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: (name) => (name === "--focus-ring-color" ? "#00ff00" : "#123456"), fontFamily: "sans-serif" });
+  globalThis.matchMedia = () => {
+    const fns = new Set();
+    return { addEventListener: (_t, fn) => { fns.add(fn); media.add(fn); }, removeEventListener: (_t, fn) => { fns.delete(fn); media.delete(fn); } };
+  };
+  globalThis.ResizeObserver = class { constructor(cb) { observers.push(cb); } observe() {} disconnect() {} };
+  globalThis.window = { devicePixelRatio: 1, innerWidth: 1000, innerHeight: 800 };
+  globalThis.document.body = new FakeNode("body");
+  FakeNode.prototype.closest = () => null;
+  Object.defineProperty(FakeNode.prototype, "isConnected", { configurable: true, get() { return this.parent !== null; } });
   globalThis.requestAnimationFrame = (cb) => { const id = nextFrame++; frames.set(id, cb); return id; };
   globalThis.cancelAnimationFrame = (id) => frames.delete(id);
   const docListeners = new Set();
   globalThis.document.documentElement = { dataset: { theme: "dark" } };
   globalThis.document.addEventListener = (type) => docListeners.add(type);
   globalThis.document.removeEventListener = (type) => docListeners.delete(type);
-  return { ops, added, removed, frames, docListeners, flush: () => { for (const [id, cb] of [...frames]) { frames.delete(id); cb(0); } } };
+  return { ops, added, removed, frames, docListeners, media, observers, reads, flush: () => { for (const [id, cb] of [...frames]) { frames.delete(id); cb(0); } } };
 }
 
 async function renderCalendar(fields, names, options = OPTS, size = {}, extra = {}) {
@@ -165,4 +177,78 @@ test("FE-124 render: hover shows the card of a day, hidden shows none, and a mod
   assert.equal(hidden.host.querySelector(".cal__card").hidden, true);
   r.handle.destroy();
   hidden.handle.destroy();
+});
+
+// The finding lot of the review: the focus ring token, the live region, the menu, the pixel ratio and the resize callback.
+const manyDays = () => {
+  const t0 = Date.UTC(2026, 2, 1, 10);
+  return [time(Array.from({ length: 31 }, (_, i) => t0 + i * DAY)), num("value", Array.from({ length: 31 }, (_, i) => i + 1), { links: [{ title: "A", url: "https://example.org/a", target_blank: false }, { title: "B", url: "https://example.org/b", target_blank: false }] })];
+};
+const keyOf = (node) => (k) => node.dispatch("keydown", { key: k, preventDefault() {} });
+
+test("FE-124 render: the ring of the active day has the focus ring colour of 9.26, not the colour --primary", async () => {
+  const r = await renderCalendar(manyDays(), ["time", "value"]);
+  const scroller = r.host.children[0].querySelector(".cal__scroll");
+  scroller.dispatch("focus", {});
+  r.flush();
+  const strokes = r.ops.filter((o) => o[0] === "strokeStyle").map((o) => o[1]);
+  assert.ok(strokes.includes("#00ff00"), `the strokes: ${strokes}`);
+  assert.ok(readFileSync(new URL("../../web/css/panel-calendar.css", import.meta.url), "utf8").includes("outline: 2px solid var(--focus-ring-color)"), "the outline of the region");
+  assert.ok(!readFileSync(new URL("../../web/css/panel-calendar.css", import.meta.url), "utf8").includes("--primary"), "no --primary in the sheet");
+});
+
+test("FE-124 render: a polite live region gives the day and its value after a key", async () => {
+  const r = await renderCalendar(manyDays(), ["time", "value"]);
+  const root = r.host.children[0];
+  const live = root.querySelector("[data-testid=\"calendar-9-live\"]");
+  assert.ok(live, "the live region exists");
+  assert.equal(live.getAttribute("aria-live"), "polite");
+  const scroller = root.querySelector(".cal__scroll");
+  scroller.dispatch("focus", {});
+  assert.equal(live.textContent, "2026-03-31. value: 31");
+  keyOf(scroller)("ArrowUp");
+  assert.equal(live.textContent, "2026-03-30. value: 30");
+});
+
+test("FE-124 render: Escape in the menu of several links gives the focus back to the region, and destroy closes the menu", async () => {
+  const r = await renderCalendar(manyDays(), ["time", "value"]);
+  const scroller = r.host.children[0].querySelector(".cal__scroll");
+  scroller.dispatch("focus", {});
+  keyOf(scroller)("Enter");
+  const menu = () => document.body.children.find((n) => n.getAttribute("role") === "menu");
+  assert.ok(menu(), "the menu is open");
+  menu().dispatch("keydown", { key: "Escape", preventDefault() {} });
+  assert.equal(menu(), undefined, "Escape closes the menu");
+  assert.equal(document.activeElement, scroller, "the focus is on the region");
+  keyOf(scroller)("Enter");
+  assert.ok(menu(), "the menu is open again");
+  r.handle.destroy();
+  assert.equal(menu(), undefined, "destroy closes the menu");
+  assert.equal(r.docListeners.size, 0, "no listener of the menu stays on the document");
+});
+
+test("FE-124 render: the pixel ratio listener makes a new draw, and destroy removes it", async () => {
+  const r = await renderCalendar(manyDays(), ["time", "value"]);
+  assert.equal(r.media.size, 1, "one listener after render");
+  r.flush();
+  const before = r.ops.filter((o) => o[0] === "clearRect").length;
+  [...r.media][0]();
+  r.flush();
+  assert.equal(r.ops.filter((o) => o[0] === "clearRect").length, before + 1, "one new draw");
+  r.handle.destroy();
+  assert.equal(r.media.size, 0, "no listener after destroy");
+});
+
+test("FE-124 render: the resize callback reads no layout and asks one frame", async () => {
+  const r = await renderCalendar(manyDays(), ["time", "value"]);
+  r.flush();
+  const draws = r.ops.filter((o) => o[0] === "clearRect").length;
+  r.reads.n = 0;
+  r.observers[0]();
+  r.observers[0]();
+  assert.equal(r.reads.n, 0, "no layout read in the callback");
+  assert.equal(r.frames.size, 1, "one frame request for two callbacks");
+  assert.equal(r.ops.filter((o) => o[0] === "clearRect").length, draws, "no draw before the frame");
+  r.flush();
+  assert.equal(r.ops.filter((o) => o[0] === "clearRect").length, draws + 1, "one draw in the frame");
 });

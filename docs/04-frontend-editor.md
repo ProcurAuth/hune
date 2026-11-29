@@ -3840,7 +3840,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
     - Two rows with the same path give the error `Row <n> repeats the tile <path>. Each tile needs its own label.`
     - A path that is a tile in one row and a group in another gives the error `Row <n>: the tile <path> has a size and also has sub-tiles.`
     - The row of the error is the later row.
-12. The note. When some rows are not tiles (rule 10), the panel shows the note `<a> rows have no size and <b> rows have the size 0. They are not drawn.` The note shows at the bottom left. For a count of 1, the words `rows have` become `row has`. "View data" shows the note.
+12. The note. Some rows can be not tiles (rule 10). Then the panel shows the note `<a> rows have no size and <b> rows have the size 0. They are not drawn.` The note shows at the bottom left, on an opaque background (the token `--panel`). Its text has 4.5:1 with that background over any tile. For a count of 1, the words `rows have` become `row has`. "View data" shows the note.
 13. The value of a node is the size of a tile, or the sum of the values of its children. The page adds in the order of the rows. A sum that is not finite gives the error `The sizes are too large to add up.` A group with no tile is not in the tree.
 14. A panel with zero rows, and a panel in which no row is a tile, show "No data" in the state `empty` (9.11).
 15. The checks of the rows come in the order of the rows. In one row they come in this order: the label (rule 5), the size (rule 9), the path (rule 7) and the tree (rule 11). The first failure gives the message, and the panel draws nothing.
@@ -3909,15 +3909,15 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
 4. Each text goes in with `textContent`.
 5. A click on a tile that has at least one link opens the menu of the links (9.18) at the pointer. The header of the menu is the line `<label>: <size text>`. Each item is a link of the size field with the tokens of the row. A link whose URL fails the check of 9.18 is not an item. A tile with no item opens no menu. A click on a group does nothing.
 6. The pointer shows `pointer` over a tile with an item and `default` elsewhere.
-7. The card closes when the pointer leaves the canvas, when the panel draws again, and with `Escape`.
+7. The card closes when the pointer leaves the canvas, when the canvas loses the focus, when the panel draws again, and with `Escape`. When the focus returns to the canvas by a key, the card of the cursor shows again.
 
 **6. The keyboard and the screen reader.**
 
 1. The canvas has `role="img"`, `tabindex="0"` and the name `<title>, treemap with <n> tiles`. A hidden paragraph (`treemap-<id>-desc`) gives the count of the tiles and groups, and the path and the size text of the 20 largest tiles. It cuts a path at 120 characters.
 2. The cursor is one node, or none. The first arrow key puts the cursor on the first node of the first level, in the order of the layout.
 3. The keys `ArrowRight` and `ArrowLeft` move the cursor to the next and the previous node of the same parent. `ArrowDown` goes to the first child of a group. `ArrowUp` goes to the parent. `Home` and `End` go to the first and the last node of the same parent. A key at an end does nothing.
-4. The key `Enter` opens the menu of the node under the cursor (rule 5 of section 5). `Escape` closes the menu, then the card.
-5. The cursor draws a line of 2 px in the colour token `--primary` inside the rectangle of the node. The card shows at the top left corner of the rectangle. The focus ring of the canvas has 3:1 contrast (9.26).
+4. The key `Enter` opens the menu of the node under the cursor (rule 5 of section 5). `Escape` closes the menu and puts the focus back on the canvas. A second `Escape` closes the card.
+5. The cursor draws a line of 2 px inside the rectangle of the node. The line has the ink of the tile (rule 5 of section 3), so it has 3:1 or more with the fill. For a group, the line has the colour token `text`. A key changes the line in the next frame callback, and two keys before the callback give one draw. The card shows at the top left corner of the rectangle. The focus ring of the canvas has 3:1 contrast (9.26).
 6. The text of the card goes to a hidden element with `aria-live="polite"` (`treemap-<id>-live`) at each move of the cursor.
 7. Colour is never the only sign. The card, the description and "View data" give the size of each tile.
 8. The notes of the caps and the note of rule 12 of section 1 have `role="note"`.
@@ -4135,9 +4135,11 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 1. The scroll region has `role="img"`, `tabindex="0"` and the `aria-label` "<title>, calendar heatmap". An `aria-describedby` names a visually hidden paragraph (class `visually-hidden`). It says the number of days, the first day and the last day, the number of value days, and the highest value with its day. It cuts a name at 120 characters and writes `…` after the cut.
 2. The weekdays run down and the weeks run to the side. With the focus on the region, `ArrowDown` and `ArrowUp` move the active day by one day. `ArrowRight` and `ArrowLeft` move it by one week. `Home` and `End` go to the first day and to the last day. `PageDown` and `PageUp` move it by one month, to the same day number or to the last day of that month. A move never leaves the grid.
 3. A key that moves the active day scrolls the region so that the day is visible. The keys do not scroll the region in other ways. `Escape` hides the card.
-4. At the first focus, the active day is the last day of the grid. The card shows at the active day, also for an empty day. The active day has a ring of 2 px in the focus ring colour of 9.26.
+4. At the first focus, the active day is the last day of the grid. The card shows at the active day, also for an empty day. The active day has a ring of 2 px in the focus ring colour of 9.26 (`--focus-ring-color`). The outline of the region has the same colour.
 5. `Enter` follows the links of the active day (section 5, rule 4).
 6. The table of "View data" (9.11) and the second table "Days" (section 10) are the full text alternative. The cells are not tab stops.
+7. A hidden element with `aria-live="polite"` (`calendar-<id>-live`) gets the text `<day>. <name>: <value text>` at each move of the active day. It is empty when no day is active.
+8. `Escape` in the menu of several links closes the menu and puts the focus back on the region. The active day stays. A second `Escape` hides the card.
 
 **7. The caps and the time. The page fails closed.**
 
@@ -4153,7 +4155,8 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 1. The page draws again when the body changes size, the theme changes, the pixel ratio changes, a font loads or the region scrolls. A scroll draws one time in each frame at most (`requestAnimationFrame`).
 2. The page makes the days, the values and the levels once for each frame and each option. A new size of the body makes the sizes again, and it does not make the values again.
 3. A new draw with the same first day and the same size keeps the scroll offset. Else the offset is 0.
-4. The panel has no animation and no transition. The listeners of the region, of the pointer and of the keys, and the frame request, end with `destroy()`.
+4. The panel has no animation and no transition. The listeners of the region, of the pointer and of the keys, the pixel-ratio listener and the frame request end with `destroy()`. The function `destroy()` also closes the menu of the panel.
+5. The callback of the size observer reads no layout. It asks one frame callback, and the sizes and the draw happen in that callback.
 
 **9. The preview (9.11).** The panel has its own family `calendar_heatmap`.
 
@@ -4184,7 +4187,7 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 
 The new panel has no colour in `fields`, so the colours come from `options.color`.
 
-**12. The test hooks (9.29).** The attribute `data-calendar` of `.panel__plot` holds a JSON text after each draw. The test ids are `calendar-<id>`, `calendar-<id>-note`, `calendar-<id>-tip`, `calendar-<id>-desc` and `calendar-<id>-legend`. 9.29 gives the members.
+**12. The test hooks (9.29).** The attribute `data-calendar` of `.panel__plot` holds a JSON text after each draw. The test ids are `calendar-<id>`, `calendar-<id>-note`, `calendar-<id>-tip`, `calendar-<id>-desc`, `calendar-<id>-live` and `calendar-<id>-legend`. 9.29 gives the members.
 
 **13. The known differences from the plugin.**
 
@@ -5070,7 +5073,7 @@ JavaScript.
 | `data-graph` on `.panel__plot` | JSON that the page writes after each draw of a `service_graph`: `nodes`, `edges`, `layers`, `components`, `ms` (the time of the layout), `limit` (`null`, `edges` or `nodes`) and `order` (`[index, rank, slot, x, y]` for each node, in the picture order) (9.19m). |
 | `data-testid="graph-<id>"`, `"graph-<id>-node-<n>"`, `"graph-<id>-edge-<n>"`, `"graph-<id>-card"`, `"graph-<id>-note"` | The region, a node, an edge, the card and the message of a cap (9.19m). |
 | `data-calendar` on `.panel__plot` | JSON that the page writes after each draw of a `calendar_heatmap`. It holds `first` and `last` (days as `YYYY-MM-DD`), `days`, `weeks`, `size` (px), `gap`, `scroll`, `calc`, `min`, `max`, `steps`, `palette`, `legend`, `value_days` and `cells`. `scroll` is `true` when the plot is wider than the body. `palette` holds the first and the last colour. `legend` is the text "Max: <text>" or `null`. `cells` holds `[day, value, level]` for the first 2,000 value days, and `cut` is `true` when the page cut the list (9.19n). |
-| `data-testid="calendar-<id>"`, `"calendar-<id>-note"`, `"calendar-<id>-tip"`, `"calendar-<id>-desc"`, `"calendar-<id>-legend"` | The root, the message of the state `data-limit`, the card, the hidden description and the legend (9.19n). |
+| `data-testid="calendar-<id>"`, `"calendar-<id>-note"`, `"calendar-<id>-tip"`, `"calendar-<id>-desc"`, `"calendar-<id>-live"`, `"calendar-<id>-legend"` | The root, the message of the state `data-limit`, the card, the hidden description, the live region and the legend (9.19n). |
 | `data-testid="view-data-<id>-days"` | The table "Days" of the dialog "View data" of a `calendar_heatmap` (9.19n). |
 | `data-xyzchart` on `.panel__plot` | JSON that the page writes after each draw of an `xyzchart`. It holds `points` (the valid rows), `skipped`, `drawn` (the points drawn), `view` (`az`, `el`, `dist`), `box` (`[left, top, width, height]`), `corners` (the 8 corners of the cube, `[x, y]` each, in the order of the binary count of x, y, z from the low ends), `ticks` (for each axis a list of `[value, x, y]`), `order` (the data indexes of the first 20 points in the drawn order), `draws` (the number of draws of this chart) and `ms` (the time of the last draw). Above `MAX_XYZ_POINTS` it holds `points` 0, `skipped` 0 and `limit`. The test ids are in 9.19o, section 10. |
 | `data-testid="dash-links"`, `"dash-link-<n>"`, `"dash-link-<n>-button"`, `"dash-link-<n>-item-<uid>"` | The group of the dashboard links, each link, its dropdown button and each dashboard item (9.8a). |

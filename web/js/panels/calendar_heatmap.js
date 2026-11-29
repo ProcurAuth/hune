@@ -8,7 +8,7 @@ import { heatPalette } from "../heat_model.js";
 import { parseCss } from "../colors.js";
 import { makeDisplay } from "../display.js";
 import { buildLink } from "../links.js";
-import { el, emptyState, openMenu, uniqueId } from "../ui.js";
+import { closeMenu, el, emptyState, openMenu, uniqueId } from "../ui.js";
 import { dayText } from "../time_calendar.js";
 import { zoneClock } from "../zone.js";
 import { isDarkTheme } from "./common.js";
@@ -68,7 +68,9 @@ export function render(host, ctx) {
   const card = el("div", { class: "cal__card", role: "tooltip", hidden: true, dataset: { testid: `calendar-${id}-tip` } });
   const anchor = el("div", { class: "cal__anchor", "aria-hidden": "true" });
   const desc = el("p", { class: "visually-hidden", id: descId, text: describe(m, c, fmt), dataset: { testid: `calendar-${id}-desc` } });
-  root.append(scroller, legend, card, anchor, desc);
+  // A polite live region gives the active day and its value after a key (9.19n, section 6, rule 7).
+  const live = el("p", { class: "visually-hidden", "aria-live": "polite", dataset: { testid: `calendar-${id}-live` } });
+  root.append(scroller, legend, card, anchor, desc, live);
 
   // --- the colours -------------------------------------------------------------------------------------------------------------
   let palette = heatPalette(o.color, isDarkTheme());
@@ -80,7 +82,7 @@ export function render(host, ctx) {
       empty: cs.getPropertyValue("--surface-page").trim() || "#888",
       label: `rgba(${text.r}, ${text.g}, ${text.b}, 0.61)`,
       ring: `rgb(${text.r}, ${text.g}, ${text.b})`,
-      focus: cs.getPropertyValue("--primary").trim() || "#3b82f6",
+      focus: cs.getPropertyValue("--focus-ring-color").trim() || "#3b82f6",
       family: cs.fontFamily || "sans-serif",
     };
   };
@@ -109,6 +111,7 @@ export function render(host, ctx) {
   let destroyed = false;
   let frame = 0;
   let lastSig = "";
+  let fitFrame = 0;
   const draw = () => {
     frame = 0;
     if (destroyed || !lay || !styles) return;
@@ -189,6 +192,7 @@ export function render(host, ctx) {
 
   // `fit` makes the sizes again when the body changes size. A new first day or a new size gives the scroll offset 0 (9.19n, section 8, rule 3).
   const fit = () => {
+    fitFrame = 0;
     const w = root.clientWidth;
     const h = root.clientHeight;
     if (!w || !h) return;
@@ -213,6 +217,9 @@ export function render(host, ctx) {
 
   // --- the card and the link -----------------------------------------------------------------------------------------------------
   let shown = -1;
+  let popup = null;
+  let menuOpen = false;
+  let menuSeq = 0;
   const placeCard = (px, py) => {
     if (card.hidden) return;
     const w = root.clientWidth;
@@ -280,7 +287,21 @@ export function render(host, ctx) {
     anchor.style.top = `${rowY(lay, r)}px`;
     anchor.style.width = `${lay.size}px`;
     anchor.style.height = `${lay.size}px`;
-    openMenu(anchor, good.map((g) => ({ label: g.title, href: g.href, blank: g.target_blank, external: true })));
+    // The focus comes back to the region when the menu closes (9.26). The region keeps its active day while the menu has the focus.
+    const mine = ++menuSeq;
+    menuOpen = true;
+    popup = openMenu(anchor, good.map((g) => ({ label: g.title, href: g.href, blank: g.target_blank, external: true })), {
+      returnFocus: scroller,
+      onClose: ({ restoredFocus }) => {
+        if (menuSeq !== mine) return;
+        menuOpen = false;
+        popup = null;
+        if (!restoredFocus && document.activeElement !== scroller) {
+          active = -1;
+          showActive();
+        }
+      },
+    });
   };
 
   // --- the pointer and the keys --------------------------------------------------------------------------------------------------
@@ -320,6 +341,7 @@ export function render(host, ctx) {
   // The card of the active day sits at its cell (9.19n, section 6, rule 4).
   const showActive = () => {
     if (active < 0) {
+      live.textContent = "";
       showCard(-1, 0, 0);
       return redraw();
     }
@@ -335,6 +357,8 @@ export function render(host, ctx) {
     if (sl !== scroller.scrollLeft) scroller.scrollLeft = sl;
     showCard(-1, 0, 0);
     showCard(active, columnX(lay, col, scroller.scrollLeft) + lay.size, rowY(lay, r) + lay.size / 2);
+    const v = m.value[active];
+    live.textContent = `${dayText(keyAtDay(m, active))}. ${valueName}: ${v - v === 0 ? fmt(v) : noValue}`;
     redraw();
   };
   const onKey = (ev) => {
@@ -358,13 +382,17 @@ export function render(host, ctx) {
   const onFocus = () => {
     const byPointer = pressed;
     pressed = false;
-    if (active < 0 && !byPointer) {
-      active = m.days - 1;
-      showActive();
-    }
+    if (byPointer) return;
+    if (active < 0) active = m.days - 1;
+    showActive();
   };
   const onBlur = () => {
     pressed = false;
+    if (menuOpen) {
+      // The menu has the focus: the active day stays, and the card goes until the focus returns.
+      showCard(-1, 0, 0);
+      return redraw();
+    }
     active = -1;
     showActive();
   };
@@ -378,8 +406,24 @@ export function render(host, ctx) {
   scroller.addEventListener("blur", onBlur);
 
   // --- the size, the theme and the return to the page ----------------------------------------------------------------------------
-  const observer = new ResizeObserver(fit);
+  // The callback of the observer reads no layout: it asks one frame, and the frame makes the sizes and the draw (section 8, rule 1).
+  const scheduleFit = () => {
+    if (!fitFrame && !destroyed) fitFrame = requestAnimationFrame(fit);
+  };
+  const observer = new ResizeObserver(scheduleFit);
   observer.observe(root);
+  // A change of the pixel ratio makes a new draw. The query holds the ratio at its creation, so each change makes a new query.
+  let ratio = null;
+  const onRatio = () => {
+    redraw();
+    watchRatio();
+  };
+  function watchRatio() {
+    if (ratio) ratio.removeEventListener("change", onRatio);
+    ratio = typeof matchMedia === "function" ? matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`) : null;
+    if (ratio) ratio.addEventListener("change", onRatio, { once: true });
+  }
+  watchRatio();
   const onTheme = () => {
     palette = heatPalette(o.color, isDarkTheme());
     readStyles();
@@ -402,7 +446,11 @@ export function render(host, ctx) {
     destroy() {
       destroyed = true;
       if (frame) cancelAnimationFrame(frame);
+      if (fitFrame) cancelAnimationFrame(fitFrame);
+      frame = fitFrame = 0;
       observer.disconnect();
+      if (ratio) ratio.removeEventListener("change", onRatio);
+      if (popup && popup.isConnected) closeMenu({ restoreFocus: false });
       document.removeEventListener("hune-theme", onTheme);
       document.removeEventListener("hune-shown", fit);
       if (fonts && typeof fonts.removeEventListener === "function") fonts.removeEventListener("loadingdone", fit);
