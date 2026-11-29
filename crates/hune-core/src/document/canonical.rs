@@ -1043,6 +1043,7 @@ fn options(o: &PanelOptions) -> Out {
         PanelOptions::Logs(t) => super::logs::logs_out(t),
         PanelOptions::Gauge(t) => gauge(t),
         PanelOptions::Geomap(t) => super::geomap::canonical(t),
+        PanelOptions::Xyzchart(t) => super::xyzchart::canonical(t),
     }
 }
 

@@ -1099,7 +1099,10 @@ fn extra_queries(
 ) -> Option<Vec<ExtraQuery>> {
     let items = f.items(cx, 1, MAX_QUERIES_PER_PANEL - 1, ErrorCode::OutOfRange)?;
     let mut ok = true;
-    if matches!(panel_type, Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap)) {
+    if matches!(
+        panel_type,
+        Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap | PanelType::Xyzchart)
+    ) {
         f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a panel that draws one frame only (4.15a, rule 7)");
         ok = false;
     }
@@ -1867,6 +1870,7 @@ fn options(cx: &mut Ctx, f: &Field<'_>, panel_type: PanelType) -> Option<PanelOp
         PanelType::Logs => super::logs::logs_options(cx, f).map(PanelOptions::Logs),
         PanelType::Gauge => gauge_options(cx, f).map(PanelOptions::Gauge),
         PanelType::Geomap => super::geomap::options(cx, f).map(PanelOptions::Geomap),
+        PanelType::Xyzchart => super::xyzchart::options(cx, f).map(PanelOptions::Xyzchart),
     }
 }
 
