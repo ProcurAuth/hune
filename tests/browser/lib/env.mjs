@@ -341,6 +341,196 @@ export async function startMongo(tag = "") {
   throw new Error("MongoDB did not become ready\n" + logs);
 }
 
+export const KF_ID = "kafka";
+/** The topics that the block lists. `secret` exists on the broker but the source does not list it and `hune_ro` has no ACL on it. */
+export const KF_TOPICS = ["events", "quiet"];
+export const KF_GROUP = "g1";
+/** The data of the topic `events`: `KF_RECORDS` records, and the group `g1` has committed the first `KF_COMMITTED` of them. */
+export const KF_RECORDS = 40;
+export const KF_COMMITTED = 25;
+
+/** The reference of the image line `name` of tests/images.lock (the digest is part of it). */
+export function lockedImage(name) {
+  for (const line of readFileSync(join(ROOT, "tests/images.lock"), "utf8").split("\n")) {
+    const [n, ref] = line.trim().split(/\s+/);
+    if (n === name && ref) return ref;
+  }
+  throw new Error(`no line ${name} in tests/images.lock`);
+}
+
+/** The block `kafka "kafka"` of the user `hune_ro` (8c.14, 13.12d). `caFile` is null with `tls_mode = "disable"`. */
+export function kafkaBlockText({ port, passwordFile, caFile = null, user = "hune_ro" }) {
+  return [
+    `kafka "${KF_ID}" {`,
+    '  label                = "Stream"',
+    `  brokers              = ["localhost:${port}"]`,
+    `  tls_mode             = "${caFile ? "verify-full" : "disable"}"`,
+    '  sasl_mechanism       = "scram-sha-512"',
+    `  user                 = ${JSON.stringify(user)}`,
+    `  password_file        = ${JSON.stringify(passwordFile)}`,
+    '  client_id            = "hune"',
+    `  topics               = ${JSON.stringify(KF_TOPICS)}`,
+    `  groups               = [${JSON.stringify(KF_GROUP)}]`,
+    '  isolation            = "read_committed"',
+    '  connect_timeout      = "5s"',
+    '  max_execution_time   = "1m"',
+    "  max_result_rows      = 100000",
+    "  max_result_bytes     = 33554432",
+    "  max_scan_offsets     = 1000000",
+    "  max_fetch_bytes      = 268435456",
+    "  max_batch_bytes      = 8388608",
+    "  max_partitions       = 256",
+    "  max_concurrent       = 16",
+    '  queue_wait           = "5s"',
+    ...(caFile ? ["", "  tls {", `    ca_file = ${JSON.stringify(caFile)}`, "  }"] : []),
+    "}",
+  ].join("\n");
+}
+
+/**
+ * Start a disposable Redpanda container on 127.0.0.1 the way `tests/ci/kafkasource.sh` does, with one node and a smaller
+ * fixture: a CA and a certificate for the name `localhost` (made with `openssl`), a listener with SASL and TLS (the only
+ * port that the container publishes), a listener with SASL and no TLS (inside the container, for the fixture), ACLs on and
+ * no automatic topic creation. The entrypoint is `redpanda-start.sh` of `tests/fixtures/kafka-source/`, and the tool of
+ * the fixture is `rp.sh` of the same folder (run with `docker exec`). The image is the line `redpanda` of tests/images.lock.
+ * The passwords are random and live under target/browser/redpanda/ only.
+ *
+ * The fixture. The user `hune_ro` (SCRAM-SHA-512) has Read on the topics `events` and `quiet` and Describe on the group `g1`.
+ * `events` has one partition and `KF_RECORDS` JSON records (key `k<i>`, value `{"id","level","msg","ts","n"}`, `ts` = `t0` + 30000 * `id` in epoch
+ * milliseconds, so it spans the 20 minutes before the start (`rp.t0` is `t0`), and `n` = 1.5 * `id`). `quiet` has no record. `secret` has one record
+ * and no ACL. The group `g1` has committed `KF_COMMITTED` offsets of `events`. The record times are the times of the
+ * producer, so `from` and `to` of the result give a range of one hour on each side of the start.
+ *
+ * The container name and the folder come from `tag`, as for `startMongo`: two callers in one run MUST give two different tags.
+ * `stop()` removes the container with `docker rm -f -v`. `block` is the configuration block of the user `hune_ro`.
+ */
+export async function startRedpanda(tag = "") {
+  if (!/^[a-z0-9]*$/.test(tag)) throw new Error(`startRedpanda: the tag must match [a-z0-9]*, got ${JSON.stringify(tag)}`);
+  const tlsPort = await freePort();
+  const plainPort = await freePort();
+  const name = `hune-test-browser-redpanda-${process.pid}${tag ? `-${tag}` : ""}`;
+  const dir = join(WORK, tag ? `redpanda-${tag}` : "redpanda");
+  rmSync(dir, { recursive: true, force: true });
+  const tls = join(dir, "tls");
+  mkdirSync(tls, { recursive: true });
+  const run = (cmd, args) => {
+    const r = sh(cmd, args);
+    if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed: ${(r.stderr || "").slice(0, 300)}`);
+  };
+  run("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tls, "ca.key"), "-out", join(tls, "ca.pem"), "-days", "2", "-subj", "/CN=hune-test-ca"]);
+  run("openssl", ["req", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tls, "server.key"), "-out", join(tls, "server.csr"), "-subj", "/CN=localhost"]);
+  writeFileSync(join(tls, "server.ext"), "subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth,clientAuth\n");
+  run("openssl", ["x509", "-req", "-in", join(tls, "server.csr"), "-CA", join(tls, "ca.pem"), "-CAkey", join(tls, "ca.key"), "-CAcreateserial", "-out", join(tls, "server.crt"), "-days", "2", "-extfile", join(tls, "server.ext")]);
+  // The container reads the files as another user. They hold test keys only.
+  chmodSync(dir, 0o755);
+  chmodSync(tls, 0o755);
+  for (const f of ["ca.pem", "server.crt", "server.key"]) chmodSync(join(tls, f), 0o644);
+  const pw = () => randomBytes(16).toString("hex");
+  const admin = pw();
+  const ro = pw();
+  const passwordFile = join(dir, "hune_ro.password");
+  writeFileSync(passwordFile, ro + "\n", { mode: 0o600 });
+  chmodSync(passwordFile, 0o600);
+  sh(DOCKER, ["rm", "-f", "-v", name]);
+  const fixtures = `${ROOT}/tests/fixtures/kafka-source`;
+  // The values go to the container and to its tools in the environment of the process, never in an argument that `ps` shows.
+  const env = {
+    ...process.env,
+    KFS_TLS_PORT: String(tlsPort),
+    KFS_PLAIN_PORT: String(plainPort),
+    KFS_ADMIN_PASSWORD: admin,
+    KFS_RO_PASSWORD: ro,
+    RP_BOOTSTRAP_USER: `admin:${admin}:SCRAM-SHA-512`,
+  };
+  const r = sh(
+    DOCKER,
+    [
+      "run", "-d", "--name", name,
+      "-p", `127.0.0.1:${tlsPort}:${tlsPort}`,
+      "-e", "KFS_TLS_PORT", "-e", "KFS_PLAIN_PORT", "-e", "KFS_ADMIN_PASSWORD", "-e", "RP_BOOTSTRAP_USER",
+      "-v", `${tls}:/tls:ro`,
+      "-v", `${fixtures}:/fixtures:ro`,
+      "--entrypoint", "/bin/sh",
+      lockedImage("redpanda"),
+      "/fixtures/redpanda-start.sh",
+    ],
+    { env },
+  );
+  if (r.status !== 0) throw new Error("docker run (redpanda) failed: " + r.stderr);
+  const rp = {
+    name,
+    tlsPort,
+    passwordFile,
+    caFile: join(tls, "ca.pem"),
+    block: kafkaBlockText({ port: tlsPort, passwordFile, caFile: join(tls, "ca.pem") }),
+    /** The range of one hour on each side of the start: the record times are the times of the producer. */
+    from: Date.now() - 3600000,
+    to: Date.now() + 3600000,
+    stop() {
+      sh(DOCKER, ["rm", "-f", "-v", name]);
+    },
+  };
+  // `rpk` with the login of the administrator on the listener with no TLS, inside the container.
+  // `args` is the list of arguments of rpk. A word `$VAR` in the list stays text for the host: with `shell` the container expands it.
+  const rpk = (args, opts = {}) =>
+    sh(
+      DOCKER,
+      [
+        "exec", "-i", "-e", "KFS_PLAIN_PORT", "-e", "KFS_ADMIN_PASSWORD", "-e", "KFS_RO_PASSWORD", ...(opts.admin ? ["-e", "KFS_RP_ADMIN=1"] : []),
+        name, ...(opts.shell ? ["sh", "-c", `/fixtures/rp.sh ${args.join(" ")}`] : ["/fixtures/rp.sh", ...args]),
+      ],
+      { env, input: opts.input },
+    );
+  const step = (what, args, opts) => {
+    const q = rpk(args, opts);
+    if (q.status !== 0) {
+      const logs = ((sh(DOCKER, ["logs", name]).stderr || "") + "").slice(-800);
+      rp.stop();
+      throw new Error(`Redpanda fixture: ${what} failed: ${(q.stderr || "").slice(0, 400)}\n${logs}`);
+    }
+    return q.stdout;
+  };
+  let ready = false;
+  for (let i = 0; i < 120 && !ready; i++) {
+    ready = rpk(["cluster", "info"]).status === 0;
+    if (!ready) await sleep(1000);
+  }
+  if (!ready) {
+    const logs = ((sh(DOCKER, ["logs", name]).stderr || "") + "").slice(-1500);
+    rp.stop();
+    throw new Error("Redpanda did not become ready\n" + logs);
+  }
+
+  // The user, its ACLs and the topics.
+  step("user hune_ro", ["security", "user", "create", "hune_ro", "-p", '"$KFS_RO_PASSWORD"', "--mechanism", "SCRAM-SHA-512"], { admin: true, shell: true });
+  step("ACL read", ["security", "acl", "create", "--allow-principal", "User:hune_ro", "--operation", "read", "--topic", [...KF_TOPICS].join(",")]);
+  step("ACL describe", ["security", "acl", "create", "--allow-principal", "User:hune_ro", "--operation", "describe", "--group", KF_GROUP]);
+  for (const topic of [...KF_TOPICS, "secret"]) step(`topic ${topic}`, ["topic", "create", topic, "-p", "1", "-r", "1"]);
+
+  // The records of `events`: one line `key<TAB>value` each.
+  const levels = ["info", "warn", "error"];
+  const t0 = Date.now() - 1200000;
+  const lines = [];
+  for (let i = 1; i <= KF_RECORDS; i++) {
+    const v = { id: i, level: levels[i % 3], msg: `event ${i}`, ts: t0 + i * 30000, n: i * 1.5 };
+    lines.push(`k${i}\t${JSON.stringify(v)}`);
+  }
+  step("produce events", ["topic", "produce", "events", "-f", "%k\\t%v\\n", "-z", "none"], { input: lines.join("\n") + "\n" });
+  step("produce secret", ["topic", "produce", "secret", "-f", "%k\\t%v\\n", "-z", "none"], { input: 'k1\t{"hidden":true}\n' });
+  // The group `g1` commits `KF_COMMITTED` offsets, as the fixture of the job `kafkasource` does for `orders`.
+  step("commit g1", ["topic", "consume", "events", "-g", KF_GROUP, "-o", "start", "-n", String(KF_COMMITTED)]);
+  const group = step("describe g1", ["group", "describe", KF_GROUP]);
+  const lag = /TOTAL-LAG\s+(\d+)/.exec(group);
+  if (!lag || Number(lag[1]) !== KF_RECORDS - KF_COMMITTED) {
+    rp.stop();
+    throw new Error(`Redpanda fixture: the group ${KF_GROUP} has the wrong lag (want ${KF_RECORDS - KF_COMMITTED}): ${group.slice(0, 400)}`);
+  }
+  rp.from = Date.now() - 3600000;
+  rp.to = Date.now() + 3600000;
+  rp.t0 = t0;
+  return rp;
+}
+
 /** The dashboard of the fixture with its SQL on the seed table (as `seed_dashboard()` in real_ch.rs). */
 export function seedDashboardText() {
   return readFileSync(join(ROOT, "tests/fixtures/dashboards/nodes.json"), "utf8")
@@ -393,7 +583,7 @@ export function addRootDashboard(dir, uid, title, tags = []) {
 }
 
 /** Build the configuration text from `print-reference` with the values of this run. */
-export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, basePath = "/", accessBlock = null, pgBlock = null, mongoBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [] }) {
+export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, basePath = "/", accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [] }) {
   const ref = sh(BINARY, ["print-reference", "--format", "hcl", "--profile", "local"]);
   if (ref.status !== 0) throw new Error("print-reference failed: " + ref.stderr);
   let t = ref.stdout;
@@ -476,6 +666,8 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   if (pgBlock) t = t.trimEnd() + "\n\n" + pgBlock.trimEnd() + "\n";
   // A MongoDB source (B47, B48): the block is added after the other sources.
   if (mongoBlock) t = t.trimEnd() + "\n\n" + mongoBlock.trimEnd() + "\n";
+  // A Kafka source (B401, B402): the block is added after the other sources.
+  if (kafkaBlock) t = t.trimEnd() + "\n\n" + kafkaBlock.trimEnd() + "\n";
   // A block `geomap` (B227, 13.12c): it goes at the end of the file.
   if (geomapBlock) t = t.trimEnd() + "\n\n" + geomapBlock.trimEnd() + "\n";
   // With `server.history = false` the primary store keeps no earlier version and has no `history_keep` (C31).
@@ -521,6 +713,7 @@ export async function startServer(name, ch, opts = {}) {
     accessBlock: opts.accessBlock ?? null,
     pgBlock: opts.postgres ? opts.postgres.block : null,
     mongoBlock: opts.mongodb ? opts.mongodb.block : null,
+    kafkaBlock: opts.kafka ? opts.kafka.block : null,
     geomapBlock: opts.geomapBlock ?? null,
     queryInspect: opts.queryInspect ?? null,
     serverLines: opts.serverLines || [],
