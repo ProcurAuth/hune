@@ -1992,7 +1992,7 @@ A query of a `kafka` source (7.38) gives a frame of 7.16. The columns of each qu
 | `double` | `number` | The JSON number as `serde_json` writes it. |
 | `bool` | `bool` | `true` or `false`. |
 | `text` | `text` | The text. |
-| `json` | `text` | The compact JSON text of the value, with the members in the order of the message. |
+| `json` | `text` | The compact JSON text of the value (rule below). |
 | `base64` | `text` | The standard base64 text of the bytes (RFC 4648, section 4), with padding. |
 | `headers` | `text` | The compact JSON text of the headers (rule below). |
 
@@ -2013,6 +2013,8 @@ The decode of a key and of a value follows the member `key` or `value` of the qu
 | `text` | `text` | The bytes MUST be valid UTF-8. Other bytes give `422 query_error` (rule below). |
 | `json` | `json` | The bytes MUST be one JSON text of RFC 8259 in UTF-8, with a depth of 64 at most. The frame value is its compact JSON text. Other bytes give `422 query_error`. Only the value has this mode. |
 | `base64` | `base64` | Any bytes. |
+
+The compact JSON text. It is the text of the message without the blanks between the tokens. The order of the members, the text of each number and the escapes of each string stay as in the message. A name that two members of one object share is valid. A pointer (7.42) finds the first member with the name.
 
 The rule of a decode fault. The server never repairs a key or a value. A fault gives `422 query_error` with `kafka_code` set to `null`. The message names the topic, the partition, the offset and the mode, and it holds no byte of the record. Example: "The value at orders/2/1234 is not valid UTF-8; use the mode base64.".
 
