@@ -24,7 +24,7 @@ function demoBased(id, type, title, sql, grid, over = {}) {
 }
 
 /** The ids of the panels of `allTypesPreviewDoc`, in the order of the types. */
-export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap"];
+export const FIXTURE_TYPES = ["timeseries", "xychart", "barchart", "piechart", "stat", "gauge", "bargauge", "table", "heatmap", "histogram", "state_timeline", "status_history", "logs", "geomap", "calendar_heatmap"];
 
 /** The dashboard with one panel of each queried type. The panel `i` of the list FIXTURE_TYPES has the id `i + 1`. */
 export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h", to: "now", timezone: "utc", refresh: null }) {
@@ -52,6 +52,13 @@ export function allTypesPreviewDoc(uid = "preview-types", time = { from: "now-6h
       options: { view: { mode: "fixed", lat: 0, lon: 0, zoom: 1 }, layer: { lat_field: null, lon_field: null, size: 5, size_min: 2, size_max: 15, size_field: null, color: "dark-green", color_field: null, opacity: 40 }, tooltip: "details", show_zoom: true, mouse_wheel_zoom: true },
     },
   ];
+  // The panel 15 is a calendar heatmap of the last 200 days (a time override of the panel, so the grid is the same in the preview and in the loaded panel).
+  panels.push({
+    ...panel(15, "table", "calendar_heatmap", ["SELECT now() - number * 86400 AS time, number % 9 + 1 AS value FROM numbers(150)"], { grid: { x: 0, y: 58, w: 24, h: 9 } }),
+    type: "calendar_heatmap",
+    options: { calc: "total", range: "panel", week_start: "sunday", color: { mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null }, hide_le: 0, cell_gap: 3, show_month_labels: true, show_weekday_labels: true, show_legend: true, tooltip: { mode: "single" } },
+  });
+  panels[14].data.query.time_from = "now-200d";
   // The panel 12 is a status history: the same options as a state timeline, less its own members.
   panels[11] = { ...panels[11], type: "status_history", options: { show_values: "auto", row_height: 90, col_width: 90, line_width: 1, fill_opacity: 70, show_labels: true, legend: legend(), tooltip: { mode: "single", sort: "none" } } };
   return doc(uid, "Preview of the panel types", [section(null, panels)], { time });

@@ -4083,8 +4083,8 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 
 **2. The days and the grid.**
 
-1. The dashboard zone decides the day (4.6, 9.9). The day of a row is the date of its time in that zone: the page calls `zoneClock(zone).parts(ms)` of `zone.js`. A day is a day number (`keyOf` of `time_calendar.js`). The page never uses a function of `Date` for a local date. The browser zone has no effect when the zone of the dashboard is `utc` or a name. A day of 23 or 25 hours has one cell.
-2. For a time column with the earliest time first, the page finds the start and the end of the current day once. It uses them for the next rows. The result is the same as a call for each row.
+1. The dashboard zone decides the day (4.6, 9.9). The day of a row is the date of its time in that zone. The first day and the last day come from the zone clock of `zone.js` (`zoneClock(zone).parts(ms)`), as day numbers (`keyOf` of `time_calendar.js`). The page never uses a function of `Date` for a local date. The browser zone has no effect when the zone of the dashboard is `utc` or a name. A day of 23 or 25 hours has one cell.
+2. The page does not call the clock for each row. It finds the offset of the zone for the days of the grid. It calls the clock one time for each 24 hours, and it searches the exact second of each change of the offset. The day of a row is `floor((time + offset) / 86400000)`. The result is the same as a call of the clock for each row, in any order of the rows.
 3. The value of a day is the calculation `calc` of its kept rows (4.26). `count` is the number of kept rows. `first_not_null` and `last_not_null` pick the row with the lowest and the highest time. Two rows with one time keep the earlier row. The page does not round a value.
 4. With `range` = `panel`, the first day is the day of `from`. The last day is the day of `to`. Both days are in the zone of the dashboard, and `from` and `to` are the range of the panel (9.8b). A `to` at 00:00:00.000 gives its own day. With `range` = `data`, the first day and the last day are the days of the earliest and of the latest kept row. With no kept row, the state is `empty`.
 5. A day before the first day or after the last day has no cell and no value. A row of such a day is ignored.
@@ -4134,7 +4134,7 @@ A calendar heatmap draws one cell for each day of a range (4.33l). The pure modu
 
 **7. The caps and the time. The page fails closed.**
 
-1. `MAX_CALENDAR_ROWS` is 500,000. The page counts the rows of the frame before it reads a time. Above the cap the panel draws nothing. It shows the message `Too many rows: <n>. The limit is 500,000. Group the rows by day in the SQL.` in the state `data-limit` (9.11).
+1. `MAX_CALENDAR_ROWS` is 500,000. The page counts the rows of the frame before it reads a time. A source gives 100,000 rows at most with its default `max_result_rows` (13.12), so the cap shows only when the configuration raises that limit. Above the cap the panel draws nothing. It shows the message `Too many rows: <n>. The limit is 500,000. Group the rows by day in the SQL.` in the state `data-limit` (9.11).
 2. `MAX_CALENDAR_DAYS` is 3,660. The page counts the days from the first day to the last day before it builds the grid. Above the cap the panel draws nothing. It shows the message `Too many days: <n>. The limit is 3,660. Use a shorter time range.` in the state `data-limit`.
 3. A count of 1e15 or more, and a count that is not a number, is written `more than 1,000,000,000,000,000`. The messages hold no data of the panel.
 4. The page never cuts the data to fit a cap. The work is linear in the rows and in the days. No step is quadratic.

@@ -5,7 +5,6 @@
 // B498: the colour scale. B499: the time budget and the leak after a change of the dashboard.
 // All the data is synthetic (SELECT with literals or `numbers(...)`).
 import { doc, panel, section } from "../lib/docs.mjs";
-import { api as apiOf } from "../lib/env.mjs";
 import { sleep } from "../lib/h.mjs";
 import { heatPalette } from "../../../web/js/heat_model.js";
 import { layoutOf } from "../../../web/js/calendar_model.js";
@@ -281,6 +280,15 @@ export const cases = [
           t.eq(end.head, "2026-12-31", "the card of the last day");
         }
       }
+      // A time override of the panel (`time_from`) gives the range of the grid: the last 30 days up to today, whatever the range of the dashboard.
+      const override = cal(1, "Last 30 days", `SELECT now() - number * 86400 AS time, toFloat64(1) AS value FROM numbers(40)`, { hide_le: null });
+      override.data.query.time_from = "now-30d";
+      await ensure(t, dashboard("cal494o", [override], ranges.month));
+      const o = await open(t, "cal494o", ranges.month);
+      await drawn(o, [1]);
+      const oh = await hook(o, 1);
+      const today = iso(Date.now());
+      t.eq([oh.last, oh.days], [today, 31], "a time override gives the range of the grid");
       // `range` = `data`: the days of the first row to the last row, not the range of the panel.
       await ensure(t, dashboard("cal494d", [cal(1, "Data", days(90), { range: "data", hide_le: null })], ranges.y10));
       const p = await open(t, "cal494d", ranges.y10);
@@ -310,16 +318,20 @@ export const cases = [
           t.eq(await p.count('[data-testid="panel-1"] [data-testid="panel-1-retry"], [data-testid="panel-1"] button.retry'), 0, "no Retry");
         }
       }
-      // The default `max_result_rows` of a source is 100,000, so the cap of the page is reached only on a server that raises it: a server of the case.
-      const server = await t.ownServer("calrows", { chLines: ["max_result_rows = 600000"] });
-      const api = apiOf(server);
-      const rows = (n) => `SELECT ${START(2026, 1, 1)} + intDiv(number, 5000) * 60 AS time, toFloat64(1) AS value FROM numbers(${n})`;
+      // A source gives 100,000 rows at most with its default `max_result_rows`, and the settings profile of the test database forbids more. So the answers of
+      // 500,000 and 500,001 rows are made by the test: the request of the panel gets a frame (7.16) of that size, as a server with a raised limit gives it.
+      const frameOf = (n) => JSON.stringify({
+        etag: "e", query_id: "q", interval_ms: 0, rows: n,
+        columns: [{ name: "time", type: "DateTime", kind: "time" }, { name: "value", type: "Float64", kind: "number" }],
+        values: [Array.from({ length: n }, (_, i) => from / 1000 + Math.floor(i / 5000) * 60), Array.from({ length: n }, () => 1)],
+        stats: { elapsed_ms: 1, read_rows: n, read_bytes: n, result_bytes: n },
+      });
       for (const [n, ok] of [[500000, true], [500001, false]]) {
         const uid = `cal495-r${n}`;
-        const r = await api.create("transit", dashboard(uid, [cal(1, `Rows ${n}`, rows(n), { hide_le: null })], rangeOf(30)));
-        t.assert(r.status === 201, `create ${uid}: ${r.status} ${r.text.slice(0, 300)}`);
+        await ensure(t, dashboard(uid, [cal(1, `Rows ${n}`, "SELECT 1 AS time, 1 AS value", { hide_le: null })], rangeOf(30)));
         const p = await t.page({ width: 1280, height: 900 });
-        await p.goto(`${server.url}d/${uid}?from=${rangeOf(30)[0]}&to=${rangeOf(30)[1]}&timezone=utc`);
+        p.fulfillWhen((r) => r.method === "POST" && new RegExp(`/api/dashboards/${uid}/panels/1/query`).test(r.url), { status: 200, headers: { "Content-Type": "application/json" }, body: frameOf(n) });
+        await p.goto(t.url(`d/${uid}?from=${rangeOf(30)[0]}&to=${rangeOf(30)[1]}&timezone=utc`));
         await p.idle();
         await drawn(p, [1]);
         if (ok) t.eq(await state(p, 1), "ready", "500,000 rows draw");
