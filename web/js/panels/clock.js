@@ -112,9 +112,11 @@ export function render(holder, ctx) {
   function colours() {
     holder.style.backgroundColor = "";
     root.style.color = "";
+    root.classList.toggle("clock--fill", false);
     if (o.background === null || o.background === "transparent") return;
     const fill = resolveFill(o.background, isDarkTheme());
     holder.style.backgroundColor = fill;
+    root.classList.toggle("clock--fill", true);
     const p = parseCss(fill);
     if (!p) {
       root.style.color = "var(--panel)";

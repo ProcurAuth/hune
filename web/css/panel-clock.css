@@ -11,6 +11,8 @@
 .clock__line[data-role="zone"] { line-height: 1.4; }
 .clock__line[data-bold] { font-weight: 500; }
 .clock__line[data-role="note"] { color: var(--text-faint); font-weight: 400; }
+/* With a fill, the note takes the ink of the root (the ink of the fill), because the muted colour has no 4.5:1 contrast with every fill. */
+.clock--fill .clock__line[data-role="note"] { color: inherit; }
 
 /* The system colours replace the colours of the clock in the forced-colour mode. */
 @media (forced-colors: active) {

@@ -3745,6 +3745,7 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
    - A colour with an alpha below 1 goes over `--panel` first.
    - The token `transparent` gives the fill of the panel and the ink `--text`.
 7. The message of section 2 and section 3 has the muted colour (`--text-faint`) and the size of the main line. It has the weight 400.
+   - With `background`, the message has the ink of the fill (rule 6) in place of the muted colour. The muted colour has no 4.5:1 contrast with every fill.
 8. In the forced-colour mode, the text has the system colour. The fill of `background` goes, and the text stays readable.
 9. The clock has no animation, no transition and no blink. The text changes in place. The preference "reduce motion" changes nothing, because the clock has no motion. A text that changes in place is content. A clock that stops shows a wrong time.
 10. The page draws the clock again in three cases. The box changes size, a font loads (`document.fonts`, event `loadingdone`) or the zone of the page changes. `destroy()` removes each listener and observer.
@@ -6552,11 +6553,11 @@ Groups: Clock, Time, Date, Zone line, Caption, Count, Style. The type has no fie
 | Clock | Time zone | `timezone` | Text | `browser`, `utc`, `dashboard`, a zone name, or `$name` | `browser` | always | `clock-timezone` |
 | Clock | Update | `tick` | Choice | `second` "Every second", `dashboard` "With the dashboard" | `second` | always | `clock-tick` |
 | Time | Time format | `time_format` | Text | a pattern, 1 to 64 bytes | `HH:mm:ss` | `mode` is `time` | `clock-time-format` |
-| Time | Size | `time_size` | Number | 1 to 200, or empty | `null` | always | `clock-time-size` |
-| Time | Bold | `time_bold` | Switch |  | `false` | always | `clock-time-bold` |
+| Time | Time size | `time_size` | Number | 1 to 200, or empty | `null` | always | `clock-time-size` |
+| Time | Time bold | `time_bold` | Switch |  | `false` | always | `clock-time-bold` |
 | Date | Date format | `date_format` | Text | a pattern, 1 to 64 bytes, or empty | `null` | always | `clock-date-format` |
-| Date | Size | `date_size` | Number | 1 to 200, or empty | `null` | `date_format` is not `null` | `clock-date-size` |
-| Date | Bold | `date_bold` | Switch |  | `false` | `date_format` is not `null` | `clock-date-bold` |
+| Date | Date size | `date_size` | Number | 1 to 200, or empty | `null` | `date_format` is not `null` | `clock-date-size` |
+| Date | Date bold | `date_bold` | Switch |  | `false` | `date_format` is not `null` | `clock-date-bold` |
 | Zone line | Show | `zone_format` | Select | `null` "Hidden", `name` "Name", `name_offset` "Name and offset", `offset` "Offset" | `null` | always | `clock-zone-format` |
 | Caption | Text | `caption` | Text | 1 to 256 characters, or empty | `null` | always | `clock-caption` |
 | Count | Target | `target` | Text | a time `YYYY-MM-DD HH:mm:ss`, a text with `$`, or empty | `null` | `mode` is `countdown` or `countup` | `clock-target` |
@@ -6566,6 +6567,8 @@ Groups: Clock, Time, Date, Zone line, Caption, Count, Style. The type has no fie
 | Style | Background | `background` | Text | a colour of 4.19, or empty | `null` | always | `clock-background` |
 
 The labels follow the labels of the Grafana plugin where it has the option.
+
+- Each control has a name that no other control of the form has. The two sizes and the two bold switches carry the name of their line, because a group has no accessible name.
 
 - The row "Time format" has a hint. It says that `HH:mm:ss` is the 24-hour clock and `h:mm:ss A` is the 12-hour clock. It lists the tokens (9.19k, section 1).
 - A pattern with a letter that is not a token shows the error of 4.33i (rule 3) under the control and writes nothing.
