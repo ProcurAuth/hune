@@ -1240,3 +1240,122 @@ async fn kf20_the_requests_are_the_nine_keys_and_no_key_of_a_write_exists() {
     assert!(metadata.len() >= 2);
     assert!(metadata.iter().all(|r| r.metadata_flags().is_some_and(|f| !f.0)));
 }
+
+// ---- KF03 ----
+
+/// A random value with the hostile parts of 16.4: `$`, macros, quote marks, backslashes, braces, U+2028 and long texts.
+/// It holds no tab and no line end: the console producer of the image reads one record from one line.
+fn random_value(rng: &mut Lcg, index: usize) -> String {
+    const PARTS: [&str; 22] = [
+        "$",
+        "$__from",
+        "$__to",
+        "${v}",
+        "$v",
+        "$$",
+        "\"",
+        "'",
+        "\\",
+        "\\\"",
+        "{",
+        "}",
+        "\u{2028}",
+        "\u{1f600}",
+        "a b",
+        "{\"a\":1}",
+        "[\"$x\"]",
+        "%",
+        "&",
+        "<>",
+        "é",
+        "$__",
+    ];
+    let mut out = format!("{index}:");
+    for _ in 0..1 + rng.below(6) {
+        if rng.below(3) == 0 {
+            out.push_str(PARTS[rng.below(PARTS.len())]);
+        } else {
+            for _ in 0..1 + rng.below(8) {
+                out.push(char::from(b'a' + u8::try_from(rng.below(26)).unwrap()));
+            }
+        }
+    }
+    if rng.below(40) == 0 {
+        // A long text of about 1,000 bytes, below the limit of a variable value (1,024 bytes).
+        out.push_str(&"x$\"\\".repeat(235));
+    }
+    out
+}
+
+/// KF03: for 2,000 random values of each run, a query that holds the value in a whole-leaf placeholder and in an
+/// embedded placeholder of a filter finds exactly the records that hold the value. The test makes its own topic: record
+/// `2i` holds the value `i`, and record `2i+1` holds the value between `<` and `>`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a broker: run tests/ci/kafkasource.sh"]
+async fn kf03_a_random_value_in_a_placeholder_finds_exactly_its_records() {
+    use hune_core::sql::{TextValueType, VariableDef};
+    let seed = seed();
+    println!("KF03 seed {seed}");
+    let mut rng = Lcg(seed);
+    let values: Vec<String> = (0..2000).map(|i| random_value(&mut rng, i)).collect();
+    let name = format!("kf03x{}", std::process::id());
+    let mut records = Vec::new();
+    for (i, v) in values.iter().enumerate() {
+        records.push((format!("r{}", 2 * i), v.clone()));
+        records.push((format!("r{}", 2 * i + 1), format!("<{v}>")));
+    }
+    make_topic(&name, &records);
+    let mut config = ro_config();
+    config.topics.push(name.clone());
+    config.max_concurrent = 8;
+    let source = make_source(config.clone());
+    assert_eq!(source.probe().await.state, SourceState::Up);
+    let defs = vec![VariableDef::text("v", TextValueType::Text)];
+    let whole = format!(
+        r#"{{"messages":{{"topic":"{name}","from":"earliest","until":"end","limit":100,"value":"text","columns":["key"],"filter":{{"value":{{"eq":"$v"}}}}}}}}"#
+    );
+    let embedded = whole.replace(r#""eq":"$v""#, r#""eq":"<${v}>""#);
+    let mut tasks = tokio::task::JoinSet::new();
+    let shared = std::sync::Arc::new((source, config, defs, whole, embedded, values));
+    for worker in 0..8usize {
+        let shared = std::sync::Arc::clone(&shared);
+        tasks.spawn(async move {
+            let (source, config, defs, whole, embedded, values) = &*shared;
+            let mut checked = 0;
+            for i in (worker..values.len()).step_by(8) {
+                let mut request = hune_core::sql::RequestValues::new();
+                request.insert("v", false, &[values[i].as_str()]);
+                for (text, want) in [(whole, format!("r{}", 2 * i)), (embedded, format!("r{}", 2 * i + 1))] {
+                    // A window of 200 offsets around the records of the value, and the whole topic for each 50th value.
+                    let text = &if i % 50 == 0 {
+                        text.clone()
+                    } else {
+                        text.replace(
+                            r#""from":"earliest","until":"end""#,
+                            &format!(
+                                r#""from":{{"offset":{}}},"until":{{"offset":{}}}"#,
+                                (2 * i).saturating_sub(100),
+                                2 * i + 102
+                            ),
+                        )
+                    };
+                    let groups = config.groups.clone().unwrap_or_default();
+                    let plan = try_plan_lists(text, defs, &request, FROM_MS, TO_MS, &config.topics, &groups)
+                        .unwrap_or_else(|e| panic!("seed {seed}, value {i}: refused: {e}"));
+                    let f = run_plan(source, plan, wide())
+                        .await
+                        .unwrap_or_else(|e| panic!("seed {seed}, value {i}: {e:?}"));
+                    assert_eq!(texts(&f, "key"), [want.clone()], "seed {seed}, value {i} {:?}", values[i]);
+                    checked += 1;
+                }
+            }
+            checked
+        });
+    }
+    let mut total = 0;
+    while let Some(done) = tasks.join_next().await {
+        total += done.expect("a worker ended well");
+    }
+    assert_eq!(total, 4000);
+    remove_topic(&name);
+}
