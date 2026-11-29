@@ -20,6 +20,7 @@ mod names;
 mod pattern;
 mod read;
 mod service_graph;
+mod status;
 mod text_warnings;
 mod time_text;
 mod treemap;
@@ -51,6 +52,7 @@ pub use model::*;
 pub use names::DocumentNames;
 pub use pattern::{PatternFault, PatternForm, check_pattern};
 pub use service_graph::ServiceGraphOptions;
+pub use status::{STATUS_OPTION_MEMBERS, StatusOptions};
 pub use text_warnings::{TextWarning, text_warnings, text_warnings_into};
 pub use time_text::{
     MAX_ABSOLUTE_MS, Offset, TimeText, TimeUnit, parse_duration_ms, parse_time_from, parse_time_shift, parse_time_text,

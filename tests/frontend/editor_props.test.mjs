@@ -10,7 +10,7 @@ import { PROPERTIES, PROPERTY_IDS, addableProperties, allowedIn, checkProperty, 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "../fixtures/dashboards/f2_members.json");
 
 // The members of 4.18 in the canonical order.
-const IDS = ["unit", "decimals", "min", "max", "color", "thresholds", "mappings", "links", "display_name", "no_value", "width", "align", "cell", "filterable", "hidden", "footer", "inspect", "hide_from", "axis_placement", "axis_label", "soft_min", "soft_max", "axis_grid", "draw", "line_width", "fill_opacity", "line_dash", "show_points", "point_size", "transform", "line_dash_array", "axis_centered_zero", "axis_width", "axis_border", "axis_color"];
+const IDS = ["unit", "decimals", "min", "max", "color", "thresholds", "mappings", "links", "display_name", "no_value", "worse_when", "width", "align", "cell", "filterable", "hidden", "footer", "inspect", "hide_from", "axis_placement", "axis_label", "soft_min", "soft_max", "axis_grid", "draw", "line_width", "fill_opacity", "line_dash", "show_points", "point_size", "transform", "line_dash_array", "axis_centered_zero", "axis_width", "axis_border", "axis_color"];
 
 function setsOf(doc) {
   const out = [];
@@ -24,7 +24,7 @@ function setsOf(doc) {
   return out;
 }
 
-test("the catalog lists the 35 members of 4.18 in the canonical order (axis_grid of wave H, P03; the five members of P14)", () => {
+test("the catalog lists the 36 members of 4.18 in the canonical order (axis_grid of wave H, P03; the five members of P14; worse_when of F50)", () => {
   assert.deepEqual(PROPERTY_IDS, IDS);
   assert.equal(new Set(PROPERTY_IDS).size, PROPERTIES.length);
 });

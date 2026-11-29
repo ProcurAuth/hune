@@ -49,6 +49,7 @@ export const PROPERTIES = Object.freeze([
   row("links", "Data links", "links"),
   row("display_name", "Display name", "text", { min: 1, max: 256 }),
   row("no_value", "No value", "text", { min: 1, max: 256, where: "defaults" }),
+  row("worse_when", "Worse when", "select", { values: ["high", "low"], types: ["status"] }),
   row("width", "Column width", "integer", { min: 10, max: 4000, types: TABLE }),
   row("align", "Cell alignment", "select", { values: ["auto", "left", "center", "right"], types: TABLE }),
   row("cell", "Cell type", "cell", { types: TABLE }),
@@ -82,7 +83,7 @@ export const PROPERTY_IDS = Object.freeze(PROPERTIES.map((p) => p.id));
 export const OPTION_LABELS = Object.freeze({
   auto: "Auto", left: "Left", right: "Right", hidden: "Hidden", center: "Center",
   line: "Lines", bars: "Bars", points: "Points", solid: "Solid", dash: "Dash", dot: "Dots",
-  always: "Always", never: "Never", none: "None", negative_y: "Negative Y", text: "Text", series: "Series",
+  always: "Always", never: "Never", none: "None", negative_y: "Negative Y", text: "Text", series: "Series", high: "High values", low: "Low values",
 });
 
 const byId = new Map(PROPERTIES.map((p) => [p.id, p]));
@@ -125,6 +126,7 @@ export function initialValue(id) {
     case "links": return [{ title: "Link", url: "https://", target_blank: false }];
     case "display_name": return "Name";
     case "no_value": return "-";
+    case "worse_when": return "low";
     case "width": return 120;
     case "align": return "auto";
     case "cell": return { type: "auto", mode: null };

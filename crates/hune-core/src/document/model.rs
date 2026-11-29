@@ -136,6 +136,7 @@ text_enum! {
         Logs => "logs",
         Gauge => "gauge",
         Geomap => "geomap",
+        Status => "status",
         Clock => "clock",
         Treemap => "treemap",
         ServiceGraph => "service_graph",
@@ -159,6 +160,14 @@ text_enum! {
         Dice => "dice",
         SliceDice => "slice_dice",
     }
+}
+text_enum! {
+    /// The option `show` of a `status` panel (4.33h).
+    pub enum StatusShow { Problems => "problems", All => "all" }
+}
+text_enum! {
+    /// The property `worse_when` (4.18): the bad end of the steps of `thresholds`. `status` only.
+    pub enum WorseWhen { High => "high", Low => "low" }
 }
 text_enum! {
     /// The member `options.mode` of a text panel (4.33a). `markdown` is the only value: HTML is text.
@@ -1096,6 +1105,8 @@ pub struct PropertySet {
     pub display_name: Option<String>,
     /// The text for a value that is absent. Only in `fields.defaults`.
     pub no_value: Option<String>,
+    /// The bad end of the steps of `thresholds`: `High` (the last step) or `Low` (the first step). `status` only (4.33h).
+    pub worse_when: Option<WorseWhen>,
     /// The column width in CSS pixels: 10 to 4000. Table only.
     pub width: Option<u32>,
     /// The alignment. Table only.
@@ -1561,6 +1572,8 @@ pub enum PanelOptions {
     Gauge(GaugeOptions),
     /// Options of `geomap` (4.33g).
     Geomap(super::geomap::GeomapOptions),
+    /// Options of `status` (4.33h).
+    Status(super::status::StatusOptions),
     /// Options of `treemap` (4.33j).
     Treemap(super::treemap::TreemapOptions),
     /// Options of `service_graph` (4.33k).
@@ -1592,6 +1605,7 @@ impl PanelOptions {
             PanelOptions::Logs(_) => PanelType::Logs,
             PanelOptions::Gauge(_) => PanelType::Gauge,
             PanelOptions::Geomap(_) => PanelType::Geomap,
+            PanelOptions::Status(_) => PanelType::Status,
             PanelOptions::Treemap(_) => PanelType::Treemap,
             PanelOptions::ServiceGraph(_) => PanelType::ServiceGraph,
             PanelOptions::CalendarHeatmap(_) => PanelType::CalendarHeatmap,

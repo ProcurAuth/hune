@@ -1387,6 +1387,7 @@ const TIMESERIES_SET: Place = Place { types: &[PanelType::Timeseries], defaults_
 const AXIS: Place =
     Place { types: &[PanelType::Timeseries, PanelType::Barchart], defaults_only: false, set_only: false };
 const BARCHART: Place = Place { types: &[PanelType::Barchart], defaults_only: false, set_only: false };
+const STATUS: Place = Place { types: &[PanelType::Status], defaults_only: false, set_only: false };
 
 impl Place {
     /// The text of the rule for the type of the panel.
@@ -1456,6 +1457,7 @@ fn property_set(cx: &mut Ctx, f: &Field<'_>, label: &'static str, pc: PropertyCo
     prop!("links", EVERYWHERE, f => links(cx, &f, 1), ps.links);
     prop!("display_name", EVERYWHERE, f => f.text(cx, TITLE), ps.display_name);
     prop!("no_value", DEFAULTS_ONLY, f => f.text(cx, TITLE), ps.no_value);
+    prop!("worse_when", STATUS, f => f.en::<WorseWhen>(cx), ps.worse_when);
     prop!("width", TABLE, f => f.int(cx, 10, 4000).and_then(|v| u32::try_from(v).ok()), ps.width);
     prop!("align", TABLE, f => f.en::<Align>(cx), ps.align);
     prop!("cell", TABLE, f => cell(cx, &f), ps.cell);
@@ -1495,6 +1497,7 @@ fn property_set(cx: &mut Ctx, f: &Field<'_>, label: &'static str, pc: PropertyCo
             "links",
             "display_name",
             "no_value",
+            "worse_when",
             "width",
             "align",
             "cell",
@@ -1886,6 +1889,7 @@ fn options(cx: &mut Ctx, f: &Field<'_>, panel_type: PanelType) -> Option<PanelOp
         PanelType::Logs => super::logs::logs_options(cx, f).map(PanelOptions::Logs),
         PanelType::Gauge => gauge_options(cx, f).map(PanelOptions::Gauge),
         PanelType::Geomap => super::geomap::options(cx, f).map(PanelOptions::Geomap),
+        PanelType::Status => super::status::options(cx, f).map(PanelOptions::Status),
         PanelType::Treemap => super::treemap::options(cx, f).map(PanelOptions::Treemap),
         PanelType::ServiceGraph => super::service_graph::options(cx, f).map(PanelOptions::ServiceGraph),
         PanelType::CalendarHeatmap => super::calendar_heatmap::options(cx, f).map(PanelOptions::CalendarHeatmap),
@@ -2084,7 +2088,7 @@ fn tooltip(cx: &mut Ctx, f: &Field<'_>) -> Option<Tooltip> {
     Some(Tooltip { mode: mode?, sort: sort?.unwrap_or(TooltipSort::None), hide_zeros: hide_zeros?.unwrap_or(false) })
 }
 
-fn reduce(cx: &mut Ctx, f: &Field<'_>) -> Option<Reduce> {
+pub(super) fn reduce(cx: &mut Ctx, f: &Field<'_>) -> Option<Reduce> {
     let mut obj = f.object(cx, "reduce")?;
     let calc = obj.en::<ReduceCalc>(cx, "calc");
     let fields = obj.get(cx, "fields").and_then(|f| f.nullable(|f| pattern(cx, f, PatternForm::Grafana)));

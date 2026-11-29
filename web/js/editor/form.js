@@ -162,6 +162,7 @@ export const TYPE_INFO = {
   histogram: ["Histogram", "Counts of values in buckets"],
   logs: ["Logs", "Lines of text with time and level"],
   geomap: ["Geomap", "Markers on a map"],
+  status: ["Status", "One card for the worst item"],
   treemap: ["Treemap", "Tiles sized by a number"],
   service_graph: ["Service graph", "Arrows between connected services"],
   calendar_heatmap: ["Calendar heatmap", "One cell for each day"],

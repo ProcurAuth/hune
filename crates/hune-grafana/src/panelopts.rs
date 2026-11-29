@@ -18,6 +18,7 @@ mod geomap;
 mod logs;
 mod service_graph;
 mod stat;
+mod status;
 mod treemap;
 mod xyzchart;
 
@@ -39,6 +40,7 @@ pub(crate) enum Pt {
     Logs,
     Gauge,
     Geomap,
+    Status,
     Treemap,
     ServiceGraph,
     CalendarHeatmap,
@@ -69,6 +71,7 @@ impl Pt {
             "logs" => Pt::Logs,
             "gauge" => Pt::Gauge,
             "geomap" => Pt::Geomap,
+            "vonage-status-panel" => Pt::Status,
             "marcusolsson-treemap-panel" => Pt::Treemap,
             "novatec-sdg-panel" => Pt::ServiceGraph,
             "tim012432-calendarheatmap-panel" => Pt::CalendarHeatmap,
@@ -95,6 +98,7 @@ impl Pt {
             Pt::Logs => "logs",
             Pt::Gauge => "gauge",
             Pt::Geomap => "geomap",
+            Pt::Status => "status",
             Pt::Treemap => "treemap",
             Pt::ServiceGraph => "service_graph",
             Pt::CalendarHeatmap => "calendar_heatmap",
@@ -1103,6 +1107,8 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Logs => logs::logs_options(ctx, options),
         Pt::Gauge => gauge::gauge_options(ctx, options, customs),
         Pt::Geomap => geomap::geomap_options(ctx, options),
+        // The importer maps the options of a status panel in `status.rs`: `panel.rs` never calls this arm.
+        Pt::Status => Out::obj([]),
         Pt::Treemap => treemap::treemap_options(ctx, options, customs),
         // The importer maps the options of the plugin in `service_graph.rs`: `options_with_fields` never calls this arm.
         Pt::ServiceGraph => Out::obj([]),
@@ -1142,6 +1148,7 @@ pub(crate) fn options_with_fields(
 pub(crate) use bucket::old_heatmap_member;
 pub(crate) use clock::{clock_options, drop_member as drop_clock_member, queries_empty as clock_queries_empty};
 pub(crate) use service_graph::ignore_field_config;
+pub(crate) use status::{StatusState, convert as status_convert, property as status_property};
 pub(crate) use xyzchart::ignored_field_config;
 
 /// The `legend` of a state timeline or a status history (15.6). The mode `table` becomes `list`. A list of

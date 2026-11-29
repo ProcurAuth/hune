@@ -9,7 +9,7 @@ import { bottomOf, normalizeSection, setPosition } from "./layout.js";
 export const DRAFT_PREFIX = "hune.draft.v1.";
 export const TABLE_ONLY_PROPERTIES = ["width", "align", "cell", "filterable", "hidden", "inspect"];
 // The 12 types of the type list of the panel editor (10.3): the 11 that have a query (the last four are 4.33b, 9.19c, 4.33c, 9.19e and 4.33d, 9.19f), the text panel (4.33a, 9.19b) and the clock panel (4.33i, 9.19k). The logs panel (4.33f, 9.19h) has a query too.
-export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart", "text"];
+export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "status", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart", "text"];
 // The types that draw the state of each row over time (4.33b), and the types that have a `reduce` member (4.30 to 4.33).
 export const TIMELINE_TYPES = ["state_timeline", "status_history"];
 export const REDUCE_TYPES = ["stat", "piechart", "bargauge", "gauge"];
@@ -101,6 +101,8 @@ export function newOptions(type) {
     case "xychart": return { x_field: null, y_fields: [], draw: "points", point_size: 5, line_width: 1, legend: LEGEND(), tooltip: { mode: "single" } };
     case "bargauge": return { reduce: REDUCE(), orientation: "horizontal", display_mode: "gradient", show_unfilled: true };
     case "gauge": return { reduce: REDUCE() };
+    // A status panel (9.19j, section 11): the reduction of a stat with `values` false, and the list of the items in trouble.
+    case "status": return { reduce: REDUCE(), show: "problems" };
     case "state_timeline":
       return { merge_values: true, show_values: "auto", align_values: "left", row_height: 90, line_width: 0, fill_opacity: 70, span_nulls: false, show_labels: true, legend: LEGEND(), tooltip: { mode: "single", sort: "none" } };
     case "status_history":
@@ -496,6 +498,14 @@ export function changeType(panel, type, source = "") {
     if (out.fields.defaults) strip(out.fields.defaults);
     out.fields.overrides = (out.fields.overrides || []).filter((o) => {
       strip(o.set);
+      return Object.keys(o.set).length > 0;
+    });
+  }
+  // The property `worse_when` is for a status panel only (4.18).
+  if (type !== "status" && out.fields) {
+    if (out.fields.defaults) delete out.fields.defaults.worse_when;
+    out.fields.overrides = (out.fields.overrides || []).filter((o) => {
+      delete o.set.worse_when;
       return Object.keys(o.set).length > 0;
     });
   }

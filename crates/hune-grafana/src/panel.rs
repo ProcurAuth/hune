@@ -384,6 +384,15 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
     if ptype == Pt::Heatmap && !form.is_v2() && old_heatmap_member(ctx, node) {
         return None;
     }
+    // A panel of the Angular form of the status plugin keeps its options at the top level. Grafana converts it at the load (15.6).
+    if ptype == Pt::Status
+        && !form.is_v2()
+        && let Some(at) = node.get("clusterName")
+    {
+        let why = "the panel has the Angular form of the plugin: Grafana converts it when it opens the dashboard";
+        ctx.unsupported(&at.ptr, Some(at.v), why, Fallback::PanelRemoved);
+        return None;
+    }
     let raw = read_raw(ctx, form, node)?;
     if let Some(copy) = &raw.copy_of {
         let reason = "the panel is a stored copy of a repeated panel: the page makes the copies (4.13a)";
@@ -498,19 +507,28 @@ fn convert_inner(ctx: &mut Ctx, pc: &PanelCx, src: &PanelSrc, scope: usize) -> O
         service_graph_query(ctx, node, &mut data);
     }
     // The field configuration first: it gives the values of the options.
-    let fcx = FieldCx { opts: pc.opts, ptype, refs: &refs };
-    // The plugin ignores `fieldConfig`: the importer builds `fields` from its options (15.6).
-    let (fields, customs) = if ptype == Pt::ServiceGraph {
-        crate::panelopts::ignore_field_config(ctx, raw.field_config.clone());
-        field_config(&fcx, ctx, None)
+    let fcx = FieldCx { opts: pc.opts, ptype, refs: &refs, status: None };
+    let (fields, options, title, cluster_links) = if ptype == Pt::Status {
+        // A status panel maps its options and its field configuration together (15.6, 4.33h).
+        let c =
+            crate::panelopts::status_convert(ctx, pc.opts, &fcx, raw.field_config.clone(), raw.options.clone(), title);
+        (c.fields, c.options, c.title, c.links)
     } else {
-        field_config(&fcx, ctx, raw.field_config.clone())
+        // The plugin ignores `fieldConfig`: the importer builds `fields` from its options (15.6).
+        let (fields, customs) = if ptype == Pt::ServiceGraph {
+            crate::panelopts::ignore_field_config(ctx, raw.field_config.clone());
+            field_config(&fcx, ctx, None)
+        } else {
+            field_config(&fcx, ctx, raw.field_config.clone())
+        };
+        let (options, fields) = options_with_fields(ctx, ptype, raw.options.clone(), &customs, fields);
+        (fields, options, title, Vec::new())
     };
-    let (options, fields) = options_with_fields(ctx, ptype, raw.options.clone(), &customs, fields);
-    let panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {
+    let mut panel_links = match raw.links.as_ref().filter(|l| !l.is_null()) {
         Some(l) => links(ctx, pc.opts, l),
         None => Vec::new(),
     };
+    panel_links.extend(cluster_links);
     Some(PanelOut {
         scope,
         id,

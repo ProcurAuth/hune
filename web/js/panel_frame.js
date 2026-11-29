@@ -47,6 +47,7 @@ const LOADERS = {
   logs: () => import("./panels/logs.js"),
   gauge: () => import("./panels/gauge.js"),
   geomap: () => import("./panels/geomap.js"),
+  status: () => withSheet(import("./panels/status.js"), "css/panel-status.css"),
   clock: () => withSheet(import("./panels/clock.js"), "css/panel-clock.css"),
   treemap: () => withSheet(import("./panels/treemap.js"), "css/panel-treemap.css"),
   service_graph: () => withSheet(import("./panels/service_graph.js"), "css/panel-service-graph.css"),
@@ -393,6 +394,8 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   function showError(message, code, retryId) {
     destroyInstance();
     clear(content);
+    // An error leaves nothing on the screen: the next answer with the same data draws again ("Retry" after a failed module or a failed sheet).
+    rendered = null;
     const headLine = el("div", { class: "panel__error-head" }, icon("error", 14), code ? el("code", { class: "panel__error-code", text: code }) : el("span", { text: "Error" }));
     const text = el("p", { class: "panel__error-text", text: message });
     const retry = button("Retry", { dataset: { testid: `panel-${key}-retry` }, on: { click: () => rt.retry(retryId) } }, "refresh", { size: "sm" });

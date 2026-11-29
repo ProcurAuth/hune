@@ -25,12 +25,14 @@ pub(crate) struct FieldCx<'a> {
     pub ptype: Pt,
     /// The refs of the queries of the panel: the Grafana `refId` and the ref of Hune (15.6).
     pub refs: &'a crate::query::RefMap,
+    /// The colours of the steps of a status panel (15.6), else `None`.
+    pub status: Option<crate::panelopts::StatusState>,
 }
 
 /// The values of `defaults.custom` that format 1 reads as panel options (4.28, 4.32).
 pub(crate) type Customs<'a> = BTreeMap<&'static str, Node<'a>>;
 
-const ORDER: [&str; 35] = [
+const ORDER: [&str; 36] = [
     "unit",
     "decimals",
     "min",
@@ -41,6 +43,7 @@ const ORDER: [&str; 35] = [
     "links",
     "display_name",
     "no_value",
+    "worse_when",
     "width",
     "align",
     "cell",
@@ -79,7 +82,7 @@ pub(crate) struct Props {
 }
 
 impl Props {
-    fn set(&mut self, name: &str, out: Out) {
+    pub(crate) fn set(&mut self, name: &str, out: Out) {
         let order = ORDER.iter().position(|n| *n == name).unwrap_or(ORDER.len());
         self.slots.retain(|(o, _)| *o != order);
         self.slots.push((order, out));
@@ -157,6 +160,11 @@ pub(crate) fn property<'a>(
     }
     if fcx.ptype == Pt::CalendarHeatmap && !(key == "links" && in_defaults) {
         calendar_field_member(ctx, key, node);
+        return;
+    }
+    if let Some(st) = &fcx.status
+        && crate::panelopts::status_property(st, ctx, key, node, in_defaults, props)
+    {
         return;
     }
     let table_only = [

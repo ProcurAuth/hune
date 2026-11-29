@@ -278,6 +278,9 @@
 /* The glyph of the type treemap: two tiles of different size. */
 .tglyph--treemap::before { content: ""; position: absolute; left: 15%; top: 20%; width: 42%; height: 60%; border-radius: 2px; background: currentColor; opacity: 0.55; }
 .tglyph--treemap::after { content: ""; position: absolute; left: 62%; top: 20%; width: 23%; height: 60%; border-radius: 2px; background: currentColor; opacity: 0.3; }
+/* A status card: one filled box with a line of text (9.19j). */
+.tglyph--status { position: relative; }
+.tglyph--status::before { content: ""; position: absolute; inset: 20% 15%; border-radius: var(--r-xs); background: currentColor; opacity: 0.35; }
 /* A gauge: the arc of 216 degrees from the lower left, the first half filled (9.19g). */
 .tglyph--gauge::before { content: ""; position: absolute; top: var(--space-4); left: 50%; height: 90%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; background: conic-gradient(from 252deg, currentColor 0 30%, var(--border-strong) 0 60%, transparent 0); mask: radial-gradient(farthest-side, transparent 62%, currentColor 63%); }
 

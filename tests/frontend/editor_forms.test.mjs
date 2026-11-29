@@ -339,7 +339,7 @@ test("the first error of a text follows the order of 10.3", () => {
   assert.equal(firstTextError(["a".repeat(9000), "x\u0001"]), "Line 2 has a control character.");
 });
 
-test("the type list has the 18 types and the type text has a name and a text", () => {
+test("the type list has the 21 types and the type text has a name and a text", () => {
   assert.deepEqual(TYPE_INFO.text, ["Text", "Markdown text, no query"]);
   assert.deepEqual(TYPE_INFO.state_timeline, ["State timeline", "States of each row over time"]);
   assert.deepEqual(TYPE_INFO.status_history, ["Status history", "One cell for each sample"]);
@@ -352,7 +352,8 @@ test("the type list has the 18 types and the type text has a name and a text", (
   assert.deepEqual(TYPE_INFO.service_graph, ["Service graph", "Arrows between connected services"]);
   assert.deepEqual(TYPE_INFO.calendar_heatmap, ["Calendar heatmap", "One cell for each day"]);
   assert.deepEqual(TYPE_INFO.xyzchart, ["3-D chart", "Three numbers as points in a cube"]);
-  assert.equal(Object.keys(TYPE_INFO).length, 20);
+  assert.deepEqual(TYPE_INFO.status, ["Status", "One card for the worst item"]);
+  assert.equal(Object.keys(TYPE_INFO).length, 21);
 });
 
 // --- the tab "Annotations" (10.3b, 4.5b) ---------------------------------------------------------------------------------------
