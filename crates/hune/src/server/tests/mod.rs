@@ -16,6 +16,7 @@ mod fake_ch;
 mod geomap;
 pub(crate) mod harness;
 mod inspect;
+mod kafka_real;
 mod kafka_source;
 #[cfg(feature = "mongo-driver")]
 mod mongo_real;
