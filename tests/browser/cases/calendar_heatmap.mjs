@@ -6,6 +6,7 @@
 // All the data is synthetic (SELECT with literals or `numbers(...)`).
 import { doc, panel, section } from "../lib/docs.mjs";
 import { sleep } from "../lib/h.mjs";
+import { formatTable, measureDashboard } from "../lib/preview_measure.mjs";
 import { heatPalette } from "../../../web/js/heat_model.js";
 import { layoutOf } from "../../../web/js/calendar_model.js";
 
@@ -113,6 +114,17 @@ export const cases = [
         const px = await p.eval(`(() => { const e = ${plot(1)}.querySelector(".cal__swatch"); const r = e.getBoundingClientRect(); return [r.width, r.height]; })()`);
         t.eq(px, [12, 12], `${scheme}: a swatch is 12 px`);
       }
+      // The preview of the first load (9.11, 9.19n, section 9) and the loaded panel: the harness measures the plot, the cells of the visible weeks, the labels and
+      // the legend line. The range is relative, so the grid has the 200 days of the range: 29 weeks.
+      await ensure(t, dashboard("cal490p", cal(1, "Preview", "SELECT now() - number * 86400 AS time, number % 9 + 1 AS value FROM numbers(150)"), ["now-200d", "now"]));
+      const q = await t.page({ width: 1440, height: 900 });
+      const result = await measureDashboard(q, t.url("d/cal490p?from=now-200d&to=now&timezone=utc"), { width: 1440, height: 900 });
+      const rows = result.rows.filter((r) => String(r.id) === "1");
+      const parts = (name) => rows.filter((r) => r.part === name);
+      t.assert(parts("cell").length > 150, `the preview draws the cells of the grid: ${parts("cell").length}`);
+      t.assert(parts("label").length >= 8 && parts("plot").length === 1 && parts("legend").length === 1, "the labels, the plot and the legend");
+      t.eq(rows.filter((r) => ["fail"].includes(r.verdict)).map((r) => `${r.part}#${r.index}`), [], `no part of the preview differs from the loaded panel:\n${formatTable(rows)}`);
+      t.eq(rows.filter((r) => r.part !== "box" && r.verdict !== "ok").length, 0, "each claimed part agrees");
     },
   },
   {
@@ -283,8 +295,11 @@ export const cases = [
       // A time override of the panel (`time_from`) gives the range of the grid: the last 30 days up to today, whatever the range of the dashboard.
       const override = cal(1, "Last 30 days", `SELECT now() - number * 86400 AS time, toFloat64(1) AS value FROM numbers(40)`, { hide_le: null });
       override.data.query.time_from = "now-30d";
-      await ensure(t, dashboard("cal494o", [override], ranges.month));
-      const o = await open(t, "cal494o", ranges.month);
+      // `time_from` does nothing when both ends of the dashboard range are absolute times (9.8b), so this dashboard has a relative range.
+      await ensure(t, dashboard("cal494o", [override], ["now-90d", "now"]));
+      const o = await t.page({ width: 1280, height: 900 });
+      await o.goto(t.url("d/cal494o?from=now-90d&to=now&timezone=utc"));
+      await o.idle();
       await drawn(o, [1]);
       const oh = await hook(o, 1);
       const today = iso(Date.now());
@@ -572,4 +587,3 @@ export const cases = [
     },
   },
 ];
-if (process.env.CAL_DEBUG) for (const c of cases) { const r = c.run; c.run = async (t) => { try { await r(t); } catch (e) { console.error(e.stack); throw e; } }; }
