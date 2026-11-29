@@ -25,7 +25,7 @@ use crate::config::KafkaSourceConfig;
 use crate::kafka::api::{ApiVersionsAnswer, GroupAnswer, MetadataAnswer, OPERATIONS_UNKNOWN};
 use crate::kafka::erased::ErasedClient;
 use crate::kafka::errors::{self, Group, code};
-use crate::kafka::iface::{KafkaError, KafkaErrorClass};
+use crate::kafka::iface::KafkaError;
 use crate::kafka::wire::ApiKey;
 use crate::types::{Probe, SourceState};
 
@@ -447,7 +447,6 @@ pub fn finish(previous: SourceState, outcome: &Outcome) -> Probe {
 /// # Errors
 ///
 /// A request of the probe failed. The caller maps the error with [`Outcome::from_error`].
-#[allow(dead_code)] // The source type of the next step calls it.
 pub(crate) async fn run_probe(client: &dyn ErasedClient, config: &KafkaSourceConfig) -> Result<Report, KafkaError> {
     let stop = |failure: Failure| Report { failure: Some(failure), advice: Vec::new() };
     let versions = client.api_versions().await?;
@@ -481,7 +480,7 @@ pub(crate) async fn run_probe(client: &dyn ErasedClient, config: &KafkaSourceCon
 
 /// Runs one probe within its deadline (`connect_timeout` plus 10 s) and makes the [`Probe`]. Gives the
 /// advice too, when the checks ran to the end with no mandatory failure.
-#[allow(dead_code)] // The source type of the next step calls it.
+#[cfg(test)]
 pub(crate) async fn probe_once(
     client: &dyn ErasedClient,
     config: &KafkaSourceConfig,
@@ -491,7 +490,7 @@ pub(crate) async fn probe_once(
 }
 
 /// [`probe_once`] with the deadline as an argument.
-#[allow(dead_code)]
+#[cfg(test)]
 async fn probe_within(
     client: &dyn ErasedClient,
     config: &KafkaSourceConfig,
@@ -502,7 +501,10 @@ async fn probe_within(
     let outcome = match run {
         Ok(Ok(report)) => Outcome::Checked(report),
         Ok(Err(error)) => Outcome::from_error(&error),
-        Err(_) => Outcome::from_error(&KafkaError::new(KafkaErrorClass::Timeout, "The probe passed its deadline.")),
+        Err(_) => Outcome::from_error(&KafkaError::new(
+            crate::kafka::iface::KafkaErrorClass::Timeout,
+            "The probe passed its deadline.",
+        )),
     };
     let advice = match &outcome {
         Outcome::Checked(r) if r.failure.is_none() => Some(r.advice.clone()),
@@ -525,6 +527,7 @@ mod tests {
     use crate::kafka::api::testenc::good_ranges;
     use crate::kafka::api::{ApiRange, BrokerId, MetaBroker, MetaPartition, MetaTopic};
     use crate::kafka::fake::{FakeKafka, Reply};
+    use crate::kafka::iface::KafkaErrorClass;
     use hune_core::ids::SourceId;
 
     pub(super) fn config(groups: Option<&[&str]>) -> KafkaSourceConfig {

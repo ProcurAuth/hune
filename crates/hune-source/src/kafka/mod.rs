@@ -21,30 +21,30 @@
 //! | `erased` | 8c.17 | The object-safe form of the trait and the [`KafkaConnector`]. |
 //! | `errors` | 8c.9 | The error map by class and code. |
 //! | `probe` | 8c.13, 8c.14 | The checks K0 to K4, the advice A1 and A2, the verdict. |
+//! | `exec` | 8c.6 to 8c.8 | The plans of `messages`, `offsets` and `lag`, the caps and the deadline. |
+//! | `source` | 8c.2, 8c.10, 8c.11, 8c.13 | The type [`KafkaSource`]: state gate, admission, probe loop hooks, notices. |
 //! | `fake` | 8c.17 | A fake client that scripts the answers of a broker, for the tests. |
 //!
 //! # Status
 //!
-//! The wire client, the batch decoder, the login, the probe and the error map are complete and tested
-//! against a fake broker. The plans of 8c.6 (`exec`) and the type `KafkaSource` come with the query
-//! language of `hune-core`.
+//! The wire client, the batch decoder, the login, the probe, the error map, the plans of 8c.6 and the
+//! type [`KafkaSource`] are complete. The unit tests run them against the fake client and a fake broker.
 
 pub mod api;
 pub mod batch;
 pub mod client;
 pub mod codecs;
 mod conn;
-// The module `erased` and the functions `run_probe` and `probe_once` serve the source type of the next
-// step (`source.rs`). Until it exists, nothing outside their tests calls them.
-#[allow(dead_code)]
 mod erased;
 pub mod errors;
+mod exec;
 mod fake;
 #[cfg(test)]
 mod fake_broker;
 pub mod iface;
 pub mod probe;
 pub mod sasl;
+mod source;
 pub mod wire;
 #[cfg(test)]
 mod wire_cases;
@@ -58,4 +58,5 @@ pub use iface::{
     FetchedPartition, GroupAnswer, KafkaClient, KafkaError, KafkaErrorClass, KafkaLimit, ListOffsetsAnswer,
     ListOffsetsPartition, ListOffsetsRequest, MetadataAnswer, OffsetFetchAnswer,
 };
+pub use source::KafkaSource;
 pub use wire::API_KEYS;

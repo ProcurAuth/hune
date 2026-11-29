@@ -1,0 +1,1084 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The plans of a Kafka query (8c.6): `messages`, `offsets` and `lag`.
+//!
+//! [`run`] takes the plan of the engine and the client, and gives one frame. The steps follow 8c.6:
+//!
+//! 1. Metadata for the topics of the query. The function checks each address of the answer against the
+//!    key `brokers` (8c.4), each partition of the member `partitions`, the count of partitions against
+//!    `max_partitions` (8c.7) and the leader of each partition. A partition with no leader gives
+//!    `503 source_unavailable`.
+//! 2. ListOffsets, one request for each time and each broker: -2 (start), -1 (end, the high watermark or
+//!    the last stable offset by the isolation level), and the times of `from` and `until` (`T` and
+//!    `T + 1`). The answer -1 for a time means no record at or after the time: the offset is the end.
+//! 3. The range of each partition is `[max(from, start), min(until, end))`. The scan bound is checked
+//!    before the first Fetch.
+//! 4. Fetch requests until each partition reaches its stop. Each answer MUST move the next offset of a
+//!    partition forward, or end its range. The records go to the frame builder of `hune-core`.
+//!
+//! # Time and cancellation (8c.8)
+//!
+//! The deadline is the effective `max_execution_time`. It starts at step 1 and ends with the frame. At
+//! the deadline the future of the plan drops, and each connection of the query closes with it. The
+//! drop of the future of [`run`] by the caller does the same: a connection that carried a request that
+//! the plan did not finish never goes back to the pool. A request never gets a second send after Hune
+//! wrote it (8c.5).
+//!
+//! # Caps (8c.7)
+//!
+//! `max_fetch_bytes` counts the size of each Fetch answer and of each decompressed batch. A Fetch asks
+//! `min(max_batch_bytes, the rest of max_fetch_bytes)` for `max_bytes` and `partition_max_bytes`. The
+//! rows and the bytes of the result are the caps of the frame builder.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use hune_core::frame::{Frame, FrameStats};
+use hune_core::ids::SourceId;
+use hune_core::kafka::{
+    FrameCaps, FromSpec, KafkaPlan, LagCommit, LagEnd, LagGroup, LagInput, LagPlan, LagTopic, MessagesFrameBuilder,
+    MessagesPlan, OffsetsPlan, PartitionOffsets, PlanBody, UntilSpec, lag_frame, offsets_frame,
+};
+use tokio::time::timeout;
+
+use crate::admission::Permits;
+use crate::config::KafkaSourceConfig;
+use crate::error::{ErrorCtx, LimitName, SourceError};
+use crate::kafka::erased::ErasedClient;
+use crate::kafka::errors::{self, LimitValues, code};
+use crate::kafka::iface::{
+    BrokerId, FetchCaps, FetchPartition, FetchRequest, KafkaError, KafkaErrorClass, ListOffsetsPartition,
+    ListOffsetsRequest, MetadataAnswer,
+};
+use crate::kafka::wire::FETCH_ANSWER_SLACK;
+use crate::types::{EffectiveLimits, Uuid};
+
+/// The parameters of one query.
+pub(crate) struct Run<'a> {
+    /// The id of the source, for the errors.
+    pub source: &'a SourceId,
+    /// The plan of the expanded query.
+    pub plan: &'a KafkaPlan,
+    /// The effective limits.
+    pub limits: &'a EffectiveLimits,
+    /// The query id.
+    pub query_id: Uuid,
+    /// The settings of the block: the lists, the isolation and the caps.
+    pub config: &'a KafkaSourceConfig,
+    /// The time from the start of step 1 to the deadline.
+    pub deadline: Duration,
+}
+
+/// Gives the deadline of a query: the effective `max_execution_time` (8c.8).
+pub(crate) fn client_deadline(limits: &EffectiveLimits) -> Duration {
+    limits.max_execution_time
+}
+
+/// One partition that a query reads: its topic, its leader and its range.
+#[derive(Debug, Clone)]
+struct Part {
+    topic: String,
+    partition: i32,
+    broker: BrokerId,
+    /// The next offset to fetch.
+    next: i64,
+    /// The stop of the range: no record at this offset or above.
+    stop: i64,
+}
+
+/// What the steps need to map an error.
+struct Ctx<'a> {
+    run: &'a Run<'a>,
+    ectx: ErrorCtx<'a>,
+    client: &'a dyn ErasedClient,
+}
+
+impl Ctx<'_> {
+    fn fail(&self, e: &KafkaError) -> SourceError {
+        errors::map_error(
+            &self.ectx,
+            e,
+            LimitValues {
+                max_fetch_bytes: self.run.config.max_fetch_bytes,
+                max_batch_bytes: self.run.config.max_batch_bytes,
+            },
+        )
+    }
+
+    fn bad(&self, message: &'static str) -> SourceError {
+        self.ectx.bad_response(message)
+    }
+
+    /// Step 1: Metadata for the topics. Gives the broker and the partitions of each topic, after the checks.
+    /// `wanted` is the member `partitions` of a query on one topic.
+    async fn layout(
+        &self,
+        topics: &[String],
+        wanted: Option<&[i32]>,
+    ) -> Result<Vec<(String, i32, BrokerId)>, SourceError> {
+        let md: MetadataAnswer = self.client.metadata(topics, false).await.map_err(|e| self.fail(&e))?;
+        // Each address of the answer MUST be on the list `brokers` (8c.4).
+        if !md.unlisted().is_empty() {
+            return Err(self.fail(&KafkaError::new(
+                KafkaErrorClass::Address,
+                "A broker address of an answer is not in the key brokers.",
+            )));
+        }
+        let mut chosen: Vec<(String, i32, i32, i16)> = Vec::new();
+        for name in topics {
+            let Some(topic) = md.topics.iter().find(|t| &t.name == name) else {
+                return Err(self.fail(&KafkaError::broker_at(code::UNKNOWN_TOPIC_OR_PARTITION, name, None)));
+            };
+            if topic.error_code != 0 {
+                return Err(self.fail(&KafkaError::broker_at(topic.error_code, name, None)));
+            }
+            match wanted {
+                Some(list) => {
+                    for p in list {
+                        let Some(found) = topic.partitions.iter().find(|x| x.index == *p) else {
+                            return Err(self.fail(&KafkaError::broker_at(
+                                code::UNKNOWN_TOPIC_OR_PARTITION,
+                                name,
+                                Some(*p),
+                            )));
+                        };
+                        chosen.push((name.clone(), found.index, found.leader, found.error_code));
+                    }
+                }
+                None => chosen.extend(topic.partitions.iter().map(|p| (name.clone(), p.index, p.leader, p.error_code))),
+            }
+        }
+        // The count of partitions, before the first ListOffsets (8c.7).
+        if chosen.len() as u64 > u64::from(self.run.config.max_partitions) {
+            return Err(errors::limit_error(LimitName::MaxPartitions, chosen.len() as u64));
+        }
+        let mut out = Vec::with_capacity(chosen.len());
+        for (topic, partition, leader, error_code) in chosen {
+            // A partition with a code gives its error. A partition with no leader gives `503 source_unavailable`.
+            if error_code != 0 {
+                return Err(self.fail(&KafkaError::broker_at(error_code, &topic, Some(partition))));
+            }
+            if leader < 0 {
+                return Err(self.fail(&KafkaError::broker_at(code::LEADER_NOT_AVAILABLE, &topic, Some(partition))));
+            }
+            let broker = md.broker_of(leader).ok_or_else(|| {
+                self.fail(&KafkaError::new(
+                    KafkaErrorClass::Address,
+                    "The leader of a partition is not in the key brokers.",
+                ))
+            })?;
+            out.push((topic, partition, broker));
+        }
+        Ok(out)
+    }
+
+    /// Step 2: one ListOffsets for each broker with one time for all the partitions. Gives the offset of
+    /// each partition, in the order of `parts`. The answer -1 stays -1: the caller reads it.
+    async fn offsets_at(&self, parts: &[(String, i32, BrokerId)], timestamp: i64) -> Result<Vec<i64>, SourceError> {
+        let mut out = vec![0i64; parts.len()];
+        let mut brokers: Vec<BrokerId> = Vec::new();
+        for (_, _, b) in parts {
+            if !brokers.contains(b) {
+                brokers.push(*b);
+            }
+        }
+        for broker in brokers {
+            let idx: Vec<usize> = (0..parts.len()).filter(|i| parts[*i].2 == broker).collect();
+            let request = ListOffsetsRequest {
+                partitions: idx
+                    .iter()
+                    .map(|i| ListOffsetsPartition { topic: parts[*i].0.clone(), partition: parts[*i].1, timestamp })
+                    .collect(),
+            };
+            let answer = self.client.list_offsets(broker, request).await.map_err(|e| self.fail(&e))?;
+            for i in idx {
+                let (topic, partition, _) = &parts[i];
+                let row = answer
+                    .topics
+                    .iter()
+                    .find(|(name, _)| name == topic)
+                    .and_then(|(_, rows)| rows.iter().find(|r| r.partition == *partition))
+                    .ok_or_else(|| self.bad("A ListOffsets answer has no entry for a partition."))?;
+                if row.error_code != 0 {
+                    return Err(self.fail(&KafkaError::broker_at(row.error_code, topic, Some(*partition))));
+                }
+                out[i] = row.offset;
+            }
+        }
+        Ok(out)
+    }
+
+    fn stats(&self, started: std::time::Instant) -> FrameStats {
+        FrameStats {
+            elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            ..FrameStats::default()
+        }
+    }
+
+    fn caps(&self) -> FrameCaps {
+        FrameCaps { max_rows: self.run.limits.max_result_rows, max_result_bytes: self.run.limits.max_result_bytes }
+    }
+
+    fn fault(&self, f: hune_core::kafka::BuildFault) -> SourceError {
+        use hune_core::kafka::BuildFault;
+        match f {
+            BuildFault::Rows { .. } => self.ectx.rows(),
+            BuildFault::ResultBytes => self.ectx.bytes(),
+            BuildFault::Decode { message } => errors::query_error(&self.ectx, None, message),
+            BuildFault::BadResponse { message } => self.ectx.bad_response(message),
+        }
+    }
+}
+
+/// Reads the answer of an offset for a time: -1 means "no record at or after the time", so the offset is
+/// the end offset (8c.6, step 3).
+fn time_offset(answer: i64, end: i64) -> i64 {
+    if answer < 0 { end } else { answer }
+}
+
+/// The start and the stop of the range of one partition (7.41).
+fn range_of(from: FromSpec, until: UntilSpec, start: i64, end: i64, from_time: i64, until_time: i64) -> (i64, i64) {
+    let from_value = match from {
+        FromSpec::Earliest => start,
+        FromSpec::Offset(n) => n,
+        FromSpec::Time(_) => time_offset(from_time, end),
+        FromSpec::Last(n) => end.saturating_sub(n),
+    };
+    let until_value = match until {
+        UntilSpec::End => end,
+        UntilSpec::Offset(n) => n,
+        UntilSpec::Time(_) => time_offset(until_time, end),
+    };
+    (from_value.max(start), until_value.min(end))
+}
+
+async fn messages(ctx: &Ctx<'_>, plan: &MessagesPlan, started: std::time::Instant) -> Result<Frame, SourceError> {
+    let config = ctx.run.config;
+    let layout = ctx.layout(std::slice::from_ref(&plan.topic), plan.partitions.as_deref()).await?;
+    let starts = ctx.offsets_at(&layout, -2).await?;
+    let ends = ctx.offsets_at(&layout, -1).await?;
+    let from_times = match plan.from {
+        FromSpec::Time(t) => ctx.offsets_at(&layout, t).await?,
+        _ => vec![0; layout.len()],
+    };
+    let until_times = match plan.until {
+        UntilSpec::Time(t) => ctx.offsets_at(&layout, t.saturating_add(1)).await?,
+        _ => vec![0; layout.len()],
+    };
+    let mut parts: Vec<Part> = Vec::with_capacity(layout.len());
+    let mut scan: u64 = 0;
+    for (i, (topic, partition, broker)) in layout.iter().enumerate() {
+        let (start, stop) = range_of(plan.from, plan.until, starts[i], ends[i], from_times[i], until_times[i]);
+        scan = scan.saturating_add(u64::try_from(stop.saturating_sub(start).max(0)).unwrap_or(0));
+        parts.push(Part { topic: topic.clone(), partition: *partition, broker: *broker, next: start, stop });
+    }
+    // The scan bound, before the first Fetch (7.41, 8c.7).
+    if scan > config.max_scan_offsets {
+        return Err(errors::limit_error(LimitName::MaxScanOffsets, scan));
+    }
+    let mut builder = MessagesFrameBuilder::new(plan, ctx.caps());
+    fetch_all(ctx, &mut parts, &mut builder).await?;
+    builder.finish(ctx.run.query_id.to_string(), ctx.stats(started)).map_err(|f| ctx.fault(f))
+}
+
+/// Step 4: Fetch requests until each partition reaches its stop.
+async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFrameBuilder) -> Result<(), SourceError> {
+    let config = ctx.run.config;
+    let batch_cap = usize::try_from(config.max_batch_bytes).unwrap_or(usize::MAX);
+    let mut consumed: u64 = 0;
+    while parts.iter().any(|p| p.next < p.stop) {
+        let mut brokers: Vec<BrokerId> = Vec::new();
+        for p in parts.iter().filter(|p| p.next < p.stop) {
+            if !brokers.contains(&p.broker) {
+                brokers.push(p.broker);
+            }
+        }
+        for broker in brokers {
+            let idx: Vec<usize> =
+                (0..parts.len()).filter(|i| parts[*i].broker == broker && parts[*i].next < parts[*i].stop).collect();
+            if idx.is_empty() {
+                continue;
+            }
+            // The bytes of the query: the answers and the decompressed batches (8c.7).
+            if consumed >= config.max_fetch_bytes {
+                return Err(errors::limit_error(LimitName::MaxFetchBytes, config.max_fetch_bytes));
+            }
+            let left = config.max_fetch_bytes - consumed;
+            let max_bytes = i32::try_from(config.max_batch_bytes.min(left)).unwrap_or(i32::MAX);
+            let request = FetchRequest {
+                max_bytes,
+                partitions: idx
+                    .iter()
+                    .map(|i| FetchPartition {
+                        topic: parts[*i].topic.clone(),
+                        partition: parts[*i].partition,
+                        fetch_offset: parts[*i].next,
+                        max_bytes,
+                    })
+                    .collect(),
+            };
+            let caps = FetchCaps {
+                max_answer_bytes: batch_cap.saturating_add(FETCH_ANSWER_SLACK),
+                max_batch_bytes: batch_cap,
+                decoded_budget: left,
+            };
+            let answer = ctx.client.fetch(broker, request, caps).await.map_err(|e| ctx.fail(&e))?;
+            consumed = consumed.saturating_add(answer.answer_bytes).saturating_add(answer.decoded_bytes);
+            if consumed > config.max_fetch_bytes {
+                return Err(errors::limit_error(LimitName::MaxFetchBytes, config.max_fetch_bytes));
+            }
+            for i in &idx {
+                let part = &mut parts[*i];
+                let Some(got) =
+                    answer.partitions.iter().find(|f| f.topic == part.topic && f.partition == part.partition)
+                else {
+                    return Err(ctx.bad("A Fetch answer has no entry for a partition."));
+                };
+                if got.error_code != 0 {
+                    return Err(ctx.fail(&KafkaError::broker_at(got.error_code, &part.topic, Some(part.partition))));
+                }
+                for record in &got.records {
+                    // A record at or above the stop is outside the range: the range never grows.
+                    if record.offset >= part.stop {
+                        continue;
+                    }
+                    builder.push(&part.topic, record.clone()).map_err(|f| ctx.fault(f))?;
+                }
+                match got.next_offset {
+                    // No batch below the stop ends the range of the partition.
+                    None => part.next = part.stop,
+                    Some(next) if next <= part.next => {
+                        return Err(ctx.bad("A Fetch answer did not move the next offset forward."));
+                    }
+                    Some(next) => part.next = next,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn offsets(ctx: &Ctx<'_>, plan: &OffsetsPlan, started: std::time::Instant) -> Result<Frame, SourceError> {
+    let layout = ctx.layout(std::slice::from_ref(&plan.topic), plan.partitions.as_deref()).await?;
+    let starts = ctx.offsets_at(&layout, -2).await?;
+    let ends = ctx.offsets_at(&layout, -1).await?;
+    let rows: Vec<PartitionOffsets> = layout
+        .iter()
+        .enumerate()
+        .map(|(i, (_, partition, _))| PartitionOffsets { partition: *partition, start: starts[i], end: ends[i] })
+        .collect();
+    offsets_frame(&rows, ctx.caps(), ctx.run.query_id.to_string(), ctx.stats(started)).map_err(|f| ctx.fault(f))
+}
+
+async fn lag(ctx: &Ctx<'_>, plan: &LagPlan, started: std::time::Instant) -> Result<Frame, SourceError> {
+    let layout = ctx.layout(&plan.topics, None).await?;
+    let ends = ctx.offsets_at(&layout, -1).await?;
+    let mut input = LagInput::default();
+    for topic in &plan.topics {
+        let rows: Vec<LagEnd> = layout
+            .iter()
+            .enumerate()
+            .filter(|(_, (t, _, _))| t == topic)
+            .map(|(i, (_, partition, _))| LagEnd { partition: *partition, end: ends[i] })
+            .collect();
+        input.topics.push(LagTopic { topic: topic.clone(), ends: rows });
+    }
+    let asked: Vec<(String, Vec<i32>)> =
+        input.topics.iter().map(|t| (t.topic.clone(), t.ends.iter().map(|e| e.partition).collect())).collect();
+    for group in &plan.groups {
+        let coordinator = ctx.client.find_coordinator(group).await.map_err(|e| ctx.fail(&e))?;
+        let answer = ctx.client.offset_fetch(coordinator, group, &asked).await.map_err(|e| ctx.fail(&e))?;
+        let mut commits = Vec::new();
+        for (topic, rows) in &answer.topics {
+            for r in rows {
+                if r.error_code != 0 {
+                    return Err(ctx.fail(&KafkaError::broker_at(r.error_code, topic, Some(r.partition))));
+                }
+                commits.push(LagCommit {
+                    topic: topic.clone(),
+                    partition: r.partition,
+                    offset: (r.committed_offset >= 0).then_some(r.committed_offset),
+                });
+            }
+        }
+        input.groups.push(LagGroup { group: group.clone(), commits });
+    }
+    lag_frame(plan, &input, ctx.caps(), ctx.run.query_id.to_string(), ctx.stats(started)).map_err(|f| ctx.fault(f))
+}
+
+/// Runs one query within its deadline and gives one frame.
+///
+/// The future is safe to drop. A drop closes each connection of a request that did not end, and gives the
+/// permits back. The deadline gives `query_timeout`, or `ceiling_exceeded` when the time limit came from a
+/// ceiling (8c.9).
+pub(crate) async fn run(client: Arc<dyn ErasedClient>, permits: Permits, run: &Run<'_>) -> Result<Frame, SourceError> {
+    let _permits = permits;
+    let ectx = ErrorCtx { source: run.source, query_id: run.query_id, limits: run.limits };
+    let ctx = Ctx { run, ectx, client: &*client };
+    let started = std::time::Instant::now();
+    let work = async {
+        match &run.plan.body {
+            PlanBody::Messages(p) => messages(&ctx, p, started).await,
+            PlanBody::Offsets(p) => offsets(&ctx, p, started).await,
+            PlanBody::Lag(p) => lag(&ctx, p, started).await,
+        }
+    };
+    match timeout(run.deadline, work).await {
+        Ok(r) => r,
+        Err(_) => Err(ctx.ectx.timeout()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hune_core::kafka::{KafkaExpandRequest, KafkaRecord, prepare};
+    use hune_core::sql::{RequestValues, check_time_range, resolve_values};
+
+    use super::*;
+    use crate::kafka::api::{
+        CommittedPartition, MetaBroker, MetaPartition, MetaTopic, OPERATIONS_UNKNOWN, OffsetFetchAnswer,
+        OffsetPartition,
+    };
+    use crate::kafka::fake::{FakeKafka, Reply, Seen};
+    use crate::kafka::iface::{FetchAnswer, FetchedPartition, KafkaLimit, ListOffsetsAnswer};
+
+    const FROM_MS: i64 = 1_794_211_200_000;
+    const TO_MS: i64 = 1_794_232_800_000;
+
+    fn topics() -> Vec<String> {
+        vec!["orders".to_owned(), "refunds".to_owned()]
+    }
+
+    fn groups() -> Vec<String> {
+        vec!["billing".to_owned(), "audit".to_owned()]
+    }
+
+    /// The plan of a text, through the engine of `hune-core`.
+    fn plan(text: &str) -> KafkaPlan {
+        let values = resolve_values(&[], &RequestValues::new()).unwrap();
+        let range = check_time_range(FROM_MS, TO_MS).unwrap();
+        let (t, g) = (topics(), groups());
+        prepare(&[text], &KafkaExpandRequest { values: &values, range, topics: &t, groups: Some(&g) })
+            .unwrap_or_else(|e| panic!("{text}: {e}"))
+    }
+
+    /// A plan of a query `messages`. The members of `members` replace or add to the members of the base query.
+    fn messages_plan(members: &str) -> KafkaPlan {
+        let mut q: serde_json::Value =
+            serde_json::from_str(r#"{"topic":"orders","from":"earliest","until":"end","limit":100,"value":"text"}"#)
+                .unwrap();
+        if !members.is_empty() {
+            let extra: serde_json::Value = serde_json::from_str(&format!("{{{members}}}")).unwrap();
+            for (k, v) in extra.as_object().unwrap() {
+                q[k] = v.clone();
+            }
+        }
+        plan(&serde_json::json!({ "messages": q }).to_string())
+    }
+
+    fn limits() -> EffectiveLimits {
+        EffectiveLimits {
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 100,
+            max_result_bytes: 1 << 20,
+            max_query_size: 0,
+            rows_from_ceiling: false,
+            time_from_ceiling: false,
+        }
+    }
+
+    fn config() -> KafkaSourceConfig {
+        let mut c = crate::kafka::probe::tests_config();
+        c.topics = topics();
+        c.groups = Some(groups());
+        c.max_scan_offsets = 10_000;
+        c.max_fetch_bytes = 1 << 20;
+        c.max_batch_bytes = 1 << 18;
+        c.max_partitions = 8;
+        c.max_result_bytes = 1 << 20;
+        c
+    }
+
+    fn partition(index: i32, leader: i32) -> MetaPartition {
+        MetaPartition { error_code: 0, index, leader }
+    }
+
+    fn metadata(topic: &str, parts: Vec<MetaPartition>) -> crate::kafka::api::MetadataAnswer {
+        crate::kafka::api::MetadataAnswer {
+            brokers: vec![MetaBroker { node_id: 1, host: "kafka-0".to_owned(), port: 9092, listed: Some(BrokerId(0)) }],
+            topics: vec![MetaTopic {
+                error_code: 0,
+                name: topic.to_owned(),
+                partitions: parts,
+                authorized_operations: 0,
+            }],
+            cluster_authorized_operations: 0,
+        }
+    }
+
+    fn two_partitions() -> crate::kafka::api::MetadataAnswer {
+        metadata("orders", vec![partition(0, 1), partition(1, 1)])
+    }
+
+    fn offsets_answer(rows: &[(i32, i64)]) -> ListOffsetsAnswer {
+        ListOffsetsAnswer {
+            topics: vec![(
+                "orders".to_owned(),
+                rows.iter()
+                    .map(|(p, o)| OffsetPartition { partition: *p, error_code: 0, timestamp: -1, offset: *o })
+                    .collect(),
+            )],
+        }
+    }
+
+    fn record(partition: i32, offset: i64, value: &str) -> KafkaRecord {
+        KafkaRecord {
+            partition,
+            offset,
+            timestamp_ms: Some(1_700_000_000_000 + offset),
+            key: None,
+            value: Some(value.as_bytes().to_vec()),
+            headers: vec![],
+        }
+    }
+
+    fn fetched(partition: i32, records: Vec<KafkaRecord>, next: Option<i64>) -> FetchedPartition {
+        FetchedPartition {
+            topic: "orders".to_owned(),
+            partition,
+            error_code: 0,
+            high_watermark: 100,
+            last_stable_offset: 100,
+            log_start_offset: 0,
+            records,
+            next_offset: next,
+        }
+    }
+
+    fn fetch_answer(parts: Vec<FetchedPartition>) -> FetchAnswer {
+        FetchAnswer { partitions: parts, answer_bytes: 100, decoded_bytes: 0 }
+    }
+
+    async fn run_plan(fake: &FakeKafka, config: &KafkaSourceConfig, plan: &KafkaPlan) -> Result<Frame, SourceError> {
+        run_with(fake, config, plan, limits(), Duration::from_secs(30)).await
+    }
+
+    async fn run_with(
+        fake: &FakeKafka,
+        config: &KafkaSourceConfig,
+        plan: &KafkaPlan,
+        limits: EffectiveLimits,
+        deadline: Duration,
+    ) -> Result<Frame, SourceError> {
+        let admission = crate::admission::Admission::new(
+            4,
+            None,
+            Duration::from_secs(1),
+            crate::budget::ResultMemoryBudget::new(1 << 30),
+            1 << 20,
+        );
+        let permits = admission.acquire("-", admission.deadline()).await.unwrap();
+        let source = SourceId::parse("events").unwrap();
+        let run = Run { source: &source, plan, limits: &limits, query_id: Uuid::now_v7(), config, deadline };
+        super::run(Arc::new(fake.clone()), permits, &run).await
+    }
+
+    fn json_of(frame: &Frame) -> String {
+        let mut out = String::new();
+        frame.write_json(&mut out);
+        out
+    }
+
+    fn seen_list_offsets(fake: &FakeKafka) -> Vec<i64> {
+        fake.seen()
+            .into_iter()
+            .filter_map(|s| match s {
+                Seen::ListOffsets { request, .. } => Some(request.partitions[0].timestamp),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn seen_fetches(fake: &FakeKafka) -> Vec<(FetchRequest, FetchCaps)> {
+        fake.seen()
+            .into_iter()
+            .filter_map(|s| match s {
+                Seen::Fetch { request, caps, .. } => Some((request, caps)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A fake with two partitions: records 0 to 3 on partition 0, and 0 to 1 on partition 1.
+    fn scripted() -> FakeKafka {
+        let f = FakeKafka::new();
+        f.push_metadata(Reply::ok(two_partitions()));
+        f.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0), (1, 0)])));
+        f.push_list_offsets(Reply::ok(offsets_answer(&[(0, 4), (1, 2)])));
+        f.push_fetch(Reply::ok(fetch_answer(vec![
+            fetched(0, (0..4).map(|o| record(0, o, &format!("a{o}"))).collect(), Some(4)),
+            fetched(1, (0..2).map(|o| record(1, o, &format!("b{o}"))).collect(), Some(2)),
+        ])));
+        f
+    }
+
+    #[tokio::test]
+    async fn the_messages_plan_runs_the_steps_of_8c6_and_makes_the_frame() {
+        let fake = scripted();
+        let frame =
+            run_plan(&fake, &config(), &messages_plan(r#""columns":["partition","offset","value"]"#)).await.unwrap();
+        assert_eq!(frame.rows, 6);
+        let json = json_of(&frame);
+        for text in ["a0", "a3", "b0", "b1"] {
+            assert!(json.contains(text), "{text} in {json}");
+        }
+        // The order of the calls: Metadata, ListOffsets -2 and -1, one Fetch for the leader.
+        let seen = fake.seen();
+        assert!(
+            matches!(&seen[0], Seen::Metadata { topics, authorized_operations: false } if topics == &["orders".to_owned()])
+        );
+        assert_eq!(seen_list_offsets(&fake), [-2, -1]);
+        let fetches = seen_fetches(&fake);
+        assert_eq!(fetches.len(), 1);
+        let (req, caps) = &fetches[0];
+        assert_eq!(req.partitions.len(), 2);
+        assert_eq!((req.partitions[0].partition, req.partitions[0].fetch_offset), (0, 0));
+        // `max_bytes` is min(max_batch_bytes, the rest of max_fetch_bytes).
+        assert_eq!(req.max_bytes, 1 << 18);
+        assert_eq!(req.partitions[1].max_bytes, 1 << 18);
+        assert_eq!(caps.max_batch_bytes, 1 << 18);
+        assert_eq!(caps.max_answer_bytes, (1 << 18) + 65_536);
+        assert_eq!(caps.decoded_budget, 1 << 20);
+    }
+
+    #[tokio::test]
+    async fn the_forms_of_from_and_until_give_the_ranges_of_7_41() {
+        // last 3: start = end - 3. until offset 3: stop = min(3, end).
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 10)])));
+        fake.push_fetch(Reply::ok(fetch_answer(vec![fetched(
+            0,
+            (5..8).map(|o| record(0, o, "x")).collect(),
+            Some(8),
+        )])));
+        let p = messages_plan(r#""from":{"last":5},"until":{"offset":8}"#);
+        let frame = run_plan(&fake, &config(), &p).await.unwrap();
+        assert_eq!(frame.rows, 3);
+        let (req, _) = &seen_fetches(&fake)[0];
+        assert_eq!(req.partitions[0].fetch_offset, 5);
+        // A range with start at or above stop gives no record and no Fetch.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 10)])));
+        let p = messages_plan(r#""from":{"offset":10}"#);
+        assert_eq!(run_plan(&fake, &config(), &p).await.unwrap().rows, 0);
+        assert!(seen_fetches(&fake).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_time_asks_list_offsets_for_t_and_t_plus_1_and_the_answer_minus_1_is_the_end() {
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)]))); // -2
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 10)]))); // -1
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 4)]))); // from time
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, -1)]))); // until time: no record at or after: the end
+        fake.push_fetch(Reply::ok(fetch_answer(vec![fetched(
+            0,
+            (4..10).map(|o| record(0, o, "x")).collect(),
+            Some(10),
+        )])));
+        let p = messages_plan(&format!(r#""from":{{"time":{FROM_MS}}},"until":{{"time":{TO_MS}}}"#));
+        let frame = run_plan(&fake, &config(), &p).await.unwrap();
+        assert_eq!(seen_list_offsets(&fake), [-2, -1, FROM_MS, TO_MS + 1]);
+        assert_eq!(frame.rows, 0, "the records are before the time of the range, so the builder drops them");
+        let (req, _) = &seen_fetches(&fake)[0];
+        assert_eq!(req.partitions[0].fetch_offset, 4);
+    }
+
+    #[tokio::test]
+    async fn the_scan_bound_is_checked_before_the_first_fetch() {
+        let mut c = config();
+        c.max_scan_offsets = 5;
+        let fake = scripted();
+        let e = run_plan(&fake, &c, &messages_plan("")).await.unwrap_err();
+        assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_scan_offsets"), Some(6)));
+        assert!(seen_fetches(&fake).is_empty());
+        // The sum is the bound: 6 passes.
+        c.max_scan_offsets = 6;
+        assert!(run_plan(&scripted(), &c, &messages_plan("")).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_partition_cap_is_checked_before_the_first_list_offsets() {
+        let mut c = config();
+        c.max_partitions = 1;
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(two_partitions()));
+        let e = run_plan(&fake, &c, &messages_plan("")).await.unwrap_err();
+        assert_eq!((e.limit_name(), e.limit_value()), (Some("max_partitions"), Some(2)));
+        assert!(seen_list_offsets(&fake).is_empty());
+        // The member `partitions` narrows the count.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(two_partitions()));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(1, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(1, 0)])));
+        assert_eq!(run_plan(&fake, &c, &messages_plan(r#""partitions":[1]"#)).await.unwrap().rows, 0);
+    }
+
+    #[tokio::test]
+    async fn a_partition_that_the_topic_lacks_and_a_topic_that_does_not_exist_are_query_errors() {
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(two_partitions()));
+        let e = run_plan(&fake, &config(), &messages_plan(r#""partitions":[0,7]"#)).await.unwrap_err();
+        assert_eq!((e.code(), e.kafka_code()), ("query_error", Some(Some(3))));
+        let fake = FakeKafka::new();
+        let mut md = two_partitions();
+        md.topics[0].error_code = 3;
+        fake.push_metadata(Reply::ok(md));
+        let e = run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err();
+        assert_eq!((e.code(), e.kafka_code()), ("query_error", Some(Some(3))));
+        // The answer lacks the topic.
+        let fake = FakeKafka::new();
+        let mut md = two_partitions();
+        md.topics.clear();
+        fake.push_metadata(Reply::ok(md));
+        assert_eq!(run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err().kafka_code(), Some(Some(3)));
+        // A topic that the account cannot describe.
+        let fake = FakeKafka::new();
+        let mut md = two_partitions();
+        md.topics[0].error_code = 29;
+        md.topics[0].authorized_operations = OPERATIONS_UNKNOWN;
+        fake.push_metadata(Reply::ok(md));
+        assert_eq!(run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err().code(), "source_access_denied");
+    }
+
+    #[tokio::test]
+    async fn kf12_a_partition_with_no_leader_gives_source_unavailable_and_the_others_work() {
+        let md = || metadata("orders", vec![partition(0, 1), partition(1, -1)]);
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(md()));
+        let e = run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err();
+        assert_eq!((e.code(), e.http_status(), e.retryable()), ("source_unavailable", 503, true));
+        assert!(seen_list_offsets(&fake).is_empty());
+        // The query `offsets` of the other partitions works.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(md()));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 3)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 9)])));
+        let p = plan(r#"{"offsets":{"topic":"orders","partitions":[0]}}"#);
+        let frame = run_plan(&fake, &config(), &p).await.unwrap();
+        let json = json_of(&frame);
+        assert!(json.contains(r#""3""#) && json.contains(r#""9""#) && json.contains(r#""6""#), "{json}");
+        // Each partition asked: the leader -1 gives the error.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(md()));
+        let p = plan(r#"{"offsets":{"topic":"orders"}}"#);
+        assert_eq!(run_plan(&fake, &config(), &p).await.unwrap_err().code(), "source_unavailable");
+    }
+
+    #[tokio::test]
+    async fn a_broker_address_that_the_list_lacks_is_misconfigured_and_nothing_goes_on() {
+        let fake = FakeKafka::new();
+        let mut md = two_partitions();
+        md.brokers[0].listed = None;
+        fake.push_metadata(Reply::ok(md));
+        let e = run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err();
+        assert_eq!(e.code(), "source_misconfigured");
+        assert!(seen_list_offsets(&fake).is_empty());
+    }
+
+    #[tokio::test]
+    async fn each_fetch_answer_moves_the_next_offset_forward_or_ends_the_range() {
+        // No batch for a partition below its stop: the range ends.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 50)])));
+        fake.push_fetch(Reply::ok(fetch_answer(vec![fetched(0, vec![], None)])));
+        assert_eq!(run_plan(&fake, &config(), &messages_plan("")).await.unwrap().rows, 0);
+        assert_eq!(seen_fetches(&fake).len(), 1);
+        // An answer that does not move forward is a bad response.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 50)])));
+        fake.default_fetch(Reply::ok(fetch_answer(vec![fetched(0, vec![record(0, 0, "x")], Some(0))])));
+        let e = run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err();
+        assert_eq!(e.code(), "source_bad_response");
+        assert_eq!(seen_fetches(&fake).len(), 1);
+        // Several Fetch requests until the stop: each starts at the next offset of the last answer.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 6)])));
+        fake.push_fetch(Reply::ok(fetch_answer(vec![fetched(
+            0,
+            (0..3).map(|o| record(0, o, "x")).collect(),
+            Some(3),
+        )])));
+        fake.push_fetch(Reply::ok(fetch_answer(vec![fetched(
+            0,
+            (3..9).map(|o| record(0, o, "y")).collect(),
+            Some(9),
+        )])));
+        let frame = run_plan(&fake, &config(), &messages_plan("")).await.unwrap();
+        // The records at or above the stop (6) are dropped.
+        assert_eq!(frame.rows, 6);
+        let offsets: Vec<i64> = seen_fetches(&fake).iter().map(|(r, _)| r.partitions[0].fetch_offset).collect();
+        assert_eq!(offsets, [0, 3]);
+    }
+
+    #[tokio::test]
+    async fn a_partition_code_of_a_fetch_is_mapped_and_code_1_says_that_the_offsets_moved() {
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 5)])));
+        let mut part = fetched(0, vec![], None);
+        part.error_code = 1;
+        fake.push_fetch(Reply::ok(fetch_answer(vec![part])));
+        let e = run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err();
+        assert_eq!((e.code(), e.kafka_code()), ("query_error", Some(Some(1))));
+        assert_eq!(e.message(), "The offsets of the range moved; run the query again.");
+        // A moved leader (6) gives `source_unavailable` at once: no second send.
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 5)])));
+        let mut part = fetched(0, vec![], None);
+        part.error_code = 6;
+        fake.default_fetch(Reply::ok(fetch_answer(vec![part])));
+        let e = run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err();
+        assert_eq!(e.code(), "source_unavailable");
+        assert_eq!(seen_fetches(&fake).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_bytes_of_the_fetches_have_a_cap_and_the_request_asks_the_rest() {
+        let mut c = config();
+        c.max_fetch_bytes = 1000;
+        c.max_batch_bytes = 600;
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 10)])));
+        let mut a = fetch_answer(vec![fetched(0, vec![record(0, 0, "x")], Some(1))]);
+        a.answer_bytes = 500;
+        a.decoded_bytes = 100;
+        fake.push_fetch(Reply::ok(a));
+        let mut b = fetch_answer(vec![fetched(0, vec![record(0, 1, "x")], Some(2))]);
+        b.answer_bytes = 300;
+        fake.push_fetch(Reply::ok(b));
+        let mut last = fetch_answer(vec![fetched(0, vec![], Some(10))]);
+        last.answer_bytes = 200;
+        fake.push_fetch(Reply::ok(last));
+        let e = run_plan(&fake, &c, &messages_plan("")).await.unwrap_err();
+        assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_fetch_bytes"), Some(1000)));
+        let fetches = seen_fetches(&fake);
+        // The first Fetch asks min(600, 1000); the second asks min(600, 1000 - 600) = 400.
+        assert_eq!(fetches[0].0.max_bytes, 600);
+        assert_eq!(fetches[1].0.max_bytes, 400);
+        assert_eq!(fetches[1].1.decoded_budget, 400);
+        assert_eq!(fetches.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_client_limit_of_a_batch_maps_to_max_batch_bytes() {
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 10)])));
+        fake.push_fetch(Reply::err(KafkaError::limit(KafkaLimit::MaxBatchBytes)));
+        let e = run_plan(&fake, &config(), &messages_plan("")).await.unwrap_err();
+        assert_eq!((e.limit_name(), e.limit_value()), (Some("max_batch_bytes"), Some(1 << 18)));
+    }
+
+    #[tokio::test]
+    async fn the_rows_have_the_exact_cap_r() {
+        // R is 3. Three rows pass, four give `query_limit`, and a ceiling gives `ceiling_exceeded`.
+        let rows = |n: i64| {
+            let f = FakeKafka::new();
+            f.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+            f.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+            f.push_list_offsets(Reply::ok(offsets_answer(&[(0, n)])));
+            f.push_fetch(Reply::ok(fetch_answer(vec![fetched(
+                0,
+                (0..n).map(|o| record(0, o, "x")).collect(),
+                Some(n),
+            )])));
+            f
+        };
+        let mut l = limits();
+        l.max_result_rows = 3;
+        let ok = run_with(&rows(3), &config(), &messages_plan(""), l, Duration::from_secs(5)).await.unwrap();
+        assert_eq!(ok.rows, 3);
+        let e = run_with(&rows(4), &config(), &messages_plan(""), l, Duration::from_secs(5)).await.unwrap_err();
+        assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_result_rows"), Some(3)));
+        l.rows_from_ceiling = true;
+        let e = run_with(&rows(4), &config(), &messages_plan(""), l, Duration::from_secs(5)).await.unwrap_err();
+        assert_eq!((e.code(), e.ceiling()), ("ceiling_exceeded", Some("max_rows")));
+        // The limit of the query is a question: 2 rows of 4 give 2 rows.
+        let p = messages_plan(r#""limit":2"#);
+        assert_eq!(run_with(&rows(4), &config(), &p, l, Duration::from_secs(5)).await.unwrap().rows, 2);
+    }
+
+    #[tokio::test]
+    async fn the_result_bytes_have_a_cap() {
+        let mut l = limits();
+        l.max_result_bytes = 10;
+        let e = run_with(&scripted(), &config(), &messages_plan(""), l, Duration::from_secs(5)).await.unwrap_err();
+        assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_result_bytes"), Some(10)));
+    }
+
+    #[tokio::test]
+    async fn a_value_that_is_not_json_in_the_mode_json_is_a_query_error_with_no_code() {
+        let p = messages_plan(r#""value":"json""#);
+        let e = run_plan(&scripted(), &config(), &p).await.unwrap_err();
+        assert_eq!((e.code(), e.kafka_code()), ("query_error", Some(None)));
+        assert!(!e.message().contains("a0"), "{}", e.message());
+    }
+
+    #[tokio::test]
+    async fn the_deadline_gives_query_timeout_or_the_ceiling_and_drops_the_calls() {
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(two_partitions()).after(Duration::from_secs(10)));
+        let started = std::time::Instant::now();
+        let e = run_with(&fake, &config(), &messages_plan(""), limits(), Duration::from_millis(120)).await.unwrap_err();
+        assert_eq!((e.code(), e.http_status()), ("query_timeout", 504));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let mut l = limits();
+        l.time_from_ceiling = true;
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(two_partitions()).after(Duration::from_secs(10)));
+        let e = run_with(&fake, &config(), &messages_plan(""), l, Duration::from_millis(120)).await.unwrap_err();
+        assert_eq!((e.code(), e.ceiling()), ("ceiling_exceeded", Some("max_duration")));
+        assert_eq!(client_deadline(&l), Duration::from_secs(30));
+    }
+
+    #[tokio::test]
+    async fn the_query_offsets_gives_the_start_the_end_and_the_count() {
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(two_partitions()));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 5), (1, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 15), (1, 7)])));
+        let frame = run_plan(&fake, &config(), &plan(r#"{"offsets":{"topic":"orders"}}"#)).await.unwrap();
+        assert_eq!(frame.rows, 2);
+        let json = json_of(&frame);
+        for cell in [r#""5""#, r#""15""#, r#""10""#, r#""7""#] {
+            assert!(json.contains(cell), "{cell} in {json}");
+        }
+        assert_eq!(seen_list_offsets(&fake), [-2, -1]);
+        assert!(seen_fetches(&fake).is_empty());
+    }
+
+    fn lag_fake() -> FakeKafka {
+        let fake = FakeKafka::new();
+        let mut md = two_partitions();
+        md.topics.push(MetaTopic {
+            error_code: 0,
+            name: "refunds".to_owned(),
+            partitions: vec![partition(0, 1)],
+            authorized_operations: 0,
+        });
+        fake.push_metadata(Reply::ok(md));
+        fake.push_list_offsets(Reply::ok(ListOffsetsAnswer {
+            topics: vec![
+                (
+                    "orders".to_owned(),
+                    vec![
+                        OffsetPartition { partition: 0, error_code: 0, timestamp: -1, offset: 100 },
+                        OffsetPartition { partition: 1, error_code: 0, timestamp: -1, offset: 50 },
+                    ],
+                ),
+                (
+                    "refunds".to_owned(),
+                    vec![OffsetPartition { partition: 0, error_code: 0, timestamp: -1, offset: 10 }],
+                ),
+            ],
+        }));
+        fake.default_find_coordinator(Reply::ok(BrokerId(0)));
+        fake
+    }
+
+    #[tokio::test]
+    async fn the_query_lag_asks_the_coordinator_of_each_group_for_the_listed_topics_only() {
+        let fake = lag_fake();
+        fake.push_offset_fetch(Reply::ok(OffsetFetchAnswer {
+            topics: vec![(
+                "orders".to_owned(),
+                vec![
+                    CommittedPartition { partition: 0, committed_offset: 90, error_code: 0 },
+                    CommittedPartition { partition: 1, committed_offset: -1, error_code: 0 },
+                ],
+            )],
+            error_code: 0,
+        }));
+        fake.push_offset_fetch(Reply::ok(OffsetFetchAnswer::default()));
+        let p = plan(r#"{"lag":{"groups":["billing","audit"],"topics":["orders","refunds"],"by":"group"}}"#);
+        let frame = run_plan(&fake, &config(), &p).await.unwrap();
+        // One row for each group. The first group has the lag 10 on one partition and one uncommitted.
+        assert_eq!(frame.rows, 2);
+        let json = json_of(&frame);
+        assert!(json.contains(r#""10""#), "{json}");
+        let seen = fake.seen();
+        assert!(
+            matches!(&seen[0], Seen::Metadata { topics, .. } if topics == &["orders".to_owned(), "refunds".to_owned()])
+        );
+        assert_eq!(seen_list_offsets(&fake), [-1]);
+        type Asked = Vec<(String, Vec<i32>)>;
+        let asks: Vec<(String, String, Asked)> = seen
+            .iter()
+            .filter_map(|s| match s {
+                Seen::OffsetFetch { group, topics, broker } => {
+                    Some((group.clone(), format!("{broker:?}"), topics.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asks.len(), 2);
+        assert_eq!(asks[0].0, "billing");
+        assert_eq!(asks[0].2, vec![("orders".to_owned(), vec![0, 1]), ("refunds".to_owned(), vec![0])]);
+        assert_eq!(asks[1].0, "audit");
+        assert_eq!(seen.iter().filter(|s| matches!(s, Seen::FindCoordinator { .. })).count(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_query_lag_maps_the_errors_of_the_group() {
+        let fake = lag_fake();
+        fake.push_offset_fetch(Reply::err(KafkaError::broker(30)));
+        let p = plan(r#"{"lag":{"groups":["billing"],"topics":["orders","refunds"]}}"#);
+        assert_eq!(run_plan(&fake, &config(), &p).await.unwrap_err().code(), "source_access_denied");
+        let fake = lag_fake();
+        fake.push_offset_fetch(Reply::err(KafkaError::broker(14)));
+        assert_eq!(run_plan(&fake, &config(), &p).await.unwrap_err().code(), "source_unavailable");
+        // The partitions of the topics count for `max_partitions`.
+        let mut c = config();
+        c.max_partitions = 2;
+        let fake = lag_fake();
+        let e = run_plan(&fake, &c, &p).await.unwrap_err();
+        assert_eq!((e.limit_name(), e.limit_value()), (Some("max_partitions"), Some(3)));
+        assert!(seen_list_offsets(&fake).is_empty());
+    }
+
+    #[test]
+    fn the_range_of_a_partition_follows_7_41() {
+        let r = |f, u, s, e, ft, ut| range_of(f, u, s, e, ft, ut);
+        // earliest and end: the whole partition.
+        assert_eq!(r(FromSpec::Earliest, UntilSpec::End, 5, 20, 0, 0), (5, 20));
+        // An offset below the start is raised to the start. An offset above the end is cut to the end.
+        assert_eq!(r(FromSpec::Offset(1), UntilSpec::Offset(99), 5, 20, 0, 0), (5, 20));
+        assert_eq!(r(FromSpec::Offset(8), UntilSpec::Offset(12), 5, 20, 0, 0), (8, 12));
+        // last N: end - N, at least the start.
+        assert_eq!(r(FromSpec::Last(3), UntilSpec::End, 5, 20, 0, 0), (17, 20));
+        assert_eq!(r(FromSpec::Last(100), UntilSpec::End, 5, 20, 0, 0), (5, 20));
+        // A time: the answer of the broker, or the end for -1.
+        assert_eq!(r(FromSpec::Time(1), UntilSpec::Time(2), 5, 20, 9, 15), (9, 15));
+        assert_eq!(r(FromSpec::Time(1), UntilSpec::Time(2), 5, 20, -1, -1), (20, 20));
+        // An empty range has start at or above stop.
+        let (a, b) = r(FromSpec::Offset(30), UntilSpec::End, 5, 20, 0, 0);
+        assert!(a >= b);
+    }
+}

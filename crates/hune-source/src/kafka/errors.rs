@@ -2,19 +2,15 @@
 //! The error map of a Kafka source (8c.9).
 //!
 //! Hune maps an error by its class and its Kafka error code, never by a message. [`classify`] puts a
-//! [`KafkaError`] in a [`Group`]. [`map_error`] gives the [`Mapped`] result of the table of 8c.9.
+//! [`KafkaError`] in a [`Group`]. [`map_error`] gives the [`SourceError`] of the table of 8c.9.
 //! The messages are fixed English texts with the code, the topic and the partition when they apply.
 //! They never hold text of the broker, because the log lines `source.down` and `source.misconfigured`
 //! carry them.
 //!
 //! The group says if a fault leaves the state `down` or `misconfigured` (8c.13).
 //!
-//! Status: the source type of the next step adds two items to `SourceError`. One is the variant of a
-//! `query_error` with the member `kafka_code`. The other is the set of names for the limits
-//! `max_scan_offsets`, `max_fetch_bytes`, `max_batch_bytes` and `max_partitions`. Until then, [`Mapped`]
-//! carries these two cases as plain values.
 
-use crate::error::{ErrorCtx, SourceError};
+use crate::error::{ErrorCtx, LimitName, SourceError};
 use crate::kafka::iface::{KafkaError, KafkaErrorClass, KafkaLimit};
 
 /// The Kafka error codes that this map reads (the int16 `error_code` of an answer).
@@ -178,29 +174,6 @@ pub fn query_text(error: &KafkaError) -> String {
     }
 }
 
-/// The result of the map: a [`SourceError`], or the two cases that wait for the source type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mapped {
-    /// An error with its variant in `SourceError`.
-    Error(SourceError),
-    /// A `422 query_limit` of a Kafka cap (8c.7): the name of the key and its value.
-    Limit {
-        /// The member `limit`: the name of the key.
-        limit: &'static str,
-        /// The member `value`: the value of the key.
-        value: u64,
-        /// The English message.
-        message: String,
-    },
-    /// A `422 query_error` with the member `kafka_code`.
-    Query {
-        /// The member `kafka_code`: the Kafka code, or `None` for `null`.
-        kafka_code: Option<i64>,
-        /// The English message.
-        message: String,
-    },
-}
-
 /// The values of the caps that [`map_error`] names in a `query_limit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LimitValues {
@@ -210,36 +183,51 @@ pub struct LimitValues {
     pub max_batch_bytes: u64,
 }
 
+/// Gives the name of a cap of the client as the member `limit` of `query_limit`.
+fn limit_name(limit: KafkaLimit) -> LimitName {
+    match limit {
+        KafkaLimit::MaxFetchBytes => LimitName::MaxFetchBytes,
+        KafkaLimit::MaxBatchBytes => LimitName::MaxBatchBytes,
+    }
+}
+
+/// Makes a `422 query_limit` of a cap of 8c.7. The member `value` is the value that 8c.7 gives for it.
+pub fn limit_error(name: LimitName, value: u64) -> SourceError {
+    SourceError::QueryLimit {
+        limit: name,
+        value: Some(value),
+        message: format!("The query goes over the limit {} ({value}).", name.as_str()),
+    }
+}
+
+/// Makes a `422 query_error` of a Kafka source.
+pub fn query_error(ectx: &ErrorCtx<'_>, kafka_code: Option<i64>, message: String) -> SourceError {
+    SourceError::QueryKafkaError { source: ectx.source.clone(), kafka_code, query_id: ectx.query_id, message }
+}
+
 /// Maps an error of the client interface to the error of 8c.9.
-pub fn map_error(ectx: &ErrorCtx<'_>, error: &KafkaError, limits: LimitValues) -> Mapped {
+pub fn map_error(ectx: &ErrorCtx<'_>, error: &KafkaError, limits: LimitValues) -> SourceError {
     match classify(error) {
-        Group::Timeout => Mapped::Error(ectx.timeout()),
-        Group::AccessDenied => Mapped::Error(SourceError::SourceAccessDenied {
+        Group::Timeout => ectx.timeout(),
+        Group::AccessDenied => SourceError::SourceAccessDenied {
             source: ectx.source.clone(),
             query_id: ectx.query_id,
             message: access_denied_text(error),
-        }),
-        Group::Misconfigured => Mapped::Error(ectx.misconfigured(misconfigured_text(error))),
-        Group::Unavailable => Mapped::Error(ectx.unavailable(unavailable_text(error))),
-        Group::BadResponse => Mapped::Error(ectx.bad_response(match error.class {
+        },
+        Group::Misconfigured => ectx.misconfigured(misconfigured_text(error)),
+        Group::Unavailable => ectx.unavailable(unavailable_text(error)),
+        Group::BadResponse => ectx.bad_response(match error.class {
             KafkaErrorClass::Broker => "The Kafka broker reported a corrupt message.",
             _ => error.detail,
-        })),
-        Group::Limit(limit) => {
-            let value = match limit {
+        }),
+        Group::Limit(limit) => limit_error(
+            limit_name(limit),
+            match limit {
                 KafkaLimit::MaxFetchBytes => limits.max_fetch_bytes,
                 KafkaLimit::MaxBatchBytes => limits.max_batch_bytes,
-            };
-            Mapped::Limit {
-                limit: limit.as_str(),
-                value,
-                message: format!(
-                    "The records of the range are larger than the limit {} of {value} bytes.",
-                    limit.as_str()
-                ),
-            }
-        }
-        Group::Query { code } => Mapped::Query { kafka_code: code.map(i64::from), message: query_text(error) },
+            },
+        ),
+        Group::Query { code } => query_error(ectx, code.map(i64::from), query_text(error)),
     }
 }
 
@@ -264,7 +252,7 @@ mod tests {
         }
     }
 
-    fn map_with(error: &KafkaError, time_ceiling: bool) -> Mapped {
+    fn map_with(error: &KafkaError, time_ceiling: bool) -> SourceError {
         let id = SourceId::parse("events").unwrap();
         let l = limits(time_ceiling);
         let q = Uuid::parse("019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d").unwrap();
@@ -275,22 +263,15 @@ mod tests {
         )
     }
 
-    fn broker(code: i16) -> Mapped {
+    fn broker(code: i16) -> SourceError {
         map_with(&KafkaError::broker_at(code, "orders", Some(1)), false)
-    }
-
-    fn source_error(m: Mapped) -> SourceError {
-        match m {
-            Mapped::Error(e) => e,
-            other => panic!("not a SourceError: {other:?}"),
-        }
     }
 
     #[test]
     fn the_deadline_gives_query_timeout_or_the_ceiling() {
-        let e = source_error(map_with(&KafkaError::new(KafkaErrorClass::Timeout, "x"), false));
+        let e = map_with(&KafkaError::new(KafkaErrorClass::Timeout, "x"), false);
         assert_eq!((e.code(), e.http_status(), e.retryable()), ("query_timeout", 504, false));
-        let e = source_error(map_with(&KafkaError::new(KafkaErrorClass::Timeout, "x"), true));
+        let e = map_with(&KafkaError::new(KafkaErrorClass::Timeout, "x"), true);
         assert_eq!(
             (e.code(), e.http_status(), e.ceiling()),
             ("ceiling_exceeded", 403, Some(Ceiling::MaxDuration.as_str()))
@@ -300,31 +281,31 @@ mod tests {
     #[test]
     fn the_authorization_codes_give_source_access_denied() {
         for (c, text) in [(29, "read the topic"), (30, "describe the group"), (31, "right on the cluster")] {
-            let e = source_error(broker(c));
+            let e = broker(c);
             assert_eq!((e.code(), e.http_status(), e.retryable()), ("source_access_denied", 502, false), "{c}");
             assert!(e.message().contains(text) && e.message().contains(&format!("code {c}")), "{}", e.message());
             let names: Vec<_> = e.members().into_iter().map(|m| m.0).collect();
             assert_eq!(names, ["source", "query_id"]);
         }
-        assert!(source_error(broker(29)).message().contains("\"orders\", partition 1"));
+        assert!(broker(29).message().contains("\"orders\", partition 1"));
     }
 
     #[test]
     fn the_login_version_and_address_faults_give_source_misconfigured() {
         for c in [58, 33, 34, 35] {
-            let e = source_error(broker(c));
+            let e = broker(c);
             assert_eq!((e.code(), e.http_status(), e.retryable()), ("source_misconfigured", 502, false), "{c}");
             assert_eq!(e.members().len(), 1);
             assert!(e.message().contains(&format!("code {c}")));
         }
-        assert!(source_error(broker(58)).message().contains("login"));
-        assert!(source_error(broker(35)).message().contains("version"));
+        assert!(broker(58).message().contains("login"));
+        assert!(broker(35).message().contains("version"));
         for (class, text) in [
             (KafkaErrorClass::Certificate, "certificate"),
             (KafkaErrorClass::Address, "not in the key brokers"),
             (KafkaErrorClass::Auth, "login"),
         ] {
-            let e = source_error(map_with(&KafkaError::new(class, "internal detail"), false));
+            let e = map_with(&KafkaError::new(class, "internal detail"), false);
             assert_eq!(e.code(), "source_misconfigured", "{class:?}");
             assert!(e.message().contains(text), "{}", e.message());
             assert!(!e.message().contains("internal detail"));
@@ -334,12 +315,12 @@ mod tests {
     #[test]
     fn the_unavailable_codes_and_the_link_faults_give_source_unavailable() {
         for c in [5, 6, 7, 8, 13, 14, 15, 16, 56, 74, 75, 78] {
-            let e = source_error(broker(c));
+            let e = broker(c);
             assert_eq!((e.code(), e.http_status(), e.retryable()), ("source_unavailable", 503, true), "{c}");
             assert!(e.message().contains(&format!("code {c}")));
         }
         for class in [KafkaErrorClass::Network, KafkaErrorClass::Tls] {
-            let e = source_error(map_with(&KafkaError::new(class, "connection reset by 10.0.0.1"), false));
+            let e = map_with(&KafkaError::new(class, "connection reset by 10.0.0.1"), false);
             assert_eq!((e.code(), e.retryable()), ("source_unavailable", true));
             assert!(!e.message().contains("10.0.0.1"));
         }
@@ -347,9 +328,9 @@ mod tests {
 
     #[test]
     fn a_corrupt_message_and_a_decode_fault_give_source_bad_response() {
-        let e = source_error(broker(2));
+        let e = broker(2);
         assert_eq!((e.code(), e.http_status()), ("source_bad_response", 502));
-        let e = source_error(map_with(&KafkaError::decode("The answer of the broker is not valid."), false));
+        let e = map_with(&KafkaError::decode("The answer of the broker is not valid."), false);
         assert_eq!((e.code(), e.message()), ("source_bad_response", "The answer of the broker is not valid."));
         let names: Vec<_> = e.members().into_iter().map(|m| m.0).collect();
         assert_eq!(names, ["source", "query_id"]);
@@ -357,55 +338,44 @@ mod tests {
 
     #[test]
     fn a_cap_gives_a_query_limit_with_the_name_and_the_value_of_the_key() {
-        match map_with(&KafkaError::limit(KafkaLimit::MaxBatchBytes), false) {
-            Mapped::Limit { limit, value, .. } => assert_eq!((limit, value), ("max_batch_bytes", 8 << 20)),
-            other => panic!("{other:?}"),
-        }
-        match map_with(&KafkaError::limit(KafkaLimit::MaxFetchBytes), false) {
-            Mapped::Limit { limit, value, .. } => assert_eq!((limit, value), ("max_fetch_bytes", 64 << 20)),
-            other => panic!("{other:?}"),
-        }
+        let e = map_with(&KafkaError::limit(KafkaLimit::MaxBatchBytes), false);
+        assert_eq!(
+            (e.code(), e.http_status(), e.limit_name(), e.limit_value()),
+            ("query_limit", 422, Some("max_batch_bytes"), Some(8 << 20))
+        );
+        let e = map_with(&KafkaError::limit(KafkaLimit::MaxFetchBytes), false);
+        assert_eq!((e.limit_name(), e.limit_value()), (Some("max_fetch_bytes"), Some(64 << 20)));
+        let names: Vec<_> = e.members().into_iter().map(|m| m.0).collect();
+        assert_eq!(names, ["limit", "value"]);
     }
 
     #[test]
     fn the_other_codes_and_the_errors_of_hune_give_a_query_error() {
-        for c in [1, 3, 17, 29 + 100, 87] {
-            match broker(c) {
-                Mapped::Query { kafka_code, message } => {
-                    assert_eq!(kafka_code, Some(i64::from(c)));
-                    assert!(message.contains(&format!("code {c}")) || c == 1, "{message}");
-                }
-                other => panic!("{c}: {other:?}"),
-            }
+        for c in [1, 3, 17, 129, 87] {
+            let e = broker(c);
+            assert_eq!((e.code(), e.http_status(), e.retryable()), ("query_error", 422, false), "{c}");
+            assert_eq!(e.kafka_code(), Some(Some(i64::from(c))));
+            assert_eq!((e.clickhouse_code(), e.sqlstate(), e.mongo_code()), (None, None, None));
+            assert!(e.message().contains(&format!("code {c}")) || c == 1, "{}", e.message());
+            let names: Vec<_> = e.members().into_iter().map(|m| m.0).collect();
+            assert_eq!(names, ["source", "kafka_code", "query_id"]);
         }
-        match broker(1) {
-            Mapped::Query { message, .. } => {
-                assert_eq!(message, "The offsets of the range moved; run the query again.")
-            }
-            other => panic!("{other:?}"),
-        }
-        match broker(3) {
-            Mapped::Query { message, .. } => assert!(message.contains("\"orders\", partition 1"), "{message}"),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(broker(1).message(), "The offsets of the range moved; run the query again.");
+        assert!(broker(3).message().contains("\"orders\", partition 1"), "{}", broker(3).message());
         // A compressed batch in a build without codecs: no Kafka code.
-        match map_with(
+        let e = map_with(
             &KafkaError::new(KafkaErrorClass::Query, "The batch uses the codec gzip. This build has no decompressors."),
             false,
-        ) {
-            Mapped::Query { kafka_code, message } => {
-                assert_eq!(kafka_code, None);
-                assert!(message.contains("gzip"));
-            }
-            other => panic!("{other:?}"),
-        }
+        );
+        assert_eq!(e.kafka_code(), Some(None));
+        assert!(e.message().contains("gzip"));
     }
 
     #[test]
     fn the_messages_never_hold_text_of_the_broker() {
         // The detail is fixed by Hune. The map reads only the class and the code.
         let e = KafkaError { detail: "fixed", ..KafkaError::broker_at(29, "orders", None) };
-        let m = source_error(map_with(&e, false));
+        let m = map_with(&e, false);
         assert!(!m.message().contains("fixed"));
     }
 
