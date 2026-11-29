@@ -8,11 +8,12 @@ import histogram from "./histogram.js";
 import logs from "./logs.js";
 import piechart from "./piechart.js";
 import stat from "./stat.js";
+import status from "./status.js";
 import table from "./table.js";
 import timeseries from "./timeseries.js";
 import xychart from "./xychart.js";
 
-export const TABLES = Object.freeze({ timeseries, barchart, xychart, stat, bargauge, piechart, table, heatmap, histogram, gauge, logs, geomap });
+export const TABLES = Object.freeze({ timeseries, barchart, xychart, stat, bargauge, piechart, table, heatmap, histogram, gauge, logs, geomap, status });
 
 /** The table of a type, or `null` for a type with no table (the two timeline types and `text`). */
 export const tableOf = (type) => TABLES[type] || null;
@@ -25,6 +26,7 @@ export const NO_CONTROL = Object.freeze({
   timeseries: Object.freeze({ "fields.defaults.hide_from": "A default that hides each series. The override form sets it for one series." }),
   barchart: Object.freeze({ "fields.defaults.hide_from": "A default that hides each series. The override form sets it for one series." }),
   xychart: Object.freeze({ "fields.defaults.hide_from": "A default that hides each series. The override form sets it for one series." }),
+  status: Object.freeze({ "options.reduce.values": "The member has one value, `false` (4.33h)." }),
   histogram: Object.freeze({ "fields.defaults.hide_from": "A default that hides each series. The override form sets it for one series." }),
   state_timeline: Object.freeze({ "fields.defaults.hide_from": "A default that hides each series. The override form sets it for one series.", "options.legend.mode": "The legend of a timeline has no mode (4.33b).", "options.legend.values": "The legend of a timeline has no values (4.33b).", "options.tooltip.sort": "The card of a timeline has no sort (4.33b)." }),
   status_history: Object.freeze({ "fields.defaults.hide_from": "A default that hides each series. The override form sets it for one series.", "options.legend.mode": "The legend of a timeline has no mode (4.33b).", "options.legend.values": "The legend of a timeline has no values (4.33b).", "options.tooltip.sort": "The card of a timeline has no sort (4.33b)." }),
@@ -44,4 +46,5 @@ export const OPTIONAL_MEMBERS = Object.freeze({
   logs: ["options.show_time", "options.wrap", "options.details", "options.order"],
   geomap: [],
   gauge: ["options.orientation", "options.show_threshold_labels", "options.show_threshold_markers", "options.neutral", "options.title_size", "options.value_size", "options.sizing", "options.min_width", "options.min_height"],
+  status: [],
 });

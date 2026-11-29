@@ -57,7 +57,7 @@ const LEGEND_ORDER = ["show", "placement", "mode", "values", "sort_by", "sort_de
 const TOOLTIP_ORDER = ["mode", "sort", "hide_zeros"];
 const REDUCE_ORDER = ["calc", "fields", "values"];
 const DEFAULTS_ORDER = [
-  "unit", "decimals", "min", "max", "color", "thresholds", "mappings", "links", "display_name", "no_value", "width", "align", "cell", "filterable",
+  "unit", "decimals", "min", "max", "color", "thresholds", "mappings", "links", "display_name", "no_value", "worse_when", "width", "align", "cell", "filterable",
   "hidden", "footer", "inspect", "hide_from", "axis_placement", "axis_label", "soft_min", "soft_max", "axis_grid", "draw", "line_width", "fill_opacity", "line_dash",
   "show_points", "point_size", "transform", "line_dash_array", "axis_centered_zero", "axis_width", "axis_border", "axis_color",
 ];
@@ -73,6 +73,7 @@ export const OPTIONS_ORDER = Object.freeze({
   histogram: ["bucket_count", "bucket_size", "bucket_offset", "combine", "stacking", "line_width", "fill_opacity", "legend", "tooltip"],
   logs: ["show_time", "wrap", "details", "order"],
   geomap: ["view", "layer", "tooltip", "show_zoom", "mouse_wheel_zoom"],
+  status: ["reduce", "show"],
   gauge: ["reduce", "orientation", "show_threshold_labels", "show_threshold_markers", "neutral", "title_size", "value_size", "sizing", "min_width", "min_height"],
 });
 const NESTED_ORDER = {
@@ -356,6 +357,13 @@ export function legendRows({ pie = false, placement = "bottom" } = {}) {
 
 /** The row "Show thresholds" of the group "Thresholds" (`timeseries` and `barchart`). */
 export const thresholdsStyleRow = () => row("thresholds-style", "options.thresholds_style", "select", "Show thresholds", "thresholds", { items: THRESHOLDS_STYLE, optional: true, absent: "off", default: undefined });
+
+/** The row "Worse when" of the group "Thresholds" (`status`): the bad end of the steps. `high` is the absent value, so it removes the member. */
+export const worseWhenRow = () =>
+  row("worse-when", "fields.defaults.worse_when", "radio", "Worse when", "thresholds", {
+    items: [["high", "High values"], ["low", "Low values"]], optional: true, absent: "high", default: undefined,
+    hint: "The last threshold is the worst for High values. The first threshold is the worst for Low values.",
+  });
 
 /** The row "Display name" of the group "Standard options" (each type). Empty removes the member. */
 export const displayNameRow = () => row("display-name", "fields.defaults.display_name", "text", "Display name", "standard", { min: 1, max: 256, nullable: true, optional: true, default: undefined, hint: "Empty: the name of the field." });

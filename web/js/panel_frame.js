@@ -46,6 +46,7 @@ const LOADERS = {
   logs: () => import("./panels/logs.js"),
   gauge: () => import("./panels/gauge.js"),
   geomap: () => import("./panels/geomap.js"),
+  status: () => withSheet(import("./panels/status.js"), "css/panel-status.css"),
 };
 
 const VALUE_TYPES = new Set(["stat", "bargauge", "piechart"]);

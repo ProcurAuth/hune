@@ -162,6 +162,7 @@ export const TYPE_INFO = {
   histogram: ["Histogram", "Counts of values in buckets"],
   logs: ["Logs", "Lines of text with time and level"],
   geomap: ["Geomap", "Markers on a map"],
+  status: ["Status", "One card for the worst item"],
   text: ["Text", "Markdown text, no query"],
 };
 
