@@ -433,22 +433,14 @@ fn kf04_logic_and_or_not() {
     assert!(holds(&format!(r#"{{"and":[{t}]}}"#), true, &rec));
     assert!(holds(&format!(r#"{{"or":[{t}]}}"#), true, &rec));
     // The example of 7.42: the key starts with eu- and the header type is not test.
-    assert!(holds(
-        r#"{"and":[{"key":{"prefix":"eu-"}},{"not":{"header":{"name":"type","eq":"test"}}}]}"#,
-        true,
-        &rec
-    ));
+    assert!(holds(r#"{"and":[{"key":{"prefix":"eu-"}},{"not":{"header":{"name":"type","eq":"test"}}}]}"#, true, &rec));
     // A deep mix of the four sources.
     assert!(holds(
         r#"{"and":[{"or":[{"field":{"path":"/level","in":["warn","error"]}},{"key":{"eq":"x"}}]},{"field":{"path":"/n","gte":5}},{"not":{"or":[{"header":{"name":"type","eq":"test"}},{"value":{"exists":false}}]}}]}"#,
         true,
         &rec
     ));
-    assert!(!holds(
-        r#"{"and":[{"field":{"path":"/n","gt":5}},{"key":{"exists":true}}]}"#,
-        true,
-        &rec
-    ));
+    assert!(!holds(r#"{"and":[{"field":{"path":"/n","gt":5}},{"key":{"exists":true}}]}"#, true, &rec));
     // `not` keeps the rule of a missing part: a missing key is not equal to anything.
     let nokey = record(None, Some(b"{}"), &[]);
     assert!(holds(r#"{"not":{"key":{"eq":"a"}}}"#, true, &nokey));

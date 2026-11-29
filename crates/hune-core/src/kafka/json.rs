@@ -3,7 +3,7 @@
 //!
 //! The text follows the profile J of 7.28 with the changes of 7.39:
 //!
-//! - J1: no byte order mark, no comment, no trailing comma, no value after the first one, and a blank
+//! - J1: no byte order mark, no comment, no comma before the end of a list, no value after the first one, and a blank
 //!   byte is space, TAB, LF or CR.
 //! - J2: a duplicate member name in one object is an error.
 //! - J3: a string and a member name hold no U+0000, also when it comes from the escape `\u0000`.
@@ -355,10 +355,9 @@ impl Reader<'_> {
                 _ => out.push(c),
             }
             if out.len() > MAX_QUERY_STRING_BYTES {
-                return Err(self.err(
-                    JsonErrorKind::TooLarge,
-                    format!("{what} has more than {MAX_QUERY_STRING_BYTES} bytes"),
-                ));
+                return Err(
+                    self.err(JsonErrorKind::TooLarge, format!("{what} has more than {MAX_QUERY_STRING_BYTES} bytes"))
+                );
             }
         }
         // The input is a `str` and the escapes give whole characters, so the bytes are UTF-8.
@@ -367,7 +366,7 @@ impl Reader<'_> {
 }
 
 /// Finds the end of the JSON number (RFC 8259) that starts at `start`. Gives `None` for a number that
-/// breaks the grammar: a leading zero, a missing digit, a lone sign.
+/// breaks the grammar: a zero before another digit, no digit after a sign or a point, a lone sign.
 pub(crate) fn scan_number(b: &[u8], start: usize) -> Option<usize> {
     let mut i = start;
     if b.get(i) == Some(&b'-') {

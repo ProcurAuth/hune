@@ -19,9 +19,7 @@
 
 use std::fmt;
 
-use crate::kafka::grammar::{
-    Check, Class, Fault, Item, Macro, Part, Phase, WholeFormat, check_top, classify,
-};
+use crate::kafka::grammar::{Check, Class, Fault, Item, Macro, Part, Phase, WholeFormat, check_top, classify};
 use crate::kafka::json::{JsonError, JsonErrorKind, KValue, Seg, Span, locate, parse_text, pointer, to_query_json};
 use crate::kafka::limits::{MAX_IN_ITEMS, MAX_QUERY_NODES, MAX_QUERY_STRING_BYTES};
 use crate::kafka::plan::KafkaPlan;

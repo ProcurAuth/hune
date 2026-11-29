@@ -154,7 +154,18 @@ fn quoted(s: &str) -> String {
 
 /// A text operand (the operand of `eq`, `ne`, `prefix` and `contains`).
 fn text_operand(rng: &mut Rng) -> String {
-    const FIT: &[&str] = &["abc", "$host", "${host}", "${host:text}", "x${host}y", "x${hosts:csv}y", "x${envs:json}", "${one}", "$env", "p-${n}-s"];
+    const FIT: &[&str] = &[
+        "abc",
+        "$host",
+        "${host}",
+        "${host:text}",
+        "x${host}y",
+        "x${hosts:csv}y",
+        "x${envs:json}",
+        "${one}",
+        "$env",
+        "p-${n}-s",
+    ];
     const ANY: &[&str] = &[
         "abc",
         "$host",
@@ -276,8 +287,17 @@ fn time_value(rng: &mut Rng) -> String {
     if rng.1 {
         return rng.pick(&["1700000000000", "\"$__from\"", "\"${__to}\"", "0"]).to_string();
     }
-    rng.pick(&["1700000000000", "\"$__from\"", "\"${__to}\"", "\"$host\"", "\"$__nothing\"", "-1", "\"abc\"", "\"${__from:csv}\""])
-        .to_string()
+    rng.pick(&[
+        "1700000000000",
+        "\"$__from\"",
+        "\"${__to}\"",
+        "\"$host\"",
+        "\"$__nothing\"",
+        "-1",
+        "\"abc\"",
+        "\"${__from:csv}\"",
+    ])
+    .to_string()
 }
 
 fn leaf_filter(rng: &mut Rng, json: bool) -> String {
@@ -339,8 +359,14 @@ fn template(rng: &mut Rng) -> String {
     let value = if json { "json" } else { *rng.pick(&["text", "base64"]) };
     let mut members = vec![
         format!("\"topic\":{}", quoted(rng.pick(&["orders", "refunds", "audit"]))),
-        format!("\"from\":{}", if rng.percent(50) { quoted("earliest") } else { format!("{{\"time\":{}}}", time_value(rng)) }),
-        format!("\"until\":{}", if rng.percent(50) { quoted("end") } else { format!("{{\"time\":{}}}", time_value(rng)) }),
+        format!(
+            "\"from\":{}",
+            if rng.percent(50) { quoted("earliest") } else { format!("{{\"time\":{}}}", time_value(rng)) }
+        ),
+        format!(
+            "\"until\":{}",
+            if rng.percent(50) { quoted("end") } else { format!("{{\"time\":{}}}", time_value(rng)) }
+        ),
         format!("\"limit\":{}", 1 + rng.below(500)),
         format!("\"value\":{}", quoted(value)),
     ];
@@ -358,13 +384,25 @@ fn template(rng: &mut Rng) -> String {
 
 /// A text with a placeholder in a member name or in a name place (R11 (c)).
 fn bad_template(rng: &mut Rng) -> String {
-    let p = *rng.pick(&["\"$host\"", "\"${host}\"", "\"a${host}\"", "\"${hosts:json}\"", "\"${n:number}\"", "\"$one\"", "\"$env\""]);
+    let p = *rng.pick(&[
+        "\"$host\"",
+        "\"${host}\"",
+        "\"a${host}\"",
+        "\"${hosts:json}\"",
+        "\"${n:number}\"",
+        "\"$one\"",
+        "\"$env\"",
+    ]);
     let k = *rng.pick(&["a${host}", "${host}", "a${n}b", "x${one}"]);
     let base = |m: &str| {
-        format!("{{\"messages\":{{\"topic\":\"orders\",\"from\":\"earliest\",\"until\":\"end\",\"limit\":10,\"value\":\"json\"{m}}}}}")
+        format!(
+            "{{\"messages\":{{\"topic\":\"orders\",\"from\":\"earliest\",\"until\":\"end\",\"limit\":10,\"value\":\"json\"{m}}}}}"
+        )
     };
     match rng.below(24) {
-        0 => format!("{{\"messages\":{{\"topic\":{p},\"from\":\"earliest\",\"until\":\"end\",\"limit\":10,\"value\":\"text\"}}}}"),
+        0 => format!(
+            "{{\"messages\":{{\"topic\":{p},\"from\":\"earliest\",\"until\":\"end\",\"limit\":10,\"value\":\"text\"}}}}"
+        ),
         1 => format!("{{\"offsets\":{{\"topic\":\"orders\",\"partitions\":[{p}]}}}}"),
         2 => format!("{{\"lag\":{{\"groups\":[{p}],\"topics\":[\"orders\"]}}}}"),
         3 => format!("{{\"lag\":{{\"groups\":[\"billing\"],\"topics\":[{p}]}}}}"),
@@ -384,10 +422,18 @@ fn bad_template(rng: &mut Rng) -> String {
         17 => base(&format!(",\"filter\":{{\"{k}\":{{\"eq\":\"x\"}}}}")),
         18 => base(&format!(",\"filter\":{{\"key\":{{\"{k}\":\"x\"}}}}")),
         19 => format!("{{\"{k}\":{{}}}}"),
-        20 => format!("{{\"messages\":{{\"topic\":\"orders\",\"from\":{{\"time\":{p}}},\"until\":\"end\",\"limit\":10,\"value\":\"text\"}}}}"),
-        21 => format!("{{\"messages\":{{\"topic\":\"orders\",\"from\":{{\"offset\":{p}}},\"until\":\"end\",\"limit\":10,\"value\":\"text\"}}}}"),
-        22 => format!("{{\"messages\":{{\"topic\":\"orders\",\"from\":\"earliest\",\"until\":{p},\"limit\":10,\"value\":\"text\"}}}}"),
-        _ => format!("{{\"messages\":{{\"topic\":\"orders\",\"from\":\"earliest\",\"until\":\"end\",\"limit\":{p},\"value\":\"text\"}}}}"),
+        20 => format!(
+            "{{\"messages\":{{\"topic\":\"orders\",\"from\":{{\"time\":{p}}},\"until\":\"end\",\"limit\":10,\"value\":\"text\"}}}}"
+        ),
+        21 => format!(
+            "{{\"messages\":{{\"topic\":\"orders\",\"from\":{{\"offset\":{p}}},\"until\":\"end\",\"limit\":10,\"value\":\"text\"}}}}"
+        ),
+        22 => format!(
+            "{{\"messages\":{{\"topic\":\"orders\",\"from\":\"earliest\",\"until\":{p},\"limit\":10,\"value\":\"text\"}}}}"
+        ),
+        _ => format!(
+            "{{\"messages\":{{\"topic\":\"orders\",\"from\":\"earliest\",\"until\":\"end\",\"limit\":{p},\"value\":\"text\"}}}}"
+        ),
     }
 }
 
@@ -413,17 +459,15 @@ impl seed_threads::Merge for Stats {
 }
 
 /// R11 (a) and (b): T1 has the names and the structure of T0, and each leaf has the type of its format.
-fn compare(
-    t0: &KValue,
-    t1: &KValue,
-    path: &str,
-    parent: &str,
-    defs: &DefNames<'_>,
-    host: Option<&str>,
+struct Ctx<'a> {
+    defs: &'a DefNames<'a>,
+    host: Option<&'a str>,
     seed: u64,
     case: usize,
-    stats: &mut Stats,
-) {
+}
+
+fn compare(cx: &Ctx<'_>, stats: &mut Stats, t0: &KValue, t1: &KValue, path: &str, parent: &str) {
+    let (seed, case) = (cx.seed, cx.case);
     let fail = |m: &str| panic!("seed {seed} case {case}: {m} at {path}");
     match (t0, t1) {
         (KValue::Object(a), KValue::Object(b)) => {
@@ -434,7 +478,7 @@ fn compare(
                 if k1 != k2 {
                     fail("a member name changed");
                 }
-                compare(v1, v2, &format!("{path}/{k1}"), k1, defs, host, seed, case, stats);
+                compare(cx, stats, v1, v2, &format!("{path}/{k1}"), k1);
             }
         }
         (KValue::Array(a), KValue::Array(b)) => {
@@ -442,7 +486,7 @@ fn compare(
                 fail("the length of an array changed");
             }
             for (i, (v1, v2)) in a.iter().zip(b).enumerate() {
-                compare(v1, v2, &format!("{path}/{i}"), parent, defs, host, seed, case, stats);
+                compare(cx, stats, v1, v2, &format!("{path}/{i}"), parent);
             }
         }
         (KValue::String(s), after) => {
@@ -456,7 +500,7 @@ fn compare(
                 stats.in_lists += 1;
             }
             let mut warns = Vec::new();
-            match classify(s, defs, true, &mut warns) {
+            match classify(s, cx.defs, true, &mut warns) {
                 Class::Text => {
                     if after != t0 {
                         fail("a text that holds no placeholder changed");
@@ -472,12 +516,14 @@ fn compare(
                     let ok = match format {
                         W::Text => match after {
                             // A free value stays inside its leaf: the exact text.
-                            KValue::String(x) => name != "host" || host == Some(x.as_str()),
+                            KValue::String(x) => name != "host" || cx.host == Some(x.as_str()),
                             _ => false,
                         },
                         W::Number => matches!(after, KValue::Int(_) | KValue::Double(_)),
                         W::Bool => matches!(after, KValue::Bool(_)),
-                        W::Json => matches!(after, KValue::Array(items) if items.iter().all(|i| matches!(i, KValue::String(_)))),
+                        W::Json => {
+                            matches!(after, KValue::Array(items) if items.iter().all(|i| matches!(i, KValue::String(_))))
+                        }
                         W::JsonNumber => {
                             matches!(after, KValue::Array(items) if items.iter().all(|i| matches!(i, KValue::Int(_) | KValue::Double(_))))
                         }
@@ -547,7 +593,11 @@ fn run_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut Stats) {
             first,
             "seed {seed} case {case}: query flag {open}: {text}"
         );
-        assert_eq!(save_with(&text, &defs_q, Some(&groups())), save(&text), "seed {seed} case {case}: flag {open} at save");
+        assert_eq!(
+            save_with(&text, &defs_q, Some(&groups())),
+            save(&text),
+            "seed {seed} case {case}: flag {open} at save"
+        );
     }
     match &first {
         Ok(plan) => {
@@ -555,7 +605,8 @@ fn run_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut Stats) {
             let t1 = parse_text(&plan.t1_json)
                 .unwrap_or_else(|e| panic!("seed {seed} case {case}: T1 does not read back: {e}: {}", plan.t1_json))
                 .value;
-            compare(&t0, &t1, "", "", &names, host_value(&req).as_deref(), seed, case, stats);
+            let host = host_value(&req);
+            compare(&Ctx { defs: &names, host: host.as_deref(), seed, case }, stats, &t0, &t1, "", "");
             // The text T1 is one fixed point: the writer gives the same text for the tree that it read.
             assert_eq!(hune_core::kafka::to_query_json(&t1), plan.t1_json, "seed {seed} case {case}");
             // The plan holds the topic of the text.
@@ -580,7 +631,11 @@ fn run_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut Stats) {
         assert!(
             saved.faults.iter().all(|f| matches!(
                 f.code,
-                ErrorCode::BadFormat | ErrorCode::NotPermitted | ErrorCode::BadReference | ErrorCode::TooLarge | ErrorCode::TooDeep
+                ErrorCode::BadFormat
+                    | ErrorCode::NotPermitted
+                    | ErrorCode::BadReference
+                    | ErrorCode::TooLarge
+                    | ErrorCode::TooDeep
             )),
             "seed {seed} case {case}"
         );

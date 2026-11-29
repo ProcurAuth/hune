@@ -39,10 +39,9 @@ fn with_header(mut r: KafkaRecord, name: &[u8], value: Option<&[u8]>) -> KafkaRe
 
 /// A plan from the members that replace or add to the members of the base query.
 fn plan(members: &str) -> MessagesPlan {
-    let mut q: serde_json::Value = serde_json::from_str(
-        r#"{"topic":"orders","from":"earliest","until":"end","limit":100,"value":"text"}"#,
-    )
-    .unwrap();
+    let mut q: serde_json::Value =
+        serde_json::from_str(r#"{"topic":"orders","from":"earliest","until":"end","limit":100,"value":"text"}"#)
+            .unwrap();
     if !members.is_empty() {
         let extra: serde_json::Value = serde_json::from_str(&format!("{{{members}}}")).unwrap();
         for (k, v) in extra.as_object().unwrap() {
@@ -132,7 +131,12 @@ fn kf07_each_type_of_the_table() {
     assert_eq!(cells(&f, "time"), ["1794211200.125"]);
     assert_eq!(cells(&f, "partition"), ["2"]);
     assert_eq!(cells(&f, "offset"), [r#""9223372036854775807""#]);
-    assert_eq!(cells(&f, "value"), [r#""{\"s\":\"x\\u00e9\",\"n\":1.50,\"b\":true,\"tm\":1794211200125,\"ts\":1794211200,\"j\":{\"z\":[1,2],\"a\":null}}""#]);
+    assert_eq!(
+        cells(&f, "value"),
+        [
+            r#""{\"s\":\"x\\u00e9\",\"n\":1.50,\"b\":true,\"tm\":1794211200125,\"ts\":1794211200,\"j\":{\"z\":[1,2],\"a\":null}}""#
+        ]
+    );
     assert_eq!(cells(&f, "key"), [r#""/wA=""#]);
     assert_eq!(cells(&f, "headers"), [r#""[[\"type\",\"order\"]]""#]);
     assert_eq!(cells(&f, "s"), ["\"x\u{e9}\""]);
@@ -192,7 +196,14 @@ fn kf07_int64_is_a_text_of_digits_and_int32_a_number() {
 
 #[test]
 fn kf07_base64_has_padding() {
-    for (bytes, want) in [(&b""[..], ""), (b"f", "Zg=="), (b"fo", "Zm8="), (b"foo", "Zm9v"), (b"\xff\x00", "/wA="), (b"\xfb\xff", "+/8=")] {
+    for (bytes, want) in [
+        (&b""[..], ""),
+        (b"f", "Zg=="),
+        (b"fo", "Zm8="),
+        (b"foo", "Zm9v"),
+        (b"\xff\x00", "/wA="),
+        (b"\xfb\xff", "+/8="),
+    ] {
         assert_eq!(base64_encode(bytes), want);
     }
     let p = plan(r#""value":"base64","key":"base64","columns":["value","key"]"#);
@@ -230,7 +241,8 @@ fn kf07_the_headers_rule() {
     let empty = with_header(rec(0, 0, None), b"t", Some(b""));
     assert_eq!(headers_text(&empty).unwrap(), r#"[["t",""]]"#);
     // The order of the record, and a repeated name.
-    let two = with_header(with_header(with_header(rec(0, 0, None), b"b", Some(b"1")), b"a", Some(b"2")), b"b", Some(b"3"));
+    let two =
+        with_header(with_header(with_header(rec(0, 0, None), b"b", Some(b"1")), b"a", Some(b"2")), b"b", Some(b"3"));
     assert_eq!(headers_text(&two).unwrap(), r#"[["b","1"],["a","2"],["b","3"]]"#);
     // Escapes.
     let esc = with_header(rec(0, 0, None), b"q\"\\", Some("a\nb\u{e9}".as_bytes()));
@@ -246,7 +258,8 @@ fn kf07_the_headers_rule() {
 #[test]
 fn kf07_the_compact_json_text_keeps_order_numbers_and_escapes() {
     let p = plan(r#""value":"json","columns":["value"],"fields":[{"name":"j","path":"/d","type":"json"}]"#);
-    let text = " { \"b\" : [ 1 , 2.50 , 1E+2 , -0 ] , \"a\" : \"x\\u00e9\\/\\n\" , \"b\" : null , \"d\" : { \"k\" : [ ] } } ";
+    let text =
+        " { \"b\" : [ 1 , 2.50 , 1E+2 , -0 ] , \"a\" : \"x\\u00e9\\/\\n\" , \"b\" : null , \"d\" : { \"k\" : [ ] } } ";
     let f = ok(&p, vec![with_value(rec(0, 0, None), text.as_bytes())]);
     let want = r#"{"b":[1,2.50,1E+2,-0],"a":"x\u00e9\/\n","b":null,"d":{"k":[]}}"#;
     assert_eq!(serde_json::from_str::<String>(&cells(&f, "value")[0]).unwrap(), want);
@@ -256,7 +269,14 @@ fn kf07_the_compact_json_text_keeps_order_numbers_and_escapes() {
 #[test]
 fn kf07_a_json_scalar_is_a_valid_value() {
     let p = plan(r#""value":"json","columns":["value"]"#);
-    let f = ok(&p, vec![with_value(rec(0, 0, None), b" 42 "), with_value(rec(0, 1, None), b"\"s\""), with_value(rec(0, 2, None), b"null")]);
+    let f = ok(
+        &p,
+        vec![
+            with_value(rec(0, 0, None), b" 42 "),
+            with_value(rec(0, 1, None), b"\"s\""),
+            with_value(rec(0, 2, None), b"null"),
+        ],
+    );
     assert_eq!(cells(&f, "value"), [r#""42""#, r#""\"s\"""#, r#""null""#]);
 }
 
@@ -268,7 +288,14 @@ fn kf07_a_field_gives_null_for_no_value_and_for_json_null() {
         r#""value":"json","columns":["partition"],"fields":[{"name":"a","path":"/a","type":"text"},{"name":"n","path":"/n","type":"number"},
         {"name":"j","path":"/j","type":"json"},{"name":"t","path":"/t","type":"time_ms"}]"#,
     );
-    let f = ok(&p, vec![with_value(rec(0, 0, None), br#"{"a":null,"n":null,"j":null,"t":null}"#), with_value(rec(0, 1, None), b"{}"), rec(0, 2, None)]);
+    let f = ok(
+        &p,
+        vec![
+            with_value(rec(0, 0, None), br#"{"a":null,"n":null,"j":null,"t":null}"#),
+            with_value(rec(0, 1, None), b"{}"),
+            rec(0, 2, None),
+        ],
+    );
     for c in ["a", "n", "j", "t"] {
         assert_eq!(cells(&f, c), ["null", "null", "null"], "{c}");
     }
@@ -306,18 +333,25 @@ fn kf07_a_field_of_the_wrong_json_type_is_a_decode_fault() {
         assert!(m.contains(ty), "{m}");
     }
     // The message holds no byte of the record.
-    for (ty, value) in [("number", r#"{"a":"s3cr3t-marker"}"#), ("text", r#"{"a":424242}"#), ("bool", r#"{"a":"s3cr3t-marker"}"#)] {
+    for (ty, value) in
+        [("number", r#"{"a":"s3cr3t-marker"}"#), ("text", r#"{"a":424242}"#), ("bool", r#"{"a":"s3cr3t-marker"}"#)]
+    {
         let p = plan(&format!(r#""value":"json","fields":[{{"name":"a","path":"/a","type":"{ty}"}}]"#));
         let m = decode_message(build(&p, BIG, vec![with_value(rec(3, 42, None), value.as_bytes())]));
         assert!(!m.contains("s3cr3t") && !m.contains("424242"), "{m}");
     }
     // The limits of the two time types are valid.
-    let p = plan(r#""value":"json","fields":[{"name":"m","path":"/m","type":"time_ms"},{"name":"s","path":"/s","type":"time_s"}]"#);
-    let f = ok(&p, vec![
-        with_value(rec(0, 0, None), br#"{"m":0,"s":0}"#),
-        with_value(rec(0, 1, None), br#"{"m":253402300799999,"s":253402300799}"#),
-        with_value(rec(0, 2, None), br#"{"m":-0,"s":-0}"#),
-    ]);
+    let p = plan(
+        r#""value":"json","fields":[{"name":"m","path":"/m","type":"time_ms"},{"name":"s","path":"/s","type":"time_s"}]"#,
+    );
+    let f = ok(
+        &p,
+        vec![
+            with_value(rec(0, 0, None), br#"{"m":0,"s":0}"#),
+            with_value(rec(0, 1, None), br#"{"m":253402300799999,"s":253402300799}"#),
+            with_value(rec(0, 2, None), br#"{"m":-0,"s":-0}"#),
+        ],
+    );
     assert_eq!(cells(&f, "m"), ["0", "253402300799.999", "0"].map(str::to_owned));
     assert_eq!(cells(&f, "s"), ["0", "253402300799", "0"].map(str::to_owned));
 }
@@ -325,20 +359,25 @@ fn kf07_a_field_of_the_wrong_json_type_is_a_decode_fault() {
 #[test]
 fn kf07_field_numbers_are_doubles() {
     let p = plan(r#""value":"json","columns":["partition"],"fields":[{"name":"n","path":"/n","type":"number"}]"#);
-    let f = ok(&p, vec![
-        with_value(rec(0, 0, None), br#"{"n":1}"#),
-        with_value(rec(0, 1, None), br#"{"n":-2.5}"#),
-        with_value(rec(0, 2, None), br#"{"n":1e3}"#),
-        with_value(rec(0, 3, None), br#"{"n":9007199254740993}"#),
-        with_value(rec(0, 4, None), br#"{"n":0.1}"#),
-    ]);
+    let f = ok(
+        &p,
+        vec![
+            with_value(rec(0, 0, None), br#"{"n":1}"#),
+            with_value(rec(0, 1, None), br#"{"n":-2.5}"#),
+            with_value(rec(0, 2, None), br#"{"n":1e3}"#),
+            with_value(rec(0, 3, None), br#"{"n":9007199254740993}"#),
+            with_value(rec(0, 4, None), br#"{"n":0.1}"#),
+        ],
+    );
     assert_eq!(cells(&f, "n"), ["1.0", "-2.5", "1000.0", "9007199254740992.0", "0.1"].map(str::to_owned));
     assert_eq!(f.columns[1].kind, Kind::Number);
 }
 
 #[test]
 fn kf07_a_field_pointer_finds_the_first_member() {
-    let p = plan(r#""value":"json","columns":["partition"],"fields":[{"name":"a","path":"/a","type":"json"},{"name":"i","path":"/l/1","type":"number"}]"#);
+    let p = plan(
+        r#""value":"json","columns":["partition"],"fields":[{"name":"a","path":"/a","type":"json"},{"name":"i","path":"/l/1","type":"number"}]"#,
+    );
     let f = ok(&p, vec![with_value(rec(0, 0, None), br#"{"a":{"x":1},"a":2,"l":[5,6,7]}"#)]);
     assert_eq!(cells(&f, "a"), [r#""{\"x\":1}""#]);
     assert_eq!(cells(&f, "i"), ["6.0"]);
@@ -440,20 +479,32 @@ fn kf07_bad_response_for_a_header_name_and_a_time() {
 #[test]
 fn kf07_from_time_and_until_time_drop_records() {
     let p = plan(r#""from":{"time":1000},"until":{"time":2000},"columns":["offset"]"#);
-    let f = ok(&p, vec![
-        rec(0, 0, Some(999)),
-        rec(0, 1, Some(1000)),
-        rec(0, 2, Some(1500)),
-        rec(0, 3, Some(2000)),
-        rec(0, 4, Some(2001)),
-        rec(0, 5, None),
-    ]);
+    let f = ok(
+        &p,
+        vec![
+            rec(0, 0, Some(999)),
+            rec(0, 1, Some(1000)),
+            rec(0, 2, Some(1500)),
+            rec(0, 3, Some(2000)),
+            rec(0, 4, Some(2001)),
+            rec(0, 5, None),
+        ],
+    );
     // A record with no time is older than each time: `from.time` drops it, `until.time` keeps it.
     assert_eq!(cells(&f, "offset"), [r#""1""#, r#""2""#, r#""3""#]);
     let p = plan(r#""from":{"time":1000},"columns":["offset"]"#);
-    assert_eq!(f_offsets(&ok(&p, vec![rec(0, 0, Some(999)), rec(0, 1, Some(1000)), rec(0, 2, None), rec(0, 3, Some(1 << 40))])), ["1", "3"]);
+    assert_eq!(
+        f_offsets(&ok(
+            &p,
+            vec![rec(0, 0, Some(999)), rec(0, 1, Some(1000)), rec(0, 2, None), rec(0, 3, Some(1 << 40))]
+        )),
+        ["1", "3"]
+    );
     let p = plan(r#""until":{"time":2000},"columns":["offset"]"#);
-    assert_eq!(f_offsets(&ok(&p, vec![rec(0, 0, Some(2001)), rec(0, 1, Some(2000)), rec(0, 2, None), rec(0, 3, Some(0))])), ["2", "3", "1"]);
+    assert_eq!(
+        f_offsets(&ok(&p, vec![rec(0, 0, Some(2001)), rec(0, 1, Some(2000)), rec(0, 2, None), rec(0, 3, Some(0))])),
+        ["2", "3", "1"]
+    );
     // The forms of offset and earliest drop nothing.
     let p = plan(r#""from":{"offset":0},"until":{"offset":99},"columns":["offset"]"#);
     assert_eq!(f_offsets(&ok(&p, vec![rec(0, 0, Some(0)), rec(0, 1, None)])), ["1", "0"]);
@@ -474,10 +525,25 @@ fn kf07_a_time_fault_is_checked_before_the_time_drop() {
 #[test]
 fn kf07_the_filter_drops_rows() {
     let p = plan(r#""filter":{"key":{"prefix":"eu-"}},"columns":["offset"]"#);
-    let f = ok(&p, vec![with_key(rec(0, 0, Some(1)), b"eu-1"), with_key(rec(0, 1, Some(2)), b"us-1"), rec(0, 2, Some(3)), with_key(rec(0, 3, Some(4)), b"eu-2")]);
+    let f = ok(
+        &p,
+        vec![
+            with_key(rec(0, 0, Some(1)), b"eu-1"),
+            with_key(rec(0, 1, Some(2)), b"us-1"),
+            rec(0, 2, Some(3)),
+            with_key(rec(0, 3, Some(4)), b"eu-2"),
+        ],
+    );
     assert_eq!(f_offsets(&f), ["0", "3"]);
     let p = plan(r#""value":"json","filter":{"field":{"path":"/n","gt":1}},"columns":["offset"]"#);
-    let f = ok(&p, vec![with_value(rec(0, 0, Some(1)), br#"{"n":1}"#), with_value(rec(0, 1, Some(2)), br#"{"n":2}"#), with_value(rec(0, 2, Some(3)), b"{}")]);
+    let f = ok(
+        &p,
+        vec![
+            with_value(rec(0, 0, Some(1)), br#"{"n":1}"#),
+            with_value(rec(0, 1, Some(2)), br#"{"n":2}"#),
+            with_value(rec(0, 2, Some(3)), b"{}"),
+        ],
+    );
     assert_eq!(f_offsets(&f), ["1"]);
 }
 
@@ -577,7 +643,8 @@ fn kf07_a_limit_at_or_below_r_is_never_a_row_fault() {
         assert_eq!(build(&p, caps(3, 1 << 20), rows(3)).unwrap().rows, 3);
         // limit above R and fewer matching records than R + 1: no fault.
         let p = plan(&format!(r#""order":"{order}","limit":900,"filter":{{"key":{{"eq":"k"}}}},"columns":["offset"]"#));
-        let recs: Vec<KafkaRecord> = (0..100).map(|i| if i < 3 { with_key(rec(0, i, Some(i)), b"k") } else { rec(0, i, Some(i)) }).collect();
+        let recs: Vec<KafkaRecord> =
+            (0..100).map(|i| if i < 3 { with_key(rec(0, i, Some(i)), b"k") } else { rec(0, i, Some(i)) }).collect();
         assert_eq!(build(&p, caps(3, 1 << 20), recs).unwrap().rows, 3);
     }
 }
@@ -591,8 +658,14 @@ fn kf07_the_byte_count_is_exact() {
     assert_eq!(build(&p, caps(10, 12), vec![r()]).unwrap().stats.result_bytes, Some(12));
     assert_eq!(build(&p, caps(10, 11), vec![r()]).unwrap_err(), BuildFault::ResultBytes);
     // Two rows.
-    assert_eq!(build(&p, caps(10, 24), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap().stats.result_bytes, Some(24));
-    assert_eq!(build(&p, caps(10, 23), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap_err(), BuildFault::ResultBytes);
+    assert_eq!(
+        build(&p, caps(10, 24), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap().stats.result_bytes,
+        Some(24)
+    );
+    assert_eq!(
+        build(&p, caps(10, 23), vec![r(), with_value(rec(0, 6, None), b"hello")]).unwrap_err(),
+        BuildFault::ResultBytes
+    );
     // A null counts 4 + 1.
     let p = plan(r#""columns":["key"]"#);
     assert_eq!(build(&p, caps(10, 5), vec![rec(0, 0, None)]).unwrap().stats.result_bytes, Some(5));
@@ -600,8 +673,14 @@ fn kf07_the_byte_count_is_exact() {
     // The count uses the text of the frame: an escape counts its bytes, and a text of the type json is quoted.
     let p = plan(r#""value":"json","columns":["value"]"#);
     // The value `{"a":1}` is 7 bytes, as a JSON string 7 + 2 + 2 escapes = 11, plus 1.
-    assert_eq!(build(&p, caps(10, 12), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap().stats.result_bytes, Some(12));
-    assert_eq!(build(&p, caps(10, 11), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap_err(), BuildFault::ResultBytes);
+    assert_eq!(
+        build(&p, caps(10, 12), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap().stats.result_bytes,
+        Some(12)
+    );
+    assert_eq!(
+        build(&p, caps(10, 11), vec![with_value(rec(0, 0, None), br#"{"a":1}"#)]).unwrap_err(),
+        BuildFault::ResultBytes
+    );
     // The time counts its text of seconds, the int32 its digits, the int64 a quoted text.
     let p = plan(r#""columns":["time","partition","offset"]"#);
     // 1794211200.125 is 14 bytes, "12" is 2, "\"34\"" is 4: (14 + 1) + (2 + 1) + (4 + 1) = 23.
@@ -666,8 +745,13 @@ fn kf07_offsets_frame() {
     let f = offsets_frame(&rows, BIG, "q2".into(), stats()).unwrap();
     assert_eq!(
         types(&f),
-        [("partition", "int32", Kind::Number), ("start", "int64", Kind::NumberText), ("end", "int64", Kind::NumberText), ("count", "int64", Kind::NumberText)]
-            .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
+        [
+            ("partition", "int32", Kind::Number),
+            ("start", "int64", Kind::NumberText),
+            ("end", "int64", Kind::NumberText),
+            ("count", "int64", Kind::NumberText)
+        ]
+        .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
     );
     assert_eq!(cells(&f, "partition"), ["0", "1", "2"]);
     assert_eq!(cells(&f, "start"), [r#""0""#, r#""10""#, r#""5""#]);
@@ -682,7 +766,9 @@ fn kf07_offsets_frame() {
     let f = offsets_frame(&[PartitionOffsets { partition: 0, start: 9, end: 4 }], BIG, "q".into(), stats()).unwrap();
     assert_eq!(cells(&f, "count"), [r#""-5""#]);
     // The extreme values do not overflow.
-    let f = offsets_frame(&[PartitionOffsets { partition: 0, start: i64::MIN, end: i64::MAX }], BIG, "q".into(), stats()).unwrap();
+    let f =
+        offsets_frame(&[PartitionOffsets { partition: 0, start: i64::MIN, end: i64::MAX }], BIG, "q".into(), stats())
+            .unwrap();
     assert_eq!(cells(&f, "count"), [r#""18446744073709551615""#]);
     // No partition: no row.
     assert_eq!(offsets_frame(&[], BIG, "q".into(), stats()).unwrap().rows, 0);
@@ -692,7 +778,10 @@ fn kf07_offsets_frame() {
 fn kf07_offsets_caps() {
     let rows: Vec<PartitionOffsets> = (0..4).map(|p| PartitionOffsets { partition: p, start: 0, end: 1 }).collect();
     assert_eq!(offsets_frame(&rows, caps(4, 1 << 20), "q".into(), stats()).unwrap().rows, 4);
-    assert_eq!(offsets_frame(&rows, caps(3, 1 << 20), "q".into(), stats()).unwrap_err(), BuildFault::Rows { effective: 3 });
+    assert_eq!(
+        offsets_frame(&rows, caps(3, 1 << 20), "q".into(), stats()).unwrap_err(),
+        BuildFault::Rows { effective: 3 }
+    );
     // A row: "0" (1) + "\"0\"" (3) + "\"1\"" (3) + "\"1\"" (3) + 4 = 14.
     assert!(offsets_frame(&rows[..1], caps(4, 14), "q".into(), stats()).is_ok());
     assert_eq!(offsets_frame(&rows[..1], caps(4, 13), "q".into(), stats()).unwrap_err(), BuildFault::ResultBytes);
@@ -709,7 +798,8 @@ fn lag_plan(by: &str) -> LagPlan {
 }
 
 fn lag_input() -> LagInput {
-    let ends = |v: &[(i32, i64)]| v.iter().map(|(partition, end)| LagEnd { partition: *partition, end: *end }).collect();
+    let ends =
+        |v: &[(i32, i64)]| v.iter().map(|(partition, end)| LagEnd { partition: *partition, end: *end }).collect();
     let commit = |t: &str, p: i32, o: Option<i64>| LagCommit { topic: t.to_owned(), partition: p, offset: o };
     LagInput {
         topics: vec![
@@ -719,11 +809,22 @@ fn lag_input() -> LagInput {
         groups: vec![
             LagGroup {
                 group: "shipping".into(),
-                commits: vec![commit("orders", 0, Some(100)), commit("orders", 1, Some(250)), commit("orders", 2, None), commit("refunds", 0, Some(0))],
+                commits: vec![
+                    commit("orders", 0, Some(100)),
+                    commit("orders", 1, Some(250)),
+                    commit("orders", 2, None),
+                    commit("refunds", 0, Some(0)),
+                ],
             },
             LagGroup {
                 group: "billing".into(),
-                commits: vec![commit("orders", 0, Some(60)), commit("orders", 1, Some(200)), commit("orders", 2, Some(0)), commit("refunds", 0, Some(40)), commit("refunds", 1, Some(10))],
+                commits: vec![
+                    commit("orders", 0, Some(60)),
+                    commit("orders", 1, Some(200)),
+                    commit("orders", 2, Some(0)),
+                    commit("refunds", 0, Some(40)),
+                    commit("refunds", 1, Some(10)),
+                ],
             },
         ],
     }
@@ -739,8 +840,15 @@ fn kf07_lag_by_partition() {
     let f = lag_frame(&lag_plan("partition"), &lag_input(), BIG, "q".into(), stats()).unwrap();
     assert_eq!(
         types(&f),
-        [("group", "text", Kind::Text), ("topic", "text", Kind::Text), ("partition", "int32", Kind::Number), ("committed", "int64", Kind::NumberText), ("end", "int64", Kind::NumberText), ("lag", "int64", Kind::NumberText)]
-            .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
+        [
+            ("group", "text", Kind::Text),
+            ("topic", "text", Kind::Text),
+            ("partition", "int32", Kind::Number),
+            ("committed", "int64", Kind::NumberText),
+            ("end", "int64", Kind::NumberText),
+            ("lag", "int64", Kind::NumberText)
+        ]
+        .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
     );
     // The order is groups, then topics, then the partition. A negative lag stays negative, and a partition with
     // no commit has null in the committed offset and in the lag.
@@ -765,8 +873,14 @@ fn kf07_lag_by_topic() {
     let f = lag_frame(&lag_plan("topic"), &lag_input(), BIG, "q".into(), stats()).unwrap();
     assert_eq!(
         types(&f),
-        [("group", "text", Kind::Text), ("topic", "text", Kind::Text), ("lag", "int64", Kind::NumberText), ("partitions", "int32", Kind::Number), ("uncommitted", "int32", Kind::Number)]
-            .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
+        [
+            ("group", "text", Kind::Text),
+            ("topic", "text", Kind::Text),
+            ("lag", "int64", Kind::NumberText),
+            ("partitions", "int32", Kind::Number),
+            ("uncommitted", "int32", Kind::Number)
+        ]
+        .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
     );
     // The sum of the lag counts the partitions that have a commit. A negative lag is in the sum.
     let want: Vec<Vec<&str>> = vec![
@@ -783,13 +897,22 @@ fn kf07_lag_by_group() {
     let f = lag_frame(&lag_plan("group"), &lag_input(), BIG, "q".into(), stats()).unwrap();
     assert_eq!(
         types(&f),
-        [("group", "text", Kind::Text), ("lag", "int64", Kind::NumberText), ("partitions", "int32", Kind::Number), ("uncommitted", "int32", Kind::Number)]
-            .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
+        [
+            ("group", "text", Kind::Text),
+            ("lag", "int64", Kind::NumberText),
+            ("partitions", "int32", Kind::Number),
+            ("uncommitted", "int32", Kind::Number)
+        ]
+        .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c))
     );
     let want: Vec<Vec<&str>> = vec![vec!["billing", "380", "5", "0"], vec!["shipping", "-10", "5", "2"]];
     assert_eq!(rows_text(&f), want);
     // The value column of a lag frame of one row is `lag`: a stat panel reads it.
-    let one = LagPlan { groups: vec!["billing".into()], topics: vec!["orders".into(), "refunds".into()], by: hune_core::kafka::LagBy::Group };
+    let one = LagPlan {
+        groups: vec!["billing".into()],
+        topics: vec!["orders".into(), "refunds".into()],
+        by: hune_core::kafka::LagBy::Group,
+    };
     let f = lag_frame(&one, &lag_input(), BIG, "q".into(), stats()).unwrap();
     assert_eq!(f.rows, 1);
     assert_eq!(cells(&f, "lag"), [r#""380""#]);
@@ -830,11 +953,21 @@ fn kf07_lag_with_a_topic_that_has_no_partition() {
 fn kf07_lag_caps() {
     let by_partition = lag_plan("partition");
     assert_eq!(lag_frame(&by_partition, &lag_input(), caps(10, 1 << 20), "q".into(), stats()).unwrap().rows, 10);
-    assert_eq!(lag_frame(&by_partition, &lag_input(), caps(9, 1 << 20), "q".into(), stats()).unwrap_err(), BuildFault::Rows { effective: 9 });
+    assert_eq!(
+        lag_frame(&by_partition, &lag_input(), caps(9, 1 << 20), "q".into(), stats()).unwrap_err(),
+        BuildFault::Rows { effective: 9 }
+    );
     assert_eq!(lag_frame(&lag_plan("group"), &lag_input(), caps(2, 1 << 20), "q".into(), stats()).unwrap().rows, 2);
-    assert_eq!(lag_frame(&lag_plan("group"), &lag_input(), caps(1, 1 << 20), "q".into(), stats()).unwrap_err(), BuildFault::Rows { effective: 1 });
+    assert_eq!(
+        lag_frame(&lag_plan("group"), &lag_input(), caps(1, 1 << 20), "q".into(), stats()).unwrap_err(),
+        BuildFault::Rows { effective: 1 }
+    );
     // One row by group: ("billing" 9) + ("380" as a quoted text 5) + ("5" 1) + ("0" 1) + 4 = 20.
-    let one = LagPlan { groups: vec!["billing".into()], topics: vec!["orders".into(), "refunds".into()], by: hune_core::kafka::LagBy::Group };
+    let one = LagPlan {
+        groups: vec!["billing".into()],
+        topics: vec!["orders".into(), "refunds".into()],
+        by: hune_core::kafka::LagBy::Group,
+    };
     assert!(lag_frame(&one, &lag_input(), caps(5, 20), "q".into(), stats()).is_ok());
     assert_eq!(lag_frame(&one, &lag_input(), caps(5, 19), "q".into(), stats()).unwrap_err(), BuildFault::ResultBytes);
 }

@@ -268,8 +268,7 @@ fn unescape(inner: &str) -> Cow<'_, str> {
 }
 
 fn hex4(b: &[u8], at: usize) -> u32 {
-    b.get(at..at + 4)
-        .map_or(0, |s| s.iter().fold(0u32, |v, &c| v * 16 + (c as char).to_digit(16).unwrap_or(0)))
+    b.get(at..at + 4).map_or(0, |s| s.iter().fold(0u32, |v, &c| v * 16 + (c as char).to_digit(16).unwrap_or(0)))
 }
 
 struct Minifier<'a> {

@@ -121,11 +121,8 @@ fn check_bounded(text: &str, ctx: &SaveContext<'_>, fault_room: usize, warning_r
     let names = DefNames(ctx.variables);
     let check = Check { phase: Phase::Stored, vars: &names, topics: ctx.topics, groups: ctx.groups };
     let report = check_top_limited(&parsed.value, &check, fault_room, warning_room).report;
-    let mut found: Vec<(usize, &Fault)> = report
-        .faults
-        .iter()
-        .map(|f| (locate(&parsed.span, &parsed.value, &f.path, f.at_key), f))
-        .collect();
+    let mut found: Vec<(usize, &Fault)> =
+        report.faults.iter().map(|f| (locate(&parsed.span, &parsed.value, &f.path, f.at_key), f)).collect();
     found.sort_by_key(|(o, _)| *o);
     let mut cursor = PositionCursor::new(text);
     let faults = found
@@ -137,11 +134,8 @@ fn check_bounded(text: &str, ctx: &SaveContext<'_>, fault_room: usize, warning_r
             SaveFault { code: f.code, line_index: p.line as usize - 1, column: p.column as usize, message }
         })
         .collect();
-    let mut located: Vec<(usize, &GrammarWarning)> = report
-        .warnings
-        .iter()
-        .map(|w| (locate(&parsed.span, &parsed.value, &w.path, false), w))
-        .collect();
+    let mut located: Vec<(usize, &GrammarWarning)> =
+        report.warnings.iter().map(|w| (locate(&parsed.span, &parsed.value, &w.path, false), w)).collect();
     located.sort_by_key(|(o, _)| *o);
     let mut cursor = PositionCursor::new(text);
     let warnings = located

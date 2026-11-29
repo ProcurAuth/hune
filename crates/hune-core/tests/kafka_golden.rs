@@ -17,9 +17,7 @@ use hune_core::kafka::grammar::{Check, Phase, check_top};
 use hune_core::kafka::json::{JsonErrorKind, parse_text};
 use hune_core::kafka::{KafkaExpandError, KafkaExpandRequest, prepare};
 use hune_core::mongo::{DefNames, ResolvedNames};
-use hune_core::sql::{
-    RequestValues, TextValueType, ValuesError, VariableDef, check_time_range, resolve_values,
-};
+use hune_core::sql::{RequestValues, TextValueType, ValuesError, VariableDef, check_time_range, resolve_values};
 use kafka_common::{FROM_MS, TO_MS, defs, groups, save_with, topics};
 use serde_json::Value;
 
@@ -48,10 +46,8 @@ fn golden_query_vectors() {
         request.insert("hosts", false, &["a", "b"]);
         let values = resolve_values(&variables, &request).unwrap();
         let range = check_time_range(FROM_MS, TO_MS).unwrap();
-        let run = prepare(
-            &lines,
-            &KafkaExpandRequest { values: &values, range, topics: &topics, groups: Some(&groups) },
-        );
+        let run =
+            prepare(&lines, &KafkaExpandRequest { values: &values, range, topics: &topics, groups: Some(&groups) });
         match case["expect"].as_str().unwrap() {
             "accepted" => {
                 accepted += 1;
@@ -89,7 +85,8 @@ fn golden_query_vectors() {
                     }
                     Ok(parsed) => {
                         let names = DefNames(&variables);
-                        let check = Check { phase: Phase::Stored, vars: &names, topics: &topics, groups: Some(&groups) };
+                        let check =
+                            Check { phase: Phase::Stored, vars: &names, topics: &topics, groups: Some(&groups) };
                         let faults = check_top(&parsed.value, &check).report.faults;
                         let hit = faults.iter().find(|f| {
                             f.item.as_str() == item

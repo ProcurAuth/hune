@@ -148,7 +148,7 @@ pub enum Macro {
 }
 
 impl Macro {
-    /// Reads a macro name, with the two leading underscores and without the `$`.
+    /// Reads a macro name, with the two underscores at the start and without the `$`.
     pub fn from_name(name: &str) -> Option<Macro> {
         match name {
             "__from" => Some(Macro::From),
@@ -460,7 +460,12 @@ pub fn check_top_limited(top: &KValue, check: &Check<'_>, fault_limit: usize, wa
     let body = w.top(top);
     let body = if check.phase == Phase::Expanded && w.faults.is_empty() && !w.more_faults { body } else { None };
     Checked {
-        report: Report { faults: w.faults, warnings: w.warnings, more_faults: w.more_faults, more_warnings: w.more_warnings },
+        report: Report {
+            faults: w.faults,
+            warnings: w.warnings,
+            more_faults: w.more_faults,
+            more_warnings: w.more_warnings,
+        },
         body,
     }
 }
@@ -681,9 +686,19 @@ impl<'a> Walker<'a, '_> {
     /// Reports the member name `k` (the path ends with it) as unknown, or as a placeholder.
     fn unknown_name(&mut self, k: &str) {
         if key_placeholder(k, self.check.vars, self.stored()) {
-            self.fault(Item::KQ6, ErrorCode::NotPermitted, true, "a placeholder is not permitted in a member name (7.39)");
+            self.fault(
+                Item::KQ6,
+                ErrorCode::NotPermitted,
+                true,
+                "a placeholder is not permitted in a member name (7.39)",
+            );
         } else {
-            self.fault(Item::KQ3, ErrorCode::NotPermitted, true, format!("the member {} is not permitted here", shown(k)));
+            self.fault(
+                Item::KQ3,
+                ErrorCode::NotPermitted,
+                true,
+                format!("the member {} is not permitted here", shown(k)),
+            );
         }
     }
 
@@ -898,7 +913,11 @@ impl<'a> Walker<'a, '_> {
         if groups.is_none() || topics.is_none() || by.is_none() {
             ok = false;
         }
-        ok.then(|| LagPlan { groups: groups.unwrap_or_default(), topics: topics.unwrap_or_default(), by: by.unwrap_or(LagBy::Partition) })
+        ok.then(|| LagPlan {
+            groups: groups.unwrap_or_default(),
+            topics: topics.unwrap_or_default(),
+            by: by.unwrap_or(LagBy::Partition),
+        })
     }
 
     // ---- messages (7.41) ----
@@ -1252,7 +1271,11 @@ impl<'a> Walker<'a, '_> {
         if name.is_none() || ptr.is_none() || ty.is_none() {
             ok = false;
         }
-        ok.then(|| FieldSpec { name: name.unwrap_or_default(), pointer: ptr.unwrap_or(Pointer { text: String::new(), steps: Vec::new() }), ty: ty.unwrap_or(FieldType::Json) })
+        ok.then(|| FieldSpec {
+            name: name.unwrap_or_default(),
+            pointer: ptr.unwrap_or(Pointer { text: String::new(), steps: Vec::new() }),
+            ty: ty.unwrap_or(FieldType::Json),
+        })
     }
 
     fn field_name(&mut self, s: &str, before: &[FieldSpec]) -> Option<String> {
@@ -1378,10 +1401,17 @@ impl<'a> Walker<'a, '_> {
             }
             "key" => w.match_bytes(val, false).map(|(_, m)| Filter::Key(m)),
             "value" => w.match_bytes(val, false).map(|(_, m)| Filter::Value(m)),
-            "header" => w.match_bytes(val, true).map(|(name, matcher)| Filter::Header { name: name.unwrap_or_default(), matcher }),
+            "header" => w
+                .match_bytes(val, true)
+                .map(|(name, matcher)| Filter::Header { name: name.unwrap_or_default(), matcher }),
             _ => {
                 if w.value_json == Some(false) {
-                    w.fault(Item::KQ4, ErrorCode::BadFormat, true, "a field filter is permitted only with \"value\": \"json\"");
+                    w.fault(
+                        Item::KQ4,
+                        ErrorCode::BadFormat,
+                        true,
+                        "a field filter is permitted only with \"value\": \"json\"",
+                    );
                     return None;
                 }
                 w.match_json(val).map(|(pointer, matcher)| Filter::Field { pointer, matcher })
@@ -1415,7 +1445,12 @@ impl<'a> Walker<'a, '_> {
                 } else {
                     ok = false;
                     self.at(k, |w| {
-                        w.fault(Item::KQ4, ErrorCode::BadFormat, true, format!("the operator {name} is permitted only in a match on JSON"));
+                        w.fault(
+                            Item::KQ4,
+                            ErrorCode::BadFormat,
+                            true,
+                            format!("the operator {name} is permitted only in a match on JSON"),
+                        );
                         None::<()>
                     });
                 }
@@ -1427,11 +1462,11 @@ impl<'a> Walker<'a, '_> {
                 });
             }
         }
-        if let Some(e) = extra {
-            if extra_value.is_none() {
-                ok = false;
-                self.fault(Item::KQ2, ErrorCode::BadFormat, false, format!("the member {e} is necessary"));
-            }
+        if let Some(e) = extra
+            && extra_value.is_none()
+        {
+            ok = false;
+            self.fault(Item::KQ2, ErrorCode::BadFormat, false, format!("the member {e} is necessary"));
         }
         if ok && ops.len() != 1 {
             ok = false;
@@ -1535,7 +1570,9 @@ impl<'a> Walker<'a, '_> {
                 let mut ok = true;
                 for (i, item) in items.iter().enumerate() {
                     let r = self.at_index(i, |w| match item {
-                        KValue::String(_) => w.name_text(item, "an item of in of a match on bytes").map(|t| t.as_bytes().to_vec()),
+                        KValue::String(_) => {
+                            w.name_text(item, "an item of in of a match on bytes").map(|t| t.as_bytes().to_vec())
+                        }
                         _ => {
                             w.bad_value("an item of in of a match on bytes is a text");
                             None

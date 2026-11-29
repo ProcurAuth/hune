@@ -86,7 +86,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// The Unix seconds of a time in epoch milliseconds, with 3 decimals at most and no trailing zero. The time
+/// The Unix seconds of a time in epoch milliseconds, with 3 decimals at most and no zero at the end of the decimals. The time
 /// 1794211200125 gives `1794211200.125`. The time MUST be 0 or more.
 pub fn seconds_text(ms: i64) -> String {
     let (s, f) = (ms / 1000, ms % 1000);
@@ -721,7 +721,9 @@ pub fn lag_frame(
             vec!["group", "topic", "partition", "committed", "end", "lag"],
             vec![TEXT, TEXT, INT32, INT64, INT64, INT64],
         ),
-        LagBy::Topic => (vec!["group", "topic", "lag", "partitions", "uncommitted"], vec![TEXT, TEXT, INT64, INT32, INT32]),
+        LagBy::Topic => {
+            (vec!["group", "topic", "lag", "partitions", "uncommitted"], vec![TEXT, TEXT, INT64, INT32, INT32])
+        }
         LagBy::Group => (vec!["group", "lag", "partitions", "uncommitted"], vec![TEXT, INT64, INT32, INT32]),
     };
     let names: Vec<String> = names.into_iter().map(str::to_owned).collect();

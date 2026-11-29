@@ -5,7 +5,7 @@
 //!   operand. It decodes nothing.
 //! - A match on JSON reads the value at a pointer. The caller decodes the value one time into a
 //!   [`JsonDoc`] and gives it to every condition.
-//! - `ne` is `eq` that does not hold. A missing key, value or header matches no operator except `ne` and
+//! - `ne` is `eq` that does not hold. A key, value or header that the record does not have matches no operator except `ne` and
 //!   `exists: false`.
 //! - A record with two headers of one name holds when one of them matches. `ne` and `exists: false` hold
 //!   when no header of this name matches `eq` or exists.
@@ -98,8 +98,12 @@ fn json_match(m: &JsonMatch, found: Option<JsonRef<'_>>) -> bool {
         JsonMatch::Eq(op) => scalar_eq(op, found),
         JsonMatch::Ne(op) => !scalar_eq(op, found),
         JsonMatch::In(items) => items.iter().any(|op| scalar_eq(op, found)),
-        JsonMatch::Prefix(op) => found.and_then(|f| f.as_string()).is_some_and(|s| s.as_bytes().starts_with(op.as_bytes())),
-        JsonMatch::Contains(op) => found.and_then(|f| f.as_string()).is_some_and(|s| contains(s.as_bytes(), op.as_bytes())),
+        JsonMatch::Prefix(op) => {
+            found.and_then(|f| f.as_string()).is_some_and(|s| s.as_bytes().starts_with(op.as_bytes()))
+        }
+        JsonMatch::Contains(op) => {
+            found.and_then(|f| f.as_string()).is_some_and(|s| contains(s.as_bytes(), op.as_bytes()))
+        }
         JsonMatch::Exists(want) => found.is_some() == *want,
         JsonMatch::Gt(op) => number(found).is_some_and(|n| n > *op),
         JsonMatch::Gte(op) => number(found).is_some_and(|n| n >= *op),

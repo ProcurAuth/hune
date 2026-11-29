@@ -39,7 +39,11 @@ fn the_pointer_and_the_position_name_the_sql_line() {
     let item = f.to_validation_error(PANEL);
     assert_eq!(item.pointer, format!("{PANEL}/4"));
     assert_eq!(item.code, ErrorCode::NotPermitted);
-    assert!(item.message.starts_with("column 26: /messages/filter/key/regex: the member regex is not permitted here"), "{}", item.message);
+    assert!(
+        item.message.starts_with("column 26: /messages/filter/key/regex: the member regex is not permitted here"),
+        "{}",
+        item.message
+    );
     assert_eq!((item.line, item.column), (None, None));
     // A fault of the profile gives the line of the fault, and it is the only fault.
     let bad = ["{", "  \"messages\": {", "    \"topic\": \"orders\",,", "  }", "}"];
@@ -66,11 +70,9 @@ fn the_pointer_and_the_position_name_the_sql_line() {
 #[test]
 fn a_fault_of_the_profile_stops_the_text() {
     // Only the fault of the profile: the grammar does not run on a text that does not parse.
-    for text in [
-        r#"{"messages":{"topic":"nope","foo":1,}}"#,
-        r#"{"$x":{"topic":"nope"}}"#,
-        &format!("[{}]", "[".repeat(20)),
-    ] {
+    for text in
+        [r#"{"messages":{"topic":"nope","foo":1,}}"#, r#"{"$x":{"topic":"nope"}}"#, &format!("[{}]", "[".repeat(20))]
+    {
         let r = save(text);
         assert_eq!(r.faults.len(), 1, "{text}");
     }
@@ -120,7 +122,9 @@ fn the_lists_are_exact_and_case_sensitive() {
     let (t, g) = (vec!["a.b".to_owned(), "A.b".to_owned()], vec!["g".to_owned()]);
     let ctx = SaveContext { variables: &[], topics: &t, groups: Some(&g), usage: SqlUse::Panel };
     let ok = |topic: &str| {
-        save_checks(&[format!(r#"{{"offsets":{{"topic":{}}}}}"#, serde_json::to_string(topic).unwrap())], &ctx).faults.is_empty()
+        save_checks(&[format!(r#"{{"offsets":{{"topic":{}}}}}"#, serde_json::to_string(topic).unwrap())], &ctx)
+            .faults
+            .is_empty()
     };
     assert!(ok("a.b"));
     assert!(ok("A.b"));
@@ -137,9 +141,7 @@ fn the_limit_of_64_names_of_a_query_lag() {
     let names = |n: usize| (0..n).map(|i| format!("n{i}")).collect::<Vec<_>>();
     let (t, g) = (names(70), names(70));
     let ctx = SaveContext { variables: &[], topics: &t, groups: Some(&g), usage: SqlUse::Panel };
-    let q = |n: usize| {
-        serde_json::json!({"lag": {"groups": names(n), "topics": names(n)}}).to_string()
-    };
+    let q = |n: usize| serde_json::json!({"lag": {"groups": names(n), "topics": names(n)}}).to_string();
     let r = save_checks(&[q(64)], &ctx);
     assert!(r.faults.is_empty(), "{:?}", r.faults);
     let r = save_checks(&[q(65)], &ctx);
@@ -153,7 +155,15 @@ fn prepare_lag(text: &str, t: &[String], g: &[String]) -> Result<hune_core::kafk
     use hune_core::kafka::{KafkaExpandRequest, prepare};
     use hune_core::sql::{RequestValues, check_time_range, resolve_values};
     let values = resolve_values(&[], &RequestValues::new()).unwrap();
-    prepare(&[text], &KafkaExpandRequest { values: &values, range: check_time_range(FROM_MS, TO_MS).unwrap(), topics: t, groups: Some(g) })
+    prepare(
+        &[text],
+        &KafkaExpandRequest {
+            values: &values,
+            range: check_time_range(FROM_MS, TO_MS).unwrap(),
+            topics: t,
+            groups: Some(g),
+        },
+    )
 }
 
 #[test]
@@ -176,10 +186,14 @@ fn the_usage_does_not_change_a_check() {
 #[test]
 fn the_warnings_1_to_3() {
     let body = |filter: &str| {
-        format!(r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{filter}}}}}"#)
+        format!(
+            r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{filter}}}}}"#
+        )
     };
     // 1: a `${name}` whose name is not a variable. A `$name` gives no warning.
-    let t = body(r#"{"and":[{"key":{"eq":"${cpu}"}},{"key":{"eq":"${cpu:json}"}},{"key":{"eq":"$cpu"}},{"key":{"eq":"x ${gpu} y"}}]}"#);
+    let t = body(
+        r#"{"and":[{"key":{"eq":"${cpu}"}},{"key":{"eq":"${cpu:json}"}},{"key":{"eq":"$cpu"}},{"key":{"eq":"x ${gpu} y"}}]}"#,
+    );
     assert_eq!(warning_kinds(&t), [WarnKind::UnknownVariable; 3]);
     assert!(save(&t).faults.is_empty());
     // 2: a `[[name]]` whose name is a variable of the document.
@@ -196,7 +210,12 @@ fn the_warnings_1_to_3() {
     assert!(message.contains("/messages/filter/key/eq"), "{message}");
     // No warning for a placeholder that is declared, nor for a whole macro.
     assert!(warning_kinds(&body(r#"{"key":{"eq":"x${host}"}}"#)).is_empty());
-    assert!(warning_kinds(r#"{"messages":{"topic":"orders","from":{"time":"$__from"},"until":"end","limit":5,"value":"text"}}"#).is_empty());
+    assert!(
+        warning_kinds(
+            r#"{"messages":{"topic":"orders","from":{"time":"$__from"},"until":"end","limit":5,"value":"text"}}"#
+        )
+        .is_empty()
+    );
     // A warning of a text that has a fault stays in the list: the walk goes on.
     let t = body(r#"{"and":[{"key":{"eq":"${cpu}"}},{"key":{"regex":"a"}}]}"#);
     let r = save(&t);
@@ -215,11 +234,13 @@ fn the_warnings_1_to_3() {
 fn the_report_is_bounded() {
     // 300 placeholders in the items of an `in`: 300 faults of KQ6.
     let items = vec!["\"$host\""; 300].join(",");
-    let text = format!(r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{{"key":{{"in":[{items}]}}}}}}}}"#);
+    let text = format!(
+        r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{{"key":{{"in":[{items}]}}}}}}}}"#
+    );
     let (t, g) = (topics(), groups());
     let defs = defs();
     let ctx = SaveContext { variables: &defs, topics: &t, groups: Some(&g), usage: SqlUse::Panel };
-    let r = save_checks(&[text.clone()], &ctx);
+    let r = save_checks(std::slice::from_ref(&text), &ctx);
     assert_eq!(r.faults.len(), 199);
     assert!(r.more_faults);
     let mut report = SaveReport::new();
@@ -231,7 +252,9 @@ fn the_report_is_bounded() {
     assert!(report.warnings().is_empty());
     // 300 warnings: the list stops with its last item.
     let items = (0..300).map(|i| format!("\"${{x{i}}}\"")).collect::<Vec<_>>().join(",");
-    let text = format!(r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{{"key":{{"in":[{items}]}}}}}}}}"#);
+    let text = format!(
+        r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{{"key":{{"in":[{items}]}}}}}}}}"#
+    );
     let mut report = SaveReport::new();
     save_checks_into(&[text], &ctx, PANEL, &mut report);
     assert!(report.warnings_stopped());
@@ -263,7 +286,14 @@ fn the_plan_has_the_defaults() {
     assert_eq!(p.value, ValueMode::Base64);
     assert_eq!(
         p.columns,
-        [BaseColumn::Time, BaseColumn::Partition, BaseColumn::Offset, BaseColumn::Value, BaseColumn::Key, BaseColumn::Headers]
+        [
+            BaseColumn::Time,
+            BaseColumn::Partition,
+            BaseColumn::Offset,
+            BaseColumn::Value,
+            BaseColumn::Key,
+            BaseColumn::Headers
+        ]
     );
     assert!(p.fields.is_empty());
 }
@@ -287,7 +317,8 @@ fn the_plan_has_each_form() {
     assert_eq!(p.fields[0].ty, FieldType::TimeS);
     assert_eq!(p.fields[0].pointer.text, "/a~1b/0");
     assert_eq!(p.fields[0].pointer.steps, ["a/b", "0"]);
-    let p = messages(r#"{"messages":{"topic":"orders","from":{"offset":5},"until":{"time":99},"limit":1,"value":"text"}}"#);
+    let p =
+        messages(r#"{"messages":{"topic":"orders","from":{"offset":5},"until":{"time":99},"limit":1,"value":"text"}}"#);
     assert_eq!((p.from, p.until), (FromSpec::Offset(5), UntilSpec::Time(99)));
     let p = messages(r#"{"messages":{"topic":"orders","from":{"time":0},"until":"end","limit":1,"value":"text"}}"#);
     assert_eq!(p.from, FromSpec::Time(0));
@@ -307,7 +338,10 @@ fn the_plan_has_each_filter() {
     let Filter::And(inner) = &items[0] else { panic!() };
     assert_eq!(inner[0], Filter::Key(BytesMatch::Eq(b"k".to_vec())));
     assert_eq!(inner[1], Filter::Value(BytesMatch::Ne(b"v".to_vec())));
-    assert_eq!(inner[2], Filter::Header { name: b"h".to_vec(), matcher: BytesMatch::In(vec![b"a".to_vec(), b"b".to_vec()]) });
+    assert_eq!(
+        inner[2],
+        Filter::Header { name: b"h".to_vec(), matcher: BytesMatch::In(vec![b"a".to_vec(), b"b".to_vec()]) }
+    );
     let Filter::Not(n) = &items[1] else { panic!() };
     let Filter::Field { matcher, .. } = &**n else { panic!() };
     assert_eq!(*matcher, JsonMatch::Gte(2.5));
@@ -317,7 +351,12 @@ fn the_plan_has_each_filter() {
     let Filter::Field { matcher, .. } = &items[5] else { panic!() };
     assert_eq!(
         *matcher,
-        JsonMatch::In(vec![JsonScalar::Number(1.0), JsonScalar::String("x".into()), JsonScalar::Bool(true), JsonScalar::Null])
+        JsonMatch::In(vec![
+            JsonScalar::Number(1.0),
+            JsonScalar::String("x".into()),
+            JsonScalar::Bool(true),
+            JsonScalar::Null
+        ])
     );
     let Filter::Field { matcher, .. } = &items[6] else { panic!() };
     assert_eq!(*matcher, JsonMatch::Prefix("q".into()));
@@ -338,7 +377,10 @@ fn the_plan_of_offsets_and_lag() {
         PlanBody::Offsets(o) => assert_eq!(o.partitions, None),
         other => panic!("{other:?}"),
     }
-    match run_plain(r#"{"lag":{"groups":["shipping","billing"],"topics":["refunds","orders"],"by":"topic"}}"#).unwrap().body {
+    match run_plain(r#"{"lag":{"groups":["shipping","billing"],"topics":["refunds","orders"],"by":"topic"}}"#)
+        .unwrap()
+        .body
+    {
         PlanBody::Lag(l) => {
             assert_eq!(l.groups, ["shipping", "billing"]);
             assert_eq!(l.topics, ["refunds", "orders"]);
@@ -413,10 +455,7 @@ fn the_api_codes_of_the_errors() {
     let e = run(t, &request(&[("n", false, &["x"])])).unwrap_err();
     assert_eq!(e.api_code(), "variable_value_refused");
     assert_eq!(e.to_string(), "variable n: The value is not a number.");
-    assert_eq!(
-        run(t, &request(&[])).unwrap_err().to_string(),
-        "the request has no value for the variable n"
-    );
+    assert_eq!(run(t, &request(&[])).unwrap_err().to_string(), "the request has no value for the variable n");
 }
 
 use hune_core::sql::RequestValues;

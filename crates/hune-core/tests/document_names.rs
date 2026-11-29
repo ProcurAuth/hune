@@ -132,10 +132,7 @@ fn the_json_reader_reads_the_placeholders_of_a_kafka_query() {
           {"key": {"prefix": "eu-${region}"}},
           {"field": {"path": "/n", "gte": "${min:number}"}},
           {"field": {"path": "/s", "in": ["${a}", "x${b:text}"]}}]}}}"#;
-    assert_eq!(
-        distinct(referenced_names(text)),
-        ["__from", "__to", "levels", "service", "region", "min", "a", "b"]
-    );
+    assert_eq!(distinct(referenced_names(text)), ["__from", "__to", "levels", "service", "region", "min", "a", "b"]);
     // The dependency scan never finds fewer names than the name scan.
     let loose = dependency_names(text);
     for name in referenced_names(text) {
