@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The static rules of the modules of the panel types status, clock, treemap, service_graph, calendar_heatmap and xyzchart (9.2, 9.30).
 // A module of the list may not use a way to write markup or code from a text, a repeating timer, a text timer or a regular expression that data build.
-// A file of the list that does not exist yet is skipped. The last test lists the missing files: the coordinator turns it on when the six types are in.
+// A file of the list that does not exist is a failure: a renamed or split module must not leave the scan.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const WEB = new URL("../../web/js/", import.meta.url);
 const TYPES = ["status", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart"];
-// The model module of each type (9.2). The clock, the status and the others each have one pure module.
-const MODELS = ["status_model", "clock_model", "treemap_model", "graph_model", "calendar_model", "xyz_model"];
+// The model module of each type (9.2). The treemap has a second pure module for its layout.
+const MODELS = ["status_model", "clock_model", "treemap_model", "treemap_layout", "graph_model", "calendar_model", "xyz_model"];
+// The option form of each type and the clock pattern parser handle text of the document in the editor.
+const EDITOR = [...TYPES.map((t) => `editor/forms/options/${t}.js`), "editor/forms/clock_parse.js"];
 export const FILES = [
   ...TYPES.map((t) => `panels/${t}.js`),
   ...MODELS.map((m) => `${m}.js`),
+  ...EDITOR,
   "preview/box.js",
   "preview/calendar_heatmap.js",
   "panel_sheet.js",
+  "panel_kind.js",
 ];
 
 // The source without its comments. The string literals, the template literals and the regular expression literals stay, because code can hide in them
@@ -128,12 +132,12 @@ test("the sheet helper and the box family exist and follow the rules", () => {
 });
 
 for (const file of FILES) {
-  test(`${file} follows the rules, when it exists`, { skip: exists(file) ? false : "the module is not written yet" }, () => {
+  test(`${file} exists and follows the rules`, () => {
+    assert.ok(exists(file), `${file} exists`);
     assert.deepEqual(violations(readFileSync(new URL(file, WEB), "utf8")), [], file);
   });
 }
 
-// The coordinator turns this test on when the six types are in: change `test.skip(` to `test(`.
-test.skip("every module of the list exists (turned on when the six types are merged)", () => {
+test("every module of the list exists", () => {
   assert.deepEqual(FILES.filter((f) => !exists(f)), []);
 });
