@@ -2963,7 +2963,7 @@ A match object has exactly one operator, and the member `name` or `path` where t
 - The member `name` of `header` is a text of 1 to 256 bytes.
 - The member `path` is a JSON pointer of RFC 6901 with 1 to 16 steps, of `MAX_POINTER_BYTES` at most. It starts with `/`. A step is a member name, or an array index of digits with no 0 before another digit. The escapes `~0` and `~1` apply. The empty pointer is refused.
 - A comparison of texts compares bytes. It does not fold case and it does not normalise Unicode.
-- The work of one record is linear in the size of the record for each condition. Hune finds a text inside bytes with a linear search. The items of an `in` are a set that Hune makes one time for each query, so an `in` of 1,000 items costs one lookup for each header or value.
+- The work of one record is linear in the size of the record for each condition. Hune finds a text inside bytes with a linear search. The items of an `in` are a set that Hune makes one time for each query. Thus an `in` of 1,000 items costs one lookup for each header or value.
 
 Example. The records whose key starts with `eu-` and whose header `type` is not `test`:
 
@@ -4382,7 +4382,8 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 - With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W10), and the contradiction for PLAIN (C44).
 - The first request on each new connection is ApiVersions (8c.5). An answer whose range does not hold the version of each request of 8c.5 stops the connection with `502 source_misconfigured` (K0).
 - The login follows ApiVersions when `sasl_mechanism` is not `none`. Hune sends SaslHandshake with the mechanism of the key, and then the messages of the mechanism in SaslAuthenticate. It never offers another mechanism. A broker that refuses the mechanism gives `502 source_misconfigured`.
-- PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune accepts an iteration count from 4,096 to 65,536, and each client of a source runs one derivation at a time. The probe makes its own client, so a source runs two derivations at most. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
+- PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
+- Hune accepts a SCRAM iteration count from 4,096 to 65,536, and each client of a source runs one derivation at a time. The probe makes its own client, so a source runs two derivations at most.
 - The answer of SaslAuthenticate gives a session lifetime when the broker has one. Hune never reuses a connection after 90 percent of this lifetime, and it never sends a second login on a connection.
 - The connection, TLS, ApiVersions and the login must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on, and the Nagle delay is off.
