@@ -35,8 +35,8 @@ pub use admission::AdmissionStats;
 pub use budget::{MemoryReservation, ResultMemoryBudget};
 pub use clickhouse::{ClickHouseSource, OLDEST_SUPPORTED_VERSION, PROBE_INTERVAL, parse_version};
 pub use config::{
-    ClickHouseSourceConfig, MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig,
-    PostgresSslMode, SourceTls,
+    ClickHouseSourceConfig, KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode,
+    MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, SourceTls,
 };
 pub use error::{Ceiling, ErrorCtx, LimitName, MESSAGE_MAX_BYTES, Member, SourceError, SourceSetupError, first_line};
 pub use mongo::{

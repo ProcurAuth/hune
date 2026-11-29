@@ -302,3 +302,178 @@ impl fmt::Debug for MongoSourceConfig {
             .finish()
     }
 }
+
+/// One item of the key `brokers` of a `kafka "<id>"` block (13.12d): the text `host:port`, split.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KafkaBroker {
+    /// The host: a DNS name or an IP address. An IPv6 address has no brackets here.
+    pub host: String,
+    /// The port.
+    pub port: u16,
+}
+
+/// The `tls_mode` of a `kafka "<id>"` block (13.12d, 8c.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KafkaTlsMode {
+    /// TLS 1.2 or 1.3, with the check of the certificate and of the host name of each broker.
+    VerifyFull,
+    /// No TLS.
+    Disable,
+}
+
+impl KafkaTlsMode {
+    /// Gives the mode as the text of the configuration.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KafkaTlsMode::VerifyFull => "verify-full",
+            KafkaTlsMode::Disable => "disable",
+        }
+    }
+}
+
+/// The key `sasl_mechanism` of a `kafka "<id>"` block (13.12d, 8c.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KafkaSaslMechanism {
+    /// No login.
+    None,
+    /// PLAIN (RFC 4616), over TLS only (C44).
+    Plain,
+    /// SCRAM-SHA-256 (RFC 7677).
+    ScramSha256,
+    /// SCRAM-SHA-512.
+    ScramSha512,
+}
+
+impl KafkaSaslMechanism {
+    /// Gives the mechanism as the text of the configuration.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KafkaSaslMechanism::None => "none",
+            KafkaSaslMechanism::Plain => "plain",
+            KafkaSaslMechanism::ScramSha256 => "scram-sha-256",
+            KafkaSaslMechanism::ScramSha512 => "scram-sha-512",
+        }
+    }
+
+    /// Gives the name of the mechanism in the SaslHandshake request (8c.4), or `None` for no login.
+    pub fn wire_name(self) -> Option<&'static str> {
+        match self {
+            KafkaSaslMechanism::None => None,
+            KafkaSaslMechanism::Plain => Some("PLAIN"),
+            KafkaSaslMechanism::ScramSha256 => Some("SCRAM-SHA-256"),
+            KafkaSaslMechanism::ScramSha512 => Some("SCRAM-SHA-512"),
+        }
+    }
+}
+
+/// The key `isolation` of a `kafka "<id>"` block (13.12d, 8c.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KafkaIsolation {
+    /// `read_committed`: the isolation level 1. The end offset is the last stable offset.
+    ReadCommitted,
+    /// `read_uncommitted`: the isolation level 0. The end offset is the high watermark.
+    ReadUncommitted,
+}
+
+impl KafkaIsolation {
+    /// Gives the value as the text of the configuration.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KafkaIsolation::ReadCommitted => "read_committed",
+            KafkaIsolation::ReadUncommitted => "read_uncommitted",
+        }
+    }
+
+    /// Gives the isolation level of the requests ListOffsets and Fetch (8c.5).
+    pub fn level(self) -> i8 {
+        match self {
+            KafkaIsolation::ReadCommitted => 1,
+            KafkaIsolation::ReadUncommitted => 0,
+        }
+    }
+}
+
+/// The settings of one `kafka "<id>"` block (8c.2, 13.12d).
+///
+/// The binary builds this value from its own configuration types. The crate does not read the file.
+/// The binary has checked each range of 13.12d and the contradictions C39 to C45 before it builds the value.
+#[derive(Clone)]
+pub struct KafkaSourceConfig {
+    /// The id of the block.
+    pub id: SourceId,
+    /// The label for the page.
+    pub label: String,
+    /// The brokers, all of them: 1 to 64 (8c.4). Hune connects to no other host.
+    pub brokers: Vec<KafkaBroker>,
+    /// The mode of TLS.
+    pub tls_mode: KafkaTlsMode,
+    /// The PEM bytes of the CA certificates: necessary for `verify-full`, `None` for `disable`.
+    pub tls_ca_pem: Option<Vec<u8>>,
+    /// The SASL mechanism.
+    pub sasl_mechanism: KafkaSaslMechanism,
+    /// The user name: `Some` exactly when the mechanism is not `None` (C43).
+    pub user: Option<String>,
+    /// The password: `Some` exactly when the mechanism is not `None`. The crate never logs it and never
+    /// shows it in an error.
+    pub password: Option<String>,
+    /// The client id of each request (8c.12).
+    pub client_id: String,
+    /// The topics that a query can read: 1 to 256 names (7.44).
+    pub topics: Vec<String>,
+    /// The groups that a query `lag` can read (7.44). `None` when the key is absent.
+    pub groups: Option<Vec<String>>,
+    /// The isolation level of ListOffsets and Fetch.
+    pub isolation: KafkaIsolation,
+    /// The time for the connection, TLS, ApiVersions and the login of one broker (8c.4).
+    pub connect_timeout: Duration,
+    /// The deadline of a query, in whole seconds (8c.8).
+    pub max_execution_time: Duration,
+    /// The row limit of a result.
+    pub max_result_rows: u64,
+    /// The byte limit of a result.
+    pub max_result_bytes: u64,
+    /// The most offsets in the ranges of one query `messages` (7.41).
+    pub max_scan_offsets: u64,
+    /// The most bytes of fetch answers and decompressed batches of one query (8c.7).
+    pub max_fetch_bytes: u64,
+    /// The largest batch, compressed or decompressed (8c.7).
+    pub max_batch_bytes: u64,
+    /// The most partitions that one query reads (8c.7).
+    pub max_partitions: u32,
+    /// The most queries at one time on the source.
+    pub max_concurrent: u32,
+    /// The longest wait for a place (8c.11).
+    pub queue_wait: Duration,
+    /// The most queries at one time for one subject. `None` in mode `open`.
+    pub max_concurrent_per_subject: Option<u32>,
+}
+
+impl fmt::Debug for KafkaSourceConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KafkaSourceConfig")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("brokers", &self.brokers)
+            .field("tls_mode", &self.tls_mode)
+            .field("tls_ca_pem_bytes", &self.tls_ca_pem.as_ref().map(Vec::len))
+            .field("sasl_mechanism", &self.sasl_mechanism)
+            .field("user", &self.user)
+            .field("password", &self.password.as_ref().map(|_| "(hidden)"))
+            .field("client_id", &self.client_id)
+            .field("topics", &self.topics)
+            .field("groups", &self.groups)
+            .field("isolation", &self.isolation)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("max_execution_time", &self.max_execution_time)
+            .field("max_result_rows", &self.max_result_rows)
+            .field("max_result_bytes", &self.max_result_bytes)
+            .field("max_scan_offsets", &self.max_scan_offsets)
+            .field("max_fetch_bytes", &self.max_fetch_bytes)
+            .field("max_batch_bytes", &self.max_batch_bytes)
+            .field("max_partitions", &self.max_partitions)
+            .field("max_concurrent", &self.max_concurrent)
+            .field("queue_wait", &self.queue_wait)
+            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
+            .finish()
+    }
+}
