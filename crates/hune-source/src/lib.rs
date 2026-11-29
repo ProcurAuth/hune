@@ -13,6 +13,10 @@
 //! the logic of the source generic over it, and a fake client for the tests. The build has no MongoDB
 //! driver (8b.2): `MongoSource::new` makes a source that stays `misconfigured`.
 //!
+//! The Kafka source (section 8c) lives in the module `kafka`: Hune's own client on the Kafka wire
+//! protocol, the record batch decoder, the login, the probe and the error map. The module has no Kafka
+//! crate. The decompressors are behind the cargo feature `kafka-codecs`.
+//!
 //! Cancellation. A caller that drops the future of [`AnySource::query`] closes the connection
 //! to ClickHouse at once. ClickHouse then stops the query. The crate never sends `KILL QUERY`.
 #![forbid(unsafe_code)]
@@ -25,6 +29,7 @@ mod config;
 mod conn;
 mod error;
 mod grants;
+mod kafka;
 mod mongo;
 mod postgres;
 mod request;
@@ -39,6 +44,20 @@ pub use config::{
     MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, SourceTls,
 };
 pub use error::{Ceiling, ErrorCtx, LimitName, MESSAGE_MAX_BYTES, Member, SourceError, SourceSetupError, first_line};
+// The modules of the Kafka wire client that the fuzz target and the tests of the binary read.
+pub use kafka::{
+    API_KEYS as KAFKA_API_KEYS, ApiRange as KafkaApiRange, ApiVersionsAnswer as KafkaApiVersionsAnswer,
+    BrokerId as KafkaBrokerId, CommittedPartition as KafkaCommittedPartition, ConnectOptions as KafkaConnectOptions,
+    FakeKafka, FetchAnswer as KafkaFetchAnswer, FetchCaps as KafkaFetchCaps, FetchPartition as KafkaFetchPartition,
+    FetchRequest as KafkaFetchRequest, FetchedPartition as KafkaFetchedPartition, GroupAnswer as KafkaGroupAnswer,
+    KafkaClient, KafkaConnector, KafkaError, KafkaErrorClass, KafkaLimit, ListOffsetsAnswer as KafkaListOffsetsAnswer,
+    ListOffsetsPartition as KafkaListOffsetsPartition, ListOffsetsRequest as KafkaListOffsetsRequest,
+    MetaBroker as KafkaMetaBroker, MetaPartition as KafkaMetaPartition, MetaTopic as KafkaMetaTopic,
+    MetadataAnswer as KafkaMetadataAnswer, OffsetFetchAnswer as KafkaOffsetFetchAnswer,
+    OffsetPartition as KafkaOffsetPartition, Reply as FakeKafkaReply, Seen as FakeKafkaSeen, WireClient,
+};
+pub use kafka::{api as kafka_api, batch as kafka_batch, codecs as kafka_codecs, errors as kafka_errors};
+pub use kafka::{probe as kafka_probe, sasl as kafka_sasl, wire as kafka_wire};
 pub use mongo::{
     APP_NAME as MONGO_APP_NAME, AuthInfo, AuthRole, AuthUser, Batch, CERTIFICATE_CODE_NAME, ConnectOptions,
     CursorHandle, FakeMongo, MongoClient, MongoConnector, MongoError, MongoErrorClass, MongoSource, NO_DRIVER_MESSAGE,

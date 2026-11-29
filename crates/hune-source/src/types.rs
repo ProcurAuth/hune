@@ -104,6 +104,8 @@ pub enum SourceKind {
     Postgres,
     /// A MongoDB server or replica set (8b).
     MongoDb,
+    /// An Apache Kafka or Redpanda cluster (8c).
+    Kafka,
 }
 
 impl SourceKind {
@@ -113,6 +115,7 @@ impl SourceKind {
             SourceKind::ClickHouse => "clickhouse",
             SourceKind::Postgres => "postgres",
             SourceKind::MongoDb => "mongodb",
+            SourceKind::Kafka => "kafka",
         }
     }
 }
@@ -275,6 +278,12 @@ pub enum PreparedQuery {
     MongoQuery {
         /// The parsed and expanded top object.
         command: MongoQuery,
+    },
+    /// One Kafka query (7.38 to 7.46, 8c.6). The plan is the expanded query: it holds no placeholder and
+    /// no macro. The source runs the steps of 8c.6.
+    KafkaQuery {
+        /// The typed plan of the expanded query.
+        plan: hune_core::kafka::KafkaPlan,
     },
 }
 
