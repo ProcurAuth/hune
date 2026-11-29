@@ -593,6 +593,9 @@ fn property_set(p: &PropertySet) -> Out {
     if let Some(v) = &p.no_value {
         m.push(("no_value", s(v)));
     }
+    if let Some(v) = p.worse_when {
+        m.push(("worse_when", e(v)));
+    }
     if let Some(v) = p.width {
         m.push(("width", Out::Int(i64::from(v))));
     }
@@ -854,7 +857,7 @@ fn thresholds_style(m: &mut Vec<(&'static str, Out)>, v: ThresholdsStyle) {
     }
 }
 
-fn reduce(r: &Reduce) -> Out {
+pub(super) fn reduce(r: &Reduce) -> Out {
     Out::Obj(vec![("calc", e(r.calc)), ("fields", opt_s(&r.fields)), ("values", Out::Bool(r.values))])
 }
 
@@ -1043,6 +1046,7 @@ fn options(o: &PanelOptions) -> Out {
         PanelOptions::Logs(t) => super::logs::logs_out(t),
         PanelOptions::Gauge(t) => gauge(t),
         PanelOptions::Geomap(t) => super::geomap::canonical(t),
+        PanelOptions::Status(t) => super::status::canonical(t),
     }
 }
 
