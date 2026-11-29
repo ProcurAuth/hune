@@ -4338,7 +4338,7 @@ The kind `kafka` is the fourth kind of data source. It follows the steps of 8.14
 
 - One kind serves Apache Kafka and Redpanda. Both speak the Kafka wire protocol, and each request of 8c.5 has the same version and the same sense on both (8c.15). The page shows the kind as "Kafka".
 - The document format does not change. A panel or a variable of a Kafka source has the same member `data.query` or `query` as the other kinds (4.15). The member `source` holds the id of a `kafka` block. There is no new `format_version` (4.42).
-- A Kafka source reads data. It never produces a record, never commits an offset and never joins a consumer group. It never creates, changes or deletes a topic. It never opens a connection to a host that the block does not list.
+- A Kafka source reads data. It never produces a record, never commits an offset and never joins a consumer group. It never creates, changes or deletes a topic, with the one exception of 8c.16 (an internal topic of the broker). It never opens a connection to a host that the block does not list.
 - This section is the design for the milestone MKF (18.10c). The security choices of this section are open questions (19.41). Each open question has the default that this section states.
 - The client is code of Hune on the Kafka wire protocol. It uses no Kafka crate. It encodes the nine requests of 8c.5 and decodes their answers and the record batches. The decompressors of 8c.6 are crates behind the cargo feature `kafka-codecs` (8c.2).
 
@@ -4382,7 +4382,7 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 - With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W10), and the contradiction for PLAIN (C44).
 - The first request on each new connection is ApiVersions (8c.5). An answer whose range does not hold the version of each request of 8c.5 stops the connection with `502 source_misconfigured` (K0).
 - The login follows ApiVersions when `sasl_mechanism` is not `none`. Hune sends SaslHandshake with the mechanism of the key, and then the messages of the mechanism in SaslAuthenticate. It never offers another mechanism. A broker that refuses the mechanism gives `502 source_misconfigured`.
-- PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
+- PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune accepts an iteration count from 4,096 to 65,536, and it runs one derivation at a time for each source. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
 - The answer of SaslAuthenticate gives a session lifetime when the broker has one. Hune never reuses a connection after 90 percent of this lifetime, and it never sends a second login on a connection.
 - The connection, TLS, ApiVersions and the login must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on, and the Nagle delay is off.
@@ -4449,6 +4449,7 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 - The decoder checks the CRC-32C of each batch. A wrong CRC gives `502 source_bad_response`. So do a magic other than 2, a length that leaves a batch, and a varint of more than 10 bytes.
 - A broker can end an answer with a batch that it cut at the size of the request. The decoder ignores a cut last batch, as a Kafka consumer does, and the next fetch reads it again. A cut first batch gives `502 source_bad_response`, or `422 query_limit` with `limit` = `max_batch_bytes` when its length is above the key. A count of records that the bytes do not hold, and a negative length other than `-1`, give it too.
 - A batch can start before the next offset, because a broker sends whole batches. The decoder drops the records below the next offset.
+- The offset deltas of the records of a batch MUST grow strictly, from 0 to the last offset delta of the batch. A batch with more records than offsets, or with a delta that repeats or goes back, gives `502 source_bad_response`. Thus the scan bound of 7.41 bounds the records too.
 - A control batch (a transaction marker) gives no row. Its offset counts in the range.
 - With `read_committed`, the decoder drops the records of the aborted transactions of the answer. It uses the list `aborted_transactions` and the abort markers, as a Kafka consumer does.
 - The codec of a batch is in its attributes: none, gzip, snappy, lz4 or zstd. Snappy has the frame form of the Java client, or the plain Snappy form. Lz4 has the LZ4 frame format. Another codec gives `502 source_bad_response`.
@@ -4460,17 +4461,17 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 | Limit | Rule | Result |
 |---|---|---|
 | Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The heap of 8c.6 holds `min(limit, R + 1)` rows at most. A row that would be number `R + 1` of the result is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8c.9). |
-| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. It checks the count after each row that the heap takes. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. It also counts 64 bytes for each row. It checks the count after each row that the heap takes, and before it makes the text of a large value. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Offsets of the scan | The key `max_scan_offsets`, before the first fetch (7.41). | `422 query_limit` with `limit` = `max_scan_offsets` and `value` = the sum. |
 | Bytes of the fetch | The key `max_fetch_bytes`. Hune adds the size of each Fetch answer and the size of each decompressed batch. | `422 query_limit` with `limit` = `max_fetch_bytes` and `value` = the key. |
-| One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74). Hune reads an answer of `max_batch_bytes` plus 65,536 bytes at most. A decompressed batch holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
+| One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74), and Redpanda can end an answer with one batch past the request. Hune reads an answer of `2 × max_batch_bytes` plus 65,536 bytes at most. A batch, compressed or decompressed, holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
 | Partitions | The key `max_partitions`, on the partitions that one query reads, before the first ListOffsets. | `422 query_limit` with `limit` = `max_partitions` and `value` = the count. |
 | Other answers | ApiVersions, the login, Metadata, ListOffsets, FindCoordinator, OffsetFetch and DescribeGroups: 4 MiB at most for each answer (`MAX_CONTROL_ANSWER_BYTES`). | `502 source_bad_response` |
 | Time | 8c.8. | 8c.9. |
 
 Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connection of the request in flight. A connection with no request in flight goes back to the pool.
 
-One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `2 × max_batch_bytes` at most. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
+One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `3 × max_batch_bytes` plus 65,536 bytes at most. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
 
 ### 8c.8 Time limits and cancellation
 
@@ -4541,7 +4542,9 @@ The mandatory checks give the state `misconfigured` when one of them fails. The 
 | K3 | Metadata | The set of the cluster holds only `DESCRIBE` and `DESCRIBE_CONFIGS`. The value 0 and the value -2147483648 pass: the broker shows no cluster right to an account without `Describe` on the cluster. |
 | K4 | DescribeGroups | For each group of the list that the account can describe: the set is known and holds only `DESCRIBE`. |
 
-Check K2 refuses each right that can write: `WRITE`, `CREATE`, `DELETE`, `ALTER` and `ALTER_CONFIGS` on a listed topic. A cluster with no authorizer gives each right to each account, so the probe refuses it at K2. Check K3 refuses a right on the cluster, for example `CREATE`, `ALTER` or `IDEMPOTENT_WRITE`. Check K4 refuses `READ` and `DELETE` on a group: `READ` on a group lets an account join it and commit its offsets.
+Check K2 refuses each right that can write: `WRITE`, `CREATE`, `DELETE`, `ALTER` and `ALTER_CONFIGS` on a listed topic. A cluster with no authorizer gives each right to each account, so the probe refuses it at K2.
+
+Check K3 refuses a right on the cluster, for example `CREATE`, `ALTER` or `IDEMPOTENT_WRITE`, when the account also has `Describe` on the cluster. Without `Describe`, a broker shows no right of the cluster, so K3 sees none (8c.16). Check K4 refuses `READ` and `DELETE` on a group: `READ` on a group lets an account join it and commit its offsets.
 
 The probe runs the checks in the order K0, K1, K2, K3, K4. The first failure gives the state and the reason, and the later checks do not run. A failed login gives `misconfigured` before K1.
 
@@ -4549,7 +4552,7 @@ The advice checks never change the state. Each one that fails writes the log lin
 
 | Check | Source | The advice |
 |---|---|---|
-| A1 | Metadata | A topic of the key `topics` does not exist. A new topic can come later, so this is advice only. |
+| A1 | Metadata | A topic of the key `topics` does not exist. A new topic can come later, so this is advice only. A broker checks the ACL before the topic, so the account sees A1 only with `Read` on the name; else it sees A2. |
 | A2 | Metadata, FindCoordinator, DescribeGroups | The account cannot describe a topic or a group of the lists (the code 29 or 30), or the set of a topic does not hold `READ`. The queries on it fail with `502 source_access_denied`. |
 
 | State | When |
@@ -4561,7 +4564,7 @@ The advice checks never change the state. Each one that fails writes the log lin
 
 - A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
 - A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to a broker until a probe succeeds. The pools close their idle connections at the change.
-- A query on a `down` source still goes to the brokers. A success sets the state `up`.
+- A query on a `down` source still goes to the brokers. A success sets the state `up` only when the last probe passed. After a probe that failed, only a probe that passes sets `up`.
 - A change of state writes the log line `source.up`, `source.down` or `source.misconfigured` and sets the metric `hune_source_up` (14.7, 14.8). The line `source.misconfigured` has the check, for example `K2`, and the first names in the field `reason`.
 - A Kafka broker gives no product version, so a Kafka source never writes `source.version_unsupported`. Check K0 is the check of the versions.
 
@@ -4675,6 +4678,9 @@ The same test runs the probe against this user and expects the state `up`. It th
 - Hune sets one account for all viewers. It filters no record by subject (12.18). The content of a record can be sensitive: the access is `source.query` on the source and the list `topics` (11.36).
 - A broker that moves a leader during a query gives `503 source_unavailable`. The next query reads the new leader.
 - Hune reads from the leader of each partition. It sends the empty rack id, so a broker never names a follower for the fetch.
+- The probe of a source with the key `groups` and a query `lag` send FindCoordinator. This request makes Apache Kafka create its internal topic `__consumer_offsets` when it does not exist yet. The broker does it whatever its setting of automatic topic creation is, and the account needs only `Describe` on the group. The topic holds no data of Hune.
+- Check K3 sees the rights of the cluster only for an account with `Describe` on the cluster. A right such as `Create` or `IdempotentWrite` with no `Describe` is not visible to the account. The ACLs of 8c.14 close it.
+- Hune decodes the records of one batch one at a time. It checks each answer against the request. A topic, a partition or a group that Hune did not ask gives `502 source_bad_response`. No name of an answer goes into a message.
 
 ### 8c.17 The client interface
 

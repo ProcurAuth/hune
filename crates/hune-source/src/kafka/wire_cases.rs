@@ -923,7 +923,9 @@ async fn the_answer_cap_closes_the_connection_and_a_batch_above_the_cap_is_a_fau
     let mut tiny = caps();
     tiny.max_answer_bytes = 100;
     let e = c.fetch(BrokerId(0), fetch_request(0), tiny).await.unwrap_err();
-    assert_eq!(e.class, KafkaErrorClass::Decode);
+    // A Fetch answer above the cap is a first batch above `max_batch_bytes` (KIP-74): `query_limit` (8c.6).
+    assert_eq!(e.class, KafkaErrorClass::Limit);
+    assert_eq!(e.limit, Some(crate::kafka::iface::KafkaLimit::MaxBatchBytes));
     assert!(broker.wait_closed(1).await);
     c.fetch(BrokerId(0), fetch_request(0), caps()).await.unwrap();
     assert_eq!(broker.connections(), 2);

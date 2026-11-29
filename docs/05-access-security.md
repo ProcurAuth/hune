@@ -1936,7 +1936,7 @@ The probe of 8b.12 checks the mandatory items with `connectionStatus` and `showP
 The account of a `kafka` source is the real boundary of its queries. 8c.14 gives the contract of this account, and it is the only contract. This paragraph is a summary, and 8c.14 wins over it. The contract has these items:
 
 - A dedicated user, which is not a super user. The mechanism is SCRAM-SHA-512, SCRAM-SHA-256, or PLAIN over TLS.
-- The ACL `Read` on each topic of the key `topics`, and the ACL `Describe` on each group of the key `groups`. No other ACL: no `Write`, no `Create`, no `Delete`, no `Alter`, no ACL on the cluster and no ACL on a transactional id.
+- The ACL `Read` on each topic of the key `topics`, and the ACL `Describe` on each group of the key `groups`. No other ACL: no `Write`, no `Create`, no `Delete`, no `Alter`, no ACL on the cluster and no ACL on a transactional id. The probe sees a right of the cluster only when the account also has `Describe` on the cluster (8c.16).
 - A broker with an authorizer. The broker settings of 8c.14, as advice: no open topic when no ACL exists, and no automatic topic creation.
 
 The probe of 8c.13 checks the mandatory items with the authorized operations of Metadata and DescribeGroups, and gives the state `misconfigured` when one fails. The test of 16.9c creates the user with the commands of 8c.14 and logs in as this user. It checks each write attempt of 8c.14 with a plain client of the image of the broker.

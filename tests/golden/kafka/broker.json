@@ -1,0 +1,770 @@
+{
+  "about": "Frames of the fixture of 16.9c (tests/fixtures/kafka-source): the cases KF02, KF04, KF07 and KF14 on Apache Kafka and Redpanda. The column time is not in the frames: the broker sets the times.",
+  "cases": [
+    {
+      "case": "kf02",
+      "expect": {
+        "columns": [
+          {
+            "name": "partition",
+            "type": "int32"
+          },
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "value",
+            "type": "text"
+          },
+          {
+            "name": "key",
+            "type": "text"
+          },
+          {
+            "name": "headers",
+            "type": "headers"
+          }
+        ],
+        "values": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            "0",
+            "1",
+            "2"
+          ],
+          [
+            "{\"id\":1,\"customer\":\"c01\",\"amount\":37.13,\"status\":\"open\",\"region\":\"us\",\"items\":[{\"sku\":\"s1\",\"qty\":2}]}",
+            "{\"id\":2,\"customer\":\"c02\",\"amount\":74.26,\"status\":\"void\",\"region\":\"ap\",\"items\":[{\"sku\":\"s2\",\"qty\":3}]}",
+            "{\"id\":4,\"customer\":\"c04\",\"amount\":148.52,\"status\":\"open\",\"region\":\"us\",\"items\":[{\"sku\":\"s4\",\"qty\":5}]}"
+          ],
+          [
+            "o0001",
+            "o0002",
+            "o0004"
+          ],
+          [
+            "[[\"type\",\"order\"],[\"region\",\"us\"],[\"trace\",\"t00001\"]]",
+            "[[\"type\",\"order\"],[\"region\",\"ap\"],[\"trace\",\"t00002\"]]",
+            "[[\"type\",\"order\"],[\"region\",\"us\"],[\"trace\",\"t00004\"]]"
+          ]
+        ]
+      },
+      "name": "orders-p0-first-three",
+      "query": {
+        "messages": {
+          "from": {
+            "offset": 0
+          },
+          "limit": 10,
+          "partitions": [
+            0
+          ],
+          "topic": "orders",
+          "until": {
+            "offset": 3
+          },
+          "value": "text"
+        }
+      }
+    },
+    {
+      "case": "kf02",
+      "expect": {
+        "columns": [
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "key",
+            "type": "text"
+          },
+          {
+            "name": "amount",
+            "type": "double"
+          },
+          {
+            "name": "status",
+            "type": "text"
+          },
+          {
+            "name": "items",
+            "type": "json"
+          }
+        ],
+        "values": [
+          [
+            "100",
+            "101",
+            "102"
+          ],
+          [
+            "o0300",
+            "o0305",
+            "o0309"
+          ],
+          [
+            100.0,
+            285.65,
+            433.17
+          ],
+          [
+            "paid",
+            "void",
+            "paid"
+          ],
+          [
+            "[{\"sku\":\"s11\",\"qty\":1}]",
+            "[{\"sku\":\"s16\",\"qty\":1}]",
+            "[{\"sku\":\"s3\",\"qty\":5}]"
+          ]
+        ]
+      },
+      "name": "orders-p2-fields",
+      "query": {
+        "messages": {
+          "columns": [
+            "offset",
+            "key"
+          ],
+          "fields": [
+            {
+              "name": "amount",
+              "path": "/amount",
+              "type": "number"
+            },
+            {
+              "name": "status",
+              "path": "/status",
+              "type": "text"
+            },
+            {
+              "name": "items",
+              "path": "/items",
+              "type": "json"
+            }
+          ],
+          "from": {
+            "offset": 100
+          },
+          "limit": 10,
+          "partitions": [
+            2
+          ],
+          "topic": "orders",
+          "until": {
+            "offset": 103
+          },
+          "value": "json"
+        }
+      }
+    },
+    {
+      "case": "kf02",
+      "expect": {
+        "columns": [
+          {
+            "name": "partition",
+            "type": "int32"
+          },
+          {
+            "name": "start",
+            "type": "int64"
+          },
+          {
+            "name": "end",
+            "type": "int64"
+          },
+          {
+            "name": "count",
+            "type": "int64"
+          }
+        ],
+        "values": [
+          [
+            0,
+            1,
+            2
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "997",
+            "991",
+            "1012"
+          ],
+          [
+            "997",
+            "991",
+            "1012"
+          ]
+        ]
+      },
+      "name": "orders-offsets",
+      "query": {
+        "offsets": {
+          "topic": "orders"
+        }
+      }
+    },
+    {
+      "case": "kf07",
+      "expect": {
+        "columns": [
+          {
+            "name": "partition",
+            "type": "int32"
+          },
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "value",
+            "type": "base64"
+          },
+          {
+            "name": "key",
+            "type": "base64"
+          },
+          {
+            "name": "headers",
+            "type": "headers"
+          }
+        ],
+        "values": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7"
+          ],
+          [
+            "di10ZXh0",
+            "wyg=",
+            "bm8ga2V5",
+            null,
+            null,
+            "eyJhIjoxLCJiIjpbdHJ1ZSxudWxsXX0=",
+            "bm90IGpzb24=",
+            "djg="
+          ],
+          [
+            "ay10ZXh0",
+            "//4B",
+            null,
+            "bm8gdmFsdWU=",
+            null,
+            "azY=",
+            "azc=",
+            "azg="
+          ],
+          [
+            "[[\"type\",\"text\"]]",
+            "[[\"name\",\"text\"],[\"bin\",{\"base64\":\"/wA=\"}]]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[[\"novalue\",null],[\"empty\",\"\"]]"
+          ]
+        ]
+      },
+      "name": "bytes-base64",
+      "query": {
+        "messages": {
+          "from": "earliest",
+          "key": "base64",
+          "limit": 20,
+          "topic": "bytes",
+          "until": "end",
+          "value": "base64"
+        }
+      }
+    },
+    {
+      "case": "kf07",
+      "expect": {
+        "columns": [
+          {
+            "name": "partition",
+            "type": "int32"
+          },
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "value",
+            "type": "text"
+          },
+          {
+            "name": "key",
+            "type": "text"
+          },
+          {
+            "name": "headers",
+            "type": "headers"
+          }
+        ],
+        "values": [
+          [
+            0
+          ],
+          [
+            "0"
+          ],
+          [
+            "v-text"
+          ],
+          [
+            "k-text"
+          ],
+          [
+            "[[\"type\",\"text\"]]"
+          ]
+        ]
+      },
+      "name": "bytes-first-as-text",
+      "query": {
+        "messages": {
+          "from": "earliest",
+          "key": "text",
+          "limit": 20,
+          "topic": "bytes",
+          "until": {
+            "offset": 1
+          },
+          "value": "text"
+        }
+      }
+    },
+    {
+      "case": "kf14",
+      "expect": {
+        "columns": [
+          {
+            "name": "partition",
+            "type": "int32"
+          },
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "key",
+            "type": "text"
+          },
+          {
+            "name": "value",
+            "type": "text"
+          },
+          {
+            "name": "headers",
+            "type": "headers"
+          }
+        ],
+        "values": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9"
+          ],
+          [
+            "k1",
+            "k2",
+            "k3",
+            "k4",
+            "k5",
+            "k6",
+            "k7",
+            "k8",
+            "k9",
+            "k10"
+          ],
+          [
+            "{\"n\":1,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":2,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":3,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":4,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":5,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":6,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":7,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":8,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":9,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}",
+            "{\"n\":10,\"text\":\"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}"
+          ],
+          [
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]",
+            "[]"
+          ]
+        ]
+      },
+      "name": "codec-none-text",
+      "query": {
+        "messages": {
+          "columns": [
+            "partition",
+            "offset",
+            "key",
+            "value",
+            "headers"
+          ],
+          "from": "earliest",
+          "limit": 20,
+          "topic": "codec-none",
+          "until": "end",
+          "value": "text"
+        }
+      }
+    },
+    {
+      "case": "kf04",
+      "expect": {
+        "columns": [
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "key",
+            "type": "text"
+          }
+        ],
+        "values": [
+          [
+            "0",
+            "2",
+            "4",
+            "6",
+            "8",
+            "13",
+            "14",
+            "15",
+            "17",
+            "22",
+            "26",
+            "31",
+            "33",
+            "34",
+            "47",
+            "50",
+            "51",
+            "53",
+            "56",
+            "57",
+            "58",
+            "59"
+          ],
+          [
+            "o0001",
+            "o0004",
+            "o0007",
+            "o0022",
+            "o0025",
+            "o0049",
+            "o0052",
+            "o0055",
+            "o0061",
+            "o0070",
+            "o0085",
+            "o0097",
+            "o0103",
+            "o0106",
+            "o0151",
+            "o0157",
+            "o0160",
+            "o0172",
+            "o0175",
+            "o0178",
+            "o0181",
+            "o0184"
+          ]
+        ]
+      },
+      "name": "orders-and-filter",
+      "query": {
+        "messages": {
+          "columns": [
+            "offset",
+            "key"
+          ],
+          "filter": {
+            "and": [
+              {
+                "field": {
+                  "eq": "open",
+                  "path": "/status"
+                }
+              },
+              {
+                "header": {
+                  "eq": "us",
+                  "name": "region"
+                }
+              }
+            ]
+          },
+          "from": {
+            "offset": 0
+          },
+          "limit": 100,
+          "partitions": [
+            0
+          ],
+          "topic": "orders",
+          "until": {
+            "offset": 60
+          },
+          "value": "json"
+        }
+      }
+    },
+    {
+      "case": "kf04",
+      "expect": {
+        "columns": [
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "key",
+            "type": "text"
+          }
+        ],
+        "values": [
+          [
+            "3",
+            "4"
+          ],
+          [
+            "o0005",
+            "o0007"
+          ]
+        ]
+      },
+      "name": "orders-or-filter",
+      "query": {
+        "messages": {
+          "columns": [
+            "offset",
+            "key"
+          ],
+          "filter": {
+            "or": [
+              {
+                "key": {
+                  "prefix": "o0005"
+                }
+              },
+              {
+                "value": {
+                  "contains": "\"id\":7,"
+                }
+              }
+            ]
+          },
+          "from": {
+            "offset": 0
+          },
+          "limit": 100,
+          "partitions": [
+            0
+          ],
+          "topic": "orders",
+          "until": {
+            "offset": 60
+          },
+          "value": "text"
+        }
+      }
+    },
+    {
+      "case": "kf04",
+      "expect": {
+        "columns": [
+          {
+            "name": "offset",
+            "type": "int64"
+          }
+        ],
+        "values": [
+          [
+            "45",
+            "81",
+            "112",
+            "172",
+            "180",
+            "185"
+          ]
+        ]
+      },
+      "name": "orders-number-filter",
+      "query": {
+        "messages": {
+          "columns": [
+            "offset"
+          ],
+          "filter": {
+            "field": {
+              "gte": 480,
+              "path": "/amount"
+            }
+          },
+          "from": {
+            "offset": 0
+          },
+          "limit": 100,
+          "partitions": [
+            0
+          ],
+          "topic": "orders",
+          "until": {
+            "offset": 200
+          },
+          "value": "json"
+        }
+      }
+    },
+    {
+      "case": "kf04",
+      "expect": {
+        "columns": [
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "value",
+            "type": "base64"
+          }
+        ],
+        "values": [
+          [
+            "2",
+            "4"
+          ],
+          [
+            "bm8ga2V5",
+            null
+          ]
+        ]
+      },
+      "name": "bytes-no-key",
+      "query": {
+        "messages": {
+          "columns": [
+            "offset",
+            "value"
+          ],
+          "filter": {
+            "key": {
+              "exists": false
+            }
+          },
+          "from": "earliest",
+          "key": "base64",
+          "limit": 20,
+          "topic": "bytes",
+          "until": "end",
+          "value": "base64"
+        }
+      }
+    },
+    {
+      "case": "kf04",
+      "expect": {
+        "columns": [
+          {
+            "name": "offset",
+            "type": "int64"
+          },
+          {
+            "name": "headers",
+            "type": "headers"
+          }
+        ],
+        "values": [
+          [
+            "7"
+          ],
+          [
+            "[[\"novalue\",null],[\"empty\",\"\"]]"
+          ]
+        ]
+      },
+      "name": "bytes-header-no-value",
+      "query": {
+        "messages": {
+          "columns": [
+            "offset",
+            "headers"
+          ],
+          "filter": {
+            "header": {
+              "exists": true,
+              "name": "novalue"
+            }
+          },
+          "from": "earliest",
+          "key": "text",
+          "limit": 20,
+          "topic": "bytes",
+          "until": "end",
+          "value": "text"
+        }
+      }
+    }
+  ]
+}
