@@ -11,7 +11,7 @@
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { doc, panel, section } from "../lib/docs.mjs";
-import { WORK, api, mongoBlockText, probeMongoDriver, seedDocument } from "../lib/env.mjs";
+import { WORK, api, kafkaBlockText, mongoBlockText, probeMongoDriver, seedDocument } from "../lib/env.mjs";
 import { backToDashboard, byLabel, draftOf, enterEdit, makeSeed, moreItem, openPanelEditor, saveDialog, waitDraft } from "../lib/ed.mjs";
 import { sleep, waitPanelsReady } from "../lib/h.mjs";
 
@@ -506,7 +506,8 @@ async function kindsServer(t, name) {
   ].join("\n");
   const driver = probeMongoDriver();
   if (driver.error) throw new Error("MongoDB probe: " + driver.error);
-  const opts = { postgres: { block: pg } };
+  // A Kafka source (down, no TLS): the kind needs no feature of the build.
+  const opts = { postgres: { block: pg }, kafka: { block: kafkaBlockText({ port: 1, passwordFile }) } };
   if (driver.driver) opts.mongodb = { block: mongoBlockText({ port: 1, passwordFile }) };
   const server = await t.ownServer(name, opts);
   return { server, mongo: driver.driver === true };
@@ -1510,6 +1511,20 @@ async function runB177(t) {
     await sleep(300);
   } else t.note("no MongoDB driver in this build: the MongoDB part of B177 is not run");
 
+  // Kafka: the JSON text of a query. The same dialect as MongoDB: the objects and the arrays fold and the format writes `: `.
+  const KAFKA = ['{"messages":{', '"topic":"events",', '"from":"earliest","until":"end","limit":1,"value":"json",', '"fields":[{"name":"a","path":"/a","type":"text"}]', "}}"].join("\n");
+  await p.select(label, "kafka");
+  await sleep(300);
+  const kf = await behaviour(p, KAFKA);
+  t.eq(kf.markers, expectedFolds(KAFKA).map((f) => `Fold lines ${f.line + 1} to ${f.endLine + 1}`), "Kafka: the objects and the arrays of the query fold");
+  t.eq(kf.status, "Formatted.", "Kafka: the JSON text formats");
+  t.assert(kf.value.includes('"messages": {') && kf.value.replace(/\s+/g, "") === KAFKA.replace(/\s+/g, ""), "Kafka: the format keeps the tokens and writes `: `");
+  t.eq((await toolRow(p)).hooks.every(Boolean), true, "Kafka panel editor: the tool row");
+  const kfSql = await behaviour(p, "SELECT 1 # (\n, (\n2\n) FROM t");
+  t.assert(/not valid JSON/.test(kfSql.status), `Kafka: a SQL text is not valid JSON: ${kfSql.status}`);
+  await p.select(label, "prod");
+  await sleep(300);
+
   // A panel with two queries: one area for each query, each with its tool row, and the dialect of the source of its query.
   await setText(p, HASH_TEXT);
   await p.click(tid("query-add"));
@@ -1561,7 +1576,7 @@ async function runB177(t) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 export const cases = [
-  { id: "B177", name: "F42 the kinds of source: the panel editor of ClickHouse, PostgreSQL and MongoDB sources, a panel with two queries, the SQL of a variable and of an annotation each have the tool row; `#`, `$$`, `x::Int`, a lambda and `$facet` fold and format under the dialect of the source, and a change of the source changes it", timeout: 200000, run: runB177 },
+  { id: "B177", name: "F42 the kinds of source: the panel editor of ClickHouse, PostgreSQL, MongoDB and Kafka sources, a panel with two queries, the SQL of a variable and of an annotation each have the tool row; `#`, `$$`, `x::Int`, a lambda and `$facet` fold and format under the dialect of the source, and a change of the source changes it", timeout: 200000, run: runB177 },
   { id: "B176", name: "F42 the time and the budget: parse 50 ms and format 300 ms for 262,144 bytes, the folded view 100 ms for 262,144 bytes, a key under 100 ms in a text of 262,144 bytes, the work of F42 and of the colour layer at a key, no file of editor/ast/ on the view page", timeout: 300000, run: runB176 },
   { id: "B175", name: "F42 the access (scripted checks, no axe-core offline): the text area is the only accessible text, folded too, names and tabindex of the markers, the status messages in order, Tab, Escape then Tab, Ctrl+Enter, the focus, no animation, in both themes", timeout: 200000, run: runB175 },
   { id: "B174", name: "F42 the caps and the hostile texts: 262,144 and 262,145 bytes (ASCII, 2, 3 and 4-byte characters), 128 and 129 levels, the nodes, 2,000 and 2,001 blocks, the colours stay, the save and the run send the same bytes, no exception", timeout: 400000, run: runB174 },
