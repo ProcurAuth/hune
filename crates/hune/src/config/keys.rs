@@ -39,7 +39,7 @@ pub const LIST_FILTERS_MIN_BOUND: u32 = 1000;
 pub const MAX_VOLUMES: usize = 16;
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 18] = [
+static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -76,7 +76,7 @@ static BLOCKS: [BlockDesc; 18] = [
     BlockDesc::new(
         "postgres",
         "postgres",
-        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across both kinds of source.",
+        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the four kinds of source.",
     )
     .labelled(0, 64, "metrics"),
     BlockDesc::new("postgres.tls", "postgres.tls", "The TLS link to one PostgreSQL source (12.14).")
@@ -84,10 +84,18 @@ static BLOCKS: [BlockDesc; 18] = [
     BlockDesc::new(
         "mongodb",
         "mongodb",
-        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the three kinds of source.",
+        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the four kinds of source.",
     )
     .labelled(0, 64, "events"),
     BlockDesc::new("mongodb.tls", "mongodb.tls", "The TLS link to one MongoDB source (12.14).")
+        .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
+    BlockDesc::new(
+        "kafka",
+        "kafka",
+        "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the four kinds of source.",
+    )
+    .labelled(0, 64, "events"),
+    BlockDesc::new("kafka.tls", "kafka.tls", "The TLS link to one Kafka source (12.14).")
         .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
     BlockDesc::new(
         "geomap",
@@ -111,8 +119,16 @@ const MONGO_DIRECT: &str = "`topology = \"direct\"`";
 /// The texts of the columns of the keys of the topology `replica_set` of a `mongodb` block.
 const MONGO_REPLICA_SET: &str = "`topology = \"replica_set\"`";
 
+/// The text of the column "Necessary when" of a key of `kafka "<id>".tls`.
+const KAFKA_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
+/// The text of the column "Forbidden when" of a key of `kafka "<id>".tls`.
+const KAFKA_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
+/// The texts of the columns of the keys `user` and `password` of a `kafka` block (C43).
+const KAFKA_SASL_NECESSARY: &str = "`sasl_mechanism` is not `\"none\"`";
+const KAFKA_SASL_FORBIDDEN: &str = "`sasl_mechanism = \"none\"`";
+
 /// The keys, in table order.
-static KEYS: [KeyDesc; 123] = [
+static KEYS: [KeyDesc; 145] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -782,6 +798,133 @@ static KEYS: [KeyDesc; 123] = [
     )
     .when(AUTHZEN)
     .doc_ref(Ref::Int(6)),
+    // 13.12d: kafka. The reference files hold no `kafka` block, so each reference value is a value of the
+    // reference document only (`doc_ref`). The keys `user` and `password` depend on `sasl_mechanism`, a key
+    // of the same block: they are `manual`, and the contradiction C43 decides.
+    KeyDesc::new(
+        "kafka.label",
+        text(1, 240, TextRule::NoControl),
+        "The label in the page and in the action document: 1 to 60 characters.",
+    )
+    .doc_ref(Ref::Str("Events")),
+    KeyDesc::new(
+        "kafka.brokers",
+        Kind::TextList { min_items: 1, max_items: 64, item_min: 1, item_max: 262, rule: TextRule::NoControlNoSpace },
+        "The brokers of the cluster, all of them: Hune connects to no other host (8c.4). Each item is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. No item is repeated.",
+    )
+    .doc_ref(Ref::StrList(&["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"])),
+    KeyDesc::new(
+        "kafka.tls_mode",
+        Kind::Enum(&["verify-full", "disable"]),
+        "The value `verify-full` checks the certificate and the host name (12.14).",
+    )
+    .doc_ref(Ref::Str("verify-full")),
+    KeyDesc::new("kafka.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .necessary(KAFKA_TLS_NECESSARY)
+        .forbidden(KAFKA_TLS_FORBIDDEN)
+        .doc_ref(Ref::Str("/run/secrets/kafka-events-ca/ca.crt")),
+    KeyDesc::new(
+        "kafka.sasl_mechanism",
+        Kind::Enum(&["none", "plain", "scram-sha-256", "scram-sha-512"]),
+        "The SASL mechanism of the login (8c.4). The value `none` sends no login.",
+    )
+    .doc_ref(Ref::Str("scram-sha-512")),
+    KeyDesc::new("kafka.user", text(1, 255, TextRule::NoControl), "The name of the read-only user (8c.14).")
+        .forms(Forms::Vef)
+        .manual(KAFKA_SASL_NECESSARY, KAFKA_SASL_FORBIDDEN)
+        .doc_ref(Ref::File("/run/secrets/kafka-events/username")),
+    KeyDesc::new("kafka.password", text(1, 1024, TextRule::Any), "The password of the read-only user.")
+        .secret()
+        .manual(KAFKA_SASL_NECESSARY, KAFKA_SASL_FORBIDDEN)
+        .doc_ref(Ref::File("/run/secrets/kafka-events/password")),
+    KeyDesc::new(
+        "kafka.client_id",
+        text(1, 64, TextRule::NoControl),
+        "The client id of each request (8c.12). It matches `^[A-Za-z0-9._-]{1,64}$`.",
+    )
+    .doc_ref(Ref::Str("hune")),
+    KeyDesc::new(
+        "kafka.topics",
+        Kind::TextList { min_items: 1, max_items: 256, item_min: 1, item_max: 249, rule: TextRule::NoControl },
+        "The topics that a query can read (7.44). Each item matches `^[A-Za-z0-9._-]{1,249}$`, is not `.` or `..`, and does not start with `__`. No item is repeated.",
+    )
+    .doc_ref(Ref::StrList(&["orders", "refunds"])),
+    KeyDesc::new(
+        "kafka.groups",
+        Kind::TextList { min_items: 1, max_items: 256, item_min: 1, item_max: 249, rule: TextRule::NoControl },
+        "The consumer groups that a query `lag` can read (7.44). Each item matches `^[A-Za-z0-9._:-]{1,249}$`, and no item is repeated. The key is optional, with no default: absent, no query `lag` runs on this source.",
+    )
+    .manual("never (the key is optional)", "never")
+    .doc_ref(Ref::StrList(&["billing", "audit"])),
+    KeyDesc::new(
+        "kafka.isolation",
+        Kind::Enum(&["read_committed", "read_uncommitted"]),
+        "The value `read_committed` hides the records of aborted transactions and reads up to the last stable offset (8c.6).",
+    )
+    .doc_ref(Ref::Str("read_committed")),
+    KeyDesc::new(
+        "kafka.connect_timeout",
+        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
+        "The longest time for the connection, TLS, the version check and the login of one broker (8c.4).",
+    )
+    .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "kafka.max_execution_time",
+        seconds(1, 3600),
+        "The longest run of a query (11.24, section 8c). A whole number of seconds.",
+    )
+    .doc_ref(Ref::Str("1m")),
+    KeyDesc::new(
+        "kafka.max_result_rows",
+        Kind::Integer { min: 1, max: 1_000_000_000 },
+        "The most rows of a result.",
+    )
+    .doc_ref(Ref::Int(100_000)),
+    KeyDesc::new(
+        "kafka.max_result_bytes",
+        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
+        "The most bytes of a result.",
+    )
+    .doc_ref(Ref::Int(33_554_432)),
+    KeyDesc::new(
+        "kafka.max_scan_offsets",
+        Kind::Integer { min: 1, max: 100_000_000 },
+        "The most offsets in the ranges of one query `messages` (7.41).",
+    )
+    .doc_ref(Ref::Int(1_000_000)),
+    KeyDesc::new(
+        "kafka.max_fetch_bytes",
+        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
+        "The most bytes of fetch answers and of decompressed records for one query (8c.7).",
+    )
+    .doc_ref(Ref::Int(268_435_456)),
+    KeyDesc::new(
+        "kafka.max_batch_bytes",
+        Kind::Size { min: 1_048_576, max: 67_108_864 },
+        "The largest record batch, compressed or decompressed, that Hune reads (8c.7). It is at most `max_fetch_bytes`.",
+    )
+    .doc_ref(Ref::Int(8_388_608)),
+    KeyDesc::new(
+        "kafka.max_partitions",
+        Kind::Integer { min: 1, max: 4096 },
+        "The most partitions that one query reads (8c.7).",
+    )
+    .doc_ref(Ref::Int(256)),
+    KeyDesc::new(
+        "kafka.max_concurrent",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time on this source (8c.10).",
+    )
+    .doc_ref(Ref::Int(16)),
+    KeyDesc::new("kafka.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
+        .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "kafka.max_concurrent_per_subject",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
+    )
+    .when(AUTHZEN)
+    .doc_ref(Ref::Int(6)),
     // 13.12c: geomap. The block is optional. In the block each key is necessary, and each key accepts
     // the value form only: the values are public. The reference files hold no block `geomap` (`doc_ref` only).
     KeyDesc::new(
@@ -838,7 +981,8 @@ mod tests {
                 "access.pdp.token",
                 "clickhouse.password",
                 "postgres.password",
-                "mongodb.password"
+                "mongodb.password",
+                "kafka.password"
             ]
         );
     }
@@ -863,6 +1007,8 @@ mod tests {
                 "postgres.password",
                 "mongodb.user",
                 "mongodb.password",
+                "kafka.user",
+                "kafka.password",
             ]
         );
     }
