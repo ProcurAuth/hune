@@ -140,10 +140,14 @@ impl std::fmt::Debug for KafkaRequest {
 /// Groups the items by topic, in the order of the first appearance of each topic.
 fn group_by_topic<T: Clone>(items: &[(&str, T)]) -> Vec<(String, Vec<T>)> {
     let mut out: Vec<(String, Vec<T>)> = Vec::new();
+    let mut index: HashMap<&str, usize> = HashMap::new();
     for (topic, item) in items {
-        match out.iter_mut().find(|(t, _)| t == topic) {
-            Some((_, list)) => list.push(item.clone()),
-            None => out.push(((*topic).to_owned(), vec![item.clone()])),
+        match index.get(topic) {
+            Some(i) => out[*i].1.push(item.clone()),
+            None => {
+                index.insert(topic, out.len());
+                out.push(((*topic).to_owned(), vec![item.clone()]));
+            }
         }
     }
     out
@@ -192,12 +196,11 @@ impl KafkaRequest {
             KafkaRequest::ListOffsets { isolation, partitions } => {
                 // A broker answers one entry for each partition. A partition that appears twice would get
                 // one answer only, so the encoder refuses it: the caller sends one request for each time.
-                let mut seen: Vec<(&str, i32)> = Vec::with_capacity(partitions.len());
+                let mut seen: HashSet<(&str, i32)> = HashSet::with_capacity(partitions.len());
                 for (topic, partition, _) in partitions {
-                    if seen.contains(&(topic.as_str(), *partition)) {
+                    if !seen.insert((topic.as_str(), *partition)) {
                         w.refuse("a partition appears twice in a ListOffsets request");
                     }
-                    seen.push((topic.as_str(), *partition));
                 }
                 w.i32(-1);
                 w.i8(isolation.level());
@@ -334,6 +337,9 @@ impl std::fmt::Debug for SaslAuthenticateAnswer {
     }
 }
 
+/// The most brokers that a Metadata answer can hold. The key `brokers` holds 64 at most.
+pub const MAX_METADATA_BROKERS: usize = 1_024;
+
 /// The index of an item of the list `brokers` of the block. A pool of connections exists for each one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BrokerId(pub usize);
@@ -391,6 +397,12 @@ impl MetadataAnswer {
     /// Gives the item of `brokers` of a node id, when the address of the node is on the list.
     pub fn broker_of(&self, node_id: i32) -> Option<BrokerId> {
         self.brokers.iter().find(|b| b.node_id == node_id).and_then(|b| b.listed)
+    }
+
+    /// Tells if one address of the answer is not on the list `brokers`. It stops at the first one and makes
+    /// no copy.
+    pub fn has_unlisted(&self) -> bool {
+        self.brokers.iter().any(|b| b.listed.is_none())
     }
 
     /// Gives the addresses of the answer that `brokers` does not hold, as `host:port` (8c.4, K1).
@@ -506,6 +518,8 @@ pub struct GroupAnswer {
 struct AskedSet<'a> {
     /// For each asked topic, the asked partitions that the answer did not give yet.
     topics: HashMap<&'a str, HashSet<i32>>,
+    /// The topics that the answer gave a block for. One block holds each topic.
+    seen: HashSet<&'a str>,
 }
 
 impl<'a> AskedSet<'a> {
@@ -514,7 +528,7 @@ impl<'a> AskedSet<'a> {
         for (topic, partition) in pairs {
             topics.entry(topic).or_default().insert(partition);
         }
-        AskedSet { topics }
+        AskedSet { topics, seen: HashSet::new() }
     }
 
     /// Adds a topic that has no partition yet: Hune asked for it, so the answer can name it.
@@ -522,9 +536,12 @@ impl<'a> AskedSet<'a> {
         self.topics.entry(topic).or_default();
     }
 
-    /// Gives the name of the request for a topic of an answer, or refuses a topic that Hune did not ask for.
-    fn topic(&self, name: &str, what: &'static str) -> Result<&'a str, DecodeError> {
-        self.topics.get_key_value(name).map(|(k, _)| *k).ok_or(DecodeError::Invalid(what))
+    /// Gives the name of the request for a topic of an answer. It refuses a topic that Hune did not ask
+    /// for, and a topic that has a second block in the same answer: a repeat costs a block of 7 bytes
+    /// and a copy of the name for each one.
+    fn topic(&mut self, name: &str, not_asked: &'static str, twice: &'static str) -> Result<&'a str, DecodeError> {
+        let key = self.topics.get_key_value(name).map(|(k, _)| *k).ok_or(DecodeError::Invalid(not_asked))?;
+        if self.seen.insert(key) { Ok(key) } else { Err(DecodeError::Invalid(twice)) }
     }
 
     /// Takes a pair out of the set: a pair that is not in the set was not asked, or came twice.
@@ -612,6 +629,11 @@ pub fn decode_metadata(body: &[u8]) -> Result<MetadataAnswer, DecodeError> {
     let mut r = Reader::new(body);
     throttle(&mut r)?;
     let nb = r.array_len(10)?;
+    // The key `brokers` holds 64 addresses at most, and the check K1 needs each address of the answer on
+    // that list: a larger answer cannot pass. The decoder refuses it before it reads one broker.
+    if nb > MAX_METADATA_BROKERS {
+        return Err(DecodeError::Invalid("a Metadata answer has too many brokers"));
+    }
     let mut brokers = Vec::with_capacity(nb);
     for _ in 0..nb {
         let node_id = r.i32()?;
@@ -662,7 +684,7 @@ pub fn decode_list_offsets(body: &[u8], asked: &[(String, i32, i64)]) -> Result<
     let nt = r.array_len(6)?;
     let mut topics = Vec::with_capacity(nt.min(asked.len()));
     for _ in 0..nt {
-        let name = set.topic(r.str_ref()?, "list offsets topic not asked")?;
+        let name = set.topic(r.str_ref()?, "list offsets topic not asked", "list offsets topic twice")?;
         let np = r.array_len(26)?;
         let mut parts = Vec::with_capacity(np);
         for _ in 0..np {
@@ -700,7 +722,7 @@ pub fn decode_fetch<'a>(body: &'a [u8], asked: &[FetchPartition]) -> Result<(i16
     let mut partitions = Vec::new();
     for _ in 0..nt {
         let topic = r.str_ref()?;
-        set.topic(topic, "fetch topic not asked")?;
+        set.topic(topic, "fetch topic not asked", "fetch topic twice")?;
         let np = r.array_len(42)?;
         for _ in 0..np {
             let partition = r.i32()?;
@@ -767,7 +789,7 @@ pub fn decode_offset_fetch(body: &[u8], asked: &[(String, Vec<i32>)]) -> Result<
     let nt = r.array_len(6)?;
     let mut topics = Vec::with_capacity(nt.min(asked.len()));
     for _ in 0..nt {
-        let name = set.topic(r.str_ref()?, "offset fetch topic not asked")?;
+        let name = set.topic(r.str_ref()?, "offset fetch topic not asked", "offset fetch topic twice")?;
         let np = r.array_len(18)?;
         let mut parts = Vec::with_capacity(np);
         for _ in 0..np {
@@ -1413,6 +1435,89 @@ mod tests {
         // An answer for the asked pairs gives the asked names.
         let good = offset_fetch(&[("t", vec![(1, 5, 0), (0, 4, 0)])], 0);
         assert_eq!(decode_offset_fetch(&good, &asked).unwrap().topics[0].0, "t");
+    }
+
+    /// The body of an answer with `n` blocks of one topic and no partition: 7 bytes each.
+    fn repeated_blocks(head: &[u8], n: usize, tail: &[u8]) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.array_len(n);
+        let mut body = head.to_vec();
+        body.extend(w.finish().unwrap());
+        for _ in 0..n {
+            let mut b = Writer::new();
+            b.string("t");
+            b.array_len(0);
+            body.extend(b.finish().unwrap());
+        }
+        body.extend(tail);
+        body
+    }
+
+    #[test]
+    fn l2_02_a_topic_block_that_comes_twice_is_refused_at_the_second_block() {
+        // A 4 MiB answer of empty blocks of one asked topic: 599,186 blocks.
+        let n = (4 << 20) / 7;
+        let list = repeated_blocks(&[0, 0, 0, 0], n, &[]);
+        assert!(list.len() > 4_000_000);
+        assert!(matches!(
+            decode_list_offsets(&list, &[(s("t"), 0, -1)]),
+            Err(DecodeError::Invalid("list offsets topic twice"))
+        ));
+        let committed = repeated_blocks(&[0, 0, 0, 0], n, &[0, 0]);
+        assert!(matches!(
+            decode_offset_fetch(&committed, &[(s("t"), vec![0])]),
+            Err(DecodeError::Invalid("offset fetch topic twice"))
+        ));
+        let fetched = repeated_blocks(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0], n, &[]);
+        assert!(matches!(decode_fetch(&fetched, &[fp("t", 0)]), Err(DecodeError::Invalid("fetch topic twice"))));
+        // Two blocks of one topic with a partition each are refused too: one block holds each topic.
+        let two = list_offsets(&[("t", vec![(0, 0, 1, 1)]), ("t", vec![(1, 0, 1, 1)])]);
+        assert!(decode_list_offsets(&two, &[(s("t"), 0, -1), (s("t"), 1, -1)]).is_err());
+        // One block for each topic is still valid.
+        let ok = list_offsets(&[("t", vec![(0, 0, 1, 1)]), ("u", vec![(0, 0, 1, 1)])]);
+        assert!(decode_list_offsets(&ok, &[(s("t"), 0, -1), (s("u"), 0, -1)]).is_ok());
+    }
+
+    #[test]
+    fn v_03_a_metadata_answer_with_more_than_1024_brokers_is_refused_before_the_brokers_are_read() {
+        // 349,518 brokers with an empty host fill 4 MiB.
+        let mut head = Writer::new();
+        head.i32(0);
+        head.array_len(349_518);
+        let mut body = head.finish().unwrap();
+        for i in 0..349_518 {
+            let mut w = Writer::new();
+            w.i32(i);
+            w.string("");
+            w.i32(9092);
+            w.nullable_string(None);
+            body.extend(w.finish().unwrap());
+        }
+        assert!(body.len() > 4_000_000);
+        assert!(matches!(decode_metadata(&body), Err(DecodeError::Invalid("a Metadata answer has too many brokers"))));
+        // A cluster of 1,024 brokers is still read.
+        let brokers: Vec<B> = (0..1_024).map(|i| B(i, "h", 9092)).collect();
+        assert_eq!(decode_metadata(&metadata(&brokers, &[], 0)).unwrap().brokers.len(), 1_024);
+        let brokers: Vec<B> = (0..1_025).map(|i| B(i, "h", 9092)).collect();
+        assert!(decode_metadata(&metadata(&brokers, &[], 0)).is_err());
+    }
+
+    #[test]
+    fn v_04_a_list_offsets_request_of_many_partitions_encodes_in_linear_time() {
+        // One topic of 200 bytes and 32,768 partitions: the old search made 537 million comparisons.
+        let topic = "t".repeat(200);
+        let partitions: Vec<(String, i32, i64)> = (0..32_768).map(|i| (topic.clone(), i, -1)).collect();
+        let request = KafkaRequest::ListOffsets { isolation: KafkaIsolation::ReadCommitted, partitions };
+        let started = std::time::Instant::now();
+        let body = request.encode_body().unwrap();
+        let spent = started.elapsed();
+        assert!(spent < std::time::Duration::from_millis(500), "the encoder took {spent:?}");
+        assert!(body.len() > 32_768 * 16);
+        // A partition twice is still refused, also far from its first place.
+        let mut partitions: Vec<(String, i32, i64)> = (0..100).map(|i| (s("t"), i, -1)).collect();
+        partitions.push((s("t"), 3, -2));
+        let request = KafkaRequest::ListOffsets { isolation: KafkaIsolation::ReadCommitted, partitions };
+        assert!(request.encode_body().is_err());
     }
 
     #[test]

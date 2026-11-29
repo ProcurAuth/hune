@@ -134,7 +134,7 @@ impl Ctx<'_> {
     ) -> Result<Vec<(String, i32, BrokerId)>, SourceError> {
         let md: MetadataAnswer = self.client.metadata(topics, false).await.map_err(|e| self.fail(&e))?;
         // Each address of the answer MUST be on the list `brokers` (8c.4).
-        if !md.unlisted().is_empty() {
+        if md.has_unlisted() {
             return Err(self.fail(&KafkaError::new(
                 KafkaErrorClass::Address,
                 "A broker address of an answer is not in the key brokers.",
