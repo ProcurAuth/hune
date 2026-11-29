@@ -15,7 +15,9 @@
 //! takes. A row that the heap evicts gives its bytes back.
 //!
 //! A cell is checked before it is made. The builder knows the bytes that the row can still take, so it
-//! refuses a value that is larger than this room before it makes one copy of the value.
+//! refuses a value that is larger than this room before it makes one copy of the value. The builder
+//! computes the length of a cell with its JSON escapes: a control character takes 6 bytes. A row that
+//! the heap does not take gets only the decode checks of 7.41. The builder makes no cell and no line for it.
 //!
 //! # The faults
 //!
@@ -38,6 +40,8 @@ use crate::kafka::limits::{MAX_TIME_MS, MAX_TIME_S};
 use crate::kafka::plan::{
     BaseColumn, FieldSpec, FieldType, FromSpec, KeyMode, LagBy, LagPlan, MessagesPlan, Order, UntilSpec, ValueMode,
 };
+#[cfg(test)]
+use crate::kafka::record::KafkaHeader;
 use crate::kafka::record::KafkaRecord;
 
 /// The bytes that the count adds for each row that the heap holds: the struct of the heap entry, the sort
@@ -162,32 +166,167 @@ fn double_text(f: f64) -> Option<String> {
     serde_json::Number::from_f64(f).map(|n| n.to_string())
 }
 
-/// The compact JSON text of the headers (7.16f). `None` when a header name is not valid UTF-8.
-pub fn headers_text(record: &KafkaRecord) -> Option<String> {
-    let mut out = String::from("[");
+/// The length of `s` as [`write_json_string`] writes it, with the two quote marks. It makes no copy.
+pub fn escaped_len(s: &str) -> u64 {
+    escaped_body_len(s) + 2
+}
+
+/// The length of `s` as [`write_json_string`] writes it, without the quote marks.
+fn escaped_body_len(s: &str) -> u64 {
+    s.bytes()
+        .map(|b| match b {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' => 2u64,
+            0..=0x1f => 6,
+            _ => 1,
+        })
+        .sum()
+}
+
+/// A text sink that counts the bytes that a text takes after the JSON escape. It stores no byte.
+struct EscapedCount(u64);
+
+impl std::fmt::Write for EscapedCount {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0 += escaped_body_len(s);
+        Ok(())
+    }
+}
+
+/// Writes `s` as a JSON string into any text sink. The output is the output of [`write_json_string`].
+fn write_json_to<W: std::fmt::Write>(out: &mut W, s: &str) -> std::fmt::Result {
+    out.write_char('"')?;
+    for c in s.chars() {
+        match c {
+            '"' => out.write_str("\\\"")?,
+            '\\' => out.write_str("\\\\")?,
+            '\n' => out.write_str("\\n")?,
+            '\r' => out.write_str("\\r")?,
+            '\t' => out.write_str("\\t")?,
+            c if (c as u32) < 0x20 => {
+                out.write_str("\\u00")?;
+                out.write_char(char::from_digit(c as u32 >> 4, 16).unwrap_or('0'))?;
+                out.write_char(char::from_digit(c as u32 & 15, 16).unwrap_or('0'))?;
+            }
+            c => out.write_char(c)?,
+        }
+    }
+    out.write_char('"')
+}
+
+/// Writes the standard base64 text of `bytes` into any text sink.
+fn write_base64_to<W: std::fmt::Write>(out: &mut W, bytes: &[u8]) -> std::fmt::Result {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(chunk.get(1).copied().unwrap_or(0)) << 8)
+            | u32::from(chunk.get(2).copied().unwrap_or(0));
+        out.write_char(ALPHABET[(n >> 18) as usize & 63] as char)?;
+        out.write_char(ALPHABET[(n >> 12) as usize & 63] as char)?;
+        out.write_char(if chunk.len() > 1 { ALPHABET[(n >> 6) as usize & 63] as char } else { '=' })?;
+        out.write_char(if chunk.len() > 2 { ALPHABET[n as usize & 63] as char } else { '=' })?;
+    }
+    Ok(())
+}
+
+/// Writes the compact JSON text of the headers into a text sink. `None` when a header name is not valid
+/// UTF-8: the sink then holds a part of the text.
+fn write_headers<W: std::fmt::Write>(out: &mut W, record: &KafkaRecord) -> Option<()> {
+    out.write_char('[').ok()?;
     for (i, h) in record.headers.iter().enumerate() {
         if i > 0 {
-            out.push(',');
+            out.write_char(',').ok()?;
         }
         let name = std::str::from_utf8(&h.name).ok()?;
-        out.push('[');
-        write_json_string(&mut out, name);
-        out.push(',');
+        out.write_char('[').ok()?;
+        write_json_to(out, name).ok()?;
+        out.write_char(',').ok()?;
         match &h.value {
-            None => out.push_str("null"),
+            None => out.write_str("null").ok()?,
             Some(v) => match std::str::from_utf8(v) {
-                Ok(t) => write_json_string(&mut out, t),
+                Ok(t) => write_json_to(out, t).ok()?,
                 Err(_) => {
-                    out.push_str("{\"base64\":\"");
-                    out.push_str(&base64_encode(v));
-                    out.push_str("\"}");
+                    out.write_str("{\"base64\":\"").ok()?;
+                    write_base64_to(out, v).ok()?;
+                    out.write_str("\"}").ok()?;
                 }
             },
         }
-        out.push(']');
+        out.write_char(']').ok()?;
     }
-    out.push(']');
+    out.write_char(']').ok()
+}
+
+/// The compact JSON text of the headers (7.16f). `None` when a header name is not valid UTF-8.
+pub fn headers_text(record: &KafkaRecord) -> Option<String> {
+    let mut out = String::new();
+    write_headers(&mut out, record)?;
+    note_built(out.len());
     Some(out)
+}
+
+/// The length of the cell `headers` of a record: the headers text as a JSON string. `None` when a header
+/// name is not valid UTF-8. It makes no copy of the headers.
+fn headers_cell_len(record: &KafkaRecord) -> Option<u64> {
+    let mut count = EscapedCount(0);
+    write_headers(&mut count, record)?;
+    Some(count.0 + 2)
+}
+
+/// A text sink that pushes the JSON escape of the text that it gets into a string. It adds no quote mark.
+struct EscapedWriter<'a>(&'a mut String);
+
+impl std::fmt::Write for EscapedWriter<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        for c in s.chars() {
+            match c {
+                '"' => self.0.push_str("\\\""),
+                '\\' => self.0.push_str("\\\\"),
+                '\n' => self.0.push_str("\\n"),
+                '\r' => self.0.push_str("\\r"),
+                '\t' => self.0.push_str("\\t"),
+                c if (c as u32) < 0x20 => {
+                    self.0.push_str("\\u00");
+                    self.0.push(char::from_digit(c as u32 >> 4, 16).unwrap_or('0'));
+                    self.0.push(char::from_digit(c as u32 & 15, 16).unwrap_or('0'));
+                }
+                c => self.0.push(c),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The value of a field before its cell is written. The length of the cell is known without a copy.
+enum FieldValue<'d> {
+    /// The cell `null`.
+    Null,
+    /// A text that the cell writes as a JSON string.
+    Text(std::borrow::Cow<'d, str>),
+    /// The compact JSON text of an array, an object or a scalar, that the cell writes as a JSON string.
+    Json(&'d str),
+    /// A cell that is already its final text: a number, a boolean or a time.
+    Plain(String),
+}
+
+impl FieldValue<'_> {
+    /// The length of the cell in the line, with the escapes.
+    fn len(&self) -> u64 {
+        match self {
+            FieldValue::Null => 4,
+            FieldValue::Text(t) => escaped_len(t),
+            FieldValue::Json(t) => escaped_len(t),
+            FieldValue::Plain(t) => t.len() as u64,
+        }
+    }
+
+    fn write(&self, line: &mut String) {
+        match self {
+            FieldValue::Null => line.push_str("null"),
+            FieldValue::Text(t) => write_json_string(line, t),
+            FieldValue::Json(t) => write_json_string(line, t),
+            FieldValue::Plain(t) => line.push_str(t),
+        }
+    }
 }
 
 // ---- The columns ----
@@ -401,29 +540,30 @@ impl MessagesFrameBuilder {
         }
         let key: SortKey = (time, record.partition, record.offset);
         let newest = self.plan.order == Order::NewestFirst;
-        // Does the heap take the row? The sort key tells it before any cell exists. A row that the heap
-        // refuses is built still, to find a decode fault, but the count of bytes never refuses it.
+        // Does the heap take the row? The sort key tells it before any cell exists.
         let probe = HeldRow { key, newest, bytes: 0, line: String::new() };
         let full = self.heap.len() >= self.capacity;
         let taken = !(full && self.heap.peek().is_none_or(|top| probe.order(top) != Ordering::Less));
-        let mut room = RowRoom { left: None, used: 0 };
-        // The fault of the rows comes before the fault of the bytes (8c.7): a row that leads to it has no room
-        // check.
-        let rows_after = if full { self.heap.len() } else { self.heap.len() + 1 };
-        if taken && rows_after as u64 <= self.caps.max_rows {
-            // The bytes that remain after the heap gives back the row that it evicts.
-            let freed = if full { self.heap.peek().map_or(0, |top| top.bytes) } else { 0 };
-            let kept = self.bytes.saturating_sub(freed);
-            // A row that cannot hold its overhead never fits.
-            if kept.saturating_add(ROW_OVERHEAD_BYTES) > self.caps.max_result_bytes {
-                return Err(BuildFault::ResultBytes);
-            }
-            room.left = Some(self.caps.max_result_bytes - kept - ROW_OVERHEAD_BYTES);
-        }
-        let line = self.line(topic, &record, time, doc.as_ref(), &mut room)?;
+        // A row that the heap refuses has no cell and no line. Only the decode checks of 7.41 run on it.
         if !taken {
-            return Ok(());
+            return self.check_row(topic, &record, doc.as_ref());
         }
+        // The fault of the rows comes before the fault of the bytes (8c.7): a row that leads to it has no room
+        // check and no line, but its decode checks run first.
+        let rows_after = if full { self.heap.len() } else { self.heap.len() + 1 };
+        if rows_after as u64 > self.caps.max_rows {
+            self.check_row(topic, &record, doc.as_ref())?;
+            return Err(BuildFault::Rows { effective: self.caps.max_rows });
+        }
+        // The bytes that remain after the heap gives back the row that it evicts.
+        let freed = if full { self.heap.peek().map_or(0, |top| top.bytes) } else { 0 };
+        let kept = self.bytes.saturating_sub(freed);
+        // A row that cannot hold its overhead never fits.
+        if kept.saturating_add(ROW_OVERHEAD_BYTES) > self.caps.max_result_bytes {
+            return Err(BuildFault::ResultBytes);
+        }
+        let mut room = RowRoom { left: Some(self.caps.max_result_bytes - kept - ROW_OVERHEAD_BYTES), used: 0 };
+        let line = self.line(topic, &record, time, doc.as_ref(), &mut room)?;
         let row = HeldRow { key, newest, bytes: room.used + ROW_OVERHEAD_BYTES, line };
         self.bytes += row.bytes;
         self.heap.push(row);
@@ -441,9 +581,61 @@ impl MessagesFrameBuilder {
         Ok(())
     }
 
+    /// Runs the decode checks of 7.41 on a row that the heap does not keep: the UTF-8 of a `text` key or
+    /// value, the names of the headers when the frame has the column `headers`, and the type of each field.
+    /// It makes no cell and no line.
+    fn check_row(&self, topic: &str, record: &KafkaRecord, doc: Option<&JsonDoc>) -> Result<(), BuildFault> {
+        for c in &self.plan.columns {
+            match c {
+                BaseColumn::Value if self.plan.value == ValueMode::Text => {
+                    self.check_text(topic, record, "value", record.value.as_deref())?;
+                }
+                BaseColumn::Key if self.plan.key == KeyMode::Text => {
+                    self.check_text(topic, record, "key", record.key.as_deref())?;
+                }
+                BaseColumn::Headers if !record.headers.iter().all(|h| std::str::from_utf8(&h.name).is_ok()) => {
+                    return Err(self.headers_fault(topic, record));
+                }
+                _ => {}
+            }
+        }
+        for f in &self.plan.fields {
+            self.field_value(topic, record, f, doc, false)?;
+        }
+        Ok(())
+    }
+
+    fn check_text(
+        &self,
+        topic: &str,
+        record: &KafkaRecord,
+        what: &str,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), BuildFault> {
+        match bytes {
+            Some(b) if std::str::from_utf8(b).is_err() => Err(self.text_fault(topic, record, what)),
+            _ => Ok(()),
+        }
+    }
+
+    fn text_fault(&self, topic: &str, record: &KafkaRecord, what: &str) -> BuildFault {
+        BuildFault::Decode {
+            message: format!(
+                "The {what} at {} is not valid UTF-8 in the mode text; use the mode base64.",
+                self.place(topic, record)
+            ),
+        }
+    }
+
+    fn headers_fault(&self, topic: &str, record: &KafkaRecord) -> BuildFault {
+        BuildFault::BadResponse {
+            message: format!("a header name of the record at {} is not valid UTF-8", self.place(topic, record)),
+        }
+    }
+
     /// The line of one row, in the order of the frame: the base columns, then the fields. Each cell goes
-    /// straight into the line. A cell that does not fit in `room` gives [`BuildFault::ResultBytes`] before
-    /// the builder makes it.
+    /// straight into the line. The builder computes the exact length of a cell, with its escapes, before
+    /// it makes the cell. A cell that does not fit in `room` gives [`BuildFault::ResultBytes`] then.
     fn line(
         &self,
         topic: &str,
@@ -475,20 +667,17 @@ impl MessagesFrameBuilder {
                     };
                     self.write_bytes_cell(&mut line, topic, record, "key", record.key.as_deref(), mode, None, room)?;
                 }
-                BaseColumn::Headers => match headers_text(record) {
-                    Some(t) => {
-                        room.need(t.len() as u64)?;
-                        line.push_str(&json_string(&t));
-                    }
-                    None => {
-                        return Err(BuildFault::BadResponse {
-                            message: format!(
-                                "a header name of the record at {} is not valid UTF-8",
-                                self.place(topic, record)
-                            ),
-                        });
-                    }
-                },
+                BaseColumn::Headers => {
+                    let Some(len) = headers_cell_len(record) else {
+                        return Err(self.headers_fault(topic, record));
+                    };
+                    room.need(len)?;
+                    // The text of the headers goes into the line with the escape of the cell, in one pass.
+                    line.push('"');
+                    let _ = write_headers(&mut EscapedWriter(&mut line), record);
+                    line.push('"');
+                    note_built(line.len() - before);
+                }
             }
             room.take(line.len() - before)?;
         }
@@ -497,9 +686,12 @@ impl MessagesFrameBuilder {
                 line.push(',');
             }
             first = false;
-            let cell = self.field_cell(topic, record, f, doc)?;
-            room.take(cell.len())?;
-            line.push_str(&cell);
+            let before = line.len();
+            let value = self.field_value(topic, record, f, doc, true)?;
+            room.need(value.len())?;
+            value.write(&mut line);
+            note_built(line.len() - before);
+            room.take(line.len() - before)?;
         }
         line.push(']');
         note_built(line.len());
@@ -527,23 +719,15 @@ impl MessagesFrameBuilder {
         match mode {
             ValueMode::Text => match std::str::from_utf8(b) {
                 Ok(t) => {
-                    // The text of the cell has the quotes and the escapes: at least the length of the bytes.
-                    room.need(t.len() as u64 + 2)?;
+                    room.need(escaped_len(t))?;
                     write_json_string(line, t);
                     note_built(t.len());
                 }
-                Err(_) => {
-                    return Err(BuildFault::Decode {
-                        message: format!(
-                            "The {what} at {} is not valid UTF-8 in the mode text; use the mode base64.",
-                            self.place(topic, record)
-                        ),
-                    });
-                }
+                Err(_) => return Err(self.text_fault(topic, record, what)),
             },
             ValueMode::Json => match doc {
                 Some(d) => {
-                    room.need(d.compact().len() as u64 + 2)?;
+                    room.need(escaped_len(d.compact()))?;
                     write_json_string(line, d.compact());
                     note_built(d.compact().len());
                 }
@@ -559,17 +743,20 @@ impl MessagesFrameBuilder {
         Ok(())
     }
 
-    fn field_cell(
+    /// Reads the value of a field and checks its type. With `build` false the value of a text field is not
+    /// decoded: the call is a check only.
+    fn field_value<'d>(
         &self,
         topic: &str,
         record: &KafkaRecord,
         f: &FieldSpec,
-        doc: Option<&JsonDoc>,
-    ) -> Result<String, BuildFault> {
+        doc: Option<&'d JsonDoc>,
+        build: bool,
+    ) -> Result<FieldValue<'d>, BuildFault> {
         let found = doc.and_then(|d| d.lookup(&f.pointer.steps));
-        let Some(v) = found else { return Ok("null".to_owned()) };
+        let Some(v) = found else { return Ok(FieldValue::Null) };
         if v.kind() == JsonKind::Null {
-            return Ok("null".to_owned());
+            return Ok(FieldValue::Null);
         }
         let fail = |what: &str| BuildFault::Decode {
             message: format!(
@@ -587,20 +774,31 @@ impl MessagesFrameBuilder {
             ),
         };
         match f.ty {
-            FieldType::Text => v.as_string().map(|s| json_string(&s)).ok_or_else(|| fail("a JSON string")),
-            FieldType::Number => v.as_f64().and_then(double_text).ok_or_else(|| fail("a finite JSON number")),
-            FieldType::Bool => v.as_bool().map(|b| b.to_string()).ok_or_else(|| fail("a JSON boolean")),
+            FieldType::Text if !build => {
+                if v.kind() == JsonKind::String {
+                    Ok(FieldValue::Null)
+                } else {
+                    Err(fail("a JSON string"))
+                }
+            }
+            FieldType::Text => v.as_string().map(FieldValue::Text).ok_or_else(|| fail("a JSON string")),
+            FieldType::Number => {
+                v.as_f64().and_then(double_text).map(FieldValue::Plain).ok_or_else(|| fail("a finite JSON number"))
+            }
+            FieldType::Bool => {
+                v.as_bool().map(|b| FieldValue::Plain(b.to_string())).ok_or_else(|| fail("a JSON boolean"))
+            }
             FieldType::TimeMs => v
                 .as_integer()
                 .filter(|n| (0..=MAX_TIME_MS).contains(n))
-                .map(seconds_text)
+                .map(|n| FieldValue::Plain(seconds_text(n)))
                 .ok_or_else(|| fail("a JSON integer from 0 to 253402300799999")),
             FieldType::TimeS => v
                 .as_integer()
                 .filter(|n| (0..=MAX_TIME_S).contains(n))
-                .map(|n| seconds_text(n * 1000))
+                .map(|n| FieldValue::Plain(seconds_text(n * 1000)))
                 .ok_or_else(|| fail("a JSON integer from 0 to 253402300799")),
-            FieldType::Json => Ok(json_string(v.text())),
+            FieldType::Json => Ok(FieldValue::Json(v.text())),
         }
     }
 
@@ -872,13 +1070,17 @@ mod tests {
 
     /// A plan of a query `messages` with the given members.
     fn plan_of(members: &str) -> MessagesPlan {
+        plan_limit(100, members)
+    }
+
+    fn plan_limit(limit: u32, members: &str) -> MessagesPlan {
         use crate::kafka::{KafkaExpandRequest, PlanBody, prepare};
         use crate::sql::{RequestValues, check_time_range, resolve_values};
         let values = resolve_values(&[], &RequestValues::new()).unwrap();
         let range = check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap();
         let topics = vec!["orders".to_owned()];
         let text =
-            format!(r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":100,{members}}}}}"#);
+            format!(r#"{{"messages":{{"topic":"orders","from":"earliest","until":"end","limit":{limit},{members}}}}}"#);
         let req = KafkaExpandRequest { values: &values, range, topics: &topics, groups: None };
         match prepare(&[text.as_str()], &req).unwrap().body {
             PlanBody::Messages(m) => m,
@@ -910,6 +1112,159 @@ mod tests {
         let before = built_bytes();
         b.push("orders", record_with(vec![b'x'; 100_000])).unwrap();
         assert!(built_bytes() - before <= 2 * 100_100 + 100);
+    }
+
+    fn small_record(offset: i64) -> KafkaRecord {
+        KafkaRecord {
+            partition: 0,
+            offset,
+            timestamp_ms: Some(1),
+            key: None,
+            value: Some(b"a".to_vec()),
+            headers: vec![],
+        }
+    }
+
+    #[test]
+    fn v_01_a_row_that_the_heap_does_not_take_builds_no_cell_and_no_line() {
+        // `limit` 1 and `oldest_first`: the second record never joins the heap.
+        let caps = FrameCaps { max_rows: 100, max_result_bytes: 1 << 20 };
+        let cases = [
+            (r#""value":"text","columns":["offset","value"]"#, vec![1u8; 16 << 20]),
+            (r#""value":"text","columns":["offset","value"]"#, vec![b'x'; 16 << 20]),
+            (r#""value":"base64","columns":["offset","value"]"#, vec![0xffu8; 4 << 20]),
+        ];
+        for (members, value) in cases {
+            let mut b = MessagesFrameBuilder::new(&plan_limit(1, members), caps);
+            b.push("orders", small_record(0)).unwrap();
+            let before = built_bytes();
+            let mut second = record_with(value);
+            second.offset = 1;
+            b.push("orders", second).unwrap();
+            let built = built_bytes() - before;
+            assert!(built < 1000, "{members}: the builder wrote {built} bytes for a row that the heap refuses");
+            assert_eq!(b.rows(), 1);
+        }
+    }
+
+    #[test]
+    fn v_01_a_row_that_the_heap_does_not_take_keeps_the_decode_checks() {
+        let caps = FrameCaps { max_rows: 100, max_result_bytes: 1 << 20 };
+        let text = plan_limit(1, r#""value":"text","columns":["offset","value"]"#);
+        let mut b = MessagesFrameBuilder::new(&text, caps);
+        b.push("orders", small_record(0)).unwrap();
+        let mut bad = record_with(vec![0xff, 0xfe]);
+        bad.offset = 1;
+        assert!(matches!(b.push("orders", bad), Err(BuildFault::Decode { .. })));
+        // A header name that is not UTF-8 gives the fault of the header, when the frame has headers.
+        let headers = plan_limit(1, r#""value":"text","columns":["offset","headers"]"#);
+        let mut b = MessagesFrameBuilder::new(&headers, caps);
+        b.push("orders", small_record(0)).unwrap();
+        let mut bad = small_record(1);
+        bad.headers = vec![KafkaHeader { name: vec![0xff], value: None }];
+        assert!(matches!(b.push("orders", bad.clone()), Err(BuildFault::BadResponse { .. })));
+        // The frame without the column `headers` does not read them.
+        let plain = plan_limit(1, r#""value":"text","columns":["offset","value"]"#);
+        let mut b = MessagesFrameBuilder::new(&plain, caps);
+        b.push("orders", small_record(0)).unwrap();
+        b.push("orders", bad).unwrap();
+        // A field of the wrong type gives the fault of the field.
+        let field =
+            plan_limit(1, r#""value":"json","columns":["offset"],"fields":[{"name":"n","path":"/n","type":"number"}]"#);
+        let mut b = MessagesFrameBuilder::new(&field, caps);
+        b.push("orders", record_with(br#"{"n":1}"#.to_vec())).unwrap();
+        let mut bad = record_with(br#"{"n":"x"}"#.to_vec());
+        bad.offset = 1;
+        assert!(matches!(b.push("orders", bad), Err(BuildFault::Decode { .. })));
+        // A key that is not UTF-8 in the mode text.
+        let key = plan_limit(1, r#""value":"text","key":"text","columns":["offset","key"]"#);
+        let mut b = MessagesFrameBuilder::new(&key, caps);
+        b.push("orders", small_record(0)).unwrap();
+        let mut bad = small_record(1);
+        bad.key = Some(vec![0xff]);
+        assert!(matches!(b.push("orders", bad), Err(BuildFault::Decode { .. })));
+    }
+
+    #[test]
+    fn l2_03_the_room_counts_the_escaped_length() {
+        // 300,000 control characters need 6 bytes each in the line: 1.8 MB, above 1 MiB.
+        let caps = FrameCaps { max_rows: 100, max_result_bytes: 1 << 20 };
+        let mut b = MessagesFrameBuilder::new(&plan_of(r#""value":"text","columns":["value"]"#), caps);
+        let before = built_bytes();
+        assert_eq!(b.push("orders", record_with(vec![1u8; 300_000])), Err(BuildFault::ResultBytes));
+        let built = built_bytes() - before;
+        assert!(built < 1000, "the builder wrote {built} bytes of a value that cannot fit");
+        // A JSON value with the same escapes in a text field.
+        let members = r#""value":"json","columns":["partition"],"fields":[{"name":"t","path":"/t","type":"text"}]"#;
+        let mut b = MessagesFrameBuilder::new(&plan_of(members), caps);
+        let json = format!("{{\"t\":\"{}\"}}", "\\u0001".repeat(300_000));
+        let before = built_bytes();
+        assert_eq!(b.push("orders", record_with(json.into_bytes())), Err(BuildFault::ResultBytes));
+        let built = built_bytes() - before;
+        assert!(built < 1000, "the builder wrote {built} bytes of a field that cannot fit");
+    }
+
+    #[test]
+    fn l2_03_a_header_value_above_the_room_is_refused_before_the_cell_exists() {
+        let caps = FrameCaps { max_rows: 100, max_result_bytes: 1 << 20 };
+        let mut b = MessagesFrameBuilder::new(&plan_of(r#""value":"text","columns":["headers"]"#), caps);
+        let mut r = small_record(0);
+        r.headers = vec![KafkaHeader { name: b"h".to_vec(), value: Some(vec![b'x'; 8 << 20]) }];
+        let before = built_bytes();
+        assert_eq!(b.push("orders", r), Err(BuildFault::ResultBytes));
+        let built = built_bytes() - before;
+        assert!(built < 1000, "the builder wrote {built} bytes of a headers cell that cannot fit");
+        // Headers whose double escape is above the room, with a raw length below it.
+        let mut b = MessagesFrameBuilder::new(&plan_of(r#""value":"text","columns":["headers"]"#), caps);
+        let mut r = small_record(0);
+        r.headers = vec![KafkaHeader { name: b"h".to_vec(), value: Some(vec![b'"'; 300_000]) }];
+        let before = built_bytes();
+        assert_eq!(b.push("orders", r), Err(BuildFault::ResultBytes));
+        assert!(built_bytes() - before < 1000);
+        // A headers cell that fits is the same as before.
+        let mut b = MessagesFrameBuilder::new(&plan_of(r#""value":"text","columns":["headers"]"#), caps);
+        let mut r = small_record(0);
+        r.headers = vec![KafkaHeader { name: b"h".to_vec(), value: Some(b"v\"".to_vec()) }];
+        b.push("orders", r).unwrap();
+    }
+
+    #[test]
+    fn l2_03_a_large_json_field_is_refused_before_the_cell_exists() {
+        let caps = FrameCaps { max_rows: 100, max_result_bytes: 1 << 20 };
+        let members = r#""value":"json","columns":["partition"],"fields":[{"name":"j","path":"/a","type":"json"}]"#;
+        let mut b = MessagesFrameBuilder::new(&plan_of(members), caps);
+        let json = format!("{{\"a\":{{\"b\":\"{}\"}}}}", "x".repeat(8 << 20));
+        let before = built_bytes();
+        assert_eq!(b.push("orders", record_with(json.into_bytes())), Err(BuildFault::ResultBytes));
+        let built = built_bytes() - before;
+        assert!(built < 1000, "the builder wrote {built} bytes of a json field that cannot fit");
+    }
+
+    #[test]
+    fn the_escaped_length_is_the_length_of_the_written_text() {
+        for s in ["", "abc", "a\"b\\c", "l1\nl2\r\t", "\u{1}\u{1f}\u{7f}", "\u{e9}\u{20ac}\u{1f600}"] {
+            let mut out = String::new();
+            write_json_string(&mut out, s);
+            assert_eq!(escaped_len(s), out.len() as u64, "{s:?}");
+        }
+        let r = KafkaRecord {
+            partition: 0,
+            offset: 0,
+            timestamp_ms: None,
+            key: None,
+            value: None,
+            headers: vec![
+                KafkaHeader { name: b"q\"".to_vec(), value: Some(b"a\nb\xc3\xa9".to_vec()) },
+                KafkaHeader { name: b"t".to_vec(), value: Some(vec![0xff, 0, 1]) },
+                KafkaHeader { name: b"n".to_vec(), value: None },
+            ],
+        };
+        let text = headers_text(&r).unwrap();
+        let mut cell = String::new();
+        write_json_string(&mut cell, &text);
+        assert_eq!(headers_cell_len(&r), Some(cell.len() as u64));
+        let bad = KafkaRecord { headers: vec![KafkaHeader { name: vec![0xff], value: None }], ..r };
+        assert_eq!(headers_cell_len(&bad), None);
     }
 
     #[test]
