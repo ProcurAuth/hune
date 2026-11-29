@@ -8,7 +8,7 @@ import { bottomOf, normalizeSection, setPosition } from "./layout.js";
 
 export const DRAFT_PREFIX = "hune.draft.v1.";
 export const TABLE_ONLY_PROPERTIES = ["width", "align", "cell", "filterable", "hidden", "inspect"];
-// The 12 types of the type list of the panel editor (10.3): the 11 that have a query (the last four are 4.33b, 9.19c, 4.33c, 9.19e and 4.33d, 9.19f), the text panel (4.33a, 9.19b) and the clock panel (4.33i, 9.19k). The logs panel (4.33f, 9.19h) has a query too.
+// The types of the type list of the panel editor (10.3), in the order of the list. The types `text` and `clock` have no query (4.33a, 9.19b, 4.33i, 9.19k). Each other type has one.
 export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "status", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart", "text"];
 // The types that draw the state of each row over time (4.33b), and the types that have a `reduce` member (4.30 to 4.33).
 export const TIMELINE_TYPES = ["state_timeline", "status_history"];

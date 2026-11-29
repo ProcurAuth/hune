@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The rules and the data of the forms (10.3a, 10.3b): grammars, limits, new items, lists, variables. Each new item uses members of section 4 only.
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createScope } from "../../web/js/editor/forms/controls.js";
@@ -354,6 +355,17 @@ test("the type list has the 21 types and the type text has a name and a text", (
   assert.deepEqual(TYPE_INFO.xyzchart, ["3-D chart", "Three numbers as points in a cube"]);
   assert.deepEqual(TYPE_INFO.status, ["Status", "One card for the worst item"]);
   assert.equal(Object.keys(TYPE_INFO).length, 21);
+});
+
+test("the comment of the type list names no count of types, because the count changes with each new type", () => {
+  const source = readFileSync(new URL("../../web/js/editor/draft.js", import.meta.url), "utf8").split("\n");
+  const at = source.findIndex((line) => line.startsWith("export const PANEL_TYPES"));
+  assert.ok(at > 0, "the list is in draft.js");
+  let first = at;
+  while (first > 0 && source[first - 1].startsWith("//")) first--;
+  const comment = source.slice(first, at).join("\n");
+  assert.ok(comment.length > 0, "the list has a comment");
+  assert.doesNotMatch(comment, /\b\d+ types\b/, comment);
 });
 
 // --- the tab "Annotations" (10.3b, 4.5b) ---------------------------------------------------------------------------------------
