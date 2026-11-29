@@ -88,6 +88,10 @@ remove_project() {
     for c in $("$DOCKER" ps -aq --filter "label=com.docker.compose.project=$1" 2>/dev/null || true); do
         "$DOCKER" rm -f -v "$c" >/dev/null 2>&1 || true
     done
+    # A run of --down has no variables for the compose file, so compose cannot remove the network. Do it by label.
+    for n in $("$DOCKER" network ls -q --filter "label=com.docker.compose.project=$1" 2>/dev/null || true); do
+        "$DOCKER" network rm "$n" >/dev/null 2>&1 || true
+    done
 }
 
 if [ -n "$DOWN_DIR" ]; then
