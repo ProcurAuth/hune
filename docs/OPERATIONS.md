@@ -49,6 +49,62 @@ Each source has keys for the time, the rows, the bytes, the size of a query and 
 
 SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune waits 5 seconds. It stops the accept, lets the requests in flight end for `server.shutdown_grace` and cancels the queries that remain. Give the container more time than the grace plus 5 seconds.
 
+## A Kafka or Redpanda source
+
+A block `kafka "<id>"` reads from Apache Kafka or from Redpanda. The account of the block is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8c.13 and 8c.14 of the specification have the full rules.
+
+The broker MUST have an authorizer with ACLs. The account MUST be a dedicated user, which is not a super user. It MUST have `Read` on each topic of the key `topics` and `Describe` on each group of the key `groups`. It MUST have no other ACL: no ACL on the cluster and none on a transactional id. SCRAM-SHA-512 or SCRAM-SHA-256 is the advice for the login. PLAIN needs TLS.
+
+Commands for Apache Kafka, as an administrator of the cluster:
+
+```sh
+kafka-configs.sh --bootstrap-server kafka-0:9093 --command-config admin.properties \
+  --alter --add-config 'SCRAM-SHA-512=[password=<the password of the secret store>]' --entity-type users --entity-name hune_ro
+kafka-acls.sh --bootstrap-server kafka-0:9093 --command-config admin.properties \
+  --add --allow-principal User:hune_ro --operation Read --topic orders --topic refunds
+kafka-acls.sh --bootstrap-server kafka-0:9093 --command-config admin.properties \
+  --add --allow-principal User:hune_ro --operation Describe --group billing --group audit
+```
+
+Commands for Redpanda, as a super user:
+
+```sh
+rpk security user create hune_ro --mechanism SCRAM-SHA-512 --password '<the password of the secret store>'
+rpk security acl create --allow-principal User:hune_ro --operation read --topic orders --topic refunds
+rpk security acl create --allow-principal User:hune_ro --operation describe --group billing --group audit
+```
+
+The broker SHOULD also have these settings. Hune cannot check them all:
+
+- On Apache Kafka, `allow.everyone.if.no.acl.found = false`. With `true`, each topic with no ACL is open to each account.
+- No automatic topic creation: `auto.create.topics.enable = false` on Apache Kafka and `auto_create_topics_enabled = false` on Redpanda.
+- TLS on the listener of Hune. The users of the other applications use other principals.
+
+The probe runs at start and then every 30 s. It never delays the start, and `/readyz` does not depend on it. It reads the rights of the account from the answers of the broker. The state of the source is one of these:
+
+| State | When |
+| --- | --- |
+| `unknown` | Before the first result of the probe. |
+| `up` | The probe succeeded and each mandatory check passed. |
+| `misconfigured` | A mandatory check failed, the login failed or the certificate check failed. |
+| `down` | The probe failed for another reason, or a query got `503 source_unavailable` after the last good probe. |
+
+The mandatory checks run in this order. The first failure gives the state and the reason:
+
+| Check | It passes when |
+| --- | --- |
+| K0 | The broker supports the nine requests of Hune at their versions. |
+| K1 | The address of each broker in the answer is in the list `brokers`. |
+| K2 | Each listed topic that the account can describe has only `READ`, `DESCRIBE` and `DESCRIBE_CONFIGS`. |
+| K3 | The account has only `DESCRIBE` and `DESCRIBE_CONFIGS` on the cluster, or no right on it. |
+| K4 | Each listed group that the account can describe has only `DESCRIBE`. |
+
+A broker with no authorizer gives each right to each account, so check K2 refuses it. A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to a broker until a probe succeeds.
+
+Two advice checks never change the state. Each one writes the log line `source.advice` one time for each change. Check A1 tells that a listed topic does not exist. Check A2 tells that the account cannot describe a listed topic or group, or has no `READ` on a topic. The queries on it fail with `502 source_access_denied`.
+
+A source holds up to `(max_concurrent + 1) x n` connections to the brokers, with `n` the number of brokers. Set the connection limits of the brokers with this number in mind. The broker can apply a quota to the client id of the key `client_id` or to the user.
+
 ## Backup and restore
 
 The command `hune export --to <dir>` writes a store as a volume layout. The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard. The history of the page restores an old version with no stop. A volume works well with `git`. Section 14.22 of the specification has the procedures.
@@ -70,6 +126,9 @@ The command `hune export --to <dir>` writes a store as a volume layout. The comm
 | The process stops at start | The message names the key, the expected type or range, and the value. Run `check-config`. |
 | `409 dashboard_changed` | The document changed under the page. Reload the dashboard. |
 | `503 source_busy` | The source reached `max_concurrent` or the memory bound. Look at `hune_source_in_flight`. |
+| `502 source_misconfigured` on a Kafka source | Read the log line `source.misconfigured`. Its field `reason` names the check (K0 to K4) and the first names. Fix the account, the list `brokers` or the certificate. |
+| `422 query_limit` with `max_scan_offsets` | The range of the Kafka query is too wide. Make the range of offsets or of time smaller. |
+| `422 query_error` with `kafka_code` 1 | Retention removed records of the range during the query. Run the query again. |
 | `403 ceiling_exceeded` | A result went above a ceiling of the PDP or a key of the source. The body names the limit. |
 | `503 pdp_unavailable` | The PDP does not answer or the answer is not valid. Hune never grants in this case. |
 | The volume does not start | Another process holds the lock. The message names the path and the holder. |

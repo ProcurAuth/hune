@@ -124,7 +124,7 @@ Each error answer has this body:
 
 - `code` is one code of the closed table of 6.8. The HTTP status is always the status of the code in that table.
 - `message` is English text for a person, 1,000 bytes at most. It never holds a secret, a token, a password or a row of
-  data. For the codes of a refusal of a source, it holds the first line of the ClickHouse message (8.5) or of the PostgreSQL message (8a.8).
+  data. For the codes of a refusal of a source, it holds the first line of the ClickHouse message (8.5) or of the PostgreSQL message (8a.8). For a Kafka source, it holds a fixed text of Hune and never a message of the broker (8c.9).
 - `retryable` is the value of the table. `true` tells that the same request can succeed later with no change.
 - The other members are the extra members of the table, for this code only. No other member is present.
 
@@ -167,21 +167,21 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `sql_too_large` | 422 | false | The expanded SQL is larger than `max_query_size` (7.13), or the command of a `mongodb` source is (7.35, step 7). | `size`, `limit` |
 | `query_limit` | 422 | false | The query stopped at a row, byte or read limit of the source (8.5, 8a.8, 8c.7). | `limit`, `value` |
 | `annotation_invalid` | 422 | false | The result of an annotation query breaks a rule of 7.37: a column, a value, a character, a size or a form of text. The answer holds no value of the result. | `reason` (a text of the closed list of 7.37), `row` (the row, from 1, or `null`) |
-| `query_memory_limit` | 422 | false | The source stopped the query at its memory limit: ClickHouse code 241, PostgreSQL SQLSTATE 53200 or 53400, or MongoDB code 146 or 292 (8.5, 8a.8, 8b.8). | none |
+| `query_memory_limit` | 422 | false | The source stopped the query at its memory limit: ClickHouse code 241, PostgreSQL SQLSTATE 53200 or 53400, or MongoDB code 146 or 292 (8.5, 8a.8, 8b.8). A Kafka source never gives this code (8c.9). | none |
 | `query_error` | 422 | false | The source refused the query for another reason (8.5, 8a.8, 8b.8, 8c.9). | `source`, `query_id`, and `clickhouse_code` for a ClickHouse source, `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source or `kafka_code` for a Kafka source |
 | `precondition_required` | 428 | false | A write without `If-Match` or without `Idempotency-Key`. | `header` |
 | `headers_too_large` | 431 | false | The request has more than 100 headers, or its headers are larger than 16 KiB. | none |
 | `internal_error` | 500 | false | A fault of Hune. The log line `http.request` has the details (14). | none |
-| `source_access_denied` | 502 | false | ClickHouse code 497, PostgreSQL SQLSTATE 42501 or MongoDB code 13: the account has no grant for an object of the query. | `source`, `query_id` |
-| `source_misconfigured` | 502 | false | The account breaks the contract of 8.12, 8a.13 or 8b.13, the login failed, or the certificate check failed. | `source` |
-| `source_bad_response` | 502 | false | The answer of the source does not follow 8.4 or 7.16a. | `source`, `query_id` |
+| `source_access_denied` | 502 | false | ClickHouse code 497, PostgreSQL SQLSTATE 42501, MongoDB code 13, or Kafka code 29, 30 or 31 (8c.9): the account has no grant for an object of the query. | `source`, `query_id` |
+| `source_misconfigured` | 502 | false | The account breaks the contract of 8.12, 8a.13, 8b.13 or 8c.14, the login failed, or the certificate check failed. A Kafka broker can also give an address that the key `brokers` does not hold (8c.4). | `source` |
+| `source_bad_response` | 502 | false | The answer of the source does not follow 8.4 or 7.16a. For a Kafka source: a size, a correlation id, a CRC or a batch that breaks 8c.4 or 8c.6. | `source`, `query_id` |
 | `pdp_unavailable` | 503 | true | The PDP gave no valid answer (11). | none |
 | `server_busy` | 503 | true | The listener has `server.max_connections` open connections, the places for bodies in flight are full, or no validation permit comes in time (6.27, 12.16). The answer has `Retry-After: 1`, and Hune closes the connection. | none |
 | `server_stopping` | 503 | true | The process stops (14.13). The answer has `Connection: close`. | none |
 | `storage_unavailable` | 503 | true | The store cannot do the operation now (5.6, `Unavailable`). The answer has `Retry-After: 5`. | none |
-| `source_unavailable` | 503 | true | Hune cannot reach the source, or the source is overloaded (8.5, 8a.8). | `source` |
+| `source_unavailable` | 503 | true | Hune cannot reach the source, or the source is overloaded (8.5, 8a.8, 8c.9). | `source` |
 | `source_busy` | 503 | true | The admission of 8.8 refused the query. The answer has `Retry-After: 1`. | `source` |
-| `query_timeout` | 504 | false | The query ran longer than its time limit (8.5, 8.9, 8a.7). | `source`, `query_id` |
+| `query_timeout` | 504 | false | The query ran longer than its time limit (8.5, 8.9, 8a.7, 8c.8). | `source`, `query_id` |
 | `storage_full` | 507 | false | The store has no free space (`ENOSPC`, `EDQUOT`), or a limit of 5.7 is reached (5.6, `Full`). | none |
 
 Each item of the member `errors` has the form of 4.37: `pointer`, `code`, `message`, `line` and `column`. The list
@@ -1727,7 +1727,7 @@ is the pipeline of 7.2 with these changes:
 - The variables that the variable SQL names are its parents (4.34 refuses a cycle). The request holds their
   values.
 - The effective `max_result_rows` is the lowest of the source key, the ceiling `max_rows` and 10,000. A result with
-  more rows gives `422 query_limit`, because `result_overflow_mode` is `throw` (ClickHouse), or because the row check of 8a.6 stops it (PostgreSQL).
+  more rows gives `422 query_limit`. For ClickHouse, the cause is `result_overflow_mode` = `throw`. For PostgreSQL (8a.6) and Kafka (8c.7), the row check stops the query.
 
 The server makes the options from the frame, in row order, with no other change:
 
@@ -1796,7 +1796,7 @@ source.
 | `columns` | One item for each column, in the order of the SQL. `name` is the column name, exactly. Two columns can have the same name. `type` is the type text of the source: the ClickHouse type text of the answer, exactly, or the type name of 7.16a. `kind` is the kind of the table below. |
 | `values` | One array for each column, in the order of `columns`. Each array has `rows` items. |
 | `rows` | The number of rows. |
-| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. |
+| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. |
 
 | Kind | JSON value | Value in the browser (9.12) |
 |---|---|---|
@@ -2076,7 +2076,7 @@ The items 10 to 16 use the same function as the run time (7.6a), so the save and
 
 The items 19 and 20 use the rules of the run time (7.10a), so the save and the run agree. A load of a stored document does not run them: a fault gives `422 sql_invalid` when the panel runs.
 
-For an annotation, the pointer names the line of the member `sql` of the annotation, for example `/annotations/0/sql/2`. Item 5 applies to the SQL of an annotation as it applies to the SQL of a variable: `$__timeInterval`, `$__timeInterval_ms`, `$__interval_s` and `$__interval_ms` give `not_permitted`. The text of an annotation gets the checks of the kind of its source: 7.18 for `clickhouse`, 7.26 for `postgres` and 7.36 for `mongodb`. A kind that a later version adds to 8.2 gives `not_permitted` at `/annotations/<i>/source`, and no other check runs on the text of that annotation.
+For an annotation, the pointer names the line of the member `sql` of the annotation, for example `/annotations/0/sql/2`. Item 5 applies to the SQL of an annotation as it applies to the SQL of a variable: `$__timeInterval`, `$__timeInterval_ms`, `$__interval_s` and `$__interval_ms` give `not_permitted`. The text of an annotation gets the checks of the kind of its source: 7.18 for `clickhouse`, 7.26 for `postgres`, 7.36 for `mongodb` and 7.47 for `kafka`. A kind that a later version adds to 8.2 gives `not_permitted` at `/annotations/<i>/source`, and no other check runs on the text of that annotation.
 
 The load of a document (5.8) does not run these checks, because the configuration can change and the format does not
 hold them. A fault of a loaded document gives `422 sql_invalid` or `404 not_found` when its panel runs (7.2).
@@ -2101,7 +2101,7 @@ The caps of the two lists (4.35). These rules apply to the faults and the warnin
 
 - The faults of all the texts of a document are one list, in the order of the texts. The list holds at most `MAX_ERRORS` items. When it has `MAX_ERRORS` minus 1 faults and one more fault occurs, the list stops (4.36, step 7). Its last item has the code `too_many_errors`, and the checks make no more faults.
 - The warnings of all the texts are one list, with the warnings 6 last. The list holds at most `MAX_WARNINGS` items. When it has `MAX_WARNINGS` minus 1 warnings and one more warning occurs, the checks add one last item and make no more warnings. Its pointer is `""` and its message is `the list stops here; it has 200 warnings at most`.
-- In one SQL text, the items that stay are the items of the lowest positions, in the order of their position. In one MongoDB text (7.36), they are the first items of the walk, in the order of their position.
+- In one SQL text, the items that stay are the items of the lowest positions, in the order of their position. In one MongoDB text (7.36) or Kafka text (7.47), they are the first items of the walk, in the order of their position.
 - A message shows at most 200 characters of a placeholder, a name or a format of the text, as an error does (4.37). A longer value is cut and ends with `...`.
 
 The checks of one text are linear in its length. A full list makes no more items, but the checks continue: a fault after a full list of warnings still stops the save.
@@ -2130,7 +2130,7 @@ The engine selects the dialect from the kind of the source of the query. At save
 
 The name scan. The format check of 4.34 and the answer of 6.14 find the variables that a query text names before they know a dialect. They use the name scan. A variable is named when the lexer of `clickhouse`, the lexer of `postgres` or the JSON reader finds its placeholder (7.6) in the text. The server is the only program that runs the name scan for a page of the viewer. The member `names` of 6.14 gives the result.
 
-The name scan reads the text with the three readers and keeps the union of the answers. The first two readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
+The name scan reads the text with the three readers and keeps the union of the answers. The first two readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28) and of a `kafka` query (7.39). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
 
 The JSON reader accepts the formats of 7.34. A text that has no valid JSON string gives the same names as the two lexers give. The scan of the server does not check the format of a placeholder: it names `${x:unknown}` as `x`. The page scan of earlier versions did not read such a placeholder. This is an extra name, and an extra name is permitted.
 
@@ -2144,7 +2144,7 @@ A golden test keeps the rule "never fewer". It holds the names that the page sca
 
 The union of the readers can find more names than one dialect needs. It never finds fewer. An extra name adds an edge to the graph of 4.34 and one more run of a panel. It changes no query. The check of 7.34 and 7.36 decides if a placeholder is valid for its place, for example a placeholder in a key.
 
-The kind `mongodb` has no SQL dialect. Its query language is in 7.27 to 7.36, and it needs no column in the table above. A JSON escape that a SQL lexer reads in another way cannot hide a name, because the JSON reader decodes the escape.
+The kind `mongodb` has no SQL dialect. Its query language is in 7.27 to 7.36, and it needs no column in the table above. The kind `kafka` has none either, and its query language is in 7.38 to 7.47. A JSON escape that a SQL lexer reads in another way cannot hide a name, because the JSON reader decodes the escape.
 
 ### 7.20 PostgreSQL lexer
 
@@ -3584,7 +3584,7 @@ The kind `postgres` is the second kind of data source. It follows the steps of 8
 
 ### 8a.2 Declaration and code
 
-Each source is a labelled block `postgres "<id>" { ... }` of the configuration (13.12a). The file has 1 to 64 source blocks in all, of the kinds `clickhouse` and `postgres`. An id is unique across both kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `postgres "<id>" { ... }` of the configuration (13.12a). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb` and `kafka`. An id is unique across the four kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -3953,7 +3953,7 @@ The kind `mongodb` is the third kind of data source. It follows the steps of 8.1
 
 ### 8b.2 Declaration and code
 
-Each source is a labelled block `mongodb "<id>" { ... }` of the configuration (13.12b). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres` and `mongodb`. An id is unique across the three kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `mongodb "<id>" { ... }` of the configuration (13.12b). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb` and `kafka`. An id is unique across the four kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 

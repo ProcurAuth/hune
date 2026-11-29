@@ -408,14 +408,14 @@ Hune gives each operation a node of this tree:
 service        access.identity.audience
 ├── folder     the id of a folder
 │   └── dashboard   the uid of a dashboard
-└── source     the id of a clickhouse or postgres block
+└── source     the id of a clickhouse, postgres, mongodb or kafka block
 ```
 
 The type `folder` has the depth 1, the type `dashboard` has the depth 2, and the type `source` has the depth 1. P 4.1
 permits the depth 4 below the service, so Hune uses 2 of 4.
 
 A folder id and a dashboard uid follow the id rule of section 4: `^[a-z0-9][a-z0-9-]{0,39}$`. A source id follows the
-same rule (13.12, 13.12a). These ids have only characters that P 5.2 does not encode. A grant on a node covers each node below
+same rule (13.12 to 13.12d). These ids have only characters that P 5.2 does not encode. A grant on a node covers each node below
 it (P 4.3). A grant on a folder thus covers each dashboard of the folder, now and later.
 
 ### 11.16 The chain of ancestors
@@ -465,7 +465,7 @@ Both backends give the same tree, because the tree comes from the catalog above 
 |---|---|---|
 | `folder:<f>` | The directory `<path of the volume>/<f>/` | The row of the table of folders with the id `<f>` |
 | `dashboard:<u>` | The file `<path of the volume>/<f>/<u>.json`, whose member `uid` is `<u>` | The row of the table of dashboards with the uid `<u>` and the folder id `<f>` |
-| `source:<s>` | The block `clickhouse "<s>"` or `postgres "<s>"` of the configuration | The block `clickhouse "<s>"` or `postgres "<s>"` of the configuration |
+| `source:<s>` | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"` or `kafka "<s>"` of the configuration | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"` or `kafka "<s>"` of the configuration |
 
 A move changes the chain of a dashboard. The grants on the old folder no longer apply to it, and the grants
 on the new folder apply at once.
@@ -537,7 +537,7 @@ These rules make the document:
   `false`, Hune refuses the route and asks nothing (6.17). A policy that grants `dashboard.history` or
   `dashboard.export` on a resource gives nothing more than the key gives. The older policies grant neither action, so
   their subjects lose the history and the export until the policy adds them: the answer fails closed.
-- `resources` has one item for each source block of both kinds, sorted by the id in byte order. Its `path` is `source:<id>` and
+- `resources` has one item for each source block of each kind, sorted by the id in byte order. Its `path` is `source:<id>` and
   its `label` is the key `label` of the block. 
 - The folders and the dashboards are not in `resources`, because they change while Hune runs. The options route gives
   them (11.26).
@@ -557,7 +557,7 @@ These rules make the document:
 | P 5.2: each limit name of an action is declared, one time. | `max_rows` and `max_duration` are declared. |
 | P 5.2: a resource path is `<type>:<id>` segments, each id percent-encoded. | `source:<id>`. The id rule needs no encoding. |
 | P 5.2a: only the served actions. | `dashboard.history` needs `server.history` equal to `true`, and `dashboard.export` needs `server.export` equal to `true` (13.8). |
-| P 5.3c: 64 KiB, 64 actions, 16 types, 256 resources, 16 limits, a label of 60 characters, a description of 300 characters, a unit of 20 characters. | At most 64 sources in all (13.7), 5 actions, 3 types, 2 limits. Labels have 60 characters at most (13.12, 13.12a). The largest document is less than 64 KiB. |
+| P 5.3c: 64 KiB, 64 actions, 16 types, 256 resources, 16 limits, a label of 60 characters, a description of 300 characters, a unit of 20 characters. | At most 64 sources in all (13.7), 5 actions, 3 types, 2 limits. Labels have 60 characters at most (13.12 to 13.12d). The largest document is less than 64 KiB. |
 | P 5.4: labels and descriptions in English. | Yes. |
 | P 6.1: a ceiling has `min` and `max`, whole numbers, `min` not above `max`. | `min` is 1. `max` is 1 or more, because each source limit is 1 or more. |
 | P 7.1: a ceiling name is `max_` and a noun. A lower value is stricter. A duration is in whole seconds. | `max_rows` (unit `row`) and `max_duration` (unit `second`). |
@@ -740,7 +740,7 @@ In the mode `open`, each unknown item gives `404 not_found` and no question.
 
 ### 11.24 The ceilings and the limits of a source
 
-Each source block has its own limits (13.12, 13.12a). A `true` answer for `dashboard.read` or `source.query` can carry the
+Each source block has its own limits (13.12 to 13.12d). A `true` answer for `dashboard.read` or `source.query` can carry the
 ceilings `max_rows` and `max_duration` in `context.limits` (P 7.3). Hune applies them to each query that the
 permission lets run (P 7.4, P 5.5a):
 
@@ -1168,11 +1168,11 @@ approves each line.
 
 ### 11.33 The PostgreSQL source in the access layer
 
-A `postgres` block is a node `source:<id>` of the tree of 11.15, as a `clickhouse` block is. The access layer does not tell the two kinds apart. These rules apply:
+A `postgres` block is a node `source:<id>` of the tree of 11.15, as a `clickhouse` block is. The access layer does not tell the kinds apart. These rules apply:
 
 - The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a PostgreSQL source. `dashboard.read` covers a panel query and an options query.
 - The PDP never gets the kind of a source. A rule of the PDP names the source id. The page gets the kind from `GET /api/sources` (6.22).
-- The action document (11.18) holds one resource for each source block of both kinds. The description of the type `source` does not name a kind.
+- The action document (11.18) holds one resource for each source block of each kind. The description of the type `source` does not name a kind.
 - The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8a.6 and 8a.7.
 - A row check or a byte check that a ceiling lowered gives `403 ceiling_exceeded`, as 8a.8 says. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends the query.
 - When the ceiling equals the key of the source, the ceiling is the cause (11.24).
@@ -1185,7 +1185,7 @@ A `mongodb` block is a node `source:<id>` of the tree of 11.15, as a `clickhouse
 
 - The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a MongoDB source. `dashboard.read` covers a panel query and an options query.
 - The PDP never gets the kind of a source, the database, the collection or the query. A rule of the PDP names the source id only. The page gets the kind from `GET /api/sources` (6.22).
-- The action document (11.18) holds one resource for each source block of the three kinds. Its description of the type `source` does not name a kind.
+- The action document (11.18) holds one resource for each source block of the four kinds. Its description of the type `source` does not name a kind.
 - The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8b.6 and 8b.7. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends the query.
 - A grant of `source.query` gives each read that the user of the source permits (8b.13), on the databases and the collections of the block. It gives no write: the user cannot write, and the connection sends only read commands.
 - The query text, the collection and the database are not facts of a question. A rule of the PDP cannot permit one collection and refuse another. The operator uses one source block for each set of collections that needs another rule.
@@ -1239,10 +1239,11 @@ The names of the tests in this section are the layers of section 16:
 
 | Asset | Place | Why it matters |
 |---|---|---|
-| The data that the dashboards show | ClickHouse, PostgreSQL and MongoDB sources | The business data of the operator. A leak is the main risk. |
+| The data that the dashboards show | ClickHouse, PostgreSQL, MongoDB and Kafka sources | The business data of the operator. A leak is the main risk. |
 | The ClickHouse credentials | `password_env` or `password_file` of each `clickhouse` block | They give each read that the account permits. |
 | The PostgreSQL source credentials | `password_env` or `password_file` of each `postgres` block | They give each read that the role permits. |
 | The MongoDB source credentials | `password_env` or `password_file` of each `mongodb` block | They give each read that the user permits. |
+| The Kafka source credentials | `password_env` or `password_file` of each `kafka` block | They give each read that the account permits, on the listed topics. |
 | The dashboards and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
 | The PostgreSQL credentials | `storage.postgres.password_env` or `password_file` | They give write access to each dashboard. |
 | The PostgreSQL owner credentials | `storage.postgres.owner.password_env` or `password_file` | They give the right to change the schema and to read and write every table. |
@@ -1252,6 +1253,7 @@ The names of the tests in this section are the layers of section 16:
 | The capacity of ClickHouse | ClickHouse | A heavy query slows the ingestion and the other users. |
 | The capacity of a PostgreSQL source | The PostgreSQL server | A heavy query slows the other users of the server. |
 | The capacity of a MongoDB source | The MongoDB server | A heavy pipeline slows the other users of the server. |
+| The capacity of a Kafka source | The brokers | A wide scan or many connections slow the producers and the consumers. |
 
 ### 12.3 Trust boundaries
 
@@ -1278,6 +1280,7 @@ The names of the tests in this section are the layers of section 16:
 | Hune to ClickHouse | SQL, credentials, settings. ClickHouse returns the results. | ClickHouse applies the limits of the account. | TLS (12.14), read-only account (12.12), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a PostgreSQL source | SQL, credentials, session parameters. The server returns the results. | The server applies the grants of the role and the limits of the session. | TLS (12.14), a read-only role, session and transaction (8a.3), closed grammar (7.25), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a MongoDB source | A query tree, credentials, read preference. The server returns documents. | The server applies the roles of the user and the limits of the command. | TLS (12.14), a read-only user (8b.13), a closed list of commands (8b.5), a closed grammar (7.28 to 7.33), limits and ceilings (11.24). The page renders each value as text (12.8). |
+| Hune to a Kafka source | Requests of the closed list of 8c.5, credentials. The brokers return record batches. | The brokers apply the ACLs of the account and their own quotas. | TLS (12.14), a read-only account (8c.14), a closed list of requests (8c.5), a closed list of brokers (8c.4), a closed grammar (7.39 to 7.43), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to PostgreSQL | Documents and history. The owner role also sends the DDL of the schema work at start. | PostgreSQL keeps the bytes. | TLS (12.14), a pool role with DML only (12.13), the schema work on one owner session (5.28), closed parse of each document at load (section 4). |
 | Hune to the volume | Documents and history. | Nothing: people and git also write the files. | Closed parse, id rule, size limits, no symbolic link, one writer (section 5). |
 | Hune to the PDP | Questions and the credential. The PDP returns the decisions. | The decisions of the PDP. | TLS (11.12), check of each answer, fail closed (11.28). |
@@ -1319,7 +1322,7 @@ The names of the tests in this section are the layers of section 16:
 | T28a | Availability | Many large request bodies at the same time fill the memory. | `MAX_INFLIGHT_DOC_BODIES` and `MAX_INFLIGHT_SMALL_BODIES` (12.16). | API suite: a create while 8 large bodies are in flight gets `503 server_busy` (section 16). |
 | T29 | All | A malicious or unexpected crate. | `cargo deny`, `deps.lock.txt`, exact pins, one git source (12.17). | Policy job. |
 | T30 | All | A changed release archive. | `SHA256SUMS`; the same sources give the same bytes (section 17). | Release workflow check. |
-| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. |
+| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, MongoDB, Kafka, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. Kafka suite: KF10. |
 | T32 | Data | A probe or `/metrics` shows data to the users. | Second listener; labels with no uid, subject or SQL (14.2, 14.8). | Unit: the label set of each metric. |
 | T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | The role of the pool has DML grants only and cannot change the schema. The schema work uses the owner role on one session that closes before the pool opens (12.13, 5.28). The pod holds the owner secret for its life, so a person who runs code in the pod can read it and change the schema. The operator accepts this risk. | Store suite: DDL with the application role fails (SP-42). |
 | T34 | Data | Authored SQL writes or changes data on a PostgreSQL source. | Four layers: the role (R1 to R6 of 8a.12), `default_transaction_read_only` on the session, `BEGIN READ ONLY`, and the closed grammar (7.25). | PostgreSQL suite: PS07 and PS08; the unit tests of 7.25. |
@@ -1348,7 +1351,7 @@ The names of the tests in this section are the layers of section 16:
 | T57 | Availability | A result with a huge number of states makes the page slow: 100,000 states that change at each sample, or a status history of 100,000 points. | The cap `MAX_TIMELINE_SEGMENTS` of 10,000 segments or cells, and the rule of half the width for a status history. The panel draws nothing above the cap and shows a message (9.19c). | Front units: the cap and the time of the model. Browser suite: B114. |
 | T58 | Data, identity | A state text, a mapping text or a row name carries markup, a script or a very long text. | The page draws the text on a canvas with `fillText` and builds the tooltip and the legend with `textContent`. The text is cut to the box. No HTML is built from data (9.1). | Browser suite: B112 and B115 with hostile texts. Front units: FE-33. |
 | T59 | Data | A viewer sends SQL through the annotation route. | The route has the index and the etag only. It names a saved annotation. The body has no SQL member (6.21a, 7.37). | API suite: a body with an SQL member gives 400. The route has no way to run another text. |
-| T60 | Data | The SQL of an annotation reads or changes more than a panel can. | The same pipeline: the property P, the statement check of the kind, the read-only account, the admission and the limits (7.37). `dashboard.read` and the ceilings (11.21, 11.24). A `postgres` source adds the statement check of 7.25 and the read-only role of 8a.13. A `mongodb` source adds the grammar of 7.30 to 7.32, the property PM (7.35) and the role of 8b.13. | API suite: the tests of the annotation route on each kind of source, with the cases of the options route (16.3). Container suites: PS17 and MS20 (16.17, 16.9b). |
+| T60 | Data | The SQL of an annotation reads or changes more than a panel can. | The same pipeline: the property P, the statement check of the kind, the read-only account, the admission and the limits (7.37). `dashboard.read` and the ceilings (11.21, 11.24). A `postgres` source adds the statement check of 7.25 and the read-only role of 8a.13. A `mongodb` source adds the grammar of 7.30 to 7.32, the property PM (7.35) and the role of 8b.13. A `kafka` source adds the grammar of 7.40 to 7.43, the property PK (7.46) and the account of 8c.14. | API suite: the tests of the annotation route on each kind of source, with the cases of the options route (16.3). Container suites: PS17, MS20 and KF19 (16.17, 16.9b, 16.9c). |
 | T61 | Data, identity | Script injection through the title, the text or a tag of a mark (XSS). Grafana renders HTML in the text. | The server refuses the form of an HTML tag and the control characters (7.37, rule 9). The page writes each text with `textContent`, never with `innerHTML`, and draws the marks on a canvas (9.19d). The CSP stays as it is (9.4). | Unit: 42 hostile texts give `bad_chars`. Front unit: the card is built with a fake document, and no element comes from data. Browser case B122. |
 | T62 | Data | Text that looks like another text: a bidirectional control or a control character changes the order or hides a part of a text. | The server refuses U+202A to U+202E, U+2066 to U+2069, U+200B to U+200F, U+061C, U+2028, U+2029, U+FEFF and the controls (7.37). | Unit: the characters of the list. |
 | T63 | Availability | An annotation query returns a huge number of marks, or the page runs a query for each panel or for each hover. | 8 annotations at most, 1,000 rows at most for each query (a fail-closed error), 2,000 marks at most for each panel (a fail-closed note), one query for each annotation and each trigger, queued after the panels (4.35, 7.37, 9.19d). | Server tests: 1,000 and 1,001 rows on a `clickhouse` and a `mongodb` source, and on real servers in PS17 and MS20. Browser cases B121 and B123: the count of requests and the cap. |
@@ -1392,6 +1395,13 @@ The names of the tests in this section are the layers of section 16:
 | T110 | Credentials | A person in the middle of the link to the PostgreSQL store forces a weak authentication method, or the pool password goes to a false server. | With `verify-full`, the pool and the owner session check the certificate and the name. The owner session also requires channel binding, so it refuses a server that does not use it. The pool prefers channel binding, because it can go through PgBouncer in session mode. The method `scram-sha-256` in `pg_hba.conf` is the control of the pool login (12.13, 12.14). | Store suite: SP-15, SP-76 and SP-86. |
 | T111 | Data, integrity | A trigger, a rule, a policy or a row security flag on a table of Hune runs code with the rights of the owner role at a later step, or hides a row. | The check of the objects refuses each such object on a Hune table, also for an older binary inside the window. The work locks each Hune table that the owner role owns until the commit, so no other role can join a trigger, a rule or a policy to it during the work (5.28, step 4). A table `hune_schema` that another role owns is refused before any read of its rows. The owner session sets `row_security = off`. | Store suite: SP-69 to SP-73 and SP-79 to SP-81. |
 | T112 | Availability | The application role makes a large object. PostgreSQL needs no right for it, so a flaw in a query of Hune, or a person with the password of the pool, can make one. The next start then refuses the database because of a foreign object. | Hune never makes a large object. The refusal names the owner of each large object, so an operator sees that the application role made it (5.28). A superuser or the owner removes the object with `lo_unlink`, then the start works (14.25). This is a known limit: the work does not remove an object by itself (12.18). | Store suite: SP-64 and SP-84. |
+| T113 | Data | Authored query text produces a record, commits an offset, joins a group or changes a topic on a Kafka source. | Three layers: the account with `Read` on the topics and `Describe` on the groups only (K2 to K4 of 8c.13), the closed list of nine requests (8c.5), and the closed grammar with no write member (7.40 to 7.43). | Kafka suite: KF01, KF13, KF20; the policy check of the API keys (16.18). |
+| T114 | Other topics | A query, or a value of a variable, reads a topic, a group or a partition that the operator did not list. | The lists `topics` and `groups`, checked at save and at run (7.44); no placeholder in a name place (7.45); OffsetFetch with the listed topics only (8c.5). | Kafka suite: KF03, KF08. |
+| T115 | Data | A value of a variable becomes a member name, a header name, a pointer, a topic or a time of the range. | Each value is a typed operand of a filter, and the property PK holds (7.45, 7.46). | The property R11 (16.4); Kafka suite: KF03. |
+| T116 | Other servers | An answer of a broker steers Hune to a host that the operator did not list. | The closed list `brokers`: Hune compares each address of a Metadata or a FindCoordinator answer with it, and the probe check K1 gives `misconfigured` (8c.4, 8c.13). | Kafka suite: KF18. |
+| T117 | Credentials | The account has more rights than a read: `Write`, `Create`, `Delete` or `Alter` on a topic, a right on the cluster, or `Read` on a group. | The probe reads the authorized operations of KIP-430 and refuses the account (K2 to K4 of 8c.13). PLAIN needs TLS (C44). | Kafka suite: KF01, KF09, KF13. |
+| T118 | Kafka capacity | A wide range, a large batch, a compressed batch that grows a lot, or many partitions load the broker or Hune. | The scan bound before the first fetch, the caps of 8c.7, `max_wait_ms` of 0, the deadline, and a close of the connections at a cancel. A fetch with no session leaves no state on the broker (8c.8). | Kafka suite: KF05, KF06, KF14. |
+| T119 | Availability | A broker, or a person in the middle, sends a wrong size, a wrong CRC, a hostile batch or a decompression bomb. | The size of each answer is checked before its body, the CRC-32C of each batch, `max_batch_bytes` bounds the decompression, and the codec crates stay in one module (8c.4, 8c.6, 8c.7, 16.18). | Fuzz target `kafka_wire_decode`; Kafka suite: KF06, KF14. |
 
 ### 12.5 The open mode warning
 
@@ -1574,9 +1584,16 @@ For a `mongodb` source, the query is a JSON tree and not SQL. The parser reads i
 - The command goes to the server as BSON. It is never a text, and it never goes in a URL.
 - The user of 8b.13 and the closed list of commands of 8b.5 are the boundary (12.20).
 
+For a `kafka` source, the query is a JSON tree and not SQL. The parser reads it with the profile of 7.39.
+
+- The grammar is a closed allowlist of query types, members, filters and operators (7.40 to 7.43).
+- Each value of a variable is a typed operand of a filter (7.45, 7.46). It is never a name, a pointer, a topic, a group or a time of the range.
+- The broker gets no query text. It gets only the closed requests of 8c.5, and Hune filters the records itself.
+- The account of 8c.14 and the closed list of requests of 8c.5 are the boundary (12.21).
+
 ### 12.10 Secrets
 
-The secrets are the passwords of the ClickHouse, `postgres` and `mongodb` sources, and the PostgreSQL passwords of the store and of the owner role. The PDP token is a secret too.
+The secrets are the passwords of the ClickHouse, `postgres`, `mongodb` and `kafka` sources, and the PostgreSQL passwords of the store and of the owner role. The PDP token is a secret too.
 
 - A secret accepts only `_env` and `_file` (13.5). A secret in clear text in the file stops the start.
 - Hune reads each secret one time, at start. A change of a secret needs a restart (14.21).
@@ -1586,6 +1603,7 @@ The secrets are the passwords of the ClickHouse, `postgres` and `mongodb` source
 - The ClickHouse credentials go in the headers `X-ClickHouse-User` and `X-ClickHouse-Key`, never in a URL (section 8).
 - The password of a `postgres` source goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`, Hune also requires channel binding (8a.4).
 - The password of a `mongodb` source goes in the SCRAM-SHA-256 exchange of the driver. Hune offers no other mechanism, so a server cannot make it send the password in clear text (8b.4). Hune sets the options of the driver in code, never in a connection string.
+- The password of a `kafka` source goes in the SASL exchange of the key `sasl_mechanism`: SCRAM-SHA-256 or SCRAM-SHA-512, or PLAIN over TLS only (C44, 8c.4). Hune offers no other mechanism. The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12d). Hune reads no property file and no JAAS file.
 - The PDP token goes in `Authorization: Bearer` on the link to the PDP (11.12).
 - The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`,
   the pool prefers channel binding and the owner session requires it (12.13). The password of the owner role goes the
@@ -1707,6 +1725,7 @@ each check of 8.12, with the database `analytics`.
 | ClickHouse | `rustls` in the own `hyper` client | `tls.ca_file` of the block | `tls.server_name` of the block | `http` URL, no `tls` block; warning when the host is not a loopback address |
 | PostgreSQL source | `tokio-postgres-rustls` | `tls.ca_file` of the block | `tls.server_name` of the block | `sslmode = "disable"`; warning when the host is not a loopback address |
 | MongoDB source | the driver `mongodb` with `rustls` (8b.2) | `tls.ca_file` of the block | The host name of each address that the driver connects to | `tls_mode = "disable"`; warning when a host is not a loopback address |
+| Kafka source | `rustls` in the own client of 8c.4 | `tls.ca_file` of the block | The host of each address that Hune connects to, also in SNI | `tls_mode = "disable"`; warning when a host is not a loopback address (W10) |
 | PostgreSQL store (pool and owner connection) | `tokio-postgres-rustls` | `storage.postgres.tls.ca_file` | `storage.postgres.tls.server_name` | `sslmode = "disable"`; warning when the host is not a loopback address |
 | PDP | the own `PdpTransport` with `rustls` (11.12) | `access.pdp.ca_file` | the host of `access.pdp.url` | `plain_http = true`; warning always |
 | OTLP collector | `rustls` in the own `hyper` client | `telemetry.ca_file` | the host of `telemetry.otlp_endpoint` | `http` endpoint, no `ca_file` |
@@ -1736,6 +1755,9 @@ Hune never writes these values to a log line, a metric label or a span attribute
 - The text of a PostgreSQL error. A log line holds the SQLSTATE only.
 - The text of a MongoDB error. A log line holds the server code only.
 - The query tree of a MongoDB source, stored or expanded. A log line can hold the SHA-256 of the compact text of the expanded command (8b.11).
+- The text of a Kafka error. A log line holds the Kafka error code only.
+- The query tree of a Kafka source, stored or expanded. A log line can hold the SHA-256 of the compact JSON text of the expanded query (8c.12).
+- The content of a Kafka record: its key, its value and its headers (8c.3, rule 10).
 - The values of the query parameters of 7.6a. They go to ClickHouse in the request URI (8.3), and Hune never logs this URI.
 
 These values are permitted in a log line:
@@ -1779,10 +1801,13 @@ Hune does not use a keyed hash. The hash must equal the SHA-256 of the member `s
 | Queries at one time on one source | `max_concurrent`; wait `queue_wait` | `503 source_busy` with `Retry-After: 1` |
 | Queries at one time for one subject on one source (`authzen`) | `max_concurrent_per_subject`; wait `queue_wait` | `503 source_busy` with `Retry-After: 1` |
 | Memory of the results in flight | `server.max_result_memory_bytes`; each query reserves 2 times its `max_result_bytes`; wait `queue_wait` | `503 source_busy` with `Retry-After: 1` |
-| Time of one query | effective `max_execution_time` plus 5 s (sections 8, 8a and 8b) | The code of section 8, or `ceiling_exceeded` (11.24) |
+| Time of one query | effective `max_execution_time` plus 5 s (sections 8, 8a, 8b and 8c) | The code of section 8, or `ceiling_exceeded` (11.24) |
 | Rows and bytes of one result | effective `max_result_rows`, `max_result_bytes` | The code of section 8, or `ceiling_exceeded` |
 | Rows of one annotation query, and marks of one panel | `MAX_ANNOTATION_ROWS` (1,000) and `MAX_ANNOTATIONS_PER_PANEL` (2,000) | `422 query_limit` or `ceiling_exceeded`, and the note of the panel (9.19d) |
 | Size of the expanded SQL, or of the expanded MongoDB command | `max_query_size` | The code of section 7 |
+| Size, depth and nodes of a Kafka query | The constants of 7.39 | `422 sql_invalid`, or `422 invalid_document` at save |
+| Work of one Kafka query | `max_scan_offsets` before the first fetch, and `max_fetch_bytes`, `max_batch_bytes` and `max_partitions` (8c.7) | `422 query_limit`, or `ceiling_exceeded` for the rows |
+| Connections of one Kafka source | `(max_concurrent + 1) × n` for `n` brokers (8c.10) | The queue of `queue_wait`, then `503 source_busy` |
 | Calls to the PDP at one time | `access.pdp.max_connections`; wait `access.pdp.timeout` | `503 pdp_unavailable` |
 | Connections to PostgreSQL | `storage.postgres.max_connections`; wait `storage.postgres.statement_timeout` | `503 storage_unavailable` |
 | Questions and items of one options request | 200 and 50 | A page with a `next` value (11.26) |
@@ -1829,6 +1854,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
   targets. The job `policy` compares it with the output of `cargo metadata --locked`. Thus each new crate is a reviewed
   diff.
 - `unsafe_code = "forbid"` applies to each crate of the workspace.
+- The decompressors of the Kafka batches (gzip, snappy, lz4 and zstd) are crates behind the feature `kafka-codecs`. Only `crates/hune-source/src/kafka/codecs.rs` names them (8c.2, 16.18). They read no environment variable (13.23).
 - The code has no `std::process::Command`. The job `policy` checks it with a search of the sources.
 - The job `policy` searches the sources for the pattern `std::env::(var|var_os|vars|vars_os|set_var|remove_var)\b`.
   It permits a match only in `crates/hclconf/src/env.rs`, in the tests and in each `build.rs`.
@@ -1856,6 +1882,8 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
   not tamper-evident. On the volume, a change outside Hune shows as an external change (section 5).
 - The file of the owner secret stays mounted for the life of the pod. A person who runs code in the pod can read it and change the schema. The role of the pool cannot (12.13, T33).
 - The application role can make a large object, because PostgreSQL needs no right for it. The next start then refuses the database. The operator removes the large object (12.13, T112, 14.25).
+- A grant of `source.query` gives the content of each record of the listed topics of a Kafka source (11.36). Hune filters no record by subject. The account limits the data, and the closed grammar does not.
+- The client of a Kafka source has the limits of 8c.16. One answer and one batch are outside the memory budget. A scan reads each record of its range. The probe cannot see a right on a topic that is not on the list.
 - Several writers on one shared volume (NFS, FUSE) are not supported. `flock` on these file systems is best effort.
 - A compromised edge can sign any identity. A compromised PDP can grant anything.
 - The draft of the editor stays in `localStorage` of the browser until the save succeeds (section 10). Another program

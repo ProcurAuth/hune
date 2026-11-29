@@ -41,7 +41,7 @@ A secret (a password or a token) accepts only `_env` and `_file`. A secret in cl
 | `storage` | The stores: the blocks `volume "<id>"` and `postgres`. Exactly one store has `primary = true`, or the key `read_only = true` says that no store is the primary store. The primary store is the only store that accepts writes and keeps a history. |
 | `storage.postgres.owner` | The owner role of the database. The block is necessary when the block `postgres` of `storage` exists. Hune uses it at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler. |
 | `access` | The mode `open` or `authzen`, with the blocks `identity` and `pdp` for `authzen`. |
-| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"` | One block for each data source. At most 64 blocks for each kind. |
+| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the four kinds. |
 | `geomap` | An optional tile source for the map panel. The map is off without it. |
 
 ## A small example
@@ -95,6 +95,53 @@ clickhouse "main" {
 ```
 
 Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file with each key.
+
+## A Kafka source
+
+A block `kafka "<id>"` declares one Apache Kafka cluster or one Redpanda cluster. Both use the same kind. Hune only reads from the listed topics and groups. It never produces a record, commits an offset or changes a topic.
+
+```hcl
+kafka "events" {
+  label                      = "Events"
+  brokers                    = ["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]
+  tls_mode                   = "verify-full"
+  sasl_mechanism             = "scram-sha-512"
+  user_file                  = "/run/secrets/kafka-events/username"
+  password_file              = "/run/secrets/kafka-events/password"
+  client_id                  = "hune"
+  topics                     = ["orders", "refunds"]
+  groups                     = ["billing", "audit"]
+  isolation                  = "read_committed"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_scan_offsets           = 1000000
+  max_fetch_bytes            = 268435456
+  max_batch_bytes            = 8388608
+  max_partitions             = 256
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 6
+
+  tls {
+    ca_file = "/run/secrets/kafka-events-ca/ca.crt"
+  }
+}
+```
+
+These rules apply to the block:
+
+- `brokers` lists each broker of the cluster. Hune connects to no other host. An address in an answer of a broker that the list does not hold gives the state `misconfigured`.
+- `tls_mode = "verify-full"` checks the certificate and the host name. It needs the block `tls` with `ca_file`. The value `"disable"` gives a warning for a broker that is not a loopback address.
+- `sasl_mechanism` is `"none"`, `"plain"`, `"scram-sha-256"` or `"scram-sha-512"`. The mechanism `"plain"` needs `tls_mode = "verify-full"`. With `"none"`, the keys `user` and `password` are not permitted.
+- `user` has the forms `user`, `user_env` and `user_file`. `password` has the forms `password_env` and `password_file` only.
+- `topics` and `groups` are the only names that a query can read. A topic that starts with `__` is refused. The key `groups` is optional. Without it, no query `lag` runs.
+- `max_result_rows`, `max_result_bytes`, `max_scan_offsets`, `max_fetch_bytes`, `max_batch_bytes` and `max_partitions` limit one query. `max_batch_bytes` is at most `max_fetch_bytes`.
+- `max_concurrent_per_subject` needs `access.mode = "authzen"`, and it is at most `max_concurrent`.
+- No key of the block has a default. Each key is necessary, except `groups` and the keys that depend on a mode.
+
+The account of the block MUST have `Read` on each listed topic and `Describe` on each listed group. It MUST have no other ACL. The probe refuses an account that can do more. Section 8c.14 of the [specification](SPECIFICATION.md) gives the commands for Apache Kafka and for Redpanda. The [operations guide](OPERATIONS.md) shows them.
 
 ## The commands
 
