@@ -4651,7 +4651,7 @@ The same test runs the probe against this user and expects the state `up`. It th
 - The CI tests the newest Apache Kafka 4.x release in the mode KRaft and the newest Redpanda release (16.9c). Each image has a tag and a digest in `tests/images.lock`.
 - The same client and the same rules serve both. The differences that a client can see do not change a request of 8c.5:
   - Redpanda stores the metadata in Raft groups, and Apache Kafka 4 in KRaft. The client protocol does not show it.
-  - Redpanda gives ListOffsets up to version 6 and Fetch up to version 13. Apache Kafka 4 removed Fetch below version 4 and ListOffsets version 0. The versions of 8c.5 are inside both ranges.
+  - Redpanda 26.3 gives ListOffsets up to version 6, and Redpanda 25.3 up to version 5. Apache Kafka 4 removed Fetch below version 4 and ListOffsets version 0. The versions of 8c.5 are inside each of these ranges. The ApiVersions answers of Apache Kafka 4.4.0 and Redpanda 26.3.1 were measured for this section.
   - Redpanda has the mechanism PLAIN from the release 25.1 on, and it needs a SCRAM mechanism next to it. Apache Kafka has PLAIN as an option of the listener.
   - Redpanda gives the authorized operations of the cluster only to an account with `Describe` on the cluster. Apache Kafka gives 0 to such an account. Check K3 passes both.
   - The commands of the administrator differ (`kafka-acls.sh` and `rpk`). 8c.14 gives both.
