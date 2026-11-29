@@ -3986,9 +3986,9 @@ A service graph draws the edges of one frame as arrows between round nodes (4.33
 
 1. The value of an edge is the value of its `color_field` in its row. With `color_field` = `null`, no edge has a value.
 2. The value of a node is the largest value of the edges that end at the node. A `null` value does not count. A node that no edge ends at has no value. A node whose edges have no value has no value.
-3. The colour of a value is the colour of 9.16 for the field settings of `color_field`. The colour mode is `thresholds` when the settings give none (9.14). The range of a continuous mode and of the mode `percentage` follows 9.16. A mapping of 9.17 wins over the colour mode, as in 9.16.
+3. The colour of a value is the colour of 9.16 for the field settings of `color_field`. The colour mode is `thresholds` when the settings give none (9.14). The range of a continuous mode and of the mode `percentage` follows 9.16. A mapping of 9.17 wins over the colour mode, as in 9.16. A mapping with `color` = `null` keeps the colour of the colour mode.
 4. A node or an edge with no value has the neutral colour: the token `--muted`. The circle of a node with no value has a dashed line (6 px dash, 3 px gap). So a person sees the state without the colour. A value never has the neutral colour.
-5. The display text of a value follows 9.15 and 9.17, with the `unit`, the `decimals` and the `mappings` of the field. The page uses no `no_value`: a node with no value shows no text.
+5. The display text of a value follows 9.15 and 9.17, with the `unit`, the `decimals` and the `mappings` of the field. The page uses no `no_value`: a node with no value shows no text. The label and the card of an edge ignore `no_value` too.
 
 **4. The picture.** The SVG is `layers × 176` px wide, and `height + 104` px high. Here `height` is the largest `y` of the layout. The picture has its natural size, with no zoom and no fit.
 
@@ -4004,7 +4004,7 @@ The pads are constants of the page:
 4. The second line shows the display text of the value of the node, in `--muted`, at the size `--fs-sm`. Its baseline is 52 px under the node centre. A node with no value has no second line.
 5. An edge is a cubic curve with horizontal tangents. It leaves the circle of its source at the side that faces its target, and it ends at the circle of its target. The curve has a width of 1.5 px and the colour of the value of the edge (section 3).
 6. An arrowhead is a triangle at the target end of an edge. It is 8 px long and 6 px wide, and it has the colour of the edge. The curve ends at the base of the triangle, and the tip touches the circle.
-7. The label of an edge is the display text of `label_field`. It is centred on the point at the middle of the curve (the curve at `t` = 0.5), at the size `--fs-sm`, in `--text`. A line of 3 px in `--panel` is under the text, so the text stays readable over a line. The page cuts a label as it cuts an id. An edge with a `null` value has no label. The page never moves a label: two labels can overlap, and the card has all the values.
+7. The label of an edge is the display text of `label_field`. It is centred on the point at the middle of the curve (the curve at `t` = 0.5), at the size `--fs-sm`, in `--text`. A line of 3 px in `--panel` is under the text, so the text stays readable over a line. The page cuts a label as it cuts an id. An edge with a `null` value in `label_field` has no label. The page never moves a label: two labels can overlap, and the card has all the values.
 8. A hover or a focus on a node dims the circles, the lines and the arrowheads that are not near, to the opacity 0.4. The text keeps the full opacity and 4.5:1 with the panel. The neighbours are the node, its edges and the nodes at the other end of these edges. A hover on an edge keeps that edge and its two nodes. The dim is immediate.
 9. The focus ring of a node is a circle of radius 21 px with a line of 2 px in `--primary`. It shows with `:focus-visible` and has the contrast 3:1 with the panel.
 10. With `forced-colors: active`, the lines, the arrowheads and the text use the system colour `CanvasText`, and the focus ring uses `Highlight`. The dashed circle keeps the state with no value.
@@ -4024,7 +4024,7 @@ The pads are constants of the page:
 
 **6. The keyboard and the screen reader.**
 
-1. The region has `role="group"` and the name `<title>, graph with <n> nodes and <m> edges`. The words are `node` and `edge` for 1, and `nodes` and `edges` for other numbers. The SVG and the edges are `aria-hidden="true"`. The region has no hidden description, because each node has a name.
+1. The region has `role="group"` and the name `<title>, graph with <n> nodes and <m> edges`. The words are `node` and `edge` for 1, and `nodes` and `edges` for other numbers. The layer of the edges is `aria-hidden="true"`. The SVG is not hidden, because it holds the node buttons. The region has no hidden description, because each node has a name.
 2. A node is `role="button"`, with `aria-expanded` for its pinned card. Its name is `<id>, <value text>, <i> in, <o> out`. A node with no value has the text `no value` in place of the value text. With `color_field` = `null`, the name has no value part.
 3. The nodes have one tab stop. The active node has `tabindex="0"`, and each other node has `tabindex="-1"`. The first active node is the first node in the picture order. A new draw keeps the active node when its id is still in the data.
 4. The keys of a focused node:

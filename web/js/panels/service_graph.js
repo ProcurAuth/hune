@@ -10,7 +10,7 @@ import { makeDisplay } from "../display.js";
 import { el } from "../ui.js";
 import { maxRows } from "../queries.js";
 import {
-  GRAPH_NODE_RADIUS, MAX_GRAPH_CARD_ROWS, cutLabel, degrees, graphFields, graphName, graphSize, layoutGraph, limitMessage, neighbourSets,
+  GRAPH_NODE_RADIUS, MAX_GRAPH_CARD_ROWS, cutLabel, degrees, graphFields, graphName, graphSize, isNullCell, layoutGraph, limitMessage, neighbourSets,
   nextNode, nodeCentre, nodeName, nodeValues, readGraph,
 } from "../graph_model.js";
 
@@ -98,8 +98,12 @@ export function render(host, ctx) {
   const { inCount, outCount } = degrees(edges);
   const displays = fields.map((f) => makeDisplay(f, { zone }));
   const colourDisplay = which.color >= 0 ? displays[which.color] : null;
+  // A mapping with a text and no colour keeps the colour of the colour mode (9.17): the colour comes from the same field with no mapping.
+  const plainDisplay = colourDisplay ? makeDisplay({ ...fields[which.color], config: { ...fields[which.color].config, mappings: [] } }, { zone }) : null;
+  const tinted = (shown, plain) => (shown.mapped && !shown.mark ? { ...shown, mark: plain.mark, light: plain.light } : shown);
+  const colourShown = (row) => tinted(colourDisplay(row), plainDisplay(row));
   const withValue = which.color >= 0;
-  const valueShown = (n) => (values.has(n.id) && colourDisplay ? colourDisplay.valueDisplay(values.get(n.id), null) : null);
+  const valueShown = (n) => (values.has(n.id) && colourDisplay ? tinted(colourDisplay.valueDisplay(values.get(n.id), null), plainDisplay.valueDisplay(values.get(n.id), null)) : null);
   const centres = nodes.map(nodeCentre);
   const size = graphSize(layout);
 
@@ -121,10 +125,10 @@ export function render(host, ctx) {
     const g = svgNode("g", { class: "sg__edge", "data-edge": k });
     g.dataset.testid = `graph-${id}-edge-${k}`;
     g.dataset.edge = String(k);
-    const shown = colourDisplay && e.value !== null ? colourDisplay(e.row) : null;
+    const shown = colourDisplay && e.value !== null ? colourShown(e.row) : null;
     paint(g, colourPair(shown));
     g.append(svgNode("path", { class: "sg__hit", d: geo.line }), svgNode("path", { class: "sg__line", d: geo.line }), svgNode("path", { class: "sg__arrow", d: geo.arrow }));
-    if (which.label >= 0 && fields[which.label].values[e.row] !== null) {
+    if (which.label >= 0 && !isNullCell(fields[which.label], e.row)) {
       const text = displays[which.label](e.row).text;
       if (text !== "") {
         const label = svgNode("text", { class: "sg__edge-label", x: geo.mid.x, y: geo.mid.y, "text-anchor": "middle", "dominant-baseline": "central" });
@@ -192,7 +196,8 @@ export function render(host, ctx) {
   let pinned = -1;
   const rowEl = (name, value, strong = false) =>
     el("div", { class: `sg__row${strong ? " sg__row--strong" : ""}` }, el("span", { class: "sg__name", text: name }), el("span", { class: "sg__cell", text: value }));
-  const colourText = (row) => (colourDisplay ? colourDisplay(row).text : "");
+  // The text of the value of an edge in a row of a node card: empty for an edge with no value. `no_value` never applies (9.19m section 3).
+  const colourText = (e) => (colourDisplay && e.value !== null ? colourDisplay(e.row).text : "");
 
   function nodeRows(i) {
     const n = nodes[i];
@@ -200,8 +205,8 @@ export function render(host, ctx) {
     const shown = valueShown(n);
     if (shown) rows.push([names[which.color], shown.text, false]);
     rows.push(["In", String(inCount.get(n.id) || 0), false], ["Out", String(outCount.get(n.id) || 0), false]);
-    for (const e of edges) if (e.target === n.id) rows.push([`<-${e.source}`, colourText(e.row), false]);
-    for (const e of edges) if (e.source === n.id) rows.push([`->${e.target}`, colourText(e.row), false]);
+    for (const e of edges) if (e.target === n.id) rows.push([`<-${e.source}`, colourText(e), false]);
+    for (const e of edges) if (e.source === n.id) rows.push([`->${e.target}`, colourText(e), false]);
     return rows;
   }
   function edgeRows(k) {
@@ -209,7 +214,7 @@ export function render(host, ctx) {
     const rows = [];
     fields.forEach((f, i) => {
       if (f.config && f.config.hide_from && f.config.hide_from.tooltip) return;
-      rows.push([names[i], e.row < f.values.length ? displays[i](e.row).text : "", false]);
+      rows.push([names[i], e.row < f.values.length ? (isNullCell(f, e.row) ? "null" : displays[i](e.row).text) : "", false]);
     });
     return rows;
   }
