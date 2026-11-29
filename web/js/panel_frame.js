@@ -10,6 +10,7 @@ import { baseDisplayNames, displayNames } from "./names.js";
 import { noteTooltip, panelRange, timeNote } from "./panel_time.js";
 import { buildPreview, observePreview } from "./preview/index.js";
 import { rangeKey, sameFrames, WAITING, waitMode } from "./panel_wait.js";
+import { withSheet } from "./panel_sheet.js";
 import { mentionsVariable } from "./repeat.js";
 import { badgeText, failedRefs, failedSlots, firstError, hasExtra, maxRows, slotsOf } from "./queries.js";
 import { preparePanelFrames } from "./transform.js";
@@ -28,6 +29,8 @@ installCopyText();
 installTextLayer();
 installRowCopy();
 
+// The module of each panel type. A type that has its own style sheet joins the import and the sheet with `withSheet` (panel_sheet.js): the first
+// argument is the import of the module, and the second is the path of the sheet, such as "css/panel-clock.css". The path of the import stays quoted here (9.30).
 const LOADERS = {
   table: () => import("./panels/table.js"),
   timeseries: () => import("./panels/timeseries.js"),
