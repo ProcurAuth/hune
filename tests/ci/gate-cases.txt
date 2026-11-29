@@ -39,3 +39,8 @@ M6 image G09-kubernetes
 MMG gate mongosource
 MMG mongosource MS01..MS18
 MMG api A52..A56
+# The milestone MKF (the Kafka source) comes after MMG: the job kafkasource joins the gate, and the cases A147 to A151
+# join the cases of api. The cases KF01 to KF20 are the cases of 16.9c.
+MKF gate kafkasource
+MKF kafkasource KF01..KF20
+MKF api A147..A151

@@ -246,6 +246,46 @@ run_check "Refused MongoDB names only in the refused lists (7.32)" \
 run_check "No MongoDB connection string in the code (8b.4)" \
     "grep -rnE --include='*.rs' 'mongodb(\\+srv)?://' crates | grep -vE '/tests/|/tests\\.rs:'; grep -rnE 'mongodb(\\+srv)?://' deploy"
 
+# --- 5d The two checks of the Kafka source (8c.2, 8c.5, 16.18) ---
+# Both checks pass when the files of the Kafka source do not exist. Differences from the text of 16.18, and why:
+#   - The exemption `/tests/` also holds the files named tests.rs (the unit tests of a module), as in 5c.
+#   - The names of the requests that the client never sends are searched by whole word in `crates/*/src/kafka/`. The
+#     check skips a comment line and the unit tests of a file (the lines after its first #[cfg(test)]).
+# Closed list of Kafka requests (8c.5): API_KEYS of wire.rs holds the keys 18, 17, 36, 3, 2, 1, 10, 9 and 15 in this
+# order, and no other line of the module sets an API key (a line of the form `api_key: 3`, or `api_key = 3`). The first
+# part reads the text from `API_KEYS` to the first `];`. The check skips a comment line and the unit tests of a file.
+cat >target/ci-policy-kafka-names.awk <<'AWK'
+FNR == 1 { intest = 0 }
+/#\[cfg\(test\)\]/ { intest = 1 }
+intest { next }
+/^[ \t]*\/\// { next }
+/(^|[^A-Za-z0-9_])(Produce|OffsetCommit|JoinGroup|SyncGroup|Heartbeat|CreateTopics|DeleteTopics|DeleteRecords|InitProducerId|AlterConfigs|CreateAcls)([^A-Za-z0-9_]|$)/ { print FILENAME ":" FNR ": " $0 }
+AWK
+cat >target/ci-policy-kafka-keys.awk <<'AWK'
+FNR == 1 { intest = 0; inblock = 0; done = 0 }
+/#\[cfg\(test\)\]/ { intest = 1 }
+intest { next }
+FILENAME ~ /\/wire\.rs$/ && !done && /API_KEYS/ { inblock = 1 }
+inblock { if ($0 ~ /\];/) { inblock = 0; done = 1 } next }
+/^[ \t]*\/\// { next }
+/api_key *[:=] *[0-9]+/ { print FILENAME ":" FNR ": " $0 }
+AWK
+run_check "Closed list of Kafka requests (8c.5)" '
+d=crates/hune-source/src/kafka
+f=$d/wire.rs
+if [ -f "$f" ]; then
+    got=$(awk "/API_KEYS/ && !on {on=1} on {sub(/\\/\\/.*/, \"\"); print} on && /\\];/ {exit}" "$f" | sed "s/^[^=]*=//" | tr -c "0-9\\n" " " | tr -s " \\n" " " | sed "s/^ //; s/ \$//")
+    want="18 17 36 3 2 1 10 9 15"
+    [ "$got" = "$want" ] || echo "$f: API_KEYS is [$got], the table of 8c.5 gives [$want]"
+    # A line that sets an API key outside the lines of API_KEYS (the unit tests of a file and the comments excepted).
+    find $d -name "*.rs" -not -path "*/tests/*" -not -name "tests.rs" | sort | xargs -r awk -f target/ci-policy-kafka-keys.awk
+fi
+find crates -name "*.rs" -path "*/src/kafka/*" -not -path "*/tests/*" -not -name "tests.rs" | sort | xargs -r awk -f target/ci-policy-kafka-names.awk
+'
+# No decompressor crate outside its module (8c.2): the four crates of the codecs appear in codecs.rs only.
+run_check "No decompressor crate outside its module (8c.2)" \
+    "grep -rnE --include='*.rs' '(^|[^[:alnum:]_:])(miniz_oxide|snap|lz4_flex|ruzstd)::' crates | grep -vE '^crates/hune-source/src/kafka/codecs\\.rs:|/tests/|/tests\\.rs:'"
+
 # --- 6 No unsafe code ---
 run_check "No unsafe code (R5)" \
     "grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs"

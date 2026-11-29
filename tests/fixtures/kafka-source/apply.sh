@@ -106,7 +106,7 @@ JOBN=0
 job() {
     jname=$1
     shift
-    ( "$@" ) >"$TMP/$jname.log" 2>&1 &
+    ( j0=$(date +%s); "$@"; jrc=$?; [ -z "${KFS_APPLY_TRACE:-}" ] || echo "job $jname: $(($(date +%s) - j0)) s" >&2; exit $jrc ) >"$TMP/$jname.log" 2>&1 &
     PIDS="$PIDS $!:$jname"
     JOBN=$((JOBN + 1))
     if [ "$(set -- $PIDS; echo $#)" -ge "$MAXPAR" ]; then
@@ -121,6 +121,8 @@ job_reap_one() {
         FAILED=1
         echo "apply.sh: job ${first#*:} failed:" >&2
         sed 's/^/    /' "$TMP/${first#*:}.log" >&2
+    elif [ -n "${KFS_APPLY_TRACE:-}" ]; then
+        tail -n 1 "$TMP/${first#*:}.log" >&2
     fi
 }
 job_wait_all() {
@@ -164,20 +166,30 @@ make_topic() {
     fi
 }
 
-# acl_read PRINCIPALS : Read on each listed topic and Describe on the groups g1 and g2. PRINCIPALS is a space list.
-acl_read() {
+# acl_topics PRINCIPALS : Read on each listed topic. PRINCIPALS is a space list.
+acl_topics() {
     if [ "$BROKER" = kafka ]; then
         pr=""
         for u in $1; do pr="$pr --allow-principal User:$u"; done
         tp=""
         for t in $LISTED; do tp="$tp --topic $t"; done
-        kt_sh "$KT kafka-acls.sh --add --force $pr --operation Read $tp" &&
-            kt_sh "$KT kafka-acls.sh --add --force $pr --operation Describe --group g1 --group g2"
+        kt_sh "$KT kafka-acls.sh --add --force $pr --operation Read $tp"
     else
         pr=$(printf 'User:%s,' $1)
         tp=$(printf '%s,' $LISTED)
-        rp_sh "$RP security acl create --allow-principal ${pr%,} --operation read --topic ${tp%,}" &&
-            rp_sh "$RP security acl create --allow-principal ${pr%,} --operation describe --group g1,g2"
+        rp_sh "$RP security acl create --allow-principal ${pr%,} --operation read --topic ${tp%,}"
+    fi
+}
+
+# acl_groups PRINCIPALS : Describe on the groups g1 and g2.
+acl_groups() {
+    if [ "$BROKER" = kafka ]; then
+        pr=""
+        for u in $1; do pr="$pr --allow-principal User:$u"; done
+        kt_sh "$KT kafka-acls.sh --add --force $pr --operation Describe --group g1 --group g2"
+    else
+        pr=$(printf 'User:%s,' $1)
+        rp_sh "$RP security acl create --allow-principal ${pr%,} --operation describe --group g1,g2"
     fi
 }
 
@@ -200,32 +212,40 @@ acl_extra() {
     fi
 }
 
-# produce_text TOPIC KIND FROM TO CODEC [extra]: produce generated records with the tool of the broker.
+# produce_stream TOPIC KIND CODEC GENERATOR : produce the lines that GENERATOR prints, with the tool of the broker.
+# GENERATOR is a shell command that runs in the container of the tool; it prints lines of the format of KIND.
 # KIND is orders, codec or small. CODEC is none, gzip, snappy, lz4 or zstd.
-produce_text() {
-    t=$1 kind=$2 from=$3 to=$4 codec=$5
+produce_stream() {
+    t=$1 kind=$2 codec=$3 generator=$4
     if [ "$BROKER" = kafka ]; then
         hdr=""
         [ "$kind" != orders ] || hdr="--reader-property parse.headers=true"
         # The options of the producer win over the config file, so the codec and the batch come as options.
-        kt_sh "$GEN -v kind=$kind -v fmt=kafka -v from=$from -v to=$to | $KT kafka-console-producer.sh --topic $t --compression-codec $codec --batch-size 1000000 --timeout 500 --reader-property parse.key=true $hdr"
+        kt_sh "( $generator ) | $KT kafka-console-producer.sh --topic $t --compression-codec $codec --batch-size 1000000 --timeout 500 --reader-property parse.key=true $hdr"
     else
         if [ "$kind" = orders ]; then
             fmt='%k\t%v\t%H{3}%h{%k=%v;}\n'
         else
             fmt='%k\t%v\n'
         fi
-        rp_sh "$GEN -v kind=$kind -v fmt=rpk -v from=$from -v to=$to | $RP topic produce $t -f '$fmt' -z $codec"
+        rp_sh "( $generator ) | $RP topic produce $t -f '$fmt' -z $codec"
     fi
 }
 
-# produce_orders : three waves, one second apart, then the group g1.
+# gen KIND FROM TO : the command that prints the records FROM to TO in the format of the tool of the broker.
+gen() {
+    if [ "$BROKER" = kafka ]; then f=kafka; else f=rpk; fi
+    printf '%s -v kind=%s -v fmt=%s -v from=%s -v to=%s' "$GEN" "$1" "$f" "$2" "$3"
+}
+
+# produce_text TOPIC KIND FROM TO CODEC
+produce_text() {
+    produce_stream "$1" "$2" "$5" "$(gen "$2" "$3" "$4")"
+}
+
+# produce_orders : three waves of 1,000 records, one second apart, in one stream; then the group g1.
 produce_orders() {
-    produce_text orders orders 1 1000 none
-    sleep 1
-    produce_text orders orders 1001 2000 none
-    sleep 1
-    produce_text orders orders 2001 3000 none
+    produce_stream orders orders none "$(gen orders 1 1000); sleep 1; $(gen orders 1001 2000); sleep 1; $(gen orders 2001 3000)"
     if [ "$BROKER" = kafka ]; then
         kt_sh "$KT kafka-console-consumer.sh --topic orders --group g1 --from-beginning --max-messages 1000 --timeout-ms 30000 >/dev/null"
     else
@@ -278,7 +298,8 @@ job user-ro256 make_user hune_ro256 KFS_RO256_PASSWORD SCRAM-SHA-256
 for u in $BAD_USERS; do
     job "user-$u" make_user "$u" KFS_BAD_PASSWORD SCRAM-SHA-512
 done
-job acl-read acl_read "hune_ro hune_ro256 $BAD_USERS"
+job acl-topics acl_topics "hune_ro hune_ro256 $BAD_USERS"
+job acl-groups acl_groups "hune_ro hune_ro256 $BAD_USERS"
 job acl-write acl_extra hune_bad_write write
 job acl-all acl_extra hune_bad_all all
 job acl-group acl_extra hune_bad_group group

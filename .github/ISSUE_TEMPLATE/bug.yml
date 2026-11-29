@@ -17,6 +17,7 @@ body:
         - ClickHouse
         - PostgreSQL
         - MongoDB
+        - Kafka
         - Not related to a data source
     validations:
       required: true
