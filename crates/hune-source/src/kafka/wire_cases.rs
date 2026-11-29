@@ -604,6 +604,52 @@ async fn kf09_an_iteration_count_outside_the_range_fails_the_login() {
     assert!(e.detail.contains("iteration"), "{}", e.detail);
 }
 
+#[tokio::test]
+async fn l2_09_an_iteration_count_above_65536_is_refused_before_the_derivation() {
+    for count in [65_537u32, 1_000_000] {
+        let password = random_text();
+        let server = Arc::new(ScramServer {
+            password: password.clone(),
+            iterations: count,
+            wrong_signature: false,
+            state: Mutex::default(),
+        });
+        let broker = scram_broker(server).await;
+        let c = WireClient::connect(login_options(&broker, KafkaSaslMechanism::ScramSha256, &password)).await.unwrap();
+        let e = c.metadata(&orders(), false).await.unwrap_err();
+        assert_eq!(e.class, KafkaErrorClass::Auth, "{count}");
+        assert!(e.detail.contains("iteration"), "{}", e.detail);
+        // Only the first SCRAM message went to the broker: the count is refused before the derivation.
+        assert_eq!(broker.requests_of(36).len(), 1, "{count}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn l2_09_one_scram_derivation_runs_at_a_time_for_each_client() {
+    let password = random_text();
+    let server = Arc::new(ScramServer {
+        password: password.clone(),
+        iterations: 16_384,
+        wrong_signature: false,
+        state: Mutex::default(),
+    });
+    let broker = scram_broker(server).await;
+    // A debug build needs seconds for four derivations in a row: the wait for the gate is inside the timeout.
+    let mut options = login_options(&broker, KafkaSaslMechanism::ScramSha256, &password);
+    options.connect_timeout = Duration::from_secs(60);
+    let c = Arc::new(WireClient::connect(options).await.unwrap());
+    // Four logins at once: each one opens its own connection.
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let c = Arc::clone(&c);
+        tasks.push(tokio::spawn(async move { c.metadata(&orders(), false).await }));
+    }
+    for t in tasks {
+        t.await.unwrap().unwrap();
+    }
+    assert_eq!(c.scram_peak(), 1);
+}
+
 // ---- KF10: the link ----
 
 fn tls_options(broker: &FakeBroker, host: &str, ca: &[u8]) -> ConnectOptions {

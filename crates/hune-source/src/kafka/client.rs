@@ -230,6 +230,14 @@ impl WireClient {
     }
 }
 
+impl WireClient {
+    /// Gives the most SCRAM key derivations that ran at one time. The tests read it.
+    #[cfg(test)]
+    pub(crate) fn scram_peak(&self) -> usize {
+        self.shared.settings.scram_gate.peak.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 impl KafkaClient for WireClient {
     async fn connect(options: ConnectOptions) -> Result<WireClient, KafkaError> {
         if options.brokers.is_empty() {
@@ -251,6 +259,7 @@ impl KafkaClient for WireClient {
             user: options.user.clone(),
             password: options.password.clone(),
             connect_timeout: options.connect_timeout,
+            scram_gate: Arc::new(conn::ScramGate::new()),
         };
         let pools = options
             .brokers

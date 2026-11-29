@@ -4,8 +4,8 @@
 //! PLAIN follows RFC 4616 with an empty authorization identity. SCRAM follows RFC 5802 and RFC 7677,
 //! with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. The client
 //! checks the server signature of the last message, so a broker that does not know the password fails
-//! the login. The count of iterations of the server is bounded: 4,096 to 1,000,000. Another count
-//! stops the login.
+//! the login. The count of iterations of the server is bounded: 4,096 to 65,536. Kafka and Redpanda use
+//! 4,096 by default. Another count stops the login.
 //!
 //! Kafka applies no SASLprep to the password. This code does the same: it uses the bytes of the
 //! password. The functions do no I/O. [`ScramClient::client_final`] is heavy for a large count of
@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256, Sha512};
 pub const MIN_ITERATIONS: u32 = 4096;
 
 /// The highest count of iterations that the client accepts.
-pub const MAX_ITERATIONS: u32 = 1_000_000;
+pub const MAX_ITERATIONS: u32 = 65_536;
 
 /// The number of random bytes of the client nonce.
 pub const NONCE_BYTES: usize = 24;
@@ -32,7 +32,7 @@ pub enum SaslError {
     Random,
     /// A message of the server breaks RFC 5802. The text names the part.
     Protocol(&'static str),
-    /// The count of iterations is outside 4,096 to 1,000,000.
+    /// The count of iterations is outside 4,096 to 65,536.
     Iterations,
     /// The server sent the attribute `e=`: it refused the login.
     Refused,
@@ -441,11 +441,11 @@ mod tests {
         ] {
             assert!(matches!(new().client_final(bad.as_bytes()), Err(SaslError::Protocol(_))), "{bad}");
         }
-        for count in ["4095", "1000001", "0", "1"] {
+        for count in ["4095", "65537", "1000000", "1000001", "0", "1"] {
             let m = format!("r=abcDEF,s={salt},i={count}");
             assert_eq!(new().client_final(m.as_bytes()), Err(SaslError::Iterations), "{count}");
         }
-        for count in ["4096", "5000"] {
+        for count in ["4096", "5000", "65536"] {
             let m = format!("r=abcDEF,s={salt},i={count}");
             assert!(new().client_final(m.as_bytes()).is_ok(), "{count}");
         }
