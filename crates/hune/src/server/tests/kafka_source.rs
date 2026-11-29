@@ -73,7 +73,7 @@ fn topic(name: &str, partitions: &[i32]) -> KafkaMetaTopic {
 }
 
 /// A fake that passes the probe and knows the topics `orders` (partitions 0 and 1) and `refunds`.
-fn healthy() -> FakeKafka {
+pub(super) fn healthy() -> FakeKafka {
     let fake = FakeKafka::new();
     fake.default_api_versions(Reply::ok(KafkaApiVersionsAnswer {
         error_code: 0,
@@ -132,18 +132,13 @@ fn script_messages(fake: &FakeKafka, values: &[&str]) {
     fake.push_list_offsets(offsets_answer(&[(0, 0), (1, 0)]));
     fake.push_list_offsets(offsets_answer(&[(0, end), (1, 0)]));
     fake.push_fetch(Reply::ok(KafkaFetchAnswer {
-        partitions: vec![KafkaFetchedPartition {
-            topic: "orders".to_owned(),
-            partition: 0,
-            error_code: 0,
-            high_watermark: end,
-            last_stable_offset: end,
-            log_start_offset: 0,
-            records: values.iter().enumerate().map(|(i, v)| record(i as i64, v)).collect(),
-            next_offset: Some(end),
-        }],
+        partitions: vec![KafkaFetchedPartition::with_records(
+            "orders",
+            0,
+            values.iter().enumerate().map(|(i, v)| record(i as i64, v)).collect(),
+            Some(end),
+        )],
         answer_bytes: 100,
-        decoded_bytes: 0,
     }));
 }
 
@@ -690,18 +685,8 @@ async fn a_query_error_has_the_member_kafka_code_and_a_decode_fault_has_it_null(
     fake.push_list_offsets(offsets_answer(&[(0, 0), (1, 0)]));
     fake.push_list_offsets(offsets_answer(&[(0, 1), (1, 0)]));
     fake.push_fetch(Reply::ok(KafkaFetchAnswer {
-        partitions: vec![KafkaFetchedPartition {
-            topic: "orders".to_owned(),
-            partition: 0,
-            error_code: 0,
-            high_watermark: 1,
-            last_stable_offset: 1,
-            log_start_offset: 0,
-            records: vec![bad],
-            next_offset: Some(1),
-        }],
+        partitions: vec![KafkaFetchedPartition::with_records("orders", 0, vec![bad], Some(1))],
         answer_bytes: 10,
-        decoded_bytes: 0,
     }));
     let r = run_panel(&h, "kfdecode", &messages).await;
     assert_eq!((r.status, r.code().as_str()), (422, "query_error"), "{}", r.text());
@@ -834,4 +819,20 @@ async fn a_kafka_source_with_no_fake_client_has_the_real_client_and_stays_unknow
     let listed = get(h.addr, "/api/sources").await.json();
     let item = listed["items"].as_array().unwrap().iter().find(|i| i["id"] == "kfreal").unwrap().clone();
     assert_eq!((item["kind"].as_str(), item["state"].as_str()), (Some("kafka"), Some("unknown")));
+}
+
+/// Scripts the two ListOffsets answers of one query `messages` on `orders` with one record (the start 0, the end 1).
+pub(super) fn offsets_answer_for_spans(fake: &FakeKafka) {
+    fake.push_list_offsets(offsets_answer(&[(0, 0), (1, 0)]));
+    fake.push_list_offsets(offsets_answer(&[(0, 1), (1, 0)]));
+}
+
+/// Scripts the Fetch answer with one record of the value `value` on the partition 0 of `orders`.
+pub(super) fn push_fetch_for_spans(fake: &FakeKafka, value: Vec<u8>) {
+    let mut one = record(0, "");
+    one.value = Some(value);
+    fake.push_fetch(Reply::ok(KafkaFetchAnswer {
+        partitions: vec![KafkaFetchedPartition::with_records("orders", 0, vec![one], Some(1))],
+        answer_bytes: 10,
+    }));
 }
