@@ -147,8 +147,10 @@ fn def(v: &Value) -> VariableDef {
 }
 
 /// Runs a case of the expansion file. It gives the compact text of T1, or the error.
-fn run_expansion(case: &Value) -> Result<String, (String, String, String)> {
-    let defs: Vec<VariableDef> = case["variables"].as_array().unwrap().iter().map(def).collect();
+fn run_expansion(shared: &Value, case: &Value) -> Result<String, (String, String, String)> {
+    // The file has one set of variables for all cases. A case can have a set of its own.
+    let variables = case.get("variables").unwrap_or(shared);
+    let defs: Vec<VariableDef> = variables.as_array().unwrap().iter().map(def).collect();
     let request = RequestValues::from_json(&case["values"]).expect("values");
     let lines = text_lines(case);
     let get = |k: &str, d: i64| case.get(k).and_then(Value::as_i64).unwrap_or(d);
@@ -183,7 +185,7 @@ fn golden_expansion_vectors() {
         for t in case["tags"].as_array().unwrap() {
             tags.insert(t.as_str().unwrap().to_owned());
         }
-        let got = run_expansion(case);
+        let got = run_expansion(&doc["variables"], case);
         match (case.get("expected"), case.get("error")) {
             (Some(want), None) => match got {
                 Ok(text) => assert_eq!(text, want.as_str().unwrap(), "{id}"),
