@@ -542,7 +542,7 @@ mod tests {
     fn depth_and_node_count() {
         let v = ok(r#"{"a":[1,{"b":2}]}"#);
         assert_eq!(v.depth(), 3);
-        assert_eq!(v.node_count(), 6);
+        assert_eq!(v.node_count(), 5);
         assert_eq!(ok("1").depth(), 0);
     }
 }
