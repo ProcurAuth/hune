@@ -14,8 +14,8 @@
 //! Property: no input makes a reader panic, a reader gives the same result in two runs, and a bad
 //! count never makes a large allocation. The batch decoder obeys its contract: no record below the fetch
 //! offset, each record has the partition of the call, and the budget of decompressed bytes only goes down.
-//! The reader of one batch at a time gives the same records as the function that keeps all of them, and its
-//! peak of decoded record bytes stays at or below the cap of a batch.
+//! The reader of one record at a time gives the same records as the function that keeps all of them, and its
+//! peak of decoded structures stays at or below twice the cap of a batch.
 //! With the feature `kafka-codecs`, the batch decoder also runs the decompressors.
 #![no_main]
 
@@ -44,12 +44,18 @@ fn batches(rest: &[u8], flags: u8, aborted: &[api::AbortedTransaction], fetch_of
     let mut decoder = PartitionDecoder::new(rest, params);
     let mut streamed = Vec::new();
     let mut streamed_ok = true;
-    loop {
+    'stream: loop {
         match decoder.next_batch(&mut stream_budget) {
-            Ok(Some(mut records)) => {
-                streamed.append(&mut records);
-                assert!(decoder.peak_record_bytes() <= MAX_BATCH_BYTES, "a batch holds more than the cap");
-            }
+            Ok(Some(mut batch)) => loop {
+                match batch.next_record() {
+                    Ok(Some(record)) => streamed.push(record),
+                    Ok(None) => break,
+                    Err(_) => {
+                        streamed_ok = false;
+                        break 'stream;
+                    }
+                }
+            },
             Ok(None) => break,
             Err(_) => {
                 streamed_ok = false;
@@ -57,6 +63,8 @@ fn batches(rest: &[u8], flags: u8, aborted: &[api::AbortedTransaction], fetch_of
             }
         }
     }
+    // One record exists at a time: the peak of the structures of a record stays at or below twice the cap.
+    assert!(decoder.peak_record_bytes() <= 2 * MAX_BATCH_BYTES, "a record holds more than twice the cap");
     assert_eq!(streamed_ok, first.is_ok(), "the stream and the full decoder disagree");
     if let Ok(decoded) = &first {
         assert_eq!(decoded.records, streamed);

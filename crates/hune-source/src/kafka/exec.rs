@@ -400,7 +400,7 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
                             max_batch_bytes: batch_cap,
                         };
                         let mut decoder = PartitionDecoder::new(&raw.bytes, params);
-                        let walked = decode_batches(ctx, &mut decoder, &mut budget, part, builder);
+                        let walked = decode_batches(ctx, &mut decoder, &mut budget, part, builder).await;
                         ctx.note_peak(decoder.peak_record_bytes());
                         walked?;
                         decoder.next_offset()
@@ -422,22 +422,37 @@ async fn fetch_all(ctx: &Ctx<'_>, parts: &mut [Part], builder: &mut MessagesFram
     Ok(())
 }
 
-/// Reads the batches of a partition one at a time, and gives the records of each batch to the builder.
-fn decode_batches(
+/// How many records the plan reads between two yields to the runtime inside one batch.
+const YIELD_EVERY_RECORDS: u32 = 4096;
+
+/// Reads the batches of a partition one at a time, and gives each record to the builder before it reads the
+/// next one. So the decoded structures of one record exist at a time (8c.7).
+///
+/// The function gives the runtime a chance after each batch, and after each 4,096 records inside a batch.
+/// So the deadline of 8c.8 and the close of the client act while a large answer is still in work: the work
+/// between two yields is bounded by one batch of `max_batch_bytes`.
+async fn decode_batches(
     ctx: &Ctx<'_>,
     decoder: &mut PartitionDecoder<'_>,
     budget: &mut u64,
     part: &Part,
     builder: &mut MessagesFrameBuilder,
 ) -> Result<(), SourceError> {
-    while let Some(records) = decoder.next_batch(budget).map_err(|e| ctx.fail(&errors::batch_error(e)))? {
-        for record in records {
+    while let Some(mut batch) = decoder.next_batch(budget).map_err(|e| ctx.fail(&errors::batch_error(e)))? {
+        let mut since_yield = 0u32;
+        while let Some(record) = batch.next_record().map_err(|e| ctx.fail(&errors::batch_error(e)))? {
             // A record at or above the stop is outside the range: the range never grows.
             if record.offset >= part.stop {
                 continue;
             }
             builder.push(&part.topic, record).map_err(|f| ctx.fault(f))?;
+            since_yield += 1;
+            if since_yield >= YIELD_EVERY_RECORDS {
+                since_yield = 0;
+                tokio::task::yield_now().await;
+            }
         }
+        tokio::task::yield_now().await;
     }
     Ok(())
 }
@@ -1068,8 +1083,8 @@ mod tests {
         c.max_batch_bytes = 2000;
         let (result, peak) = run_peak(&raw_fake(data), &c, &messages_plan("")).await;
         assert_eq!(result.unwrap().rows, 3);
-        assert_eq!(peak, 1500);
-        assert!(peak <= 2000);
+        // The peak counts the structures of one record: its struct and its bytes (8c.7).
+        assert!((1500 + std::mem::size_of::<KafkaRecord>()..=2000).contains(&peak), "{peak}");
     }
 
     /// Three gzip batches. Each one decompresses to 3,009 bytes of records (one value of 3,000 bytes).
@@ -1093,8 +1108,8 @@ mod tests {
         // 3 x 3,009 = 9,027 bytes decompressed, above 2 x 4,096 = 8,192.
         let (result, peak) = run_peak(&raw_fake(data.clone()), &c, &messages_plan("")).await;
         assert_eq!(result.unwrap().rows, 3);
-        assert_eq!(peak, 3000);
-        assert!(peak <= 4096);
+        // The peak counts the struct of the record and its bytes (8c.7).
+        assert!((3000 + std::mem::size_of::<KafkaRecord>()..=4096).contains(&peak), "{peak}");
         // The decompressed batches count in `max_fetch_bytes`: a cap of 9,000 bytes minus the answer stops it.
         c.max_fetch_bytes = 9000;
         let (result, _) = run_peak(&raw_fake(data), &c, &messages_plan("")).await;
