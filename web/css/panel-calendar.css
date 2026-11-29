@@ -4,7 +4,7 @@
 .cal [hidden] { display: none !important; }
 /* The region scrolls to the side when the plot is wider than the body. The keys and the focus are on the region. */
 .cal__scroll { overflow-x: auto; overflow-y: hidden; }
-.cal__scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.cal__scroll:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
 .cal__plot { position: relative; min-width: 100%; }
 /* The canvas has the size of the body and stays at the left edge: it draws the visible weeks only. */
 .cal__canvas { position: sticky; left: 0; display: block; }

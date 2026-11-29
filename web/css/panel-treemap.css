@@ -7,7 +7,7 @@
 .tm__canvas:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .tm__anchor { position: absolute; width: 0; height: 0; pointer-events: none; }
 .tm__notes { position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 2px; max-width: 60%; pointer-events: none; }
-.tm__note { margin: 0; padding: 1px 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted); font-size: var(--fs-sm); }
+.tm__note { margin: 0; padding: 1px 4px; border-radius: 2px; background: var(--panel); color: var(--muted); font-size: var(--fs-sm); }
 /* The card of a node: the title, then one row for each value (the name and the display text). */
 .tm__card {
   position: absolute; z-index: var(--z-float); display: grid; gap: 2px; min-width: 120px; max-width: 340px; padding: var(--space-8);

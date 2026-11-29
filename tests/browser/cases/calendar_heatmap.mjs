@@ -420,6 +420,26 @@ export const cases = [
       const menu = await p.eval(`[...document.querySelectorAll('[role="menu"] a')].map((a) => [a.textContent, a.getAttribute("href")])`);
       t.eq(menu, [["Day", `#t=${start}&v=5`], ["<b>Other</b>", `#o=${start}`]], "two links: the menu");
       t.eq(await p.count('[role="menu"] b'), 0, "a title has no element");
+      // The keyboard: Enter on a day with two links opens the menu. Escape closes it and puts the focus back on the region (9.26).
+      // A second Escape hides the card of the active day (9.19n, section 6, rule 3).
+      await p.press("Escape");
+      await p.waitGone('[role="menu"]');
+      const region2 = '[data-testid="calendar-2"] .cal__scroll';
+      await p.focus(region2);
+      await sleep(150);
+      await p.press("Home");
+      for (let i = 0; i < 8; i++) await p.press("ArrowDown");
+      await sleep(100);
+      t.eq(await p.eval(`document.querySelector('[data-testid="calendar-2-tip"] .cal__head')?.textContent ?? null`), "2026-03-09", "the active day has the two links");
+      await p.press("Enter");
+      await p.waitSel('[role="menu"]');
+      await p.press("Escape");
+      await p.waitGone('[role="menu"]');
+      t.eq(await p.eval(`document.activeElement === document.querySelector('${region2}')`), true, "Escape in the menu puts the focus back on the region");
+      t.eq(await p.eval(`document.querySelector('[data-testid="calendar-2-tip"] .cal__head')?.textContent ?? null`), "2026-03-09", "the active day stays");
+      await p.press("Escape");
+      await sleep(80);
+      t.eq(await p.eval(`document.querySelector('[data-testid="calendar-2-tip"]').hidden`), true, "the second Escape hides the card");
     },
   },
   {
@@ -438,11 +458,23 @@ export const cases = [
       await sleep(150);
       const head = () => p.eval(`document.querySelector('[data-testid="calendar-1-tip"] .cal__head')?.textContent ?? null`);
       t.eq(await head(), "2026-05-31", "the active day at the first focus is the last day");
+      // The ring of the active day has the focus ring colour of 9.26 (`--focus-ring-color`), and so has the outline of the region.
+      const hookNow = await hook(p, 1);
+      const ringLay = layoutOf(await body(p, 1), OPTS, hookNow.weeks);
+      const last = centre(ringLay, rowOf0(utc(2026, 3, 1), "sunday"), 91);
+      const wantRing = await p.eval(`(() => { const r = document.querySelector('[data-testid="calendar-1"]'); const e = document.querySelector('${region}'); return { token: getComputedStyle(r).getPropertyValue("--focus-ring-color").trim(), outline: getComputedStyle(e).outlineColor }; })()`);
+      const ringPx = await pixel(p, 1, last.x - ringLay.size / 2 - 1, last.y);
+      t.assert(rgb(wantRing.token).every((v, k) => Math.abs(v - ringPx[k]) <= 2), `the ring pixel ${ringPx} is not the focus ring colour ${wantRing.token}`);
+      const [r0, g0, b0] = rgb(wantRing.token);
+      t.eq(wantRing.outline, `rgb(${r0}, ${g0}, ${b0})`, "the outline of the region is the focus ring colour");
       const steps = [["ArrowUp", "2026-05-30"], ["ArrowLeft", "2026-05-23"], ["ArrowDown", "2026-05-24"], ["ArrowRight", "2026-05-31"], ["PageUp", "2026-04-30"], ["PageUp", "2026-03-30"], ["Home", "2026-03-01"], ["ArrowUp", "2026-03-01"], ["ArrowLeft", "2026-03-01"], ["PageDown", "2026-04-01"], ["End", "2026-05-31"], ["ArrowDown", "2026-05-31"]];
       for (const [key, day] of steps) {
         await p.press(key);
         await sleep(60);
         t.eq(await head(), day, `${key}`);
+        // A polite live region gives the day and its value after a key (9.19n, section 6, rule 7).
+        const c = await card(p, 1);
+        t.eq(await p.text('[data-testid="calendar-1-live"]'), `${day}. ${c.row[0]}: ${c.row[1]}`, `${key}: the live text`);
       }
       // The card is the card of the day, also for the active day: the name and the value.
       t.eq((await card(p, 1)).row[1], "1", "the value of 2026-05-31 (day 91: 91 % 7 + 1 = 1)");

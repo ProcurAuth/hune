@@ -376,6 +376,20 @@ export const cases = [
             t.assert((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${scheme} ${title}: the ink ${x.ink} on ${fill}`);
           }
         }
+        // The note of the rows that are not drawn has an opaque background token, so its text keeps 4.5:1 over any tile (9.19l, section 1, rule 12).
+        const dark = scheme === "dark";
+        const fills = ["green", "red", "orange", "yellow", "blue", "purple", "dark-green", "dark-red", "dark-blue", "semi-dark-blue", "light-blue", "super-light-blue", "light-green"].map((n) => C.resolveFill(n, dark));
+        const blends = await p.eval(`(() => {
+          const cs = getComputedStyle(document.querySelector('[data-testid="treemap-1-skip"]'));
+          const g = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const hex = (d) => "#" + [...d].slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+          const px = (base, over) => { g.clearRect(0, 0, 1, 1); g.fillStyle = base; g.fillRect(0, 0, 1, 1); g.fillStyle = over; g.fillRect(0, 0, 1, 1); return hex(g.getImageData(0, 0, 1, 1).data); };
+          return ${JSON.stringify(fills)}.map((fill) => [fill, px(fill, cs.backgroundColor), px("#000000", cs.color)]);
+        })()`);
+        for (const [fill, bg, fg] of blends) {
+          const [a, b] = [C.relativeLuminance(bg), C.relativeLuminance(fg)];
+          t.assert((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${scheme}: the note text ${fg} on the note over ${fill} gives the background ${bg}`);
+        }
         const pal = await hookOf(p, 7);
         t.eq(new Set(pal.nodes.map((n) => n[6])).size, 1, `${scheme} palette: one colour`);
         // The pixel of a tile has its fill: the canvas shows the colour of the record.
@@ -474,16 +488,30 @@ export const cases = [
       await step("ArrowRight", "beta. size: 30");
       await step("ArrowLeft", "alpha. size: 40");
       t.eq((await p.eval(`document.querySelector('[data-testid="treemap-1-tip"]').hidden`)), false, "the card shows for the cursor");
-      // Enter opens the menu of the tile of the cursor. Escape closes it.
+      // The line of the cursor has the ink of the tile: 3:1 with the fill (9.19l, section 6, rule 5).
+      const C = await web("colors.js");
+      const ratio = (x, y) => { const [a, b] = [C.relativeLuminance(x), C.relativeLuminance(y)]; return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+      const hex = (px) => `#${px.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+      await sleep(200);
+      const alpha = (await hookOf(p, 1)).nodes.find((n) => n[0] === "G1/alpha");
+      const line = await pixelAt(p, 1, alpha[1] + 1, alpha[2] + alpha[4] / 2);
+      t.assert(ratio(hex(line), alpha[6]) >= 3, `the line of the cursor ${hex(line)} on the tile ${alpha[6]} has less than 3:1`);
+      // Enter opens the menu of the tile of the cursor. Escape closes it and gives the focus back to the canvas (9.26).
       await p.press("Enter");
       await p.waitSel('[data-testid="treemap-1-menu"]');
       t.eq(await p.eval(`[...document.querySelectorAll('[data-testid="treemap-1-menu"] a')].map((a) => a.getAttribute("href"))`), ["/d/alpha"], "the item of the menu");
       await p.press("Escape");
       await p.waitGone('[data-testid="treemap-1-menu"]');
-      // Escape on the canvas hides the card.
-      await p.focus(sel);
+      t.eq(await p.eval(`document.activeElement === document.querySelector('${sel}')`), true, "Escape in the menu puts the focus back on the canvas");
+      // A second Escape on the canvas hides the card.
       await p.press("Escape");
       await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card hidden by Escape" });
+      // The card goes when the canvas loses the focus (9.19l, section 5, rule 7).
+      await p.press("ArrowRight");
+      await p.waitFor(`!document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card shows again" });
+      await p.press("Tab");
+      await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card hidden after the focus left" });
+      await p.focus(sel);
       // "View data": the frame and the note of the rows that are not drawn.
       await p.click(p.tid("panel-1-menu"));
       await p.click(p.tid("panel-1-view-data"));
