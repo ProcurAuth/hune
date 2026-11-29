@@ -87,7 +87,7 @@ test("a chart draws again when its range changes, and not when the range is the 
 test("the frame uses the model: the mode is set with the state, the same data does not draw, the module loads before the old drawing goes", () => {
   const js = read("web/js/panel_frame.js");
   assert.match(js, /import \{ buildPreview, observePreview \} from "\.\/preview\/index\.js";/);
-  assert.match(js, /import \{ rangeKey, sameFrames, WAITING, waitMode \} from "\.\/panel_wait\.js";/);
+  assert.match(js, /import \{ KEPT_STATES, rangeKey, sameFrames, WAITING, waitMode \} from "\.\/panel_wait\.js";/);
   assert.match(js, /const skeleton = buildPreview\(panel\);/, "the preview follows the whole panel, not its type only");
   assert.match(js, /observePreview\(skeleton, panel, rt\.doc, \{ rt, page, key \}\)/, "the preview builds when its box has a size");
   assert.match(js, /stopPreview\(\);/, "the observer stops with the panel");
