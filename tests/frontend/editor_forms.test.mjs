@@ -351,7 +351,7 @@ test("the type list has the 18 types and the type text has a name and a text", (
   assert.deepEqual(TYPE_INFO.treemap, ["Treemap", "Tiles sized by a number"]);
   assert.deepEqual(TYPE_INFO.service_graph, ["Service graph", "Arrows between connected services"]);
   assert.deepEqual(TYPE_INFO.calendar_heatmap, ["Calendar heatmap", "One cell for each day"]);
-  assert.equal(Object.keys(TYPE_INFO).length, 18);
+  assert.equal(Object.keys(TYPE_INFO).length, 19);
 });
 
 // --- the tab "Annotations" (10.3b, 4.5b) ---------------------------------------------------------------------------------------

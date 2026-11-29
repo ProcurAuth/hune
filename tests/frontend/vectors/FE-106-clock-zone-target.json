@@ -1,0 +1,221 @@
+{
+ "description": "Vectors of the zone and of the target of a clock (4.33i rules 4 and 5, 9.19k sections 2 and 3). Read by clock_model.test.mjs.",
+ "zones": [
+  {
+   "value": "browser",
+   "page": "utc",
+   "expect": {
+    "zone": "browser"
+   }
+  },
+  {
+   "value": "utc",
+   "page": "browser",
+   "expect": {
+    "zone": "utc"
+   }
+  },
+  {
+   "value": "dashboard",
+   "page": "Asia/Tokyo",
+   "expect": {
+    "zone": "Asia/Tokyo"
+   }
+  },
+  {
+   "value": "dashboard",
+   "page": "utc",
+   "expect": {
+    "zone": "utc"
+   }
+  },
+  {
+   "value": "dashboard",
+   "page": "browser",
+   "expect": {
+    "zone": "browser"
+   }
+  },
+  {
+   "value": "Europe/Paris",
+   "page": "utc",
+   "expect": {
+    "zone": "Europe/Paris"
+   }
+  },
+  {
+   "value": "America/Argentina/Buenos_Aires",
+   "page": "utc",
+   "expect": {
+    "zone": "America/Argentina/Buenos_Aires"
+   }
+  },
+  {
+   "value": "$tz",
+   "vars": {
+    "tz": "Asia/Tokyo"
+   },
+   "page": "utc",
+   "expect": {
+    "zone": "Asia/Tokyo"
+   }
+  },
+  {
+   "value": "${tz}",
+   "vars": {
+    "tz": "utc"
+   },
+   "page": "browser",
+   "expect": {
+    "zone": "utc"
+   }
+  },
+  {
+   "value": "$tz",
+   "vars": {
+    "tz": "dashboard"
+   },
+   "page": "Europe/Paris",
+   "expect": {
+    "zone": "Europe/Paris"
+   }
+  },
+  {
+   "value": "Mars/Olympus",
+   "page": "utc",
+   "expect": {
+    "error": "Time zone Mars/Olympus is not known."
+   }
+  },
+  {
+   "value": "$tz",
+   "vars": {
+    "tz": "Mars/Olympus"
+   },
+   "page": "utc",
+   "expect": {
+    "error": "Time zone Mars/Olympus is not known."
+   }
+  },
+  {
+   "value": "$tz",
+   "vars": {
+    "tz": "a, b"
+   },
+   "page": "utc",
+   "expect": {
+    "error": "Time zone a, b is not known."
+   }
+  },
+  {
+   "value": "$tz",
+   "vars": {
+    "tz": ""
+   },
+   "page": "utc",
+   "expect": {
+    "error": "Time zone  is not known."
+   }
+  },
+  {
+   "value": "$tz",
+   "vars": {},
+   "page": "utc",
+   "expect": {
+    "error": "Time zone $tz is not known."
+   }
+  },
+  {
+   "value": "$tz",
+   "vars": {
+    "tz": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "page": "utc",
+   "expect": {
+    "error": "Time zone xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… is not known."
+   }
+  }
+ ],
+ "targets": {
+  "valid": [
+   "2026-12-01T09:00:00",
+   "2026-12-01 09:00:00",
+   "2028-02-29T23:59:59",
+   "1970-01-01T00:00:00",
+   "2099-12-31T23:59:59",
+   "2024-02-29 00:00:00",
+   "2000-02-29T12:00:00"
+  ],
+  "invalid": [
+   "2026-02-29T00:00:00",
+   "2026-13-01T00:00:00",
+   "2026-00-10T00:00:00",
+   "2026-04-31T00:00:00",
+   "2026-12-01T24:00:00",
+   "2026-12-01T09:60:00",
+   "2026-12-01T09:00:60",
+   "1969-12-31T23:59:59",
+   "2100-01-01T00:00:00",
+   "2026-12-01T09:00",
+   "2026-12-01T09:00:00Z",
+   "2026-12-01",
+   "",
+   "2026-12-01t09:00:00",
+   "2026-12-01  09:00:00",
+   "1900-02-29T00:00:00",
+   "2026-1-01T00:00:00"
+  ]
+ },
+ "epochs": [
+  {
+   "zone": "utc",
+   "target": "2026-12-01 09:00:00",
+   "epoch": 1796115600000
+  },
+  {
+   "zone": "Europe/Paris",
+   "target": "2026-12-01 09:00:00",
+   "epoch": 1796112000000
+  },
+  {
+   "zone": "Asia/Kolkata",
+   "target": "2026-12-01 09:00:00",
+   "epoch": 1796095800000
+  },
+  {
+   "zone": "Europe/Paris",
+   "target": "2028-02-29 12:00:00",
+   "epoch": 1835434800000
+  },
+  {
+   "zone": "Europe/Paris",
+   "target": "2026-03-29 02:30:00",
+   "epoch": 1774747800000
+  },
+  {
+   "zone": "Europe/Paris",
+   "target": "2026-10-25 02:30:00",
+   "epoch": 1792888200000
+  },
+  {
+   "zone": "America/Los_Angeles",
+   "target": "2026-03-08 02:30:00",
+   "epoch": 1772965800000
+  },
+  {
+   "zone": "America/Los_Angeles",
+   "target": "2026-11-01 01:30:00",
+   "epoch": 1793521800000
+  },
+  {
+   "zone": "America/Los_Angeles",
+   "target": "2026-07-15 00:00:00",
+   "epoch": 1784098800000
+  },
+  {
+   "zone": "Asia/Tokyo",
+   "target": "1970-01-01 09:00:00",
+   "epoch": 0
+  }
+ ]
+}

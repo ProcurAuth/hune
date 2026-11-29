@@ -2,6 +2,7 @@
 import barchart from "./barchart.js";
 import bargauge from "./bargauge.js";
 import calendar_heatmap from "./calendar_heatmap.js";
+import clock from "./clock.js";
 import gauge from "./gauge.js";
 import geomap from "./geomap.js";
 import heatmap from "./heatmap.js";
@@ -15,7 +16,7 @@ import timeseries from "./timeseries.js";
 import treemap from "./treemap.js";
 import xychart from "./xychart.js";
 
-export const TABLES = Object.freeze({ timeseries, barchart, xychart, stat, bargauge, piechart, table, heatmap, histogram, gauge, logs, geomap, treemap, service_graph, calendar_heatmap });
+export const TABLES = Object.freeze({ timeseries, barchart, xychart, stat, bargauge, piechart, table, heatmap, histogram, gauge, logs, geomap, clock, treemap, service_graph, calendar_heatmap });
 
 /** The table of a type, or `null` for a type with no table (the two timeline types and `text`). */
 export const tableOf = (type) => TABLES[type] || null;
@@ -46,6 +47,7 @@ export const OPTIONAL_MEMBERS = Object.freeze({
   histogram: ["options.tooltip.sort", "options.tooltip.hide_zeros", "options.legend.sort_by", "options.legend.sort_desc"],
   logs: ["options.show_time", "options.wrap", "options.details", "options.order"],
   geomap: [],
+  clock: [],
   treemap: [],
   service_graph: [],
   calendar_heatmap: [],

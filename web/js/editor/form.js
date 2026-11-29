@@ -166,6 +166,7 @@ export const TYPE_INFO = {
   service_graph: ["Service graph", "Arrows between connected services"],
   calendar_heatmap: ["Calendar heatmap", "One cell for each day"],
   text: ["Text", "Markdown text, no query"],
+  clock: ["Clock", "Time, countdown or count-up, no query"],
 };
 
 // A small picture of a type, drawn with CSS only (the rules are in css/editor.css).

@@ -7,6 +7,7 @@
 
 mod calendar_heatmap;
 mod canonical;
+mod clock;
 mod cross;
 mod folder;
 mod geomap;
@@ -31,6 +32,10 @@ use crate::ids::Uid;
 use crate::limits::MAX_DOCUMENT_BYTES;
 
 pub use calendar_heatmap::{CalendarCalc, CalendarHeatmapOptions, CalendarRange, WeekStart};
+pub use clock::{
+    CLOCK_FIRST_YEAR, CLOCK_LAST_YEAR, CLOCK_MAX_SIZE, CLOCK_TOKENS, ClockCountUnit, ClockMode, ClockOptions,
+    ClockPatternFault, ClockTick, ClockZoneFormat, check_clock_pattern, is_clock_target, is_whole_placeholder,
+};
 pub use cross::{dependency_names, referenced_names};
 pub use folder::{FolderFile, folder_file_bytes, parse_folder_file};
 pub use geomap::{

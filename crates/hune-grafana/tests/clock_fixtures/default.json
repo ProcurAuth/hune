@@ -1,0 +1,80 @@
+{
+  "datasource": {
+    "type": "grafana-testdata-datasource",
+    "uid": "testdata"
+  },
+  "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+  },
+  "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 0
+  },
+  "id": 1,
+  "options": {
+    "bgColor": "",
+    "clockType": "24 hour",
+    "countdownSettings": {
+      "endCountdownTime": "2026-11-29T09:13:31+01:00",
+      "endText": "00:00:00",
+      "invalidValueText": "invalid value",
+      "noValueText": "no value found",
+      "queryCalculation": "last",
+      "source": "input"
+    },
+    "countupSettings": {
+      "beginCountupTime": "2026-11-29T09:13:31+01:00",
+      "beginText": "00:00:00",
+      "invalidValueText": "invalid value",
+      "noValueText": "no value found",
+      "queryCalculation": "last",
+      "source": "input"
+    },
+    "dateSettings": {
+      "dateFormat": "YYYY-MM-DD",
+      "fontSize": "20px",
+      "fontWeight": "normal",
+      "locale": "",
+      "showDate": false
+    },
+    "descriptionSettings": {
+      "descriptionText": "",
+      "fontSize": "12px",
+      "fontWeight": "normal",
+      "noValueText": "no description found",
+      "source": "none"
+    },
+    "digitalSettings": {
+      "fillColor": "orange",
+      "glowSize": 0,
+      "strokeColor": "dark-orange",
+      "strokeWidth": 0
+    },
+    "fontMono": false,
+    "mode": "time",
+    "refresh": "sec",
+    "style": "text",
+    "timeSettings": {
+      "fontSize": "12px",
+      "fontWeight": "normal"
+    },
+    "timezone": "",
+    "timezoneSettings": {
+      "fontSize": "12px",
+      "fontWeight": "normal",
+      "showTimezone": false,
+      "zoneFormat": "offsetAbbv"
+    }
+  },
+  "pluginVersion": "3.2.5",
+  "targets": [
+    {
+      "refId": "A"
+    }
+  ],
+  "title": "New panel",
+  "type": "grafana-clock-panel"
+}

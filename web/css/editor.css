@@ -281,6 +281,10 @@
 /* A gauge: the arc of 216 degrees from the lower left, the first half filled (9.19g). */
 .tglyph--gauge::before { content: ""; position: absolute; top: var(--space-4); left: 50%; height: 90%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; background: conic-gradient(from 252deg, currentColor 0 30%, var(--border-strong) 0 60%, transparent 0); mask: radial-gradient(farthest-side, transparent 62%, currentColor 63%); }
 
+/* A clock: the face and two hands (9.19k). */
+.tglyph--clock { align-items: center; justify-content: center; }
+.tglyph--clock::before { content: ""; height: 70%; aspect-ratio: 1; border: 2px solid currentColor; border-radius: 50%; opacity: 0.75; background: linear-gradient(currentColor, currentColor) center 30% / 2px 28% no-repeat, linear-gradient(currentColor, currentColor) 62% 50% / 24% 2px no-repeat; }
+
 /* Colours: a swatch grid (five shades by six hues), a step dot, a mono text field for the value. */
 .swatches { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .swatches--grid { display: grid; grid-template-columns: repeat(5, var(--space-24)); }

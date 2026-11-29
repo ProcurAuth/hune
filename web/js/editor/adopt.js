@@ -5,6 +5,7 @@
 // The frame keeps the runtime of the base document: its record has the data that the record of the draft mirrors.
 
 import { frameDataset } from "../panel_frame.js";
+import { hasQuery } from "../panel_kind.js";
 
 /**
  * The adopter of one draft grid.
@@ -29,7 +30,7 @@ export function frameAdopter({ api, draft, page }) {
     // A panel with a query mirrors the base record. A text panel has no data. A reuse panel needs a source that mirrors the base.
     const reuse = panel.data && panel.data.reuse;
     const source = reuse ? draft.panels.get(reuse.panel) : null;
-    return rec.mirrored || panel.type === "text" || Boolean(source && source.mirrored);
+    return rec.mirrored || !hasQuery(panel.type) || Boolean(source && source.mirrored);
   }
 
   return {

@@ -73,6 +73,7 @@ export const OPTIONS_ORDER = Object.freeze({
   histogram: ["bucket_count", "bucket_size", "bucket_offset", "combine", "stacking", "line_width", "fill_opacity", "legend", "tooltip"],
   logs: ["show_time", "wrap", "details", "order"],
   geomap: ["view", "layer", "tooltip", "show_zoom", "mouse_wheel_zoom"],
+  clock: ["mode", "timezone", "tick", "time_format", "time_size", "time_bold", "date_format", "date_size", "date_bold", "zone_format", "caption", "target", "count_unit", "edge_text", "font_mono", "background"],
   treemap: ["tiling", "label_field", "size_field", "color_field", "group_field", "label_fields", "path_separator"],
   service_graph: ["source_field", "target_field", "color_field", "label_field"],
   calendar_heatmap: ["calc", "range", "week_start", "color", "hide_le", "cell_gap", "show_month_labels", "show_weekday_labels", "show_legend", "tooltip"],
@@ -254,6 +255,8 @@ function moves(table) {
     let values = [];
     if ((r.kind === "radio" || r.kind === "select") && r.items) values = r.items.map(([v]) => v);
     else if (r.kind === "switch") values = [true, false];
+    // A row can name values that a state needs (`moves`): the date pattern of a clock gives the rows of the date line a state.
+    if (r.moves) values = [...values, ...r.moves];
     for (const v of values) out.push([r.member, v]);
   }
   return out;

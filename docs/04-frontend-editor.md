@@ -3702,7 +3702,7 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
 **2. The zone.**
 
 1. `timezone` gives the zone. `browser` is the zone of the browser. `utc` is UTC. `dashboard` is the zone of the page: the zone of the URL, else the zone of the dashboard, else `browser` (9.9). A zone name is an IANA name that the browser knows (`isKnownZone`, 9.9).
-2. A placeholder (`$name` or `${name}`) is replaced by the value of the variable, with the rules of 9.19b ("Variables", rules 2 to 4). The result MUST be one of the values of rule 1. A variable with several values gives a text with `, `, so it gives rule 3.
+2. A placeholder (`$name` or `${name}`) is replaced by the value of the variable, with the rules of 9.19b ("Variables", rules 2 to 4). The result MUST be one of the values of rule 1. A variable with several values gives a text with `, `, so it gives rule 3. In a copy of a repeated section, the repeat variable has the value of the copy (9.8c).
 3. A zone that the browser does not know gives the message `Time zone <name> is not known.`
    - The message takes the place of the date line, the main line and the zone line. The caption stays.
    - The page never shows the time of the browser under another zone name.
@@ -3755,8 +3755,11 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
 3. The wake time. The scheduler sets `setTimeout` for `1000 - (Date.now() mod 1000) + 5` milliseconds. At each wake it reads `Date.now()` one time, draws each clock with that time, and sets the next timer from `Date.now()`. So the timer does not drift, and the second of the text changes with the real second.
 4. A draw of a clock writes the DOM only for a line whose text changed. A pattern with no seconds draws each second and writes at the change of the minute.
 5. The page is hidden. While `document.hidden` is `true`, the scheduler clears its timer. At the event `visibilitychange` to visible, it draws each clock at once and sets the timer again (as the refresh of 9.9 does).
-6. `tick` = `dashboard`. The clock draws when the frame draws it, and at each dashboard refresh (the call `refresh()` of the instance, from `rt.refreshNow()`). It also draws after a change of a variable that `timezone` or `target` names. It shows the time of that draw. The time does not move between two refreshes.
-7. The time budget. A tick of 200 clocks takes 16 ms or less in the browser (B463). The model takes 4 ms or less for 200 clocks in Node (FE-108). The call `zoneClock().parts` for 200 clocks takes 1.3 ms.
+6. `tick` = `dashboard`. The clock draws with the frame, and it shows the time of that draw.
+   - It draws again at each dashboard refresh and each change of the time range. The call is `refresh()` of the instance, at the event `range` of the runtime.
+   - It also draws after a change of a variable.
+   - The time does not move between two draws.
+7. The time budget. A tick of 200 clocks takes 16 ms or less in the browser (B463). The model takes 8 ms or less for 200 clocks in Node, as CPU time (FE-108). The call `zoneClock().parts` for 200 clocks takes 1.3 ms.
 8. The leak. Take three events: a change of dashboard, the delete of a panel in the edit mode and a change of the type of a panel. After each event, the page has zero timers of the scheduler. It has no listener on `document`, no observer and no frame request of a clock (B464).
 
 **6. The frame.** The panel follows 9.11 with these changes:
@@ -3793,14 +3796,16 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
 
 These are the defaults of Grafana, with one difference. A new Grafana clock has the main line at 12 px, and a new Hune clock fits its box. The editor offers the pattern `h:mm:ss A` for the 12-hour clock (10.3h).
 
-**9. The hooks.** The root of the clock has `data-testid="clock-<id>"`. The attribute `data-clock` of the root holds a JSON text after each draw (9.29). The text has five members.
+**9. The hooks.** The root of the clock has `data-testid="clock-<key>"`, with `<key>` the key of the instance (`<id>`, and `<id>-r<n>` for a copy of a repeat, 9.8c). The attribute `data-clock` of the root holds a JSON text after each draw (9.29). The text has five members.
 
 - `mode`, and `zone` (the zone value after the replacement of the placeholder).
 - `lines`: an array of `{role, text, size}` for the lines that show. `role` is `date`, `time`, `zone`, `caption` or `note`.
 - `running`: `true` when the clock is in the set of the scheduler.
 - `at`: the epoch time of the draw.
 
-The message has `data-testid="clock-<id>-note"`. The tests of the timer wrap `setTimeout`, `clearTimeout` and `addEventListener` before the page loads. They count the timers that the module makes (B463, B464).
+The view of one panel keeps the clock of the grid under it. Two roots can then have one hook, and the root of the view is the one that has a size.
+
+The message has `data-testid="clock-<key>-note"`. The tests of the timer wrap `setTimeout`, `clearTimeout`, `addEventListener` and `ResizeObserver` before the page loads. They count the timers, the listeners and the observers that the module makes (B463, B464).
 
 ### 9.19l Treemap (type `treemap`)
 
@@ -5058,7 +5063,7 @@ JavaScript.
 | `data-testid="gauge-<id>"`, `"gauge-item-<id>"`, `"gauge-<id>-desc"` | The root of the gauges, each cell and the hidden description (9.19g). |
 | `data-testid="status-<key>"`, `"status-<key>-count"`, `"status-<key>-list"`, `"status-<key>-rest"`, `"status-item-<key>"`, `"status-<key>-note"` | The root of the card, the count line, the list of the items in trouble, the list of the other items, one line and the message of the state `data-limit` (9.19j). |
 | `data-status` on the root `status-<key>` | JSON that the page writes after each draw of a `status` panel: `items`, `trouble`, `show`, `worst`, `fill`, `ink`, `lines` and `tabstop` (9.19j). |
-| `data-testid="clock-<id>"`, `"clock-<id>-note"` | The root of a clock and the message of an unknown zone or of a target that is not valid (9.19k). |
+| `data-testid="clock-<key>"`, `"clock-<key>-note"` | The root of a clock and the message of an unknown zone or of a target that is not valid (9.19k). |
 | `data-clock` on the root `clock-<id>` | JSON that the page writes after each draw of a `clock`: `mode`, `zone`, `lines` (`{role, text, size}` for each line that shows), `running` and `at` (9.19k). |
 | `data-treemap` on `.panel__plot` | JSON that the page writes after each draw of a `treemap`. It holds `rows`, `tiles`, `groups`, `levels`, `skipped` (`{none, zero}`), `w`, `h`, `tiling`, `labels` and `nodes`. `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 nodes in depth first order. `cut` is `true` when the page cut the list (9.19l). |
 | `data-testid="treemap-<id>"`, `"treemap-<id>-tip"`, `"treemap-<id>-menu"`, `"treemap-<id>-note"`, `"treemap-<id>-skip"`, `"treemap-<id>-desc"`, `"treemap-<id>-live"` | The root of the picture, the card, the menu of the links, the message of a cap, the note of the rows that are not tiles, the hidden description and the live region (9.19l). |

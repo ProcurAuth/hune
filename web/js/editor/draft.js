@@ -2,13 +2,14 @@
 // A document is the JSON of section 4. Every function returns new objects and never changes its input.
 
 import { canRepeatBy } from "../repeat.js";
+import { hasQuery } from "../panel_kind.js";
 import { PLACED_TYPE, gridDoc, placedId } from "../var_layout.js";
 import { bottomOf, normalizeSection, setPosition } from "./layout.js";
 
 export const DRAFT_PREFIX = "hune.draft.v1.";
 export const TABLE_ONLY_PROPERTIES = ["width", "align", "cell", "filterable", "hidden", "inspect"];
-// The 12 types of the type list of the panel editor (10.3): the 11 that have a query (the last four are 4.33b, 9.19c, 4.33c, 9.19e and 4.33d, 9.19f), and the text panel (4.33a, 9.19b). The logs panel (4.33f, 9.19h) has a query too.
-export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "treemap", "service_graph", "calendar_heatmap", "text"];
+// The 12 types of the type list of the panel editor (10.3): the 11 that have a query (the last four are 4.33b, 9.19c, 4.33c, 9.19e and 4.33d, 9.19f), the text panel (4.33a, 9.19b) and the clock panel (4.33i, 9.19k). The logs panel (4.33f, 9.19h) has a query too.
+export const PANEL_TYPES = ["table", "timeseries", "stat", "barchart", "piechart", "xychart", "bargauge", "gauge", "state_timeline", "status_history", "heatmap", "histogram", "logs", "geomap", "clock", "treemap", "service_graph", "calendar_heatmap", "text"];
 // The types that draw the state of each row over time (4.33b), and the types that have a `reduce` member (4.30 to 4.33).
 export const TIMELINE_TYPES = ["state_timeline", "status_history"];
 export const REDUCE_TYPES = ["stat", "piechart", "bargauge", "gauge"];
@@ -121,6 +122,9 @@ export function newOptions(type) {
     case "calendar_heatmap":
       return { calc: "total", range: "panel", week_start: "sunday", color: { mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null }, hide_le: 0, cell_gap: 3, show_month_labels: true, show_weekday_labels: true, show_legend: true, tooltip: { mode: "single" } };
     case "text": return { mode: "markdown", content: ["# Title", "", "Write text in Markdown."] };
+    // The values of a new clock (9.19k, section 8): the time of day in the zone of the browser, with the 24-hour pattern and no other line.
+    case "clock":
+      return { mode: "time", timezone: "browser", tick: "second", time_format: "HH:mm:ss", time_size: null, time_bold: false, date_format: null, date_size: null, date_bold: false, zone_format: null, caption: null, target: null, count_unit: "dtdurations", edge_text: "00:00:00", font_mono: false, background: null };
     default: throw new Error(`Unknown panel type ${type}`);
   }
 }
@@ -241,7 +245,7 @@ export const repeatableVariables = (doc) => doc.variables.filter(canRepeatBy);
 export function panelRepeatRefusal(doc, id) {
   const at = locatePanel(doc, id);
   if (!at) return "";
-  if (at.panel.type === "text") return "A text panel has no query, so it cannot repeat.";
+  if (!hasQuery(at.panel.type)) return `A ${at.panel.type} panel has no query, so it cannot repeat.`;
   if (at.panel.data && at.panel.data.reuse) return "A panel that reuses another panel cannot repeat.";
   if (at.panel.data && at.panel.data.extra_queries) return "A panel with several queries cannot repeat.";
   if (doc.sections[at.section].repeat) return "This section repeats. A repeat has one level only.";
@@ -458,7 +462,7 @@ export function updatePanel(doc, id, fn) {
 }
 
 // A new type keeps the shared members and takes the "New" options (10.3). The table-only properties leave.
-// A text panel has no query, no transformations and no field options (4.33a): a change to `text` removes them, and a change from `text` gives
+// A text panel and a clock panel have no query, no transformations and no field options (4.33a, 4.33i): a change to one of them removes them, and a change from one gives
 // the panel the query of a new panel on `source` (10.6). The page asks a question first (10.3).
 export function changeType(panel, type, source = "") {
   const out = clone(panel);
@@ -474,11 +478,11 @@ export function changeType(panel, type, source = "") {
     // A service graph reads an edge list: a long-to-wide frame has none (4.33k, rule 3).
     if (type === "service_graph" && out.data.query.format === "time_series") out.data.query.format = "table";
   }
-  if (type === "text") {
+  if (!hasQuery(type)) {
     for (const key of ["data", "transforms", "fields", "repeat"]) delete out[key];
     return out;
   }
-  if (was === "text") {
+  if (!hasQuery(was)) {
     const fresh = newPanel({ sections: [{ panels: [] }] }, 0, source);
     if (type === "logs") fresh.data.query.format = "logs";
     return { ...out, data: fresh.data, transforms: fresh.transforms, fields: fresh.fields };

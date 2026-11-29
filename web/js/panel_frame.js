@@ -17,6 +17,7 @@ import { preparePanelFrames } from "./transform.js";
 import { app } from "./config.js";
 import { allRows, buildTable } from "./panels/annotate.js";
 import { createText } from "./panels/text.js";
+import { hasQuery } from "./panel_kind.js";
 import { createVariableFrame } from "./panels/variable.js";
 import { installCopyText } from "./panels/copy_text.js";
 import { installRowCopy } from "./panels/row_copy.js";
@@ -46,6 +47,7 @@ const LOADERS = {
   logs: () => import("./panels/logs.js"),
   gauge: () => import("./panels/gauge.js"),
   geomap: () => import("./panels/geomap.js"),
+  clock: () => withSheet(import("./panels/clock.js"), "css/panel-clock.css"),
   treemap: () => withSheet(import("./panels/treemap.js"), "css/panel-treemap.css"),
   service_graph: () => withSheet(import("./panels/service_graph.js"), "css/panel-service-graph.css"),
   calendar_heatmap: () => withSheet(import("./panels/calendar_heatmap.js"), "css/panel-calendar.css"),
@@ -129,6 +131,9 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   const g = panel.grid;
   // A text panel (9.19b) has no query and no data frame: no state of the scheduler, and the menu has "View" only.
   const isText = panel.type === "text";
+  // A clock panel (9.19k) has no query either. Its module draws the lines and holds the timer.
+  const isClock = panel.type === "clock";
+  const noQuery = !hasQuery(panel.type);
   const key = keyArg !== null ? keyArg : instArg ? instArg.key : panel.id;
   const record = () => (lookup ? lookup() : rt.panels && rt.panels.get(key)) || null;
   // The view of a copy has the key only: the instance of its record (or the key alone while the options load) gives the hooks of 9.11.
@@ -174,6 +179,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   function paintTexts() {
     const title = titleNow();
     if (isText && rootMade) paintText(false);
+    if (isClock && rootMade) paintClock();
     if (panel.title) {
       if (titleEl.textContent !== title) titleEl.textContent = title;
       titleEl.title = title;
@@ -198,7 +204,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   let annotEl = null; // the note of the annotations (9.19d, rule 16)
 
   function noteQuery() {
-    if (isText) return null;
+    if (noQuery) return null;
     const reuse = panel.data.reuse;
     if (!reuse) return panel.data.query || null;
     const source = rt.panels && rt.panels.get(reuse.panel);
@@ -533,6 +539,10 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       paintText(force);
       return;
     }
+    if (isClock) {
+      paintClock();
+      return;
+    }
     paintNote();
     paintAnnotNote();
     const info = resolve();
@@ -732,6 +742,32 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
     setRootState(drawn.root ? "ready" : "text-limit");
   }
 
+  // A clock panel (9.19k): the module draws the lines at once and holds the one timer of the page. A later call gives it the new values: the
+  // zone of the page, the replacement of the placeholders and the name. The state is `ready` after the first draw.
+  let clockLoading = false;
+  function paintClock() {
+    const expand = (t) => (rt.interpolateContent ? rt.interpolateContent(t, key) : t);
+    const next = { zone: page.zone, expand, label: titleNow() || "Clock" };
+    if (instance) {
+      instance.refresh(next);
+      return;
+    }
+    if (clockLoading) return;
+    clockLoading = true;
+    const mine = ++token;
+    LOADERS.clock().then((mod) => {
+      clockLoading = false;
+      if (destroyed || mine !== token || instance) return;
+      instance = mod.render(content, { panel, key, ...next });
+      setRootState("ready");
+    }).catch((error) => {
+      clockLoading = false;
+      if (destroyed || mine !== token) return;
+      console.error(error);
+      showError(error.message, null, null);
+    });
+  }
+
   // A new frame waits for its first result: its loader shows after WAIT_MS (setRootState starts the timer).
   setRootState("idle");
 
@@ -747,8 +783,8 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       ...(noted ? [] : [{ icon: "download", label: "Download CSV", onSelect: downloadCsv, testid: `panel-${key}-csv` }]),
       ...(page.extraMenuItems ? page.extraMenuItems(panel, inst || { key }) : []).map((item) => (!item.separator && !item.heading && !item.icon && EXTRA_ICONS[item.label] ? { ...item, icon: EXTRA_ICONS[item.label] } : item)),
     ];
-    // A text panel has no data: no "View data", "Inspect" and "Download CSV" (9.19b).
-    openMenu(menuButton, isText ? items.filter((item) => !/-(view-data|inspect|csv)$/.test(item.testid || "")) : items, { align: "end", testid: `panel-${key}-menu-popup` });
+    // A text panel and a clock panel have no data: no "View data", "Inspect" and "Download CSV" (9.19b, 9.19k).
+    openMenu(menuButton, noQuery ? items.filter((item) => !/-(view-data|inspect|csv)$/.test(item.testid || "")) : items, { align: "end", testid: `panel-${key}-menu-popup` });
   });
 
   return {

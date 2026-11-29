@@ -136,9 +136,17 @@ text_enum! {
         Logs => "logs",
         Gauge => "gauge",
         Geomap => "geomap",
+        Clock => "clock",
         Treemap => "treemap",
         ServiceGraph => "service_graph",
         CalendarHeatmap => "calendar_heatmap",
+    }
+}
+impl PanelType {
+    /// Tells if a panel of this type has a query. A `text` panel and a `clock` panel have none: they have no `data`,
+    /// no `transforms`, no `fields` and no `repeat` (4.13).
+    pub fn has_query(self) -> bool {
+        !matches!(self, PanelType::Text | PanelType::Clock)
     }
 }
 text_enum! {
@@ -1558,6 +1566,8 @@ pub enum PanelOptions {
     ServiceGraph(super::service_graph::ServiceGraphOptions),
     /// Options of `calendar_heatmap` (4.33l).
     CalendarHeatmap(super::calendar_heatmap::CalendarHeatmapOptions),
+    /// Options of `clock` (4.33i).
+    Clock(super::clock::ClockOptions),
 }
 
 impl PanelOptions {
@@ -1582,6 +1592,7 @@ impl PanelOptions {
             PanelOptions::Treemap(_) => PanelType::Treemap,
             PanelOptions::ServiceGraph(_) => PanelType::ServiceGraph,
             PanelOptions::CalendarHeatmap(_) => PanelType::CalendarHeatmap,
+            PanelOptions::Clock(_) => PanelType::Clock,
         }
     }
 }
