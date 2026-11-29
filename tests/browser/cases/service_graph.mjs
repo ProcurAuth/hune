@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Browser cases B480 to B488 (4.33k, 9.19m): the service graph panel.
+// Browser cases B480 to B489 (4.33k, 9.19m): the service graph panel.
 // B480 the picture and its coordinates in both themes. B481 the errors of the data and a hostile id. B482 the card, the dim and the links.
 // B483 the keyboard, the names and the leak. B484 the caps and the time. B485 the accessibility (scripted checks, axe-core is not run: no network).
-// B486 the form of the options. B487 the view mode and the redraw. B488 the loading preview.
+// B486 the form of the options. B487 the view mode and the redraw. B488 the loading preview. B489 the null cells, `no_value` and a mapping with only a text.
 // The data is synthetic: five services as in the vector G4 of FE-115.
 import { doc, section } from "../lib/docs.mjs";
 import { draftOf, enterEdit, openPanelEditor } from "../lib/ed.mjs";
@@ -141,8 +141,10 @@ export const cases = [
       await move(p, ox, oy);
       await p.waitFor(`!document.querySelector('[data-testid="graph-1-card"]').hidden`, { what: "card of orders" });
       t.eq(await cardText(p, 1), ["orders", "errors6", "In1", "Out2", "<-gateway6", "->db10", "->billing25"], "the card of orders");
-      // The neighbours are near, the others have the opacity 0.4.
-      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"]')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "0.4", "1", "1"], "the dim: users is not a neighbour of orders");
+      // The neighbours are near, the circles of the others have the opacity 0.4, and the groups and the text keep the opacity 1.
+      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"] .sg__circle')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "0.4", "1", "1"], "the dim: users is not a neighbour of orders");
+      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"]')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "1", "1", "1"], "the node groups keep the opacity 1");
+      t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"] .sg__id')].map((n) => getComputedStyle(n).opacity)`), ["1", "1", "1", "1", "1"], "the text keeps the opacity 1");
       // The card of an edge: one row for each field, and the field with hide_from.tooltip has no row.
       const [ex, ey] = await p.eval(`(() => { const b = document.querySelector('[data-testid="graph-1-edge-3"] .sg__hit').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
       await move(p, ex, ey);
@@ -205,20 +207,63 @@ export const cases = [
       await p.click('[data-testid="refresh-now"]');
       await sleep(1500);
       t.eq(await p.eval(`document.querySelector('[data-testid="graph-1-node-3"]').getAttribute("tabindex")`), "0", "the active node after a refresh");
-      // The leak case (D116): leave the dashboard. The panels are gone, and the page holds no timer, frame callback or listener of the graph.
-      await p.eval(`(() => {
-        window.__timers = 0; window.__frames = 0; window.__listeners = 0;
-        const st = window.setTimeout, si = window.setInterval, ct = window.clearTimeout, raf = window.requestAnimationFrame;
-        window.__live = new Set();
-        window.setTimeout = (...a) => { const id = st(...a); window.__live.add("t" + id); return id; };
-        window.clearTimeout = (id) => { window.__live.delete("t" + id); return ct(id); };
-        window.setInterval = (...a) => { const id = si(...a); window.__live.add("i" + id); return id; };
-        window.requestAnimationFrame = (...a) => raf(...a);
-      })()`);
-      await p.goto(t.url(""));
-      await p.waitFor(`!document.querySelector('[data-testid="graph-1"]')`, { what: "the graph left the page" });
-      const live = await p.eval(`window.__live ? [...window.__live].filter((x) => x[0] === "i").length : 0`);
-      t.eq(live, 0, "no interval left");
+      // The leak case (D116): the page starts on a dashboard with no graph, goes to the graph and back with no reload. The init script counts the
+      // intervals, the long timeouts, the frame requests and the listeners of `window` and `document`. The counts after the return are the
+      // counts before the graph.
+      await create(t, "b483-other", [{ id: 1, type: "text", title: "T", description: "", transparent: false, grid: { x: 0, y: 0, w: 12, h: 4 }, options: { mode: "markdown", content: ["x"] }, links: [] }]);
+      const q = await t.page({ width: 1400, height: 1000 });
+      await q.send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `(() => {
+          const listeners = new Map(); const intervals = new Set(); const timeouts = new Set(); const frames = new Set();
+          const where = (tg) => (tg === window ? "window" : tg === document ? "document" : null);
+          const keyOf = (tg, type, opts) => where(tg) + ":" + type + ":" + (opts === true || (opts && opts.capture) ? "capture" : "bubble");
+          const add = EventTarget.prototype.addEventListener, del = EventTarget.prototype.removeEventListener;
+          const held = new Map();
+          EventTarget.prototype.addEventListener = function (type, fn, opts) {
+            if (where(this) && fn) {
+              const k = keyOf(this, type, opts);
+              const set = held.get(k) || new Set();
+              const before = set.size; set.add(fn); held.set(k, set);
+              if (set.size > before) listeners.set(k, (listeners.get(k) || 0) + 1);
+            }
+            return add.call(this, type, fn, opts);
+          };
+          EventTarget.prototype.removeEventListener = function (type, fn, opts) {
+            if (where(this) && fn) {
+              const k = keyOf(this, type, opts);
+              const set = held.get(k);
+              if (set && set.delete(fn)) listeners.set(k, listeners.get(k) - 1);
+            }
+            return del.call(this, type, fn, opts);
+          };
+          const si = window.setInterval.bind(window), ci = window.clearInterval.bind(window);
+          window.setInterval = (...a) => { const id = si(...a); intervals.add(id); return id; };
+          window.clearInterval = (id) => { intervals.delete(id); return ci(id); };
+          const st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
+          window.setTimeout = (fn, d, ...a) => { if (!(d >= 5000)) return st(fn, d, ...a); const id = st((...b) => { timeouts.delete(id); return fn(...b); }, d, ...a); timeouts.add(id); return id; };
+          window.clearTimeout = (id) => { timeouts.delete(id); return ct(id); };
+          const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+          window.requestAnimationFrame = (cb) => { const id = raf((ts) => { frames.delete(id); return cb(ts); }); frames.add(id); return id; };
+          window.cancelAnimationFrame = (id) => { frames.delete(id); return caf(id); };
+          window.__leak = { snap: () => ({ listeners: Object.fromEntries([...listeners].filter(([, n]) => n > 0).sort()), intervals: intervals.size, timeouts: timeouts.size, frames: frames.size }) };
+        })();`,
+      });
+      await q.goto(t.dash("b483-other"));
+      await ready(q, [1]);
+      await sleep(600);
+      const before = await q.eval("window.__leak.snap()");
+      await q.eval(`history.pushState({}, "", ${JSON.stringify(`/d/${uid}`)}); window.dispatchEvent(new PopStateEvent("popstate"));`);
+      await ready(q, [1, 3]);
+      await q.focus(node(1, 1));
+      await q.press("Enter");
+      await q.press("Escape");
+      const [hx, hy] = await q.eval(`(() => { const b = document.querySelector(${JSON.stringify(`${node(1, 2)} .sg__circle`)}).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+      await q.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: hx, y: hy });
+      await q.waitFor(`!document.querySelector('[data-testid="graph-1-card"]').hidden`, { what: "card of the hover" });
+      await q.eval(`history.pushState({}, "", "/d/b483-other"); window.dispatchEvent(new PopStateEvent("popstate"));`);
+      await q.waitFor(`!document.querySelector('[data-testid="graph-1"]')`, { what: "the graph left the page" });
+      await sleep(800);
+      t.eq(await q.eval("window.__leak.snap()"), before, "the intervals, the long timeouts, the frame requests and the listeners of window and document are as before the graph");
     },
   },
   {
@@ -278,12 +323,34 @@ export const cases = [
         // The roles and names.
         t.eq(await p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"]')].every((n) => n.getAttribute("role") === "button" && n.getAttribute("aria-label").length > 0 && n.hasAttribute("aria-expanded"))`), true, `${scheme}: each node is a button with a name`);
         t.eq(await p.eval(`document.querySelectorAll('[data-testid="graph-1"] [id]').length`), 0, `${scheme}: no id attribute`);
+        // The SVG holds the node buttons, so only the layer of the edges is hidden from assistive technology.
+        t.eq(await p.eval(`[document.querySelector('[data-testid="graph-1"] svg').getAttribute("aria-hidden"), document.querySelector('[data-testid="graph-1"] .sg__edges').getAttribute("aria-hidden"), document.querySelector('[data-testid="graph-1"] .sg__nodes').closest('[aria-hidden="true"]') === null]`), [null, "true", true], `${scheme}: the SVG and the nodes are not hidden, the edges are`);
         // The focus ring: 2 px, the colour --primary, shown on the focus of a node.
         await p.focus(node(1, 2));
         await p.press("ArrowUp");
         t.eq(await css(p, `${node(1, 1)} .sg__ring`, "display"), "inline", `${scheme}: the focus ring shows`);
         t.eq(await css(p, `${node(1, 1)} .sg__ring`, "stroke"), await rgbOf(p, "var(--primary)"), `${scheme}: the colour of the ring`);
         t.eq(await css(p, `${node(1, 1)} .sg__ring`, "strokeWidth"), "2px", `${scheme}: the width of the ring`);
+        // While a node has the focus, the text of the nodes that are not near keeps 4.5:1 with the panel. The colour of a text is its fill
+        // at the product of the opacities of the text and of its ancestors, blended over the panel.
+        const blended = (sel) => p.eval(`(() => {
+          const t = document.querySelector(${JSON.stringify(sel)});
+          let o = 1;
+          for (let e = t; e && !e.classList?.contains("sg"); e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+          return { fill: getComputedStyle(t).fill, o };
+        })()`);
+        const mix = (fill, o, under) => {
+          const f = fill.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const u = under.match(/[\d.]+/g).slice(0, 3).map(Number);
+          return `rgb(${f.map((v, i) => v * o + u[i] * (1 - o)).join(", ")})`;
+        };
+        const far = await p.eval(`(() => { const n = [...document.querySelectorAll('[data-testid^="graph-1-node-"]')].findIndex((g) => !g.classList.contains("is-near")); const m = [...document.querySelectorAll('[data-testid^="graph-1-edge-"]')].findIndex((g) => !g.classList.contains("is-near") && g.querySelector(".sg__edge-label")); return [n, m]; })()`);
+        t.assert(far[0] >= 0 && far[1] >= 0, `${scheme}: a node and an edge with a label are not near the focus: ${JSON.stringify(far)}`);
+        for (const [what, sel] of [["the id of a node that is not near", `${node(1, far[0])} .sg__id`], ["the value of a node that is not near", `${node(1, far[0])} .sg__value`], ["the label of an edge that is not near", `${edge(1, far[1])} .sg__edge-label`]]) {
+          const c = await blended(sel);
+          const r = ratio(mix(c.fill, c.o, surface), surface);
+          t.assert(r >= 4.5, `${scheme}: ${what} has ${r.toFixed(2)}:1 with the panel (opacity ${c.o})`);
+        }
       }
       // Forced colours: the lines and the text have a colour that is not transparent, and the ring is visible.
       const p = await t.page({ width: 1400, height: 900 });
@@ -344,6 +411,8 @@ export const cases = [
       const titles = await p.eval(`[...document.querySelectorAll('.peditor__obody .ogroup__title')].map((e) => e.textContent)`);
       for (const title of ["Graph", "Standard options", "Thresholds", "Colour", "Value mappings", "Data links"]) t.assert(titles.includes(title), `the group ${title} shows: ${titles}`);
       t.assert(titles.indexOf("Graph") === titles.indexOf("Visualisation") + 1, `the group Graph follows Visualisation: ${titles}`);
+      // A graph with no `color` member is drawn with the thresholds (9.14), so the select shows them.
+      t.eq(await p.eval(`document.querySelector('[data-testid="color-mode"]').value`), "thresholds", "the colour mode of a graph with no color member");
     },
   },
   {
@@ -394,6 +463,44 @@ export const cases = [
       await ready(p, [1]);
       const after = await p.eval(`(() => { const r = document.querySelector('[data-testid="panel-1"]').getBoundingClientRect(); return [r.width, r.height]; })()`);
       t.eq(after, before, "the frame keeps its size");
+    },
+  },
+  {
+    id: "B489",
+    name: "service graph: a null cell has no label and no text from no_value, the card of an edge shows null, and a mapping with only a text keeps the colour of the thresholds",
+    async run(t) {
+      const uid = "b489-graph";
+      const sql = [
+        "SELECT source, target, errors, calls FROM (",
+        "  SELECT 1 AS n, 'a' AS source, 'b' AS target, CAST(6 AS Nullable(UInt64)) AS errors, CAST(120 AS Nullable(UInt64)) AS calls UNION ALL",
+        "  SELECT 2, 'a', 'c', CAST(NULL AS Nullable(UInt64)), CAST(NULL AS Nullable(UInt64)) UNION ALL",
+        "  SELECT 3, 'c', 'd', CAST(0 AS Nullable(UInt64)), CAST(5 AS Nullable(UInt64))",
+        ") ORDER BY n",
+      ];
+      const fields = { defaults: { thresholds: THRESHOLDS, no_value: "n/a", mappings: [{ kind: "value", value: "6", text: "six", color: null }] }, overrides: [] };
+      await create(t, uid, [graph(1, "Calls", sql, OPTIONS(), { x: 0, y: 0, w: 24, h: 14 }, fields)]);
+      const p = await t.page({ width: 1400, height: 900 });
+      await p.emulateColorScheme("dark");
+      await p.goto(t.dash(uid));
+      await ready(p, [1]);
+      const at = (id) => p.eval(`[...document.querySelectorAll('[data-testid^="graph-1-node-"]')].findIndex((n) => n.getAttribute("aria-label").startsWith(${JSON.stringify(id + ",")}))`);
+      // The labels: the edge with a null `calls` has none, and the others have their text.
+      t.eq(await p.eval(`[0, 1, 2].map((k) => document.querySelector('[data-testid="graph-1-edge-' + k + '"] .sg__edge-label')?.textContent ?? null)`), ["120", null, "5"], "the labels of the edges: no label for a null cell");
+      // The card of the node c: the edge with no value has an empty text on its row, and the node has no value row.
+      await p.focus(node(1, await at("c")));
+      await p.waitFor(`!document.querySelector('[data-testid="graph-1-card"]').hidden`, { what: "card of c" });
+      t.eq(await cardText(p, 1), ["c", "In1", "Out1", "<-a", "->d0"], "the card of c: no no_value text for the edge with no value");
+      // The card of the edge with null cells: the text null for each null cell.
+      const [ex, ey] = await p.eval(`(() => { const b = document.querySelector('[data-testid="graph-1-edge-1"] .sg__hit').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+      await move(p, ex, ey);
+      await p.waitFor(`document.querySelector('[data-testid="graph-1-card"] .sg__row .sg__name')?.textContent === "source"`, { what: "card of the edge" });
+      t.eq(await cardText(p, 1), ["sourcea", "targetc", "errorsnull", "callsnull"], "the card of an edge with null cells");
+      // The mapping with only a text: the text changes, and the colour stays the colour of the threshold (red from 1).
+      const red = await rgbOf(p, "var(--viz-red)");
+      t.eq(await p.eval(`document.querySelector(${JSON.stringify(`${node(1, await at("b"))} .sg__value`)}).textContent`), "six", "the mapped text of the node b");
+      t.eq(await css(p, `${node(1, await at("b"))} .sg__circle`, "stroke"), red, "the circle of the node b has the colour of its threshold");
+      t.eq(await css(p, `${edge(1, 0)} .sg__line`, "stroke"), red, "the line of the edge a -> b has the colour of its threshold");
+      t.eq(await css(p, `${edge(1, 0)} .sg__arrow`, "fill"), red, "the arrowhead of the edge a -> b has the colour of its threshold");
     },
   },
 ];

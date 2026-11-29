@@ -23,8 +23,9 @@ html[data-theme="light"] .sg__node, html[data-theme="light"] .sg__edge { --sg-c:
 .sg__ring { display: none; fill: none; stroke: var(--primary); stroke-width: 2px; pointer-events: none; }
 .sg__node:focus-visible .sg__ring { display: inline; }
 
-/* The nodes and the edges that are not near the hovered or focused node or edge. The dim is immediate. */
-.sg--dim .sg__node:not(.is-near), .sg--dim .sg__edge:not(.is-near) { opacity: 0.4; }
+/* The shapes of the nodes and of the edges that are not near the hovered or focused node or edge. The dim is immediate.
+   The text stays at full opacity, so it keeps 4.5:1 with the panel. */
+.sg--dim .sg__node:not(.is-near) .sg__circle, .sg--dim .sg__edge:not(.is-near) :is(.sg__line, .sg__arrow) { opacity: 0.4; }
 
 /* The card: the look of the card of the map. A pinned card takes events, and the other cards do not. */
 .sg__card {

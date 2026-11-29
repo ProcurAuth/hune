@@ -111,7 +111,8 @@ export function graphFields(fields, names, o) {
   return { source: source.i, target: target.i, color, label };
 }
 
-const isNullCell = (field, r) => field.values[r] === null || field.values[r] === undefined || Boolean(field.nulls && field.nulls[r]);
+/** True when the cell of row `r` is `null` (a null cell, an absent cell, or a null of a number field). */
+export const isNullCell = (field, r) => field.values[r] === null || field.values[r] === undefined || Boolean(field.nulls && field.nulls[r]);
 
 /**
  * The edges of the graph (9.19m section 1). `names` are the display names of the fields, and `rows` is the number of rows. The result is one of these:

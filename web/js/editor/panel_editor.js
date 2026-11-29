@@ -902,7 +902,7 @@ export function createPanelEditor(E, id) {
     const thresholdsBox = thresholdsEditor(scope, { value: thresholds, onCommit: (t) => setDefaults({ thresholds: t }) });
     const colorBox = colorModeEditor({
       value: defaults.color,
-      fallback: p.type === "state_timeline" ? "continuous_gr_yl_rd" : p.type === "stat" || p.type === "bargauge" || p.type === "gauge" || p.type === "status" || p.type === "table" || p.type === "status_history" ? "thresholds" : "palette",
+      fallback: p.type === "state_timeline" ? "continuous_gr_yl_rd" : p.type === "stat" || p.type === "bargauge" || p.type === "gauge" || p.type === "status" || p.type === "service_graph" || p.type === "table" || p.type === "status_history" ? "thresholds" : "palette",
       onCommit: (c) => setDefaults({ color: c }),
     });
 
