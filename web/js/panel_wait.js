@@ -4,6 +4,9 @@
 // The states of a panel that wait for a result.
 export const WAITING = new Set(["idle", "queued", "loading"]);
 
+// The states that a reload with the same data keeps (9.11): the empty state, the error and each state of a cap. Any other state becomes `ready`.
+export const KEPT_STATES = Object.freeze(["empty", "error", "timeline-limit", "bucket-limit", "geo-limit", "data-limit"]);
+
 // What the body shows when the state is a waiting state (9.11):
 //   "first"  nothing is on the screen: the panel never had a result, or its last try failed. It shows the preview of its type and the dots.
 //   "reload" the panel has content, or its "No data" text. It keeps them as they are and shows the dots only.

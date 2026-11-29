@@ -24,6 +24,10 @@ const FAMILY_OF_TYPE = {
   status_history: "timeline",
   logs: "logs",
   geomap: "geomap",
+  status: "box",
+  treemap: "box",
+  service_graph: "box",
+  xyzchart: "box",
 };
 
 // The module of each family loads on demand, so a page that has no panel of a family never loads its module. Each path is a quoted literal, so the
@@ -42,6 +46,7 @@ const FAMILY_IMPORTS = {
   timeline: () => import("./timeline.js"),
   logs: () => import("./logs.js"),
   geomap: () => import("./geomap.js"),
+  box: () => import("./box.js"),
 };
 const LOADED = {};
 const PENDING = {};
