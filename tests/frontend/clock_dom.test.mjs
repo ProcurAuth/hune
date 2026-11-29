@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-109 (9.19k, sections 1, 4 and 7): the DOM of the clock panel with a fake document. Each text is a text node (`textContent`), the root has
 // its role, its name and its attributes, no element comes from a hostile text, and the automatic size follows the formula of 9.19k for 30 boxes.
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FakeNode, installFakeDom } from "./fake_dom.mjs";
@@ -158,4 +159,13 @@ test("the background gives the fill and the ink of the best contrast, in both th
   const c = make({ background: "dark-blue" });
   c.instance.destroy();
   assert.equal(c.holder.style.backgroundColor, "", "the fill leaves with the clock");
+});
+
+test("the clock files have no literal colour: the colours come from the theme tokens (9.19k, section 7)", () => {
+  const read = (path) => readFileSync(new URL(`../../web/${path}`, import.meta.url), "utf8");
+  // A literal colour is a hex code, or a colour function with a number as first argument. A template with a computed value is not literal.
+  const literal = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(\s*[\d.]/;
+  const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  for (const file of ["js/clock_model.js", "js/panels/clock.js", "css/panel-clock.css"]) assert.ok(!literal.test(strip(read(file))), file);
+  assert.ok(literal.test("color: #fff;") && literal.test("fill: rgb(1, 2, 3)") && !literal.test("`rgb(${r}, ${g}, ${b})`"), "the pattern finds a literal and keeps a computed value");
 });
