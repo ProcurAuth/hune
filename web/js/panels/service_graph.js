@@ -351,10 +351,10 @@ export function render(host, ctx) {
     if (i < 0) return;
     if (KEYS.has(ev.key)) {
       const j = nextNode(nodes, sets, i, ev.key);
-      if (j >= 0) {
-        setActive(j);
-        nodeEls[j].focus();
-      }
+      // A key with no target does nothing, and the browser keeps its default (the region scrolls).
+      if (j < 0) return;
+      setActive(j);
+      nodeEls[j].focus();
     } else if (ev.key === "Enter" || ev.key === " ") pin(pinned === i ? -1 : i);
     else if (ev.key === "Escape") {
       if (pinned >= 0) pin(-1);
