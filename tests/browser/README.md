@@ -1,8 +1,8 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B404 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The range has 313 cases.
+This suite runs the browser cases B01 to B509 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The range has 380 cases.
 
-Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. Some cases also use a real PostgreSQL, a real MongoDB or the ProcurAuth tools (see "What you need").
+Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. The numbers B450 to B509 are all in use. Some cases also use a real PostgreSQL, a real MongoDB or the ProcurAuth tools (see "What you need").
 
 ## What you need
 
@@ -201,6 +201,12 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/series_p10_p14.mjs` | The cases B223 and B224: the gradient modes of a time series and a bar chart in both themes, and the cosmetic series options (the dash array, log base 2, the null threshold, the bar alignment, the centred zero, the width, the border and the colour of an axis), with the values of Grafana 12.4.2 (4.18, 4.28, 4.30, 9.19). |
 | `cases/logs.mjs` | The cases B220 and B221: the logs panel in both themes (the time, the level colours of Grafana 12.4.2, the order, wrap, the details row and its keys), and hostile lines, the caps of lines and characters, "No data" and the save that refuses the format `logs` in a table (4.33f, 7.16e, 9.19h, T104). |
 | `cases/geomap.mjs` | The cases B226 and B227: the map with no tile source (the plain background, the markers, a hostile name as text in the card, the zoom, no request off the page origin, the header of 12.8 byte for byte) and the map with a local tile server on 127.0.0.1 and a Chrome of the case alone (the header with the tile source in `img-src` only, the session, no `Referer`, no cookie, z/x/y only, 6 requests in flight, the delay after a pan, a tile of 512 px dropped, CORS fail closed, one request for each failed tile through refreshes of 10 s, a pan that survives a refresh, and the memory of 24 tiles of 16 MiB). It needs `openssl` and `/proc` (Linux). |
+| `cases/status.mjs` | The cases B450 to B459: the status panel (4.33h, 9.19j). The card in both themes, the rank, the option `show`, the errors, the cap of 200 items, the keyboard and the screen reader, the form, the leak, the loading preview and the style sheet that fails and loads again. |
+| `cases/clock.mjs` | The cases B460 to B469: the clock (4.33i, 9.19k). The lines and the look, the patterns and the zones, the counts, the one page timer, the leak, the size, the accessibility, the form, the hostile texts, and the save and the view. The cases fix `Date.now` before the page loads. |
+| `cases/treemap.mjs` | The cases B470 to B479: the treemap (4.33j, 9.19l). The defaults, the five tilings, the groups and the path, the colours, the links, the keyboard, the errors, the caps, the loading preview and the leak. |
+| `cases/service_graph.mjs` | The cases B480 to B489: the service graph (4.33k, 9.19m). The picture, the errors of the data, the card, the keyboard, the caps and the time, the accessibility, the form, the view mode, the loading preview, and the null cells and the mappings. B483 holds the leak case. |
+| `cases/calendar_heatmap.mjs` | The cases B490 to B499: the calendar heatmap (4.33l, 9.19n). The default calendar, the calculations, the week start and the month labels, the zone, the size and the scroll, the caps, the card and the links, the keyboard, the colour scale, and the time and the leak. |
+| `cases/xyzchart.mjs` | The cases B500 to B509: the 3-D chart (4.33m, 9.19o). The picture in both themes, the pointer, the keyboard and the buttons, the card, the data, the cap and the time budget of 250 ms (D119), the leak, the form, the view mode and the loading preview. |
 | `lib/audit_a.mjs`, `lib/audit_b.mjs`, `lib/audit_c.mjs`, `lib/audit_rules.mjs` | The closed lists and the verdict rule of the audit B153. |
 
 Chrome profiles, server logs, downloads and failure screenshots are in `target/browser/`. A failed case keeps `artifacts/<id>-<n>.png` and its console log.
