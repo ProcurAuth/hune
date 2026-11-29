@@ -9,6 +9,13 @@
 //! | [`record`] | 8c.6, 8c.17 | The record model [`KafkaRecord`] that the client of `hune-source` gives. |
 //! | [`plan`] | 7.40 to 7.43, 8c.6 | The typed plan [`KafkaPlan`] of an expanded query: the input of the source. |
 
+pub mod check;
+pub mod expand;
+pub mod filter;
+pub mod grammar;
+pub mod json;
+pub mod jsondoc;
+pub mod limits;
 pub mod plan;
 pub mod record;
 
