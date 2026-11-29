@@ -68,8 +68,8 @@ pub(crate) struct PanelMeta {
     pub grid: Option<super::model::Grid>,
     /// `Some(true)`: the panel has `query`. `Some(false)`: it has `reuse`.
     pub is_query: Option<bool>,
-    /// `true`: the panel has the type `text`. It has no query, so `is_query` is `None` (4.33a).
-    pub is_text: bool,
+    /// `true`: the panel has the type `text` or `clock`. It has no query, so `is_query` is `None` (4.33a, 4.33i).
+    pub no_query: bool,
     pub reuse_target: Option<u32>,
     /// The member `repeat`, when it read as a valid object (4.13a).
     pub repeat: Option<RepeatMeta>,

@@ -443,8 +443,8 @@ fn panel(p: &Panel) -> Out {
 fn panel_members(p: &Panel) -> Vec<(&'static str, Out)> {
     let head = panel_head(p);
     let tail = [("options", options(&p.options)), ("links", list(&p.links, link))];
-    if p.panel_type == PanelType::Text {
-        // A text panel has no `data`, no `transforms` and no `fields` (4.38).
+    if !p.panel_type.has_query() {
+        // A text panel and a clock panel have no `data`, no `transforms` and no `fields` (4.38).
         return head.into_iter().chain(tail).collect();
     }
     let query = [
@@ -1043,6 +1043,7 @@ fn options(o: &PanelOptions) -> Out {
         PanelOptions::Logs(t) => super::logs::logs_out(t),
         PanelOptions::Gauge(t) => gauge(t),
         PanelOptions::Geomap(t) => super::geomap::canonical(t),
+        PanelOptions::Clock(t) => super::clock::canonical(t),
     }
 }
 

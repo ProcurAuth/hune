@@ -136,6 +136,14 @@ text_enum! {
         Logs => "logs",
         Gauge => "gauge",
         Geomap => "geomap",
+        Clock => "clock",
+    }
+}
+impl PanelType {
+    /// Tells if a panel of this type has a query. A `text` panel and a `clock` panel have none: they have no `data`,
+    /// no `transforms`, no `fields` and no `repeat` (4.13).
+    pub fn has_query(self) -> bool {
+        !matches!(self, PanelType::Text | PanelType::Clock)
     }
 }
 text_enum! {
@@ -1539,6 +1547,8 @@ pub enum PanelOptions {
     Gauge(GaugeOptions),
     /// Options of `geomap` (4.33g).
     Geomap(super::geomap::GeomapOptions),
+    /// Options of `clock` (4.33i).
+    Clock(super::clock::ClockOptions),
 }
 
 impl PanelOptions {
@@ -1560,6 +1570,7 @@ impl PanelOptions {
             PanelOptions::Logs(_) => PanelType::Logs,
             PanelOptions::Gauge(_) => PanelType::Gauge,
             PanelOptions::Geomap(_) => PanelType::Geomap,
+            PanelOptions::Clock(_) => PanelType::Clock,
         }
     }
 }

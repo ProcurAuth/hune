@@ -15,6 +15,12 @@ pub const MAX_TEXT_LINES: usize = 2_000;
 pub const MAX_TEXT_LINE_BYTES: usize = 8_192;
 /// The largest joined text of the `options.content` of a text panel, in bytes (4.33a, 4.35).
 pub const MAX_TEXT_BYTES: usize = 65_536;
+/// The largest length of the `options.time_format` and `options.date_format` of a clock, in bytes (4.33i, 4.35).
+pub const MAX_CLOCK_PATTERN_BYTES: usize = 64;
+/// The largest length of the `options.caption` and `options.edge_text` of a clock, in characters (4.33i, 4.35).
+pub const MAX_CLOCK_TEXT_CHARS: usize = 256;
+/// The largest length of an `options.target` of a clock that has a placeholder, in bytes (4.33i, 4.35).
+pub const MAX_CLOCK_TARGET_BYTES: usize = 128;
 /// The largest number of panels in one document.
 pub const MAX_PANELS: usize = 200;
 /// The largest number of sections in one document.

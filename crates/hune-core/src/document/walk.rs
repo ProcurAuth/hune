@@ -896,12 +896,12 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
     let description = obj.text(cx, "description", TextRule::chars(0, MAX_DESCRIPTION_CHARS));
     let transparent = obj.boolean(cx, "transparent");
     let grid = obj.get(cx, "grid").and_then(|f| grid(cx, &f));
-    let is_text = panel_type == Some(PanelType::Text);
+    let no_query = panel_type.is_some_and(|t| !t.has_query());
     let mut facts = DataFacts::default();
-    // A text panel has no query, no transforms and no field options: the three members are refused (4.33a).
-    let (data, transforms, fields) = if is_text {
+    // A text panel and a clock panel have no query, no transforms and no field options: the three members are refused (4.33a, 4.33i).
+    let (data, transforms, fields) = if no_query {
         for name in ["data", "transforms", "fields"] {
-            refuse_in_text_panel(cx, &mut obj, name);
+            refuse_without_query(cx, &mut obj, name, panel_type);
         }
         (Some(PanelData::None), Some(Vec::new()), Some(Fields::default()))
     } else {
@@ -916,8 +916,8 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
     let options = obj.get(cx, "options").and_then(|f| options(cx, &f, panel_type?));
     let links = obj.get(cx, "links").and_then(|f| links(cx, &f, 0));
     let mut repeat_meta = None;
-    let repeat = if is_text {
-        refuse_in_text_panel(cx, &mut obj, "repeat");
+    let repeat = if no_query {
+        refuse_without_query(cx, &mut obj, "repeat", panel_type);
         Some(None)
     } else {
         optional(&mut obj, "repeat", |f| {
@@ -960,7 +960,7 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
             PanelData::Reuse { .. } => Some(false),
             PanelData::None => None,
         }),
-        is_text,
+        no_query,
         reuse_target: match &data {
             Some(PanelData::Reuse { panel, .. }) => Some(*panel),
             _ => None,
@@ -983,10 +983,16 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
     })
 }
 
-/// Adds `not_permitted` when a text panel has the member `name` (4.33a, 4.34). The page never reads the value.
-fn refuse_in_text_panel(cx: &mut Ctx, obj: &mut Obj<'_>, name: &str) {
+/// Adds `not_permitted` when a panel with no query (a `text` or a `clock`) has the member `name` (4.33a, 4.33i, 4.34).
+/// The page never reads the value.
+fn refuse_without_query(cx: &mut Ctx, obj: &mut Obj<'_>, name: &str, panel_type: Option<PanelType>) {
     if let Some(f) = obj.opt(name) {
-        f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a text panel: a text panel has no query (4.33a)");
+        let (kind, rule) = if panel_type == Some(PanelType::Clock) { ("clock", "4.33i") } else { ("text", "4.33a") };
+        f.fail(
+            cx,
+            ErrorCode::NotPermitted,
+            &format!("is not permitted in a {kind} panel: a {kind} panel has no query ({rule})"),
+        );
     }
 }
 
@@ -1867,6 +1873,7 @@ fn options(cx: &mut Ctx, f: &Field<'_>, panel_type: PanelType) -> Option<PanelOp
         PanelType::Logs => super::logs::logs_options(cx, f).map(PanelOptions::Logs),
         PanelType::Gauge => gauge_options(cx, f).map(PanelOptions::Gauge),
         PanelType::Geomap => super::geomap::options(cx, f).map(PanelOptions::Geomap),
+        PanelType::Clock => super::clock::options(cx, f).map(PanelOptions::Clock),
     }
 }
 

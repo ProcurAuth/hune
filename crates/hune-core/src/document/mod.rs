@@ -6,6 +6,7 @@
 //! of any released format and upgrades it in memory (4.42). The rest of the code reads the typed [`Document`].
 
 mod canonical;
+mod clock;
 mod cross;
 mod folder;
 mod geomap;
@@ -27,6 +28,10 @@ use crate::etag::Etag;
 use crate::ids::Uid;
 use crate::limits::MAX_DOCUMENT_BYTES;
 
+pub use clock::{
+    CLOCK_FIRST_YEAR, CLOCK_LAST_YEAR, CLOCK_MAX_SIZE, CLOCK_TOKENS, ClockCountUnit, ClockMode, ClockOptions,
+    ClockPatternFault, ClockTick, ClockZoneFormat, check_clock_pattern, is_clock_target, is_whole_placeholder,
+};
 pub use cross::{dependency_names, referenced_names};
 pub use folder::{FolderFile, folder_file_bytes, parse_folder_file};
 pub use geomap::{

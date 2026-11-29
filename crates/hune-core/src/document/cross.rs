@@ -233,8 +233,10 @@ fn reuse(cx: &mut Ctx) {
         let message = match by_id.get(&target) {
             _ if p.id == Some(target) => format!("panel must name another panel; value {target} is this panel"),
             None => format!("panel must name a panel of the document; value {target}"),
-            Some(t) if t.is_text => {
-                format!("panel must name a panel with query: a text panel has no query (4.33a); value {target}")
+            Some(t) if t.no_query => {
+                let (kind, rule) =
+                    if t.panel_type == Some(PanelType::Clock) { ("clock", "4.33i") } else { ("text", "4.33a") };
+                format!("panel must name a panel with query: a {kind} panel has no query ({rule}); value {target}")
             }
             Some(t) if t.is_query == Some(false) => {
                 format!("panel must name a panel with query, not a reuse; value {target}")
