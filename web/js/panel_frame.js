@@ -302,7 +302,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   // A time series draws its x axis over the range that its context gives (timeseries.js). For a panel with a time override that is the range of
   // the panel (9.8b), not the range of the dashboard. The other panel types read the context for their data links only: they keep the range
   // of the dashboard, which is the range of the tokens `${__from}` and `${__to}` (9.8b, step 8).
-  const drawsRange = panel.type === "timeseries" || panel.type === "state_timeline" || panel.type === "status_history" || panel.type === "heatmap" || panel.type === "calendar_heatmap";
+  const drawsRange = panel.type === "timeseries" || panel.type === "state_timeline" || panel.type === "status_history" || panel.type === "calendar_heatmap" || panel.type === "heatmap";
   const chartContext = drawsRange && typeof rt.rangeOf === "function"
     ? () => {
       const r = rt.rangeOf(key);
