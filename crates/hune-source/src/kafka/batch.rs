@@ -284,7 +284,176 @@ fn is_abort_marker(header: &Header, payload: &[u8]) -> Result<bool, BatchError> 
     Ok(i16::from_be_bytes([key[2], key[3]]) == 0)
 }
 
-/// Decodes the record bytes of one partition of a Fetch answer.
+/// The bytes of the keys, the values and the headers of some records: what the decoder holds for them.
+fn held_bytes(records: &[KafkaRecord]) -> usize {
+    records
+        .iter()
+        .map(|r| {
+            r.key.as_ref().map_or(0, Vec::len)
+                + r.value.as_ref().map_or(0, Vec::len)
+                + r.headers.iter().map(|h| h.name.len() + h.value.as_ref().map_or(0, Vec::len)).sum::<usize>()
+        })
+        .sum()
+}
+
+/// A decoder of the record bytes of one partition of a Fetch answer, batch after batch.
+///
+/// [`PartitionDecoder::next_batch`] decodes ONE batch and gives its records. The caller gives them to the
+/// frame builder, and then asks for the next batch. So the decoded records of at most one batch exist at
+/// a time (8c.7), and one decompressed batch of `max_batch_bytes` at most. The decoder keeps the state of
+/// the transactions from one batch to the next.
+#[derive(Debug)]
+pub struct PartitionDecoder<'a> {
+    data: &'a [u8],
+    pos: usize,
+    params: DecodeParams<'a>,
+    aborted: std::iter::Peekable<std::vec::IntoIter<AbortedTransaction>>,
+    aborted_producers: HashSet<i64>,
+    complete: usize,
+    next_offset: Option<i64>,
+    decoded_bytes: u64,
+    peak_record_bytes: usize,
+    done: bool,
+}
+
+impl<'a> PartitionDecoder<'a> {
+    /// Makes a decoder over the record bytes of a partition.
+    pub fn new(data: &'a [u8], params: DecodeParams<'a>) -> PartitionDecoder<'a> {
+        let mut aborted: Vec<AbortedTransaction> = params.aborted.to_vec();
+        aborted.sort_by_key(|a| a.first_offset);
+        PartitionDecoder {
+            data,
+            pos: 0,
+            params,
+            aborted: aborted.into_iter().peekable(),
+            aborted_producers: HashSet::new(),
+            complete: 0,
+            next_offset: None,
+            decoded_bytes: 0,
+            peak_record_bytes: 0,
+            done: false,
+        }
+    }
+
+    /// Gives the last offset of the last batch that the decoder read, plus 1. `None` before the first
+    /// batch. After [`PartitionDecoder::next_batch`] gave `None`, this is the next offset of the partition.
+    pub fn next_offset(&self) -> Option<i64> {
+        self.next_offset
+    }
+
+    /// Gives the sum of the sizes of the decompressed batches that the decoder read.
+    pub fn decoded_bytes(&self) -> u64 {
+        self.decoded_bytes
+    }
+
+    /// Gives the largest count of record bytes that one batch held at one time. It is the peak of the
+    /// decoded records that the decoder holds: it stays at or below `max_batch_bytes`.
+    pub fn peak_record_bytes(&self) -> usize {
+        self.peak_record_bytes
+    }
+
+    /// Decodes the next batch that gives records, and gives its records. A control batch and a batch of
+    /// an aborted transaction give none and the decoder goes on. Gives `None` at the end of the bytes.
+    ///
+    /// `budget` is the room that the query has left for decompressed batches (the rest of
+    /// `max_fetch_bytes`). The decoder takes the size of each decompressed batch from it.
+    ///
+    /// # Errors
+    ///
+    /// [`BatchError`]: a fault of the format, a cap, or a codec that the build lacks. The decoder MUST NOT
+    /// be used again after an error.
+    pub fn next_batch(&mut self, budget: &mut u64) -> Result<Option<Vec<KafkaRecord>>, BatchError> {
+        if self.done {
+            return Ok(None);
+        }
+        let data = self.data;
+        let params = self.params;
+        let read_committed = params.isolation == KafkaIsolation::ReadCommitted;
+        while data.len() - self.pos >= LOG_OVERHEAD {
+            let pos = self.pos;
+            let mut head = Reader::new(&data[pos..pos + LOG_OVERHEAD]);
+            let base_offset = head.i64()?;
+            let length = head.i32()?;
+            let length = usize::try_from(length).map_err(|_| BAD_LENGTH)?;
+            if length < MIN_BATCH_LENGTH {
+                return Err(BAD_LENGTH);
+            }
+            if LOG_OVERHEAD.saturating_add(length) > params.max_batch_bytes {
+                return Err(BatchError::Limit(BatchLimit::MaxBatchBytes));
+            }
+            let start = pos + LOG_OVERHEAD;
+            if data.len() - start < length {
+                // The answer cuts this batch.
+                break;
+            }
+            let body = &data[start..start + length];
+            self.pos = start + length;
+            self.complete += 1;
+
+            let (mut header, payload) = read_header(body)?;
+            if base_offset < 0 {
+                return Err(BatchError::Bad("the base offset of a batch is negative"));
+            }
+            header.base_offset = base_offset;
+            if header.last_offset < 0 {
+                return Err(BatchError::Bad("the last offset delta of a batch is negative"));
+            }
+            header.last_offset = base_offset
+                .checked_add(header.last_offset)
+                .ok_or(BatchError::Bad("the last offset of a batch overflows"))?;
+            self.next_offset =
+                Some(header.last_offset.checked_add(1).ok_or(BatchError::Bad("the last offset overflows"))?);
+
+            // The transactions: the same steps as the Kafka consumer takes for each batch.
+            if read_committed && header.producer_id != NO_PRODUCER_ID {
+                while let Some(a) = self.aborted.next_if(|a| a.first_offset <= header.last_offset) {
+                    self.aborted_producers.insert(a.producer_id);
+                }
+                if header.control() && is_abort_marker(&header, payload)? {
+                    self.aborted_producers.remove(&header.producer_id);
+                } else if header.transactional() && self.aborted_producers.contains(&header.producer_id) {
+                    continue;
+                }
+            }
+            if header.control() {
+                continue;
+            }
+
+            let mut records = Vec::new();
+            match header.codec_bits() {
+                0 => read_records(&header, payload, &params, &mut records)?,
+                bits => {
+                    let codec =
+                        Codec::from_attributes(bits).ok_or(BatchError::Bad("the codec of a batch is unknown"))?;
+                    let plain = match codecs::decompress(codec, payload, params.max_batch_bytes) {
+                        Ok(p) => p,
+                        Err(CodecError::Disabled) => return Err(BatchError::CodecDisabled(codec)),
+                        Err(CodecError::Limit) => return Err(BatchError::Limit(BatchLimit::MaxBatchBytes)),
+                        Err(CodecError::Corrupt) => return Err(BatchError::Bad("a compressed batch is not valid")),
+                    };
+                    let size = plain.len() as u64;
+                    if size > *budget {
+                        return Err(BatchError::Limit(BatchLimit::MaxFetchBytes));
+                    }
+                    *budget -= size;
+                    self.decoded_bytes += size;
+                    read_records(&header, &plain, &params, &mut records)?;
+                }
+            }
+            self.peak_record_bytes = self.peak_record_bytes.max(held_bytes(&records));
+            return Ok(Some(records));
+        }
+        self.done = true;
+        if self.complete == 0 && !data.is_empty() {
+            return Err(BatchError::Bad("the answer holds only a cut batch"));
+        }
+        Ok(None)
+    }
+}
+
+/// Decodes the record bytes of one partition of a Fetch answer and keeps all the records. The query code
+/// does not use it: it reads the batches one at a time with [`PartitionDecoder`], so that the records of
+/// one batch exist at a time. The tests and the fuzz target use this function.
 ///
 /// `budget` is the room that the query has left for decompressed batches (the rest of
 /// `max_fetch_bytes`). The function takes the size of each decompressed batch from it.
@@ -293,86 +462,13 @@ fn is_abort_marker(header: &Header, payload: &[u8]) -> Result<bool, BatchError> 
 ///
 /// [`BatchError`]: a fault of the format, a cap, or a codec that the build lacks.
 pub fn decode_partition(data: &[u8], params: &DecodeParams<'_>, budget: &mut u64) -> Result<Decoded, BatchError> {
+    let mut decoder = PartitionDecoder::new(data, *params);
     let mut out = Decoded::default();
-    let mut aborted: Vec<AbortedTransaction> = params.aborted.to_vec();
-    aborted.sort_by_key(|a| a.first_offset);
-    let mut aborted = aborted.into_iter().peekable();
-    let mut aborted_producers: HashSet<i64> = HashSet::new();
-    let read_committed = params.isolation == KafkaIsolation::ReadCommitted;
-
-    let mut pos = 0usize;
-    let mut complete = 0usize;
-    while data.len() - pos >= LOG_OVERHEAD {
-        let mut head = Reader::new(&data[pos..pos + LOG_OVERHEAD]);
-        let base_offset = head.i64()?;
-        let length = head.i32()?;
-        let length = usize::try_from(length).map_err(|_| BAD_LENGTH)?;
-        if length < MIN_BATCH_LENGTH {
-            return Err(BAD_LENGTH);
-        }
-        if LOG_OVERHEAD.saturating_add(length) > params.max_batch_bytes {
-            return Err(BatchError::Limit(BatchLimit::MaxBatchBytes));
-        }
-        let start = pos + LOG_OVERHEAD;
-        if data.len() - start < length {
-            // The answer cuts this batch.
-            break;
-        }
-        let body = &data[start..start + length];
-        pos = start + length;
-        complete += 1;
-
-        let (mut header, payload) = read_header(body)?;
-        if base_offset < 0 {
-            return Err(BatchError::Bad("the base offset of a batch is negative"));
-        }
-        header.base_offset = base_offset;
-        if header.last_offset < 0 {
-            return Err(BatchError::Bad("the last offset delta of a batch is negative"));
-        }
-        header.last_offset = base_offset
-            .checked_add(header.last_offset)
-            .ok_or(BatchError::Bad("the last offset of a batch overflows"))?;
-        out.next_offset = Some(header.last_offset.checked_add(1).ok_or(BatchError::Bad("the last offset overflows"))?);
-
-        // The transactions: the same steps as the Kafka consumer takes for each batch.
-        if read_committed && header.producer_id != NO_PRODUCER_ID {
-            while let Some(a) = aborted.next_if(|a| a.first_offset <= header.last_offset) {
-                aborted_producers.insert(a.producer_id);
-            }
-            if header.control() && is_abort_marker(&header, payload)? {
-                aborted_producers.remove(&header.producer_id);
-            } else if header.transactional() && aborted_producers.contains(&header.producer_id) {
-                continue;
-            }
-        }
-        if header.control() {
-            continue;
-        }
-
-        match header.codec_bits() {
-            0 => read_records(&header, payload, params, &mut out.records)?,
-            bits => {
-                let codec = Codec::from_attributes(bits).ok_or(BatchError::Bad("the codec of a batch is unknown"))?;
-                let plain = match codecs::decompress(codec, payload, params.max_batch_bytes) {
-                    Ok(p) => p,
-                    Err(CodecError::Disabled) => return Err(BatchError::CodecDisabled(codec)),
-                    Err(CodecError::Limit) => return Err(BatchError::Limit(BatchLimit::MaxBatchBytes)),
-                    Err(CodecError::Corrupt) => return Err(BatchError::Bad("a compressed batch is not valid")),
-                };
-                let size = plain.len() as u64;
-                if size > *budget {
-                    return Err(BatchError::Limit(BatchLimit::MaxFetchBytes));
-                }
-                *budget -= size;
-                out.decoded_bytes += size;
-                read_records(&header, &plain, params, &mut out.records)?;
-            }
-        }
+    while let Some(mut records) = decoder.next_batch(budget)? {
+        out.records.append(&mut records);
     }
-    if complete == 0 && !data.is_empty() {
-        return Err(BatchError::Bad("the answer holds only a cut batch"));
-    }
+    out.next_offset = decoder.next_offset();
+    out.decoded_bytes = decoder.decoded_bytes();
     Ok(out)
 }
 
@@ -886,6 +982,39 @@ mod tests {
         assert_eq!(d.records.len(), 100);
         assert_eq!(offsets(&d), (0..100).collect::<Vec<_>>());
         assert_eq!(d.next_offset, Some(100));
+    }
+
+    #[test]
+    fn the_decoder_holds_the_records_of_one_batch_at_a_time() {
+        // Five batches of one record of 1,500 bytes each. The cap of a batch is 2,000 bytes. The sum of the
+        // records, 7,500 bytes, is above 2 x the cap.
+        let value = "v".repeat(1500);
+        let mut data = Vec::new();
+        for i in 0..5 {
+            data.extend(encode(&batch(i, vec![rec(0, None, Some(&value))])));
+        }
+        let mut p = params(0, KafkaIsolation::ReadCommitted, &[]);
+        p.max_batch_bytes = 2000;
+        let mut budget = u64::MAX;
+        let mut decoder = PartitionDecoder::new(&data, p);
+        let mut total = 0;
+        let mut batches = 0;
+        while let Some(records) = decoder.next_batch(&mut budget).unwrap() {
+            // Only the records of this batch exist now: the caller gives them away before the next call.
+            assert_eq!(records.len(), 1);
+            total += held_bytes(&records);
+            batches += 1;
+        }
+        assert_eq!((batches, total, decoder.next_offset()), (5, 7500, Some(5)));
+        assert_eq!(decoder.peak_record_bytes(), 1500);
+        assert!(decoder.peak_record_bytes() <= p.max_batch_bytes);
+        // The function that keeps all the records holds the whole sum: it is not for the plans.
+        let mut budget = u64::MAX;
+        let all = decode_partition(&data, &p, &mut budget).unwrap();
+        assert_eq!(held_bytes(&all.records), 7500);
+        assert!(held_bytes(&all.records) > 2 * p.max_batch_bytes);
+        // After the end, the decoder gives `None` again.
+        assert!(decoder.next_batch(&mut budget).unwrap().is_none());
     }
 
     #[test]

@@ -17,7 +17,9 @@ use std::time::Duration;
 use hune_source::{
     KafkaApiVersionsAnswer, KafkaBroker, KafkaBrokerId, KafkaClient, KafkaConnectOptions, KafkaFetchCaps,
     KafkaFetchPartition, KafkaFetchRequest, KafkaIsolation, KafkaListOffsetsPartition, KafkaListOffsetsRequest,
-    KafkaSaslMechanism, KafkaTlsMode, WireClient, kafka_probe,
+    KafkaPartitionData, KafkaSaslMechanism, KafkaTlsMode, WireClient,
+    kafka_batch::{DecodeParams, PartitionDecoder},
+    kafka_probe,
 };
 
 fn env(name: &str) -> Option<String> {
@@ -56,11 +58,7 @@ async fn read_topic(client: &WireClient, topic: &str) -> Vec<(i32, i64, Option<S
         println!("partition {} start {start} end {end}", p.index);
         let mut next = start;
         while next < end {
-            let caps = KafkaFetchCaps {
-                max_answer_bytes: (1 << 20) + 65_536,
-                max_batch_bytes: 1 << 20,
-                decoded_budget: 1 << 28,
-            };
+            let caps = KafkaFetchCaps { max_answer_bytes: (1 << 20) + 65_536 };
             let req = KafkaFetchRequest {
                 max_bytes: 1 << 20,
                 partitions: vec![KafkaFetchPartition {
@@ -73,23 +71,38 @@ async fn read_topic(client: &WireClient, topic: &str) -> Vec<(i32, i64, Option<S
             let answer = client.fetch(broker, req, caps).await.expect("fetch");
             let part = &answer.partitions[0];
             assert_eq!(part.error_code, 0);
-            println!(
-                "fetch: {} records, answer {} bytes, decompressed {} bytes",
-                part.records.len(),
-                answer.answer_bytes,
-                answer.decoded_bytes
-            );
-            let moved = part.next_offset.expect("the answer holds a batch");
-            assert!(moved > next, "the next offset does not move");
-            for r in &part.records {
-                out.push((
-                    r.partition,
-                    r.offset,
-                    r.key.as_ref().map(|k| String::from_utf8_lossy(k).into_owned()),
-                    r.value.as_ref().map(|v| String::from_utf8_lossy(v).into_owned()),
-                    r.headers.len(),
-                ));
+            // The plan reads the batches one at a time. The test does the same.
+            let KafkaPartitionData::Raw(raw) = &part.data else { panic!("the client gives the record bytes") };
+            let params = DecodeParams {
+                partition: p.index,
+                fetch_offset: raw.fetch_offset,
+                isolation: raw.isolation,
+                aborted: &raw.aborted,
+                max_batch_bytes: 1 << 20,
+            };
+            let mut decoder = PartitionDecoder::new(&raw.bytes, params);
+            let mut budget = 1u64 << 28;
+            let mut count = 0;
+            while let Some(records) = decoder.next_batch(&mut budget).expect("decode") {
+                count += records.len();
+                for r in records {
+                    out.push((
+                        r.partition,
+                        r.offset,
+                        r.key.as_ref().map(|k| String::from_utf8_lossy(k).into_owned()),
+                        r.value.as_ref().map(|v| String::from_utf8_lossy(v).into_owned()),
+                        r.headers.len(),
+                    ));
+                }
             }
+            println!(
+                "fetch: {count} records, answer {} bytes, decompressed {} bytes, peak {} bytes",
+                answer.answer_bytes,
+                decoder.decoded_bytes(),
+                decoder.peak_record_bytes()
+            );
+            let moved = decoder.next_offset().expect("the answer holds a batch");
+            assert!(moved > next, "the next offset does not move");
             next = moved;
         }
     }

@@ -11,6 +11,8 @@
 //!
 
 use crate::error::{ErrorCtx, LimitName, SourceError};
+use crate::kafka::batch::{BatchError, BatchLimit};
+use crate::kafka::codecs::Codec;
 use crate::kafka::iface::{KafkaError, KafkaErrorClass, KafkaLimit};
 
 /// The Kafka error codes that this map reads (the int16 `error_code` of an answer).
@@ -171,6 +173,27 @@ pub fn query_text(error: &KafkaError) -> String {
         }
         Some(_) => with_code(&format!("The Kafka broker refused the request{}", place(error)), error),
         None => error.detail.to_owned(),
+    }
+}
+
+/// Makes the error of a build that has no decompressors, with the name of the codec.
+fn codec_disabled(codec: Codec) -> KafkaError {
+    let detail = match codec {
+        Codec::Gzip => "A batch uses the codec gzip. This build has no decompressors.",
+        Codec::Snappy => "A batch uses the codec snappy. This build has no decompressors.",
+        Codec::Lz4 => "A batch uses the codec lz4. This build has no decompressors.",
+        Codec::Zstd => "A batch uses the codec zstd. This build has no decompressors.",
+    };
+    KafkaError::new(KafkaErrorClass::Query, detail)
+}
+
+/// Gives the error of a fault of the batch decoder.
+pub fn batch_error(e: BatchError) -> KafkaError {
+    match e {
+        BatchError::Bad(_) => KafkaError::decode("A record batch of the broker is not valid."),
+        BatchError::Limit(BatchLimit::MaxBatchBytes) => KafkaError::limit(KafkaLimit::MaxBatchBytes),
+        BatchError::Limit(BatchLimit::MaxFetchBytes) => KafkaError::limit(KafkaLimit::MaxFetchBytes),
+        BatchError::CodecDisabled(c) => codec_disabled(c),
     }
 }
 
@@ -377,6 +400,16 @@ mod tests {
         let e = KafkaError { detail: "fixed", ..KafkaError::broker_at(29, "orders", None) };
         let m = map_with(&e, false);
         assert!(!m.message().contains("fixed"));
+    }
+
+    #[test]
+    fn a_batch_fault_maps_to_the_error_of_the_client() {
+        assert_eq!(batch_error(BatchError::Bad("x")).class, KafkaErrorClass::Decode);
+        assert_eq!(batch_error(BatchError::Limit(BatchLimit::MaxBatchBytes)).limit, Some(KafkaLimit::MaxBatchBytes));
+        assert_eq!(batch_error(BatchError::Limit(BatchLimit::MaxFetchBytes)).limit, Some(KafkaLimit::MaxFetchBytes));
+        let e = batch_error(BatchError::CodecDisabled(Codec::Snappy));
+        assert_eq!(e.class, KafkaErrorClass::Query);
+        assert!(e.detail.contains("snappy"));
     }
 
     #[test]

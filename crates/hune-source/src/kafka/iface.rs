@@ -14,12 +14,15 @@ use std::fmt;
 use std::future::Future;
 use std::time::Duration;
 
+use bytes::Bytes;
 use hune_core::kafka::KafkaRecord;
 
 use crate::config::{KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode};
+use crate::kafka::api::AbortedTransaction;
 pub use crate::kafka::api::{
     ApiVersionsAnswer, BrokerId, FetchPartition, GroupAnswer, ListOffsetsAnswer, MetadataAnswer, OffsetFetchAnswer,
 };
+use crate::kafka::batch::{BatchError, DecodeParams, decode_partition};
 
 /// The options of a client. The real client builds its connections from them and sets nothing that
 /// 8c.4 does not name.
@@ -218,18 +221,44 @@ pub struct FetchRequest {
     pub partitions: Vec<FetchPartition>,
 }
 
-/// The caps of one Fetch (8c.7).
+/// The cap of one Fetch (8c.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchCaps {
     /// The cap of the size of the answer: `max_batch_bytes` plus 65,536.
     pub max_answer_bytes: usize,
-    /// The key `max_batch_bytes`: the cap of a batch, compressed and decompressed.
-    pub max_batch_bytes: usize,
-    /// The room left of `max_fetch_bytes` for the decompressed batches of this answer.
-    pub decoded_budget: u64,
 }
 
-/// One partition of a Fetch answer, with its decoded records.
+/// The record bytes of one partition of a Fetch answer. The client does not decode them: the plan reads
+/// them batch after batch with a `PartitionDecoder`, so that the decoded records of at most one batch exist
+/// at a time (8c.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawRecords {
+    /// The record batches, as the broker sent them. A slice of the answer: it holds no copy.
+    pub bytes: Bytes,
+    /// The aborted transactions of the partition.
+    pub aborted: Vec<AbortedTransaction>,
+    /// The isolation level of the request.
+    pub isolation: KafkaIsolation,
+    /// The offset that the request asked for: the decoder drops each record below it.
+    pub fetch_offset: i64,
+}
+
+/// The records of one partition of a Fetch answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartitionData {
+    /// The record bytes of a broker. The plan decodes them (the real client gives this form).
+    Raw(RawRecords),
+    /// Records that are decoded already, with the next offset. The fake client gives this form: the
+    /// records are at or after the fetch offset, with no control and no aborted record (8c.6).
+    Records {
+        /// The records.
+        records: Vec<KafkaRecord>,
+        /// The last offset of the last batch, plus 1. `None` when the answer holds no batch.
+        next_offset: Option<i64>,
+    },
+}
+
+/// One partition of a Fetch answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchedPartition {
     /// The topic.
@@ -244,10 +273,57 @@ pub struct FetchedPartition {
     pub last_stable_offset: i64,
     /// The log start offset, or -1.
     pub log_start_offset: i64,
-    /// The records at or after the fetch offset, without control and aborted records (8c.6).
-    pub records: Vec<KafkaRecord>,
-    /// The last offset of the last batch, plus 1. `None` when the answer holds no batch.
-    pub next_offset: Option<i64>,
+    /// The records.
+    pub data: PartitionData,
+}
+
+impl FetchedPartition {
+    /// Makes a partition with decoded records and no error. The tests and the fake client use it.
+    pub fn with_records(
+        topic: &str,
+        partition: i32,
+        records: Vec<KafkaRecord>,
+        next_offset: Option<i64>,
+    ) -> FetchedPartition {
+        FetchedPartition {
+            topic: topic.to_owned(),
+            partition,
+            error_code: 0,
+            high_watermark: -1,
+            last_stable_offset: -1,
+            log_start_offset: -1,
+            data: PartitionData::Records { records, next_offset },
+        }
+    }
+
+    /// Decodes all the records of the partition at once. The tests and the smoke test use it: the plan of a
+    /// query reads one batch at a time instead (8c.7).
+    ///
+    /// # Errors
+    ///
+    /// A [`BatchError`] of the decoder.
+    pub fn decode_all(&self, max_batch_bytes: usize) -> Result<(Vec<KafkaRecord>, Option<i64>), BatchError> {
+        match &self.data {
+            PartitionData::Records { records, next_offset } => Ok((records.clone(), *next_offset)),
+            PartitionData::Raw(raw) => {
+                let params = DecodeParams {
+                    partition: self.partition,
+                    fetch_offset: raw.fetch_offset,
+                    isolation: raw.isolation,
+                    aborted: &raw.aborted,
+                    max_batch_bytes,
+                };
+                let mut budget = u64::MAX;
+                let d = decode_partition(&raw.bytes, &params, &mut budget)?;
+                Ok((d.records, d.next_offset))
+            }
+        }
+    }
+
+    /// Makes a partition with an error code and no record.
+    pub fn with_error(topic: &str, partition: i32, error_code: i16) -> FetchedPartition {
+        FetchedPartition { error_code, ..FetchedPartition::with_records(topic, partition, Vec::new(), None) }
+    }
 }
 
 /// The answer of a Fetch.
@@ -257,8 +333,6 @@ pub struct FetchAnswer {
     pub partitions: Vec<FetchedPartition>,
     /// The size of the answer on the wire.
     pub answer_bytes: u64,
-    /// The sum of the sizes of the decompressed batches.
-    pub decoded_bytes: u64,
 }
 
 /// The narrow client of a Kafka source (8c.5). No method writes data.
@@ -286,7 +360,8 @@ pub trait KafkaClient: Send + Sync {
         request: ListOffsetsRequest,
     ) -> impl Future<Output = Result<ListOffsetsAnswer, KafkaError>> + Send;
 
-    /// One Fetch on one broker, with the caps of 8c.7. Gives the decoded records of each partition.
+    /// One Fetch on one broker, with the cap of 8c.7. Gives the record bytes of each partition: the plan
+    /// decodes them batch after batch.
     fn fetch(
         &self,
         broker: BrokerId,

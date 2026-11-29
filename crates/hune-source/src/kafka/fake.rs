@@ -277,7 +277,7 @@ mod tests {
             max_bytes: 10,
             partitions: vec![FetchPartition { topic: "t".to_owned(), partition: 0, fetch_offset: 1, max_bytes: 10 }],
         };
-        let caps = FetchCaps { max_answer_bytes: 100, max_batch_bytes: 10, decoded_budget: 5 };
+        let caps = FetchCaps { max_answer_bytes: 100 };
         fake.push_fetch(Reply::err(KafkaError::broker(6)));
         assert_eq!(fake.fetch(BrokerId(1), req.clone(), caps).await.unwrap_err().code, Some(6));
         let seen = fake.seen();
