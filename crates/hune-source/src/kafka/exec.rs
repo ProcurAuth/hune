@@ -4,12 +4,13 @@
 //! [`run`] takes the plan of the engine and the client, and gives one frame. The steps follow 8c.6:
 //!
 //! 1. Metadata for the topics of the query. The function checks each address of the answer against the
-//!    key `brokers` (8c.4), each partition of the member `partitions`, the count of partitions against
-//!    `max_partitions` (8c.7) and the leader of each partition. A partition with no leader gives
-//!    `503 source_unavailable`.
-//! 2. ListOffsets, one request for each time and each broker: -2 (start), -1 (end, the high watermark or
-//!    the last stable offset by the isolation level), and the times of `from` and `until` (`T` and
-//!    `T + 1`). The answer -1 for a time means no record at or after the time: the offset is the end.
+//!    key `brokers` (8c.4). It also checks each partition of the member `partitions`, the count of
+//!    partitions against `max_partitions` (8c.7) and the leader of each partition. A partition with no
+//!    leader gives `503 source_unavailable`.
+//! 2. ListOffsets, one request for each time and each broker. The times are -2 (start), -1 (end), and the
+//!    times of `from` and `until` (`T` and `T + 1`). The end is the high watermark or the last stable
+//!    offset, by the isolation level. The answer -1 for a time means no record at or after the time: the
+//!    offset is the end.
 //! 3. The range of each partition is `[max(from, start), min(until, end))`. The scan bound is checked
 //!    before the first Fetch.
 //! 4. Fetch requests until each partition reaches its stop. Each answer MUST move the next offset of a

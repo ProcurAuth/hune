@@ -2,8 +2,8 @@
 //! The type `KafkaSource` (8c.2, 8c.10, 8c.11, 8c.13).
 //!
 //! A `KafkaSource` is a cheap handle (`Clone`) to the shared state of one `kafka "<id>"` block: its
-//! connector, its client, its admission, its state and its last probe. The methods have the same names and
-//! the same types as the methods of the other sources, so `AnySource` dispatches to it in the same way.
+//! connector, its client, its admission, its state and its last probe. The methods have the same names
+//! and the same types as the methods of the other sources. Thus `AnySource` dispatches to it in the same way.
 //!
 //! # Two ways to make a source
 //!
@@ -26,8 +26,8 @@
 //!
 //! # The probe and the notices
 //!
-//! [`KafkaSource::probe`] makes a new client with the connector, runs `probe::run_probe` on it within
-//! `connect_timeout` plus 10 s (8c.13), and keeps the client when the probe passes. The client of a probe
+//! [`KafkaSource::probe`] makes a new client with the connector. It runs `probe::run_probe` on it within
+//! `connect_timeout` plus 10 s (8c.13), and it keeps the client when the probe passes. The client of a probe
 //! that fails a mandatory check is dropped, so the connections close at the change to `misconfigured`. A
 //! fault of the probe never moves a `misconfigured` source out of this state: only a probe that passes
 //! does. The source keeps the advice of the last probe that ran to the end, and queues each change as an

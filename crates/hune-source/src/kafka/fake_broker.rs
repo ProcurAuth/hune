@@ -3,8 +3,8 @@
 //! frames and answers with the bytes that a handler gives. It records each request.
 //!
 //! The handler sees the header and the body of a request and chooses an [`Action`]. The action is an
-//! answer body (the broker adds the size and the correlation id), an answer with another correlation id,
-//! raw bytes, a close of the connection, or no answer at all.
+//! answer body, an answer with another correlation id, raw bytes, a close of the connection, or no
+//! answer at all. For an answer body, the broker adds the size and the correlation id.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
