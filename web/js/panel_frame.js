@@ -391,14 +391,15 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
     overlay.hidden = !node;
   }
 
-  function showError(message, code, retryId) {
+  // `onRetry` (optional) replaces the call `rt.retry(retryId)`: a clock has no query, so its "Retry" loads the module and the sheet again.
+  function showError(message, code, retryId, onRetry = null) {
     destroyInstance();
     clear(content);
     // An error leaves nothing on the screen: the next answer with the same data draws again ("Retry" after a failed module or a failed sheet).
     rendered = null;
     const headLine = el("div", { class: "panel__error-head" }, icon("error", 14), code ? el("code", { class: "panel__error-code", text: code }) : el("span", { text: "Error" }));
     const text = el("p", { class: "panel__error-text", text: message });
-    const retry = button("Retry", { dataset: { testid: `panel-${key}-retry` }, on: { click: () => rt.retry(retryId) } }, "refresh", { size: "sm" });
+    const retry = button("Retry", { dataset: { testid: `panel-${key}-retry` }, on: { click: () => (onRetry ? onRetry() : rt.retry(retryId)) } }, "refresh", { size: "sm" });
     const box = el("div", { class: "panel__error", role: "alert", dataset: { testid: `panel-${key}-error` } }, headLine, text, retry);
     showOverlay("error", box);
     setRootState("error");
@@ -763,12 +764,14 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       clockLoading = false;
       if (destroyed || mine !== token || instance) return;
       instance = mod.render(content, { panel, key, ...next });
+      // "Retry" after a failed module or sheet: the error leaves with the first draw.
+      if (overlay.dataset.kind === "error") showOverlay("none", null);
       setRootState("ready");
     }).catch((error) => {
       clockLoading = false;
       if (destroyed || mine !== token) return;
       console.error(error);
-      showError(error.message, null, null);
+      showError(error.message, null, null, paintClock);
     });
   }
 

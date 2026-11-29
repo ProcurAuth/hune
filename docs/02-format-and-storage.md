@@ -1745,7 +1745,7 @@ OTHER   = any character that is not an ASCII letter, "[", "]" or a control chara
    - The file `tests/frontend/vectors/FE-105-clock-patterns.json` holds the vectors. The Rust test and the front test read this one file.
 4. The zone. The value MUST be `browser`, `utc`, `dashboard`, a zone name of 4.6 or one placeholder. Another text gives `bad_format` at `options/timezone`.
    - A zone name has 3 to 64 bytes (4.6, rules 5 and 6).
-   - A placeholder is `$name` or `${name}`, with a name of 1 to 63 letters, digits and `_`.
+   - A placeholder is `$name` or `${name}`, with a name of 1 to 64 letters, digits and `_`. This is the length of a variable name (4.3).
    - The validation does not check that the variable exists. The browser checks the zone name (9.19k, section 2).
 5. The target. A text with no `$` MUST match this grammar. The date MUST exist in the calendar. The year MUST be 1970 to 2099. The hour MUST be 00 to 23, and the minute and the second 00 to 59. Else the validation gives `bad_format` at `options/target`.
 
@@ -1755,6 +1755,7 @@ date   = 4DIGIT "-" 2DIGIT "-" 2DIGIT
 time   = 2DIGIT ":" 2DIGIT ":" 2DIGIT
 ```
 
+   - An empty target has no `$`, so it gives `bad_format`.
    - A text that has a `$` is a text with placeholders. It has 1 to 128 bytes (`MAX_CLOCK_TARGET_BYTES`), and the validation checks nothing more. The page replaces the placeholders and checks the result with the grammar (9.19k, section 3).
    - The target has no offset and no zone. The page reads it as a clock time in the zone of `timezone`.
    - A target of more than 128 bytes gives `too_large`.

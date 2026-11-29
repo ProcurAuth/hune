@@ -370,6 +370,39 @@ async function b464(t) {
   await p.waitFor(`!document.querySelector('[data-testid^="clock-"]')`, { what: "no clock" });
   await sleep(500);
   t.eq(await tracked(p), { timers: 0, listeners: 0, observers: 0 }, "all deleted and saved");
+  // A change of the type of a clock in the panel editor: the base grid keeps the frame out of the page, and the page holds no timer of the clock
+  // and draws no more text while the edit mode goes on (9.19k, section 5, rule 8).
+  await ensure(t, dashboard("clock-leak-type", [clock(1, "A", {}, grid(0))]));
+  const q = await open(t, t.dash("clock-leak-type"), { now: FIXED, freeze: false, track: true });
+  await waitClocks(q, [1]);
+  t.eq((await tracked(q)).timers, 1, "the clock has its timer");
+  await enterEdit(q);
+  await openPanelEditor(q, 1);
+  await q.click(q.tid("change-type"));
+  await q.click('.typelist__item[data-type="text"]');
+  await q.waitSel(q.tid("type-change-dialog"));
+  await q.clickText(`${q.tid("type-change-dialog")} button`, "Change");
+  await sleep(500);
+  await q.click(q.tid("editor-back"));
+  await q.waitGone(q.tid("panel-editor"));
+  await q.idle();
+  t.assert(!(await q.exists('[data-testid="clock-1"]')), "no clock is in the page");
+  await sleep(2600);
+  t.eq((await tracked(q)).timers, 0, "no timer of the clock after the change of type");
+  // A style sheet that fails to load gives the state `error` with "Retry", and "Retry" loads the module and the sheet again and draws the clock (9.11).
+  const s = await t.page({ width: 1400, height: 900 });
+  t.allow(s, /./);
+  let blocked = true;
+  s.failWhen((req) => blocked && /css\/panel-clock\.css/.test(req.url));
+  await s.goto(t.dash("clock-leak-type"));
+  await s.idle();
+  await s.waitSel('[data-testid="panel-1-error"]', { timeout: 20000 });
+  t.assert((await s.text('[data-testid="panel-1-error"]')).includes("did not load"), "the message names the sheet");
+  t.assert(!(await s.exists('[data-testid="clock-1"]')), "no clock without its sheet");
+  blocked = false;
+  await s.clickText('[data-testid="panel-1"] button', "Retry");
+  await s.waitSel('[data-testid="clock-1"]', { timeout: 20000 });
+  t.assert(!(await s.exists('[data-testid="panel-1-error"]')), "the error leaves with the first draw");
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ B465

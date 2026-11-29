@@ -148,9 +148,9 @@ export function parseTarget(text) {
   return { y, mo, d, h, mi, s };
 }
 
-/** True for `$name` and `${name}` with a name of 1 to 63 letters, digits and `_`. */
+/** True for `$name` and `${name}` with a name of 1 to 64 letters, digits and `_`. */
 export function isWholePlaceholder(text) {
-  return typeof text === "string" && /^(?:\$[A-Za-z0-9_]{1,63}|\$\{[A-Za-z0-9_]{1,63}\})$/.test(text);
+  return typeof text === "string" && /^(?:\$[A-Za-z0-9_]{1,64}|\$\{[A-Za-z0-9_]{1,64}\})$/.test(text);
 }
 
 /**
