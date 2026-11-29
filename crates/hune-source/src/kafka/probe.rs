@@ -139,11 +139,28 @@ pub struct Failure {
     pub detail: String,
 }
 
-/// Cleans a name from the broker for a detail: a control character becomes `?`, and the name is cut.
+/// True for a character that a detail must not show: a control, a bidirectional control, a zero-width
+/// character or a mark of the list of 7.37, rule 9.
+fn is_unsafe_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{007f}'..='\u{009f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{061c}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{feff}'
+        )
+}
+
+/// Cleans a name from the broker for a detail: an unsafe character becomes `?`, and the name is cut.
 fn clean(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
-        let c = if c.is_control() { '?' } else { c };
+        let c = if is_unsafe_char(c) { '?' } else { c };
         if out.len() + c.len_utf8() > NAME_MAX_BYTES {
             break;
         }
@@ -650,6 +667,27 @@ mod tests {
         // The name of the broker is cleaned: a control character becomes `?`.
         m.brokers[1].host = "evil\nhost".to_owned();
         assert_eq!(check_k1(&m).unwrap_err().detail, "K1: evil?host:9093");
+    }
+
+    #[test]
+    fn l3_02_the_name_of_a_broker_holds_no_format_character_in_a_detail() {
+        // The list of 7.37, rule 9: U+007F to U+009F, U+200B to U+200F, U+061C, U+202A to U+202E, U+2066 to
+        // U+2069, U+2028, U+2029 and U+FEFF. Each one becomes `?`.
+        let mut bad: Vec<char> = Vec::new();
+        for (from, to) in [(0x7f, 0x9f), (0x200b, 0x200f), (0x202a, 0x202e), (0x2066, 0x2069), (0x2028, 0x2029)] {
+            bad.extend((from..=to).filter_map(char::from_u32));
+        }
+        bad.extend(['\u{061c}', '\u{feff}']);
+        for c in bad {
+            let mut m = good_metadata();
+            m.brokers.push(MetaBroker { node_id: 2, host: format!("a{c}b"), port: 9093, listed: None });
+            let detail = check_k1(&m).unwrap_err().detail;
+            assert_eq!(detail, "K1: a?b:9093", "U+{:04X}", u32::from(c));
+        }
+        // A letter, a digit and a dash outside the list stay.
+        let mut m = good_metadata();
+        m.brokers.push(MetaBroker { node_id: 2, host: "kafka-0.\u{e9}x".to_owned(), port: 9093, listed: None });
+        assert_eq!(check_k1(&m).unwrap_err().detail, "K1: kafka-0.\u{e9}x:9093");
     }
 
     // ---- K2 ----
