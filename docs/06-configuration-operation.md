@@ -1703,7 +1703,7 @@ is `server.shutdown_grace`. `SHUTDOWN_DRAIN` is a constant of 5 s.
 3. Stop the accept on `server.listen`. Close the idle connections. A request that comes on an open connection gets
    `503 server_stopping` with `Connection: close`.
 4. Let the requests in flight continue, for G minus 3 s at most.
-5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8). A PostgreSQL source gets a cancel request first (8a.7). Their requests
+5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8). A PostgreSQL source gets a cancel request first (8a.7). Hune closes the connections of a Kafka source (8c.8). Their requests
    get `503 server_stopping`. A write to the store continues: a PostgreSQL transaction commits or rolls back, and a
    write to the volume ends. This step waits 1 s at most.
 6. Stop the tasks of step 9 of 14.12. Close the pools. Export the OTLP queue, for 2 s at most.
@@ -1744,7 +1744,7 @@ The bounded items that are not in 12.16:
 
 | Dependency | Effect | What the operator sees | Recovery |
 |---|---|---|---|
-| One source (ClickHouse or PostgreSQL) | The panels of that source show the error of section 8 or 8a, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
+| One source (ClickHouse, PostgreSQL, MongoDB or Kafka) | The panels of that source show the error of section 8, 8a, 8b or 8c, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
 | PostgreSQL | The catalog serves the lists, the dashboards and the panel SQL. The saves get `503 storage_unavailable` with `Retry-After: 5`. | `hune_store_up` is 0; `hune_store_catalog_age_seconds` grows; `store.sync_failed`. | Automatic: the next poll; `store.sync_recovered` (14.23). |
 | PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). A blocker that outlasts the start budget makes the platform restart the pod: each restart is one more attempt (14.4). | `store.schema.waiting` with the `reason` and the `sqlstate`. The `reason` names the holder of the schema lock when Hune finds it. | Automatic: the next try. Find and end the session that holds the lock. |
 | The schema of the database leaves the window of the binary | The process writes `store.schema.refused` and exits with 1. | `store.schema.refused` with the key and the reason. | Update the binary to a release that has this schema, or restore a backup into a new database (14.22). |
@@ -1905,6 +1905,14 @@ A ClickHouse password:
 
 Between step 2 and step 3, the queries of an instance fail with the authentication error of section 8.
 
+A Kafka password:
+
+1. Write the new password to the file of `password_file` of the block.
+2. Change the password of the user in the broker (8c.14).
+3. Restart each instance at once.
+
+Between step 2 and step 3, a new connection fails the login. The source gets the state `misconfigured` at the next probe (8c.13).
+
 The PostgreSQL password:
 
 1. Write the new password to the file of `storage.postgres.password_file`.
@@ -1920,7 +1928,7 @@ A rotation changes the password of the same roles. It never changes the name of 
 `storage.postgres.user` removes the rights of the old name at the first new start, because the rights are an exact list
 (5.25). The old pods then lose their access during a progressive update. In that case, stop the old pods first.
 
-A CA certificate of ClickHouse, PostgreSQL, the PDP or the collector:
+A CA certificate of ClickHouse, PostgreSQL, MongoDB, Kafka, the PDP or the collector:
 
 1. Add the new CA certificate to the CA file, next to the old one. Restart each instance.
 2. Change the certificate of the server.
