@@ -729,7 +729,7 @@ fallback: the dashboard is not imported. A SQL text that names such a variable o
 `unsupported`, because the importer cannot give it a value. Fallback: panel removed, item removed for an annotation, or
 the dashboard is not imported for a query variable.
 
-The source id must fit the label rule of a source block (13.12, 13.12a, 13.12b). The kind of the block follows the type of the
+The source id must fit the label rule of a source block (13.12 to 13.12d). The kind of the block follows the type of the
 Grafana data source. The type `grafana-clickhouse-datasource` gives a `clickhouse` block. The types
 `grafana-postgresql-datasource` and `postgres` give a `postgres` block.
 

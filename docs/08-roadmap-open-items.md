@@ -1455,7 +1455,7 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | `save_id` | The UUID of one save attempt, sent as `Idempotency-Key`. |
 | section | A row of a dashboard: an optional title and its panels. |
 | series U | The conformance cases of ProcurAuth for a PEP. |
-| source | One data source of the configuration: a `clickhouse "<id>"` or a `postgres "<id>"` block. |
+| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"` or `kafka "<id>"` block. |
 | SQLSTATE | The five-character error code of PostgreSQL. Hune maps it to a code of section 6 (8a.8). |
 | store | The place of the documents, behind the `Store` trait (section 5). |
 | subject | The person or key of a request. In mode `open`, the subject is `-`. |

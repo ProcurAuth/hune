@@ -139,7 +139,7 @@ Give each author the same ceilings on `dashboard.read` as on `source.query`. The
 
 ## The questions of each route
 
-Section 11.21 of the specification has the complete table. The questions are the same for both kinds of source. These are the main rules.
+Section 11.21 of the specification has the complete table. The questions are the same for each kind of source. These are the main rules.
 
 - A read route asks `dashboard.read` on the dashboard.
 - A history route asks `dashboard.read`, then `dashboard.history` on the dashboard. A restore asks `dashboard.write` with `dashboard.history` as another permission.

@@ -408,14 +408,14 @@ Hune gives each operation a node of this tree:
 service        access.identity.audience
 ├── folder     the id of a folder
 │   └── dashboard   the uid of a dashboard
-└── source     the id of a clickhouse or postgres block
+└── source     the id of a clickhouse, postgres, mongodb or kafka block
 ```
 
 The type `folder` has the depth 1, the type `dashboard` has the depth 2, and the type `source` has the depth 1. P 4.1
 permits the depth 4 below the service, so Hune uses 2 of 4.
 
 A folder id and a dashboard uid follow the id rule of section 4: `^[a-z0-9][a-z0-9-]{0,39}$`. A source id follows the
-same rule (13.12, 13.12a). These ids have only characters that P 5.2 does not encode. A grant on a node covers each node below
+same rule (13.12 to 13.12d). These ids have only characters that P 5.2 does not encode. A grant on a node covers each node below
 it (P 4.3). A grant on a folder thus covers each dashboard of the folder, now and later.
 
 ### 11.16 The chain of ancestors
@@ -465,7 +465,7 @@ Both backends give the same tree, because the tree comes from the catalog above 
 |---|---|---|
 | `folder:<f>` | The directory `<path of the volume>/<f>/` | The row of the table of folders with the id `<f>` |
 | `dashboard:<u>` | The file `<path of the volume>/<f>/<u>.json`, whose member `uid` is `<u>` | The row of the table of dashboards with the uid `<u>` and the folder id `<f>` |
-| `source:<s>` | The block `clickhouse "<s>"` or `postgres "<s>"` of the configuration | The block `clickhouse "<s>"` or `postgres "<s>"` of the configuration |
+| `source:<s>` | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"` or `kafka "<s>"` of the configuration | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"` or `kafka "<s>"` of the configuration |
 
 A move changes the chain of a dashboard. The grants on the old folder no longer apply to it, and the grants
 on the new folder apply at once.
@@ -537,7 +537,7 @@ These rules make the document:
   `false`, Hune refuses the route and asks nothing (6.17). A policy that grants `dashboard.history` or
   `dashboard.export` on a resource gives nothing more than the key gives. The older policies grant neither action, so
   their subjects lose the history and the export until the policy adds them: the answer fails closed.
-- `resources` has one item for each source block of both kinds, sorted by the id in byte order. Its `path` is `source:<id>` and
+- `resources` has one item for each source block of each kind, sorted by the id in byte order. Its `path` is `source:<id>` and
   its `label` is the key `label` of the block. 
 - The folders and the dashboards are not in `resources`, because they change while Hune runs. The options route gives
   them (11.26).
@@ -557,7 +557,7 @@ These rules make the document:
 | P 5.2: each limit name of an action is declared, one time. | `max_rows` and `max_duration` are declared. |
 | P 5.2: a resource path is `<type>:<id>` segments, each id percent-encoded. | `source:<id>`. The id rule needs no encoding. |
 | P 5.2a: only the served actions. | `dashboard.history` needs `server.history` equal to `true`, and `dashboard.export` needs `server.export` equal to `true` (13.8). |
-| P 5.3c: 64 KiB, 64 actions, 16 types, 256 resources, 16 limits, a label of 60 characters, a description of 300 characters, a unit of 20 characters. | At most 64 sources in all (13.7), 5 actions, 3 types, 2 limits. Labels have 60 characters at most (13.12, 13.12a). The largest document is less than 64 KiB. |
+| P 5.3c: 64 KiB, 64 actions, 16 types, 256 resources, 16 limits, a label of 60 characters, a description of 300 characters, a unit of 20 characters. | At most 64 sources in all (13.7), 5 actions, 3 types, 2 limits. Labels have 60 characters at most (13.12 to 13.12d). The largest document is less than 64 KiB. |
 | P 5.4: labels and descriptions in English. | Yes. |
 | P 6.1: a ceiling has `min` and `max`, whole numbers, `min` not above `max`. | `min` is 1. `max` is 1 or more, because each source limit is 1 or more. |
 | P 7.1: a ceiling name is `max_` and a noun. A lower value is stricter. A duration is in whole seconds. | `max_rows` (unit `row`) and `max_duration` (unit `second`). |
@@ -740,7 +740,7 @@ In the mode `open`, each unknown item gives `404 not_found` and no question.
 
 ### 11.24 The ceilings and the limits of a source
 
-Each source block has its own limits (13.12, 13.12a). A `true` answer for `dashboard.read` or `source.query` can carry the
+Each source block has its own limits (13.12 to 13.12d). A `true` answer for `dashboard.read` or `source.query` can carry the
 ceilings `max_rows` and `max_duration` in `context.limits` (P 7.3). Hune applies them to each query that the
 permission lets run (P 7.4, P 5.5a):
 
@@ -1168,11 +1168,11 @@ approves each line.
 
 ### 11.33 The PostgreSQL source in the access layer
 
-A `postgres` block is a node `source:<id>` of the tree of 11.15, as a `clickhouse` block is. The access layer does not tell the two kinds apart. These rules apply:
+A `postgres` block is a node `source:<id>` of the tree of 11.15, as a `clickhouse` block is. The access layer does not tell the kinds apart. These rules apply:
 
 - The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a PostgreSQL source. `dashboard.read` covers a panel query and an options query.
 - The PDP never gets the kind of a source. A rule of the PDP names the source id. The page gets the kind from `GET /api/sources` (6.22).
-- The action document (11.18) holds one resource for each source block of both kinds. The description of the type `source` does not name a kind.
+- The action document (11.18) holds one resource for each source block of each kind. The description of the type `source` does not name a kind.
 - The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8a.6 and 8a.7.
 - A row check or a byte check that a ceiling lowered gives `403 ceiling_exceeded`, as 8a.8 says. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends the query.
 - When the ceiling equals the key of the source, the ceiling is the cause (11.24).
@@ -1322,7 +1322,7 @@ The names of the tests in this section are the layers of section 16:
 | T28a | Availability | Many large request bodies at the same time fill the memory. | `MAX_INFLIGHT_DOC_BODIES` and `MAX_INFLIGHT_SMALL_BODIES` (12.16). | API suite: a create while 8 large bodies are in flight gets `503 server_busy` (section 16). |
 | T29 | All | A malicious or unexpected crate. | `cargo deny`, `deps.lock.txt`, exact pins, one git source (12.17). | Policy job. |
 | T30 | All | A changed release archive. | `SHA256SUMS`; the same sources give the same bytes (section 17). | Release workflow check. |
-| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. |
+| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, MongoDB, Kafka, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. Kafka suite: KF10. |
 | T32 | Data | A probe or `/metrics` shows data to the users. | Second listener; labels with no uid, subject or SQL (14.2, 14.8). | Unit: the label set of each metric. |
 | T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | The role of the pool has DML grants only and cannot change the schema. The schema work uses the owner role on one session that closes before the pool opens (12.13, 5.28). The pod holds the owner secret for its life, so a person who runs code in the pod can read it and change the schema. The operator accepts this risk. | Store suite: DDL with the application role fails (SP-42). |
 | T34 | Data | Authored SQL writes or changes data on a PostgreSQL source. | Four layers: the role (R1 to R6 of 8a.12), `default_transaction_read_only` on the session, `BEGIN READ ONLY`, and the closed grammar (7.25). | PostgreSQL suite: PS07 and PS08; the unit tests of 7.25. |
