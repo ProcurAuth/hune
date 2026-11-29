@@ -7,7 +7,7 @@ use hune_core::limits::{MAX_MATCHER_NAMES, MAX_SORT_KEYS, MAX_VALUE_BYTES};
 use crate::fields::Customs;
 use crate::item::{Ctx, Fallback};
 use crate::out::Out;
-use crate::util::{as_flag, as_int, as_num, chars};
+use crate::util::{as_flag, as_int, as_num, chars, has_control};
 use crate::walk::{Node, Walk};
 
 mod bucket;
@@ -208,6 +208,12 @@ fn bool_opt(ctx: &mut Ctx, node: Option<&Node>, default: bool) -> Out {
 }
 
 fn text_or_null(ctx: &mut Ctx, node: Option<&Node>) -> Out {
+    text_or_null_with(ctx, node, default_fallback)
+}
+
+/// A text of 1 to 1024 bytes with no control character, else `null` with an `unsupported` item that has the
+/// fallback `fallback`. An absent member and the empty text give `null`.
+fn text_or_null_with(ctx: &mut Ctx, node: Option<&Node>, fallback: fn() -> Fallback) -> Out {
     let Some(node) = node else {
         ctx.ok();
         return Out::Null;
@@ -217,12 +223,13 @@ fn text_or_null(ctx: &mut Ctx, node: Option<&Node>) -> Out {
             ctx.ok();
             Out::Null
         }
-        Some(t) if t.len() <= 1024 => {
+        Some(t) if t.len() <= 1024 && !has_control(t) => {
             ctx.ok();
             Out::s(t)
         }
         _ => {
-            ctx.unsupported(&node.ptr, Some(node.v), "the value must be a text of 1 to 1024 bytes", default_fallback());
+            let reason = "the value must be a text of 1 to 1024 bytes with no control character";
+            ctx.unsupported(&node.ptr, Some(node.v), reason, fallback());
             Out::Null
         }
     }

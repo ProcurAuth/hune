@@ -361,3 +361,43 @@ fn the_v2_forms_of_a_panel_of_the_plugin() {
         assert_eq!(p["data"]["query"]["format"], "table", "{form}");
     }
 }
+
+#[test]
+fn a_control_character_in_a_column_name_or_the_link_is_one_item_and_the_dashboard_imports() {
+    for bad in ["a\u{1}", "a\tb", "a\u{7f}"] {
+        let mut o = default_options();
+        o["dataMapping"]["aggregationType"] = json!(bad);
+        o["dataMapping"]["targetColumn"] = json!(bad);
+        o["dataMapping"]["errorRateOutgoingColumn"] = json!(bad);
+        o["dataMapping"]["requestRateOutgoingColumn"] = json!(bad);
+        o["drillDownLink"] = json!(format!("https://example.test/{bad}/{{}}"));
+        let r = one(o.clone());
+        for member in [
+            "options.dataMapping.aggregationType",
+            "options.dataMapping.targetColumn",
+            "options.dataMapping.errorRateOutgoingColumn",
+            "options.dataMapping.requestRateOutgoingColumn",
+        ] {
+            let item = one_item(&r, member);
+            assert_eq!(
+                (item.class, item.fallback.clone()),
+                (Class::Unsupported, Some(Fallback::other("no field name (null)"))),
+                "{member} {bad:?}"
+            );
+        }
+        let item = one_item(&r, "options.drillDownLink");
+        assert_eq!(
+            (item.class, item.fallback.clone()),
+            (Class::Unsupported, Some(Fallback::other("the link is removed"))),
+            "{bad:?}"
+        );
+        let d = doc(&run(&dash(vec![graph(o)], vec![])));
+        let p = first_panel(&d);
+        assert_eq!(
+            p["options"],
+            json!({"source_field": null, "target_field": null, "color_field": null, "label_field": null}),
+            "{bad:?}"
+        );
+        assert!(p["fields"]["defaults"].get("links").is_none(), "{bad:?}");
+    }
+}

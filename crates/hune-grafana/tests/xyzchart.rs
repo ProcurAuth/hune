@@ -264,3 +264,34 @@ fn the_v2_forms_and_the_first_query() {
     assert_eq!(one_item(&r, "targets.1").class, Class::Unsupported);
     assert!(first_panel(&doc(&r))["data"].get("extra_queries").is_none());
 }
+
+#[test]
+fn a_control_character_in_a_field_name_is_one_item_and_the_dashboard_imports() {
+    for bad in ["a\u{1}", "a\tb", "a\u{7f}"] {
+        // The auto mapping reads `dims.x`. The manual mapping reads the three members of `series`.
+        let mut o = saved_defaults();
+        o["dims"] = json!({"frame": 0, "x": bad});
+        let r = run_plain(&dash(vec![xyz(o.clone())], vec![]));
+        let item = one_item(&r, "options.dims.x");
+        assert_eq!((item.class, item.fallback.clone()), (Class::Unsupported, Some(Fallback::other("null"))), "{bad:?}");
+        assert_eq!(options_of(o)["x_field"], json!(null), "{bad:?}");
+        let mut o = saved_defaults();
+        o["seriesMapping"] = json!("manual");
+        o["series"] = json!({"x": bad, "y": bad, "z": bad});
+        let r = run_plain(&dash(vec![xyz(o.clone())], vec![]));
+        for member in ["options.series.x", "options.series.y", "options.series.z"] {
+            let item = one_item(&r, member);
+            assert_eq!(
+                (item.class, item.fallback.clone()),
+                (Class::Unsupported, Some(Fallback::other("null"))),
+                "{member} {bad:?}"
+            );
+        }
+        let got = options_of(o);
+        assert_eq!(
+            (got["x_field"].clone(), got["y_field"].clone(), got["z_field"].clone()),
+            (json!(null), json!(null), json!(null)),
+            "{bad:?}"
+        );
+    }
+}

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::{Ctx, Fallback, Node, OptWalk, Out};
 use crate::colour::colour;
 use crate::item::is_trivial;
+use crate::util::has_control;
 
 /// The members that the importer moves to the field configuration.
 pub(crate) struct Mapped {
@@ -52,12 +53,12 @@ fn name_of(ctx: &mut Ctx, node: Option<&Node>, default: &str) -> Option<String> 
     let Some(n) = node else { return Some(default.to_owned()) };
     match n.str() {
         Some("") => None,
-        Some(t) if t.len() <= 1024 => Some(t.to_owned()),
+        Some(t) if t.len() <= 1024 && !has_control(t) => Some(t.to_owned()),
         _ => {
             ctx.unsupported(
                 &n.ptr,
                 Some(n.v),
-                "the column name must be a text of 1 to 1024 bytes",
+                "the column name must be a text of 1 to 1024 bytes with no control character",
                 Fallback::other("no field name (null)"),
             );
             None
@@ -218,7 +219,7 @@ pub(crate) fn service_graph_options(ctx: &mut Ctx, options: Option<Node>) -> Map
     if let Some(n) = rate_out.as_ref() {
         if stats_on && label.is_some() {
             ctx.ok();
-        } else {
+        } else if n.str().is_some_and(|t| t.len() <= 1024 && !has_control(t)) {
             listed(ctx, Some(n), &Value::String("request-rate-out".to_owned()), "ignored: no label on the edges");
         }
     }
@@ -354,11 +355,11 @@ fn drill_down(ctx: &mut Ctx, node: Option<&Node>) -> Option<Out> {
         return None;
     }
     let url = text.replacen("{}", "${__value.text}", 1);
-    if url.len() > MAX_URL_BYTES || !is_valid_url_prefix(&url) {
+    if url.len() > MAX_URL_BYTES || has_control(&url) || !is_valid_url_prefix(&url) {
         ctx.unsupported(
             &n.ptr,
             Some(n.v),
-            "the URL must start with /, ?, #, http:// or https:// (4.23) and have 2048 bytes at most",
+            "the URL must start with /, ?, #, http:// or https:// (4.23), have 2048 bytes at most and have no control character",
             Fallback::other("the link is removed"),
         );
         return None;

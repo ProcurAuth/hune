@@ -16,7 +16,7 @@ use crate::item::{Class, Ctx, Fallback};
 use crate::options::ImportOptions;
 use crate::out::Out;
 use crate::panelopts::{Pt, calc_name};
-use crate::util::{as_flag, as_int, as_num, chars};
+use crate::util::{as_flag, as_int, as_num, chars, has_control};
 use crate::walk::{Node, Walk};
 
 /// The context of the field configuration of one panel.
@@ -223,14 +223,14 @@ pub(crate) fn property<'a>(
         },
         "displayName" => match node.str() {
             Some("") => ctx.ok(),
-            Some(t) if (1..=256).contains(&chars(t)) => {
+            Some(t) if (1..=256).contains(&chars(t)) && !has_control(t) => {
                 props.set("display_name", Out::s(t));
                 ctx.ok();
             }
             _ => ctx.unsupported(
                 &node.ptr,
                 Some(node.v),
-                "the display name must be a text of 1 to 256 characters",
+                "the display name must be a text of 1 to 256 characters with no control character",
                 Fallback::DashboardNotImported,
             ),
         },
@@ -241,14 +241,14 @@ pub(crate) fn property<'a>(
             } else {
                 match node.str() {
                     Some("") => ctx.ok(),
-                    Some(t) if (1..=256).contains(&chars(t)) => {
+                    Some(t) if (1..=256).contains(&chars(t)) && !has_control(t) => {
                         props.set("no_value", Out::s(t));
                         ctx.ok();
                     }
                     _ => ctx.unsupported(
                         &node.ptr,
                         Some(node.v),
-                        "the text must have 1 to 256 characters",
+                        "the text must have 1 to 256 characters with no control character",
                         Fallback::DashboardNotImported,
                     ),
                 }
@@ -1629,10 +1629,10 @@ fn links_with(ctx: &mut Ctx, opts: &ImportOptions, node: &Node, calendar: bool) 
         let url_text = url_text.replace('\u{feff}', "");
         let url_text = if calendar { calendar_tokens(ctx, &url, &url_text) } else { url_text };
         let url_text = rewrite_link(ctx, opts, &url, &url_text);
-        let fault = if !(1..=256).contains(&chars(&title)) {
-            Some("the title must have 1 to 256 characters".to_owned())
-        } else if url_text.is_empty() || url_text.len() > MAX_URL_BYTES {
-            Some("the url must have 1 to 2048 bytes".to_owned())
+        let fault = if !(1..=256).contains(&chars(&title)) || has_control(&title) {
+            Some("the title must have 1 to 256 characters with no control character".to_owned())
+        } else if url_text.is_empty() || url_text.len() > MAX_URL_BYTES || has_control(&url_text) {
+            Some("the url must have 1 to 2048 bytes with no control character".to_owned())
         } else if !is_valid_url_prefix(&url_text) {
             Some("the prefix of the url breaks the rule of 4.23".to_owned())
         } else {

@@ -8,9 +8,10 @@
 use crate::fields::Customs;
 use crate::item::{Ctx, Fallback};
 use crate::out::Out;
+use crate::util::has_control;
 use crate::walk::Node;
 
-use super::{OptWalk, custom, enum_opt, text_or_null};
+use super::{OptWalk, custom, enum_opt, text_or_null_with};
 
 /// The most names in `label_fields` (4.33j, `MAX_LABEL_FIELDS`).
 const MAX_LABELS: usize = 16;
@@ -40,8 +41,8 @@ fn label_fields(ctx: &mut Ctx, node: Option<Node>) -> Out {
     }
     let mut kept: Vec<String> = Vec::new();
     for item in node.items() {
-        let Some(name) = item.str().filter(|t| !t.is_empty() && t.len() <= MAX_NAME) else {
-            let reason = "the item must be a text of 1 to 1024 bytes";
+        let Some(name) = item.str().filter(|t| !t.is_empty() && t.len() <= MAX_NAME && !has_control(t)) else {
+            let reason = "the item must be a text of 1 to 1024 bytes with no control character";
             ctx.unsupported(&item.ptr, Some(item.v), reason, Fallback::other("item removed"));
             continue;
         };
@@ -71,16 +72,21 @@ fn separator(ctx: &mut Ctx, customs: &Customs) -> Out {
             );
             Out::Null
         }
-        Some(t) if t.chars().count() <= MAX_SEPARATOR => {
+        Some(t) if t.chars().count() <= MAX_SEPARATOR && !has_control(t) => {
             ctx.ok();
             Out::s(t)
         }
         _ => {
-            let reason = "the separator must be a text of 1 to 16 characters";
+            let reason = "the separator must be a text of 1 to 16 characters with no control character";
             ctx.unsupported(&node.ptr, Some(node.v), reason, Fallback::other("null"));
             Out::Null
         }
     }
+}
+
+/// The fallback of a field name that breaks its rule (15.6).
+fn null_fallback() -> Fallback {
+    Fallback::other("null")
 }
 
 /// Maps the `options` of a Grafana treemap and `custom.separator` of the defaults to the member `options` of 4.33j.
@@ -108,10 +114,10 @@ pub(super) fn treemap_options(ctx: &mut Ctx, options: Option<Node>, customs: &Cu
     };
     Out::obj([
         ("tiling", tiling),
-        ("label_field", text_or_null(ctx, text.as_ref())),
-        ("size_field", text_or_null(ctx, size.as_ref())),
-        ("color_field", text_or_null(ctx, colour.as_ref())),
-        ("group_field", text_or_null(ctx, group.as_ref())),
+        ("label_field", text_or_null_with(ctx, text.as_ref(), null_fallback)),
+        ("size_field", text_or_null_with(ctx, size.as_ref(), null_fallback)),
+        ("color_field", text_or_null_with(ctx, colour.as_ref(), null_fallback)),
+        ("group_field", text_or_null_with(ctx, group.as_ref(), null_fallback)),
         ("label_fields", label_fields(ctx, labels)),
         ("path_separator", separator(ctx, customs)),
     ])
