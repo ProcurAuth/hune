@@ -42,7 +42,10 @@ pub struct FetchPartition {
 }
 
 /// One request that Hune can send. The enum is closed: no other request exists (8c.5).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// The `Debug` text of [`KafkaRequest::SaslAuthenticate`] holds the length of the bytes only: the bytes
+/// of a PLAIN message hold the password.
+#[derive(Clone, PartialEq, Eq)]
 pub enum KafkaRequest {
     /// ApiVersions v2.
     ApiVersions,
@@ -96,6 +99,42 @@ pub enum KafkaRequest {
         /// The groups.
         groups: Vec<String>,
     },
+}
+
+impl std::fmt::Debug for KafkaRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            KafkaRequest::ApiVersions => f.write_str("ApiVersions"),
+            KafkaRequest::SaslHandshake { mechanism } => {
+                f.debug_struct("SaslHandshake").field("mechanism", mechanism).finish()
+            }
+            // The bytes can hold a password: only their count appears.
+            KafkaRequest::SaslAuthenticate { bytes } => {
+                f.debug_struct("SaslAuthenticate").field("bytes", &bytes.len()).finish()
+            }
+            KafkaRequest::Metadata { topics, authorized_operations } => f
+                .debug_struct("Metadata")
+                .field("topics", topics)
+                .field("authorized_operations", authorized_operations)
+                .finish(),
+            KafkaRequest::ListOffsets { isolation, partitions } => {
+                f.debug_struct("ListOffsets").field("isolation", isolation).field("partitions", partitions).finish()
+            }
+            KafkaRequest::Fetch { isolation, max_bytes, partitions } => f
+                .debug_struct("Fetch")
+                .field("isolation", isolation)
+                .field("max_bytes", max_bytes)
+                .field("partitions", partitions)
+                .finish(),
+            KafkaRequest::FindCoordinator { group } => f.debug_struct("FindCoordinator").field("group", group).finish(),
+            KafkaRequest::OffsetFetch { group, topics } => {
+                f.debug_struct("OffsetFetch").field("group", group).field("topics", topics).finish()
+            }
+            KafkaRequest::DescribeGroups { groups } => {
+                f.debug_struct("DescribeGroups").field("groups", groups).finish()
+            }
+        }
+    }
 }
 
 /// Groups the items by topic, in the order of the first appearance of each topic.
@@ -1056,6 +1095,22 @@ mod tests {
             KafkaRequest::DescribeGroups { groups: vec![s("g")] }.encode_body().unwrap(),
             [0, 0, 0, 1, 0, 1, b'g', 1]
         );
+    }
+
+    #[test]
+    fn l1_04_the_debug_text_of_a_sasl_message_holds_the_length_only() {
+        // The bytes of a PLAIN message hold the password: `\0user\0hunter2`.
+        let plain = KafkaRequest::SaslAuthenticate { bytes: b"\0alice\0hunter2".to_vec() };
+        let text = format!("{plain:?}");
+        assert!(!text.contains("hunter2"), "{text}");
+        // The derived text lists each byte as a number: the byte of `h` is 104 and the byte of `7` is 55.
+        assert!(!text.contains("104") && !text.contains("55"), "{text}");
+        assert!(text.contains("14"), "{text}");
+        let wrapped = format!("{:?}", Some(&plain));
+        assert!(!wrapped.contains("104"), "{wrapped}");
+        // The other requests keep a readable text.
+        let text = format!("{:?}", KafkaRequest::FindCoordinator { group: s("billing") });
+        assert!(text.contains("billing"), "{text}");
     }
 
     #[test]
