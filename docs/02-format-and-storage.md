@@ -1739,6 +1739,7 @@ OTHER   = any character that is not an ASCII letter, "[", "]" or a control chara
      - A `[` with no `]`, an empty `[]` and a `]` alone.
      - A control character.
    - The message names the character and its place.
+   - A `[` with no `]` is the fault `unclosed` at the `[`, also when a control character follows it. A control character inside a closed `[...]` is the fault `control` at that character. The Rust code and `clock_model.js` give the same fault and place.
    - A pattern of more than 64 bytes gives `too_large`. A pattern of 0 bytes gives `out_of_range`.
    - 9.19k, section 1 gives the text of each token. The names are English.
    - The file `tests/frontend/vectors/FE-105-clock-patterns.json` holds the vectors. The Rust test and the front test read this one file.

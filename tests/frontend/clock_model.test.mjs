@@ -77,6 +77,20 @@ test("FE-106: the zone of a clock, with a placeholder and the zone of the page",
   for (const bad of ["", "$", "${}", "$a$b", "x$a", "$a ", "${a:text}", `$${"a".repeat(64)}`]) assert.equal(isWholePlaceholder(bad), false, bad);
 });
 
+test("FE-106: a long zone expansion costs no work beyond the cap of 64 code units", () => {
+  const big = "x".repeat(5_000_000);
+  const t0 = performance.now();
+  const z = resolveZone("$tz", () => big, "utc");
+  assert.ok(performance.now() - t0 < 20, `the refusal took ${performance.now() - t0} ms`);
+  assert.equal(z.error, `Time zone ${"x".repeat(64)}\u2026 is not known.`);
+  // A name of 64 units is judged by the browser, and a name of 65 units is refused at once with the message cut at 64.
+  assert.equal(resolveZone("$tz", () => "y".repeat(65), "utc").error, `Time zone ${"y".repeat(64)}\u2026 is not known.`);
+  assert.equal(resolveZone("$tz", () => "y".repeat(64), "utc").error, `Time zone ${"y".repeat(64)} is not known.`);
+  // Code points above U+FFFF count as one character in the message, as before.
+  assert.equal(resolveZone("$tz", () => "\u{1F600}".repeat(40), "utc").error, `Time zone ${"\u{1F600}".repeat(40)} is not known.`);
+  assert.equal(resolveZone("$tz", () => "\u{1F600}".repeat(70), "utc").error, `Time zone ${"\u{1F600}".repeat(64)}\u2026 is not known.`);
+});
+
 test("FE-106: the grammar of the target, and its epoch time in a zone", () => {
   for (const t of Z.targets.valid) assert.ok(parseTarget(t), t);
   for (const t of Z.targets.invalid) assert.equal(parseTarget(t), null, JSON.stringify(t));

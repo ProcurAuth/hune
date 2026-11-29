@@ -8,6 +8,8 @@ import { formatNumber, joinParts } from "./units.js";
 export const MAX_PATTERN_BYTES = 64;
 export const MAX_TEXT_CHARS = 256;
 export const MAX_TARGET_BYTES = 128;
+// The longest name of a zone, in code units (4.6, rule 6).
+export const MAX_ZONE_UNITS = 64;
 export const MAX_SIZE = 200;
 export const FIRST_YEAR = 1970;
 export const LAST_YEAR = 2099;
@@ -78,12 +80,10 @@ function scan(pattern) {
     if (isControl(c)) return { fault: "control", at: i, char: c };
     if (c === "[") {
       let j = i + 1;
-      while (j < cs.length && cs[j] !== "]") {
-        if (isControl(cs[j])) return { fault: "control", at: j, char: cs[j] };
-        j++;
-      }
+      while (j < cs.length && cs[j] !== "]") j++;
       if (j >= cs.length) return { fault: "unclosed", at: i, char: c };
       if (j === i + 1) return { fault: "empty_bracket", at: i, char: c };
+      for (let k = i + 1; k < j; k++) if (isControl(cs[k])) return { fault: "control", at: k, char: cs[k] };
       parts.push({ literal: cs.slice(i + 1, j).join("") });
       i = j + 1;
       continue;
@@ -164,6 +164,8 @@ export function resolveZone(value, expand, pageZone) {
     if (typeof out !== "string") return { error: unknownZone("") };
     name = out;
   }
+  // A name above the cap is refused before any work: the check of the zone and the message use no more than the cap.
+  if (name.length > MAX_ZONE_UNITS) return { error: unknownZone(name) };
   if (name === "dashboard") return { zone: pageZone || "browser" };
   if (name === "browser" || name === "utc") return { zone: name };
   if (known(name)) return { zone: name };
@@ -182,9 +184,11 @@ function known(name) {
   return ok;
 }
 
+// The message holds the name cut to 64 characters and `…`. It reads at most 128 code units of the name, so its cost does not depend on the name.
 function unknownZone(name) {
-  const text = [...String(name)];
-  return `Time zone ${text.length > 64 ? `${text.slice(0, 64).join("")}…` : name} is not known.`;
+  const whole = String(name);
+  const text = [...whole.slice(0, 2 * MAX_ZONE_UNITS)];
+  return `Time zone ${text.length > MAX_ZONE_UNITS || whole.length > 2 * MAX_ZONE_UNITS ? `${text.slice(0, MAX_ZONE_UNITS).join("")}…` : whole} is not known.`;
 }
 
 // The parts of a duration in words, in seconds (9.15): year of 365 days, month of 30 days, week, day, hour, minute, second.
@@ -283,7 +287,8 @@ function countLine(o, env, zone, zc) {
   let text = o.target;
   if (text.includes("$")) {
     const out = env.expand(text);
-    if (typeof out !== "string" || utf8.encode(out).length > MAX_TARGET_BYTES) return line("invalid value", true);
+    // A text of more than 128 code units has more than 128 bytes: the refusal comes before the encode.
+    if (typeof out !== "string" || out.length > MAX_TARGET_BYTES || utf8.encode(out).length > MAX_TARGET_BYTES) return line("invalid value", true);
     text = out;
   }
   const w = parseTarget(text);

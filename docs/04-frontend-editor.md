@@ -3708,6 +3708,7 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
    - The page never shows the time of the browser under another zone name.
    - The zone of the dashboard falls back to `browser` (9.9), because an axis needs a zone. A clock shows its zone, so it refuses.
    - `<name>` is cut to 64 characters and `…`.
+   - A name of more than 64 code units is not known. The page refuses it before any other work, and it builds the message from the first 128 code units of the name. A variable with a large value costs no more than a short one at each tick.
 4. The page builds the zone clock (`zoneClock`, 9.2) one time for each zone value. It does not build it again at each tick (the cost of `formatTime` is 77 microseconds, and the cost of `parts` is 6 microseconds).
 5. A change of the zone of the page (the time picker) draws the clock again when `timezone` is `dashboard`.
 
@@ -6568,6 +6569,9 @@ The labels follow the labels of the Grafana plugin where it has the option.
 
 - The row "Time format" has a hint. It says that `HH:mm:ss` is the 24-hour clock and `h:mm:ss A` is the 12-hour clock. It lists the tokens (9.19k, section 1).
 - A pattern with a letter that is not a token shows the error of 4.33i (rule 3) under the control and writes nothing.
+- The readers of the text rows never trim or repair a text. A text with a space around it is refused with an error.
+  - The exception is a `target` with a `$`. The format accepts it as it is (4.33i, rule 5).
+  - A `target` with a `$` and a control character is refused.
 - An empty field of a nullable row writes `null`.
 - The row "Target" has the hint "A clock time in the zone of the clock. A variable of the kind query can give it: write $name."
 - A row that a rule hides keeps its member in the draft (rule 8).

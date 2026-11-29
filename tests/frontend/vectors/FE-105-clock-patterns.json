@@ -5339,6 +5339,30 @@
    "fault": "control",
    "at": 2,
    "char": "\n"
+  },
+  {
+   "pattern": "[a\nb",
+   "fault": "unclosed",
+   "at": 0,
+   "char": "["
+  },
+  {
+   "pattern": "HH [\u0001",
+   "fault": "unclosed",
+   "at": 3,
+   "char": "["
+  },
+  {
+   "pattern": "[\u0000",
+   "fault": "unclosed",
+   "at": 0,
+   "char": "["
+  },
+  {
+   "pattern": "[a\u007fb]",
+   "fault": "control",
+   "at": 2,
+   "char": "\u007f"
   }
  ],
  "length": [
