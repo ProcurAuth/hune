@@ -4401,9 +4401,9 @@ Hune sends the requests of this closed table, at these versions only. No other r
 | 3 | Metadata | 8 | The partitions and the leaders of the topics of a query, and the probe. |
 | 2 | ListOffsets | 5 | The start offset, the end offset and the offset for a time (8c.6). |
 | 1 | Fetch | 11 | The record batches of a query `messages`. |
-| 10 | FindCoordinator | 2 | The coordinator of a group, for a query `lag`. |
+| 10 | FindCoordinator | 2 | The coordinator of a group, for a query `lag` and for the probe. |
 | 9 | OffsetFetch | 5 | The committed offsets of a group, for a query `lag`. |
-| 15 | DescribeGroups | 4 | The authorized operations of the listed groups, in the probe only. |
+| 15 | DescribeGroups | 4 | The authorized operations of each listed group, sent to its coordinator, in the probe only. |
 
 No version of the table uses the flexible encoding. Each request has the request header version 1, with the client id of the key `client_id`. Each answer has the answer header version 0.
 
@@ -4430,7 +4430,7 @@ A query `messages`:
 
 1. It passes the admission of 8.8 (8c.11).
 2. It sends Metadata for the topic. A topic error gives the error of 8c.9. It checks each address of the answer (8c.4), each partition of the member `partitions`, and the count of partitions against `max_partitions` (8c.7). A partition with no leader gives `503 source_unavailable`.
-3. It sends ListOffsets to the leader of each partition: `-2`, `-1`, and the times of `from` and `until` that the query names. For `until`, the time is `T + 1`. An answer of `-1` for a time means "no record at or after this time": the offset is then the end offset. The end offset is the high watermark with `read_uncommitted`, and the last stable offset with `read_committed`.
+3. It sends ListOffsets to the leader of each partition: `-2`, `-1`, and the times of `from` and `until` that the query names. A request holds one time for each partition, so each time is one request to each leader. For `until`, the time is `T + 1`. An answer of `-1` for a time means "no record at or after this time": the offset is then the end offset. The end offset is the high watermark with `read_uncommitted`, and the last stable offset with `read_committed`.
 4. It computes the range of each partition (7.41) and checks the scan bound (7.41).
 5. It sends Fetch requests to the leaders until each partition reaches its stop. It decodes each batch (below), drops each record outside the range, and gives each record to the filter. It keeps the rows that pass in a bounded heap of the order of 7.41, with `min(limit, R + 1)` rows at most (8c.7).
 6. It makes the frame (7.16f) from the rows of the heap, in the order of 7.41.
@@ -4446,7 +4446,8 @@ A query `offsets` does the steps 1 and 2, and then ListOffsets with `-2` and `-1
 
 The decode of a batch. A Fetch answer holds record batches of the magic 2.
 
-- The decoder checks the CRC-32C of each batch. A wrong CRC gives `502 source_bad_response`. So do a magic other than 2, a length that leaves the answer, and a varint of more than 10 bytes. A count of records that the bytes do not hold, and a negative length other than `-1`, give it too.
+- The decoder checks the CRC-32C of each batch. A wrong CRC gives `502 source_bad_response`. So do a magic other than 2, a length that leaves a batch, and a varint of more than 10 bytes.
+- A broker can end an answer with a batch that it cut at the size of the request. The decoder ignores a cut last batch, as a Kafka consumer does, and the next fetch reads it again. A cut first batch gives `502 source_bad_response`, or `422 query_limit` with `limit` = `max_batch_bytes` when its length is above the key. A count of records that the bytes do not hold, and a negative length other than `-1`, give it too.
 - A batch can start before the next offset, because a broker sends whole batches. The decoder drops the records below the next offset.
 - A control batch (a transaction marker) gives no row. Its offset counts in the range.
 - With `read_committed`, the decoder drops the records of the aborted transactions of the answer. It uses the list `aborted_transactions` and the abort markers, as a Kafka consumer does.
@@ -4467,7 +4468,7 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 | Other answers | ApiVersions, the login, Metadata, ListOffsets, FindCoordinator, OffsetFetch and DescribeGroups: 4 MiB at most for each answer (`MAX_CONTROL_ANSWER_BYTES`). | `502 source_bad_response` |
 | Time | 8c.8. | 8c.9. |
 
-Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connections of the query.
+Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connection of the request in flight. A connection with no request in flight goes back to the pool.
 
 One query keeps at most `max_result_bytes` of rows in memory, plus one Fetch answer and one decompressed batch: `2 × max_batch_bytes` at most. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). The answer and the batch are outside the budget, as one reply of a MongoDB server is (8b.15).
 
@@ -4530,7 +4531,7 @@ The admission of 8.8 applies to each panel query, options query, annotation quer
 
 At start, and then every 30 s, Hune runs a probe on each source. The start does not wait for it, and the readiness does not depend on it (14.4). The probe uses the extra connection of 8c.10 and the rules of 8c.4. The deadline of the whole probe is `connect_timeout` plus 10 s. A probe writes no `query.run` line.
 
-The mandatory checks give the state `misconfigured` when one of them fails. The probe sends Metadata for the topics of the key `topics`, with the authorized operations. It sends DescribeGroups for the groups of the key `groups` when the key exists. An operation set is a bit field of the codes of the Kafka ACL operations (KIP-430): `READ` 3, `WRITE` 4, `CREATE` 5, `DELETE` 6, `ALTER` 7, `DESCRIBE` 8, `CLUSTER_ACTION` 9, `DESCRIBE_CONFIGS` 10, `ALTER_CONFIGS` 11, `IDEMPOTENT_WRITE` 12.
+The mandatory checks give the state `misconfigured` when one of them fails. The probe sends Metadata for the topics of the key `topics`, with the authorized operations. When the key `groups` exists, it sends FindCoordinator for each group, and DescribeGroups to the coordinator of the group. An operation set is a bit field of the codes of the Kafka ACL operations (KIP-430): `READ` 3, `WRITE` 4, `CREATE` 5, `DELETE` 6, `ALTER` 7, `DESCRIBE` 8, `CLUSTER_ACTION` 9, `DESCRIBE_CONFIGS` 10, `ALTER_CONFIGS` 11, `IDEMPOTENT_WRITE` 12.
 
 | Check | Source | It passes when |
 |---|---|---|
@@ -4549,7 +4550,7 @@ The advice checks never change the state. Each one that fails writes the log lin
 | Check | Source | The advice |
 |---|---|---|
 | A1 | Metadata | A topic of the key `topics` does not exist. A new topic can come later, so this is advice only. |
-| A2 | Metadata, DescribeGroups | The account cannot describe a topic or a group of the lists, or the set of a topic does not hold `READ`. The queries on it fail with `502 source_access_denied`. |
+| A2 | Metadata, FindCoordinator, DescribeGroups | The account cannot describe a topic or a group of the lists (the code 29 or 30), or the set of a topic does not hold `READ`. The queries on it fail with `502 source_access_denied`. |
 
 | State | When |
 |---|---|
