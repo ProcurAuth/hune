@@ -244,16 +244,22 @@ fn reuse(cx: &mut Ctx) {
                     "panel must name a panel that has no repeat and is not in a section that has one (4.13a); value {target}"
                 )
             }
-            // A bar chart, an xy chart, a logs panel and a map draw one frame: no source with several queries (4.15, rule 6).
+            // A bar chart, an xy chart, a logs panel, a map and a service graph draw one frame: no source with several queries (4.15, rule 6).
             Some(t)
                 if t.extra_pointer.is_some()
                     && matches!(
                         p.panel_type,
-                        Some(PanelType::Barchart | PanelType::Xychart | PanelType::Logs | PanelType::Geomap)
+                        Some(
+                            PanelType::Barchart
+                                | PanelType::Xychart
+                                | PanelType::Logs
+                                | PanelType::Geomap
+                                | PanelType::ServiceGraph
+                        )
                     ) =>
             {
                 format!(
-                    "panel must name a panel with one query, because a bar chart, an xy chart, a logs panel and a map draw one frame (4.15, rule 6); value {target}"
+                    "panel must name a panel with one query, because a bar chart, an xy chart, a logs panel, a map and a service graph draw one frame (4.15, rule 6); value {target}"
                 )
             }
             Some(_) => continue,

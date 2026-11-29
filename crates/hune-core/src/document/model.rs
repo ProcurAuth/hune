@@ -136,6 +136,7 @@ text_enum! {
         Logs => "logs",
         Gauge => "gauge",
         Geomap => "geomap",
+        ServiceGraph => "service_graph",
     }
 }
 text_enum! {
@@ -1539,6 +1540,8 @@ pub enum PanelOptions {
     Gauge(GaugeOptions),
     /// Options of `geomap` (4.33g).
     Geomap(super::geomap::GeomapOptions),
+    /// Options of `service_graph` (4.33k).
+    ServiceGraph(super::service_graph::ServiceGraphOptions),
 }
 
 impl PanelOptions {
@@ -1560,6 +1563,7 @@ impl PanelOptions {
             PanelOptions::Logs(_) => PanelType::Logs,
             PanelOptions::Gauge(_) => PanelType::Gauge,
             PanelOptions::Geomap(_) => PanelType::Geomap,
+            PanelOptions::ServiceGraph(_) => PanelType::ServiceGraph,
         }
     }
 }

@@ -1607,7 +1607,7 @@ The treemap (F52) adds these tests to the groups of the table:
 
 The service graph (F53) adds these tests to the groups of the table:
 
-- `hune-core`: `crates/hune-core/tests/document_service_graph.rs` has 8 tests (4.33k). They cover the canonical order, each necessary member and the member of another type. They also cover the range of a name, the equal names, the format `time_series`, the extra queries and the style members.
+- `hune-core`: `crates/hune-core/tests/document_service_graph.rs` has 9 tests (4.33k). They cover the canonical order, each necessary member and the member of another type. They also cover the range of a name, the equal names, the format `time_series`, the extra queries, the reuse of a source with several queries, the style members and a type name with one more letter.
 - `hune-grafana`: `crates/hune-grafana/tests/service_graph.rs` has 8 tests (I63).
 
 The calendar heatmap (F54, 4.33l, 9.19n) adds these tests to the groups of the table:
