@@ -72,6 +72,12 @@ web/
     panel-timeline.css       the state timeline and the status history panels (9.19c)
     panel-bucket.css         the heatmap and histogram panels: the colour bar, the card, the message of a cap and the glyph of the histogram (9.19e, 9.19f)
     panel-logs.css           the logs panel: the lines, the level colours, the details row and the glyph of the type (9.19h)
+    panel-status.css         the status card (9.19j). The page loads it on first use, with the module (9.11)
+    panel-clock.css          the clock (9.19k), loaded on first use
+    panel-treemap.css        the treemap (9.19l), loaded on first use
+    panel-service-graph.css  the service graph (9.19m), loaded on first use
+    panel-calendar.css       the calendar heatmap (9.19n), loaded on first use
+    panel-xyzchart.css       the 3-D chart (9.19o), loaded on first use
     panel-annotations.css    the marks layer, the card and the keys of the annotations (9.19d)
     panel-loading.css        the dots and the preview of a panel that waits (9.11)
     editor.css               edit mode, panel editor, history, diff (loaded with the editor)
@@ -103,6 +109,12 @@ web/
     bucket_model.js          the shared helpers, the bucket maths and the caps of the histogram (9.19f): pure functions with no DOM access
     heat_model.js            the grid, the cells, the colour scale and the axis of the heatmap (9.19e): pure functions with no DOM access
     geo_model.js             the tile URL grammar, Web Mercator, the tiles of a view and the caps of the map (9.19i): pure functions with no DOM access
+    status_model.js          the rank, the order, the lines and the cap of the status card (9.19j): pure functions with no DOM access
+    clock_model.js           the patterns, the lines, the target, the counts and the automatic size of the clock (9.19k): pure functions with no DOM access
+    treemap_model.js         the rules of the data, the tree, the caps, the layout and the colour of a tile of the treemap (9.19l): pure functions with no DOM access
+    graph_model.js           the check of the frame, the values of the nodes, the layout, the keys and the caps of the service graph (9.19m): pure functions with no DOM access
+    calendar_model.js        the days, the values, the grid, the sizes, the month labels and the caps of the calendar heatmap (9.19n): pure functions with no DOM access
+    xyz_model.js             the projection, the ticks, the depth order, the pick, the view and the caps of the 3-D chart (9.19o): pure functions with no DOM access
     annotations.js           the annotations of a dashboard: which one applies to a panel, the check of an answer, the marks, the cap and the hit test: pure functions (4.5b, 9.19d)
     repeat.js                the values, the copies, the keys and the layout of a repeat: pure functions (4.13a, 9.8c)
     queries.js               the queries of a panel, the join of frames, the display prefix and the state of a panel: pure functions (4.15a, 9.8d, 9.22a)
@@ -111,10 +123,13 @@ web/
     grid.js                  sections and grid (9.8)
     panel_frame.js           panel header, menu, states, View data (9.11)
     panel_wait.js            the wait of a panel: first load and reload, the test of the same data: pure functions (9.11)
+    panel_sheet.js           the load of the style sheet of a panel type on first use, joined with the import of its module (9.11)
     preview/                 the loading previews (9.11)
       index.js               the registry: the family of each panel type, the build and the draw of a preview
+      box.js                 the family `box`: the plot box only, for the types `status`, `treemap`, `service_graph` and `xyzchart` (9.11)
+      calendar_heatmap.js    the family `calendar_heatmap`: the exact grid, the label bars and the legend box (9.19n, section 9)
       common.js              the shared pure helpers: nodes, rectangles, bounds, width of a text
-      <family>.js            one module for each of the 12 families (timeseries, barchart, piechart, stat, gauge, bargauge, table, heatmap, histogram, timeline, logs, geomap)
+      <family>.js            one module for each of the 14 families (timeseries, barchart, piechart, stat, gauge, bargauge, table, heatmap, histogram, timeline, logs, geomap, box, calendar_heatmap)
     frame.js                 frame to fields (9.12)
     names.js                 display names (9.13)
     fields.js                field configuration and matchers (9.14)
@@ -126,7 +141,8 @@ web/
     dash_links.js            URLs and items of the dashboard links (9.8a)
     transform.js             filter_by_value, grouping_to_matrix, long-to-wide, reuse (9.21 to 9.23)
     transform_more.js        organize, calculate_field, sort_by, limit, merge, reduce, partition, join, filters, renames, conversions (9.21a)
-    panels/                  table.js, timeseries.js, stat.js, barchart.js, barchart_h.js, piechart.js, xychart.js, bargauge.js, text.js, timeline.js, heatmap.js, histogram.js, gauge.js, geomap.js
+    panels/                  table.js, timeseries.js, stat.js, barchart.js, barchart_h.js, piechart.js, xychart.js, bargauge.js, text.js, timeline.js, heatmap.js, histogram.js, gauge.js, geomap.js,
+                             status.js, clock.js, treemap.js, service_graph.js, calendar_heatmap.js, xyzchart.js
                              and their helpers: common.js, series.js, items.js, annotate.js
                              variable.js: the frame of a placed control (9.11), not a type of panel
                              text.js: the DOM of the Markdown tree and the body of a text panel (9.19b)
@@ -136,6 +152,12 @@ web/
                              logs.js: the lines, the levels and the details row of the type `logs` (9.19h)
                              gauge.js: the cells, the canvases and the titles of the type `gauge` (9.19g)
                              geomap.js: the tiles, the plain background, the markers and the card of the type `geomap` (9.19i)
+                             status.js: the card, the count line and the lists of the type `status` (9.19j)
+                             clock.js: the lines of the clock and the timer of the page, for the type `clock` (9.19k)
+                             treemap.js: the canvas, the card, the menu and the text alternative of the type `treemap` (9.19l)
+                             service_graph.js: the SVG, the card and the keys of the type `service_graph` (9.19m)
+                             calendar_heatmap.js: the canvas, the legend, the card and the text alternative of the type `calendar_heatmap` (9.19n)
+                             xyzchart.js: the canvas, the card and the controls of the type `xyzchart` (9.19o)
                              annotate.js: the canvas of the marks, the card, the keys and the note of the annotations of a time series (9.19d)
     list.js                  list page (9.7)
     stores.js                the stores of the page, the groups of the dashboards by folder and by store, and the order of the titles (9.7, 9.8)
@@ -148,7 +170,7 @@ web/
       forms/var_examples.js  the SQL examples of a `query` variable and the preview of its options (10.3b), loaded with the forms
       forms/option_form.js   the renderer of the option forms: it reads one table of rows and builds the groups of a type (10.3h)
       forms/options/         one table of rows for each type: timeseries.js barchart.js xychart.js stat.js bargauge.js piechart.js
-                             table.js heatmap.js histogram.js gauge.js logs.js geomap.js. rows.js (the pure helpers: the row model, the write rule, the rules of
+                             table.js heatmap.js histogram.js gauge.js logs.js geomap.js status.js clock.js treemap.js service_graph.js calendar_heatmap.js xyzchart.js. rows.js (the pure helpers: the row model, the write rule, the rules of
                              display, the shared rows of the legend and the tooltip) and index.js (the registry). A table imports rows.js only.
       sql_editor.js          the SQL text area (10.3); sql_fold_view.js: the folded view, the markers, the band and the pair marks (10.3e, 10.3f)
       ast/                   the minimal syntax tree of the query text, pure modules with no DOM access (10.3c):
@@ -657,7 +679,7 @@ Grid:
 - The grid has the panels of each section. It also has one placed item with a negative id for each variable that has a placement in that section (4.7a). The code `gridDoc` of `var_layout.js` makes these items. The document never holds such an item. The drag code of 10.5a treats it as a panel and writes its new place into `placement` (the code `splitLayout`).
 - A panel or a section that has a member `repeat` (4.13a) gives more than one item. 9.8c gives the rules of the copies. The rest of this section applies to each copy as to a panel.
 - A screen wider than 768 px has the grid above. At 768 px or less the grid becomes a flow. The panels follow the order of `y`, then `x`, then `id`. From 481 to 768 px the flow has two columns. A panel with `grid.w` of 12 or less takes one column, and a wider panel takes both. At 480 px or less the flow has one column.
-- In the flow, the height of a panel is a minimum height. It comes from the formula above, with these floors: 160 px, 240 px for a `table` and 280 px for a `timeseries`, `barchart`, `piechart` or `xychart`. The frame of a placed control (9.10) has no floor: its height in the flow is the formula only.
+- In the flow, the height of a panel is a minimum height. It comes from the formula above, with these floors: 160 px, 240 px for a `table` and 280 px for a `timeseries`, `barchart`, `piechart`, `xychart` or `xyzchart`. The frame of a placed control (9.10) has no floor: its height in the flow is the formula only.
 - Print keeps the grid on an A4 landscape page with margins of 10 mm. It shows the title of the dashboard, and one line with the time range and the values of the variables. It hides the header, the variables bar, the frames of the placed controls, the menus and the buttons of the legend. The line of the variable values (above) shows the selection of each variable, also of a variable that has a placement. The print line leaves out a `constant`, because it is a part of the document and not a choice of the viewer. A panel stays on one page.
 - The section header is 30 px high, with 8 px between it and its first panel. It has the title (16 px, weight 500), and a button with `aria-expanded` and a chevron of 16 px. The title of a collapsed section is muted. The title shows after the replacement of the variables (9.13).
 - The number of panels of a collapsed section is hidden from the eye, and a screen reader keeps it. In view mode, a collapse changes only the page, not the document and not the URL.
@@ -1425,15 +1447,17 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
 - The body of a chart panel has no padding above the plot. These panels are the types `timeseries`, `barchart`, `xychart`, `timeline`, `heatmap` and `histogram`. The token `--panel-plot-top` is `0px`. The plot is then 33 px under the top of the panel.
   - The engine keeps 8 px above the first grid line, for the label of the top tick.
   - The preview of a panel that waits for data follows the same rule.
+  - The body of a `treemap` has no padding on the four sides. Its layout keeps its own edge of 4 px (9.19l).
   - The other types keep the padding of 8 px on the four sides.
 - The title and the description show after the replacement of the variables (9.13). The text of a panel link shows in the same way.
 - The icon of the description is 16 px, and it follows the title at 8 px. The title gets an ellipsis when it is too long. The menu button has 16 px of room before it, and this room comes from the title. In a title bar of 184 px, the title next to the icon of the description has 88 px.
 - The button of the panel menu is 20 x 24 px. It shows on hover, on keyboard focus inside the panel and while its menu is open. On a touch screen it always shows.
 - The body of the panel has a padding of 8 px.
 - The panel menu has "View" (`viewPanel`), "View data", and "Inspect" (when `session.query_inspect` is `true`, see the rules below). The item "View" opens one panel (`viewPanel`). The menu has no "Share" item (9.5). In edit mode it also has the entries of 10.2. Each item has an icon of 16 px.
-- The menu of a text panel has "View" only, and the entries of 10.2 in edit mode. It has no "View data" and no "Inspect", because the panel has no data (9.19b).
+- The menu of a text panel or of a clock has "View" only, and the entries of 10.2 in edit mode. It has no "View data" and no "Inspect", because the panel has no data (9.19b, 9.19k). The state of a clock frame is `ready`, and it never has the states of a query.
 - A panel of the type `state_timeline` or `status_history` has the menu of a panel with data. The menu has "View", "View data" and "Inspect". "View data" shows the frame of the panel. It is the text alternative of the picture (9.26).
 - A panel of the type `heatmap` or `histogram` has the menu of a panel with data. The menu has "View", "View data" and "Inspect". "View data" shows the frame of the panel. It is the full text alternative of the picture (9.26).
+- A panel of the type `status`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` has the menu of a panel with data. The menu has "View", "View data" and "Inspect". "View data" shows the frame of the panel. It is the text alternative of the panel (9.26). A `calendar_heatmap` also shows a second table "Days" (9.19n, section 10).
 - A time series that has marks (9.19d) shows a second table in "View data", after the table of the fields. Its title is "Annotations". It has the columns "Time", "End", "Title", "Text" and "Tags", one row for each mark in the order of the time. It is the text alternative of the marks (9.26). The page writes each cell with `textContent`. The file of "Download CSV" holds the first table only.
 - The frame of a placed control (9.10) is like a panel frame, with these differences.
   - It has no title bar when the `placement` has no `title`. The body then takes the whole frame, with the padding of 8 px. In edit mode a thin strip at the top is the handle of the drag. With a `title`, the title bar of 32 px shows as for a panel. The title is the text of the title bar, and the label of the variable is the chip of the control.
@@ -1457,6 +1481,7 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
 | `timeline-limit` | The message of 9.19c: the data breaks the cap of the segments, or a status history has too many points for its width. The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. |
 | `bucket-limit` | The message of 9.19e or 9.19f: the data breaks a cap of the values, the cells or the buckets. The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. |
 | `geo-limit` | The message of 9.19i: the data has more rows than `MAX_GEO_POINTS`. The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. |
+| `data-limit` | The message of 9.19j, 9.19l, 9.19m, 9.19n or 9.19o: the data breaks a cap of the type (`MAX_STATUS_ITEMS`, the caps of the treemap, of the service graph and of the calendar, or `MAX_XYZ_POINTS`). The body shows the message in the muted colour and no picture. The frame has no "Retry", because a new query gives the same data. The message has `role="note"`. The clock has no such state. |
 | `repeat-empty` | The message of 9.8c: the selection of the repeat variable has no value. The frame sends no query. |
 | `repeat-limit` | The message of 9.8c: the count of values is above a limit. The frame sends no query. |
 
@@ -1475,7 +1500,7 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
 - The dots are the only sign of a reload, and the dots with the preview are the only sign of a first load. The title bar has no spinner, no bar and no other mark. The title and the icon of the description do not move.
 - The loader is an element `panel__loader` in the title bar, with `aria-hidden="true"`. It is out of the flow (`position: absolute`), has `pointer-events: none`, and takes no room. Its right edge is 4 px left of the menu button.
 - The three dots are circles of 5 px, with 3 px between them. Their colour is the token `--accent-fill`. Each dot pulses for 1 s (the token `--dur-pulse`, the curve `ease-in-out`). Its opacity goes from 0.2 to 1, and its scale from 0.8 to 1. The second dot starts 0.15 s after the first, and the third dot 0.15 s after the second.
-- The preview is an element `panel__skeleton` in the body, with `aria-hidden="true"`. It is out of the flow, has `pointer-events: none`, and sits under the overlay. The overlay of an error, of a hint or of a note covers it. A text panel has no preview.
+- The preview is an element `panel__skeleton` in the body, with `aria-hidden="true"`. It is out of the flow, has `pointer-events: none`, and sits under the overlay. The overlay of an error, of a hint or of a note covers it. A text panel and a clock have no preview.
 - The preview is a picture that the page draws from the JSON document of the dashboard only. It never reads the text of a query, in any language. It has no heuristic: no typical value, no guessed count and no guessed width.
 - Where the document does not give a fact, the preview draws the least form that the document proves. This form is an empty region, or nothing. A drawn shape claims a fact, so the page draws only the facts that the document gives.
 - The preview uses neutral tones: the tokens `--skel-fill` (9 % of `--text`), `--skel-edge` (17 %) and `--skel-grid` (10 %). It never uses a colour of the document, because a colour would claim that a series exists.
@@ -1509,8 +1534,11 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
   | `timeline` | `state_timeline`, `status_history` | `timeline.js` |
   | `logs` | `logs` | `logs.js` |
   | `geomap` | `geomap` | `geomap.js` |
+  | `box` | `status`, `treemap`, `service_graph`, `xyzchart` | `box.js` |
+  | `calendar_heatmap` | `calendar_heatmap` | `calendar_heatmap.js` |
 
-- A panel type that draws no queried data, a text, has no family and no preview.
+- A panel type that draws no queried data (`text` and `clock`) has no family and no preview.
+- The panel types `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` each have a style sheet (9.2). The page loads the sheet on first use, with the module of the type, through `panel_sheet.js`. The first draw waits for the module and the sheet, because an unstyled canvas measures wrong boxes. A sheet that does not load is a failed load: the state is `error` with "Retry", and "Retry" loads the sheet again. The rules of the previews of these types stay in `panel-loading.css`, because a preview draws before the module.
 - Each family module gives the neutral form until the family has its own rules: an empty body with the light and the dots. The neutral form claims no part.
 - The pie chart (`piechart.js`) and the map (`geomap.js`) draw their own rules. The pie names the extra part `ring`. The map names the extra part `zoom`.
 - The pie preview reads `options.legend`, `options.pie_type`, `fields.defaults.display_name` and `fields.overrides`. No other member changes it. A document with no `legend` member gets no legend, because the loaded pie has no default for it (4.26).
@@ -1530,6 +1558,7 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
   - With `options.show_zoom` = `true`, the map node holds two squares of 19.25 px. They are at 8 px from the top left corner, one under the other, with no gap. The map node clips them. The part `zoom` has the class `exact`.
   - The squares have the tone `--skel-fill` and no glyph. The state of a glyph depends on the kept view, so it is not in the document.
   - With any other value of `options.show_zoom`, the preview has no square.
+- The family `box` draws the plot box only. The node takes the box of the body, with no fill, no line and no shape. The data and the options fix each shape of these types, so a shape would claim a fact. The family has no option. The calendar family has its own rules (9.19n, section 9).
 - A warning line of an invalid `regex` override has its own place in the pie and in the map. The preview has the same element as the loaded line, with the same icon and text. The part `warning` has the class `exact`. A stored document cannot hold such a pattern, so only a draft shows the line.
   - The text of the line is a text that the document fixes. The preview draws each wrapped line of it as a bar: 8 px high, with round ends, and as wide as the text of that line. It draws no glyph. The icon keeps its place and is not drawn.
   - The browser wraps the text, so the preview line has the height of the loaded line. The preview does not compute a height.
@@ -1842,6 +1871,7 @@ The field properties are a closed list (4.17 and 4.18 give the members):
 | `links` | all | The data links of 9.18. |
 | `display_name` | all | The display name of the field (9.13). |
 | `no_value` | all | Only in `fields.defaults`. The text in place of a value that is `null` or empty (below). |
+| `worse_when` | `status` | `high` or `low`: the bad end of the steps of `thresholds` (9.19j). It is permitted in `fields.defaults` and in an override. |
 | `width` | `table` | The width of the column in CSS pixels, 10 to 4,000. Absent: automatic (9.20). |
 | `align` | `table` | `auto`, `left`, `center` or `right` (9.20). |
 | `cell` | `table` | The object `{type, mode}`: `type` is `auto`, `color_text`, `color_background`, `gauge` or `json`. `mode` is `gradient` or `basic` with `color_background`, `basic`, `gradient` or `lcd` with `gauge`, else `null` (9.20). |
@@ -1913,10 +1943,11 @@ The rule bounds the time of a pattern whose time grows with a power of the lengt
 |---|---|
 | `unit` | `none` |
 | `decimals` | The automatic rule of 9.15. |
-| `min`, `max` | The lowest and the highest finite value of the field. |
+| `min`, `max` | The lowest and the highest finite value of the field. The colour modes and the percentage thresholds read all the fields of the kind `number` of the panel together (9.16). A type can give its own range. |
 | `thresholds` | Mode `absolute`, steps `[{value: null, color: "green"}, {value: 80, color: "red"}]` (the Grafana default). |
-| `color` | Mode `palette` (the series palette of ClickHouse Dash, 9.16) for `timeseries`, `barchart`, `piechart`, `xychart` and `histogram`. Mode `thresholds` for `stat`, `bargauge`, `gauge`, `table` and `status_history`, and for `heatmap`, where it has no effect (9.19e). Mode `continuous_gr_yl_rd` for `state_timeline` (9.19c). |
+| `color` | Mode `palette` (the series palette of ClickHouse Dash, 9.16) for `timeseries`, `barchart`, `piechart`, `xychart`, `xyzchart` and `histogram`. Mode `thresholds` for `stat`, `status`, `treemap`, `service_graph`, `bargauge`, `gauge`, `table` and `status_history`, and for `heatmap` and `calendar_heatmap`, where it has no effect (9.19e, 9.19n). Mode `continuous_gr_yl_rd` for `state_timeline` (9.19c). |
 | `mappings`, `links`, `display_name`, `no_value` | None. |
+| `worse_when` | `high` (9.19j). |
 | `align` | `auto`. |
 | `cell` | `{type: "auto", mode: null}`. |
 | `filterable`, `hidden`, `inspect` | `false`. |
@@ -2060,7 +2091,7 @@ A colour value (4.19) is one of the 32 tokens: a token of the table below, `text
 
 The light theme draws a named token in one of two ways. In both, the document keeps the token, and a hex or an `rgb` colour of the document never changes.
 
-- A mark on the surface of the panel uses the table "Light marks". These marks are the lines, points, swatches and bars of the time series, bar chart and xy chart. The dark theme uses the table above.
+- A mark on the surface of the panel uses the table "Light marks". These marks are the lines, points, swatches and bars of the time series, bar chart and xy chart, and the points of the 3-D chart. The dark theme uses the table above.
 - A fill that carries its own text uses the table "Light fills". These fills are a stat tile and its value, a bar gauge and a pie slice. They also are a table cell with a background or a coloured text.
 - In the table "Light fills", each token takes the hex of the next darker shade of its hue. The step `dark-<hue>` has a shade of its own.
 
@@ -2272,12 +2303,14 @@ Each mapping also has the members `text` and `color`. At least one of them is no
 ### 9.19 Panel types and their options
 
 Hune has the 7 types of the real panels: `table`, `timeseries`, `stat`, `barchart`, `piechart`, `xychart` and
-`bargauge`. It has the type `text` (9.19b), the types `state_timeline` and `status_history` (9.19c), and the types `heatmap` (9.19e), `histogram` (9.19f), `gauge` (9.19g) and `logs` (9.19h). Each type has only the options below.
+`bargauge`. It has the type `text` (9.19b) and the types `state_timeline` and `status_history` (9.19c). It has the types `heatmap` (9.19e), `histogram` (9.19f), `gauge` (9.19g), `logs` (9.19h) and `geomap` (9.19i).
 
-Sections 4.26 to 4.33e give the members, and each member is necessary except the optional ones. The column "New" gives the value of a new panel (10.6). Before release 0.1.0, M0 can remove an option that
+It has the types `status` (9.19j), `clock` (9.19k), `treemap` (9.19l), `service_graph` (9.19m), `calendar_heatmap` (9.19n) and `xyzchart` (9.19o). A clock has no query (9.19k). Each type has only the options below.
+
+Sections 4.26 to 4.33m give the members, and each member is necessary except the optional ones. The column "New" gives the value of a new panel (10.6). Before release 0.1.0, M0 can remove an option that
 no real panel uses (4.26).
 
-A panel can have several queries (4.15a). Each type draws the frames as 9.22a says. A type that draws one frame only, `barchart` and `xychart`, cannot have extra queries.
+A panel can have several queries (4.15a). Each type draws the frames as 9.22a says. A type that draws one frame only (`barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`) cannot have extra queries.
 
 Shared objects (4.26):
 
@@ -3526,6 +3559,726 @@ These are the defaults of Grafana 12.4.2. The view is "(0°, 0°)" at zoom 1. Th
 2. The table of "View data" (9.11) is the frame of the panel.
 3. The attribute `data-geomap` of `.panel__plot` holds a JSON text after each draw (9.29).
 
+### 9.19j Status card (type `status`)
+
+A status panel draws one card for all its items (4.33h). The fill is the colour of the worst item. The card shows how many items are in trouble, and it lists them. The pure module `status_model.js` (9.2) holds the rank, the order, the lines and the cap, and it has no DOM access. The module `panels/status.js` draws the card with DOM elements and no canvas. The page uses no library.
+
+**1. The items.**
+
+1. The items are those of a `stat` (9.19, `reduce`). There is one item for each field that `reduce.fields` keeps, reduced with `reduce.calc`. `reduce.values` is `false` (4.33h, rule 2).
+2. Several queries give the lists of their fields one after the other (9.22a, rule 4). The name of an item is its display name (9.13). It has the prefix of the ref when the panel has two visible queries or more (9.22a, rule 5).
+3. An item field MUST have the kind `number` or `number_text`. With `reduce.fields` equal to `null`, the page keeps the fields of these two kinds only. A pattern can keep a field of another kind. The panel then has the state `error` and the text `The field <name> is not a number field.`
+4. A frame with rows and with no number field gives the state `error` and the text `The data has no number field.`
+5. An item has a number when its reduced value is a finite number. A value that is `null`, `NaN`, infinite or absent gives an item with no number.
+6. When every frame has zero rows, the panel has the state `empty` (9.11), and the page draws no card. A query with zero rows next to a query with rows gives items with no number. The page never draws a green card for a panel with no data.
+
+**2. The rank.**
+
+1. The steps of an item are the steps of `thresholds` in its field settings (4.21). With no `thresholds`, the default of 9.14 applies. Let `n` be the number of steps.
+2. The active step of an item with a number is the step of 9.16: the last step whose value is at or below the value. In the mode `percentage`, the value is its percent of the range from `min` to `max` (9.16).
+3. Let `i` be the place of the active step in the array, from 0. With `worse_when` equal to `high`, or absent, the rank is `i`. With `low`, the rank is `n - 1 - i`. Thus the rank 0 is the good end, and the rank `n - 1` is the bad end.
+4. An item with no number has the rank `max(n - 1, 1)`. It has no active step, so the rank is the bad end of the steps. With one step it is 1, which is above the rank of an item with a number.
+5. An item is in trouble when its rank is above 0. An item with no number is always in trouble, and it is never at its good end.
+6. The rank counts steps and not severity. Two items of the same rank tie, also when their fields have a different number of steps.
+7. A mapping (9.17) changes the display text and the colour of an item. It never changes the rank. A `special` mapping of `null` with a colour changes the colour of an item with no number, and the item stays in trouble.
+8. The order of the items is the order of the lines. It goes by the rank, from the highest to the lowest. Two items of one rank keep the order of their fields. The sort is stable.
+
+**3. The card.**
+
+1. The worst item is the first item of the order of rule 8 in section 2. The fill of the card is the colour of its display (9.16): the colour of a mapping, else the colour of its field settings. The default colour mode is `thresholds` (9.14).
+2. The colour of an item with no number is the colour of its display when it has one. Else it is the colour of the bad end step of its thresholds: the last step with `high`, the first step with `low`.
+3. A named colour uses the table "Light fills" in the light theme (9.16). The page draws a flat fill, with no gradient.
+4. The ink is `readableTextOn` of the fill (`colors.js`): black from the luminance 0.179, else white. It has 4.5:1 with an opaque fill. A fill with an alpha below 1, and the colour `transparent`, show over the panel. The ink is then the colour `--text`.
+5. The fill reaches the four edges of the content of the panel, as the fill of a `stat` tile does (9.19). The padding is 12 px, or 8 px when the box is 100 px high or less.
+6. With forced colours (`forced-colors: active`), the card has no fill. It has a border of 2 px in `CanvasText`, and its text has the colour `CanvasText`. The count line still gives the number of items in trouble.
+
+**4. The lines.**
+
+1. The count line is always in the card. Its text is `<k> of <m> items in trouble`. Here `k` is the number of items in trouble and `m` is the number of items. The text has no plural form: `1 of 1 items in trouble`.
+2. Each item that the option `show` selects has one line `<name> - <text>`. The text is the display text of the item (9.14, 9.15, 9.17), and the separator is a blank, a hyphen and a blank. An item with no number shows `no_value`, else `No data`.
+3. With `show` equal to `problems`, the lines are the items in trouble. A card with no item in trouble has the count line only.
+4. With `show` equal to `all`, the lines are all the items. The items in trouble are in a first list, with the label `In trouble`. The other items are in a second list, with the label `Not in trouble`. The page draws no second list when it has no item. A rule of 1 px in the ink colour, with 8 px of room on each side, is between the two lists.
+5. The count line, the two lists and the order are the signs of a state. A colour is never the only sign (9.26).
+6. A line has one row of text. A long line is cut with an ellipsis, and the attribute `title` of the line holds its full text. Each text goes in with `textContent`.
+
+**5. The picture.**
+
+1. The font is the font of the page. The count line is 14 px at weight 500, with a line height of 20 px. A line is 14 px at weight 400, with a line height of 20 px.
+2. The block of the count line and the lists is in the middle of the card, on both axes. The text is centred. The count line is 8 px above the first list.
+3. When the block is higher than the box, the card scrolls on the vertical axis. A panel never shows a scroll bar for a size error (9.19a). Only the real excess of lines scrolls.
+4. The panel has no animation and no transition. A reduced motion setting changes nothing.
+5. The colours come from the tokens of the theme and from 9.16. The card draws again when the theme changes (`hune-theme`).
+
+**6. The caps.**
+
+1. `MAX_STATUS_ITEMS` is 200 items. The page counts the fields that `reduce` keeps, in all the queries, before it reduces any field. This is the count of section 1.
+2. Above the cap the panel draws no card and takes no reduction. It shows the message `Too many items: <n>. The limit is 200.` in the state `data-limit` (9.11). The message has `role="note"`. The frame has no "Retry", because a new query gives the same data.
+3. The cap is a constant of the page (4.35). It is not a key of the configuration.
+
+**7. The keyboard and the screen reader.**
+
+1. The root of the card has `role="region"` and the name `<title>, status card`. The count line is a paragraph. Each list is a `<ul>` with one `<li>` for each line.
+2. The page does not announce a change of the card. The root has `aria-live="off"`.
+3. The root has `tabindex="0"` while its content scrolls, so a person can scroll it with the arrow keys. It has no tab stop when its content fits. The focus ring has 3:1 contrast with the fill.
+4. The table of "View data" (9.11) is the frame of the panel. The card is text, so it needs no other text alternative.
+5. The ink of the card has 4.5:1 with the fill of the card in both themes (9.26).
+
+**8. The redraw, the timers and the listeners.**
+
+1. The page draws the card again when the box changes size, when a font loads and when the theme changes. It keeps one `ResizeObserver` and one listener of `hune-theme`.
+2. The module starts no timer: it has no `setTimeout` and no `setInterval`.
+3. `destroy()` disconnects the observer, removes the listener and removes the root. A dashboard change leaves no observer, no timer and no listener of the panel.
+4. The attribute `data-status` of the root holds a JSON text after each draw (9.29).
+
+**9. The time budget.** The model takes 20 ms or less for 200 items (the minimum of 7 runs after 2 warm-ups). The draw in a fake DOM takes 60 ms or less for 200 items. The front test FE-101 checks both times (16.10a).
+
+**10. "View data" and the view mode.** The menu of the panel has "View", "View data" and "Inspect" (9.11). The view mode (`viewPanel`, 9.8) gives the card the whole content of the page. The sizes of the text do not change, and only the room grows.
+
+**11. The new panel.** The values of a new panel (10.6) are:
+
+| Option | Value |
+|---|---|
+| `reduce` | `{calc: "last_not_null", fields: null, values: false}` |
+| `show` | `problems` |
+
+The new panel has no colour and no thresholds in `fields`. The mode `thresholds` of 9.14 then applies, with the default steps (green, and red from 80). Thus a value of 80 or more gives a red card.
+
+**12. The test hooks (9.29).**
+
+| Hook | Element |
+|---|---|
+| `data-testid="status-<key>"` | The root of the card. |
+| `data-testid="status-<key>-count"` | The count line. |
+| `data-testid="status-<key>-list"` | The list of the items in trouble. |
+| `data-testid="status-<key>-rest"` | The list of the other items, with `show` equal to `all`. |
+| `data-testid="status-item-<key>"` | One line. |
+| `data-testid="status-<key>-note"` | The message of the state `data-limit`. |
+
+The root has the attribute `data-status`. It holds a JSON text with these members:
+
+- `items` is `m`, and `trouble` is `k`.
+- `show` is the option, and `worst` is the name of the worst item.
+- `fill` is the CSS colour of the fill, and `ink` is the ink.
+- `lines` has `[name, text, rank]` for each line, in order.
+- `tabstop` is `true` while the root has `tabindex="0"`.
+
+### 9.19k Clock (type `clock`)
+
+A clock shows the time of day, a countdown or a count-up as lines of text (4.33i). The pure module `clock_model.js` (9.2) holds the patterns, the text of each line, the target, the counts and the automatic size. It has no DOM access. The module `panels/clock.js` builds the DOM and holds the timer of the page. The page uses no date library. The clock reads no query, no frame and no field.
+
+**1. The lines.**
+
+1. A clock has up to four lines, from the top: the date line, the main line, the zone line and the caption. A line that has no text takes no room. The lines are centred in the body, across and down.
+2. The main line is the time of day with `mode` = `time`. It is the text of a count with `countdown` or `countup` (section 3).
+3. The date line shows when `date_format` is not `null`. It has the pattern `date_format` for the time of the clock in the zone (section 2). A count mode shows the date line too, with the date and the zone of the clock now.
+4. The zone line shows when `zone_format` is not `null`, and the zone is known (section 2).
+   - `name`: the zone name that `zoneName` gives (9.9). `browser` gives the name of the zone of the browser. `dashboard` gives the name of the zone of the page. `utc` gives `UTC`.
+   - `offset`: the offset of the zone at this time, as `zoneOffsetLabel` gives it (9.9): `UTC+02:00`.
+   - `name_offset`: two lines. The first has the name. The second has the offset in brackets: `(UTC+02:00)`.
+   - Hune has no zone abbreviation, such as `CEST`. The browser gives no abbreviation that is the same in all languages.
+5. The caption shows when `caption` is not `null`. Its text is `caption`, as it is. The page replaces no placeholder in it.
+6. The patterns. The page reads a pattern from left to right and takes the longest token at each place. A literal goes to the text as it is. A literal in brackets goes without the brackets. `y`, `mo`, `d`, `h`, `mi` and `s` are the parts of the wall clock of the zone (9.2, `zoneClock`).
+
+| Token | Text |
+|---|---|
+| `YYYY`, `YY` | `y` with 4 digits and `y mod 100` with 2 digits |
+| `MMMM`, `MMM` | The English month name (`July`) and its first three letters (`Jul`) |
+| `MM`, `M` | `mo` with 2 digits (`07`) and with no zero before (`7`) |
+| `DD`, `D` | `d` with 2 digits (`08`) and with no zero before (`8`) |
+| `Do` | `d` with the English ordinal: `1st`, `2nd`, `3rd`, `4th`, `11th`, `12th`, `13th`, `21st`, `22nd`, `23rd`, `31st` |
+| `dddd`, `ddd` | The English weekday name (`Wednesday`) and its first three letters (`Wed`) |
+| `HH`, `H` | `h` from 0 to 23, with 2 digits and with no zero before |
+| `hh`, `h` | `h mod 12`, with 12 for 0, with 2 digits and with no zero before |
+| `mm`, `m` | `mi` with 2 digits and with no zero before |
+| `ss`, `s` | `s` with 2 digits and with no zero before |
+| `A`, `a` | `AM` or `PM`, and `am` or `pm`: `AM` for an hour from 0 to 11 |
+
+   - The weekday comes from the date `y`, `mo`, `d`, as `Date.UTC(y, mo - 1, d)` gives it. It does not come from the browser.
+   - A pattern has no milliseconds, no offset and no localised text. The document checks each pattern (4.33i, rule 3), so the page finds no letter that it does not know. A pattern from a store of an older state is a document that failed the validation, and the page does not read it.
+   - The vectors of FE-105 give the text of each token and of 40 patterns for six instants and four zones. The Rust test gives the verdict of each pattern.
+7. The text of a line is a text node (`textContent`). The page builds no HTML.
+
+**2. The zone.**
+
+1. `timezone` gives the zone. `browser` is the zone of the browser. `utc` is UTC. `dashboard` is the zone of the page: the zone of the URL, else the zone of the dashboard, else `browser` (9.9). A zone name is an IANA name that the browser knows (`isKnownZone`, 9.9).
+2. A placeholder (`$name` or `${name}`) is replaced by the value of the variable, with the rules of 9.19b ("Variables", rules 2 to 4). The result MUST be one of the values of rule 1. A variable with several values gives a text with `, `, so it gives rule 3.
+3. A zone that the browser does not know gives the message `Time zone <name> is not known.`
+   - The message takes the place of the date line, the main line and the zone line. The caption stays.
+   - The page never shows the time of the browser under another zone name.
+   - The zone of the dashboard falls back to `browser` (9.9), because an axis needs a zone. A clock shows its zone, so it refuses.
+   - `<name>` is cut to 64 characters and `…`.
+4. The page builds the zone clock (`zoneClock`, 9.2) one time for each zone value. It does not build it again at each tick (the cost of `formatTime` is 77 microseconds, and the cost of `parts` is 6 microseconds).
+5. A change of the zone of the page (the time picker) draws the clock again when `timezone` is `dashboard`.
+
+**3. The target and the counts.**
+
+1. With `mode` = `time`, the page ignores `target`, `count_unit` and `edge_text`.
+2. The page reads `target` after the replacement of its placeholders (9.19b, "Variables", rules 2 to 4). It uses the placeholders in `target` and in `timezone` only. The result has 128 bytes at most, and it MUST match the grammar of 4.33i, rule 5. A variable of the kind `query` (4.8) can give a time as a text, for example `2026-12-01 09:00:00`. The variable loads with the dashboard and after a change of the time range. It does not load at each refresh interval.
+3. `target` = `null` shows the text `no value found` in place of the main line. A result that does not match the grammar shows `invalid value`. The two texts are in the muted colour with `role="note"` (section 7). The other lines stay.
+4. The target is a clock time in the zone of the clock. The epoch time is `wallToEpoch` (9.2). A repeated clock time gives the earlier instant. A time in the gap of a change to summer time uses the offset from before the gap.
+5. Countdown. Let `t` be the epoch time of the target and `now` the epoch time of the tick, both in milliseconds. When `t <= now`, the main line shows `edge_text`. Else the count is `ceil((t - now) / 1000)` seconds.
+6. Count-up. When `now <= t`, the main line shows `edge_text`. Else the count is `floor((now - t) / 1000)` seconds.
+7. The text of a count is the text of 9.15 for the unit `count_unit` and the count in seconds, with no decimals field.
+   - `dthms`: `hh:mm:ss`. The hours have no cap: 3 days give `72:00:00`.
+   - `dtdhms`: `<n> d hh:mm:ss` with the whole days before the clock when `n` is 1 or more, as `98765432` gives `1143 d 02:50:32`.
+   - `dtdurations`: the words of 9.15. The text starts at the first part that is 1 or more and ends with the seconds. The parts are year (365 days), month (30 days), week, day, hour, minute and second. Each part after the first is written, also when it is 0: `1 hour, 0 minutes, 0 seconds`. The page gives the decimals that make the text end with the seconds.
+8. The round. A countdown rounds up, so it shows `1 second` for the last second and then `edge_text`. A count-up rounds down.
+9. `edge_text` of 0 characters shows an empty main line. The line takes no room.
+10. The vectors of FE-106 (zone and target) and of FE-107 (counts) give the texts. They cover 12 countdowns with the three units, the two edges, a target in a gap and in a repeated hour, and a leap day.
+
+**4. The picture.**
+
+1. The body of the frame has the padding of 8 px (9.11). The root `div.clock` fills the body. It is a flex column, with the lines centred across and down, `text-align: center`, `overflow: hidden` and `min-width: 0`. A line that is too wide wraps with `overflow-wrap: anywhere`. The root never has a scroll bar and the lines never make a second column.
+2. The font is `--font-sans`, or `--font-mono` with `font_mono`. The digits have the fixed width (`font-variant-numeric: tabular-nums`), so the text does not move at each second. The weight is 400. It is 500 for the main line with `time_bold` and for the date line with `date_bold` (the weight of `strong` in 9.19b). The zone line and the caption have the weight 400. The token `--letter-spacing-body` sets the letter space.
+3. The sizes. The size of the date line is `date_size`, else 20 px. The zone line and the caption have the fixed size 12 px. The main line has `time_size`, else the automatic size (rule 5).
+4. The height of a line is 1.2 times its size, and 1.4 times for the zone line. The two lines of `name_offset` are two lines of this height.
+5. The automatic size of the main line. Let `W` be the width of the body box and `H` its height, in CSS pixels. Let `O` be the sum of the heights of the other lines.
+   - Let `w100` be the width of the main line at 100 px. Measure it with the font of the line and with each digit replaced by `0`.
+   - The size is `floor(min(100 × W / w100, (H - O) / 1.2, 200))`, and it is 12 at least.
+   - When the text does not fit at 12 px, the box cuts the line.
+   - This least size is a rule of the automatic size. It does not change a stored value.
+6. The colours are tokens (9.25). The ink is `--text`, and the fill is the fill of the panel (`--panel`).
+   - With `background`, the fill of the body is the colour (9.16). The padding has the same fill.
+   - The ink is `readableTextOn` of the fill: black or white, whichever has the better contrast (4.5:1 at least).
+   - A colour with an alpha below 1 goes over `--panel` first.
+   - The token `transparent` gives the fill of the panel and the ink `--text`.
+7. The message of section 2 and section 3 has the muted colour (`--text-faint`) and the size of the main line. It has the weight 400.
+8. In the forced-colour mode, the text has the system colour. The fill of `background` goes, and the text stays readable.
+9. The clock has no animation, no transition and no blink. The text changes in place. The preference "reduce motion" changes nothing, because the clock has no motion. A text that changes in place is content. A clock that stops shows a wrong time.
+10. The page draws the clock again in three cases. The box changes size, a font loads (`document.fonts`, event `loadingdone`) or the zone of the page changes. `destroy()` removes each listener and observer.
+
+**5. The timer.**
+
+1. The page has one scheduler for all the clocks of the page. It is state of the module `panels/clock.js`: a `Set` of the clocks with `tick` = `second`, and one timer handle. The code never uses `setInterval`.
+2. A clock joins the set when it is drawn, and it draws at once. It leaves the set at `destroy()`. When the set is empty, the scheduler clears its timer. A clock with `tick` = `dashboard` never joins the set.
+3. The wake time. The scheduler sets `setTimeout` for `1000 - (Date.now() mod 1000) + 5` milliseconds. At each wake it reads `Date.now()` one time, draws each clock with that time, and sets the next timer from `Date.now()`. So the timer does not drift, and the second of the text changes with the real second.
+4. A draw of a clock writes the DOM only for a line whose text changed. A pattern with no seconds draws each second and writes at the change of the minute.
+5. The page is hidden. While `document.hidden` is `true`, the scheduler clears its timer. At the event `visibilitychange` to visible, it draws each clock at once and sets the timer again (as the refresh of 9.9 does).
+6. `tick` = `dashboard`. The clock draws when the frame draws it, and at each dashboard refresh (the call `refresh()` of the instance, from `rt.refreshNow()`). It also draws after a change of a variable that `timezone` or `target` names. It shows the time of that draw. The time does not move between two refreshes.
+7. The time budget. A tick of 200 clocks takes 16 ms or less in the browser (B463). The model takes 4 ms or less for 200 clocks in Node (FE-108). The call `zoneClock().parts` for 200 clocks takes 1.3 ms.
+8. The leak. Take three events: a change of dashboard, the delete of a panel in the edit mode and a change of the type of a panel. After each event, the page has zero timers of the scheduler. It has no listener on `document`, no observer and no frame request of a clock (B464).
+
+**6. The frame.** The panel follows 9.11 with these changes:
+
+- It has no query and no scheduler state (9.8). The frame imports the module `panels/clock.js` with `import()`. The state is `ready` after the first draw. The state is never `loading`, `empty` or `error` for a query.
+- The menu has "View" only, and the entries of 10.2 in edit mode (as the text panel).
+- The panel has no preview and no family (9.11), because it draws at once.
+- The frame has the final size from the first frame. The `data-type` is `clock`.
+- The view of the panel (`viewPanel`) shows the clock at the size of the view, with the automatic size of rule 4.5.
+- Print shows the text of the lines at the time of the print.
+
+**7. The keyboard and the screen reader.**
+
+1. The root has `role="timer"`, `aria-live="off"` and the name of the panel (`aria-label` = the title, or `Clock`). Grafana draws the lines as headings (`h2`, `h3`, `h4`). Hune draws `div` elements, so the clock adds no heading to the outline of the page.
+2. The root is not in the Tab order. It has nothing to scroll and nothing to press.
+3. A screen reader never reads the seconds by itself. A person reads the text with the keys of the screen reader. The text has 4.5:1 contrast with the fill, in both themes (9.26).
+4. The message of section 2 and section 3 has `role="note"`.
+5. "View data" and "Inspect" do not exist for a clock (9.11).
+
+**8. The new panel.** The values of a new panel (10.6) are:
+
+| Option | Value |
+|---|---|
+| `mode` | `time` |
+| `timezone` | `browser` |
+| `tick` | `second` |
+| `time_format` | `HH:mm:ss` |
+| `time_size`, `date_size` | `null` |
+| `time_bold`, `date_bold` | `false` |
+| `date_format`, `zone_format`, `caption`, `target`, `background` | `null` |
+| `count_unit` | `dtdurations` |
+| `edge_text` | `00:00:00` |
+| `font_mono` | `false` |
+
+These are the defaults of Grafana, with one difference. A new Grafana clock has the main line at 12 px, and a new Hune clock fits its box. The editor offers the pattern `h:mm:ss A` for the 12-hour clock (10.3h).
+
+**9. The hooks.** The root of the clock has `data-testid="clock-<id>"`. The attribute `data-clock` of the root holds a JSON text after each draw (9.29). The text has five members.
+
+- `mode`, and `zone` (the zone value after the replacement of the placeholder).
+- `lines`: an array of `{role, text, size}` for the lines that show. `role` is `date`, `time`, `zone`, `caption` or `note`.
+- `running`: `true` when the clock is in the set of the scheduler.
+- `at`: the epoch time of the draw.
+
+The message has `data-testid="clock-<id>-note"`. The tests of the timer wrap `setTimeout`, `clearTimeout` and `addEventListener` before the page loads. They count the timers that the module makes (B463, B464).
+
+### 9.19l Treemap (type `treemap`)
+
+A treemap draws the rows of a table as nested rectangles (4.33j). The pure module `treemap_model.js` (9.2) holds the rules of the data, the tree, the caps, the layout and the colour of a tile. It has no DOM access. The module `panels/treemap.js` draws on one canvas of Hune and builds the card, the menu and the text alternative. The page uses no library. The vectors of FE-110 come from the measure of the Treemap panel plugin 2.1.1 on Grafana 12.4.2, and a length is in CSS pixels.
+
+**1. The data.** The page reads the fields after the transforms (9.21).
+
+1. The treemap reads the frame of its one query (4.15a). A row is numbered from 1, in the order of the frame.
+2. A name of the options is the display name of a field (9.13). The first field in the order of the frame that has this display name is the field.
+3. The label field is `label_field`, else the first field of the kind `text`. The size field is `size_field`, else the first field of the kind `number` or `number_text`. The colour field is `color_field`, else the first field of the kind `number` or `number_text`. The group field is `group_field`, or none. The extra fields are the names of `label_fields`.
+4. The errors of the fields. The panel is in the state `error` (9.11) and draws nothing. The checks come in this order, and the first failure gives the message.
+
+| Case | Message |
+|---|---|
+| No label field | `The data has no text field: add a text column for the label, or choose the field in the options.` |
+| No size field | `The data has no number field: add a number column for the size, or choose the field in the options.` |
+| No colour field | `The data has no number field: add a number column for the color, or choose the field in the options.` |
+| A name that no field has | `No field has the name <name>.` The rule is for each of the five names of the options, and for each item of `label_fields`. |
+| A label field that is not of the kind `text` | `The label field <name> is not a text field.` |
+| A size field that is not of the kind `number` or `number_text` | `The size field <name> is not a number field.` |
+| A colour field that is not of the kind `number` or `number_text` | `The color field <name> is not a number field.` |
+| A group field of another kind than `text`, `number` or `number_text` | `The group field <name> is not a text or number field.` |
+
+5. The label of a row is the value of the label field. A label that is `null` or the empty text gives the error of the row `Row <n> has no label in the field <name>.`
+6. The group of a row is the value of the group field. A `null` value and the empty text mean no group. The text of a `number` value is its text form (9.12). The text of a `number_text` value is its text.
+7. The path of a row is the group, if there is one, then the parts of the label. With `path_separator` = `null` the label is one part. Else the page splits the label at each occurrence of the separator. The match is a plain text match, and the page builds no regular expression. A part that is the empty text gives the error `Row <n>: the label <label> has an empty part.` A separator at the end of the label gives this error too.
+8. The levels of a path are its parts. The page counts the occurrences of the separator in the label before it makes the parts.
+9. The size of a row is the value of the size field. A `number_text` value is read as its number (`num`, 9.12). A value that is `null` or `NaN` means no size. A value of `Infinity` or `-Infinity`, and a value below 0, give the error `Row <n> has the size <value>. A size must be 0 or more and finite.`
+10. A size of 0 and no size are not tiles. The page does not draw them. The note of rule 12 counts them.
+11. The tree. Each path is a chain of nodes. The last part of a path is a tile, and the earlier parts are groups.
+    - The page finds a node by its part in a table of its parent. It never joins the parts into one key.
+    - Two rows with the same path give the error `Row <n> repeats the tile <path>. Each tile needs its own label.`
+    - A path that is a tile in one row and a group in another gives the error `Row <n>: the tile <path> has a size and also has sub-tiles.`
+    - The row of the error is the later row.
+12. The note. When some rows are not tiles (rule 10), the panel shows the note `<a> rows have no size and <b> rows have the size 0. They are not drawn.` The note shows at the bottom left. For a count of 1, the words `rows have` become `row has`. "View data" shows the note.
+13. The value of a node is the size of a tile, or the sum of the values of its children. The page adds in the order of the rows. A sum that is not finite gives the error `The sizes are too large to add up.` A group with no tile is not in the tree.
+14. A panel with zero rows, and a panel in which no row is a tile, show "No data" in the state `empty` (9.11).
+15. The checks of the rows come in the order of the rows. In one row they come in this order: the label (rule 5), the size (rule 9), the path (rule 7) and the tree (rule 11). The first failure gives the message, and the panel draws nothing.
+
+**2. The layout.** A pure function places the tiles. The inputs are the tree, the width `W` and the height `H` of the canvas box, the option `tiling`, and four paddings. The function has no DOM access. It never changes a value to make it fit.
+
+1. The page has four paddings. The gap between two siblings is 4. The outer padding of a group is 4. The header of a group is 27, and the header of the root is 4. The function takes them as arguments. A test can then use the header of 27 of the set `plugin` of FE-110.
+2. The order. The children of each node come in the order of their values, the largest first. Two equal values keep the order of the rows. A group counts with the value of rule 13 of section 1.
+3. The rectangle of the root has the corners `(0, 0)` and `(W, H)`. The page computes the other rectangles in real numbers, from the root down. It rounds them only at the end (rule 7).
+4. The area of the children. Take the rectangle of a node that has children. The area for its children is this rectangle less `outer padding - gap / 2` at the left, the right and the bottom. It is less `header - gap / 2` at the top. With the paddings of the page, the root has 2 on each of its four sides. A group has 25 at the top and 2 on the other three sides.
+5. The cell. A tile rule (rules 8 to 12) divides the area of the children into one cell for each child. The rectangle of a child is its cell less `gap / 2` (2) on each of the four sides.
+6. The collapse. After each cut of rule 4 and rule 5, look at each axis. When the far edge is below the near edge, both edges take the value half way between them. The rectangle then has the size 0 on that axis.
+7. The round. When all the rectangles are known, round each of the four edges of each rectangle to the nearest whole number. A half goes up. The width is the difference of the two rounded edges. The page never rounds a size. A rectangle with a width or a height of 0 after the round is not painted.
+8. `dice` puts the children side by side from the left. Take the area `(x0, y0, x1, y1)` and the value `V` of the node. Let `k` be `(x1 - x0) / V`. The first tile starts at `x0`, and each other tile starts where the tile before it ends. A tile ends at its start plus its value times `k`. All the tiles have the height of the area.
+9. `slice` puts the children one below the other from the top. Let `k` be `(y1 - y0) / V`. The first tile starts at `y0`, and each other tile starts where the tile before it ends. A tile ends at its start plus its value times `k`. All the tiles have the width of the area.
+10. `slice_dice`. The rule depends on the depth of the node whose children the page places. The root has the depth 0. A node of an even depth places its children as `dice`. A node of an odd depth places its children as `slice`. Thus the groups of the first level stack their children, and the root puts its children side by side.
+11. `binary`. Number the children from 0 in their order, and let `S(j)` be the sum of the values of the first `j` children. Treat a list of children from `i` to `j - 1` with the value `V`, in the area `(x0, y0, x1, y1)`.
+    - A list of one child gets the whole area.
+    - Else let `target` be `S(i) + V / 2`. Let `k` be the smallest number above `i` and not above `j - 1` for which `S(k)` is at least `target`. When there is none, `k` is `j - 1`.
+    - When `target - S(k-1)` is less than `S(k) - target`, and `k` is above `i + 1`, take `k - 1` in place of `k`. At a tie, keep `k`.
+    - The first part is the children `i` to `k - 1` with the value `vl = S(k) - S(i)`. The second part is the children `k` to `j - 1` with the value `vr = V - vl`.
+    - When the area is wider than it is high, cut it with a vertical line at `xk = (x0 * vr + x1 * vl) / V`. The first part gets the left side. Else cut it with a horizontal line at `yk = (y0 * vr + y1 * vl) / V`. The first part gets the top.
+    - Place each part in its area in the same way, with its own value.
+12. `squarify`. The aim is a tile with the ratio of the long side to the short side near `phi = (1 + sqrt(5)) / 2`, not near 1. Let the free area `F` have the width `w` and the height `h`. Let `R` be the value of the children that have no place yet. At the start, `F` is the area of the children and `R` is `V`. Repeat the steps until each child has a place.
+    - Start a row with the first child that has no place. A row has a sum `s`, a smallest value `m` and a largest value `M`.
+    - The badness of a row is the larger of `M / b` and `b / m`, where `b = s * s * a` and `a = max(h / w, w / h) / (R * phi)`. The value `a` is fixed for the row, from `w`, `h` and `R` at its start.
+    - Take the next child, and add its value to `s`. Update `m` and `M`. When the badness of the new row is larger than the badness before it, take the child out and end the row. Else keep the child and go on. A tie keeps the child.
+    - When `w` or `h` is 0, the badness is not a number or infinite, and the row takes all the children that have no place.
+    - Place the row on the short side of `F`. When `w` is less than `h`, the row is a strip at the top of `F`. Its height is `h * s / R` (multiply first, then divide). Its tiles go side by side as in `dice`, across the width of `F`, with `s` as the value.
+    - Else the row is a strip at the left of `F`. Its width is `w * s / R`. Its tiles go one below the other as in `slice`, along the height of `F`, with `s` as the value.
+    - Remove the strip from `F`, and subtract `s` from `R`.
+13. The vectors. The file `tests/frontend/vectors/FE-110-treemap.json` holds 23 cases. They cover all five tilings, 1 to 220 tiles, one to four levels and boxes from 60 by 20 to 1200 by 200. They also cover a tie, a zero size, a collapse and a step back of `binary`.
+    - The set `plugin` holds the rectangles that the measure gave, with the header of 27 for the root.
+    - The set `hune` has the header of 4 for the root.
+    - In both sets, a tile of size 0 is in the list `not_drawn` and not in the rectangles.
+    - A test builds the tree from the rows and compares all the rectangles in whole pixels.
+14. The time. The page builds the tree and computes the layout of 5,000 rows in 50 ms or less on the main thread. The test FE-114 checks this time.
+
+**3. The picture.**
+
+1. The canvas has the size of the body box, and the body of a `treemap` has no padding. The page scales the canvas by the pixel ratio. It computes the layout in CSS pixels, so a change of the pixel ratio does not change the layout.
+2. The panel draws again when the size of its box changes, when the theme changes and when the pixel ratio changes. A new frame or a new option makes the tree and the layout again. A new theme makes only the colours again. The draw happens in one frame callback after a change (`requestAnimationFrame`). A second change before the callback does not make a second callback.
+3. The page paints the nodes by depth, from the first level down. A group is a rectangle with the colour token `text` at the alpha 0.05. A tile is a rectangle with the colour of its value (rule 7). A rectangle has the corner radius `min(6, w / 2, h / 2)`. It has no line. A node with the width or the height 0 is not painted.
+4. The label of a node is the last part of its path. It is 14 px, weight 500, in the font of the panel text (`--font-sans`). Its left edge is 10 px from the left edge of the rectangle, and its baseline is 20 px from the top. The page shows the label only when `measured width + 20` is less than the width of the rectangle and `30` is less than its height. The page measures the text with the canvas, in the same font. It never cuts or shrinks a label.
+5. The ink of a tile label is the black or the white that `readableTextOn` gives for the fill (9.16). It has 4.5:1 with the fill. The ink of a group label is the colour token `text`.
+6. The colour of a tile comes from the colour field in the same row, with the field settings of that field (9.16). The mode of a new panel is `thresholds` (9.14). A named colour has its light shade in the light theme (the table "Light fills" of 9.16), because the tile carries its own text. A hex colour is the same in both themes.
+7. The range of the continuous modes and of the percentage thresholds is the range of 9.16: `min` and `max` of the field, else the lowest and the highest value of all the fields of the kind `number` of the panel together. A colour mode without `min` and `max` can look flat when the size field has far larger values. The panel editor shows a hint (10.3h).
+8. A colour value that is `null` or `NaN` gives the colour of the base step with the mode `thresholds`. This is a rule of the treemap, as a tile always has a colour. With a continuous mode it gives the first colour of the gradient (9.16). The colour of a value mapping that has a colour wins over the mode (9.17). The mode `palette` gives one colour to all the tiles, because it is the colour of one field.
+9. The mode `fixed` gives one colour. The tiles then differ by their place, and the card gives the values.
+10. The page does not change the picture with `forced-colors`. The gap of 4 px keeps the tiles apart, and the card and the table give the values. A tile has no animation and no transition, so `prefers-reduced-motion` changes nothing.
+
+**4. The caps. The page fails closed.**
+
+1. The page counts the rows of the frame before it reads any value. When the count is above `MAX_TREEMAP_ROWS` (5,000), the panel draws nothing. It shows the message `Too many rows: <n>. The limit is 5,000. Group the rows in the SQL.` in the state `data-limit` (9.11). It builds no tree.
+2. The page counts the occurrences of the separator in a label before it makes the parts of the path. A row whose path has more than `MAX_TREEMAP_DEPTH` (8) levels gives the message `Row <n> has <d> levels. The limit is 8.` The count includes the group.
+3. The page adds one to a count for each node that it makes, and it stops at the first node above `MAX_TREEMAP_NODES` (10,000). The message is `The tree has more than 10,000 tiles and groups. The limit is 10,000.`
+4. The messages of the three caps have the state `data-limit`. They have `role="note"`. The frame has no "Retry", because a new query gives the same data. The panel draws no part of the data and takes no sample.
+5. The checks come in this order. First come the rows. Then, for each row, come the checks of rule 15 of section 1, with the depth and the node count. A limit message and an error of a row never show together.
+6. The caps are constants of the page (4.35). They are not keys of the configuration.
+
+**5. The card, the menu and the pointer.**
+
+1. The page finds the node under the pointer in one pass over the nodes of the last draw. It takes the deepest node whose rectangle holds the point. It does this work in the frame callback of rule 2 of section 3, at most once for each frame.
+2. The card of a node shows near the pointer. Its corner is 10 px to the right of the pointer and 10 px under it. It flips to the other side at an edge of the panel. It takes no event.
+3. The card of a tile has the label as its title. It has a row with the display text of the size (9.15, 9.17). It has one row for each name of `label_fields`, with the display name and the display text of the value of the row. A label field with no value has no row. The card of a group has its name as the title and no row.
+4. Each text goes in with `textContent`.
+5. A click on a tile that has at least one link opens the menu of the links (9.18) at the pointer. The header of the menu is the line `<label>: <size text>`. Each item is a link of the size field with the tokens of the row. A link whose URL fails the check of 9.18 is not an item. A tile with no item opens no menu. A click on a group does nothing.
+6. The pointer shows `pointer` over a tile with an item and `default` elsewhere.
+7. The card closes when the pointer leaves the canvas, when the panel draws again, and with `Escape`.
+
+**6. The keyboard and the screen reader.**
+
+1. The canvas has `role="img"`, `tabindex="0"` and the name `<title>, treemap with <n> tiles`. A hidden paragraph (`treemap-<id>-desc`) gives the count of the tiles and groups, and the path and the size text of the 20 largest tiles. It cuts a path at 120 characters.
+2. The cursor is one node, or none. The first arrow key puts the cursor on the first node of the first level, in the order of the layout.
+3. The keys `ArrowRight` and `ArrowLeft` move the cursor to the next and the previous node of the same parent. `ArrowDown` goes to the first child of a group. `ArrowUp` goes to the parent. `Home` and `End` go to the first and the last node of the same parent. A key at an end does nothing.
+4. The key `Enter` opens the menu of the node under the cursor (rule 5 of section 5). `Escape` closes the menu, then the card.
+5. The cursor draws a line of 2 px in the colour token `--primary` inside the rectangle of the node. The card shows at the top left corner of the rectangle. The focus ring of the canvas has 3:1 contrast (9.26).
+6. The text of the card goes to a hidden element with `aria-live="polite"` (`treemap-<id>-live`) at each move of the cursor.
+7. Colour is never the only sign. The card, the description and "View data" give the size of each tile.
+8. The notes of the caps and the note of rule 12 of section 1 have `role="note"`.
+
+**7. "View data".** The panel has the menu of a panel with data (9.11). The menu has "View", "View data" and "Inspect". "View data" shows the frame of the panel, after the transforms. It is the full text alternative of the picture (9.26). It shows the note of rule 12 of section 1 above the table.
+
+**8. The view mode.** A panel in the view mode (`viewPanel`, 9.8) has a larger box. The canvas draws again at the new size, the layout is computed again, and the card and the menu close.
+
+**9. The listeners and the timers.** The panel has one `ResizeObserver`, one pixel-ratio listener, and the pointer and key listeners of the canvas. It has no timer, no `setInterval` and no global listener. The function `destroy()` removes each observer and listener, and cancels a frame callback that has not run. The test of 16.10 (B479) counts them after a change of dashboard.
+
+**10. The safety rules.** The modules `treemap_model.js` and `panels/treemap.js` have no `innerHTML`, `eval`, `new Function` or `setInterval`. The text of a label, a group, a name or a message goes in with `textContent` or `fillText`. A link goes through the check of 9.18. The page counts before it works (4.35), and it never builds a regular expression from data.
+
+**11. The new panel.** The values of a new panel (10.6) are:
+
+| Option | Value |
+|---|---|
+| `tiling` | `squarify` |
+| `label_field`, `size_field`, `color_field`, `group_field` | `null` |
+| `label_fields` | `[]` |
+| `path_separator` | `null` |
+
+The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applies. The query format of a new panel is `table`.
+
+**12. The test hooks (9.29).**
+
+1. The attribute `data-treemap` of `.panel__plot` holds a JSON text after each draw. It holds `rows` (the rows that the page read), `tiles` and `groups` (the nodes of the tree), `levels` (the deepest level) and `skipped` (`{none, zero}`). It holds `w` and `h` (the canvas box), `tiling`, `labels` (the labels that the page drew) and `nodes`. `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 nodes in depth first order. `kind` is `tile` or `group`, and `color` is the CSS colour of the fill. `cut` is `true` when the page cut the list.
+2. The test ids are `treemap-<id>`, `treemap-<id>-tip`, `treemap-<id>-menu`, `treemap-<id>-note` (the message of a cap), `treemap-<id>-skip` (the note of rule 12), `treemap-<id>-desc` and `treemap-<id>-live`.
+
+### 9.19m Service graph (type `service_graph`)
+
+A service graph draws the edges of one frame as arrows between round nodes (4.33k). The pure module `graph_model.js` (9.2) holds the check of the frame, the values of the nodes, the layout, the keyboard map and the caps. It has no DOM access. The module `panels/service_graph.js` draws one SVG in a scroll region. The page uses no graph library and no canvas.
+
+**1. The data.**
+
+1. The panel reads the frame of its one query (4.15a). The source field is the field that `source_field` names. With `null`, it is the first field whose name in lower case is `source`. A field whose display name in lower case is `source` also counts. The target field follows the same rule with `target`.
+2. A frame with no source field gives the error `The data has no source field: name it source, or choose the field in the options.` The target field gives the same error with `target`. A name of the options that no field has gives `No field has the name <name>.`
+3. The source field and the target field MUST be of the kind `text`. Another kind gives `The field <name> must be a text field. Its kind is <kind>.` A `color_field` of a kind other than `number` and `number_text` gives `The field <name> must be a number field. Its kind is <kind>.` Two names that find one field give `The source field and the target field are the same field: <name>.`
+4. The page counts the rows before it reads an id. Above `MAX_GRAPH_EDGES` it stops with the message of section 7. A frame with no row has the state `empty`.
+5. Then the page reads the rows in the order of the frame, and it stops at the first row that fails. The row number counts from 1 in the frame that the panel gets after the transforms. The checks of a row come in this order:
+   1. An id that is `null` or the empty text gives `Row <n>: the field <name> is empty.` An id is never trimmed, never lower-cased and never joined with another id. Two ids that differ by one character are two nodes.
+   2. A row whose source equals its target gives `Row <n>: the edge <id> -> <id> goes from a node to itself.`
+   3. A second row with the same source and target gives `Row <n>: the edge <a> -> <b> is a second edge. Row <m> has it.` The page finds the pair with a map of maps. The first key is the source, and the second key is the target. It never joins the two ids into one key.
+   4. A `color_field` value that is not `null` and is not a finite number gives `Row <n>: the field <name> has the value <v>. It is not a number.` A `null` value is no value. A negative value is a number. A `number_text` value MUST match the number grammar of 7.7.
+6. A text in a message that comes from the data is cut at 120 characters.
+7. After the rows, the page counts the distinct ids. Above `MAX_GRAPH_NODES` it stops with the message of section 7.
+8. The nodes are the distinct ids. An id is never an `id` attribute of the DOM. The page numbers the nodes from 0 in the picture order (section 2). It numbers the edges from 0 in the order of the frame. The DOM uses these numbers.
+
+**2. The layout.** The layout is a pure function of the set of edges. A change of the order of the rows never moves a node. It uses no random value, no clock and no search that stops on a time limit.
+
+1. The order of the ids is the order of the code units: the comparison `a < b` of JavaScript. All the sorts below start from this order.
+2. The components are the connected parts of the graph when the page ignores the direction. A component with more nodes comes first. Two components with the same number of nodes come in the order of their smallest ids. The page lays out each component alone.
+3. The page finds the back edges of a component with a depth-first search. The search starts from the nodes in the order of the ids. Each node visits its targets in the order of the ids. An edge to a node that is on the stack of the search is a back edge. The rank rule reads a back edge in the opposite direction. The picture draws it in its true direction.
+4. The rank of a node is the length of the longest path that ends at it. A node that no edge ends at has the rank 0. The path never uses a back edge in its true direction. Rank 0 is the left layer.
+5. The order of the nodes in a layer starts as the order of the ids. Then the page runs `GRAPH_PASSES` = 24 passes. The passes 0, 2, 4 and so on go down, and the others go up.
+   1. A down pass takes the layers from rank 1 to the last. For each node it computes a key: the mean place of its neighbours of a lower rank. The place of a node in its layer is `(index + 0.5) / size`.
+   2. A node with no such neighbour keeps its own place as its key. Each edge counts once for each end, so two edges to one neighbour count two times. The sum takes the neighbours in the order of the ids.
+   3. The layer sorts by key. Two equal keys keep the order of the current index. After the sort, the places of the layer change.
+   4. An up pass is the same with the neighbours of a higher rank. It takes the layers from the last one to rank 0.
+6. The coordinates are whole numbers in px. The node of rank `r` and slot `i` in a layer of `k` nodes has `x = r × 176` and `y = top + (i + (h - k) / 2) × 72`. Here `h` is the number of nodes of the largest layer of its component, and `top` is the start of the component. The first component starts at 0. The next component starts 72 px under the lowest slot of the one before. The constants are `GRAPH_LAYER_GAP` = 176, `GRAPH_SLOT_GAP` = 72 and `GRAPH_COMP_GAP` = 72.
+7. The picture order of the nodes is the order of the components, then the rank, then the slot.
+8. An edge with a rank difference above 1 adds no node to the layout. The picture draws it as a curve that can pass behind a node of a middle layer.
+9. The cost. The rank rule takes a number of steps that is linear in the nodes and the edges. Each pass reads each neighbour list one time. So the layout reads at most `GRAPH_PASSES × 2 × MAX_GRAPH_EDGES` neighbours. No step has a cost of the square of the edges. The file `tests/frontend/vectors/FE-115-service-graph.json` holds the cases and their results.
+
+**3. The values and the colours.**
+
+1. The value of an edge is the value of its `color_field` in its row. With `color_field` = `null`, no edge has a value.
+2. The value of a node is the largest value of the edges that end at the node. A `null` value does not count. A node that no edge ends at has no value. A node whose edges have no value has no value.
+3. The colour of a value is the colour of 9.16 for the field settings of `color_field`. The colour mode is `thresholds` when the settings give none (9.14). The range of a continuous mode and of the mode `percentage` follows 9.16. A mapping of 9.17 wins over the colour mode, as in 9.16.
+4. A node or an edge with no value has the neutral colour: the token `--muted`. The circle of a node with no value has a dashed line (6 px dash, 3 px gap). So a person sees the state without the colour. A value never has the neutral colour.
+5. The display text of a value follows 9.15 and 9.17, with the `unit`, the `decimals` and the `mappings` of the field. The page uses no `no_value`: a node with no value shows no text.
+
+**4. The picture.** The SVG is `layers × 176` px wide, and `height + 104` px high. Here `height` is the largest `y` of the layout. The picture has its natural size, with no zoom and no fit.
+
+The pads are constants of the page:
+
+- `GRAPH_PAD_X` = 88 px on each side of the nodes.
+- `GRAPH_PAD_TOP` = 32 px above the first node centre.
+- `GRAPH_PAD_BOTTOM` = 72 px under the last node centre.
+
+1. The scroll region has `overflow: auto`. It is the body of the panel, and it holds the SVG. The region is not a tab stop. A focused node scrolls into view, so the keyboard scrolls the region.
+2. A node is a circle of radius 16 px. Its fill is `--panel`. Its line is 3 px wide and has the colour of its value (section 3).
+3. The text of a node is centred under its circle. The first line is the id, in `--text`, at the size `--fs-sm`. Its baseline is 36 px under the node centre. The page cuts an id of more than 24 code points to its first 23 code points and the character `…`. The full id is in the card and in the name of the node.
+4. The second line shows the display text of the value of the node, in `--muted`, at the size `--fs-sm`. Its baseline is 52 px under the node centre. A node with no value has no second line.
+5. An edge is a cubic curve with horizontal tangents. It leaves the circle of its source at the side that faces its target, and it ends at the circle of its target. The curve has a width of 1.5 px and the colour of the value of the edge (section 3).
+6. An arrowhead is a triangle at the target end of an edge. It is 8 px long and 6 px wide, and it has the colour of the edge. The curve ends at the base of the triangle, and the tip touches the circle.
+7. The label of an edge is the display text of `label_field`. It is centred on the point at the middle of the curve (the curve at `t` = 0.5), at the size `--fs-sm`, in `--text`. A line of 3 px in `--panel` is under the text, so the text stays readable over a line. The page cuts a label as it cuts an id. An edge with a `null` value has no label. The page never moves a label: two labels can overlap, and the card has all the values.
+8. A hover on a node, or a focus on it, dims the nodes and the edges that are not its neighbours to the opacity 0.4. The neighbours are the node, its edges and the nodes at the other end of these edges. A hover on an edge keeps that edge and its two nodes. The dim is immediate.
+9. The focus ring of a node is a circle of radius 21 px with a line of 2 px in `--primary`. It shows with `:focus-visible` and has the contrast 3:1 with the panel.
+10. With `forced-colors: active`, the lines, the arrowheads and the text use the system colour `CanvasText`, and the focus ring uses `Highlight`. The dashed circle keeps the state with no value.
+11. The page draws the graph again when the theme changes. The colours of the named tokens depend on the theme (9.16).
+
+**5. The card.** The card shows on a hover and on the focus of a node or an edge. There is no member to turn it off.
+
+1. The card of a pointer is placed 10 px to the right of the pointer and 10 px under it, inside the region. The card of a focus is placed 12 px to the right of the node, or of the middle of the edge, inside the region. The card of a pointer takes no event.
+2. The card of a node has one row for its id, in bold. If the node has a value, a row follows with the display name of `color_field` and the display text of the value. Then come the rows `In` and `Out` with the number of edges that end and start at the node.
+   - Then comes one row for each edge of the node. The edges that end at the node come first, then the edges that start at it. Each group keeps the order of the frame.
+   - The name of an edge row is the other id with the prefix `<-` or `->`. Its value is the display text of `color_field`, or empty.
+3. The card of an edge has one row for each field of its row. A row has the display name and the display text of the value (9.13, 9.15). A field with `hide_from.tooltip` has no row. A `null` value shows the text `null`.
+4. A card has `MAX_GRAPH_CARD_ROWS` = 32 rows at most. The line `<n> more` counts the rest.
+5. A click on a node, and the key Enter or Space on a node, pins the card of the node. A pinned card takes events, and it holds the links of the node. A second click, the same key or the key Escape closes it. A pinned card of a node that leaves the data closes at the next draw.
+6. The links of a node are the links of the field `source_field` after the field settings (9.14). The card shows each link that passes the check of 9.18. For a node, `${__value.raw}` and `${__value.text}` are the id of the node. A token that needs a row (`${__data.fields.<name>}`, `${__value.time}` and `${__value.numeric}`) has an empty value. The card of an edge has no link.
+7. Each text goes in with `textContent`. A link has its `href` set with a property setter.
+
+**6. The keyboard and the screen reader.**
+
+1. The region has `role="group"` and the name `<title>, graph with <n> nodes and <m> edges`. The words are `node` and `edge` for 1, and `nodes` and `edges` for other numbers. The SVG and the edges are `aria-hidden="true"`. The region has no hidden description, because each node has a name.
+2. A node is `role="button"`, with `aria-expanded` for its pinned card. Its name is `<id>, <value text>, <i> in, <o> out`. A node with no value has the text `no value` in place of the value text. With `color_field` = `null`, the name has no value part.
+3. The nodes have one tab stop. The active node has `tabindex="0"`, and each other node has `tabindex="-1"`. The first active node is the first node in the picture order. A new draw keeps the active node when its id is still in the data.
+4. The keys of a focused node:
+   1. Up and Down: the previous and the next slot of the layer. They stop at the ends.
+   2. Left: the neighbour with a lower rank and the highest rank among them, with the lowest slot among equal ranks. A neighbour is a node at the other end of any edge of the node, in any direction. Right is the same with a higher rank and the lowest rank.
+   3. Home: the first node in the picture order. End: the last node.
+   4. Enter and Space: pin or close the card. Escape: close the card, and keep the focus.
+5. A key that has no target does nothing. The page keeps the default of the browser for the other keys, so Tab leaves the panel.
+6. The focus shows the card (section 5). A pointer enter on another node does not move the focus.
+7. The page uses one listener of each kind on the root (`pointermove`, `pointerleave`, `click`, `keydown`, `focusin` and `focusout`). It adds no listener to `window` or `document`, no timer and no frame callback. `destroy()` removes the root.
+8. Colour is never the only sign. The value text, the dashed circle, the arrowheads and the card give the same facts. The node text has 4.5:1 with the panel in both themes, and the circle and the arrowheads have 3:1 with the panel. A threshold colour with less than 3:1 is the choice of the author.
+9. Nothing moves, so the panel has no change for `prefers-reduced-motion`.
+
+**7. The caps.**
+
+1. `MAX_GRAPH_EDGES` is 1,000 rows. The page counts the rows first. Above the cap the panel draws nothing. It shows the message `Too many edges: <n>. The limit is 1,000.` in the state `data-limit` (9.11). It reads no id.
+2. `MAX_GRAPH_NODES` is 200 distinct ids. The page counts them after the row checks, in one pass over at most 1,000 rows. Above the cap the panel draws nothing. It shows the message `Too many nodes: <n>. The limit is 200.` in the state `data-limit`.
+3. The number `<n>` has the thousands separator of `en-US`. The message has `role="note"`. The frame has no "Retry", because a new query gives the same data. The cap on the nodes is the cap of the built-in Node Graph of Grafana.
+4. The caps are constants of the page (4.35). They are not keys of the configuration.
+5. The time budget. The layout of a graph with `MAX_GRAPH_NODES` nodes and `MAX_GRAPH_EDGES` edges takes 50 ms or less on the main thread. The front test FE-118 checks it. The draw of the same graph is one task of 200 ms or less (9.30). The browser case B484 checks it.
+
+**8. "View data".** The table of "View data" (9.11) is the frame of the panel, one row for each edge. It is the full text alternative of the picture. The menu of the panel has "View", "View data" and "Inspect".
+
+**9. The view mode.** The panel in `viewPanel` (9.8) has a larger region. The picture keeps its natural size, and the region scrolls when the picture is larger.
+
+**10. The redraw.** The page draws the graph again after a new result, after a change of the theme and after a change of the options. A new draw keeps the active node, the pinned card and the scroll position of the region while the ids stay in the data.
+
+**11. The new panel.** The values of a new panel (10.6) are:
+
+| Option | Value |
+|---|---|
+| `source_field` | `null` |
+| `target_field` | `null` |
+| `color_field` | `null` |
+| `label_field` | `null` |
+
+The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applies, with the default steps (green, and red from 80).
+
+**12. The test hooks (9.29).**
+
+1. The attribute `data-graph` of `.panel__plot` holds a JSON text after each draw. It holds `nodes`, `edges`, `layers`, `components`, `ms` (the time of the layout) and `limit` (`null`, `edges` or `nodes`). It also holds `order`: the items `[index, rank, slot, x, y]` of the nodes in the picture order.
+2. The hooks `data-testid="graph-<id>"` (the region), `"graph-<id>-node-<n>"`, `"graph-<id>-edge-<n>"`, `"graph-<id>-card"` and `"graph-<id>-note"` (the message of a cap).
+
+**13. The known differences from the plugin Novatec Service Dependency Graph.**
+
+1. The plugin uses a force layout with a time limit. The page uses the layered layout of section 2, which gives the same picture for the same edges.
+2. The plugin draws no arrowhead. The page draws one on each edge.
+3. The plugin shows the share of errors in a ring. The page shows the colour of the largest value of the edges that end at a node, with its text.
+4. The plugin has no cap. The page has the caps of section 7.
+
+### 9.19n Calendar heatmap (type `calendar_heatmap`)
+
+A calendar heatmap draws one cell for each day of a range (4.33l). The pure module `calendar_model.js` (9.2) makes the days, the values, the grid, the sizes and the caps. It has no DOM access. The module `panels/calendar_heatmap.js` draws one canvas of the size of the body, and it builds the legend, the card and the text alternative. The colour scale is the scale of the heatmap. The module reuses `heat_model.js` (9.19e, section 5) for the palette and for the level of a value.
+
+**1. The data.**
+
+1. The page reads the frame of the one query of the panel (4.15a) after the transforms (9.21). The time field is the first field of the kind `time`. A frame with no such field gives the error `The data has no time column.` The state is `error` (9.11).
+2. The value field is the first field of the kind `number` or `number_text` that has no `hide_from.viz` equal to `true`. A frame with no such field gives the error `The data has no number column.` A value of the kind `number_text` is read with `Number(text)`. A text that is not a finite number is skipped.
+3. A row is kept when its time is a finite number and its value is a finite number. The page skips each other row and counts it nowhere. The value `Infinity` is skipped too.
+4. A frame with no row, or with no kept row, gives the state `empty` and the text "No data" (9.11).
+5. The other fields are not read. A `time_series` frame with several number fields gives its first number field only.
+6. A `Date` column reaches the page as the time 00:00:00 UTC of its day (7.16). A dashboard zone behind UTC then puts that day on the day before. A query for a calendar uses a `DateTime` column, for example `toStartOfDay(ts)`, or the zone `utc` for the dashboard.
+
+**2. The days and the grid.**
+
+1. The dashboard zone decides the day (4.6, 9.9). The day of a row is the date of its time in that zone: the page calls `zoneClock(zone).parts(ms)` of `zone.js`. A day is a day number (`keyOf` of `time_calendar.js`). The page never uses a function of `Date` for a local date. The browser zone has no effect when the zone of the dashboard is `utc` or a name. A day of 23 or 25 hours has one cell.
+2. For a time column with the earliest time first, the page finds the start and the end of the current day once. It uses them for the next rows. The result is the same as a call for each row.
+3. The value of a day is the calculation `calc` of its kept rows (4.26). `count` is the number of kept rows. `first_not_null` and `last_not_null` pick the row with the lowest and the highest time. Two rows with one time keep the earlier row. The page does not round a value.
+4. With `range` = `panel`, the first day is the day of `from`. The last day is the day of `to`. Both days are in the zone of the dashboard, and `from` and `to` are the range of the panel (9.8b). A `to` at 00:00:00.000 gives its own day. With `range` = `data`, the first day and the last day are the days of the earliest and of the latest kept row. With no kept row, the state is `empty`.
+5. A day before the first day or after the last day has no cell and no value. A row of such a day is ignored.
+6. The grid has one column for each week. The first column holds the first day, and the last column holds the last day. The rows are the weekdays in the order that `week_start` gives: from `sunday`, from `monday` or from `saturday`. The page does not draw the cells before the first day or after the last day.
+7. A day is an empty day when it has no value, or when its value is at or below `hide_le`. A day with a value is a value day. An empty day keeps its value for the card, but it has no colour of the scale.
+
+**3. The geometry.** A length is in CSS pixels. The body is the content box of the panel body (9.11): `W` wide and `H` high.
+
+1. The left gutter `L` is 28 with `show_weekday_labels` = `true`, else 5. The top band `T` is 20 with `show_month_labels` = `true`, else 5. The legend line is 17 high, with a gap of 12 above it. The legend band `B` is 29 with `show_legend` = `true`, else 0.
+2. The number of weeks is `nw`. The gap is `g` = `cell_gap`. The size of a cell is automatic: `sw` is `floor((W - L - (nw - 1) × g) / nw)`, and `sh` is `floor((H - T - B - 6 × g) / 7)`. The size `s` is the smallest of `sw`, `sh` and `CALENDAR_MAX_CELL` (64).
+3. The smallest size is `CALENDAR_MIN_CELL` (8). When `s` is below 8, the size is 8. The page never cuts the grid, and it never draws a smaller cell.
+4. The plot is `L + nw × s + (nw - 1) × g` wide and `T + 7 × s + 6 × g` high. A plot wider than `W` scrolls to the side in a scroll region. A plot with the legend higher than `H` scrolls up and down in the body.
+5. The scroll region has the width of the body and the width of the plot as its scroll width. The canvas has the size of the body. It stays at the left edge of the region and draws the visible weeks only: a column whose box meets the visible part. The canvas size never grows with the number of weeks, so it never passes the size limit of the browser. The pixel size of the canvas is its size times the pixel ratio of the screen.
+6. The gutter with the weekday labels stays at the left edge. The month labels and the cells move with the scroll.
+7. A cell in the column `c` and the row `r` has its left edge at `L + c × (s + g)`, less the scroll offset. Its top edge is at `T + r × (s + g)`. It is `s` wide and `s` high, with a corner radius of 2.
+8. A weekday label is the text of the day in English: `Sun`, `Mon`, `Tue`, `Wed`, `Thu`, `Fri`, `Sat`. It is 10 px, weight 600, centred on the row at x = 15. When the pitch `s + g` is below 13, the page draws the labels of the rows 1, 3 and 5 only.
+9. A month label is the English name `Jan` to `Dec`, 10 px, weight 600. Its centre is 6 px right of the column edge and 11 px under the top of the plot. The label of the column `c` shows when the first day of `c` is in another month than the first day of `c - 1`. For the column 0, the first day is the first day of the range. The label of the column 0 does not show when the column 1 has a label, because the two names would overlap.
+10. The text colour of a label is the text colour at 61 % of its alpha (9.19e). The empty-day fill is the token `--surface-page`. A cell has no edge.
+11. The legend line is centred under the plot, and it does not scroll. The page draws the legend only when the grid has a value day.
+
+**4. The colours and the legend.**
+
+1. The page keeps the value days that are not empty days. `min` is `color.min`, or the lowest value of these days when `color.min` is `null`. `max` is `color.max`, or the highest value of these days when `color.max` is `null`. A frame with no such day gives `min` = `max` = 0.
+2. The palette has `color.steps` colours, from `color.mode`, `color.scheme`, `color.fill`, `color.scale`, `color.exponent` and `color.reverse` (9.19e, section 5, rules 1 to 6). The level of a value is `levelOf(v, min, max, steps)` (9.19e, section 4, rule 3). A value day has the colour of its level. An empty day has the fill of rule 10 of section 3.
+3. The page makes the palette again when the theme changes. It does not make the grid again.
+4. The legend has the text "Less", the swatches, the text "More" and the text "Max: <text>". A swatch is 12 by 12 px with a radius of 1, and two swatches are 4 px apart. The number of swatches is `min(steps, 4)`. Swatch `i` has the colour of the palette at the index `round(i × (steps - 1) / (n - 1))`, where `n` is the number of swatches. The text is 11 px, in the colour of rule 10 of section 3.
+5. `<text>` is the display text (9.15) of `max` of rule 1, with the unit and the decimals of the value field. The text "Max: <text>" shows only when `max` is above 0.
+6. The colour of a cell is data. The lowest colours of a scheme can have less than 3:1 with the panel, as in 9.19e. The value of each day is in the card, in the description and in "View data". The colour is never the only sign of a value (9.26).
+
+**5. The card and the link.**
+
+1. `tooltip.mode` equal to `hidden` shows no card. `single` shows the card of the day under the pointer. The pointer on a gap, on the gutter or on a cell that is not drawn shows no card.
+2. The card is the card of 9.19. It is 10 px to the right of the pointer and 10 px under it, and it flips at an edge of the body. The head and the rows are 12 px, and the head has weight 500.
+3. The head is the day as `YYYY-MM-DD`. The card has one row. The row name is the display name of the value field (9.13). The row has a round dot in the colour of the cell. It shows the display text of the value (9.15), with the unit and the decimals. A day with no value has the row text `no_value`, else "No data".
+4. A day with a value and a field with `links` is a link (9.18). The pointer is a hand on such a day. With one link a click or `Enter` opens it. With several links a click or `Enter` opens the menu of their titles.
+5. The token `${__value.time}` is the start of the day: 00:00:00 in the zone of the dashboard, as epoch milliseconds. The tokens `${__value.raw}`, `${__value.text}` and `${__value.numeric}` give the value of the day. The other tokens are the tokens of 9.18. A new token does not exist.
+6. A day with no value has no link. The page sets each text with `textContent` or `fillText`, and it sets each link with a property setter.
+
+**6. The keyboard and the text alternative.**
+
+1. The scroll region has `role="img"`, `tabindex="0"` and the `aria-label` "<title>, calendar heatmap". An `aria-describedby` names a visually hidden paragraph (class `visually-hidden`). It says the number of days, the first day and the last day, the number of value days, and the highest value with its day. It cuts a name at 120 characters and writes `…` after the cut.
+2. The weekdays run down and the weeks run to the side. With the focus on the region, `ArrowDown` and `ArrowUp` move the active day by one day. `ArrowRight` and `ArrowLeft` move it by one week. `Home` and `End` go to the first day and to the last day. `PageDown` and `PageUp` move it by one month, to the same day number or to the last day of that month. A move never leaves the grid.
+3. A key that moves the active day scrolls the region so that the day is visible. The keys do not scroll the region in other ways. `Escape` hides the card.
+4. At the first focus, the active day is the last day of the grid. The card shows at the active day, also for an empty day. The active day has a ring of 2 px in the focus ring colour of 9.26.
+5. `Enter` follows the links of the active day (section 5, rule 4).
+6. The table of "View data" (9.11) and the second table "Days" (section 10) are the full text alternative. The cells are not tab stops.
+
+**7. The caps and the time. The page fails closed.**
+
+1. `MAX_CALENDAR_ROWS` is 500,000. The page counts the rows of the frame before it reads a time. Above the cap the panel draws nothing. It shows the message `Too many rows: <n>. The limit is 500,000. Group the rows by day in the SQL.` in the state `data-limit` (9.11).
+2. `MAX_CALENDAR_DAYS` is 3,660. The page counts the days from the first day to the last day before it builds the grid. Above the cap the panel draws nothing. It shows the message `Too many days: <n>. The limit is 3,660. Use a shorter time range.` in the state `data-limit`.
+3. A count of 1e15 or more, and a count that is not a number, is written `more than 1,000,000,000,000,000`. The messages hold no data of the panel.
+4. The page never cuts the data to fit a cap. The work is linear in the rows and in the days. No step is quadratic.
+5. The caps are constants of the page (4.35). They are not keys of the configuration.
+6. The budget. The page makes the days and the values of 500,000 rows in 100 ms or less. It draws the visible weeks in 30 ms or less on the main thread. The browser case B499 measures both times.
+
+**8. The redraw.**
+
+1. The page draws again when the body changes size, the theme changes, the pixel ratio changes, a font loads or the region scrolls. A scroll draws one time in each frame at most (`requestAnimationFrame`).
+2. The page makes the days, the values and the levels once for each frame and each option. A new size of the body makes the sizes again, and it does not make the values again.
+3. A new draw with the same first day and the same size keeps the scroll offset. Else the offset is 0.
+4. The panel has no animation and no transition. The listeners of the region, of the pointer and of the keys, and the frame request, end with `destroy()`.
+
+**9. The preview (9.11).** The panel has its own family `calendar_heatmap`.
+
+1. The preview reads `options.week_start`, `show_month_labels`, `show_weekday_labels`, `show_legend` and `cell_gap`, the request range, the zone of the dashboard and the box of the body. It reads no data and no colour.
+2. With `range` = `panel`, a finite request range and at most `MAX_CALENDAR_DAYS` days, the preview draws the exact grid of the visible weeks. Each cell is a square of the tone `--skel-fill` at its box (part `cell`, class `exact`). The labels are bars of the width of their text (part `label`, class `exact`). The legend is a box of its size (part `legend`, class `exact`).
+3. The preview calls the pure functions of `calendar_model.js` that the panel calls: the days, the grid, the sizes and the month labels. The sizes of the preview and of the loaded panel are equal.
+4. With `range` = `data`, with no request range, or above the cap, the preview draws the box of the plot only (part `plot`, class `most`).
+
+**10. "View data" and the view mode.**
+
+1. "View data" (9.11) shows the frame of the panel, and a second table after it. The title of the second table is "Days". It has the columns "Day" and the display name of the value field. It has one row for each value day, in day order. The table has `MAX_CALENDAR_DAYS` rows at most.
+2. The view mode (`viewPanel`, 9.8) gives the panel the size of the page body. The sizes of section 3 apply, and the region scrolls to the side when the grid does not fit.
+
+**11. The new panel.** The values of a new panel (10.6) are:
+
+| Option | Value |
+|---|---|
+| `calc` | `total` |
+| `range` | `panel` |
+| `week_start` | `sunday` |
+| `color` | `{mode: "scheme", scheme: "greens", fill: "dark-green", scale: "exponential", exponent: 0.5, steps: 4, reverse: false, min: 0, max: null}` |
+| `hide_le` | `0` |
+| `cell_gap` | `3` |
+| `show_month_labels` | `true` |
+| `show_weekday_labels` | `true` |
+| `show_legend` | `true` |
+| `tooltip` | `{mode: "single"}` |
+
+The new panel has no colour in `fields`, so the colours come from `options.color`.
+
+**12. The test hooks (9.29).** The attribute `data-calendar` of `.panel__plot` holds a JSON text after each draw. The test ids are `calendar-<id>`, `calendar-<id>-note`, `calendar-<id>-tip`, `calendar-<id>-desc` and `calendar-<id>-legend`. 9.29 gives the members.
+
+**13. The known differences from the plugin.**
+
+1. The plugin cuts the end of a long range with no message. Hune scrolls and never cuts.
+2. The plugin draws the grid ends with the date functions of the browser. Hune uses the zone of the dashboard for the data, for the ends of the grid and for the card.
+3. The plugin rounds the value of a day to 2 decimals. Hune keeps the value and uses `decimals` (9.15).
+4. The plugin gives a colour to the days outside the range in the first week, and it takes its largest value from all the data. Hune draws no day outside the range.
+5. The plugin has no label for the first column. Hune labels it (section 3, rule 9).
+6. The plugin pins the legend to the bottom of the panel. Hune puts it under the grid.
+7. The plugin lets `Infinity` through and gives each cell a tab stop. Hune skips such a value and has one tab stop.
+8. The plugin writes the date of the card as `YYYY/MM/DD`. Hune writes `YYYY-MM-DD`.
+
+### 9.19o 3-D chart (type `xyzchart`)
+
+A 3-D chart draws the rows of one frame as points in a cube (4.33m). The pure module `xyz_model.js` (9.2) holds the projection, the ticks, the depth order, the pick, the view and the caps. It has no DOM access. The module `panels/xyzchart.js` draws on one canvas of Hune. The page uses no 3-D library and no WebGL.
+
+**1. The data.**
+
+1. The chart reads the frame of its one query (4.15a). A field is eligible when its kind is `number`, `number_text` or `time`. A value of a `number_text` field MUST match the number grammar of 7.7.
+2. The x field is the field that `x_field` names. With `null`, it is the first eligible field in the order of the frame. The y field is the field that `y_field` names. With `null`, it is the first eligible field that is not the x field. The z field follows the same rule with `z_field`: it is not the x field and not the y field.
+3. A frame with fewer than three eligible fields gives the error `The data needs three fields of the kind number or time. It has <n>.`. A name that no field has gives `No field has the name <name>.`. A named field of another kind gives `The <x|y|z> field <name> is not a number or time field.`. The state of each error is `error` (9.11).
+4. A row with a value that is not finite in the x, y or z field is skipped. The values `null`, `NaN` and the infinities are not finite. The note `<n> rows have no valid position.` shows (`<n> row has` for 1). A frame with no valid row shows "No data".
+5. A negative value is valid. A value is never changed to fit the chart.
+
+**2. The cube and the projection.**
+
+1. The cube has the side 1 and its centre is the origin. Each axis maps its field to the range -0.5 to 0.5. The lowest finite value of the valid rows goes to -0.5, and the highest goes to 0.5. A field with one value, or with equal lowest and highest values, puts every point on 0.
+2. The view has three numbers. The azimuth is in degrees, from 0 up to 360 (it wraps). The elevation is in degrees, from -89 to 89. The distance is in sides of the cube, from 1.2 to 10. Each change of the view stops at these ends.
+3. The camera looks at the origin from `b = (cos(el) × sin(az), sin(el), cos(el) × cos(az))` times the distance. The right axis is `r = (cos(az), 0, -sin(az))`. The up axis is `u = (-sin(el) × sin(az), cos(el), -sin(el) × cos(az))`.
+4. For a point `p`, the page computes `xc = p · r`, `yc = p · u` and the depth `zc = distance - p · b`. A point with `zc` below 0.1 is not drawn and cannot be picked.
+5. The field of view is 40 degrees. The focal length is `f = S / tan(20 degrees)`. `S` is half of the shorter side of the box less 8 px, and 10 px at the least (as the pie, 9.19). The centre of the cube is the middle of the box.
+6. The screen position is `sx = cx + f × xc / zc` and `sy = cy - f × yc / zc`, in CSS pixels of the canvas box. The page sizes the canvas from the real box of the panel (9.19a) and draws at the device pixel ratio.
+7. The start view is the azimuth 45, the elevation 14 and the distance 4. The button "Reset view" and the key `0` give this view. A new draw of the panel keeps the view of the viewer, for example after a refresh. The page keeps the view of each chart in a table of 200 entries. The key is the uid of the dashboard and the key of the panel. The entry that was used least recently goes first.
+
+**3. The picture.**
+
+1. The page draws the grid lines of the three far walls, then the 12 edges of the cube, then the points. The tick labels and the titles of the axes come last. A far wall of an axis is on the side of the cube away from the camera. For the x axis it is the wall at `x = -0.5` when `b` has a positive x, else at `x = 0.5`. The y axis and the z axis follow the same rule.
+2. The grid lines are the colour `--grid-line`, 1 px wide, at each tick of the two axes of the wall. The edges are `--border-strong`, 1 px wide.
+3. The ticks of a field of the kind `number` or `number_text` are the multiples of a step inside its range. The step is the smallest of 1, 2, 2.5 and 5 times a power of ten that puts 6 ticks or fewer in the range. The ticks of a field of the kind `time` are 5 points with equal steps, from the lowest value to the highest value. A range of one value has one tick.
+4. The label of a tick is the display text of its value (9.15), with the unit and the decimals of the field. A `time` value has the text of the time in the zone of the dashboard (9.13). The font is the font of the page, 11 px, weight 400, in the colour `--muted`.
+5. Each axis has one edge for its labels. The y axis uses the vertical edge with the greatest screen x. The x axis and the z axis use an edge of the floor. This edge is parallel to the axis and has the greatest screen y. The floor is the far wall of the y axis.
+6. The labels sit 6 px outside their edge, away from the centre of the cube. The title of an axis is the display name of its field. It sits at the middle of the edge, 22 px outside it. It is 12 px, weight 500, in the colour `--muted`.
+7. A label that overlaps a label that the page drew before it in the same axis does not show. The order is from the lowest tick to the highest. The first label always shows.
+8. A point is a disc with the diameter `point_scale / 100 × f / zc`, with no least size. The fill has the alpha 0.5 and the outline is 1 px with the alpha 0.85, as the points of an `xychart`. The colour is the colour of the y field (9.16). The mode `fixed` gives its colour, and `palette` gives the slot of its index. The mode `thresholds` or a continuous mode gives the colour of the last finite value of the field. The light theme draws a named colour with the table "Light marks" (9.16).
+9. The page draws the points from the far to the near. The depth order is a stable sort by 1,024 buckets. The range of the buckets is the lowest and the highest `zc` of the drawn points. The bucket of a point is `floor((zc - lowest) / (highest - lowest) × 1023)`, and it is 0 when the range is empty. The far buckets come first. Two points in one bucket keep the order of the data.
+10. The tokens give the colours in both themes. The panel draws no literal colour except the series palette and the tables of 9.16. In the mode of forced colours the buttons take the system colours. The canvas keeps its own colours, and "View data" gives the values (section 8).
+
+**4. The pointer.**
+
+1. The canvas takes the pointer events of the mouse, the pen and the touch, and its `touch-action` is `none`. A press with the primary button starts a drag, and the page captures the pointer.
+2. During a drag, a move of `dx` px and `dy` px changes the azimuth by `-0.4 × dx` degrees and the elevation by `0.4 × dy` degrees. A drag to the right turns the cube to the right. A drag down raises the camera.
+3. The events `pointerup`, `pointercancel` and `lostpointercapture` end the drag and release the pointer. A move after the end changes nothing.
+4. With `mouse_wheel_zoom` = `true`, a turn of the wheel over the canvas changes the distance. A turn up divides it by 1.1, and a turn down multiplies it by 1.1. The page stops the scroll of the page for this event. With `false`, the page has no listener for the wheel.
+5. The page changes the view by the sign of the wheel event, not by its size. It draws once for each frame (section 7).
+
+**5. The card.**
+
+1. The page picks the point under the pointer. A point is a candidate when the pointer is inside its disc or less than 3 px from its edge. The `xychart` has the same rule. The candidate that the page drew last wins.
+2. The card shows near the pointer, 10 px to the right and 10 px under it. It has the role `tooltip` and 3 rows. A row has the display name of a field and the display text of its value (9.13, 9.15). The rows are for x, y and z in this order.
+3. The picked point has a ring of 2 px in the colour `--text`, 2 px outside its disc. The card and the ring go away on `Escape`, when the pointer leaves the canvas, and at the start of a drag.
+4. Each text goes in with `textContent`. The card has no element that comes from the data.
+
+**6. The keyboard and the buttons.**
+
+1. The canvas has `role="img"`, the name `<title>, 3-D chart with <n> points`, and `tabindex="0"`. A title that is empty reads "Untitled". `<n>` is the number of valid rows. A hidden element gives the description. It has the name of the field of each axis with its lowest and highest display text, then the view in degrees. The page writes the description again after each change of the view.
+2. The canvas has these keys. `ArrowLeft` adds 5 degrees to the azimuth, and `ArrowRight` takes 5 degrees from it. `ArrowUp` takes 5 degrees from the elevation, and `ArrowDown` adds 5 degrees. The keys `+` and `=` divide the distance by 1.25, and `-` multiplies it by 1.25. The key `0` gives the start view, and `Escape` removes the card. A key with `Ctrl`, `Alt` or `Meta` does nothing.
+3. The panel has a toolbar with the role `toolbar` and the name "View controls". It has seven native buttons: "Rotate left", "Rotate right", "Rotate up", "Rotate down", "Zoom in", "Zoom out" and "Reset view". Each button has the effect of the key of the same name. Each button is 28 px by 28 px, with 4 px between two buttons. The toolbar is at the bottom left, 8 px from the edges, and it wraps when the box is narrow.
+4. Each button has a target of 24 × 24 px or more (WCAG 2.5.8). Each action of the pointer has a button or a key (WCAG 2.5.7). A button is `disabled` while its action has no effect at an end of the view.
+5. The focus ring of the canvas and of a button is 2 px in the colour `--primary`, with 3:1 contrast. The tab order is the canvas, then the buttons.
+6. With `prefers-reduced-motion: reduce`, nothing changes: the chart has no animation. A key and a button change the view at once, and there is no inertia.
+
+**7. The caps and the time budget.**
+
+1. `MAX_XYZ_POINTS` is 20,000 rows. The page counts the rows before it reads a value. Above the cap the panel draws nothing. It shows the message `Too many points: <n>. The limit is 20,000.` in the state `data-limit` (9.11). It takes no sample.
+2. The cap is a constant of the page (4.35). It is not a key of the configuration.
+3. The page draws on `requestAnimationFrame`, with one draw at most for each frame. It draws only after a change of the view, the box, the data or the picked point. A chart at rest asks for no frame.
+4. One draw of 20,000 points takes 32 ms or less. The projection, the sort and the draw are in this time. A pick scans the points once and takes less than 1 ms.
+5. `destroy()` removes each listener of the chart and of its buttons. It stops the `ResizeObserver` and cancels the frame that waits. It releases a captured pointer.
+
+**8. "View data".**
+
+The table of "View data" (9.11) has all the rows and all the fields of the frame. It is the text alternative of the picture. The note of the skipped rows shows in it, as `view-data-<id>-skip`. The cap message has no table.
+
+**9. The new panel.** The values of a new panel (10.6) are:
+
+| Option | Value |
+|---|---|
+| `x_field` | `null` |
+| `y_field` | `null` |
+| `z_field` | `null` |
+| `point_scale` | `5` |
+| `mouse_wheel_zoom` | `true` |
+
+The new panel has no colour in `fields`, so the mode `palette` of 9.14 applies. The panel in the flow has a minimum height of 280 px (9.8). The preview of a panel that waits for data is the plot box of the shared family (9.11).
+
+**10. The view mode and the test hooks.**
+
+1. In the view mode (`viewPanel`, 9.8) the chart has the size of the page body. The view of the viewer stays.
+2. The attribute `data-xyzchart` of `.panel__plot` holds a JSON text after each draw (9.29).
+3. The test ids are `xyzchart-<id>`, `xyzchart-<id>-tip`, `xyzchart-<id>-note`, `xyzchart-<id>-skip`, `xyzchart-<id>-desc` and `xyzchart-<id>-controls`. The buttons have `xyzchart-<id>-left`, `-right`, `-up`, `-down`, `-in`, `-out` and `-reset`.
+
 ### 9.20 Table features
 
 - The columns are the fields after the transformations, in their order. The header shows the display name (9.13).
@@ -3806,8 +4559,8 @@ A panel with several visible queries (4.15a) gets one frame for each query that 
 |---|---|
 | `timeseries`, `state_timeline`, `status_history`, `heatmap` | The join on time (rules 6 to 8). The result is one list with one time field. |
 | `table` | One frame at a time. A select under the table lists the refs of the frames. The first frame shows at first. |
-| `stat`, `bargauge`, `piechart`, `histogram`, `gauge` | The lists one after the other, in the order of the queries. There is no join and no padding: each field keeps its own rows. |
-| `barchart`, `xychart`, `logs` | No combination. These types have no extra query (4.15a, rule 7). A `reuse` panel of these types has a source with one query (4.15, rule 6). |
+| `stat`, `status`, `bargauge`, `piechart`, `histogram`, `gauge` | The lists one after the other, in the order of the queries. There is no join and no padding: each field keeps its own rows. |
+| `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap`, `xyzchart` | No combination. These types have no extra query (4.15a, rule 7). A `reuse` panel of these types has a source with one query (4.15, rule 6). |
 
 5. The prefix and the matcher. The `prefix` is set when the panel has two visible queries or more, also when a query failed or has no row. The display name of the field has the prefix first (9.13, step 1a). The matcher `query` (9.14) compares its value with the `ref` of the field. The joined time field has no `ref` and no `prefix`. The rule counts the visible queries and not the answers, so a name does not change when one query fails (9.8d).
    - The heatmap is the one exception to the names of 9.22. It drops the value-field prefix of a long frame (9.19e, section 1, rule 4). With two visible queries, the prefix is the ref, so the heatmap keeps the name `A count 8`.
@@ -4155,6 +4908,7 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 - Notices use `aria-live="polite"`. An error of a form field has `aria-describedby`.
 - No animation is longer than 200 ms. With `prefers-reduced-motion: reduce`, the page has no animation. The pulse of the loader of a panel and the light of its preview (9.11) are the only exceptions. The pulse repeats each 1 s, and the light each 2 s. They stop when the panel has its result.
 - With `prefers-reduced-motion: reduce`, the loader has no pulse and the preview has no light. The dots show at 60 % of their opacity and the shapes are still. They are decoration, so they have `aria-hidden="true"` and no contrast rule.
+- A text that changes in place is content, not animation. The clock of 9.19k has no animation, so the preference changes nothing.
 - A copy of a repeat, of a panel or of a section, has the accessible name `<title>` after the replacement of the variables (9.8c). When this title has no placeholder of the repeat variable, the name is the title, a comma and the option text of the copy. Thus a person with a screen reader tells the copies apart.
 - The copies are in the DOM order of the grid: the displayed `y`, then `x`, then the number n (9.8). The Tab order follows this order.
 - The messages of the states `repeat-empty` and `repeat-limit` have `role="note"`. The page does not announce them, because the person changed the selection and sees the result.
@@ -4176,6 +4930,13 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 - A `histogram` has the chart of the engine with `role="img"` and a description (9.19f). The messages of the state `bucket-limit` have `role="note"`.
 - A `logs` panel is a list (`role="list"`) with one tab stop. Its lines are buttons with `aria-expanded` when the details row is on (9.19h, section 5). The note of a cap has `role="note"`.
 - The root of the gauges of a `gauge` has `role="img"` and a hidden description with each name and value (9.19g). A value text in a colour has 4.5:1 with the panel, or 3:1 from 24 px, as the value of a `stat`.
+- The root of the card of a `status` has `role="region"` and the name `<title>, status card` (9.19j). It has a tab stop only while its content scrolls. The ink of the card has 4.5:1 with the fill of the card in both themes. The count line, the order of the lines and the two lists are the signs of a state. Colour is never the only sign.
+- The root of a clock has `role="timer"` and `aria-live="off"`. It is not in the Tab order (9.19k).
+- The canvas of a `treemap` has `role="img"`, `tabindex="0"` and a description (9.19l). The arrow keys move a cursor over the tiles, and `Escape` closes the card. The ink of a tile label has 4.5:1 with its fill. The colour of a tile is data, and the card, the description and "View data" give the size of each tile.
+- The region of a `service_graph` has `role="group"` and the name `<title>, graph with <n> nodes and <m> edges`. Each node is a button with its own name, and all the nodes have one tab stop. The arrow keys move between the nodes. The table of "View data" is the text alternative (9.19m).
+- The scroll region of a `calendar_heatmap` has `role="img"`, `tabindex="0"` and a description (9.19n). The arrow keys move the active day, and `Escape` hides the card. The colour of a cell is data, and the card, the description and the table "Days" give each value.
+- The canvas of an `xyzchart` has `role="img"`, `tabindex="0"`, a name and a hidden description (9.19o). The arrow keys turn the cube, `+` and `-` zoom, `0` resets the view and `Escape` hides the card. Seven native buttons do the same actions, and each target is 24 × 24 px or more. The table "View data" is the text alternative.
+- The messages of the state `data-limit` have `role="note"`.
 - The marks of the annotations have a text alternative: the second table of "View data" (9.11). A mark is never the only sign, because the card, the keys and the table give its time, its title, its text and its tags.
 - The element `annot__keys` of a time series is in the Tab order. It has a name and a count. The arrow keys read the marks and the card shows what they read. Grafana has no keyboard access to its marks.
 - The card has 4.5:1 for its text with its surface in both themes. The line and the triangle have the colour of the author. A colour with less than 3:1 on the panel is the choice of the author, and the validation does not check it. The text of the mark is in the card and in the table.
@@ -4251,14 +5012,14 @@ JavaScript.
 | `data-testid="text-content"`, `"text-count"`, `"text-error"`, `"text-no-query"`, `"text-help"` | The text area of the content in the panel editor, the line "<n> of 65,536 bytes", the error under it, the note of the tab "Query" and the help text (10.3). |
 | `data-testid="sql-format"`, `"sql-unfold-all"`, `"sql-undo-format"`, `"sql-status"`, `"sql-info"`, `"sql-keys"` | The buttons "Format", "Unfold all" and "Undo format" of the SQL area, its status line, the text of its block and its list of keys (10.3g). |
 | `data-testid="sql-folded"`, `"sql-fold"`, `"sql-chip"`, `"sql-block"`, `"sql-pair"` | The folded view, a fold marker (with `data-from`, the offset of the first folded character), the chip of a fold, the band of the current block (with `data-type`) and a mark of the bracket pair (10.3e, 10.3f). |
-| `data-testid="add-text"`, `"section-<index>-add-text"`, `"type-change-dialog"` | The item "Add text panel" of the menu of "Add", the item "Add text panel here" of the menu "Section actions", and the dialog of a change of the type to or from `text` (10.2, 10.3, 10.6). |
+| `data-testid="add-text"`, `"section-<index>-add-text"`, `"type-change-dialog"` | The item "Add text panel" of the menu of "Add", the item "Add text panel here" of the menu "Section actions", and the dialog of a change of the type to or from `text` or `clock` (10.2, 10.3, 10.6). |
 | `data-testid="edit-toggle"`, `"edit-bar"`, `"save-button"`, `"discard-button"`, `"panel-editor"`, `"json-editor"` | The switch "Edit" (`role="switch"`), the group of "Add", "Save" and "Revert", "Save", "Revert" and the editor (10.2 to 10.4). |
 | `data-testid="add-group"`, `"add-button"`, `"add-menu"`, `"add-menu-list"` | The split button "Add", its main part (it adds a panel), its menu part and its menu (10.2). |
 | `data-testid="add-panel"`, `"add-section"`, `"add-variable"`, `"add-variable-list"`, `"add-variable-<name>"` | The items of the menu of "Add", the menu of the choice of a variable and its items (10.2). |
 | `data-testid="json-tab"`, `"dash-settings"`, `"discard-menu"` | The items of the edit mode in the menu "More actions" (10.2). The item `discard-menu` shows up to 640 px. |
 | `data-testid="conflict-screen"`, `"history-list"`, `"diff-view"` | 10.10, 10.11, 10.15. |
 | `data-testid="notice"` | Each notice. |
-| `data-state` on a panel frame | `idle`, `queued`, `loading`, `ready`, `empty`, `error`, `text-limit`, `timeline-limit`, `bucket-limit`, `repeat-empty` or `repeat-limit` (9.11). |
+| `data-state` on a panel frame | `idle`, `queued`, `loading`, `ready`, `empty`, `error`, `text-limit`, `timeline-limit`, `bucket-limit`, `geo-limit`, `data-limit`, `repeat-empty` or `repeat-limit` (9.11). |
 | `data-repeat-n`, `data-repeat-count` on a panel frame | The number n of the copy and the number of copies of the repeat (9.11). |
 | `data-testid="section-<index>-r<n>"` | The copy n of a repeated section, with n from 2 (9.8c). The copy 1 is `section-<index>`. |
 | `data-testid="repeat-band-<id>"` | The band of a panel with `direction` = `h` (9.8c). It holds the copies of that panel. |
@@ -4293,6 +5054,18 @@ JavaScript.
 | `data-geometry` on `.pie__canvas` | The circle of the last draw of a `piechart`: four numbers with a space between them. They are `cx`, `cy`, the outer radius and the inner radius, in CSS pixels of the canvas box. A slice under the pointer does not change them. The inner radius is 0 for a `pie` (9.19). |
 | `data-gauge` on the root `gauge-<id>` | JSON that the page writes after each draw of a `gauge`: one object for each gauge with its cell (`x`, `y`, `w`, `h`), `canvasW`, `canvasH`, `titleSize`, `cx`, `cy`, `radius`, `arcW`, `markW`, `valueSize`, `labelSize`, `min`, `max`, `bands` and `text` (9.19g). |
 | `data-testid="gauge-<id>"`, `"gauge-item-<id>"`, `"gauge-<id>-desc"` | The root of the gauges, each cell and the hidden description (9.19g). |
+| `data-testid="status-<key>"`, `"status-<key>-count"`, `"status-<key>-list"`, `"status-<key>-rest"`, `"status-item-<key>"`, `"status-<key>-note"` | The root of the card, the count line, the list of the items in trouble, the list of the other items, one line and the message of the state `data-limit` (9.19j). |
+| `data-status` on the root `status-<key>` | JSON that the page writes after each draw of a `status` panel: `items`, `trouble`, `show`, `worst`, `fill`, `ink`, `lines` and `tabstop` (9.19j). |
+| `data-testid="clock-<id>"`, `"clock-<id>-note"` | The root of a clock and the message of an unknown zone or of a target that is not valid (9.19k). |
+| `data-clock` on the root `clock-<id>` | JSON that the page writes after each draw of a `clock`: `mode`, `zone`, `lines` (`{role, text, size}` for each line that shows), `running` and `at` (9.19k). |
+| `data-treemap` on `.panel__plot` | JSON that the page writes after each draw of a `treemap`. It holds `rows`, `tiles`, `groups`, `levels`, `skipped` (`{none, zero}`), `w`, `h`, `tiling`, `labels` and `nodes`. `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 nodes in depth first order. `cut` is `true` when the page cut the list (9.19l). |
+| `data-testid="treemap-<id>"`, `"treemap-<id>-tip"`, `"treemap-<id>-menu"`, `"treemap-<id>-note"`, `"treemap-<id>-skip"`, `"treemap-<id>-desc"`, `"treemap-<id>-live"` | The root of the picture, the card, the menu of the links, the message of a cap, the note of the rows that are not tiles, the hidden description and the live region (9.19l). |
+| `data-graph` on `.panel__plot` | JSON that the page writes after each draw of a `service_graph`: `nodes`, `edges`, `layers`, `components`, `ms` (the time of the layout), `limit` (`null`, `edges` or `nodes`) and `order` (`[index, rank, slot, x, y]` for each node, in the picture order) (9.19m). |
+| `data-testid="graph-<id>"`, `"graph-<id>-node-<n>"`, `"graph-<id>-edge-<n>"`, `"graph-<id>-card"`, `"graph-<id>-note"` | The region, a node, an edge, the card and the message of a cap (9.19m). |
+| `data-calendar` on `.panel__plot` | JSON that the page writes after each draw of a `calendar_heatmap`. It holds `first` and `last` (days as `YYYY-MM-DD`), `days`, `weeks`, `size` (px), `gap`, `scroll`, `calc`, `min`, `max`, `steps`, `palette`, `legend`, `value_days` and `cells`. `scroll` is `true` when the plot is wider than the body. `palette` holds the first and the last colour. `legend` is the text "Max: <text>" or `null`. `cells` holds `[day, value, level]` for the first 2,000 value days, and `cut` is `true` when the page cut the list (9.19n). |
+| `data-testid="calendar-<id>"`, `"calendar-<id>-note"`, `"calendar-<id>-tip"`, `"calendar-<id>-desc"`, `"calendar-<id>-legend"` | The root, the message of the state `data-limit`, the card, the hidden description and the legend (9.19n). |
+| `data-testid="view-data-<id>-days"` | The table "Days" of the dialog "View data" of a `calendar_heatmap` (9.19n). |
+| `data-xyzchart` on `.panel__plot` | JSON that the page writes after each draw of an `xyzchart`. It holds `points` (the valid rows), `skipped`, `drawn` (the points drawn), `view` (`az`, `el`, `dist`), `box` (`[left, top, width, height]`), `corners` (the 8 corners of the cube, `[x, y]` each, in the order of the binary count of x, y, z from the low ends), `ticks` (for each axis a list of `[value, x, y]`), `order` (the data indexes of the first 20 points in the drawn order), `draws` (the number of draws of this chart) and `ms` (the time of the last draw). Above `MAX_XYZ_POINTS` it holds `points` 0, `skipped` 0 and `limit`. The test ids are in 9.19o, section 10. |
 | `data-testid="dash-links"`, `"dash-link-<n>"`, `"dash-link-<n>-button"`, `"dash-link-<n>-item-<uid>"` | The group of the dashboard links, each link, its dropdown button and each dashboard item (9.8a). |
 | `data-testid="panel-<id>-time-note"` | The note of the time override in the title bar (9.8b). |
 | `data-notice="zone"` on a notice | The notice of a time zone that the browser does not know (9.9). |
@@ -4719,14 +5492,14 @@ The rules of the queries:
 
 - "Add query" adds an item at the end of `extra_queries`. The new query has the source and the format of the selected query and an empty SQL line. Its ref is the first free ref in the list `A` to `Z`, then `AA` to `AZ`.
   - The button is not active at 8 queries, and its tooltip says "A panel has 8 queries at most.".
-  - It is not active for a panel that has `repeat` or is in a repeated section (4.15a, rule 8). It is not active for a panel of the type `barchart`, `xychart` or `geomap`. The tooltip gives the reason in each case.
+  - It is not active for a panel that has `repeat` or is in a repeated section (4.15a, rule 8). It is not active for a panel of the type `barchart`, `xychart`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart`. The tooltip gives the reason in each case.
 - "Delete" removes the query. When the first query leaves, the first item of `extra_queries` becomes `data.query`, with the members of the panel (4.15a, rule 4). The editor removes `extra_queries` when the last extra query leaves. The last query of a panel cannot be deleted.
 - The eye writes `hide` = `true`, or removes the member. A panel with all queries hidden shows "No data" and the note "All the queries are hidden.".
 - A rename changes the `ref` and the matchers `query` that name it in this panel. When a matcher changes, the dialog `query-rename-dialog` lists them first, and the rename waits for the end of the entry. The editor never changes the panel that reuses this panel.
 - "Run" and `Ctrl+Enter` send one preview for each visible query (6.22). The previews start from the first query, with 6 at most at the same time. Each body holds the selected query as `data.query`, with the members of the panel, and no `ref` and no `hide`. The editor combines the answers as the page does (9.22a). An error of one query shows as a partial result (9.8d). An error with a line and a column marks the query that gave it: a click on the error selects its chip.
-- The choice of the type `barchart`, `xychart` or `geomap` for a panel that has extra queries opens the dialog "Change to Bar chart?" (`type-change-dialog`). It says that the extra queries leave the draft. The choice of "Reuse a panel" for a panel that has extra queries opens the same dialog. "Change" applies the change. "Cancel" does nothing.
+- The types `barchart`, `xychart`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` draw one frame. The choice of one of them for a panel that has extra queries opens the dialog "Change to Bar chart?" (`type-change-dialog`). The title names the chosen type, for example "Change to 3-D chart?". It says that the extra queries leave the draft. The choice of "Reuse a panel" for a panel that has extra queries opens the same dialog. "Change" applies the change. "Cancel" does nothing.
 - The group "Repeat options" is not active for a panel that has extra queries, and its tooltip says why (4.15a, rule 8).
-- The list of the source panels of "Reuse a panel" shows a source with extra queries with the note "<n> queries". For a panel of the type `barchart`, `xychart` or `geomap` the list has no such source (4.15, rule 6).
+- The list of the source panels of "Reuse a panel" shows a source with extra queries with the note "<n> queries". For a panel of the type `barchart`, `xychart`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` the list has no such source (4.15, rule 6).
 - The tab "Panel" shows the number of queries and the number that are hidden.
 
 The SQL text area:
@@ -4766,7 +5539,7 @@ The options pane holds the fields of the table below. They are in the groups "Pa
 | Title | `title` | The title rule of 4.13. |
 | Description | `description` | Text on several lines. |
 | Transparent background | `transparent` | A switch (`data-testid="panel-transparent"`). The preview shows its effect at once (10.3). |
-| Type | `type` | The 11 types of 9.19, 9.19b, 9.19c and 9.19f, `logs` (9.19h) and `geomap` (9.19i). A new type keeps the shared members and takes the "New" options of 9.19. The type `logs` sets the format of the query to `logs`, and another type changes the format `logs` to `table` (4.33f). A logs panel has no extra query, so they leave. |
+| Type | `type` | The 21 types of 9.19 to 9.19o. A new type keeps the shared members and takes the "New" options of 9.19. The type `logs` sets the format of the query to `logs`, and another type changes the format `logs` to `table` (4.33f). A logs panel has no extra query, so they leave. |
 | Unit | `fields.defaults.unit` | Text, with a list of the units of 9.15. |
 | Decimals | `fields.defaults.decimals` | Empty (automatic) or 0 to 20. |
 | Min, Max | `fields.defaults.min`, `.max` | Empty or a number. |
@@ -4814,7 +5587,7 @@ The editor of a text panel (4.33a, 9.19b):
   3. The count of lines and the count of bytes.
   4. The messages of the limits of 9.19b.
 - The text `text-help` says "Markdown. HTML shows as text. Images do not show. A link starts with /, ?, #, http:// or https://. $name shows the values of a variable."
-- The choice of the type `text` for a panel that has a query opens the dialog "Change to Text?" (`type-change-dialog`). It says that the query, the transformations and the field options of this panel leave the draft. The choice of another type for a text panel opens the same dialog. It says that the text leaves the draft, and that the panel gets the query of a new panel (10.6). The button "Change" applies the change to the draft. "Cancel" does nothing. A "Revert" restores the saved panel, as for each edit.
+- The choice of `text` or `clock` for a panel that has a query opens the dialog "Change to Text?" or "Change to Clock?" (`type-change-dialog`). The dialog says that the query, the transformations and the field options of this panel leave the draft. The choice of another type for a text panel or a clock opens the same dialog. The dialog says that the text or the clock options leave the draft, and that the panel gets the query of a new panel (10.6). The button "Change" applies the change to the draft. "Cancel" does nothing. A "Revert" restores the saved panel, as for each edit.
 - When no source is available to the person, the change from `text` shows "No source is available to you." and changes nothing.
 - The list of the source panels of "Reuse a panel" has no text panel.
 
@@ -4856,7 +5629,7 @@ Group "Overrides" (`fields.overrides`, 0 to 512 items):
 - A text for a name has a list of the field names of the last result of the panel, when the page has one.
 - The list of properties has one row for each member of `set`. A row has the name of the property and its control.
 - The select "Add property" (`override-<n>-property-add`) lists the properties of 4.18 that are not set. It does not list `no_value`. It lists only the properties that the type of the panel permits.
-- The style members (`draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`) show for a `timeseries` only.
+- The style members (`draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`) show for a `timeseries` only. The property `worse_when` shows as "Worse when" for the type `status` only.
 - "Remove" on the last property of an override is not active. The person removes the override instead, because `set` has 1 member or more (4.17).
 
 The controls of the properties:
@@ -4871,6 +5644,7 @@ The controls of the properties:
 | `mappings` | The form of the mappings (below). |
 | `links` | The form of the data links (below). |
 | `display_name` | A text of 1 to 256 characters. |
+| `worse_when` | A choice of `high` or `low` (10.3h). |
 | `width` | An integer from 10 to 4000. |
 | `align` | A select. |
 | `filterable`, `hidden`, `inspect` | A switch. |
@@ -5310,15 +6084,17 @@ Accessibility. The rules of 9.26 apply. The text area is the only accessible tex
 
 ### 10.3h Option forms of the data types
 
-The panel editor has a form for the options of each type with data (F43). The types are `timeseries`, `barchart`, `xychart`, `stat`, `bargauge`, `piechart` and `table`. The types `heatmap` and `histogram` get the same kind of form when F31 is built. The type `logs` has a form too (F33). The type `gauge` has its form too.
+The panel editor has a form for the options of each type with data (F43). The types are `timeseries`, `barchart`, `xychart`, `stat`, `bargauge`, `piechart` and `table`. The types `heatmap` and `histogram` get the same kind of form when F31 is built. The type `logs` has a form too (F33). The type `gauge` has its form too. The types `status`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` have a form (9.19j, 9.19l to 9.19o).
+
+The type `clock` has a form with no field settings (9.19k).
 
 The types `state_timeline` and `status_history` keep the form of 10.3, with two small changes (rules 7 and 14). The type `text` keeps its field "Content" and has no other form, because `mode` has one value. The tab "JSON" stays and edits the same members.
 
-A form writes only members that 4.18 and 4.27 to 4.33d list. A control of Grafana that has no such member has no control in Hune (19.20m).
+A form writes only members that 4.18 and 4.27 to 4.33m list. A control of Grafana that has no such member has no control in Hune (19.20m).
 
 1. One table for each type.
    - The code has one table of rows for each type, in `js/editor/forms/options/<type>.js`. One renderer (`js/editor/forms/option_form.js`) reads a table and builds the groups.
-   - The tables below are the authority. The test FE-79 compares them with the code, with the members of 4.27 to 4.33d and with `newOptions` of `draft.js`.
+   - The tables below are the authority. The test FE-79 compares them with the code, with the members of 4.27 to 4.33m and with `newOptions` of `draft.js`.
 2. The members of a row.
    - `id` is the name of the row, unique in its type. `member` is the path of the member from the panel. `kind` is the kind of control (rule 3). `label` is the visible text. `group` is the key of the group.
    - `items` is the list of values with their texts. `min`, `max` and `step` give a range. `default` is the value of a new panel (9.19).
@@ -5337,7 +6113,7 @@ A form writes only members that 4.18 and 4.27 to 4.33d list. A control of Grafan
    - Old control: a control of 10.3a that is already in the editor, with its own hook. The renderer places it and does not build it again.
 4. The write rule.
    - A control writes one member with one valid value, in the same task as the event (rule 7). A value that breaks the range of the row is an error under the control, and nothing is written. The page never changes a value to make it fit.
-   - An optional member is written when its value is not its `absent` value. When the value is `absent`, the member leaves the panel. The members of `options` keep the order of the member table of the type (4.27 to 4.33d, 4.38). They do not follow the order of the groups.
+   - An optional member is written when its value is not its `absent` value. When the value is `absent`, the member leaves the panel. The members of `options` keep the order of the member table of the type (4.27 to 4.33m, 4.38). They do not follow the order of the groups.
    - The write of the legend `sort_by` "None" also removes `sort_desc`. The write of the heatmap scale `log2` or `log10` also writes `y_buckets.mode` = `size` (4.33c, rule 2). The list `writes` of a row names such extra members.
 5. A value that the row does not know.
    - A value outside the row (for example `draw` = `"x"` from the tab "JSON") shows with no item chosen. The control has `aria-invalid="true"`.
@@ -5345,7 +6121,7 @@ A form writes only members that 4.18 and 4.27 to 4.33d list. A control of Grafan
 6. The groups.
    - The groups of a type come after "Visualisation" and before "Standard options", in the order of its table below. This is the order of Grafana (19.20m).
    - The groups of the type are open at the first draw, and the page keeps the state of each group across redraws. The group "Visualisation" is closed at the first draw. Its group is 390 px high. The groups of the type start 769 px from the top of a window of 900 px, so they are under the fold. The link "Change" opens it (10.3), as in Grafana.
-   - The group "Thresholds" gets the row "Show thresholds" of `timeseries` and `barchart`, at its end. The group "Standard options" gets the row "Display name" of each type, after "Max" and before "No value".
+   - The group "Thresholds" gets the row "Show thresholds" of `timeseries` and `barchart`, and the row "Worse when" of `status`, at its end. The group "Standard options" gets the row "Display name" of each type, after "Max" and before "No value".
    - The old groups "Axis" and "Series style" of a `timeseries` leave their place after "Colour". Their controls join the groups "Axis" and "Graph styles" with the same hooks.
 7. The live preview rule.
    - Each change of a control writes the draft and draws the preview in the same task. The write calls `apply`, which calls `E.change` and `drawTop` (10.3). The frame of the preview is a new element when the event ends. The canvas is drawn in the next two frames.
@@ -5372,7 +6148,7 @@ A form writes only members that 4.18 and 4.27 to 4.33d list. A control of Grafan
    - A control has `data-testid="opt-<id>"`. The root of each control has `data-option` with the path of its member (9.29).
    - The old controls get the attribute too. These are the controls of "Panel options", "Position", "Repeat options" and "Standard options". The roots of the forms of 10.3a get it too.
    - The test B153 uses `data-option` to find the member of a control.
-13. The types that change. A change of type resets the options to the "New" values (10.6). The form of the new type shows them. The dialogs of 10.3 stay.
+13. The types that change. A change of type resets the options to the "New" values (10.6). The form of the new type shows them. The dialogs of 10.3 stay. The "New" values of the types of 9.19j to 9.19o are in the section "The new panel" of each one. A change of the type to `clock` removes `data`, `transforms` and `fields` after the dialog.
 14. The audit (B153). The audit proves that each control works. Its rule has these parts.
    - States. For each type, the audit starts with the options of a new panel. It adds a state for each row that no earlier state shows. It makes the state with one change of a choice, a switch or a select, or with two changes when one is not enough. The legend with the mode `table` and a `sort_by` is a state.
    - Probes. In each state, the audit changes each shown control to a value that differs from its value, as a person does.
@@ -5741,6 +6517,141 @@ Groups: Map view, Markers, Map controls, Tooltip. The group "Standard options" g
 
 The labels are the labels of Grafana 12.4.2 where Grafana has the option. The row "View" has the hint "With a tile source, the map always opens on the coordinates." (9.19i, section 3). The rows of the size and of the colour always show, with a hint that tells when each one applies. A "Min size" above the max size gives an error and writes nothing (4.33g, rule 2). A "Max size" below the min size does the same.
 
+##### status (4.33h, 9.19j)
+
+Groups: Value options, Status, Thresholds. The group "Standard options" gets "Display name". The form has no row for `reduce.values`: the member is always `false` (NO_CONTROL).
+
+| Group | Label | Member | Control | Values or range | New | Shown when | Hook |
+|---|---|---|---|---|---|---|---|
+| Value options | Calculation | `reduce.calc` | Select | 18 calculations of 4.26 | `last_not_null` | always | `opt-reduce-calc` |
+| Value options | Fields | `reduce.fields` | Text | a pattern or empty | `null` | always | `opt-reduce-fields` |
+| Status | Show | `show` | Choice | `problems` "Problems only", `all` "All items" | `problems` | always | `opt-status-show` |
+| Thresholds | Worse when | `defaults.worse_when` | Choice | `high` "High values", `low` "Low values" | absent | always | `opt-worse-when` |
+| Standard options | Display name | `defaults.display_name` | Text | 1 to 256, or empty | absent | always | `opt-display-name` |
+
+Each member of `options` is necessary, so a change of a row always writes its member. The row "Worse when" is the only row of the group "Thresholds" that belongs to this type. A choice of `high` removes the member `worse_when` from `fields.defaults`, because `high` is the absent value. The list of the properties of an override (10.3a) has "Worse when" for this type only.
+
+In an override, the choice writes `high` or `low`. An override can set `high` against a default of `low` (4.18). The hint of the row is: "The last threshold is the worst for High values. The first threshold is the worst for Low values." The member `options.reduce.values` is in NO_CONTROL, with the cause "The member has one value, `false` (4.33h)."
+
+##### clock (4.33i, 9.19k)
+
+Groups: Clock, Time, Date, Zone line, Caption, Count, Style. The type has no field settings, so the groups "Standard options", "Thresholds", "Colour", "Overrides", "Value mappings" and "Data links" are not shown.
+
+| Group | Label | Member | Control | Values or range | New | Shown when | Hook |
+|---|---|---|---|---|---|---|---|
+| Clock | Mode | `mode` | Choice | `time` "Time", `countdown` "Countdown", `countup` "Countup" | `time` | always | `clock-mode` |
+| Clock | Time zone | `timezone` | Text | `browser`, `utc`, `dashboard`, a zone name, or `$name` | `browser` | always | `clock-timezone` |
+| Clock | Update | `tick` | Choice | `second` "Every second", `dashboard` "With the dashboard" | `second` | always | `clock-tick` |
+| Time | Time format | `time_format` | Text | a pattern, 1 to 64 bytes | `HH:mm:ss` | `mode` is `time` | `clock-time-format` |
+| Time | Size | `time_size` | Number | 1 to 200, or empty | `null` | always | `clock-time-size` |
+| Time | Bold | `time_bold` | Switch |  | `false` | always | `clock-time-bold` |
+| Date | Date format | `date_format` | Text | a pattern, 1 to 64 bytes, or empty | `null` | always | `clock-date-format` |
+| Date | Size | `date_size` | Number | 1 to 200, or empty | `null` | `date_format` is not `null` | `clock-date-size` |
+| Date | Bold | `date_bold` | Switch |  | `false` | `date_format` is not `null` | `clock-date-bold` |
+| Zone line | Show | `zone_format` | Select | `null` "Hidden", `name` "Name", `name_offset` "Name and offset", `offset` "Offset" | `null` | always | `clock-zone-format` |
+| Caption | Text | `caption` | Text | 1 to 256 characters, or empty | `null` | always | `clock-caption` |
+| Count | Target | `target` | Text | a time `YYYY-MM-DD HH:mm:ss`, a text with `$`, or empty | `null` | `mode` is `countdown` or `countup` | `clock-target` |
+| Count | Format | `count_unit` | Choice | `dtdurations` "Words", `dthms` "hh:mm:ss", `dtdhms` "d hh:mm:ss" | `dtdurations` | `mode` is `countdown` or `countup` | `clock-count-unit` |
+| Count | Text at the edge | `edge_text` | Text | 0 to 256 characters | `00:00:00` | `mode` is `countdown` or `countup` | `clock-edge-text` |
+| Style | Monospace font | `font_mono` | Switch |  | `false` | always | `clock-mono` |
+| Style | Background | `background` | Text | a colour of 4.19, or empty | `null` | always | `clock-background` |
+
+The labels follow the labels of the Grafana plugin where it has the option.
+
+- The row "Time format" has a hint. It says that `HH:mm:ss` is the 24-hour clock and `h:mm:ss A` is the 12-hour clock. It lists the tokens (9.19k, section 1).
+- A pattern with a letter that is not a token shows the error of 4.33i (rule 3) under the control and writes nothing.
+- An empty field of a nullable row writes `null`.
+- The row "Target" has the hint "A clock time in the zone of the clock. A variable of the kind query can give it: write $name."
+- A row that a rule hides keeps its member in the draft (rule 8).
+- The preview of the panel editor ticks as the dashboard does.
+
+##### treemap (4.33j, 9.19l)
+
+Groups: Treemap, Dimensions. The group "Standard options" gets "Display name". The groups of the field settings all show, because each one has an effect (4.33j, rule 5). These are unit, decimals, min, max, colour, thresholds, value mappings and data links. The group "Standard options" has a hint under "Min" and under "Max".
+
+| Group | Label | Member | Control | Values or range | New | Shown when | Hook |
+|---|---|---|---|---|---|---|---|
+| Treemap | Tiling algorithm | `tiling` | Select | `squarify` "Squarify", `binary` "Binary", `slice` "Slice", `dice` "Dice", `slice_dice` "Slice Dice" | `squarify` | always | `treemap-tiling` |
+| Treemap | Separator | `path_separator` | Text | 1 to 16 characters, or empty (`null`) | `null` | always | `treemap-separator` |
+| Dimensions | Label by | `label_field` | Select of fields | `null` "First text field", or a field name | `null` | always | `treemap-label-field` |
+| Dimensions | Size by | `size_field` | Select of fields | `null` "First number field", or a field name | `null` | always | `treemap-size-field` |
+| Dimensions | Color by | `color_field` | Select of fields | `null` "First number field", or a field name | `null` | always | `treemap-color-field` |
+| Dimensions | Group by | `group_field` | Select of fields | `null` "No group", or a field name | `null` | always | `treemap-group-field` |
+| Dimensions | Additional labels | `label_fields` | Check boxes of fields | 0 to 16 field names | `[]` | always | `treemap-label-fields` |
+| Standard options | Display name | `defaults.display_name` | Text | 1 to 256, or empty | absent | always | `opt-display-name` |
+
+The labels are the labels of the Treemap plugin 2.1.1.
+
+- Hune adds the hint "Splits the label into levels. Empty: no split." under "Separator".
+- The rows "Label by", "Size by", "Color by" and "Group by" have the item `null` with the text of the table.
+- The hint under "Min" and "Max" says: "The color scale reads all the number fields together. Set Min and Max when the size field is far larger than the color field." Its hook is `treemap-range-hint`.
+- A hint is not a control, so it has no `data-option`.
+- A name in the draft that the last result does not hold shows as "<name> (not in the data)".
+- An empty "Separator" writes `null`. A text of more than 16 characters is an error under the control, and nothing is written.
+- The control "Additional labels" stops at 16 names (10.3h, rule 3).
+
+##### service_graph (4.33k, 9.19m)
+
+Groups: Graph. The groups "Standard options", "Thresholds", "Colour", "Value mappings" and "Data links" show, because the field settings apply (4.33k, rule 4). The group "Standard options" gets "Display name". The members are necessary, so a control writes `null` for its first item and never removes a member.
+
+| Group | Label | Member | Control | Values or range | New | Shown when | Hook |
+|---|---|---|---|---|---|---|---|
+| Graph | Source field | `source_field` | Select of fields | `null` "Field named source", or a field name | `null` | always | `graph-source-field` |
+| Graph | Target field | `target_field` | Select of fields | `null` "Field named target", or a field name | `null` | always | `graph-target-field` |
+| Graph | Color field | `color_field` | Select of fields | `null` "No color field", or a field name | `null` | always | `graph-color-field` |
+| Graph | Label field | `label_field` | Select of fields | `null` "No edge label", or a field name | `null` | always | `graph-label-field` |
+| Standard options | Display name | `defaults.display_name` | Text | 1 to 256, or empty | absent | always | `opt-display-name` |
+
+The form has no row for the layout, the size or the direction, because the page has one fixed behaviour (9.19m). The row "Color field" has a hint about the largest value of the edges of a node. The rows "Source field" and "Target field" write nothing when the two names are equal. An error shows under the control (4.33k, rule 2). The select lists the names of the last result. A name of the draft that the result does not hold shows as "<name> (not in the data)".
+
+##### calendar_heatmap (4.33l, 9.19n)
+
+Groups: Calendar, Colors, Cell display, Labels, Legend, Tooltip. The group "Standard options" gets "Display name". The groups "Thresholds" and "Colour" of the fields are not shown, because they have no effect (4.33l, rule 6).
+
+| Group | Label | Member | Control | Values or range | New | Shown when | Hook |
+|---|---|---|---|---|---|---|---|
+| Calendar | Calculation | `calc` | Select | `total` "Total", `count` "Count", `mean` "Mean", `min` "Min", `max` "Max", `first_not_null` "First *", `last_not_null` "Last *" | `total` | always | `cal-calc` |
+| Calendar | Time range | `range` | Choice | `panel` "Panel", `data` "Data" | `panel` | always | `cal-range` |
+| Calendar | Week starts on | `week_start` | Choice | `sunday` "Sunday", `monday` "Monday", `saturday` "Saturday" | `sunday` | always | `cal-week-start` |
+| Colors | Mode | `color.mode` | Choice | `scheme` "Scheme", `opacity` "Opacity" | `scheme` | always | `cal-color-mode` |
+| Colors | Scheme | `color.scheme` | Select | the 10 schemes of 4.33c | `greens` | `color.mode` is `scheme` | `cal-scheme` |
+| Colors | Color | `color.fill` | Old control | a colour (4.19) | `dark-green` | `color.mode` is `opacity` | `cal-fill` |
+| Colors | Scale | `color.scale` | Choice | `exponential` "Exponential", `linear` "Linear" | `exponential` | `color.mode` is `opacity` | `cal-scale` |
+| Colors | Exponent | `color.exponent` | Number | 0.1 to 2 | `0.5` | `color.mode` is `opacity` and `color.scale` is `exponential` | `cal-exponent` |
+| Colors | Steps | `color.steps` | Slider and number | 2 to 128 | `4` | always | `cal-steps` |
+| Colors | Reverse | `color.reverse` | Switch |  | `false` | always | `cal-reverse` |
+| Colors | Start color scale from value | `color.min` | Number | a number or empty | `0` | always | `cal-min` |
+| Colors | End color scale at value | `color.max` | Number | a number or empty | `null` | always | `cal-max` |
+| Cell display | Cell gap | `cell_gap` | Slider and number | 0 to 25 | `3` | always | `cal-gap` |
+| Cell display | Hide cells with values <= | `hide_le` | Number | a number or empty | `0` | always | `cal-hide-le` |
+| Labels | Show month labels | `show_month_labels` | Switch |  | `true` | always | `cal-month-labels` |
+| Labels | Show weekday labels | `show_weekday_labels` | Switch |  | `true` | always | `cal-weekday-labels` |
+| Legend | Show legend | `show_legend` | Switch |  | `true` | always | `cal-legend` |
+| Tooltip | Tooltip mode | `tooltip.mode` | Choice | `single` "Single", `hidden` "Hidden" | `single` | always | `cal-tooltip-mode` |
+| Standard options | Display name | `defaults.display_name` | Text | 1 to 256, or empty | absent | always | `opt-display-name` |
+
+Notes.
+
+- Each member of `options` is necessary, so a row that comes back to a value writes that value. An empty number field writes `null` for `color.max` and `hide_le`. An empty `color.min` writes `null`.
+- The rows "Exponent", "Color" and "Scale" write members that are necessary also when the mode does not use them (4.33l). Hidden rows keep their values.
+- The group "Colors" ends with a picture of the colour bar. It is not a control, so it has no `data-option`.
+- The tooltip has no value `multi` (4.33l, rule 3). The audit (rule 14) lists no entry for this type.
+
+##### xyzchart (4.33m, 9.19o)
+
+Groups: 3-D chart, Controls. The group "Standard options" gets "Display name".
+
+| Group | Label | Member | Control | Values or range | New | Shown when | Hook |
+|---|---|---|---|---|---|---|---|
+| 3-D chart | X field | `x_field` | Select of fields | `null` "First number or time field", or a field name | `null` | always | `xyz-x-field` |
+| 3-D chart | Y field | `y_field` | Select of fields | `null` "First other number or time field", or a field name | `null` | always | `xyz-y-field` |
+| 3-D chart | Z field | `z_field` | Select of fields | `null` "Next number or time field", or a field name | `null` | always | `xyz-z-field` |
+| 3-D chart | Point scale | `point_scale` | Slider and number | 1 to 20 | `5` | always | `xyz-point-scale` |
+| Controls | Mouse wheel zoom | `mouse_wheel_zoom` | Switch |  | `true` | always | `xyz-wheel-zoom` |
+| Standard options | Display name | `defaults.display_name` | Text | 1 to 256, or empty | absent | always | `opt-display-name` |
+
+The labels are names of Hune. The plugin of Grafana has the options "Series mapping", "X Field", "Y Field", "Z Field", "Point color" and "Point size". The three selects list the fields of the kinds `number`, `number_text` and `time`. A select shows the error and writes nothing when its name equals the name of another select (4.33m, rule 2). The slider writes the member with a whole number only. The colour of the points is the colour of the y field, and the form of the fields sets it (10.3).
+
 ##### state_timeline and status_history (4.33b)
 
 The form of F30 stays, with its hooks. These are its groups and rows. Its two changes are the slider rule of rule 7 and the hover probe of rule 14.
@@ -5761,6 +6672,7 @@ The form of F30 stays, with its hooks. These are its groups and rows. Its two ch
 | `piechart` | `options.tooltip.hide_zeros` | A slice of 0 has no area under the pointer. |
 | `table` | `fields.defaults.hidden` | A default that hides each column. The override form sets it for one column. |
 | `timeseries`, `barchart`, `xychart`, `histogram`, `state_timeline`, `status_history` | `fields.defaults.hide_from` | A default that hides each series. The override form sets it for one series, as the legend click of Grafana does (9.19). |
+| `status` | `options.reduce.values` | The member has one value, `false` (4.33h). |
 
 ### 10.4 Dashboard JSON tab
 
