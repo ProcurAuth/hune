@@ -39,6 +39,14 @@ test("FE-112: a value with no colour takes the base step of the thresholds", () 
   assert.deepEqual(fillsOf([null], custom, { dark: false }), ["#3274D9"]);
 });
 
+test("FE-112: a value with no colour keeps the fixed colour and the colour of the series", () => {
+  assert.deepEqual(fillsOf([1, null, NaN], { color: { mode: "fixed", fixed: "purple" } }), ["#B877D9", "#B877D9", "#B877D9"]);
+  assert.deepEqual(fillsOf([1, null], { color: { mode: "fixed", fixed: "purple" } }, { dark: false }), ["#A352CC", "#A352CC"]);
+  const palette = fillsOf([1, null, NaN], { color: { mode: "palette", fixed: null } });
+  assert.equal(new Set(palette).size, 1);
+  assert.notEqual(palette[0], "#73BF69");
+});
+
 test("FE-112: the modes fixed and palette give one colour, and a continuous mode gives a gradient of the range of 9.16", () => {
   assert.deepEqual(fillsOf([1, 50], { color: { mode: "fixed", fixed: "purple" } }), ["#B877D9", "#B877D9"]);
   const palette = fillsOf([1, 50, 99], { color: { mode: "palette", fixed: null } });

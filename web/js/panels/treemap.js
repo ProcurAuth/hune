@@ -114,7 +114,7 @@ export function render(host, ctx) {
   };
   const fillsFor = (dark) => {
     fills = new Map();
-    for (const r of rects) if (r.node.row >= 0) fills.set(r.node, tileFill(colorDisplay(r.node.row), colorField.config, dark));
+    for (const r of rects) if (r.node.row >= 0) fills.set(r.node, tileFill(colorDisplay(r.node.row), colorField.config, dark, slot));
   };
   const textColour = () => canvasColor(root, "var(--text)");
 

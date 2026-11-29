@@ -3921,7 +3921,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
 
 **8. The view mode.** A panel in the view mode (`viewPanel`, 9.8) has a larger box. The canvas draws again at the new size, the layout is computed again, and the card and the menu close.
 
-**9. The listeners and the timers.** The panel has one `ResizeObserver`, one pixel-ratio listener, and the pointer and key listeners of the canvas. It has no timer, no `setInterval` and no global listener. The function `destroy()` removes each observer and listener, and cancels a frame callback that has not run. The test of 16.10 (B479) counts them after a change of dashboard.
+**9. The listeners and the timers.** The panel has one `ResizeObserver`, one pixel-ratio listener, and the pointer and key listeners of the canvas. It has one listener of each event `hune-theme` and `hune-shown` on the document. It has no timer and no `setInterval`. The function `destroy()` removes each observer and listener, closes the menu of the panel, and cancels a frame callback.
 
 **10. The safety rules.** The modules `treemap_model.js` and `panels/treemap.js` have no `innerHTML`, `eval`, `new Function` or `setInterval`. The text of a label, a group, a name or a message goes in with `textContent` or `fillText`. A link goes through the check of 9.18. The page counts before it works (4.35), and it never builds a regular expression from data.
 
@@ -3939,6 +3939,7 @@ The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applie
 **12. The test hooks (9.29).**
 
 1. The attribute `data-treemap` of `.panel__plot` holds a JSON text after each draw. It holds `rows` (the rows that the page read), `tiles` and `groups` (the nodes of the tree), `levels` (the deepest level) and `skipped` (`{none, zero}`). It holds `w` and `h` (the canvas box), `tiling`, `labels` (the labels that the page drew) and `nodes`. `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 nodes in depth first order. `kind` is `tile` or `group`, and `color` is the CSS colour of the fill. `cut` is `true` when the page cut the list.
+   - Above a cap the record has `tiles` 0, `nodes` `[]` and `limit` with the message.
 2. The test ids are `treemap-<id>`, `treemap-<id>-tip`, `treemap-<id>-menu`, `treemap-<id>-note` (the message of a cap), `treemap-<id>-skip` (the note of rule 12), `treemap-<id>-desc` and `treemap-<id>-live`.
 
 ### 9.19m Service graph (type `service_graph`)

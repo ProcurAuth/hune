@@ -1,6 +1,6 @@
 // The rules of the treemap panel (9.19l, 4.33j): the fields, the rows, the tree, the caps, the colour of a tile and the pure parts of the
 // card, the keys and the hit test. Pure module: no DOM access. `treemap_layout.js` places the tiles. `panels/treemap.js` draws.
-import { fillOf, readableTextOn, resolveFill } from "./colors.js";
+import { fieldColorValue, fillOf, readableTextOn, resolveFill } from "./colors.js";
 
 // The caps of 4.35 (9.19l, section 4). They are constants of the page, not keys of the configuration.
 export const MAX_TREEMAP_ROWS = 5000;
@@ -166,11 +166,15 @@ export function skipNote({ none, zero }) {
 
 /**
  * The fill of a tile (9.19l, section 3, rules 6 and 8): the fill of the display of the colour value in a theme. A value with no colour
- * (`null`, `NaN`) takes the base step of the thresholds. `shown` is a result of `makeDisplay`, `config` the config of the colour field.
+ * (`null`, `NaN`) takes the base step of the thresholds, the fixed colour with the mode `fixed` and the colour of the series with `palette` (`slot`). `shown` is a result of `makeDisplay`, `config` the config of the colour field.
  */
-export function tileFill(shown, config, dark) {
+export function tileFill(shown, config, dark, slot = 0) {
   const fill = fillOf(shown, dark);
   if (fill !== null && fill !== undefined) return fill;
+  const mode = config && config.color ? config.color.mode : "thresholds";
+  // A value with no colour keeps the colour of the mode that does not read the value: the fixed colour, the colour of the series.
+  if (mode === "fixed" && config.color.fixed) return resolveFill(config.color.fixed, dark);
+  if (mode === "palette") return resolveFill(fieldColorValue(config, NaN, { seriesIndex: slot, dark }), dark);
   const steps = config && config.thresholds && config.thresholds.steps;
   return steps && steps.length ? resolveFill(steps[0].color, dark) : resolveFill("text", dark);
 }
