@@ -19,7 +19,7 @@
 //! The methods have no deadline of their own, except `connect_timeout` for a new connection. The caller
 //! bounds a call with the deadline of the query.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
@@ -433,15 +433,14 @@ fn decode_fetch_answer(
     let shared = answer.shared_body();
     let mut out =
         FetchAnswer { partitions: Vec::with_capacity(wire.partitions.len()), answer_bytes: answer.wire_bytes() };
+    // The decoder gave only asked partitions, each one once. The table gives the fetch offset of each
+    // asked partition in one step, and a partition that it does not hold gives a fault.
+    let mut offsets: HashMap<(&str, i32), i64> =
+        request.partitions.iter().map(|r| ((r.topic.as_str(), r.partition), r.fetch_offset)).collect();
     for p in wire.partitions {
-        let asked = request
-            .partitions
-            .iter()
-            .find(|r| r.topic == p.topic && r.partition == p.partition)
+        let fetch_offset = offsets
+            .remove(&(p.topic, p.partition))
             .ok_or_else(|| KafkaError::decode("The Fetch answer has a partition that Hune did not ask for."))?;
-        if out.partitions.iter().any(|d| d.topic == p.topic && d.partition == p.partition) {
-            return Err(KafkaError::decode("The Fetch answer repeats a partition."));
-        }
         let data = match p.records {
             Some(bytes) if p.error_code == 0 => {
                 // The record bytes are a slice of the body: the offset of the slice is the difference of the
@@ -451,7 +450,7 @@ fn decode_fetch_answer(
                     bytes: shared.slice(start..start + bytes.len()),
                     aborted: p.aborted.clone(),
                     isolation,
-                    fetch_offset: asked.fetch_offset,
+                    fetch_offset,
                 })
             }
             _ => PartitionData::Records { records: Vec::new(), next_offset: None },
@@ -489,6 +488,48 @@ mod tests {
         assert_eq!(resolve_address(&b, "kafka-1", 70_000), None);
         assert_eq!(resolve_address(&b, "", 9093), None);
         assert_eq!(resolve_address(&[], "kafka-1", 9093), None);
+    }
+
+    #[test]
+    fn v_04_a_fetch_answer_of_many_partitions_is_decoded_in_linear_time() {
+        use crate::kafka::api::FetchPartition;
+        use crate::kafka::api::testenc::{FP, fetch};
+        use crate::kafka::conn::Answer;
+        // One topic of 200 bytes and 12,000 partitions: the old search made 72 million comparisons.
+        let topic: &'static str = Box::leak("t".repeat(200).into_boxed_str());
+        let n = 12_000;
+        let request = FetchRequest {
+            max_bytes: 1 << 20,
+            partitions: (0..n)
+                .map(|i| FetchPartition { topic: topic.to_owned(), partition: i, fetch_offset: 7, max_bytes: 100 })
+                .collect(),
+        };
+        let parts: Vec<FP> = (0..n)
+            .map(|i| FP { topic, partition: i, error: 0, high: 9, aborted: None, records: Some(vec![1, 2, 3]) })
+            .collect();
+        let answer = Answer::from_body(&fetch(0, 0, &parts));
+        let started = std::time::Instant::now();
+        let out = decode_fetch_answer(&answer, &request, KafkaIsolation::ReadCommitted).unwrap();
+        let spent = started.elapsed();
+        assert!(spent < std::time::Duration::from_millis(500), "the decode took {spent:?}");
+        assert_eq!(out.partitions.len(), n as usize);
+        // The fetch offset of the request goes to the records of the partition.
+        match &out.partitions[5].data {
+            PartitionData::Raw(raw) => assert_eq!(raw.fetch_offset, 7),
+            other => panic!("{other:?}"),
+        }
+        // A partition that Hune did not ask for and a partition that comes twice are still refused.
+        let other = fetch(0, 0, &[FP { topic, partition: n, error: 0, high: 9, aborted: None, records: None }]);
+        assert!(decode_fetch_answer(&Answer::from_body(&other), &request, KafkaIsolation::ReadCommitted).is_err());
+        let twice = fetch(
+            0,
+            0,
+            &[
+                FP { topic, partition: 1, error: 0, high: 9, aborted: None, records: None },
+                FP { topic, partition: 1, error: 0, high: 9, aborted: None, records: None },
+            ],
+        );
+        assert!(decode_fetch_answer(&Answer::from_body(&twice), &request, KafkaIsolation::ReadCommitted).is_err());
     }
 
     #[test]
