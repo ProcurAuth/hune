@@ -48,20 +48,20 @@ async fn kf05_a_kill_of_the_process_leaves_no_group_no_commit_and_no_offset_chan
     server.wait_state("up", Duration::from_secs(30));
     let etag = server.etag("kfkill");
 
-    // Each answer of Fetch takes 500 ms: the scan runs for seconds. The request runs in a thread.
-    proxy.delay_answers(1, Duration::from_millis(500));
+    // Each answer of Fetch takes 1.5 s: the query is in flight when the test kills the process. (A scan of 3,000,000
+    // offsets needs many answers. Redpanda sends up to one batch more than `max_bytes`, so a scan of the whole topic
+    // can end with `query_limit` on one run: the test does not wait for the later answers.)
+    proxy.delay_answers(1, Duration::from_millis(1500));
     let (listen, query_etag) = (server.listen, etag.clone());
     let query = std::thread::spawn(move || {
         let s = Server { child: None, dir: std::path::PathBuf::new(), listen, ops: listen };
         s.query_panel("kfkill", &query_etag, Duration::from_secs(60))
     });
     assert!(proxy.wait_in_flight(1, Duration::from_secs(30)).await, "no Fetch reached the broker");
-    // Let the scan run: the process decodes the batches of the first answers. The scan of 3,000,000 offsets needs many
-    // answers, so the query is still under way.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!query.is_finished(), "the scan ended before the kill");
-    let open: Vec<usize> = proxy.open().into_iter().map(|c| c.id).collect();
-    assert!(!open.is_empty(), "the process holds no connection to the broker");
+    let open: Vec<usize> = proxy.in_flight();
+    assert!(!open.is_empty(), "no connection of the process has a request in flight");
 
     // The signal KILL.
     server.kill();

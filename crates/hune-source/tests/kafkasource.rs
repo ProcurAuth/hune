@@ -539,15 +539,16 @@ async fn kf06_the_limits_give_their_codes() {
     assert!(!proxy.requests().is_empty(), "the query sent its Metadata and its ListOffsets");
     assert_eq!(proxy.count(1), 0, "a Fetch went out before the refusal of the scan bound");
 
-    // A scan above `max_fetch_bytes` gives its code.
+    // A scan above `max_fetch_bytes` gives its code. The topic `big` has one record of 5 MiB: its answer has the same
+    // size on both brokers (5,243,023 bytes). The limit is 5 MiB, so the answer is above it and below the cap of an
+    // answer (`max_batch_bytes` plus 64 KiB). A scan of the topic `scan3m` does not give a stable test: Redpanda
+    // answers a Fetch with up to one batch more than `max_bytes`, and the batches differ from one run to the next.
     let mut config = base.clone();
-    config.max_scan_offsets = 100_000_000;
-    // The size is 2 MiB: Redpanda answers a Fetch with up to one batch more than `max_bytes`, and the cap of an
-    // answer has 64 KiB of room only (see the report of lot E2).
-    config.max_fetch_bytes = 2_097_152;
-    config.max_batch_bytes = 2_097_152;
-    let e = limit_of(config, &proxy, SCAN_ALL, wide()).await.unwrap_err();
-    assert_eq!(limit_error(e), (MaxFetchBytes, Some(2_097_152)));
+    config.max_fetch_bytes = 5_242_880;
+    config.max_batch_bytes = 5_242_880;
+    let big_scan = r#"{"messages":{"topic":"big","from":"earliest","until":"end","limit":10,"value":"text","columns":["offset"]}}"#;
+    let e = limit_of(config, &proxy, big_scan, wide()).await.unwrap_err();
+    assert_eq!(limit_error(e), (MaxFetchBytes, Some(5_242_880)));
 
     // The record of 5 MiB passes with `max_batch_bytes` of 8 MiB, and gives `query_limit` with 1 MiB.
     let big = r#"{"messages":{"topic":"big","from":"earliest","until":"end","limit":10,"value":"text","columns":["offset"]}}"#;
@@ -974,7 +975,10 @@ async fn kf15_a_transaction_marker_gives_no_row_and_counts_in_the_scan_bound() {
 }
 
 /// The committed offsets of a group on `orders`, as the lag query gives them: `None` for no commit.
-fn lag_rows(f: &hune_core::frame::Frame) -> Vec<(String, i64, Option<i64>, i64, Option<i64>)> {
+/// A row of the frame of the query `lag` by partition: the group, the partition, the committed offset, the end and the lag.
+type LagRow = (String, i64, Option<i64>, i64, Option<i64>);
+
+fn lag_rows(f: &hune_core::frame::Frame) -> Vec<LagRow> {
     let g = texts(f, "group");
     let p = column(f, "partition");
     let c = column(f, "committed");
@@ -1345,7 +1349,7 @@ async fn kf03_a_random_value_in_a_placeholder_finds_exactly_its_records() {
                     let f = run_plan(source, plan, wide())
                         .await
                         .unwrap_or_else(|e| panic!("seed {seed}, value {i}: {e:?}"));
-                    assert_eq!(texts(&f, "key"), [want.clone()], "seed {seed}, value {i} {:?}", values[i]);
+                    assert_eq!(texts(&f, "key"), std::slice::from_ref(&want), "seed {seed}, value {i} {:?}", values[i]);
                     checked += 1;
                 }
             }
