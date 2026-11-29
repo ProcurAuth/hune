@@ -1703,7 +1703,7 @@ is `server.shutdown_grace`. `SHUTDOWN_DRAIN` is a constant of 5 s.
 3. Stop the accept on `server.listen`. Close the idle connections. A request that comes on an open connection gets
    `503 server_stopping` with `Connection: close`.
 4. Let the requests in flight continue, for G minus 3 s at most.
-5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8). A PostgreSQL source gets a cancel request first (8a.7). Hune closes the connections of a Kafka source (8c.8). Their requests
+5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8). A PostgreSQL source gets a cancel request first (8a.7), and a Kafka source gets a close of its connections (8c.8). Their requests
    get `503 server_stopping`. A write to the store continues: a PostgreSQL transaction commits or rolls back, and a
    write to the volume ends. This step waits 1 s at most.
 6. Stop the tasks of step 9 of 14.12. Close the pools. Export the OTLP queue, for 2 s at most.
