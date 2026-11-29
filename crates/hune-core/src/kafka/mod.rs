@@ -39,7 +39,7 @@ pub mod record;
 
 pub use check::{KafkaSaveResult, KafkaSaveWarning, SaveContext, save_checks, save_checks_into, save_checks_text};
 pub use expand::{InvalidKind, KafkaExpandError, KafkaExpandRequest, KafkaInvalid, prepare};
-pub use filter::filter_holds;
+pub use filter::{CompiledFilter, filter_holds};
 pub use frame::{
     BuildFault, FrameCaps, LagCommit, LagEnd, LagGroup, LagInput, LagTopic, MessagesFrameBuilder, PartitionOffsets,
     lag_frame, offsets_frame,

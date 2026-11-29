@@ -34,7 +34,7 @@ use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
 use crate::frame::{Frame, FrameBuilder, FrameStats, write_json_string};
-use crate::kafka::filter::filter_holds;
+use crate::kafka::filter::CompiledFilter;
 use crate::kafka::jsondoc::{JsonDoc, JsonKind};
 use crate::kafka::limits::{MAX_TIME_MS, MAX_TIME_S};
 use crate::kafka::plan::{
@@ -456,6 +456,8 @@ pub struct MessagesFrameBuilder {
     plan: MessagesPlan,
     caps: FrameCaps,
     capacity: usize,
+    /// The filter of the plan, with the sets of its `in` operands made one time.
+    filter: Option<CompiledFilter>,
     heap: BinaryHeap<HeldRow>,
     bytes: u64,
 }
@@ -474,7 +476,14 @@ impl MessagesFrameBuilder {
     pub fn new(plan: &MessagesPlan, caps: FrameCaps) -> Self {
         let cap = plan.limit.min(caps.max_rows.saturating_add(1));
         let capacity = usize::try_from(cap).unwrap_or(usize::MAX);
-        MessagesFrameBuilder { plan: plan.clone(), caps, capacity, heap: BinaryHeap::new(), bytes: 0 }
+        MessagesFrameBuilder {
+            plan: plan.clone(),
+            caps,
+            capacity,
+            filter: plan.filter.as_ref().map(CompiledFilter::new),
+            heap: BinaryHeap::new(),
+            bytes: 0,
+        }
     }
 
     /// Gives the number of rows that the heap holds.
@@ -533,8 +542,8 @@ impl MessagesFrameBuilder {
             },
             _ => None,
         };
-        if let Some(filter) = &self.plan.filter
-            && !filter_holds(filter, &record, doc.as_ref())
+        if let Some(filter) = &self.filter
+            && !filter.holds(&record, doc.as_ref())
         {
             return Ok(());
         }
