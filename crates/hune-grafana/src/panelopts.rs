@@ -15,6 +15,7 @@ mod gauge;
 mod geomap;
 mod logs;
 mod stat;
+mod treemap;
 
 /// The 12 panel types (4.13, 4.33a to 4.33d).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,7 @@ pub(crate) enum Pt {
     Logs,
     Gauge,
     Geomap,
+    Treemap,
 }
 
 impl Pt {
@@ -54,6 +56,7 @@ impl Pt {
             "logs" => Pt::Logs,
             "gauge" => Pt::Gauge,
             "geomap" => Pt::Geomap,
+            "marcusolsson-treemap-panel" => Pt::Treemap,
             _ => return None,
         })
     }
@@ -75,6 +78,7 @@ impl Pt {
             Pt::Logs => "logs",
             Pt::Gauge => "gauge",
             Pt::Geomap => "geomap",
+            Pt::Treemap => "treemap",
         }
     }
 }
@@ -1078,6 +1082,7 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Logs => logs::logs_options(ctx, options),
         Pt::Gauge => gauge::gauge_options(ctx, options, customs),
         Pt::Geomap => geomap::geomap_options(ctx, options),
+        Pt::Treemap => treemap::treemap_options(ctx, options, customs),
     }
 }
 

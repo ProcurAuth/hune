@@ -582,6 +582,7 @@ fn custom_source_or_other<'a>(
         Pt::StatusHistory => &["lineWidth", "fillOpacity", "axisPlacement"],
         Pt::Histogram => &["lineWidth", "fillOpacity", "stacking"],
         Pt::Gauge => &["neutral"],
+        Pt::Treemap => &["separator"],
         _ => &[],
     };
     if let Some(name) = key.strip_prefix("custom.")
