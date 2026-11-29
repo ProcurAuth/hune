@@ -41,7 +41,7 @@ function sqlPointer(pointer) {
 // The root of one control of the options pane: `data-option` has the member that the control writes (9.29, 10.3h rule 12).
 const own = (member, ...children) => el("div", { class: "orow", dataset: { option: member } }, ...children);
 
-const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB" };
+const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka" };
 
 const UNITS = ["none", "short", "percent", "percentunit", "ms", "s", "bytes", "decbytes", "suffix:", "prefix:"];
 const DURATION = /^([1-9][0-9]{0,8})(ms|s|m|h|d)$/;

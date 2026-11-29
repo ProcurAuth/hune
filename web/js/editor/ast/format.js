@@ -1,4 +1,4 @@
-// The formatter of the query editor (F42): `formatSql` for ClickHouse and PostgreSQL, `formatJson` for the pipeline of MongoDB.
+// The formatter of the query editor (F42): `formatSql` for ClickHouse and PostgreSQL, `formatJson` for the pipeline of MongoDB and the query of Kafka.
 // Pure module: no DOM access, no event. The write into the text area is the job of the editor.
 // The tree is never a security check. The server stays the only authority on the validity of a query, and a fault of the
 // formatter never stops a save or a run. The editor loads this module on demand, so it is not in the page measure of 9.30.
@@ -1271,7 +1271,7 @@ function buildJson(src, tokens, lo, hi, fill) {
 }
 
 /**
- * Formats the text of a MongoDB pipeline (JSON). `opts` is as for `formatSql`. With `range`, the innermost object or array
+ * Formats the text of a MongoDB pipeline or of a Kafka query (JSON). `opts` is as for `formatSql`. With `range`, the innermost object or array
  * that holds the range is formatted in place, with the indent of its line; the result holds the whole text.
  * The result has the shape of `formatSql`. The reasons are the same, with `error_node` for a comment, a placeholder outside a
  * string, a missing comma and the other faults of the JSON reader, and `no_statement` when the range holds no object or array.
