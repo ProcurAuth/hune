@@ -15,6 +15,7 @@ mod gauge;
 mod geomap;
 mod logs;
 mod stat;
+mod status;
 
 /// The 12 panel types (4.13, 4.33a to 4.33d).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,7 @@ pub(crate) enum Pt {
     Logs,
     Gauge,
     Geomap,
+    Status,
 }
 
 impl Pt {
@@ -54,6 +56,7 @@ impl Pt {
             "logs" => Pt::Logs,
             "gauge" => Pt::Gauge,
             "geomap" => Pt::Geomap,
+            "vonage-status-panel" => Pt::Status,
             _ => return None,
         })
     }
@@ -75,6 +78,7 @@ impl Pt {
             Pt::Logs => "logs",
             Pt::Gauge => "gauge",
             Pt::Geomap => "geomap",
+            Pt::Status => "status",
         }
     }
 }
@@ -1078,6 +1082,8 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Logs => logs::logs_options(ctx, options),
         Pt::Gauge => gauge::gauge_options(ctx, options, customs),
         Pt::Geomap => geomap::geomap_options(ctx, options),
+        // The importer maps the options of a status panel in `status.rs`: `panel.rs` never calls this arm.
+        Pt::Status => Out::obj([]),
     }
 }
 
@@ -1100,6 +1106,7 @@ pub(crate) fn options_with_fields(
 }
 
 pub(crate) use bucket::old_heatmap_member;
+pub(crate) use status::{StatusState, convert as status_convert, property as status_property};
 
 /// The `legend` of a state timeline or a status history (15.6). The mode `table` becomes `list`. A list of
 /// calculations that is not empty, `sortBy` and `sortDesc` have no equal: the member is removed.
