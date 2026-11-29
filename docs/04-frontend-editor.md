@@ -111,7 +111,8 @@ web/
     geo_model.js             the tile URL grammar, Web Mercator, the tiles of a view and the caps of the map (9.19i): pure functions with no DOM access
     status_model.js          the rank, the order, the lines and the cap of the status card (9.19j): pure functions with no DOM access
     clock_model.js           the patterns, the lines, the target, the counts and the automatic size of the clock (9.19k): pure functions with no DOM access
-    treemap_model.js         the rules of the data, the tree, the caps, the layout and the colour of a tile of the treemap (9.19l): pure functions with no DOM access
+    treemap_model.js         the rules of the data, the tree, the caps and the colour of a tile of the treemap (9.19l): pure functions with no DOM access
+    treemap_layout.js        the child order, the five tilings and the round of the rectangles of the treemap (9.19l): pure functions with no DOM access
     graph_model.js           the check of the frame, the values of the nodes, the layout, the keys and the caps of the service graph (9.19m): pure functions with no DOM access
     calendar_model.js        the days, the values, the grid, the sizes, the month labels and the caps of the calendar heatmap (9.19n): pure functions with no DOM access
     xyz_model.js             the projection, the ticks, the depth order, the pick, the view and the caps of the 3-D chart (9.19o): pure functions with no DOM access
@@ -3803,7 +3804,7 @@ The message has `data-testid="clock-<id>-note"`. The tests of the timer wrap `se
 
 ### 9.19l Treemap (type `treemap`)
 
-A treemap draws the rows of a table as nested rectangles (4.33j). The pure module `treemap_model.js` (9.2) holds the rules of the data, the tree, the caps, the layout and the colour of a tile. It has no DOM access. The module `panels/treemap.js` draws on one canvas of Hune and builds the card, the menu and the text alternative. The page uses no library. The vectors of FE-110 come from the measure of the Treemap panel plugin 2.1.1 on Grafana 12.4.2, and a length is in CSS pixels.
+A treemap draws the rows of a table as nested rectangles (4.33j). The pure modules `treemap_model.js` and `treemap_layout.js` (9.2) hold the rules of the data, the tree, the caps, the colour of a tile and the layout. They have no DOM access. The module `panels/treemap.js` draws on one canvas of Hune and builds the card, the menu and the text alternative. The page uses no library. The vectors of FE-110 come from the measure of the Treemap panel plugin 2.1.1 on Grafana 12.4.2, and a length is in CSS pixels.
 
 **1. The data.** The page reads the fields after the transforms (9.21).
 
@@ -3839,7 +3840,7 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
 14. A panel with zero rows, and a panel in which no row is a tile, show "No data" in the state `empty` (9.11).
 15. The checks of the rows come in the order of the rows. In one row they come in this order: the label (rule 5), the size (rule 9), the path (rule 7) and the tree (rule 11). The first failure gives the message, and the panel draws nothing.
 
-**2. The layout.** A pure function places the tiles. The inputs are the tree, the width `W` and the height `H` of the canvas box, the option `tiling`, and four paddings. The function has no DOM access. It never changes a value to make it fit.
+**2. The layout.** The pure module `treemap_layout.js` holds this function. The inputs are the tree, the width `W` and the height `H` of the canvas box, the option `tiling`, and four paddings. The function has no DOM access and never changes a value to make it fit. It gives one rectangle in whole pixels for each node under the root.
 
 1. The page has four paddings. The gap between two siblings is 4. The outer padding of a group is 4. The header of a group is 27, and the header of the root is 4. The function takes them as arguments. A test can then use the header of 27 of the set `plugin` of FE-110.
 2. The order. The children of each node come in the order of their values, the largest first. Two equal values keep the order of the rows. A group counts with the value of rule 13 of section 1.
