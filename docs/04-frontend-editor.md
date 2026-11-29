@@ -3620,16 +3620,17 @@ A status panel draws one card for all its items (4.33h). The fill is the colour 
 
 1. The root of the card has `role="region"` and the name `<title>, status card`. The count line is a paragraph. Each list is a `<ul>` with one `<li>` for each line.
 2. The page does not announce a change of the card. The root has `aria-live="off"`.
-3. The root has `tabindex="0"` while its content scrolls, so a person can scroll it with the arrow keys. It has no tab stop when its content fits. The focus ring has 3:1 contrast with the fill.
+3. The root has `tabindex="0"` while its content scrolls, so a person can scroll it with the arrow keys. It has no tab stop when its content fits. In both themes, the focus ring has the colour of the ink. It has 3:1 contrast with the fill.
 4. The table of "View data" (9.11) is the frame of the panel. The card is text, so it needs no other text alternative.
 5. The ink of the card has 4.5:1 with the fill of the card in both themes (9.26).
 
 **8. The redraw, the timers and the listeners.**
 
-1. The page draws the card again when the box changes size, when a font loads and when the theme changes. It keeps one `ResizeObserver` and one listener of `hune-theme`.
-2. The module starts no timer: it has no `setTimeout` and no `setInterval`.
-3. `destroy()` disconnects the observer, removes the listener and removes the root. A dashboard change leaves no observer, no timer and no listener of the panel.
-4. The attribute `data-status` of the root holds a JSON text after each draw (9.29).
+1. The page checks the tab stop of the card when the box or the content block changes size, also when a font loads. It draws the card again when the theme changes. It keeps one `ResizeObserver` and one listener of `hune-theme`.
+2. The callback of the observer reads the sizes first and writes after. It forces no second layout. The padding of section 3 is a rule of the style sheet.
+3. The module starts no timer: it has no `setTimeout` and no `setInterval`.
+4. `destroy()` disconnects the observer, removes the listener and removes the root. A dashboard change leaves no observer, no timer and no listener of the panel.
+5. The attribute `data-status` of the root holds a JSON text after each draw (9.29).
 
 **9. The time budget.** The model takes 20 ms or less for 200 items (the minimum of 7 runs after 2 warm-ups). The draw in a fake DOM takes 60 ms or less for 200 items. The front test FE-101 checks both times (16.10a).
 

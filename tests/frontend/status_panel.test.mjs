@@ -30,7 +30,7 @@ document.removeEventListener = (type, fn) => document.handlers?.set(type, (docum
 let observers = [];
 globalThis.ResizeObserver = class {
   constructor(fn) { this.fn = fn; this.live = true; observers.push(this); }
-  observe() {}
+  observe(target) { this.targets = [...(this.targets || []), target]; }
   disconnect() { this.live = false; }
 };
 
@@ -165,6 +165,34 @@ test("FE-101: destroy removes the card, the observer and the listener of the the
   assert.equal(observers[0].live, false);
   assert.equal(document.handlers.get("hune-theme").length, 0);
   assert.equal(host.querySelector(".status"), null);
+});
+
+test("FE-101: the callback of the observer reads the layout before it writes, in both directions of the size", () => {
+  for (const [client, scroll, tab] of [[80, 500, "0"], [300, 300, null]]) {
+    observers = [];
+    const { root } = draw(ctxOf([numberField("a", [95])]));
+    const log = [];
+    for (const name of ["clientHeight", "scrollHeight"]) Object.defineProperty(root, name, { configurable: true, get() { log.push(`read:${name}`); return name === "clientHeight" ? client : scroll; } });
+    const set = root.style.setProperty;
+    root.style.setProperty = (k, v) => { log.push(`write:${k}`); set(k, v); };
+    for (const name of ["setAttribute", "removeAttribute"]) {
+      const fn = root[name].bind(root);
+      root[name] = (...args) => { log.push(`write:${name}`); fn(...args); };
+    }
+    observers[0].fn();
+    const firstWrite = log.findIndex((e) => e.startsWith("write:"));
+    const lastRead = log.map((e) => e.startsWith("read:")).lastIndexOf(true);
+    assert.ok(lastRead >= 0, `the callback reads the size: ${log}`);
+    assert.ok(firstWrite === -1 || lastRead < firstWrite, `a layout read follows a write: ${log}`);
+    assert.equal(root.getAttribute("tabindex"), tab);
+  }
+});
+
+test("FE-101: the one observer watches the host and the content block, so a font that loads and changes the height checks the tab stop", () => {
+  observers = [];
+  const { host, root } = draw(ctxOf([numberField("a", [95])]));
+  assert.equal(observers.length, 1);
+  assert.deepEqual(observers[0].targets, [host, root.querySelector(".status__body")]);
 });
 
 test("FE-101: the model takes 20 ms or less and the draw 60 ms or less for 200 items", () => {

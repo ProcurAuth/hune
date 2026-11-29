@@ -277,6 +277,18 @@ async function keyChecks(t) {
   t.assert((await p.eval(`document.querySelector('[data-testid="status-2"]').scrollTop`)) > 0, "the arrow key scrolls the card");
   t.assert((await p.eval(`document.activeElement === document.querySelector('[data-testid="status-2"]')`)), "the card has the focus");
   t.assert(Number.parseFloat(await p.eval(`getComputedStyle(document.querySelector('[data-testid="status-2"]')).outlineWidth`)) >= 3, "the focus ring is 3 px or more");
+  // The ring has the ink of the fill: 3:1 or more with the fill of a card in trouble (red from the default steps), in both themes.
+  for (const scheme of ["dark", "light"]) {
+    await p.emulateColorScheme(scheme);
+    await p.goto(t.dash(KEY_UID));
+    await waitPanelsReady(p, [1, 2]);
+    await p.focus('[data-testid="status-2"]');
+    await p.press("ArrowDown");
+    await sleep(100);
+    const ring = await p.eval(`(() => { const e = document.querySelector('[data-testid="status-2"]'); const c = getComputedStyle(e); return { ring: c.outlineColor, fill: c.backgroundColor, ink: c.color }; })()`);
+    t.assert(contrast(ring.ring, ring.fill) >= 3, `${scheme}: the ring ${ring.ring} on the fill ${ring.fill} has ${contrast(ring.ring, ring.fill)}:1`);
+    t.eq(ring.ring, ring.ink, `${scheme}: the ring has the ink of the fill`);
+  }
   // "View data" has the frame of the panel.
   const vd = await viewData(p, 1);
   t.eq(vd.headers, ["a", "b"], "View data: the fields");

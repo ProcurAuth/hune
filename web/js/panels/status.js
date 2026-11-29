@@ -8,11 +8,6 @@ import { selectReduceFields } from "../reduce.js";
 import { sharedRange } from "./series.js";
 import { MAX_STATUS_ITEMS, activeStep, badStep, buildCard, countText, limitText, lineText } from "../status_model.js";
 
-// The padding of the card: 12 px, or 8 px when its box is 100 px high or less (the rule of the tile of a stat, 9.19).
-const PAD = 12;
-const PAD_SMALL = 8;
-const SMALL_BOX = 100;
-
 // The ink on a fill, by the colour of the fill (9.19j, section 3): black or white from the luminance 0.179. A fill that shows the panel (no
 // colour, `transparent`, an alpha below 1) has the text colour of the theme.
 export function inkOf(fill) {
@@ -120,10 +115,10 @@ export function render(host, ctx) {
     publish(fillNow, inkNow);
   }
 
-  // The size: the padding by the height of the box, and a tab stop while the content scrolls (9.19j, sections 5 and 7).
+  // The tab stop: the card has one while its content scrolls (9.19j, section 7). The padding by the height of the box is in the style sheet.
+  // The callback reads both sizes first and writes after, so it forces no second layout.
   function fit() {
     const h = root.clientHeight;
-    if (Number.isFinite(h) && h > 0) root.style.setProperty("--status-pad", `${h > SMALL_BOX ? PAD : PAD_SMALL}px`);
     const scrolls = Number.isFinite(root.scrollHeight) && Number.isFinite(h) && root.scrollHeight > h + 1;
     if (scrolls !== tabstop) {
       tabstop = scrolls;
@@ -134,11 +129,13 @@ export function render(host, ctx) {
   }
 
   paint();
-  // The padding has its full value from the first draw, so a new draw of the same card has the same markup. `fit` lowers it for a small box.
-  root.style.setProperty("--status-pad", `${PAD}px`);
   fit();
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
-  if (observer) observer.observe(host);
+  // The block of the content is observed too: a font that loads changes its height with no change of the box.
+  if (observer) {
+    observer.observe(host);
+    observer.observe(body);
+  }
   const onTheme = () => paint();
   document.addEventListener("hune-theme", onTheme);
   return {
