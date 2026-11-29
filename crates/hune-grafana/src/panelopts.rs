@@ -11,6 +11,7 @@ use crate::util::{as_flag, as_int, as_num, chars};
 use crate::walk::{Node, Walk};
 
 mod bucket;
+mod calendar;
 mod gauge;
 mod geomap;
 mod logs;
@@ -34,6 +35,7 @@ pub(crate) enum Pt {
     Logs,
     Gauge,
     Geomap,
+    CalendarHeatmap,
 }
 
 impl Pt {
@@ -54,6 +56,7 @@ impl Pt {
             "logs" => Pt::Logs,
             "gauge" => Pt::Gauge,
             "geomap" => Pt::Geomap,
+            "tim012432-calendarheatmap-panel" => Pt::CalendarHeatmap,
             _ => return None,
         })
     }
@@ -75,6 +78,7 @@ impl Pt {
             Pt::Logs => "logs",
             Pt::Gauge => "gauge",
             Pt::Geomap => "geomap",
+            Pt::CalendarHeatmap => "calendar_heatmap",
         }
     }
 }
@@ -1078,6 +1082,8 @@ fn options_out(ctx: &mut Ctx, ptype: Pt, options: Option<Node>, customs: &Custom
         Pt::Logs => logs::logs_options(ctx, options),
         Pt::Gauge => gauge::gauge_options(ctx, options, customs),
         Pt::Geomap => geomap::geomap_options(ctx, options),
+        // The options of the calendar come with the field configuration: `options_with_fields` maps them.
+        Pt::CalendarHeatmap => Out::obj([]),
     }
 }
 
@@ -1091,6 +1097,10 @@ pub(crate) fn options_with_fields(
     customs: &Customs,
     mut fields: Out,
 ) -> (Out, Out) {
+    if ptype == Pt::CalendarHeatmap {
+        let mapped = calendar::calendar_options(ctx, options, &mut fields);
+        return (mapped, fields);
+    }
     if ptype != Pt::Heatmap {
         return (options_out(ctx, ptype, options, customs, &mut fields), fields);
     }

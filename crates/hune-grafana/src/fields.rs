@@ -155,6 +155,10 @@ pub(crate) fn property<'a>(
         }
         return;
     }
+    if fcx.ptype == Pt::CalendarHeatmap && !(key == "links" && in_defaults) {
+        calendar_field_member(ctx, key, node);
+        return;
+    }
     let table_only = [
         "custom.width",
         "custom.align",
@@ -258,7 +262,7 @@ pub(crate) fn property<'a>(
             }
         }
         "links" => {
-            let list = links(ctx, fcx.opts, node);
+            let list = links_with(ctx, fcx.opts, node, fcx.ptype == Pt::CalendarHeatmap);
             if !list.is_empty() {
                 props.set("links", Out::Arr(list));
             }
@@ -1530,6 +1534,66 @@ pub(crate) fn rewrite_link(ctx: &mut Ctx, opts: &ImportOptions, node: &Node, url
 
 /// Maps a list of links (panel links or data links). A link that format 1 refuses is removed.
 pub(crate) fn links(ctx: &mut Ctx, opts: &ImportOptions, node: &Node) -> Vec<Out> {
+    links_with(ctx, opts, node, false)
+}
+
+/// Rewrites the tokens of a data link of the Calendar Heatmap plugin (15.6). `${__rect.value}` is the value of the day.
+/// `${__rect.date}` is the date of the day: Hune has the start of the day in epoch milliseconds (9.19n). The tokens
+/// `${__value.time}` and `${__value.raw}` of the plugin name one row of the day, so they are `changed` too.
+fn calendar_tokens(ctx: &mut Ctx, node: &Node, url: &str) -> String {
+    let mut text = url.to_owned();
+    if text.contains("${__rect.value}") {
+        text = text.replace("${__rect.value}", "${__value.numeric}");
+        ctx.ok();
+    }
+    if text.contains("${__rect.date}") {
+        text = text.replace("${__rect.date}", "${__value.time}");
+        ctx.changed(
+            &node.ptr,
+            Some(node.v),
+            "the token __rect.date becomes __value.time: the start of the day in epoch milliseconds (9.19n)",
+        );
+    }
+    if url.contains("${__value.time}") || url.contains("${__value.raw}") {
+        let why = "the token names one row of the day in the plugin: Hune gives the start of the day and the value of the day (9.19n)";
+        ctx.changed(&node.ptr, Some(node.v), why);
+    }
+    text
+}
+
+/// A member of the field configuration of the Calendar Heatmap plugin that the plugin ignores (D115, 15.6): metadata when
+/// it has the default of Grafana, else a `dropped` item with the reason "ignored by the plugin". A `links` item of an
+/// override is `unsupported`.
+fn calendar_field_member(ctx: &mut Ctx, key: &str, node: &Node) {
+    if key == "links" {
+        ctx.unsupported(
+            &node.ptr,
+            Some(node.v),
+            "the links of an override are not read by the plugin (15.6)",
+            prop_removed(),
+        );
+        return;
+    }
+    let default_thresholds = |v: &Value| {
+        let steps = v.get("steps").and_then(Value::as_array);
+        v.get("mode").and_then(Value::as_str) == Some("absolute")
+            && steps.is_some_and(|s| {
+                s.len() == 2
+                    && s[0].get("color").and_then(Value::as_str) == Some("green")
+                    && s[0].get("value").is_none_or(|x| x.is_null() || x.as_f64() == Some(0.0))
+                    && s[1].get("color").and_then(Value::as_str) == Some("red")
+                    && s[1].get("value").and_then(Value::as_f64) == Some(80.0)
+            })
+    };
+    if crate::item::is_trivial(node.v) || (key == "thresholds" && default_thresholds(node.v)) {
+        ctx.meta();
+    } else {
+        ctx.dropped(&node.ptr, Some(node.v), "ignored by the plugin");
+    }
+}
+
+/// Maps a list of links. With `calendar` equal to `true`, the tokens of the Calendar Heatmap plugin are rewritten.
+fn links_with(ctx: &mut Ctx, opts: &ImportOptions, node: &Node, calendar: bool) -> Vec<Out> {
     let mut out = Vec::new();
     if node.v.as_array().is_none() {
         ctx.unsupported(&node.ptr, Some(node.v), "links must be an array", Fallback::LinkRemoved);
@@ -1553,7 +1617,9 @@ pub(crate) fn links(ctx: &mut Ctx, opts: &ImportOptions, node: &Node) -> Vec<Out
             continue;
         };
         // The link editor of Grafana writes U+FEFF around a token, and Grafana 12.4.2 builds the link without it (15.6).
-        let url_text = rewrite_link(ctx, opts, &url, &url_text.replace('\u{feff}', ""));
+        let url_text = url_text.replace('\u{feff}', "");
+        let url_text = if calendar { calendar_tokens(ctx, &url, &url_text) } else { url_text };
+        let url_text = rewrite_link(ctx, opts, &url, &url_text);
         let fault = if !(1..=256).contains(&chars(&title)) {
             Some("the title must have 1 to 256 characters".to_owned())
         } else if url_text.is_empty() || url_text.len() > MAX_URL_BYTES {
