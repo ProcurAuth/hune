@@ -30,11 +30,11 @@ Rules of this document:
 
 ### 1.1 What Hune is
 
-Hune is a dashboard product in Rust. It shows dashboards of SQL panels and document panels over ClickHouse, PostgreSQL and MongoDB sources. It imports Grafana dashboards.
+Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels and record panels over ClickHouse, PostgreSQL, MongoDB and Kafka sources. It imports Grafana dashboards.
 
 Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, the copy of a store, export, import and restore.
 
-The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). The design lets Kafka come later as a data source, but Hune builds it not. ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
+The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). Kafka is the fourth data source, for Apache Kafka and Redpanda (section 8c, milestone MKF). ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
 
 ### 1.2 The two use cases
 
@@ -97,9 +97,9 @@ The rule is: "minimise the work to the measured use of 1.3". A feature that the 
 | Importer of Grafana dashboards | In | The 10 measured dashboards move to Hune | 15 |
 | Alerting and contact points | Out | 0 alert rules; Alertmanager configuration empty | none |
 | MongoDB as a data source | In (milestone MMG; in the release 0.1.0) | 2 queries (1 percent); the importer maps them from MMG (15.6) | 8b, 15 |
-| Kafka as a data source | Out | Not used; the `DataSource` trait lets it come later | 8 |
+| Kafka as a data source (Apache Kafka and Redpanda) | In (milestone MKF) | Read-only panels of records, offsets and consumer lag; no store of past lag | 8c |
 | PostgreSQL as a data source | In (milestone MPG; in the release 0.1.0) | Second SQL source of the query engine | 8a |
-| Annotations from a query on a time series (saved query on a ClickHouse, PostgreSQL or MongoDB source, read only, with caps). The built-in annotations and the alerts of Grafana stay out. | In | Common Grafana feature | 4.5b, 9.19d, 15 |
+| Annotations from a query on a time series (saved query on a ClickHouse, PostgreSQL, MongoDB or Kafka source, read only, with caps). The built-in annotations and the alerts of Grafana stay out. | In | Common Grafana feature | 4.5b, 9.19d, 15 |
 | Library panels, playlists, snapshots | Out | 0 uses | none |
 | Organisations, teams, users and roles in the product | Out | One identity; ProcurAuth gives the subjects | 11 |
 | API keys, service accounts, correlations | Out | 0 uses | none |
@@ -216,7 +216,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D59 | GitHub release with amd64 and arm64 tarballs and `SHA256SUMS`. Image `FROM scratch`, built locally, never pushed. Compose examples; K3s example. | 17 |
 | D60 | Milestones M0 to M7. The use of Hune in place of Grafana starts after M4, in volume storage and mode `open`. | 1.6, 15, 18 |
 | D61 | Unused. | 18, 19 |
-| D62 | Out of scope: alerting, MongoDB (until the milestone MMG, 18.10b), Kafka, annotations other than the query annotations of 4.5b, library panels, organisations, teams, plugins, public dashboards, short links. | 1.4, 1.7 |
+| D62 | Out of scope: alerting, MongoDB (until the milestone MMG, 18.10b), annotations other than the query annotations of 4.5b, library panels, organisations, teams, plugins, public dashboards, short links. | 1.4, 1.7 |
 | D63 | URL contract: `/d/<uid>/<slug>`; query names `from`, `to`, `var-<name>`, `refresh`, `viewPanel`; `server.base_path`; relative URLs; an nginx `map` for the old Grafana URLs. | 6, 9, 15 |
 | D64 | Time model: the browser resolves relative times to epoch milliseconds; the server gets absolute values and checks `from < to`; `timezone` is `browser` or `utc`. | 4.4, 4.6, 7, 9 |
 | D65 | API: the specification lists every route; errors are `{"error": {"code", "message", "retryable"}}` with a closed code table; the API has no version. | 6 |
@@ -236,6 +236,14 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D79 | PostgreSQL is a data source from the milestone MPG: the block `postgres "<id>"`, the dialect of 7.19 to 7.26 and the client of section 8a. It reads only: the role, the session, the transaction and the grammar all refuse a write. The security choices are open questions, with the defaults of section 8a (19.32). | 7.19 to 7.26, 8a, 13.12a, 19.32 |
 | D80 | A schema step is released once and never edited. Each later change is a new numbered step that loses no data and only adds. A step that can lose data is never automatic. | 5.24, 5.28 |
 | D81 | The update of a PostgreSQL deployment is progressive. The old and the new binary run together inside the window, with no stop of the Deployment. A return to an old schema is a restore of a backup. | 5.28, 5.41 |
+| D82 | Kafka is a data source from the milestone MKF: the block `kafka "<id>"`, the query language of 7.38 to 7.47 and the client of section 8c. One kind serves Apache Kafka and Redpanda. The security choices are open questions, with the defaults of section 8c (19.41). | 7.38 to 7.47, 8c, 13.12d, 19.41 |
+| D83 | A Kafka source only reads. It never produces, commits an offset, joins a group or changes a topic. The client sends only the nine requests of 8c.5, at fixed versions, and the encoder holds no other API key. | 8c.3, 8c.5, 16.18 |
+| D84 | The Kafka client is code of Hune on the wire protocol, with no Kafka crate. The decompressors of gzip, snappy, lz4 and zstd are crates behind the feature `kafka-codecs`, off in `hune-source` and on in `hune`. | 8c.1, 8c.2, 17.9 |
+| D85 | A query `messages` reads a range of offsets that Hune knows before the first fetch. A range above `max_scan_offsets` is refused before the first fetch. The filter runs in Hune. | 7.41, 7.42, 8c.6, 8c.7 |
+| D86 | A key or a value is text, JSON or base64 by the mode of the query. A decode fault is an error, never a repair. Avro, Protobuf and a schema registry are out. | 7.16f, 7.41 |
+| D87 | The Kafka account is read-only by its ACLs: `Read` on the listed topics and `Describe` on the listed groups. The probe refuses more rights with the authorized operations of KIP-430, and refuses a broker address outside `brokers`. | 8c.4, 8c.13, 8c.14 |
+| D88 | A value of a variable is a typed operand of a Kafka filter and nothing else. A topic, a group, a partition, a name, a pointer and a time of the range never take a value. | 7.45, 7.46 |
+| D89 | The query `lag` reads the committed offsets with OffsetFetch and never joins the group. Lag is a value at the time of the query: Hune keeps no past series. | 7.43, 8c.16 |
 
 ## 3. Architecture
 
@@ -270,7 +278,7 @@ The repository is one Cargo workspace with six crates. The ProcurAuth crates are
 | `hune-core` | library | Document format 3: types, closed parse, validation, canonical JSON, etag, limits, id rules. ClickHouse lexer, macros, variables, escaping, interval rule, frame types. No I/O. | `serde`, `serde_json`, `sha2`, `ryu`, `regex` |
 | `hclconf` | library | Strict HCL engine with a key table, written in Hune from section 13, with a `PROVENANCE` file. It is an own engine and not a copy of another HCL engine. The crate is pinned to `edition = "2021"`, and `PROVENANCE` records it: in edition 2024, `std::env::remove_var` is an `unsafe` function, and R5 forbids `unsafe`. | none |
 | `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom` |
-| `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
+| `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
 | `hune-grafana` | library | Grafana v1 and v2 JSON to format 3 and the loss report, as pure functions | `hune-core`, `serde`, `serde_json` |
 | `hune` | binary | Configuration types on `hclconf`, the HTTP server and its router, the access glue (PEP and `PdpTransport`), the embedded `web/` files, telemetry, the command line | the five crates above, `tokio`, `hyper`, `hyper-util`, `rustls`, `procurauth-pep`, `procurauth-core` |
 
@@ -307,9 +315,9 @@ These rules apply to all code of the workspace. The `policy` job of section 17 c
 | R3 No process spawn | No code uses `std::process::Command` or an `exec` function. |
 | R4 One writer of files | Only `hune-store/src/volume/` creates, writes, renames or removes files and directories. The one exception is the report file of `import-grafana --report`, written by one function in `hune/src/cli/`. |
 | R5 No unsafe code | Each crate of the workspace sets `unsafe_code = "forbid"`. |
-| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, PDP, OTLP) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
+| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, PDP, OTLP) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
 | R7 No crate that reads variables | No `reqwest` (it reads proxy variables) and no OpenTelemetry SDK (it reads `OTEL_*`). |
-| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse` and `Postgres` (8a.2). No `dyn` trait object for these two. |
+| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo` and `Kafka` (8a.2, 8b.2, 8c.2). No `dyn` trait object for these four. |
 
 ### 3.5 Start of `serve`
 
@@ -372,7 +380,7 @@ The table gives every cache of the server. No cache holds query results.
 | Catalog | uid; folder id | The current document: canonical bytes, parsed document, lexed SQL of each panel and variable, etag, version, folder. The title of each folder. The errors of each invalid document. | 10,000 dashboards and 1,000 folders (5.7) | Own writes update it at once. The poller applies outside changes (5.8). |
 | PDP answers (inside `procurauth-pep`) | subject, action, resource with its chain, match mode, usage side | The decision | `cache_max_entries` of the PEP configuration (section 11) | An answer expires after `access.pdp.cache_ttl` |
 | Static files | path under `/static/{build-hash}/` | The bytes, the media type, the SHA-256 | Fixed at build | Never: a new build gives a new hash |
-| Connection pools | one pool for each source (ClickHouse or PostgreSQL); one pool for the PostgreSQL store | Idle connections | Section 8; `storage.postgres.max_connections` | Idle timeout; a broken connection leaves the pool |
+| Connection pools | one pool for each source (ClickHouse, PostgreSQL, MongoDB or Kafka; a Kafka source has one pool for each broker); one pool for the PostgreSQL store | Idle connections | Section 8; `storage.postgres.max_connections` | Idle timeout; a broken connection leaves the pool |
 
 ### 3.10 Flow: open a dashboard
 
@@ -396,7 +404,7 @@ The table gives every cache of the server. No cache holds query results.
 6. The server checks the time range, `max_data_points` and the variable values (section 7).
 7. `hune-core` expands the stored SQL with the macros and the variable values. It escapes each value as section 7 specifies. The server checks the statement and the size of the final SQL.
 8. The server takes a permit of the source and of the subject, or waits at most `queue_wait` (section 8).
-9. `hune-source` sends the SQL to ClickHouse in the body of an HTTP POST. The request has the settings, `query_id` and `log_comment` of section 8. For a PostgreSQL source it sends the SQL in one Parse message, in a read-only transaction (section 8a).
+9. `hune-source` sends the SQL to ClickHouse in the body of an HTTP POST. The request has the settings, `query_id` and `log_comment` of section 8. For a PostgreSQL source it sends the SQL in one Parse message, in a read-only transaction (section 8a). For a MongoDB source it sends a typed read command (section 8b). For a Kafka source it sends Fetch requests of a consumer with no group, and it filters the records itself (section 8c).
 10. The server reads the rows as a stream, builds the columnar frame of section 7 and sends it.
 11. The browser draws the panel. It then computes each panel that reuses this frame, with its transforms (section 9).
 

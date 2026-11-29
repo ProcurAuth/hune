@@ -13,6 +13,7 @@ pub mod error;
 pub mod etag;
 pub mod frame;
 pub mod ids;
+pub mod kafka;
 pub mod limits;
 pub mod mongo;
 pub mod report;

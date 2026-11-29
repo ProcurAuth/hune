@@ -53,7 +53,7 @@ fn not_found() -> ApiError {
 /// (8.14). The save (7.18) and the route (6.21a) use this function.
 pub(crate) fn annotation_kind(kind: SourceKind) -> bool {
     match kind {
-        SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MongoDb => true,
+        SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MongoDb | SourceKind::Kafka => true,
     }
 }
 
@@ -96,8 +96,8 @@ pub async fn annotation_query(ctx: Ctx, req: Request) -> Result<Response, ApiErr
     let source_id = annotation.source.as_str();
     let cfg = block(&ctx.state, source_id)
         .ok_or_else(|| ApiError::not_found("The source of the annotation is not in the configuration."))?;
-    // The three kinds of 8.2 run annotations. The expansion and the source follow
-    // the kind: 7.5 to 7.13, 7.24 and 8a for `postgres`, 7.35 and 8b for `mongodb`.
+    // The four kinds of 8.2 run annotations. The expansion and the source follow
+    // the kind: 7.5 to 7.13, 7.24 and 8a for `postgres`, 7.35 and 8b for `mongodb`, 7.46 and 8c for `kafka`.
     if !annotation_kind(cfg.kind) {
         return Err(ApiError::bad_request("An annotation cannot run on a source of this kind."));
     }
@@ -149,8 +149,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_three_kinds_of_source_run_annotations() {
-        for kind in [SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb] {
+    fn the_four_kinds_of_source_run_annotations() {
+        for kind in [SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb, SourceKind::Kafka] {
             assert!(annotation_kind(kind), "{kind:?}");
         }
     }

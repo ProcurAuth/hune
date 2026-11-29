@@ -21,6 +21,7 @@ use hune_core::document::{
 use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::frame::{Frame, FrameValue, Kind};
 use hune_core::ids::Uid;
+use hune_core::kafka::{KafkaExpandError, KafkaExpandRequest};
 use hune_core::mongo::{MongoExpandError, MongoExpandRequest};
 use hune_core::sql::adhoc::{AdhocError, AdhocRun, RequestFilter};
 use hune_core::sql::{
@@ -273,8 +274,8 @@ fn code_of(name: &str) -> Code {
 
 /// Maps the error of a source to the API error of 6.8. `action` is the PDP action of a
 /// `ceiling_exceeded` error (11.24). A `query_error` of a PostgreSQL source has the member `sqlstate`,
-/// a `query_error` of a MongoDB source has the member `mongo_code` and a `query_error` of a ClickHouse
-/// source has the member `clickhouse_code`: the error of the source gives its own members.
+/// a `query_error` of a MongoDB source has the member `mongo_code`, a `query_error` of a Kafka source has the
+/// member `kafka_code` and a `query_error` of a ClickHouse source has the member `clickhouse_code`: the error of the source gives its own members.
 pub fn source_error(e: &SourceError, action: &'static str) -> ApiError {
     // A fault of Hune (for example a refusal of the wire guard, 8b.5) has the fixed text of
     // `internal_error`: the message of the source is for the log and never goes to the client.
@@ -418,6 +419,7 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
         SourceError::QueryError { .. }
         | SourceError::QuerySqlError { .. }
         | SourceError::QueryMongoError { .. }
+        | SourceError::QueryKafkaError { .. }
         | SourceError::ProxyRefused { .. }
         | SourceError::SourceAccessDenied { .. } => "sql_error",
         SourceError::SourceUnavailable { .. }
@@ -429,12 +431,12 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
     })
 }
 
-/// The query after the expansion (7.2, steps 8 to 12, or 7.35 for a `mongodb` source).
+/// The query after the expansion (7.2, steps 8 to 12, 7.35 for a `mongodb` source, or 7.46 for a `kafka` source).
 pub struct Expanded {
     /// The query that the source runs.
     pub query: PreparedQuery,
-    /// The text of the expanded query: the SQL, or the compact Extended JSON of the expanded tree
-    /// (7.35, step 7). It is the text of the member `sql` (6.20) and the input of `sql_sha256` (14.7).
+    /// The text of the expanded query: the SQL, the compact Extended JSON of the expanded tree
+    /// (7.35, step 7), or the compact JSON of T1 for a `kafka` source (7.46). It is the text of the member `sql` (6.20) and the input of `sql_sha256` (14.7).
     /// It never goes to a log, a span or a metric.
     pub text: String,
 }
@@ -446,9 +448,11 @@ fn prepared(kind: SourceKind, sql: String, params: QueryParams) -> Expanded {
     let query = match kind {
         // The engine refuses a query parameter on a `postgres` source (7.26), so `params` is empty here.
         SourceKind::Postgres => PreparedQuery::PostgresSql { sql },
-        // A `mongodb` source never gets SQL: `expand_query` makes its query. The arm keeps the match
-        // closed and gives the ClickHouse form, which the source refuses as a wrong kind.
-        SourceKind::ClickHouse | SourceKind::MongoDb => PreparedQuery::ClickHouseSql { sql, params },
+        // A `mongodb` or `kafka` source never gets SQL: `expand_query` makes its query. The arm keeps the
+        // match closed and gives the ClickHouse form, which the source refuses as a wrong kind.
+        SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka => {
+            PreparedQuery::ClickHouseSql { sql, params }
+        }
     };
     Expanded { query, text }
 }
@@ -473,9 +477,28 @@ pub fn mongo_expand_error(e: &MongoExpandError) -> ApiError {
     }
 }
 
+/// Maps the error of the expansion of a Kafka query to the API error of 6.8 (7.46). A `sql_invalid` error
+/// has the position of the fault in the stored text when the fault has one.
+pub fn kafka_expand_error(e: &KafkaExpandError) -> ApiError {
+    match e {
+        KafkaExpandError::Invalid(i) => {
+            let mut err = ApiError::new(Code::SqlInvalid, i.to_string());
+            if let (Some(line), Some(column)) = (i.line, i.column) {
+                err = err.with("line", line).with("column", column);
+            }
+            err
+        }
+        KafkaExpandError::MissingVariable(_) => ApiError::bad_request(e.to_string()),
+        KafkaExpandError::ValueRefused(r) => ApiError::new(Code::VariableValueRefused, r.to_string())
+            .with("variable", r.variable.clone())
+            .with("reason", r.reason.clone()),
+    }
+}
+
 /// Expands the query lines of a panel or a variable for the kind of the source (7.2, steps 8 to 12).
 /// A `clickhouse` or `postgres` source follows 7.5 to 7.13 with its dialect. A `mongodb` source
-/// follows 7.35: the parse, the grammar, the typed insertion of the values and the check of the size.
+/// follows 7.35: the parse, the grammar, the typed insertion of the values and the check of the size. A `kafka`
+/// source follows 7.46: the parse, the grammar, the lists `topics` and `groups`, and the typed insertion.
 pub fn expand_query(
     cfg: &SourceBlock<'_>,
     lines: &[String],
@@ -499,6 +522,13 @@ pub fn expand_query_adhoc(
         let Prepared { sql, params } =
             expand_sql_adhoc(dialect, &lines.join("\n"), values, range, interval, cfg.max_query_size, adhoc)?;
         return Ok(prepared(cfg.kind, sql, params));
+    }
+    if cfg.kind == SourceKind::Kafka {
+        let lists = cfg.kafka.ok_or_else(ApiError::internal)?;
+        let request = KafkaExpandRequest { values, range, topics: lists.topics, groups: lists.groups };
+        let plan = hune_core::kafka::prepare(lines, &request).map_err(|e| kafka_expand_error(&e))?;
+        let text = plan.t1_json.clone();
+        return Ok(Expanded { query: PreparedQuery::KafkaQuery { plan }, text });
     }
     let lists = cfg.mongo.ok_or_else(ApiError::internal)?;
     let request = MongoExpandRequest {
@@ -650,19 +680,25 @@ pub async fn run_query(
     }
 }
 
-/// Starts the CLIENT span of a query (14.10): `clickhouse.query`, `postgres.query` or `mongodb.query`.
+/// Starts the CLIENT span of a query (14.10): `clickhouse.query`, `postgres.query`, `mongodb.query` or `kafka.query`.
 /// It holds the source, the address of its server and the query id. It holds no query text and no value.
 fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span {
     let (which, system) = match kind {
         SourceKind::ClickHouse => (ClientSpan::ClickhouseQuery, "clickhouse"),
         SourceKind::Postgres => (ClientSpan::PostgresQuery, "postgresql"),
         SourceKind::MongoDb => (ClientSpan::MongoQuery, "mongodb"),
+        SourceKind::Kafka => (ClientSpan::KafkaQuery, "kafka"),
     };
     let mut span = ctx.trace.client(which);
-    span.set_str("db.system.name", system);
-    if let Some(cfg) = block(&ctx.state, source) {
-        span.set_str("server.address", cfg.host);
-        span.set_int("server.port", i64::from(cfg.port));
+    if kind == SourceKind::Kafka {
+        // A Kafka source has several brokers: the span has no address and no port (14.10).
+        span.set_str("messaging.system", system);
+    } else {
+        span.set_str("db.system.name", system);
+        if let Some(cfg) = block(&ctx.state, source) {
+            span.set_str("server.address", cfg.host);
+            span.set_int("server.port", i64::from(cfg.port));
+        }
     }
     span.set_str("hune.source", source);
     span.set_str("hune.query_id", &query_id.to_string());
@@ -671,8 +707,8 @@ fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span
 
 /// Ends the span of a query. `Ok(rows)` is a frame. `Err` is a failure: the error of the source, or
 /// `None` for a query that ended with no result. `error.type` is the SQLSTATE for a PostgreSQL
-/// source, the server code for a MongoDB source and the ClickHouse error code for a ClickHouse
-/// source, or the code of the API error when the source gave none.
+/// source, the server code for a MongoDB source, the Kafka error code for a Kafka source and the ClickHouse
+/// error code for a ClickHouse source, or the code of the API error when the source gave none.
 fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Option<&SourceError>>) {
     let Some(mut span) = span else { return };
     match outcome {
@@ -684,6 +720,9 @@ fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Opt
                     (SourceKind::Postgres, _, Some(state), _) => span.set_str("error.type", state),
                     (SourceKind::ClickHouse, Some(code), _, _) => span.set_str("error.type", &code.to_string()),
                     (SourceKind::MongoDb, _, _, Some(code)) => span.set_str("error.type", &code.to_string()),
+                    (SourceKind::Kafka, ..) if e.kafka_code().flatten().is_some() => {
+                        span.set_str("error.type", &e.kafka_code().flatten().unwrap_or_default().to_string());
+                    }
                     _ => span.set_str("error.type", e.code()),
                 }
             }
@@ -733,8 +772,8 @@ fn write_run_line(
     queue: Option<std::time::Duration>,
     outcome: Outcome<'_>,
 ) {
-    let (status, name, code, ch_code, sqlstate, mongo_code, rows, bytes) = match outcome {
-        Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, Some(rows), Some(bytes)),
+    let (status, name, code, ch_code, sqlstate, mongo_code, kafka_code, rows, bytes) = match outcome {
+        Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, None, Some(rows), Some(bytes)),
         Outcome::Failed { error, outcome } => (
             error.http_status(),
             outcome,
@@ -744,6 +783,8 @@ fn write_run_line(
             error.sqlstate().flatten(),
             // `mongo_code` is `null` for a ClickHouse or PostgreSQL source, and for an error of Hune.
             error.mongo_code().flatten(),
+            // `kafka_code` is `null` for a source of another kind, and for an error of Hune.
+            error.kafka_code().flatten(),
             None,
             None,
         ),
@@ -773,6 +814,7 @@ fn write_run_line(
         .field("clickhouse_code", ch_code.map_or(Value::Null, Value::from))
         .opt_str("sqlstate", sqlstate)
         .field("mongo_code", mongo_code.map_or(Value::Null, Value::from))
+        .field("kafka_code", kafka_code.map_or(Value::Null, Value::from))
         .field("max_result_rows", limits.max_result_rows)
         .field("max_execution_time_s", limits.max_execution_time.as_secs())
         .field("ceiling", limits.rows_from_ceiling || limits.time_from_ceiling)

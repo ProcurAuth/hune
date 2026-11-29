@@ -106,6 +106,26 @@ test("findMacros finds the macros of a MongoDB text, with the escapes decoded", 
   assert.deepEqual(findMacros('{"a":"$__timeFrom","b":"${__interval_s}","c":"\\u0024__to","d":"$v"}'), ["__timeFrom", "__interval_s", "__to"]);
 });
 
+// The Kafka query text (7.38, 7.45) is a JSON text too. The placeholder forms and formats are those of the JSON reader.
+const kafkaCases = [
+  ["the example of 7.40", '{"messages":{"topic":"orders","from":{"time":"$__from"},"until":{"time":"$__to"},"limit":200,"value":"json","filter":{"and":[{"field":{"path":"/level","in":"${level:json}"}},{"header":{"name":"source","eq":"$service"}}]}}}', ["level", "service"]],
+  ["the formats of 7.45 in a whole leaf", '{"a":"${t:text}","b":"${n:number}","c":"${f:bool}","d":"${l:json}","e":"${m:json_number}"}', ["t", "n", "f", "l", "m"]],
+  ["an embedded placeholder with a format", '{"value":{"prefix":"eu-${region:text}-"}}', ["region"]],
+  ["both forms of one name give one name", '{"a":"$x","b":"${x}","c":"${x:number}"}', ["x"]],
+  ["the macros are not variables", '{"from":{"time":"$__from"},"until":{"time":"${__to}"},"x":"$v"}', ["v"]],
+  ["a lag query with lists", '{"lag":{"groups":["${group:json}"],"topics":["orders"],"by":"group"}}', ["group"]],
+];
+
+for (const [name, text, expected] of kafkaCases) {
+  test(`findVariableNames, Kafka text: ${name}`, () => {
+    assert.deepEqual(findVariableNames(text), expected);
+  });
+}
+
+test("findMacros finds $__from and $__to in a Kafka text and nothing else", () => {
+  assert.deepEqual(findMacros('{"messages":{"from":{"time":"$__from"},"until":{"time":"${__to}"},"limit":5,"filter":{"value":{"eq":"$v"}}}}'), ["__from", "__to"]);
+});
+
 test("the union of the readers finds at least the names of each reader", () => {
   // A JSON text read as SQL (quoted names) gives the same names as the JSON reader for a plain text.
   assert.deepEqual(findVariableNames('{"a":"$x"} -- "$y"'), ["x", "y"]);

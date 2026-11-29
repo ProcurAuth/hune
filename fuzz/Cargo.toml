@@ -16,8 +16,9 @@ libfuzzer-sys = "=0.4.13"
 hune-core = { path = "../crates/hune-core" }
 hclconf = { path = "../crates/hclconf" }
 hune-grafana = { path = "../crates/hune-grafana" }
-# The conversion of the MongoDB driver module (8b.16), with the driver feature.
-hune-source = { path = "../crates/hune-source", features = ["mongo-driver"] }
+# The conversion of the MongoDB driver module (8b.16), with the driver feature, and the decoders of the Kafka
+# wire client (8c.5, 8c.6), with the decompressors.
+hune-source = { path = "../crates/hune-source", features = ["mongo-driver", "kafka-codecs"] }
 # Serde, for the grammar check of the frame JSON (IgnoredAny).
 serde = { version = "=1.0.229", default-features = false, features = ["std"] }
 # JSON values for the importer target and the checks of the frame JSON.
@@ -90,8 +91,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "kafka_wire_decode"
+path = "fuzz_targets/kafka_wire_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "annotation_frame"
 path = "fuzz_targets/annotation_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kafka_query_parse"
+path = "fuzz_targets/kafka_query_parse.rs"
 test = false
 doc = false
 bench = false

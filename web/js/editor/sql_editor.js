@@ -45,7 +45,7 @@ const KEYS_TEXT = "Keys: Ctrl+Shift+F formats the text (Cmd+Shift+F on macOS). C
 let counter = 0;
 
 // options: { lines, label, onChange(lines) (300 ms after the last key), onRun() (optional: the SQL of a variable has no "Run"),
-//   dialect: "clickhouse" | "postgres" | "mongodb", or a function that gives it (10.3c; read at each parse, so a change of the source works),
+//   dialect: "clickhouse" | "postgres" | "mongodb" | "kafka", or a function that gives it (10.3c; read at each parse, so a change of the source works),
 //   variables: the names of the variables of the document, or a function that gives them (the JSON reader needs them),
 //   tools: nodes (buttons) that the tool row shows after "Unfold all" (10.3g) }
 export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect = "clickhouse", variables = [], tools = [] }) {
@@ -131,9 +131,12 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
 
   // --- the dialect -------------------------------------------------------------------------------------------------
 
+  // The kinds `mongodb` and `kafka` both have a JSON text (7.34, 7.38): they share the dialect `json` and one code path.
+  // A kind that this page does not know reads as ClickHouse, as before.
   function currentDialect() {
     const d = typeof dialect === "function" ? dialect() : dialect;
-    return d === "postgres" || d === "mongodb" ? d : "clickhouse";
+    if (d === "mongodb" || d === "kafka") return "json";
+    return d === "postgres" ? d : "clickhouse";
   }
 
   function variableNames() {
@@ -142,7 +145,7 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
   }
 
   function parse(text, d) {
-    return d === "mongodb" ? parseJson(text, { variables: variableNames() }) : parseSql(text, d);
+    return d === "json" ? parseJson(text, { variables: variableNames() }) : parseSql(text, d);
   }
 
   // --- the status line ---------------------------------------------------------------------------------------------
@@ -594,7 +597,7 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
     if (reason.startsWith("capped_")) return (CAP_NOTICES[reason.slice(7)] || CAP_NOTICES.too_large)();
     if (reason === "nothing_to_format" || reason === "no_statement") return "Nothing to format.";
     if (reason === "error_node" || reason === "unclosed") {
-      const why = reason === "unclosed" ? "a string, a name or a comment has no end" : d === "mongodb" ? "the text is not valid JSON" : "a bracket has no match";
+      const why = reason === "unclosed" ? "a string, a name or a comment has no end" : d === "json" ? "the text is not valid JSON" : "a bracket has no match";
       return `Format needs a complete text: line ${res.line}, column ${res.column}: ${why}.`;
     }
     if (reason === "output_too_large") return `Format stopped: the result has more than ${NUMBER(MAX_AST_INPUT_BYTES)} bytes. The text is not changed.`;
@@ -614,7 +617,7 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
     const b = input.selectionEnd;
     let res;
     try {
-      res = d === "mongodb" ? formatJson(text) : formatSql(text, d, a !== b ? { range: [a, b] } : null);
+      res = d === "json" ? formatJson(text) : formatSql(text, d, a !== b ? { range: [a, b] } : null);
     } catch {
       fault();
       return;

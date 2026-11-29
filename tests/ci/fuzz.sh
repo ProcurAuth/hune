@@ -3,8 +3,8 @@
 # Fuzz targets (16.16, 16.17). Called by the job `nightly` and by hand.
 # Use: tests/ci/fuzz.sh [seconds] [target ...]
 #   seconds  the run time of each target. The default is 600 (10 minutes).
-#   target   one or more of: lexer lexer_pg expand document_parse hcl_config grafana_import frame_decode mongo_bson_decode annotation_frame.
-#            The default is all seven targets, in this order.
+#   target   one or more of: lexer lexer_pg expand document_parse hcl_config grafana_import frame_decode mongo_bson_decode annotation_frame kafka_query_parse kafka_wire_decode.
+#            The default is all targets, in this order.
 # For each target the script does two steps:
 # 1. It replays the regression inputs of fuzz/regression/<target>/ (each file one time).
 # 2. It runs `cargo +nightly fuzz run <target> -- -max_total_time=<seconds>` on the corpus of
@@ -45,7 +45,7 @@ if [ "$seconds" -lt 1 ]; then
     exit 2
 fi
 
-all_targets="lexer lexer_pg expand document_parse hcl_config grafana_import frame_decode mongo_bson_decode annotation_frame"
+all_targets="lexer lexer_pg expand document_parse hcl_config grafana_import frame_decode mongo_bson_decode annotation_frame kafka_query_parse kafka_wire_decode"
 if [ $# -gt 0 ]; then
     targets=$*
 else

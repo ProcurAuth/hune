@@ -84,6 +84,22 @@ fn the_document_has_one_resource_for_each_source_of_the_three_kinds_and_names_no
 }
 
 #[test]
+fn a_kafka_source_is_a_resource_of_the_document_and_names_no_kind() {
+    let mut kf = source("bus", "Bus", 10_000, 30);
+    kf.kind = SourceKind::Kafka;
+    let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), kf]);
+    let doc = i.build_document().unwrap().to_value();
+    let paths: Vec<&str> = doc["resources"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["source:bus", "source:prod"]);
+    assert!(!doc.to_string().contains("kafka"));
+    let mut bad = source("bus:x/y", "Bus", 20_000, 90);
+    bad.kind = SourceKind::Kafka;
+    let errors = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), bad]).check();
+    let keys: Vec<&str> = errors.iter().map(|(k, _)| k.as_str()).collect();
+    assert!(keys.contains(&"kafka \"bus:x/y\".label"), "{errors:?}");
+}
+
+#[test]
 fn the_key_of_a_fault_of_a_source_names_its_kind() {
     // An id that the grammar of a path refuses gives a finding at the resource of the source.
     let mut pg = source("metrics:x/y", "Metrics", 20_000, 90);

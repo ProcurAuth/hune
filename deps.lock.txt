@@ -1,3 +1,4 @@
+adler2 2.0.1
 ahash 0.8.12
 aho-corasick 1.1.5
 async-trait 0.1.92
@@ -85,12 +86,14 @@ libc 0.2.191
 linux-raw-sys 0.12.1
 lock_api 0.4.14
 log 0.4.35
+lz4_flex 0.14.2
 macro_magic 0.5.1
 macro_magic_core 0.5.1
 macro_magic_core_macros 0.5.1
 macro_magic_macros 0.5.1
 md-5 0.11.0
 memchr 2.8.3
+miniz_oxide 0.9.1
 mio 1.2.4
 mongocrypt 0.4.0
 mongocrypt-sys 0.1.6+1.18.2
@@ -135,6 +138,7 @@ rustix 1.1.6
 rustls 0.23.46
 rustls-pki-types 1.15.1
 rustls-webpki 0.103.16
+ruzstd 0.9.1
 ryu 1.0.23
 scopeguard 1.2.0
 sec1 0.7.3
@@ -156,6 +160,7 @@ simdutf8 0.1.5
 siphasher 1.0.4
 slab 0.4.12
 smallvec 1.16.5
+snap 1.1.2
 socket2 0.6.5
 spki 0.7.3
 stringprep 0.1.5
@@ -185,6 +190,7 @@ tracing 0.1.44
 tracing-attributes 0.1.31
 tracing-core 0.1.36
 try-lock 0.2.5
+twox-hash 2.1.5
 typed-builder 0.22.0
 typed-builder-macro 0.22.0
 typenum 1.20.1

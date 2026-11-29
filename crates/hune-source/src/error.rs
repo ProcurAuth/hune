@@ -10,7 +10,7 @@ use crate::types::{EffectiveLimits, Uuid, cut_utf8};
 /// The size limit of the message of a ClickHouse refusal, in bytes (6.7, 8.4).
 pub const MESSAGE_MAX_BYTES: usize = 1000;
 
-/// The value of the member `limit` of `query_limit` (8.5): a closed list of five values.
+/// The value of the member `limit` of `query_limit` (8.5, 8c.7): a closed list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LimitName {
     /// ClickHouse code 396: the rows or the bytes of the result.
@@ -23,6 +23,14 @@ pub enum LimitName {
     MaxRowsToRead,
     /// ClickHouse code 307.
     MaxBytesToRead,
+    /// The offsets of the ranges of a Kafka query (8c.7).
+    MaxScanOffsets,
+    /// The bytes of the Fetch answers and of the decompressed batches of a Kafka query (8c.7).
+    MaxFetchBytes,
+    /// The largest batch of a Kafka query, compressed or decompressed (8c.7).
+    MaxBatchBytes,
+    /// The partitions that a Kafka query reads (8c.7).
+    MaxPartitions,
 }
 
 impl LimitName {
@@ -34,6 +42,10 @@ impl LimitName {
             LimitName::MaxResultBytes => "max_result_bytes",
             LimitName::MaxRowsToRead => "max_rows_to_read",
             LimitName::MaxBytesToRead => "max_bytes_to_read",
+            LimitName::MaxScanOffsets => "max_scan_offsets",
+            LimitName::MaxFetchBytes => "max_fetch_bytes",
+            LimitName::MaxBatchBytes => "max_batch_bytes",
+            LimitName::MaxPartitions => "max_partitions",
         }
     }
 }
@@ -184,6 +196,20 @@ pub enum SourceError {
         /// of a row when Hune wrote it.
         message: String,
     },
+    /// `422 query_error` of a Kafka source (8c.9). The member `kafka_code` takes the place of
+    /// `clickhouse_code`, `sqlstate` and `mongo_code`. It is `None` (JSON `null`) when the error comes from
+    /// Hune and not from the broker: a key or a value that breaks its mode, a compressed batch in a build
+    /// with no decompressors.
+    QueryKafkaError {
+        /// The source id.
+        source: SourceId,
+        /// The Kafka error code.
+        kafka_code: Option<i64>,
+        /// The query id.
+        query_id: Uuid,
+        /// The English message of Hune. It never holds a byte of a record and no text of the broker.
+        message: String,
+    },
     /// `422 query_error` of a ClickHouse source with `clickhouse_code` = `null` (8.5): a proxy in front of
     /// ClickHouse answered the HTTP status 414 or 431 with no ClickHouse code. The state of the source does not
     /// change, so long values cannot mark a source down (7.6a).
@@ -224,6 +250,7 @@ impl SourceError {
             SourceError::QueryError { .. }
             | SourceError::QuerySqlError { .. }
             | SourceError::QueryMongoError { .. }
+            | SourceError::QueryKafkaError { .. }
             | SourceError::ProxyRefused { .. } => "query_error",
             SourceError::Internal { .. } => "internal_error",
             SourceError::Cancelled => "cancelled",
@@ -240,6 +267,7 @@ impl SourceError {
             | SourceError::QueryError { .. }
             | SourceError::QuerySqlError { .. }
             | SourceError::QueryMongoError { .. }
+            | SourceError::QueryKafkaError { .. }
             | SourceError::ProxyRefused { .. } => 422,
             SourceError::SourceAccessDenied { .. }
             | SourceError::SourceMisconfigured { .. }
@@ -275,6 +303,7 @@ impl SourceError {
             | SourceError::QueryError { message, .. }
             | SourceError::QuerySqlError { message, .. }
             | SourceError::QueryMongoError { message, .. }
+            | SourceError::QueryKafkaError { message, .. }
             | SourceError::ProxyRefused { message, .. }
             | SourceError::Internal { message } => message,
             SourceError::Cancelled => "",
@@ -293,6 +322,7 @@ impl SourceError {
             | SourceError::QueryError { source, .. }
             | SourceError::QuerySqlError { source, .. }
             | SourceError::QueryMongoError { source, .. }
+            | SourceError::QueryKafkaError { source, .. }
             | SourceError::ProxyRefused { source, .. } => Some(source),
             _ => None,
         }
@@ -307,6 +337,7 @@ impl SourceError {
             | SourceError::QueryError { query_id, .. }
             | SourceError::QuerySqlError { query_id, .. }
             | SourceError::QueryMongoError { query_id, .. }
+            | SourceError::QueryKafkaError { query_id, .. }
             | SourceError::ProxyRefused { query_id, .. } => Some(*query_id),
             _ => None,
         }
@@ -334,6 +365,15 @@ impl SourceError {
     pub fn mongo_code(&self) -> Option<Option<i64>> {
         match self {
             SourceError::QueryMongoError { mongo_code, .. } => Some(*mongo_code),
+            _ => None,
+        }
+    }
+
+    /// Gives the member `kafka_code` of the `query_error` of a Kafka source. The outer `Option` tells if the
+    /// error has the member. The inner `Option` is the value: `None` is JSON `null`.
+    pub fn kafka_code(&self) -> Option<Option<i64>> {
+        match self {
+            SourceError::QueryKafkaError { kafka_code, .. } => Some(*kafka_code),
             _ => None,
         }
     }
@@ -388,6 +428,9 @@ impl SourceError {
         }
         if let Some(code) = self.mongo_code() {
             out.push(("mongo_code", code.map_or(Member::Null, Member::Int)));
+        }
+        if let Some(code) = self.kafka_code() {
+            out.push(("kafka_code", code.map_or(Member::Null, Member::Int)));
         }
         if let Some(q) = self.query_id() {
             out.push(("query_id", Member::Text(q.to_string())));

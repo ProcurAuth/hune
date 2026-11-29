@@ -737,6 +737,132 @@ def seed_frame():
         put("frame_decode", "hand-%02d" % index, text)
 
 
+def kafka_crc32c(data):
+    """The CRC-32C of the record batch (the reflected polynomial 0x82F63B78)."""
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
+    return crc ^ 0xFFFFFFFF
+
+
+def kafka_varlong(value):
+    value = (value << 1) ^ (value >> 63)
+    out = bytearray()
+    while True:
+        part = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(part | 0x80)
+        else:
+            out.append(part)
+            return bytes(out)
+
+
+def kafka_record(offset_delta, key, value, headers=()):
+    def blob(b):
+        return kafka_varlong(-1) if b is None else kafka_varlong(len(b)) + b
+
+    body = bytes([0]) + kafka_varlong(offset_delta) + kafka_varlong(offset_delta) + blob(key) + blob(value)
+    body += kafka_varlong(len(headers))
+    for name, header_value in headers:
+        body += blob(name) + blob(header_value)
+    return kafka_varlong(len(body)) + body
+
+
+def kafka_batch(base_offset, records, attributes=0, producer_id=-1, payload=None, count=None):
+    payload = b"".join(records) if payload is None else payload
+    tail = struct.pack(">hiqqqhii", attributes, max(len(records) - 1, 0), 1700000000000, 1700000000000, producer_id, -1, -1,
+                       len(records) if count is None else count) + payload
+    body = struct.pack(">i", 0) + bytes([2]) + struct.pack(">I", kafka_crc32c(tail)) + tail
+    return struct.pack(">qi", base_offset, len(body)) + body
+
+
+def kafka_string(text):
+    raw = text.encode("utf-8")
+    return struct.pack(">h", len(raw)) + raw
+
+
+def kafka_array(items):
+    return struct.pack(">i", len(items)) + b"".join(items)
+
+
+def seed_kafka():
+    """Seeds of the target kafka_wire_decode: one answer of each request of 8c.5, batches and a SCRAM exchange."""
+    ranges = [(18, 0, 3), (17, 0, 1), (36, 0, 2), (3, 0, 13), (2, 1, 11), (1, 4, 18), (10, 0, 6), (9, 1, 10), (15, 0, 6)]
+    answers = [
+        # 0 ApiVersions
+        struct.pack(">h", 0) + kafka_array([struct.pack(">hhh", *r) for r in ranges]) + struct.pack(">i", 0),
+        # 1 SaslHandshake
+        struct.pack(">h", 0) + kafka_array([kafka_string("PLAIN"), kafka_string("SCRAM-SHA-512")]),
+        # 2 SaslAuthenticate
+        struct.pack(">h", 0) + struct.pack(">h", -1) + struct.pack(">i", 3) + b"abc" + struct.pack(">q", 3600000),
+        # 3 Metadata
+        struct.pack(">i", 0)
+        + kafka_array([struct.pack(">i", 1) + kafka_string("kafka-0") + struct.pack(">i", 9092) + struct.pack(">h", -1)])
+        + struct.pack(">h", -1) + struct.pack(">i", 1)
+        + kafka_array([
+            struct.pack(">h", 0) + kafka_string("orders") + b"\x00"
+            + kafka_array([struct.pack(">hiii", 0, 0, 1, 0) + kafka_array([struct.pack(">i", 1)]) * 2 + kafka_array([])])
+            + struct.pack(">i", 0x108)
+        ])
+        + struct.pack(">i", 0),
+        # 4 ListOffsets
+        struct.pack(">i", 0) + kafka_array([kafka_string("orders") + kafka_array([struct.pack(">ihqqi", 0, 0, -1, 10, 0)])]),
+        # 5 Fetch (see below: it holds a batch)
+        None,
+        # 6 FindCoordinator
+        struct.pack(">i", 0) + struct.pack(">hh", 0, -1) + struct.pack(">i", 1) + kafka_string("kafka-0") + struct.pack(">i", 9092),
+        # 7 OffsetFetch
+        struct.pack(">i", 0)
+        + kafka_array([kafka_string("orders") + kafka_array([struct.pack(">iqi", 0, 7, -1) + struct.pack(">h", -1) + struct.pack(">h", 0)])])
+        + struct.pack(">h", 0),
+        # 8 DescribeGroups
+        struct.pack(">i", 0)
+        + kafka_array([
+            struct.pack(">h", 0) + kafka_string("billing") + kafka_string("Stable") + kafka_string("consumer") + kafka_string("range")
+            + kafka_array([]) + struct.pack(">i", 0x100)
+        ]),
+    ]
+    records = [kafka_record(0, b"k", b'{"a":1}', [(b"h", b"x"), (b"n", None)]), kafka_record(1, None, b"text")]
+    plain = kafka_batch(10, records)
+    control = kafka_batch(12, [kafka_record(0, struct.pack(">hh", 0, 0), b"\x00" * 6)], attributes=0x30, producer_id=7)
+    txn = kafka_batch(0, [kafka_record(0, None, b"aborted")], attributes=0x10, producer_id=7)
+    gzipped = kafka_batch(20, records, attributes=1, payload=__import__("gzip").compress(b"".join(records), mtime=0))
+    fetch = (
+        struct.pack(">i", 0) + struct.pack(">h", 0) + struct.pack(">i", 0)
+        + kafka_array([
+            kafka_string("orders")
+            + kafka_array([
+                struct.pack(">ihqqq", 0, 0, 100, 100, 0) + kafka_array([struct.pack(">qq", 7, 0)])
+                + struct.pack(">i", -1) + struct.pack(">i", len(txn + control + plain)) + txn + control + plain
+            ])
+        ])
+    )
+    answers[5] = fetch
+    for index, body in enumerate(answers):
+        put("kafka_wire_decode", "answer-%02d" % index, bytes([index]) + body)
+    # The batch decoder: flags (read_committed, one aborted transaction), the fetch offset, the aborted pair.
+    flags = bytes([0b011])
+    put("kafka_wire_decode", "batch-plain", bytes([9]) + flags + struct.pack(">h", 0) + struct.pack(">hh", 0, 0) + plain)
+    put("kafka_wire_decode", "batch-offset", bytes([9, 1]) + struct.pack(">h", 11) + plain)
+    put("kafka_wire_decode", "batch-transaction", bytes([9]) + flags + struct.pack(">h", 0) + struct.pack(">hh", 7, 0) + txn + control + plain)
+    put("kafka_wire_decode", "batch-gzip", bytes([9, 1]) + struct.pack(">h", 0) + gzipped)
+    put("kafka_wire_decode", "batch-cut", bytes([9, 1]) + struct.pack(">h", 0) + plain + plain[:30])
+    bad_crc = bytearray(plain)
+    bad_crc[17] ^= 1
+    put("kafka_wire_decode", "batch-bad-crc", bytes([9, 1]) + struct.pack(">h", 0) + bytes(bad_crc))
+    huge_count = kafka_batch(0, records, count=1000000)
+    put("kafka_wire_decode", "batch-huge-count", bytes([9, 1]) + struct.pack(">h", 0) + huge_count)
+    put("kafka_wire_decode", "batch-zstd-magic", bytes([9, 1]) + struct.pack(">h", 0)
+        + kafka_batch(0, records, attributes=4, payload=bytes.fromhex("28b52ffd045899000012000000026b04763000100002020104763100ded98a3e")))
+    # The SCRAM client: the first message of a server, a byte 0, and the last message.
+    put("kafka_wire_decode", "scram-exchange", bytes([11]) + b"r=abcSERVERPART,s=c2FsdHNhbHRzYWx0,i=4096\x00v=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+    put("kafka_wire_decode", "scram-refused", bytes([11]) + b"e=unknown-user\x00")
+    put("kafka_wire_decode", "reader-ops", bytes([12, 0x55]) + struct.pack(">ih", 3, 4) + b"abcd" + struct.pack(">i", -1) + b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01")
+
+
 def seed_annotation():
     """The vectors of `tests/golden/annotations/frames.json` as texts of 8.4 for the target `annotation_frame`."""
     path = ROOT / "tests" / "golden" / "annotations" / "frames.json"
@@ -746,6 +872,48 @@ def seed_annotation():
             json.dumps([c["type"] for c in case["columns"]]),
         ] + [json.dumps(row) for row in case["rows"]]
         put("annotation_frame", "vector-%02d-%s" % (index, case["name"]), "\n".join(lines) + "\n")
+
+
+def seed_kafka_query_parse():
+    """Seeds of the target kafka_query_parse: the texts of `tests/golden/kafka/queries.json` (mode 0), the values
+    of records (mode 1) and a query with a record (mode 2)."""
+    path = ROOT / "tests" / "golden" / "kafka" / "queries.json"
+    cases = json.loads(path.read_text())["cases"]
+    # The accepted texts, and each fourth refused text: the corpus stays small.
+    for index, case in enumerate(cases):
+        text = "\n".join(case["lines"])
+        if len(text) <= 2000 and (case["expect"] == "accepted" or index % 4 == 0):
+            put("kafka_query_parse", "query-%03d-%s" % (index, case["id"]), b"\x00" + text.encode("utf-8"))
+    values = [
+        '{"level":"error","amount":12.50,"tags":["a","b"],"nested":{"k":null}}',
+        '{"a":{"b":[10,{"c":"deep"}]},"a":"second","x/y":1}',
+        '[1,2.50,1E+2,-0,true,false,null,"\\u00e9\\ud83d\\ude00"]',
+        '  42  ',
+        '"text"',
+        '{"a":',
+        '{"a":1,}',
+        '"\\ud800"',
+        "[" * 64 + "]" * 64,
+        "[" * 65 + "]" * 65,
+    ]
+    for index, value in enumerate(values):
+        put("kafka_query_parse", "value-%02d" % index, b"\x01" + value.encode("utf-8"))
+    base = '{"messages":{"topic":"orders","from":"earliest","until":"end","limit":10,"value":"json",%s}}'
+    filters = [
+        '"filter":{"key":{"prefix":"eu-"}}',
+        '"filter":{"field":{"path":"/level","eq":"error"}},"fields":[{"name":"a","path":"/amount","type":"number"}]',
+        '"filter":{"header":{"name":"type","ne":"test"}},"columns":["time","headers","key"]',
+        '"order":"newest_first","key":"base64","columns":["value","key","time"]',
+    ]
+    records = [
+        b"key\x01{\"level\":\"error\",\"amount\":3}\x01type",
+        b"\xff\x01{\"level\":1}\x01\xfe",
+        b"\x01\x01",
+        b"eu-1\x01not json\x01x",
+    ]
+    for f_index, f in enumerate(filters):
+        for r_index, record in enumerate(records):
+            put("kafka_query_parse", "record-%02d-%02d" % (f_index, r_index), b"\x02" + (base % f).encode("utf-8") + b"\x00" + record)
 
 
 if __name__ == "__main__":
@@ -758,4 +926,6 @@ if __name__ == "__main__":
     seed_config()
     seed_grafana()
     seed_frame()
+    seed_kafka()
     seed_annotation()
+    seed_kafka_query_parse()

@@ -184,6 +184,78 @@ fn check_mongo_list(key: &ResolvedKey) -> Option<String> {
     None
 }
 
+/// The rule of a Kafka topic name in `topics`: `^[A-Za-z0-9._-]{1,249}$` (13.12d).
+pub fn valid_kafka_topic(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 249
+        && bytes.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// The rule of a consumer group name in `groups`: `^[A-Za-z0-9._:-]{1,249}$` (13.12d).
+pub fn valid_kafka_group(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 249
+        && bytes.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+}
+
+/// The rule of `kafka "<id>".client_id`: `^[A-Za-z0-9._-]{1,64}$` (13.12d).
+pub fn valid_kafka_client_id(text: &str) -> bool {
+    text.len() <= 64 && valid_kafka_topic(text)
+}
+
+/// Check the items of a list of `kafka "<id>"` (13.13): each item has its form and no item repeats. The items of
+/// `brokers` have the form `host:port` and compare by host without case and by port. The items of `topics` and
+/// `groups` compare exactly. The result is the first problem.
+fn check_kafka_list(key: &ResolvedKey) -> Option<String> {
+    let Value::List(items) = &key.value else { return None };
+    let mut seen: Vec<String> = Vec::new();
+    for item in items {
+        let Value::Str(text) = item else { continue };
+        let identity = match key.path {
+            "kafka.brokers" => {
+                let Some((host, port)) = parse_host_port(text) else {
+                    return Some(format!(
+                        "expected an item that matches host:port, with an IPv6 address in brackets and a port from 1 to 65535, found {}",
+                        quote(text)
+                    ));
+                };
+                format!("{}:{port}", host_identity(&host))
+            }
+            "kafka.topics" => {
+                if !valid_kafka_topic(text) {
+                    return Some(format!(
+                        "expected an item that matches ^[A-Za-z0-9._-]{{1,249}}$, found {}",
+                        quote(text)
+                    ));
+                }
+                if text == "." || text == ".." {
+                    return Some(format!("expected a topic that is not \".\" or \"..\", found {}", quote(text)));
+                }
+                if text.starts_with("__") {
+                    return Some(format!("expected a topic that does not start with \"__\", found {}", quote(text)));
+                }
+                text.clone()
+            }
+            _ => {
+                if !valid_kafka_group(text) {
+                    return Some(format!(
+                        "expected an item that matches ^[A-Za-z0-9._:-]{{1,249}}$, found {}",
+                        quote(text)
+                    ));
+                }
+                text.clone()
+            }
+        };
+        if seen.contains(&identity) {
+            return Some(format!("expected a list with no repeated item, found {} more than once", quote(text)));
+        }
+        seen.push(identity);
+    }
+    None
+}
+
 /// Check the items of `clickhouse "<id>".adhoc_columns` (13.13): each item is a plain column name
 /// `^[A-Za-z_][A-Za-z0-9_]{0,63}$` and no item repeats (exact, case-sensitive). The result is the first problem.
 fn check_adhoc_columns(key: &ResolvedKey) -> Option<String> {
@@ -289,7 +361,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "access.identity.clock_skew"
             | "clickhouse.max_execution_time"
             | "postgres.max_execution_time"
-            | "mongodb.max_execution_time" => {
+            | "mongodb.max_execution_time"
+            | "kafka.max_execution_time" => {
                 if let Value::DurationMs(ms) = key.value
                     && ms % 1000 != 0
                 {
@@ -308,7 +381,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     None => fail(format!("expected {}, found {}", rule_text(allow_path), quote(text))),
                 }
             }
-            "clickhouse.label" | "postgres.label" | "mongodb.label" => {
+            "clickhouse.label" | "postgres.label" | "mongodb.label" | "kafka.label" => {
                 let chars = text.chars().count();
                 if !(1..=60).contains(&chars) {
                     fail(format!(
@@ -351,6 +424,16 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     fail(message);
                 }
             }
+            "kafka.brokers" | "kafka.topics" | "kafka.groups" => {
+                if let Some(message) = check_kafka_list(key) {
+                    fail(message);
+                }
+            }
+            "kafka.client_id" => {
+                if !valid_kafka_client_id(text) {
+                    fail(format!("expected a text that matches ^[A-Za-z0-9._-]{{1,64}}$, found {}", quote(text)));
+                }
+            }
             "clickhouse.adhoc_columns" => {
                 if let Some(message) = check_adhoc_columns(key) {
                     fail(message);
@@ -372,7 +455,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "storage.postgres.tls.ca_file"
             | "clickhouse.tls.ca_file"
             | "postgres.tls.ca_file"
-            | "mongodb.tls.ca_file" => match read_ca_file(text) {
+            | "mongodb.tls.ca_file"
+            | "kafka.tls.ca_file" => match read_ca_file(text) {
                 Ok(bytes) => {
                     stage.ca.insert(key.display.clone(), bytes);
                 }
@@ -393,7 +477,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
     }
     // The label of a volume is the id of a store: every mode checks it (13.10).
     let label_blocks = checked.blocks().iter().filter(|b| {
-        b.path == "storage.volume" || (matches!(b.path, "clickhouse" | "postgres" | "mongodb") && mode.checks_labels())
+        b.path == "storage.volume"
+            || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka") && mode.checks_labels())
     });
     for block in label_blocks {
         if let Some(label) = &block.label
@@ -507,6 +592,27 @@ fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs> {
             max_seconds: seconds,
         });
     }
+    for label in checked.labels("kafka") {
+        let get_int = |p: &str| match checked.get_in(label, p)?.value {
+            Value::Int(n) => Some(n),
+            _ => None,
+        };
+        let seconds = match checked.get_in(label, "kafka.max_execution_time")?.value {
+            Value::DurationMs(ms) => ms / 1000,
+            _ => return None,
+        };
+        let id_label = match &checked.get_in(label, "kafka.label")?.value {
+            Value::Str(s) => s.clone(),
+            _ => return None,
+        };
+        sources.push(SourceInfo {
+            kind: hune_source::SourceKind::Kafka,
+            id: label.to_string(),
+            label: id_label,
+            max_rows: get_int("kafka.max_result_rows")?,
+            max_seconds: seconds,
+        });
+    }
     Some(PepInputs {
         audience: text_key(checked, "access.identity.audience")?,
         header: text_key(checked, "access.identity.header")?,
@@ -534,6 +640,7 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     let mut ids: Vec<&str> = checked.labels("clickhouse");
     ids.extend(checked.labels("postgres"));
     ids.extend(checked.labels("mongodb"));
+    ids.extend(checked.labels("kafka"));
     if (1..ids.len()).any(|i| ids[..i].contains(&ids[i])) {
         return Vec::new();
     }
@@ -543,7 +650,7 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         .into_iter()
         .map(|(key, message)| {
             // The key of a source error is `<kind> "<id>".label`: find the line of that key.
-            let source_key = ["clickhouse", "postgres", "mongodb"].iter().find_map(|kind| {
+            let source_key = ["clickhouse", "postgres", "mongodb", "kafka"].iter().find_map(|kind| {
                 let label = key.strip_prefix(&format!("{kind} \""))?.split_once('"')?.0;
                 checked.get_in(label, &format!("{kind}.label"))
             });

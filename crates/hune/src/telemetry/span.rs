@@ -83,6 +83,8 @@ pub enum SpanType {
     PostgresQuery,
     /// A query to MongoDB. It has the same attribute keys as a query to ClickHouse (14.10).
     MongoQuery,
+    /// A query to Kafka. It has `messaging.system` and no server address and no port (14.10).
+    KafkaQuery,
     /// An operation of the store.
     StoreOperation,
     /// A request to the PDP.
@@ -101,6 +103,7 @@ const REQUEST_KEYS: &[&str] = &[
 ];
 const CLICKHOUSE_KEYS: &[&str] =
     &["db.system.name", "server.address", "server.port", "hune.source", "hune.query_id", "hune.rows", "error.type"];
+const KAFKA_KEYS: &[&str] = &["messaging.system", "hune.source", "hune.query_id", "hune.rows", "error.type"];
 const STORE_KEYS: &[&str] = &["hune.store.backend", "db.system.name"];
 const PDP_KEYS: &[&str] = &["server.address", "hune.questions"];
 
@@ -110,6 +113,7 @@ impl SpanType {
         match self {
             SpanType::Request => REQUEST_KEYS,
             SpanType::ClickhouseQuery | SpanType::PostgresQuery | SpanType::MongoQuery => CLICKHOUSE_KEYS,
+            SpanType::KafkaQuery => KAFKA_KEYS,
             SpanType::StoreOperation => STORE_KEYS,
             SpanType::PdpEvaluate => PDP_KEYS,
         }
