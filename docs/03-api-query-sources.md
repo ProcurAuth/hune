@@ -2877,7 +2877,7 @@ The forms of `from`. `T` is a time in epoch milliseconds: an integer from 0 to 2
 |---|---|
 | `"earliest"` | The start offset of the partition. |
 | `{"offset": N}` | The offset `N`, an integer from 0 to 9,223,372,036,854,775,807. The range holds the records whose offset is `N` or more. |
-| `{"time": T}` | The first offset whose record has a time of `T` or later, by the time index of the broker. Hune also drops each record with a time below `T`. |
+| `{"time": T}` | The first offset whose record has a time of `T` or later, by the time index of the broker. Hune also drops each record with a time below `T`, and each record with no time. |
 | `{"last": N}` | The end offset minus `N`, with `N` from 1 to 1,000,000,000. The range holds the last `N` offsets of the partition. |
 
 The forms of `until`:
@@ -2886,7 +2886,7 @@ The forms of `until`:
 |---|---|
 | `"end"` | The end offset of the partition at the start of the query (8c.6). |
 | `{"offset": N}` | The offset `N`, an integer from 0 to 9,223,372,036,854,775,807. |
-| `{"time": T}` | The first offset whose record has a time later than `T`. Hune also drops each record with a time above `T`. |
+| `{"time": T}` | The first offset whose record has a time later than `T`. Hune also drops each record with a time above `T`. It keeps a record with no time. |
 
 For each partition, the range is `[start, stop)`. `start` is the larger of the value of `from` and the start offset of the partition. `stop` is the smaller of the value of `until` and the end offset of the partition at the start of the query. A partition with `start` at or above `stop` gives no record. The range never grows during the query, so a scan always ends.
 
@@ -2911,14 +2911,14 @@ A field object has exactly the members `name`, `path` and `type`. It adds one co
 
 | Member | Rule |
 |---|---|
-| `name` | A text that matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. It is not a name of `columns` and not the name of another field. |
+| `name` | A text that matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. It is not the name of a base column of the frame (the names of `columns`, or the six names by default), and not the name of another field. |
 | `path` | A JSON pointer of 7.42 into the value. |
 | `type` | One of the types of the table below. |
 
 | Field type | Column type | The value of the field gives |
 |---|---|---|
 | `text` | `text` | A JSON string: its text. |
-| `number` | `double` | A JSON number: the double that `serde_json` reads. An integer above 2^53 loses precision, as in the page (9.12). |
+| `number` | `double` | A JSON number: the nearest double of its text. An integer above 2^53 loses precision, as in the page (9.12). A number outside the range of a double, for example `1e999`, gives `422 query_error`. |
 | `bool` | `bool` | A JSON boolean. |
 | `time_ms` | `timestamp` | A JSON integer from 0 to 253402300799999: epoch milliseconds. |
 | `time_s` | `timestamp` | A JSON integer from 0 to 253402300799: epoch seconds. |
@@ -2927,6 +2927,8 @@ A field object has exactly the members `name`, `path` and `type`. It adds one co
 A pointer that finds no value gives `null`. A JSON `null` gives `null`. A value of another JSON type gives `422 query_error` with the field name, the topic, the partition and the offset, and no byte of the record. The server never changes the type of a field.
 
 With `"value": "json"`, Hune decodes the value of each record of the range, also the records that the filter then drops. A value that is not JSON gives the fault of 7.16f. A topic that holds text and JSON values needs the mode `text`.
+
+Hune decodes the columns of the frame for each record that the filter keeps, also a record that the sort and the limit then drop. Thus a decode fault does not depend on the order of the answers of the brokers. A header name that is not valid UTF-8 is a fault only when the frame has the column `headers`.
 
 ### 7.42 The filter
 
@@ -3041,14 +3043,14 @@ The macros are built-in names. A string value that is exactly one macro, as `$__
 | `$__from` | The Int64 `from_ms`. |
 | `$__to` | The Int64 `to_ms`. |
 
-A macro is permitted in two places only. The first is a time `T` of `from` and `until` (7.41). The second is the number operand of `eq`, `ne`, `in`, `gt`, `gte`, `lt` and `lte` of a match on JSON. Another place refuses it. A macro name inside a longer string stays text. Another name that starts with `$__` is an error.
+A macro is permitted in two places only. The first is a time `T` of `from` and `until` (7.41). The second is the number operand of `eq`, `ne`, `in`, `gt`, `gte`, `lt` and `lte` of a match on JSON. Another place refuses it. A macro name inside a longer string stays text. A text `$__` with a name that is not a macro is an error, also inside a longer string.
 
 A placeholder is a form of 7.6 in a string value. Its name MUST be a variable of the document, else the text stays. The operand places are the only places that accept a placeholder:
 
 | Place | Whole-leaf placeholder: formats | Embedded placeholder |
 |---|---|---|
 | The operand of `eq`, `ne`, `prefix` and `contains` of a match on bytes | none or `text`: a string | Permitted |
-| The operand of `in` of a match on bytes | `json`: an array of strings | Not permitted |
+| The operand of `in` of a match on bytes | `json`: an array of strings. An item of this `in` takes no placeholder. | Not permitted |
 | An operand of `eq` and `ne` of a match on JSON | none or `text`: a string. `number`: a number. `bool`: a boolean. | Permitted |
 | An item of `in` of a match on JSON | As the row above | Permitted |
 | The operand of `in` of a match on JSON | `json`: an array of strings. `json_number`: an array of numbers. | Not permitted |
@@ -3099,7 +3101,7 @@ The checks of 7.18 run for a source of the kind `kafka` with the items of this t
 | KQ3 | An unknown query type, an unknown member of a query object, of a form, of a filter, of a match object or of a field object. | `not_permitted` |
 | KQ4 | A value that breaks its row of 7.41 to 7.43: a type, a range, a duplicate, a pointer, a form of `from` or `until`, `fields` without `"value": "json"`, a `field` filter without `"value": "json"`, an operator that its match does not permit. | `bad_format` |
 | KQ5 | A `$__name` that is not a macro of 7.45, or a macro in a place that refuses it. | `bad_format` |
-| KQ6 | A placeholder in a member name or in a name place (7.45). | `not_permitted` |
+| KQ6 | A placeholder in a name place (7.45), in a member name that does not start with `$`, or in an item of the `in` of a match on bytes. A member name that starts with `$` is a fault of KQ1. | `not_permitted` |
 | KQ7 | A format that 7.45 does not list for the place of the placeholder, or a list with no format in a whole-leaf placeholder. | `bad_format` |
 | KQ8 | A topic or a group that the source does not list, or a query `lag` on a source with no key `groups` (7.44). | `bad_reference` |
 
@@ -4457,7 +4459,7 @@ The decode of a batch. A Fetch answer holds record batches of the magic 2.
 | Limit | Rule | Result |
 |---|---|---|
 | Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The heap of 8c.6 holds `min(limit, R + 1)` rows at most. A row that would be number `R + 1` of the result is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8c.9). |
-| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its compact JSON text (7.16f), plus 1. It checks the count after each row that the heap takes. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame (a string with its quotes and escapes), plus 1. It checks the count after each row that the heap takes. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Offsets of the scan | The key `max_scan_offsets`, before the first fetch (7.41). | `422 query_limit` with `limit` = `max_scan_offsets` and `value` = the sum. |
 | Bytes of the fetch | The key `max_fetch_bytes`. Hune adds the size of each Fetch answer and the size of each decompressed batch. | `422 query_limit` with `limit` = `max_fetch_bytes` and `value` = the key. |
 | One batch | The key `max_batch_bytes`. Hune asks `max_bytes` and `partition_max_bytes` of `min(max_batch_bytes, the rest of max_fetch_bytes)`. A broker sends a first batch that is larger than the request (KIP-74). Hune reads an answer of `max_batch_bytes` plus 65,536 bytes at most. A decompressed batch holds `max_batch_bytes` at most. | `422 query_limit` with `limit` = `max_batch_bytes` and `value` = the key. |
