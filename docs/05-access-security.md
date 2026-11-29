@@ -1757,7 +1757,7 @@ Hune never writes these values to a log line, a metric label or a span attribute
 - The query tree of a MongoDB source, stored or expanded. A log line can hold the SHA-256 of the compact text of the expanded command (8b.11).
 - The text of a Kafka error. A log line holds the Kafka error code only.
 - The query tree of a Kafka source, stored or expanded. A log line can hold the SHA-256 of the compact JSON text of the expanded query (8c.12).
-- A record of a Kafka topic: its key, its value, its headers and its offset in a message. No metric label and no span attribute holds a topic, a group or a header.
+- The content of a Kafka record: its key, its value and its headers (8c.3, rule 10).
 - The values of the query parameters of 7.6a. They go to ClickHouse in the request URI (8.3), and Hune never logs this URI.
 
 These values are permitted in a log line:
