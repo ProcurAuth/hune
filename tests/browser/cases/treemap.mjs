@@ -196,7 +196,8 @@ const KEY_SQL = `SELECT * FROM (
 
 // ---- B476 -----------------------------------------------------------------------------------------------------------------------------
 
-const rows2 = (a, b) => `SELECT * FROM (SELECT ${a} UNION ALL SELECT ${b})`;
+// The two rows come in a fixed order: a UNION ALL of ClickHouse gives its parts in any order, and the messages name the row.
+const rows2 = (a, b) => `SELECT name, size FROM (SELECT 1 AS k, ${a} UNION ALL SELECT 2, ${b}) ORDER BY k`;
 const ERRORS = [
   ["no text field", "SELECT 1 AS size", {}, "The data has no text field: add a text column for the label, or choose the field in the options."],
   ["no number field", "SELECT 'a' AS name", {}, "The data has no number field: add a number column for the size, or choose the field in the options."],
