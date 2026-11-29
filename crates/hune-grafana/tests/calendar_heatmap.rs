@@ -67,10 +67,15 @@ fn colour(mode: &str, scheme: &str, fill: &str, steps: i64) -> Value {
 #[test]
 fn the_default_panel_of_the_plugin_gives_the_new_panel_with_one_item() {
     let r = one(plugin_defaults());
-    // The one item is the colour scheme: green becomes the scheme `greens` with four steps.
-    assert_eq!(r.items.len(), 1, "{:#?}", r.items);
-    assert_eq!(r.items[0].class, Class::Changed);
-    assert_eq!(r.items[0].member, "options.colorScheme");
+    // The items are the rounding of a day value and the colour scheme: green becomes the scheme `greens` with four steps.
+    let members: Vec<_> = r.items.iter().map(|i| (i.member.as_str(), i.class)).collect();
+    assert_eq!(
+        members,
+        [("options.aggregation", Class::Changed), ("options.colorScheme", Class::Changed)],
+        "{:#?}",
+        r.items
+    );
+    assert!(r.items[0].reason.contains("2 decimals"), "{}", r.items[0].reason);
     let d = doc(&run(&dash(vec![calendar(plugin_defaults(), grafana_field_config())], vec![])));
     let p = first_panel(&d);
     assert_eq!(p["type"], "calendar_heatmap");
@@ -86,8 +91,13 @@ fn the_default_panel_of_the_plugin_gives_the_new_panel_with_one_item() {
     // A panel with no options gives the same options, with the item of the default scheme `green`.
     let empty = json!({"defaults": {}, "overrides": []});
     let r = run_plain(&dash(vec![calendar(json!({}), empty.clone())], vec![]));
-    assert_eq!(r.items.len(), 1, "{:#?}", r.items);
-    assert_eq!((r.items[0].class, r.items[0].member.as_str()), (Class::Changed, "options.colorScheme"));
+    let members: Vec<_> = r.items.iter().map(|i| (i.member.as_str(), i.class)).collect();
+    assert_eq!(
+        members,
+        [("options.aggregation", Class::Changed), ("options.colorScheme", Class::Changed)],
+        "{:#?}",
+        r.items
+    );
     assert_eq!(out_options(json!({}), empty), p["options"]);
 }
 
@@ -97,8 +107,8 @@ fn the_scheme_custom_with_no_colour_takes_the_default_colour_of_the_plugin() {
     o["colorScheme"] = json!("custom");
     o.as_object_mut().unwrap().remove("customColor");
     let r = one(o.clone());
-    assert_eq!(r.items.len(), 1, "{:#?}", r.items);
-    assert_eq!(r.items[0].class, Class::Changed);
+    assert_eq!(r.items.len(), 2, "{:#?}", r.items);
+    assert!(r.items.iter().all(|i| i.class == Class::Changed), "{:#?}", r.items);
     let got = out_options(o, grafana_field_config());
     assert_eq!(got["color"], colour("opacity", "greens", "#22c55e", 4));
 }
@@ -154,6 +164,13 @@ fn each_option_maps_to_its_member() {
 fn the_unit_of_the_plugin_is_the_unit_of_the_field() {
     let f = out_fields(opts(&json!({"conversionUnit": "bytes"})), grafana_field_config());
     assert_eq!(f["defaults"], json!({"unit": "bytes"}));
+    // The plugin applies the unit to the tooltip and the legend only: Hune applies it to the card too, so the unit is `changed`.
+    let r = one(opts(&json!({"conversionUnit": "bytes"})));
+    let item = r.items.iter().find(|i| i.member == "options.conversionUnit").expect("item");
+    assert_eq!(item.class, Class::Changed);
+    assert!(item.reason.contains("View data"), "{}", item.reason);
+    let r = one(opts(&json!({"conversionUnit": ""})));
+    assert!(r.items.iter().all(|i| i.member != "options.conversionUnit"), "{:#?}", r.items);
     // The unit of the field configuration is ignored by the plugin: it is `dropped` and writes nothing.
     let fc = json!({"defaults": {"unit": "percent", "decimals": 3}, "overrides": []});
     let r = one_with_fc(plugin_defaults(), fc.clone());
@@ -226,7 +243,11 @@ fn the_members_that_have_no_equal_are_listed() {
     assert_eq!(one_item(&r, "options.weekLabelCustom").class, Class::Dropped);
     // Metadata: the hidden values of the default panel and an absent empty colour.
     let r = one(opts(&json!({"monthLabelMode": "default", "radius": 2, "autoRectSize": true, "rectSize": 40})));
-    assert!(r.items.iter().all(|i| i.member == "options.colorScheme"), "{:#?}", r.items);
+    assert!(
+        r.items.iter().all(|i| i.member == "options.colorScheme" || i.member == "options.aggregation"),
+        "{:#?}",
+        r.items
+    );
     // The panel is importable and its options stay the defaults.
     let o = out_options(
         opts(&json!({"emptyColor": "#e5e7eb", "autoRectSize": false, "radius": 6, "monthLabelMode": "number"})),
@@ -296,6 +317,9 @@ fn a_second_target_is_unsupported_and_removed() {
     p["targets"] = json!([p["targets"][0].clone(), second]);
     let r = run_plain(&dash(vec![p.clone()], vec![]));
     assert!(r.items.iter().any(|i| i.class == Class::Unsupported && i.member.starts_with("targets")), "{:#?}", r.items);
+    // The reason names every type that draws one frame, not one type only (4.15a, rule 7).
+    let why = r.items.iter().find(|i| i.member.starts_with("targets")).map(|i| i.reason.clone()).unwrap_or_default();
+    assert!(["calendar heatmap", "treemap", "3-D chart", "service graph"].iter().all(|t| why.contains(t)), "{why}");
     let d = doc(&run(&dash(vec![p], vec![])));
     assert!(first_panel(&d)["data"].get("extra_queries").is_none());
 }
@@ -328,8 +352,8 @@ fn the_v2_forms_give_the_same_document() {
                 "variables": [], "elements": {"panel-1": element}, "layout": layout}
         });
         let r = import_dashboard(&d, &base_options());
-        assert_eq!(r.items.len(), 1, "{form}: {:#?}", r.items);
-        assert_eq!(r.items[0].member, "options.colorScheme", "{form}");
+        let members: Vec<_> = r.items.iter().map(|i| i.member.as_str()).collect();
+        assert_eq!(members, ["options.aggregation", "options.colorScheme"], "{form}: {:#?}", r.items);
         let out = doc(&run(&d));
         let p = first_panel(&out);
         assert_eq!(p["type"], "calendar_heatmap", "{form}");

@@ -295,6 +295,11 @@ fn the_differences_of_the_data_show_once_for_a_dashboard() {
     assert_eq!(item.class, Class::Changed);
     assert_eq!(r.items.iter().filter(|i| i.reason.starts_with(DIFFERENCES)).count(), 1, "{:#?}", r.items);
     assert!(item.reason.contains("27 px") && item.reason.contains("4 px"), "{}", item.reason);
+    assert!(
+        item.reason.contains("matches the name of a field") && item.reason.contains("display name"),
+        "{}",
+        item.reason
+    );
     // A dashboard with no treemap has no such item.
     let plain = run_plain(&dash(vec![panel(1, "stat", 0)], vec![]));
     assert!(plain.items.iter().all(|i| !i.reason.starts_with(DIFFERENCES)), "{:#?}", plain.items);

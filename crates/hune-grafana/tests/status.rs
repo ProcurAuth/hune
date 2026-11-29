@@ -247,7 +247,7 @@ fn the_members_that_the_plugin_ignores_are_never_written() {
     for member in ["mappings", "thresholds", "color", "min", "max", "noValue"] {
         let item = one_item(&r, &format!("fieldConfig.defaults.{member}"));
         assert_eq!(item.class, Class::Dropped, "{member}");
-        assert!(item.reason.contains("ignores"), "{member}: {}", item.reason);
+        assert_eq!(item.reason, "ignored by the plugin", "{member}");
     }
     let out = first_panel(&doc(&run(&dash(vec![p], vec![]))))["fields"]["defaults"].clone();
     assert_eq!(out, json!({"thresholds": steps(&[(None, OK), (Some(70.0), WARN), (Some(90.0), CRIT)])}));
@@ -425,6 +425,29 @@ fn the_panels_of_the_probe_import() {
     assert_eq!(overrides[0]["set"]["worse_when"], json!("low"));
     assert_eq!(out["fields"]["defaults"]["unit"], json!("percent"));
     assert!(out["fields"]["defaults"].get("mappings").is_none() && out["fields"]["defaults"].get("links").is_none());
+}
+
+#[test]
+fn an_empty_cluster_name_is_metadata() {
+    // 15.6: an empty text counts as one metadata member, as an absent member does not.
+    let with = one(status(plugin_options(), plugin_defaults(), vec![]));
+    let mut o = plugin_options();
+    o.as_object_mut().unwrap().remove("clusterName");
+    let without = one(status(o, plugin_defaults(), vec![]));
+    no_items(&with);
+    assert_eq!(with.metadata, without.metadata + 1);
+}
+
+#[test]
+fn the_name_prefix_is_dropped_when_it_is_not_trivial() {
+    // 15.6: no version of the plugin uses `namePrefix`.
+    let mut o = plugin_options();
+    o["namePrefix"] = json!("x");
+    let r = one(status(o, plugin_defaults(), vec![]));
+    assert_eq!(one_item(&r, "options.namePrefix").class, Class::Dropped);
+    let mut o = plugin_options();
+    o["namePrefix"] = json!("");
+    no_items(&one(status(o, plugin_defaults(), vec![])));
 }
 
 #[test]

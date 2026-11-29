@@ -170,6 +170,13 @@ fn remove_default_links(fields: &mut Out) {
 pub(super) fn calendar_options(ctx: &mut Ctx, options: Option<Node>, fields: &mut Out, at: &str) -> Out {
     let mut w = OptWalk::new(ctx, options, "options");
     let aggregation = w.take("aggregation");
+    // The plugin rounds a day value to 2 decimals. Hune uses `decimals` (9.15), so the text of a value can differ.
+    let rounding_ptr = aggregation.as_ref().map_or_else(|| format!("{at}/aggregation"), |n| n.ptr.clone());
+    ctx.changed(
+        &rounding_ptr,
+        aggregation.as_ref().map(|n| n.v),
+        "the plugin rounds a day value to 2 decimals: Hune uses the decimals of the field, so the text of a value can have more decimals (9.15)",
+    );
     let use_data = w.take("useTimeRangeOfData");
     let week_start = w.take("weekStart");
     let scheme = w.take("colorScheme");
@@ -255,7 +262,11 @@ pub(super) fn calendar_options(ctx: &mut Ctx, options: Option<Node>, fields: &mu
             Some("") | Some("none") => ctx.ok(),
             Some(u) if is_valid_unit(u) => {
                 super::super::fields::set_default_property(fields, "unit", Out::s(u));
-                ctx.ok();
+                ctx.changed(
+                    &n.ptr,
+                    Some(n.v),
+                    "the plugin applies the unit to the tooltip and the legend only: Hune applies it to the card, the legend and View data",
+                );
             }
             Some(_) => ctx.unsupported(
                 &n.ptr,

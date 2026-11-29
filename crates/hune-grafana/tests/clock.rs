@@ -173,7 +173,15 @@ fn the_background_maps_a_colour_of_4_19() {
     ] {
         let (r, o) = opts(&[("bgColor", json!(plugin))]);
         assert_eq!(o["background"], background, "{plugin}");
-        no_items(&r);
+        // The ink of the text follows the fill in Hune, and the plugin keeps one ink: a colour is `changed`.
+        if plugin.is_empty() {
+            no_items(&r);
+        } else {
+            let i = item(&r, "options.bgColor");
+            assert_eq!(i.class, Class::Changed, "{plugin}");
+            assert!(i.reason.contains("ink"), "{}", i.reason);
+            assert_eq!(r.items.len(), 1, "{plugin}: {:#?}", r.items);
+        }
     }
     let (r, o) = opts(&[("bgColor", json!("rgba(1,2,3,.5)"))]);
     assert_eq!((o["background"].clone(), item(&r, "options.bgColor").class), (Value::Null, Class::Unsupported));
@@ -583,6 +591,18 @@ fn a_query_source_is_unsupported_and_names_the_variable() {
     }
     let (r, _) = opts(&[("mode", json!("countdown")), ("countdownSettings/source", json!("file"))]);
     assert_eq!(item(&r, "options.countdownSettings.source").class, Class::Unsupported);
+}
+
+#[test]
+fn the_default_calculation_of_a_query_source_is_metadata() {
+    // 15.6: `queryCalculation` is metadata when its text is the default `last`. The item of `source` stays.
+    let (r, _) = opts(&[
+        ("mode", json!("countdown")),
+        ("countdownSettings/source", json!("query")),
+        ("countdownSettings/queryCalculation", json!("last")),
+    ]);
+    assert_eq!(item(&r, "options.countdownSettings.source").class, Class::Unsupported);
+    assert!(r.items.iter().all(|i| !i.member.ends_with("queryCalculation")), "{:#?}", classes(&r));
 }
 
 // ------------------------------------------------------------------------------------------- the other members

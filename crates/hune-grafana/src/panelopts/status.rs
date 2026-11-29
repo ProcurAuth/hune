@@ -125,7 +125,7 @@ pub(crate) fn property(
     in_defaults: bool,
     props: &mut Props,
 ) -> bool {
-    let ignored = "the plugin ignores this member (15.6)";
+    let ignored = "ignored by the plugin";
     match key {
         "custom.aggregation" => {
             let Some(id) = node.str() else {
@@ -427,6 +427,10 @@ pub(crate) fn convert(
     {
         let reason = "the cluster name must be a text with no control character";
         ctx.unsupported(&n.ptr, Some(n.v), reason, Fallback::MemberRemoved);
+    }
+    // An empty text is metadata (15.6).
+    if name.as_ref().is_some_and(|n| n.str() == Some("")) {
+        ctx.meta();
     }
     if let Some((n, text)) = cluster {
         if title.is_empty() && chars(text) <= 256 {

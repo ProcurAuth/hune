@@ -225,7 +225,11 @@ fn background_out(ctx: &mut Ctx, node: Option<&Node>) -> Out {
             Out::Null
         }
         Some(c) if is_valid_colour(c) => {
-            ctx.ok();
+            ctx.changed(
+                &node.ptr,
+                Some(node.v),
+                "the ink of the text follows the fill in Hune (9.19k): the plugin keeps one ink",
+            );
             Out::s(c)
         }
         _ => {
@@ -690,7 +694,8 @@ fn count_out(ctx: &mut Ctx, keys: &CountKeys, settings: Option<Node>, object_ptr
         target_out(ctx, target.as_ref())
     };
     for n in [&calc, &field].into_iter().flatten() {
-        if query && !is_trivial(n.v) {
+        // The default `last` of `queryCalculation` is metadata (15.6).
+        if query && !is_trivial(n.v) && n.v.as_str() != Some("last") {
             ctx.dropped(&n.ptr, Some(n.v), "a clock has no query (4.33i)");
         } else {
             ctx.meta();
