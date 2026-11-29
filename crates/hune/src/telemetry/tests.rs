@@ -766,3 +766,15 @@ fn the_span_of_a_mongodb_query_has_the_keys_of_a_query_span() {
     let t = Telemetry::disabled();
     assert!(!t.span_client(ClientSpan::MongoQuery, None).is_recording());
 }
+
+#[test]
+fn the_span_of_a_kafka_query_has_its_own_keys_and_no_address() {
+    use super::span::SpanType;
+    assert_eq!(
+        SpanType::KafkaQuery.allowed_keys(),
+        ["messaging.system", "hune.source", "hune.query_id", "hune.rows", "error.type"]
+    );
+    assert_eq!(SpanType::KafkaQuery.kind(), SpanKind::Client);
+    let t = Telemetry::disabled();
+    assert!(!t.span_client(ClientSpan::KafkaQuery, None).is_recording());
+}

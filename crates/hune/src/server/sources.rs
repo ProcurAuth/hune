@@ -3,13 +3,13 @@
 //! probe tasks and the watchers of the state (8.11).
 
 use super::lifecycle::StartError;
-use super::source_blocks::{mongo_blocks, postgres_blocks};
+use super::source_blocks::{kafka_blocks, mongo_blocks, postgres_blocks};
 use super::state::{AppState, StopStage};
 use crate::config::{ClickHouseConfig, Config};
 use hune_core::ids::SourceId;
 use hune_source::{
-    AnySource, ClickHouseSource, ClickHouseSourceConfig, MongoSource, PostgresSource, ResultMemoryBudget, SourceKind,
-    SourceState, SourceTls,
+    AnySource, ClickHouseSource, ClickHouseSourceConfig, KafkaSource, MongoSource, PostgresSource, ResultMemoryBudget,
+    SourceKind, SourceState, SourceTls,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -39,7 +39,7 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
 }
 
 /// Builds one source for each `clickhouse` block, then one for each `postgres` block, then one for
-/// each `mongodb` block, with one shared memory budget. It sends nothing on the network (14.12
+/// each `mongodb` block, then one for each `kafka` block, with one shared memory budget. It sends nothing on the network (14.12
 /// step 4). The order is the order of the file in each kind.
 ///
 /// A build with the cargo feature `mongo-driver` (the default) gives each `mongodb` source the
@@ -48,11 +48,16 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
 /// before this call, so that case is only a guard. A unit-test build can give a fake client for an id
 /// with `test_connectors::put`, and has no driver for another id, so that no unit test opens a
 /// connection.
+///
+/// A `kafka` source has the wire client of Hune in every build (8c.2): the cargo feature `kafka-codecs` only
+/// adds the decompressors. The same test rule holds: a unit test that gives no fake connector for an id
+/// builds a source that never connects, because the first probe runs only when a test asks for it.
 pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
     let budget = ResultMemoryBudget::new(config.server.max_result_memory_bytes);
     let postgres = postgres_blocks(config);
     let mongo = mongo_blocks(config);
-    let mut out = Vec::with_capacity(config.clickhouse.len() + postgres.len() + mongo.len());
+    let kafka = kafka_blocks(config);
+    let mut out = Vec::with_capacity(config.clickhouse.len() + postgres.len() + mongo.len() + kafka.len());
     for block in &config.clickhouse {
         let cfg = source_config(block)?;
         let source = ClickHouseSource::new(cfg, budget.clone())
@@ -71,7 +76,25 @@ pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
             mongo_source(cfg, &budget).map_err(|e| StartError::new("sources", format!("mongodb \"{id}\": {e}")))?;
         out.push(AnySource::Mongo(source));
     }
+    for cfg in kafka {
+        let id = cfg.id.as_str().to_owned();
+        let source =
+            kafka_source(cfg, &budget).map_err(|e| StartError::new("sources", format!("kafka \"{id}\": {e}")))?;
+        out.push(AnySource::Kafka(source));
+    }
     Ok(out)
+}
+
+/// Builds the source of one `kafka` block. A unit-test build can give a fake client for an id.
+fn kafka_source(
+    cfg: &hune_source::KafkaSourceConfig,
+    budget: &ResultMemoryBudget,
+) -> Result<KafkaSource, hune_source::SourceSetupError> {
+    #[cfg(test)]
+    if let Some(connector) = test_connectors::take_kafka(cfg.id.as_str()) {
+        return KafkaSource::with_connector(cfg.clone(), budget.clone(), connector);
+    }
+    KafkaSource::new(cfg.clone(), budget.clone())
 }
 
 /// Builds the source of one `mongodb` block. A build with no driver gives a source with no client.
@@ -97,11 +120,12 @@ fn mongo_source(
 /// The fake clients of the tests. A test puts the connector of an id before it starts the server.
 #[cfg(test)]
 pub(crate) mod test_connectors {
-    use hune_source::MongoConnector;
+    use hune_source::{KafkaConnector, MongoConnector};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
     static CONNECTORS: Mutex<Option<HashMap<String, MongoConnector>>> = Mutex::new(None);
+    static KAFKA_CONNECTORS: Mutex<Option<HashMap<String, KafkaConnector>>> = Mutex::new(None);
 
     /// Keeps the connector for the next source with this id. Use an id that no other test uses.
     pub(crate) fn put(id: &str, connector: MongoConnector) {
@@ -110,6 +134,15 @@ pub(crate) mod test_connectors {
 
     pub(super) fn take(id: &str) -> Option<MongoConnector> {
         CONNECTORS.lock().unwrap().as_mut()?.remove(id)
+    }
+
+    /// Keeps the connector of a `kafka` source for the next source with this id. Use an id that no other test uses.
+    pub(crate) fn put_kafka(id: &str, connector: KafkaConnector) {
+        KAFKA_CONNECTORS.lock().unwrap().get_or_insert_with(HashMap::new).insert(id.to_owned(), connector);
+    }
+
+    pub(super) fn take_kafka(id: &str) -> Option<KafkaConnector> {
+        KAFKA_CONNECTORS.lock().unwrap().as_mut()?.remove(id)
     }
 }
 
@@ -130,8 +163,8 @@ fn spawn_prober(state: Arc<AppState>, source: AnySource) {
         let mut warned_version: Option<String> = None;
         loop {
             let probe = source.probe().await;
-            // A PostgreSQL or MongoDB source queues its advice changes and its unsupported versions (8a.12,
-            // 8a.14, 8b.12). One log line for each. They hold the names of the check and no SQL text.
+            // A PostgreSQL, MongoDB or Kafka source queues its advice changes and its unsupported versions (8a.12,
+            // 8a.14, 8b.12, 8c.13). One log line for each. They hold the names of the check and no SQL text.
             for change in source.take_advice_changes() {
                 state.logger.source_advice(source.id().as_str(), change.check, &change.names);
             }
