@@ -8,7 +8,7 @@ The column Forms uses three letters. V is a value in the file. E is `<name>_env`
 
 A duration is a text with one whole number and one unit: `ms`, `s`, `m` or `h`. A size is a whole number of bytes. An integer is a whole number with no sign and no zero at the start. A text is in double quotes. A list is texts in brackets with commas.
 
-The reference value is the value that the reference files use. It is not a default, except for the seven keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold no `postgres` block, no `mongodb` block and no `geomap` block. The reference value of a `postgres` key, a `mongodb` key or a `geomap` key is a value for the example block of section 13.
+The reference value is the value that the reference files use. It is not a default, except for the seven keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold no `postgres` block, no `mongodb` block, no `kafka` block and no `geomap` block. A reference value in a block `postgres`, `mongodb`, `kafka` or `geomap` is a value for the example block of section 13.
 
 Section 13 of the specification gives the checks after the key table, the contradictions and the warnings.
 
@@ -33,6 +33,8 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `postgres "<id>".tls` | 0 or 1 | `sslmode = "verify-full"` of the block | `sslmode = "disable"` of the block |
 | `mongodb "<id>"` | 0 to 64 | always | never |
 | `mongodb "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
+| `kafka "<id>"` | 0 to 64 | always | never |
+| `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 
 ## Block `server`
@@ -208,7 +210,7 @@ The TLS link to one ClickHouse server (12.14).
 
 ## Block `postgres "<id>"`
 
-One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across both kinds of source.
+One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the four kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
@@ -240,7 +242,7 @@ The TLS link to one PostgreSQL source (12.14).
 
 ## Block `mongodb "<id>"`
 
-One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the three kinds of source.
+One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the four kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
@@ -273,6 +275,42 @@ The TLS link to one MongoDB source (12.14).
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
 | `mongodb "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/mongodb-events-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
+
+## Block `kafka "<id>"`
+
+One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the four kinds of source.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `kafka "<id>".label` | a text of 1 to 240 bytes with no control character | no | V | always | never | `"Events"` | The label in the page and in the action document: 1 to 60 characters. |
+| `kafka "<id>".brokers` | a list of 1 to 64 texts, each of 1 to 262 bytes with no space and no control character | no | V | always | never | `["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]` | The brokers of the cluster, all of them: Hune connects to no other host (8c.4). Each item is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. No item is repeated. |
+| `kafka "<id>".tls_mode` | "verify-full" or "disable" | no | V | always | never | `"verify-full"` | The value `verify-full` checks the certificate and the host name (12.14). |
+| `kafka "<id>".sasl_mechanism` | "none", "plain", "scram-sha-256" or "scram-sha-512" | no | V | always | never | `"scram-sha-512"` | The SASL mechanism of the login (8c.4). The value `none` sends no login. |
+| `kafka "<id>".user` | a text of 1 to 255 bytes with no control character | no | V, E, F | `sasl_mechanism` is not `"none"` | `sasl_mechanism = "none"` | `user_file = "/run/secrets/kafka-events/username"` | The name of the read-only user (8c.14). |
+| `kafka "<id>".password` | a text of 1 to 1024 bytes | yes | E, F | `sasl_mechanism` is not `"none"` | `sasl_mechanism = "none"` | `password_file = "/run/secrets/kafka-events/password"` | The password of the read-only user. |
+| `kafka "<id>".client_id` | a text of 1 to 64 bytes with no control character | no | V | always | never | `"hune"` | The client id of each request (8c.12). It matches `^[A-Za-z0-9._-]{1,64}$`. |
+| `kafka "<id>".topics` | a list of 1 to 256 texts, each of 1 to 249 bytes with no control character | no | V | always | never | `["orders", "refunds"]` | The topics that a query can read (7.44). Each item matches `^[A-Za-z0-9._-]{1,249}$`, is not `.` or `..`, and does not start with `__`. No item is repeated. |
+| `kafka "<id>".groups` | a list of 1 to 256 texts, each of 1 to 249 bytes with no control character | no | V | never (the key is optional) | never | `["billing", "audit"]` | The consumer groups that a query `lag` can read (7.44). Each item matches `^[A-Za-z0-9._:-]{1,249}$`, and no item is repeated. The key is optional, with no default: absent, no query `lag` runs on this source. |
+| `kafka "<id>".isolation` | "read_committed" or "read_uncommitted" | no | V | always | never | `"read_committed"` | The value `read_committed` hides the records of aborted transactions and reads up to the last stable offset (8c.6). |
+| `kafka "<id>".connect_timeout` | a duration from 100ms to 1m | no | V | always | never | `"5s"` | The longest time for the connection, TLS, the version check and the login of one broker (8c.4). |
+| `kafka "<id>".max_execution_time` | a duration from 1s to 1h | no | V | always | never | `"1m"` | The longest run of a query (11.24, section 8c). A whole number of seconds. |
+| `kafka "<id>".max_result_rows` | an integer from 1 to 1000000000 | no | V | always | never | `100000` | The most rows of a result. |
+| `kafka "<id>".max_result_bytes` | a size in bytes from 1048576 to 1073741824 | no | V | always | never | `33554432` | The most bytes of a result. |
+| `kafka "<id>".max_scan_offsets` | an integer from 1 to 100000000 | no | V | always | never | `1000000` | The most offsets in the ranges of one query `messages` (7.41). |
+| `kafka "<id>".max_fetch_bytes` | a size in bytes from 1048576 to 1073741824 | no | V | always | never | `268435456` | The most bytes of fetch answers and of decompressed records for one query (8c.7). |
+| `kafka "<id>".max_batch_bytes` | a size in bytes from 1048576 to 67108864 | no | V | always | never | `8388608` | The largest record batch, compressed or decompressed, that Hune reads (8c.7). It is at most `max_fetch_bytes`. |
+| `kafka "<id>".max_partitions` | an integer from 1 to 4096 | no | V | always | never | `256` | The most partitions that one query reads (8c.7). |
+| `kafka "<id>".max_concurrent` | an integer from 1 to 256 | no | V | always | never | `16` | The most queries at one time on this source (8c.10). |
+| `kafka "<id>".queue_wait` | a duration from 0s to 1m | no | V | always | never | `"5s"` | The longest wait for a place (12.16). |
+| `kafka "<id>".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` | The most queries at one time for one subject on this source. It is at most `max_concurrent`. |
+
+## Block `kafka "<id>".tls`
+
+The TLS link to one Kafka source (12.14).
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `kafka "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/kafka-events-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
 
 ## Block `geomap`
 

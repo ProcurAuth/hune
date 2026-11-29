@@ -10,14 +10,15 @@ use hune_core::ids::SourceId;
 use hune_core::limits::{MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPEAT_PER_SECTION};
 use hune_core::mongo::ReadPreference;
 use hune_source::{
-    MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, SourceTls,
+    KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode, MongoHost, MongoSourceConfig,
+    MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, SourceTls,
 };
 
 use super::stage2::Stage2;
 use super::url::parse_http_url;
 use super::*;
 
-/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres` or `mongodb` block.
+/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres`, `mongodb` or `kafka` block.
 struct Reader<'a> {
     checked: &'a Checked,
     label: Option<&'a str>,
@@ -448,6 +449,83 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         });
     }
 
+    let mut kafka_sources = Vec::new();
+    for label in checked.labels("kafka") {
+        let k = Reader { checked, label: Some(label), partial };
+        let shown = format!("kafka {}", quote(label));
+        let id = match SourceId::parse(label) {
+            Ok(id) => id,
+            // A partial read mode does not check the labels (13.18), and the server never starts from it.
+            Err(_) if partial => continue,
+            Err(_) => return Err(internal(&shown, "a checked label is not a source id")),
+        };
+        let mut brokers = Vec::new();
+        for item in k.text_list("kafka.brokers")? {
+            match stage2::parse_host_port(&item) {
+                Some((host, port)) => brokers.push(KafkaBroker { host, port }),
+                // A partial read mode does not check the items of a list (13.18).
+                None if partial => {}
+                None => return Err(internal("kafka.brokers", "a checked item is not host:port")),
+            }
+        }
+        let tls_mode = match k.text("kafka.tls_mode")?.as_str() {
+            "verify-full" => KafkaTlsMode::VerifyFull,
+            "disable" => KafkaTlsMode::Disable,
+            _ => return Err(internal("kafka.tls_mode", "a tls mode was expected")),
+        };
+        // C39 gives the block `tls` exactly when the mode is `verify-full`. A partial read mode that
+        // did not read the file gives no bytes.
+        let tls_ca_pem = match k.checked.block_in(label, "kafka.tls") {
+            Some(_) => Some(k.ca_pem("kafka.tls.ca_file", stage)?.unwrap_or_default()),
+            None => None,
+        };
+        let sasl_mechanism = match k.text("kafka.sasl_mechanism")?.as_str() {
+            "none" => KafkaSaslMechanism::None,
+            "plain" => KafkaSaslMechanism::Plain,
+            "scram-sha-256" => KafkaSaslMechanism::ScramSha256,
+            "scram-sha-512" => KafkaSaslMechanism::ScramSha512,
+            _ => return Err(internal("kafka.sasl_mechanism", "a SASL mechanism was expected")),
+        };
+        let isolation = match k.text("kafka.isolation")?.as_str() {
+            "read_committed" => KafkaIsolation::ReadCommitted,
+            "read_uncommitted" => KafkaIsolation::ReadUncommitted,
+            _ => return Err(internal("kafka.isolation", "an isolation level was expected")),
+        };
+        kafka_sources.push(KafkaSourceConfig {
+            id,
+            label: k.text("kafka.label")?,
+            brokers,
+            tls_mode,
+            tls_ca_pem,
+            sasl_mechanism,
+            // C43 gives `user` and `password` exactly when the mechanism is not `none`.
+            user: k.opt_text("kafka.user")?,
+            password: k
+                .opt("kafka.password")
+                .map(|_| k.secret("kafka.password"))
+                .transpose()?
+                .map(|s| s.expose().to_owned()),
+            client_id: k.text("kafka.client_id")?,
+            topics: k.text_list("kafka.topics")?,
+            groups: k.opt("kafka.groups").map(|_| k.text_list("kafka.groups")).transpose()?,
+            isolation,
+            connect_timeout: k.duration("kafka.connect_timeout")?,
+            max_execution_time: k.duration("kafka.max_execution_time")?,
+            max_result_rows: k.int("kafka.max_result_rows")?,
+            max_result_bytes: k.int("kafka.max_result_bytes")?,
+            max_scan_offsets: k.int("kafka.max_scan_offsets")?,
+            max_fetch_bytes: k.int("kafka.max_fetch_bytes")?,
+            max_batch_bytes: k.int("kafka.max_batch_bytes")?,
+            max_partitions: k.int32("kafka.max_partitions")?,
+            max_concurrent: k.int32("kafka.max_concurrent")?,
+            queue_wait: k.duration("kafka.queue_wait")?,
+            max_concurrent_per_subject: k
+                .opt("kafka.max_concurrent_per_subject")
+                .map(|_| k.int32("kafka.max_concurrent_per_subject"))
+                .transpose()?,
+        });
+    }
+
     // The block `geomap` (13.12c): the parts that stage 2 parsed one time. A partial read mode that did not check the
     // block gives no block, and the server never starts from it.
     let geomap = match (checked.has_block("geomap"), stage.geomap_tile.clone()) {
@@ -470,6 +548,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         clickhouse,
         postgres_sources,
         mongo_sources,
+        kafka_sources,
         geomap,
     })
 }
