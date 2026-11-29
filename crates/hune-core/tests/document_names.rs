@@ -121,6 +121,42 @@ fn each_query_of_a_panel_each_variable_and_each_annotation_has_its_list() {
     assert_eq!(json["annotations"], json!([["zone"], []]));
 }
 
+#[test]
+fn the_json_reader_reads_the_placeholders_of_a_kafka_query() {
+    // The text of a Kafka query (7.45): a whole-leaf placeholder, an embedded one, a list in an `in`, an item of
+    // an `in`, and a macro. The reader needs no knowledge of the kind of the source.
+    let text = r#"{"messages": {"topic": "orders", "from": {"time": "$__from"}, "until": {"time": "${__to}"},
+        "limit": 50, "value": "json", "filter": {"and": [
+          {"field": {"path": "/level", "in": "${levels:json}"}},
+          {"header": {"name": "source", "eq": "$service"}},
+          {"key": {"prefix": "eu-${region}"}},
+          {"field": {"path": "/n", "gte": "${min:number}"}},
+          {"field": {"path": "/s", "in": ["${a}", "x${b:text}"]}}]}}}"#;
+    assert_eq!(
+        distinct(referenced_names(text)),
+        ["__from", "__to", "levels", "service", "region", "min", "a", "b"]
+    );
+    // The dependency scan never finds fewer names than the name scan.
+    let loose = dependency_names(text);
+    for name in referenced_names(text) {
+        assert!(loose.contains(&name), "{name:?} is lost");
+    }
+    // A placeholder in a text and in a member name, which the grammar refuses: the scan finds both.
+    assert_eq!(distinct(referenced_names(r#"{"offsets": {"topic": "$t", "a${y}": 1}}"#)), ["t", "y"]);
+    // The names of the lists of a document: a panel with a Kafka query on a source of its own.
+    let mut doc: Value = serde_json::from_slice(QUERIES).unwrap();
+    doc["variables"] = json!([
+        { "kind": "text", "name": "service", "label": null, "hide": "none", "value_type": "text", "default": "" },
+        { "kind": "text", "name": "region", "label": null, "hide": "none", "value_type": "text", "default": "" }
+    ]);
+    doc["sections"][0]["panels"][0]["data"]["query"]["sql"] = json!([
+        r#"{"messages": {"topic": "orders", "from": "earliest", "until": "end", "limit": 5, "value": "text","#,
+        r#" "filter": {"header": {"name": "source", "eq": "${service}"}}, "key": "text"}}"#
+    ]);
+    let n = names(&doc);
+    assert_eq!(n.panels[0].1[0], vec!["service".to_owned()]);
+}
+
 // ---- the cost of the name scan (finding 1 and 2 of the review of 2026-11-14) ----
 
 /// A hidden query and comment lines that hold `n` unclosed `$tag$` openers. The save checks of `clickhouse` pass,
