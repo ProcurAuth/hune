@@ -1731,6 +1731,9 @@ fn override_out(fcx: &FieldCx<'_>, ctx: &mut Ctx, node: &Node) -> Option<Out> {
 /// Maps the field configuration of a panel. Gives the member `fields` and the custom values
 /// that the options of the panel read.
 pub(crate) fn field_config<'a>(fcx: &FieldCx<'_>, ctx: &mut Ctx, node: Option<Node<'a>>) -> (Out, Customs<'a>) {
+    if fcx.ptype == Pt::Xyzchart {
+        return crate::panelopts::ignored_field_config(ctx, node);
+    }
     let mut customs = Customs::new();
     let mut defaults = Props::default();
     let mut overrides: Vec<Out> = Vec::new();

@@ -1715,6 +1715,7 @@ fn post_checks(
                         | crate::panelopts::Pt::Xychart
                         | crate::panelopts::Pt::Logs
                         | crate::panelopts::Pt::Geomap
+                        | crate::panelopts::Pt::Xyzchart
                 )
                 && multi_ids.contains(panel)
                 && !ctx.is_removed(p.scope)
