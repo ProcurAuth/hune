@@ -1087,6 +1087,45 @@ mod tests {
         assert!((1500 + std::mem::size_of::<KafkaRecord>()..=2000).contains(&peak), "{peak}");
     }
 
+    #[tokio::test]
+    async fn l2_05_the_deadline_acts_while_a_large_fetch_answer_is_in_work() {
+        use crate::kafka::batch::testbatch::{batch, encode, rec};
+        // One Fetch answer of 200 batches of 1,000 records: it takes seconds of work in a debug build.
+        let mut data = Vec::new();
+        for b in 0..200i64 {
+            let records = (0..1_000).map(|i| rec(i, Some("k"), Some("a value of some bytes"))).collect();
+            data.extend(encode(&batch(b * 1_000, records)));
+        }
+        let fake = FakeKafka::new();
+        fake.push_metadata(Reply::ok(metadata("orders", vec![partition(0, 1)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 0)])));
+        fake.push_list_offsets(Reply::ok(offsets_answer(&[(0, 200_000)])));
+        let raw = crate::kafka::iface::RawRecords {
+            bytes: bytes::Bytes::from(data),
+            aborted: vec![],
+            isolation: crate::config::KafkaIsolation::ReadCommitted,
+            fetch_offset: 0,
+        };
+        fake.push_fetch(Reply::ok(fetch_answer(vec![FetchedPartition {
+            topic: "orders".to_owned(),
+            partition: 0,
+            error_code: 0,
+            high_watermark: 200_000,
+            last_stable_offset: 200_000,
+            log_start_offset: 0,
+            data: PartitionData::Raw(raw),
+        }])));
+        let mut c = config();
+        c.max_scan_offsets = 1_000_000;
+        c.max_batch_bytes = 1 << 20;
+        c.max_fetch_bytes = 1 << 28;
+        // The work takes more than 3 s here. With a deadline of 100 ms, the run must end near the deadline.
+        let started = std::time::Instant::now();
+        let e = run_with(&fake, &c, &messages_plan(""), limits(), Duration::from_millis(100)).await.unwrap_err();
+        assert_eq!(e.code(), "query_timeout", "{}", e.message());
+        assert!(started.elapsed() < Duration::from_millis(1_500), "{:?}", started.elapsed());
+    }
+
     /// Three gzip batches. Each one decompresses to 3,009 bytes of records (one value of 3,000 bytes).
     #[cfg(feature = "kafka-codecs")]
     #[tokio::test]
