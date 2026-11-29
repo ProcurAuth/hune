@@ -53,6 +53,8 @@ pub struct Conn {
 struct State {
     requests: Mutex<Vec<Request>>,
     conns: Mutex<Vec<Conn>>,
+    /// The API key and the size of each answer that the broker sent.
+    answers: Mutex<Vec<(i16, usize)>>,
     /// The API key whose answers the proxy delays, or -1 for none.
     delay_key: AtomicI32,
     delay_ms: AtomicU64,
@@ -134,6 +136,11 @@ impl Proxy {
 
     pub fn requests(&self) -> Vec<Request> {
         self.state.requests.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The API key and the size of each answer of the broker, in the order of the arrival.
+    pub fn answers(&self) -> Vec<(i16, usize)> {
+        self.state.answers.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     pub fn clear(&self) {
@@ -455,6 +462,9 @@ async fn connection(
     let down = async move {
         while let Some(frame) = read_frame(&mut server_read).await {
             let key = down_pending_pop(&pending);
+            if let Some(k) = key {
+                down_state.answers.lock().unwrap_or_else(PoisonError::into_inner).push((k, frame.len()));
+            }
             let delay_key = down_state.delay_key.load(Ordering::Acquire);
             if delay_key >= 0 && Some(delay_key) == key.map(i32::from) {
                 tokio::time::sleep(Duration::from_millis(down_state.delay_ms.load(Ordering::Acquire))).await;

@@ -437,3 +437,141 @@ async fn kf04_each_operator_gives_the_records_of_its_model() {
         assert_eq!(got, want, "bytes {filter}");
     }
 }
+
+// ---- KF05 (the close of the client), KF06 ----
+
+const SCAN_ALL: &str = r#"{"messages":{"topic":"scan3m","from":"earliest","until":"end","limit":10,"value":"text","filter":{"value":{"eq":"nothing"}}}}"#;
+
+/// KF05, the close of the client: a query on a scan of 3,000,000 offsets behind the proxy, and the drop of the
+/// future. The proxy sees the close of each connection that had a request in flight within 2 s.
+#[tokio::test]
+#[ignore = "needs a broker: run tests/ci/kafkasource.sh"]
+async fn kf05_a_drop_of_the_query_closes_each_broker_connection_within_two_seconds() {
+    let proxy = kfs::proxy::Proxy::start(plain_port()).await;
+    let mut config = plain_config(proxy.broker());
+    config.max_scan_offsets = 100_000_000;
+    config.max_fetch_bytes = 1 << 30;
+    config.max_execution_time = Duration::from_secs(120);
+    let source = make_source(config);
+    assert_eq!(source.probe().await.state, SourceState::Up);
+    // Each answer of Fetch takes 400 ms, so the scan runs for seconds.
+    proxy.delay_answers(1, Duration::from_millis(400));
+    let query = run(&source, SCAN_ALL, limits(100_000, 33_554_432, 120));
+    let busy = async {
+        assert!(proxy.wait_in_flight(1, Duration::from_secs(30)).await, "no Fetch reached the broker");
+        proxy.in_flight()
+    };
+    let in_flight = tokio::select! {
+        r = query => panic!("the scan ended before the test dropped it: {:?}", r.map(|_| ())),
+        ids = busy => ids,
+    };
+    // The future of the query is dropped here: the client left.
+    assert!(!in_flight.is_empty(), "no connection had a request in flight");
+    let took = proxy
+        .wait_closed(&in_flight, Duration::from_secs(2))
+        .await
+        .unwrap_or_else(|open| panic!("the connections {open:?} stayed open 2 s after the drop"));
+    println!("{}: the close of {} connection(s) took {took:?}", broker_kind(), in_flight.len());
+    // The source works after the cancel, and no Fetch holds a group or a session.
+    proxy.no_delay();
+    assert_eq!(rows(&ok(&source, r#"{"offsets":{"topic":"orders"}}"#).await), 3);
+    proxy.assert_closed_list(CLIENT_ID);
+}
+
+async fn limit_of(
+    config: hune_source::KafkaSourceConfig,
+    proxy: &kfs::proxy::Proxy,
+    text: &str,
+    limits: hune_source::EffectiveLimits,
+) -> Result<hune_core::frame::Frame, SourceError> {
+    let _ = proxy;
+    let source = make_source(config.clone());
+    assert_eq!(source.probe().await.state, SourceState::Up);
+    run_cfg(&source, &config, text, limits).await
+}
+
+#[track_caller]
+fn limit_error(e: SourceError) -> (hune_source::LimitName, Option<u64>) {
+    match e {
+        SourceError::QueryLimit { limit, value, .. } => (limit, value),
+        other => panic!("not a query_limit: {other:?}"),
+    }
+}
+
+/// KF06: the limits.
+#[tokio::test]
+#[ignore = "needs a broker: run tests/ci/kafkasource.sh"]
+async fn kf06_the_limits_give_their_codes() {
+    use hune_source::LimitName::*;
+    let proxy = kfs::proxy::Proxy::start(plain_port()).await;
+    let base = plain_config(proxy.broker());
+    let range = |n: u32| {
+        format!(
+            r#"{{"messages":{{"topic":"orders","partitions":[0],"from":{{"offset":0}},"until":{{"offset":{n}}},"limit":1000,"value":"text"}}}}"#
+        )
+    };
+
+    // A result of exactly `max_result_rows` rows passes, and one more gives `query_limit`.
+    let f = limit_of(base.clone(), &proxy, &range(20), limits(20, 33_554_432, 60)).await.expect("20 rows pass");
+    assert_eq!(rows(&f), 20);
+    let e = limit_of(base.clone(), &proxy, &range(21), limits(20, 33_554_432, 60)).await.unwrap_err();
+    assert_eq!(limit_error(e), (MaxResultRows, Some(20)));
+    // The same with the ceiling: `403 ceiling_exceeded`.
+    let mut ceiling = limits(20, 33_554_432, 60);
+    ceiling.rows_from_ceiling = true;
+    let e = limit_of(base.clone(), &proxy, &range(21), ceiling).await.unwrap_err();
+    assert!(matches!(e, SourceError::CeilingExceeded { limit: 20, .. }), "{e:?}");
+
+    // A result above `max_result_bytes` gives its code.
+    let e = limit_of(base.clone(), &proxy, &range(100), limits(100_000, 2_000, 60)).await.unwrap_err();
+    assert_eq!(limit_error(e).0, MaxResultBytes);
+
+    // A range above `max_scan_offsets` gives `query_limit`, and the proxy sees no Fetch.
+    let mut config = base.clone();
+    config.max_scan_offsets = 100;
+    let source = make_source(config.clone());
+    assert_eq!(source.probe().await.state, SourceState::Up);
+    proxy.clear();
+    let e = run_cfg(&source, &config, ALL_ORDERS, wide()).await.unwrap_err();
+    assert_eq!(limit_error(e), (MaxScanOffsets, Some(3000)));
+    assert!(!proxy.requests().is_empty(), "the query sent its Metadata and its ListOffsets");
+    assert_eq!(proxy.count(1), 0, "a Fetch went out before the refusal of the scan bound");
+
+    // A scan above `max_fetch_bytes` gives its code.
+    let mut config = base.clone();
+    config.max_scan_offsets = 100_000_000;
+    // The size is 2 MiB: Redpanda answers a Fetch with up to one batch more than `max_bytes`, and the cap of an
+    // answer has 64 KiB of room only (see the report of lot E2).
+    config.max_fetch_bytes = 2_097_152;
+    config.max_batch_bytes = 2_097_152;
+    let e = limit_of(config, &proxy, SCAN_ALL, wide()).await.unwrap_err();
+    assert_eq!(limit_error(e), (MaxFetchBytes, Some(2_097_152)));
+
+    // The record of 5 MiB passes with `max_batch_bytes` of 8 MiB, and gives `query_limit` with 1 MiB.
+    let big = r#"{"messages":{"topic":"big","from":"earliest","until":"end","limit":10,"value":"text","columns":["offset"]}}"#;
+    let mut config = base.clone();
+    config.max_batch_bytes = 8_388_608;
+    let f = limit_of(config, &proxy, big, wide()).await.expect("the big record passes");
+    assert_eq!(rows(&f), 1);
+    let mut config = base.clone();
+    config.max_batch_bytes = 1_048_576;
+    let e = limit_of(config, &proxy, big, wide()).await.unwrap_err();
+    assert_eq!(limit_error(e), (MaxBatchBytes, Some(1_048_576)));
+
+    // A topic with more partitions than `max_partitions` gives its code.
+    let mut config = base.clone();
+    config.max_partitions = 2;
+    let e = limit_of(config, &proxy, ALL_ORDERS, wide()).await.unwrap_err();
+    assert_eq!(limit_error(e), (MaxPartitions, Some(3)));
+
+    // Answers that the proxy delays give `504 query_timeout` at the deadline.
+    let source = make_source(base.clone());
+    assert_eq!(source.probe().await.state, SourceState::Up);
+    proxy.delay_answers(1, Duration::from_secs(8));
+    let start = std::time::Instant::now();
+    let e = run_cfg(&source, &base, &range(10), limits(100_000, 33_554_432, 1)).await.unwrap_err();
+    assert!(matches!(e, SourceError::QueryTimeout { .. }), "{e:?}");
+    assert!(start.elapsed() < Duration::from_secs(4), "the deadline was 1 s: {:?}", start.elapsed());
+    proxy.no_delay();
+    proxy.assert_closed_list(CLIENT_ID);
+}
