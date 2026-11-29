@@ -206,14 +206,29 @@ async function keyboardCase(t) {
   }
   await p.click('[data-testid="xyzchart-1-reset"]');
   await waitView(M.START_VIEW);
-  // A button is off at an end of the view.
+  // The space bar on a button presses it. A button that reaches an end of the view keeps the focus.
+  const off = (action) => p.eval(`(() => { const b = document.querySelector('[data-testid="xyzchart-1-${action}"]'); return [b.getAttribute("aria-disabled"), b.disabled]; })()`);
+  for (const [action, end, last] of [["in", { dist: 1.2 }, 9], ["out", { dist: 10 }, 12], ["up", { el: -89 }, 22], ["down", { el: 89 }, 22]]) {
+    const btn = `[data-testid="xyzchart-1-${action}"]`;
+    await p.focus(btn);
+    for (let i = 0; i < last; i++) await p.press(" ");
+    await waitView({ ...M.START_VIEW, ...end });
+    t.eq(await p.eval(`document.activeElement === document.querySelector('${btn}')`), true, `the focus stays on the button ${action} at the end of the view`);
+    t.eq((await off(action))[0], "true", `the button ${action} is off at the end`);
+    await p.click('[data-testid="xyzchart-1-reset"]');
+    await waitView(M.START_VIEW);
+  }
+  // A button that is off at an end of the view has `aria-disabled`. It is not `disabled`.
   for (let i = 0; i < 16; i++) await p.click('[data-testid="xyzchart-1-down"]');
   await waitView({ ...M.START_VIEW, el: 89 });
-  t.eq([await p.attr('[data-testid="xyzchart-1-down"]', "disabled"), await p.attr('[data-testid="xyzchart-1-up"]', "disabled")], ["", null], "Rotate down is off at 89 degrees");
+  t.eq([await off("down"), await off("up")], [["true", false], [null, false]], "Rotate down is off at 89 degrees and is not disabled");
   for (let i = 0; i < 9; i++) await p.click('[data-testid="xyzchart-1-in"]');
   await waitView({ ...M.START_VIEW, el: 89, dist: 1.2 });
-  t.eq(await p.attr('[data-testid="xyzchart-1-in"]', "disabled"), "", "Zoom in is off at the near end");
-  t.eq(await p.attr('[data-testid="xyzchart-1-reset"]', "disabled"), null, "Reset view stays on");
+  t.eq(await off("in"), ["true", false], "Zoom in is off at the near end and is not disabled");
+  t.eq(await off("reset"), [null, false], "Reset view stays on");
+  await p.click('[data-testid="xyzchart-1-down"]');
+  await sleep(200);
+  t.eq(await hookView(), { ...M.START_VIEW, el: 89, dist: 1.2 }, "a click on a button that is off changes nothing");
   await p.click('[data-testid="xyzchart-1-reset"]');
   await waitView(M.START_VIEW);
   // The focus ring: 2 px, a solid line, with 3:1 contrast with the panel. The tab order is the canvas, then the seven buttons.

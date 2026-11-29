@@ -11,8 +11,8 @@
   width: 28px; height: 28px; padding: 0; border: 0; border-radius: 2px; background: var(--tb-bg); color: var(--text);
   font: 14px/28px var(--font-sans); text-align: center; cursor: pointer;
 }
-.xyz__btn:hover:not(:disabled) { background: var(--tb-bg-hover); }
-.xyz__btn:disabled { color: var(--muted); cursor: default; }
+.xyz__btn:hover:not([aria-disabled="true"]) { background: var(--tb-bg-hover); }
+.xyz__btn[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .xyz__btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .xyz__notes { position: absolute; left: 8px; top: 6px; display: flex; flex-direction: column; gap: 2px; max-width: 60%; pointer-events: none; }
 .xyz__note { margin: 0; padding: 1px 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted); font-size: var(--fs-sm); }
@@ -27,6 +27,6 @@
 .xyz__value { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 @media (forced-colors: active) {
   .xyz__btn { border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
-  .xyz__btn:disabled { border-color: GrayText; color: GrayText; }
+  .xyz__btn[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
   .xyz__canvas:focus-visible, .xyz__btn:focus-visible { outline-color: Highlight; }
 }

@@ -339,7 +339,7 @@ export function keyAction(key) {
   }
 }
 
-/** Tells if an action changes the view. A button is disabled when it does not (9.19o, section 6). */
+/** Tells if an action changes the view. A button has `aria-disabled` when it does not (9.19o, section 6). */
 export function hasEffect(action, view) {
   const next = ACTIONS[action](view);
   return next.az !== view.az || next.el !== view.el || next.dist !== view.dist;
