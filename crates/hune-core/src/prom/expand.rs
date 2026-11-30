@@ -71,8 +71,8 @@ pub enum PromExpandError {
     MissingVariable(String),
     /// `422 variable_value_refused`.
     ValueRefused(ValueRefused),
-    /// `422 sql_too_large`: the final text is above the key `max_query_size` (7.55, step 6), or the query of a
-    /// `label_values` request is above `MAX_PROM_URL_QUERY_BYTES` (8d.5).
+    /// `422 sql_too_large`: the final text is above the key `max_query_size` (7.55, step 6), or the escaped
+    /// selector of a `label_values` request is above `MAX_PROM_URL_QUERY_BYTES` (8d.5).
     TooLarge {
         /// The size in bytes.
         size: u64,
@@ -108,7 +108,7 @@ impl fmt::Display for PromExpandError {
 
 impl std::error::Error for PromExpandError {}
 
-/// The bytes of the query part of a `label_values` request at most (8d.5).
+/// The bytes of the value of `match[]` of a `label_values` request at most, after the percent escapes of 8d.5.
 pub const MAX_PROM_URL_QUERY_BYTES: usize = 16_384;
 
 /// Runs the steps of 7.55 (or 7.56 for a variable, 7.58 for an annotation) on the SQL lines and gives the plan.

@@ -5103,7 +5103,7 @@ The members:
 - `query` is the final text of 7.55. `time`, `start`, `end` and `step` follow 7.51. `timeout` is the effective `max_execution_time` in whole seconds, for example `60s`. The server applies it and caps it with its own flag `query.timeout`.
 - `limit` is the largest number of series or names that Hune accepts, plus 1 (8d.6). A server of a version below 3.2 ignores `limit` on `query` and `query_range`. Then the byte cap of 8d.6 bounds the answer.
 - `<label>` is the label of 7.56. Its grammar keeps it a path segment with no percent sign.
-- The query of a `label_values` request has 16,384 bytes at most (`MAX_PROM_URL_QUERY_BYTES`). A longer query gives `422 sql_too_large` before Hune sends it.
+- The value of `match[]` of a `label_values` request has 16,384 bytes at most after the percent escapes (`MAX_PROM_URL_QUERY_BYTES`). A longer value gives `422 sql_too_large` before Hune sends it. The other members of the query of the URL take less than 200 bytes.
 
 The headers are `Host`, `User-Agent` with `hune/<version>` and `Accept` with `application/json`. A POST also has `Content-Type` and `Content-Length`. The key `auth` adds `Authorization`, and `header_name` adds its header. Hune sends no `Accept-Encoding`, so the server sends no compressed body.
 
