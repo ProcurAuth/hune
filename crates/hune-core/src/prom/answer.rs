@@ -63,6 +63,34 @@ pub fn decode_frame(
     query_id: String,
     stats: FrameStats,
 ) -> Result<Frame, AnswerFault> {
+    let payload = read_payload(plan, status, content_type, body, caps)?;
+    build_frame(plan, payload, caps, query_id, stats)
+}
+
+/// The same as [`decode_frame`], and it takes the body. The decoder drops the body before it makes the frame, so
+/// the memory of one query stays under `2 x max_result_bytes` (8d.6).
+pub fn decode_frame_owned(
+    plan: &PromPlan,
+    status: u16,
+    content_type: Option<&str>,
+    body: Vec<u8>,
+    caps: &FrameCaps,
+    query_id: String,
+    stats: FrameStats,
+) -> Result<Frame, AnswerFault> {
+    let payload = read_payload(plan, status, content_type, &body, caps)?;
+    drop(body);
+    build_frame(plan, payload, caps, query_id, stats)
+}
+
+/// The checks of 8d.6 that come before the frame: the envelope, the series, the rows of the answer and the warnings.
+fn read_payload(
+    plan: &PromPlan,
+    status: u16,
+    content_type: Option<&str>,
+    body: &[u8],
+    caps: &FrameCaps,
+) -> Result<Payload, AnswerFault> {
     if status != 200 {
         return Err(not_ok(status, content_type, body));
     }
@@ -97,6 +125,17 @@ pub fn decode_frame(
     if let Some(message) = envelope.warning {
         return Err(AnswerFault::Warnings { message });
     }
+    Ok(payload)
+}
+
+/// The frame of a payload (7.57, 7.58), with the checks of the rows and of the bytes.
+fn build_frame(
+    plan: &PromPlan,
+    payload: Payload,
+    caps: &FrameCaps,
+    query_id: String,
+    stats: FrameStats,
+) -> Result<Frame, AnswerFault> {
     let meta = Meta { query_id, stats, interval_ms: plan.interval_ms() };
     match (plan, payload) {
         (_, Payload::Series { native: true, .. }) => Err(AnswerFault::NativeHistogram),
