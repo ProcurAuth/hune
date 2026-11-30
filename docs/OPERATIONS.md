@@ -109,7 +109,9 @@ A source holds up to `(max_concurrent + 1) x n` connections to the brokers, with
 
 A block `mysql "<id>"` reads from MySQL or from MariaDB. The account of the block is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8e.13 and 8e.14 of the specification have the full rules.
 
-Hune supports MySQL 8.4 LTS and newer releases, and MariaDB 11.4 and newer releases. The account MUST be a dedicated user, which is not `root`. It MUST have `SELECT` grants only, on the databases or the tables that the dashboards read. It MUST have no role, no grant on `*.*` other than `USAGE`, and no grant on `mysql`, `sys`, `performance_schema` or `information_schema`. A `SELECT` on `*.*` or on `mysql` reads `mysql.user`, and thus the password hashes of all accounts.
+Hune supports MySQL 8.4 LTS and newer releases, and MariaDB 11.4 and newer releases. The account MUST be a dedicated user, which is not `root`. It MUST have `SELECT` grants only, on the databases or the tables that the dashboards read.
+
+The account MUST have no role, no grant on `*.*` other than `USAGE`, and no grant on `mysql`, `sys`, `performance_schema` or `information_schema`. A database pattern with `%` or `_` that matches one of these four, such as `` `my_ql` ``, is also refused. A `SELECT` on `*.*` or on `mysql` reads `mysql.user`, and thus the password hashes of all accounts. On MariaDB, the pseudo-role `PUBLIC` MUST have no grant, because its grants apply to each account.
 
 SQL for MySQL, as an administrator of the server:
 
@@ -131,7 +133,7 @@ CREATE USER 'hune_ro'@'%'
 GRANT SELECT ON shop.* TO 'hune_ro'@'%';
 ```
 
-The key `auth_plugin` of the block MUST name the plugin of the account. For the MariaDB example, set `auth_plugin = "mysql_native_password"`. The value 18 is `max_concurrent` plus 2. A source holds this number of connections at most: the pool, the probe and one short connection for `KILL QUERY`.
+The key `auth_plugin` of the block MUST name the plugin of the account. For the MariaDB example, set `auth_plugin = "mysql_native_password"`. The value 18 is `max_concurrent` plus 2. A source holds this number of connections at most: the pool, the probe and one connection for `KILL QUERY`.
 
 The server SHOULD also have these settings. Hune cannot check them all:
 
@@ -146,8 +148,8 @@ The mandatory checks run in this order. The first failure gives the state and th
 
 | Check | Statement | It passes when |
 | --- | --- | --- |
-| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit` | The product and the version are supported, and the session has the values that Hune set. This check also runs on each new connection and after each reset. |
-| M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line is `GRANT USAGE ON *.*`, or a grant of `SELECT` or `SELECT (<columns>)` on a named database or table. No line has `WITH GRANT OPTION`. No grant names `mysql`, `sys`, `performance_schema` or `information_schema`. |
+| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit, @@transaction_isolation` | The product and the version are supported, and the session has the values that Hune set. This check also runs on each new connection and after each reset. |
+| M1 | `SHOW GRANTS FOR CURRENT_USER()`, and on MariaDB `SHOW GRANTS FOR PUBLIC` | Each line is `GRANT USAGE ON *.*`, or a grant of `SELECT` or `SELECT (<columns>)` on a named database or table. No line has `WITH GRANT OPTION`. No grant names or matches `mysql`, `sys`, `performance_schema` or `information_schema`. On MariaDB, `PUBLIC` has no grant. |
 | M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES` and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). M2 also finds a role in `mandatory_roles` of MySQL. |
 
 Check M0 refuses an older version, and another product of the same protocol, for example TiDB. The reason of a failed M1 names the number of the line. It never holds the text of the line, because a grant line of MariaDB can hold the hash of the password. A query on a `misconfigured` source fails at once with `502 source_misconfigured`.
