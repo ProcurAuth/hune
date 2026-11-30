@@ -3274,7 +3274,7 @@ The engine checks the statement at save, on the stored text, and at run time, on
 1. The engine skips blanks, comments and `(` tokens at the start. The first word MUST be `SELECT`, `WITH`, `VALUES` or `TABLE`.
 2. The text holds one statement. A `;` at depth 0 is permitted only as the last token that is not a blank or a comment. A `;` inside a `(`, `[` or `{` is refused. The server also refuses a second statement, because the client sends the text in one `COM_STMT_PREPARE` only (8e.6).
 3. These words are refused at any depth: `INTO`, `INSERT`, `UPDATE`, `DELETE` and `PROCEDURE`. Each one is a reserved word of MySQL, so no bare name can have it. They close `SELECT ... INTO OUTFILE`, `INTO DUMPFILE`, `INTO @var`, the lock `FOR UPDATE`, a CTE before a write, and `PROCEDURE ANALYSE` of MariaDB.
-4. The word `FOR` followed by `SHARE`, and the word `LOCK` followed by `IN`, are refused at any depth. This closes the locks `FOR SHARE` and `LOCK IN SHARE MODE`.
+4. The word `FOR` followed by `SHARE`, and the word `LOCK` followed by `IN`, are refused at any depth. This closes the locks `FOR SHARE` and `LOCK IN SHARE MODE`. Each server takes the lock `LOCK IN SHARE MODE` for an account with `SELECT` only, also in a read-only transaction, and MariaDB takes the lock `FOR UPDATE` too. Thus the grammar is the only guard against these locks.
 5. A `@` punctuation token in code is refused. This closes the user variables (`@x`, `@'x'`) and the system variables (`@@x`). A query reads no variable of the session or of the server, and it writes none.
 6. A `:` punctuation token directly followed by a `=` punctuation token is refused. This closes the assignment `:=`.
 7. A `?` punctuation token in code is refused. It is a parameter of a prepared statement, and Hune sends no parameter.
@@ -5332,7 +5332,7 @@ UPDATE shop.orders SET id = 2;                    -- 1142
 DELETE FROM shop.orders;                          -- 1142
 CREATE TABLE shop.x (a INT);                      -- 1142
 DROP TABLE shop.orders;                           -- 1142
-SELECT * FROM shop.orders INTO OUTFILE '/tmp/x';  -- MEASURE: no FILE
+SELECT * FROM shop.orders INTO OUTFILE '/tmp/x';  -- 1227: no FILE
 SELECT authentication_string FROM mysql.user;     -- 1142
 CREATE TEMPORARY TABLE shop.t (a INT);            -- 1044
 CALL shop.p();                                    -- 1370
@@ -5365,6 +5365,7 @@ The same test runs the probe against this account and expects the state `up`. It
 - Hune sets one account for all viewers. It filters no row by subject (12.18).
 - An error message of the server can hold a value of the data. The page shows the first line of the message (6.7). The log never holds it (12.15).
 - The time limit of MySQL applies to a read-only `SELECT` only. A `SELECT` that calls a stored function that changes data has no such limit, and neither has another statement that the grammar lets pass. They have only the deadline of the client and `KILL QUERY`.
+- A function that the server stops at the time limit can give a value with no error. MySQL gives 1 for `SLEEP`, and each server gives 0 for `BENCHMARK`. The grammar refuses both, but a stored function can hold them. The deadline of the client and `KILL QUERY` stop the query, and the answer is then an error.
 - The functions `UNIX_TIMESTAMP` and `FROM_UNIXTIME` give 0 or NULL outside their range, for example before 1970. A macro of 7.63 on such a time gives no row and no error.
 - A server behind a proxy that multiplexes connections is not supported (8e.10).
 
