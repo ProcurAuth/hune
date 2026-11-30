@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::tests::files;
-use hune_source::SourceKind;
 use procurauth_pep::transport::{PdpTransport, TransportError};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
@@ -20,13 +19,7 @@ const TLS_CERT: &str = include_str!("../../../../tests/api/tls/server.pem");
 const TLS_KEY: &str = include_str!("../../../../tests/api/tls/server.key.pem");
 
 fn source(id: &str, label: &str, rows: u64, seconds: u64) -> SourceInfo {
-    SourceInfo {
-        kind: SourceKind::ClickHouse,
-        id: id.to_owned(),
-        label: label.to_owned(),
-        max_rows: rows,
-        max_seconds: seconds,
-    }
+    SourceInfo { kind: "clickhouse", id: id.to_owned(), label: label.to_owned(), max_rows: rows, max_seconds: seconds }
 }
 
 fn inputs(audience: &str, sources: Vec<SourceInfo>) -> PepInputs {
@@ -60,9 +53,9 @@ fn metrics() -> Arc<Metrics> {
 #[test]
 fn the_document_has_one_resource_for_each_source_of_the_three_kinds_and_names_no_kind() {
     let mut pg = source("metrics", "Metrics", 20_000, 90);
-    pg.kind = SourceKind::Postgres;
+    pg.kind = "postgres";
     let mut mg = source("events", "Events", 30_000, 120);
-    mg.kind = SourceKind::MongoDb;
+    mg.kind = "mongodb";
     let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), pg, mg]);
     let doc = i.build_document().unwrap().to_value();
     assert_eq!(
@@ -86,30 +79,48 @@ fn the_document_has_one_resource_for_each_source_of_the_three_kinds_and_names_no
 #[test]
 fn a_kafka_source_is_a_resource_of_the_document_and_names_no_kind() {
     let mut kf = source("bus", "Bus", 10_000, 30);
-    kf.kind = SourceKind::Kafka;
+    kf.kind = "kafka";
     let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), kf]);
     let doc = i.build_document().unwrap().to_value();
     let paths: Vec<&str> = doc["resources"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
     assert_eq!(paths, ["source:bus", "source:prod"]);
     assert!(!doc.to_string().contains("kafka"));
     let mut bad = source("bus:x/y", "Bus", 20_000, 90);
-    bad.kind = SourceKind::Kafka;
+    bad.kind = "kafka";
     let errors = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), bad]).check();
     let keys: Vec<&str> = errors.iter().map(|(k, _)| k.as_str()).collect();
     assert!(keys.contains(&"kafka \"bus:x/y\".label"), "{errors:?}");
 }
 
 #[test]
+fn a_mysql_source_is_a_resource_of_the_document_and_names_no_kind() {
+    let mut my = source("shop", "Shop", 10_000, 30);
+    my.kind = "mysql";
+    let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), my]);
+    let doc = i.build_document().unwrap().to_value();
+    let paths: Vec<&str> = doc["resources"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["source:prod", "source:shop"]);
+    for kind in ["mysql", "MySQL", "MariaDB"] {
+        assert!(!doc.to_string().contains(kind), "{kind}");
+    }
+    let mut bad = source("shop:x/y", "Shop", 20_000, 90);
+    bad.kind = "mysql";
+    let errors = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), bad]).check();
+    let keys: Vec<&str> = errors.iter().map(|(k, _)| k.as_str()).collect();
+    assert!(keys.contains(&"mysql \"shop:x/y\".label"), "{errors:?}");
+}
+
+#[test]
 fn the_key_of_a_fault_of_a_source_names_its_kind() {
     // An id that the grammar of a path refuses gives a finding at the resource of the source.
     let mut pg = source("metrics:x/y", "Metrics", 20_000, 90);
-    pg.kind = SourceKind::Postgres;
+    pg.kind = "postgres";
     let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), pg]);
     let errors = i.check();
     let keys: Vec<&str> = errors.iter().map(|(k, _)| k.as_str()).collect();
     assert!(keys.contains(&"postgres \"metrics:x/y\".label"), "{errors:?}");
     let mut mg = source("events:x/y", "Events", 20_000, 90);
-    mg.kind = SourceKind::MongoDb;
+    mg.kind = "mongodb";
     let errors = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), mg]).check();
     let keys: Vec<&str> = errors.iter().map(|(k, _)| k.as_str()).collect();
     assert!(keys.contains(&"mongodb \"events:x/y\".label"), "{errors:?}");
