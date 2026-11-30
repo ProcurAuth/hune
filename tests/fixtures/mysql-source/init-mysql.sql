@@ -55,5 +55,9 @@ GRANT SYSTEM_VARIABLES_ADMIN ON *.* TO 'hune_bad_dynamic'@'%';
 GRANT SELECT ON shop.* TO 'hune_bad_dynamic'@'%';
 CREATE USER 'hune_bad_tmp'@'%' IDENTIFIED WITH caching_sha2_password BY '@BAD_PASSWORD@' REQUIRE SSL;
 GRANT SELECT, CREATE TEMPORARY TABLES ON shop.* TO 'hune_bad_tmp'@'%';
+CREATE USER 'hune_bad_wild'@'%' IDENTIFIED WITH caching_sha2_password BY '@BAD_PASSWORD@' REQUIRE SSL;
+GRANT SELECT ON shop.* TO 'hune_bad_wild'@'%';
+-- In a grant on a database, `_` is a wildcard: `my_ql` matches `mysql` (M1 refuses it, 8e.13).
+GRANT SELECT ON `my_ql`.* TO 'hune_bad_wild'@'%';
 
 FLUSH PRIVILEGES;

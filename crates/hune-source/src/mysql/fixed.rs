@@ -17,6 +17,10 @@ pub(crate) const SQL_MODE: &str = "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZER
 /// The value of `sql_select_limit` of a session: the largest value (8e.5).
 pub(crate) const SQL_SELECT_LIMIT: &str = "18446744073709551615";
 
+/// The isolation of a session (8e.5). With `SERIALIZABLE`, InnoDB reads each row of a transaction with a lock, so the
+/// session never takes the global value.
+pub(crate) const ISOLATION: &str = "REPEATABLE-READ";
+
 /// One text that Hune sends by `COM_QUERY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fixed {
@@ -42,6 +46,8 @@ pub(crate) enum Fixed {
     M0,
     /// The check M1: the grants of the account.
     M1,
+    /// The check M1 on MariaDB, second statement: the grants of the pseudo-role `PUBLIC`, which apply to each account.
+    M1Public,
     /// The check M2, first statement: the number of applicable roles.
     M2Count,
     /// The check M2, second statement: the current role.
@@ -59,7 +65,8 @@ impl Fixed {
             Fixed::SessionPins => format!(
                 "SET SESSION sql_mode = '{SQL_MODE}', character_set_client = utf8mb4, \
                  character_set_connection = utf8mb4, character_set_results = utf8mb4, time_zone = '+00:00', \
-                 transaction_read_only = ON, sql_select_limit = {SQL_SELECT_LIMIT}"
+                 transaction_read_only = ON, sql_select_limit = {SQL_SELECT_LIMIT}, \
+                 transaction_isolation = '{ISOLATION}'"
             ),
             Fixed::TimeLimit { product: Product::MySql, seconds } => {
                 format!("SET SESSION max_execution_time = {}", seconds.saturating_mul(1000))
@@ -71,9 +78,11 @@ impl Fixed {
             Fixed::Rollback => "ROLLBACK".to_owned(),
             Fixed::KillQuery { id } => format!("KILL QUERY {id}"),
             Fixed::M0 => "SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, \
-                          @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit"
+                          @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit, \
+                          @@transaction_isolation"
                 .to_owned(),
             Fixed::M1 => "SHOW GRANTS FOR CURRENT_USER()".to_owned(),
+            Fixed::M1Public => "SHOW GRANTS FOR PUBLIC".to_owned(),
             Fixed::M2Count => "SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES".to_owned(),
             Fixed::M2Role => "SELECT CURRENT_ROLE()".to_owned(),
             Fixed::A1(Product::MySql) => "SELECT @@global.max_execution_time".to_owned(),
@@ -120,6 +129,7 @@ mod tests {
             "time_zone = '+00:00'",
             "transaction_read_only = ON",
             "sql_select_limit = 18446744073709551615",
+            "transaction_isolation = 'REPEATABLE-READ'",
         ] {
             assert!(pins.contains(part), "{part}");
         }
@@ -132,6 +142,7 @@ mod tests {
             "@@time_zone",
             "@@transaction_read_only",
             "@@sql_select_limit",
+            "@@transaction_isolation",
         ] {
             assert!(m0.contains(part), "{part}");
         }

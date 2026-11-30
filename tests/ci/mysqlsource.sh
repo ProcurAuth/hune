@@ -332,7 +332,7 @@ done
 
 # The deviant accounts of the fixture and the check of each one (8e.13). A role grant is a line of M1, so it is
 # found by the check M1 before M2 runs. M2 finds a role only through the global variable `mandatory_roles` of MySQL.
-BAD_USERS="hune_bad_selectall:M1 hune_bad_insert:M1 hune_bad_exec:M1 hune_bad_file:M1 hune_bad_grantopt:M1 hune_bad_role:M1 hune_bad_role_nodef:M1 hune_bad_mysqldb:M1 hune_bad_proxy:M1 hune_bad_process:M1 hune_bad_dynamic:M1 hune_bad_tmp:M1"
+BAD_USERS="hune_bad_selectall:M1 hune_bad_insert:M1 hune_bad_exec:M1 hune_bad_file:M1 hune_bad_grantopt:M1 hune_bad_role:M1 hune_bad_role_nodef:M1 hune_bad_mysqldb:M1 hune_bad_proxy:M1 hune_bad_process:M1 hune_bad_dynamic:M1 hune_bad_tmp:M1 hune_bad_wild:M1"
 
 # one_version VERSION : the steps 2 to 5 for one version. The output goes to the standard output. The result is the
 # exit code: 0 when the version passes.

@@ -13,7 +13,7 @@ use tokio::time::timeout;
 use crate::config::{MySqlSourceConfig, MySqlTlsMode};
 use crate::error::SourceSetupError;
 use crate::mysql::conn::{Conn, ConnError, Reply, Target, tls_settings};
-use crate::mysql::fixed::{Fixed, SQL_MODE, SQL_SELECT_LIMIT};
+use crate::mysql::fixed::{Fixed, ISOLATION, SQL_MODE, SQL_SELECT_LIMIT};
 use crate::mysql::version::{self, Product, Version, VersionError};
 use crate::postgres::pool::Item;
 
@@ -213,7 +213,7 @@ fn mode_set(s: &str) -> Vec<String> {
 ///
 /// A value is absent or differs from its pin.
 pub(crate) fn check_m0(row: &[Option<Vec<u8>>]) -> Result<(), String> {
-    if row.len() != 8 {
+    if row.len() != 9 {
         return Err("M0: the check gave a row of another shape.".to_owned());
     }
     let fail = |name: &str| Err(format!("M0: the session value {name} is not the value of Hune."));
@@ -233,6 +233,9 @@ pub(crate) fn check_m0(row: &[Option<Vec<u8>>]) -> Result<(), String> {
     }
     if text(row.get(7)) != Some(SQL_SELECT_LIMIT) {
         return fail("sql_select_limit");
+    }
+    if text(row.get(8)).map(str::to_ascii_uppercase).as_deref() != Some(ISOLATION) {
+        return fail("transaction_isolation");
     }
     Ok(())
 }
@@ -256,6 +259,7 @@ mod tests {
             "+00:00",
             "1",
             "18446744073709551615",
+            "REPEATABLE-READ",
         ]
     }
 
@@ -282,6 +286,7 @@ mod tests {
             (5, "SYSTEM", "time_zone"),
             (6, "0", "transaction_read_only"),
             (7, "100", "sql_select_limit"),
+            (8, "SERIALIZABLE", "transaction_isolation"),
         ];
         for (i, value, name) in cases {
             let mut v = good();
@@ -293,7 +298,7 @@ mod tests {
         let mut r = row(&good());
         r[6] = None;
         assert!(check_m0(&r).is_err());
-        assert!(check_m0(&row(&good()[..7])).is_err());
+        assert!(check_m0(&row(&good()[..8])).is_err());
     }
 
     #[test]

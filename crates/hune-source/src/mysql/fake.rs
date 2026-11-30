@@ -16,7 +16,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
 use crate::mysql::auth::scramble_native;
-use crate::mysql::fixed::{SQL_MODE, SQL_SELECT_LIMIT};
+use crate::mysql::fixed::{ISOLATION, SQL_MODE, SQL_SELECT_LIMIT};
 use crate::mysql::wire::{self, cap, com, ty};
 
 /// The fixed nonce of the fake: 20 bytes with no NUL.
@@ -138,6 +138,8 @@ pub struct Script {
     pub m0: Vec<Option<String>>,
     /// The lines of `SHOW GRANTS`.
     pub grants: Vec<String>,
+    /// The lines of `SHOW GRANTS FOR PUBLIC` (MariaDB).
+    pub public_grants: Vec<String>,
     /// The count of M2.
     pub role_count: String,
     /// The current role of M2.
@@ -169,7 +171,7 @@ impl Script {
         Script {
             version: version.to_owned(),
             password: password.to_owned(),
-            m0: [version, SQL_MODE, "utf8mb4", "utf8mb4", "utf8mb4", "+00:00", "1", SQL_SELECT_LIMIT]
+            m0: [version, SQL_MODE, "utf8mb4", "utf8mb4", "utf8mb4", "+00:00", "1", SQL_SELECT_LIMIT, ISOLATION]
                 .iter()
                 .map(|v| Some((*v).to_owned()))
                 .collect(),
@@ -177,6 +179,7 @@ impl Script {
                 "GRANT USAGE ON *.* TO `hune`@`%`".to_owned(),
                 "GRANT SELECT ON `shop`.* TO `hune`@`%`".to_owned(),
             ],
+            public_grants: Vec::new(),
             role_count: "0".to_owned(),
             current_role: Some("NONE".to_owned()),
             a1: "60000".to_owned(),
@@ -580,6 +583,7 @@ fn query_answer(shared: &Shared, s: &Script, text: &str) -> Vec<Vec<u8>> {
     }
     match text {
         "SHOW GRANTS FOR CURRENT_USER()" => text_lines(&s.grants),
+        "SHOW GRANTS FOR PUBLIC" => text_lines(&s.public_grants),
         "SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES" => text_result("c", &[Some(s.role_count.clone())]),
         "SELECT CURRENT_ROLE()" => text_result("r", std::slice::from_ref(&s.current_role)),
         "SELECT @@global.max_execution_time" | "SELECT @@global.max_statement_time" => {

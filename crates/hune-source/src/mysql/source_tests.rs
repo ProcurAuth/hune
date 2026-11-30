@@ -261,6 +261,7 @@ async fn my01_the_fake_probe_reads_m1_m2_and_the_advice() {
         ("M2", Box::new(|s: &mut Script| s.role_count = "1".to_owned())),
         ("M2", Box::new(|s: &mut Script| s.current_role = Some("`r`@`%`".to_owned()))),
         ("M0", Box::new(|s: &mut Script| s.m0[6] = Some("0".to_owned()))),
+        ("M0", Box::new(|s: &mut Script| s.m0[8] = Some("SERIALIZABLE".to_owned()))),
     ] {
         let mut script = Script::mysql(PASSWORD);
         change(&mut script);
@@ -381,4 +382,35 @@ async fn my_fake_a_constant_statement_keeps_at_most_1_mib_of_rows() {
         "the answer of 1.5 MB is refused: {:?}",
         r.map(|_| "rows")
     );
+}
+
+#[tokio::test]
+async fn my01_a_grant_to_public_on_mariadb_fails_m1() {
+    let mut script = Script::mariadb(PASSWORD);
+    let fake = FakeMySql::start(script.clone()).await;
+    let s = source(&fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    assert!(fake.seen().iter().any(|x| matches!(x, Seen::Query(_, t) if t == "SHOW GRANTS FOR PUBLIC")));
+    script.public_grants = vec!["GRANT SELECT ON `mysql`.* TO PUBLIC".to_owned()];
+    fake.set_script(script);
+    let p = s.probe().await;
+    assert_eq!(p.state, SourceState::Misconfigured);
+    let detail = p.detail.unwrap_or_default();
+    assert!(detail.starts_with("M1") && !detail.contains("mysql"), "{detail}");
+    // MySQL has no PUBLIC: the statement is not sent.
+    let fake = FakeMySql::start(Script::mysql(PASSWORD)).await;
+    assert_eq!(source(&fake).probe().await.state, SourceState::Up);
+    assert!(!fake.seen().iter().any(|x| matches!(x, Seen::Query(_, t) if t == "SHOW GRANTS FOR PUBLIC")));
+}
+
+#[tokio::test]
+async fn my12_the_pins_hold_the_isolation_of_the_session() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
+    let s = source(&fake);
+    run(&s, SQL, limits(30, 1000)).await.expect("frame");
+    let pins = fake.seen().into_iter().find_map(|x| match x {
+        Seen::Query(_, t) if t.starts_with("SET SESSION sql_mode") => Some(t),
+        _ => None,
+    });
+    assert!(pins.is_some_and(|t| t.contains("transaction_isolation = 'REPEATABLE-READ'")));
 }

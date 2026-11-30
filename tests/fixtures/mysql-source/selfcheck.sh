@@ -245,6 +245,7 @@ user_check hune_bad_proxy "$ro_plugin" '^GRANT PROXY ON `hune_ro`@`%` TO ' "$HUN
 user_check hune_bad_process "$ro_plugin" '^GRANT PROCESS ON \*\.\* TO ' "$HUNE_MYS_BAD_PASSWORD"
 user_check hune_bad_dynamic "$ro_plugin" "$dyn_pattern" "$HUNE_MYS_BAD_PASSWORD"
 user_check hune_bad_tmp "$ro_plugin" "^GRANT SELECT, CREATE TEMPORARY TABLES ON $shop TO " "$HUNE_MYS_BAD_PASSWORD"
+user_check hune_bad_wild "$ro_plugin" '^GRANT SELECT ON `my_ql`\.\* TO ' "$HUNE_MYS_BAD_PASSWORD"
 # The role of hune_bad_role is active at login, and the role of hune_bad_role_nodef is not.
 check "FX25 hune_bad_role has the active role r_write" "r_write" \
     "$(printf 'SELECT REPLACE(REPLACE(CURRENT_ROLE(), "`", ""), "@%%", "");\n' | as hune_bad_role "$HUNE_MYS_BAD_PASSWORD")"

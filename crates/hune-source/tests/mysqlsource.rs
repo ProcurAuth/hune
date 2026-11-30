@@ -676,3 +676,32 @@ async fn my14_the_worked_example_gives_its_rows_in_utc() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my01_a_grant_to_public_fails_m1_on_mariadb() {
+    if !mariadb() {
+        return;
+    }
+    let _g = GLOBALS.write().await;
+    let s = source_of(ro_config());
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    admin("GRANT SELECT ON mysql.* TO PUBLIC");
+    let p = s.probe().await;
+    admin("REVOKE SELECT ON mysql.* FROM PUBLIC");
+    assert_eq!(p.state, SourceState::Misconfigured, "{:?}", p.detail);
+    assert!(p.detail.unwrap_or_default().starts_with("M1"));
+    assert_eq!(s.probe().await.state, SourceState::Up);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my12_a_global_serializable_isolation_does_not_reach_the_session() {
+    let _g = GLOBALS.write().await;
+    let before = admin_one("SELECT @@global.transaction_isolation");
+    admin("SET GLOBAL transaction_isolation = 'SERIALIZABLE'");
+    let r = run(&source_of(ro_config()), "SELECT @@session.transaction_isolation AS i", limits(30, 10, 1 << 20)).await;
+    admin(&format!("SET GLOBAL transaction_isolation = '{before}'"));
+    let f = r.unwrap_or_else(|e| panic!("{} {}", e.code(), e.message()));
+    assert_eq!(text(&f, 0, 0).as_deref(), Some("REPEATABLE-READ"));
+}

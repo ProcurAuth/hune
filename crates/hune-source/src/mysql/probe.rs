@@ -107,6 +107,12 @@ async fn checks(conn: &mut Conn, product: Product) -> Result<Vec<&'static str>, 
     if let Err((line, reason)) = grants::check_lines(texts) {
         return Err(Verdict::Misconfigured(format!("M1: line {line}: {reason}.")));
     }
+    // MariaDB: the grants of `PUBLIC` apply to each account, and `SHOW GRANTS FOR CURRENT_USER()` does not list them.
+    if product == Product::MariaDb && !rows(conn, Fixed::M1Public, "M1").await?.is_empty() {
+        return Err(Verdict::Misconfigured(
+            "M1: the pseudo-role PUBLIC has a grant, which applies to each account.".to_owned(),
+        ));
+    }
     let bad_shape = |c: &str| Verdict::Misconfigured(format!("{c}: the statement gave another shape."));
     let count = single(&rows(conn, Fixed::M2Count, "M2").await?).map_err(|()| bad_shape("M2"))?;
     let role = single(&rows(conn, Fixed::M2Role, "M2").await?).map_err(|()| bad_shape("M2"))?;

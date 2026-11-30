@@ -264,8 +264,8 @@ pub(crate) fn check_line(line: &[u8]) -> Result<(), &'static str> {
     let Some(db) = p.name() else {
         return Err("the SELECT grant is not on a named database");
     };
-    if REFUSED_DATABASES.iter().any(|r| db.eq_ignore_ascii_case(r)) {
-        return Err("the SELECT grant is on a database of the server");
+    if REFUSED_DATABASES.iter().any(|r| like_matches(db.as_bytes(), r.as_bytes())) {
+        return Err("the SELECT grant is on a database of the server, or on a pattern that matches one");
     }
     if !p.punct(b'.') || !(p.punct(b'*') || p.name().is_some()) {
         return Err("the SELECT grant has another form");
@@ -277,6 +277,53 @@ pub(crate) fn check_line(line: &[u8]) -> Result<(), &'static str> {
         return Err("the SELECT grant has a tail, for example WITH GRANT OPTION");
     }
     Ok(())
+}
+
+/// Tells if the database name of a grant, read as a `LIKE` pattern, matches `name` (8e.13, form 2).
+///
+/// In a grant, `%` matches any sequence and `_` matches one character, and `\` makes the next character plain. The
+/// match folds ASCII case. A grant at the table level reads the name as plain text on MySQL, but the check reads it
+/// as a pattern there too: that side is the safe one.
+pub(crate) fn like_matches(pattern: &[u8], name: &[u8]) -> bool {
+    // The tokens of the pattern: `None` for `%`, `Some(None)` for `_`, `Some(Some(b))` for a plain byte.
+    let mut tokens: Vec<Option<Option<u8>>> = Vec::with_capacity(pattern.len());
+    let mut i = 0;
+    while i < pattern.len() {
+        match pattern[i] {
+            b'%' => tokens.push(None),
+            b'_' => tokens.push(Some(None)),
+            b'\\' if i + 1 < pattern.len() => {
+                i += 1;
+                tokens.push(Some(Some(pattern[i].to_ascii_lowercase())));
+            }
+            b => tokens.push(Some(Some(b.to_ascii_lowercase()))),
+        }
+        i += 1;
+    }
+    // reach[j]: the first j bytes of the name match the tokens read so far.
+    let mut reach = vec![false; name.len() + 1];
+    reach[0] = true;
+    for t in tokens {
+        let mut next = vec![false; name.len() + 1];
+        match t {
+            None => {
+                let mut any = false;
+                for j in 0..=name.len() {
+                    any |= reach[j];
+                    next[j] = any;
+                }
+            }
+            Some(one) => {
+                for j in 0..name.len() {
+                    if reach[j] && one.is_none_or(|b| b == name[j].to_ascii_lowercase()) {
+                        next[j + 1] = true;
+                    }
+                }
+            }
+        }
+        reach = next;
+    }
+    reach[name.len()]
 }
 
 /// Checks each line (M1). Gives the number of the first line that fails, from 1, and its reason.
@@ -294,6 +341,20 @@ pub(crate) fn check_lines<'a>(lines: impl IntoIterator<Item = &'a [u8]>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn my01_a_wildcard_database_that_matches_a_database_of_the_server_fails() {
+        for db in ["%", "my_ql", "m%", "sy_", "perf%", "MYSQL", "%schema", "information\\_schema", "_ys"] {
+            let line = format!("GRANT SELECT ON `{db}`.* TO `hune`@`%`");
+            assert!(check_line(line.as_bytes()).is_err(), "{line}");
+            let line = format!("GRANT SELECT ON `{db}`.`user` TO `hune`@`%`");
+            assert!(check_line(line.as_bytes()).is_err(), "{line}");
+        }
+        for db in ["shop", "shop\\_db", "shop%", "my\\_ql", "mysqlx", "sys2"] {
+            let line = format!("GRANT SELECT ON `{db}`.* TO `hune`@`%`");
+            assert_eq!(check_line(line.as_bytes()), Ok(()), "{line}");
+        }
+    }
 
     #[test]
     fn my01_the_measured_lines_of_a_good_account_pass() {

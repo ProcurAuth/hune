@@ -5092,8 +5092,9 @@ After the login, and after each `COM_RESET_CONNECTION` (8e.10), Hune sends one `
 | `time_zone` | `+00:00` | The macros and the `TIMESTAMP` values are in UTC (7.63, 7.67). The same SQL gives the same result on each instance (7.3). |
 | `transaction_read_only` | `ON` | The session side of the read-only rule. |
 | `sql_select_limit` | `18446744073709551615` | The largest value. A smaller global value cuts each result with no error, and Hune never cuts a result (8e.7). |
+| `transaction_isolation` | `REPEATABLE-READ` | With `SERIALIZABLE`, InnoDB reads each row of an explicit transaction with a shared lock. Each query of Hune is such a transaction, so a global `SERIALIZABLE` would block the writers of the tables. |
 
-The setup check (M0 of 8e.13) reads `@@sql_mode`, the three character sets, `@@time_zone`, `@@transaction_read_only` and `@@sql_select_limit` with one `SELECT` of constants. A value that differs from the table closes the connection, and the state of the source becomes `misconfigured`. `sql_mode` compares as a set of names, so the order of the server does not matter. A server that refuses the `SET SESSION` statement gives the same result.
+The setup check (M0 of 8e.13) reads `@@sql_mode`, the three character sets, `@@time_zone`, `@@transaction_read_only`, `@@sql_select_limit` and `@@transaction_isolation` with one `SELECT` of constants. A value that differs from the table closes the connection, and the state of the source becomes `misconfigured`. `sql_mode` compares as a set of names, so the order of the server does not matter. A server that refuses the `SET SESSION` statement gives the same result.
 
 A query cannot change these values. The statement check refuses `SET` as a first word, the hints and the executable comments (7.61, 7.65). `SET_VAR` exists only in a hint.
 
@@ -5231,18 +5232,20 @@ The mandatory checks give the state `misconfigured` when one of them fails. They
 
 | Check | Statement | It passes when |
 |---|---|---|
-| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit` | The product and the version are supported (8e.15), and the other values are the values of 8e.5. This check also runs on each new connection and after each reset (8e.5). |
-| M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line has one of the two forms below. |
+| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit, @@transaction_isolation` | The product and the version are supported (8e.15), and the other values are the values of 8e.5. This check also runs on each new connection and after each reset (8e.5). |
+| M1 | `SHOW GRANTS FOR CURRENT_USER()`, and on MariaDB also `SHOW GRANTS FOR PUBLIC` | Each line of the first statement has one of the two forms below. On MariaDB, the second statement gives no line. |
 | M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES`, and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). A role in `mandatory_roles` of MySQL has no line in `SHOW GRANTS`, so M2 finds it. |
 
 The forms of a line of M1. Names compare with ASCII letters folded to lower case. A name is in backticks, with a doubled backtick inside:
 
 1. `GRANT USAGE ON *.* TO <account>`. On MariaDB, the line can end with `IDENTIFIED BY PASSWORD '<hash>'` or `IDENTIFIED VIA <plugin> USING '<text>'`, with `REQUIRE <text>`, and with `WITH` and resource limits (`MAX_USER_CONNECTIONS <n>`, `MAX_STATEMENT_TIME <n>` and the other limits). `WITH GRANT OPTION` is never permitted.
-2. `GRANT <list> ON <database>.<table> TO <account>`, where `<table>` is a name or `*`. Each item of `<list>` is `SELECT` or `SELECT (<column names>)`. The database is a name, never `*`, and never `mysql`, `sys`, `performance_schema` or `information_schema`.
+2. `GRANT <list> ON <database>.<table> TO <account>`, where `<table>` is a name or `*`. Each item of `<list>` is `SELECT` or `SELECT (<column names>)`. The database is a name, never `*`, and never `mysql`, `sys`, `performance_schema` or `information_schema`. In a grant on a database, `%` and `_` are wildcards and `\` makes the next character plain. Thus M1 reads the name as a pattern. A pattern that matches one of the four names fails, for example `` `my_ql` `` or `` `%` ``.
 
 Each other line fails M1. This includes another privilege, `ALL PRIVILEGES`, `SELECT` on `*.*` and a `GRANT` of a role. It also includes a `PROXY` line, a dynamic privilege of MySQL and a line with `WITH GRANT OPTION`. The reason of the log line names the check and the number of the line. It never holds the text of the line: a line of MariaDB can hold the hash of the password.
 
 `SELECT` on `*.*` or on the database `mysql` is refused because it reads `mysql.user`, and thus the password hashes of all accounts.
+
+On MariaDB, the grants of the pseudo-role `PUBLIC` apply to each account. `SHOW GRANTS FOR CURRENT_USER()` does not list them, and M2 does not count them. Thus a grant to `PUBLIC` fails M1, whatever it holds.
 
 The check M2 refuses each role, active or not. A role can hold any privilege. Without a role, the lines of M1 are the complete rights of the account. A role that the account got by a `GRANT` has a line of its own in `SHOW GRANTS` on both products, so M1 refuses it first. MySQL shows the rights of a role only with `USING`.
 
@@ -5269,6 +5272,8 @@ The account of the source is the real security boundary of this kind. This parag
 - a dedicated user, which is not `root` and not a user of another application;
 - `SELECT` grants only, on the databases or the tables that the dashboards read, and the grant `USAGE` that each account has (M1);
 - no grant on `*.*` other than `USAGE`, and no grant on the databases `mysql`, `sys`, `performance_schema` and `information_schema`;
+- no grant on a pattern with `%` or `_` that matches one of these four databases;
+- on MariaDB, no grant to `PUBLIC` (M1);
 - no role, and no role in `mandatory_roles` of MySQL (M2);
 - no `WITH GRANT OPTION`, no `PROXY` grant, no dynamic privilege, no `EXECUTE`, no `FILE`, no `PROCESS` and no `CREATE TEMPORARY TABLES`;
 - the plugin of the key `auth_plugin`: `caching_sha2_password` on MySQL, and `mysql_native_password` or `caching_sha2_password` on MariaDB where the server has it.
