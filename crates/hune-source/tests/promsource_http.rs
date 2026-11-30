@@ -14,8 +14,9 @@ use common::*;
 use hune_core::ids::SourceId;
 use hune_core::prom::{InstantPlan, LabelValuesPlan, PromPlan, RangePlan};
 use hune_source::{
-    EffectiveLimits, LogComment, PreparedQuery, PromAuth, PromFlagsCheck, PromHeader, PromSource, PromSourceConfig,
-    QueryCtx, QueryKind, QueueWait, ResultMemoryBudget, SourceState, SourceTls, SubjectId, Uuid,
+    EffectiveLimits, LogComment, PreparedQuery, PromAuth, PromClient, PromErrorClass, PromFlagsCheck, PromHeader,
+    PromHttpClient, PromRequest, PromSource, PromSourceConfig, PromTimeText, QueryCtx, QueryKind, QueueWait,
+    ResultMemoryBudget, SourceState, SourceTls, SubjectId, Uuid,
 };
 use tokio_rustls::TlsAcceptor;
 
@@ -564,6 +565,43 @@ async fn pq06_a_body_above_the_cap_gives_query_limit_with_a_content_length_or_a_
     let src = source(cfg);
     let e = src.query(range(), limits(), ctx()).await.unwrap_err();
     assert_eq!(e.limit_name(), Some("max_result_bytes"));
+}
+
+/// The buffer of the body never takes more than the cap: a growth by doubling would take up to two times the cap.
+#[tokio::test]
+async fn pq06_the_buffer_of_the_body_never_grows_past_the_cap() {
+    const CAP: usize = 100_000;
+    let piece = vec![b'a'; CAP / 10];
+    let pieces: Vec<&[u8]> = (0..10).map(|_| piece.as_slice()).collect();
+    let with_chunks = chunked(&pieces);
+    let mut more = pieces.clone();
+    more.push(b"a");
+    let one_more = chunked(&more);
+    let server = FakeServer::start(handler(move |rec| {
+        let head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        match rec.path() {
+            "/api/v1/status/buildinfo" => vec![Step::Send(head), Step::Send(with_chunks.clone())],
+            "/api/v1/status/flags" => vec![Step::Send(head), Step::Send(one_more.clone())],
+            _ => reply(200, "application/json", &"a".repeat(CAP), &[]),
+        }
+    }))
+    .await;
+    let mut cfg = config(server.addr);
+    cfg.max_result_bytes = CAP as u64;
+    let client = PromHttpClient::new(&cfg).unwrap();
+    let deadline = || tokio::time::Instant::now() + Duration::from_secs(5);
+    // Ten chunks with no content length.
+    let a = client.send(&PromRequest::BuildInfo, CAP as u64, deadline()).await.unwrap();
+    assert_eq!(a.body.len(), CAP);
+    assert!(a.body.capacity() <= CAP, "chunked: the capacity is {}", a.body.capacity());
+    // A content length.
+    let q = PromRequest::Labels { start: PromTimeText::from_ms(0), end: PromTimeText::from_ms(1000), limit: 2 };
+    let a = client.send(&q, CAP as u64, deadline()).await.unwrap();
+    assert_eq!(a.body.len(), CAP);
+    assert!(a.body.capacity() <= CAP, "content length: the capacity is {}", a.body.capacity());
+    // One byte more than the cap gives `TooLarge`.
+    let e = client.send(&PromRequest::Flags, CAP as u64, deadline()).await.unwrap_err();
+    assert_eq!(e.class, PromErrorClass::TooLarge);
 }
 
 #[tokio::test]

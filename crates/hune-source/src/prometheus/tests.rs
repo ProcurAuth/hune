@@ -414,6 +414,139 @@ async fn pq01_a_down_source_still_goes_to_the_server() {
     assert_eq!(s.state(), SourceState::Down);
 }
 
+// ---- pq01: the gate of the state. Nothing goes to the server until a probe passes (8d.11) ----
+
+/// The answer of `flags` with the admin API on.
+fn flags_on() -> FakePromReply {
+    let mut items = OFF.to_vec();
+    items[0].1 = "true";
+    FakePromReply::json(flags(&items))
+}
+
+#[tokio::test]
+async fn pq01_a_fault_after_a_misconfigured_verdict_keeps_the_queries_away_from_the_server() {
+    let fake = healthy();
+    fake.set_default(PromKind::Flags, flags_on());
+    let s = source(&fake);
+    assert_eq!(s.probe().await.state, SourceState::Misconfigured);
+    // The next probe meets a reset of the connection at P0: the state is `down`, but no probe passed.
+    fake.set_default(PromKind::BuildInfo, FakePromReply::error(PromErrorClass::Network, "The connection failed."));
+    assert_eq!(s.probe().await.state, SourceState::Down);
+    for plan in [range_plan(), instant_plan()] {
+        let e = run(&s, plan).await.unwrap_err();
+        assert_eq!((e.code(), e.http_status()), ("source_misconfigured", 502));
+        assert!(!e.message().contains("P2"));
+    }
+    assert!(fake.seen_of(PromKind::QueryRange).is_empty(), "the server got a query");
+    assert_eq!(fake.seen_of(PromKind::Query).len(), 1, "only P1 of the first probe");
+    // A status 503 of the server at P0 keeps the gate shut too.
+    fake.set_default(PromKind::BuildInfo, FakePromReply::status(503, "x"));
+    assert_eq!(s.probe().await.state, SourceState::Down);
+    assert_eq!(run(&s, range_plan()).await.unwrap_err().code(), "source_misconfigured");
+    assert!(fake.seen_of(PromKind::QueryRange).is_empty());
+    // Only a probe that passes opens the gate.
+    fake.healthy();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    fake.push(PromKind::QueryRange, FakePromReply::json(matrix_one(1)));
+    assert_eq!(run(&s, range_plan()).await.unwrap().rows, 1);
+}
+
+#[tokio::test]
+async fn pq01_a_source_whose_probe_never_passed_sends_no_query() {
+    let fake = healthy();
+    fake.set_default(PromKind::Flags, FakePromReply::status(503, "x"));
+    let s = source(&fake);
+    // The first query waits for the first probe. The probe stops at P2 with `down`, so the query goes nowhere.
+    let e = run(&s, range_plan()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_unavailable", 503));
+    assert_eq!(s.state(), SourceState::Down);
+    assert_eq!(s.last_probe().unwrap().detail.as_deref(), Some("P2: the source answered with the HTTP status 503"));
+    assert!(fake.seen_of(PromKind::QueryRange).is_empty(), "the server got a query");
+    // The next probe fails the same way: the queries still go nowhere.
+    assert_eq!(s.probe().await.state, SourceState::Down);
+    let e = run(&s, instant_plan()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_unavailable", 503));
+    assert_eq!(fake.seen_of(PromKind::Query).len(), 2, "only P1 of the two probes");
+    assert!(fake.seen_of(PromKind::QueryRange).is_empty());
+    // A probe that passes opens the gate.
+    fake.healthy();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    fake.push(PromKind::QueryRange, FakePromReply::json(matrix_one(2)));
+    assert_eq!(run(&s, range_plan()).await.unwrap().rows, 2);
+}
+
+#[tokio::test]
+async fn pq01_a_misconfigured_verdict_during_the_wait_for_a_permit_stops_the_query() {
+    let fake = healthy();
+    let mut c = config();
+    c.max_concurrent = 1;
+    c.queue_wait = Duration::from_secs(5);
+    let s = source_with(c, &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    // The first query holds the only permit for 400 ms. The second one waits for it.
+    fake.push(PromKind::QueryRange, FakePromReply::json(matrix_one(1)).after(Duration::from_millis(400)));
+    fake.push(PromKind::QueryRange, FakePromReply::json(matrix_one(1)));
+    let s1 = s.clone();
+    let first = tokio::spawn(async move { run(&s1, range_plan()).await });
+    for _ in 0..200 {
+        if s.admission_stats().in_flight == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let s2 = s.clone();
+    let second = tokio::spawn(async move { run(&s2, range_plan()).await });
+    for _ in 0..200 {
+        if s.admission_stats().waiting == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    assert_eq!(s.admission_stats().waiting, 1);
+    // A probe finds the admin API on while the second query waits.
+    fake.set_default(PromKind::Flags, flags_on());
+    assert_eq!(s.probe().await.state, SourceState::Misconfigured);
+    let _ = first.await.unwrap();
+    let e = second.await.unwrap().unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_misconfigured", 502));
+    assert_eq!(fake.seen_of(PromKind::QueryRange).len(), 1, "the server got the second query");
+    assert_eq!(s.state(), SourceState::Misconfigured);
+}
+
+/// A query that ends after a probe verdict never overwrites it (L1-03). The queries fail with `source_unavailable`
+/// on several threads while a probe gives `misconfigured`. A check-then-set of the state can lose the verdict.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn pq01_a_query_result_never_overwrites_a_later_misconfigured_verdict() {
+    for round in 0..300 {
+        let fake = healthy();
+        fake.set_default(PromKind::QueryRange, FakePromReply::error(PromErrorClass::Network, "The connection failed."));
+        let mut c = config();
+        c.max_concurrent = 64;
+        c.queue_wait = Duration::from_secs(5);
+        let s = source_with(c, &fake);
+        assert_eq!(s.probe().await.state, SourceState::Up);
+        let tasks: Vec<_> = (0..8)
+            .map(|_| {
+                let s = s.clone();
+                tokio::spawn(async move {
+                    for _ in 0..400 {
+                        if run(&s, range_plan()).await.unwrap_err().code() == "source_misconfigured" {
+                            break;
+                        }
+                    }
+                })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        fake.set_default(PromKind::Flags, flags_on());
+        assert_eq!(s.probe().await.state, SourceState::Misconfigured);
+        for t in tasks {
+            t.await.unwrap();
+        }
+        assert_eq!(s.state(), SourceState::Misconfigured, "round {round}");
+    }
+}
+
 // ---- pq06: the limits ----
 
 #[tokio::test]
@@ -642,6 +775,37 @@ async fn pq07_a_server_that_does_not_answer_gives_query_timeout_at_the_deadline(
     assert_eq!((e.ceiling(), e.ceiling_limit()), (Some("max_duration"), Some(7)));
     // The source stays up: a deadline is not a state change.
     assert_eq!(s.state(), SourceState::Up);
+}
+
+/// The decode of the answer runs off the async worker, within the deadline of the request. A drop leaves the decode
+/// to end on its own, and the permits come back at its end.
+#[tokio::test]
+async fn pq07_the_decode_of_a_large_answer_stops_at_the_deadline() {
+    let fake = healthy();
+    let mut c = config();
+    c.max_result_bytes = 64 << 20;
+    c.max_series = 1;
+    let s =
+        PromSource::with_fake_deadline(c, ResultMemoryBudget::new(1 << 30), fake.clone(), Duration::from_millis(20))
+            .unwrap();
+    s.probe().await;
+    // About 7 MB of samples: the decode in a debug build takes much more than 20 ms.
+    fake.set_default(PromKind::QueryRange, FakePromReply::json(matrix_one(400_000)));
+    let mut l = limits();
+    l.max_result_rows = 1_000_000;
+    l.max_result_bytes = 64 << 20;
+    let e = s.query(query_of(range_plan()), l, ctx()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("query_timeout", 504));
+    assert_eq!(s.state(), SourceState::Up, "a deadline is not a state change");
+    // The decode ends on its own, and then the permits come back.
+    for _ in 0..1000 {
+        if s.admission_stats().in_flight == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(s.admission_stats().in_flight, 0);
+    assert_eq!(s.admission_stats().memory_in_use, 0);
 }
 
 #[tokio::test]
@@ -877,6 +1041,54 @@ async fn pq11_a_redirect_gives_misconfigured_and_no_second_request() {
     let n = fake.seen().len();
     assert_eq!(run(&s, range_plan()).await.unwrap_err().code(), "source_misconfigured");
     assert_eq!(fake.seen().len(), n);
+}
+
+/// The text of `rustls` for a name check holds the configured name and the names of the certificate. A man in the
+/// middle chooses the certificate, so the viewer, the probe and the log get a fixed text (L1-06).
+const CERT_TEXT: &str = "The certificate of the source failed the check: invalid peer certificate: certificate not \
+                         valid for name \"prometheus\"; certificate is only valid for DnsName(\"evil.example\").";
+
+#[tokio::test]
+async fn pq11_a_certificate_error_gives_a_fixed_text_with_no_name() {
+    let no_name = |text: &str| !text.contains("evil") && !text.contains("prometheus") && !text.contains("DnsName");
+    // A query.
+    let fake = healthy();
+    let s = source(&fake);
+    s.probe().await;
+    fake.set_default(PromKind::QueryRange, FakePromReply::error(PromErrorClass::Certificate, CERT_TEXT));
+    let e = run(&s, range_plan()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_misconfigured", 502));
+    assert_eq!(e.message(), "The certificate of the source failed the check.");
+    let p = s.last_probe().unwrap();
+    assert_eq!(p.state, SourceState::Misconfigured);
+    assert!(no_name(p.detail.as_deref().unwrap()), "{p:?}");
+    // A probe, at each check.
+    for kind in [PromKind::BuildInfo, PromKind::Query, PromKind::Flags] {
+        let fake = healthy();
+        fake.set_default(kind, FakePromReply::error(PromErrorClass::Certificate, CERT_TEXT));
+        let p = source(&fake).probe().await;
+        assert_eq!(p.state, SourceState::Misconfigured, "{kind:?}");
+        let detail = p.detail.unwrap();
+        assert!(detail.ends_with(": the certificate of the source failed the check"), "{detail}");
+        assert!(no_name(&detail), "{detail}");
+    }
+}
+
+#[tokio::test]
+async fn pq11_a_status_403_gives_a_fixed_text_with_no_text_of_the_server() {
+    let fake = healthy();
+    let s = source(&fake);
+    s.probe().await;
+    for reply in [
+        FakePromReply::status(403, error_body("error", "forbidden", "tenant evil-corp: see https://evil.example/")),
+        FakePromReply::raw(403, Some("text/plain"), b"evil proxy text"),
+    ] {
+        fake.set_default(PromKind::Query, reply);
+        let e = run(&s, instant_plan()).await.unwrap_err();
+        assert_eq!((e.code(), e.http_status()), ("source_access_denied", 502));
+        assert_eq!(e.message(), "The source refused the query with the HTTP status 403.");
+        assert_eq!(s.state(), SourceState::Up);
+    }
 }
 
 #[tokio::test]

@@ -55,7 +55,10 @@ pub(crate) struct ProbeConfig {
 
 fn from_client_error(check: &str, version: Option<String>, e: PromError) -> Outcome {
     match e.class {
-        PromErrorClass::Certificate => Outcome::misconfigured(version, format!("{check}: {}", e.message)),
+        // The text of `rustls` holds the names of the certificate: the reason has the class only (L1-06).
+        PromErrorClass::Certificate => {
+            Outcome::misconfigured(version, format!("{check}: the certificate of the source failed the check"))
+        }
         PromErrorClass::Redirect => Outcome::misconfigured(
             version,
             format!("{check}: the source answered with the HTTP status {}", e.status.unwrap_or(302)),

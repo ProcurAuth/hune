@@ -1625,7 +1625,7 @@ The secrets are the passwords of the ClickHouse, `postgres`, `mongodb` and `kafk
 - The password of a `postgres` source goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`, Hune also requires channel binding (8a.4).
 - The password of a `mongodb` source goes in the SCRAM-SHA-256 exchange of the driver. Hune offers no other mechanism, so a server cannot make it send the password in clear text (8b.4). Hune sets the options of the driver in code, never in a connection string.
 - The password of a `kafka` source goes in the SASL exchange of the key `sasl_mechanism`: SCRAM-SHA-256 or SCRAM-SHA-512, or PLAIN over TLS only (C44, 8c.4). Hune offers no other mechanism. The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12d). Hune reads no property file and no JAAS file.
-- The password or the token of a `prometheus` source goes in the header `Authorization` of each request, over TLS only (C62, 8d.4). The value of `header_name` is a secret too, because a proxy can use it as a key.
+- The password or the token of a `prometheus` source goes in the header `Authorization` of each request, over TLS only (C62, 8d.4). The value of `header_name` is a secret too, because a proxy can use it as a key. It also goes over TLS only (C62).
 - The PDP token goes in `Authorization: Bearer` on the link to the PDP (11.12).
 - The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`,
   the pool prefers channel binding and the owner session requires it (12.13). The password of the owner role goes the

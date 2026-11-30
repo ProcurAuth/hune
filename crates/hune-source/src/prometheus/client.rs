@@ -24,6 +24,9 @@ use crate::prometheus::request::{PromRequest, PromTemplate};
 /// The most bytes of the body of an answer with a status other than 200 that the client keeps (8d.8).
 pub(crate) const ERROR_BODY_CAP: u64 = 16 * 1024;
 
+/// The first capacity of the buffer of a body with no `Content-Length`.
+const FIRST_BODY_CAPACITY: u64 = 16 * 1024;
+
 /// The status and the body of one answer, before the decoder of `hune-core`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromAnswer {
@@ -217,7 +220,8 @@ impl PromClient for HttpClient {
             return Err(too_large(cap));
         }
         let content_type = parts.headers.get(CONTENT_TYPE).and_then(|h| h.to_str().ok()).map(str::to_owned);
-        let mut buf: Vec<u8> = Vec::new();
+        // The buffer never takes more than the cap: a growth by doubling could take two times the cap.
+        let mut buf = BodyBuffer::new(declared.unwrap_or(FIRST_BODY_CAPACITY).min(cap), cap);
         let mut cut = false;
         loop {
             match timeout_at(deadline, body.frame()).await {
@@ -231,16 +235,16 @@ impl PromClient for HttpClient {
                 }
                 Ok(Some(Ok(frame))) => {
                     let Ok(data) = frame.into_data() else { continue };
-                    let room = cap - buf.len() as u64;
+                    let room = buf.room();
                     if data.len() as u64 > room {
                         if status == 200 {
                             return Err(too_large(cap));
                         }
-                        buf.extend_from_slice(&data[..room as usize]);
+                        buf.push(&data[..room as usize]);
                         cut = true;
                         break;
                     }
-                    buf.extend_from_slice(&data);
+                    buf.push(&data);
                 }
             }
         }
@@ -251,7 +255,42 @@ impl PromClient for HttpClient {
         if !cut && !closes {
             inner.pool.put(conn);
         }
-        Ok(PromAnswer { status, content_type, body: buf })
+        Ok(PromAnswer { status, content_type, body: buf.into_vec() })
+    }
+}
+
+/// The buffer of a body with a cap. Its capacity grows by doubling, but never past the cap.
+struct BodyBuffer {
+    bytes: Vec<u8>,
+    cap: usize,
+}
+
+impl BodyBuffer {
+    /// Makes a buffer with the capacity `first` and the cap `cap`. A cap above the address space is the address
+    /// space.
+    fn new(first: u64, cap: u64) -> BodyBuffer {
+        let cap = usize::try_from(cap).unwrap_or(usize::MAX);
+        let first = usize::try_from(first).unwrap_or(usize::MAX).min(cap);
+        BodyBuffer { bytes: Vec::with_capacity(first), cap }
+    }
+
+    /// The bytes that the buffer can still take before the cap.
+    fn room(&self) -> u64 {
+        (self.cap - self.bytes.len()) as u64
+    }
+
+    /// Adds bytes. The caller checks [`BodyBuffer::room`] first, so the length stays at the cap or below.
+    fn push(&mut self, data: &[u8]) {
+        let need = self.bytes.len() + data.len();
+        if need > self.bytes.capacity() {
+            let target = self.bytes.capacity().saturating_mul(2).max(need).min(self.cap.max(need));
+            self.bytes.reserve_exact(target - self.bytes.len());
+        }
+        self.bytes.extend_from_slice(data);
+    }
+
+    fn into_vec(self) -> Vec<u8> {
+        self.bytes
     }
 }
 

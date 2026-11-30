@@ -9,14 +9,15 @@
 //!
 //! 1. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a request (8d.8).
 //! 2. The state gates the query (8d.11): `misconfigured` fails at once, and `unknown` waits for the first probe
-//!    within `queue_wait`. A `down` source still goes to the server.
+//!    within `queue_wait`. A source that passed no probe since the start, or since its last `misconfigured`
+//!    verdict, sends nothing to the server. A `down` source that passed a probe still goes to the server.
 //! 3. The admission of 8.8 gives the permits (`max_concurrent`, `queue_wait`, the limit of one subject, and the
-//!    memory budget of `2 x max_result_bytes`).
+//!    memory budget of `2 x max_result_bytes`). The wait can be long, so the gate of step 2 runs again after it.
 //! 4. The plan becomes one request of the closed enum (8d.5). The client sends it with `limit` and `timeout`, and
-//!    the decoder of `hune-core` makes the frame.
+//!    the decoder of `hune-core` makes the frame in `spawn_blocking`, within the same deadline.
 //!
 //! The future of [`PromSource::query`] is safe to drop: the connection closes, so the server cancels the query
-//! (8d.7), and the permits come back.
+//! (8d.7), and the permits come back. A decode that runs at the drop ends on its own and then gives the permits back.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,7 +29,7 @@ use hune_core::prom::{FrameCaps, PromPlan, decode_frame_owned};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio::time::{Instant, timeout_at};
 
-use crate::admission::{Admission, AdmissionStats, Busy};
+use crate::admission::{Admission, AdmissionStats, Busy, Permits};
 use crate::budget::{MAX_RESERVATION, ResultMemoryBudget};
 use crate::config::PromSourceConfig;
 use crate::error::{Ceiling, ErrorCtx, SourceError, SourceSetupError, exec_seconds};
@@ -45,12 +46,40 @@ use crate::types::{EffectiveLimits, PreparedQuery, Probe, QueryCtx, SourceKind, 
 const VIEWER_MISCONFIGURED: &str =
     "The source is misconfigured. The log line source.misconfigured of the server holds the reason.";
 
+/// The text of `source_unavailable` for a source that passed no probe yet.
+const NOT_VERIFIED: &str =
+    "The source passed no probe yet: the server did not answer, or a check did not run to the end.";
+
+/// What the last verdict lets through (8d.11). A verdict is a probe that passes or a `misconfigured` state. A
+/// fault of a probe, for example a timeout or a status 503, is not a verdict: it changes no gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gate {
+    /// No probe passed since the start, and no check failed.
+    Unverified = 0,
+    /// A probe passed, and no `misconfigured` verdict came after it.
+    Verified = 1,
+    /// The last verdict was `misconfigured`, and no probe passed after it.
+    Refused = 2,
+}
+
+impl Gate {
+    fn from_u8(v: u8) -> Gate {
+        match v {
+            1 => Gate::Verified,
+            2 => Gate::Refused,
+            _ => Gate::Unverified,
+        }
+    }
+}
+
 struct Inner {
     config: PromSourceConfig,
     client: Backend,
     admission: Admission,
     state: AtomicU8,
     state_tx: watch::Sender<SourceState>,
+    /// The [`Gate`] of the last verdict. A query reaches the server only when it is `Verified`.
+    gate: AtomicU8,
     /// True when the last probe that ran passed. The state `up` needs it: a query that succeeds on a `down`
     /// source gives `up` only when the last probe passed (8d.11).
     last_probe_passed: AtomicBool,
@@ -163,6 +192,7 @@ impl PromSource {
                 admission,
                 state: AtomicU8::new(SourceState::Unknown.to_u8()),
                 state_tx,
+                gate: AtomicU8::new(Gate::Unverified as u8),
                 last_probe_passed: AtomicBool::new(false),
                 probe_lock: AsyncMutex::new(()),
                 probe_seq: AtomicU64::new(0),
@@ -226,25 +256,51 @@ impl PromSource {
             self.inner.state_tx.send_replace(new);
         }
         if new == SourceState::Misconfigured {
+            self.inner.gate.store(Gate::Refused as u8, Ordering::Release);
             // The pool closes its idle connections at the change (8d.11).
             self.inner.client.close_idle();
         }
         prev
     }
 
-    /// Updates the state after a query (8d.11). A success sets `up` on a `down` source only when the last probe
-    /// passed. A `source_unavailable` marks the source `down`, except for the statuses that change no state.
+    fn gate(&self) -> Gate {
+        Gate::from_u8(self.inner.gate.load(Ordering::Acquire))
+    }
+
+    /// Lets a query go to the server only after a probe that passed, with no `misconfigured` verdict after it
+    /// (8d.11, 8d.3 rule 3). A source whose last verdict was `misconfigured` gives `502 source_misconfigured`, also
+    /// when a later fault of a probe set `down`. A source that passed no probe yet gives `503 source_unavailable`.
+    fn check_gate(&self) -> Result<(), SourceError> {
+        match self.gate() {
+            Gate::Verified if self.state() != SourceState::Misconfigured => Ok(()),
+            Gate::Unverified => Err(self.not_verified_error()),
+            Gate::Verified | Gate::Refused => Err(self.misconfigured_error()),
+        }
+    }
+
+    /// Changes the state from `from` to `to` only when the state is still `from`. A verdict of a probe that came in
+    /// the meantime wins.
+    fn set_state_if(&self, from: SourceState, to: SourceState) {
+        let swapped =
+            self.inner.state.compare_exchange(from.to_u8(), to.to_u8(), Ordering::AcqRel, Ordering::Acquire).is_ok();
+        if swapped && from != to {
+            self.inner.state_tx.send_replace(to);
+        }
+    }
+
+    /// Updates the state after a query (8d.11). A query never moves a `misconfigured` state to another one: only a
+    /// probe that passes does. A success sets `up` on a `down` source only when the last probe passed. A
+    /// `source_unavailable` marks the source `down`, except for the statuses that change no state.
     fn note_result(&self, result: &Result<Frame, SourceError>, changes_state: bool) {
         match result {
             Ok(_) => {
-                if self.state() == SourceState::Down && self.inner.last_probe_passed.load(Ordering::Acquire) {
-                    self.set_state(SourceState::Up);
+                if self.gate() == Gate::Verified && self.inner.last_probe_passed.load(Ordering::Acquire) {
+                    self.set_state_if(SourceState::Down, SourceState::Up);
                 }
             }
             Err(SourceError::SourceUnavailable { .. }) if changes_state => {
-                if self.state() != SourceState::Misconfigured {
-                    self.set_state(SourceState::Down);
-                }
+                self.set_state_if(SourceState::Up, SourceState::Down);
+                self.set_state_if(SourceState::Unknown, SourceState::Down);
             }
             Err(SourceError::SourceMisconfigured { message, .. }) => {
                 let previous = self.set_state(SourceState::Misconfigured);
@@ -271,6 +327,10 @@ impl PromSource {
             source: self.inner.config.id.clone(),
             message: VIEWER_MISCONFIGURED.to_owned(),
         }
+    }
+
+    fn not_verified_error(&self) -> SourceError {
+        SourceError::SourceUnavailable { source: self.inner.config.id.clone(), message: NOT_VERIFIED.to_owned() }
     }
 
     /// The time from the start of a request to its deadline (8d.7).
@@ -331,10 +391,17 @@ impl PromSource {
             }
             SourceState::Up | SourceState::Down => {}
         }
+        // No probe passed since the start or since the last `misconfigured` verdict: nothing goes to the server.
+        if let Err(e) = self.check_gate() {
+            ctx.queue_wait.set(arrival.elapsed());
+            return Err(e);
+        }
         let permits = self.inner.admission.acquire(ctx.subject.as_str(), deadline).await;
         ctx.queue_wait.set(arrival.elapsed());
-        let _permits = permits.map_err(|why| self.busy(why))?;
-        let (result, changes_state) = self.execute(&plan, &limits, ctx.query_id).await;
+        let permits = permits.map_err(|why| self.busy(why))?;
+        // The wait for the permits can last `queue_wait`: a verdict of a probe in that time applies.
+        self.check_gate()?;
+        let (result, changes_state) = self.execute(&plan, &limits, ctx.query_id, permits).await;
         self.note_result(&result, changes_state);
         result
     }
@@ -379,11 +446,16 @@ impl PromSource {
     }
 
     /// Sends the request of the plan and decodes the answer. It gives the result and the flag of the state.
+    ///
+    /// The decode is CPU work, so it runs in `spawn_blocking`, never on an async worker, within the deadline of the
+    /// request. The permits move into the task of the decode. A deadline or a drop of the future leaves the decode to
+    /// end on its own: the caps of 8d.6 bound it, and the permits come back at its end.
     async fn execute(
         &self,
         plan: &PromPlan,
         limits: &EffectiveLimits,
         query_id: Uuid,
+        permits: Permits,
     ) -> (Result<Frame, SourceError>, bool) {
         let cfg = &self.inner.config;
         let ectx = ErrorCtx { source: &cfg.id, query_id, limits };
@@ -411,17 +483,27 @@ impl PromSource {
             ..FrameStats::default()
         };
         // The decoder drops the body before it makes the frame (8d.6).
-        match decode_frame_owned(
-            plan,
-            answer.status,
-            answer.content_type.as_deref(),
-            answer.body,
-            &caps,
-            query_id.to_string(),
-            stats,
-        ) {
-            Ok(frame) => (Ok(frame), true),
-            Err(fault) => {
+        let plan = plan.clone();
+        let decode = tokio::task::spawn_blocking(move || {
+            let frame = decode_frame_owned(
+                &plan,
+                answer.status,
+                answer.content_type.as_deref(),
+                answer.body,
+                &caps,
+                query_id.to_string(),
+                stats,
+            );
+            (frame, permits)
+        });
+        match timeout_at(deadline, decode).await {
+            Err(_) => (Err(ectx.timeout()), false),
+            Ok(Err(_)) => (
+                Err(SourceError::Internal { message: "The decoder of the answer stopped with no result.".to_owned() }),
+                false,
+            ),
+            Ok(Ok((Ok(frame), _permits))) => (Ok(frame), true),
+            Ok(Ok((Err(fault), _permits))) => {
                 let m = map_fault(&ectx, keys, fault);
                 (Err(m.error), m.changes_state)
             }
@@ -461,6 +543,10 @@ impl PromSource {
         )
         .await;
         self.inner.last_probe_passed.store(outcome.state == SourceState::Up, Ordering::Release);
+        if outcome.state == SourceState::Up {
+            // The gate opens before the state changes: a query that sees `up` finds it open.
+            self.inner.gate.store(Gate::Verified as u8, Ordering::Release);
+        }
         self.set_state(outcome.state);
         let probe = Probe {
             state: outcome.state,

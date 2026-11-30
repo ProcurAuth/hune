@@ -582,9 +582,23 @@ fn prometheus_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigErro
                 ));
             }
         }
+        // C62: the value of the custom header is a secret of each request, so it needs an `https` URL too.
+        let has_value = c.get_in(label, "prometheus.header_value");
+        if has_value.is_some()
+            && let Some(url) = url
+            && !url.https
+        {
+            errors.push(contradiction(
+                &format!("{}, {}", name("header_value"), name("url")),
+                format!(
+                    "`{}` is a secret of each request, and `{}` has the scheme \"http\"; give an https URL or remove the header",
+                    name("header_value"),
+                    name("url")
+                ),
+            ));
+        }
         // C63: the header name and the header value exist together or not at all.
         let has_name = c.get_in(label, "prometheus.header_name");
-        let has_value = c.get_in(label, "prometheus.header_value");
         match (has_name, has_value) {
             (Some(_), None) => errors.push(ConfigError::at(
                 name("header_value"),
