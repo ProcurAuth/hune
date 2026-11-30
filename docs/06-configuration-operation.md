@@ -358,7 +358,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12b Key table: mongodb
 
-The block `mongodb "<id>"` declares one MongoDB server or one replica set for panel queries (section 8b). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the four kinds of source (C15). In this table, `<id>` stands for the label. The keys `host` and `port` apply to the topology `direct`, and the keys `hosts` and `replica_set` apply to the topology `replica_set`. No key sets a connection string, a mechanism, a read concern or a write concern, and no key permits the scheme `mongodb+srv`.
+The block `mongodb "<id>"` declares one MongoDB server or one replica set for panel queries (section 8b). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. The keys `host` and `port` apply to the topology `direct`, and the keys `hosts` and `replica_set` apply to the topology `replica_set`. No key sets a connection string, a mechanism, a read concern or a write concern, and no key permits the scheme `mongodb+srv`.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -461,7 +461,7 @@ The reference files of 13.16 and 13.17 hold no block `geomap`, so `print-referen
 
 ### 13.12d Key table: kafka
 
-The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8c). The cluster is an Apache Kafka cluster or a Redpanda cluster: one kind serves both (8c.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the four kinds of source (C15). In this table, `<id>` stands for the label. No key sets a client property, a JAAS text, a group id or a property file.
+The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8c). The cluster is an Apache Kafka cluster or a Redpanda cluster: one kind serves both (8c.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. No key sets a client property, a JAAS text, a group id or a property file.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -593,6 +593,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | The label of a `clickhouse`, `postgres`, `mongodb`, `kafka` or `mysql` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
 | `postgres "<id>".search_path` | 1 to 8 names, each one matches `^[a-z_][a-z0-9_]{0,62}$`, none starts with `pg_temp`, and no name is repeated. The names are separated by `,` with no blank. |
 | `postgres "<id>".host` | A DNS name or an IP address. A text that starts with `/` is refused, so no key can name a Unix socket. |
+| `mysql "<id>".database` | `^[A-Za-z0-9_]{1,64}$`. A bad text gives `expected a text that matches ^[A-Za-z0-9_]{1,64}$, found "x"`. |
 | `mysql "<id>".host` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket or a connection string. |
 | `mongodb "<id>".host`, and each item of `mongodb "<id>".hosts` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket, a connection string or the scheme `mongodb+srv`. An item of `hosts` is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. A port with a leading zero is refused. |
 | `mongodb "<id>".hosts`, `databases`, `collections` | A list holds no duplicate item. A comparison of names is exact and case-sensitive. A host name is compared without regard to case. Two items of `hosts` are equal when their hosts are equal and their ports are equal. Two IP addresses are equal when they have the same value. |
@@ -927,7 +928,7 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 | `print-config` | yes | all | Prints the effective configuration (13.20). |
 | `health` | no; each such value is `<not read>` | all, except the checks of the values that it does not read | `GET /livez` on `server.ops_listen` (14.5). |
 | `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
-| `import-grafana` with `--write` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres`, `mongodb` and `kafka` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. |
+| `import-grafana` with `--write` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka` and `mysql` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. |
 | `print-reference`, `version` | no file | none | 13.21; `version` prints the version and the commit. |
 
 These subcommands skip each check of 13.13 for the blocks that they do not use, for example the CA file of a
