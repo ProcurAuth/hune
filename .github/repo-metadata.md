@@ -4,13 +4,13 @@ This file lists the settings that a maintainer applies on GitHub with `gh`. The 
 
 ## About
 
-- Description (121 characters): `Dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka. One static binary, one HCL file, SQL stays on the server.`
+- Description (128 characters): `Dashboard server for ClickHouse, PostgreSQL, MongoDB, Kafka and MySQL. One static binary, one HCL file, SQL stays on the server.`
 - Website: `https://procurauth.github.io/hune/`
 - Social preview image: upload `docs/assets/og.png` (1200 by 630 pixels).
 
 ## Topics
 
-`dashboards`, `clickhouse`, `postgresql`, `mongodb`, `kafka`, `redpanda`, `grafana-alternative`, `grafana-import`, `observability`, `procurauth`, `authzen`, `self-hosted`, `rust`
+`dashboards`, `clickhouse`, `postgresql`, `mongodb`, `kafka`, `redpanda`, `mysql`, `mariadb`, `grafana-alternative`, `grafana-import`, `observability`, `procurauth`, `authzen`, `self-hosted`, `rust`
 
 ## Settings
 
@@ -29,9 +29,10 @@ Create these labels. The issue forms use them: `bug`, `enhancement`, `documentat
 
 ```sh
 gh repo edit ProcurAuth/hune \
-  --description "Dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka. One static binary, one HCL file, SQL stays on the server." \
+  --description "Dashboard server for ClickHouse, PostgreSQL, MongoDB, Kafka and MySQL. One static binary, one HCL file, SQL stays on the server." \
   --homepage "https://procurauth.github.io/hune/" \
   --add-topic dashboards --add-topic clickhouse --add-topic postgresql --add-topic mongodb --add-topic kafka --add-topic redpanda \
+  --add-topic mysql --add-topic mariadb \
   --add-topic grafana-alternative --add-topic grafana-import --add-topic observability --add-topic procurauth \
   --add-topic authzen --add-topic self-hosted --add-topic rust
 for label in bug enhancement documentation; do gh label create "$label" --repo ProcurAuth/hune || true; done

@@ -29,6 +29,7 @@ The measures of Grafana 12.4.2 in 19.20a to 19.20n come from temporary dashboard
 | MPG | Done | The PostgreSQL data source of section 8a: lexer, macros (87 vectors from the pinned Grafana), closed statement check, expansion with the property P, client with the extended protocol only, read-only transaction, exact row and byte limits, deadline and cancel, TLS verify-full with channel binding, probe R0 to R9, configuration block `postgres "<id>"`, Grafana importer, page scanner. A security review found one high, four medium and three low issues, and all are fixed with tests. The container suites pass on PostgreSQL 15 and 18. | The security choices of 19.32 are open questions with defaults. |
 | MMG | Done | The MongoDB data source of section 8b: the strict JSON parser, the closed pipeline grammar with the refused names, typed expansion with the property PM, the frame, the wire guard, the probe M0 to M4, the block `mongodb "<id>"`, the importer and the page scanner. The driver is the crate `mongodb` 3.10.0 behind the feature `mongo-driver`, with trust only in the CA file of the block. A patched copy of the crate removes its reads of the environment. The cases MS01 to MS18 pass on MongoDB 7.0 and 8.0. | The security choices of 19.33 are open questions with defaults. |
 | MKF | Done | The Kafka data source of section 8c, for Apache Kafka and Redpanda: the strict JSON parser, the closed query language with the types `messages`, `offsets` and `lag`, the filter that runs in Hune, typed expansion with the property PK, the frame types of 7.16f, and the block `kafka "<id>"`. The client is code of Hune on the wire protocol, with the nine read requests of 8c.5 and no Kafka crate. It has the record batch decoder, the login (PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512) and TLS verify-full. The decompressors of gzip, snappy, lz4 and zstd are crates behind the feature `kafka-codecs`. The probe K0 to K4 reads the authorized operations of the account. The page scanner and the JSON mode of the editor serve the kind. The cases KF01 to KF20 pass on Apache Kafka 4 and on Redpanda. | The limits of 8c.16: no past series of lag, no Avro, no Protobuf and no schema registry. The security choices of 19.41 are open questions with defaults. |
+| MMY | In progress | The MySQL data source of section 8e, for MySQL and MariaDB. The dialect `mysql` in `hune-core`: the lexer, the escapes, the macros, the property P, the statement check, the checks at save and the name scan, with vectors and the random tests MYR01. The block `mysql "<id>"` with its checks, its warning and its rows of the reference. The client in `hune-source` is code of Hune on the MySQL client protocol, with no MySQL crate. It has the codec, the login (`caching_sha2_password` and `mysql_native_password`), TLS verify-full, the session pins, the frame, the grant check, the error map, the run with `KILL QUERY`, and the probe M0 to M2 with the advice A1 and A2. The job `mysqlsource` with its fixture and its self check. | The server does not use the client yet: the start refuses a `mysql` block. Not done: the routes for the kind, the dialect `mysql` of the editor, the page scanner, the fuzz targets `lexer_my` and `mysql_wire_decode`, the cases MY01 to MY26 and the browser cases B530 to B549. The security choices of 19.42 are open questions with defaults. |
 
 ## Features since the first plan
 
@@ -67,7 +68,7 @@ The table lists the features that the code has in addition to the milestones, an
 
 ## Open points
 
-- The security choices of the PostgreSQL source (19.32), of the MongoDB source (19.33) and of the Kafka source (19.41) are open questions. The code follows the default of each choice.
+- The security choices of the sources are open questions: PostgreSQL (19.32), MongoDB (19.33), Kafka (19.41) and MySQL (19.42). The code follows the default of each choice.
 - The advisory RUSTSEC-2026-0387 of `crypto-bigint` 0.5.5 stays in the list `ignore` of `deny.toml` until `procurauth-core` moves to `p256` 0.14.
 - The origin of `web/icons.svg`, the commit pins of the workflow actions, and the toolchain of the fuzz job need a check.
 - WebAssembly in the page is not done.
@@ -97,11 +98,12 @@ These scripts need Docker. Each one starts local containers on `127.0.0.1` and r
 | `tests/ci/pgsource.sh` | The container tests of the PostgreSQL source (16.9a) |
 | `tests/ci/mongosource.sh` | The container tests of the MongoDB source (16.9b) |
 | `tests/ci/kafkasource.sh` | The container tests of the Kafka source on Apache Kafka 4 and on Redpanda (16.9c) |
+| `tests/ci/mysqlsource.sh` | The container tests of the MySQL source on MySQL 8.4 and 26.10 and on MariaDB 11.4 and 12.3 (16.9d) |
 | `node tests/browser/run.mjs` | The browser cases of 16.10 with the local Chrome; `tests/browser/README.md` gives the range and the count (Firefox: `HUNE_BROWSER=firefox` for the cases of 16.10); set `PROCURAUTH_DIR` for B23, B35, B108, B124 and B214 |
 | `tests/conformance/run.sh --local` | The series U of ProcurAuth; it needs a ProcurAuth checkout |
 | `tests/load/run.sh` | The load test of 16.16 |
 | `tests/ci/fuzz.sh` | The fuzz targets; it needs the nightly toolchain and cargo-fuzz |
-| `tests/ci/nightly.sh` | The random seeds, and the jobs `source`, `pgsource`, `mongosource` and `kafkasource` again; `all.sh` does not run it |
+| `tests/ci/nightly.sh` | The random seeds, and the jobs `source`, `pgsource`, `mongosource`, `kafkasource` and `mysqlsource` again; `all.sh` does not run it |
 
 The Docker mode of the jobs `api` and `browser` is not built, because `tests/compose/api.yaml` and `tests/browser/Dockerfile` do not exist. The job `failover` is a stub until the failover test exists. Run the browser cases with `node tests/browser/run.mjs`.
 

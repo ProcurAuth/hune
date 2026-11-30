@@ -41,7 +41,7 @@ A secret (a password or a token) accepts only `_env` and `_file`. A secret in cl
 | `storage` | The stores: the blocks `volume "<id>"` and `postgres`. Exactly one store has `primary = true`, or the key `read_only = true` says that no store is the primary store. The primary store is the only store that accepts writes and keeps a history. |
 | `storage.postgres.owner` | The owner role of the database. The block is necessary when the block `postgres` of `storage` exists. Hune uses it at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler. |
 | `access` | The mode `open` or `authzen`, with the blocks `identity` and `pdp` for `authzen`. |
-| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the four kinds. |
+| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `mysql "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the five kinds. |
 | `geomap` | An optional tile source for the map panel. The map is off without it. |
 
 ## A small example
@@ -142,6 +142,60 @@ These rules apply to the block:
 - No key of the block has a default. Each key is necessary, except `groups` and the keys that depend on a mode.
 
 The account of the block MUST have `Read` on each listed topic and `Describe` on each listed group. It MUST have no other ACL. The probe refuses an account that can do more. Section 8c.14 of the [specification](SPECIFICATION.md) gives the commands for Apache Kafka and for Redpanda. The [operations guide](OPERATIONS.md) shows them.
+
+## A MySQL or MariaDB source
+
+A block `mysql "<id>"` declares one MySQL server or one MariaDB server. Both use the same kind. Hune finds the product in the handshake of the server, and no key names it. Hune only reads. It never writes data, never calls a stored procedure and never reads a file of the client or of the server.
+
+```hcl
+mysql "shop" {
+  label                      = "Shop"
+  host                       = "hune-mysql-ro"
+  port                       = 3306
+  database                   = "shop"
+  user_file                  = "/run/secrets/mysql-shop/username"
+  password_file              = "/run/secrets/mysql-shop/password"
+  auth_plugin                = "caching_sha2_password"
+  tls_mode                   = "verify-full"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_query_size             = 1048576
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 6
+
+  tls {
+    ca_file = "/run/secrets/mysql-shop-ca/ca.crt"
+  }
+}
+```
+
+These rules apply to the block:
+
+- `host` and `port` name the one server of the block. Hune connects to no other host. No key sets a Unix socket, a connection string or an option file.
+- No key sets a character set, a time zone or a SQL mode. The session values are constants of Hune, and Hune reads them back on each connection.
+- `database` is the default database of the connection. A query can name each database that the account can read.
+- `tls_mode = "verify-full"` checks the certificate and the host name. It needs the block `tls` with `ca_file`. The certificate of the server MUST hold the name of `host`.
+- The value `"disable"` of `tls_mode` gives a warning for a host that is not a loopback address.
+- `auth_plugin` is `"caching_sha2_password"` or `"mysql_native_password"`. The login uses this plugin only.
+- The plugin `"caching_sha2_password"` needs `tls_mode = "verify-full"`, because its full login sends the password in clear text.
+- `user` has the forms `user`, `user_env` and `user_file`. `password` has the forms `password_env` and `password_file` only.
+- `max_execution_time` is a whole number of seconds. It is the time limit of the session on the server and the base of the deadline of the client.
+- `max_concurrent` is also the size of the pool of connections. `max_concurrent_per_subject` needs `access.mode = "authzen"`, and it is at most `max_concurrent`.
+- No key of the block has a default. Each key is necessary, except the keys that depend on a mode.
+
+The account of the block is the real boundary. Section 8e.14 of the [specification](SPECIFICATION.md) gives its contract. The account MUST have:
+
+- a dedicated user, which is not `root` and not a user of another application;
+- `SELECT` grants only, on the databases or the tables that the dashboards read, and the grant `USAGE`;
+- no grant on `*.*` other than `USAGE`, and no grant on the databases `mysql`, `sys`, `performance_schema` and `information_schema`;
+- no role, and no role in `mandatory_roles` of MySQL;
+- no `WITH GRANT OPTION`, no `PROXY` grant, no dynamic privilege, no `EXECUTE`, no `FILE`, no `PROCESS` and no `CREATE TEMPORARY TABLES`;
+- the plugin of the key `auth_plugin`: `caching_sha2_password` on MySQL, and `mysql_native_password` or `caching_sha2_password` on MariaDB.
+
+The probe reads the grants and the roles of the account, and it refuses an account that can do more. The account SHOULD have `MAX_USER_CONNECTIONS` set to `max_concurrent` plus 2 or more. On MariaDB, it SHOULD also have a `MAX_STATEMENT_TIME`. The [operations guide](OPERATIONS.md) gives the SQL for MySQL and for MariaDB.
 
 ## The commands
 
