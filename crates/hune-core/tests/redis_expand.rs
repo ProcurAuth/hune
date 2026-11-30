@@ -110,6 +110,21 @@ fn a_duplicate_key_that_the_values_make_is_refused() {
 }
 
 #[test]
+fn a_literal_key_that_repeats_a_key_of_a_value_is_a_fault_of_the_value() {
+    // The later key is a literal: the value made the repeat.
+    let req = request(&[("host", false, &["board:daily"])]);
+    let (var, reason) = refused(run(r#"{"get":{"keys":["${host}","board:daily"],"columns":["key"]}}"#, &req));
+    assert_eq!(var, "host");
+    assert!(reason.contains("two times"), "{reason}");
+    // The later key is a value too, and the first one is the literal.
+    let (var, _) = refused(run(r#"{"get":{"keys":["board:daily","${host}"],"columns":["key"]}}"#, &req));
+    assert_eq!(var, "host");
+    // Two literals that repeat are a fault of the document.
+    let i = invalid(run_plain(r#"{"get":{"keys":["hb:a","hb:b","hb:a"],"columns":["key"]}}"#));
+    assert_eq!((i.kind, i.pointer.as_str()), (InvalidKind::Grammar, "/get/keys/2"));
+}
+
+#[test]
 fn the_key_of_each_content_query() {
     let req = request(&[("host", false, &["x*?[\\ y"])]);
     for text in [

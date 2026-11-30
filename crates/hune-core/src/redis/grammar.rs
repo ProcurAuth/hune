@@ -16,7 +16,7 @@
 //! The key places are the only places that take a placeholder (7.87). Each other place is a name place: a
 //! placeholder there is the fault RQ6.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use crate::error::ErrorCode;
 use crate::mongo::grammar::{MAX_FAULTS, VariableNames, WarnKind, Warning, scan};
@@ -125,6 +125,9 @@ pub struct Fault {
     pub at_key: bool,
     /// The English message. It holds no value of a variable.
     pub message: String,
+    /// For a key that repeats an earlier key: the path of the earlier key. The expansion needs it, because
+    /// a value can make either of the two keys.
+    pub earlier: Option<Vec<Seg>>,
 }
 
 impl Fault {
@@ -444,7 +447,7 @@ impl<'a> Walker<'a, '_> {
             return;
         }
         let path = self.owned_path();
-        self.faults.push(Fault { item, code, path, at_key, message: message.into() });
+        self.faults.push(Fault { item, code, path, at_key, message: message.into(), earlier: None });
     }
 
     /// RQ4: a value that breaks its row.
@@ -916,18 +919,20 @@ impl<'a> Walker<'a, '_> {
             return None;
         }
         let mut out: Vec<Key> = Vec::with_capacity(items.len());
-        let mut seen: HashSet<&str> = HashSet::new();
+        let mut seen: HashMap<&str, usize> = HashMap::new();
         let mut ok = true;
         for (i, item) in items.iter().enumerate() {
             let key = self.at_index(i, |w| w.key_leaf(item, "a key", false));
             if let (KValue::String(s), Some(_)) = (item, &key)
-                && !seen.insert(s.as_str())
+                && let Some(&first) = seen.get(s.as_str())
             {
                 ok = false;
                 self.at_index(i, |w| {
-                    w.bad_value("a key is listed two times");
+                    w.duplicate_key(first);
                     None::<()>
                 });
+            } else if let (KValue::String(s), Some(_)) = (item, &key) {
+                seen.insert(s.as_str(), i);
             }
             match key {
                 Some(k) => out.push(k),
@@ -935,6 +940,27 @@ impl<'a> Walker<'a, '_> {
             }
         }
         ok.then_some(out)
+    }
+
+    /// A key that repeats the key at index `first` of the same array. The path ends with the later key.
+    fn duplicate_key(&mut self, first: usize) {
+        if self.faults.len() >= self.fault_limit {
+            self.more_faults = true;
+            return;
+        }
+        let mut earlier = self.owned_path();
+        if let Some(last) = earlier.last_mut() {
+            *last = Seg::Index(first);
+        }
+        let path = self.owned_path();
+        self.faults.push(Fault {
+            item: Item::RQ4,
+            code: ErrorCode::BadFormat,
+            path,
+            at_key: false,
+            message: "a key is listed two times".to_owned(),
+            earlier: Some(earlier),
+        });
     }
 
     /// The member `pattern` of `scan` and `count`: an item of the key `keys` that ends with `*`.

@@ -239,7 +239,9 @@ fn run(
     let checked1 = check_top(&t1, &check1);
     if let Some(f) = checked1.report.faults.first() {
         // A fault at an inserted leaf is a fault of the value, and not of the document.
-        if let Some((_, variable)) = ex.inserted.iter().find(|(p, _)| f.path.starts_with(p)) {
+        // For a key that repeats an earlier key, either of the two keys can come from a value.
+        let at = |path: &[Seg]| ex.inserted.iter().find(|(p, _)| path.starts_with(p));
+        if let Some((_, variable)) = at(&f.path).or_else(|| f.earlier.as_deref().and_then(at)) {
             let reason = if f.item == Item::RQ8 {
                 KEY_REFUSED_REASON.to_owned()
             } else {
