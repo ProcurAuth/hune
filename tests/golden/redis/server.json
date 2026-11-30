@@ -1,0 +1,335 @@
+{
+ "note": "The frames of the cases RD04, RD05 and RD07, and the columns of RD02, of 16.9r. One file for Redis, Valkey and KeyDB (RD18). A positive value of the column ttl_ms is the text positive.",
+ "cases": [
+  {
+   "case": "rd02",
+   "name": "info-section-columns",
+   "query": {"info":{"section":"keyspace"}},
+   "columns": [{"kind":"text","name":"name","type":"text"},{"kind":"number","name":"value","type":"number"},{"kind":"text","name":"text","type":"text"}]
+  },
+  {
+   "case": "rd02",
+   "name": "info-fields-columns",
+   "query": {"info":{"section":"persistence","fields":[{"field":"loading","type":"number"},{"field":"rdb_last_bgsave_status","type":"text"},{"field":"rdb_last_save_time","type":"time_s"}]}},
+   "columns": [{"kind":"number","name":"loading","type":"number"},{"kind":"text","name":"rdb_last_bgsave_status","type":"text"},{"kind":"time","name":"rdb_last_save_time","type":"time"}]
+  },
+  {
+   "case": "rd02",
+   "name": "dbsize-columns",
+   "query": {"dbsize":{}},
+   "columns": [{"kind":"number","name":"keys","type":"number"}]
+  },
+  {
+   "case": "rd02",
+   "name": "slowlog-columns",
+   "query": {"slowlog":{"count":1}},
+   "columns": [{"kind":"number","name":"id","type":"number"},{"kind":"time","name":"time","type":"time"},{"kind":"number","name":"duration_us","type":"number"},{"kind":"text","name":"command","type":"text"}]
+  },
+  {
+   "case": "rd04",
+   "name": "get-each-column-text",
+   "query": {"get":{"keys":["app:str","app:ttl","app:missing","app:h","app:utf8","app:empty","app:num","app:json","app:l","app:s","app:z","app:stream","secret:token","secret:h","bin:text"],"columns":["key","type","ttl_ms","value","redacted"],"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"text","name":"type","type":"text"},{"kind":"number","name":"ttl_ms","type":"number"},{"kind":"text","name":"value","type":"text"},{"kind":"bool","name":"redacted","type":"bool"}],
+    "values": [["app:str","app:ttl","app:missing","app:h","app:utf8","app:empty","app:num","app:json","app:l","app:s","app:z","app:stream","secret:token","secret:h","bin:text"],["string","string","none","hash","string","string","string","string","list","set","zset","stream","string","hash","string"],[null,"positive",null,null,null,null,null,null,null,null,null,null,null,null,null],["hello","expires",null,null,"héllo wörld ✓","","42","{\"a\":1,\"b\":[true,null]}",null,null,null,null,null,null,"plain text"],[false,false,false,false,false,false,false,false,false,false,false,false,true,true,false]]
+   }
+  },
+  {
+   "case": "rd04",
+   "name": "get-base64",
+   "query": {"get":{"keys":["bin:str","app:utf8","app:empty","secret:token"],"columns":["key","value","redacted"],"value":"base64"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"text","name":"value","type":"base64"},{"kind":"bool","name":"redacted","type":"bool"}],
+    "values": [["bin:str","app:utf8","app:empty","secret:token"],["AP/+gMMob2s=","aMOpbGxvIHfDtnJsZCDinJM=","",null],[false,false,false,true]]
+   }
+  },
+  {
+   "case": "rd04",
+   "name": "get-column-order",
+   "query": {"get":{"keys":["app:num","app:ttl-h"],"columns":["redacted","type","key"]}},
+   "expect": {
+    "columns": [{"kind":"bool","name":"redacted","type":"bool"},{"kind":"text","name":"type","type":"text"},{"kind":"text","name":"key","type":"text"}],
+    "values": [[false,false],["string","hash"],["app:num","app:ttl-h"]]
+   }
+  },
+  {
+   "case": "rd04",
+   "name": "get-key-only",
+   "query": {"get":{"keys":["app:missing","secret:l","app:str"],"columns":["key","redacted"]}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"bool","name":"redacted","type":"bool"}],
+    "values": [["app:missing","secret:l","app:str"],[false,true,false]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "scan-app-key-type",
+   "query": {"scan":{"pattern":"app:*","limit":1000,"columns":["key","type"]}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"text","name":"type","type":"text"}],
+    "values": [["app:empty","app:h","app:hash5m","app:hbig","app:json","app:l","app:lbig","app:num","app:s","app:sbig","app:str","app:str5m","app:stream","app:ttl","app:ttl-h","app:utf8","app:z","app:zbig","app:zeq","app:zinf"],["string","hash","hash","hash","string","list","list","string","set","set","string","string","stream","string","hash","string","zset","zset","zset","zset"]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "scan-app-type-hash",
+   "query": {"scan":{"pattern":"app:*","type":"hash","limit":1000,"columns":["key","ttl_ms"]}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"number","name":"ttl_ms","type":"number"}],
+    "values": [["app:h","app:hash5m","app:hbig","app:ttl-h"],[null,null,null,"positive"]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "scan-app-limit-5",
+   "query": {"scan":{"pattern":"app:*","limit":5,"columns":["key"]}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"}],
+    "values": [["app:empty","app:h","app:hash5m","app:hbig","app:json"]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "scan-bin-base64",
+   "query": {"scan":{"pattern":"bin:*","limit":100,"columns":["key","type","value"],"value":"base64"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"text","name":"type","type":"text"},{"kind":"text","name":"value","type":"base64"}],
+    "values": [["bin:h","bin:l","bin:s","bin:str","bin:text","bin:z"],["hash","list","set","string","string","zset"],[null,null,null,"AP/+gMMob2s=","cGxhaW4gdGV4dA==",null]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "scan-secret-redacted",
+   "query": {"scan":{"pattern":"secret:*","limit":10,"columns":["key","type","value","redacted"],"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"text","name":"type","type":"text"},{"kind":"text","name":"value","type":"text"},{"kind":"bool","name":"redacted","type":"bool"}],
+    "values": [["secret:h","secret:l","secret:token"],["hash","list","string"],[null,null,null],[true,true,true]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "scan-big-limit-3",
+   "query": {"scan":{"pattern":"big:*","limit":3,"columns":["key","value"],"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"key","type":"text"},{"kind":"text","name":"value","type":"text"}],
+    "values": [["big:000000","big:000001","big:000002"],["v0","v1","v2"]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "count-app",
+   "query": {"count":{"pattern":"app:*"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"keys","type":"number"}],
+    "values": [[20]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "count-bin-string",
+   "query": {"count":{"pattern":"bin:*","type":"string"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"keys","type":"number"}],
+    "values": [[2]]
+   }
+  },
+  {
+   "case": "rd05",
+   "name": "count-big",
+   "query": {"count":{"pattern":"big:*"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"keys","type":"number"}],
+    "values": [[200000]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "hash-fields-types",
+   "query": {"hash":{"key":"app:h","fields":[{"field":"a","type":"number"},{"field":"b","type":"text"},{"field":"c","type":"number"},{"field":"d","type":"text"},{"field":"e","type":"base64"},{"field":"zz","type":"text"}]}},
+   "expect": {
+    "columns": [{"kind":"number","name":"a","type":"number"},{"kind":"text","name":"b","type":"text"},{"kind":"number","name":"c","type":"number"},{"kind":"text","name":"d","type":"text"},{"kind":"text","name":"e","type":"base64"},{"kind":"text","name":"zz","type":"text"}],
+    "values": [[1],["two"],[3.5],[""],["aMOp"],[null]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "hash-fields-times",
+   "query": {"hash":{"key":"app:h","fields":[{"field":"a","type":"time_s"},{"field":"c","type":"text"}]}},
+   "expect": {
+    "columns": [{"kind":"time","name":"a","type":"time"},{"kind":"text","name":"c","type":"text"}],
+    "values": [[1],["3.5"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "hash-fields-time-ms",
+   "query": {"hash":{"key":"app:h","fields":[{"field":"a","type":"time_ms"},{"field":"e","type":"text"}]}},
+   "expect": {
+    "columns": [{"kind":"time","name":"a","type":"time"},{"kind":"text","name":"e","type":"text"}],
+    "values": [[0.001],["hé"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "hash-walk-text",
+   "query": {"hash":{"key":"app:h","limit":10,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"field","type":"text"},{"kind":"text","name":"value","type":"text"}],
+    "values": [["a","b","c","d","e"],["1","two","3.5","","hé"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "hash-walk-base64",
+   "query": {"hash":{"key":"app:h","limit":2,"value":"base64"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"field","type":"text"},{"kind":"text","name":"value","type":"base64"}],
+    "values": [["a","b"],["MQ==","dHdv"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "hash-walk-big-limit",
+   "query": {"hash":{"key":"app:hbig","limit":3,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"field","type":"text"},{"kind":"text","name":"value","type":"text"}],
+    "values": [["field-0000","field-0001","field-0002"],["value-0000","value-0001","value-0002"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "list-first",
+   "query": {"list":{"key":"app:l","first":2,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"index","type":"number"},{"kind":"text","name":"value","type":"text"}],
+    "values": [[0,1],["x","y"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "list-last",
+   "query": {"list":{"key":"app:l","last":2,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"index","type":"number"},{"kind":"text","name":"value","type":"text"}],
+    "values": [[-2,-1],["y","z"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "list-first-more",
+   "query": {"list":{"key":"app:l","first":10,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"index","type":"number"},{"kind":"text","name":"value","type":"text"}],
+    "values": [[0,1,2],["x","y","z"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "list-big-last",
+   "query": {"list":{"key":"app:lbig","last":3,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"index","type":"number"},{"kind":"text","name":"value","type":"text"}],
+    "values": [[-3,-2,-1],["item-0997","item-0998","item-0999"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "list-bin-base64",
+   "query": {"list":{"key":"bin:l","first":3,"value":"base64"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"index","type":"number"},{"kind":"text","name":"value","type":"base64"}],
+    "values": [[0,1,2],["wyg=","cGxhaW4=","/w=="]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "set-text",
+   "query": {"set":{"key":"app:s","limit":10,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"member","type":"text"}],
+    "values": [["m1","m2","m3"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "set-big-limit",
+   "query": {"set":{"key":"app:sbig","limit":3,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"member","type":"text"}],
+    "values": [["member-0000","member-0001","member-0002"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "set-bin-base64",
+   "query": {"set":{"key":"bin:s","limit":10,"value":"base64"}},
+   "expect": {
+    "columns": [{"kind":"text","name":"member","type":"base64"}],
+    "values": [["cGxhaW4=","wyg="]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "zset-lowest",
+   "query": {"zset":{"key":"app:z","order":"lowest_first","limit":10,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"rank","type":"number"},{"kind":"text","name":"member","type":"text"},{"kind":"number","name":"score","type":"number"}],
+    "values": [[1,2,3,4],["a","b","c","d"],[1,2,2,3]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "zset-highest",
+   "query": {"zset":{"key":"app:z","order":"highest_first","limit":10,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"rank","type":"number"},{"kind":"text","name":"member","type":"text"},{"kind":"number","name":"score","type":"number"}],
+    "values": [[1,2,3,4],["d","c","b","a"],[3,2,2,1]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "zset-equal-lowest",
+   "query": {"zset":{"key":"app:zeq","order":"lowest_first","limit":3,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"rank","type":"number"},{"kind":"text","name":"member","type":"text"},{"kind":"number","name":"score","type":"number"}],
+    "values": [[1,2,3],["m1","m2","m3"],[1,1,1]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "zset-equal-highest",
+   "query": {"zset":{"key":"app:zeq","order":"highest_first","limit":3,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"rank","type":"number"},{"kind":"text","name":"member","type":"text"},{"kind":"number","name":"score","type":"number"}],
+    "values": [[1,2,3],["m5","m4","m3"],[1,1,1]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "zset-inf-lowest",
+   "query": {"zset":{"key":"app:zinf","order":"lowest_first","limit":10,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"rank","type":"number"},{"kind":"text","name":"member","type":"text"},{"kind":"number","name":"score","type":"number"}],
+    "values": [[1,2,3,4,5],["neg","low","frac","huge","pos"],["-inf",-1.5,0.1,1e+20,"inf"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "zset-inf-highest",
+   "query": {"zset":{"key":"app:zinf","order":"highest_first","limit":10,"value":"text"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"rank","type":"number"},{"kind":"text","name":"member","type":"text"},{"kind":"number","name":"score","type":"number"}],
+    "values": [[1,2,3,4,5],["pos","huge","frac","low","neg"],["inf",1e+20,0.1,-1.5,"-inf"]]
+   }
+  },
+  {
+   "case": "rd07",
+   "name": "zset-big",
+   "query": {"zset":{"key":"app:zbig","order":"highest_first","limit":3,"value":"base64"}},
+   "expect": {
+    "columns": [{"kind":"number","name":"rank","type":"number"},{"kind":"text","name":"member","type":"base64"},{"kind":"number","name":"score","type":"number"}],
+    "values": [[1,2,3],["bWVtYmVyLTA5OTk=","bWVtYmVyLTA5OTg=","bWVtYmVyLTA5OTc="],[499,499,498]]
+   }
+  }
+ ]
+}
