@@ -386,6 +386,10 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         let Reply::Array(entries) = reply else {
             return Err(self.bad("The reply of SLOWLOG GET is not an array."));
         };
+        // The server gives `count` entries at most (7.84).
+        if entries.len() > usize::from(count) {
+            return Err(self.bad("The reply of SLOWLOG GET has more entries than the count of the query."));
+        }
         let mut b = SlowlogBuilder::new(self.frame_caps());
         for (i, entry) in entries.iter().enumerate() {
             // An entry is an array of 4 items or more: an integer, an integer, an integer and an array of bulk
@@ -621,18 +625,24 @@ impl<C: RedisClient> Exec<'_, '_, C> {
 
     /// The count of items that a range asks: `min(N, R + 1, B + 1)`, with `B` = `max_result_bytes` / 64 (8f.7). A
     /// row counts 64 bytes at least, so a result of more than `B` rows breaks the byte cap.
-    fn range_count(&self, n: u64) -> i64 {
+    ///
+    /// A plan with `N` = 0 is refused: the range `0 -1` would ask the whole list or set. The grammar never makes
+    /// such a plan (7.86); this is a second guard.
+    fn range_count(&self, n: u64) -> Result<i64, SourceError> {
+        if n == 0 {
+            return Err(self.ectx.bad_response("The plan asks a range of 0 items."));
+        }
         let l = self.run.limits;
         let rows = l.max_result_rows.saturating_add(1);
         let bytes = (l.max_result_bytes / ROW_OVERHEAD_BYTES).saturating_add(1);
         let n = n.min(rows).min(bytes);
-        i64::try_from(n).unwrap_or(i64::MAX)
+        Ok(i64::try_from(n).unwrap_or(i64::MAX))
     }
 
     async fn list(&mut self, p: &ListPlan) -> Result<Frame, SourceError> {
         let n = self.range_count(match p.range {
             ListRange::First(n) | ListRange::Last(n) => n,
-        });
+        })?;
         let (start, stop) = match p.range {
             ListRange::First(_) => (0, n - 1),
             ListRange::Last(_) => (-n, -1),
@@ -660,7 +670,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
     }
 
     async fn zset(&mut self, p: &ZSetPlan) -> Result<Frame, SourceError> {
-        let n = self.range_count(p.limit);
+        let n = self.range_count(p.limit)?;
         let rev = p.order == ZOrder::HighestFirst;
         let reply = self.one(RedisCommand::ZRange { key: p.key.clone(), stop: n - 1, rev }, self.data_caps()).await?;
         // RESP2 gives the members and the scores in one array: member, score, member, score.

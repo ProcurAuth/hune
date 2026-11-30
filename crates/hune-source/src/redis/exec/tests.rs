@@ -714,6 +714,43 @@ async fn rd15_slowlog_gives_the_name_of_the_command_and_no_argument() {
     }
 }
 
+/// A reply of SLOWLOG GET with more entries than `count` gives `502 source_bad_response` (7.84, L2-11).
+#[tokio::test]
+async fn a_slow_log_with_more_entries_than_the_count_is_a_bad_reply() {
+    let three = || Reply::Array((1..=3).map(|i| slow_entry(i, &[b"GET", b"app:x"])).collect());
+    let fake = FakeRedis::new();
+    fake.push_replies(vec![three()]);
+    let e = exec(&fake, r#"{"slowlog":{"count":1}}"#).await.unwrap_err();
+    assert_eq!(e.code(), "source_bad_response");
+    // The count itself passes.
+    let fake = FakeRedis::new();
+    fake.push_replies(vec![three()]);
+    assert_eq!(exec(&fake, r#"{"slowlog":{"count":3}}"#).await.unwrap().rows, 3);
+}
+
+/// A plan of a range of 0 items never sends `LRANGE <key> 0 -1` or `ZRANGE <key> 0 -1`: that range is the
+/// whole list or set. The grammar never makes such a plan; the guard refuses it before a command.
+#[tokio::test]
+async fn a_plan_of_a_range_of_0_items_sends_no_command() {
+    let key = || crate::redis::testkit::lists().check(b"app:list", true).unwrap();
+    let plans = [
+        RedisPlan::List(ListPlan { key: key(), range: ListRange::First(0), value: hune_core::redis::ValueMode::Text }),
+        RedisPlan::List(ListPlan { key: key(), range: ListRange::Last(0), value: hune_core::redis::ValueMode::Text }),
+        RedisPlan::ZSet(ZSetPlan {
+            key: key(),
+            order: ZOrder::LowestFirst,
+            limit: 0,
+            value: hune_core::redis::ValueMode::Text,
+        }),
+    ];
+    for p in plans {
+        let fake = model().fake();
+        let e = exec_with(&fake, &p, limits(1_000, 1 << 20), &config()).await.unwrap_err();
+        assert_eq!(e.code(), "source_bad_response", "{p:?}");
+        assert!(fake.seen().is_empty(), "{p:?}");
+    }
+}
+
 // ---- The error map of 8f.9 ----
 
 #[tokio::test]
