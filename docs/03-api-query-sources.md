@@ -5400,7 +5400,7 @@ SELECT 1                        CLIENT LIST                     GET outside:1
 ACL SETUSER hune_ro +set        MULTI                           SUBSCRIBE x
 ```
 
-The same test runs the probe against this user and expects the state `up`. It then runs the probe against deviant users and expects `misconfigured`, with the name of the check in the reason. The users have `+@all`, `nopass`, `+set`, `~*`, a rule `%RW~` or a selector.
+The same test runs the probe against this user and expects the state `up`. It then runs the probe against deviant users and expects `misconfigured`, with the name of the check in the reason. The users have `+@all`, `nopass`, `+set`, `~*`, a rule `%W~` or a selector. The rule `%RW~` shows as `~` in the reply of ACL GETUSER, so check R1 cannot see it (8f.16).
 
 ### 8f.15 Supported versions: Redis, KeyDB and Valkey
 

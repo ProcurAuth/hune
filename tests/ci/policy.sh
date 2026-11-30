@@ -289,13 +289,15 @@ run_check "No decompressor crate outside its module (8c.2)" \
 # --- 5e The four checks of the Redis source (8f.2, 8f.5, 16.18) ---
 # The checks pass when the files of the Redis source do not exist. Differences from the text of 16.18, and why:
 #   - The exemption `/tests/` also holds the files named tests.rs and fixtures.rs (the unit tests of a module).
+#   - A refused name is refused as a literal in capitals only. A search in any case would refuse the words `set` and
+#     `memory` (values of SCAN TYPE and of INFO), and `keys` (a key of the query).
 #   - The scan of the code skips a comment line and the unit tests of a file: the lines after its first
 #     #[cfg(test)] at the start of a line. A #[cfg(test)] that is indented (on a statement) does not end the scan.
 #   - The check of the RESP array header exempts `fake_server.rs`: the fake server of 8f.17 writes replies, and the
 #     header of a reply is the same as the header of a command.
 #   - The check of the crates cannot compare deps.lock.txt with an earlier commit. It refuses the names of the Redis
 #     client crates in the manifests and in deps.lock.txt, so a new Redis crate fails the job.
-# The four files below hold the checks. The first is a shell script, the other two are awk programs.
+# The files below hold the checks: shell scripts and awk programs.
 cat >target/ci-policy-redis-commands.sh <<'SH'
 # The constant COMMAND_NAMES holds the 14 commands of 8f.5: AUTH, INFO, DBSIZE, SLOWLOG GET, SCAN, TYPE, PTTL, GETRANGE,
 # HMGET, HSCAN, LRANGE, SSCAN, ZRANGE and ACL GETUSER. The form of a name with a subcommand (one text, or two) is free.
@@ -310,8 +312,9 @@ want=$(printf '%s\n' AUTH INFO DBSIZE SLOWLOG GET SCAN TYPE PTTL GETRANGE HMGET 
 SH
 cat >target/ci-policy-redis-names.awk <<'AWK'
 # A refused command name must not be a string literal of the code of the Redis source. A literal is refused when it is
-# a refused name in any case ("set", "SET"), or when it is a name in capitals with a subcommand ("CONFIG GET"). The
-# commands ACL GETUSER and SLOWLOG GET are the only ones that the first word ACL or SLOWLOG allows.
+# a refused name in capitals ("SET"), or when it is a name in capitals with a subcommand ("CONFIG GET"). The commands
+# ACL GETUSER and SLOWLOG GET are the only ones that the first word ACL or SLOWLOG allows. A name in lower case is
+# not refused: the words "set" and "memory" are values of SCAN TYPE and of INFO, and "keys" is a key of the query.
 BEGIN {
     n = split("SET SETEX PSETEX SETNX GETSET APPEND SETRANGE SETBIT INCR DECR INCRBY DECRBY INCRBYFLOAT MSET MSETNX " \
         "DEL UNLINK EXPIRE PEXPIRE EXPIREAT PEXPIREAT PERSIST RENAME RENAMENX COPY MOVE RESTORE GETDEL GETEX BITOP " \
@@ -335,7 +338,7 @@ intest { next }
         lit = substr(line, RSTART + 1, RLENGTH - 2)
         line = substr(line, RSTART + RLENGTH)
         bad = 0
-        if (toupper(lit) in refused) bad = 1
+        if (lit in refused) bad = 1
         if (lit ~ /^[A-Z]+ [A-Z]+/) {
             first = lit
             sub(/ .*/, "", first)
@@ -355,7 +358,23 @@ intest { next }
 /^[ \t]*\/\// { next }
 /\*(\{[^}]*\}|%d|[0-9]+)\\r\\n/ { print FILENAME ":" FNR ": " $0 }
 AWK
-redis_files='find crates -name "*.rs" -path "*/src/redis/*" -not -path "*/tests/*" -not -name "tests.rs" -not -name "fixtures.rs" | sort'
+# The files of the code: each .rs file under src/redis/, except the tests and the modules that the parent declares with
+# `#[cfg(test)] mod <name>;` (the file <name>.rs and the folder <name>/ hold test code only).
+cat >target/ci-policy-redis-files.sh <<'SH'
+find crates -name "*.rs" -path "*/src/redis/*" -not -path "*/tests/*" -not -name "tests.rs" -not -name "fixtures.rs" | sort >target/ci-policy-redis-all.txt
+[ -s target/ci-policy-redis-all.txt ] || exit 0
+xargs awk '
+    /^[ \t]*#\[cfg\(test\)\]/ { t = 1; next }
+    t && /^[ \t]*#\[/ { next }
+    t && /^[ \t]*(pub(\([a-z]+\))? )?mod [A-Za-z0-9_]+;/ { n = $0; sub(/^.*mod /, "", n); sub(/;.*/, "", n); print n }
+    { t = 0 }' <target/ci-policy-redis-all.txt | sort -u >target/ci-policy-redis-testmods.txt
+while read -r f; do
+    base=$(basename "$f" .rs)
+    case "$f" in */"$base"/*) base=$(basename "$(dirname "$f")") ;; esac
+    grep -qx "$base" target/ci-policy-redis-testmods.txt || printf "%s\n" "$f"
+done <target/ci-policy-redis-all.txt
+SH
+redis_files='sh target/ci-policy-redis-files.sh'
 run_check "Closed list of Redis commands (8f.5)" "sh target/ci-policy-redis-commands.sh"
 run_check "No refused command name in the Redis source (8f.5)" \
     "$redis_files | xargs -r awk -f target/ci-policy-redis-names.awk"

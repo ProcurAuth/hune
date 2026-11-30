@@ -97,11 +97,12 @@ These scripts need Docker. Each one starts local containers on `127.0.0.1` and r
 | `tests/ci/pgsource.sh` | The container tests of the PostgreSQL source (16.9a) |
 | `tests/ci/mongosource.sh` | The container tests of the MongoDB source (16.9b) |
 | `tests/ci/kafkasource.sh` | The container tests of the Kafka source on Apache Kafka 4 and on Redpanda (16.9c) |
+| `tests/ci/redissource.sh` | The container tests of the Redis source on Redis, Valkey and KeyDB (16.9r), with `docker run` and no Docker network |
 | `node tests/browser/run.mjs` | The browser cases of 16.10 with the local Chrome; `tests/browser/README.md` gives the range and the count (Firefox: `HUNE_BROWSER=firefox` for the cases of 16.10); set `PROCURAUTH_DIR` for B23, B35, B108, B124 and B214 |
 | `tests/conformance/run.sh --local` | The series U of ProcurAuth; it needs a ProcurAuth checkout |
 | `tests/load/run.sh` | The load test of 16.16 |
 | `tests/ci/fuzz.sh` | The fuzz targets; it needs the nightly toolchain and cargo-fuzz |
-| `tests/ci/nightly.sh` | The random seeds, and the jobs `source`, `pgsource`, `mongosource` and `kafkasource` again; `all.sh` does not run it |
+| `tests/ci/nightly.sh` | The random seeds, and the jobs `source`, `pgsource`, `mongosource`, `kafkasource` and `redissource` again; `all.sh` does not run it |
 
 The Docker mode of the jobs `api` and `browser` is not built, because `tests/compose/api.yaml` and `tests/browser/Dockerfile` do not exist. The job `failover` is a stub until the failover test exists. Run the browser cases with `node tests/browser/run.mjs`.
 
