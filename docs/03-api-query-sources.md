@@ -3247,7 +3247,7 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, the server reserves the hold with a wait of `queue_wait` of S(A), and the answer of 7.95 comes at once. B does not run.
 6. The text of B. The engine expands the text of B with the keys (7.91, 7.92) and checks the property P, PG or PM. Then it checks the statement and the size of the final text (7.12, 7.13, 7.25, 7.35).
 7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold and `2 × max_result_bytes` of S(B) in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. The permits of B go back when its frame is complete, and the request keeps the reservation.
-8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95 and writes the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation after the answer.
+8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95 and the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation after it builds the text of the answer, before it writes the answer. Thus a client that reads slowly holds no byte of the budget.
 
 The rules of the steps:
 
@@ -3383,7 +3383,7 @@ The memory:
 - The admission of B waits at most `queue_wait` of S(B). Past it, the answer is `503 source_busy` with `source` = S(B) and `part` = `lookup`. A reservation above the whole budget gives this answer at once.
 - A budget of 2 × `max_result_bytes`, the minimum of C11, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
 - With zero keys, B does not run. The hold then waits at most `queue_wait` of S(A), and the error has `source` = S(A).
-- The request keeps the reservation of B after B. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
+- The request keeps the reservation of B after B, until it builds the text of the answer. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
 - A gap exists: between the end of A and the admission of B, the budget does not count the frame of A. `queue_wait` of S(B) bounds the gap. Each frame has the same gap while the server writes it, and the gap holds no source call.
 
 The time:
@@ -3759,7 +3759,7 @@ Each request has its own wait of `queue_wait`. A query that waits longer gives `
 
 An annotation query (6.21a) is a query like a panel query. It takes its permits, its reservation and its place in the queue. The page bounds the number of annotation queries. It sends one for each annotation at each trigger, and `MAX_ANNOTATIONS` (8) at most, whatever the number of panels (9.19d). The page puts them after the panel queries in its queue, so no panel waits for an annotation.
 
-A request for a query with a lookup (4.25b) passes two admissions, one after the other (7.93). The query passes the admission of its source and releases its permits and its reservation when its frame is complete. Then the lookup passes the admission of its source. At step 3, the lookup reserves `2 × max_result_bytes` of its source and the hold of 7.96 in one reservation. The request never holds a permit or budget bytes while it waits for another permit or for more budget bytes. It keeps the reservation of the lookup until it writes the answer.
+A request for a query with a lookup (4.25b) passes two admissions, one after the other (7.93). The query passes the admission of its source and releases its permits and its reservation when its frame is complete. Then the lookup passes the admission of its source. At step 3, the lookup reserves `2 × max_result_bytes` of its source and the hold of 7.96 in one reservation. The request never holds a permit or budget bytes while it waits for another permit or for more budget bytes. It keeps the reservation of the lookup until it builds the text of the answer.
 
 ### 8.9 Cancellation and deadlines
 

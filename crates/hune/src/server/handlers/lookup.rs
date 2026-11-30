@@ -8,7 +8,8 @@
 //! The memory (7.96). The hold is 2 × `Frame::approx_bytes` of the frame of A. The admission of B reserves the hold
 //! and `2 × max_result_bytes` of S(B) in one reservation of `server.max_result_memory_bytes`, after the permits of B,
 //! as each query does (8.8). Thus the request never holds budget bytes while it waits. After B, the request keeps
-//! this reservation: the output is at most the lower `max_result_bytes`, so the build waits for nothing.
+//! this reservation: the output is at most the lower `max_result_bytes`, so the build waits for nothing. It releases
+//! the reservation when the text of the answer exists, before the server writes it.
 //!
 //! The errors (7.97). [`part_of`] gives the member `part` of each error. A message never holds a key or a cell value.
 
@@ -176,23 +177,11 @@ pub(crate) async fn hold(
     })
 }
 
-/// The body of the answer of a query with a lookup. It keeps the hold and the reservation of 7.96 until the server
-/// drops the body, after it wrote the answer.
-struct HeldBody {
-    json: Vec<u8>,
-    _hold: MemoryReservation,
-    _output: Option<MemoryReservation>,
-}
-
-impl AsRef<[u8]> for HeldBody {
-    fn as_ref(&self) -> &[u8] {
-        &self.json
-    }
-}
-
-fn held_response(json: String, hold: MemoryReservation, output: Option<MemoryReservation>) -> Response {
-    let body = HeldBody { json: json.into_bytes(), _hold: hold, _output: output };
-    bytes_response(StatusCode::OK, "application/json", Bytes::from_owner(body))
+/// The answer of a query with a lookup (7.95). The text exists, so the request releases its reservation before the
+/// server writes the body (7.93, step 8). A client that reads slowly thus holds no byte of the budget.
+fn answer(json: String, reservation: MemoryReservation) -> Response {
+    drop(reservation);
+    bytes_response(StatusCode::OK, "application/json", Bytes::from(json.into_bytes()))
 }
 
 /// The rule of Inspect for one request (7.97).
@@ -335,7 +324,7 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
         let held = hold(&state.budget, held_bytes, &a_cfg).await.map_err(tag(Stage::Lookup))?;
         let json =
             frame_json(without_b(a_frame, &spec), c.etag, Some(c.interval.ms), None, a_text.as_deref(), c.query_ref);
-        return Ok(held_response(json, held, None));
+        return Ok(answer(json, held));
     }
     // Step 6: the text of B with the keys (7.91, 7.92).
     let b_expanded =
@@ -353,7 +342,7 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
         Err(Failure::ClientLeft) => return Ok(client_left_response()),
         Err(Failure::Api(e)) => return Err(tag(Stage::Lookup)(e)),
     };
-    // The permits of B went back. The request keeps the reservation until the answer.
+    // The permits of B went back. The request keeps the reservation until the text of the answer exists.
     let held = keep.take().ok_or_else(ApiError::internal)?;
     // Step 8: the checks of the join and the size, before any cell is built (7.95, 7.96). The output is at most the
     // lower `max_result_bytes`, so the frame of B and the output fit in the reservation: no wait.
@@ -371,7 +360,7 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
     };
     let frame = join(a_frame, &keys, &b_frame, &spec, max_output).map_err(fault)?;
     let json = frame_json(frame, c.etag, Some(c.interval.ms), Some(&member), a_text.as_deref(), c.query_ref);
-    Ok(held_response(json, held, None))
+    Ok(answer(json, held))
 }
 
 #[cfg(test)]
@@ -559,10 +548,9 @@ mod tests {
         // A full budget makes the hold wait `queue_wait`, then gives `source_busy`.
         cfg.queue_wait = Duration::from_millis(50);
         assert_eq!(hold(&budget, 50, &cfg).await.unwrap_err().code, Code::SourceBusy);
-        // The body of the answer keeps the hold until the server drops it.
-        let response = held_response("{}".to_owned(), held, None);
-        assert_eq!(budget.in_use(), 60);
-        drop(response);
+        // The answer releases the hold before the server writes it (7.93, step 8).
+        let response = answer("{}".to_owned(), held);
         assert_eq!(budget.in_use(), 0);
+        drop(response);
     }
 }

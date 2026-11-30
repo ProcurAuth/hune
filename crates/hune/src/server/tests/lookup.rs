@@ -564,6 +564,42 @@ async fn lj35_the_budget_of_c11_refuses_the_lookup_at_once_and_blocks_no_other_q
     wait_budget_free(&h).await;
 }
 
+// R2 (7.93, step 8): the request releases its reservation when the text of the answer exists, before the write. A
+// client that never reads a large answer thus holds no byte of the budget. The client has a small receive buffer, so
+// the server cannot write the answer of about 8 MB.
+#[tokio::test]
+async fn lj35_a_client_that_never_reads_holds_no_byte_of_the_budget() {
+    let filler = "f".repeat(160);
+    let a_rows: Vec<Value> = (0..50_000).map(|i| json!(["17", i.to_string(), filler])).collect();
+    let a_body = ch(&["user_id", "orders", "note"], &["UInt64", "UInt64", "String"], &a_rows);
+    let b_body = ch(&["user_id", "email"], &["UInt64", "String"], &[json!(["17", "ann@example.org"])]);
+    let fake = Fake::start(ab(answer(a_body), answer(b_body))).await;
+    let h = start(&fake, vec![shop()], |_| {}).await;
+    let e = etag(&h, "shop").await;
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    let mut stream = socket.connect(h.addr).await.unwrap();
+    let request_id = "req-slow-reader";
+    let b = body(&e, json!({}));
+    let raw = request("POST", "/api/dashboards/shop/panels/1/query", &[JSON, ("X-Request-Id", request_id)], &b);
+    tokio::io::AsyncWriteExt::write_all(&mut stream, &raw).await.unwrap();
+    // The handler ends: the server writes the line `http.request` before it writes the body.
+    let logger = h.logger.clone();
+    wait_for("the line http.request", || {
+        logger.memory_lines().iter().any(|l| l.contains("\"http.request\"") && l.contains(request_id))
+    })
+    .await;
+    let line = log(&h).into_iter().find(|v| v["event"] == "http.request" && v["request_id"] == request_id).unwrap();
+    assert_eq!(line["status"], 200, "{line}");
+    let state = h.state();
+    let ended = Instant::now();
+    while state.budget.in_use() != 0 && ended.elapsed() < Duration::from_secs(1) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(state.budget.in_use(), 0, "the reservation goes back before the write");
+    drop(stream);
+}
+
 // ---- LJ36: the member `part` ----------------------------------------------------------------------------------
 
 #[tokio::test]
