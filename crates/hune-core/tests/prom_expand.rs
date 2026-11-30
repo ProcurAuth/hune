@@ -136,8 +136,7 @@ fn the_worked_example_of_7_54_byte_for_byte() {
         },
     )
     .unwrap();
-    let want =
-        "sum by (instance) (\n  rate(http_requests_total{job=~\"(api|web\\\\.v2)\", code!=\"500\"}[60s])\n)";
+    let want = "sum by (instance) (\n  rate(http_requests_total{job=~\"(api|web\\\\.v2)\", code!=\"500\"}[60s])\n)";
     assert_eq!(plan.text(), want);
     let r = range_of(plan);
     assert_eq!((r.step_ms, r.start_ms, r.end_ms), (20_000, 1_794_211_200_000, 1_794_232_800_000));
@@ -170,8 +169,9 @@ fn a_duration_with_a_fraction_of_a_second_uses_milliseconds() {
         .unwrap();
     assert_eq!(p.text(), "[3181ms]");
     // The rate interval is max(3,181 + 15,000, 60,000) = 60,000.
-    let p = run_full("[$__rate_interval]", &request(&[]), panel(10_000, Some(1000)), FROM_MS, FROM_MS + 34_990_000, BIG)
-        .unwrap();
+    let p =
+        run_full("[$__rate_interval]", &request(&[]), panel(10_000, Some(1000)), FROM_MS, FROM_MS + 34_990_000, BIG)
+            .unwrap();
     assert_eq!(p.text(), "[60s]");
     // The rate interval from I + C when I is large: I = 300,000 gives 315,000 ms = 315 s.
     let p = run_full("[$__rate_interval]", &request(&[]), panel(10_000, None), FROM_MS, FROM_MS + 2_592_000_000, BIG)
@@ -275,10 +275,7 @@ fn an_unknown_format_of_a_variable_in_a_matcher_value_is_sql_invalid() {
 fn a_missing_member_is_bad_request() {
     let r = request(&[("t", false, &["x"])]);
     assert_eq!(code("up{a=\"$m\"}", &r), "bad_request");
-    assert_eq!(
-        run("up{a=\"$m\"}", &r).unwrap_err(),
-        PromExpandError::MissingVariable("m".to_owned())
-    );
+    assert_eq!(run("up{a=\"$m\"}", &r).unwrap_err(), PromExpandError::MissingVariable("m".to_owned()));
     // The name that is not a variable of the document is text and needs no member.
     assert_eq!(expand("up{a=\"$z\"}", &r), "up{a=\"$z\"}");
 }
@@ -473,7 +470,8 @@ fn pq05_hostile_values_stay_inside_the_string() {
     ];
     for v in hostile {
         let r = one(("t", false, &[v]));
-        for text in [r#"x{a="$t"}"#, "x{a='$t'}", r#"x{a=~"$t"}"#, "x{a=~'$t'}", r#"x{a!="pre${t}post"}"#, "x{a=`$t`}"] {
+        for text in [r#"x{a="$t"}"#, "x{a='$t'}", r#"x{a=~"$t"}"#, "x{a=~'$t'}", r#"x{a!="pre${t}post"}"#, "x{a=`$t`}"]
+        {
             match run(text, &r) {
                 Ok(p) => {
                     // The final text lexes, with the same token kinds as the stored text.

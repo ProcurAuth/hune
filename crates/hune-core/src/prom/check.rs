@@ -11,9 +11,7 @@ use std::collections::BinaryHeap;
 use crate::error::{ErrorCode, ValidationError};
 use crate::limits::{MAX_ERRORS, MAX_WARNINGS};
 use crate::prom::form::parse_form;
-use crate::prom::lexer::{
-    StringPlace, Token, TokenKind, error_kind, lex_all, placeholder_of, string_places,
-};
+use crate::prom::lexer::{StringPlace, Token, TokenKind, error_kind, lex_all, placeholder_of, string_places};
 use crate::prom::macros::{MACRO_NAMES, PromMacro};
 use crate::prom::matcher::format_refusal;
 use crate::report::{SaveReport, Warning, shown};
@@ -239,7 +237,10 @@ impl Checker<'_> {
                     let written = || shown(&text[t.start..t.end]).into_owned();
                     if variable {
                         self.fault(PromItem::Pr5, ErrorCode::BadFormat, t.start, || {
-                            format!("{}: a placeholder is not permitted here in the query of a variable (7.56)", written())
+                            format!(
+                                "{}: a placeholder is not permitted here in the query of a variable (7.56)",
+                                written()
+                            )
                         });
                     } else if self.adhoc.contains(&ph.name) {
                         self.fault(PromItem::Pr4, ErrorCode::NotPermitted, t.start, || {
@@ -251,7 +252,10 @@ impl Checker<'_> {
                         });
                     } else {
                         self.fault(PromItem::Pr3, ErrorCode::NotPermitted, t.start, || {
-                            format!("{}: a placeholder is valid only inside the value of a label matcher (7.53)", written())
+                            format!(
+                                "{}: a placeholder is valid only inside the value of a label matcher (7.53)",
+                                written()
+                            )
                         });
                     }
                 }
@@ -277,11 +281,8 @@ impl Checker<'_> {
             match found {
                 Found::BadBrace { start, fault, .. } => {
                     if let (BraceFault::UnknownFormat(_), StringPlace::Matcher(_)) = (&fault, place) {
-                        let name: String = text[start + 2..hi]
-                            .bytes()
-                            .take_while(|b| is_name_byte(*b))
-                            .map(char::from)
-                            .collect();
+                        let name: String =
+                            text[start + 2..hi].bytes().take_while(|b| is_name_byte(*b)).map(char::from).collect();
                         if self.var(&name).is_some() {
                             self.fault(PromItem::Pr4, ErrorCode::NotPermitted, start, || {
                                 format!("the format of ${{{}}} is not in the list of formats of 7.9", shown(&name))

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The source blocks of the configuration, seen without their kind (8a.2, 11.33).
 //!
-//! A `clickhouse` block, a `postgres` block, a `mongodb` block and a `kafka` block share the label space (C15). The
+//! A `clickhouse` block, a `postgres` block, a `mongodb` block, a `kafka` block and a `prometheus` block share the label space (C15). The
 //! server needs the same facts about each of them: the id, the label, the kind and the limits. This module gives them in one
 //! list, so no handler reads `config.clickhouse` alone. It gives no host, no user and no secret to
 //! a caller that does not need them.
 
 use crate::config::Config;
 use hune_core::sql::Dialect;
-use hune_source::{KafkaSourceConfig, MongoSourceConfig, MongoTopology, PostgresSourceConfig, SourceKind};
+use hune_source::{
+    KafkaSourceConfig, MongoSourceConfig, MongoTopology, PostgresSourceConfig, PromSourceConfig, SourceKind,
+};
 use std::time::Duration;
 
 /// The facts about one source block.
@@ -39,6 +41,8 @@ pub struct SourceBlock<'a> {
     /// The key `adhoc_columns` of a `clickhouse` block (4.10c, 13.12). `None` for the other kinds and when the key is
     /// absent: then no ad hoc filter applies on the source.
     pub adhoc_columns: Option<&'a [String]>,
+    /// The key `scrape_interval` of a `prometheus` block in milliseconds (7.51, 13.12p). It is 0 for the other kinds.
+    pub scrape_interval_ms: u64,
 }
 
 /// The lists of a `mongodb` block that the expansion of a query needs (7.33, 7.35).
@@ -76,6 +80,7 @@ impl<'a> SourceBlock<'a> {
             mongo: None,
             kafka: None,
             adhoc_columns: None,
+            scrape_interval_ms: 0,
         }
     }
 }
@@ -107,6 +112,11 @@ pub(super) fn kafka_blocks(config: &Config) -> &[KafkaSourceConfig] {
     &config.kafka_sources
 }
 
+/// The blocks `prometheus`, in file order.
+pub(super) fn prom_blocks(config: &Config) -> &[PromSourceConfig] {
+    &config.prom_sources
+}
+
 /// The host and the port of a `kafka` block for the span of a query: the first broker of the block.
 fn kafka_address(config: &KafkaSourceConfig) -> (&str, u16) {
     config.brokers.first().map_or(("", 0), |b| (b.host.as_str(), b.port))
@@ -125,8 +135,8 @@ pub(super) fn postgres_blocks(config: &Config) -> &[PostgresSourceConfig] {
     &config.postgres_sources
 }
 
-/// Lists the blocks of the four kinds: the `clickhouse` blocks, then the `postgres` blocks, then the
-/// `mongodb` blocks, then the `kafka` blocks, each in the order of the file.
+/// Lists the blocks of the five kinds: the `clickhouse` blocks, then the `postgres` blocks, then the
+/// `mongodb` blocks, then the `kafka` blocks, then the `prometheus` blocks, each in the order of the file.
 pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
     let clickhouse = config.clickhouse.iter().map(|c| SourceBlock {
         id: &c.id,
@@ -141,6 +151,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         mongo: None,
         kafka: None,
         adhoc_columns: c.adhoc_columns.as_deref(),
+        scrape_interval_ms: 0,
     });
     let postgres = postgres_blocks(config).iter().map(|p| SourceBlock {
         id: p.id.as_str(),
@@ -155,6 +166,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         mongo: None,
         kafka: None,
         adhoc_columns: None,
+        scrape_interval_ms: 0,
     });
     let mongodb = mongo_blocks(config).iter().map(|m| {
         let (host, port) = mongo_address(&m.topology);
@@ -171,6 +183,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
             mongo: Some(MongoLists { databases: &m.databases, collections: &m.collections }),
             kafka: None,
             adhoc_columns: None,
+            scrape_interval_ms: 0,
         }
     });
     let kafka = kafka_blocks(config).iter().map(|k| {
@@ -189,9 +202,25 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
             mongo: None,
             kafka: Some(KafkaLists { topics: &k.topics, groups: k.groups.as_deref() }),
             adhoc_columns: None,
+            scrape_interval_ms: 0,
         }
     });
-    clickhouse.chain(postgres).chain(mongodb).chain(kafka).collect()
+    let prometheus = prom_blocks(config).iter().map(|p| SourceBlock {
+        id: p.id.as_str(),
+        label: &p.label,
+        kind: SourceKind::Prometheus,
+        host: &p.host,
+        port: p.port,
+        max_execution_time: p.max_execution_time,
+        max_result_rows: p.max_result_rows,
+        max_result_bytes: p.max_result_bytes,
+        max_query_size: p.max_query_size,
+        mongo: None,
+        kafka: None,
+        adhoc_columns: None,
+        scrape_interval_ms: u64::try_from(p.scrape_interval.as_millis()).unwrap_or(u64::MAX),
+    });
+    clickhouse.chain(postgres).chain(mongodb).chain(kafka).chain(prometheus).collect()
 }
 
 /// Finds one block by its id.

@@ -365,8 +365,14 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
             SqlOwner::Annotation { .. } => SqlUse::Annotation,
         };
         let block = declared.iter().find(|d| d.id == text.source.as_str());
-        // An annotation runs on a `clickhouse`, a `postgres`, a `mongodb` or a `kafka` source (4.5b): its text gets the checks of the kind below. A kind that 8.2 adds later is refused, and the
-        // text of the annotation then gets no other check.
+        // PR7 (7.59): the member `instant` with the value `true` on a query whose source has another kind than
+        // `prometheus`. The check runs for each kind of source. An unknown source id gives item 9 only.
+        if text.instant && block.is_some_and(|b| b.kind != hune_source::SourceKind::Prometheus) {
+            report.error_with(|| hune_core::prom::instant_fault(&text.instant_pointer()));
+        }
+        // An annotation runs on a `clickhouse`, a `postgres`, a `mongodb`, a `kafka` or a `prometheus` source (4.5b): its text
+        // gets the checks of the kind below. A kind that 8.2 adds later is refused, and the text of the annotation then gets no
+        // other check.
         if let SqlOwner::Annotation { index } = text.owner
             && let Some(b) = block
             && !super::annotation::annotation_kind(b.kind)
@@ -376,7 +382,7 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
                     format!("/annotations/{index}/source"),
                     ErrorCode::NotPermitted,
                     format!(
-                        "source must be a source of the kind clickhouse, postgres, mongodb or kafka for an annotation; value {} of the kind {}",
+                        "source must be a source of the kind clickhouse, postgres, mongodb, kafka or prometheus for an annotation; value {} of the kind {}",
                         text.source,
                         b.kind.as_str()
                     ),
@@ -396,6 +402,12 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
             let ctx =
                 hune_core::kafka::SaveContext { variables: &defs, topics: lists.topics, groups: lists.groups, usage };
             hune_core::kafka::save_checks_into(text.lines, &ctx, &text.pointer, &mut report);
+            continue;
+        }
+        if block.is_some_and(|b| b.kind == hune_source::SourceKind::Prometheus) {
+            // The language of a `prometheus` source: 7.50 to 7.59. An unknown source id gives item 9 only.
+            let ctx = hune_core::prom::SaveContext { variables: &defs, usage };
+            hune_core::prom::save_checks_into_adhoc(text.lines, &ctx, &adhoc_names, &text.pointer, &mut report);
             continue;
         }
         let dialect = block.and_then(SourceBlock::dialect).unwrap_or(hune_core::sql::Dialect::ClickHouse);

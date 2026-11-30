@@ -2052,6 +2052,7 @@ impl Document {
                     owner: SqlOwner::Variable { name: &v.name },
                     source,
                     lines: sql,
+                    instant: false,
                 });
             }
         }
@@ -2061,6 +2062,7 @@ impl Document {
                 owner: SqlOwner::Annotation { index: i },
                 source: &a.source,
                 lines: &a.sql,
+                instant: false,
             });
         }
         for (si, section) in self.sections.iter().enumerate() {
@@ -2071,6 +2073,7 @@ impl Document {
                         owner: SqlOwner::Panel { id: p.id },
                         source: &q.source,
                         lines: &q.sql,
+                        instant: q.instant,
                     });
                     // The queries of 4.15a: hidden queries too, because a save of SQL is the power to run it.
                     for (qi, e) in q.extra_queries.iter().enumerate() {
@@ -2079,6 +2082,7 @@ impl Document {
                             owner: SqlOwner::Panel { id: p.id },
                             source: &e.source,
                             lines: &e.sql,
+                            instant: e.instant,
                         });
                     }
                 }
@@ -2119,9 +2123,19 @@ pub struct SqlText<'a> {
     pub source: &'a SourceId,
     /// The SQL lines.
     pub lines: &'a [String],
+    /// The member `instant` of the query (4.15). It is `false` for a variable and an annotation, which have none.
+    pub instant: bool,
 }
 
 impl SqlText<'_> {
+    /// Gives the JSON pointer of the member `instant` of the query, for example
+    /// `/sections/0/panels/2/data/query/instant`. A variable and an annotation have no such member: the pointer is only
+    /// meaningful for a panel query.
+    pub fn instant_pointer(&self) -> String {
+        let base = self.pointer.strip_suffix("/sql").unwrap_or(&self.pointer);
+        format!("{base}/instant")
+    }
+
     /// Gives the SQL text: the lines joined with one U+000A between two lines (4.16).
     pub fn text(&self) -> String {
         self.lines.join("\n")
