@@ -1796,7 +1796,7 @@ source.
 | `columns` | One item for each column, in the order of the SQL. `name` is the column name, exactly. Two columns can have the same name. `type` is the type text of the source: the ClickHouse type text of the answer, exactly, or the type name of 7.16a. `kind` is the kind of the table below. |
 | `values` | One array for each column, in the order of `columns`. Each array has `rows` items. |
 | `rows` | The number of rows. |
-| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. |
+| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. For a Redis source, they are `null` too, and `result_bytes` is the count of 8f.7. |
 
 | Kind | JSON value | Value in the browser (9.12) |
 |---|---|---|
@@ -2726,8 +2726,8 @@ A warning never stops a save. The checks use the kind of the source of the panel
 The route of 6.21a runs the SQL of an annotation (4.5b). The pipeline is the pipeline of 7.2 with these changes.
 
 - There is no panel and no `max_data_points`. The macros that need only the time range use the range of the request (7.14). Placeholders work as in the SQL of a panel (7.6 to 7.11), and the property P applies.
-- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`.
-- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and the property PM for `mongodb`, and 7.46 and the property PK for `kafka`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
+- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `redis`.
+- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and the property PM for `mongodb`, 7.46 and the property PK for `kafka`, and 7.87 and the property PR for `redis`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44, 7.82 to 7.86). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
 - The effective `max_result_rows` is the lowest of the source key, the ceiling `max_rows` and `MAX_ANNOTATION_ROWS` (1,000). A result with more rows gives `422 query_limit`, or `403 ceiling_exceeded` when the ceiling lowered the limit (8.5). The page never gets a cut result.
 - The query takes its permits, its reservation and its place in the queue like a panel query (8.8). The log line has `kind` = `annotation` (14.7).
 
@@ -2762,15 +2762,15 @@ The server checks the kind of each column before the first row, and it checks th
 | `too_long` | A title, a text, a tag or the count of tags is above its limit. |
 | `duplicate_column` | Two columns have the same role. |
 
-The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for the four kinds. The table gives the types that each role accepts, from 7.16, 7.16a, 7.16c and 7.16f.
+The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for each kind. The table gives the types that each role accepts, from 7.16, 7.16a, 7.16c, 7.16f and 7.88.
 
-| Role | `clickhouse` | `postgres` | `mongodb` | `kafka` |
-|---|---|---|---|---|
-| `time`, `timeend`: a time (rule 4) | `Date`, `Date32`, `DateTime`, `DateTime64` | `timestamptz`, `timestamp` (read as UTC), `date` | Date | `timestamp`: the column `time`, or a field `time_ms` or `time_s` |
-| `time`, `timeend`: a whole number of epoch milliseconds (rule 4) | The integer types, `Float32`, `Float64`, `Decimal` | `int2`, `int4`, `int8`, `oid`, `float4`, `float8`, `numeric` | Int32, Int64, Double, Decimal128 | `int32`, `int64`, `double` |
-| `title`, `text` (rule 6) | Each type of the kind `text` | `text`, `varchar`, `bpchar`, `name`, `uuid`, `json`, `jsonb`, `inet`, `cidr`, an enum, `time`, an array | String, ObjectId, UUID, Document, Array | `text`, `json`, `base64`, `headers` |
-| `tags` (rule 7) | As `title`. An `Array(String)` gives its items. | As `title`. A `text[]` or a `varchar[]` gives its items. | As `title`. A field of the type `json` that holds an array of strings gives its items. |
-| Refused: `bad_time`, `bad_end` or `bad_text` | `Bool`. A type of the kind `text` for a time. A number for a text. | `bool`. A type of the kind `text` for a time. A number for a text. | Boolean. A String, a Document or an Array for a time. A number for a text. | `bool`. A text for a time. A number for a text. |
+| Role | `clickhouse` | `postgres` | `mongodb` | `kafka` | `redis` |
+|---|---|---|---|---|---|
+| `time`, `timeend`: a time (rule 4) | `Date`, `Date32`, `DateTime`, `DateTime64` | `timestamptz`, `timestamp` (read as UTC), `date` | Date | `timestamp`: the column `time`, or a field `time_ms` or `time_s` | `time`: the column `time` of `slowlog`, or a field `time_s` or `time_ms` |
+| `time`, `timeend`: a whole number of epoch milliseconds (rule 4) | The integer types, `Float32`, `Float64`, `Decimal` | `int2`, `int4`, `int8`, `oid`, `float4`, `float8`, `numeric` | Int32, Int64, Double, Decimal128 | `int32`, `int64`, `double` | `number` |
+| `title`, `text` (rule 6) | Each type of the kind `text` | `text`, `varchar`, `bpchar`, `name`, `uuid`, `json`, `jsonb`, `inet`, `cidr`, an enum, `time`, an array | String, ObjectId, UUID, Document, Array | `text`, `json`, `base64`, `headers` | `text`, `base64` |
+| `tags` (rule 7) | As `title`. An `Array(String)` gives its items. | As `title`. A `text[]` or a `varchar[]` gives its items. | As `title`. A field of the type `json` that holds an array of strings gives its items. | As `title`. | As `title`. |
+| Refused: `bad_time`, `bad_end` or `bad_text` | `Bool`. A type of the kind `text` for a time. A number for a text. | `bool`. A type of the kind `text` for a time. A number for a text. | Boolean. A String, a Document or an Array for a time. A number for a text. | `bool`. A text for a time. A number for a text. | `bool`. A text for a time. A number for a text. |
 
 - A `mongodb` document that lacks a field gives `null` in that column (7.16c). Rules 4 to 7 apply to the `null`.
 - An infinite `date`, `timestamp` or `timestamptz` value is `null` in the frame (7.16a). It gives `bad_time` for `time` and a point for `timeend`.
@@ -3113,6 +3113,374 @@ Warnings, in the member `warnings` of 6.13 and 6.15:
 4. A placeholder of 7.6 in a display text, as in warning 6 of 7.18.
 
 A warning never stops a save. The checks use the kind of the source of the panel. An unknown source id gives only item 9 of 7.18.
+
+### 7.80 The Redis query language: scope and status
+
+The kind `redis` is a kind of data source for Redis, KeyDB and Valkey. One kind serves the three products, because they speak the same wire protocol, RESP (8f.1, 8f.15). It follows the steps of 8.14. This section and 7.81 to 7.89 give its query language. Section 8f gives its client, its limits, its probe and its account. Section 13 gives its keys (13.12r).
+
+- The query is data, not code. It is one JSON object with a closed grammar. The name of each command comes from the closed list of 8f.5, never from the text of the query.
+- The document format does not change (4.15). The member `sql` of a panel query or of a variable holds the lines of the JSON text. There is no new `format_version` and no new optional member.
+- The engine selects this language from the kind of the source (7.19). The steps of 7.2 apply, with the changes of 7.87.
+- The grammar is an allowlist. A member that 7.82 to 7.86 do not list is refused.
+- A query reads. No query type and no member can write a key, run a script, change the configuration or select another database. The boundary is the account of 8f.14 and the closed list of commands of 8f.5.
+- A query reads only the keys that match a pattern of the key `keys` of the source. Hune never reads the value of a key that matches a pattern of the key `redact` (7.83).
+- This section is the design for the milestone MRD (18.10r). Its security choices are open questions (19.41r). Each open question has the default that this section states.
+
+### 7.81 The query text and its JSON profile
+
+The query text is the SQL lines of the panel, joined with one LF between two lines (7.2, step 8). It is one JSON text with one object. The parser is in `hune-core`, and it needs no Redis code. It reads the text with the profile of 7.39. This is the profile J of 7.28 with no typed object, no member name with a first `$`, and integers of Int64.
+
+The limits of the parser are constants in `crates/hune-core/src/redis/limits.rs`. They are not keys of the configuration, so a text is valid on every instance. A breach gives `422 sql_invalid` at run time and `422 invalid_document` at save, with the code `too_deep` or `too_large` of 4.37.
+
+| Constant | Value | Applies to |
+|---|---|---|
+| `MAX_QUERY_DEPTH` | 8 | The depth of objects and arrays. The top object has depth 1. |
+| `MAX_QUERY_NODES` | 1,000 | The values of the tree. |
+| `MAX_QUERY_STRING_BYTES` | 1,024 | One string value. |
+| `MAX_QUERY_KEYS` | 64 | The items of `keys` of a query `get`, before and after the expansion. |
+| `MAX_FIELDS` | 64 | The items of `fields` of a query `info` or `hash`. |
+| `MAX_KEY_BYTES` | 1,024 | One key of a query, after the expansion. |
+
+The stored text has at most `MAX_SQL_BYTES` (4.35). Each error of the parser or of the grammar has a pointer in the form of 4.37. It names the SQL line that holds the fault, as in 7.28. The message gives the JSON pointer inside the query text, for example `/get/keys/2`, and the column in the line.
+
+### 7.82 The top object and the query types
+
+The text is one object with exactly one member. The name of the member is the query type, and its value is an object.
+
+| Query type | Reads | Commands of 8f.5 | Section |
+|---|---|---|---|
+| `info` | The fields of one section of the server information. | INFO | 7.84 |
+| `dbsize` | The number of keys of the database 0. | DBSIZE | 7.84 |
+| `slowlog` | The newest entries of the slow log, with no argument of a command. | SLOWLOG GET | 7.84 |
+| `get` | The listed keys: their type, their time to live and the value of a string. | TYPE, PTTL, GETRANGE | 7.85 |
+| `scan` | The keys of one pattern, in byte order, with the columns of `get`. | SCAN, then TYPE, PTTL, GETRANGE | 7.85 |
+| `count` | The number of keys of one pattern. | SCAN | 7.85 |
+| `hash` | Named fields of one hash, or its fields in byte order. | HMGET or HSCAN | 7.86 |
+| `list` | The first or the last items of one list. | LRANGE | 7.86 |
+| `set` | The members of one set, in byte order. | SSCAN | 7.86 |
+| `zset` | The members of one sorted set with the lowest or the highest scores. | ZRANGE | 7.86 |
+
+Another member name gives the code `not_permitted` of 4.37 at save and `422 sql_invalid` at run time. An unknown member of a query object gives the same refusal. A member that this section marks "necessary" and that is absent gives `bad_format`.
+
+A Redis source gives no other data. Hune has no query of streams, of modules, of clients or of the configuration. A value is a value at the time of the query: Hune has no store of past values (8f.16).
+
+Example. The memory of the server for a stat panel, and the keys of the bans of an upstream with their time to live:
+
+```json
+{ "info": { "section": "memory", "fields": [ { "field": "used_memory", "type": "number" } ] } }
+```
+
+```json
+{ "scan": { "pattern": "rpc:ban:*", "limit": 100, "columns": ["key", "ttl_ms"] } }
+```
+
+### 7.83 Keys, patterns and redaction
+
+A key pattern is a text of 1 to 512 bytes of printable ASCII, from `!` to `~`. It holds no `*`, `?`, `[`, `]` or `\`, except one `*` as its last byte. A pattern with no `*` names one key. A pattern that ends with `*` names each key that starts with the text before the `*`: its prefix.
+
+- The key `keys` of the block (13.12r) lists the patterns that a query can read. The key `redact` lists the patterns whose values Hune never reads. Section 13.13 gives the checks of the two lists.
+- A key matches a pattern when its bytes equal the pattern, or when it starts with the prefix of the pattern. Hune compares bytes, with no fold of case. The server reads a pattern of this grammar in `MATCH` with the same result, because the pattern holds no other special character.
+- Each key of a query MUST match a pattern of `keys`. These keys are each item of `keys` of `get`, and the member `key` of `hash`, `list`, `set` and `zset`. The member `pattern` of `scan` and `count` MUST be an item of `keys` that ends with `*`, exactly.
+- The checks run at save, with the configuration of that moment, and again at run time. A literal key outside the list gives `422 invalid_document` with the code `bad_reference` at save, and `422 sql_invalid` at run time. A key that a value of a variable makes gives `422 variable_value_refused` (7.87). Hune then sends no command for the query.
+
+Redaction. A key that matches a pattern of `redact` is a redacted key. Hune never sends a command that reads the value or the content of a redacted key: no GETRANGE, HMGET, HSCAN, LRANGE, SSCAN or ZRANGE. Thus the value never enters the memory of Hune.
+
+- A row of `get` or of `scan` for a redacted key has the value `null` and the column `redacted` set to `true`. The type and the time to live of the key show as for each key.
+- A query `hash`, `list`, `set` or `zset` on a redacted key is refused, as a key outside the list is refused.
+- The key `redact` has no default value: the file states it. The value `[]` states that no value is redacted, and the value `["*"]` redacts each value.
+- Hune never redacts a key name. A row of `scan` shows the name of each key of its pattern. A pattern whose key names are secret, for example a session token in the name, does not go in `keys`.
+
+The lists are a defence in depth. The key patterns of the account of 8f.14 are the boundary. The lists hold no placeholder: they are keys of the configuration.
+
+Hune reads the database 0 only. It never sends SELECT, so the number of a database is not a part of a query or of a block.
+
+### 7.84 The queries `info`, `dbsize` and `slowlog`
+
+The query `info` reads one section of the server information. Hune sends `INFO <section>`.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `section` | yes | One of `server`, `clients`, `memory`, `persistence`, `stats`, `replication`, `cpu`, `commandstats`, `errorstats` and `keyspace`. |
+| `fields` | no | An array of 1 to `MAX_FIELDS` field objects, with no field twice. Absent: the frame has one row for each field of the section. |
+
+A field object has exactly the members `field` and `type`. The member `field` is a name that matches `^[A-Za-z0-9_.|-]{1,128}$`. The member `type` is `number`, `text` or `time_s`.
+
+Hune reads the reply with these rules:
+
+1. The reply is one bulk string of lines that end with CR LF. Hune skips an empty line and a line that starts with `#`.
+2. Each other line has the form `name:value`. Hune splits it at the first `:`. A line with no `:`, and a name that two lines share, give `502 source_bad_response`.
+3. Some values hold sub-fields. These are the values of the sections `keyspace`, `commandstats` and `errorstats`, and the value of a name of the section `replication` that matches `^slave[0-9]+$`.
+4. Such a value is a list of items `k=v` separated by `,`, where `k` matches `^[a-z_]+$` and `v` holds no `,`. Each item gives the field `<name>.<k>` with the value `v`. A value of another form gives `502 source_bad_response`.
+
+Example. The line `db0:keys=12,expires=3,avg_ttl=0` of the section `keyspace` gives the fields `db0.keys`, `db0.expires` and `db0.avg_ttl`.
+
+The frame with no member `fields` has one row for each field, in the order of the reply:
+
+| Column | Type | Value |
+|---|---|---|
+| `name` | `text` | The name of the field. |
+| `value` | `number` | The value by the number rule of 7.88, or `null` when the value does not follow the rule. |
+| `text` | `text` | The value as the server gives it. |
+
+The frame with the member `fields` has one row, with one column for each field object, in the order of `fields`. The name of a column is its field. A field that the reply does not hold gives `null`. A value that does not fit its type gives `422 query_error` with `redis_code` set to `null`. The message names the field and the section, and it holds no value.
+
+| Field type | Column type | The value of the field gives |
+|---|---|---|
+| `number` | `number` | The number of the number rule of 7.88. |
+| `text` | `text` | The value as the server gives it. |
+| `time_s` | `time` | An integer from 0 to 253402300799: Unix seconds. |
+
+The query `dbsize` has no member: its value is the empty object. Hune sends `DBSIZE`. The frame has one row and one column `keys` of the type `number`: the number of keys of the database 0. The count covers each key of the database, also the keys outside the list `keys`.
+
+The query `slowlog` reads the newest entries of the slow log of the server. Hune sends `SLOWLOG GET <count>`.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `count` | yes | An integer from 1 to 128. The most entries of the result. |
+
+The frame has one row for each entry, in the order of the reply: the newest entry first.
+
+| Column | Type | Value |
+|---|---|---|
+| `id` | `number` | The id of the entry. |
+| `time` | `time` | The Unix time of the entry, in seconds. |
+| `duration_us` | `number` | The time of the command, in microseconds. |
+| `command` | `text` | The first argument of the entry: the name of the command. |
+
+An entry is an array of 4 items or more, with these types: an integer, an integer, an integer and an array of bulk strings. Another form gives `502 source_bad_response`. So does a name of a command that is not valid UTF-8, and an array of arguments with no item.
+
+The other arguments of an entry never enter the frame, a log or an error. The address and the name of the client never enter them either. Another client can send a value or a token as an argument, and the slow log keeps it. Hune reads the whole entry from the server, and it drops these items at once.
+
+### 7.85 The queries `get`, `scan` and `count`
+
+The query `get` reads listed keys. It gives one row for each key, in the order of `keys`.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `keys` | yes | An array of 1 to `MAX_QUERY_KEYS` keys, with no key twice. A key is a text of 1 to `MAX_KEY_BYTES` bytes. It can hold a placeholder (7.87). |
+| `columns` | yes | An array of 1 to 5 names of the columns below, with no name twice, in the order of the frame. |
+| `value` | when `columns` holds `value` | The decode of the value: `"text"` or `"base64"` (7.88). Refused when `columns` does not hold `value`. |
+
+The columns of a row:
+
+| Column | Type | Value |
+|---|---|---|
+| `key` | `text` | The key. |
+| `type` | `text` | The reply of TYPE: `string`, `list`, `set`, `zset`, `hash`, `stream`, `none` for a key that does not exist, or the name of a type of a module. |
+| `ttl_ms` | `number` | The reply of PTTL: the milliseconds before the expiry. `null` for a key with no expiry and for a key that does not exist. |
+| `value` | `text` or `base64` | For a key of the type `string` that is not redacted: its bytes, decoded by the mode. `null` for each other key. |
+| `redacted` | `bool` | `true` when the key matches a pattern of `redact` (7.83), else `false`. |
+
+The commands for one key are these. Hune sends TYPE when the frame has the column `type` or `value`. It sends PTTL when the frame has `ttl_ms`. It sends `GETRANGE <key> 0 <max_value_bytes>` for a key of the type `string` that is not redacted, when the frame has `value`.
+
+- A reply of GETRANGE with more than `max_value_bytes` bytes means a longer value. It gives `422 query_limit` with `limit` = `max_value_bytes`. Thus the server never sends more than `max_value_bytes` plus 1 bytes for one value.
+- The commands of one key do not run as one atomic step. A key that changes between them gives the state of each command at its time. A key that the server removes after TYPE gives an empty text for `value`. A key that changes its type after TYPE gives `422 query_error` with `redis_code` `WRONGTYPE`.
+- A reply of TYPE MUST be 1 to 64 bytes of `[A-Za-z0-9_-]`. A reply of PTTL MUST be `-2`, `-1` or a number of 0 or more. Another reply gives `502 source_bad_response`.
+
+The query `scan` reads the keys of one pattern. Hune walks the key space of the database 0 with SCAN, and it keeps the first keys in byte order.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `pattern` | yes | An item of the key `keys` that ends with `*`, exactly (7.83). |
+| `type` | no | One of `string`, `list`, `set`, `zset`, `hash` and `stream`. Hune adds the option `TYPE` to each SCAN. Absent: each type. |
+| `limit` | yes | An integer from 1 to 1,000,000,000. The most rows of the result. |
+| `columns` | yes | As in `get`. |
+| `value` | when `columns` holds `value` | As in `get`. |
+
+The walk. Hune sends `SCAN <cursor> MATCH <pattern> COUNT <scan_count>`, with the option `TYPE` when the query has the member `type`. The first cursor is 0, and each later cursor is the cursor of the last reply. The walk ends when a reply gives the cursor 0.
+
+- A walk that needs more than `max_scan_steps` calls stops with `422 query_limit`, with `limit` = `max_scan_steps` and `value` = the key. The result never holds a part of a walk.
+- Each key of a reply MUST start with the prefix of the pattern. Another key gives `502 source_bad_response`. A key that is not valid UTF-8 gives `422 query_error`, and the message names the pattern only.
+- A walk can give a key two or more times. The result holds each key one time.
+- Hune keeps a set of `min(limit, R + 1)` keys at most, in byte order, with `R` the effective `max_result_rows` (8f.7). A key above the largest key of a full set is dropped at once.
+- At the end of the walk, the rows are the keys of the set in byte order. Hune then sends the commands of `get` for each key of a row, with the same columns and the same rules.
+
+The query `count` gives the number of keys of one pattern. It walks as `scan` does, and the walk has the same caps.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `pattern` | yes | As in `scan`. |
+| `type` | no | As in `scan`. |
+
+The frame has one row and one column `keys` of the type `number`. The value is the number of different keys of the walk. Hune keeps each key in a set to count it one time. The size of the set is the sum of the lengths of its keys, plus 64 bytes for each key. A size above `max_result_bytes` gives `422 query_limit` with `limit` = `max_result_bytes`.
+
+A key that the server adds or removes during a walk can be in the result or not. A key that exists during the whole walk is in the result. This is the guarantee of SCAN.
+
+### 7.86 The queries `hash`, `list`, `set` and `zset`
+
+Each of these queries reads the content of one key. The member `key` is necessary. It is a key of 1 to `MAX_KEY_BYTES` bytes that matches a pattern of `keys` and no pattern of `redact` (7.83). It can hold a placeholder (7.87). A key of another type gives `422 query_error` with `redis_code` `WRONGTYPE`. A key that does not exist gives a frame with no row, or a row of `null` for `hash` with `fields`.
+
+The query `hash` reads the fields of a hash.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `key` | yes | The key. |
+| `fields` | no | An array of 1 to `MAX_FIELDS` field objects, with no field twice. |
+| `limit` | yes, without `fields` | An integer from 1 to 1,000,000,000. The most rows of the result. Refused with `fields`. |
+| `value` | yes, without `fields` | The decode of each value: `"text"` or `"base64"`. Refused with `fields`. |
+
+With `fields`, Hune sends `HMGET <key> <field> ...` with each field in the order of `fields`. The frame has one row, with one column for each field object, in the order of `fields`. The name of a column is its field.
+
+A field object has exactly the members `field` and `type`. The member `field` is a text of 1 to 256 bytes with no control character. The member `type` is one of the field types below. A field that the hash does not hold gives `null`. A value that does not fit its type gives `422 query_error` with `redis_code` `null`. The message names the field and the key, and it holds no value.
+
+| Field type | Column type | The value of the field gives |
+|---|---|---|
+| `text` | `text` | The bytes, valid UTF-8. Other bytes do not fit. |
+| `base64` | `base64` | Any bytes. |
+| `number` | `number` | A number of the number rule of 7.88. |
+| `time_ms` | `time` | An integer from 0 to 253402300799999: epoch milliseconds. |
+| `time_s` | `time` | An integer from 0 to 253402300799: Unix seconds. |
+
+Without `fields`, Hune walks the hash with `HSCAN <key> <cursor> COUNT <scan_count>`, with the caps of the walk of 7.85. It keeps the first `min(limit, R + 1)` fields in byte order. A field that a walk gives two times gives one row, with the first value. The frame has the columns `field` (`text`) and `value` (the type of the mode), with one row for each field in byte order. A field name that is not valid UTF-8 gives `422 query_error`.
+
+The query `list` reads the first or the last items of a list.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `key` | yes | The key. |
+| `first` | one of `first` and `last` | An integer `N` from 1 to 1,000,000,000. The first `N` items. |
+| `last` | one of `first` and `last` | An integer `N` from 1 to 1,000,000,000. The last `N` items. |
+| `value` | yes | The decode of each item: `"text"` or `"base64"`. |
+
+Hune sends `LRANGE <key> 0 <n - 1>` for `first`, and `LRANGE <key> -<n> -1` for `last`, with `n = min(N, R + 1)`. The frame has one row for each item, from the head to the tail of the list. The column `index` (`number`) is the index from the head for `first`, from 0. For `last`, it is the negative index from the tail: the last item has the index -1. The column `value` holds the item.
+
+The query `set` reads the members of a set. It has the members `key`, `limit` and `value`, with the rules of `hash` with no `fields`. Hune walks the set with `SSCAN <key> <cursor> COUNT <scan_count>`, with the caps of the walk of 7.85. The frame has one column `member` (the type of the mode), with one row for each member in byte order.
+
+The query `zset` reads the members of a sorted set with the lowest or the highest scores.
+
+| Member | Necessary | Rule |
+|---|---|---|
+| `key` | yes | The key. |
+| `order` | yes | `"lowest_first"` or `"highest_first"`. |
+| `limit` | yes | An integer from 1 to 1,000,000,000. The most rows of the result. |
+| `value` | yes | The decode of each member: `"text"` or `"base64"`. |
+
+Hune sends `ZRANGE <key> 0 <n - 1> WITHSCORES` for `lowest_first`, and the same command with the option `REV` for `highest_first`, with `n = min(limit, R + 1)`. The frame has one row for each member, in the order of the reply:
+
+| Column | Type | Value |
+|---|---|---|
+| `rank` | `number` | The place of the member in the result, from 1. |
+| `member` | the type of the mode | The member. |
+| `score` | `number` | The score, by the number rule of 7.88. Another text gives `502 source_bad_response`. |
+
+Members with the same score come in the byte order of the members for `lowest_first`, and in the reverse order for `highest_first`. This is the order of the server.
+
+Example. The 10 members with the highest scores, for a table with a lookup:
+
+```json
+{ "zset": { "key": "board:daily", "order": "highest_first", "limit": 10, "value": "text" } }
+```
+
+### 7.87 Variables and the property PR
+
+The variables of the document (4.7 to 4.11) and the values of a request (7.7) keep their rules. The engine puts a value in the parsed tree as a typed value. It never writes a value in the text of the query. A value can become a key, or a part of a key, and nothing else. It can never become a member name, a query type, a section, a field or a pattern. It can never become a type, a number, a column name or a mode.
+
+This language has no macro. A text `$__` followed by a name is an error, also inside a longer string. A query of a variable (7.14) or of an annotation (7.37) uses the same rules as a panel query.
+
+A placeholder is a form of 7.6 in a string value. Its name MUST be a variable of the document, else the text stays. The key places are the only places that accept a placeholder:
+
+| Place | Whole-leaf placeholder: formats | Embedded placeholder: formats |
+|---|---|---|
+| An item of `keys` of `get` | none or `text`: one value, a string | none or `text`: one value |
+| The member `keys` of `get` | `json`: an array of strings | Not permitted |
+| The member `key` of `hash`, `list`, `set` and `zset` | none or `text`: one value, a string | none or `text`: one value |
+
+A list of values in a place that takes one value is an error. A value that breaks its rule gives `422 variable_value_refused` with the reason. A list with 0 values in the format `json` gives the empty array, and the query `get` then gives no row. The format `json` follows the table of 7.34.
+
+A placeholder in another place is an error at save and at run time. These places are the name places: `section`, `fields` and its members, `pattern`, `type`, `columns`, `value`, `order`, and the numbers `count`, `limit`, `first` and `last`. A placeholder in a member name is an error, because a member name holds no `$` (7.81).
+
+Free text follows the property PR. Author text has the trust of the query text, as in 7.7. It is an option of a `custom` variable, or an `all_value`.
+
+For a source of the kind `redis`, the steps 8 to 12 of 7.2 are these steps:
+
+1. The server joins the lines of the panel (the text of 7.81).
+2. It parses the text with the profile of 7.81. A fault gives `422 sql_invalid`.
+3. It checks the grammar of 7.82 to 7.86 on the tree T0 (the stored tree). Each placeholder is a value of an unknown type, and the check of its place is the check of a value. A fault gives `422 sql_invalid`.
+4. It expands the placeholders of T0 into the tree T1. It never reads an inserted value again. A value that holds `$x` stays text.
+5. It checks the property PR for each inserted free value.
+6. It checks the grammar again on T1, with each key now known, and the lists `keys` and `redact` of 7.83. A fault at an inserted leaf is a fault of the value. It gives `422 variable_value_refused` with the reason "The value does not fit its place: <message>.". Another fault gives `422 sql_invalid`.
+7. It builds the plan of 8f.6 from T1. The text of the inspect member (6.20) is the compact JSON text of T1.
+
+The property PR: each free value stays inside one argument of one command.
+
+- PR1. T1 and T0 have the same member names and the same structure of objects. The only change is a key that holds a value. The array of a format `json` replaces the member `keys` of `get`, and its length is free within `MAX_QUERY_KEYS`.
+- PR2. A free value is never in a name place. The save refuses the place, and the run refuses it again.
+- PR3. Each key of T1 has 1 to `MAX_KEY_BYTES` bytes and matches a pattern of `keys`. A key of `hash`, `list`, `set` or `zset` matches no pattern of `redact`. Else the engine refuses the value with the reason "The value gives a key that the source does not list.".
+- PR4. The client sends each key as one bulk string of RESP, with its exact length in bytes (8f.5). A byte of a value thus never ends the argument and never starts a command. No escape applies, and no escape is necessary.
+
+A failure of PR1 or PR2 gives `422 variable_value_refused` with the reason "The value changes the structure of the query.".
+
+Example. The key `"rpc:ban:${upstream}"` with the value `a b*` gives the key `rpc:ban:a b*`, one argument of 12 bytes. GETRANGE reads the key with this exact name: a `*` in a key is a byte and not a pattern. The same key with the value `x` and a list `keys` that holds only `hb:*` gives `422 variable_value_refused`, and Hune sends no command.
+
+The seeded random tests of 16.4 include a generator for this language. The property R12 states PR. The case RD03 (16.9r) runs the expanded queries on a real server.
+
+### 7.88 Frame types for Redis
+
+A query of a `redis` source gives a frame of 7.16. The columns of each query type are fixed: 7.84 to 7.86 give them. The member `type` of a column holds a type name of the table below. The member `stats` has `read_rows` and `read_bytes` set to `null`, and `result_bytes` holds the count of 8f.7.
+
+| Type name | Kind | Frame value |
+|---|---|---|
+| `time` | `time` | Unix seconds, with 3 decimals at most and no trailing zero for a time in milliseconds. |
+| `number` | `number` | A JSON number, or the text `"nan"`, `"inf"` or `"-inf"`. |
+| `bool` | `bool` | `true` or `false`. |
+| `text` | `text` | The text. |
+| `base64` | `text` | The standard base64 text of the bytes (RFC 4648, section 4), with padding. |
+
+Each kind also takes `null`.
+
+The number rule. A value is a number when its text has 1 to 64 bytes and is one of these forms:
+
+- A number of the grammar of RFC 8259, section 6. An integer of 1 to 15 digits gives the JSON integer with the same digits. Each other number gives the nearest double, as `serde_json` writes it. A number outside the range of a double does not follow the rule.
+- The exact text `nan`, `inf` or `-inf`. It gives the text of the same name. The server writes these texts for a score or a ratio with no finite value.
+
+An integer of more than 15 digits loses precision as a double, as in the page (9.12). The column `text` of `info` keeps the exact digits.
+
+The decode of a value follows the member `value` of the query:
+
+| Mode | Column type | Rule |
+|---|---|---|
+| `text` | `text` | The bytes MUST be valid UTF-8. Other bytes give `422 query_error` (rule below). |
+| `base64` | `base64` | Any bytes. |
+
+A key name, a field name of a hash and the name of a command of the slow log are always of the type `text`.
+
+The rule of a decode fault. The server never repairs a value. A fault gives `422 query_error` with `redis_code` set to `null`. The message names the query type and the key, the pattern or the field, and it holds no byte of the value. Example: "A value of the key rpc:tokens is not valid UTF-8; use the mode base64.".
+
+The time column of a time series. The column `time` of `slowlog` has the kind `time`, and so does a field of the type `time_s` or `time_ms`. Hune does not change a number to a time. The format `time_series` of a panel (4.15) needs a column of the kind `time`, as for the other kinds (9.22).
+
+The value column. Each query type has one value column, which a reader of the frame can use as the value of a frame of one row. A rule of an alert reads the scalar of a frame as 7.16f gives it.
+
+| Query type | Value column |
+|---|---|
+| `info` with `fields` | The first field. |
+| `info` without `fields` | `value` |
+| `dbsize`, `count` | `keys` |
+| `hash` with `fields` | The first field. |
+| `zset` | `score` |
+| `slowlog`, `get`, `scan`, `hash` without `fields`, `list`, `set` | none: the frame has no scalar. |
+
+### 7.89 Checks at save for Redis
+
+The checks of 7.18 run for a source of the kind `redis` with the items of this table. They come after the validation of 4.36. Each fault is one item of `invalid_document`, with the pointer of the SQL line (7.81). Item 9 of 7.18 stays as it is. The other items of 7.18 do not apply.
+
+| Item | Fault | Code of 4.37 |
+|---|---|---|
+| RQ1 | A fault of the profile of 7.81, or a limit of 7.81. | `bad_format`, `too_deep` or `too_large` |
+| RQ2 | A top object with not exactly one member, or a necessary member that is absent (7.82 to 7.86). | `bad_format` |
+| RQ3 | An unknown query type, or an unknown member of a query object or of a field object. | `not_permitted` |
+| RQ4 | A value that breaks its row of 7.84 to 7.86: a type, a range, a name twice, a section, a field name, `first` and `last` together, `value` without the column `value`, `limit` or `value` with `fields`. | `bad_format` |
+| RQ5 | A text `$__` followed by a name (7.87). | `bad_format` |
+| RQ6 | A placeholder in a name place (7.87), or in a member name that does not start with `$`. A member name that starts with `$` is a fault of RQ1. | `not_permitted` |
+| RQ7 | A format that 7.87 does not list for the place of the placeholder, or a list with no format in a whole-leaf placeholder. | `bad_format` |
+| RQ8 | A literal key that matches no pattern of `keys`, a pattern that is not an item of `keys` with a final `*`, or a literal key of `hash`, `list`, `set` or `zset` that matches a pattern of `redact` (7.83). | `bad_reference` |
+
+Warnings, in the member `warnings` of 6.13 and 6.15:
+
+1. A `${name}` or a `${name:format}` whose name is not a variable of the document.
+2. A `[[name]]` whose name is a variable of the document.
+3. A placeholder of 7.6 in a display text, as in warning 6 of 7.18.
+
+A warning never stops a save. The checks use the kind of the source of the panel. An unknown source id gives only item 9 of 7.18. A key with a placeholder gets the check RQ8 at run time only, when its value is known.
 
 ## 8. Data sources
 
@@ -3568,6 +3936,8 @@ A new kind of source (for example PostgreSQL or MongoDB) needs these changes, in
 The kind `postgres` is the first kind that follows this list. Section 8a, 7.19 to 7.26 and 13.12a give its items. The kind `mongodb` is the second one. Section 8b, 7.16c, 7.27 to 7.36 and 13.12b give its items. Its query is not SQL text, but it fits the member `sql` of 4.15, so item 6 needs no new `format_version`.
 
 The kind `kafka` is the third one. Section 8c, 7.16f, 7.38 to 7.47 and 13.12d give its items. Its query is a JSON text in the member `sql` too.
+
+The kind `redis` follows the same list. Section 8f, 7.80 to 7.89 and 13.12r give its items. Its query is a JSON text in the member `sql` too.
 
 The ProcurAuth type `source` already covers each kind (11).
 
@@ -4734,3 +5104,361 @@ pub trait KafkaClient: Send + Sync {
 - The interface is the whole surface that the real client has to give. The code of 8c.6 to 8c.13 has no other call to the network.
 - The probe of 8c.13 reads `ApiVersionsAnswer`, `MetadataAnswer` and the group answers, plain structures. The checks K0 to K4 are pure functions of these structures, so a unit test covers them with no broker.
 - The codec of 8c.5 and the decoder of 8c.6 are pure functions from bytes to these structures. The fuzz target `kafka_wire_decode` (16.16) gives them random bytes.
+
+## 8f. Redis data source
+
+### 8f.1 Scope and status
+
+The kind `redis` is a kind of data source. It follows the steps of 8.14. This section gives the client, the limits, the probe and the account of the kind. Section 7 gives its query language and its frame types (7.80 to 7.89). Section 13 gives its keys (13.12r).
+
+- One kind serves Redis, KeyDB and Valkey. The three products speak RESP, and each command of 8f.5 has the same form and the same sense on the three (8f.15). The page shows the kind as "Redis".
+- The document format does not change. A panel or a variable of a Redis source has the same member `data.query` or `query` as the other kinds (4.15). The member `source` holds the id of a `redis` block. There is no new `format_version` (4.42).
+- A Redis source reads data. It never writes a key, never runs a script, never changes the configuration and never selects a database. It never opens a connection to a host other than the host of its block.
+- This section is the design for the milestone MRD (18.10r). The security choices of this section are open questions (19.41r). Each open question has the default that this section states.
+- The client is code of Hune on RESP2. It uses no Redis crate and no new crate. It encodes the commands of 8f.5 and decodes their replies.
+
+### 8f.2 Declaration and code
+
+Each source is a labelled block `redis "<id>" { ... }` of the configuration (13.12r). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+
+The code follows the rules of 8.1 and 8.14:
+
+- The crate `hune-source` gets the variant `AnySource::Redis(RedisSource)`, the variant `PreparedQuery::RedisQuery { plan }` and the value `SourceKind::Redis`. The enum stays an enum, with no `dyn` (R8).
+- The crate `hune-core` gets the query language (7.80 to 7.89), the key patterns, the plan of a query and the frames. These parts are pure: they do no I/O and they read no clock.
+- The crate `hune-source` holds the module `redis`. The module has the RESP codec, the connections, the login, the interface `RedisClient` (8f.17) and a fake client for the unit tests. It also has the logic of the source: the plans of 8f.6, the limits, the error map, the probe and the pool.
+- The codec is a pure function of bytes, with a fuzz target (16.16). The module `crates/hune-source/src/redis/resp.rs` is the only file that writes the bytes of a command.
+- The trait `DataSource` has no method that writes data. The interface has no function that sends a command of a caller: each command is a value of a closed enum (8f.5).
+
+### 8f.3 The security model
+
+The read-only rule holds on three sides. The account cannot write. The connection sends only read commands. The text of the query can only describe a read. The table gives the ten rules. Each rule has a test in 16.9r.
+
+| # | Rule | Where |
+|---|---|---|
+| 1 | The configuration is closed and strict. A secret comes only from `_env` or `_file`. No environment variable, URL or file of a client has an effect. | 13.2, 13.5, 13.12r |
+| 2 | The account is an ACL user with read commands only, on the key patterns of the operator. With `account_check = "acl"`, the probe reads the rules of the account and refuses an account that can do more (R1). | 8f.13, 8f.14 |
+| 3 | The connection sends only the commands of the closed list of 8f.5. The encoder takes a value of a closed enum, and the code holds no other command name. | 8f.5, 8f.17, 16.18 |
+| 4 | Hune never sends SELECT, a script, a transaction, a subscription or a command of a module. Each command is complete in one reply. | 8f.5 |
+| 5 | The query is a validated JSON tree with a closed grammar. The server gets no text of a query: Hune builds each command from the tree. | 7.81 to 7.86 |
+| 6 | A value of a variable becomes a key, or a part of a key, and nothing else. Each key matches a pattern of `keys`, and the client sends it as one bulk string. | 7.83, 7.87 |
+| 7 | Each command has a bounded cost on the server. A walk has a step cap, a value has a byte cap, and a range has a count cap. No command of 8f.5 reads a whole collection in one call. | 7.85, 7.86, 8f.7 |
+| 8 | Hune connects only to the host and the port of its block. A reply that names another host (`MOVED`, `ASK`) stops the query and gives the state `misconfigured`. | 8f.4, 8f.9 |
+| 9 | The link uses TLS with the configured CA file and a name check. No key skips a check. | 8f.4 |
+| 10 | No query text, key, value, member of a reply or secret goes to a log, a metric or a span. A log line holds the error prefix of the server and the SHA-256 of the expanded query only. | 12.15 |
+
+### 8f.4 Connection, TLS and login
+
+- Hune reads no environment variable, no URL of a client and no file of a client. It builds the options of the link in code, from the keys of the block only (13.24).
+- Hune connects to the key `host` at the key `port`, and to no other address. A DNS name resolves at each new connection. Hune supports a standalone server only: no cluster, no Sentinel and no proxy that changes the commands.
+- TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `tls.ca_file`. Hune checks the certificate against the key `host`, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
+- With `tls_mode = "disable"`, the link has no TLS. The password and the values then cross the network in clear text. Section 13 gives the warning for a host that is not a loopback address (W19).
+- The first command on each new connection is `AUTH <user> <password>`. The reply MUST be `+OK`. The error prefix `WRONGPASS` gives `502 source_misconfigured`, and another reply gives it too. Hune never sends a command before the login, and never sends AUTH with one argument.
+- The connection stays in RESP2: Hune never sends HELLO. A reply of a type of RESP3 gives `502 source_bad_response`.
+- The connection, TLS and the login must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
+- TCP keepalive is on, and the Nagle delay is off.
+- Each command is an array of bulk strings (8f.5). Hune never sends an inline command.
+
+### 8f.5 The commands
+
+Hune sends the commands of this closed table only, with these arguments only. No other command exists in the code. A test checks it with a proxy that records each command (RD17).
+
+| Command | Arguments | Use |
+|---|---|---|
+| `AUTH` | the user, the password | The login (8f.4). |
+| `INFO` | one section of 7.84 | The query `info`, and the probe with the section `server`. |
+| `DBSIZE` | none | The query `dbsize`. |
+| `SLOWLOG GET` | the count of 7.84 | The query `slowlog`. |
+| `SCAN` | the cursor, `MATCH` and a pattern of `keys`, `COUNT` and `scan_count`, and optionally `TYPE` and a type | The queries `scan` and `count`. |
+| `TYPE` | a key | The queries `get` and `scan`. |
+| `PTTL` | a key | The queries `get` and `scan`. |
+| `GETRANGE` | a key, `0`, `max_value_bytes` | The queries `get` and `scan`. |
+| `HMGET` | a key, the fields of the query | The query `hash` with `fields`. |
+| `HSCAN` | a key, the cursor, `COUNT` and `scan_count` | The query `hash` without `fields`. |
+| `LRANGE` | a key, a start, a stop | The query `list`. |
+| `SSCAN` | a key, the cursor, `COUNT` and `scan_count` | The query `set`. |
+| `ZRANGE` | a key, `0`, a stop, optionally `REV`, and `WITHSCORES` | The query `zset`. |
+| `ACL GETUSER` | the user of the block | The probe, with `account_check = "acl"` (8f.13). |
+
+The command names of the encoder are one constant, and a policy check reads it (16.18). These commands are examples of commands that do not exist in the code:
+
+- each write command, and `FLUSHALL`, `FLUSHDB`, `MIGRATE`, `SHUTDOWN`, `REPLICAOF` and `SLAVEOF`;
+- `KEYS`, `SORT`, `HGETALL`, `SMEMBERS`, `MEMORY` and `OBJECT`;
+- `EVAL`, `EVALSHA`, `FCALL`, `FUNCTION`, `SCRIPT`, `MODULE`, `MULTI` and `EXEC`;
+- `SELECT`, `HELLO`, `CONFIG`, `DEBUG`, `CLIENT`, `MONITOR`, `SUBSCRIBE` and `PSUBSCRIBE`;
+- each `ACL` command other than `ACL GETUSER`.
+
+The client follows these rules:
+
+- A key is a value of the type `Key` of `hune-core`. Only the check of 7.83 makes a `Key`, so the encoder can name no key outside the list `keys`.
+- A request never gets a second send after Hune wrote it to a connection.
+- A reused connection can fail before the first byte of the request goes out. Hune then opens a new connection and starts again one time. After that, it never sends the request again.
+- Hune sends the commands of one step of a plan as one pipeline of at most 64 commands (`MAX_PIPELINE`). It writes the commands, and then it reads one reply for each command, in order. It sends the next pipeline only after the last reply of the pipeline before it.
+- The text of an author is never a command name. It goes only into a key, a field of `hash`, or a pattern of `keys`.
+
+### 8f.6 The plan of a query
+
+The engine gives a plan (7.87, step 7). The source runs it with these steps. Each step uses the deadline of 8f.8.
+
+1. It passes the admission of 8.8 (8f.11).
+2. It takes a connection from the pool, or it makes one (8f.4, 8f.10).
+3. It sends the commands of the query type (7.84 to 7.86), and it reads each reply with the caps of 8f.7.
+4. For a walk, it sends the next SCAN, HSCAN or SSCAN with the cursor of the last reply. It stops at the cursor 0 or at the step cap. It keeps the keys, the fields or the members in the set of 7.85.
+5. For `get` and `scan`, it sends the commands of each key of a row, in pipelines of `MAX_PIPELINE` commands.
+6. It makes the frame (7.88) from the rows, in the order of 7.84 to 7.86.
+7. It gives the connection back to the pool, and it releases the permits.
+
+The cursor of a walk. A reply of SCAN, HSCAN or SSCAN is an array of two items. The first is the cursor, a bulk string of decimal digits. The second is an array of bulk strings.
+
+The cursor MUST be an integer from 0 to 18,446,744,073,709,551,615. A reply of HSCAN MUST hold an even number of items. Another form gives `502 source_bad_response`. Hune sends the cursor back as the same digits.
+
+### 8f.7 The answer and the limits
+
+| Limit | Rule | Result |
+|---|---|---|
+| Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The set of a walk holds `min(limit, R + 1)` items at most, and a range asks `min(N, R + 1)` items. An item that would be number `R + 1` of the result is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8f.9). |
+| Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame, plus 1, and 64 bytes for each row. It checks the count after each row. It computes the length of a cell before it makes its text. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| The set of `count` | The size of 7.85: the bytes of the keys, plus 64 for each key. | The same, with `limit` = `max_result_bytes`. |
+| One value | The key `max_value_bytes`, for each value, field, item and member of a reply. Hune reads the length of a bulk string first, and refuses a longer one before it reads its bytes. GETRANGE asks `max_value_bytes` plus 1 bytes at most. | `422 query_limit` with `limit` = `max_value_bytes` and `value` = the key. |
+| Steps of a walk | The key `max_scan_steps`: the most calls of SCAN, HSCAN or SSCAN of one query. | `422 query_limit` with `limit` = `max_scan_steps` and `value` = the key. |
+| One reply of a query | `max_result_bytes` plus 65,536 bytes for each reply of SCAN, HSCAN, SSCAN, HMGET, LRANGE and ZRANGE. | `422 query_limit` with `limit` = `max_result_bytes`. |
+| Other replies | AUTH, INFO, DBSIZE, SLOWLOG GET, TYPE, PTTL and ACL GETUSER: 4 MiB at most for each reply (`MAX_CONTROL_REPLY_BYTES`). | `502 source_bad_response` |
+| The decoder | A line of a simple string, an error or an integer holds 4,096 bytes at most. An array has 4 levels at most. A length or a count is a decimal integer with no sign other than `-1`, and with no zero before another digit. | `502 source_bad_response` |
+| Time | 8f.8. | 8f.9. |
+
+Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connection of the request in flight. The rest of the reply is still on the wire.
+
+The decoder never reserves memory from a count of the wire. It reserves 1,024 items at most for an array, and it grows the array item by item under the caps above. One query keeps at most `max_result_bytes` of rows in memory, plus one reply. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). One reply is outside the budget, as one reply of a MongoDB server is (8b.15).
+
+The server builds each reply before it sends it. The caps of the client thus bound the memory of Hune, and the commands of 8f.5 bound the work of the server: GETRANGE stops at `max_value_bytes`, a range stops at `R + 1` items, and each step of a walk reads about `scan_count` items. The items of a hash, a list, a set or a sorted set have no such bound on the server. The server builds the whole item, and Hune refuses it after its length (8f.16).
+
+### 8f.8 Time limits and cancellation
+
+The deadline of the client is the bound of the whole query. RESP has no time limit for a command.
+
+- The deadline starts at step 2 of 8f.6. It is the effective `max_execution_time`. At the deadline, Hune closes the connection of the query and answers `504 query_timeout`, or `403 ceiling_exceeded` when `time_from_ceiling` is true (8f.9).
+- The browser aborts a query when the time range, a variable or the page changes (9.8). Hune MUST find the close of the client connection while it waits for the server. It MUST then close the connection of the query at once.
+- A close of the connection does not stop a command that the server runs. The server ends the command and then drops the reply. Each command of 8f.5 has a bounded cost (8f.7), so the server ends it soon. A walk stops at the close, because the next step needs a new command.
+- A command of 8f.5 holds no state on the server after its reply: no transaction, no subscription, no block. A close of the connection thus leaves nothing on the server. The same holds after a stop of the Hune process by the signal KILL. The test RD14 proves both.
+- The plan gives the runtime a turn after each reply and after each 4,096 items of a reply. Thus the deadline and the close of the client act during a large reply.
+- A connection that carried a cancelled, dropped or failed request never goes back to the pool.
+- At a stop, the queries in flight continue for the time of 14.13. Then Hune closes their connections, and the requests get `503 server_stopping`.
+- The log line of a query that the client left has the outcome `cancelled` and the status 499 (14.7).
+
+### 8f.9 Error mapping
+
+An error reply of RESP is one line. Hune maps it by its error prefix, never by its message. The prefix is the text before the first space. It counts only when it matches `^[A-Z][A-Z_]{0,31}$`, and else it is `null`. Hune never shows the message of the server. The message of each Hune error is a fixed English text, with the query type and the key or the pattern when they apply.
+
+| Prefix or event | Hune code | Members |
+|---|---|---|
+| The deadline of 8f.8 | `504 query_timeout` | `source`, `query_id` |
+| The same, when `time_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_duration`, `limit` = the effective seconds |
+| The row check of 8f.7 | `422 query_limit` | `limit` = `max_result_rows`, `value` = the effective rows |
+| The row check, when `rows_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_rows`, `limit` = the effective rows |
+| The other checks of 8f.7 | `422 query_limit` | `limit` = the name of the key, `value` as 8f.7 gives |
+| `NOPERM` | `502 source_access_denied` | `source`, `query_id` |
+| `WRONGPASS`, `NOAUTH`, a reply of AUTH other than `+OK`, `MOVED`, `ASK`, `CROSSSLOT`, `CLUSTERDOWN`; a failed certificate check (8f.4); a failed probe check of 8f.13 | `502 source_misconfigured` | `source` |
+| `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN`; a refused, reset or timed-out connection; a TLS fault other than the certificate check | `503 source_unavailable` | `source` |
+| A close of the client connection (8f.8) | no answer: the client left | none |
+| A reply that breaks 8f.4, 8f.6, 8f.7 or the forms of 7.84 to 7.86; a reply of a type of RESP3 | `502 source_bad_response` | `source`, `query_id` |
+| A decode fault (7.88), a field of another type (7.84, 7.86) | `422 query_error` | `source`, `redis_code` = `null`, `query_id` |
+| `WRONGTYPE`, `ERR` and any other prefix | `422 query_error` | `source`, `redis_code`, `query_id` |
+
+- A Redis source gives no `query_memory_limit`. The member `limit` of `query_limit` has these values for this kind: `max_result_rows`, `max_result_bytes`, `max_value_bytes` and `max_scan_steps`.
+- A query never gets a retry after a send (8f.5). The next refresh of the page runs the query again.
+- The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8, 11.36r). A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a command, as in 8.5.
+- A `query_error` of a source of this kind has the member `redis_code` and no member `clickhouse_code`, `sqlstate`, `mongo_code` or `kafka_code`.
+- `source_misconfigured` and `source_unavailable` change the state of the source (8f.13).
+
+### 8f.10 Connections
+
+- Each source has one pool of connections. The pool keeps at most `max_concurrent` idle connections. It closes an idle connection after 60 s.
+- A query holds one connection. One more connection serves the probe. A source thus holds up to `max_concurrent + 1` connections. The operator sets the key `maxclients` of the server with this number in mind.
+- A new connection does the TCP connect, the TLS handshake and the login within `connect_timeout` (8f.4).
+- A connection never goes back to the pool in the cases of 8f.7 and 8f.8 that close it.
+
+### 8f.11 Admission control
+
+The admission of 8.8 applies to each panel query, options query, annotation query and preview of a Redis source. It uses the keys `max_concurrent`, `queue_wait` and `max_concurrent_per_subject` of the block. The probe takes no permit. The metrics of 14.8 apply with the label `source`.
+
+### 8f.12 Attribution
+
+- `query_id` is a UUID version 7 for each query, as in 8.10. The frame, the error members and the log line `query.run` give it.
+- A Redis command has no member for a comment, and Hune sends no client name. The server knows the user of the login, and its client list shows it.
+- The log of Hune never holds the query text, only its SHA-256 (12.15). The hash covers the compact JSON text of T1 (7.87).
+
+### 8f.13 Probe and state of a source
+
+At start, and then every 30 s, Hune runs a probe on each source. The start does not wait for it, and the readiness does not depend on it (14.4). The probe uses the extra connection of 8f.10 and the rules of 8f.4. The deadline of the whole probe is `connect_timeout` plus 10 s. A probe writes no `query.run` line.
+
+The mandatory checks give the state `misconfigured` when one of them fails:
+
+| Check | Command | It passes when |
+|---|---|---|
+| R0 | `INFO server` | The field `redis_mode` is `standalone`. The field `redis_version` is `<major>.<minor>.<patch>` with a version of 6.2.0 or more. |
+| R1 | `ACL GETUSER <user>` | With `account_check = "acl"` only: the rules of the user follow the rules below. |
+
+The rules of R1. The reply is an array of names and values, in pairs. Hune reads the values of `flags`, `commands`, `keys` and `selectors`, and it drops each other value at once. The value of `passwords` holds hashes of passwords: it never enters a log, an error or a frame.
+
+1. The reply is not a null: the user exists.
+2. `flags` holds `on`, and holds none of `nopass`, `allkeys` and `allcommands`.
+3. `commands` is a text of rules separated by one space. A rule that starts with `-` passes. A rule that starts with `+` passes when it is `+@read`, or `+<command>` or `+<command>|<sub>` for a command of 8f.5. Each other rule fails, for example `+@all`, `+@write`, `+set` or `+config|get`.
+4. `keys` is a text of rules separated by one space, or an array of patterns. Each rule MUST be `~<pattern>` or `%R~<pattern>`, and an item of an array is a pattern. The pattern `*` fails, and so do the rules `allkeys`, `%W~...` and `%RW~...`.
+5. `selectors`, when the reply has it, is an empty array.
+
+The probe runs R0, then R1. The first failure gives the state and the reason, and the later check does not run. A failed login gives `misconfigured` before R0. The reason holds the check and the first rule that fails, for example `R1: +@all`. A rule of the account is not a secret.
+
+The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7). The line holds the check and the first names.
+
+| Check | Command | The advice |
+|---|---|---|
+| A1 | `ACL GETUSER <user>` | A pattern of the key `keys` is not a key pattern of the account, with the same text. The queries on its keys can fail with `502 source_access_denied`. Hune compares texts and does not compare the sets of keys. |
+
+| State | When |
+|---|---|
+| `unknown` | Before the first result of the probe. |
+| `up` | The probe succeeded and each mandatory check passed. |
+| `misconfigured` | A mandatory check failed; the login failed; the certificate check failed; a reply named another server (`MOVED`, `ASK`). |
+| `down` | The probe failed for another reason, or a query got `source_unavailable` after the last good probe. |
+
+- A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
+- A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to the server until a probe succeeds. The pool closes its idle connections at the change.
+- A query on a `down` source still goes to the server. A success sets the state `up` only when the last probe passed. After a probe that failed, only a probe that passes sets `up`.
+- A change of state writes the log line `source.up`, `source.down` or `source.misconfigured` and sets the metric `hune_source_up` (14.7, 14.8). The line `source.misconfigured` has the check, for example `R1`, and the first rule in the field `reason`.
+- A version below 6.2.0 gives `misconfigured` with the check R0. The source never writes `source.version_unsupported`: check R0 is the check of the versions.
+
+### 8f.14 Account contract
+
+The account of the source is the real security boundary of this kind. This paragraph is the only contract of the account, and 12.21r refers to it. The server MUST have ACLs: Redis 6.2 or later, KeyDB 6.3 or Valkey 7.2 or later. The account MUST have:
+
+- a dedicated ACL user, which is not the user `default` and not a user of another application (13.13 refuses the name `default`);
+- a password, and no flag `nopass`;
+- the key patterns of the key `keys` of the block, with `~`, and no other key pattern. No `~*` and no `allkeys`;
+- the commands that the queries of the dashboards need, from the list below, and no other command. No category other than `@read`.
+
+The commands of a full account are `info`, `dbsize`, `slowlog|get`, `scan`, `type`, `pttl`, `getrange`, `hmget`, `hscan`, `lrange`, `sscan` and `zrange`. With `account_check = "acl"`, the account also needs `acl|getuser`. A query type that needs a command that the account lacks gives `502 source_access_denied`.
+
+Example command for Redis 7 or later and Valkey, as an administrator of the server:
+
+```text
+ACL SETUSER hune_ro reset on ><the password of the secret store> ~rpc:ban:* ~hb:* resetchannels -@all +info +dbsize +slowlog|get +scan +type +pttl +getrange +hmget +hscan +lrange +sscan +zrange +acl|getuser
+```
+
+The same user as a line of the ACL file of the server (`aclfile`), for Redis 6.2, KeyDB and later versions:
+
+```text
+user hune_ro on #<the SHA-256 of the password> ~rpc:ban:* ~hb:* resetchannels -@all +info +dbsize +slowlog|get +scan +type +pttl +getrange +hmget +hscan +lrange +sscan +zrange +acl|getuser
+```
+
+The block of the configuration names this user (13.12r). The user name comes from exactly one of `user`, `user_env` and `user_file`. The password comes from exactly one of `password_env` and `password_file`, never from the file:
+
+```hcl
+redis "cache" {
+  host          = "keydb"
+  port          = 6379
+  user          = "hune_ro"
+  password_file = "/run/secrets/redis-cache/password"
+  account_check = "acl"
+  keys          = ["rpc:ban:*", "hb:*"]
+  redact        = []
+}
+```
+
+The example shows only the keys of the account. Section 13 gives the complete block (13.12r).
+
+The grant `acl|getuser` has a cost. The command reads the rules and the password hashes of each user of the server, not only of the user of Hune. A person who takes the password of Hune can read the hashes of the other users. Use long random passwords for each user, or set `account_check = "none"` and give no `acl|getuser` (19.41r).
+
+The table gives each hazard, what the client does, and what closes it on the server. The client column is a defence in depth. The last column is the boundary.
+
+| Hazard | The client | The server |
+|---|---|---|
+| A write, a delete, a flush | The closed list of commands (8f.5) | No write command and no `@write` in the account (R1) |
+| A script, a module, a configuration change | The closed list | No `@scripting`, `@admin` or `@dangerous` command other than `info`, `slowlog|get` and `acl|getuser` (R1) |
+| Another key | The lists `keys` and `redact` (7.83), checked at save and at run | The key patterns of the account (R1, A1) |
+| The names of other keys | SCAN only with a pattern of `keys` | None: SCAN, DBSIZE and INFO ignore the key patterns of an account (8f.16) |
+| Another server | One host and one port; `MOVED` and `ASK` stop the query | The network rules of the operator |
+| Cost on the server | The step cap, the value cap, the range caps, the deadline | `maxclients`; the operator watches the slow log |
+| The values of other clients | `slowlog` drops each argument after the command name (7.84) | No `slowlog|get` in the account when the slow log can hold secrets |
+| The content of the values | `source.query` (11.36r) and the lists `keys` and `redact` | The key patterns of the account |
+
+The server SHOULD also have these settings. Hune cannot check them:
+
+- The user `default` is `off`, or it has a long password. A server whose user `default` has `nopass` gives each client on the network every right.
+- No `rename-command` that gives the name of a read command to another command.
+- TLS on the port of Hune, and the server on a private network.
+
+The test of 16.9r logs in as `hune_ro` with the client of the image of the server, without Hune, and checks the account alone. Each attempt below MUST fail with the error prefix `NOPERM`:
+
+```text
+SET rpc:ban:x 1                 DEL hb:a                        FLUSHALL
+CONFIG GET maxmemory            KEYS *                          EVAL "return 1" 0
+SELECT 1                        CLIENT LIST                     GET outside:1
+ACL SETUSER hune_ro +set        MULTI                           SUBSCRIBE x
+```
+
+The same test runs the probe against this user and expects the state `up`. It then runs the probe against deviant users and expects `misconfigured`, with the name of the check in the reason. The users have `+@all`, `nopass`, `+set`, `~*`, a rule `%RW~` or a selector.
+
+### 8f.15 Supported versions: Redis, KeyDB and Valkey
+
+- Hune supports a standalone server with ACLs and the commands of 8f.5: Redis 6.2 or later, KeyDB 6.3, and Valkey 7.2 or later. Check R0 tells. ZRANGE with `REV` and SCAN with `TYPE` need Redis 6.2.
+- The CI tests the newest Redis release, the newest Valkey release and the newest KeyDB release (16.9r). Each image has a tag and a digest in `tests/images.lock`.
+- The same client and the same rules serve the three. The differences that a client can see do not change a command of 8f.5:
+  - KeyDB 6.3 has the ACL forms of Redis 6.2. Its reply of ACL GETUSER gives `keys` as an array of patterns, and it has no `selectors`. Redis 7 and Valkey give `keys` as a text of rules.
+  - Valkey gives `redis_version` with a value of the Redis line that it continues, and `valkey_version` with its own version. Check R0 reads `redis_version`.
+  - KeyDB runs commands on several threads. Each command of 8f.5 still has the same reply.
+- Dragonfly and other servers that speak RESP are outside the scope. They can pass R0 and R1 with other replies, and the CI does not test them.
+- Hune reads no module type and no stream.
+
+### 8f.16 Known limits
+
+- A value is a value at the time of the query. Hune has no store of measures, so it gives no past series of a key or of a field of INFO. A time series panel of such a value needs an external store.
+- SCAN, DBSIZE and INFO ignore the key patterns of an account. The account can thus see the name of each key and the count of the keys. Hune sends SCAN only with a pattern of `keys`, so a person of Hune sees only these names. An account with no `+scan` closes it, and the queries `scan` and `count` then fail.
+- A walk of SCAN visits the whole key space of the database 0, not only the keys of the pattern. Its cost is the size of the key space, and `max_scan_steps` bounds it. A large key space needs a high cap or no `scan` query.
+- The commands of one key of `get` and `scan` do not run as one atomic step (7.85).
+- The items of a hash, a list, a set or a sorted set have no bound of size on the server. A reply with a large item costs the memory of the server, and Hune refuses it after its length (8f.7).
+- A close of the connection does not stop a command that the server runs (8f.8).
+- `count` keeps each key of the walk in memory to count it one time. The cap is `max_result_bytes`.
+- Hune reads the database 0 only, from one standalone server. It reads no cluster, no Sentinel and no replica that the server does not name.
+- The slow log keeps the arguments of the commands of each client. Hune drops them, but the account can read them with `slowlog|get`.
+- The grant `acl|getuser` shows the password hashes of each user to the account (8f.14).
+- Hune sets one account for all viewers. It filters no key by subject (12.18). The content of a value can be sensitive: the access is `source.query` on the source, the list `keys` and the list `redact` (11.36r).
+- `tls_mode = "disable"` sends the password in clear text (W19).
+
+### 8f.17 The client interface
+
+The interface is the only way from the logic of the source to a server. It has one operation for each command of 8f.5. It has no operation that writes and no operation that takes a command of a caller. The code of the logic is generic over the interface. The real client implements it with the connections of 8f.4. The unit tests implement it with a fake client that returns scripted replies, errors and delays.
+
+```rust
+/// One key that a query can read. Only the check of 7.83 makes it. The crate `hune-core` has this type.
+pub struct Key(Bytes);
+
+/// One command that Hune can send. The enum is closed: no other command exists (8f.5).
+pub enum RedisCommand {
+    Auth { user: String, password: Secret },
+    Info { section: InfoSection },
+    DbSize,
+    SlowlogGet { count: u8 },
+    Scan { cursor: u64, pattern: KeyPattern, count: u32, key_type: Option<KeyType> },
+    Type { key: Key },
+    Pttl { key: Key },
+    GetRange { key: Key, end: u64 },
+    HmGet { key: Key, fields: Vec<Bytes> },
+    HScan { key: Key, cursor: u64, count: u32 },
+    LRange { key: Key, start: i64, stop: i64 },
+    SScan { key: Key, cursor: u64, count: u32 },
+    ZRange { key: Key, stop: i64, rev: bool },
+    AclGetUser { user: String },
+}
+
+/// The narrow client of a Redis source (8f.5). No method writes data.
+pub trait RedisClient: Send + Sync {
+    /// Sends one pipeline of 1 to MAX_PIPELINE commands on one connection, and reads one reply for each, with the caps of 8f.7.
+    fn run(&self, conn: &mut Self::Conn, commands: &[RedisCommand], caps: ReplyCaps)
+        -> impl Future<Output = Result<Vec<Reply>, RedisError>> + Send;
+}
+```
+
+- `Reply` is a value of RESP2: a simple string, an error prefix, an integer, a bulk string, a null, or an array. An error reply keeps its prefix and drops its message at once.
+- `RedisError` carries the error prefix when there is one, and a class: `Server`, `Network`, `Tls`, `Auth`, `Timeout`, `Decode`, `Limit` or `Redirect`. The error map of 8f.9 reads the prefix and the class.
+- The interface is the whole surface that the real client has to give. The code of 8f.6 to 8f.13 has no other call to the network.
+- The checks R0, R1 and A1 are pure functions of the replies, so a unit test covers them with no server.
+- The codec of 8f.5 is a pure function from commands to bytes, and from bytes to replies. The fuzz target `redis_resp_decode` (16.16) gives the decoder random bytes.

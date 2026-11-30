@@ -1732,6 +1732,12 @@ The kind `kafka` has its own generator and the property R11 in place of R1 to R9
 - A placeholder in a member name or in a name place always gives an error.
 - An operand of T1 and an `in` of T1 stay within the limits of 7.39.
 
+The kind `redis` has its own generator and the property R12 in place of R1 to R9. The generator makes query trees of the ten query types of 7.82. It puts whole-leaf and embedded placeholders in the keys, in member names and in the name places of 7.87. The values are hostile: `$`, `$__x`, `*`, `?`, `[`, `\`, CR LF texts that 7.7 refuses, quote marks, U+2028, long texts and lists of 0 to 65 items. The property R12 has three parts:
+
+- The expansion gives an error. Else it gives a tree T1 with the member names and the structure of T0 (the property PR of 7.87). Each key of T1 matches a pattern of the list of the test.
+- A placeholder in a member name or in a name place always gives an error.
+- The encoder writes each command of the plan, and the RESP reader of the test reads it again. The command has the number of arguments of its form in 8f.5. Each key argument holds the exact bytes of its key of T1.
+
 The same inputs give the same bytes. The parser of 7.39 never panics, and it gives the same tree for the same text.
 
 Each seeded test runs two times for a `custom` variable: once closed and once open, with the same values. For a `query` variable it runs two times: with `allow_custom_value` true and false. The property P, PG or PM holds in each run, and the output of the two runs of a `query` variable is the same.
@@ -1777,6 +1783,7 @@ sample, unchanged.
 | K23 | The stores of 13.10: 17 tests in `crates/hune/src/config/tests/stores.rs`. One test for each of C2, C10 and C30 to C36, the labels, the limit of 16 volumes, the removed keys (`unknown attribute`), a file with no primary store (the exact message of C10), a file with two primary stores, and a read-only PostgreSQL store next to a primary volume. |
 | K24 | The keys `server.history` and `server.export` (13.8): 7 tests in `crates/hune/src/config/tests/rights.rs`. An absent key stops the start, with the key, the type and the value. A value that is not a Boolean stops the start. `true` and `false` give their value with the source `file`. The effective configuration shows both keys. The keys also apply in the mode `open`. |
 | K25 | The block `kafka "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `sasl_mechanism` and of `tls_mode`, with the keys that the mode forbids; a topic that starts with `__`; a broker with `://`, `@` or a blank; the contradictions C14, C15 and C39 to C45; the warnings W10 and W11; the output of `print-config` for the example of 13.12d; the tables of 13.12d in the reference document. |
+| K26 | The block `redis "<id>"`: each key at its minimum and its maximum; each list at its least and its most items, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `account_check` and of `tls_mode`, with the keys that the mode forbids. Also the rules of a key pattern, the user `default`, the forms of `host`, C80 to C84, W18 and W19, and the line of `print-config` for each key. |
 
 ### 16.6 Store conformance suite
 
@@ -1920,6 +1927,11 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A149 | A save, a restore and a preview with a query for a `kafka` source that breaks 7.39 to 7.44 are refused, with the pointer of the line (7.47). The set holds an unknown query type, an unknown member, a topic and a group that the source does not list, a placeholder in each name place, a macro in a text place, and a `lag` on a source with no key `groups`. |
 | A150 | Mode `authzen`: the ceilings `max_rows` and `max_duration` lower the limits of a Kafka query. A result above the ceiling gives `403 ceiling_exceeded`. |
 | A151 | The log holds no query text, no record and no value of a Kafka query. `query.run` has `source_kind` `kafka` and the field `kafka_code`. The action document holds the `kafka` source in `resources`. |
+| A152 | The milestone MRD. A panel query on a `redis` source gives a frame with the expected columns and kinds (7.88), for each query type of 7.82. A dashboard with one panel on each kind of source works. |
+| A153 | `GET /api/sources` lists the `redis` source with the kind `redis` and its state. A query on a `misconfigured` source gives `502 source_misconfigured` at once, and the server gets no command. |
+| A154 | A save, a restore and a preview on a `redis` source run the checks RQ1 to RQ8. A literal key outside `keys` gives `422 invalid_document` with `bad_reference`. A key of a value outside `keys` gives `422 variable_value_refused`, and the server gets no command. |
+| A155 | Mode `authzen`: the ceilings `max_rows` and `max_duration` apply to a `redis` source. A ceiling of 0 gives `403 ceiling_exceeded` before a command. The same 403 answers an unknown source and a source with no grant. |
+| A156 | The log holds no query text, no key and no value of a Redis query. `query.run` has `source_kind` `redis` and the field `redis_code`. The action document holds the `redis` source in `resources`. |
 | A100 | A document with one transform of each of the eleven kinds is saved and read back with the same canonical bytes (4.38). The etag is the same for the same bytes. |
 | A101 | Each of 20 invalid transforms of 4.25a gives `422 invalid_document` with the code and the pointer of 4.37 (`unknown_member`, `missing_member`, `wrong_type`, `out_of_range`, `too_large`, `not_unique`, `bad_format`, `not_permitted`). No other error stops the list. |
 | A102 | The import of a Grafana dashboard with the 11 ids gives the rows of 15.6: the classes, the fallbacks and the report. The saved document has the new kinds and the same bytes again after a second save. |
@@ -2122,6 +2134,49 @@ The cases of the first part need no broker. They run with the fake client of 8c.
 | KF18 | The closed list of brokers. A block whose `brokers` holds `127.0.0.1:<port>`, while the broker announces `localhost:<port>`, gives `misconfigured` with the check K1. Hune opens no connection to the announced address. |
 | KF19 | The server path, with the real client in the server of the tests. An options query, a preview, an annotation query and a panel query run on a `kafka` source. With `server.query_inspect = true`, the inspect text is the compact JSON of T1. The line `query.run` has `source_kind` `kafka`, the field `kafka_code` and the SHA-256 of T1. |
 | KF20 | The closed list of requests. The proxy records the API key of each request for a run of the cases KF02, KF06, KF16 and KF17. Each key is one of the nine keys of 8c.5. No Fetch holds a group, and each Metadata request has `allow_auto_topic_creation` = `false`. No API key of a write exists in the code (16.18). |
+
+### 16.9r Redis source integration cases
+
+The `redissource` job runs these cases on the newest Redis release, the newest Valkey release and the newest KeyDB release. Each image has a tag and a digest in `tests/images.lock`. Each server runs in a disposable container of `docker run` on the default bridge network, with its ports on `127.0.0.1` only, and with synthetic data only. The job makes no Docker network. Each port is a free port of `127.0.0.1`, taken at the start of the job (16.17a). The three servers start at the same time, and the job builds its tests while they start.
+
+Each server has one port with TLS and one port with no TLS on the loopback interface. The certificate holds the name `localhost` only. The user `default` has a random password, and it serves the fixture only. At its first start, each server gets the fixture of `tests/fixtures/redis-source/`:
+
+- the user `hune_ro` of 8f.14 with the key patterns of the tests, and deviant users, one for each rule of R1: `+@all`, `nopass`, `+set`, `~*`, a rule `%RW~` and a selector (the last two on Redis and Valkey only);
+- keys of each type of 7.82 under the patterns of the tests, with and without a time to live, and values that are not UTF-8;
+- a string of 5 MiB, a hash with a field of 5 MiB, and sorted sets with equal scores and the scores `inf` and `-inf`;
+- the keys of a pattern of `redact`, and the keys of the pattern `outside:*` that the list `keys` of the tests does not hold;
+- the pattern `big:*` with 200,000 keys, for the cap of a walk.
+
+The file `tests/fixtures/redis-source/apply.sh` gives the passwords to the client of the image in variables, so no fixture file holds a password.
+
+The cases use three clients. The first is the binary of the build, or the server of the crate `hune` in the process of the test. The second is the client of the crate `hune-source`, called directly. The third is the client of the image of the server, with no option of Hune.
+
+A proxy on `127.0.0.1` sits between a client and a server in the cases that name it. It passes the bytes, records the name of each command and its key, can delay the replies and can close the connections. A fake server in the tests answers scripted bytes for the cases that a real server cannot give.
+
+The name of each test starts with its case id in lower case, for example `rd06_row_limit_is_exact`. The script `tests/ci/redissource.sh` reports each case RD01 to RD18 as PASS, FAIL or SKIP, and it prints a summary for each server. It gives the connection to the tests in variables with the prefix `HUNE_TEST_RDS_`. The program of Hune reads none of them. A run with no network sets `HUNE_RDS_NO_PULL=1`.
+
+The cases of the first part need no server. They run with the fake client of 8f.17 and the fake server: RD01 (the check functions on the replies of each server), RD03 (the expansion), RD12 and the parts of RD06 and RD07 with no server. They are in the job `rust`. Each case that names a real server has its second part in the job `redissource`.
+
+| Case | Check |
+|---|---|
+| RD01 | The probe. The user `hune_ro` gives `up` on each server. Each deviant user gives `misconfigured`, and the log line `source.misconfigured` names the check R1 and the rule. `account_check = "none"` sends no ACL GETUSER and gives W18. The advice A1 writes one `source.advice` line for one change. The part with no server runs R0, R1 and A1 on the replies of each server. |
+| RD02 | The query `info` gives rows for each section of 7.84 on each server, and the fields of a section with `fields`: a number, a text and a time. The field `db0.keys` of `keyspace` equals the query `dbsize`. |
+| RD03 | For 2,000 random values of each run (16.4), a query `get` that holds the value in a whole-leaf placeholder and in an embedded placeholder of a key finds the key whose name holds the value. The values hold `$`, `*`, `?`, `[`, quote marks, backslashes, `{`, `}`, U+2028 and long texts. A placeholder in each name place is refused at save and at run. |
+| RD04 | The query `get`: each column, each type, a key that does not exist, a time to live and no time to live, a value in the modes `text` and `base64`, a value of a type other than `string`. A redacted key gives `null` and `true` in `redacted`, and the proxy sees no GETRANGE for it. |
+| RD05 | The queries `scan` and `count`: the pattern, the member `type`, the byte order and `limit`, each key one time. The count equals the number of keys of the pattern. The pattern `big:*` with `max_scan_steps` = 10 gives `422 query_limit`. A query `count` above `max_result_bytes` gives `422 query_limit`. |
+| RD06 | Limits. A result of exactly `max_result_rows` rows passes, and one more gives `422 query_limit`. A result above `max_result_bytes` gives its code. The string of 5 MiB passes with `max_value_bytes` of 8 MiB, and gives `422 query_limit` with 1 MiB: the proxy sees a reply of 1 MiB plus 1 byte at most. The field of 5 MiB gives `422 query_limit` with 1 MiB. Replies that the proxy delays give `504 query_timeout` at the deadline. |
+| RD07 | The queries `hash`, `list`, `set` and `zset` give the frames of their golden files: `hash` with and without `fields` and each field type, `first` and `last`, both orders of `zset` with equal scores and infinite scores. A key of another type gives `422 query_error` with `redis_code` `WRONGTYPE`. A member that is not UTF-8 in the mode `text` gives `422 query_error` with no byte of the value in the message. |
+| RD08 | Errors of names. A key of `outside:*` gives `422 sql_invalid` at run and `422 invalid_document` at save, and the proxy sees no command. A value that makes such a key gives `422 variable_value_refused`, and the proxy sees no command. A query `hash` on a redacted key is refused the same way. |
+| RD09 | The login. The right password gives `up`. A wrong password gives `502 source_misconfigured` and the state `misconfigured`. The user `default` in the block stops the start (13.13). |
+| RD10 | The link. The test CA succeeds. A CA that did not sign the certificate gives `misconfigured`. A connection to `127.0.0.1` fails the name check, because the certificate holds `localhost` only. `tls_mode = "disable"` works on the loopback interface. The environment variables of 13.24 change nothing. |
+| RD11 | A stopped server: the panel query fails with a retryable `source_unavailable`, `/readyz` stays 200, and the state is `down`. After the restart, the state is `up`. |
+| RD12 | The fake server. A cut connection in a reply gives `503 source_unavailable`. A reply of a type of RESP3 gives `502 source_bad_response`. A bulk length above `max_value_bytes` gives `422 query_limit` before its bytes. An array count of 2^62 reserves no memory. A depth of 5 levels, a cursor that is not digits and a SCAN key outside the prefix give `502 source_bad_response`. A cursor that never ends gives `422 query_limit` at `max_scan_steps`. `MOVED` gives `misconfigured`, `NOPERM` gives `502 source_access_denied`, and `LOADING` gives `503 source_unavailable`. |
+| RD13 | The account alone. The client of the image logs in as `hune_ro`. Each attempt of 8f.14 fails with `NOPERM`, on each server. A GET of a listed key works. |
+| RD14 | Cancellation. A walk of `big:*` with a small `scan_count`, behind the proxy, and a close of the client connection: the proxy sees the close of the server connection within 2 s. The same walk and a stop of the Hune process by the signal KILL: as the administrator, the server shows no connection of `hune_ro`, and the count of keys does not change. |
+| RD15 | The slow log. The administrator sets `slowlog-log-slower-than` to 0 and writes a key with a secret value. The query `slowlog` gives the name of the command and no argument. The answer holds no byte of the secret value. |
+| RD16 | The server path, with the real client in the server of the tests. An options query, a preview, an annotation query on `slowlog` and a panel query run on a `redis` source. With `server.query_inspect = true`, the inspect text is the compact JSON of T1. The line `query.run` has `source_kind` `redis`, the field `redis_code` and the SHA-256 of T1. |
+| RD17 | The closed list of commands. The proxy records each command for a run of the cases RD02, RD04 to RD07 and RD15. Each name is a command of 8f.5, and each key is a key of the patterns of the test. No command name of a write exists in the code (16.18). |
+| RD18 | The three servers give the same frames for the golden files of RD04, RD05 and RD07, and the same columns for RD02. |
 
 ### 16.10 Browser tests
 
@@ -2514,6 +2569,8 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B507 | The form of the type (10.3h). The groups and labels follow the table. Each control writes the member with a valid value. The values 0 and 21 for the scale, and a name that equals the name of another select, show the error and write nothing. |
 | B508 | The view mode and the text alternative (9.19o, sections 8 and 10). The mode `viewPanel` keeps the view, also after a refresh. "View data" shows every row and every field, also the skipped row. The menu has "View" and "View data". |
 | B509 | The preview of a panel that waits for data (9.11). The preview shows the plot box of the shared family, hidden from assistive technology. Its box is the box of the loaded panel (B320 counts the type). |
+| B550 | A dashboard with a stat of a query `info` with `fields`, a table of a query `scan` with the column `ttl_ms`, and a bar chart of a query `zset`, on a `redis` source of a disposable Redis with TLS and an ACL user. `GET /api/sources` gives the kind, and the picker shows `Label (Redis, <state>)`. The editor shows the query as JSON, formats it and keeps the text. |
+| B551 | A row of `get` for a redacted key shows an empty value cell and `true` in `redacted`. A query on a key outside `keys` shows the error of `422 sql_invalid` in the panel. A query `scan` that finds no key shows the state `empty` with its columns. |
 
 A build made with `--no-default-features` has no MongoDB driver and refuses the `mongodb` block at start (8b.2). The runner then reports B47 and B48 as `skip`, with the reason "no MongoDB driver in this build". It detects this case from the exit status and the message of `hune check-config`. A build with the driver (the default build) runs both cases against a disposable MongoDB 8.0 with `openssl` and `docker`.
 
@@ -3010,10 +3067,12 @@ Fuzz tests run from M7. `tests/images.lock` has no image with a nightly toolchai
 `rust:nightly-trixie` does not exist (2026-11-22). Thus the `nightly` job prints a note and runs no fuzz target. A person
 runs the targets with `tests/ci/fuzz.sh` or `tests/ci/nightly.sh --local`, on a host with the nightly toolchain.
 
-The targets of `fuzz/` are `lexer`, `lexer_pg`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse` and `kafka_wire_decode`. Each target
+The targets of `fuzz/` are `lexer`, `lexer_pg`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse`, `kafka_wire_decode`, `redis_query_parse` and `redis_resp_decode`. Each target
 runs 10 minutes, with a corpus from the fixtures. A crash fails the job, and its input becomes a regression test.
 
 The target `kafka_query_parse` gives random texts to the parser, the grammar and the save checks of the Kafka query language (7.39 to 7.47). The target `kafka_wire_decode` gives random bytes to the decoders of the answers of 8c.5 and to the record batch decoder of 8c.6, with the codecs. Neither target may panic, allocate above the caps of 8c.7, or loop.
+
+The target `redis_query_parse` gives random texts to the parser, the grammar and the save checks of the Redis query language (7.81 to 7.89). The target `redis_resp_decode` gives random bytes to the RESP reader of 8f.7, with the caps of a query.
 
 The target `lexer_pg` reads the lexer and the statement check of the dialect `postgres` (7.20, 7.25). Bit 3 of the flags
 byte of `expand` selects the dialect `postgres`. With bit 3 clear, the dialect is `clickhouse`.

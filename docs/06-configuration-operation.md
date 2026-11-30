@@ -520,16 +520,77 @@ kafka "events" {
 
 This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. The certificate of each broker MUST hold the host name of its item of `brokers` (8c.4).
 
+### 13.12r Key table: redis
+
+The block `redis "<id>"` declares one standalone server of Redis, KeyDB or Valkey for panel queries (section 8f). One kind serves the three products (8f.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. No key sets a URL, a database number, a client name or a cluster.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
+|---|---|---|---|---|---|---|
+| `redis "<id>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document. | no | V | always | never | `"Cache"` |
+| `redis "<id>".host` | A DNS name of 1 to 253 bytes, or an IP address. No Unix socket path. The one host that Hune connects to (8f.4). | no | V | always | never | `"keydb"` |
+| `redis "<id>".port` | Integer, 1 to 65535. | no | V | always | never | `6379` |
+| `redis "<id>".tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the host name (12.14). | no | V | always | never | `"verify-full"` |
+| `redis "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/redis-cache-ca/ca.crt"` |
+| `redis "<id>".user` | Text of 1 to 128 bytes of printable ASCII with no blank, and not `default`. The ACL user of 8f.14. | no | V, E, F | always | never | `user_file = "/run/secrets/redis-cache/username"` |
+| `redis "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | always | never | `password_file = "/run/secrets/redis-cache/password"` |
+| `redis "<id>".account_check` | `"acl"` or `"none"`. `acl`: the probe reads the rules of the account with ACL GETUSER and refuses an account that can do more than read (8f.13). `none`: the probe does not read the rules (W18). | no | V | always | never | `"acl"` |
+| `redis "<id>".keys` | List of 1 to 256 key patterns of 7.83. A pattern has a prefix of 1 byte or more. The keys that a query can read. | no | V | always | never | `["rpc:ban:*", "hb:*"]` |
+| `redis "<id>".redact` | List of 0 to 256 key patterns of 7.83. The keys whose values Hune never reads. The key has no default: `[]` redacts no value. | no | V | always | never | `["rpc:token:*"]` |
+| `redis "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS and the login (8f.4). | no | V | always | never | `"5s"` |
+| `redis "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8f). The deadline of one query. | no | V | always | never | `"30s"` |
+| `redis "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `10000` |
+| `redis "<id>".max_result_bytes` | Size, 1048576 to 1073741824. | no | V | always | never | `16777216` |
+| `redis "<id>".max_value_bytes` | Size, 1024 to 67108864, at most `max_result_bytes`. The largest value, field, item or member that Hune reads (8f.7). | no | V | always | never | `1048576` |
+| `redis "<id>".max_scan_steps` | Integer, 1 to 1000000. The most calls of SCAN, HSCAN or SSCAN in one query (7.85). | no | V | always | never | `1000` |
+| `redis "<id>".scan_count` | Integer, 10 to 10000. The value of `COUNT` of each call of SCAN, HSCAN or SSCAN (8f.5). | no | V | always | never | `1000` |
+| `redis "<id>".max_concurrent` | Integer, 1 to 256. The most queries at one time on this source (8f.10). | no | V | always | never | `4` |
+| `redis "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
+| `redis "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `2` |
+
+Only the seven keys of 13.2, rule 7, have a default value. The keys `account_check`, `keys`, `redact` and `tls_mode` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `redis` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
+
+An example block, with the keys in the order of the table:
+
+```hcl
+redis "cache" {
+  label                      = "Cache"
+  host                       = "keydb"
+  port                       = 6379
+  tls_mode                   = "verify-full"
+  user_file                  = "/run/secrets/redis-cache/username"
+  password_file              = "/run/secrets/redis-cache/password"
+  account_check              = "acl"
+  keys                       = ["rpc:ban:*", "hb:*"]
+  redact                     = ["rpc:token:*"]
+  connect_timeout            = "5s"
+  max_execution_time         = "30s"
+  max_result_rows            = 10000
+  max_result_bytes           = 16777216
+  max_value_bytes            = 1048576
+  max_scan_steps             = 1000
+  scan_count                 = 1000
+  max_concurrent             = 4
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 2
+
+  tls {
+    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
+  }
+}
+```
+
+This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. The certificate of the server MUST hold the name `keydb` (8f.4). A pattern of `redact` can be outside `keys` or inside a pattern of `keys`.
+
 ### 13.13 Checks of values after the key table
 
 `hclconf` checks the type, the range and the form of each key. Hune then checks these values:
 
 | Value | Check |
 |---|---|
-| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `kafka "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
+| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `kafka "<id>".tls.ca_file`, `redis "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
 | `access.identity.public_keys` | The rules of 11.9. |
 | `access.identity.audience` | 1 to 256 bytes of UTF-8, no control character. |
-| The label of a `clickhouse`, `postgres`, `mongodb` or `kafka` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
+| The label of a `clickhouse`, `postgres`, `mongodb`, `kafka` or `redis` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
 | `postgres "<id>".search_path` | 1 to 8 names, each one matches `^[a-z_][a-z0-9_]{0,62}$`, none starts with `pg_temp`, and no name is repeated. The names are separated by `,` with no blank. |
 | `postgres "<id>".host` | A DNS name or an IP address. A text that starts with `/` is refused, so no key can name a Unix socket. |
 | `mongodb "<id>".host`, and each item of `mongodb "<id>".hosts` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket, a connection string or the scheme `mongodb+srv`. An item of `hosts` is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. A port with a leading zero is refused. |
@@ -537,6 +598,10 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | Each item of `kafka "<id>".brokers` | `host:port`. The host is a DNS name or an IP address, with an IPv6 address in brackets, and the port is from 1 to 65535 with no leading zero. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused. |
 | `kafka "<id>".brokers`, `topics`, `groups` | A list holds no duplicate item. Two items of `brokers` are equal when their hosts are equal without regard to case and their ports are equal. A topic and a group compare exactly and case-sensitively. |
 | Each item of `kafka "<id>".topics` | `^[A-Za-z0-9._-]{1,249}$`, not `.` and not `..`. An item that starts with `__` is refused: it names an internal topic, for example `__consumer_offsets`. The error is `expected a topic that does not start with "__", found "__consumer_offsets"`. The item `.` or `..` gives `expected a topic that is not "." or "..", found "."`. |
+| `redis "<id>".host` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?`, `:` or a blank, is refused. Thus no key can name a Unix socket, a URL or a port. |
+| Each item of `redis "<id>".keys` and `redis "<id>".redact` | A key pattern of 7.83. A bad item gives `expected a key pattern of 1 to 512 printable ASCII bytes with at most one final "*", found "x"`. An item of `keys` with no byte before its `*` gives `expected a key pattern with a prefix of 1 byte or more, found "*"`. |
+| `redis "<id>".keys`, `redact` | A list holds no item twice. The comparison is exact and case-sensitive. A repeated item gives `expected a list with no repeated item, found "x" more than once`. |
+| `redis "<id>".user` | The effective value, also from `user_env` or `user_file`, has 1 to 128 bytes from `!` to `~` and is not `default`. The value `default` gives `expected an ACL user other than "default", found "default"`. Each client that sends no login is this user (8f.14). |
 | `clickhouse "<id>".adhoc_columns` | Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`: a plain column name, with no dot and no map access. No item is repeated, and the comparison is exact and case-sensitive. A bad item gives `expected an item that matches ^[A-Za-z_][A-Za-z0-9_]{0,63}$, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. |
 | A build without the cargo feature `mongo-driver` | Stage 2 refuses each `mongodb` block with the error `mongodb "<id>": this build has no MongoDB driver`. The error has the line of the block. The modes of the store commands and of `import-grafana` do not make this check (13.18). |
 | `server.base_path` | The rule of 13.8. |
@@ -603,8 +668,8 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C11 | `server.max_result_memory_bytes`, `clickhouse "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, clickhouse "prod".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `clickhouse "prod".max_result_bytes` (33554432)`` |
 | C12 | `clickhouse "<id>".max_concurrent_per_subject`, `clickhouse "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``clickhouse "prod".max_concurrent_per_subject, clickhouse "prod".max_concurrent: `clickhouse "prod".max_concurrent_per_subject` (20) is more than `clickhouse "prod".max_concurrent` (16)`` |
 | C13 | `access.mode`, `clickhouse "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C14 | `clickhouse`, `postgres`, `mongodb`, `kafka` | The file has 1 to 64 source blocks in all, of the four kinds. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb, kafka: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"`, `mongodb "<label>"` or `kafka "<label>"` in all, found <n>`` |
-| C15 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"`, `kafka "<id>"` | A label is unique across the four kinds. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
+| C14 | `clickhouse`, `postgres`, `mongodb`, `kafka`, `redis` | The file has 1 to 64 source blocks in all, of the kinds of 8.2. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb, kafka, redis: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"`, `mongodb "<label>"`, `kafka "<label>"` or `redis "<label>"` in all, found <n>`` |
+| C15 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `redis "<id>"` | A label is unique across the kinds of source. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
 | C16 | `postgres "<id>".sslmode`, `postgres "<id>".tls` | The block `tls` exists only with `verify-full`. | ``postgres "x".tls: missing block; expected when `postgres "x".sslmode` is "verify-full"`` and ``postgres "x".tls: not permitted when `postgres "x".sslmode` is "disable"; the key is only for `postgres "x".sslmode` = "verify-full"``. |
 | C17 | `server.max_result_memory_bytes`, `postgres "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, postgres "metrics".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `postgres "metrics".max_result_bytes` (33554432)`` |
 | C18 | `postgres "<id>".max_concurrent_per_subject`, `postgres "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``postgres "metrics".max_concurrent_per_subject, postgres "metrics".max_concurrent: `postgres "metrics".max_concurrent_per_subject` (20) is more than `postgres "metrics".max_concurrent` (16)`` |
@@ -635,6 +700,11 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C43 | `kafka "<id>".sasl_mechanism`, `user`, `password` | The keys `user` and `password` exist only when `sasl_mechanism` is not `none`, and then both are necessary. | ``kafka "x".user: not permitted when `kafka "x".sasl_mechanism` is "none"; the key is only for `kafka "x".sasl_mechanism` = "plain", "scram-sha-256" or "scram-sha-512"``, and the texts of the engine for a necessary key: ``missing attribute; give `user`, `user_env` or `user_file` (<type and range>)`` and ``missing secret; give `password_env` or `password_file` ``. |
 | C44 | `kafka "<id>".sasl_mechanism`, `kafka "<id>".tls_mode` | The mechanism `plain` needs `tls_mode = "verify-full"`: PLAIN sends the password as it is. | ``kafka "events".sasl_mechanism, kafka "events".tls_mode: `kafka "events".sasl_mechanism` ("plain") sends the password in clear text, and `kafka "events".tls_mode` is "disable"; give tls_mode = "verify-full" or a SCRAM mechanism`` |
 | C45 | `kafka "<id>".max_batch_bytes`, `kafka "<id>".max_fetch_bytes` | One batch fits in the bytes of one query: `max_batch_bytes` is at most `max_fetch_bytes`. | ``kafka "events".max_batch_bytes, kafka "events".max_fetch_bytes: `kafka "events".max_batch_bytes` (67108864) is more than `kafka "events".max_fetch_bytes` (33554432)`` |
+| C80 | `redis "<id>".tls_mode`, `redis "<id>".tls` | The block `tls` exists only with `verify-full`. | ``redis "x".tls: missing block; expected when `redis "x".tls_mode` is "verify-full"`` and ``redis "x".tls: not permitted when `redis "x".tls_mode` is "disable"; the key is only for `redis "x".tls_mode` = "verify-full"``. |
+| C81 | `server.max_result_memory_bytes`, `redis "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, redis "cache".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `redis "cache".max_result_bytes` (33554432)`` |
+| C82 | `redis "<id>".max_concurrent_per_subject`, `redis "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``redis "cache".max_concurrent_per_subject, redis "cache".max_concurrent: `redis "cache".max_concurrent_per_subject` (20) is more than `redis "cache".max_concurrent` (16)`` |
+| C83 | `access.mode`, `redis "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
+| C84 | `redis "<id>".max_value_bytes`, `redis "<id>".max_result_bytes` | One value fits in the bytes of one result: `max_value_bytes` is at most `max_result_bytes`. | ``redis "cache".max_value_bytes, redis "cache".max_result_bytes: `redis "cache".max_value_bytes` (67108864) is more than `redis "cache".max_result_bytes` (33554432)`` |
 
 The checks C26 and C27 are in stage 3 of 13.19. The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 is the exception: it uses the effective values of the two users.
 
@@ -672,6 +742,8 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W9 | The block `geomap` exists | `geomap.tile_url` | `geomap.tile_url is set: the browser of each viewer contacts <origin>. That host sees the address of the viewer and the area of the map.` The origin is `https://`, the host and the port. |
 | W10 | `kafka "<id>".tls_mode = "disable"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".tls_mode` | `kafka "<id>".tls_mode is disable for a host that is not a loopback address.` |
 | W11 | `kafka "<id>".sasl_mechanism = "none"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".sasl_mechanism` | `kafka "<id>".sasl_mechanism is none for a host that is not a loopback address: the broker sees no user.` |
+| W18 | `redis "<id>".account_check = "none"` | `redis "<id>".account_check` | `redis "<id>".account_check is none: the probe does not check that the account only reads.` |
+| W19 | `redis "<id>".tls_mode = "disable"` and a host that is not a loopback address | `redis "<id>".tls_mode` | `redis "<id>".tls_mode is disable for a host that is not a loopback address: the password and the values cross the network in clear text.` |
 
 A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`.
 

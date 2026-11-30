@@ -1203,6 +1203,16 @@ A `kafka` block is a node `source:<id>` of the tree of 11.15, as the blocks of t
 - The content of a record can be personal or secret data. A grant of `source.query` on a Kafka source gives the content of each listed topic. The operator uses one source block for each set of topics that needs another rule, because the topic is not a fact of a question.
 - The series U (11.32) needs no change. Its fixtures use ClickHouse.
 
+### 11.36r The Redis source in the access layer
+
+A `redis` block is a node `source:<id>` of the tree of 11.15, as the blocks of the other kinds are. The access layer does not tell the kinds apart. The rules of 11.34 apply, with these changes:
+
+- The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a Redis source. `dashboard.read` covers a panel query and an options query.
+- The PDP never gets the kind of a source, a key or the query. A rule of the PDP names the source id only. The page gets the kind from `GET /api/sources` (6.22).
+- The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8f.7 and 8f.8. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a command.
+- A grant of `source.query` gives each read that the account of the source permits (8f.14), on the keys of the patterns of `keys`. It gives no write: the account cannot write, and the connection sends only read commands.
+- A value can be personal or secret data. A grant of `source.query` on a Redis source gives the value of each key of `keys` that no pattern of `redact` names. The operator uses `redact`, or one source block for each set of keys with another rule. A key is not a fact of a question.
+
 ### 11.35 A write into a read-only store
 
 A configuration can have a primary store. Each other store is read-only (5.42). Hune never writes into a read-only store, whatever the PDP says.
@@ -1940,3 +1950,13 @@ The account of a `kafka` source is the real boundary of its queries. 8c.14 gives
 - A broker with an authorizer. The broker settings of 8c.14, as advice: no open topic when no ACL exists, and no automatic topic creation.
 
 The probe of 8c.13 checks the mandatory items with the authorized operations of Metadata and DescribeGroups, and gives the state `misconfigured` when one fails. The test of 16.9c creates the user with the commands of 8c.14 and logs in as this user. It checks each write attempt of 8c.14 with a plain client of the image of the broker.
+
+### 12.21r The Redis source account
+
+The account of a `redis` source is the real boundary of its queries. 8f.14 gives the contract of this account, and it is the only contract. This paragraph is a summary, and 8f.14 wins over it. The contract has these items:
+
+- A dedicated ACL user with a password, which is not the user `default`.
+- The key patterns of the key `keys`, and no `~*`. The commands of 8f.14 and no other command: no write command, no script and no category other than `@read`.
+- A server with ACLs: Redis 6.2 or later, KeyDB 6.3 or Valkey 7.2 or later. The settings of 8f.14, as advice: the user `default` off, and TLS.
+
+With `account_check = "acl"`, the probe of 8f.13 reads the rules of the user with ACL GETUSER, and gives the state `misconfigured` when one fails. The test of 16.9r creates the user and logs in as this user. It checks each attempt of 8f.14 with the client of the image of the server.

@@ -264,6 +264,15 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D117 | The scope list of 18.13, the ranges of sections in 4.26 and 15.6, the one-frame lists of 4.15 and 4.34 and the default range of 9.14 name every panel type that exists. | 4.15, 4.26, 4.34, 9.14, 15.6, 18.13 |
 | D118 | A `clock` has 16 `options` members, and the zone line and the caption have the fixed size 12 px and the weight 400. The pattern set has 21 tokens. | 4.33i, 9.19k |
 | D119 | The cap of an `xyzchart` stays at 20,000 points. The draw of 20,000 points takes 88 ms to 204 ms in the software canvas of the test host, and the budget of B505 is 250 ms. | 4.35, 9.19o |
+| D150 | Redis is a data source from the milestone MRD: the block `redis "<id>"`, the query language of 7.80 to 7.89 and the client of section 8f. One kind serves Redis, KeyDB and Valkey. The security choices are open questions, with the defaults of 19.41r. | 7.80, 8f, 13.12r, 19.41r |
+| D151 | A Redis source only reads. It never writes a key, runs a script, selects a database or changes the configuration. The client sends only the commands of 8f.5, and the encoder holds no other command name. | 8f.3, 8f.5, 16.18 |
+| D152 | The Redis client is code of Hune on RESP2, with no crate. The connection never asks for RESP3. TLS uses `rustls` as each other link. | 8f.1, 8f.4 |
+| D153 | A query reads only the keys of the patterns of `keys`, a list with no default. Hune never reads the value of a key of a pattern of `redact`, a list with no default. A pattern is one key or one prefix. | 7.83, 13.12r |
+| D154 | The Redis account is an ACL user with read commands only. With `account_check = "acl"`, the probe reads the rules of its own user with ACL GETUSER. The key has no default, and `none` gives the warning W18. | 8f.13, 8f.14 |
+| D155 | A value of a variable becomes a key, or a part of a key, and nothing else. The key matches a pattern of `keys`, and the client sends it as one bulk string. | 7.87 |
+| D156 | Each Redis command has a bounded cost: a walk has a step cap, GETRANGE has a byte cap, a range has a count cap. KEYS, HGETALL, SMEMBERS and SORT do not exist in the code. | 7.85, 7.86, 8f.7 |
+| D157 | A query `slowlog` gives the id, the time, the duration and the command name of an entry, and never an argument or the client. | 7.84 |
+| D158 | A Redis source reads the database 0 of one standalone server: no cluster, no Sentinel, no SELECT. | 7.83, 8f.4 |
 
 ## 3. Architecture
 

@@ -362,6 +362,27 @@ Exit criteria:
 - The `kafkasource` job passes: KF01 to KF20 on the newest Apache Kafka 4.x release and on the newest Redpanda release. The cases A147 to A151, K25, B414 and B415 pass.
 - The security choices of 19.41 are settled, or their defaults apply.
 
+### 18.10r MRD: Redis data source
+
+State: Done. The client is code of Hune on RESP2, with no new crate.
+
+MRD comes after MKF. It is outside the milestones M0 to M7. It needs the generic parts of MPG, MMG and MKF: the source type, the admission, the probe loop, the access rules and the JSON editor. It does not need M7.
+
+It follows the rule of 18.14 and the steps of 8.14. The query fits the member `sql` (4.15), so item 7 of 18.14 needs no new `format_version`. The owner asked for the source and approved it. The importer maps no Grafana query to it.
+
+Content:
+
+- The query language, the key patterns and the frame types (7.80 to 7.89) in `hune-core`.
+- The client of `hune-source` (section 8f): the RESP codec, the login, the connections, the limits, the cancellation, the probe and the ACL checks.
+- The block and its keys (13.12r, 13.14), and the access rules (11.36r). Also the logs and the spans (section 14), and the JSON mode of the editor for the kind (10).
+- The tests of 16.9r, the random tests R12, the fuzz targets `redis_query_parse` and `redis_resp_decode`, and the cases A152 to A156, K26, B550 and B551.
+
+Exit criteria:
+
+- The unit tests, the vectors and the random tests R12 pass.
+- The `redissource` job passes: RD01 to RD18 on the newest Redis, Valkey and KeyDB releases. The cases A152 to A156, K26, B550 and B551 pass.
+- The security choices of 19.41r are settled, or their defaults apply.
+
 ### 18.11 Assumptions of the roadmap
 
 This paragraph gives the assumptions of the roadmap. It gives no effort and no schedule.
@@ -1398,6 +1419,28 @@ The design of section 8c and of 7.38 to 7.47 has choices that no review of real 
 | The limits | Six keys of caps, a deadline of the client, and one answer and one batch outside the memory budget. | 8c.7, 8c.8 |
 
 Open question: do these defaults fit the real use of the clusters? Default today: the table as written.
+
+### 19.41r The security choices of the Redis source
+
+The design of section 8f and of 7.80 to 7.89 has choices that no review of real use has validated. Each choice has a default, and the code follows the default. Each one is an open question, and a review can change a default.
+
+| Choice | Default | Where |
+|---|---|---|
+| One kind for three products | The kind `redis` serves Redis, KeyDB and Valkey. Dragonfly is outside the scope. | 8f.1, 8f.15 |
+| The client | Code of Hune on RESP2, with no crate and no RESP3. | 8f.1, 8f.4 |
+| The read-only rule | Three sides: the ACL rules of the account, the closed list of commands, and the closed grammar. | 8f.3 |
+| The account check | A necessary key with no default. `acl` reads the rules of the own user with ACL GETUSER, and needs the grant `acl|getuser`, which shows the password hashes of the other users. `none` gives W18. | 8f.13, 8f.14 |
+| The keys | A closed list of key patterns: one key or one prefix, with no other glob. No placeholder in a pattern. | 7.83, 13.12r |
+| The values | A list `redact` with no default. Hune never reads a redacted value. Key names are never redacted. | 7.83 |
+| TLS | A necessary key. `disable` is valid, with W19 for a host that is not a loopback address, because AUTH sends the password in clear text. | 8f.4, 13.15 |
+| The variables | A key, or a part of a key, only. No placeholder in a pattern, a field or a number. | 7.87 |
+| The walks | SCAN, HSCAN and SSCAN with `scan_count` and the step cap `max_scan_steps`. No pause between two steps. | 7.85, 8f.7 |
+| The values on the server | GETRANGE stops at `max_value_bytes`. An item of a hash, a list, a set or a sorted set has no bound on the server. | 8f.7, 8f.16 |
+| The slow log | The id, the time, the duration and the command name. Never an argument or the client. | 7.84 |
+| The query types | `info`, `dbsize`, `slowlog`, `get`, `scan`, `count`, `hash`, `list`, `set` and `zset`. No stream, no module, no client list and no memory query. | 7.82 |
+| The server | One standalone server and the database 0. No cluster, no Sentinel and no SELECT. | 8f.4 |
+
+Open question: do these defaults fit the real use of the servers? Default today: the table as written.
 
 ## 20. Glossary and references
 
