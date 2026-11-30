@@ -154,13 +154,16 @@ pub mod replies {
     }
 }
 
+/// One command that [`parse_command`] read, and the count of bytes that it took.
+pub type Parsed = (Vec<Vec<u8>>, usize);
+
 /// Reads one command from the start of `bytes`: `*<n>\r\n` and then `n` bulk strings. It gives the arguments
 /// and the count of bytes that the command took, or `None` when the bytes are not a whole command yet.
 ///
 /// # Errors
 ///
 /// A text when the bytes are not a command in the array form (an inline command is an error).
-pub fn parse_command(bytes: &[u8]) -> Result<Option<(Vec<Vec<u8>>, usize)>, String> {
+pub fn parse_command(bytes: &[u8]) -> Result<Option<Parsed>, String> {
     fn line(bytes: &[u8], from: usize) -> Option<(&[u8], usize)> {
         let rest = bytes.get(from..)?;
         let i = rest.windows(2).position(|w| w == b"\r\n")?;

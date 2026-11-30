@@ -21,6 +21,9 @@ pub const UNAVAILABLE_PREFIXES: [&str; 4] = ["LOADING", "BUSY", "MASTERDOWN", "T
 /// The prefix that gives `502 source_access_denied` (8f.9).
 pub const ACCESS_DENIED_PREFIX: &str = "NOPERM";
 
+const LOGIN: &str = "The Redis server refused the login.";
+const REDIRECT: &str = "The Redis server names another host: Hune supports one standalone server.";
+
 /// What an error means for a query. Each item maps to one row of the table of 8f.9.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -94,7 +97,7 @@ pub fn map_error(error: &RedisError, caps: &ReplyCaps) -> Outcome {
         RedisErrorClass::Certificate => {
             Outcome::Misconfigured { reason: "The certificate of the Redis server failed the check." }
         }
-        RedisErrorClass::Auth => Outcome::Misconfigured { reason: "The Redis server refused the login." },
+        RedisErrorClass::Auth => Outcome::Misconfigured { reason: LOGIN },
         RedisErrorClass::Redirect => Outcome::Misconfigured {
             reason: "The Redis server names another host: Hune supports one standalone server.",
         },
@@ -111,10 +114,8 @@ pub fn map_error(error: &RedisError, caps: &ReplyCaps) -> Outcome {
 fn by_prefix(prefix: Option<&str>) -> Outcome {
     match prefix {
         Some(ACCESS_DENIED_PREFIX) => Outcome::AccessDenied,
-        Some(p) if p == "MOVED" || p == "ASK" => Outcome::Misconfigured {
-            reason: "The Redis server names another host: Hune supports one standalone server.",
-        },
-        Some("WRONGPASS" | "NOAUTH") => Outcome::Misconfigured { reason: "The Redis server refused the login." },
+        Some("MOVED" | "ASK") => Outcome::Misconfigured { reason: REDIRECT },
+        Some("WRONGPASS" | "NOAUTH") => Outcome::Misconfigured { reason: LOGIN },
         Some(p) if MISCONFIGURED_PREFIXES.contains(&p) => {
             Outcome::Misconfigured { reason: "The Redis server is not a standalone server." }
         }

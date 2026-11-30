@@ -179,11 +179,12 @@ struct UserValues<'a> {
 }
 
 fn user_values(items: &[Reply]) -> Result<UserValues<'_>, ProbeError> {
-    if items.len() % 2 != 0 {
+    if !items.len().is_multiple_of(2) {
         return Err(bad("The reply of ACL GETUSER has an odd number of items."));
     }
     let mut v = UserValues { flags: None, commands: None, keys: None, selectors: None };
-    for pair in items.chunks_exact(2) {
+    let (pairs, _) = items.as_chunks::<2>();
+    for pair in pairs {
         let Some(name) = pair[0].as_bytes() else {
             return Err(bad("A name of the reply of ACL GETUSER is not a string."));
         };

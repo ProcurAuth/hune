@@ -27,6 +27,8 @@
 //! the plans of 8f.6 and the type `RedisSource` come with the next lot.
 
 pub mod client;
+#[cfg(test)]
+mod client_cases;
 pub mod command;
 mod conn;
 pub mod erased;
