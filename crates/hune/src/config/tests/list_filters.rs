@@ -129,13 +129,13 @@ fn the_key_is_in_the_table_the_reference_and_the_effective_order() {
     let order: Vec<String> = fx.load(&fx.local()).unwrap().effective.iter().map(|e| e.key.clone()).collect();
     let position = |name: &str| order.iter().position(|k| k == name).unwrap();
     assert_eq!(position(KEY), position("server.transform_max_cells") + 1);
-    assert_eq!(position("server.max_connections"), position(KEY) + 1);
+    assert_eq!(position("server.lookup_max_keys"), position(KEY) + 1);
     // The reference files do not hold the key: its default applies.
     for profile in [Profile::Local, Profile::Distributed] {
         let text = render_reference(ReferenceFormat::Hcl, profile);
         assert!(!text.contains("list_filters_min_dashboards ="), "{profile:?}");
         assert!(
-            text.contains("the seven keys that have a default")
+            text.contains("the eight keys that have a default")
                 && text.contains("`server.list_filters_min_dashboards`")
         );
     }

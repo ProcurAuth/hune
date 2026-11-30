@@ -193,6 +193,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         list_filters_min_dashboards: r
             .opt_int32("server.list_filters_min_dashboards")?
             .unwrap_or(super::keys::LIST_FILTERS_MIN_DEFAULT),
+        lookup_max_keys: r.opt_int32("server.lookup_max_keys")?.unwrap_or(super::keys::LOOKUP_MAX_KEYS_DEFAULT),
         max_connections: r.int32("server.max_connections")?,
         idle_timeout: r.duration("server.idle_timeout")?,
         shutdown_grace: r.duration("server.shutdown_grace")?,
