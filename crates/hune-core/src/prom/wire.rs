@@ -851,7 +851,8 @@ pub(crate) const FLAG_NAMES: &[&str] = &[
 /// not hold. Another flag is ignored.
 ///
 /// # Errors
-/// The fixed reason: the text is not `{"status":"success","data":{...}}`, or a named flag is not a text.
+/// The fixed reason: the text is not `{"status":"success","data":{...}}`, a member of the top object or a named flag
+/// comes twice, or a named flag is not a text.
 pub(crate) fn read_flags(text: &str) -> Result<Vec<Option<String>>, &'static str> {
     struct Flags<'a>(&'a Ctx);
     impl<'de> DeserializeSeed<'de> for Flags<'_> {
@@ -894,8 +895,11 @@ pub(crate) fn read_flags(text: &str) -> Result<Vec<Option<String>>, &'static str
         }
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
             const KEYS: &[&str] = &["status", "data"];
-            let (mut ok, mut data) = (false, None);
+            let (mut ok, mut data, mut seen) = (false, None, [false; 2]);
             while let Some(k) = map.next_key_seed(KeySeed(KEYS))? {
+                if k < 2 && std::mem::replace(&mut seen[k], true) {
+                    return Err(self.0.bad("A member of the answer comes twice."));
+                }
                 match k {
                     0 => ok = map.next_value_seed(StatusSeed(self.0))? == "success",
                     1 => data = Some(map.next_value_seed(Flags(self.0))?),
@@ -920,7 +924,7 @@ pub(crate) fn read_flags(text: &str) -> Result<Vec<Option<String>>, &'static str
 /// Reads the answer of `buildinfo`: the text of `data.version`.
 ///
 /// # Errors
-/// The fixed reason: the text is not `{"status":"success","data":{"version":"..."}}`.
+/// The fixed reason: the text is not `{"status":"success","data":{"version":"..."}}`, or a member comes twice.
 pub(crate) fn read_version(text: &str) -> Result<String, &'static str> {
     let ctx = Ctx { max_series: 0, reason: Cell::new(None), warning: RefCell::new(None) };
     struct Info<'a>(&'a Ctx);
@@ -939,6 +943,9 @@ pub(crate) fn read_version(text: &str) -> Result<String, &'static str> {
             let mut version = None;
             while let Some(k) = map.next_key_seed(KeySeed(&["version"]))? {
                 if k == 0 {
+                    if version.is_some() {
+                        return Err(self.0.bad("A member of the answer comes twice."));
+                    }
                     version = Some(map.next_value_seed(PlainTextSeed(self.0))?);
                 } else {
                     map.next_value::<IgnoredAny>()?;
@@ -961,8 +968,11 @@ pub(crate) fn read_version(text: &str) -> Result<String, &'static str> {
         }
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
             const KEYS: &[&str] = &["status", "data"];
-            let (mut ok, mut version) = (false, None);
+            let (mut ok, mut version, mut seen) = (false, None, [false; 2]);
             while let Some(k) = map.next_key_seed(KeySeed(KEYS))? {
+                if k < 2 && std::mem::replace(&mut seen[k], true) {
+                    return Err(self.0.bad("A member of the answer comes twice."));
+                }
                 match k {
                     0 => ok = map.next_value_seed(StatusSeed(self.0))? == "success",
                     1 => version = map.next_value_seed(Info(self.0))?,

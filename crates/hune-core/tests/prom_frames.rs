@@ -995,3 +995,30 @@ fn pq01_p2_refuses_a_broken_answer() {
     let body = r#"{"status":"success","data":{"a":1,"b":[2],"web.enable-admin-api":"false","web.enable-lifecycle":"false","web.enable-remote-write-receiver":"false","web.enable-otlp-receiver":"false"}}"#;
     assert_eq!(shape(200, JSON_CT, body), Ok(()));
 }
+
+#[test]
+fn pq01_p2_refuses_a_repeated_status_or_data() {
+    // A repeated member of the top object is a fault, as in the envelope of a query: the probe never takes the last
+    // copy of a member.
+    let on = r#"{"web.enable-admin-api":"true","web.enable-lifecycle":"true","web.enable-remote-write-receiver":"true","web.enable-otlp-receiver":"true"}"#;
+    let off = r#"{"web.enable-admin-api":"false","web.enable-lifecycle":"false","web.enable-remote-write-receiver":"false","web.enable-otlp-receiver":"false"}"#;
+    for body in [
+        format!(r#"{{"status":"success","data":{on},"data":{off}}}"#),
+        format!(r#"{{"status":"error","data":{off},"status":"success"}}"#),
+        format!(r#"{{"status":"success","status":"success","data":{off}}}"#),
+    ] {
+        let got = check_flags(200, JSON_CT, body.as_bytes());
+        assert!(matches!(&got, Err(ProbeFault::Shape { message }) if message.starts_with("P2:")), "{body}: {got:?}");
+    }
+    // The same answer with each member once passes.
+    assert_eq!(check_flags(200, JSON_CT, format!(r#"{{"status":"success","data":{off}}}"#).as_bytes()), Ok(()));
+    // P0 follows the same rule for `status`, `data` and `data.version`.
+    for body in [
+        r#"{"status":"success","data":{"version":"1"},"data":{"version":"2"}}"#,
+        r#"{"status":"error","data":{"version":"1"},"status":"success"}"#,
+        r#"{"status":"success","data":{"version":"1","version":"2"}}"#,
+    ] {
+        let got = check_buildinfo(200, JSON_CT, body.as_bytes());
+        assert!(matches!(&got, Err(ProbeFault::Shape { message }) if message.starts_with("P0:")), "{body}: {got:?}");
+    }
+}
