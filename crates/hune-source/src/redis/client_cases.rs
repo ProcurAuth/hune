@@ -601,7 +601,7 @@ async fn a_slow_reply_is_cut_by_the_deadline_and_the_server_sees_the_close() {
 #[tokio::test]
 async fn a_cursor_that_never_ends_is_a_loop_of_the_caller_not_of_the_client() {
     // The server answers each SCAN with the cursor 1 and one key. The client gives each reply as it is: the
-    // step cap of the plan (next lot) stops the walk.
+    // step cap of the plan (exec.rs) stops the walk.
     let server =
         FakeServer::start(login_server_handler("p", handler(|_| Action::Reply(replies::scan("1", &[b"k:1"]))))).await;
     let c = client(options(server.port(), "p")).await;

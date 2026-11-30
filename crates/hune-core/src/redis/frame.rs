@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The frames of a Redis result (7.84 to 7.86, 7.88, 8f.7).
 //!
-//! The source (lot B2) reads the replies of the server, decodes them into bytes and integers, and gives
+//! The source of `hune-source` reads the replies of the server, decodes them into bytes and integers, and gives
 //! them to the builders of this module. The module does no I/O, reads no clock and knows no RESP.
 //!
 //! # The count of bytes (8f.7)

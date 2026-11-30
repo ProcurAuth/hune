@@ -2,7 +2,7 @@
 //! The error map of a Redis source (8f.9).
 //!
 //! Hune maps an error by its class and its error prefix, never by a message. [`map_error`] gives the
-//! [`Outcome`] of the table of 8f.9. The next lot maps an outcome to a `SourceError` with the context of the
+//! [`Outcome`] of the table of 8f.9. `RedisSource` maps an outcome to a `SourceError` with the context of the
 //! query. The texts are fixed English texts: they never hold a message of the server, a key or a value,
 //! because the log lines `source.down` and `source.misconfigured` carry them.
 //!

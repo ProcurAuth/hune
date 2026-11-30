@@ -1210,7 +1210,7 @@ A `redis` block is a node `source:<id>` of the tree of 11.15, as the blocks of t
 
 - The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a Redis source. `dashboard.read` covers a panel query and an options query.
 - The PDP never gets the kind of a source, a key or the query. A rule of the PDP names the source id only. The page gets the kind from `GET /api/sources` (6.22).
-- The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8f.7 and 8f.8. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a command.
+- The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8f.7 and 8f.8. A ceiling of 0 sends no command to the server.
 - A grant of `source.query` gives each read that the account of the source permits (8f.14), on the keys of the patterns of `keys`. It gives no write: the account cannot write, and the connection sends only read commands.
 - A value can be personal or secret data. A grant of `source.query` on a Redis source gives the value of each key of `keys` that no pattern of `redact` names. The operator uses `redact`, or one source block for each set of keys with another rule. A key is not a fact of a question.
 

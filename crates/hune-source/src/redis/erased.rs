@@ -3,7 +3,7 @@
 //!
 //! The trait [`RedisClient`] has methods that return `impl Future` and an associated type, so it is not
 //! object-safe. [`SharedClient`] keeps any client behind an `Arc` with boxed futures, and it implements
-//! [`RedisClient`] too. The source type of the next lot can then be one type. It serves the real client and the
+//! [`RedisClient`] too. Thus `RedisSource` is one type. It serves the real client and the
 //! fake client of the tests, with no generic parameter.
 
 use std::any::Any;
