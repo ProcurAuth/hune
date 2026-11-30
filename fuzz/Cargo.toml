@@ -110,3 +110,10 @@ path = "fuzz_targets/kafka_query_parse.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "promql_lex"
+path = "fuzz_targets/promql_lex.rs"
+test = false
+doc = false
+bench = false

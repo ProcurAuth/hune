@@ -477,7 +477,7 @@ fn run_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut Stats) {
         assert!(!matches!(result, Err(PromExpandError::Invalid(_))), "{at}: {text:?}: {result:?}");
     }
     probe(rng, &at, stats);
-    if case % 8 == 0 {
+    if case.is_multiple_of(8) {
         variable_case(rng, &at, stats);
     }
 }
