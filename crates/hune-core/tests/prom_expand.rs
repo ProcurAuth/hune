@@ -217,7 +217,7 @@ fn a_macro_stays_text_in_a_string_and_in_a_comment() {
     let r = request(&[]);
     assert_eq!(expand("x{a=\"$__interval\"}", &r), "x{a=\"$__interval\"}");
     assert_eq!(expand("x # $__interval\n", &r), "x # $__interval\n");
-    assert_eq!(expand("label_replace(x, \"a\", \"$__range\", \"b\", \"c\")", &r).contains("$__range"), true);
+    assert!(expand("label_replace(x, \"a\", \"$__range\", \"b\", \"c\")", &r).contains("$__range"));
 }
 
 // ---- 7.53: where a placeholder can stand ----
@@ -253,7 +253,7 @@ fn a_name_that_is_not_a_variable_stays_text_in_a_string_and_in_a_comment() {
     let r = usual();
     assert_eq!(expand("up{a=\"$nope\"}", &r), "up{a=\"$nope\"}");
     assert_eq!(expand("up{a=\"${nope:csv}\"}", &r), "up{a=\"${nope:csv}\"}");
-    assert_eq!(expand("label_replace(up, \"d\", \"$1\", \"s\", \"(.*)\")", &r).contains("\"$1\""), true);
+    assert!(expand("label_replace(up, \"d\", \"$1\", \"s\", \"(.*)\")", &r).contains("\"$1\""));
     assert_eq!(expand("f(\"$nope\")", &r), "f(\"$nope\")");
     assert_eq!(expand("up # $t \"$t\n", &r), "up # $t \"$t\n");
     // A `${` that matches no form stays text in a string.
@@ -657,7 +657,7 @@ fn the_selector_of_a_label_values_request_is_bounded_after_the_percent_escapes()
 #[test]
 fn a_variable_query_has_no_step_and_no_macro() {
     let r = request(&[]);
-    assert!(matches!(variable("label_names()", &r).unwrap().interval_ms(), None));
+    assert!(variable("label_names()", &r).unwrap().interval_ms().is_none());
 }
 
 // ---- 7.55 step 6: the size ----

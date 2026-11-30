@@ -947,6 +947,26 @@ def seed_prom_answer_decode():
             put("prom_answer_decode", "%s-%s-k%d" % (path.parent.name, path.stem, kind), bytes([flags | kind]) + caps + body.rstrip("\n").encode("utf-8"))
 
 
+def seed_promql_lex():
+    """Seeds of the target promql_lex: the texts of `tests/fixtures/promql-lex-vectors.json`, one for each use."""
+    vectors = json.loads((ROOT / "tests" / "fixtures" / "promql-lex-vectors.json").read_text())
+    for index, vector in enumerate(vectors):
+        flags = index % 8
+        put("promql_lex", "vector-%03d" % index, bytes([flags]) + vector["text"].encode("utf-8"))
+    hand = [
+        (0, 'sum by (instance) (rate(http_requests_total{job=~"$t", code!="500"}[$__rate_interval]))'),
+        (4, 'up{job="$t", env=~"$m", x=\'$c\'}'),
+        (4, 'up{a=`$k`}'),
+        (1, 'up{a="$av"} # $__interval'),
+        (2, 'ALERTS{alertname=~"$m"}'),
+        (3, 'label_values(up{job=~"$m"}, instance)'),
+        (3, 'label_names()'),
+        (0, '5$__interval'),
+    ]
+    for index, (flags, text) in enumerate(hand):
+        put("promql_lex", "hand-%02d" % index, bytes([flags]) + text.encode("utf-8"))
+
+
 if __name__ == "__main__":
     seed_lexer()
     seed_lexer_pg()
@@ -961,3 +981,4 @@ if __name__ == "__main__":
     seed_annotation()
     seed_kafka_query_parse()
     seed_prom_answer_decode()
+    seed_promql_lex()

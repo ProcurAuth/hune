@@ -438,30 +438,24 @@ pub fn string_places(src: &str, tokens: &[Token]) -> Vec<Option<StringPlace>> {
     out
 }
 
-/// The names that a text references with a placeholder or a macro, with the offset of each `$`, in the order of the
-/// text (7.19). The scan reads the placeholders of the code and of the content of each string, open ones included.
-/// A comment holds none. A `${` that matches no form gives no name.
+/// The names that a text references in a string or in a raw string, with the offset of each `$`, in the order of the
+/// text (7.19). The lexer finds the strings, open ones included, and the content of each one is read for the
+/// forms of 7.6. A comment holds none. A `${` that matches no form gives no name.
+///
+/// A placeholder in code gives no name. In PromQL it is always a fault (7.53), so a text with one never runs. The
+/// readers of the SQL kinds find it, and a SQL text with `-- $a` thus holds no extra name from this reader. A
+/// matcher value is the one place where a variable is valid, so this reader finds each name that a run needs.
 pub fn placeholder_names(text: &str) -> Vec<(usize, String)> {
     let tokens = lex_all(text);
     let mut out = Vec::new();
-    for t in &tokens {
-        match t.kind {
-            TokenKind::Placeholder | TokenKind::Macro => {
-                if let Some(p) = placeholder_of(text, t) {
-                    out.push((p.start, p.name.to_owned()));
-                }
+    for t in tokens.iter().filter(|t| t.kind.is_string_like()) {
+        let Some((lo, hi)) = t.content_range() else { continue };
+        let mut at = lo;
+        while let Some(found) = next_in(text, at, hi) {
+            at = found.end();
+            if let Found::Placeholder(p) = found {
+                out.push((p.start, p.name.to_owned()));
             }
-            k if k.is_string_like() => {
-                let Some((lo, hi)) = t.content_range() else { continue };
-                let mut at = lo;
-                while let Some(found) = next_in(text, at, hi) {
-                    at = found.end();
-                    if let Found::Placeholder(p) = found {
-                        out.push((p.start, p.name.to_owned()));
-                    }
-                }
-            }
-            _ => {}
         }
     }
     out
