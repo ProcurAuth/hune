@@ -67,6 +67,8 @@ pub struct WireConn {
     in_flight: bool,
     /// True after a fault or an error reply.
     broken: bool,
+    /// The generation of the pool when the query took or opened the connection (8f.10).
+    generation: u64,
 }
 
 impl std::fmt::Debug for WireConn {
@@ -75,13 +77,14 @@ impl std::fmt::Debug for WireConn {
             .field("reused", &self.reused)
             .field("in_flight", &self.in_flight)
             .field("broken", &self.broken)
+            .field("generation", &self.generation)
             .finish()
     }
 }
 
 impl WireConn {
-    fn new(conn: Conn, reused: bool) -> WireConn {
-        WireConn { conn, reused, in_flight: false, broken: false }
+    fn new(conn: Conn, reused: bool, generation: u64) -> WireConn {
+        WireConn { conn, reused, in_flight: false, broken: false, generation }
     }
 
     /// True when the pool can take the connection back.
@@ -92,7 +95,7 @@ impl WireConn {
     /// Makes a connection of the unit tests around a stream.
     #[cfg(test)]
     pub(crate) fn from_io(io: conn::Io, reused: bool) -> WireConn {
-        WireConn::new(Conn::new(io), reused)
+        WireConn::new(Conn::new(io), reused, 0)
     }
 }
 
@@ -157,10 +160,12 @@ impl RedisClient for WireClient {
     type Conn = WireConn;
 
     async fn acquire(&self) -> Result<WireConn, RedisError> {
+        // The generation comes first: a change to `misconfigured` while the connection opens makes it old.
+        let generation = self.shared.pool.generation();
         if let Some(conn) = self.shared.pool.take(Instant::now()) {
-            return Ok(WireConn::new(conn, true));
+            return Ok(WireConn::new(conn, true, generation));
         }
-        Ok(WireConn::new(conn::open(&self.shared.settings).await?, false))
+        Ok(WireConn::new(conn::open(&self.shared.settings).await?, false, generation))
     }
 
     async fn run(
@@ -215,10 +220,12 @@ impl RedisClient for WireClient {
 
     fn release(&self, conn: WireConn) {
         if conn.is_clean() {
-            self.shared.pool.put(conn.conn, Instant::now());
+            self.shared.pool.put(conn.conn, conn.generation, Instant::now());
         }
     }
 
+    /// Closes each idle connection and starts a new generation of the pool: a connection that a query holds now
+    /// is closed at its release (8f.10).
     fn close_idle(&self) {
         self.shared.pool.clear();
     }

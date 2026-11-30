@@ -396,10 +396,11 @@ pub trait RedisClient: Send + Sync {
         caps: ReplyCaps,
     ) -> impl Future<Output = Result<Vec<Reply>, RedisError>> + Send;
 
-    /// Gives a connection back to the pool after a good request. The client keeps it only when it is still
-    /// clean.
+    /// Gives a connection back to the pool after a request. The client keeps it only when it is still clean, and
+    /// when no call of [`RedisClient::close_idle`] came after the query took it.
     fn release(&self, conn: Self::Conn);
 
-    /// Closes each idle connection of the pool: the source calls it when its state becomes `misconfigured`.
+    /// Closes each idle connection of the pool, and refuses at its release each connection that a query holds
+    /// now: the source calls it when its state becomes `misconfigured` (8f.10).
     fn close_idle(&self);
 }

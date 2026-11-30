@@ -358,6 +358,33 @@ async fn a_misconfigured_source_sends_nothing_closes_its_idle_connections_and_le
     assert_eq!(values(&f), serde_json::json!([["app:a", "cache:1"], [null, 2500], ["alpha", "one"]]));
 }
 
+/// A query that ends after the change to `misconfigured` never gives its connection back: the pool refuses a
+/// connection of an older generation (8f.10, L1-06). Before the fix the next probe reused it, with no login and no
+/// check of the certificate.
+#[tokio::test]
+async fn a_query_that_ends_after_the_change_to_misconfigured_does_not_give_its_connection_back() {
+    let fake = scripted("redis", "hune_ro");
+    let s = source_with(config(), &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let released = fake.released();
+    // Query A: a slow DBSIZE.
+    fake.push(Step::replies(vec![Reply::Integer(5)]).after(Duration::from_millis(300)));
+    let a = tokio::spawn({
+        let s = s.clone();
+        async move { s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Query B: the login fails, and the source becomes misconfigured while A runs.
+    fake.push_acquire_error(RedisError::new(RedisErrorClass::Auth, "login"));
+    let e = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!(e.code(), "source_misconfigured");
+    // A ends with its frame, and its connection is closed, not released.
+    let closed = fake.closed();
+    assert!(a.await.unwrap().is_ok());
+    assert_eq!(fake.released(), released, "the connection of A went back to the pool");
+    assert_eq!(fake.closed(), closed + 1);
+}
+
 #[tokio::test]
 async fn a_query_on_an_unknown_source_waits_for_the_first_probe() {
     let fake = scripted("keydb", "hune_ro");

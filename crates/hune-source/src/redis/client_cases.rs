@@ -420,6 +420,28 @@ async fn the_pool_reuses_a_clean_connection_and_closes_the_others() {
     assert_eq!(c.idle(), 0);
 }
 
+/// `close_idle` starts a new generation of the pool: a connection that a query held at that time is closed at
+/// its release, and the next acquire opens a new connection with the login (8f.10, L1-06).
+#[tokio::test]
+async fn a_connection_held_across_close_idle_is_closed_at_its_release() {
+    let server = FakeServer::start(login_server_handler("p", echo_handler())).await;
+    let c = client(options(server.port(), "p")).await;
+    let mut conn = c.acquire().await.unwrap();
+    run_one(&c, &mut conn, info()).await.unwrap();
+    c.close_idle();
+    c.release(conn);
+    assert_eq!(c.idle(), 0, "the connection of the older generation is not kept");
+    assert!(server.wait_closed(1).await);
+    let mut conn = c.acquire().await.unwrap();
+    run_one(&c, &mut conn, info()).await.unwrap();
+    assert_eq!(server.connections(), 2);
+    let names: Vec<String> = server.requests().iter().map(|r| r.name()).collect();
+    assert_eq!(names, ["AUTH", "INFO", "AUTH", "INFO"]);
+    // A connection of the new generation goes back as before.
+    c.release(conn);
+    assert_eq!(c.idle(), 1);
+}
+
 #[tokio::test]
 async fn the_pool_keeps_at_most_max_idle_connections() {
     let server = FakeServer::start(login_server_handler("p", echo_handler())).await;
