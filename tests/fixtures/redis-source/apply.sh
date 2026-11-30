@@ -28,7 +28,8 @@
 #             of big:* (value v<number>). This script adds app:str5m (a string of 5 MiB of the letter x) and
 #             app:hash5m (a hash with the field small and the field f5m of 5 MiB). `keydb-cli --pipe` loses a command
 #             of 20,000 bytes or more, so these two keys go in with the option -x.
-#   At the end the script empties the slow log.
+#   At the end the script empties the slow log and saves the users to the ACL file (ACL SAVE). The server of the container
+#   must run with an `aclfile`.
 set -eu
 
 DOCKER=${DOCKER:-docker}
@@ -113,6 +114,8 @@ esac
     grep -qx OK || { echo "apply.sh: SET app:str5m failed on $SERVER" >&2; exit 1; }
 "$DOCKER" exec -e REDISCLI_AUTH "$CONTAINER" sh -c "head -c 5242880 /dev/zero | tr '\\0' x | $CLI -x HSET app:hash5m f5m" |
     grep -qx 1 || { echo "apply.sh: HSET app:hash5m f5m failed on $SERVER" >&2; exit 1; }
-printf 'HSET app:hash5m small tiny\nSLOWLOG RESET\n' | admin | grep -qx OK ||
+# ACL SAVE writes the users to the ACL file of the container, so they stay after a restart (the container starts the
+# server with an `aclfile`).
+printf 'HSET app:hash5m small tiny\nSLOWLOG RESET\nACL SAVE\n' | admin | grep -c '^OK$' | grep -qx 2 ||
     { echo "apply.sh: the last commands failed on $SERVER" >&2; exit 1; }
 echo "apply.sh: the fixture is applied on $SERVER"

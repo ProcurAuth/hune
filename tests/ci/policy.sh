@@ -286,6 +286,84 @@ find crates -name "*.rs" -path "*/src/kafka/*" -not -path "*/tests/*" -not -name
 run_check "No decompressor crate outside its module (8c.2)" \
     "grep -rnE --include='*.rs' '(^|[^[:alnum:]_:])(miniz_oxide|snap|lz4_flex|ruzstd)::' crates | grep -vE '^crates/hune-source/src/kafka/codecs\\.rs:|/tests/|/tests\\.rs:'"
 
+# --- 5e The four checks of the Redis source (8f.2, 8f.5, 16.18) ---
+# The checks pass when the files of the Redis source do not exist. Differences from the text of 16.18, and why:
+#   - The exemption `/tests/` also holds the files named tests.rs and fixtures.rs (the unit tests of a module).
+#   - The scan of the code skips a comment line and the unit tests of a file: the lines after its first
+#     #[cfg(test)] at the start of a line. A #[cfg(test)] that is indented (on a statement) does not end the scan.
+#   - The check of the RESP array header exempts `fake_server.rs`: the fake server of 8f.17 writes replies, and the
+#     header of a reply is the same as the header of a command.
+#   - The check of the crates cannot compare deps.lock.txt with an earlier commit. It refuses the names of the Redis
+#     client crates in the manifests and in deps.lock.txt, so a new Redis crate fails the job.
+# The four files below hold the checks. The first is a shell script, the other two are awk programs.
+cat >target/ci-policy-redis-commands.sh <<'SH'
+# The constant COMMAND_NAMES holds the 14 commands of 8f.5: AUTH, INFO, DBSIZE, SLOWLOG GET, SCAN, TYPE, PTTL, GETRANGE,
+# HMGET, HSCAN, LRANGE, SSCAN, ZRANGE and ACL GETUSER. The form of a name with a subcommand (one text, or two) is free.
+f=crates/hune-source/src/redis/command.rs
+[ -f "$f" ] || exit 0
+block=$(awk '/const COMMAND_NAMES/ { on = 1; next } on && /^\];/ { exit } on { print }' "$f")
+got=$(printf '%s\n' "$block" | sed 's|//.*||' | grep -o '"[^"]*"' | tr -d '"' | tr ' ' '\n' | grep -v '^$' |
+    LC_ALL=C sort | tr '\n' ' ')
+want=$(printf '%s\n' AUTH INFO DBSIZE SLOWLOG GET SCAN TYPE PTTL GETRANGE HMGET HSCAN LRANGE SSCAN ZRANGE ACL GETUSER |
+    LC_ALL=C sort | tr '\n' ' ')
+[ "$got" = "$want" ] || echo "$f: the words of COMMAND_NAMES are [$got], the table of 8f.5 gives [$want]"
+SH
+cat >target/ci-policy-redis-names.awk <<'AWK'
+# A refused command name must not be a string literal of the code of the Redis source. A literal is refused when it is
+# a refused name in any case ("set", "SET"), or when it is a name in capitals with a subcommand ("CONFIG GET"). The
+# commands ACL GETUSER and SLOWLOG GET are the only ones that the first word ACL or SLOWLOG allows.
+BEGIN {
+    n = split("SET SETEX PSETEX SETNX GETSET APPEND SETRANGE SETBIT INCR DECR INCRBY DECRBY INCRBYFLOAT MSET MSETNX " \
+        "DEL UNLINK EXPIRE PEXPIRE EXPIREAT PEXPIREAT PERSIST RENAME RENAMENX COPY MOVE RESTORE GETDEL GETEX BITOP " \
+        "HSET HSETNX HMSET HDEL HINCRBY HINCRBYFLOAT HGETALL LPUSH RPUSH LPUSHX RPUSHX LPOP RPOP LSET LINSERT LREM " \
+        "LTRIM LMOVE RPOPLPUSH BLPOP BRPOP SADD SREM SPOP SMOVE SMEMBERS SINTERSTORE SUNIONSTORE SDIFFSTORE ZADD ZREM " \
+        "ZINCRBY ZPOPMIN ZPOPMAX ZREMRANGEBYRANK ZREMRANGEBYSCORE ZREMRANGEBYLEX ZUNIONSTORE ZINTERSTORE PFADD " \
+        "PFMERGE XADD XDEL XTRIM PUBLISH WAIT KEYS SELECT HELLO CONFIG DEBUG EVAL EVALSHA FCALL FUNCTION SCRIPT " \
+        "MODULE MONITOR SUBSCRIBE PSUBSCRIBE MULTI EXEC FLUSHALL FLUSHDB SHUTDOWN REPLICAOF SLAVEOF MIGRATE CLIENT " \
+        "MEMORY OBJECT SORT PING", w, " ")
+    for (i = 1; i <= n; i++) refused[w[i]] = 1
+    allowed["ACL GETUSER"] = 1
+    allowed["SLOWLOG GET"] = 1
+}
+FNR == 1 { intest = 0 }
+/^#\[cfg\(test\)\]/ { intest = 1 }
+intest { next }
+/^[ \t]*\/\// { next }
+{
+    line = $0
+    while (match(line, /"[^"\\]*"/)) {
+        lit = substr(line, RSTART + 1, RLENGTH - 2)
+        line = substr(line, RSTART + RLENGTH)
+        bad = 0
+        if (toupper(lit) in refused) bad = 1
+        if (lit ~ /^[A-Z]+ [A-Z]+/) {
+            first = lit
+            sub(/ .*/, "", first)
+            if (first in refused) bad = 1
+            if ((first == "ACL" || first == "SLOWLOG") && !(lit in allowed)) bad = 1
+        }
+        if (bad) { print FILENAME ":" FNR ": " $0; break }
+    }
+}
+AWK
+cat >target/ci-policy-redis-resp.awk <<'AWK'
+# Only resp.rs writes the bytes of a command: the header of a RESP array (`*<count>\r\n`) does not appear in another
+# file of the code of the Redis source.
+FNR == 1 { intest = 0 }
+/^#\[cfg\(test\)\]/ { intest = 1 }
+intest { next }
+/^[ \t]*\/\// { next }
+/\*(\{[^}]*\}|%d|[0-9]+)\\r\\n/ { print FILENAME ":" FNR ": " $0 }
+AWK
+redis_files='find crates -name "*.rs" -path "*/src/redis/*" -not -path "*/tests/*" -not -name "tests.rs" -not -name "fixtures.rs" | sort'
+run_check "Closed list of Redis commands (8f.5)" "sh target/ci-policy-redis-commands.sh"
+run_check "No refused command name in the Redis source (8f.5)" \
+    "$redis_files | xargs -r awk -f target/ci-policy-redis-names.awk"
+run_check "Only resp.rs writes the bytes of a command (8f.2)" \
+    "$redis_files | grep -vE '/resp\\.rs\$|/fake_server\\.rs\$' | xargs -r awk -f target/ci-policy-redis-resp.awk"
+run_check "No Redis client crate (8f.2)" \
+    "grep -nE '^(redis|fred|deadpool-redis|bb8-redis|r2d2_redis|redis-protocol|redis-async|mobc-redis|rustis|resp) ' deps.lock.txt; grep -nE '^(redis|fred|deadpool-redis|bb8-redis|r2d2_redis|redis-protocol|redis-async|mobc-redis|rustis|resp)[[:space:]]*=' Cargo.toml crates/*/Cargo.toml fuzz/Cargo.toml"
+
 # --- 6 No unsafe code ---
 run_check "No unsafe code (R5)" \
     "grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs"
