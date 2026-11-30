@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The placeholder `$__keys` of a lookup query for ClickHouse and PostgreSQL (4.25b, 7.91, 7.98): the expansion
-//! (LJ10, LJ11, LJ12) and the checks at save (LJ16).
+//! (LJ13) and the checks at save (LJ12) of 16.3.
 
 use hune_core::error::ErrorCode;
 use hune_core::sql::{
@@ -48,10 +48,10 @@ fn invalid_kind(r: Result<String, ExpandError>) -> SqlInvalidKind {
     }
 }
 
-// ---- LJ10: ClickHouse ----
+// ---- LJ13: the expansion for ClickHouse ----
 
 #[test]
-fn lj10_clickhouse_keys_are_string_literals_and_csv_keys_are_numbers() {
+fn lj13_clickhouse_keys_are_string_literals_and_csv_keys_are_numbers() {
     let sql = "SELECT email FROM users WHERE id IN ($__keys)";
     assert_eq!(ch(sql, &["1", "2"]).unwrap(), "SELECT email FROM users WHERE id IN ('1','2')");
     assert_eq!(ch(sql, &["a'b"]).unwrap(), r"SELECT email FROM users WHERE id IN ('a\'b')");
@@ -73,7 +73,7 @@ fn lj10_clickhouse_keys_are_string_literals_and_csv_keys_are_numbers() {
 }
 
 #[test]
-fn lj10_clickhouse_another_format_is_an_error_and_a_string_stays_text() {
+fn lj13_clickhouse_another_format_is_an_error_and_a_string_stays_text() {
     for format in ["json", "raw", "singlequote", "sqlstring", "pipe", "regex"] {
         let sql = format!("SELECT 1 WHERE id IN (${{__keys:{format}}})");
         assert_eq!(invalid_kind(ch(&sql, &["1"])), SqlInvalidKind::Macro, "{format}");
@@ -84,15 +84,15 @@ fn lj10_clickhouse_another_format_is_an_error_and_a_string_stays_text() {
 }
 
 #[test]
-fn lj10_clickhouse_two_uses_get_the_same_keys() {
+fn lj13_clickhouse_two_uses_get_the_same_keys() {
     let sql = "SELECT 1 WHERE a IN ($__keys) OR b IN ($__keys)";
     assert_eq!(ch(sql, &["x", "y"]).unwrap(), "SELECT 1 WHERE a IN ('x','y') OR b IN ('x','y')");
 }
 
-// ---- LJ11: PostgreSQL ----
+// ---- LJ13: the expansion for PostgreSQL ----
 
 #[test]
-fn lj11_postgres_keys_use_the_escapes_of_7_21() {
+fn lj13_postgres_keys_use_the_escapes_of_7_21() {
     let sql = "SELECT email FROM users WHERE id IN ($__keys)";
     assert_eq!(pg(sql, &["1", "2"]).unwrap(), "SELECT email FROM users WHERE id IN ('1','2')");
     assert_eq!(pg(sql, &["a'b"]).unwrap(), "SELECT email FROM users WHERE id IN ('a''b')");
@@ -107,15 +107,15 @@ fn lj11_postgres_keys_use_the_escapes_of_7_21() {
 }
 
 #[test]
-fn lj11_postgres_a_group_macro_interval_cannot_hold_the_keys() {
+fn lj13_postgres_a_group_macro_interval_cannot_hold_the_keys() {
     let sql = "SELECT $__timeGroup(ts, $__keys) FROM t WHERE id IN ($__keys)";
     assert!(pg(sql, &["1"]).is_err());
 }
 
-// ---- LJ12: no keys ----
+// ---- LJ13: no keys ----
 
 #[test]
-fn lj12_without_keys_the_name_is_not_a_macro() {
+fn lj13_without_keys_the_name_is_not_a_macro() {
     for dialect in [Dialect::ClickHouse, Dialect::Postgres] {
         for sql in ["SELECT 1 WHERE id IN ($__keys)", "SELECT 1 WHERE id IN (${__keys})"] {
             match expand_keys(dialect, sql, None) {
@@ -138,7 +138,7 @@ fn lj12_without_keys_the_name_is_not_a_macro() {
     }
 }
 
-// ---- LJ16: the checks at save ----
+// ---- LJ12: the checks at save ----
 
 fn check(dialect: Dialect, sql: &str, usage: SqlUse) -> SaveCheckResult {
     save_checks_for(dialect, sql, usage, &[])
@@ -151,7 +151,7 @@ fn messages(r: &SaveCheckResult) -> Vec<(ErrorCode, usize, usize, &str)> {
 const DIALECTS: [Dialect; 2] = [Dialect::ClickHouse, Dialect::Postgres];
 
 #[test]
-fn lj16_a_lookup_text_must_use_keys_in_code() {
+fn lj12_a_lookup_text_must_use_keys_in_code() {
     for d in DIALECTS {
         let r = check(d, "SELECT email FROM users WHERE id IN ($__keys)", SqlUse::Lookup);
         assert!(r.faults.is_empty(), "{d:?}: {:?}", r.faults);
@@ -172,7 +172,7 @@ fn lj16_a_lookup_text_must_use_keys_in_code() {
 }
 
 #[test]
-fn lj16_a_lookup_text_refuses_another_format_of_keys() {
+fn lj12_a_lookup_text_refuses_another_format_of_keys() {
     for d in DIALECTS {
         for format in ["json", "raw", "singlequote", "sqlstring", "pipe"] {
             let r = check(d, &format!("SELECT 1 WHERE id IN (${{__keys:{format}}})"), SqlUse::Lookup);
@@ -183,7 +183,7 @@ fn lj16_a_lookup_text_refuses_another_format_of_keys() {
 }
 
 #[test]
-fn lj16_keys_outside_a_lookup_are_not_permitted() {
+fn lj12_keys_outside_a_lookup_are_not_permitted() {
     for d in DIALECTS {
         for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
             let r = check(d, "SELECT 1 WHERE id IN ($__keys)", usage);
@@ -207,7 +207,7 @@ fn codes(r: &SaveCheckResult) -> Vec<ErrorCode> {
 }
 
 #[test]
-fn lj16_ad_hoc_filters_are_not_permitted_with_a_lookup() {
+fn lj12_ad_hoc_filters_are_not_permitted_with_a_lookup() {
     for d in DIALECTS {
         let r = check(d, "SELECT 1 FROM t WHERE $__adhocFilters AND id IN ($__keys)", SqlUse::Lookup);
         assert_eq!(messages(&r), [(ErrorCode::NotPermitted, 0, 23, ADHOC)], "{d:?}");
@@ -217,7 +217,7 @@ fn lj16_ad_hoc_filters_are_not_permitted_with_a_lookup() {
 }
 
 #[test]
-fn lj16_a_query_that_has_a_lookup_reads_as_a_panel() {
+fn lj12_a_query_that_has_a_lookup_reads_as_a_panel() {
     for d in DIALECTS {
         let sql = "SELECT $__interval_s AS s, count() FROM t WHERE x = 1 GROUP BY s -- $__keys";
         let panel = check(d, sql, SqlUse::Panel);
@@ -230,7 +230,7 @@ fn lj16_a_query_that_has_a_lookup_reads_as_a_panel() {
     }
 }
 
-// ---- 7.98 items 4, 6 and 9: the places of `$__keys`, at save and at run ----
+// ---- 7.98 items 4, 6 and 9: the places of `$__keys`, at save (LJ12) and at run (LJ13) ----
 
 const CODE_ONLY: &str = "$__keys is permitted only in code, outside the argument of a macro (4.25b).";
 
@@ -256,7 +256,7 @@ fn bad_places(dialect: Dialect) -> Vec<&'static str> {
 }
 
 #[test]
-fn lj16_keys_in_a_lookup_text_are_valid_in_code_outside_a_macro_argument_only() {
+fn lj12_keys_in_a_lookup_text_are_valid_in_code_outside_a_macro_argument_only() {
     for d in DIALECTS {
         for sql in bad_places(d) {
             let r = check(d, sql, SqlUse::Lookup);
@@ -275,7 +275,7 @@ fn lj16_keys_in_a_lookup_text_are_valid_in_code_outside_a_macro_argument_only() 
 }
 
 #[test]
-fn lj16_keys_in_every_place_but_a_comment_are_not_permitted_outside_a_lookup() {
+fn lj12_keys_in_every_place_but_a_comment_are_not_permitted_outside_a_lookup() {
     for d in DIALECTS {
         for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
             for sql in bad_places(d) {
@@ -293,7 +293,7 @@ fn lj16_keys_in_every_place_but_a_comment_are_not_permitted_outside_a_lookup() {
 }
 
 #[test]
-fn lj16_the_expansion_refuses_keys_in_a_forbidden_place() {
+fn lj13_the_expansion_refuses_keys_in_a_forbidden_place() {
     for d in DIALECTS {
         for sql in bad_places(d) {
             match expand_keys(d, sql, Some(&["1", "2"])) {
@@ -314,7 +314,7 @@ fn lj16_the_expansion_refuses_keys_in_a_forbidden_place() {
 }
 
 #[test]
-fn lj16_the_expansion_of_a_lookup_text_needs_one_keys_in_code() {
+fn lj13_the_expansion_of_a_lookup_text_needs_one_keys_in_code() {
     for d in DIALECTS {
         for sql in ["SELECT 1", "SELECT 1 -- $__keys", "SELECT 1 /* ${__keys} */ FROM t"] {
             match expand_keys(d, sql, Some(&["1"])) {
@@ -332,7 +332,7 @@ fn lj16_the_expansion_of_a_lookup_text_needs_one_keys_in_code() {
 }
 
 #[test]
-fn lj16_a_request_member_named_keys_is_a_bad_request() {
+fn lj13_a_request_member_named_keys_is_a_bad_request() {
     // 7.91: the request has no member for the keys, so a member `__keys` names no variable of the document.
     let mut values = hune_core::sql::RequestValues::new();
     values.insert("__keys", false, &["1"]);
@@ -343,7 +343,7 @@ fn lj16_a_request_member_named_keys_is_a_bad_request() {
 }
 
 #[test]
-fn lj16_the_query_parameter_form_of_keys_is_a_document_error() {
+fn lj13_the_query_parameter_form_of_keys_is_a_document_error() {
     // 7.91: 7.6a refuses a name that starts with `__`.
     let r = expand_keys(
         Dialect::ClickHouse,
@@ -361,7 +361,7 @@ fn lj16_the_query_parameter_form_of_keys_is_a_document_error() {
 }
 
 #[test]
-fn lj16_keys_in_the_interval_argument_of_a_group_macro_are_refused() {
+fn lj12_keys_in_the_interval_argument_of_a_group_macro_are_refused() {
     let sql = "SELECT $__timeGroup(ts, $__keys) FROM t WHERE id IN ($__keys)";
     let r = check(Dialect::Postgres, sql, SqlUse::Lookup);
     assert!(r.faults.iter().any(|f| f.code == ErrorCode::NotPermitted && f.message == CODE_ONLY), "{:?}", r.faults);

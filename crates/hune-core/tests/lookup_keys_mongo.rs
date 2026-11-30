@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The placeholder `$__keys` of a lookup query for MongoDB (4.25b, 7.92, 7.98): the expansion (LJ14), the checks at
-//! save (LJ16), and the use of a kafka source (LJ16). The seeded test of hostile keys (LJ15) is in `mongo_random.rs`.
+//! The placeholder `$__keys` of a lookup query for MongoDB (4.25b, 7.92, 7.98): the expansion (LJ15), the checks at
+//! save (LJ12), and the use of a kafka source (LJ12) of 16.3. The seeded test of hostile keys (LJ16) is in
+//! `mongo_random.rs`.
 
 mod mongo_common;
 
@@ -67,10 +68,10 @@ fn invalid_kind(r: Result<MongoValue, MongoExpandError>) -> InvalidKind {
     }
 }
 
-// ---- LJ14: the expansion ----
+// ---- LJ15: the expansion ----
 
 #[test]
-fn lj14_json_number_gives_int32_and_int64_never_a_double() {
+fn lj15_json_number_gives_int32_and_int64_never_a_double() {
     let leaf = r#""${__keys:json_number}""#;
     assert_eq!(
         keys_in(leaf, &["1", "9223372036854775807"]).unwrap(),
@@ -93,7 +94,7 @@ fn lj14_json_number_gives_int32_and_int64_never_a_double() {
 }
 
 #[test]
-fn lj14_json_gives_strings_and_refuses_a_key_that_starts_with_a_dollar() {
+fn lj15_json_gives_strings_and_refuses_a_key_that_starts_with_a_dollar() {
     let leaf = r#""${__keys:json}""#;
     assert_eq!(
         keys_in(leaf, &["a", "b$c", "{\"$out\":1}"]).unwrap(),
@@ -111,7 +112,7 @@ fn lj14_json_gives_strings_and_refuses_a_key_that_starts_with_a_dollar() {
 }
 
 #[test]
-fn lj14_json_oid_gives_object_ids() {
+fn lj15_json_oid_gives_object_ids() {
     let leaf = r#""${__keys:json_oid}""#;
     let hex = "507f1f77bcf86cd799439011";
     let v = keys_in(leaf, &[hex, "0123456789ABCDEF01234567"]).unwrap();
@@ -125,7 +126,7 @@ fn lj14_json_oid_gives_object_ids() {
 }
 
 #[test]
-fn lj14_only_a_whole_leaf_with_a_format_of_a_list_is_valid() {
+fn lj15_only_a_whole_leaf_with_a_format_of_a_list_is_valid() {
     // A longer string, also one that starts with `$__keys`, is an error of the grammar (L7).
     for leaf in [r#""a${__keys:json}""#, r#""${__keys:json}a""#, r#""${__keys:json}${__keys:json}""#] {
         assert_eq!(invalid_kind(keys_in(leaf, &["1"])), InvalidKind::Placeholder, "{leaf}");
@@ -150,7 +151,7 @@ fn lj14_only_a_whole_leaf_with_a_format_of_a_list_is_valid() {
 }
 
 #[test]
-fn lj14_without_keys_the_name_is_not_a_macro() {
+fn lj15_without_keys_the_name_is_not_a_macro() {
     for leaf in [r#""${__keys:json}""#, r#""$__keys""#, r#""${__keys:json_number}""#] {
         assert_eq!(invalid_kind(run_keys(&find_text(leaf), None).map(|q| in_of(&q))), InvalidKind::Macro, "{leaf}");
     }
@@ -160,7 +161,7 @@ fn lj14_without_keys_the_name_is_not_a_macro() {
 }
 
 #[test]
-fn lj14_the_array_replaces_one_leaf_and_the_rest_of_the_query_stays() {
+fn lj15_the_array_replaces_one_leaf_and_the_rest_of_the_query_stays() {
     let text = r#"{"collection":"events","aggregate":[{"$match":{"ts":{"$gte":"$__timeFrom"},"k":{"$in":"${__keys:json}"}}},{"$limit":5}]}"#;
     let q = run_keys(text, Some(&["a", "b"])).unwrap();
     let QueryBody::Aggregate(stages) = &q.body else { panic!() };
@@ -174,7 +175,7 @@ fn lj14_the_array_replaces_one_leaf_and_the_rest_of_the_query_stays() {
 }
 
 #[test]
-fn lj14_the_list_of_keys_has_the_cap_of_an_array() {
+fn lj15_the_list_of_keys_has_the_cap_of_an_array() {
     let many: Vec<String> = (0..10_000).map(|i| i.to_string()).collect();
     let refs: Vec<&str> = many.iter().map(String::as_str).collect();
     let v = keys_in(r#""${__keys:json_number}""#, &refs).unwrap();
@@ -185,7 +186,7 @@ fn lj14_the_list_of_keys_has_the_cap_of_an_array() {
     assert_eq!(refused(keys_in(r#""${__keys:json_number}""#, &refs)).0, "__keys");
 }
 
-// ---- LJ16: the checks at save ----
+// ---- LJ12: the checks at save ----
 
 fn save_use(text: &str, usage: SqlUse) -> MongoSaveResult {
     save_with(text, &defs(), usage)
@@ -200,7 +201,7 @@ fn faults(r: &MongoSaveResult) -> Vec<(ErrorCode, usize, String)> {
 }
 
 #[test]
-fn lj16_a_lookup_text_with_keys_is_clean() {
+fn lj12_a_lookup_text_with_keys_is_clean() {
     for format in ["json", "json_number", "json_oid"] {
         let r = save_use(&lookup_text(&format!(r#""${{__keys:{format}}}""#)), SqlUse::Lookup);
         assert!(r.faults.is_empty(), "{format}: {:?}", r.faults);
@@ -214,7 +215,7 @@ fn lj16_a_lookup_text_with_keys_is_clean() {
 }
 
 #[test]
-fn lj16_a_lookup_text_must_use_keys_in_a_whole_leaf() {
+fn lj12_a_lookup_text_must_use_keys_in_a_whole_leaf() {
     for text in [
         r#"{"collection":"hosts","aggregate":[{"$limit":1}]}"#.to_owned(),
         // A string that holds the name as text does not count.
@@ -231,7 +232,7 @@ fn lj16_a_lookup_text_must_use_keys_in_a_whole_leaf() {
 }
 
 #[test]
-fn lj16_a_lookup_text_refuses_a_wrong_use_of_keys() {
+fn lj12_a_lookup_text_refuses_a_wrong_use_of_keys() {
     for leaf in [
         r#""$__keys""#,
         r#""${__keys}""#,
@@ -247,7 +248,7 @@ fn lj16_a_lookup_text_refuses_a_wrong_use_of_keys() {
 }
 
 #[test]
-fn lj16_keys_outside_a_lookup_are_not_permitted() {
+fn lj12_keys_outside_a_lookup_are_not_permitted() {
     for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
         // The use is checked before the format, so a wrong format gives the same fault.
         for leaf in [r#""${__keys:json}""#, r#""$__keys""#, r#""${__keys:number}""#] {
@@ -261,7 +262,7 @@ fn lj16_keys_outside_a_lookup_are_not_permitted() {
 }
 
 #[test]
-fn lj16_a_query_that_has_a_lookup_reads_as_a_panel() {
+fn lj12_a_query_that_has_a_lookup_reads_as_a_panel() {
     let text = r#"{"collection":"hosts","aggregate":[{"$match":{"i":"$__interval_ms","h":"${hosts:json}"}}]}"#;
     let a = save_use(text, SqlUse::LookupQuery);
     assert!(a.faults.is_empty(), "{:?}", a.faults);
@@ -270,7 +271,7 @@ fn lj16_a_query_that_has_a_lookup_reads_as_a_panel() {
     assert_eq!(save_use(text, SqlUse::Variable).faults.len(), 1);
 }
 
-// ---- LJ16: the kafka source ----
+// ---- LJ12: the kafka source ----
 
 fn kafka(text: &str, usage: SqlUse) -> hune_core::kafka::KafkaSaveResult {
     let (t, g) = (vec!["orders".to_owned()], vec!["billing".to_owned()]);
@@ -278,7 +279,7 @@ fn kafka(text: &str, usage: SqlUse) -> hune_core::kafka::KafkaSaveResult {
 }
 
 #[test]
-fn lj16_a_kafka_source_is_never_the_source_of_a_lookup() {
+fn lj12_a_kafka_source_is_never_the_source_of_a_lookup() {
     let text = r#"{"messages":{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text"}}"#;
     for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
         let r = kafka(text, usage);
@@ -296,7 +297,7 @@ fn lj16_a_kafka_source_is_never_the_source_of_a_lookup() {
 }
 
 #[test]
-fn lj16_variables_do_not_change_the_lookup_checks() {
+fn lj12_variables_do_not_change_the_lookup_checks() {
     // A variable name in a lookup text works as in a panel.
     let text = r#"{"collection":"hosts","aggregate":[{"$match":{"h":"${host}","k":{"$in":"${__keys:json}"}}}]}"#;
     let v: Vec<VariableDef> = defs();
@@ -304,7 +305,7 @@ fn lj16_variables_do_not_change_the_lookup_checks() {
     assert!(r.faults.is_empty(), "{:?}", r.faults);
 }
 
-// ---- 7.98 items 4, 7, 8 and 9 ----
+// ---- 7.98 items 4, 7, 8 and 9: at save (LJ12, and LJ15 for L6 and L7) and at run (LJ15) ----
 
 const WHOLE_ONLY_LEAVES: [&str; 5] = [
     r#""x $__keys""#,
@@ -315,7 +316,7 @@ const WHOLE_ONLY_LEAVES: [&str; 5] = [
 ];
 
 #[test]
-fn lj16_keys_in_any_string_leaf_outside_a_lookup_are_not_permitted() {
+fn lj12_keys_in_any_string_leaf_outside_a_lookup_are_not_permitted() {
     for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
         for leaf in WHOLE_ONLY_LEAVES.iter().copied().chain([r#""${__keys:json}""#, r#""$__keys""#]) {
             let r = save_use(&lookup_text(leaf), usage);
@@ -339,7 +340,7 @@ fn lj16_keys_in_any_string_leaf_outside_a_lookup_are_not_permitted() {
 }
 
 #[test]
-fn lj16_keys_in_a_lookup_text_give_l7_for_a_longer_string_and_l6_for_a_key_or_a_name() {
+fn lj15_keys_in_a_lookup_text_give_l7_for_a_longer_string_and_l6_for_a_key_or_a_name() {
     for leaf in WHOLE_ONLY_LEAVES {
         let r = save_use(&lookup_text(leaf), SqlUse::Lookup);
         assert!(r.faults.iter().all(|f| f.code == ErrorCode::BadFormat), "{leaf}: {:?}", r.faults);
@@ -354,7 +355,7 @@ fn lj16_keys_in_a_lookup_text_give_l7_for_a_longer_string_and_l6_for_a_key_or_a_
 }
 
 #[test]
-fn lj16_the_expansion_of_a_lookup_text_needs_one_whole_leaf_of_keys() {
+fn lj15_the_expansion_of_a_lookup_text_needs_one_whole_leaf_of_keys() {
     for text in [
         r#"{"collection":"hosts","aggregate":[{"$limit":1}]}"#.to_owned(),
         r#"{"collection":"hosts","aggregate":[{"$match":{"a":"$__timeFrom"}}]}"#.to_owned(),
@@ -377,7 +378,7 @@ fn lj16_the_expansion_of_a_lookup_text_needs_one_whole_leaf_of_keys() {
 }
 
 #[test]
-fn lj14_json_number_follows_the_grammar_of_an_integer() {
+fn lj15_json_number_follows_the_grammar_of_an_integer() {
     let leaf = r#""${__keys:json_number}""#;
     assert_eq!(
         keys_in(leaf, &["0", "-0", "-7"]).unwrap(),
@@ -389,7 +390,7 @@ fn lj14_json_number_follows_the_grammar_of_an_integer() {
 }
 
 #[test]
-fn lj14_keys_are_valid_as_the_operand_of_in_in_an_expression() {
+fn lj15_keys_are_valid_as_the_operand_of_in_in_an_expression() {
     // 7.92: the usual place is the operand of `$in` in a filter (Q) or in an expression (E).
     let text =
         r#"{"collection":"hosts","aggregate":[{"$match":{"$expr":{"$in":["$user_id","${__keys:json_number}"]}}}]}"#;

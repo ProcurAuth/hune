@@ -666,7 +666,7 @@ fn random_parser_and_checks_never_panic_on_hostile_text() {
     }
 }
 
-// ---- the keys of a lookup query (4.25b, 7.92, LJ15) ----
+// ---- the keys of a lookup query (4.25b, 7.92, LJ16 of 16.3) ----
 //
 // The keys come from a result of another source, so they are free text. The generator makes lists of keys from the
 // hostile pieces above and from numbers, and a format for the whole-leaf `$__keys`. For each case the expansion
@@ -773,7 +773,7 @@ fn run_keys_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut (usize, usiz
 }
 
 #[test]
-fn random_keys_property_pm() {
+fn lj16_random_keys_property_pm() {
     let cases = env_number("HUNE_TEST_CASES").unwrap_or(1000) as usize;
     let seeds: Vec<u64> = match env_number("HUNE_TEST_SEED") {
         Some(s) => vec![s],

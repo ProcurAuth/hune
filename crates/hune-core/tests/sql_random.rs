@@ -1541,7 +1541,7 @@ mod pg {
     }
 }
 
-// ---- the keys of a lookup query (4.25b, 7.91, LJ13) ----
+// ---- the keys of a lookup query (4.25b, 7.91, LJ14 of 16.3) ----
 //
 // The keys come from a result of another source, so they are free text: any writer of that source can make them.
 // The generator makes lists of hostile keys from the pieces above (quotes, backslashes, comment marks, `$`, Unicode
@@ -1652,12 +1652,12 @@ mod keys {
     }
 
     #[test]
-    fn random_keys_clickhouse_property_p() {
+    fn lj14_random_keys_clickhouse_property_p() {
         hostile(Dialect::ClickHouse);
     }
 
     #[test]
-    fn random_keys_postgres_property_p() {
+    fn lj14_random_keys_postgres_property_p() {
         hostile(Dialect::Postgres);
     }
 
@@ -1708,12 +1708,12 @@ mod keys {
     }
 
     #[test]
-    fn random_keys_csv_clickhouse() {
+    fn lj14_random_keys_csv_clickhouse() {
         csv(Dialect::ClickHouse);
     }
 
     #[test]
-    fn random_keys_csv_postgres() {
+    fn lj14_random_keys_csv_postgres() {
         csv(Dialect::Postgres);
     }
 }

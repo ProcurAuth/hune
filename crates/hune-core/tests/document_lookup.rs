@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The member `lookup` of a query (4.25b, D161 to D168): the typed model, the closed schema, the counts, the rule of
-//! `repeat`, the canonical form, the texts for the checks at save and the variable names. The tests LJ01 to LJ07 are the
-//! tests of the format lot of the lookup join.
+//! `repeat`, the canonical form, the texts for the checks at save and the variable names. The tests have the ids LJ01
+//! to LJ03, LJ17 and LJ18 of 16.3.
 
 use hune_core::document::{DocumentNames, PanelData, PanelType, SqlOwner, validate};
 use hune_core::error::{ErrorCode, ValidationError};
@@ -102,10 +102,8 @@ fn lj01_the_members_come_in_the_canonical_order_whatever_the_order_of_the_input(
     assert!(item.find("\"hide\": true").unwrap() < item.find("\"lookup\": {").unwrap());
 }
 
-// ------------------------------------------------------------------ LJ02
-
 #[test]
-fn lj02_a_document_with_no_lookup_keeps_its_bytes() {
+fn lj01_a_document_with_no_lookup_keeps_its_bytes() {
     for (name, bytes) in [("queries", QUERIES), ("minimal", MINIMAL), ("repeats", REPEATS)] {
         let doc = validate(bytes, None).unwrap_or_else(|e| panic!("{name}: {e:#?}"));
         assert_eq!(doc.bytes(), bytes, "{name}");
@@ -120,7 +118,38 @@ fn lj02_a_document_with_no_lookup_keeps_its_bytes() {
     }
 }
 
-// ------------------------------------------------------------------ LJ03
+#[test]
+fn lj01_the_bounds_of_the_members_are_valid() {
+    // A name of 1,024 bytes, 16 fields, a one byte name: all valid.
+    let mut v = base();
+    let l = lookup_of(&mut v);
+    l["key"] = json!("k".repeat(1024));
+    l["match"] = json!("m");
+    l["fields"] = json!((0..16).map(|i| format!("f{i}")).collect::<Vec<_>>());
+    assert!(errors_of(&v).is_empty(), "{:#?}", errors_of(&v));
+}
+
+#[test]
+fn lj01_a_lookup_on_a_one_frame_panel_is_valid() {
+    let doc = validate(FIXTURE, None).unwrap();
+    let panel = doc.document().panels().map(|(_, p)| p).nth(1).unwrap();
+    assert_eq!(panel.panel_type, PanelType::Barchart);
+    let PanelData::Query(q) = &panel.data else { panic!() };
+    assert!(q.lookup.is_some(), "a barchart accepts a lookup: it is not an extra query (D161)");
+    assert!(q.extra_queries.is_empty());
+    // A lookup is not an `extra_queries` item: the `extra_queries` of the same panel stay refused (4.15a rule 7).
+    let mut v = base();
+    v["sections"][0]["panels"][1]["data"]["extra_queries"] =
+        json!([{"ref": "B", "source": "events", "format": "table", "sql": ["SELECT 1"]}]);
+    let e = errors_of(&v);
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert_eq!(
+        (e[0].code, e[0].pointer.as_str()),
+        (ErrorCode::NotPermitted, "/sections/0/panels/1/data/extra_queries")
+    );
+}
+
+// ------------------------------------------------------------------ LJ02
 
 /// Each file of `invalid/lj_*.json` has one error: its name, its code and its pointer (4.25b).
 const REFUSALS: &[(&str, ErrorCode, &str)] = &[
@@ -143,7 +172,7 @@ const REFUSALS: &[(&str, ErrorCode, &str)] = &[
 ];
 
 #[test]
-fn lj03_each_refusal_gives_its_one_error() {
+fn lj02_each_refusal_gives_its_one_error() {
     for (name, code, pointer) in REFUSALS {
         let bytes = std::fs::read(invalid_dir().join(format!("{name}.json"))).unwrap_or_else(|e| panic!("{name}: {e}"));
         let e = validate(&bytes, None).unwrap_err();
@@ -153,7 +182,7 @@ fn lj03_each_refusal_gives_its_one_error() {
 }
 
 #[test]
-fn lj03_no_refusal_file_is_missing_from_the_table() {
+fn lj02_no_refusal_file_is_missing_from_the_table() {
     let mut files: Vec<String> = std::fs::read_dir(invalid_dir())
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().to_str().map(str::to_owned))
@@ -166,14 +195,7 @@ fn lj03_no_refusal_file_is_missing_from_the_table() {
 }
 
 #[test]
-fn lj03_the_boundaries_of_the_members_are_valid() {
-    // A name of 1,024 bytes, 16 fields, a one byte name: all valid.
-    let mut v = base();
-    let l = lookup_of(&mut v);
-    l["key"] = json!("k".repeat(1024));
-    l["match"] = json!("m");
-    l["fields"] = json!((0..16).map(|i| format!("f{i}")).collect::<Vec<_>>());
-    assert!(errors_of(&v).is_empty(), "{:#?}", errors_of(&v));
+fn lj02_a_name_out_of_its_bounds_and_a_wrong_type_are_refused() {
     // A name of 1,024 bytes counts bytes: 513 two-byte characters are 1,026 bytes.
     let mut v = base();
     lookup_of(&mut v)["fields"] = json!(["\u{e9}".repeat(513)]);
@@ -212,7 +234,7 @@ fn lj03_the_boundaries_of_the_members_are_valid() {
 }
 
 #[test]
-fn lj03_a_lookup_in_a_repeated_panel_names_its_pointer_on_an_extra_item_too() {
+fn lj02_a_lookup_in_a_repeated_panel_names_its_pointer_on_an_extra_item_too() {
     // The rule of `repeat` reads each lookup of the panel, the ones of the extra items too.
     let v = serde_json::from_slice::<Value>(REPEATS).unwrap();
     let panel = v["sections"][0]["panels"][0].clone();
@@ -230,7 +252,39 @@ fn lj03_a_lookup_in_a_repeated_panel_names_its_pointer_on_an_extra_item_too() {
     assert!(got.contains(&(ErrorCode::NotPermitted, "/sections/0/panels/0/data/extra_queries")), "{got:?}");
 }
 
-// ------------------------------------------------------------------ LJ04
+#[test]
+fn lj02_a_variable_an_annotation_and_an_adhoc_variable_have_no_lookup() {
+    // 4.25b, rule 8: the member is unknown in each of these places.
+    let lookup = json!({"source": "a", "sql": ["SELECT $__keys"], "key": "k", "match": "k", "fields": ["v"]});
+    let annotations: Value =
+        serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/annotations.json")).unwrap();
+    let mut v = annotations.clone();
+    v["annotations"][0]["lookup"] = lookup.clone();
+    let e = errors_of(&v);
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::UnknownMember, "/annotations/0/lookup"));
+    let adhoc: Value = serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/adhoc.json")).unwrap();
+    let index = adhoc["variables"].as_array().unwrap().iter().position(|x| x["kind"] == "adhoc").unwrap();
+    let mut v = adhoc;
+    v["variables"][index]["lookup"] = lookup;
+    let e = errors_of(&v);
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert_eq!((e[0].code, e[0].pointer.clone()), (ErrorCode::UnknownMember, format!("/variables/{index}/lookup")));
+}
+
+#[test]
+fn lj02_a_reuse_panel_has_no_lookup_member() {
+    // A `reuse` panel has no query, so `data.reuse` has no member `lookup`.
+    let mut v = base();
+    v["sections"][0]["panels"][2]["data"] = json!({"reuse": {"panel": 1, "with_transforms": true, "lookup": {}}});
+    let e = errors_of(&v);
+    assert!(
+        e.iter().any(|x| x.code == ErrorCode::UnknownMember && x.pointer.ends_with("/data/reuse/lookup")),
+        "{e:#?}"
+    );
+}
+
+// ------------------------------------------------------------------ LJ03
 
 fn stat_panel(id: u32, y: u32, extra: usize, lookup_on_query: bool) -> Value {
     let lookup = json!({"source": "prod", "sql": ["SELECT 1 WHERE k IN ($__keys)"], "key": "k", "match": "k",
@@ -274,7 +328,7 @@ fn four_hundred(last_has_lookup: bool) -> Value {
 }
 
 #[test]
-fn lj04_a_lookup_counts_as_a_query_in_the_panel_and_in_the_document() {
+fn lj03_a_lookup_counts_as_a_query_in_the_panel_and_in_the_document() {
     assert_eq!(MAX_QUERIES_PER_PANEL, 8);
     // 49 x 8 + 7 + 1 = 400 counted queries, one lookup among them: valid.
     let v = four_hundred(false);
@@ -302,7 +356,7 @@ fn lj04_a_lookup_counts_as_a_query_in_the_panel_and_in_the_document() {
 }
 
 #[test]
-fn lj04_the_message_of_the_ninth_counted_query_says_that_a_lookup_counts_as_a_query() {
+fn lj03_the_message_of_the_ninth_counted_query_says_that_a_lookup_counts_as_a_query() {
     let bytes = std::fs::read(invalid_dir().join("lj_ninth_counted_lookup.json")).unwrap();
     let e = validate(&bytes, None).unwrap_err();
     assert!(e[0].message.contains("a lookup counts as a query"), "{}", e[0].message);
@@ -321,7 +375,7 @@ fn lj04_the_message_of_the_ninth_counted_query_says_that_a_lookup_counts_as_a_qu
 }
 
 #[test]
-fn lj04_the_queries_count_before_the_lookups() {
+fn lj03_the_queries_count_before_the_lookups() {
     // `data.query` and 4 items are 5 queries. Five lookups follow, in the order of their queries. The lookups
     // 1 to 3 are the queries 6 to 8. The lookups 4 and 5 are above the cap: the items 2 and 3.
     // A count in document order would stop at the item 3 itself, not at its lookup.
@@ -344,71 +398,7 @@ fn lj04_the_queries_count_before_the_lookups() {
     assert!(errors_of(&with_panels(vec![p])).is_empty());
 }
 
-#[test]
-fn lj08_a_variable_an_annotation_and_an_adhoc_variable_have_no_lookup() {
-    // 4.25b, rule 8: the member is unknown in each of these places.
-    let lookup = json!({"source": "a", "sql": ["SELECT $__keys"], "key": "k", "match": "k", "fields": ["v"]});
-    let annotations: Value =
-        serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/annotations.json")).unwrap();
-    let mut v = annotations.clone();
-    v["annotations"][0]["lookup"] = lookup.clone();
-    let e = errors_of(&v);
-    assert_eq!(e.len(), 1, "{e:#?}");
-    assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::UnknownMember, "/annotations/0/lookup"));
-    let adhoc: Value = serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/adhoc.json")).unwrap();
-    let index = adhoc["variables"].as_array().unwrap().iter().position(|x| x["kind"] == "adhoc").unwrap();
-    let mut v = adhoc;
-    v["variables"][index]["lookup"] = lookup;
-    let e = errors_of(&v);
-    assert_eq!(e.len(), 1, "{e:#?}");
-    assert_eq!((e[0].code, e[0].pointer.clone()), (ErrorCode::UnknownMember, format!("/variables/{index}/lookup")));
-}
-
-// ------------------------------------------------------------------ LJ05
-
-#[test]
-fn lj05_the_sql_texts_give_the_lookup_text_with_its_owner_pointer_and_source() {
-    let doc = validate(FIXTURE, None).unwrap();
-    let texts = doc.document().sql_texts();
-    let list: Vec<(&str, SqlOwner<'_>, &str, bool)> =
-        texts.iter().map(|t| (t.pointer.as_str(), t.owner, t.source.as_str(), t.with_lookup)).collect();
-    assert_eq!(
-        list,
-        [
-            ("/sections/0/panels/0/data/query/sql", SqlOwner::Panel { id: 1 }, "events", true),
-            ("/sections/0/panels/0/data/query/lookup/sql", SqlOwner::Lookup { id: 1, query: 0 }, "accounts", false),
-            ("/sections/0/panels/1/data/query/sql", SqlOwner::Panel { id: 2 }, "events", true),
-            ("/sections/0/panels/1/data/query/lookup/sql", SqlOwner::Lookup { id: 2, query: 0 }, "refdata", false),
-            ("/sections/0/panels/2/data/query/sql", SqlOwner::Panel { id: 3 }, "events", false),
-            ("/sections/0/panels/2/data/extra_queries/0/sql", SqlOwner::Panel { id: 3 }, "events", true),
-            (
-                "/sections/0/panels/2/data/extra_queries/0/lookup/sql",
-                SqlOwner::Lookup { id: 3, query: 1 },
-                "refdata",
-                false
-            ),
-        ]
-    );
-    let lookup_text = &texts[1];
-    assert_eq!(lookup_text.line_pointer(0), "/sections/0/panels/0/data/query/lookup/sql/0");
-    assert_eq!(
-        lookup_text.text(),
-        doc.document().panels().next().map_or(String::new(), |(_, p)| match &p.data {
-            PanelData::Query(q) => q.lookup.as_ref().unwrap().sql_text(),
-            _ => String::new(),
-        })
-    );
-    // A document with no lookup has `with_lookup` false on every text.
-    let plain = validate(QUERIES, None).unwrap();
-    assert!(plain.document().sql_texts().iter().all(|t| !t.with_lookup));
-    // A hidden query keeps its lookup text in the list: a save of a text is the power to run it (D168).
-    let mut v = base();
-    v["sections"][0]["panels"][0]["data"]["query"]["hide"] = json!(true);
-    let doc = validate(&serde_json::to_vec(&v).unwrap(), None).unwrap();
-    assert!(doc.document().sql_texts().iter().any(|t| matches!(t.owner, SqlOwner::Lookup { id: 1, query: 0 })));
-}
-
-// ------------------------------------------------------------------ LJ06
+// ------------------------------------------------------------------ LJ17
 
 fn names_of(v: &Value) -> DocumentNames {
     let doc = validate(&serde_json::to_vec(v).unwrap(), None).unwrap_or_else(|e| panic!("{e:#?}"));
@@ -416,7 +406,7 @@ fn names_of(v: &Value) -> DocumentNames {
 }
 
 #[test]
-fn lj06_the_variable_names_of_a_query_are_the_union_of_its_text_and_its_lookup_text() {
+fn lj17_the_variable_names_of_a_query_are_the_union_of_its_text_and_its_lookup_text() {
     let repeats: Value = serde_json::from_slice(REPEATS).unwrap();
     let custom = repeats["variables"][0].clone();
     let variables: Vec<Value> = ["alpha", "beta", "gamma", "delta"]
@@ -461,36 +451,46 @@ fn lj06_the_variable_names_of_a_query_are_the_union_of_its_text_and_its_lookup_t
     assert_eq!(names_of(&y).panels[0].1, [vec!["beta".to_owned(), "alpha".to_owned()]]);
 }
 
-// ------------------------------------------------------------------ LJ07
+// ------------------------------------------------------------------ LJ18
 
 #[test]
-fn lj07_a_lookup_on_a_one_frame_panel_is_valid() {
+fn lj18_the_sql_texts_give_the_lookup_text_with_its_owner_pointer_and_source() {
     let doc = validate(FIXTURE, None).unwrap();
-    let panel = doc.document().panels().map(|(_, p)| p).nth(1).unwrap();
-    assert_eq!(panel.panel_type, PanelType::Barchart);
-    let PanelData::Query(q) = &panel.data else { panic!() };
-    assert!(q.lookup.is_some(), "a barchart accepts a lookup: it is not an extra query (D161)");
-    assert!(q.extra_queries.is_empty());
-    // A lookup is not an `extra_queries` item: the `extra_queries` of the same panel stay refused (4.15a rule 7).
-    let mut v = base();
-    v["sections"][0]["panels"][1]["data"]["extra_queries"] =
-        json!([{"ref": "B", "source": "events", "format": "table", "sql": ["SELECT 1"]}]);
-    let e = errors_of(&v);
-    assert_eq!(e.len(), 1, "{e:#?}");
+    let texts = doc.document().sql_texts();
+    let list: Vec<(&str, SqlOwner<'_>, &str, bool)> =
+        texts.iter().map(|t| (t.pointer.as_str(), t.owner, t.source.as_str(), t.with_lookup)).collect();
     assert_eq!(
-        (e[0].code, e[0].pointer.as_str()),
-        (ErrorCode::NotPermitted, "/sections/0/panels/1/data/extra_queries")
+        list,
+        [
+            ("/sections/0/panels/0/data/query/sql", SqlOwner::Panel { id: 1 }, "events", true),
+            ("/sections/0/panels/0/data/query/lookup/sql", SqlOwner::Lookup { id: 1, query: 0 }, "accounts", false),
+            ("/sections/0/panels/1/data/query/sql", SqlOwner::Panel { id: 2 }, "events", true),
+            ("/sections/0/panels/1/data/query/lookup/sql", SqlOwner::Lookup { id: 2, query: 0 }, "refdata", false),
+            ("/sections/0/panels/2/data/query/sql", SqlOwner::Panel { id: 3 }, "events", false),
+            ("/sections/0/panels/2/data/extra_queries/0/sql", SqlOwner::Panel { id: 3 }, "events", true),
+            (
+                "/sections/0/panels/2/data/extra_queries/0/lookup/sql",
+                SqlOwner::Lookup { id: 3, query: 1 },
+                "refdata",
+                false
+            ),
+        ]
     );
-}
-
-#[test]
-fn lj07_a_reuse_panel_has_no_lookup_member() {
-    // A `reuse` panel has no query, so `data.reuse` has no member `lookup`.
+    let lookup_text = &texts[1];
+    assert_eq!(lookup_text.line_pointer(0), "/sections/0/panels/0/data/query/lookup/sql/0");
+    assert_eq!(
+        lookup_text.text(),
+        doc.document().panels().next().map_or(String::new(), |(_, p)| match &p.data {
+            PanelData::Query(q) => q.lookup.as_ref().unwrap().sql_text(),
+            _ => String::new(),
+        })
+    );
+    // A document with no lookup has `with_lookup` false on every text.
+    let plain = validate(QUERIES, None).unwrap();
+    assert!(plain.document().sql_texts().iter().all(|t| !t.with_lookup));
+    // A hidden query keeps its lookup text in the list: a save of a text is the power to run it (D168).
     let mut v = base();
-    v["sections"][0]["panels"][2]["data"] = json!({"reuse": {"panel": 1, "with_transforms": true, "lookup": {}}});
-    let e = errors_of(&v);
-    assert!(
-        e.iter().any(|x| x.code == ErrorCode::UnknownMember && x.pointer.ends_with("/data/reuse/lookup")),
-        "{e:#?}"
-    );
+    v["sections"][0]["panels"][0]["data"]["query"]["hide"] = json!(true);
+    let doc = validate(&serde_json::to_vec(&v).unwrap(), None).unwrap();
+    assert!(doc.document().sql_texts().iter().any(|t| matches!(t.owner, SqlOwner::Lookup { id: 1, query: 0 })));
 }
