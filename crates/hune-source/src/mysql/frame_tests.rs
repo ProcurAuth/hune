@@ -186,3 +186,26 @@ fn the_time_rule_takes_time_and_time_sec() {
     let mut f = frame_of(&[col("time", ty::NEWDECIMAL, 63, 0, 20)], &[vec![Value::Bytes(b"1.1234567891")]]);
     assert!(!apply_time_series_rule(&mut f));
 }
+
+#[test]
+fn the_json_length_of_a_text_equals_the_written_length() {
+    for s in ["", "a", "é \"q\" \\ \n\r\t", "\u{1}\u{1f}\u{7f}", "日本語 ✓", "\u{2028}\u{a0}"] {
+        let mut out = String::new();
+        hune_core::frame::write_json_string(&mut out, s);
+        assert_eq!(json_string_len(s), out.len() as u64, "{s:?}");
+    }
+}
+
+#[test]
+fn a_text_above_the_byte_cap_fails_before_its_json_text_is_written() {
+    let columns = vec![col("t", ty::VAR_STRING, 45, 0, 40)];
+    let types = classify(&columns).expect("supported");
+    let mut b = MyFrameBuilder::new(types, caps(10, 100)).expect("builder");
+    let text = "\u{1}".repeat(20);
+    // The JSON text has 122 bytes: the count passes the cap of 100 before any write.
+    assert_eq!(b.push_row(&[Value::Bytes(text.as_bytes())]), Err(Fault::Bytes));
+    let mut b = MyFrameBuilder::new(classify(&columns).expect("supported"), caps(10, 100)).expect("builder");
+    let text = "\u{1}".repeat(15);
+    assert_eq!(b.push_row(&[Value::Bytes(text.as_bytes())]), Ok(()));
+    assert_eq!(b.bytes(), 93);
+}

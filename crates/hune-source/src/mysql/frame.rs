@@ -299,6 +299,38 @@ pub(crate) fn write_value(out: &mut String, class: Class, v: &Value<'_>) -> Resu
     Ok(())
 }
 
+/// Gives the length of the JSON string that `write_json_string` writes for `s`, with no allocation.
+pub(crate) fn json_string_len(s: &str) -> u64 {
+    let body: u64 = s
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' | '\n' | '\r' | '\t' => 2,
+            c if (c as u32) < 0x20 => 6,
+            c => c.len_utf8() as u64,
+        })
+        .sum();
+    body + 2
+}
+
+/// Gives the JSON length of a value whose text can be large (a text of the class `Text`), before any write. Other
+/// values have at most a few dozen bytes and give `None`.
+///
+/// # Errors
+///
+/// A text that is not UTF-8.
+fn large_value_len(class: Class, v: &Value<'_>) -> Result<Option<u64>, Fault> {
+    match (class, v) {
+        (Class::Text, Value::Bytes(b)) => {
+            let s = std::str::from_utf8(b).map_err(|_| bad("a UTF-8 text"))?;
+            Ok(Some(json_string_len(s)))
+        }
+        (Class::Decimal | Class::BitNumber | Class::BitText, Value::Bytes(b)) if b.len() > 128 => {
+            Err(bad("its column type"))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Builds the frame of one query, row by row, and counts rows and bytes (8e.7).
 #[derive(Debug)]
 pub(crate) struct MyFrameBuilder {
@@ -329,8 +361,9 @@ impl MyFrameBuilder {
         self.bytes
     }
 
-    /// Adds one decoded row. The row after `max_rows` rows gives [`Fault::Rows`]. The byte count is checked
-    /// after each value. A builder that gave a fault MUST NOT be used again.
+    /// Adds one decoded row. The row after `max_rows` rows gives [`Fault::Rows`]. The byte count is checked for
+    /// each value. For a text, the check comes before Hune writes the JSON text of the value, so a value above the
+    /// cap never takes the memory of its JSON text (8e.7). A builder that gave a fault MUST NOT be used again.
     ///
     /// # Errors
     ///
@@ -346,22 +379,35 @@ impl MyFrameBuilder {
         line.clear();
         line.push('[');
         let mut bytes = self.bytes;
-        let mut cell = String::new();
         for (i, (t, v)) in self.types.iter().zip(values).enumerate() {
-            cell.clear();
-            if let Err(f) = write_value(&mut cell, t.class, v) {
-                self.line = line;
-                return Err(f);
-            }
-            bytes = bytes.saturating_add(cell.len() as u64 + 1);
-            if bytes > self.caps.max_bytes {
+            let known = match large_value_len(t.class, v) {
+                Ok(n) => n,
+                Err(f) => {
+                    self.line = line;
+                    return Err(f);
+                }
+            };
+            if let Some(n) = known
+                && bytes.saturating_add(n + 1) > self.caps.max_bytes
+            {
                 self.line = line;
                 return Err(Fault::Bytes);
             }
             if i > 0 {
                 line.push(',');
             }
-            line.push_str(&cell);
+            let at = line.len();
+            if let Err(f) = write_value(&mut line, t.class, v) {
+                self.line = line;
+                return Err(f);
+            }
+            let written = (line.len() - at) as u64;
+            debug_assert!(known.is_none_or(|n| n == written), "the JSON length of a text is its written length");
+            bytes = bytes.saturating_add(written + 1);
+            if bytes > self.caps.max_bytes {
+                self.line = line;
+                return Err(Fault::Bytes);
+            }
         }
         line.push(']');
         let pushed = self.inner.push_row(&line);
