@@ -1049,6 +1049,20 @@ const CERT_TEXT: &str = "The certificate of the source failed the check: invalid
                          valid for name \"prometheus\"; certificate is only valid for DnsName(\"evil.example\").";
 
 #[tokio::test]
+async fn pq11_a_tls_failure_gives_a_fixed_text_to_the_viewer() {
+    let fake = healthy();
+    let s = source(&fake);
+    s.probe().await;
+    fake.set_default(
+        PromKind::QueryRange,
+        FakePromReply::error(PromErrorClass::Tls, "The TLS handshake with the source failed: General(\"evil text\")."),
+    );
+    let e = run(&s, range_plan()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_unavailable", 503));
+    assert_eq!(e.message(), "The TLS link to the source failed.");
+}
+
+#[tokio::test]
 async fn pq11_a_certificate_error_gives_a_fixed_text_with_no_name() {
     let no_name = |text: &str| !text.contains("evil") && !text.contains("prometheus") && !text.contains("DnsName");
     // A query.

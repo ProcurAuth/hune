@@ -50,6 +50,9 @@ fn query_error(ectx: &ErrorCtx<'_>, error_type: Option<String>, message: impl In
 
 /// The text of a failed certificate check. It holds no text of `rustls` (L1-06).
 const CERTIFICATE_TEXT: &str = "The certificate of the source failed the check.";
+/// The text of a TLS failure other than the check of the certificate. The text of `rustls` stays in the log of the
+/// probe: the viewer gets this fixed text.
+const TLS_TEXT: &str = "The TLS link to the source failed.";
 
 /// The text of `source_access_denied`. It holds no text of the answer.
 const ACCESS_DENIED_TEXT: &str = "The source refused the query with the HTTP status 403.";
@@ -156,7 +159,8 @@ pub(crate) fn map_client(ectx: &ErrorCtx<'_>, keys: KeyLimits, e: PromError) -> 
         PromErrorClass::TooLarge => changes(bytes_limit(keys)),
         PromErrorClass::Certificate => changes(ectx.misconfigured(CERTIFICATE_TEXT)),
         PromErrorClass::Redirect => map_status(ectx, e.status.unwrap_or(302), None),
-        PromErrorClass::Network | PromErrorClass::Tls | PromErrorClass::Closed => changes(ectx.unavailable(e.message)),
+        PromErrorClass::Tls => changes(ectx.unavailable(TLS_TEXT)),
+        PromErrorClass::Network | PromErrorClass::Closed => changes(ectx.unavailable(e.message)),
         PromErrorClass::Encoding => changes(ectx.bad_response(e.message)),
         PromErrorClass::Request => changes(SourceError::Internal { message: e.message }),
     }

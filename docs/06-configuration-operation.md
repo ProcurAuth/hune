@@ -547,7 +547,7 @@ The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for
 | `prometheus "<id>".connect_timeout` | Duration, 100ms to 60s. The connection and TLS. | no | V | always | never | `"5s"` |
 | `prometheus "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8d). The member `timeout` of each query. | no | V | always | never | `"1m"` |
 | `prometheus "<id>".max_result_rows` | Integer, 1 to 1000000000. The most samples of a range query, series of an instant query, or names of a variable query. | no | V | always | never | `100000` |
-| `prometheus "<id>".max_result_bytes` | Size, 1048576 to 1073741824. The most bytes of an answer, and the most bytes of a frame. | no | V | always | never | `33554432` |
+| `prometheus "<id>".max_result_bytes` | Size, 1048576 to 1073741824. The most bytes of an answer, of the decoded answer and of a frame (8d.6). | no | V | always | never | `33554432` |
 | `prometheus "<id>".max_series` | Integer, 1 to 100000. The most series of an answer (8d.6). | no | V | always | never | `2000` |
 | `prometheus "<id>".max_query_size` | Size, 1024 to 65536. The largest final PromQL text (7.55). | no | V | always | never | `16384` |
 | `prometheus "<id>".max_concurrent` | Integer, 1 to 256. The most queries at one time on this source (8d.9). | no | V | always | never | `16` |

@@ -1048,7 +1048,7 @@ static KEYS: [KeyDesc; 166] = [
     KeyDesc::new(
         "prometheus.max_result_bytes",
         Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of an answer, and the most bytes of a frame.",
+        "The most bytes of an answer, of the decoded answer and of a frame (8d.6).",
     )
     .doc_ref(Ref::Int(33_554_432)),
     KeyDesc::new(
