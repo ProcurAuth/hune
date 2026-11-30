@@ -10,6 +10,7 @@ use crate::clickhouse::ClickHouseSource;
 use crate::error::SourceError;
 use crate::kafka::KafkaSource;
 use crate::mongo::MongoSource;
+use crate::mysql::MySqlSource;
 use crate::postgres::{AdviceChange, PostgresSource};
 use crate::types::{EffectiveLimits, PreparedQuery, Probe, QueryCtx, SourceKind, SourceState};
 
@@ -72,6 +73,8 @@ pub enum AnySource {
     Mongo(MongoSource),
     /// An Apache Kafka or Redpanda cluster (8c).
     Kafka(KafkaSource),
+    /// A MySQL or MariaDB server (8e).
+    MySql(MySqlSource),
 }
 
 impl AnySource {
@@ -82,6 +85,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.id(),
             AnySource::Mongo(s) => s.id(),
             AnySource::Kafka(s) => s.id(),
+            AnySource::MySql(s) => s.id(),
         }
     }
 
@@ -92,6 +96,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.label(),
             AnySource::Mongo(s) => s.label(),
             AnySource::Kafka(s) => s.label(),
+            AnySource::MySql(s) => s.label(),
         }
     }
 
@@ -102,6 +107,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.kind(),
             AnySource::Mongo(s) => s.kind(),
             AnySource::Kafka(s) => s.kind(),
+            AnySource::MySql(s) => s.kind(),
         }
     }
 
@@ -112,6 +118,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.state(),
             AnySource::Mongo(s) => s.state(),
             AnySource::Kafka(s) => s.state(),
+            AnySource::MySql(s) => s.state(),
         }
     }
 
@@ -122,6 +129,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.watch_state(),
             AnySource::Mongo(s) => s.watch_state(),
             AnySource::Kafka(s) => s.watch_state(),
+            AnySource::MySql(s) => s.watch_state(),
         }
     }
 
@@ -132,6 +140,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.last_probe(),
             AnySource::Mongo(s) => s.last_probe(),
             AnySource::Kafka(s) => s.last_probe(),
+            AnySource::MySql(s) => s.last_probe(),
         }
     }
 
@@ -142,6 +151,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.admission_stats(),
             AnySource::Mongo(s) => s.admission_stats(),
             AnySource::Kafka(s) => s.admission_stats(),
+            AnySource::MySql(s) => s.admission_stats(),
         }
     }
 
@@ -153,6 +163,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.take_advice_changes(),
             AnySource::Mongo(s) => s.take_advice_changes(),
             AnySource::Kafka(s) => s.take_advice_changes(),
+            AnySource::MySql(s) => s.take_advice_changes(),
         }
     }
 
@@ -165,6 +176,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.take_version_unsupported(),
             AnySource::Mongo(s) => s.take_version_unsupported(),
             AnySource::Kafka(s) => s.take_version_unsupported(),
+            AnySource::MySql(s) => s.take_version_unsupported(),
         }
     }
 
@@ -181,6 +193,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.query(query, limits, ctx).await,
             AnySource::Mongo(s) => s.query(query, limits, ctx).await,
             AnySource::Kafka(s) => s.query(query, limits, ctx).await,
+            AnySource::MySql(s) => s.query(query, limits, ctx).await,
         }
     }
 
@@ -191,6 +204,7 @@ impl AnySource {
             AnySource::Postgres(s) => s.probe().await,
             AnySource::Mongo(s) => s.probe().await,
             AnySource::Kafka(s) => s.probe().await,
+            AnySource::MySql(s) => s.probe().await,
         }
     }
 }
@@ -243,5 +257,11 @@ impl From<MongoSource> for AnySource {
 impl From<PostgresSource> for AnySource {
     fn from(s: PostgresSource) -> AnySource {
         AnySource::Postgres(s)
+    }
+}
+
+impl From<MySqlSource> for AnySource {
+    fn from(s: MySqlSource) -> AnySource {
+        AnySource::MySql(s)
     }
 }
