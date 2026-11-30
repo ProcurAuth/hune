@@ -705,3 +705,113 @@ async fn my12_a_global_serializable_isolation_does_not_reach_the_session() {
     let f = r.unwrap_or_else(|e| panic!("{} {}", e.code(), e.message()));
     assert_eq!(text(&f, 0, 0).as_deref(), Some("REPEATABLE-READ"));
 }
+
+/// What the recording proxy of MY13 saw from the client: the capability flags of each login, and the command byte of
+/// each packet with the sequence id 0.
+#[derive(Default)]
+struct Recorded {
+    flags: Vec<u32>,
+    commands: Vec<u8>,
+}
+
+/// A TCP proxy on 127.0.0.1 in front of the server. It reads the packets of the client in clear text: the link MUST
+/// have no TLS.
+async fn recording_proxy(server_port: u16) -> (u16, std::sync::Arc<std::sync::Mutex<Recorded>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind the proxy");
+    let port = listener.local_addr().expect("address").port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Recorded::default()));
+    let seen2 = std::sync::Arc::clone(&seen);
+    tokio::spawn(async move {
+        while let Ok((client, _)) = listener.accept().await {
+            let seen = std::sync::Arc::clone(&seen2);
+            tokio::spawn(async move {
+                let Ok(server) = tokio::net::TcpStream::connect(("127.0.0.1", server_port)).await else { return };
+                let (mut cr, mut cw) = client.into_split();
+                let (mut sr, mut sw) = server.into_split();
+                tokio::spawn(async move {
+                    let _ = tokio::io::copy(&mut sr, &mut cw).await;
+                });
+                let mut first = true;
+                loop {
+                    let mut h = [0u8; 4];
+                    if cr.read_exact(&mut h).await.is_err() {
+                        break;
+                    }
+                    let len = u32::from_le_bytes([h[0], h[1], h[2], 0]) as usize;
+                    let mut body = vec![0u8; len];
+                    if cr.read_exact(&mut body).await.is_err() {
+                        break;
+                    }
+                    {
+                        let mut s = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if first && body.len() >= 4 {
+                            s.flags.push(u32::from_le_bytes([body[0], body[1], body[2], body[3]]));
+                        } else if h[3] == 0 && !body.is_empty() {
+                            s.commands.push(body[0]);
+                        }
+                    }
+                    first = false;
+                    if sw.write_all(&h).await.is_err() || sw.write_all(&body).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my13_a_proxy_sees_only_the_closed_list_of_commands_and_no_refused_flag() {
+    let _g = GLOBALS.write().await;
+    let e = env();
+    // The link of the proxy has no TLS. MariaDB has the account `hune_nossl` with `mysql_native_password`. MySQL has
+    // no such plugin: the test makes an account with `caching_sha2_password` and no `REQUIRE SSL`, and a first login
+    // with TLS fills the cache of the server, so the login through the proxy takes the fast path.
+    let (user, password, plugin) = if mariadb() {
+        (e.nossl_user.clone(), e.plugin_password.clone(), MySqlAuthPlugin::MysqlNativePassword)
+    } else {
+        admin(&format!(
+            "CREATE USER IF NOT EXISTS 'hune_my13'@'%' IDENTIFIED WITH caching_sha2_password BY '{}'",
+            e.plugin_password
+        ));
+        admin("GRANT SELECT ON shop.* TO 'hune_my13'@'%'");
+        let mut c = config("hune_my13", &e.plugin_password);
+        c.auth_plugin = MySqlAuthPlugin::CachingSha2Password;
+        assert_eq!(source_of(c).probe().await.state, SourceState::Up, "the login with TLS fills the cache");
+        ("hune_my13".to_owned(), e.plugin_password.clone(), MySqlAuthPlugin::CachingSha2Password)
+    };
+    let (port, seen) = recording_proxy(e.port).await;
+    let mut c = config(&user, &password);
+    c.host = "127.0.0.1".to_owned();
+    c.port = port;
+    c.tls_mode = MySqlTlsMode::Disable;
+    c.tls_ca_pem = None;
+    c.auth_plugin = plugin;
+    c.max_concurrent = 2;
+    let s = source_of(c);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    // The work of MY06, MY07 and MY12: rows, types, a refused type, a cap with a kill, and the reuse of the pool.
+    for _ in 0..3 {
+        ok(&s, "SELECT id FROM orders").await;
+        ok(&s, "SELECT * FROM types ORDER BY id").await;
+    }
+    let _ = run(&s, "SELECT c_blob FROM types_refused", limits(30, 10, 1 << 20)).await.expect_err("refused type");
+    let _ = run(&s, "SELECT a.id FROM orders a, orders b", limits(30, 10, 1 << 20)).await.expect_err("cap");
+    assert!(s.settle_kills(Duration::from_secs(5)).await);
+    if !mariadb() {
+        admin("DROP USER 'hune_my13'@'%'");
+    }
+    let r = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    const ALLOWED: [u8; 6] = [0x01, 0x03, 0x16, 0x17, 0x19, 0x1f];
+    assert!(r.commands.iter().all(|b| ALLOWED.contains(b)), "a command outside 8e.17: {:?}", r.commands);
+    for b in [0x03, 0x16, 0x17, 0x19, 0x1f] {
+        assert!(r.commands.contains(&b), "the run sent no command {b:#04x}: {:?}", r.commands);
+    }
+    // CLIENT_COMPRESS, CLIENT_LOCAL_FILES, CLIENT_MULTI_STATEMENTS, CLIENT_MULTI_RESULTS, CLIENT_CONNECT_ATTRS.
+    let refused: u32 = (1 << 5) | (1 << 7) | (1 << 16) | (1 << 17) | (1 << 20);
+    assert!(!r.flags.is_empty());
+    assert!(r.flags.iter().all(|f| f & refused == 0), "a refused flag: {:x?}", r.flags);
+}
