@@ -2134,7 +2134,7 @@ Each server runs in a disposable container of `docker run` on the default networ
 Each server has TLS with a test CA and a certificate for the name `localhost` only. At its first start, each server gets the fixture of `tests/fixtures/mysql-source/`. The fixture has the database `shop` with one table for each type of 7.67 and the table `orders` with 10,000 rows. It also has a definer function that writes, a view that calls it, and the accounts below. The script gives the passwords to the fixture in variables, so no fixture file holds a password.
 
 - `hune_ro`: the account of 8e.14, with `SELECT` on `shop.*`, `REQUIRE SSL` and `MAX_USER_CONNECTIONS`. Its plugin is `caching_sha2_password` on MySQL and `mysql_native_password` on MariaDB. On MariaDB the fixture installs `auth_mysql_sha2`, and `hune_sha2` has `caching_sha2_password`.
-- Deviant accounts, one for each refused form of M1 and M2: `SELECT` on `*.*`, `INSERT` on `shop.*`, `EXECUTE`, `FILE`, `WITH GRANT OPTION`, a role with `INSERT`, `SELECT` on `mysql.*`, and a `PROXY` grant on MariaDB.
+- Deviant accounts, one for each refused form of M1: `SELECT` on `*.*`, `INSERT` on `shop.*`, `EXECUTE`, `FILE`, `PROCESS`, a dynamic privilege, `WITH GRANT OPTION`, a role with `INSERT`, `SELECT` on `mysql.*` and a `PROXY` grant. On MySQL, the test of M2 sets `mandatory_roles` as the administrator.
 - `hune_ed`: an account with `ed25519` on MariaDB, for the refused plugin of MY09.
 
 The cases use three clients. The first is the binary of the build, or the server of the crate `hune` in the process of the test. The second is the client of the crate `hune-source`, called directly. The third is the command line client of the image, with no option of Hune. A raw client of the tests sends exact bytes for MY02.

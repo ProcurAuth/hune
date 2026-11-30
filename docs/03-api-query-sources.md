@@ -3234,7 +3234,7 @@ The texts of the table are the texts of Grafana, so the parity tool of 15.14a co
 Worked example. The stored SQL is:
 
 ```sql
-SELECT $__timeGroupAlias(created_at, $__interval), host, AVG(load) AS load
+SELECT $__timeGroupAlias(created_at, $__interval), host, AVG(`load`) AS `load`
 FROM metrics.node_load
 WHERE $__timeFilter(created_at) AND host IN ($host) AND env = '$env'
 GROUP BY 1, host
@@ -3244,7 +3244,7 @@ ORDER BY 1
 The request has the range of 7.3 and `max_data_points = 1200`, so `I = 20,000` and `G = 20`. The `multi` query variable `host` has the values `a1` and `b'2`. The `custom` variable `env` has the value `prod`. The final SQL is:
 
 ```sql
-SELECT UNIX_TIMESTAMP(created_at) DIV 20 * 20 AS "time", host, AVG(load) AS load
+SELECT UNIX_TIMESTAMP(created_at) DIV 20 * 20 AS "time", host, AVG(`load`) AS `load`
 FROM metrics.node_load
 WHERE created_at BETWEEN FROM_UNIXTIME(1794211200) AND FROM_UNIXTIME(1794232800) AND host IN ('a1','b''2') AND env = 'prod'
 GROUP BY 1, host
@@ -5233,7 +5233,7 @@ The mandatory checks give the state `misconfigured` when one of them fails. They
 |---|---|---|
 | M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit` | The product and the version are supported (8e.15), and the other values are the values of 8e.5. This check also runs on each new connection and after each reset (8e.5). |
 | M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line has one of the two forms below. |
-| M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES`, and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). |
+| M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES`, and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). A role in `mandatory_roles` of MySQL has no line in `SHOW GRANTS`, so M2 finds it. |
 
 The forms of a line of M1. Names compare with ASCII letters folded to lower case. A name is in backticks, with a doubled backtick inside:
 
@@ -5244,7 +5244,7 @@ Each other line fails M1. This includes another privilege, `ALL PRIVILEGES`, `SE
 
 `SELECT` on `*.*` or on the database `mysql` is refused because it reads `mysql.user`, and thus the password hashes of all accounts.
 
-The check M2 refuses each role, active or not. A role can hold any privilege. Without a role, the lines of M1 are the complete rights of the account. MySQL shows the rights of a role only with `USING`, and MariaDB shows a default role on a line of its own.
+The check M2 refuses each role, active or not. A role can hold any privilege. Without a role, the lines of M1 are the complete rights of the account. A role that the account got by a `GRANT` has a line of its own in `SHOW GRANTS` on both products, so M1 refuses it first. MySQL shows the rights of a role only with `USING`.
 
 The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7).
 
