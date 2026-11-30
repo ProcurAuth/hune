@@ -114,12 +114,19 @@ fn lj14_json_gives_strings_and_refuses_a_key_that_starts_with_a_dollar() {
 fn lj14_json_oid_gives_object_ids() {
     let leaf = r#""${__keys:json_oid}""#;
     let hex = "507f1f77bcf86cd799439011";
-    let v = keys_in(leaf, &[hex, "0123456789ABCDEF01234567"]).unwrap();
+    let v = keys_in(leaf, &[hex, "0123456789abcdef01234567"]).unwrap();
     let MongoValue::Array(items) = &v else { panic!("{v:?}") };
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].object_id_hex().as_deref(), Some(hex));
     assert_eq!(items[1].object_id_hex().as_deref(), Some("0123456789abcdef01234567"));
-    for bad in ["507f1f77bcf86cd79943901", "507f1f77bcf86cd7994390111", "zzzf1f77bcf86cd799439011", ""] {
+    // An upper-case key is refused (7.92): the frame of B gives the ObjectId in lower case.
+    for bad in [
+        "507f1f77bcf86cd79943901",
+        "507f1f77bcf86cd7994390111",
+        "zzzf1f77bcf86cd799439011",
+        "",
+        "0123456789ABCDEF01234567",
+    ] {
         assert_eq!(refused(keys_in(leaf, &[hex, bad])).0, "__keys", "{bad:?}");
     }
 }

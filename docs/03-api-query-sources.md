@@ -3210,7 +3210,7 @@ In the text of a `mongodb` B, the placeholder is a whole-leaf placeholder of 7.3
 |---|---|---|
 | `"${__keys:json}"` | An array of strings. | A key that starts with `$` gives `422 variable_value_refused` (PM2 of 7.35). |
 | `"${__keys:json_number}"` | An array of integers: an Int32 when the key fits in it, else an Int64 (J4 of 7.28). | The key MUST match `^-?(0\|[1-9][0-9]*)$` and fit in an Int64. Else `422 variable_value_refused`. A key never becomes a Double. |
-| `"${__keys:json_oid}"` | An array of ObjectIds. | The key MUST be 24 hexadecimal digits, as the format `oid` says. Else `422 variable_value_refused`. |
+| `"${__keys:json_oid}"` | An array of ObjectIds. | The key MUST match `^[0-9a-f]{24}$`: 24 hexadecimal digits in lower case. Else `422 variable_value_refused` with the reason "A key is not an ObjectId of 24 lower-case hexadecimal digits.". The format `oid` of a variable also takes upper case, but the frame of B gives each ObjectId in lower case (7.94). |
 
 - The placeholder with no format, `"$__keys"`, `"${__keys}"`, a placeholder in a longer string and another format are document errors. The save gives L7 of 7.36, and the run gives `422 sql_invalid`.
 - `${__keys:json}`, `${__keys:json_number}` and `${__keys:json_oid}` are the one macro form with a format in this grammar. L5 of 7.36 refuses a format after each other macro (`mongo/grammar.rs`).
@@ -3277,7 +3277,8 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 - A canonical text has 1,024 bytes at most, the cap of a free value of 7.7. A longer text gives `bad_key`.
 - Two rows of A can have one key. The distinct keys go to B in the order of their first row in A. Thus the same frame of A gives the same final text of B and the same hash. Each row of A gets the values of B for its key.
 - Two rows of B with one match value give `duplicate_match`. The server never keeps the first row in silence.
-- A row of B whose match value is null, or is not a key of A, gives `unknown_match`. An ObjectId key in upper case is an example. The frame of B gives the ObjectId in lower case (7.16c), so the answer is an error and not a silent miss.
+- A row of B whose match value is null, or is not a key of A, gives `unknown_match`. The answer is then an error and not a silent miss.
+- An ObjectId key in upper case never goes to B with the format `json_oid`. The expansion refuses it with `422 variable_value_refused` (7.92). The frame of B gives each ObjectId in lower case (7.16c), so such a key could never match its row.
 - A key with no row of B gets null cells in the columns of `fields`. This is what a left join does.
 - A message never holds a key or the value of a cell (7.97).
 

@@ -604,9 +604,10 @@ impl<'a> Ex<'a> {
                 WholeFormat::JsonNumber => {
                     parse_key_integer(t).ok_or_else(|| refused(name, "A key is not an integer of the range of Int64."))
                 }
-                WholeFormat::JsonOid => {
-                    MongoValue::object_id_from_hex(t).ok_or_else(|| refused(name, "A key is not an ObjectId."))
-                }
+                // 7.92: only 24 lower-case hexadecimal digits. The frame of B gives an ObjectId in lower case, so an
+                // upper-case key would give a match value that is not a key of A (7.94).
+                WholeFormat::JsonOid => lower_hex_object_id(t)
+                    .ok_or_else(|| refused(name, "A key is not an ObjectId of 24 lower-case hexadecimal digits.")),
                 WholeFormat::Text | WholeFormat::Number | WholeFormat::Date | WholeFormat::Oid | WholeFormat::Bool => {
                     Err(placeholder_error(
                         "the format of $__keys is not a format of a list",
@@ -769,6 +770,13 @@ impl<'a> Ex<'a> {
 }
 
 /// A string leaf from a value. A free value does not start with `$` (PM2).
+/// Gives the ObjectId of a key of `${__keys:json_oid}` (7.92): exactly 24 digits of `0-9` and `a-f`. An upper-case
+/// digit gives `None`, unlike the format `oid` of a variable (7.34).
+fn lower_hex_object_id(key: &str) -> Option<MongoValue> {
+    let lower = key.len() == 24 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    if lower { MongoValue::object_id_from_hex(key) } else { None }
+}
+
 fn text_leaf(name: &str, text: &str, author: bool) -> Result<MongoValue, MongoExpandError> {
     if !author && text.starts_with('$') {
         return Err(pm_fail(name));
