@@ -91,10 +91,10 @@ Hune gives each operation a node of this tree. The service id is `access.identit
 service
 ├── folder     the id of a folder
 │   └── dashboard   the uid of a dashboard
-└── source     the id of a clickhouse block, a postgres block, a mongodb block or a kafka block
+└── source     the id of a clickhouse, postgres, mongodb, kafka or mysql block
 ```
 
-A `clickhouse` block, a `postgres` block, a `mongodb` block and a `kafka` block are each a node `source`. The access layer does not tell the four kinds apart. The PDP never gets the kind of a source. A rule of the PDP names the source id. The page gets the kind from `GET /api/sources`.
+A `clickhouse` block, a `postgres` block, a `mongodb` block, a `kafka` block and a `mysql` block are each a node `source`. The access layer does not tell the five kinds apart. The PDP never gets the kind of a source. A rule of the PDP names the source id. The page gets the kind from `GET /api/sources`.
 
 A grant on a folder covers each dashboard of the folder, now and later. A grant on the service covers each node. A move changes the chain of a dashboard, so the grants of the new folder apply at once.
 
@@ -134,6 +134,9 @@ Two facts need care.
 - For a `kafka` source, `source.query` gives each read that the account of the source permits (section 8c.14 of the specification). The account has `Read` on the listed topics and `Describe` on the listed groups. The grammar of the query has no member that writes.
 - A grant of `source.query` gives no write on a `kafka` source. The account cannot write, and Hune sends only the nine read requests of section 8c.5.
 - A grant of `source.query` on a `kafka` source gives the content of each record of the listed topics. Hune filters no record by person. Use one `kafka` block for each set of topics that needs another rule (section 11.36 of the specification).
+- For a `mysql` source, `source.query` gives each read that the account of the source permits (section 8e.14 of the specification). The account has `SELECT` grants only and no role.
+- A grant of `source.query` gives no write on a `mysql` source. The account cannot write, the session and the transaction are read-only, and the grammar is closed.
+- A grant of `source.query` on a `mysql` source gives each database and each table that the grants of the account cover. The key `database` is only the default. Each set of tables that needs another rule needs its own `mysql` block, with its own account (section 11.37 of the specification).
 
 Give each author the same ceilings on `dashboard.read` as on `source.query`. The saved SQL runs later with the ceilings of each viewer.
 
@@ -171,12 +174,13 @@ A create of a uid that exists asks `dashboard.read` on that dashboard. A `false`
 
 ## The ceilings
 
-A `true` answer can carry `max_rows` and `max_duration`. Hune applies the lower of the ceiling and the key of the source. The ceilings are the same for the four kinds of source.
+A `true` answer can carry `max_rows` and `max_duration`. Hune applies the lower of the ceiling and the key of the source. The ceilings are the same for the five kinds of source.
 
 - For a `clickhouse` source, Hune sends the values to ClickHouse as `max_result_rows` and `max_execution_time`.
 - For a `postgres` source, Hune enforces the values in its own client. It counts the rows and the bytes. It sets the time limit of the query (sections 8a.6 and 8a.7 of the specification).
 - For a `mongodb` source, Hune enforces the values in its own client. It counts the rows and the bytes. It sends the time limit as `maxTimeMS` (sections 8b.6 and 8b.7 of the specification).
 - For a `kafka` source, Hune enforces the values in its own client. It counts the rows and the bytes. The limit of time is the deadline of the whole query: Hune closes the connections to the brokers at the deadline (sections 8c.7 and 8c.8 of the specification).
+- For a `mysql` source, Hune enforces the values in its own client. It counts the rows and the bytes. It sends the time limit as `max_execution_time` on MySQL or `max_statement_time` on MariaDB. At the deadline, it sends `KILL QUERY` (sections 8e.7 and 8e.8 of the specification).
 
 Hune never cuts a result. A result above a ceiling gives `403 ceiling_exceeded`. The body names the action, the ceiling and the limit. A ceiling of 0 gives the same answer before Hune sends the query. When a ceiling equals the key of the source, the ceiling is the cause.
 
@@ -193,7 +197,7 @@ The page shows each person the items that the person can use. The server checks 
 - The list of folders keeps the folders with `true` for `dashboard.read`. The member `root` of this list has `access.write`: the display answer for `dashboard.write` on the node `_root`. The node `_root` is not an item of the list.
 - The list of dashboards keeps the dashboards of a visible folder when the folder grant covers them. Else Hune asks one question for each dashboard.
 - Each folder and each dashboard carries the flag `access.write`. The list of folders carries `access.create`.
-- `GET /api/sources` lists the sources with `true` for `source.query`. Each item has the member `kind`: `clickhouse`, `postgres`, `mongodb` or `kafka`. It holds no host, no broker, no user, no topic, no group and no secret.
+- `GET /api/sources` lists the sources with `true` for `source.query`. Each item has the member `kind`: `clickhouse`, `postgres`, `mongodb`, `kafka` or `mysql`. It holds no host, no broker, no user, no topic, no group and no secret.
 
 One page of dashboards asks 200 questions at most. A page can hold fewer items than `limit`. Only `next: null` marks the end.
 
