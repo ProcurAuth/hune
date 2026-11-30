@@ -3256,7 +3256,7 @@ The frame has one row for each entry, in the order of the reply: the newest entr
 | `duration_us` | `number` | The time of the command, in microseconds. |
 | `command` | `text` | The first argument of the entry: the name of the command. |
 
-An entry is an array of 4 items or more, with these types: an integer, an integer, an integer and an array of bulk strings. Another form gives `502 source_bad_response`. So does a name of a command that is not valid UTF-8, and an array of arguments with no item.
+An entry is an array of 4 items or more, with these types: an integer, an integer, an integer and an array of bulk strings. Another form gives `502 source_bad_response`. So do a name of a command that is not valid UTF-8 and an array of arguments with no item. A reply with more than `count` entries gives it too.
 
 The other arguments of an entry never enter the frame, a log or an error. The address and the name of the client never enter them either. Another client can send a value or a token as an argument, and the slow log keeps it. Hune reads the whole entry from the server, and it drops these items at once.
 
@@ -5162,7 +5162,7 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 - Hune connects to the key `host` at the key `port`, and to no other address. A DNS name resolves at each new connection. Hune supports a standalone server only: no cluster, no Sentinel and no proxy that changes the commands.
 - TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `tls.ca_file`. Hune checks the certificate against the key `host`, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
 - With `tls_mode = "disable"`, the link has no TLS. The password and the values then cross the network in clear text. Section 13 gives the warning for a host that is not a loopback address (W19).
-- The first command on each new connection is `AUTH <user> <password>`. The reply MUST be `+OK`. The error prefix `WRONGPASS` gives `502 source_misconfigured`, and another reply gives it too. Hune never sends a command before the login, and never sends AUTH with one argument.
+- The first command on each new connection is `AUTH <user> <password>`. The reply MUST be `+OK`. The error prefixes `WRONGPASS` and `NOAUTH` give `502 source_misconfigured`. Another error reply, or a close of the connection, gives `503 source_unavailable`, for example at `maxclients`. A reply of another type gives `502 source_bad_response`. Hune never sends a command before the login, and never sends AUTH with one argument.
 - The connection stays in RESP2: Hune never sends HELLO. A reply of a type of RESP3 gives `502 source_bad_response`.
 - The connection, TLS and the login must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on, and the Nagle delay is off.
@@ -5254,7 +5254,7 @@ The deadline of the client is the bound of the whole query. RESP has no time lim
 - A close of the connection does not stop a command that the server runs. The server ends the command and then drops the reply. Each command of 8f.5 has a bounded cost (8f.7), so the server ends it soon. A walk stops at the close, because the next step needs a new command.
 - A command of 8f.5 holds no state on the server after its reply: no transaction, no subscription, no block. A close of the connection thus leaves nothing on the server. The same holds after a stop of the Hune process by the signal KILL. The test RD14 proves both.
 - The plan gives the runtime a turn after each reply and after each 4,096 items of a reply. Thus the deadline and the close of the client act during a large reply.
-- A connection that carried a cancelled, dropped or failed request never goes back to the pool.
+- A connection goes back to the pool when its pipeline ended with each reply read in full. This holds also after an error reply of the server or a fault of the frame. A connection that a cap, the deadline or a cancel stopped in the middle of a reply never goes back to the pool.
 - At a stop, the queries in flight continue for the time of 14.13. Then Hune closes their connections, and the requests get `503 server_stopping`.
 - The log line of a query that the client left has the outcome `cancelled` and the status 499 (14.7).
 
@@ -5270,8 +5270,8 @@ An error reply of RESP is one line. Hune maps it by its error prefix, never by i
 | The row check, when `rows_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_rows`, `limit` = the effective rows |
 | The other checks of 8f.7 | `422 query_limit` | `limit` = the name of the key, `value` as 8f.7 gives |
 | `NOPERM` | `502 source_access_denied` | `source`, `query_id` |
-| `WRONGPASS`, `NOAUTH`, a reply of AUTH other than `+OK`, `MOVED`, `ASK`, `CROSSSLOT`, `CLUSTERDOWN`; a failed certificate check (8f.4); a failed probe check of 8f.13 | `502 source_misconfigured` | `source` |
-| `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN`; a refused, reset or timed-out connection; a TLS fault other than the certificate check | `503 source_unavailable` | `source` |
+| `WRONGPASS`, `NOAUTH`, `MOVED`, `ASK`, `CROSSSLOT`, `CLUSTERDOWN`; a failed certificate check (8f.4); a failed probe check of 8f.13 | `502 source_misconfigured` | `source` |
+| `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN`; another error reply to AUTH; a refused, reset or timed-out connection; a TLS fault other than the certificate check | `503 source_unavailable` | `source` |
 | A close of the client connection (8f.8) | no answer: the client left | none |
 | A reply that breaks 8f.4, 8f.6, 8f.7 or the forms of 7.84 to 7.86; a reply of a type of RESP3 | `502 source_bad_response` | `source`, `query_id` |
 | A decode fault (7.88), a field of another type (7.84, 7.86) | `422 query_error` | `source`, `redis_code` = `null`, `query_id` |
@@ -5286,6 +5286,8 @@ An error reply of RESP is one line. Hune maps it by its error prefix, never by i
 ### 8f.10 Connections
 
 - Each source has one pool of connections. The pool keeps at most `max_concurrent` idle connections. It closes an idle connection after 60 s.
+- A source opens at most `max_concurrent` new connections in one second. A query that needs one more waits for the next second within `queue_wait`, and then gets `503 source_busy`. Thus failed queries cannot make Hune and the server open connections at a high rate.
+- At each change to `misconfigured`, the pool closes its idle connections. The pool also refuses the connection of a query that runs at that time. The next probe thus opens a new connection, with TLS and the login.
 - A query holds one connection. One more connection serves the probe. A source thus holds up to `max_concurrent + 1` connections. The operator sets the key `maxclients` of the server with this number in mind.
 - A new connection does the TCP connect, the TLS handshake and the login within `connect_timeout` (8f.4).
 - A connection never goes back to the pool in the cases of 8f.7 and 8f.8 that close it.
