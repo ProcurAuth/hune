@@ -21,7 +21,8 @@
 #               hune_bad_keys    ~*                             (rule 4 on Redis and Valkey, rule 2 on KeyDB)
 #               hune_bad_glob    ~** in place of the patterns   (rule 4: the glob is not an item of keys)
 #               hune_bad_extra   ~app:* ~outside:*              (rule 4: outside:* is not an item of keys)
-#               hune_bad_read    +@read in place of the list    (rule 3)
+#               hune_bad_read    +@read, +info and +acl|getuser in place of the list (rule 3). The two commands of
+#                                the probe let the probe pass R0 and reach R1.
 #               hune_bad_wkeys   %W~app:*     (Redis and Valkey only; KeyDB refuses the rule)  (rule 4)
 #               hune_bad_sel     the selector (+set ~x:*)  (Redis and Valkey only)  (rule 5)
 #             Also hune_blind_rw (Redis and Valkey only): the key rule %RW~app:* that ACL GETUSER shows as ~app:*.
@@ -83,7 +84,7 @@ users_for_all() {
     printf '%s\n' "ACL SETUSER hune_bad_keys $BASE ~* resetchannels -@all $COMMANDS"
     printf '%s\n' "ACL SETUSER hune_bad_glob $BASE ~** resetchannels -@all $COMMANDS"
     printf '%s\n' "ACL SETUSER hune_bad_extra $BASE ~app:* ~outside:* resetchannels -@all $COMMANDS"
-    printf '%s\n' "ACL SETUSER hune_bad_read $BASE $KEYS resetchannels -@all +@read"
+    printf '%s\n' "ACL SETUSER hune_bad_read $BASE $KEYS resetchannels -@all +@read +info +acl|getuser"
 }
 # users_new : the rules that Redis 7 and Valkey know and KeyDB 6.3 refuses (8f.15).
 users_new() {
