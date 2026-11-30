@@ -64,6 +64,8 @@ pub(crate) struct PanelMeta {
     pub panel_type: Option<super::model::PanelType>,
     /// The pointer of the member `data/extra_queries`, when the panel has it (4.15a).
     pub extra_pointer: Option<String>,
+    /// The pointers of the members `lookup` of the panel, in document order (4.25b).
+    pub lookup_pointers: Vec<String>,
     pub id: Option<u32>,
     pub grid: Option<super::model::Grid>,
     /// `Some(true)`: the panel has `query`. `Some(false)`: it has `reuse`.
