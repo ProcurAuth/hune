@@ -1,6 +1,6 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B509 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The range has 382 cases.
+This suite runs the browser cases B01 to B509 and B570 to B572 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The suite has 385 cases, and no case from B510 to B569.
 
 Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. The numbers B450 to B509 are all in use. Some cases also use a real PostgreSQL, a real MongoDB or the ProcurAuth tools (see "What you need").
 
@@ -14,6 +14,7 @@ Three cases have a letter: B101p, B145a and B145b. These numbers are reserved an
 - For the cases B47 and B48: the local image `mongo:8.0`, `openssl` and a build of `hune` that has the MongoDB driver. Without the driver (a build with `--no-default-features`), the runner reports B47 and B48 as `skip`.
 - For the cases B414 and B415: the image of the line `redpanda` of `tests/images.lock` in the local cache, and `openssl`. A Kafka source needs no feature of the build.
 - For the case B217: the local images `postgres:18` and `mongo:8.0`, `openssl` and the MongoDB driver. Without the driver, the runner reports B217 as `skip`.
+- For the cases B570 to B572: the local image `mongo:8.0`, `openssl` and a build of `hune` that has the MongoDB driver. Without the driver, the runner reports B570 to B572 as `skip`.
 - The debug binary. Build it with `cargo build -p hune --locked`.
 - For the cases B23, B35, B108, B124 and B214: `openssl`, and the tools `fake-pdp` and `access-token` of ProcurAuth. B23, B35 and B214 test the mode `authzen`. B108 and B124 test the access to the text panel and to the annotations in this mode. Without the tools, the runner reports these five cases as `skip`.
 - The default folder of the tools is `target/procurauth`. Set `PROCURAUTH_DIR` to use another checkout. The tools must be in `target/release/` of this folder.
@@ -102,6 +103,14 @@ The module `cases/mongo.mjs` asks the binary first. It runs `hune check-config` 
 
 A build with the driver gets a disposable container from `startMongo`. The container has the name `hune-test-browser-mongo-<pid>`, with TLS made by `openssl`, and its port is bound to 127.0.0.1. The module starts it only when the run selects B47 or B48, and it removes the container at exit.
 
+The cases B570 to B572 test the lookup of a query (4.25b, 9.22b). Query A runs on the ClickHouse of the run with the table function `numbers`. Its lookup reads the collection `analytics.lj_users` of a disposable MongoDB 8. The data is synthetic.
+
+- B570: the case of the owner. The table shows the e-mail of each of the top 10 users in the order of A. The transform `organize` hides `user_id`. The answer of the panel query has the member `lookup` with 10 keys and 9 rows.
+- B571: the editor. The case tests "Add lookup" and its template, a lexer error in the text of the lookup, "Run" and the line of the keys. It also tests the save, a new load and the two tooltips of the inactive button.
+- B572: a bar chart and a table with the UInt64 keys 9007199254740992, 9007199254740993 and 9007199254740995. Each key gets the value of its own document, and the last key has no document.
+
+The module `cases/lookup.mjs` gets its container from `startMongo` with the tag `lj`, so the name is `hune-test-browser-mongo-<pid>-lj`. It writes the collection as the user `root` with the function `root` of `startMongo`. The block of the source lists the collection: `mongoBlockText` has the argument `collections` for it. The module starts the container only when the run selects B570, B571 or B572. It removes the container at exit.
+
 The cases B414 and B415 test the Kafka source in the page. They run against a real Redpanda with TLS and SASL. The data is synthetic.
 
 - B414: a table and a logs panel of a query `messages`, and a stat of a query `lag`. The case also tests the kind of the source in `GET /api/sources` and in the source picker. It tests the query as JSON in the editor and its format. It tests the save error of a topic that the source does not list.
@@ -139,7 +148,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `run.mjs` | The runner and the case context. |
 | `lib/cdp.mjs` | The DevTools client: pages, clicks, input, waits, request log. |
 | `lib/bidi.mjs` | The WebDriver BiDi client for Firefox, with the same classes and methods (see "Run in Firefox"). |
-| `lib/env.mjs` | The ClickHouse container, `startPostgres`, `startMongo`, `probeMongoDriver`, the volumes, the configuration, the servers and the API helper. Two callers of `startPostgres` or of `startMongo` in one run give two different tags. |
+| `lib/env.mjs` | The ClickHouse container, `startPostgres`, `startMongo` (with `root`, a mongosh script as the user `root`), `mongoBlockText`, `probeMongoDriver`, the volumes, the configuration, the servers and the API helper. Two callers of `startPostgres` or of `startMongo` in one run give two different tags. |
 | `lib/authzen.mjs` | The mode `authzen` of B23: keys, tokens, the policy of `fake-pdp`, and its start and stop. |
 | `lib/docs.mjs` | Builders of synthetic dashboard documents. |
 | `lib/preview_fixtures.mjs` | A fixture dashboard with one panel of each of the 19 queried types, on the seed table. |
@@ -157,6 +166,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/inspect.mjs` | The case B46: the item "Inspect" and the key `server.query_inspect` (9.11). |
 | `cases/inspect_value.mjs` | The case B213: the drawer "Inspect value" of a table cell, its keys and its targets (9.20, 4.18). |
 | `cases/mongo.mjs` | The cases B47 and B48: the MongoDB source in the page. |
+| `cases/lookup.mjs` | The cases B570 to B572: the lookup of a query, with a ClickHouse query and a MongoDB lookup (4.25b, 9.22b). It starts its own container with the tag `lj`. |
 | `cases/kafka.mjs` | The cases B414 and B415: the Kafka source in the page, on a Redpanda with TLS and SASL. |
 | `cases/header_k.mjs` | The cases B69 to B71, B90, B150 and B151: the header (9.6, 9.9, 10.2). |
 | `cases/var_panel.mjs` | The cases B80 to B86: the placement of a variable in the grid (4.7a, 9.10). |
