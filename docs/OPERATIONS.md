@@ -147,7 +147,7 @@ The mandatory checks run in this order. The first failure gives the state and th
 | Check | Statement | It passes when |
 | --- | --- | --- |
 | M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit` | The product and the version are supported, and the session has the values that Hune set. This check also runs on each new connection and after each reset. |
-| M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line is `GRANT USAGE ON *.*`, or a grant of `SELECT` or `SELECT (<columns>)` on a named database or table. |
+| M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line is `GRANT USAGE ON *.*`, or a grant of `SELECT` or `SELECT (<columns>)` on a named database or table. No line has `WITH GRANT OPTION`. No grant names `mysql`, `sys`, `performance_schema` or `information_schema`. |
 | M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES` and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). M2 also finds a role in `mandatory_roles` of MySQL. |
 
 Check M0 refuses an older version, and another product of the same protocol, for example TiDB. The reason of a failed M1 names the number of the line. It never holds the text of the line, because a grant line of MariaDB can hold the hash of the password. A query on a `misconfigured` source fails at once with `502 source_misconfigured`.
