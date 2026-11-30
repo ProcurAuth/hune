@@ -28,7 +28,7 @@
   {"name": "json: the key $$ROOT starts with $ (PM2)", "leaf": "\"${__keys:json}\"", "keys": ["ok", "$$ROOT"], "refused": "__keys", "reason": "The value changes the structure of the query."},
   {"name": "json: the key $__timeFrom starts with $ (PM2)", "leaf": "\"${__keys:json}\"", "keys": ["ok", "$__timeFrom"], "refused": "__keys", "reason": "The value changes the structure of the query."},
   {"name": "json: the key $where starts with $ (PM2)", "leaf": "\"${__keys:json}\"", "keys": ["ok", "$where"], "refused": "__keys", "reason": "The value changes the structure of the query."},
-  {"name": "json_oid: two ObjectIds, the second in upper case", "leaf": "\"${__keys:json_oid}\"", "keys": ["507f1f77bcf86cd799439011", "0123456789ABCDEF01234567"], "array": "[{\"$oid\":\"507f1f77bcf86cd799439011\"},{\"$oid\":\"0123456789abcdef01234567\"}]"},
+  {"name": "json_oid: two ObjectIds, the second in upper case", "leaf": "\"${__keys:json_oid}\"", "keys": ["507f1f77bcf86cd799439011", "0123456789ABCDEF01234567"], "refused": "__keys", "reason_contains": "lower-case"},
   {"name": "json_oid: 23 hexadecimal digits", "leaf": "\"${__keys:json_oid}\"", "keys": ["507f1f77bcf86cd799439011", "507f1f77bcf86cd79943901"], "refused": "__keys"},
   {"name": "json_oid: 25 hexadecimal digits", "leaf": "\"${__keys:json_oid}\"", "keys": ["507f1f77bcf86cd799439011", "507f1f77bcf86cd7994390111"], "refused": "__keys"},
   {"name": "json_oid: a letter that is not hexadecimal", "leaf": "\"${__keys:json_oid}\"", "keys": ["507f1f77bcf86cd799439011", "zzzf1f77bcf86cd799439011"], "refused": "__keys"},

@@ -65,6 +65,7 @@ async fn run(source: &PostgresSource, sql: &str) -> Result<Frame, SourceError> {
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     };
     source.query(PreparedQuery::PostgresSql { sql: sql.to_owned() }, limits, ctx).await
 }
@@ -191,6 +192,7 @@ async fn run_with(source: &PostgresSource, sql: &str, limits: EffectiveLimits) -
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     };
     source.query(PreparedQuery::PostgresSql { sql: sql.to_owned() }, limits, ctx).await
 }

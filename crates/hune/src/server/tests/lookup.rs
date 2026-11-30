@@ -330,6 +330,33 @@ async fn lj31_zero_keys_give_the_null_fields_and_no_member_lookup() {
     wait_budget_free(&h).await;
 }
 
+// R3 (7.95, 7.96): the answer of zero keys has the cap of the size of the output too. 50,000 rows of A with a null key
+// and 16 fields give about 10 MB of null cells for 350 KB of A: `422 query_limit` with `part` = `lookup`, and no
+// request for B.
+#[tokio::test]
+async fn lj31_zero_keys_with_a_large_output_give_query_limit() {
+    let a_rows: Vec<Value> = (0..50_000).map(|_| json!([null])).collect();
+    let a_body = ch(&["user_id"], &["Nullable(UInt64)"], &a_rows);
+    let fake = Fake::start(ab(answer(a_body), answer(b2()))).await;
+    let fields: Vec<String> = (1..=16).map(|i| format!("f{i:02}")).collect();
+    let wide = json!({"source": "conf", "sql": b_sql(B_TABLE), "key": "user_id", "match": "user_id", "fields": fields});
+    let text = doc("wide", vec![panel(1, &a_sql(A_TABLE), Some(wide))], json!([]));
+    let h = start(&fake, vec![text], |c| {
+        for block in &mut c.clickhouse {
+            block.max_result_bytes = 1_000_000;
+        }
+    })
+    .await;
+    let e = etag(&h, "wide").await;
+    let r = post(&h, "wide", 1, &body(&e, json!({}))).await;
+    assert_eq!(code_and_part(&r), (422, "query_limit".to_owned(), json!("lookup")), "{}", r.text());
+    let err = &r.json()["error"];
+    assert_eq!((err["limit"].as_str(), err["value"].as_u64()), (Some("max_result_bytes"), Some(1_000_000)));
+    assert_eq!(a_requests(&fake).len(), 1);
+    assert!(b_requests(&fake).is_empty(), "the fake gets no request for B");
+    wait_budget_free(&h).await;
+}
+
 // ---- LJ32: the cap of the keys --------------------------------------------------------------------------------
 
 #[tokio::test]
@@ -472,8 +499,10 @@ async fn lj35_the_budget_holds_no_byte_after_a_success_an_error_or_a_close() {
     }
 }
 
+// 7.96, 8.8: the hold of A and the memory of B are one reservation of the admission of B. When the budget has no
+// room for it, B waits `queue_wait` of S(B), then gives `503 source_busy` with `source` = S(B) and `part` = `lookup`.
 #[tokio::test]
-async fn lj35_a_small_budget_makes_the_hold_wait_then_source_busy() {
+async fn lj35_a_small_budget_makes_b_wait_then_source_busy() {
     let a = |rec: &Rec| {
         let mut steps = vec![Step::Sleep(Duration::from_millis(400))];
         steps.extend(ok(rec, &a3()));
@@ -481,35 +510,121 @@ async fn lj35_a_small_budget_makes_the_hold_wait_then_source_busy() {
     };
     let fake = Fake::start(ab(a, answer(b2()))).await;
     let h = start(&fake, vec![shop()], |c| {
-        c.clickhouse[0].max_result_bytes = 1_000_000;
-        c.clickhouse[0].queue_wait = Duration::from_millis(300);
-        c.server.max_result_memory_bytes = 2_000_000;
+        for block in &mut c.clickhouse {
+            block.max_result_bytes = 1_000_000;
+            block.queue_wait = Duration::from_millis(300);
+        }
+        c.server.max_result_memory_bytes = 3_100_000;
     })
     .await;
     let e = etag(&h, "shop").await;
     let budget = h.state().budget.clone();
     let (addr, b) = (h.addr, body(&e, json!({})));
     let request = tokio::spawn(async move { post_raw(addr, &b).await });
-    // A holds the whole budget while it runs (2 × max_result_bytes). A waiter that wants the whole budget comes first
-    // in the queue, so the hold of the lookup waits after A.
+    // A holds 2 × max_result_bytes while it runs. A waiter that wants the whole budget comes first in the queue, so
+    // the admission of B waits after it.
     wait_for("A reaches the fake", || a_requests(&fake).len() == 1).await;
     let other = budget.clone();
     let taker = tokio::spawn(async move {
-        other.reserve_until(2_000_000, tokio::time::Instant::now() + Duration::from_secs(20)).await
+        other.reserve_until(3_100_000, tokio::time::Instant::now() + Duration::from_secs(20)).await
     });
     let r = request.await.unwrap();
     assert_eq!(code_and_part(&r), (503, "source_busy".to_owned(), json!("lookup")), "{}", r.text());
-    assert_eq!(r.json()["error"]["source"], "prod");
+    assert_eq!(r.json()["error"]["source"], "conf");
     assert_eq!(r.header("retry-after"), Some("1"));
     assert!(b_requests(&fake).is_empty());
     let held = taker.await.unwrap().expect("the waiter got the budget");
-    assert_eq!(budget.in_use(), 2_000_000);
+    assert_eq!(budget.in_use(), 3_100_000);
     drop(held);
     wait_budget_free(&h).await;
 }
 
 async fn post_raw(addr: std::net::SocketAddr, b: &[u8]) -> Resp {
     call(addr, "POST", "/api/dashboards/shop/panels/1/query", &[JSON], b).await
+}
+
+/// Sets `max_result_bytes` of S(A) and S(B) to `bytes` and the budget `server.max_result_memory_bytes` to `budget`.
+fn budget_of(bytes: u64, budget: u64) -> impl FnOnce(&mut Config) {
+    move |c| {
+        for block in &mut c.clickhouse {
+            block.max_result_bytes = bytes;
+        }
+        c.server.max_result_memory_bytes = budget;
+    }
+}
+
+// R1 (7.93, 7.96, 8.8): the lookup B takes one reservation, the hold of A and the reservation of B, in the order of
+// 8.8. The request never holds budget bytes while it waits. With the budget of C11 (2 × `max_result_bytes`), the
+// hold and B never fit together: the answer is `503 source_busy` at once, and a plain query that comes 100 ms later
+// gets its frame at once. With 3 × `max_result_bytes`, the lookup runs.
+#[tokio::test]
+async fn lj35_the_budget_of_c11_refuses_the_lookup_at_once_and_blocks_no_other_query() {
+    const MRB: u64 = 1_000_000;
+    let fake = Fake::start(ab(answer(a3()), answer(b2()))).await;
+    let tight = doc("tight", vec![owner_panel(1, ""), panel(2, &a_sql(A_TABLE), None)], json!([]));
+    // The default `queue_wait` of the tests is 5 s: "at once" is well under it.
+    let h = start(&fake, vec![tight.clone()], budget_of(MRB, 2 * MRB)).await;
+    let e = etag(&h, "tight").await;
+    let started = Instant::now();
+    let (addr, b) = (h.addr, body(&e, json!({})));
+    let lookup =
+        tokio::spawn(async move { call(addr, "POST", "/api/dashboards/tight/panels/1/query", &[JSON], &b).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let plain_started = Instant::now();
+    let plain = post(&h, "tight", 2, &body(&e, json!({}))).await;
+    let plain_time = plain_started.elapsed();
+    let r = lookup.await.unwrap();
+    let lookup_time = started.elapsed();
+    assert_eq!(code_and_part(&r), (503, "source_busy".to_owned(), json!("lookup")), "{}", r.text());
+    assert_eq!(r.json()["error"]["source"], "conf", "the admission of B refuses the reservation");
+    assert_eq!(r.header("retry-after"), Some("1"));
+    assert!(lookup_time < Duration::from_secs(1), "the lookup waits for nothing: {lookup_time:?}");
+    assert_eq!(plain.status, 200, "{}", plain.text());
+    assert!(plain_time < Duration::from_secs(1), "the plain query waits for nothing: {plain_time:?}");
+    assert!(b_requests(&fake).is_empty(), "nothing goes to S(B)");
+    wait_budget_free(&h).await;
+    // 3 × `max_result_bytes` and a little room: the hold and B fit, and the lookup gives its frame.
+    let h = start(&fake, vec![tight], budget_of(MRB, 3 * MRB + 100_000)).await;
+    let r = post(&h, "tight", 1, &body(&e, json!({}))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["lookup"]["rows"], 2);
+    wait_budget_free(&h).await;
+}
+
+// R2 (7.93, step 8): the request releases its reservation when the text of the answer exists, before the write. A
+// client that never reads a large answer thus holds no byte of the budget. The client has a small receive buffer, so
+// the server cannot write the answer of about 8 MB.
+#[tokio::test]
+async fn lj35_a_client_that_never_reads_holds_no_byte_of_the_budget() {
+    let filler = "f".repeat(160);
+    let a_rows: Vec<Value> = (0..50_000).map(|i| json!(["17", i.to_string(), filler])).collect();
+    let a_body = ch(&["user_id", "orders", "note"], &["UInt64", "UInt64", "String"], &a_rows);
+    let b_body = ch(&["user_id", "email"], &["UInt64", "String"], &[json!(["17", "ann@example.org"])]);
+    let fake = Fake::start(ab(answer(a_body), answer(b_body))).await;
+    let h = start(&fake, vec![shop()], |_| {}).await;
+    let e = etag(&h, "shop").await;
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    let mut stream = socket.connect(h.addr).await.unwrap();
+    let request_id = "req-slow-reader";
+    let b = body(&e, json!({}));
+    let raw = request("POST", "/api/dashboards/shop/panels/1/query", &[JSON, ("X-Request-Id", request_id)], &b);
+    tokio::io::AsyncWriteExt::write_all(&mut stream, &raw).await.unwrap();
+    // The handler ends: the server writes the line `http.request` before it writes the body.
+    let logger = h.logger.clone();
+    wait_for("the line http.request", || {
+        logger.memory_lines().iter().any(|l| l.contains("\"http.request\"") && l.contains(request_id))
+    })
+    .await;
+    let line = log(&h).into_iter().find(|v| v["event"] == "http.request" && v["request_id"] == request_id).unwrap();
+    assert_eq!(line["status"], 200, "{line}");
+    let state = h.state();
+    let ended = Instant::now();
+    while state.budget.in_use() != 0 && ended.elapsed() < Duration::from_secs(1) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(state.budget.in_use(), 0, "the reservation goes back before the write");
+    drop(stream);
 }
 
 // ---- LJ36: the member `part` ----------------------------------------------------------------------------------

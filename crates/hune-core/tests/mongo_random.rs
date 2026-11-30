@@ -728,7 +728,8 @@ fn run_keys_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut (usize, usiz
                     && digits.bytes().all(|b| b.is_ascii_digit())))
                 && k.parse::<i64>().is_ok()
         }
-        _ => MongoValue::object_id_from_hex(k).is_some(),
+        // 7.92: 24 lower-case hexadecimal digits.
+        _ => k.len() == 24 && k.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
     };
     let all_fit = keys.iter().all(fits);
     match run_keys(&text, &refs) {

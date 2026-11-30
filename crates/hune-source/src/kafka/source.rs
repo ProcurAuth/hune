@@ -406,7 +406,8 @@ impl KafkaSource {
             ctx.queue_wait.set(arrival.elapsed());
             return Err(self.not_verified_error());
         }
-        let permits = self.inner.admission.acquire(ctx.subject.as_str(), deadline).await;
+        let permits =
+            self.inner.admission.acquire_keeping(ctx.subject.as_str(), deadline, ctx.keep_memory.as_ref()).await;
         ctx.queue_wait.set(arrival.elapsed());
         let permits = permits.map_err(|why| self.busy(why))?;
         let Some(client) = self.client() else {
@@ -654,6 +655,7 @@ mod tests {
             subject: SubjectId::open(),
             traceparent: None,
             queue_wait: QueueWait::new(),
+            keep_memory: None,
         }
     }
 

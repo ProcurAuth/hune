@@ -3210,7 +3210,7 @@ In the text of a `mongodb` B, the placeholder is a whole-leaf placeholder of 7.3
 |---|---|---|
 | `"${__keys:json}"` | An array of strings. | A key that starts with `$` gives `422 variable_value_refused` (PM2 of 7.35). |
 | `"${__keys:json_number}"` | An array of integers: an Int32 when the key fits in it, else an Int64 (J4 of 7.28). | The key MUST match `^-?(0\|[1-9][0-9]*)$` and fit in an Int64. Else `422 variable_value_refused`. A key never becomes a Double. |
-| `"${__keys:json_oid}"` | An array of ObjectIds. | The key MUST be 24 hexadecimal digits, as the format `oid` says. Else `422 variable_value_refused`. |
+| `"${__keys:json_oid}"` | An array of ObjectIds. | The key MUST match `^[0-9a-f]{24}$`: 24 hexadecimal digits in lower case. Else `422 variable_value_refused` with the reason "A key is not an ObjectId of 24 lower-case hexadecimal digits.". The format `oid` of a variable also takes upper case, but the frame of B gives each ObjectId in lower case (7.94). |
 
 - The placeholder with no format, `"$__keys"`, `"${__keys}"`, a placeholder in a longer string and another format are document errors. The save gives L7 of 7.36, and the run gives `422 sql_invalid`.
 - `${__keys:json}`, `${__keys:json_number}` and `${__keys:json_oid}` are the one macro form with a format in this grammar. L5 of 7.36 refuses a format after each other macro (`mongo/grammar.rs`).
@@ -3243,17 +3243,20 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 1. The access. The server does the steps 1 to 3 of 7.2. It asks one question `dashboard.read` on N(uid), as for each panel query, and keeps the ceilings `max_rows` and `max_duration`.
 2. The checks before a source query. The server does the steps 4 to 13 of 7.2 for A. It also does the checks of B that need no key. S(B) MUST be declared, else `404 not_found`, and its kind MUST be one of 7.99, else `422 sql_invalid`. The lexer or the parser reads the stored text of B, and the rules of 7.98 apply to it. The check of the variable values (7.7) runs one time for the two texts.
 3. The query A. A passes the admission of 8.8 on S(A) and runs (7.2, steps 14 to 15a). A releases its permits and its reservation when its frame is complete, as each query does.
-4. The hold. The handler holds 2 × the counted bytes of the frame of A (`Frame::approx_bytes`) in the budget `server.max_result_memory_bytes`. It keeps the hold until it writes the answer. The wait follows 7.96.
-5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, the answer of 7.95 comes at once, and B does not run.
+4. The hold. The hold is 2 × the counted bytes of the frame of A (`Frame::approx_bytes`). The server reserves it at step 7, with the memory of B, in one reservation of the budget `server.max_result_memory_bytes` (7.96).
+5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, B does not run, and the server does the steps of zero keys below.
 6. The text of B. The engine expands the text of B with the keys (7.91, 7.92) and checks the property P, PG or PM. Then it checks the statement and the size of the final text (7.12, 7.13, 7.25, 7.35).
-7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96.
-8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it reserves the size of the output in the budget, builds the frame of 7.95 and writes the answer. It releases the hold and the reservation after the answer.
+7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold, `2 × max_result_bytes` of S(B) and the room of the text of 7.96 in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. B releases its permits when its frame is complete, and the request keeps the reservation.
+8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95 and the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation before it writes the answer, so a client that reads slowly holds no byte of the budget.
+
+Zero keys (step 5). The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text in one reservation (7.96). This wait is at most `queue_wait` of S(A). Then the server builds the answer of 7.95 and releases the reservation before it writes the answer.
 
 The rules of the steps:
 
 - A failure at a step gives the error of that step, and the next steps do not occur. Nothing reaches S(B) before step 7.
 - No permit waits for another permit. The request holds no permit of A while B waits for its admission. Thus A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` complete.
-- The only waits are the two admissions and the two waits of the budget. `queue_wait` bounds each of them.
+- The request never holds budget bytes while it waits for a permit or for more budget bytes. Its waits are the waits of a plain query, in the order of 8.8.
+- The only waits are the two admissions, and the wait of the reservation when A gives zero keys (step 5). `queue_wait` bounds each of them.
 - `max_rows` applies to A alone and to B alone.
 - The request future holds the future of the source query that runs, so 8.9 applies to A and to B. A client that closes the connection during A stops the request, and B is never sent. A close during B cancels B as the kind of S(B) says (8.9, 8a.7, 8b.7): a ClickHouse B leaves `system.processes` within 2 s.
 - A request for a hidden query gives `400 bad_request` (6.20), and neither A nor B runs.
@@ -3269,6 +3272,7 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `text` | The text as it is: no trim, no case fold and no Unicode normalisation. It has 1 to 1,024 bytes and no control character (U+0000 to U+001F, U+007F). Else `bad_key`. |
 | `number_text` | An integer only: the text as it is when it matches `^-?(0\|[1-9][0-9]*)$`. Another text, for example the decimal `12.50`, gives `bad_key`. |
 | `number` | The value MUST be an integer with an absolute value of 2^53 (9007199254740992) or less. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
+| A value of a column of the type `Float32` or `BFloat16` (ClickHouse) or `float4` (PostgreSQL), after the wrappers of 7.16 | `bad_key`. Above 2^24, the shortest text of a 32-bit float is not its value, so two values can give one text. A `Float64`, `float8` or Double column keeps the rule of `number`. |
 | `time`, `bool` | `bad_key`. |
 | `null`, and a null cell of each kind | Not a key. In A, the row stays, its cells of `fields` are null, and no key goes to B. In B, it gives `unknown_match`. |
 
@@ -3276,9 +3280,10 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 - A canonical text has 1,024 bytes at most, the cap of a free value of 7.7. A longer text gives `bad_key`.
 - Two rows of A can have one key. The distinct keys go to B in the order of their first row in A. Thus the same frame of A gives the same final text of B and the same hash. Each row of A gets the values of B for its key.
 - Two rows of B with one match value give `duplicate_match`. The server never keeps the first row in silence.
-- A row of B whose match value is null, or is not a key of A, gives `unknown_match`. An ObjectId key in upper case is an example. The frame of B gives the ObjectId in lower case (7.16c), so the answer is an error and not a silent miss.
+- A row of B whose match value is null, or is not a key of A, gives `unknown_match`. The answer is then an error and not a silent miss.
+- An ObjectId key in upper case never goes to B with the format `json_oid`. The expansion refuses it with `422 variable_value_refused` (7.92). The frame of B gives each ObjectId in lower case (7.16c), so such a key could never match its row.
 - A key with no row of B gets null cells in the columns of `fields`. This is what a left join does.
-- A message never holds a key or the value of a cell (7.97).
+- A message of Hune never holds a key or the value of a cell (7.97). The message of a source is different. The message of a `422 query_error` of B is the first line of the message of S(B) (8.5, 8a.8, 8b.8). This line can quote a key. An example is the ClickHouse code `TYPE_MISMATCH` for a key that is not a number (7.91).
 
 | Cell | Kind | Canonical key text |
 |---|---|---|
@@ -3288,6 +3293,7 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `123.0` of a Double | `number` | `123` |
 | `9007199254740992` of a Double (2^53) | `number` | `9007199254740992` |
 | `9007199254740994` of a Double | `number` | `bad_key`: above 2^53 |
+| `123456790.0` of a `Float32`, `BFloat16` or `float4` column | `number` | `bad_key`: a 32-bit float |
 | `"18446744073709551615"` of a `UInt64` column | `number_text` | `18446744073709551615` |
 | `"0123"` | `text` | `0123`, which does not join `123` |
 | `" a1"` | `text` | ` a1`, with its blank |
@@ -3320,6 +3326,8 @@ The frame of the answer:
 - The order of A decides the order of the frame. Write a full order in A, for example `ORDER BY orders DESC, user_id`, for a stable top 10.
 
 Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c).
+
+The size of the answer of zero keys has the cap of 7.96. Thus 16 fields of null cells on many rows of A never give a large answer.
 
 The format. B has no format, and its frame stays as the source gives it. For a `postgres` A with the format `time_series`, 7.16b applies to the frame of A before the join (7.2, step 15a). The page then makes the long-to-wide of 9.22, and a `text` field of B becomes a label.
 
@@ -3361,7 +3369,7 @@ Example. The lookup of 4.25b, with three rows of A and the keys `17`, `42` and `
 | Bytes of one key text | 1,024, the cap of a free value of 7.7 | `422 lookup_invalid` with the reason `bad_key` |
 | Rows of B | The effective `max_result_rows` of B: the lowest of the source key, the ceiling `max_rows` and the count of the distinct keys | The code of 8.5, 8a.8 or 8b.8: `422 query_limit`, or `403 ceiling_exceeded` when the ceiling is the effective value |
 | Final text of B | `max_query_size` of S(B) (7.13, 7.35, step 7) | `422 sql_too_large` |
-| Size of the output | The sum over the cells of the output of the bytes of the JSON text of the value plus 8. The sum MUST be at most the lower `max_result_bytes` of S(A) and S(B). | `422 query_limit` with `limit` = `max_result_bytes` and `value` = that lower value |
+| Size of the output | The sum over the cells of the output of the bytes of the JSON text of the value plus 8. The sum MUST be at most the lower `max_result_bytes` of S(A) and S(B). The cap also applies to the answer of zero keys (7.95): a null cell counts 4 + 8. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = that lower value |
 | Count of queries | A lookup counts as one query of the 8 of a panel and of the 400 of a document (4.25b, rule 4) | `out_of_range` or `too_large` at save |
 | Repeat | Refused (4.25b, rule 6) | `not_permitted` at save |
 
@@ -3374,9 +3382,18 @@ Each error of this table at run time has `part` = `lookup` (7.97).
 
 The memory:
 
-- The hold of step 4 of 7.93 is 2 × `Frame::approx_bytes` of the frame of A, in `server.max_result_memory_bytes`. The reservation of step 8 is the size of the output.
-- The hold and the reservation wait at most `queue_wait` of S(A). Past it, the answer is `503 source_busy` with `source` = S(A) and `part` = `lookup`. A hold or a reservation above the whole budget gives this answer at once.
-- A gap exists: between the end of A and the hold, the budget does not count the frame of A. Each frame has the same gap while the server writes it, and the gap holds no source call.
+- The hold of step 4 of 7.93 is 2 × `Frame::approx_bytes` of the frame of A. The admission of B reserves the hold and `2 × max_result_bytes` of S(B) in one reservation of `server.max_result_memory_bytes`, after the permits of B (8.8).
+- The request never holds budget bytes while it waits for a permit or for more budget bytes. Thus a query that holds a permit and waits for memory never waits for a lookup that waits for that permit.
+- The admission of B waits at most `queue_wait` of S(B). Past it, the answer is `503 source_busy` with `source` = S(B) and `part` = `lookup`. A reservation above the whole budget gives this answer at once.
+- A budget of 2 × `max_result_bytes`, the minimum of C11, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
+- With zero keys, B does not run. The server reserves the hold, the size of the output and the room of the text in one reservation, after the size check. The request holds no other reservation then. The wait is at most `queue_wait` of S(A), and the error has `source` = S(A).
+- The request keeps the reservation of B after B, until it builds the text of the answer. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
+- The server writes the text of the answer in one buffer, so the buffer never grows. Its room is the size of the output plus the room of the text. The room of the text is the sum of these parts:
+  - for each column, the JSON text of its name and of its type text, plus 48 bytes;
+  - the JSON text of the etag, of the two query ids, of `ref` and of the texts of Inspect;
+  - 1,024 bytes for the fixed parts.
+- The reservation counts the room of the text. The admission of B counts 64 bytes for the type text of each field, because B did not run yet. When the type texts of B need more, the server reserves the rest with no wait. A full budget then gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`.
+- A gap exists: between the end of A and the admission of B, the budget does not count the frame of A. `queue_wait` of S(B) bounds the gap. Each frame has the same gap while the server writes it, and the gap holds no source call.
 
 The time:
 
@@ -3400,6 +3417,8 @@ The error `lookup_invalid` (6.8) has the status 422 and is not retryable. Its me
 | `unknown_match` | A row of B has a null match value, or a match value that is not a key of A. | The row of B | "A row of the lookup has a match value that is not a key of the query." |
 
 The member `row` counts from 1.
+
+The messages of this table and of the caps of 7.96 are texts of Hune, with no key and no cell value. The message of an error of the source of B, for example `query_error`, is the first line of the message of S(B). It can quote a key (7.94).
 
 The member `part`:
 
@@ -3470,7 +3489,7 @@ The preview (6.22):
 
 - A draft panel whose `data.query` has a `lookup` is valid, because a lookup is not an extra query. The use stays `source.query` on S(id), the source of A.
 - `source.query` on S(B) is one more other permission. Hune removes it when it equals the use (11.21).
-- The ceilings of both parts are the lower value of each ceiling over the two answers (`Allowed::ceilings_for` of `procurauth-pep`).
+- The ceilings of both parts are the lower value of each ceiling over the two answers (`Allowed::ceilings_for` of `procurauth-pep`). A permit answer with no ceilings for S(B) gives `500 internal_error`, and no part runs.
 - The preview runs A and B with the steps of 7.93.
 
 The kinds of source (D169):
@@ -3751,7 +3770,7 @@ Each request has its own wait of `queue_wait`. A query that waits longer gives `
 
 An annotation query (6.21a) is a query like a panel query. It takes its permits, its reservation and its place in the queue. The page bounds the number of annotation queries. It sends one for each annotation at each trigger, and `MAX_ANNOTATIONS` (8) at most, whatever the number of panels (9.19d). The page puts them after the panel queries in its queue, so no panel waits for an annotation.
 
-A request for a query with a lookup (4.25b) passes two admissions, one after the other (7.93). The query passes the admission of its source and releases its permits when its frame is complete. Then the lookup passes the admission of its source. The request never holds a permit while it waits for another permit. Between the two admissions, it holds the memory of 7.96 in `server.max_result_memory_bytes` until it writes the answer.
+A request for a query with a lookup (4.25b) passes two admissions, one after the other (7.93). The query passes the admission of its source and releases its permits and its reservation when its frame is complete. Then the lookup passes the admission of its source. At step 3, the lookup reserves `2 × max_result_bytes` of its source and the hold of 7.96 in one reservation. The request never holds a permit or budget bytes while it waits for another permit or for more budget bytes. It keeps the reservation of the lookup until it builds the text of the answer.
 
 ### 8.9 Cancellation and deadlines
 

@@ -511,6 +511,9 @@ pub struct QueryCtx {
     pub traceparent: Option<TraceParent>,
     /// The cell where the source puts the time in the admission queue (8.8). Keep a clone to read it.
     pub queue_wait: QueueWait,
+    /// For a lookup B (7.93): the bytes that the admission adds to the reservation, and the cell that keeps the
+    /// reservation after the query. `None` for each other query: its reservation goes back with its permits.
+    pub keep_memory: Option<crate::budget::KeptMemory>,
 }
 
 #[cfg(test)]

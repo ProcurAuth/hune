@@ -5,16 +5,18 @@
 //! joins the two frames and answers one frame (7.95). The keys never come from the request (D160). The steps follow
 //! 7.93. The panel route and the preview call the same function, [`run`], after the checks of their request.
 //!
-//! The memory (7.96). After A, the handler holds 2 × `Frame::approx_bytes` of the frame of A in the budget
-//! `server.max_result_memory_bytes`. Before the build of the output, it reserves the size of the output. Each wait
-//! stops at `queue_wait` of S(A). The answer body keeps both until the server writes it.
+//! The memory (7.96). The hold is 2 × `Frame::approx_bytes` of the frame of A. The admission of B reserves the hold
+//! and `2 × max_result_bytes` of S(B) in one reservation of `server.max_result_memory_bytes`, after the permits of B,
+//! as each query does (8.8). Thus the request never holds budget bytes while it waits. After B, the request keeps
+//! this reservation: the output is at most the lower `max_result_bytes`, so the build waits for nothing. It releases
+//! the reservation when the text of the answer exists, before the server writes it.
 //!
 //! The errors (7.97). [`part_of`] gives the member `part` of each error. A message never holds a key or a cell value.
 
 use super::gate;
 use super::query::{
     Failure, LookupMember, RunInfo, block, client_left_response, effective_limits, effective_limits_capped,
-    expand_query_with, frame_json, run_query,
+    expand_query_with, frame_json_in, run_query, run_query_keeping,
 };
 use super::support::lookup_text_fault;
 use crate::server::ctx::Ctx;
@@ -24,10 +26,10 @@ use crate::server::source_blocks::SourceBlock;
 use bytes::Bytes;
 use http::StatusCode;
 use hune_core::document::{CanonicalDocument, Lookup, QueryFormat, QueryView};
-use hune_core::frame::Frame;
-use hune_core::lookup::{LookupFault, LookupSpec, extract_keys, join, output_size, without_b};
+use hune_core::frame::{Frame, json_string_len};
+use hune_core::lookup::{LookupFault, LookupSpec, extract_keys, join, output_size, output_size_without_b, without_b};
 use hune_core::sql::{Interval, ResolvedValues, TimeRange};
-use hune_source::{EffectiveLimits, MemoryReservation, QueryKind, ResultMemoryBudget, SourceKind};
+use hune_source::{EffectiveLimits, KeptMemory, MemoryReservation, QueryKind, ResultMemoryBudget, SourceKind};
 use procurauth_pep::ceilings::Ceilings;
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -154,13 +156,15 @@ fn lookup_error(fault: LookupFault, max_keys: u64) -> ApiError {
     }
 }
 
-/// The bytes of the hold of step 4 of 7.93: 2 × `Frame::approx_bytes` of the frame of A (7.96).
+/// The bytes of the hold of step 4 of 7.93: 2 × `Frame::approx_bytes` of the frame of A (7.96). The admission of B
+/// reserves them with the memory of B.
 pub(crate) fn hold_size(a: &Frame) -> u64 {
     u64::try_from(a.approx_bytes()).unwrap_or(u64::MAX).saturating_mul(2)
 }
 
-/// Holds `bytes` in the budget, with a wait of at most `queue_wait` of S(A) (7.96). A hold above the whole budget, or
-/// no bytes before the deadline, gives `503 source_busy` with `source` = S(A).
+/// Holds `bytes` in the budget, with a wait of at most `queue_wait` of S(A) (7.96). Call it only when the request
+/// holds no other reservation. A hold above the whole budget, or no bytes before the deadline, gives
+/// `503 source_busy` with `source` = S(A).
 pub(crate) async fn hold(
     budget: &ResultMemoryBudget,
     bytes: u64,
@@ -173,23 +177,94 @@ pub(crate) async fn hold(
     })
 }
 
-/// The body of the answer of a query with a lookup. It keeps the hold and the reservation of 7.96 until the server
-/// drops the body, after it wrote the answer.
-struct HeldBody {
-    json: Vec<u8>,
-    _hold: MemoryReservation,
-    _output: Option<MemoryReservation>,
+/// The answer of a query with a lookup (7.95). The text exists, so the request releases its reservations before the
+/// server writes the body (7.93, step 8). A client that reads slowly thus holds no byte of the budget.
+fn answer(json: String, reservation: MemoryReservation, raised: Option<MemoryReservation>) -> Response {
+    drop((reservation, raised));
+    bytes_response(StatusCode::OK, "application/json", Bytes::from(json.into_bytes()))
 }
 
-impl AsRef<[u8]> for HeldBody {
-    fn as_ref(&self) -> &[u8] {
-        &self.json
+/// The bytes of the head of one column in the text of an answer (7.96): the members `name`, `type` and `kind` with
+/// their punctuation (39 bytes with a kind of 11 bytes), the brackets of the values and the commas.
+const COLUMN_TEXT_BYTES: u64 = 48;
+
+/// The bytes of the fixed parts of the text of an answer (7.96): the names of the members, the punctuation and the
+/// numbers of the frame and of the member `lookup`. They are about 500 bytes.
+const FIXED_TEXT_BYTES: u64 = 1024;
+
+/// The bytes that the estimate of the text counts for the type text of each field, before B gives it (7.96).
+const FIELD_TYPE_ESTIMATE: u64 = 64;
+
+/// The bytes of the text of an answer above the size of the output of 7.96. They are the head of each column, the JSON
+/// text of each text member (the etag, the query ids, `ref` and the texts of Inspect) and the fixed parts. The size
+/// counts the values. Thus the size and this count give the room of the whole text, and its buffer never grows.
+fn text_overhead<'t>(columns: impl Iterator<Item = (&'t str, &'t str)>, texts: &[Option<&str>]) -> u64 {
+    let heads = columns.fold(0u64, |sum, (name, type_text)| {
+        sum.saturating_add(json_string_len(name))
+            .saturating_add(json_string_len(type_text))
+            .saturating_add(COLUMN_TEXT_BYTES)
+    });
+    texts.iter().flatten().fold(heads, |sum, t| sum.saturating_add(json_string_len(t))).saturating_add(FIXED_TEXT_BYTES)
+}
+
+/// The count of [`text_overhead`] before B runs (7.96): the columns of A, each field with a type text of 64 bytes, and
+/// the texts. The admission of B reserves it with the hold.
+fn text_estimate(a: &Frame, spec: &LookupSpec<'_>, texts: &[Option<&str>]) -> u64 {
+    let columns = a.columns.iter().map(|c| (c.name.as_str(), c.type_text.as_str()));
+    let fields = spec.fields.iter().fold(0u64, |sum, f| {
+        sum.saturating_add(json_string_len(f)).saturating_add(FIELD_TYPE_ESTIMATE + COLUMN_TEXT_BYTES)
+    });
+    text_overhead(columns, texts).saturating_add(fields)
+}
+
+/// Reserves `bytes` more with no wait (7.96). The request already holds a reservation, so it never waits for more
+/// budget bytes (7.93): a full budget gives `503 source_busy` with `source` = S(B) at once. 0 bytes give `None`.
+fn raise(budget: &ResultMemoryBudget, bytes: u64, source: &str) -> Result<Option<MemoryReservation>, ApiError> {
+    if bytes == 0 {
+        return Ok(None);
     }
+    budget.try_reserve(bytes).map(Some).ok_or_else(|| {
+        ApiError::new(Code::SourceBusy, "The memory budget cannot hold the text of the answer now.")
+            .with("source", source)
+    })
 }
 
-fn held_response(json: String, hold: MemoryReservation, output: Option<MemoryReservation>) -> Response {
-    let body = HeldBody { json: json.into_bytes(), _hold: hold, _output: output };
-    bytes_response(StatusCode::OK, "application/json", Bytes::from_owner(body))
+/// The parts of the text of an answer (7.95, 7.97).
+struct Parts<'a> {
+    /// The output frame.
+    frame: Frame,
+    /// The size of the output (7.96).
+    size: u64,
+    etag: Option<String>,
+    interval_ms: u64,
+    lookup: Option<&'a LookupMember<'a>>,
+    /// The text of A for Inspect.
+    sql: Option<&'a str>,
+    query_ref: Option<&'a str>,
+}
+
+impl Parts<'_> {
+    /// The count of [`text_overhead`] for these parts.
+    fn overhead(&self) -> u64 {
+        let columns = self.frame.columns.iter().map(|c| (c.name.as_str(), c.type_text.as_str()));
+        let texts = [
+            self.etag.as_deref(),
+            Some(self.frame.query_id.as_str()),
+            self.query_ref,
+            self.sql,
+            self.lookup.map(|l| l.query_id),
+            self.lookup.and_then(|l| l.sql),
+        ];
+        text_overhead(columns, &texts)
+    }
+
+    /// Writes the text in one buffer of the size plus `overhead` bytes (7.96). The request counts these bytes in its
+    /// reservation before the call.
+    fn write(self, overhead: u64) -> String {
+        let capacity = usize::try_from(self.size.saturating_add(overhead)).unwrap_or(usize::MAX);
+        let json = String::with_capacity(capacity);
+        frame_json_in(json, self.frame, self.etag, Some(self.interval_ms), self.lookup, self.sql, self.query_ref)
+    }
 }
 
 /// The rule of Inspect for one request (7.97).
@@ -313,8 +388,9 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
         Err(Failure::ClientLeft) => return Ok(client_left_response()),
         Err(Failure::Api(e)) => return Err(tag(Stage::Query)(e)),
     };
-    // Step 4: the hold, until the answer is written.
-    let held = hold(&state.budget, hold_size(&a_frame), &a_cfg).await.map_err(tag(Stage::Lookup))?;
+    // Step 4: the hold. The admission of B reserves it with the memory of B (step 7). Until then, the budget does not
+    // count the frame of A: the gap of 7.96.
+    let held_bytes = hold_size(&a_frame);
     // Step 5: the keys (7.94, 7.96).
     let spec = LookupSpec {
         key: &c.lookup.key,
@@ -325,11 +401,29 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
     let max_keys = state.config.server.lookup_max_keys;
     let fault = |f: LookupFault| tag(Stage::Lookup)(lookup_error(f, u64::from(max_keys)));
     let keys = extract_keys(&a_frame, &spec, max_keys as usize).map_err(fault)?;
+    let max_output = a_cfg.max_result_bytes.min(b_cfg.max_result_bytes);
     if keys.is_empty() {
-        // Zero keys (7.95): B does not run, and the answer has no member `lookup`.
-        let json =
-            frame_json(without_b(a_frame, &spec), c.etag, Some(c.interval.ms), None, a_text.as_deref(), c.query_ref);
-        return Ok(held_response(json, held, None));
+        // Zero keys (7.95): B does not run, and the answer has no member `lookup`. The output has the cap of 7.96 too:
+        // 16 null fields can make it much larger than A. The request holds no reservation now, so the reservation of
+        // the hold and of the output can wait `queue_wait` of S(A).
+        let size = output_size_without_b(&a_frame, &spec);
+        if size > max_output {
+            return Err(fault(LookupFault::TooLarge { size, limit: max_output }));
+        }
+        // The frame of zero keys moves the columns of A and adds null columns with no cell in memory (7.95).
+        let parts = Parts {
+            frame: without_b(a_frame, &spec),
+            size,
+            etag: c.etag,
+            interval_ms: c.interval.ms,
+            lookup: None,
+            sql: a_text.as_deref(),
+            query_ref: c.query_ref,
+        };
+        let overhead = parts.overhead();
+        let bytes = held_bytes.saturating_add(size).saturating_add(overhead);
+        let held = hold(&state.budget, bytes, &a_cfg).await.map_err(tag(Stage::Lookup))?;
+        return Ok(answer(parts.write(overhead), held, None));
     }
     // Step 6: the text of B with the keys (7.91, 7.92).
     let b_expanded =
@@ -337,20 +431,28 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
             .map_err(tag(Stage::Lookup))?;
     let b_text = show_b.then(|| b_expanded.text.clone());
     // Step 7: the query B, with the limits of 7.96. B has no format: its frame stays as the source gives it (7.95).
+    // Its admission takes the permits of B, then one reservation of the hold, of `2 × max_result_bytes` of S(B) and of
+    // the estimate of the text (8.8). A reservation above the whole budget gives `503 source_busy` at once. The query
+    // id of B is not known yet: the query id of A has the same length.
     let b_limits = lookup_limits(&b_cfg, c.ceilings, keys.len(), a_started.elapsed());
     let b_info = RunInfo { source: b_id, time_series: false, lookup: true, ..a_info };
-    let b_frame = match run_query(c.ctx, b_source, &b_info, b_expanded, b_limits).await {
+    let a_id_text = Some(a_frame.query_id.as_str());
+    let texts = [c.etag.as_deref(), a_id_text, c.query_ref, a_text.as_deref(), a_id_text, b_text.as_deref()];
+    let counted = text_estimate(&a_frame, &spec, &texts);
+    let keep = KeptMemory::new(held_bytes.saturating_add(counted));
+    let b_frame = match run_query_keeping(c.ctx, b_source, &b_info, b_expanded, b_limits, Some(keep.clone())).await {
         Ok(frame) => frame,
         Err(Failure::ClientLeft) => return Ok(client_left_response()),
         Err(Failure::Api(e)) => return Err(tag(Stage::Lookup)(e)),
     };
-    // Step 8: the checks of the join and the size, before any cell is built (7.95, 7.96).
-    let max_output = a_cfg.max_result_bytes.min(b_cfg.max_result_bytes);
+    // The permits of B went back. The request keeps the reservation until the text of the answer exists.
+    let held = keep.take().ok_or_else(ApiError::internal)?;
+    // Step 8: the checks of the join and the size, before any cell is built (7.95, 7.96). The output is at most the
+    // lower `max_result_bytes`, so the frame of B and the output fit in the reservation: no wait.
     let size = output_size(&a_frame, &keys, &b_frame, &spec).map_err(fault)?;
     if size > max_output {
         return Err(fault(LookupFault::TooLarge { size, limit: max_output }));
     }
-    let output = hold(&state.budget, size, &a_cfg).await.map_err(tag(Stage::Lookup))?;
     let member = LookupMember {
         query_id: &b_frame.query_id,
         keys: keys.len(),
@@ -359,8 +461,20 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
         sql: b_text.as_deref(),
     };
     let frame = join(a_frame, &keys, &b_frame, &spec, max_output).map_err(fault)?;
-    let json = frame_json(frame, c.etag, Some(c.interval.ms), Some(&member), a_text.as_deref(), c.query_ref);
-    Ok(held_response(json, held, Some(output)))
+    let parts = Parts {
+        frame,
+        size,
+        etag: c.etag,
+        interval_ms: c.interval.ms,
+        lookup: Some(&member),
+        sql: a_text.as_deref(),
+        query_ref: c.query_ref,
+    };
+    // The reservation counts `counted` bytes of the text above the size. Long type texts of B can need more: the
+    // request takes the rest with no wait (7.96).
+    let overhead = parts.overhead();
+    let raised = raise(&state.budget, overhead.saturating_sub(counted), b_id).map_err(tag(Stage::Lookup))?;
+    Ok(answer(parts.write(overhead), held, raised))
 }
 
 #[cfg(test)]
@@ -525,6 +639,80 @@ mod tests {
         assert!(!e.message.contains("99"), "the size is not in the message");
     }
 
+    /// A frame of `rows` rows with the columns (name, type).
+    fn ch_frame(columns: &[(&str, &str)], rows: &[serde_json::Value]) -> Frame {
+        let names = columns.iter().map(|c| c.0.to_owned()).collect();
+        let types = columns.iter().map(|c| c.1.to_owned()).collect();
+        let mut b = hune_core::frame::FrameBuilder::new(names, types).unwrap();
+        for row in rows {
+            b.push_row(&row.to_string()).unwrap();
+        }
+        b.finish("019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d".into(), hune_core::frame::FrameStats::default())
+    }
+
+    // R4 (7.96): the text of an answer with two Inspect texts of 1 MiB stays in the bytes that the request reserves.
+    // The buffer of the text has its whole room at once, so it never grows. A field of B with a long type text makes
+    // the request take the rest with no wait, or gives `503 source_busy` at once.
+    #[tokio::test]
+    async fn lj29_the_text_of_the_answer_stays_in_its_reservation() {
+        use serde_json::json;
+        const MRB: u64 = 1 << 20;
+        let a = ch_frame(
+            &[("user_id", "UInt64"), ("orders", "UInt64")],
+            &[json!(["17", "310"]), json!(["42", "290"]), json!(["1001", "288"])],
+        );
+        let enum_type = format!("Enum8({})", (0..200).map(|i| format!("'v{i}' = {i}")).collect::<Vec<_>>().join(", "));
+        assert!(enum_type.len() > 2000);
+        let fields = vec!["email".to_owned()];
+        let spec = LookupSpec { key: "user_id", match_field: "user_id", fields: &fields, sparse_b: false };
+        let keys = extract_keys(&a, &spec, 100).unwrap();
+        let sql_a = format!("SELECT user_id, count() AS orders FROM shop.orders -- {}", "a".repeat(1 << 20));
+        let sql_b = format!("SELECT user_id, email FROM shop.users -- {}", "b".repeat(1 << 20));
+        let etag = "e".repeat(64);
+        let a_id = Some(a.query_id.as_str());
+        let texts = [Some(etag.as_str()), a_id, Some("A"), Some(sql_a.as_str()), a_id, Some(sql_b.as_str())];
+        let counted = text_estimate(&a, &spec, &texts);
+        for (email_type, budget_bytes, raises) in [("String", 1 << 30, false), (enum_type.as_str(), 1 << 30, true)] {
+            let b = ch_frame(
+                &[("user_id", "UInt64"), ("email", email_type)],
+                &[json!(["17", "v1"]), json!(["1001", "v2"])],
+            );
+            let size = output_size(&a, &keys, &b, &spec).unwrap();
+            let budget = ResultMemoryBudget::new(budget_bytes);
+            // The reservation of the admission of B: the hold, 2 × max_result_bytes and the estimate of the text.
+            let held = budget.try_reserve(hold_size(&a) + 2 * MRB + counted).unwrap();
+            let frame = join(a.clone(), &keys, &b, &spec, u64::MAX).unwrap();
+            let member = LookupMember { query_id: &b.query_id, keys: 3, rows: 2, stats: b.stats, sql: Some(&sql_b) };
+            let parts = Parts {
+                frame,
+                size,
+                etag: Some(etag.clone()),
+                interval_ms: 20_000,
+                lookup: Some(&member),
+                sql: Some(&sql_a),
+                query_ref: Some("A"),
+            };
+            let overhead = parts.overhead();
+            let raised = raise(&budget, overhead.saturating_sub(counted), "b").unwrap();
+            assert_eq!(raised.is_some(), raises, "{email_type}");
+            let reserved = held.bytes() + raised.as_ref().map_or(0, MemoryReservation::bytes);
+            let json = parts.write(overhead);
+            assert!(json.len() > 2 << 20);
+            assert_eq!(json.capacity() as u64, size + overhead, "the buffer never grew");
+            assert!(json.capacity() as u64 <= reserved, "{} > {reserved}", json.capacity());
+            assert_eq!(budget.in_use(), reserved);
+            serde_json::from_str::<serde_json::Value>(&json).expect("a valid JSON text");
+            drop((held, raised));
+            assert_eq!(budget.in_use(), 0);
+        }
+        // A full budget: the rest of the room of the text gives `503 source_busy` at once.
+        let budget = ResultMemoryBudget::new(100);
+        let _all = budget.try_reserve(100).unwrap();
+        let e = raise(&budget, 10, "b").unwrap_err();
+        assert_eq!((e.code, e.body()["error"]["source"].as_str()), (Code::SourceBusy, Some("b")));
+        assert!(raise(&budget, 0, "b").unwrap().is_none());
+    }
+
     // LJ29: the hold is 2 × `Frame::approx_bytes`, a hold above the whole budget gives `source_busy` at once, and the
     // budget gets each byte back.
     #[tokio::test]
@@ -548,10 +736,9 @@ mod tests {
         // A full budget makes the hold wait `queue_wait`, then gives `source_busy`.
         cfg.queue_wait = Duration::from_millis(50);
         assert_eq!(hold(&budget, 50, &cfg).await.unwrap_err().code, Code::SourceBusy);
-        // The body of the answer keeps the hold until the server drops it.
-        let response = held_response("{}".to_owned(), held, None);
-        assert_eq!(budget.in_use(), 60);
-        drop(response);
+        // The answer releases the hold before the server writes it (7.93, step 8).
+        let response = answer("{}".to_owned(), held, None);
         assert_eq!(budget.in_use(), 0);
+        drop(response);
     }
 }

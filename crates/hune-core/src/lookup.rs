@@ -13,6 +13,7 @@
 //! | `text` | The text as it is: 1 to 1,024 bytes, no control character. |
 //! | `number_text` | The text, when it is an integer: `^-?(0\|[1-9][0-9]*)$`. |
 //! | `number` | The integer value, when its absolute value is at most 2^53. |
+//! | `number` of a 32-bit float type (`Float32`, `BFloat16`, `float4`) | A bad key. |
 //! | `time`, `bool` | A bad key. |
 //! | a null cell | Not a key. |
 //!
@@ -27,7 +28,7 @@
 //! random source. Its cost is linear: one hash set over the keys of A, one pass over the rows of B and
 //! one pass over the cells of the output.
 
-use crate::frame::{Column, Frame, FrameValue, Kind};
+use crate::frame::{Column, Frame, FrameValue, Kind, strip_wrappers};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -180,7 +181,8 @@ fn invalid(part: Part, reason: Reason, row: Option<u64>) -> LookupFault {
 /// Gives the canonical key text of one cell (7.94).
 ///
 /// A null cell gives `Ok(None)`: it is not a key. A value that the key rule refuses gives `Err(BadKey)`.
-/// The function reads the value of the cell, not the type text of the column.
+/// The function reads the value of the cell, not the type text of the column. The join uses
+/// [`canonical_cell_key`], which also applies the rule of the type.
 ///
 /// # Errors
 /// The cell is a `time`, a `bool`, a text of more than 1,024 bytes or a text with a control character.
@@ -199,6 +201,35 @@ pub fn canonical_key(kind: Kind, value: FrameValue<'_>) -> Result<Option<Cow<'_,
         Kind::Time | Kind::Bool | Kind::Null => Err(BadKey),
     }
     .map(Some)
+}
+
+/// Tells if a column type is a 32-bit float (7.94): `Float32` and `BFloat16` of ClickHouse, `float4` of PostgreSQL.
+/// The rule reads the type text after the wrappers `Nullable`, `LowCardinality` and `SimpleAggregateFunction`.
+///
+/// Above 2^24, the shortest text of a 32-bit float is not its value. Two values can then give one text, and a row of
+/// A would get the fields of the user of another row. Thus each value of such a column is a bad key.
+fn is_32_bit_float(type_text: &str) -> bool {
+    matches!(strip_wrappers(type_text), "Float32" | "BFloat16" | "float4")
+}
+
+/// Gives the canonical key text of one cell of a column with the type text `type_text` (7.94).
+///
+/// A null cell gives `Ok(None)`: it is not a key. A cell that is not null in a column of a 32-bit float type
+/// (`Float32`, `BFloat16`, `float4`) gives `Err(BadKey)`. Each other cell gets the rule of [`canonical_key`]. A
+/// `Float64` or `float8` column keeps the rule of `number`: an integer of at most 2^53.
+///
+/// # Errors
+/// The cell is a value of a 32-bit float type, or [`canonical_key`] refuses it.
+pub fn canonical_cell_key<'v>(
+    type_text: &str,
+    kind: Kind,
+    value: FrameValue<'v>,
+) -> Result<Option<Cow<'v, str>>, BadKey> {
+    match value {
+        FrameValue::Null => Ok(None),
+        _ if is_32_bit_float(type_text) => Err(BadKey),
+        _ => canonical_key(kind, value),
+    }
 }
 
 /// The text rule: 1 to 1,024 bytes, and no control character U+0000 to U+001F or U+007F.
@@ -377,7 +408,7 @@ pub fn extract_keys(a: &Frame, spec: &LookupSpec<'_>, max_keys: usize) -> Result
     let mut row_key: Vec<Option<u32>> = Vec::with_capacity(a.rows);
     for row in 0..a.rows {
         let value = column.value(row).unwrap_or(FrameValue::Null);
-        let key = canonical_key(column.kind, value)
+        let key = canonical_cell_key(&column.type_text, column.kind, value)
             .map_err(|BadKey| invalid(Part::Query, Reason::BadKey, Some(row as u64 + 1)))?;
         let Some(key) = key else {
             row_key.push(None);
@@ -398,8 +429,32 @@ pub fn extract_keys(a: &Frame, spec: &LookupSpec<'_>, max_keys: usize) -> Result
     Ok(Keys { texts, index, row_key })
 }
 
+/// The size of the columns of A in the output (7.96): for each cell, the bytes of its JSON text plus 8.
+fn query_columns_size(a: &Frame) -> u64 {
+    let rows = a.rows as u64;
+    a.columns.iter().fold(0u64, |size, column| {
+        size.saturating_add(column.json_bytes()).saturating_add(rows.saturating_mul(CELL_OVERHEAD))
+    })
+}
+
+/// The size of one `fields` column of null cells (7.96): `null` (4 bytes) plus 8 for each row.
+fn null_field_size(rows: u64) -> u64 {
+    rows.saturating_mul(4 + CELL_OVERHEAD)
+}
+
+/// Step 5 of 7.93, zero keys: the size of the output of [`without_b`] (7.95, 7.96), as [`output_size`] counts it.
+/// The function builds no cell. The server compares it with the lower `max_result_bytes` and reserves it before
+/// the build.
+///
+/// A frame of A with no column, or with no column `key`, gets no `fields` column, as in [`without_b`].
+pub fn output_size_without_b(a: &Frame, spec: &LookupSpec<'_>) -> u64 {
+    let fields = if a.columns.iter().any(|c| c.name == spec.key) { spec.fields.len() as u64 } else { 0 };
+    query_columns_size(a).saturating_add(fields.saturating_mul(null_field_size(a.rows as u64)))
+}
+
 /// Step 5 of 7.93, zero keys (7.95): A has no key. Gives A with a null column (type text `null`, kind `null`)
-/// for each `fields` name, directly after the key column. Call it only after [`extract_keys`] passed.
+/// for each `fields` name, directly after the key column. Call it only after [`extract_keys`] passed, and after the
+/// size check of [`output_size_without_b`].
 ///
 /// A frame of A with no column stays as it is (7.95). A frame with columns but no key column also stays as
 /// it is: [`extract_keys`] refuses it before this call.
@@ -467,8 +522,8 @@ fn plan<'b>(a: &Frame, keys: &Keys, b: &'b Frame, spec: &LookupSpec<'b>) -> Resu
         for row in 0..b.rows {
             let number = Some(row as u64 + 1);
             let value = column.value(row).unwrap_or(FrameValue::Null);
-            let key =
-                canonical_key(column.kind, value).map_err(|BadKey| invalid(Part::Lookup, Reason::BadKey, number))?;
+            let key = canonical_cell_key(&column.type_text, column.kind, value)
+                .map_err(|BadKey| invalid(Part::Lookup, Reason::BadKey, number))?;
             let id = key.and_then(|k| keys.index.get(k.as_ref()).copied()).ok_or(invalid(
                 Part::Lookup,
                 Reason::UnknownMatch,
@@ -484,10 +539,7 @@ fn plan<'b>(a: &Frame, keys: &Keys, b: &'b Frame, spec: &LookupSpec<'b>) -> Resu
 
     // Step 3: the size, before any cell is built (7.96). A cell counts the bytes of its JSON text plus 8.
     let rows = a.rows as u64;
-    let mut size: u64 = 0;
-    for column in &a.columns {
-        size = size.saturating_add(column.json_bytes()).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
-    }
+    let mut size = query_columns_size(a);
     // The count of the rows of A for each key, so each cell of B is read one time and not for each row of A.
     let mut rows_of_key = vec![0u64; keys.texts.len()];
     for id in keys.row_key.iter().take(a.rows).flatten() {
@@ -497,20 +549,21 @@ fn plan<'b>(a: &Frame, keys: &Keys, b: &'b Frame, spec: &LookupSpec<'b>) -> Resu
     let unmatched = rows.saturating_sub(matched);
     let mut field_bytes = vec![0u64; sources.len()];
     for (source, bytes) in sources.iter().zip(&mut field_bytes) {
-        let json_bytes = match source {
-            FieldSource::Column(column) => {
-                let mut json = unmatched.saturating_mul(4);
-                for (n, row) in rows_of_key.iter().zip(&b_row_of_key) {
-                    if let Some(r) = *row {
-                        json = json.saturating_add(n.saturating_mul(column.json_cell_len(r)));
-                        *bytes = bytes.saturating_add(n.saturating_mul(column.cell_len(r) as u64));
-                    }
-                }
-                json
+        let column = match source {
+            FieldSource::Column(column) => column,
+            FieldSource::Missing(_) => {
+                size = size.saturating_add(null_field_size(rows));
+                continue;
             }
-            FieldSource::Missing(_) => rows.saturating_mul(4),
         };
-        size = size.saturating_add(json_bytes).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
+        let mut json = unmatched.saturating_mul(4);
+        for (n, row) in rows_of_key.iter().zip(&b_row_of_key) {
+            if let Some(r) = *row {
+                json = json.saturating_add(n.saturating_mul(column.json_cell_len(r)));
+                *bytes = bytes.saturating_add(n.saturating_mul(column.cell_len(r) as u64));
+            }
+        }
+        size = size.saturating_add(json).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
     }
     Ok(Plan { key_index, sources, b_row_of_key, field_bytes, size })
 }

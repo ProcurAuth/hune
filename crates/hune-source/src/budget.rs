@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The memory budget of the results in flight (8.4, 8.8, 12.16).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -29,6 +29,40 @@ impl MemoryReservation {
     /// Gives the reserved bytes.
     pub fn bytes(&self) -> u64 {
         self.bytes
+    }
+}
+
+/// The memory that a lookup B adds to its admission, and the cell that keeps its reservation (7.93, 7.96, 8.8).
+///
+/// The admission of B reserves `2 × max_result_bytes` of its source plus `extra` in one reservation, after its
+/// permits, as each query does. It puts this reservation in the cell, so the reservation stays after B. The caller
+/// keeps a clone, takes the reservation after B and drops it after it builds the text of the answer. A clone shares
+/// the cell. When no clone holds the reservation, its bytes go back to the budget.
+#[derive(Debug, Clone)]
+pub struct KeptMemory {
+    extra: u64,
+    cell: Arc<Mutex<Option<MemoryReservation>>>,
+}
+
+impl KeptMemory {
+    /// Makes an empty cell for a query that adds `extra` bytes to its reservation.
+    pub fn new(extra: u64) -> KeptMemory {
+        KeptMemory { extra, cell: Arc::new(Mutex::new(None)) }
+    }
+
+    /// Gives the bytes that the query adds to its reservation.
+    pub fn extra(&self) -> u64 {
+        self.extra
+    }
+
+    /// Takes the reservation out of the cell, or gives `None` when the admission did not reserve.
+    pub fn take(&self) -> Option<MemoryReservation> {
+        self.cell.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// Puts the reservation of the admission in the cell.
+    pub(crate) fn put(&self, reservation: MemoryReservation) {
+        *self.cell.lock().unwrap_or_else(PoisonError::into_inner) = Some(reservation);
     }
 }
 
