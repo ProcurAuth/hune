@@ -18,7 +18,8 @@ use crate::types::SourceState;
 /// The wait after `connect_timeout` before the deadline of the whole probe (8d.11).
 pub(crate) const PROBE_MARGIN: Duration = Duration::from_secs(5);
 
-/// The most bytes of the answer of a probe request.
+/// The most bytes of the answer of a probe request. It does not depend on `max_result_bytes`: the answer of
+/// `flags` of Prometheus 3.16.0 has about 6 KiB, and a key below that must not break the probe.
 const PROBE_BODY_CAP: u64 = 1 << 20;
 
 /// The deadline of the whole probe.
@@ -50,7 +51,6 @@ impl Outcome {
 pub(crate) struct ProbeConfig {
     pub connect_timeout: Duration,
     pub flags_check: PromFlagsCheck,
-    pub max_result_bytes: u64,
 }
 
 fn from_client_error(check: &str, version: Option<String>, e: PromError) -> Outcome {
@@ -90,7 +90,7 @@ fn from_fault(check: &str, version: Option<String>, fault: ProbeFault) -> Outcom
 /// Runs the checks of 8d.11.
 pub(crate) async fn run(client: &Backend, cfg: ProbeConfig) -> Outcome {
     let deadline = Instant::now() + probe_deadline(cfg.connect_timeout);
-    let cap = cfg.max_result_bytes.min(PROBE_BODY_CAP);
+    let cap = PROBE_BODY_CAP;
     // P0.
     let answer = match client.send(&PromRequest::BuildInfo, cap, deadline).await {
         Ok(a) => a,

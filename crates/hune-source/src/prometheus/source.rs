@@ -457,11 +457,7 @@ impl PromSource {
         let cfg = &self.inner.config;
         let outcome = probe::run(
             &self.inner.client,
-            ProbeConfig {
-                connect_timeout: cfg.connect_timeout,
-                flags_check: cfg.flags_check,
-                max_result_bytes: cfg.max_result_bytes,
-            },
+            ProbeConfig { connect_timeout: cfg.connect_timeout, flags_check: cfg.flags_check },
         )
         .await;
         self.inner.last_probe_passed.store(outcome.state == SourceState::Up, Ordering::Release);

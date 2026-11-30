@@ -213,6 +213,17 @@ async fn pq01_a_healthy_server_gives_up_with_the_three_checks_in_order() {
 }
 
 #[tokio::test]
+async fn pq01_the_cap_of_the_probe_answers_does_not_depend_on_max_result_bytes() {
+    // The answer of `flags` of a real Prometheus has about 6 KiB: a small key must not break the probe.
+    let fake = healthy();
+    let mut c = config();
+    c.max_result_bytes = 100;
+    let s = source_with(c, &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    assert!(fake.seen().iter().all(|x| x.max_body >= 1 << 20));
+}
+
+#[tokio::test]
 async fn pq01_flags_check_none_sends_no_flags_request() {
     let fake = healthy();
     let mut c = config();
