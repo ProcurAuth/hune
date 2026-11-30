@@ -286,6 +286,64 @@ find crates -name "*.rs" -path "*/src/kafka/*" -not -path "*/tests/*" -not -name
 run_check "No decompressor crate outside its module (8c.2)" \
     "grep -rnE --include='*.rs' '(^|[^[:alnum:]_:])(miniz_oxide|snap|lz4_flex|ruzstd)::' crates | grep -vE '^crates/hune-source/src/kafka/codecs\\.rs:|/tests/|/tests\\.rs:'"
 
+# --- 5e The check of the Prometheus source (8d.5, 16.18) ---
+# The check passes when the files of the Prometheus source do not exist. Differences from the text of 16.18, and why:
+#   - The exemption `/tests/` also holds the files named tests.rs (the unit tests of a module), as in 5c.
+#   - The names of the write routes are searched in `crates/*/src/prometheus/` and in `crates/*/src/prom/` (the module of
+#     the language in hune-core). The check skips a comment line and the unit tests of a file (the lines after its
+#     first #[cfg(test)]).
+#   - The text `otlp` alone is not a finding: the probe of 8d.11 names the flags `web.enable-otlp-receiver` and
+#     `otlp-write-receiver` in probe.rs. The finding is the path of the route: `otlp/v1`.
+#   - The constant REQUESTS is read by its text: the check reads the string literals from `REQUESTS` to the first `];`.
+#     The literals that start with `/api/v1/` are exactly six: the five fixed paths and one path of the form
+#     `/api/v1/label/...`. A literal "GET" or "POST" appears three times each, or not at all (a method of the type
+#     `Method` has no literal).
+cat >target/ci-policy-prom-names.awk <<'AWK'
+FNR == 1 { intest = 0 }
+/#\[cfg\(test\)\]/ { intest = 1 }
+intest { next }
+/^[ \t]*\/\// { next }
+/admin\/tsdb|\/-\/reload|\/-\/quit|api\/v1\/write|otlp\/v1/ { print FILENAME ":" FNR ": " $0 }
+AWK
+cat >target/ci-policy-prom-requests.awk <<'AWK'
+# Print the string literals of the constant REQUESTS, one for each line, from the first line that holds REQUESTS to
+# the first line that holds `];`. A comment line is skipped.
+FNR == 1 { intest = 0 }
+/#\[cfg\(test\)\]/ { intest = 1 }
+intest { next }
+!on && /REQUESTS/ { on = 1 }
+on {
+    if ($0 !~ /^[ \t]*\/\//) {
+        line = $0
+        sub(/\/\/.*/, "", line)
+        while (match(line, /"[^"]*"/)) {
+            print substr(line, RSTART + 1, RLENGTH - 2)
+            line = substr(line, RSTART + RLENGTH)
+        }
+    }
+    if ($0 ~ /\];/) exit
+}
+AWK
+run_check "Closed list of Prometheus requests (8d.5)" '
+f=crates/hune-source/src/prometheus/request.rs
+if [ -f "$f" ]; then
+    lits=$(awk -f target/ci-policy-prom-requests.awk "$f")
+    api=$(printf "%s\n" "$lits" | grep "^/api/v1/" | grep -v "^/api/v1/label/" | sort | tr "\n" " ")
+    want="/api/v1/labels /api/v1/query /api/v1/query_range /api/v1/status/buildinfo /api/v1/status/flags "
+    [ "$api" = "$want" ] || echo "$f: the fixed paths of REQUESTS are [$api], the table of 8d.5 gives [$want]"
+    n=$(printf "%s\n" "$lits" | grep -c "^/api/v1/label/" || true)
+    [ "$n" = 1 ] || echo "$f: REQUESTS has $n paths of the form /api/v1/label/..., the table of 8d.5 gives 1"
+    for m in GET POST; do
+        n=$(printf "%s\n" "$lits" | grep -c "^$m\$" || true)
+        case $n in 0 | 3) ;; *) echo "$f: REQUESTS has $n literals $m, the table of 8d.5 gives 3" ;; esac
+    done
+else
+    true
+fi
+grep -rnE --include="*.rs" "\"/(api/v1|-)/" crates | grep -vE "^crates/hune-source/src/prometheus/request\\.rs:|/tests/|/tests\\.rs:"
+find crates -name "*.rs" \( -path "*/src/prometheus/*" -o -path "*/src/prom/*" \) -not -path "*/tests/*" -not -name "tests.rs" | sort | xargs -r awk -f target/ci-policy-prom-names.awk
+'
+
 # --- 6 No unsafe code ---
 run_check "No unsafe code (R5)" \
     "grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs"
