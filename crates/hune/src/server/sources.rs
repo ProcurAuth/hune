@@ -3,13 +3,13 @@
 //! probe tasks and the watchers of the state (8.11).
 
 use super::lifecycle::StartError;
-use super::source_blocks::{kafka_blocks, mongo_blocks, postgres_blocks};
+use super::source_blocks::{kafka_blocks, mongo_blocks, postgres_blocks, prom_blocks};
 use super::state::{AppState, StopStage};
 use crate::config::{ClickHouseConfig, Config};
 use hune_core::ids::SourceId;
 use hune_source::{
-    AnySource, ClickHouseSource, ClickHouseSourceConfig, KafkaSource, MongoSource, PostgresSource, ResultMemoryBudget,
-    SourceKind, SourceState, SourceTls,
+    AnySource, ClickHouseSource, ClickHouseSourceConfig, KafkaSource, MongoSource, PostgresSource, PromSource,
+    ResultMemoryBudget, SourceKind, SourceState, SourceTls,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -57,7 +57,9 @@ pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
     let postgres = postgres_blocks(config);
     let mongo = mongo_blocks(config);
     let kafka = kafka_blocks(config);
-    let mut out = Vec::with_capacity(config.clickhouse.len() + postgres.len() + mongo.len() + kafka.len());
+    let prometheus = prom_blocks(config);
+    let mut out =
+        Vec::with_capacity(config.clickhouse.len() + postgres.len() + mongo.len() + kafka.len() + prometheus.len());
     for block in &config.clickhouse {
         let cfg = source_config(block)?;
         let source = ClickHouseSource::new(cfg, budget.clone())
@@ -82,7 +84,26 @@ pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
             kafka_source(cfg, &budget).map_err(|e| StartError::new("sources", format!("kafka \"{id}\": {e}")))?;
         out.push(AnySource::Kafka(source));
     }
+    for cfg in prometheus {
+        let id = cfg.id.as_str().to_owned();
+        let source =
+            prom_source(cfg, &budget).map_err(|e| StartError::new("sources", format!("prometheus \"{id}\": {e}")))?;
+        out.push(AnySource::Prometheus(source));
+    }
     Ok(out)
+}
+
+/// Builds the source of one `prometheus` block with the real client. It opens no connection (14.12 step 4). A unit-test
+/// build can give a fake client for an id.
+fn prom_source(
+    cfg: &hune_source::PromSourceConfig,
+    budget: &ResultMemoryBudget,
+) -> Result<PromSource, hune_source::SourceSetupError> {
+    #[cfg(test)]
+    if let Some(fake) = test_connectors::take_prom(cfg.id.as_str()) {
+        return PromSource::with_fake(cfg.clone(), budget.clone(), fake);
+    }
+    PromSource::new(cfg.clone(), budget.clone())
 }
 
 /// Builds the source of one `kafka` block. A unit-test build can give a fake client for an id.
@@ -120,12 +141,13 @@ fn mongo_source(
 /// The fake clients of the tests. A test puts the connector of an id before it starts the server.
 #[cfg(test)]
 pub(crate) mod test_connectors {
-    use hune_source::{KafkaConnector, MongoConnector};
+    use hune_source::{FakeProm, KafkaConnector, MongoConnector};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
     static CONNECTORS: Mutex<Option<HashMap<String, MongoConnector>>> = Mutex::new(None);
     static KAFKA_CONNECTORS: Mutex<Option<HashMap<String, KafkaConnector>>> = Mutex::new(None);
+    static PROM_FAKES: Mutex<Option<HashMap<String, FakeProm>>> = Mutex::new(None);
 
     /// Keeps the connector for the next source with this id. Use an id that no other test uses.
     pub(crate) fn put(id: &str, connector: MongoConnector) {
@@ -143,6 +165,15 @@ pub(crate) mod test_connectors {
 
     pub(super) fn take_kafka(id: &str) -> Option<KafkaConnector> {
         KAFKA_CONNECTORS.lock().unwrap().as_mut()?.remove(id)
+    }
+
+    /// Keeps the fake client of a `prometheus` source for the next source with this id. Use an id that no other test uses.
+    pub(crate) fn put_prom(id: &str, fake: FakeProm) {
+        PROM_FAKES.lock().unwrap().get_or_insert_with(HashMap::new).insert(id.to_owned(), fake);
+    }
+
+    pub(super) fn take_prom(id: &str) -> Option<FakeProm> {
+        PROM_FAKES.lock().unwrap().as_mut()?.remove(id)
     }
 }
 
