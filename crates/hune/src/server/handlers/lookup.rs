@@ -1,0 +1,557 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The lookup of a query (4.25b, 7.90 to 7.99): the chain of one request of 6.20 or 6.22.
+//!
+//! The server runs the query A, takes the keys of its frame, runs the lookup B with these keys on its own source,
+//! joins the two frames and answers one frame (7.95). The keys never come from the request (D160). The steps follow
+//! 7.93. The panel route and the preview call the same function, [`run`], after the checks of their request.
+//!
+//! The memory (7.96). After A, the handler holds 2 × `Frame::approx_bytes` of the frame of A in the budget
+//! `server.max_result_memory_bytes`. Before the build of the output, it reserves the size of the output. Each wait
+//! stops at `queue_wait` of S(A). The answer body keeps both until the server writes it.
+//!
+//! The errors (7.97). [`part_of`] gives the member `part` of each error. A message never holds a key or a cell value.
+
+use super::gate;
+use super::query::{
+    Failure, LookupMember, RunInfo, block, client_left_response, effective_limits, effective_limits_capped,
+    expand_query_with, frame_json, run_query,
+};
+use super::support::lookup_text_fault;
+use crate::server::ctx::Ctx;
+use crate::server::error::{ApiError, Code};
+use crate::server::response::{Response, bytes_response};
+use crate::server::source_blocks::SourceBlock;
+use bytes::Bytes;
+use http::StatusCode;
+use hune_core::document::{CanonicalDocument, Lookup, QueryFormat, QueryView};
+use hune_core::frame::Frame;
+use hune_core::lookup::{LookupFault, LookupSpec, extract_keys, join, output_size, without_b};
+use hune_core::sql::{Interval, ResolvedValues, TimeRange};
+use hune_source::{EffectiveLimits, MemoryReservation, QueryKind, ResultMemoryBudget, SourceKind};
+use procurauth_pep::ceilings::Ceilings;
+use serde_json::Value;
+use std::time::{Duration, Instant};
+
+/// Tells if a query that has a lookup can run on a source of this kind: the query A (7.99). The match has no default
+/// arm, so a kind that 8.2 adds later does not compile until its section gives its rule (D169).
+pub(crate) fn lookup_query_kind(kind: SourceKind) -> bool {
+    match kind {
+        SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MongoDb | SourceKind::Kafka => true,
+    }
+}
+
+/// Tells if a lookup B can run on a source of this kind (7.99). A Kafka query reads a range of offsets and has no
+/// place for `$__keys`, so a `kafka` source is never B. The match has no default arm (D169).
+pub(crate) fn lookup_kind(kind: SourceKind) -> bool {
+    match kind {
+        SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MongoDb => true,
+        SourceKind::Kafka => false,
+    }
+}
+
+/// Tells if a `fields` name that B does not give is a null column (7.95, check 4): only a `mongodb` B, whose
+/// documents can lack a field (7.16c).
+fn sparse_kind(kind: SourceKind) -> bool {
+    match kind {
+        SourceKind::MongoDb => true,
+        SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::Kafka => false,
+    }
+}
+
+/// The step of a request for a query with a lookup that gives an error (7.93, 7.97).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stage {
+    /// The checks of the request, before a part: the body, the access, the document, the check of the values of 7.7.
+    Request,
+    /// The query A: its expansion and its run.
+    Query,
+    /// The lookup B: its checks, the keys, the hold, its expansion, its run and the join.
+    Lookup,
+}
+
+/// Tells if an error is an error of the request, with no member `part` (7.97): `400`, `401`, `403 forbidden`,
+/// `403 cross_site_request`, `404`, `409`, `413`, `415`, `422 invalid_time_range`, `422 stored_document_invalid`,
+/// `503 pdp_unavailable` and `503 storage_unavailable`.
+fn request_error(code: Code) -> bool {
+    matches!(code.status().as_u16(), 400 | 401 | 404 | 409 | 413 | 415)
+        || matches!(
+            code,
+            Code::Forbidden
+                | Code::CrossSiteRequest
+                | Code::InvalidTimeRange
+                | Code::StoredDocumentInvalid
+                | Code::PdpUnavailable
+                | Code::StorageUnavailable
+        )
+}
+
+/// Gives the member `part` of an error of a request for a query with a lookup (6.8, 7.97): `query` for A, `lookup` for
+/// B, the keys, the hold and the join, or `None` for an error of the request. A `variable_value_refused` of the check
+/// of 7.7 has the stage `Request`, so it has no `part`. One of an expansion has the stage of its text.
+pub(crate) fn part_of(code: Code, stage: Stage) -> Option<&'static str> {
+    match stage {
+        Stage::Request => None,
+        Stage::Query | Stage::Lookup if request_error(code) => None,
+        Stage::Query => Some("query"),
+        Stage::Lookup => Some("lookup"),
+    }
+}
+
+/// Adds the member `part` of the stage to an error, when the error has one (7.97).
+fn tag(stage: Stage) -> impl Fn(ApiError) -> ApiError {
+    move |e| match part_of(e.code, stage) {
+        Some(part) => e.with_part(part),
+        None => e,
+    }
+}
+
+/// The limits of the lookup B (7.96).
+///
+/// - Rows: the lowest of the source key, the ceiling `max_rows` and the count of the keys. `rows_from_ceiling` is true
+///   only when the ceiling is at or below the two other bounds.
+/// - Time: with the ceiling `max_duration`, the remainder `R` is `max_duration - elapsed`, rounded down to whole
+///   seconds, and the effective value is the lower of the source key and `R`. `time_from_ceiling` is true when `R` is
+///   the effective value. An `R` of 0 makes each source refuse B with `403 ceiling_exceeded` before any byte goes out
+///   (8.5). Without the ceiling, B keeps its source key.
+///
+/// `elapsed` is the time from the start of the admission of A to the start of the admission of B.
+pub(crate) fn lookup_limits(
+    block: &SourceBlock<'_>,
+    ceilings: &Ceilings,
+    keys: usize,
+    elapsed: Duration,
+) -> EffectiveLimits {
+    let mut limits = effective_limits_capped(block, Some(u64::try_from(keys).unwrap_or(u64::MAX)), ceilings);
+    if let Some(ceiling) = ceilings.get("max_duration") {
+        let remainder = Duration::from_secs(ceiling).saturating_sub(elapsed).as_secs();
+        let from_ceiling = remainder <= block.max_execution_time.as_secs();
+        limits.max_execution_time =
+            if from_ceiling { Duration::from_secs(remainder) } else { block.max_execution_time };
+        limits.time_from_ceiling = from_ceiling;
+    }
+    limits
+}
+
+/// Maps a fault of the keys or of the join to the API error of 7.96 and 7.97. The message is a fixed sentence: it never
+/// holds a key or a cell value.
+fn lookup_error(fault: LookupFault, max_keys: u64) -> ApiError {
+    match fault {
+        LookupFault::Invalid { part, reason, row } => ApiError::new(Code::LookupInvalid, reason.message(part))
+            .with("reason", reason.as_str())
+            .with("row", row.map_or(Value::Null, Value::from)),
+        LookupFault::TooManyKeys { .. } => ApiError::new(
+            Code::QueryLimit,
+            format!("The query gives more than {max_keys} distinct keys to its lookup (server.lookup_max_keys)."),
+        )
+        .with("limit", "lookup_max_keys")
+        .with("value", max_keys),
+        LookupFault::TooLarge { limit, .. } => ApiError::new(
+            Code::QueryLimit,
+            format!("The frame of the lookup join is larger than {limit} bytes (max_result_bytes)."),
+        )
+        .with("limit", "max_result_bytes")
+        .with("value", limit),
+    }
+}
+
+/// The bytes of the hold of step 4 of 7.93: 2 × `Frame::approx_bytes` of the frame of A (7.96).
+pub(crate) fn hold_size(a: &Frame) -> u64 {
+    u64::try_from(a.approx_bytes()).unwrap_or(u64::MAX).saturating_mul(2)
+}
+
+/// Holds `bytes` in the budget, with a wait of at most `queue_wait` of S(A) (7.96). A hold above the whole budget, or
+/// no bytes before the deadline, gives `503 source_busy` with `source` = S(A).
+pub(crate) async fn hold(
+    budget: &ResultMemoryBudget,
+    bytes: u64,
+    a: &SourceBlock<'_>,
+) -> Result<MemoryReservation, ApiError> {
+    let deadline = tokio::time::Instant::now() + a.queue_wait;
+    budget.reserve_until(bytes, deadline).await.ok_or_else(|| {
+        ApiError::new(Code::SourceBusy, "The memory budget cannot hold the frames of the lookup now.")
+            .with("source", a.id)
+    })
+}
+
+/// The body of the answer of a query with a lookup. It keeps the hold and the reservation of 7.96 until the server
+/// drops the body, after it wrote the answer.
+struct HeldBody {
+    json: Vec<u8>,
+    _hold: MemoryReservation,
+    _output: Option<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for HeldBody {
+    fn as_ref(&self) -> &[u8] {
+        &self.json
+    }
+}
+
+fn held_response(json: String, hold: MemoryReservation, output: Option<MemoryReservation>) -> Response {
+    let body = HeldBody { json: json.into_bytes(), _hold: hold, _output: output };
+    bytes_response(StatusCode::OK, "application/json", Bytes::from_owner(body))
+}
+
+/// The rule of Inspect for one request (7.97).
+pub(super) enum InspectRule<'a> {
+    /// A panel query: the questions of `gate::lookup_inspect` on the dashboard.
+    Panel {
+        /// The folder of the dashboard.
+        folder: &'a str,
+        /// The uid of the dashboard.
+        uid: &'a str,
+    },
+    /// A preview: the subject already has `source.query` on both sources and `dashboard.write`, so the key alone
+    /// decides (6.22).
+    Preview,
+    /// No text shows: the catalog lost the dashboard during the request.
+    Hidden,
+}
+
+/// What a request for a query with a lookup gives the chain, after the checks of its request (7.93, step 1, and the
+/// checks of 6.20 or 6.22).
+pub(super) struct Chain<'a> {
+    pub ctx: &'a Ctx,
+    /// The document of the request: the saved document or the draft of a preview.
+    pub doc: &'a CanonicalDocument,
+    /// The id of the panel.
+    pub panel: u32,
+    /// The query A.
+    pub query: QueryView<'a>,
+    /// The lookup B of the query.
+    pub lookup: &'a Lookup,
+    /// `QueryKind::Panel` or `QueryKind::Preview`.
+    pub kind: QueryKind,
+    /// The uid of the dashboard, or `None` for the preview of a new dashboard.
+    pub uid: Option<&'a str>,
+    /// The folder of the preview of a new dashboard (8.10).
+    pub folder: Option<&'a str>,
+    /// The ref of the request (6.20).
+    pub query_ref: Option<&'a str>,
+    /// The PDP action of a `ceiling_exceeded` error (11.24).
+    pub action: &'static str,
+    pub range: TimeRange,
+    pub interval: Interval,
+    /// The values of the request, checked one time for the two texts (7.7, 7.93 step 2).
+    pub values: &'a ResolvedValues,
+    /// The ceilings of the request. They apply to A alone and to B alone (7.93).
+    pub ceilings: &'a Ceilings,
+    /// The etag of the answer, or `None` for a preview.
+    pub etag: Option<String>,
+    pub inspect: InspectRule<'a>,
+}
+
+/// Step 2 of 7.93: each variable that A or B names has a member in the request (7.7). The list comes from the names of
+/// 6.14, which hold the names of A, then the other names of B. Thus the `400` comes before any source query.
+fn check_names(doc: &CanonicalDocument, panel: u32, position: usize, values: &ResolvedValues) -> Result<(), ApiError> {
+    let names: Value = serde_json::from_str(doc.names_json()).map_err(|_| ApiError::internal())?;
+    let list = names.pointer(&format!("/panels/{panel}/{position}")).and_then(Value::as_array);
+    for name in list.into_iter().flatten().filter_map(Value::as_str) {
+        if values.is_declared(name) && values.get(name).is_none() {
+            return Err(ApiError::bad_request(format!("the request has no value for the variable {name}")));
+        }
+    }
+    Ok(())
+}
+
+/// Runs the steps 2 to 8 of 7.93 for a query with a lookup, and gives the answer of 7.95.
+pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
+    let state = &c.ctx.state;
+    let (a_id, b_id) = (c.query.source.as_str(), c.lookup.source.as_str());
+    // Step 2: the checks before a source query. The request checked S(A) already.
+    let a_source = state
+        .source(a_id)
+        .ok_or_else(|| ApiError::not_found("The source of the query is not in the configuration."))?;
+    let a_cfg = block(state, a_id).ok_or_else(ApiError::internal)?;
+    // 7.98, item 1 at run time: `404`, with no `part` (7.97).
+    let b_source = state
+        .source(b_id)
+        .ok_or_else(|| ApiError::not_found("The source of the lookup is not in the configuration."))?;
+    let b_cfg = block(state, b_id).ok_or_else(ApiError::internal)?;
+    // 7.98, items 2 and 3 at run time: the save refuses them, so these are guards.
+    if !lookup_kind(b_cfg.kind) {
+        let message = format!("A lookup cannot run on a source of the kind {}.", b_cfg.kind.as_str());
+        return Err(tag(Stage::Lookup)(ApiError::new(Code::SqlInvalid, message)));
+    }
+    if !lookup_query_kind(a_cfg.kind) {
+        let message = format!("A query with a lookup cannot run on a source of the kind {}.", a_cfg.kind.as_str());
+        return Err(tag(Stage::Query)(ApiError::new(Code::SqlInvalid, message)));
+    }
+    check_names(c.doc, c.panel, c.query.position, c.values)?;
+    // The steps 8 to 12 of 7.2 for A. A query with a lookup has no `$__adhocFilters` (7.98, item 10): without the
+    // filters, the macro is a fault of the text.
+    let a_expanded = expand_query_with(&a_cfg, c.query.sql, c.values, c.range, Some(c.interval), None, None)
+        .map_err(tag(Stage::Query))?;
+    // The stored text of B gets the checks of its kind and of 7.98. A load does not run them (7.18).
+    if let Some(fault) = lookup_text_fault(c.doc.document(), &b_cfg, &c.lookup.sql) {
+        return Err(tag(Stage::Lookup)(ApiError::new(Code::SqlInvalid, fault.message)));
+    }
+    let a_limits = effective_limits(&a_cfg, false, c.ceilings);
+    let (show_a, show_b) = match c.inspect {
+        InspectRule::Panel { folder, uid } => gate::lookup_inspect(c.ctx, folder, uid, a_id, b_id).await,
+        InspectRule::Preview => (state.config.server.query_inspect, state.config.server.query_inspect),
+        InspectRule::Hidden => (false, false),
+    };
+    let a_text = show_a.then(|| a_expanded.text.clone());
+    let a_info = RunInfo {
+        kind: c.kind,
+        uid: c.uid,
+        folder: c.folder,
+        panel: Some(c.panel),
+        query_ref: c.query_ref,
+        variable: None,
+        annotation: None,
+        source: a_id,
+        time_series: c.query.format == QueryFormat::TimeSeries,
+        action: c.action,
+        lookup: false,
+    };
+    // Step 3: the query A. Its permits and its reservation go back when its frame is complete.
+    let a_started = Instant::now();
+    let a_frame = match run_query(c.ctx, a_source, &a_info, a_expanded, a_limits).await {
+        Ok(frame) => frame,
+        Err(Failure::ClientLeft) => return Ok(client_left_response()),
+        Err(Failure::Api(e)) => return Err(tag(Stage::Query)(e)),
+    };
+    // Step 4: the hold, until the answer is written.
+    let held = hold(&state.budget, hold_size(&a_frame), &a_cfg).await.map_err(tag(Stage::Lookup))?;
+    // Step 5: the keys (7.94, 7.96).
+    let spec = LookupSpec {
+        key: &c.lookup.key,
+        match_field: &c.lookup.match_field,
+        fields: &c.lookup.fields,
+        sparse_b: sparse_kind(b_cfg.kind),
+    };
+    let max_keys = state.config.server.lookup_max_keys;
+    let fault = |f: LookupFault| tag(Stage::Lookup)(lookup_error(f, u64::from(max_keys)));
+    let keys = extract_keys(&a_frame, &spec, max_keys as usize).map_err(fault)?;
+    if keys.is_empty() {
+        // Zero keys (7.95): B does not run, and the answer has no member `lookup`.
+        let json =
+            frame_json(without_b(a_frame, &spec), c.etag, Some(c.interval.ms), None, a_text.as_deref(), c.query_ref);
+        return Ok(held_response(json, held, None));
+    }
+    // Step 6: the text of B with the keys (7.91, 7.92).
+    let b_expanded =
+        expand_query_with(&b_cfg, &c.lookup.sql, c.values, c.range, Some(c.interval), None, Some(keys.texts()))
+            .map_err(tag(Stage::Lookup))?;
+    let b_text = show_b.then(|| b_expanded.text.clone());
+    // Step 7: the query B, with the limits of 7.96. B has no format: its frame stays as the source gives it (7.95).
+    let b_limits = lookup_limits(&b_cfg, c.ceilings, keys.len(), a_started.elapsed());
+    let b_info = RunInfo { source: b_id, time_series: false, lookup: true, ..a_info };
+    let b_frame = match run_query(c.ctx, b_source, &b_info, b_expanded, b_limits).await {
+        Ok(frame) => frame,
+        Err(Failure::ClientLeft) => return Ok(client_left_response()),
+        Err(Failure::Api(e)) => return Err(tag(Stage::Lookup)(e)),
+    };
+    // Step 8: the checks of the join and the size, before any cell is built (7.95, 7.96).
+    let max_output = a_cfg.max_result_bytes.min(b_cfg.max_result_bytes);
+    let size = output_size(&a_frame, &keys, &b_frame, &spec).map_err(fault)?;
+    if size > max_output {
+        return Err(fault(LookupFault::TooLarge { size, limit: max_output }));
+    }
+    let output = hold(&state.budget, size, &a_cfg).await.map_err(tag(Stage::Lookup))?;
+    let member = LookupMember {
+        query_id: &b_frame.query_id,
+        keys: keys.len(),
+        rows: b_frame.rows,
+        stats: b_frame.stats,
+        sql: b_text.as_deref(),
+    };
+    let frame = join(a_frame, &keys, &b_frame, &spec, max_output).map_err(fault)?;
+    let json = frame_json(frame, c.etag, Some(c.interval.ms), Some(&member), a_text.as_deref(), c.query_ref);
+    Ok(held_response(json, held, Some(output)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(kind: SourceKind) -> SourceBlock<'static> {
+        SourceBlock::stub("b", kind)
+    }
+
+    // LJ19 (server side): the function of the kinds (7.99).
+    #[test]
+    fn lj19_the_kinds_of_a_and_of_b() {
+        for kind in [SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb, SourceKind::Kafka] {
+            assert!(lookup_query_kind(kind), "{kind:?} is a kind of A");
+        }
+        for kind in [SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb] {
+            assert!(lookup_kind(kind), "{kind:?} is a kind of B");
+        }
+        assert!(!lookup_kind(SourceKind::Kafka), "a kafka source is never B");
+        assert!(sparse_kind(SourceKind::MongoDb) && !sparse_kind(SourceKind::ClickHouse));
+        assert!(!sparse_kind(SourceKind::Postgres));
+    }
+
+    // LJ25: the time of B (7.96).
+    #[test]
+    fn lj25_the_remainder_of_max_duration_is_rounded_down_and_0_refuses() {
+        let b = block(SourceKind::ClickHouse); // max_execution_time 60 s
+        let three = Ceilings::from_pairs([("max_duration", 3)]);
+        let l = lookup_limits(&b, &three, 5, Duration::from_millis(1200));
+        assert_eq!((l.max_execution_time, l.time_from_ceiling), (Duration::from_secs(1), true));
+        let l = lookup_limits(&b, &three, 5, Duration::from_millis(1999));
+        assert_eq!(l.max_execution_time, Duration::from_secs(1));
+        let l = lookup_limits(&b, &three, 5, Duration::from_millis(2000));
+        assert_eq!(l.max_execution_time, Duration::from_secs(1));
+        // A remainder of 0, or less, gives a time of 0: the source refuses B with `ceiling_exceeded` (8.5).
+        for elapsed in [2200, 3000, 9000] {
+            let l = lookup_limits(&b, &three, 5, Duration::from_millis(elapsed));
+            assert_eq!((l.max_execution_time, l.time_from_ceiling), (Duration::ZERO, true), "{elapsed}");
+        }
+        // A remainder above the source key: the key applies, and the ceiling is not the cause.
+        let long = Ceilings::from_pairs([("max_duration", 600)]);
+        let l = lookup_limits(&b, &long, 5, Duration::from_secs(10));
+        assert_eq!((l.max_execution_time, l.time_from_ceiling), (Duration::from_secs(60), false));
+        // A remainder equal to the key: the ceiling is the cause (11.24).
+        let l = lookup_limits(&b, &long, 5, Duration::from_secs(540));
+        assert_eq!((l.max_execution_time, l.time_from_ceiling), (Duration::from_secs(60), true));
+        // Without the ceiling, B keeps its source key.
+        let l = lookup_limits(&b, &Ceilings::default(), 5, Duration::from_secs(1000));
+        assert_eq!((l.max_execution_time, l.time_from_ceiling), (Duration::from_secs(60), false));
+    }
+
+    // LJ26: the rows of B (7.96).
+    #[test]
+    fn lj26_the_rows_of_b_are_the_lowest_of_the_key_the_ceiling_and_the_keys() {
+        let b = block(SourceKind::ClickHouse); // max_result_rows 100000
+        let none = Ceilings::default();
+        let l = lookup_limits(&b, &none, 3, Duration::ZERO);
+        assert_eq!((l.max_result_rows, l.rows_from_ceiling), (3, false));
+        // The ceiling below the count of the keys is the cause.
+        let two = Ceilings::from_pairs([("max_rows", 2)]);
+        let l = lookup_limits(&b, &two, 3, Duration::ZERO);
+        assert_eq!((l.max_result_rows, l.rows_from_ceiling), (2, true));
+        // The ceiling equal to the count of the keys is the cause too (at or below).
+        let three = Ceilings::from_pairs([("max_rows", 3)]);
+        let l = lookup_limits(&b, &three, 3, Duration::ZERO);
+        assert_eq!((l.max_result_rows, l.rows_from_ceiling), (3, true));
+        // The ceiling above the count of the keys is not the cause.
+        let l = lookup_limits(&b, &Ceilings::from_pairs([("max_rows", 50)]), 3, Duration::ZERO);
+        assert_eq!((l.max_result_rows, l.rows_from_ceiling), (3, false));
+        // The source key below the count of the keys and the ceiling.
+        let mut small = block(SourceKind::Postgres);
+        small.max_result_rows = 2;
+        let l = lookup_limits(&small, &Ceilings::from_pairs([("max_rows", 5)]), 10, Duration::ZERO);
+        assert_eq!((l.max_result_rows, l.rows_from_ceiling), (2, false));
+        // The other limits are those of the source of B.
+        assert_eq!((l.max_result_bytes, l.max_query_size), (small.max_result_bytes, small.max_query_size));
+    }
+
+    // LJ28: one function gives the `part` of each error of 6.20 (7.97).
+    #[test]
+    fn lj28_the_part_of_each_error() {
+        let none = [
+            Code::BadRequest,
+            Code::Unauthenticated,
+            Code::Forbidden,
+            Code::CrossSiteRequest,
+            Code::NotFound,
+            Code::DashboardChanged,
+            Code::PayloadTooLarge,
+            Code::UnsupportedMediaType,
+            Code::InvalidTimeRange,
+            Code::StoredDocumentInvalid,
+            Code::PdpUnavailable,
+            Code::StorageUnavailable,
+        ];
+        let with_part = [
+            Code::CeilingExceeded,
+            Code::SqlInvalid,
+            Code::SqlTooLarge,
+            Code::QueryLimit,
+            Code::QueryMemoryLimit,
+            Code::QueryError,
+            Code::LookupInvalid,
+            Code::VariableValueRefused,
+            Code::SourceAccessDenied,
+            Code::SourceMisconfigured,
+            Code::SourceBadResponse,
+            Code::SourceUnavailable,
+            Code::SourceBusy,
+            Code::QueryTimeout,
+        ];
+        for code in Code::ALL {
+            // An error of the request, the check of 7.7 included, never has a part.
+            assert_eq!(part_of(code, Stage::Request), None, "{}", code.as_str());
+        }
+        for code in none {
+            assert_eq!(part_of(code, Stage::Query), None, "{}", code.as_str());
+            assert_eq!(part_of(code, Stage::Lookup), None, "{}", code.as_str());
+        }
+        for code in with_part {
+            assert_eq!(part_of(code, Stage::Query), Some("query"), "{}", code.as_str());
+            assert_eq!(part_of(code, Stage::Lookup), Some("lookup"), "{}", code.as_str());
+        }
+        // A `variable_value_refused` of an expansion has the part of its text, after the extra members of the code.
+        let e = tag(Stage::Lookup)(
+            ApiError::new(Code::VariableValueRefused, "m").with("variable", "__keys").with("reason", "r"),
+        );
+        let names: Vec<&str> = e.extras.iter().map(|(k, _)| *k).collect();
+        assert_eq!(names, ["variable", "reason", "part"]);
+        assert_eq!(e.body()["error"]["part"], "lookup");
+        // A `404` keeps no part.
+        assert!(tag(Stage::Lookup)(ApiError::not_found("m")).body()["error"].get("part").is_none());
+    }
+
+    // LJ27 (server side): each message of a fault is a fixed sentence with no key and no cell value.
+    #[test]
+    fn lj27_the_errors_of_the_faults_hold_no_value() {
+        use hune_core::lookup::{Part, Reason};
+        for reason in Reason::ALL {
+            for part in [Part::Query, Part::Lookup] {
+                let e = lookup_error(LookupFault::Invalid { part, reason, row: Some(7) }, 1000);
+                let body = e.body();
+                assert_eq!(body["error"]["code"], "lookup_invalid");
+                assert_eq!(body["error"]["reason"], reason.as_str());
+                assert_eq!(body["error"]["row"], 7);
+                assert_eq!(body["error"]["message"], reason.message(part));
+            }
+        }
+        let e = lookup_error(LookupFault::Invalid { part: Part::Query, reason: Reason::NoKeyColumn, row: None }, 1000);
+        assert!(e.body()["error"]["row"].is_null());
+        let e = lookup_error(LookupFault::TooManyKeys { limit: 3 }, 3);
+        assert_eq!(
+            (e.body()["error"]["limit"].clone(), e.body()["error"]["value"].clone()),
+            ("lookup_max_keys".into(), 3.into())
+        );
+        let e = lookup_error(LookupFault::TooLarge { size: 99, limit: 50 }, 3);
+        assert_eq!(
+            (e.body()["error"]["limit"].clone(), e.body()["error"]["value"].clone()),
+            ("max_result_bytes".into(), 50.into())
+        );
+        assert!(!e.message.contains("99"), "the size is not in the message");
+    }
+
+    // LJ29: the hold is 2 × `Frame::approx_bytes`, a hold above the whole budget gives `source_busy` at once, and the
+    // budget gets each byte back.
+    #[tokio::test]
+    async fn lj29_the_hold_of_the_lookup() {
+        let a = hune_core::frame::FrameBuilder::new(vec!["user_id".into()], vec!["String".into()]).unwrap();
+        let mut a = a;
+        a.push_row("[\"abcdef\"]").unwrap();
+        let a = a.finish("q".into(), hune_core::frame::FrameStats::default());
+        assert_eq!(hold_size(&a), 2 * a.approx_bytes() as u64);
+        assert!(hold_size(&a) > 0);
+        let mut cfg = block(SourceKind::ClickHouse);
+        cfg.queue_wait = Duration::from_secs(30);
+        let budget = ResultMemoryBudget::new(100);
+        let started = std::time::Instant::now();
+        let e = hold(&budget, 101, &cfg).await.unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(5), "a hold above the budget waits for nothing");
+        assert_eq!((e.code, e.body()["error"]["source"].as_str()), (Code::SourceBusy, Some("b")));
+        assert_eq!(e.code.retry_after(), Some(1));
+        let held = hold(&budget, 60, &cfg).await.unwrap();
+        assert_eq!(budget.in_use(), 60);
+        // A full budget makes the hold wait `queue_wait`, then gives `source_busy`.
+        cfg.queue_wait = Duration::from_millis(50);
+        assert_eq!(hold(&budget, 50, &cfg).await.unwrap_err().code, Code::SourceBusy);
+        // The body of the answer keeps the hold until the server drops it.
+        let response = held_response("{}".to_owned(), held, None);
+        assert_eq!(budget.in_use(), 60);
+        drop(response);
+        assert_eq!(budget.in_use(), 0);
+    }
+}

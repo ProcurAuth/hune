@@ -424,34 +424,24 @@ enum FieldSource<'b> {
     Missing(&'b str),
 }
 
-/// Step 8 of 7.93 (7.95, 7.96): the left join of A and B.
-///
-/// 1. It checks the names. `match` MUST name exactly one column of B, else `no_match_column`. A B with no column
-///    at all and `sparse_b` (a MongoDB result with no document) gives null columns and checks no match.
-///    A `fields` name MUST name exactly one column of B, else `no_column`. When `sparse_b` is true, a name that
-///    B lacks is a null column. A name that B has two times gives `no_column`.
-/// 2. It reads each row of B, from 1. A bad match value gives `bad_key`. A null, or a text that is not a key of
-///    `keys`, gives `unknown_match`. A key that B already gave gives `duplicate_match`.
-/// 3. It computes the size of the output (7.96): the sum, over each cell, of the byte length of the JSON text of
-///    its value plus 8. A text counts its quote marks and its escapes, as `Frame::write_json` writes them. A null
-///    cell counts 4 + 8, `true` 4 + 8, `false` 5 + 8, and a number its digits + 8. A size above `max_output_bytes`
-///    gives [`LookupFault::TooLarge`]. Nothing is built then.
-/// 4. It builds the output. A row of A keeps its place. It gets the cells of the row of B that has its key, or
-///    null cells when its key is null or B has no row for it. A keeps `query_id`, `interval_ms`, `etag`,
-///    `rows` and `stats`.
-///
-/// The cost is linear. The function copies no cell of B before the size check passes.
-///
-/// # Errors
-/// A [`LookupFault`], as the list above says. A column that would hold 4 GiB of text also gives `TooLarge`.
-pub fn join(
-    a: Frame,
-    keys: &Keys,
-    b: &Frame,
-    spec: &LookupSpec<'_>,
-    max_output_bytes: u64,
-) -> Result<Frame, LookupFault> {
-    let key_index = check_query_names(&a, spec)?;
+/// The checks and the size of a join, before any cell of the output exists (steps 1 to 3 of [`join`]).
+struct Plan<'b> {
+    /// The index of the key column of A.
+    key_index: usize,
+    /// The source of each `fields` column, in the order of `fields`.
+    sources: Vec<FieldSource<'b>>,
+    /// For each distinct key, the row of B that has it, or `None`.
+    b_row_of_key: Vec<Option<usize>>,
+    /// The text bytes of each `fields` column: they size the buffer of the column.
+    field_bytes: Vec<u64>,
+    /// The size of the output, as 7.96 counts it. It saturates at `u64::MAX`.
+    size: u64,
+}
+
+/// Steps 1 to 3 of [`join`]: the names, the match values and the size. It reads each row of A and each cell of B one
+/// time, and it copies no cell.
+fn plan<'b>(a: &Frame, keys: &Keys, b: &'b Frame, spec: &LookupSpec<'b>) -> Result<Plan<'b>, LookupFault> {
+    let key_index = check_query_names(a, spec)?;
     let no_document = spec.sparse_b && b.columns.is_empty();
 
     // Step 1: the names of B.
@@ -491,9 +481,6 @@ pub fn join(
             *slot = Some(row);
         }
     }
-    let b_row = |a_row: usize| -> Option<usize> {
-        keys.row_key.get(a_row).copied().flatten().and_then(|k| b_row_of_key[k as usize])
-    };
 
     // Step 3: the size, before any cell is built (7.96). A cell counts the bytes of its JSON text plus 8.
     let rows = a.rows as u64;
@@ -508,7 +495,6 @@ pub fn join(
     }
     let matched: u64 = rows_of_key.iter().zip(&b_row_of_key).filter(|(_, r)| r.is_some()).map(|(n, _)| *n).sum();
     let unmatched = rows.saturating_sub(matched);
-    // The text bytes of each field column: they size the buffer of the column.
     let mut field_bytes = vec![0u64; sources.len()];
     for (source, bytes) in sources.iter().zip(&mut field_bytes) {
         let json_bytes = match source {
@@ -526,9 +512,52 @@ pub fn join(
         };
         size = size.saturating_add(json_bytes).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
     }
+    Ok(Plan { key_index, sources, b_row_of_key, field_bytes, size })
+}
+
+/// Step 8 of 7.93, before the build: the checks of [`join`] and the size of its output (7.96). The server reserves this
+/// size in its memory budget before it calls [`join`]. The function builds no cell, so its memory is O(distinct keys).
+///
+/// # Errors
+/// The [`LookupFault`] of the checks 1 and 2 of [`join`]. It never gives [`LookupFault::TooLarge`].
+pub fn output_size(a: &Frame, keys: &Keys, b: &Frame, spec: &LookupSpec<'_>) -> Result<u64, LookupFault> {
+    plan(a, keys, b, spec).map(|p| p.size)
+}
+
+/// Step 8 of 7.93 (7.95, 7.96): the left join of A and B.
+///
+/// 1. It checks the names. `match` MUST name exactly one column of B, else `no_match_column`. A B with no column
+///    at all and `sparse_b` (a MongoDB result with no document) gives null columns and checks no match.
+///    A `fields` name MUST name exactly one column of B, else `no_column`. When `sparse_b` is true, a name that
+///    B lacks is a null column. A name that B has two times gives `no_column`.
+/// 2. It reads each row of B, from 1. A bad match value gives `bad_key`. A null, or a text that is not a key of
+///    `keys`, gives `unknown_match`. A key that B already gave gives `duplicate_match`.
+/// 3. It computes the size of the output (7.96): the sum, over each cell, of the byte length of the JSON text of
+///    its value plus 8. A text counts its quote marks and its escapes, as `Frame::write_json` writes them. A null
+///    cell counts 4 + 8, `true` 4 + 8, `false` 5 + 8, and a number its digits + 8. A size above `max_output_bytes`
+///    gives [`LookupFault::TooLarge`]. Nothing is built then. [`output_size`] gives this size with no build.
+/// 4. It builds the output. A row of A keeps its place. It gets the cells of the row of B that has its key, or
+///    null cells when its key is null or B has no row for it. A keeps `query_id`, `interval_ms`, `etag`,
+///    `rows` and `stats`.
+///
+/// The cost is linear. The function copies no cell of B before the size check passes.
+///
+/// # Errors
+/// A [`LookupFault`], as the list above says. A column that would hold 4 GiB of text also gives `TooLarge`.
+pub fn join(
+    a: Frame,
+    keys: &Keys,
+    b: &Frame,
+    spec: &LookupSpec<'_>,
+    max_output_bytes: u64,
+) -> Result<Frame, LookupFault> {
+    let Plan { key_index, sources, b_row_of_key, field_bytes, size } = plan(&a, keys, b, spec)?;
     if size > max_output_bytes {
         return Err(LookupFault::TooLarge { size, limit: max_output_bytes });
     }
+    let b_row = |a_row: usize| -> Option<usize> {
+        keys.row_key.get(a_row).copied().flatten().and_then(|k| b_row_of_key[k as usize])
+    };
 
     // Step 4: the build.
     let too_large = || LookupFault::TooLarge { size, limit: max_output_bytes.min(u64::from(u32::MAX)) };

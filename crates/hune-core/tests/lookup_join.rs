@@ -5,7 +5,9 @@
 //! `MongoFrameBuilder` (MongoDB), then call `extract_keys`, `without_b` and `join`.
 
 use hune_core::frame::{Frame, FrameBuilder, FrameStats, FrameValue, Kind};
-use hune_core::lookup::{LookupFault, LookupSpec, Part, Reason, canonical_key, extract_keys, join, without_b};
+use hune_core::lookup::{
+    LookupFault, LookupSpec, Part, Reason, canonical_key, extract_keys, join, output_size, without_b,
+};
 use hune_core::mongo::{FrameCaps, MongoFrameBuilder, MongoValue};
 use serde_json::{Value, json};
 
@@ -898,4 +900,31 @@ fn lj27_the_json_of_the_output_keeps_kinds_and_digits() {
         assert_eq!(v[2], Value::Null);
     }
     assert_eq!(values[3][1], Value::Null, "the null note of the second B row");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// LJ29 (server side): the size of the output before the build, for the reservation of step 8 of 7.93.
+// ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn lj29_output_size_is_the_size_of_the_join_and_builds_nothing() {
+    let a = frame(
+        &[("user_id", "UInt64"), ("note", "Nullable(String)")],
+        &[json!(["1", "a\"b"]), json!(["2", null]), json!(["1", "x"]), json!([null, "y"])],
+    );
+    let b = frame(&[("user_id", "UInt64"), ("email", "String")], &[json!(["1", "ann@example.org"])]);
+    let f = fields(&["email"]);
+    let sp = spec(&f, false);
+    let keys = extract_keys(&a, &sp, 10).unwrap();
+    let size = output_size(&a, &keys, &b, &sp).expect("the checks pass");
+    // The join reports the same size, and a cap equal to it passes.
+    assert_eq!(join(a.clone(), &keys, &b, &sp, size - 1).unwrap_err(), LookupFault::TooLarge { size, limit: size - 1 });
+    let out = join(a.clone(), &keys, &b, &sp, size).expect("a cap equal to the size passes");
+    let (bytes, cells) = values_json_bytes(&out);
+    assert_eq!(size, bytes + 8 * cells);
+    // The checks of the join come first: a fault of B gives its fault and no size.
+    let dup = frame(&[("user_id", "UInt64"), ("email", "String")], &[json!(["1", "a"]), json!(["1", "b"])]);
+    assert_eq!(output_size(&a, &keys, &dup, &sp).unwrap_err(), invalid(Part::Lookup, Reason::DuplicateMatch, Some(2)));
+    let no_match = frame(&[("id", "UInt64"), ("email", "String")], &[json!(["1", "a"])]);
+    assert_eq!(output_size(&a, &keys, &no_match, &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
 }

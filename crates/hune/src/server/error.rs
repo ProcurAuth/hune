@@ -39,6 +39,7 @@ pub enum Code {
     SqlTooLarge,
     QueryLimit,
     AnnotationInvalid,
+    LookupInvalid,
     QueryMemoryLimit,
     QueryError,
     PreconditionRequired,
@@ -59,7 +60,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the table of 6.8.
-    pub const ALL: [Code; 46] = [
+    pub const ALL: [Code; 47] = [
         Code::BadRequest,
         Code::InvalidOptionsRequest,
         Code::Unauthenticated,
@@ -90,6 +91,7 @@ impl Code {
         Code::SqlTooLarge,
         Code::QueryLimit,
         Code::AnnotationInvalid,
+        Code::LookupInvalid,
         Code::QueryMemoryLimit,
         Code::QueryError,
         Code::PreconditionRequired,
@@ -141,6 +143,7 @@ impl Code {
             Code::SqlTooLarge => "sql_too_large",
             Code::QueryLimit => "query_limit",
             Code::AnnotationInvalid => "annotation_invalid",
+            Code::LookupInvalid => "lookup_invalid",
             Code::QueryMemoryLimit => "query_memory_limit",
             Code::QueryError => "query_error",
             Code::PreconditionRequired => "precondition_required",
@@ -188,6 +191,7 @@ impl Code {
             | Code::SqlTooLarge
             | Code::QueryLimit
             | Code::AnnotationInvalid
+            | Code::LookupInvalid
             | Code::QueryMemoryLimit
             | Code::QueryError => 422,
             Code::PreconditionRequired => 428,
@@ -246,7 +250,7 @@ impl Code {
             Code::SqlInvalid => &["line", "column"],
             Code::SqlTooLarge => &["size", "limit"],
             Code::QueryLimit => &["limit", "value"],
-            Code::AnnotationInvalid => &["reason", "row"],
+            Code::AnnotationInvalid | Code::LookupInvalid => &["reason", "row"],
             Code::QueryError => &["source", "clickhouse_code", "query_id"],
             Code::PreconditionRequired => &["header"],
             Code::SourceAccessDenied | Code::SourceBadResponse => &["source", "query_id"],
@@ -326,6 +330,13 @@ impl ApiError {
             self.code.as_str()
         );
         self.extras.push((key, value.into()));
+        self
+    }
+
+    /// Adds the member `part` of an error of a request for a query with a lookup: `query` or `lookup` (6.8, 7.97). It
+    /// comes after the extra members of the code. The caller gives the value of `lookup::part_of`.
+    pub fn with_part(mut self, part: &'static str) -> Self {
+        self.extras.push(("part", Value::from(part)));
         self
     }
 
@@ -459,6 +470,7 @@ mod tests {
         ("sql_too_large", 422, false, &["size", "limit"]),
         ("query_limit", 422, false, &["limit", "value"]),
         ("annotation_invalid", 422, false, &["reason", "row"]),
+        ("lookup_invalid", 422, false, &["reason", "row"]),
         ("query_memory_limit", 422, false, &[]),
         ("query_error", 422, false, &["source", "clickhouse_code", "query_id"]),
         ("precondition_required", 428, false, &["header"]),
