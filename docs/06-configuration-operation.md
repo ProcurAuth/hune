@@ -541,8 +541,8 @@ The block `redis "<id>"` declares one standalone server of Redis, KeyDB or Valke
 | `redis "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `10000` |
 | `redis "<id>".max_result_bytes` | Size, 1048576 to 1073741824. | no | V | always | never | `16777216` |
 | `redis "<id>".max_value_bytes` | Size, 1024 to 67108864, at most `max_result_bytes`. The largest value, field, item or member that Hune reads (8f.7). | no | V | always | never | `1048576` |
-| `redis "<id>".max_scan_steps` | Integer, 1 to 1000000. The most calls of SCAN, HSCAN or SSCAN in one query (7.85). | no | V | always | never | `1000` |
-| `redis "<id>".scan_count` | Integer, 10 to 10000. The value of `COUNT` of each call of SCAN, HSCAN or SSCAN (8f.5). | no | V | always | never | `1000` |
+| `redis "<id>".max_scan_steps` | Integer, 1 to 1000000. The most calls of SCAN, HSCAN or SSCAN in one query (7.85). | no | V | always | never | `10000` |
+| `redis "<id>".scan_count` | Integer, 10 to 1000. The value of `COUNT` of each call of SCAN, HSCAN or SSCAN (8f.5). A higher value blocks the other clients of the server for a longer time (8f.7). | no | V | always | never | `100` |
 | `redis "<id>".max_concurrent` | Integer, 1 to 256. The most queries at one time on this source (8f.10). | no | V | always | never | `4` |
 | `redis "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `redis "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `2` |
@@ -567,8 +567,8 @@ redis "cache" {
   max_result_rows            = 10000
   max_result_bytes           = 16777216
   max_value_bytes            = 1048576
-  max_scan_steps             = 1000
-  scan_count                 = 1000
+  max_scan_steps             = 10000
+  scan_count                 = 100
   max_concurrent             = 4
   queue_wait                 = "5s"
   max_concurrent_per_subject = 2

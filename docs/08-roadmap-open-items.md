@@ -1427,14 +1427,15 @@ The design of section 8f and of 7.80 to 7.89 has choices that no review of real 
 | Choice | Default | Where |
 |---|---|---|
 | One kind for three products | The kind `redis` serves Redis, KeyDB and Valkey. Dragonfly is outside the scope. | 8f.1, 8f.15 |
-| The client | Code of Hune on RESP2, with no crate and no RESP3. | 8f.1, 8f.4 |
+| The client | Code of Hune on RESP2, with no crate and no RESP3. It adds 49,152 bytes to a static build. The crate `redis` 1.8.3 adds 655,392 bytes and 37 crates, one of them under BSL-1.0, and reads `SSL_CERT_FILE`. | 8f.1, 8f.4 |
 | The read-only rule | Three sides: the ACL rules of the account, the closed list of commands, and the closed grammar. | 8f.3 |
+| The account rules | The explicit list of commands of 8f.14. A category fails check R1, `@read` too, because KeyDB puts MEMORY and RREPLAY in it. | 8f.13, 8f.14 |
 | The account check | A necessary key with no default. `acl` reads the rules of the own user with ACL GETUSER, and needs the grant `acl|getuser`, which shows the password hashes of the other users. `none` gives W18. | 8f.13, 8f.14 |
 | The keys | A closed list of key patterns: one key or one prefix, with no other glob. No placeholder in a pattern. | 7.83, 13.12r |
 | The values | A list `redact` with no default. Hune never reads a redacted value. Key names are never redacted. | 7.83 |
 | TLS | A necessary key. `disable` is valid, with W19 for a host that is not a loopback address, because AUTH sends the password in clear text. | 8f.4, 13.15 |
 | The variables | A key, or a part of a key, only. No placeholder in a pattern, a field or a number. | 7.87 |
-| The walks | SCAN, HSCAN and SSCAN with `scan_count` and the step cap `max_scan_steps`. No pause between two steps. | 7.85, 8f.7 |
+| The walks | SCAN, HSCAN and SSCAN with `scan_count` of 10 to 1,000 and the step cap `max_scan_steps`. No pause between two steps: a step of `COUNT 1000` cost less than 0.5 ms of server time. | 7.85, 8f.7 |
 | The values on the server | GETRANGE stops at `max_value_bytes`. An item of a hash, a list, a set or a sorted set has no bound on the server. | 8f.7, 8f.16 |
 | The slow log | The id, the time, the duration and the command name. Never an argument or the client. | 7.84 |
 | The query types | `info`, `dbsize`, `slowlog`, `get`, `scan`, `count`, `hash`, `list`, `set` and `zset`. No stream, no module, no client list and no memory query. | 7.82 |

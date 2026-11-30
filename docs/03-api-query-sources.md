@@ -5229,7 +5229,9 @@ Hune never cuts a result. A result above a cap is an error, and the browser gets
 
 The decoder never reserves memory from a count of the wire. It reserves 1,024 items at most for an array, and it grows the array item by item under the caps above. One query keeps at most `max_result_bytes` of rows in memory, plus one reply. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). One reply is outside the budget, as one reply of a MongoDB server is (8b.15).
 
-The server builds each reply before it sends it. The caps of the client thus bound the memory of Hune, and the commands of 8f.5 bound the work of the server: GETRANGE stops at `max_value_bytes`, a range stops at `R + 1` items, and each step of a walk reads about `scan_count` items. The items of a hash, a list, a set or a sorted set have no such bound on the server. The server builds the whole item, and Hune refuses it after its length (8f.16).
+The server builds each reply before it sends it. The caps of the client thus bound the memory of Hune, and the commands of 8f.5 bound the work of the server: GETRANGE stops at `max_value_bytes`, a range stops at `R + 1` items, and each step of a walk reads about `scan_count` items.
+
+A step of SCAN with `COUNT 1000` on 1,000,000 keys cost 0.26 ms to 0.47 ms of server time on Redis 8.12 and Valkey 9.2.1. With `COUNT 10000`, it cost 2.5 ms to 4.7 ms, so the key `scan_count` stops at 1,000. The items of a hash, a list, a set or a sorted set have no such bound on the server. The server builds the whole item, and Hune refuses it after its length (8f.16).
 
 ### 8f.8 Time limits and cancellation
 
@@ -5294,7 +5296,7 @@ The mandatory checks give the state `misconfigured` when one of them fails:
 
 | Check | Command | It passes when |
 |---|---|---|
-| R0 | `INFO server` | The field `redis_mode` is `standalone`. The field `redis_version` is `<major>.<minor>.<patch>` with a version of 6.2.0 or more. |
+| R0 | `INFO server` | The field `redis_mode` is `standalone`. A reply with no `redis_mode` has the field `server_mode` with the value `standalone`. The field `redis_version` is `<major>.<minor>.<patch>`, with a version of 6.2.0 or more. |
 | R1 | `ACL GETUSER <user>` | With `account_check = "acl"` only: the rules of the user follow the rules below. |
 
 The rules of R1. The reply is an array of names and values, in pairs. Hune reads the values of `flags`, `commands`, `keys` and `selectors`, and it drops each other value at once. The value of `passwords` holds hashes of passwords: it never enters a log, an error or a frame.
@@ -5302,7 +5304,8 @@ The rules of R1. The reply is an array of names and values, in pairs. Hune reads
 1. The reply is not a null: the user exists.
 2. `flags` holds `on`, and holds none of `nopass`, `allkeys` and `allcommands`.
 3. `commands` is a text of rules separated by one space. A rule that starts with `-` passes. A rule that starts with `+` passes when it is one of the closed list below. Each other rule fails, for example `+@all`, `+@write`, `+set`, `+acl` or `+config|get`.
-   - The closed list of rules that add a right: `+@read`, `+auth`, `+info`, `+dbsize`, `+slowlog|get`, `+scan`, `+type`, `+pttl`, `+getrange`, `+hmget`, `+hscan`, `+lrange`, `+sscan`, `+zrange` and `+acl|getuser`. The rule `+@read` adds no command that writes on the servers of 8f.15 (measured, 8f.15).
+   - The closed list of rules that add a right: `+auth`, `+info`, `+dbsize`, `+slowlog|get`, `+scan`, `+type`, `+pttl`, `+getrange`, `+hmget`, `+hscan`, `+lrange`, `+sscan`, `+zrange` and `+acl|getuser`.
+   - A category fails, `+@read` too. On KeyDB 6.3, `@read` holds the whole command MEMORY and the command RREPLAY (8f.15).
 
 4. `keys` is a text of rules separated by one space, or an array of patterns. Each rule MUST be `~<pattern>` or `%R~<pattern>`, and an item of an array is a pattern. The pattern `*` fails, and so do the rules `allkeys`, `%W~...` and `%RW~...`.
 5. `selectors`, when the reply has it, is an empty array.
@@ -5335,7 +5338,7 @@ The account of the source is the real security boundary of this kind. This parag
 - a dedicated ACL user, which is not the user `default` and not a user of another application (13.13 refuses the name `default`);
 - a password, and no flag `nopass`;
 - the key patterns of the key `keys` of the block, with `~`, and no other key pattern. No `~*` and no `allkeys`;
-- the commands that the queries of the dashboards need, from the list below, and no other command. No category other than `@read`.
+- the commands that the queries of the dashboards need, from the list below, and no other command. No category, not even `@read`.
 
 The commands of a full account are `info`, `dbsize`, `slowlog|get`, `scan`, `type`, `pttl`, `getrange`, `hmget`, `hscan`, `lrange`, `sscan` and `zrange`. With `account_check = "acl"`, the account also needs `acl|getuser`. A query type that needs a command that the account lacks gives `502 source_access_denied`.
 
@@ -5374,7 +5377,7 @@ The table gives each hazard, what the client does, and what closes it on the ser
 | Hazard | The client | The server |
 |---|---|---|
 | A write, a delete, a flush | The closed list of commands (8f.5) | No write command and no `@write` in the account (R1) |
-| A script, a module, a configuration change | The closed list | No `@scripting`, `@admin` or `@dangerous` command other than `info`, `slowlog|get` and `acl|getuser` (R1) |
+| A script, a module, a configuration change | The closed list | No category, and no command outside the list of R1 (R1) |
 | Another key | The lists `keys` and `redact` (7.83), checked at save and at run | The key patterns of the account (R1, A1) |
 | The names of other keys | SCAN only with a pattern of `keys` | None: SCAN, DBSIZE and INFO ignore the key patterns of an account (8f.16) |
 | Another server | One host and one port; `MOVED` and `ASK` stop the query | The network rules of the operator |
@@ -5404,16 +5407,21 @@ The same test runs the probe against this user and expects the state `up`. It th
 - Hune supports a standalone server with ACLs and the commands of 8f.5: Redis 6.2 or later, KeyDB 6.3, and Valkey 7.2 or later. Check R0 tells. ZRANGE with `REV` and SCAN with `TYPE` need Redis 6.2.
 - The CI tests the newest Redis release, the newest Valkey release and the newest KeyDB release (16.9r). Each image has a tag and a digest in `tests/images.lock`.
 - The same client and the same rules serve the three. The differences that a client can see do not change a command of 8f.5:
-  - KeyDB 6.3 has the ACL forms of Redis 6.2. Its reply of ACL GETUSER gives `keys` as an array of patterns, and it has no `selectors`. Redis 7 and Valkey give `keys` as a text of rules.
-  - Valkey gives `redis_version` with a value of the Redis line that it continues, and `valkey_version` with its own version. Check R0 reads `redis_version`.
-  - KeyDB runs commands on several threads. Each command of 8f.5 still has the same reply.
+  - KeyDB 6.3 has the ACL forms of Redis 6.2. Its reply of ACL GETUSER gives `keys` and `channels` as arrays of patterns, and no `selectors`. The rules of `commands` come in the order of a hash table. It refuses the rules `%R~` and `%RW~` and the selectors.
+  - Redis 7 and later and Valkey give `keys` as a text of rules. Valkey adds the fields `databases` and `roles`, which check R1 does not read.
+  - Valkey gives `redis_version:7.2.4` whatever its own version, `valkey_version` with its own version, and `server_mode` in place of `redis_mode`.
+  - KeyDB gives its own version in `redis_version`. Its category `@read` holds the whole command MEMORY, with MEMORY PURGE, and the command RREPLAY. Check R1 thus refuses each category.
+  - KeyDB writes a score with 17 digits, for example `0.10000000000000001`, and can write `-0`. The number rule of 7.88 reads each of these forms.
+  - An entry of SLOWLOG GET has 8 items on Redis 8.12, and 6 items on Valkey and KeyDB. Hune reads the first 4.
+  - KeyDB runs commands on several threads, and it copies a value into the reply of GET. GETRANGE with the cap of 8f.7 bounds this copy.
+- The versions of the CI were measured for this section: Redis 8.12.0, Valkey 9.2.1 and KeyDB 6.3.4, the newest release of each.
 - Dragonfly and other servers that speak RESP are outside the scope. They can pass R0 and R1 with other replies, and the CI does not test them.
 - Hune reads no module type and no stream.
 
 ### 8f.16 Known limits
 
 - A value is a value at the time of the query. Hune has no store of measures, so it gives no past series of a key or of a field of INFO. A time series panel of such a value needs an external store.
-- SCAN, DBSIZE and INFO ignore the key patterns of an account. The account can thus see the name of each key and the count of the keys. Hune sends SCAN only with a pattern of `keys`, so a person of Hune sees only these names. An account with no `+scan` closes it, and the queries `scan` and `count` then fail.
+- SCAN, DBSIZE and INFO ignore the key patterns of an account. The account can thus see the name of each key and the count of the keys. A test showed it on the three servers. Hune sends SCAN only with a pattern of `keys`, so a person of Hune sees only these names. An account with no `+scan` closes it, and the queries `scan` and `count` then fail.
 - A walk of SCAN visits the whole key space of the database 0, not only the keys of the pattern. Its cost is the size of the key space, and `max_scan_steps` bounds it. A large key space needs a high cap or no `scan` query.
 - The commands of one key of `get` and `scan` do not run as one atomic step (7.85).
 - The items of a hash, a list, a set or a sorted set have no bound of size on the server. A reply with a large item costs the memory of the server, and Hune refuses it after its length (8f.7).
@@ -5422,6 +5430,8 @@ The same test runs the probe against this user and expects the state `up`. It th
 - Hune reads the database 0 only, from one standalone server. It reads no cluster, no Sentinel and no replica that the server does not name.
 - The slow log keeps the arguments of the commands of each client. Hune drops them, but the account can read them with `slowlog|get`.
 - The grant `acl|getuser` shows the password hashes of each user to the account (8f.14).
+- Redis 7 and later and Valkey show a key rule `%RW~` or `%W~` as `~` in the reply of ACL GETUSER. Check R1 thus cannot see a right to write keys. With no write command in the account, such a rule gives no right.
+- HELLO changes the protocol of a connection, and no ACL rule stops it. Hune never sends HELLO (8f.4).
 - Hune sets one account for all viewers. It filters no key by subject (12.18). The content of a value can be sensitive: the access is `source.query` on the source, the list `keys` and the list `redact` (11.36r).
 - `tls_mode = "disable"` sends the password in clear text (W19).
 

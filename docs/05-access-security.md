@@ -1956,7 +1956,7 @@ The probe of 8c.13 checks the mandatory items with the authorized operations of 
 The account of a `redis` source is the real boundary of its queries. 8f.14 gives the contract of this account, and it is the only contract. This paragraph is a summary, and 8f.14 wins over it. The contract has these items:
 
 - A dedicated ACL user with a password, which is not the user `default`.
-- The key patterns of the key `keys`, and no `~*`. The commands of 8f.14 and no other command: no write command, no script and no category other than `@read`.
+- The key patterns of the key `keys`, and no `~*`. The commands of 8f.14 and no other command: no write command, no script and no category.
 - A server with ACLs: Redis 6.2 or later, KeyDB 6.3 or Valkey 7.2 or later. The settings of 8f.14, as advice: the user `default` off, and TLS.
 
 With `account_check = "acl"`, the probe of 8f.13 reads the rules of the user with ACL GETUSER, and gives the state `misconfigured` when one fails. The test of 16.9r creates the user and logs in as this user. It checks each attempt of 8f.14 with the client of the image of the server.
