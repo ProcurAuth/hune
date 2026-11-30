@@ -110,3 +110,10 @@ path = "fuzz_targets/kafka_query_parse.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "lookup_join"
+path = "fuzz_targets/lookup_join.rs"
+test = false
+doc = false
+bench = false
