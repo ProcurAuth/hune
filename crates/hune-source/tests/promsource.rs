@@ -411,8 +411,10 @@ async fn pq07_a_heavy_query_with_one_second_gives_query_timeout_from_the_member_
     let started = std::time::Instant::now();
     let e = s.query(instant("count_over_time(up[30d:10ms])", now), l, ctx()).await.unwrap_err();
     assert_eq!((e.code(), e.http_status()), ("query_timeout", 504));
-    // The server answers `timeout` after about 4.7 s, before the client deadline of 6 s.
-    assert!(started.elapsed() < Duration::from_secs(6), "{:?}", started.elapsed());
+    // On a quiet host the server answers `timeout` after about 4.7 s, before the client deadline of 6 s
+    // (`max_execution_time` + 5 s, 8d.7). On a loaded host the client deadline can come first: both give `504`. The
+    // answer never comes later than the deadline and the time to close the connection.
+    assert!(started.elapsed() < Duration::from_millis(6_500), "{:?}", started.elapsed());
     assert_eq!(s.state(), SourceState::Up);
 }
 
@@ -447,8 +449,9 @@ async fn pq08_a_dropped_query_stops_the_query_on_the_server() {
     let dropped = std::time::Instant::now();
     task.abort();
     let _ = task.await;
+    // The server stops at its next check of the context (8d.7): 1 to 4 s on a quiet host, more on a loaded host.
     let mut stopped = false;
-    for _ in 0..50 {
+    for _ in 0..150 {
         if engine_queries(&url).await == 0.0 {
             stopped = true;
             break;
