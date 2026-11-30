@@ -111,9 +111,23 @@ fn the_number_rule() {
 
 // ---- INFO (7.84) ----
 
-const REDIS_SERVER: &[u8] = include_bytes!("redis_common/info_server_redis.txt");
-const VALKEY_SERVER: &[u8] = include_bytes!("redis_common/info_server_valkey.txt");
-const KEYDB_SERVER: &[u8] = include_bytes!("redis_common/info_server_keydb.txt");
+// The files hold the replies of the servers with LF line ends (git writes LF on all systems). The reply of a
+// server has CR LF: the test puts the CR back.
+fn crlf(text: &str) -> Vec<u8> {
+    text.replace('\n', "\r\n").into_bytes()
+}
+
+fn redis_server() -> Vec<u8> {
+    crlf(include_str!("redis_common/info_server_redis.txt"))
+}
+
+fn valkey_server() -> Vec<u8> {
+    crlf(include_str!("redis_common/info_server_valkey.txt"))
+}
+
+fn keydb_server() -> Vec<u8> {
+    crlf(include_str!("redis_common/info_server_keydb.txt"))
+}
 
 fn info_plan(section: InfoSection, fields: &[(&str, InfoFieldType)]) -> InfoPlan {
     InfoPlan {
@@ -126,14 +140,14 @@ fn info_plan(section: InfoSection, fields: &[(&str, InfoFieldType)]) -> InfoPlan
 #[test]
 fn the_info_reader_reads_the_replies_of_the_three_servers() {
     for (name, reply, version) in
-        [("redis", REDIS_SERVER, "8.12.0"), ("valkey", VALKEY_SERVER, "7.2.4"), ("keydb", KEYDB_SERVER, "6.3.4")]
+        [("redis", redis_server(), "8.12.0"), ("valkey", valkey_server(), "7.2.4"), ("keydb", keydb_server(), "6.3.4")]
     {
-        let entries = parse_info(InfoSection::Server, reply).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let entries = parse_info(InfoSection::Server, &reply).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         // The header line is skipped; the fields keep the order of the reply.
         assert_eq!(entries[0].name, "redis_version", "{name}");
         assert_eq!(entries[0].value, version.as_bytes(), "{name}");
         assert!(entries.iter().all(|e| !e.name.starts_with('#')));
-        let count = String::from_utf8_lossy(reply).lines().filter(|l| !l.is_empty() && !l.starts_with('#')).count();
+        let count = String::from_utf8_lossy(&reply).lines().filter(|l| !l.is_empty() && !l.starts_with('#')).count();
         assert_eq!(entries.len(), count, "{name}");
         // A value that has `=` and `,` stays one value in a section with no sub-field.
         if name != "keydb" {
@@ -143,7 +157,7 @@ fn the_info_reader_reads_the_replies_of_the_three_servers() {
         // A value that is empty.
         assert_eq!(entries.iter().find(|e| e.name == "config_file").unwrap().value, b"");
         // The value of `server_time_usec` is 16 digits: more than 15 digits is a double in the column `value`.
-        let rows = info_frame(&info_plan(InfoSection::Server, &[]), reply, roomy(), "q".into(), stats()).unwrap();
+        let rows = info_frame(&info_plan(InfoSection::Server, &[]), &reply, roomy(), "q".into(), stats()).unwrap();
         assert_eq!(
             rows.columns.iter().map(|c| (c.name.as_str(), c.type_text.as_str())).collect::<Vec<_>>(),
             [("name", "text"), ("value", "number"), ("text", "text")]
@@ -184,7 +198,8 @@ fn the_info_frame_with_fields() {
         ("config_file", InfoFieldType::Text),
         ("hz", InfoFieldType::Number),
     ];
-    let f = info_frame(&info_plan(InfoSection::Server, &fields), REDIS_SERVER, roomy(), "q".into(), stats()).unwrap();
+    let f =
+        info_frame(&info_plan(InfoSection::Server, &fields), &redis_server(), roomy(), "q".into(), stats()).unwrap();
     assert_eq!(f.rows, 1);
     let cols = columns(&f);
     assert_eq!(
@@ -230,7 +245,7 @@ fn the_info_frame_with_fields() {
 #[test]
 fn a_value_that_does_not_fit_its_field_type_names_the_field_and_the_section_only() {
     let p = info_plan(InfoSection::Server, &[("redis_version", InfoFieldType::Number)]);
-    match info_frame(&p, REDIS_SERVER, roomy(), "q".into(), stats()) {
+    match info_frame(&p, &redis_server(), roomy(), "q".into(), stats()) {
         Err(BuildFault::FieldType { message }) => {
             assert!(message.contains("redis_version") && message.contains("server"), "{message}");
             assert!(!message.contains("8.12"), "{message}");
@@ -354,7 +369,7 @@ fn the_faults_of_the_info_reply_are_faults_of_the_server() {
     }
     // These are valid.
     for reply in [&b"# A\r\n\r\n# B\r\n\r\n"[..], b"x:1:2\r\n", b"x:\r\n", b"# only\r\n"] {
-        assert!(parse_info(InfoSection::Server, reply).is_ok(), "{reply:?}");
+        assert!(parse_info(InfoSection::Server, &reply).is_ok(), "{reply:?}");
     }
     assert_eq!(parse_info(InfoSection::Server, b"x:1:2\r\n").unwrap()[0].value, b"1:2");
     // A message holds no value of the reply.
