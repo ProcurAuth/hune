@@ -53,6 +53,10 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
 /// adds the decompressors. The same test rule holds: a unit test that gives no fake connector for an id
 /// builds a source that never connects, because the first probe runs only when a test asks for it.
 pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
+    // This build has no MySQL source: the configuration accepts the block `mysql` (13.12e), and the start refuses it.
+    if let Some(block) = config.mysql_sources.first() {
+        return Err(StartError::new("sources", format!("mysql \"{}\": this build has no MySQL source", block.id)));
+    }
     let budget = ResultMemoryBudget::new(config.server.max_result_memory_bytes);
     let postgres = postgres_blocks(config);
     let mongo = mongo_blocks(config);
@@ -245,7 +249,7 @@ fn spawn_watcher(state: Arc<AppState>, source: AnySource) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::tests::harness::test_config;
+    use crate::server::tests::harness::{test_config, test_timing};
 
     #[test]
     fn maps_the_block_and_hides_the_password_in_debug() {
@@ -259,5 +263,57 @@ mod tests {
         let sources = build_sources(&config).unwrap();
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].state(), SourceState::Unknown);
+    }
+
+    /// A block `mysql "<id>"` as the configuration gives it.
+    fn mysql_block(id: &str) -> hune_source::MySqlSourceConfig {
+        hune_source::MySqlSourceConfig {
+            id: SourceId::parse(id).unwrap(),
+            label: "Shop".to_owned(),
+            host: "hune-mysql-ro".to_owned(),
+            port: 3306,
+            database: "shop".to_owned(),
+            user: "hune_ro".to_owned(),
+            password: "secret-password".to_owned(),
+            auth_plugin: hune_source::MySqlAuthPlugin::CachingSha2Password,
+            tls_mode: hune_source::MySqlTlsMode::VerifyFull,
+            tls_ca_pem: Some(Vec::new()),
+            connect_timeout: std::time::Duration::from_secs(5),
+            max_execution_time: std::time::Duration::from_secs(60),
+            max_result_rows: 100_000,
+            max_result_bytes: 33_554_432,
+            max_query_size: 1_048_576,
+            max_concurrent: 16,
+            queue_wait: std::time::Duration::from_secs(5),
+            max_concurrent_per_subject: None,
+        }
+    }
+
+    #[test]
+    fn a_mysql_block_stops_the_build_of_the_sources_because_this_build_has_no_mysql_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = test_config(dir.path());
+        config.mysql_sources.push(mysql_block("shop"));
+        config.mysql_sources.push(mysql_block("other"));
+        let e = build_sources(&config).map(|_| ()).unwrap_err();
+        // The error names the first block of the file. It never shows the password.
+        assert_eq!((e.step, e.error.as_str()), ("sources", "mysql \"shop\": this build has no MySQL source"));
+    }
+
+    #[tokio::test]
+    async fn the_start_stops_with_a_mysql_block_before_it_binds_a_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = test_config(dir.path());
+        config.mysql_sources.push(mysql_block("shop"));
+        let logger = crate::log::Logger::memory(crate::config::LogLevel::Debug);
+        let result = crate::server::lifecycle::start(
+            Arc::new(config),
+            logger,
+            test_timing(),
+            crate::server::startup::open_store,
+        )
+        .await;
+        let e = result.map(|_| ()).unwrap_err();
+        assert_eq!((e.step, e.error.as_str()), ("sources", "mysql \"shop\": this build has no MySQL source"));
     }
 }

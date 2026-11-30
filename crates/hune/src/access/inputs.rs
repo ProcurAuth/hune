@@ -13,8 +13,6 @@ use procurauth_core::jws::{KeySet, PublicKey};
 use procurauth_pep::config::{PdpConfig, PepConfig, Secret};
 use procurauth_pep::document::{ActionDocument, ActionDocumentBuilder};
 
-use hune_source::SourceKind;
-
 use crate::config::{AccessConfig, Config, ParsedKey, parse_public_key_set};
 
 /// The kept answers: 16384 entries at most (11.10, 11.31).
@@ -26,12 +24,12 @@ pub const MAX_RESPONSE_BYTES: u64 = 262_144;
 /// The idle time of a connection to the PDP (11.10, 11.12).
 pub const IDLE_CLOSE_AFTER: Duration = Duration::from_secs(5);
 
-/// One `clickhouse`, `postgres`, `mongodb` or `kafka` block, as far as the PEP needs it. The PDP never gets the kind
-/// (11.33): the kind only names the key of a configuration error.
+/// One `clickhouse`, `postgres`, `mongodb`, `kafka` or `mysql` block, as far as the PEP needs it. The PDP never gets
+/// the kind (11.33): the kind only names the key of a configuration error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceInfo {
-    /// The kind of the block.
-    pub kind: SourceKind,
+    /// The kind of the block, as the text of the configuration: the name of the block.
+    pub kind: &'static str,
     /// The label of the block: the source id.
     pub id: String,
     /// The label in the page.
@@ -42,7 +40,7 @@ pub struct SourceInfo {
     pub max_seconds: u64,
 }
 
-/// The values of the blocks `access`, `server`, `clickhouse`, `postgres`, `mongodb` and `kafka` that the PEP needs.
+/// The values of the blocks `access`, `server`, `clickhouse`, `postgres`, `mongodb`, `kafka` and `mysql` that the PEP needs.
 #[derive(Debug, Clone)]
 pub struct PepInputs {
     /// `access.identity.audience`: the service id.
@@ -76,7 +74,8 @@ pub struct PepInputs {
     /// True when a store is the primary store. The actions `dashboard.write` and `source.query` are published
     /// only then: with `storage.read_only = true` no store accepts a write and the editor is off.
     pub writable: bool,
-    /// The `clickhouse` blocks, the `postgres` blocks, the `mongodb` blocks and then the `kafka` blocks, each in the order of the file.
+    /// The `clickhouse` blocks, the `postgres` blocks, the `mongodb` blocks, the `kafka` blocks and then the `mysql` blocks,
+    /// each in the order of the file.
     pub sources: Vec<SourceInfo>,
 }
 
@@ -107,7 +106,7 @@ impl PepInputs {
             sources: crate::server::source_blocks::blocks(config)
                 .into_iter()
                 .map(|b| SourceInfo {
-                    kind: b.kind,
+                    kind: b.kind.as_str(),
                     id: b.id.to_owned(),
                     label: b.label.to_owned(),
                     max_rows: b.max_result_rows,
@@ -278,7 +277,7 @@ impl PepInputs {
                 };
                 let key = found.map_or_else(
                     || "access.identity.audience".to_owned(),
-                    |s| format!("{} \"{}\".label", s.kind.as_str(), s.id),
+                    |s| format!("{} \"{}\".label", s.kind, s.id),
                 );
                 errors.push((
                     key,

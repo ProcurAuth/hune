@@ -39,7 +39,7 @@ pub const LIST_FILTERS_MIN_BOUND: u32 = 1000;
 pub const MAX_VOLUMES: usize = 16;
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 20] = [
+static BLOCKS: [BlockDesc; 22] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -76,7 +76,7 @@ static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new(
         "postgres",
         "postgres",
-        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the four kinds of source.",
+        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the five kinds of source.",
     )
     .labelled(0, 64, "metrics"),
     BlockDesc::new("postgres.tls", "postgres.tls", "The TLS link to one PostgreSQL source (12.14).")
@@ -84,7 +84,7 @@ static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new(
         "mongodb",
         "mongodb",
-        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the four kinds of source.",
+        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the five kinds of source.",
     )
     .labelled(0, 64, "events"),
     BlockDesc::new("mongodb.tls", "mongodb.tls", "The TLS link to one MongoDB source (12.14).")
@@ -92,10 +92,18 @@ static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new(
         "kafka",
         "kafka",
-        "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the four kinds of source.",
+        "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the five kinds of source.",
     )
     .labelled(0, 64, "events"),
     BlockDesc::new("kafka.tls", "kafka.tls", "The TLS link to one Kafka source (12.14).")
+        .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
+    BlockDesc::new(
+        "mysql",
+        "mysql",
+        "One MySQL or MariaDB server for panel queries (section 8e). The label is the source id and it is unique across the five kinds of source.",
+    )
+    .labelled(0, 64, "shop"),
+    BlockDesc::new("mysql.tls", "mysql.tls", "The TLS link to one MySQL source (12.14).")
         .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
     BlockDesc::new(
         "geomap",
@@ -127,8 +135,13 @@ const KAFKA_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 const KAFKA_SASL_NECESSARY: &str = "`sasl_mechanism` is not `\"none\"`";
 const KAFKA_SASL_FORBIDDEN: &str = "`sasl_mechanism = \"none\"`";
 
+/// The text of the column "Necessary when" of a key of `mysql "<id>".tls`.
+const MYSQL_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
+/// The text of the column "Forbidden when" of a key of `mysql "<id>".tls`.
+const MYSQL_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
+
 /// The keys, in table order.
-static KEYS: [KeyDesc; 145] = [
+static KEYS: [KeyDesc; 162] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -925,6 +938,96 @@ static KEYS: [KeyDesc; 145] = [
     )
     .when(AUTHZEN)
     .doc_ref(Ref::Int(6)),
+    // 13.12e: mysql. The reference files hold no `mysql` block, so each reference value is a value of the
+    // reference document only (`doc_ref`). The rule C74 compares `auth_plugin` with `tls_mode`: two keys of the
+    // same block, so the table needs no mode for them.
+    KeyDesc::new(
+        "mysql.label",
+        text(1, 240, TextRule::NoControl),
+        "The label in the page and in the action document: 1 to 60 characters.",
+    )
+    .doc_ref(Ref::Str("Shop")),
+    KeyDesc::new(
+        "mysql.host",
+        text(1, 253, TextRule::HostOrIp),
+        "The one host that Hune connects to (8e.4): a DNS name or an IP address. A Unix socket path and a connection string are not valid. The certificate of the server MUST hold this name.",
+    )
+    .doc_ref(Ref::Str("hune-mysql-ro")),
+    KeyDesc::new("mysql.port", Kind::Integer { min: 1, max: 65535 }, "The port of the host.")
+        .doc_ref(Ref::Int(3306)),
+    KeyDesc::new(
+        "mysql.database",
+        text(1, 64, TextRule::NoControl),
+        "The default database of the connection (8e.4). It matches `^[A-Za-z0-9_]{1,64}$`. A query can name another database that the account can read.",
+    )
+    .doc_ref(Ref::Str("shop")),
+    KeyDesc::new("mysql.user", text(1, 80, TextRule::NoControl), "The name of the read-only account (8e.14).")
+        .forms(Forms::Vef)
+        .doc_ref(Ref::File("/run/secrets/mysql-shop/username")),
+    KeyDesc::new("mysql.password", text(1, 1024, TextRule::Any), "The password of the read-only account.")
+        .secret()
+        .doc_ref(Ref::File("/run/secrets/mysql-shop/password")),
+    KeyDesc::new(
+        "mysql.auth_plugin",
+        Kind::Enum(&["caching_sha2_password", "mysql_native_password"]),
+        "The only plugin of the login (8e.4). The plugin `caching_sha2_password` needs `tls_mode = \"verify-full\"` (C74).",
+    )
+    .doc_ref(Ref::Str("caching_sha2_password")),
+    KeyDesc::new(
+        "mysql.tls_mode",
+        Kind::Enum(&["verify-full", "disable"]),
+        "The value `verify-full` checks the certificate and the host name (12.14).",
+    )
+    .doc_ref(Ref::Str("verify-full")),
+    KeyDesc::new("mysql.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .necessary(MYSQL_TLS_NECESSARY)
+        .forbidden(MYSQL_TLS_FORBIDDEN)
+        .doc_ref(Ref::Str("/run/secrets/mysql-shop-ca/ca.crt")),
+    KeyDesc::new(
+        "mysql.connect_timeout",
+        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
+        "The longest time for the connection, the TLS handshake, the login and the session setup (8e.4, 8e.5).",
+    )
+    .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "mysql.max_execution_time",
+        seconds(1, 3600),
+        "The longest run of a query (11.24, section 8e). A whole number of seconds. It sets the time limit of the session and the base of the deadline (8e.8).",
+    )
+    .doc_ref(Ref::Str("1m")),
+    KeyDesc::new(
+        "mysql.max_result_rows",
+        Kind::Integer { min: 1, max: 1_000_000_000 },
+        "The most rows of a result.",
+    )
+    .doc_ref(Ref::Int(100_000)),
+    KeyDesc::new(
+        "mysql.max_result_bytes",
+        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
+        "The most bytes of a result.",
+    )
+    .doc_ref(Ref::Int(33_554_432)),
+    KeyDesc::new(
+        "mysql.max_query_size",
+        Kind::Size { min: 262_144, max: 16_777_216 },
+        "The largest expanded SQL (section 7). Hune checks it itself.",
+    )
+    .doc_ref(Ref::Int(1_048_576)),
+    KeyDesc::new(
+        "mysql.max_concurrent",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time on this source, and the size of its pool (8e.10).",
+    )
+    .doc_ref(Ref::Int(16)),
+    KeyDesc::new("mysql.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
+        .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "mysql.max_concurrent_per_subject",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
+    )
+    .when(AUTHZEN)
+    .doc_ref(Ref::Int(6)),
     // 13.12c: geomap. The block is optional. In the block each key is necessary, and each key accepts
     // the value form only: the values are public. The reference files hold no block `geomap` (`doc_ref` only).
     KeyDesc::new(
@@ -982,7 +1085,8 @@ mod tests {
                 "clickhouse.password",
                 "postgres.password",
                 "mongodb.password",
-                "kafka.password"
+                "kafka.password",
+                "mysql.password"
             ]
         );
     }
@@ -1009,6 +1113,8 @@ mod tests {
                 "mongodb.password",
                 "kafka.user",
                 "kafka.password",
+                "mysql.user",
+                "mysql.password",
             ]
         );
     }
