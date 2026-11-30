@@ -2139,7 +2139,9 @@ The engine selects the dialect from the kind of the source of the query. At save
 
 The name scan. The format check of 4.34 and the answer of 6.14 find the variables that a query text names before they know a dialect. They use the name scan. A variable is named when the lexer of `clickhouse`, the lexer of `postgres` or the JSON reader finds its placeholder (7.6) in the text. The server is the only program that runs the name scan for a page of the viewer. The member `names` of 6.14 gives the result.
 
-The name scan reads the text with the three readers and the lexer of PromQL (7.52), and it keeps the union of the answers. The first two readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28) and of a `kafka` query (7.39). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
+The name scan reads the text with the three readers and the lexer of PromQL (7.52), and it keeps the union of the answers.
+
+The PromQL reader gives the names in the strings only. A placeholder in PromQL code never runs, and a reader of code would make a name of an SQL comment a false edge of 4.34. The first two readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28) and of a `kafka` query (7.39). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
 
 The JSON reader accepts the formats of 7.34. A text that has no valid JSON string gives the same names as the two lexers give. The scan of the server does not check the format of a placeholder: it names `${x:unknown}` as `x`. The page scan of earlier versions did not read such a placeholder. This is an extra name, and an extra name is permitted.
 
@@ -3181,7 +3183,7 @@ The engine reads the query text with one lexer in `hune-core`. The lexer follows
 | Operator | One of `==`, `!=`, `=~`, `!~`, `<=`, `>=`, and the single bytes `=`, `<`, `>`, `+`, `-`, `*`, `/`, `%`, `^` and `@`. The lexer takes the longest operator. |
 | Punctuation | One of the single bytes `(`, `)`, `{`, `}`, `[`, `]`, `,` and `:`. |
 | Macro | In code: `$__` and the longest run of `[A-Za-z0-9_]`, or `${__name}` with an optional `:format`. 7.59 checks the name and the format. |
-| Placeholder | In code: another form of 7.6 (`$name`, `${name}`, `${name:format}`). |
+| Placeholder | In code: another form of 7.6 (`$name`, `${name}`, `${name:format}`). A name of digits, as in `$1`, is a placeholder too. |
 | Unknown | Any other byte in code, for example `;`, `\`, `?`, a `!` with no `=` or `~` after it, a `$` that starts no form of 7.6, and each byte from 0x80. A `${` that does not match 7.6 gives one unknown token up to the place where the grammar of 7.6 fails, and the rest follows the table. A character from 0x80 is one unknown token of its UTF-8 bytes. |
 
 An unknown token is a lexer error. An open string or an open raw string is a lexer error too. At run time a lexer error gives `422 sql_invalid`. At save it gives `422 invalid_document` (7.59, item PR1).
@@ -3235,7 +3237,7 @@ The selection of 7.8 is a single value, a list, or the `all_value`. The text of 
 | `=~`, `!~` | any | another format of 7.9 | The text of 7.9. |
 | any | any | `singlequote`, `sqlstring` | Document error (item PR4): these formats write SQL quote marks. |
 
-The kinds `interval` and `constant` use the rows of a single value. The engine knows from the document whether a variable can give a list: a `multi` variable, or a variable with `include_all` and no `all_value` (7.8).
+The kinds `interval` and `constant` use the rows of a single value. The check at save reads the variable, not a selection. A variable can give a list when it is `multi`, or when it has `include_all` and no `all_value` (7.8). The format `text` gives `All` for the `all_value`, as 7.9 says.
 
 The escape of the string comes last, on the whole text, as in 7.8. It follows the quote mark of the token:
 
@@ -3395,7 +3397,7 @@ The checks of 7.18 run for a source of the kind `prometheus` with the items of t
 | PR1 | A lexer error of 7.52. | `bad_format` |
 | PR2 | In code: a `$__name` that is not a macro of 7.54, a macro with a format, a macro followed directly by `(`, or a placeholder whose name is not a variable of the document. | `bad_format` |
 | PR3 | A placeholder of a variable of the document in code, or in a string that is not a matcher value (7.53). | `not_permitted` |
-| PR4 | In a matcher value: a format that 7.53 refuses for the operator and the selection, a format that 7.9 does not list, or a placeholder of an `adhoc` variable (4.10c). | `not_permitted` |
+| PR4 | In a matcher value: a format that 7.53 refuses for the operator and for a variable that can give a list, or a format that 7.9 does not list with the name of a variable of the document. In any place: a placeholder of an `adhoc` variable (4.10c). | `not_permitted` |
 | PR5 | The query of a variable that is not one of the forms of 7.56, a placeholder in its `<label>`, or a macro in it. | `bad_format` |
 | PR6 | A raw string with a placeholder whose author text holds a backtick: an option of a closed `custom` variable, an `all_value`, or the value of a `constant`. | `bad_format` |
 | PR7 | The member `instant` with the value `true` on a query whose source has another kind. This check runs for each kind of source. | `not_permitted` |
