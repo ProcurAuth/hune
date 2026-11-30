@@ -3132,7 +3132,7 @@ The kind `prometheus` is the fifth kind of data source. One kind serves Promethe
 - The document format gets one optional member: `instant` of a query (4.15, 7.51). There is no new `format_version`. The member `sql` of a panel query holds the lines of the PromQL text.
 - The query of a `query` variable is one of three closed forms, not PromQL (7.56).
 - PromQL has no statement that writes. The read-only rule has three parts. They are the closed requests of the client (8d.5), the probe of the start flags (8d.11) and the network of the operator (8d.12).
-- This section is the design for the milestone MPQ (18.10p). Its security choices are open questions (19.4p). Each open question has the default that this section states.
+- This section is the design for the milestone MPQ (18.10p). Its security choices are open questions (19.41p). Each open question has the default that this section states.
 
 ### 7.51 The query types and the step
 
