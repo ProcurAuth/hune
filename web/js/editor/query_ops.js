@@ -1,6 +1,7 @@
-// The queries of a panel in the draft (4.15a, 10.3): add, delete, rename, hide. Pure module: no DOM access.
+// The queries of a panel in the draft (4.15a, 10.3): add, delete, rename, hide, and the lookup of a query (4.25b, 9.22b). Pure module: no DOM access.
 // Each function takes a panel and gives a new panel. The first query is `data.query` and carries the members of the panel
 // (`min_interval`, `max_data_points`, `time_from`, `time_shift`, `hide_time_override`); the others are the items of `data.extra_queries`.
+// A query can have the member `lookup`: it goes with its query when the query hides, moves or leaves (9.22b, rule 12).
 
 import { MAX_QUERIES_PER_PANEL, queriesOf } from "../queries.js";
 import { setQueryMember } from "./forms/model.js";
@@ -12,7 +13,7 @@ const LETTERS = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)
 const OFFERED = [...LETTERS, ...LETTERS.map((l) => `A${l}`)];
 
 /** The queries of the panel as plain items { ref, source, format, sql, hide }, in the order of the document. */
-const listOf = (panel) => queriesOf(panel).map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, hide: q.hide }));
+const listOf = (panel) => queriesOf(panel).map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, hide: q.hide, lookup: q.lookup }));
 
 /** The panel with its queries written from the list `items`: the canonical forms of 4.15a and 4.38. The panel members stay in `data.query`. */
 function withList(panel, items) {
@@ -22,8 +23,10 @@ function withList(panel, items) {
   for (const key of PANEL_MEMBERS) if (Object.hasOwn(old, key)) query = setQueryMember(query, key, old[key]);
   query = setQueryMember(query, "ref", first.ref === "A" ? undefined : first.ref);
   query = setQueryMember(query, "hide", first.hide ? true : undefined);
+  // The member `lookup` is the last member of a query (4.25b, rule 9).
+  query = setQueryMember(query, "lookup", first.lookup);
   const data = { query };
-  if (rest.length) data.extra_queries = rest.map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, ...(q.hide ? { hide: true } : {}) }));
+  if (rest.length) data.extra_queries = rest.map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, ...(q.hide ? { hide: true } : {}), ...(q.lookup ? { lookup: q.lookup } : {}) }));
   return { ...panel, data };
 }
 
@@ -37,9 +40,12 @@ export function setQueryAt(panel, index, patch) {
 /** The first free ref of the list A to Z, then AA to AZ, or null when there is none. */
 export const freeRef = (panel) => OFFERED.find((r) => !queriesOf(panel).some((q) => q.ref === r)) || null;
 
+/** The count of the queries of a panel as 4.25b, rule 4 counts them: `data.query`, the extra items and each lookup. */
+export const countedQueries = (panel) => queriesOf(panel).reduce((n, q) => n + (q.lookup ? 2 : 1), 0);
+
 /** The text that says why "Add query" is off for this panel, or "". `repeats` is true for a panel with `repeat` or in a section with `repeat`. */
 export function addRefusal(panel, repeats) {
-  if (queriesOf(panel).length >= MAX_QUERIES_PER_PANEL) return `A panel has ${MAX_QUERIES_PER_PANEL} queries at most.`;
+  if (countedQueries(panel) >= MAX_QUERIES_PER_PANEL) return `A panel has ${MAX_QUERIES_PER_PANEL} queries at most.`;
   if (repeats) return "A panel with a repeat has one query.";
   if (panel.type === "barchart" || panel.type === "xychart") return "A bar chart and an XY chart draw one query.";
   if (panel.type === "geomap") return "A map draws one query.";
@@ -95,3 +101,148 @@ export function dropExtra(panel) {
   const { extra_queries: gone, ...data } = panel.data;
   return { ...panel, data };
 }
+
+// --- the lookup of a query (4.25b, 9.22b) ---------------------------------------------------------------------------------------------
+
+/** The kinds of source that a lookup can use (4.25b, 7.98). */
+export const LOOKUP_KINDS = ["clickhouse", "postgres", "mongodb"];
+
+/** The members of a lookup, in the canonical order of 4.25b. */
+export const LOOKUP_MEMBERS = ["source", "sql", "key", "match", "fields"];
+
+/** The names of `fields` at most (4.25b). */
+export const MAX_LOOKUP_FIELDS = 16;
+
+const NAME_BYTES = 1024;
+// The texts of the errors of the row "Lookup" (9.22b, rule 7).
+const NAME_ERROR = "A name has 1 to 1,024 bytes and no control character.";
+const FIELDS_ERROR = "Give 1 to 16 names, each name one time, and not the name of Match.";
+
+// The text of B for each kind of source (9.22b, rule 6). The names are the default `key`, `match` and `fields`.
+const TEMPLATES = {
+  clickhouse: ["SELECT id, name FROM my_table WHERE id IN ($__keys)"],
+  postgres: ["SELECT id, name FROM my_table WHERE id IN ($__keys)"],
+  mongodb: ['{"collection": "my_collection", "find": {"filter": {"id": {"$in": "${__keys:json}"}}, "projection": {"_id": 0, "id": 1, "name": 1}}}'],
+};
+
+/** The lookup of the query at `index`, or null. */
+export const lookupAt = (panel, index) => queriesOf(panel)[index]?.lookup || null;
+
+/** The sources that a lookup can use, in the order of the list: the sources whose kind is in LOOKUP_KINDS (9.22b, rule 7). */
+export const lookupSources = (sources) => sources.filter((s) => LOOKUP_KINDS.includes(s.kind));
+
+/** The lines of the template text of B for a kind of source (9.22b, rule 6), or null for a kind that has none. */
+export const lookupTemplate = (kind) => (Object.hasOwn(TEMPLATES, kind) ? [...TEMPLATES[kind]] : null);
+
+/**
+ * The text that says why "Add lookup" is off for the query at `index`, or "" (9.22b, rule 5). `repeats` is as for `addRefusal`.
+ * `sources` is the list of `GET api/sources`. The order of the checks is the order of the rule: the count, the repeat, the sources.
+ */
+export function lookupRefusal(panel, index, repeats, sources) {
+  if (lookupAt(panel, index)) return "A query has one lookup at most.";
+  if (countedQueries(panel) >= MAX_QUERIES_PER_PANEL) return `A panel has ${MAX_QUERIES_PER_PANEL} queries at most. A lookup counts as one query.`;
+  if (repeats) return "A panel with a repeat has no lookup.";
+  if (!lookupSources(sources).length) return "No source for a lookup is available to you.";
+  return "";
+}
+
+/** The panel with the query at `index` set to the lookup `lookup`, or with no lookup when `lookup` is undefined. */
+const withLookup = (panel, index, lookup) => setQueryAt(panel, index, { lookup });
+
+/**
+ * The panel with the default lookup in the query at `index` (9.22b, rule 6): the first source of a kind in LOOKUP_KINDS, `key` and `match`
+ * `id`, `fields` `["name"]`, and the template of the kind. A refused change (`lookupRefusal`) gives the same panel.
+ */
+export function addLookup(panel, index, repeats, sources) {
+  if (lookupRefusal(panel, index, repeats, sources)) return panel;
+  const source = lookupSources(sources)[0];
+  return withLookup(panel, index, { source: source.id, sql: lookupTemplate(source.kind), key: "id", match: "id", fields: ["name"] });
+}
+
+/** The panel without the lookup of the query at `index`. */
+export const deleteLookup = (panel, index) => (lookupAt(panel, index) ? withLookup(panel, index, undefined) : panel);
+
+/**
+ * The panel with the members of `patch` set in the lookup of the query at `index`. The members come in the canonical order of 4.25b.
+ * A query with no lookup gives the same panel.
+ */
+export function setLookup(panel, index, patch) {
+  const old = lookupAt(panel, index);
+  if (!old) return panel;
+  const next = { ...old, ...patch };
+  return withLookup(panel, index, Object.fromEntries(LOOKUP_MEMBERS.filter((k) => Object.hasOwn(next, k)).map((k) => [k, next[k]])));
+}
+
+// True when a name has 1 to 1,024 bytes and no control character (4.25b, rule 2).
+function isName(text) {
+  if (text === "" || new TextEncoder().encode(text).length > NAME_BYTES) return false;
+  for (const ch of text) {
+    const c = ch.codePointAt(0);
+    if (c < 0x20 || c === 0x7f) return false;
+  }
+  return true;
+}
+
+/**
+ * The names of the text of "Fields" (9.22b, rule 7): the text is cut at each `,` and the blanks at the two ends of each name leave.
+ * It gives { fields } or { error }. An empty text, an empty name, a bad name, 17 names or more, a repeated name and a name equal to `match` are errors.
+ */
+export function parseFields(text, match) {
+  const fields = text.split(",").map((name) => name.trim());
+  if (fields.length > MAX_LOOKUP_FIELDS || !fields.every(isName) || new Set(fields).size !== fields.length || fields.includes(match)) return { error: FIELDS_ERROR };
+  return { fields };
+}
+
+/**
+ * The check of one text of the row "Lookup" before it goes to the draft (9.22b, rule 7). `member` is `key`, `match` or `fields`, and `lookup` is the
+ * lookup now. It gives { value } to write, or { error, on } where `on` names the control that shows the error. A text with an error does not
+ * change the draft. A new `match` that a name of `fields` already has is an error of "Fields": the two members stay as they are.
+ */
+export function checkLookupText(lookup, member, text) {
+  if (member === "fields") {
+    const r = parseFields(text, lookup.match);
+    return r.error ? { error: r.error, on: "fields" } : { value: r.fields };
+  }
+  if (!isName(text)) return { error: NAME_ERROR, on: member };
+  if (member === "match" && lookup.fields.includes(text)) return { error: FIELDS_ERROR, on: "fields" };
+  return { value: text };
+}
+
+/** The text of the control "Fields" for the array `fields`: the names with `, ` between them. */
+export const fieldsText = (fields) => fields.join(", ");
+
+/**
+ * The draft panel of the preview of the query `q` (6.22, 10.3): `q` as `data.query`, with the members of the panel that the first query holds.
+ * It has no `ref`, no `hide` and no extra query. It has the `lookup` of `q`, and never the one of the first query: a lookup is not an extra query (9.22b, rule 9).
+ */
+export function previewPanel(panel, q) {
+  const { ref, hide, source, format, sql, lookup, ...members } = panel.data.query;
+  let query = { source: q.source, format: q.format, sql: q.sql, ...members };
+  if (q.lookup) query = setQueryMember(query, "lookup", q.lookup);
+  return { ...panel, data: { query } };
+}
+
+/**
+ * The line `query-lookup-matched` under the SQL area of the lookup (9.22b, rule 10). `frame` is the answer of a preview, or null before the first one.
+ * A frame with the member `lookup` gives "Lookup: matched <rows> of <keys> keys.". A frame with no such member gives "Lookup: the query gave no key.".
+ * No frame, or a member that is not { keys, rows } of whole numbers, gives an empty text.
+ */
+export function lookupLine(frame) {
+  if (!frame || typeof frame !== "object") return "";
+  if (frame.lookup === undefined) return "Lookup: the query gave no key.";
+  const l = frame.lookup;
+  if (!l || !Number.isInteger(l.rows) || !Number.isInteger(l.keys)) return "";
+  return `Lookup: matched ${l.rows} of ${l.keys} keys.`;
+}
+
+/**
+ * The pointer of a line of the text of a lookup in a draft panel: `/data/query/lookup/sql/<line>` or `/data/extra_queries/<i>/lookup/sql/<line>`.
+ * It gives { index, line }: the place of the query in the list of 4.15a (the first query is 0) and the line from 0. Any other pointer gives null.
+ */
+export function lookupSqlPointer(pointer) {
+  const m = /^\/data\/(?:query|extra_queries\/(\d+))\/lookup\/sql\/(\d+)/.exec(pointer || "");
+  return m ? { index: m[1] === undefined ? 0 : Number(m[1]) + 1, line: Number(m[2]) } : null;
+}
+
+/** The lines of text of a query that name variables: its text, then the text of its lookup (9.22b, rule 1). */
+export const namedLines = (query) => (query.lookup ? [...query.sql, ...query.lookup.sql] : query.sql);

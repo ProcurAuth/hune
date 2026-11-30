@@ -239,7 +239,7 @@ const allPanelIds = (doc) => doc.sections.flatMap((s) => s.panels.map((p) => p.i
 
 // --- members in the canonical order -----------------------------------------------------------------------------------------
 
-const QUERY_ORDER = ["source", "format", "sql", "min_interval", "max_data_points", "time_from", "time_shift", "hide_time_override", "ref", "hide"];
+const QUERY_ORDER = ["source", "format", "sql", "min_interval", "max_data_points", "time_from", "time_shift", "hide_time_override", "ref", "hide", "lookup"];
 
 /** A copy of `data.query` with the member `key` set (a value) or removed (`undefined`), in the canonical order of 4.15. */
 export function setQueryMember(query, key, value) {
