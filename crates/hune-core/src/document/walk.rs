@@ -953,6 +953,7 @@ fn panel(cx: &mut Ctx, f: &Field<'_>, section: usize) -> Option<Panel> {
         section,
         panel_type,
         extra_pointer: facts.extra_pointer,
+        lookup_pointers: facts.lookups,
         id,
         grid,
         is_query: data.as_ref().and_then(|d| match d {
@@ -1032,8 +1033,35 @@ fn grid_members(cx: &mut Ctx, obj: &mut Obj<'_>) -> Option<Grid> {
 struct DataFacts {
     /// The pointer of the member `extra_queries`, when the panel has it.
     extra_pointer: Option<String>,
-    /// The number of queries of the panel: `data.query` and the items of `extra_queries` that the array holds.
+    /// The number of queries of the panel: `data.query`, the items of `extra_queries` that the array holds, and the
+    /// lookups (4.25b). A lookup counts as one query.
     queries: usize,
+    /// The pointers of the members `lookup` of the panel, in document order (4.25b, rule on `repeat`).
+    lookups: Vec<String>,
+    /// The queries and the lookups that the walk counted until now, in document order (4.25b).
+    counted: usize,
+    /// `true`: the error of the ninth counted query is already in the list. A panel gives it one time.
+    over_cap: bool,
+}
+
+impl DataFacts {
+    /// Counts one query or one lookup at `pointer`. The first one above `MAX_QUERIES_PER_PANEL` gives
+    /// `out_of_range` there (4.25b, 4.15a rule 6): a lookup counts as a query.
+    fn count(&mut self, cx: &mut Ctx, pointer: &str, what: &str) {
+        self.counted += 1;
+        if self.counted > MAX_QUERIES_PER_PANEL && !self.over_cap {
+            self.over_cap = true;
+            cx.push(
+                pointer,
+                ErrorCode::OutOfRange,
+                format!(
+                    "a panel must have at most {MAX_QUERIES_PER_PANEL} queries, and a lookup counts as a query; \
+                     this {what} is the query number {}",
+                    self.counted
+                ),
+            );
+        }
+    }
 }
 
 fn data(cx: &mut Ctx, f: &Field<'_>, panel_type: Option<PanelType>, facts: &mut DataFacts) -> Option<PanelData> {
@@ -1057,7 +1085,7 @@ fn data(cx: &mut Ctx, f: &Field<'_>, panel_type: Option<PanelType>, facts: &mut 
                 _ => 0,
             });
             facts.queries = 1 + listed;
-            let read = query_with_extras(cx, &q, extra.as_ref(), panel_type);
+            let read = query_with_extras(cx, &q, extra.as_ref(), panel_type, facts);
             if let Some(d) = &read {
                 super::logs::check_logs_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
                 super::service_graph::check_format(cx, &format!("{}/format", q.ptr()), d.format, panel_type);
@@ -1085,13 +1113,16 @@ fn query_with_extras(
     q: &Field<'_>,
     extra: Option<&Field<'_>>,
     panel_type: Option<PanelType>,
+    facts: &mut DataFacts,
 ) -> Option<QueryData> {
     let mut first_ref = DEFAULT_QUERY_REF.to_owned();
-    let first = query_data(cx, q, &mut first_ref);
+    let first = query_data(cx, q, &mut first_ref, facts);
     let extras = match extra {
         None => Some(Vec::new()),
-        Some(e) => extra_queries(cx, e, panel_type, &first_ref),
+        Some(e) => extra_queries(cx, e, panel_type, &first_ref, facts),
     };
+    // The lookups count as queries: the cap of the document sees them (4.25b, 4.15a rule 6).
+    facts.queries += facts.lookups.len();
     let mut first = first?;
     first.extra_queries = extras?;
     Some(first)
@@ -1105,6 +1136,7 @@ fn extra_queries(
     f: &Field<'_>,
     panel_type: Option<PanelType>,
     first_ref: &str,
+    facts: &mut DataFacts,
 ) -> Option<Vec<ExtraQuery>> {
     let items = f.items(cx, 1, MAX_QUERIES_PER_PANEL - 1, ErrorCode::OutOfRange)?;
     let mut ok = true;
@@ -1130,7 +1162,7 @@ fn extra_queries(
         if cx.stopped() {
             return None;
         }
-        let read = extra_query(cx, &item);
+        let read = extra_query(cx, &item, facts);
         // The format `logs` is for a logs panel only, and a logs panel has no extra query (4.33f).
         if let Some(q) = &read {
             super::logs::check_logs_format(cx, &format!("{}/format", item.ptr()), q.format, panel_type);
@@ -1155,20 +1187,23 @@ fn extra_queries(
 }
 
 /// Reads one item of `extra_queries` (4.15a). The ref is necessary in an item.
-fn extra_query(cx: &mut Ctx, f: &Field<'_>) -> Option<ExtraQuery> {
+fn extra_query(cx: &mut Ctx, f: &Field<'_>, facts: &mut DataFacts) -> Option<ExtraQuery> {
     let mut obj = f.object(cx, "extra query")?;
+    facts.count(cx, &f.ptr(), "query");
     let query_ref = obj.get(cx, "ref").and_then(|f| query_ref(cx, &f));
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
     let format = obj.en::<QueryFormat>(cx, "format");
     let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
     let hide = optional(&mut obj, "hide", |f| f.boolean(cx));
-    obj.finish(cx, &["ref", "source", "format", "sql", "hide"]);
+    let lookup = optional(&mut obj, "lookup", |f| lookup(cx, f, facts).map(Box::new));
+    obj.finish(cx, &["ref", "source", "format", "sql", "hide", "lookup"]);
     Some(ExtraQuery {
         query_ref: query_ref?,
         source: source?,
         format: format?,
         sql: sql?,
         hide: hide?.unwrap_or(false),
+        lookup: lookup?,
     })
 }
 
@@ -1184,8 +1219,9 @@ fn query_ref(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
 }
 
 /// Reads `data.query`. `first_ref` gets the ref of the query: `A` when the member is absent or did not read.
-fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String) -> Option<QueryData> {
+fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String, facts: &mut DataFacts) -> Option<QueryData> {
     let mut obj = f.object(cx, "query")?;
+    facts.count(cx, &f.ptr(), "query");
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
     let format = obj.en::<QueryFormat>(cx, "format");
     let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
@@ -1207,6 +1243,7 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String) -> Option<Que
         first_ref.clone_from(r);
     }
     let hide = optional(&mut obj, "hide", |f| f.boolean(cx));
+    let lookup = optional(&mut obj, "lookup", |f| lookup(cx, f, facts).map(Box::new));
     obj.finish(
         cx,
         &[
@@ -1220,6 +1257,7 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String) -> Option<Que
             "hide_time_override",
             "ref",
             "hide",
+            "lookup",
         ],
     );
     Some(QueryData {
@@ -1234,7 +1272,49 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String) -> Option<Que
         query_ref: query_ref?.unwrap_or_else(|| DEFAULT_QUERY_REF.to_owned()),
         hide: hide?.unwrap_or(false),
         extra_queries: Vec::new(),
+        lookup: lookup?,
     })
+}
+
+/// Reads the member `lookup` of a query (4.25b): a closed object with five necessary members. The rules of the
+/// kind of the source and of `$__keys` are checks at save and at run, not rules of the format.
+fn lookup(cx: &mut Ctx, f: &Field<'_>, facts: &mut DataFacts) -> Option<Lookup> {
+    // The lookup counts as a query and the rule of `repeat` sees its pointer, even when the object does not read.
+    facts.lookups.push(f.ptr().into_owned());
+    facts.count(cx, &f.ptr(), "lookup");
+    let mut obj = f.object(cx, "lookup")?;
+    let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
+    let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
+    let name = TextRule::bytes(1, MAX_LOOKUP_NAME_BYTES);
+    let key = obj.text(cx, "key", name);
+    let match_field = obj.get(cx, "match").and_then(|f| f.text(cx, name));
+    let fields = obj.get(cx, "fields").and_then(|f| lookup_fields(cx, &f, match_field.as_ref()));
+    obj.finish(cx, &["source", "sql", "key", "match", "fields"]);
+    Some(Lookup { source: source?, sql: sql?, key: key?, match_field: match_field?, fields: fields? })
+}
+
+/// Reads `lookup.fields` (4.25b): 1 to `MAX_LOOKUP_FIELDS` names, all different, none equal to `match`.
+fn lookup_fields(cx: &mut Ctx, f: &Field<'_>, match_field: Option<&String>) -> Option<Vec<String>> {
+    let items = f.items(cx, 1, MAX_LOOKUP_FIELDS, ErrorCode::OutOfRange)?;
+    let parsed: Vec<Option<String>> =
+        items.iter().map(|i| i.text(cx, TextRule::bytes(1, MAX_LOOKUP_NAME_BYTES))).collect();
+    unique(cx, &items, &parsed);
+    let mut ok = true;
+    for (i, p) in parsed.iter().enumerate() {
+        let Some(p) = p else {
+            ok = false;
+            continue;
+        };
+        if parsed.iter().take(i).flatten().any(|q| q == p) {
+            ok = false;
+        } else if match_field == Some(p)
+            && let Some(item) = items.get(i)
+        {
+            item.fail(cx, ErrorCode::NotPermitted, "must not equal the member match (4.25b)");
+            ok = false;
+        }
+    }
+    if ok { parsed.into_iter().collect() } else { None }
 }
 
 /// Reads the text of `time_from` or `time_shift`: a text that `valid` accepts.

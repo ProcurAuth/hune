@@ -47,7 +47,8 @@ fn query_count(cx: &mut Ctx) {
     }
 }
 
-/// A panel with `extra_queries` has no `repeat` and is not in a section with `repeat` (4.15a, rule 8).
+/// A panel with `extra_queries` or a `lookup` has no `repeat` and is not in a section with `repeat` (4.15a, rule 8,
+/// 4.25b).
 fn extra_query_repeats(cx: &mut Ctx) {
     let mut errors = Vec::new();
     for p in &cx.panels {
@@ -58,6 +59,17 @@ fn extra_query_repeats(cx: &mut Ctx) {
                 "extra_queries must not be in a panel that has repeat or is in a section that has one (4.15a, rule 8)"
                     .to_owned(),
             ));
+        }
+    }
+    // A lookup is a second query: a panel that repeats has none (4.25b, the form of 4.15a rule 8).
+    for p in &cx.panels {
+        if p.repeat.is_some() || section_repeats(&cx.sections, p.section) {
+            for pointer in &p.lookup_pointers {
+                errors.push((
+                    pointer.clone(),
+                    "lookup must not be in a panel that has repeat or is in a section that has one (4.25b)".to_owned(),
+                ));
+            }
         }
     }
     for (pointer, message) in errors {

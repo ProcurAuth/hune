@@ -10,7 +10,8 @@ use std::collections::HashSet;
 
 /// The variable names that the queries of a document name, for each saved query (6.14).
 ///
-/// Each list holds distinct names of variables of the document, in the order of their first use in the text.
+/// Each list holds distinct names of variables of the document, in the order of their first use in the text. The list
+/// of a query that has a lookup holds the names of its own text, then the new names of the lookup text (4.25b).
 /// A macro name, a name that no variable has and the own name of a query variable never appear in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocumentNames {
@@ -64,7 +65,18 @@ impl DocumentNames {
                     p.id,
                     q.queries()
                         .iter()
-                        .map(|view| names_with_adhoc(view.sql, &known, None, adhoc_of(view.source.as_str())))
+                        .map(|view| {
+                            let mut names = names_with_adhoc(view.sql, &known, None, adhoc_of(view.source.as_str()));
+                            // The list of a query holds the names of its lookup text too, after its own (4.25b, 6.14).
+                            if let Some(lookup) = view.lookup {
+                                for name in names_in(&lookup.sql, &known, None) {
+                                    if !names.contains(&name) {
+                                        names.push(name);
+                                    }
+                                }
+                            }
+                            names
+                        })
                         .collect(),
                 )),
                 PanelData::None | PanelData::Reuse { .. } => None,

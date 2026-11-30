@@ -362,6 +362,8 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
         let usage = match text.owner {
             SqlOwner::Variable { .. } => SqlUse::Variable,
             SqlOwner::Panel { .. } => SqlUse::Panel,
+            // 7.98: the lookup lot replaces this with SqlUse::Lookup.
+            SqlOwner::Lookup { .. } => SqlUse::Panel,
             SqlOwner::Annotation { .. } => SqlUse::Annotation,
         };
         let block = declared.iter().find(|d| d.id == text.source.as_str());
