@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The key rule and the join of the lookup (4.25b, 7.94 to 7.97): the tests LJ20 to LJ27.
+//! The key rule and the join of the lookup (4.25b, 7.94 to 7.97): the tests LJ04 to LJ11 and LJ27 of 16.3.
 //!
 //! The module is pure. The tests build frames with `FrameBuilder` (ClickHouse and PostgreSQL types) and with
 //! `MongoFrameBuilder` (MongoDB), then call `extract_keys`, `without_b` and `join`.
@@ -69,124 +69,182 @@ fn cells(f: &Frame, column: &str) -> Vec<Value> {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// LJ20: the key rule vectors (D163).
+// LJ04: the key rule on the vectors (7.94, D163).
 // ---------------------------------------------------------------------------------------------------------
 
-#[test]
-fn lj20_key_rule_vectors() {
-    use FrameValue::{Bool, Null, Number, Text};
-    let long_ok = "a".repeat(1024);
-    let long_bad = "a".repeat(1025);
-    let two_byte_bad = "\u{e9}".repeat(513); // 1,026 bytes
-    let two_byte_ok = "\u{e9}".repeat(512); // 1,024 bytes
-    let digits_ok = format!("1{}", "0".repeat(1023));
-    let digits_bad = format!("1{}", "0".repeat(1024));
-    // (kind, value, the canonical text or None for a bad key)
-    let vectors: Vec<(Kind, FrameValue<'_>, Option<&str>)> = vec![
-        // text
-        (Kind::Text, Text("abc"), Some("abc")),
-        (Kind::Text, Text(" a "), Some(" a ")),
-        (Kind::Text, Text("Ab"), Some("Ab")),
-        (Kind::Text, Text("0123"), Some("0123")),
-        (Kind::Text, Text("123"), Some("123")),
-        (Kind::Text, Text("\u{e9}"), Some("\u{e9}")),
-        (Kind::Text, Text(""), None),
-        (Kind::Text, Text(&long_ok), Some(&long_ok)),
-        (Kind::Text, Text(&long_bad), None),
-        (Kind::Text, Text(&two_byte_ok), Some(&two_byte_ok)),
-        (Kind::Text, Text(&two_byte_bad), None),
-        (Kind::Text, Text("a\u{7}b"), None),
-        (Kind::Text, Text("a\u{0}b"), None),
-        (Kind::Text, Text("a\nb"), None),
-        (Kind::Text, Text("a\u{7f}b"), None),
-        // number_text
-        (Kind::NumberText, Text("123"), Some("123")),
-        (Kind::NumberText, Text("0"), Some("0")),
-        (Kind::NumberText, Text("-5"), Some("-5")),
-        (Kind::NumberText, Text("-0"), Some("-0")),
-        (Kind::NumberText, Text("9007199254740993"), Some("9007199254740993")),
-        (Kind::NumberText, Text("18446744073709551615"), Some("18446744073709551615")),
-        (Kind::NumberText, Text("12.50"), None),
-        (Kind::NumberText, Text("0123"), None),
-        (Kind::NumberText, Text("+1"), None),
-        (Kind::NumberText, Text("-"), None),
-        (Kind::NumberText, Text(""), None),
-        (Kind::NumberText, Text("1e3"), None),
-        (Kind::NumberText, Text(" 1"), None),
-        (Kind::NumberText, Text(&digits_ok), Some(&digits_ok)),
-        (Kind::NumberText, Text(&digits_bad), None),
-        // number: the value, not the text
-        (Kind::Number, Number("123"), Some("123")),
-        (Kind::Number, Number("123.0"), Some("123")),
-        (Kind::Number, Number("1e3"), Some("1000")),
-        (Kind::Number, Number("1E+3"), Some("1000")),
-        (Kind::Number, Number("10e-1"), Some("1")),
-        (Kind::Number, Number("0"), Some("0")),
-        (Kind::Number, Number("-0"), Some("0")),
-        (Kind::Number, Number("-0.0"), Some("0")),
-        (Kind::Number, Number("0.0e999999"), Some("0")),
-        (Kind::Number, Number("-5"), Some("-5")),
-        (Kind::Number, Number("-12.0"), Some("-12")),
-        (Kind::Number, Number("9007199254740992"), Some("9007199254740992")),
-        (Kind::Number, Number("9007199254740992.0"), Some("9007199254740992")),
-        (Kind::Number, Number("9e15"), Some("9000000000000000")),
-        (Kind::Number, Number("-9007199254740992"), Some("-9007199254740992")),
-        (Kind::Number, Number("9007199254740993"), None),
-        (Kind::Number, Number("9007199254740993.0"), None),
-        (Kind::Number, Number("-9007199254740993"), None),
-        (Kind::Number, Number("1e16"), None),
-        (Kind::Number, Number("1e999999999999"), None),
-        (Kind::Number, Number("99999999999999999999"), None),
-        (Kind::Number, Number("1.5"), None),
-        (Kind::Number, Number("1e-1"), None),
-        (Kind::Number, Number("1e-999999999999"), None),
-        (Kind::Number, Number("0.1"), None),
-        (Kind::Number, Number("1."), None),
-        (Kind::Number, Number(".5"), None),
-        (Kind::Number, Number("1e"), None),
-        (Kind::Number, Number("e3"), None),
-        (Kind::Number, Number("+1"), None),
-        (Kind::Number, Number("1.2.3"), None),
-        (Kind::Number, Number("-"), None),
-        (Kind::Number, Number(""), None),
-        (Kind::Number, Text("nan"), None),
-        (Kind::Number, Text("inf"), None),
-        (Kind::Number, Text("-inf"), None),
-        (Kind::Number, Text("NaN"), None),
-        // time and bool
-        (Kind::Time, Number("1794211200"), None),
-        (Kind::Time, Number("1794211200.5"), None),
-        (Kind::Bool, Bool(true), None),
-        (Kind::Bool, Bool(false), None),
-        (Kind::Null, Text("x"), None),
-    ];
-    for (kind, value, want) in vectors {
-        let got = canonical_key(kind, value);
-        match want {
-            Some(text) => assert_eq!(got.as_ref().map(|k| k.as_deref()), Ok(Some(text)), "{kind} {value:?}"),
-            None => assert!(got.is_err(), "{kind} {value:?} must be a bad key, got {got:?}"),
+/// The vectors of the key rule (16.3, LJ04): one row of the two tables of 7.94 or one extra row of 16.3 in each case.
+const KEYS: &str = include_str!("../../../tests/golden/lookup/keys.json");
+
+/// Gives the kind of a vector from its text (7.16).
+fn kind_of(text: &str) -> Kind {
+    match text {
+        "time" => Kind::Time,
+        "number" => Kind::Number,
+        "number_text" => Kind::NumberText,
+        "text" => Kind::Text,
+        "bool" => Kind::Bool,
+        "null" => Kind::Null,
+        other => panic!("keys.json: the kind {other:?} is not a kind of 7.16"),
+    }
+}
+
+/// The cell of a vector. The members `text`, `number`, `bool`, `null` and `text_repeat` give one cell.
+enum Cell {
+    Null,
+    Bool(bool),
+    Number(String),
+    Text(String),
+}
+
+impl Cell {
+    fn of(case: &serde_json::Map<String, Value>) -> Cell {
+        let name = &case["name"];
+        let cells: Vec<Cell> = case
+            .iter()
+            .filter_map(|(member, v)| match member.as_str() {
+                "text" => Some(Cell::Text(v.as_str().unwrap_or_else(|| panic!("{name}: text")).to_owned())),
+                "number" => Some(Cell::Number(v.as_str().unwrap_or_else(|| panic!("{name}: number")).to_owned())),
+                "bool" => Some(Cell::Bool(v.as_bool().unwrap_or_else(|| panic!("{name}: bool")))),
+                "null" => {
+                    assert_eq!(v, &json!(true), "{name}: null");
+                    Some(Cell::Null)
+                }
+                "text_repeat" => {
+                    let unit = v["unit"].as_str().unwrap_or_else(|| panic!("{name}: unit"));
+                    let count = v["count"].as_u64().unwrap_or_else(|| panic!("{name}: count")) as usize;
+                    let prefix = v.get("prefix").map_or("", |p| p.as_str().unwrap_or_else(|| panic!("{name}: prefix")));
+                    Some(Cell::Text(format!("{prefix}{}", unit.repeat(count))))
+                }
+                "name" | "kind" | "want" | "key" => None,
+                other => panic!("{name}: the member {other:?} is unknown"),
+            })
+            .collect();
+        assert_eq!(cells.len(), 1, "{name}: a case has one cell");
+        cells.into_iter().next().unwrap_or(Cell::Null)
+    }
+
+    fn value(&self) -> FrameValue<'_> {
+        match self {
+            Cell::Null => FrameValue::Null,
+            Cell::Bool(b) => FrameValue::Bool(*b),
+            Cell::Number(t) => FrameValue::Number(t),
+            Cell::Text(t) => FrameValue::Text(t),
         }
     }
-    // A null cell of any kind is not a key.
-    for kind in [Kind::Time, Kind::Number, Kind::NumberText, Kind::Text, Kind::Bool, Kind::Null] {
-        assert_eq!(canonical_key(kind, Null), Ok(None), "{kind}");
+}
+
+#[test]
+fn lj04_key_rule_vectors() {
+    let file: Value = serde_json::from_str(KEYS).expect("keys.json");
+    let cases = file["cases"].as_array().expect("cases");
+    let mut wants = std::collections::BTreeMap::new();
+    for case in cases {
+        let case = case.as_object().expect("a case is an object");
+        let name = case["name"].as_str().expect("name");
+        let kind = kind_of(case["kind"].as_str().expect("kind"));
+        let cell = Cell::of(case);
+        let got = canonical_key(kind, cell.value());
+        let want = case["want"].as_str().expect("want");
+        *wants.entry(want).or_insert(0) += 1;
+        match want {
+            "key" => {
+                let key = case["key"].as_str().unwrap_or_else(|| panic!("{name}: key"));
+                assert_eq!(got.as_ref().map(|k| k.as_deref()), Ok(Some(key)), "{name}");
+            }
+            // The key of a long cell is the text of the cell.
+            "key_repeat" => {
+                let Cell::Text(text) = &cell else { panic!("{name}: key_repeat needs a text") };
+                assert_eq!(got.as_ref().map(|k| k.as_deref()), Ok(Some(text.as_str())), "{name}");
+            }
+            "bad_key" => assert!(got.is_err(), "{name}: {kind} must be a bad key, got {got:?}"),
+            "not_a_key" => assert_eq!(got, Ok(None), "{name}"),
+            other => panic!("{name}: the want {other:?} is unknown"),
+        }
+        assert_eq!(case.contains_key("key"), want == "key", "{name}: only the want key has a member key");
     }
+    // The file holds each outcome, and each control character of 7.94.
+    assert!(wants.len() == 4 && wants.values().all(|n| *n > 0), "{wants:?}");
+    let controls = cases.iter().filter(|c| c["name"].as_str().is_some_and(|n| n.contains("control character")));
+    assert_eq!(controls.count(), 33);
     // The four forms of the same integer give one text.
     let same = [
-        canonical_key(Kind::NumberText, Text("123")),
-        canonical_key(Kind::Number, Number("123")),
-        canonical_key(Kind::Number, Number("123.0")),
-        canonical_key(Kind::Text, Text("123")),
+        canonical_key(Kind::NumberText, FrameValue::Text("123")),
+        canonical_key(Kind::Number, FrameValue::Number("123")),
+        canonical_key(Kind::Number, FrameValue::Number("123.0")),
+        canonical_key(Kind::Text, FrameValue::Text("123")),
     ];
     assert!(same.iter().all(|k| k.as_ref().map(|c| c.as_deref()) == Ok(Some("123"))));
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// LJ21: two integers above 2^53 do not collide.
+// LJ05: the extraction of the keys and the cap (7.94, 7.96).
 // ---------------------------------------------------------------------------------------------------------
 
 #[test]
-fn lj21_integers_above_2_pow_53_stay_exact() {
+fn lj05_the_cap_of_distinct_keys() {
+    let f = fields(&["email"]);
+    let sp = spec(&f, false);
+    let rows = |n: usize| -> Vec<Value> { (0..n).map(|i| json!([i.to_string(), 1])).collect() };
+    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &rows(5));
+    assert_eq!(extract_keys(&a, &sp, 5).unwrap().len(), 5);
+    assert_eq!(extract_keys(&a, &sp, 4).unwrap_err(), LookupFault::TooManyKeys { limit: 4 });
+    assert_eq!(extract_keys(&a, &sp, 0).unwrap_err(), LookupFault::TooManyKeys { limit: 0 });
+    // Duplicates and null keys do not count: 3 distinct keys in 9 rows.
+    let a = frame(
+        &[("user_id", "UInt64"), ("n", "UInt8")],
+        &[
+            json!(["1", 1]),
+            json!(["1", 1]),
+            json!([null, 1]),
+            json!(["2", 1]),
+            json!(["2", 1]),
+            json!(["3", 1]),
+            json!(["3", 1]),
+            json!([null, 1]),
+            json!(["1", 1]),
+        ],
+    );
+    let keys = extract_keys(&a, &sp, 3).unwrap();
+    assert_eq!(keys.texts(), ["1", "2", "3"]);
+    assert_eq!(extract_keys(&a, &sp, 2).unwrap_err(), LookupFault::TooManyKeys { limit: 2 });
+    // The function stops at the first key above the cap, before a later bad key.
+    let a = frame(&[("user_id", "String"), ("n", "UInt8")], &[json!(["a", 1]), json!(["b", 1]), json!(["c\u{7}", 1])]);
+    assert_eq!(extract_keys(&a, &sp, 1).unwrap_err(), LookupFault::TooManyKeys { limit: 1 });
+}
+
+#[test]
+fn lj05_the_default_cap_of_1000_keys() {
+    // `server.lookup_max_keys` has the default 1,000 (7.96). Each key comes two times, and a null key comes between.
+    let f = fields(&["email"]);
+    let sp = spec(&f, false);
+    let mut rows: Vec<Value> = Vec::new();
+    for i in 0..1000 {
+        rows.extend([json!([i.to_string(), 1]), json!([null, 1]), json!([i.to_string(), 1])]);
+    }
+    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &rows);
+    let keys = extract_keys(&a, &sp, 1000).expect("1,000 distinct keys pass");
+    assert_eq!(keys.len(), 1000);
+    assert_eq!(keys.texts()[..3], ["0", "1", "2"]);
+    assert_eq!(keys.texts()[999], "999");
+    // The next distinct key gives `query_limit` with `limit` = `lookup_max_keys`. The scan stops at that row, so the
+    // bad key of the next row gives no error.
+    rows.push(json!(["1000", 1]));
+    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &rows);
+    assert_eq!(extract_keys(&a, &sp, 1000).unwrap_err(), LookupFault::TooManyKeys { limit: 1000 });
+    let mut texts: Vec<Value> = (0..=1000).map(|i| json!([i.to_string(), 1])).collect();
+    texts.push(json!(["bad\u{7}", 1]));
+    let a = frame(&[("user_id", "String"), ("n", "UInt8")], &texts);
+    assert_eq!(extract_keys(&a, &sp, 1000).unwrap_err(), LookupFault::TooManyKeys { limit: 1000 });
+    // With the cap 1,001, the scan reaches the bad key.
+    assert_eq!(extract_keys(&a, &sp, 1001).unwrap_err(), invalid(Part::Query, Reason::BadKey, Some(1002)));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// LJ06: the join (7.95): the order of A, the values of B, the owner's case (D161) and integers above 2^53.
+// ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn lj06_integers_above_2_pow_53_stay_exact() {
     let a = frame(
         &[("user_id", "UInt64"), ("n", "UInt32")],
         &[json!(["9007199254740993", 1]), json!(["9007199254740992", 2]), json!(["9007199254740993", 3])],
@@ -203,10 +261,6 @@ fn lj21_integers_above_2_pow_53_stay_exact() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// LJ22: the owner's case (D161).
-// ---------------------------------------------------------------------------------------------------------
-
 fn owner_a() -> Frame {
     // The top 10 users by order count. Ids 7 and 18446744073709551615 are above and below the rest.
     let ids = ["42", "7", "18446744073709551615", "9007199254740993", "1001", "55", "3", "88", "2000000", "19"];
@@ -215,7 +269,7 @@ fn owner_a() -> Frame {
 }
 
 #[test]
-fn lj22_owner_case_with_a_mongodb_long_key() {
+fn lj06_owner_case_with_a_mongodb_long_key() {
     let a = owner_a();
     // B is out of A's order. The users 55 and 18446744073709551615 have no document.
     let b = mongo(&[
@@ -266,7 +320,7 @@ fn lj22_owner_case_with_a_mongodb_long_key() {
 }
 
 #[test]
-fn lj22_a_number_key_of_b_matches_a_number_text_key_of_a() {
+fn lj06_a_number_key_of_b_matches_a_number_text_key_of_a() {
     // B stores the id as an Int32 (kind `number`) and as a Double (kind `number`) in another run.
     let a = frame(&[("user_id", "UInt64"), ("orders", "UInt64")], &[json!(["42", "5"]), json!(["7", "4"])]);
     let b_int = mongo(&[r#"{"user_id":42,"email":"a@example.test"}"#, r#"{"user_id":7,"email":"b@example.test"}"#]);
@@ -282,7 +336,7 @@ fn lj22_a_number_key_of_b_matches_a_number_text_key_of_a() {
 }
 
 #[test]
-fn lj22_a_text_key_joins_a_string_of_b_and_the_key_column_is_not_a_field() {
+fn lj06_a_text_key_joins_a_string_of_b_and_the_key_column_is_not_a_field() {
     let a = frame(&[("name", "String"), ("n", "UInt8")], &[json!(["Ann", 1]), json!(["ann", 2]), json!([null, 3])]);
     let b = mongo(&[r#"{"who":"Ann","role":"admin","other":1}"#]);
     let f = fields(&["role", "absent"]);
@@ -296,8 +350,70 @@ fn lj22_a_text_key_joins_a_string_of_b_and_the_key_column_is_not_a_field() {
     assert_eq!(cells(&out, "absent"), vec![Value::Null; 3]);
 }
 
+#[test]
+fn lj06_200000_rows_and_10000_keys_join_in_linear_time() {
+    const ROWS: usize = 200_000;
+    const KEYS: usize = 10_000;
+    let mut ab = FrameBuilder::new(
+        vec!["user_id".into(), "orders".into(), "label".into()],
+        vec!["UInt64".into(), "UInt64".into(), "String".into()],
+    )
+    .unwrap();
+    for i in 0..ROWS {
+        // 10,000 distinct ids, spread over the rows, with some null keys.
+        if i % 1000 == 7 && i >= KEYS {
+            ab.push_row(&format!(r#"[null,"{i}","n{i}"]"#)).unwrap();
+        } else {
+            ab.push_row(&format!(r#"["{}","{i}","n{i}"]"#, (i * 7) % KEYS + 1_000_000_000_000)).unwrap();
+        }
+    }
+    let a = ab.finish("q".into(), FrameStats::default());
+    let mut bb = FrameBuilder::new(
+        vec!["email".into(), "user_id".into(), "score".into()],
+        vec!["String".into(), "UInt64".into(), "Float64".into()],
+    )
+    .unwrap();
+    // B is in the reverse order. One key of A has no row in B.
+    for k in (0..KEYS).rev() {
+        if k == 3 {
+            continue;
+        }
+        bb.push_row(&format!(r#"["e{k}@example.test","{}",{k}.5]"#, k as u64 + 1_000_000_000_000)).unwrap();
+    }
+    let b = bb.finish("b".into(), FrameStats::default());
+    let f = fields(&["score", "email"]);
+    let sp = spec(&f, false);
+    let start = std::time::Instant::now();
+    let keys = extract_keys(&a, &sp, KEYS).unwrap();
+    let after_keys = start.elapsed();
+    assert_eq!(keys.len(), KEYS);
+    let out = join(a.clone(), &keys, &b, &sp, BIG).expect("join");
+    let elapsed = start.elapsed();
+    println!("LJ06 {ROWS} rows, {KEYS} keys: extract {after_keys:?}, extract and join {elapsed:?}");
+    assert!(elapsed.as_secs_f64() < 2.0, "the join took {elapsed:?}");
+    assert_eq!(names(&out), ["user_id", "score", "email", "orders", "label"]);
+    assert_eq!(out.rows, ROWS);
+    let (ids, scores, emails, orders) =
+        (cells(&out, "user_id"), cells(&out, "score"), cells(&out, "email"), cells(&out, "orders"));
+    for i in (0..ROWS).step_by(997).chain([0, 7, 1007, 10_007, ROWS - 1]) {
+        assert_eq!(orders[i], json!(i.to_string()));
+        if i % 1000 == 7 && i >= KEYS {
+            assert_eq!((&ids[i], &scores[i], &emails[i]), (&Value::Null, &Value::Null, &Value::Null), "row {i}");
+            continue;
+        }
+        let k = (i * 7) % KEYS;
+        assert_eq!(ids[i], json!((k as u64 + 1_000_000_000_000).to_string()));
+        if k == 3 {
+            assert_eq!((&scores[i], &emails[i]), (&Value::Null, &Value::Null), "row {i}");
+        } else {
+            assert_eq!(scores[i], json!(format!("{k}.5")), "row {i}");
+            assert_eq!(emails[i], json!(format!("e{k}@example.test")), "row {i}");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------
-// LJ23: each reason, with its part and its row.
+// LJ07: the match values and the bad keys, with their rows (7.94).
 // ---------------------------------------------------------------------------------------------------------
 
 fn a_small() -> Frame {
@@ -309,89 +425,7 @@ fn b_small() -> Frame {
 }
 
 #[test]
-fn lj23_no_key_column() {
-    let f = fields(&["email"]);
-    let sp = LookupSpec { key: "missing", match_field: "user_id", fields: &f, sparse_b: false };
-    assert_eq!(run(a_small(), &b_small(), &sp).unwrap_err(), invalid(Part::Query, Reason::NoKeyColumn, None));
-}
-
-#[test]
-fn lj23_two_key_columns() {
-    let a = frame(&[("user_id", "UInt64"), ("user_id", "UInt64")], &[json!(["1", "1"])]);
-    let f = fields(&["email"]);
-    assert_eq!(extract_keys(&a, &spec(&f, false), 10).unwrap_err(), invalid(Part::Query, Reason::NoKeyColumn, None));
-}
-
-#[test]
-fn lj23_no_match_column() {
-    let f = fields(&["email"]);
-    let sp = LookupSpec { key: "user_id", match_field: "uid", fields: &f, sparse_b: false };
-    assert_eq!(run(a_small(), &b_small(), &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
-    // A sparse B with columns but without the match column is also a fault.
-    let b = mongo(&[r#"{"x":1}"#]);
-    let sp = LookupSpec { key: "user_id", match_field: "uid", fields: &f, sparse_b: true };
-    assert_eq!(run(a_small(), &b, &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
-    // Two columns named `uid` in B.
-    let b = frame(&[("uid", "UInt64"), ("uid", "UInt64"), ("email", "String")], &[json!(["1", "1", "a"])]);
-    assert_eq!(run(a_small(), &b, &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
-    // A B with no column and a non-sparse source is a fault too.
-    let empty = frame(&[("x", "UInt8")], &[]);
-    let mut none = empty;
-    none.columns.clear();
-    assert_eq!(
-        run(a_small(), &none, &spec(&f, false)).unwrap_err(),
-        invalid(Part::Lookup, Reason::NoMatchColumn, None)
-    );
-}
-
-#[test]
-fn lj23_a_fields_name_that_a_clickhouse_b_lacks() {
-    let f = fields(&["phone"]);
-    assert_eq!(
-        run(a_small(), &b_small(), &spec(&f, false)).unwrap_err(),
-        invalid(Part::Lookup, Reason::NoColumn, None)
-    );
-    // B with two columns of the name.
-    let b = frame(
-        &[("user_id", "UInt64"), ("email", "String"), ("email", "String")],
-        &[json!(["1", "a", "b"]), json!(["2", "a", "b"]), json!(["3", "a", "b"])],
-    );
-    let f = fields(&["email"]);
-    assert_eq!(run(a_small(), &b, &spec(&f, false)).unwrap_err(), invalid(Part::Lookup, Reason::NoColumn, None));
-    // The same with a sparse B: a name that B has two times is also a fault.
-    assert_eq!(run(a_small(), &b, &spec(&f, true)).unwrap_err(), invalid(Part::Lookup, Reason::NoColumn, None));
-}
-
-#[test]
-fn lj23_a_fields_name_that_a_mongodb_b_lacks_is_a_null_column() {
-    let b =
-        mongo(&[r#"{"user_id":{"$numberLong":"1"},"email":"a"}"#, r#"{"user_id":{"$numberLong":"2"},"email":"b"}"#]);
-    let f = fields(&["phone", "email"]);
-    let out = run(a_small(), &b, &spec(&f, true)).expect("join");
-    assert_eq!(names(&out), ["user_id", "phone", "email", "n"]);
-    assert_eq!((out.columns[1].type_text.as_str(), out.columns[1].kind), ("null", Kind::Null));
-    assert_eq!(out.columns[1].len(), 3);
-    assert_eq!(cells(&out, "phone"), vec![Value::Null; 3]);
-    assert_eq!(cells(&out, "email"), vec![json!("a"), json!("b"), Value::Null]);
-}
-
-#[test]
-fn lj23_duplicate_column() {
-    let f = fields(&["n"]);
-    assert_eq!(
-        extract_keys(&a_small(), &spec(&f, false), 10).unwrap_err(),
-        invalid(Part::Query, Reason::DuplicateColumn, None)
-    );
-    // `join` checks it too.
-    let keys = extract_keys(&a_small(), &spec(&fields(&["email"]), false), 10).unwrap();
-    assert_eq!(
-        join(a_small(), &keys, &b_small(), &spec(&f, false), BIG).unwrap_err(),
-        invalid(Part::Query, Reason::DuplicateColumn, None)
-    );
-}
-
-#[test]
-fn lj23_bad_key_in_a_has_its_row() {
+fn lj07_bad_key_in_a_has_its_row() {
     let a = frame(
         &[("user_id", "Decimal(10, 2)"), ("n", "UInt8")],
         &[json!(["1", 1]), json!(["2", 2]), json!(["12.50", 3]), json!(["4", 4])],
@@ -409,7 +443,7 @@ fn lj23_bad_key_in_a_has_its_row() {
 }
 
 #[test]
-fn lj23_bad_key_duplicate_unknown_and_null_match_in_b_have_their_rows() {
+fn lj07_bad_key_duplicate_unknown_and_null_match_in_b_have_their_rows() {
     let a = a_small();
     let f = fields(&["email"]);
     let sp = spec(&f, false);
@@ -461,116 +495,130 @@ fn keys_small(sp: &LookupSpec<'_>) -> hune_core::lookup::Keys {
 }
 
 #[test]
-fn lj23_a_fault_never_holds_a_cell_value() {
-    // The reasons have fixed texts. The fault has no text field that could hold a key.
-    for reason in Reason::ALL {
-        assert!(!reason.message(Part::Query).is_empty() && !reason.as_str().is_empty());
-    }
-    let secret = "SECRET-VALUE-4711";
-    let a = frame(&[("user_id", "String"), ("n", "UInt8")], &[json!([format!("{secret}\u{7}"), 1])]);
-    let f = fields(&["email"]);
-    let fault = extract_keys(&a, &spec(&f, false), 10).unwrap_err();
-    assert!(!format!("{fault:?}").contains(secret));
-}
-
-#[test]
-fn lj23_the_messages_are_the_sentences_of_the_table_of_7_97() {
-    let key_a = "A key of the query is not a text, an integer text or an integer of 2^53 or less.";
-    let key_b = "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less.";
-    // (reason, text of the member `reason`, the sentence for a fault of A, the sentence for a fault of B)
-    let table = [
-        (Reason::NoKeyColumn, "no_key_column", "The key of the lookup is not exactly one column of the query."),
-        (Reason::DuplicateColumn, "duplicate_column", "A field of the lookup has the name of a column of the query."),
-        (
-            Reason::NoMatchColumn,
-            "no_match_column",
-            "The match of the lookup is not exactly one column of the lookup result.",
-        ),
-        (Reason::NoColumn, "no_column", "A field of the lookup is not exactly one column of the lookup result."),
-        (Reason::DuplicateMatch, "duplicate_match", "Two rows of the lookup have the same match value."),
-        (
-            Reason::UnknownMatch,
-            "unknown_match",
-            "A row of the lookup has a match value that is not a key of the query.",
-        ),
-    ];
-    for (reason, text, sentence) in table {
-        assert_eq!(reason.as_str(), text);
-        assert_eq!(reason.message(Part::Query), sentence, "{text}");
-        assert_eq!(reason.message(Part::Lookup), sentence, "{text}");
-    }
-    assert_eq!(Reason::BadKey.as_str(), "bad_key");
-    assert_eq!(Reason::BadKey.message(Part::Query), key_a);
-    assert_eq!(Reason::BadKey.message(Part::Lookup), key_b);
-    // The order of `ALL` is the order of the table.
-    assert_eq!(
-        Reason::ALL.map(Reason::as_str),
-        [
-            "no_key_column",
-            "duplicate_column",
-            "no_match_column",
-            "no_column",
-            "bad_key",
-            "duplicate_match",
-            "unknown_match"
-        ]
-    );
-    // A fault of A and a fault of B pick their sentence with `part`. The member `part` of the HTTP error is `lookup`.
-    let f = fields(&["email"]);
-    let a = frame(&[("user_id", "Decimal(10, 2)")], &[json!(["1.50"])]);
-    let Err(fault @ LookupFault::Invalid { part, reason, .. }) = extract_keys(&a, &spec(&f, false), 10) else {
-        panic!("expected a bad key");
-    };
-    assert_eq!((part, reason.message(part)), (Part::Query, key_a));
-    assert_eq!(fault.http_part(), "lookup");
-    assert_eq!(LookupFault::TooManyKeys { limit: 1 }.http_part(), "lookup");
-    assert_eq!(LookupFault::TooLarge { size: 2, limit: 1 }.http_part(), "lookup");
-    let b = frame(&[("user_id", "Decimal(10, 2)"), ("email", "String")], &[json!(["1.50", "x"])]);
-    let keys = extract_keys(&a_small(), &spec(&f, false), 10).unwrap();
-    let Err(LookupFault::Invalid { part, reason, row }) = join(a_small(), &keys, &b, &spec(&f, false), BIG) else {
-        panic!("expected a bad match value");
-    };
-    assert_eq!((part, reason, row, reason.message(part)), (Part::Lookup, Reason::BadKey, Some(1), key_b));
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// LJ24: the caps.
-// ---------------------------------------------------------------------------------------------------------
-
-#[test]
-fn lj24_the_cap_of_distinct_keys() {
+fn lj07_a_match_value_of_the_kind_time_is_a_bad_key_at_its_row() {
     let f = fields(&["email"]);
     let sp = spec(&f, false);
-    let rows = |n: usize| -> Vec<Value> { (0..n).map(|i| json!([i.to_string(), 1])).collect() };
-    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &rows(5));
-    assert_eq!(extract_keys(&a, &sp, 5).unwrap().len(), 5);
-    assert_eq!(extract_keys(&a, &sp, 4).unwrap_err(), LookupFault::TooManyKeys { limit: 4 });
-    assert_eq!(extract_keys(&a, &sp, 0).unwrap_err(), LookupFault::TooManyKeys { limit: 0 });
-    // Duplicates and null keys do not count: 3 distinct keys in 9 rows.
-    let a = frame(
-        &[("user_id", "UInt64"), ("n", "UInt8")],
-        &[
-            json!(["1", 1]),
-            json!(["1", 1]),
-            json!([null, 1]),
-            json!(["2", 1]),
-            json!(["2", 1]),
-            json!(["3", 1]),
-            json!(["3", 1]),
-            json!([null, 1]),
-            json!(["1", 1]),
-        ],
+    // B has a `DateTime` match column: the second row has a time, so the fault is at the row 2 of B.
+    let b = frame(&[("user_id", "DateTime"), ("email", "String")], &[json!([null, "x"]), json!(["1700000000", "y"])]);
+    assert_eq!(b.columns[0].kind, Kind::Time);
+    assert_eq!(
+        join(a_small(), &keys_small(&sp), &b, &sp, BIG).unwrap_err(),
+        invalid(Part::Lookup, Reason::UnknownMatch, Some(1)),
+        "a null match value comes first"
     );
-    let keys = extract_keys(&a, &sp, 3).unwrap();
-    assert_eq!(keys.texts(), ["1", "2", "3"]);
-    assert_eq!(extract_keys(&a, &sp, 2).unwrap_err(), LookupFault::TooManyKeys { limit: 2 });
-    // The function stops at the first key above the cap, before a later bad key.
-    let a = frame(&[("user_id", "String"), ("n", "UInt8")], &[json!(["a", 1]), json!(["b", 1]), json!(["c\u{7}", 1])]);
-    assert_eq!(extract_keys(&a, &sp, 1).unwrap_err(), LookupFault::TooManyKeys { limit: 1 });
+    let b = frame(&[("user_id", "DateTime"), ("email", "String")], &[json!(["1700000000", "y"])]);
+    assert_eq!(
+        join(a_small(), &keys_small(&sp), &b, &sp, BIG).unwrap_err(),
+        invalid(Part::Lookup, Reason::BadKey, Some(1))
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// LJ08: the columns (7.95, checks 1 to 4).
+// ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn lj08_no_key_column() {
+    let f = fields(&["email"]);
+    let sp = LookupSpec { key: "missing", match_field: "user_id", fields: &f, sparse_b: false };
+    assert_eq!(run(a_small(), &b_small(), &sp).unwrap_err(), invalid(Part::Query, Reason::NoKeyColumn, None));
 }
 
 #[test]
-fn lj24_the_size_check_runs_before_any_build() {
+fn lj08_two_key_columns() {
+    let a = frame(&[("user_id", "UInt64"), ("user_id", "UInt64")], &[json!(["1", "1"])]);
+    let f = fields(&["email"]);
+    assert_eq!(extract_keys(&a, &spec(&f, false), 10).unwrap_err(), invalid(Part::Query, Reason::NoKeyColumn, None));
+}
+
+#[test]
+fn lj08_no_match_column() {
+    let f = fields(&["email"]);
+    let sp = LookupSpec { key: "user_id", match_field: "uid", fields: &f, sparse_b: false };
+    assert_eq!(run(a_small(), &b_small(), &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
+    // A sparse B with columns but without the match column is also a fault.
+    let b = mongo(&[r#"{"x":1}"#]);
+    let sp = LookupSpec { key: "user_id", match_field: "uid", fields: &f, sparse_b: true };
+    assert_eq!(run(a_small(), &b, &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
+    // Two columns named `uid` in B.
+    let b = frame(&[("uid", "UInt64"), ("uid", "UInt64"), ("email", "String")], &[json!(["1", "1", "a"])]);
+    assert_eq!(run(a_small(), &b, &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
+    // A B with no column and a non-sparse source is a fault too.
+    let empty = frame(&[("x", "UInt8")], &[]);
+    let mut none = empty;
+    none.columns.clear();
+    assert_eq!(
+        run(a_small(), &none, &spec(&f, false)).unwrap_err(),
+        invalid(Part::Lookup, Reason::NoMatchColumn, None)
+    );
+}
+
+#[test]
+fn lj08_a_fields_name_that_a_clickhouse_b_lacks() {
+    let f = fields(&["phone"]);
+    assert_eq!(
+        run(a_small(), &b_small(), &spec(&f, false)).unwrap_err(),
+        invalid(Part::Lookup, Reason::NoColumn, None)
+    );
+    // B with two columns of the name.
+    let b = frame(
+        &[("user_id", "UInt64"), ("email", "String"), ("email", "String")],
+        &[json!(["1", "a", "b"]), json!(["2", "a", "b"]), json!(["3", "a", "b"])],
+    );
+    let f = fields(&["email"]);
+    assert_eq!(run(a_small(), &b, &spec(&f, false)).unwrap_err(), invalid(Part::Lookup, Reason::NoColumn, None));
+    // The same with a sparse B: a name that B has two times is also a fault.
+    assert_eq!(run(a_small(), &b, &spec(&f, true)).unwrap_err(), invalid(Part::Lookup, Reason::NoColumn, None));
+}
+
+#[test]
+fn lj08_a_fields_name_that_a_mongodb_b_lacks_is_a_null_column() {
+    let b =
+        mongo(&[r#"{"user_id":{"$numberLong":"1"},"email":"a"}"#, r#"{"user_id":{"$numberLong":"2"},"email":"b"}"#]);
+    let f = fields(&["phone", "email"]);
+    let out = run(a_small(), &b, &spec(&f, true)).expect("join");
+    assert_eq!(names(&out), ["user_id", "phone", "email", "n"]);
+    assert_eq!((out.columns[1].type_text.as_str(), out.columns[1].kind), ("null", Kind::Null));
+    assert_eq!(out.columns[1].len(), 3);
+    assert_eq!(cells(&out, "phone"), vec![Value::Null; 3]);
+    assert_eq!(cells(&out, "email"), vec![json!("a"), json!("b"), Value::Null]);
+}
+
+#[test]
+fn lj08_duplicate_column() {
+    let f = fields(&["n"]);
+    assert_eq!(
+        extract_keys(&a_small(), &spec(&f, false), 10).unwrap_err(),
+        invalid(Part::Query, Reason::DuplicateColumn, None)
+    );
+    // `join` checks it too.
+    let keys = extract_keys(&a_small(), &spec(&fields(&["email"]), false), 10).unwrap();
+    assert_eq!(
+        join(a_small(), &keys, &b_small(), &spec(&f, false), BIG).unwrap_err(),
+        invalid(Part::Query, Reason::DuplicateColumn, None)
+    );
+}
+
+#[test]
+fn lj08_a_mongodb_b_with_no_column_gives_the_same_shape() {
+    let a = a_small();
+    let f = fields(&["email"]);
+    let sp = spec(&f, true);
+    let keys = extract_keys(&a, &sp, 10).unwrap();
+    let b = mongo(&[]);
+    assert!(b.columns.is_empty());
+    let joined = join(a.clone(), &keys, &b, &sp, BIG).expect("no document is not a fault");
+    let shaped = without_b(a, &sp);
+    assert_eq!(joined, shaped);
+    assert_eq!(cells(&joined, "email"), vec![Value::Null; 3]);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// LJ09: the size check (7.96), and the size of the output before the build (step 8 of 7.93).
+// ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn lj09_the_size_check_runs_before_any_build() {
     // 1,000 A rows with one key, and one B cell of 1 MiB: the output would be 1 GiB.
     let a_rows: Vec<Value> = (0..1000).map(|_| json!(["7", 1])).collect();
     let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &a_rows);
@@ -594,7 +642,7 @@ fn lj24_the_size_check_runs_before_any_build() {
     // The A cells are `"7"` (3 bytes) and `1` (1 byte).
     let a_size = 1000 * (3 + 8) + 1000 * (1 + 8);
     assert_eq!(size, 1000 * ((1 << 20) + 2 + 8) + a_size);
-    println!("LJ24 size check: {elapsed:?} for a size of {size} bytes");
+    println!("LJ09 size check: {elapsed:?} for a size of {size} bytes");
     assert!(elapsed.as_millis() < 50, "the size check took {elapsed:?}");
     // The cap is the limit: a size equal to the cap passes, one byte less fails.
     assert!(matches!(join(a.clone(), &keys, &b, &sp, size - 1), Err(LookupFault::TooLarge { .. })));
@@ -604,7 +652,7 @@ fn lj24_the_size_check_runs_before_any_build() {
 }
 
 #[test]
-fn lj24_the_size_counts_null_cells_bools_and_the_cells_of_a() {
+fn lj09_the_size_counts_null_cells_bools_and_the_cells_of_a() {
     let a = frame(
         &[("user_id", "UInt64"), ("flag", "Bool"), ("note", "Nullable(String)")],
         &[json!(["1", true, "ab"]), json!(["2", false, null])],
@@ -637,7 +685,7 @@ fn values_json_bytes(f: &Frame) -> (u64, u64) {
 }
 
 #[test]
-fn lj24_the_size_equals_the_json_of_the_values_plus_8_for_each_cell() {
+fn lj09_the_size_equals_the_json_of_the_values_plus_8_for_each_cell() {
     // Texts that need escapes: a quote mark, a backslash, a line end, a tab, a control character, a non-ASCII text.
     let tricky = "he said \"hi\"\\ \n\t\u{1} \u{e9}\u{20ac}";
     let a = frame(
@@ -693,139 +741,35 @@ fn lj24_the_size_equals_the_json_of_the_values_plus_8_for_each_cell() {
     assert!(bytes > raw, "the JSON text is longer than the raw text");
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// LJ25: A has no key.
-// ---------------------------------------------------------------------------------------------------------
-
 #[test]
-fn lj25_without_b_puts_the_null_columns_after_the_key_column() {
-    let a =
-        frame(&[("n", "UInt8"), ("user_id", "UInt64"), ("m", "UInt8")], &[json!([1, null, 2]), json!([3, null, 4])]);
-    let f = fields(&["email", "phone"]);
-    let sp = spec(&f, false);
-    let keys = extract_keys(&a, &sp, 10).unwrap();
-    assert!(keys.is_empty());
-    let out = without_b(a, &sp);
-    assert_eq!(names(&out), ["n", "user_id", "email", "phone", "m"]);
-    for c in &out.columns[2..4] {
-        assert_eq!((c.type_text.as_str(), c.kind, c.len()), ("null", Kind::Null, 2));
-    }
-    assert_eq!(cells(&out, "email"), vec![Value::Null; 2]);
-    assert_eq!(out.rows, 2);
-    assert_eq!(cells(&out, "m"), vec![json!("2"), json!("4")]);
-    // A has no row.
-    let empty = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &[]);
-    let keys = extract_keys(&empty, &sp, 10).unwrap();
-    assert!(keys.is_empty());
-    let out = without_b(empty, &sp);
-    assert_eq!((names(&out), out.rows), (vec!["user_id", "email", "phone", "n"], 0));
-    assert!(out.to_json().contains(r#""rows":0"#));
-}
-
-#[test]
-fn lj25_a_frame_of_a_with_no_column_stays_as_it_is() {
-    // A `mongodb` A with no document has no column (7.16c, 7.95): no key, no check, and the frame does not change.
-    let a = mongo(&[]);
-    assert!(a.columns.is_empty());
-    let f = fields(&["email"]);
-    let sp = spec(&f, true);
-    let keys = extract_keys(&a, &sp, 10).expect("no document is not a fault");
-    assert!(keys.is_empty());
-    assert_eq!(without_b(a.clone(), &sp), a);
-    // The same with a `fields` name that is also a name of nothing: no `duplicate_column` on a frame with no column.
-    // A frame with columns but no key column stays a fault.
-    assert_eq!(
-        extract_keys(&a_small(), &LookupSpec { key: "none", ..sp }, 10).unwrap_err(),
-        invalid(Part::Query, Reason::NoKeyColumn, None)
+fn lj09_output_size_is_the_size_of_the_join_and_builds_nothing() {
+    let a = frame(
+        &[("user_id", "UInt64"), ("note", "Nullable(String)")],
+        &[json!(["1", "a\"b"]), json!(["2", null]), json!(["1", "x"]), json!([null, "y"])],
     );
-}
-
-#[test]
-fn lj25_a_mongodb_b_with_no_column_gives_the_same_shape() {
-    let a = a_small();
+    let b = frame(&[("user_id", "UInt64"), ("email", "String")], &[json!(["1", "ann@example.org"])]);
     let f = fields(&["email"]);
-    let sp = spec(&f, true);
-    let keys = extract_keys(&a, &sp, 10).unwrap();
-    let b = mongo(&[]);
-    assert!(b.columns.is_empty());
-    let joined = join(a.clone(), &keys, &b, &sp, BIG).expect("no document is not a fault");
-    let shaped = without_b(a, &sp);
-    assert_eq!(joined, shaped);
-    assert_eq!(cells(&joined, "email"), vec![Value::Null; 3]);
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// LJ26: linear time.
-// ---------------------------------------------------------------------------------------------------------
-
-#[test]
-fn lj26_200000_rows_and_10000_keys_join_in_linear_time() {
-    const ROWS: usize = 200_000;
-    const KEYS: usize = 10_000;
-    let mut ab = FrameBuilder::new(
-        vec!["user_id".into(), "orders".into(), "label".into()],
-        vec!["UInt64".into(), "UInt64".into(), "String".into()],
-    )
-    .unwrap();
-    for i in 0..ROWS {
-        // 10,000 distinct ids, spread over the rows, with some null keys.
-        if i % 1000 == 7 && i >= KEYS {
-            ab.push_row(&format!(r#"[null,"{i}","n{i}"]"#)).unwrap();
-        } else {
-            ab.push_row(&format!(r#"["{}","{i}","n{i}"]"#, (i * 7) % KEYS + 1_000_000_000_000)).unwrap();
-        }
-    }
-    let a = ab.finish("q".into(), FrameStats::default());
-    let mut bb = FrameBuilder::new(
-        vec!["email".into(), "user_id".into(), "score".into()],
-        vec!["String".into(), "UInt64".into(), "Float64".into()],
-    )
-    .unwrap();
-    // B is in the reverse order. One key of A has no row in B.
-    for k in (0..KEYS).rev() {
-        if k == 3 {
-            continue;
-        }
-        bb.push_row(&format!(r#"["e{k}@example.test","{}",{k}.5]"#, k as u64 + 1_000_000_000_000)).unwrap();
-    }
-    let b = bb.finish("b".into(), FrameStats::default());
-    let f = fields(&["score", "email"]);
     let sp = spec(&f, false);
-    let start = std::time::Instant::now();
-    let keys = extract_keys(&a, &sp, KEYS).unwrap();
-    let after_keys = start.elapsed();
-    assert_eq!(keys.len(), KEYS);
-    let out = join(a.clone(), &keys, &b, &sp, BIG).expect("join");
-    let elapsed = start.elapsed();
-    println!("LJ26 {ROWS} rows, {KEYS} keys: extract {after_keys:?}, extract and join {elapsed:?}");
-    assert!(elapsed.as_secs_f64() < 2.0, "the join took {elapsed:?}");
-    assert_eq!(names(&out), ["user_id", "score", "email", "orders", "label"]);
-    assert_eq!(out.rows, ROWS);
-    let (ids, scores, emails, orders) =
-        (cells(&out, "user_id"), cells(&out, "score"), cells(&out, "email"), cells(&out, "orders"));
-    for i in (0..ROWS).step_by(997).chain([0, 7, 1007, 10_007, ROWS - 1]) {
-        assert_eq!(orders[i], json!(i.to_string()));
-        if i % 1000 == 7 && i >= KEYS {
-            assert_eq!((&ids[i], &scores[i], &emails[i]), (&Value::Null, &Value::Null, &Value::Null), "row {i}");
-            continue;
-        }
-        let k = (i * 7) % KEYS;
-        assert_eq!(ids[i], json!((k as u64 + 1_000_000_000_000).to_string()));
-        if k == 3 {
-            assert_eq!((&scores[i], &emails[i]), (&Value::Null, &Value::Null), "row {i}");
-        } else {
-            assert_eq!(scores[i], json!(format!("{k}.5")), "row {i}");
-            assert_eq!(emails[i], json!(format!("e{k}@example.test")), "row {i}");
-        }
-    }
+    let keys = extract_keys(&a, &sp, 10).unwrap();
+    let size = output_size(&a, &keys, &b, &sp).expect("the checks pass");
+    // The join reports the same size, and a cap equal to it passes.
+    assert_eq!(join(a.clone(), &keys, &b, &sp, size - 1).unwrap_err(), LookupFault::TooLarge { size, limit: size - 1 });
+    let out = join(a.clone(), &keys, &b, &sp, size).expect("a cap equal to the size passes");
+    let (bytes, cells) = values_json_bytes(&out);
+    assert_eq!(size, bytes + 8 * cells);
+    // The checks of the join come first: a fault of B gives its fault and no size.
+    let dup = frame(&[("user_id", "UInt64"), ("email", "String")], &[json!(["1", "a"]), json!(["1", "b"])]);
+    assert_eq!(output_size(&a, &keys, &dup, &sp).unwrap_err(), invalid(Part::Lookup, Reason::DuplicateMatch, Some(2)));
+    let no_match = frame(&[("id", "UInt64"), ("email", "String")], &[json!(["1", "a"])]);
+    assert_eq!(output_size(&a, &keys, &no_match, &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// LJ27: the JSON of the output (7.16).
+// LJ10: the shapes of `fields` and the JSON of the output (7.16).
 // ---------------------------------------------------------------------------------------------------------
 
 #[test]
-fn lj27_the_json_of_the_output_keeps_kinds_and_digits() {
+fn lj10_the_json_of_the_output_keeps_kinds_and_digits() {
     let mut a = frame(
         &[("user_id", "UInt64"), ("t", "DateTime64(3)"), ("ok", "Bool"), ("price", "Decimal(20, 4)")],
         &[
@@ -902,29 +846,231 @@ fn lj27_the_json_of_the_output_keeps_kinds_and_digits() {
     assert_eq!(values[3][1], Value::Null, "the null note of the second B row");
 }
 
+/// The name, the type text and the kind of each column.
+fn shape(f: &Frame) -> Vec<(&str, &str, Kind)> {
+    f.columns.iter().map(|c| (c.name.as_str(), c.type_text.as_str(), c.kind)).collect()
+}
+
+#[test]
+fn lj10_a_field_of_each_kind_of_7_16_keeps_the_type_the_kind_and_the_text_of_b() {
+    // A has the keys 1, 2 and 3. B has no row for the key 3.
+    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &[json!(["1", 1]), json!(["2", 2]), json!(["3", 3])]);
+    let b = frame(
+        &[
+            ("user_id", "UInt64"),
+            ("t", "DateTime64(3)"),
+            ("score", "Float64"),
+            ("big", "UInt64"),
+            ("name", "String"),
+            ("ok", "Bool"),
+            ("nothing", "Nullable(Nothing)"),
+        ],
+        &[
+            json!(["1", "1794211200.125", 0.5, "18446744073709551615", "ann", true, null]),
+            json!(["2", "1794211201", -2, "9007199254740993", "bob", false, null]),
+        ],
+    );
+    let f = fields(&["t", "score", "big", "name", "ok", "nothing"]);
+    let out = run(a, &b, &spec(&f, false)).expect("join");
+    // Each kind of 7.16: the columns come after the key, in the order of `fields`, with the type and the kind of B.
+    assert_eq!(
+        shape(&out),
+        [
+            ("user_id", "UInt64", Kind::NumberText),
+            ("t", "DateTime64(3)", Kind::Time),
+            ("score", "Float64", Kind::Number),
+            ("big", "UInt64", Kind::NumberText),
+            ("name", "String", Kind::Text),
+            ("ok", "Bool", Kind::Bool),
+            ("nothing", "Nullable(Nothing)", Kind::Null),
+            ("n", "UInt8", Kind::Number),
+        ]
+    );
+    assert_eq!(cells(&out, "t"), [json!("1794211200.125"), json!("1794211201"), Value::Null]);
+    assert_eq!(cells(&out, "score"), [json!("0.5"), json!("-2"), Value::Null]);
+    // A `number_text` field above 2^53 keeps its text: no double rounds it.
+    assert_eq!(cells(&out, "big"), [json!("18446744073709551615"), json!("9007199254740993"), Value::Null]);
+    assert_eq!(cells(&out, "name"), [json!("ann"), json!("bob"), Value::Null]);
+    assert_eq!(cells(&out, "ok"), [json!(true), json!(false), Value::Null]);
+    assert_eq!(cells(&out, "nothing"), vec![Value::Null; 3]);
+    let json = out.to_json();
+    assert!(json.contains(r#"["18446744073709551615","9007199254740993",null]"#), "{json}");
+    assert!(json.contains(r#"[true,false,null]"#), "{json}");
+}
+
+#[test]
+fn lj10_one_field_and_16_fields_in_the_order_of_fields() {
+    let a = a_small();
+    // One field.
+    let out = run(a.clone(), &b_small(), &spec(&fields(&["email"]), false)).expect("join");
+    assert_eq!(names(&out), ["user_id", "email", "n"]);
+    assert_eq!(cells(&out, "email"), [json!("a"), json!("b"), json!("c")]);
+    // 16 fields, the most that 4.25b permits, in the reverse order of the columns of B. B has no row for the key 3.
+    let types = ["String", "UInt8", "Int64", "Float64"];
+    let mut columns: Vec<(String, String)> = vec![("user_id".to_owned(), "UInt64".to_owned())];
+    columns.extend((0..16).map(|i| (format!("f{i:02}"), types[i % 4].to_owned())));
+    let column_refs: Vec<(&str, &str)> = columns.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let row = |key: &str| -> Value {
+        let mut cells = vec![json!(key)];
+        // A `String` is a text, an `Int64` a text of digits (8.4), and the other two types a JSON number.
+        cells.extend((0..16).map(|i| match i % 4 {
+            0 => json!(format!("v{i}")),
+            2 => json!(i.to_string()),
+            _ => json!(i),
+        }));
+        Value::Array(cells)
+    };
+    let b = frame(&column_refs, &[row("2"), row("1")]);
+    let wanted: Vec<String> = (0..16).rev().map(|i| format!("f{i:02}")).collect();
+    let out = run(a, &b, &spec(&wanted, false)).expect("join");
+    let mut want_names = vec!["user_id".to_owned()];
+    want_names.extend(wanted.iter().cloned());
+    want_names.push("n".to_owned());
+    assert_eq!(names(&out), want_names);
+    for (i, name) in wanted.iter().enumerate() {
+        let source = 15 - i;
+        let column = &out.columns[1 + i];
+        assert_eq!(column.type_text, types[source % 4], "{name}");
+        let want = if source % 4 == 0 { json!(format!("v{source}")) } else { json!(source.to_string()) };
+        assert_eq!(cells(&out, name), [want.clone(), want, Value::Null], "{name}");
+    }
+}
+
+#[test]
+fn lj10_a_sparse_mongodb_field_gives_null_cells_and_a_long_keeps_its_digits() {
+    let b = mongo(&[
+        r#"{"user_id":{"$numberLong":"1"},"phone":"p1","big":{"$numberLong":"9007199254740993"}}"#,
+        r#"{"user_id":{"$numberLong":"2"},"big":{"$numberLong":"-9223372036854775808"}}"#,
+    ]);
+    let f = fields(&["phone", "big"]);
+    let out = run(a_small(), &b, &spec(&f, true)).expect("join");
+    assert_eq!(names(&out), ["user_id", "phone", "big", "n"]);
+    // The field `phone` is absent in the second document: its cell is null, as for the key 3 that B lacks.
+    assert_eq!(cells(&out, "phone"), [json!("p1"), Value::Null, Value::Null]);
+    assert_eq!((out.columns[2].type_text.as_str(), out.columns[2].kind), ("long", Kind::NumberText));
+    assert_eq!(cells(&out, "big"), [json!("9007199254740993"), json!("-9223372036854775808"), Value::Null]);
+}
+
 // ---------------------------------------------------------------------------------------------------------
-// LJ29 (server side): the size of the output before the build, for the reservation of step 8 of 7.93.
+// LJ11: zero keys (7.95).
 // ---------------------------------------------------------------------------------------------------------
 
 #[test]
-fn lj29_output_size_is_the_size_of_the_join_and_builds_nothing() {
-    let a = frame(
-        &[("user_id", "UInt64"), ("note", "Nullable(String)")],
-        &[json!(["1", "a\"b"]), json!(["2", null]), json!(["1", "x"]), json!([null, "y"])],
-    );
-    let b = frame(&[("user_id", "UInt64"), ("email", "String")], &[json!(["1", "ann@example.org"])]);
-    let f = fields(&["email"]);
+fn lj11_without_b_puts_the_null_columns_after_the_key_column() {
+    let a =
+        frame(&[("n", "UInt8"), ("user_id", "UInt64"), ("m", "UInt8")], &[json!([1, null, 2]), json!([3, null, 4])]);
+    let f = fields(&["email", "phone"]);
     let sp = spec(&f, false);
     let keys = extract_keys(&a, &sp, 10).unwrap();
-    let size = output_size(&a, &keys, &b, &sp).expect("the checks pass");
-    // The join reports the same size, and a cap equal to it passes.
-    assert_eq!(join(a.clone(), &keys, &b, &sp, size - 1).unwrap_err(), LookupFault::TooLarge { size, limit: size - 1 });
-    let out = join(a.clone(), &keys, &b, &sp, size).expect("a cap equal to the size passes");
-    let (bytes, cells) = values_json_bytes(&out);
-    assert_eq!(size, bytes + 8 * cells);
-    // The checks of the join come first: a fault of B gives its fault and no size.
-    let dup = frame(&[("user_id", "UInt64"), ("email", "String")], &[json!(["1", "a"]), json!(["1", "b"])]);
-    assert_eq!(output_size(&a, &keys, &dup, &sp).unwrap_err(), invalid(Part::Lookup, Reason::DuplicateMatch, Some(2)));
-    let no_match = frame(&[("id", "UInt64"), ("email", "String")], &[json!(["1", "a"])]);
-    assert_eq!(output_size(&a, &keys, &no_match, &sp).unwrap_err(), invalid(Part::Lookup, Reason::NoMatchColumn, None));
+    assert!(keys.is_empty());
+    let out = without_b(a, &sp);
+    assert_eq!(names(&out), ["n", "user_id", "email", "phone", "m"]);
+    for c in &out.columns[2..4] {
+        assert_eq!((c.type_text.as_str(), c.kind, c.len()), ("null", Kind::Null, 2));
+    }
+    assert_eq!(cells(&out, "email"), vec![Value::Null; 2]);
+    assert_eq!(out.rows, 2);
+    assert_eq!(cells(&out, "m"), vec![json!("2"), json!("4")]);
+    // A has no row.
+    let empty = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &[]);
+    let keys = extract_keys(&empty, &sp, 10).unwrap();
+    assert!(keys.is_empty());
+    let out = without_b(empty, &sp);
+    assert_eq!((names(&out), out.rows), (vec!["user_id", "email", "phone", "n"], 0));
+    assert!(out.to_json().contains(r#""rows":0"#));
+}
+
+#[test]
+fn lj11_a_frame_of_a_with_no_column_stays_as_it_is() {
+    // A `mongodb` A with no document has no column (7.16c, 7.95): no key, no check, and the frame does not change.
+    let a = mongo(&[]);
+    assert!(a.columns.is_empty());
+    let f = fields(&["email"]);
+    let sp = spec(&f, true);
+    let keys = extract_keys(&a, &sp, 10).expect("no document is not a fault");
+    assert!(keys.is_empty());
+    assert_eq!(without_b(a.clone(), &sp), a);
+    // The same with a `fields` name that is also a name of nothing: no `duplicate_column` on a frame with no column.
+    // A frame with columns but no key column stays a fault.
+    assert_eq!(
+        extract_keys(&a_small(), &LookupSpec { key: "none", ..sp }, 10).unwrap_err(),
+        invalid(Part::Query, Reason::NoKeyColumn, None)
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// LJ27: the messages (7.97). The server has the other tests of LJ27.
+// ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn lj27_a_fault_never_holds_a_cell_value() {
+    // The reasons have fixed texts. The fault has no text field that could hold a key.
+    for reason in Reason::ALL {
+        assert!(!reason.message(Part::Query).is_empty() && !reason.as_str().is_empty());
+    }
+    let secret = "SECRET-VALUE-4711";
+    let a = frame(&[("user_id", "String"), ("n", "UInt8")], &[json!([format!("{secret}\u{7}"), 1])]);
+    let f = fields(&["email"]);
+    let fault = extract_keys(&a, &spec(&f, false), 10).unwrap_err();
+    assert!(!format!("{fault:?}").contains(secret));
+}
+
+#[test]
+fn lj27_the_messages_are_the_sentences_of_the_table_of_7_97() {
+    let key_a = "A key of the query is not a text, an integer text or an integer of 2^53 or less.";
+    let key_b = "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less.";
+    // (reason, text of the member `reason`, the sentence for a fault of A, the sentence for a fault of B)
+    let table = [
+        (Reason::NoKeyColumn, "no_key_column", "The key of the lookup is not exactly one column of the query."),
+        (Reason::DuplicateColumn, "duplicate_column", "A field of the lookup has the name of a column of the query."),
+        (
+            Reason::NoMatchColumn,
+            "no_match_column",
+            "The match of the lookup is not exactly one column of the lookup result.",
+        ),
+        (Reason::NoColumn, "no_column", "A field of the lookup is not exactly one column of the lookup result."),
+        (Reason::DuplicateMatch, "duplicate_match", "Two rows of the lookup have the same match value."),
+        (
+            Reason::UnknownMatch,
+            "unknown_match",
+            "A row of the lookup has a match value that is not a key of the query.",
+        ),
+    ];
+    for (reason, text, sentence) in table {
+        assert_eq!(reason.as_str(), text);
+        assert_eq!(reason.message(Part::Query), sentence, "{text}");
+        assert_eq!(reason.message(Part::Lookup), sentence, "{text}");
+    }
+    assert_eq!(Reason::BadKey.as_str(), "bad_key");
+    assert_eq!(Reason::BadKey.message(Part::Query), key_a);
+    assert_eq!(Reason::BadKey.message(Part::Lookup), key_b);
+    // The order of `ALL` is the order of the table.
+    assert_eq!(
+        Reason::ALL.map(Reason::as_str),
+        [
+            "no_key_column",
+            "duplicate_column",
+            "no_match_column",
+            "no_column",
+            "bad_key",
+            "duplicate_match",
+            "unknown_match"
+        ]
+    );
+    // A fault of A and a fault of B pick their sentence with `part`. The member `part` of the HTTP error is `lookup`.
+    let f = fields(&["email"]);
+    let a = frame(&[("user_id", "Decimal(10, 2)")], &[json!(["1.50"])]);
+    let Err(fault @ LookupFault::Invalid { part, reason, .. }) = extract_keys(&a, &spec(&f, false), 10) else {
+        panic!("expected a bad key");
+    };
+    assert_eq!((part, reason.message(part)), (Part::Query, key_a));
+    assert_eq!(fault.http_part(), "lookup");
+    assert_eq!(LookupFault::TooManyKeys { limit: 1 }.http_part(), "lookup");
+    assert_eq!(LookupFault::TooLarge { size: 2, limit: 1 }.http_part(), "lookup");
+    let b = frame(&[("user_id", "Decimal(10, 2)"), ("email", "String")], &[json!(["1.50", "x"])]);
+    let keys = extract_keys(&a_small(), &spec(&f, false), 10).unwrap();
+    let Err(LookupFault::Invalid { part, reason, row }) = join(a_small(), &keys, &b, &spec(&f, false), BIG) else {
+        panic!("expected a bad match value");
+    };
+    assert_eq!((part, reason, row, reason.message(part)), (Part::Lookup, Reason::BadKey, Some(1), key_b));
 }

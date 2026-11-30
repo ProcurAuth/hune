@@ -666,13 +666,13 @@ fn random_parser_and_checks_never_panic_on_hostile_text() {
     }
 }
 
-// ---- the keys of a lookup query (4.25b, 7.92, LJ15) ----
+// ---- the keys of a lookup query (4.25b, 7.92, LJ16 of 16.3) ----
 //
 // The keys come from a result of another source, so they are free text. The generator makes lists of keys from the
 // hostile pieces above and from numbers, and a format for the whole-leaf `$__keys`. For each case the expansion
 // gives `variable_value_refused` for `__keys` exactly when a key does not fit the format, and else a tree that
 // has the structure of the tree for harmless keys, with one array that holds the keys as typed values (PM1, PM2,
-// PM4).
+// PM4). The job `rust` runs the seeds 1 to 64 (16.3, LJ16) with 1,000 cases each, on all cores.
 
 /// Replaces each array under the key `$in` by null, so two trees compare apart from the array of the keys.
 fn without_in_arrays(v: &MongoValue) -> MongoValue {
@@ -772,23 +772,34 @@ fn run_keys_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut (usize, usiz
     }
 }
 
+/// Two counters of the test of the keys: the lists that expanded and the lists that the engine refused.
+#[derive(Default)]
+struct KeyCounts(usize, usize);
+
+impl seed_threads::Merge for KeyCounts {
+    fn merge(&mut self, other: Self) {
+        self.0 += other.0;
+        self.1 += other.1;
+    }
+}
+
 #[test]
-fn random_keys_property_pm() {
+fn lj16_random_keys_property_pm() {
     let cases = env_number("HUNE_TEST_CASES").unwrap_or(1000) as usize;
     let seeds: Vec<u64> = match env_number("HUNE_TEST_SEED") {
         Some(s) => vec![s],
-        None => (1..=env_number("HUNE_TEST_SEEDS").unwrap_or(8)).collect(),
+        None => (1..=env_number("HUNE_TEST_SEEDS").unwrap_or(64)).collect(),
     };
-    let (mut ok, mut refused) = (0, 0);
-    for seed in seeds {
+    // The seeds run on all cores. Each seed has its own generator, so the cases are the same as on one thread.
+    let KeyCounts(ok, refused) = seed_threads::run_seeds(&seeds, |seed, counts: &mut KeyCounts| {
         let mut rng = Rng(seed ^ 0x4B59, false);
         let mut stats = (0, 0);
         for case in 0..cases {
             run_keys_case(&mut rng, seed, case, &mut stats);
         }
-        ok += stats.0;
-        refused += stats.1;
-    }
+        counts.0 += stats.0;
+        counts.1 += stats.1;
+    });
     eprintln!("random keys mongo: {ok} expanded, {refused} refused");
     assert!(ok > 0 && refused > 0, "the test must reach both outcomes");
 }

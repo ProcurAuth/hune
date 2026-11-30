@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The placeholder `$__keys` of a lookup query for MongoDB (4.25b, 7.92, 7.98): the expansion (LJ14), the checks at
-//! save (LJ16), and the use of a kafka source (LJ16). The seeded test of hostile keys (LJ15) is in `mongo_random.rs`.
+//! The placeholder `$__keys` of a lookup query for MongoDB (4.25b, 7.92, 7.98): the expansion (LJ15), the checks at
+//! save (LJ12), and the use of a kafka source (LJ12) of 16.3. The seeded test of hostile keys (LJ16) is in
+//! `mongo_random.rs`.
 
 mod mongo_common;
 
@@ -53,13 +54,6 @@ fn keys_in(leaf: &str, keys: &[&str]) -> Result<MongoValue, MongoExpandError> {
     run_keys(&find_text(leaf), Some(keys)).map(|q| in_of(&q))
 }
 
-fn refused(r: Result<MongoValue, MongoExpandError>) -> (String, String) {
-    match r {
-        Err(MongoExpandError::ValueRefused(v)) => (v.variable, v.reason),
-        other => panic!("{other:?}"),
-    }
-}
-
 fn invalid_kind(r: Result<MongoValue, MongoExpandError>) -> InvalidKind {
     match r {
         Err(MongoExpandError::Invalid(i)) => i.kind,
@@ -67,125 +61,127 @@ fn invalid_kind(r: Result<MongoValue, MongoExpandError>) -> InvalidKind {
     }
 }
 
-// ---- LJ14: the expansion ----
+// ---- LJ15: the expansion on the vectors ----
 
-#[test]
-fn lj14_json_number_gives_int32_and_int64_never_a_double() {
-    let leaf = r#""${__keys:json_number}""#;
-    assert_eq!(
-        keys_in(leaf, &["1", "9223372036854775807"]).unwrap(),
-        MongoValue::Array(vec![MongoValue::Int32(1), MongoValue::Int64(i64::MAX)])
-    );
-    assert_eq!(
-        keys_in(leaf, &["-9223372036854775808", "-2147483648", "2147483648"]).unwrap(),
-        MongoValue::Array(vec![
-            MongoValue::Int64(i64::MIN),
-            MongoValue::Int32(i32::MIN),
-            MongoValue::Int64(2_147_483_648)
-        ])
-    );
-    // Out of the range of Int64, a fraction, an exponent, a sign, a space or another base: the value is refused.
-    for bad in ["9223372036854775808", "-9223372036854775809", "1.5", "1.0", "1e3", "+1", " 1", "0x10", "", "-", "a"] {
-        let (variable, reason) = refused(keys_in(leaf, &["1", bad]));
-        assert_eq!(variable, "__keys", "{bad:?}");
-        assert!(reason.contains("integer"), "{bad:?}: {reason}");
+/// The vectors of the expansion (16.3, LJ15).
+const VECTORS: &str = include_str!("../../../tests/golden/lookup/expand_mongo.json");
+
+/// The keys of a case: a list, `null` (no keys) or `{first, count}` (the decimal texts from `first`).
+fn keys_of(name: &str, keys: &serde_json::Value) -> Option<Vec<String>> {
+    match keys {
+        serde_json::Value::Null => None,
+        serde_json::Value::Array(items) => Some(
+            items.iter().map(|k| k.as_str().unwrap_or_else(|| panic!("{name}: a key is a text")).to_owned()).collect(),
+        ),
+        serde_json::Value::Object(range) => {
+            let first = range["first"].as_u64().unwrap_or_else(|| panic!("{name}: first"));
+            let count = range["count"].as_u64().unwrap_or_else(|| panic!("{name}: count"));
+            Some((first..first + count).map(|k| k.to_string()).collect())
+        }
+        other => panic!("{name}: keys {other}"),
+    }
+}
+
+fn invalid_kind_of(name: &str, text: &str) -> InvalidKind {
+    match text {
+        "json" => InvalidKind::Json,
+        "limit" => InvalidKind::Limit,
+        "top" => InvalidKind::Top,
+        "grammar" => InvalidKind::Grammar,
+        "macro" => InvalidKind::Macro,
+        "placeholder" => InvalidKind::Placeholder,
+        "reference" => InvalidKind::Reference,
+        "guard" => InvalidKind::Guard,
+        other => panic!("{name}: the kind {other:?} is unknown"),
+    }
+}
+
+/// Reads an expected value: a text of Extended JSON, so the keys of a document keep their order.
+fn extended(name: &str, value: &serde_json::Value) -> MongoValue {
+    let text = value.as_str().unwrap_or_else(|| panic!("{name}: an expected value is a text"));
+    MongoValue::from_extended_json(text).unwrap_or_else(|e| panic!("{name}: {e:?}"))
+}
+
+/// Checks the outcome of one case. `got` is the value of `$in` for a leaf case, or the whole tree for a text case.
+fn check_outcome(
+    name: &str,
+    case: &serde_json::Map<String, serde_json::Value>,
+    got: Result<MongoValue, MongoExpandError>,
+    outcomes: &mut std::collections::BTreeSet<&'static str>,
+) {
+    let known = ["name", "leaf", "text", "keys", "array", "array_len", "tree", "refused", "reason", "reason_contains"];
+    for member in case.keys() {
+        assert!(known.contains(&member.as_str()) || member == "invalid", "{name}: the member {member:?} is unknown");
+    }
+    let count = ["array", "array_len", "tree", "refused", "invalid"].iter().filter(|m| case.contains_key(**m)).count();
+    assert_eq!(count, 1, "{name}: a case has one outcome");
+    if let Some(want) = case.get("array").or_else(|| case.get("tree")) {
+        assert_eq!(got.as_ref().ok(), Some(&extended(name, want)), "{name}: {got:?}");
+        outcomes.insert("value");
+    } else if let Some(len) = case.get("array_len") {
+        match got {
+            Ok(MongoValue::Array(items)) => assert_eq!(Some(items.len() as u64), len.as_u64(), "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
+        outcomes.insert("value");
+    } else if let Some(variable) = case.get("refused") {
+        let Err(MongoExpandError::ValueRefused(v)) = got else { panic!("{name}: {got:?}") };
+        assert_eq!(Some(v.variable.as_str()), variable.as_str(), "{name}");
+        if let Some(reason) = case.get("reason") {
+            assert_eq!(Some(v.reason.as_str()), reason.as_str(), "{name}");
+        }
+        if let Some(part) = case.get("reason_contains") {
+            assert!(v.reason.contains(part.as_str().expect("reason_contains")), "{name}: {}", v.reason);
+        }
+        outcomes.insert("refused");
+    } else {
+        let kind = invalid_kind_of(name, case["invalid"].as_str().expect("invalid"));
+        let Err(MongoExpandError::Invalid(i)) = got else { panic!("{name}: {got:?}") };
+        assert_eq!(i.kind, kind, "{name}: {i:?}");
+        outcomes.insert("invalid");
     }
 }
 
 #[test]
-fn lj14_json_gives_strings_and_refuses_a_key_that_starts_with_a_dollar() {
-    let leaf = r#""${__keys:json}""#;
-    assert_eq!(
-        keys_in(leaf, &["a", "b$c", "{\"$out\":1}"]).unwrap(),
-        MongoValue::Array(vec![
-            MongoValue::String("a".into()),
-            MongoValue::String("b$c".into()),
-            MongoValue::String("{\"$out\":1}".into())
-        ])
-    );
-    for hostile in ["$secret", "$", "$$ROOT", "$__timeFrom"] {
-        let (variable, reason) = refused(keys_in(leaf, &["ok", hostile]));
-        assert_eq!(variable, "__keys", "{hostile}");
-        assert_eq!(reason, "The value changes the structure of the query.", "{hostile}");
+fn lj15_the_vectors_of_expand_mongo_json() {
+    let file: serde_json::Value = serde_json::from_str(VECTORS).expect("expand_mongo.json");
+    let collections: Vec<String> =
+        file["collections"].as_array().expect("collections").iter().map(|c| c.as_str().unwrap().to_owned()).collect();
+    let run = |text: &str, keys: Option<&[String]>| {
+        let values = resolve_values(&defs(), &RequestValues::new()).unwrap();
+        let range = check_time_range(FROM_MS, TO_MS).unwrap();
+        let interval = Some(compute_interval(&range, 1200, 1).unwrap());
+        let d = databases();
+        let request = MongoExpandRequest {
+            keys,
+            values: &values,
+            range,
+            interval,
+            max_query_size: 262_144,
+            collections: &collections,
+            databases: &d,
+        };
+        prepare(&[text], &request)
+    };
+    let mut outcomes = std::collections::BTreeSet::new();
+    for case in file["leaf_cases"].as_array().expect("leaf_cases") {
+        let case = case.as_object().expect("a case is an object");
+        let name = case["name"].as_str().expect("name");
+        let keys = keys_of(name, &case["keys"]);
+        let got = run(&find_text(case["leaf"].as_str().expect("leaf")), keys.as_deref()).map(|q| in_of(&q));
+        check_outcome(name, case, got, &mut outcomes);
     }
-}
-
-#[test]
-fn lj14_json_oid_gives_object_ids() {
-    let leaf = r#""${__keys:json_oid}""#;
-    let hex = "507f1f77bcf86cd799439011";
-    let v = keys_in(leaf, &[hex, "0123456789ABCDEF01234567"]).unwrap();
-    let MongoValue::Array(items) = &v else { panic!("{v:?}") };
-    assert_eq!(items.len(), 2);
-    assert_eq!(items[0].object_id_hex().as_deref(), Some(hex));
-    assert_eq!(items[1].object_id_hex().as_deref(), Some("0123456789abcdef01234567"));
-    for bad in ["507f1f77bcf86cd79943901", "507f1f77bcf86cd7994390111", "zzzf1f77bcf86cd799439011", ""] {
-        assert_eq!(refused(keys_in(leaf, &[hex, bad])).0, "__keys", "{bad:?}");
+    for case in file["text_cases"].as_array().expect("text_cases") {
+        let case = case.as_object().expect("a case is an object");
+        let name = case["name"].as_str().expect("name");
+        let keys = keys_of(name, &case["keys"]);
+        let got = run(case["text"].as_str().expect("text"), keys.as_deref()).map(|q| q.to_value());
+        check_outcome(name, case, got, &mut outcomes);
     }
+    assert_eq!(outcomes.len(), 3, "{outcomes:?}");
 }
 
-#[test]
-fn lj14_only_a_whole_leaf_with_a_format_of_a_list_is_valid() {
-    // A longer string, also one that starts with `$__keys`, is an error of the grammar (L7).
-    for leaf in [r#""a${__keys:json}""#, r#""${__keys:json}a""#, r#""${__keys:json}${__keys:json}""#] {
-        assert_eq!(invalid_kind(keys_in(leaf, &["1"])), InvalidKind::Placeholder, "{leaf}");
-    }
-    // No format, or another format.
-    for leaf in [
-        r#""$__keys""#,
-        r#""${__keys}""#,
-        r#""${__keys:number}""#,
-        r#""${__keys:text}""#,
-        r#""${__keys:csv}""#,
-        r#""${__keys:oid}""#,
-        r#""${__keys:nothing}""#,
-    ] {
-        assert_eq!(invalid_kind(keys_in(leaf, &["1"])), InvalidKind::Placeholder, "{leaf}");
-    }
-    // A key of an object, and a name place, cannot hold the placeholder.
-    let in_key = r#"{"collection":"hosts","aggregate":[{"$match":{"${__keys:json}":1}}]}"#;
-    assert!(run_keys(in_key, Some(&["1"])).is_err());
-    let in_name = r#"{"collection":"${__keys:json}","aggregate":[{"$limit":1}]}"#;
-    assert!(run_keys(in_name, Some(&["1"])).is_err());
-}
-
-#[test]
-fn lj14_without_keys_the_name_is_not_a_macro() {
-    for leaf in [r#""${__keys:json}""#, r#""$__keys""#, r#""${__keys:json_number}""#] {
-        assert_eq!(invalid_kind(run_keys(&find_text(leaf), None).map(|q| in_of(&q))), InvalidKind::Macro, "{leaf}");
-    }
-    // Another macro is still a macro.
-    let other = r#"{"collection":"hosts","aggregate":[{"$match":{"ts":"$__timeFrom"}}]}"#;
-    assert!(run_keys(other, None).is_ok());
-}
-
-#[test]
-fn lj14_the_array_replaces_one_leaf_and_the_rest_of_the_query_stays() {
-    let text = r#"{"collection":"events","aggregate":[{"$match":{"ts":{"$gte":"$__timeFrom"},"k":{"$in":"${__keys:json}"}}},{"$limit":5}]}"#;
-    let q = run_keys(text, Some(&["a", "b"])).unwrap();
-    let QueryBody::Aggregate(stages) = &q.body else { panic!() };
-    assert_eq!(stages.len(), 2);
-    let m = stages[0].get("$match").unwrap();
-    assert_eq!(m.get("ts").unwrap().get("$gte"), Some(&MongoValue::DateMs(FROM_MS)));
-    assert_eq!(
-        m.get("k").unwrap().get("$in"),
-        Some(&MongoValue::Array(vec![MongoValue::String("a".into()), MongoValue::String("b".into())]))
-    );
-}
-
-#[test]
-fn lj14_the_list_of_keys_has_the_cap_of_an_array() {
-    let many: Vec<String> = (0..10_000).map(|i| i.to_string()).collect();
-    let refs: Vec<&str> = many.iter().map(String::as_str).collect();
-    let v = keys_in(r#""${__keys:json_number}""#, &refs).unwrap();
-    let MongoValue::Array(items) = v else { panic!() };
-    assert_eq!(items.len(), 10_000);
-    let more: Vec<String> = (0..10_001).map(|i| i.to_string()).collect();
-    let refs: Vec<&str> = more.iter().map(String::as_str).collect();
-    assert_eq!(refused(keys_in(r#""${__keys:json_number}""#, &refs)).0, "__keys");
-}
-
-// ---- LJ16: the checks at save ----
+// ---- LJ12: the checks at save ----
 
 fn save_use(text: &str, usage: SqlUse) -> MongoSaveResult {
     save_with(text, &defs(), usage)
@@ -200,7 +196,7 @@ fn faults(r: &MongoSaveResult) -> Vec<(ErrorCode, usize, String)> {
 }
 
 #[test]
-fn lj16_a_lookup_text_with_keys_is_clean() {
+fn lj12_a_lookup_text_with_keys_is_clean() {
     for format in ["json", "json_number", "json_oid"] {
         let r = save_use(&lookup_text(&format!(r#""${{__keys:{format}}}""#)), SqlUse::Lookup);
         assert!(r.faults.is_empty(), "{format}: {:?}", r.faults);
@@ -214,7 +210,7 @@ fn lj16_a_lookup_text_with_keys_is_clean() {
 }
 
 #[test]
-fn lj16_a_lookup_text_must_use_keys_in_a_whole_leaf() {
+fn lj12_a_lookup_text_must_use_keys_in_a_whole_leaf() {
     for text in [
         r#"{"collection":"hosts","aggregate":[{"$limit":1}]}"#.to_owned(),
         // A string that holds the name as text does not count.
@@ -231,7 +227,7 @@ fn lj16_a_lookup_text_must_use_keys_in_a_whole_leaf() {
 }
 
 #[test]
-fn lj16_a_lookup_text_refuses_a_wrong_use_of_keys() {
+fn lj12_a_lookup_text_refuses_a_wrong_use_of_keys() {
     for leaf in [
         r#""$__keys""#,
         r#""${__keys}""#,
@@ -247,7 +243,7 @@ fn lj16_a_lookup_text_refuses_a_wrong_use_of_keys() {
 }
 
 #[test]
-fn lj16_keys_outside_a_lookup_are_not_permitted() {
+fn lj12_keys_outside_a_lookup_are_not_permitted() {
     for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
         // The use is checked before the format, so a wrong format gives the same fault.
         for leaf in [r#""${__keys:json}""#, r#""$__keys""#, r#""${__keys:number}""#] {
@@ -261,7 +257,7 @@ fn lj16_keys_outside_a_lookup_are_not_permitted() {
 }
 
 #[test]
-fn lj16_a_query_that_has_a_lookup_reads_as_a_panel() {
+fn lj12_a_query_that_has_a_lookup_reads_as_a_panel() {
     let text = r#"{"collection":"hosts","aggregate":[{"$match":{"i":"$__interval_ms","h":"${hosts:json}"}}]}"#;
     let a = save_use(text, SqlUse::LookupQuery);
     assert!(a.faults.is_empty(), "{:?}", a.faults);
@@ -270,7 +266,7 @@ fn lj16_a_query_that_has_a_lookup_reads_as_a_panel() {
     assert_eq!(save_use(text, SqlUse::Variable).faults.len(), 1);
 }
 
-// ---- LJ16: the kafka source ----
+// ---- LJ12: the kafka source ----
 
 fn kafka(text: &str, usage: SqlUse) -> hune_core::kafka::KafkaSaveResult {
     let (t, g) = (vec!["orders".to_owned()], vec!["billing".to_owned()]);
@@ -278,7 +274,7 @@ fn kafka(text: &str, usage: SqlUse) -> hune_core::kafka::KafkaSaveResult {
 }
 
 #[test]
-fn lj16_a_kafka_source_is_never_the_source_of_a_lookup() {
+fn lj12_a_kafka_source_is_never_the_source_of_a_lookup() {
     let text = r#"{"messages":{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text"}}"#;
     for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
         let r = kafka(text, usage);
@@ -296,7 +292,7 @@ fn lj16_a_kafka_source_is_never_the_source_of_a_lookup() {
 }
 
 #[test]
-fn lj16_variables_do_not_change_the_lookup_checks() {
+fn lj12_variables_do_not_change_the_lookup_checks() {
     // A variable name in a lookup text works as in a panel.
     let text = r#"{"collection":"hosts","aggregate":[{"$match":{"h":"${host}","k":{"$in":"${__keys:json}"}}}]}"#;
     let v: Vec<VariableDef> = defs();
@@ -304,7 +300,7 @@ fn lj16_variables_do_not_change_the_lookup_checks() {
     assert!(r.faults.is_empty(), "{:?}", r.faults);
 }
 
-// ---- 7.98 items 4, 7, 8 and 9 ----
+// ---- 7.98 items 4, 7, 8 and 9: at save (LJ12, and LJ15 for L6 and L7) and at run (LJ15) ----
 
 const WHOLE_ONLY_LEAVES: [&str; 5] = [
     r#""x $__keys""#,
@@ -315,7 +311,7 @@ const WHOLE_ONLY_LEAVES: [&str; 5] = [
 ];
 
 #[test]
-fn lj16_keys_in_any_string_leaf_outside_a_lookup_are_not_permitted() {
+fn lj12_keys_in_any_string_leaf_outside_a_lookup_are_not_permitted() {
     for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
         for leaf in WHOLE_ONLY_LEAVES.iter().copied().chain([r#""${__keys:json}""#, r#""$__keys""#]) {
             let r = save_use(&lookup_text(leaf), usage);
@@ -339,7 +335,7 @@ fn lj16_keys_in_any_string_leaf_outside_a_lookup_are_not_permitted() {
 }
 
 #[test]
-fn lj16_keys_in_a_lookup_text_give_l7_for_a_longer_string_and_l6_for_a_key_or_a_name() {
+fn lj15_keys_in_a_lookup_text_give_l7_for_a_longer_string_and_l6_for_a_key_or_a_name() {
     for leaf in WHOLE_ONLY_LEAVES {
         let r = save_use(&lookup_text(leaf), SqlUse::Lookup);
         assert!(r.faults.iter().all(|f| f.code == ErrorCode::BadFormat), "{leaf}: {:?}", r.faults);
@@ -354,7 +350,7 @@ fn lj16_keys_in_a_lookup_text_give_l7_for_a_longer_string_and_l6_for_a_key_or_a_
 }
 
 #[test]
-fn lj16_the_expansion_of_a_lookup_text_needs_one_whole_leaf_of_keys() {
+fn lj15_the_expansion_of_a_lookup_text_needs_one_whole_leaf_of_keys() {
     for text in [
         r#"{"collection":"hosts","aggregate":[{"$limit":1}]}"#.to_owned(),
         r#"{"collection":"hosts","aggregate":[{"$match":{"a":"$__timeFrom"}}]}"#.to_owned(),
@@ -377,19 +373,7 @@ fn lj16_the_expansion_of_a_lookup_text_needs_one_whole_leaf_of_keys() {
 }
 
 #[test]
-fn lj14_json_number_follows_the_grammar_of_an_integer() {
-    let leaf = r#""${__keys:json_number}""#;
-    assert_eq!(
-        keys_in(leaf, &["0", "-0", "-7"]).unwrap(),
-        MongoValue::Array(vec![MongoValue::Int32(0), MongoValue::Int32(0), MongoValue::Int32(-7)])
-    );
-    for bad in ["007", "-007", "00", "01"] {
-        assert_eq!(refused(keys_in(leaf, &["1", bad])).0, "__keys", "{bad}");
-    }
-}
-
-#[test]
-fn lj14_keys_are_valid_as_the_operand_of_in_in_an_expression() {
+fn lj15_keys_are_valid_as_the_operand_of_in_in_an_expression() {
     // 7.92: the usual place is the operand of `$in` in a filter (Q) or in an expression (E).
     let text =
         r#"{"collection":"hosts","aggregate":[{"$match":{"$expr":{"$in":["$user_id","${__keys:json_number}"]}}}]}"#;
