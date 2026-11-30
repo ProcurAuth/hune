@@ -14,5 +14,9 @@ pub(crate) mod frame;
 pub(crate) mod grants;
 pub(crate) mod probe;
 pub(crate) mod session;
+pub(crate) mod source;
 pub(crate) mod version;
 pub mod wire;
+
+pub use frame::apply_time_series_rule;
+pub use source::MySqlSource;

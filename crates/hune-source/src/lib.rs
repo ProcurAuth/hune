@@ -17,8 +17,12 @@
 //! protocol, the record batch decoder, the login, the probe and the error map. The module has no Kafka
 //! crate. The decompressors are behind the cargo feature `kafka-codecs`.
 //!
+//! The MySQL and MariaDB source (section 8e) lives in the module `mysql`: Hune's own client on the MySQL
+//! client protocol, the session pins, the grants check, the frame and the probe. The module has no MySQL crate.
+//!
 //! Cancellation. A caller that drops the future of [`AnySource::query`] closes the connection
-//! to ClickHouse at once. ClickHouse then stops the query. The crate never sends `KILL QUERY`.
+//! to ClickHouse at once. ClickHouse then stops the query. For a MySQL source, the crate also sends
+//! `KILL QUERY` on a short connection (8e.8). The crate sends `KILL QUERY` to no other kind of server.
 #![forbid(unsafe_code)]
 
 mod admission;
@@ -68,6 +72,7 @@ pub use mongo::{
 };
 #[cfg(feature = "mongo-driver")]
 pub use mongo::{MongoDriver, decode_document as decode_mongo_document};
+pub use mysql::{MySqlSource, apply_time_series_rule as apply_mysql_time_series_rule, wire as mysql_wire};
 pub use postgres::{AdviceChange, PostgresSource, apply_time_series_rule};
 pub use source::{AnySource, DataSource};
 pub use types::{
