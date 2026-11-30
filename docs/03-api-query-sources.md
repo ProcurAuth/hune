@@ -777,7 +777,7 @@ The members follow 6.21: `etag`, `from_ms`, `to_ms` and `variables` are necessar
 
 - An index that is not a whole number from 0 to 7 gives `404 not_found` with the message "No such annotation.". An index that no annotation has gives the same answer.
 - An annotation with `enabled` equal to `false` gives `400 bad_request` with the message "This annotation is disabled.". The server runs no query for it.
-- The source of an annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`. The route, the frame shape, the caps and the access question are the same for the four kinds (7.37). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
+- The source of an annotation can have the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus`. The route, the frame shape, the caps and the access question are the same for the five kinds (7.37). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
 - A source that the configuration does not declare gives `404 not_found`.
 - The answer has no member `sql`. The route has no inspect view.
 - Hune never writes the title, the text or a tag to a log, a span or a metric (14.7).
@@ -2773,7 +2773,7 @@ The server checks the kind of each column before the first row, and it checks th
 | `too_long` | A title, a text, a tag or the count of tags is above its limit. |
 | `duplicate_column` | Two columns have the same role. |
 
-The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for the four kinds. The table gives the types that each role accepts, from 7.16, 7.16a, 7.16c and 7.16f.
+The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for each kind. The table gives the types that each role accepts, from 7.16, 7.16a, 7.16c and 7.16f. For `prometheus`, the frame of 7.58 has the columns `Time` and `TimeEnd` of the kind `time` and the labels of the kind `text`.
 
 | Role | `clickhouse` | `postgres` | `mongodb` | `kafka` |
 |---|---|---|---|---|
