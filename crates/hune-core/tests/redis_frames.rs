@@ -369,7 +369,7 @@ fn the_faults_of_the_info_reply_are_faults_of_the_server() {
     }
     // These are valid.
     for reply in [&b"# A\r\n\r\n# B\r\n\r\n"[..], b"x:1:2\r\n", b"x:\r\n", b"# only\r\n"] {
-        assert!(parse_info(InfoSection::Server, &reply).is_ok(), "{reply:?}");
+        assert!(parse_info(InfoSection::Server, reply).is_ok(), "{reply:?}");
     }
     assert_eq!(parse_info(InfoSection::Server, b"x:1:2\r\n").unwrap()[0].value, b"1:2");
     // A message holds no value of the reply.
