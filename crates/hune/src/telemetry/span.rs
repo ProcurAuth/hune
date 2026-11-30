@@ -85,6 +85,8 @@ pub enum SpanType {
     MongoQuery,
     /// A query to Kafka. It has `messaging.system` and no server address and no port (14.10).
     KafkaQuery,
+    /// A query to Prometheus. It has `db.system` (14.10), with the server address and the port.
+    PrometheusQuery,
     /// An operation of the store.
     StoreOperation,
     /// A request to the PDP.
@@ -103,6 +105,8 @@ const REQUEST_KEYS: &[&str] = &[
 ];
 const CLICKHOUSE_KEYS: &[&str] =
     &["db.system.name", "server.address", "server.port", "hune.source", "hune.query_id", "hune.rows", "error.type"];
+const PROMETHEUS_KEYS: &[&str] =
+    &["db.system", "server.address", "server.port", "hune.source", "hune.query_id", "hune.rows", "error.type"];
 const KAFKA_KEYS: &[&str] = &["messaging.system", "hune.source", "hune.query_id", "hune.rows", "error.type"];
 const STORE_KEYS: &[&str] = &["hune.store.backend", "db.system.name"];
 const PDP_KEYS: &[&str] = &["server.address", "hune.questions"];
@@ -114,6 +118,7 @@ impl SpanType {
             SpanType::Request => REQUEST_KEYS,
             SpanType::ClickhouseQuery | SpanType::PostgresQuery | SpanType::MongoQuery => CLICKHOUSE_KEYS,
             SpanType::KafkaQuery => KAFKA_KEYS,
+            SpanType::PrometheusQuery => PROMETHEUS_KEYS,
             SpanType::StoreOperation => STORE_KEYS,
             SpanType::PdpEvaluate => PDP_KEYS,
         }

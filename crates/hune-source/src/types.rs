@@ -106,6 +106,8 @@ pub enum SourceKind {
     MongoDb,
     /// An Apache Kafka or Redpanda cluster (8c).
     Kafka,
+    /// A server of the Prometheus HTTP API (8d).
+    Prometheus,
 }
 
 impl SourceKind {
@@ -116,6 +118,7 @@ impl SourceKind {
             SourceKind::Postgres => "postgres",
             SourceKind::MongoDb => "mongodb",
             SourceKind::Kafka => "kafka",
+            SourceKind::Prometheus => "prometheus",
         }
     }
 }

@@ -450,7 +450,7 @@ fn prepared(kind: SourceKind, sql: String, params: QueryParams) -> Expanded {
         SourceKind::Postgres => PreparedQuery::PostgresSql { sql },
         // A `mongodb` or `kafka` source never gets SQL: `expand_query` makes its query. The arm keeps the
         // match closed and gives the ClickHouse form, which the source refuses as a wrong kind.
-        SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka => {
+        SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Prometheus => {
             PreparedQuery::ClickHouseSql { sql, params }
         }
     };
@@ -688,13 +688,15 @@ fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span
         SourceKind::Postgres => (ClientSpan::PostgresQuery, "postgresql"),
         SourceKind::MongoDb => (ClientSpan::MongoQuery, "mongodb"),
         SourceKind::Kafka => (ClientSpan::KafkaQuery, "kafka"),
+        SourceKind::Prometheus => (ClientSpan::PrometheusQuery, "prometheus"),
     };
     let mut span = ctx.trace.client(which);
     if kind == SourceKind::Kafka {
         // A Kafka source has several brokers: the span has no address and no port (14.10).
         span.set_str("messaging.system", system);
     } else {
-        span.set_str("db.system.name", system);
+        // The span of a Prometheus query has the key `db.system` (14.10).
+        span.set_str(if kind == SourceKind::Prometheus { "db.system" } else { "db.system.name" }, system);
         if let Some(cfg) = block(&ctx.state, source) {
             span.set_str("server.address", cfg.host);
             span.set_int("server.port", i64::from(cfg.port));

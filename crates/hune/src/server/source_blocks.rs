@@ -93,7 +93,7 @@ pub fn dialect_of(kind: SourceKind) -> Option<Dialect> {
     match kind {
         SourceKind::ClickHouse => Some(Dialect::ClickHouse),
         SourceKind::Postgres => Some(Dialect::Postgres),
-        SourceKind::MongoDb | SourceKind::Kafka => None,
+        SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Prometheus => None,
     }
 }
 

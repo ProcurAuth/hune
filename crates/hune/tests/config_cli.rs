@@ -9,7 +9,7 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 19] = [
+const FILES: [(&str, &str, &str); 22] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -29,6 +29,9 @@ const FILES: [(&str, &str, &str); 19] = [
     ("/run/secrets/kafka-events/username", "kfe-user", "hune_ro\n"),
     ("/run/secrets/kafka-events/password", "kfe-pw", "kfepass-cli\n"),
     ("/run/secrets/kafka-events-ca/ca.crt", "kfe-ca.crt", "@ca-a.pem"),
+    ("/run/secrets/prometheus/username", "prm-user", "hune_ro\n"),
+    ("/run/secrets/prometheus/password", "prm-pw", "prmpass-cli\n"),
+    ("/run/secrets/prometheus-ca/ca.crt", "prm-ca.crt", "@ca-a.pem"),
 ];
 
 /// The example block of 13.12a, for the mode `open`.
@@ -111,6 +114,32 @@ kafka "events" {
 
   tls {
     ca_file = "/run/secrets/kafka-events-ca/ca.crt"
+  }
+}
+"#;
+
+/// The example block of 13.12p, for the mode `open`.
+const PROMETHEUS_BLOCK: &str = r#"
+prometheus "metrics" {
+  label                      = "Metrics"
+  url                        = "https://prometheus:9090"
+  auth                       = "basic"
+  user_file                  = "/run/secrets/prometheus/username"
+  password_file              = "/run/secrets/prometheus/password"
+  scrape_interval            = "15s"
+  flags_check                = "required"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_series                 = 2000
+  max_query_size             = 16384
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+
+  tls {
+    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
+    server_name = "prometheus"
   }
 }
 "#;
@@ -549,6 +578,121 @@ fn k25_a_bad_kafka_block_stops_check_config_and_a_warning_shows_on_the_standard_
     let err = text(&out.stderr);
     assert!(err.contains("warning: kafka \"events\".tls_mode: kafka \"events\".tls_mode is disable for a host that is not a loopback address."), "{err}");
     assert!(err.contains("warning: kafka \"events\".sasl_mechanism: kafka \"events\".sasl_mechanism is none for a host that is not a loopback address: the broker sees no user."), "{err}");
+}
+
+/// The kind `prometheus` has no driver feature: each build accepts the example block of 13.12p. `check-config` and
+/// `print-config` show every key with its source and hide the password.
+#[test]
+fn k25p_a_prometheus_block_passes_check_config_and_print_config_and_hides_the_password() {
+    let s = Setup::new();
+    let text = format!("{}{}", s.config_text("local.hcl"), s.back_paths(PROMETHEUS_BLOCK));
+    let config = s.write("prometheus.hcl", &text);
+    let check = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(check.status.code(), Some(0), "{}", text_of(&check.stderr));
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    let stdout = s.back(&text_of(&out.stdout));
+    for line in [
+        "prometheus \"metrics\".label = \"Metrics\"  # file",
+        "prometheus \"metrics\".url = \"https://prometheus:9090\"  # file",
+        "prometheus \"metrics\".tls.ca_file = \"/run/secrets/prometheus-ca/ca.crt\"  # file",
+        "prometheus \"metrics\".tls.server_name = \"prometheus\"  # file",
+        "prometheus \"metrics\".auth = \"basic\"  # file",
+        "prometheus \"metrics\".user = \"hune_ro\"  # file:/run/secrets/prometheus/username",
+        "prometheus \"metrics\".password = <hidden>  # file:/run/secrets/prometheus/password",
+        "prometheus \"metrics\".scrape_interval = \"15s\"  # file",
+        "prometheus \"metrics\".flags_check = \"required\"  # file",
+        "prometheus \"metrics\".max_series = 2000  # file",
+        "prometheus \"metrics\".max_query_size = 16384  # file",
+        "prometheus \"metrics\".queue_wait = \"5s\"  # file",
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert_eq!(stdout.lines().filter(|l| l.starts_with("prometheus \"metrics\".")).count(), 17);
+    assert!(!text_of(&out.stdout).contains("prmpass-cli") && !text_of(&out.stderr).contains("prmpass-cli"));
+    // The password comes from a variable: the source shows the name and never the value.
+    let env_text = text.replace(
+        &format!("password_file              = \"{}\"", s.path("prm-pw")),
+        "password_env               = \"PRS_CLI_PASSWORD\"",
+    );
+    let config = s.write("prometheus-env.hcl", &env_text);
+    let args = ["print-config", "-c", config.to_str().unwrap()];
+    let out = hune(&args, &[("PRS_CLI_PASSWORD", "from-env")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    assert!(text_of(&out.stdout).contains("prometheus \"metrics\".password = <hidden>  # env:PRS_CLI_PASSWORD\n"));
+    assert!(!text_of(&out.stdout).contains("from-env"));
+    let out = hune(&args, &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text_of(&out.stderr)
+            .contains("prometheus \"metrics\".password: the environment variable PRS_CLI_PASSWORD is not set")
+    );
+}
+
+/// A mistake in a `prometheus` block stops `check-config` and `print-config` with the line of the key, and the warnings
+/// W12 to W14 show on the standard error.
+#[test]
+fn k25p_a_bad_prometheus_block_stops_check_config_and_a_warning_shows_on_the_standard_error() {
+    let s = Setup::new();
+    let source = format!("{}{}", s.config_text("local.hcl"), s.back_paths(PROMETHEUS_BLOCK));
+    let line = |body: &str, needle: &str| body.lines().position(|l| l.contains(needle)).unwrap() + 1;
+    for (from, to, expected) in [
+        (
+            "url                        = \"https://prometheus:9090\"",
+            "url                        = \"https://prometheus:9090/a//b\"",
+            "prometheus \"metrics\".url: expected a path prefix of 1 to 8 segments of [A-Za-z0-9._~-], found \"/a//b\"",
+        ),
+        (
+            "max_series                 = 2000",
+            "max_series                 = 0",
+            "prometheus \"metrics\".max_series: expected an integer from 1 to 100000, found 0",
+        ),
+        (
+            "max_query_size             = 16384",
+            "max_query_size             = 65537",
+            "prometheus \"metrics\".max_query_size: expected a size in bytes from 1024 to 65536, found 65537",
+        ),
+    ] {
+        let bad = source.replace(from, to);
+        assert_ne!(bad, source);
+        let config = s.write("bad.hcl", &bad);
+        for command in ["check-config", "print-config"] {
+            let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
+            assert_eq!(out.status.code(), Some(1), "{command}");
+            assert_eq!(text(&out.stdout), "");
+            let at = line(&bad, to);
+            assert!(text(&out.stderr).contains(expected), "{}", text(&out.stderr));
+            assert!(text(&out.stderr).contains(&format!("(line {at})")), "{}", text(&out.stderr));
+        }
+    }
+    // W12 to W14 are warnings: the exit code is 0 and the lines are on the standard error.
+    let warn = source
+        .replace(
+            "url                        = \"https://prometheus:9090\"",
+            "url                        = \"http://prometheus:9090\"",
+        )
+        .replace("auth                       = \"basic\"", "auth                       = \"none\"")
+        .replace("flags_check                = \"required\"", "flags_check                = \"none\"")
+        .replace(&format!("  user_file                  = \"{}\"\n", s.path("prm-user")), "")
+        .replace(&format!("  password_file              = \"{}\"\n", s.path("prm-pw")), "")
+        .replace(
+            &format!(
+                "\n  tls {{\n    ca_file     = \"{}\"\n    server_name = \"prometheus\"\n  }}\n",
+                s.path("prm-ca.crt")
+            ),
+            "",
+        );
+    let config = s.write("warn.hcl", &warn);
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let err = text(&out.stderr);
+    for expected in [
+        "warning: prometheus \"metrics\".url: prometheus \"metrics\".url has no TLS to a host that is not a loopback address.",
+        "warning: prometheus \"metrics\".flags_check: prometheus \"metrics\".flags_check is none: the probe does not check the write routes of the server; the network must guard them (8d.12).",
+        "warning: prometheus \"metrics\".auth: prometheus \"metrics\".auth is none for a host that is not a loopback address: the server sees no credential.",
+    ] {
+        assert!(err.contains(expected), "{expected}\n{err}");
+    }
 }
 
 #[test]

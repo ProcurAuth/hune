@@ -53,7 +53,11 @@ fn not_found() -> ApiError {
 /// (8.14). The save (7.18) and the route (6.21a) use this function.
 pub(crate) fn annotation_kind(kind: SourceKind) -> bool {
     match kind {
-        SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MongoDb | SourceKind::Kafka => true,
+        SourceKind::ClickHouse
+        | SourceKind::Postgres
+        | SourceKind::MongoDb
+        | SourceKind::Kafka
+        | SourceKind::Prometheus => true,
     }
 }
 
