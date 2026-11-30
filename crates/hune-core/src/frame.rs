@@ -954,8 +954,9 @@ fn has_escape_byte(x: u64) -> bool {
 /// Gives the byte length of `s` written as a JSON string by [`write_json_string`]: the two quote marks, and the
 /// escapes of `"`, `\`, the line end, the carriage return, the tab (2 bytes) and the other control characters (6 bytes).
 ///
-/// The cost is linear. A block of 8 bytes with no byte to escape takes one test.
-pub(crate) fn json_string_len(s: &str) -> u64 {
+/// The cost is linear. A block of 8 bytes with no byte to escape takes one test. The server uses it to size the
+/// buffer of the text of an answer (7.96).
+pub fn json_string_len(s: &str) -> u64 {
     // Each byte of a multi-byte character is at least 0x80 and stays as it is.
     let bytes = s.as_bytes();
     let mut extra = 0u64;

@@ -1000,10 +1000,10 @@ pub struct LookupMember<'a> {
 }
 
 impl LookupMember<'_> {
-    /// Writes the compact JSON object of the member.
-    fn to_json(&self) -> String {
-        let mut out = String::from("{\"query_id\":");
-        hune_core::frame::write_json_string(&mut out, self.query_id);
+    /// Writes the compact JSON object of the member at the end of `out`.
+    fn write_json(&self, out: &mut String) {
+        out.push_str("{\"query_id\":");
+        hune_core::frame::write_json_string(out, self.query_id);
         out.push_str(&format!(",\"keys\":{},\"rows\":{}", self.keys, self.rows));
         out.push_str(&format!(",\"stats\":{{\"elapsed_ms\":{}", self.stats.elapsed_ms));
         for (name, v) in [
@@ -1016,15 +1016,29 @@ impl LookupMember<'_> {
         out.push('}');
         if let Some(sql) = self.sql {
             out.push_str(",\"sql\":");
-            hune_core::frame::write_json_string(&mut out, sql);
+            hune_core::frame::write_json_string(out, sql);
         }
         out.push('}');
-        out
     }
 }
 
 /// The JSON text of the answer of a panel query: the members of the frame, `lookup`, `ref`, then `sql` (6.20, 7.97).
 pub fn frame_json(
+    frame: Frame,
+    etag: Option<String>,
+    interval_ms: Option<u64>,
+    lookup: Option<&LookupMember<'_>>,
+    sql: Option<&str>,
+    query_ref: Option<&str>,
+) -> String {
+    let json = String::with_capacity(frame.approx_bytes() + 256);
+    frame_json_in(json, frame, etag, interval_ms, lookup, sql, query_ref)
+}
+
+/// Like [`frame_json`], at the end of `json`. Each member goes into this one buffer, so a buffer with the room of the
+/// whole text never grows (7.96).
+pub fn frame_json_in(
+    mut json: String,
     mut frame: Frame,
     etag: Option<String>,
     interval_ms: Option<u64>,
@@ -1034,10 +1048,14 @@ pub fn frame_json(
 ) -> String {
     frame.etag = etag;
     frame.interval_ms = interval_ms;
-    let mut json = frame.to_json();
+    frame.write_json(&mut json);
     drop(frame);
-    if let Some(l) = lookup {
-        add_raw_member(&mut json, "lookup", &l.to_json());
+    // The member `lookup` goes before the last `}` of the object, with no copy of a text.
+    if let Some(l) = lookup.filter(|_| json.ends_with('}')) {
+        json.pop();
+        json.push_str(",\"lookup\":");
+        l.write_json(&mut json);
+        json.push('}');
     }
     if let Some(r) = query_ref {
         add_text_member(&mut json, "ref", r);
@@ -1046,19 +1064,6 @@ pub fn frame_json(
         add_sql_member(&mut json, sql);
     }
     json
-}
-
-/// Adds `,"<name>":<raw>` before the last `}` of a JSON object. The name is a fixed text, and `raw` is a JSON value.
-fn add_raw_member(json: &mut String, name: &str, raw: &str) {
-    if !json.ends_with('}') {
-        return;
-    }
-    json.pop();
-    json.push_str(",\"");
-    json.push_str(name);
-    json.push_str("\":");
-    json.push_str(raw);
-    json.push('}');
 }
 
 /// Adds `,"sql":"..."` before the last `}` of a JSON object.
