@@ -19,8 +19,8 @@
 //!
 //! The Redis source (section 8f) lives in the module `redis`: Hune's own client on RESP2 (the closed enum of
 //! commands, the incremental decoder, the connections with TLS and the login, the pool), the error map, the
-//! probe checks R0, R1 and A1, a fake client and a fake server for the tests. The module has no Redis crate.
-//! The execution of the plans and the type `RedisSource` come with the next lot.
+//! probe checks R0, R1 and A1, the execution of the plans, the type [`RedisSource`], a fake client and a fake
+//! server for the tests. The module has no Redis crate.
 //!
 //! Cancellation. A caller that drops the future of [`AnySource::query`] closes the connection
 //! to ClickHouse at once. ClickHouse then stops the query. The crate never sends `KILL QUERY`.
@@ -74,6 +74,7 @@ pub use mongo::{
 #[cfg(feature = "mongo-driver")]
 pub use mongo::{MongoDriver, decode_document as decode_mongo_document};
 pub use postgres::{AdviceChange, PostgresSource, apply_time_series_rule};
+pub use redis::RedisSource;
 pub use source::{AnySource, DataSource};
 pub use types::{
     EffectiveLimits, LOG_COMMENT_MAX_BYTES, LOG_COMMENT_SUBJECT_MAX_BYTES, LogComment, LogKind, PreparedQuery, Probe,
