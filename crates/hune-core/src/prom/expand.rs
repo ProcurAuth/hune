@@ -6,6 +6,7 @@
 //! again. Then it reads the output with the lexer (T1) and checks that T1 has the shape of T0 (PP1 to PP4): each
 //! inserted value stays inside the string that holds it.
 
+use std::collections::HashMap;
 use std::fmt;
 
 use crate::prom::form::{Form, parse_form};
@@ -13,10 +14,10 @@ use crate::prom::lexer::{
     MatcherOp, StringPlace, Token, TokenKind, first_error, lex_all, placeholder_of, string_places,
 };
 use crate::prom::macros::{MacroValues, PromMacro};
-use crate::prom::matcher::{BACKTICK_REASON, matcher_text, push_escaped};
+use crate::prom::matcher::{BACKTICK_REASON, matcher_refusal, matcher_text, push_escaped};
 use crate::prom::plan::{InstantPlan, LabelValuesPlan, LabelsPlan, PromPlan, RangePlan};
 use crate::report::shown;
-use crate::sql::placeholders::{BraceFault, Found, is_name_byte, next as next_in};
+use crate::sql::placeholders::{BraceFault, Format, Found, is_name_byte, next as next_in};
 use crate::sql::values::{Resolved, ResolvedValues, ValueRefused};
 use crate::sql::{Position, Stage, TimeRange, interval_ms, join_lines};
 
@@ -170,6 +171,13 @@ struct Output {
     inserts: Vec<Insert>,
 }
 
+/// The key of an inserted text: the variable, the format, the operator of the matcher and the quote mark of the
+/// string. One key always gives the same text.
+type PieceKey<'a> = (&'a str, Option<Format>, MatcherOp, char);
+
+/// The inserted texts of the copy, made one time for each key: the escaped text and its free flag.
+type Pieces<'a> = HashMap<PieceKey<'a>, (String, bool)>;
+
 /// The inputs of the copy.
 struct Job<'a> {
     text: &'a str,
@@ -274,8 +282,9 @@ fn check_string(job: &Job<'_>, i: usize, t: &Token) -> Result<(), PromExpandErro
                         ));
                     }
                     StringPlace::Matcher(op) => {
+                        // The check reads the format and the selection only: it never builds the text of a list.
                         if let Some(r) = job.req.values.get(ph.name)
-                            && let Err(reason) = matcher_text(op, ph.name, r, ph.format)
+                            && let Some(reason) = matcher_refusal(op, r, ph.format)
                         {
                             return Err(stored(text, ph.start, reason));
                         }
@@ -290,6 +299,7 @@ fn check_string(job: &Job<'_>, i: usize, t: &Token) -> Result<(), PromExpandErro
 /// Copies the tokens of T0 to the output (7.55, step 4).
 fn copy(job: &Job<'_>) -> Result<Output, PromExpandError> {
     let mut o = Output::default();
+    let mut pieces = Pieces::new();
     for (i, t) in job.tokens.iter().enumerate() {
         let start = o.text.len();
         let mut expect = Expect::Same;
@@ -304,7 +314,7 @@ fn copy(job: &Job<'_>) -> Result<Output, PromExpandError> {
             }
             TokenKind::String | TokenKind::RawString => {
                 if let Some(StringPlace::Matcher(op)) = job.places[i] {
-                    if string_has_insert(job, t, &mut o, i, op)? {
+                    if string_has_insert(job, t, &mut o, &mut pieces, i, op)? {
                         expect = Expect::Str;
                     }
                 } else {
@@ -319,11 +329,13 @@ fn copy(job: &Job<'_>) -> Result<Output, PromExpandError> {
     Ok(o)
 }
 
-/// Copies one matcher value and expands its placeholders. It tells if an inserted text is in the value.
-fn string_has_insert(
-    job: &Job<'_>,
+/// Copies one matcher value and expands its placeholders. It tells if an inserted text is in the value. The text of
+/// a key of `pieces` is made one time, and each later placeholder with the same key copies it.
+fn string_has_insert<'a>(
+    job: &Job<'a>,
     t: &Token,
     o: &mut Output,
+    pieces: &mut Pieces<'a>,
     i: usize,
     op: MatcherOp,
 ) -> Result<bool, PromExpandError> {
@@ -348,20 +360,27 @@ fn string_has_insert(
             job.push(&mut o.text, &text[ph.start..ph.end])?;
             continue;
         }
-        let r = job.resolved(ph.name)?;
-        let (plain, free) = matcher_text(op, ph.name, r, ph.format).map_err(|m| stored(text, ph.start, m))?;
-        let mut piece = String::with_capacity(plain.len());
-        if raw {
-            if plain.contains('`') {
-                return Err(refused(ph.name, BACKTICK_REASON));
+        let key: PieceKey<'a> = (ph.name, ph.format, op, quote);
+        let (piece, free) = match pieces.entry(key) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let r = job.resolved(ph.name)?;
+                let (plain, free) = matcher_text(op, ph.name, r, ph.format).map_err(|m| stored(text, ph.start, m))?;
+                let mut piece = String::with_capacity(plain.len());
+                if raw {
+                    if plain.contains('`') {
+                        return Err(refused(ph.name, BACKTICK_REASON));
+                    }
+                    piece.push_str(&plain);
+                } else {
+                    push_escaped(&mut piece, &plain, quote);
+                }
+                e.insert((piece, free))
             }
-            piece.push_str(&plain);
-        } else {
-            push_escaped(&mut piece, &plain, quote);
-        }
+        };
         let start = o.text.len();
-        job.push(&mut o.text, &piece)?;
-        o.inserts.push(Insert { token: i, start, end: o.text.len(), variable: ph.name.to_owned(), free });
+        job.push(&mut o.text, piece)?;
+        o.inserts.push(Insert { token: i, start, end: o.text.len(), variable: ph.name.to_owned(), free: *free });
         inserted = true;
     }
     job.push(&mut o.text, &text[at..t.end])?;

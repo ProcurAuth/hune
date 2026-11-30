@@ -23,11 +23,16 @@ pub fn format_refusal(op: MatcherOp, format: Option<Format>, list: bool) -> Opti
     }
 }
 
+/// Tells why the table of 7.53 refuses the format for the operator and the selection of `r` (item PR4), or `None`
+/// when it accepts it. It builds no text: its cost does not depend on the number of values.
+pub fn matcher_refusal(op: MatcherOp, r: &Resolved, format: Option<Format>) -> Option<&'static str> {
+    format_refusal(op, format, matches!(r.selection, Selection::List { .. }))
+}
+
 /// The text of a placeholder in a matcher value before the escape of the string (7.53), and `true` when the
 /// text holds a free value (7.7). The error is the reason of a document fault (item PR4).
 pub fn matcher_text(op: MatcherOp, name: &str, r: &Resolved, format: Option<Format>) -> Result<(String, bool), String> {
-    let list = matches!(r.selection, Selection::List { .. });
-    if let Some(reason) = format_refusal(op, format, list) {
+    if let Some(reason) = matcher_refusal(op, r, format) {
         return Err(reason.to_owned());
     }
     let (subject, free) = match &r.selection {

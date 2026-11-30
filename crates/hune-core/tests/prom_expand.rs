@@ -693,6 +693,28 @@ fn the_final_text_above_max_query_size_is_too_large() {
     ));
 }
 
+#[test]
+fn many_placeholders_of_a_long_list_stop_at_the_size_at_once() {
+    // 1,000 placeholders of one `multi` variable with 10,000 values. The check and the copy build the text of one
+    // placeholder form one time, and the copy stops at the limit: no work of 1,000 x 10,000 values.
+    let owned: Vec<String> = (0..10_000).map(|i| format!("v{i:019}")).collect();
+    let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+    let r = one(("m", false, &refs));
+    for quote in ['"', '\'', '`'] {
+        let text = format!("x{{a=~{quote}{}{quote}}}", "$m".repeat(1000));
+        let start = std::time::Instant::now();
+        let e = run_full(&text, &r, panel(1200, None), FROM_MS, TO_MS, 16_384).unwrap_err();
+        let took = start.elapsed();
+        assert!(matches!(e, PromExpandError::TooLarge { limit: 16_384, .. }), "{quote}: {e:?}");
+        assert!(took.as_millis() < 500, "{quote}: prepare took {took:?} before sql_too_large");
+    }
+    // With room for the text, each placeholder gets the same text.
+    let r = one(("m", false, &["a.b", "c"]));
+    let text = format!("x{{a=~\"{}\"}}", "$m".repeat(1000));
+    let out = run_full(&text, &r, panel(1200, None), FROM_MS, TO_MS, BIG).unwrap().text();
+    assert_eq!(out, format!("x{{a=~\"{}\"}}", r"(a\\.b|c)".repeat(1000)));
+}
+
 // ---- Errors keep the place of the stored text ----
 
 #[test]
