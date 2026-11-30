@@ -44,6 +44,7 @@ The column "State" gives the state at version 0.1.1. The file `implementation-st
 | MPG | PostgreSQL data source | Dialect, client, role checks, block, importer rows and tests (18.10a) | `pgsource` job and the cases of 18.10a green | Done |
 | MMG | MongoDB data source | Query language, client behind a narrow interface, user checks, block, importer rows and tests (18.10b) | `mongosource` job and the cases of 18.10b green | Done |
 | MKF | Kafka data source | Query language, client on the wire protocol, ACL checks, block and tests, for Apache Kafka and Redpanda (18.10c) | `kafkasource` job and the cases of 18.10c green | Done |
+| MMY | MySQL data source | Dialect, own client on the MySQL protocol, grant checks, block and tests, for MySQL and MariaDB (18.10d) | `mysqlsource` job and the cases of 18.10d green | In progress |
 
 ### 18.3 M0: Measure
 
@@ -362,6 +363,27 @@ Exit criteria:
 - The `kafkasource` job passes: KF01 to KF20 on the newest Apache Kafka 4.x release and on the newest Redpanda release. The cases A147 to A151, K25, B414 and B415 pass.
 - The security choices of 19.41 are settled, or their defaults apply.
 
+### 18.10d MMY: MySQL data source
+
+State: In progress. The client is code of Hune, with no MySQL crate.
+
+MMY comes after MKF. It is outside the milestones M0 to M7. It needs the generic parts of MPG: the source type, the admission, the probe loop and the access rules. It does not need M7.
+
+It follows the rule of 18.14 and the steps of 8.14. The query is SQL text in the member `sql` (4.15), so item 7 of 18.14 needs no new `format_version`. The owner asked for the source and approved it. No Grafana dashboard of 1.3 reads MySQL, so the importer maps no query to it.
+
+Content:
+
+- The dialect `mysql` of 7.60 to 7.69 in `hune-core`: the lexer, the escapes, the macros, the property P and the checks.
+- The client of `hune-source` (section 8e): the codec, the login, TLS, the session, the pool and the kill. Also the decode of the rows, the limits, the probe and the grant checks.
+- The block and its keys (13.12e, 13.14), and the access rules (11.37). Also the logs and the spans (section 14), and the dialect `mysql` of the editor (10).
+- The tests of 16.9d, the random tests MYR01 and the fuzz targets `lexer_my` and `mysql_wire_decode`. Also the cases MY21 to MY26 and the browser cases B530 to B549.
+
+Exit criteria:
+
+- The unit tests, the vectors and the random tests MYR01 pass.
+- The `mysqlsource` job passes: MY01 to MY20 on MySQL 8.4, on the newest MySQL release, on MariaDB 11.4 and on the newest MariaDB LTS release. The cases MY21 to MY26 pass.
+- The security choices of 19.42 are settled, or their defaults apply.
+
 ### 18.11 Assumptions of the roadmap
 
 This paragraph gives the assumptions of the roadmap. It gives no effort and no schedule.
@@ -404,7 +426,7 @@ It is not after M7, because M5 to M7 give such an installation nothing that it u
 These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 
 - alerts, alert rules and contact points;
-- data sources other than ClickHouse, PostgreSQL, MongoDB and Kafka (milestones MPG, MMG and MKF);
+- data sources other than ClickHouse, PostgreSQL, MongoDB, Kafka and MySQL (milestones MPG, MMG, MKF and MMY);
 - the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source are in scope (4.5b);
 - library panels, playlists, snapshots, correlations and Explore;
 - ad hoc filters with an operator other than `=` and `!=`;
@@ -499,6 +521,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.34 | The query model of the MongoDB plugin and the MongoDB version | Open question |
 | 19.35 | The card view of the list page, the threshold of its filters and the new look | Decision to read again |
 | 19.41 | The security choices of the Kafka source | Open question |
+| 19.42 | The security choices of the MySQL source | Open question |
 
 ### 19.2 Unused
 
@@ -812,7 +835,7 @@ The facts of Grafana:
 
 The differences:
 
-- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
+- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a MySQL source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
 - Hune reads each number in a time column as epoch milliseconds, for each kind of source (7.37, rule 4). A query that gives Unix seconds gives marks in January 1970 in Hune. The result of Grafana for such a number is not measured for the PostgreSQL and MongoDB plugins.
 - Hune reads the roles `time`, `timeend`, `title`, `text` and `tags` and ignores the others. It has no role `id`, no `mappings` and no `color` column. It has no fallback to the first time field when a column is named `time`. It has no fallback of `text` to the first text column.
 - A `NULL` or 0 in `timeEnd` gives a point, also in a Nullable column. Grafana loses the region of such a column. An end below the time gives an error in Hune. Grafana draws a region.
@@ -1399,6 +1422,27 @@ The design of section 8c and of 7.38 to 7.47 has choices that no review of real 
 
 Open question: do these defaults fit the real use of the clusters? Default today: the table as written.
 
+### 19.42 The security choices of the MySQL source
+
+The design of section 8e and of 7.60 to 7.69 has choices that no review of real use has validated. Each choice has a default, and the code follows the default. Each one is an open question, and a review can change a default.
+
+| Choice | Default | Where |
+|---|---|---|
+| One kind for two products | The kind `mysql` serves MySQL and MariaDB. The client finds the product in the handshake, and no key names it. | 8e.1, 8e.15 |
+| The client | Code of Hune on the protocol, with no MySQL crate. A measure refused `mysql_async`. | 8e.1, 8e.17, 17.9 |
+| The read-only rule | Four sides: the grants of the account, the pinned session, a read-only transaction for each query, and the closed grammar. | 8e.3 |
+| The account | `SELECT` grants only, on named databases or tables, and no role. `SELECT` on `*.*` or on `mysql` is refused, because it reads the password hashes. | 8e.13, 8e.14 |
+| The session | Constant pins: the `sql_mode` of MySQL 8.4, `utf8mb4`, `time_zone = '+00:00'`, `sql_select_limit` at its maximum and `transaction_read_only = ON`. A reset and the pins again after each query. | 8e.5, 8e.10 |
+| The login | One plugin, by a necessary key with no default: `caching_sha2_password` with TLS only, or `mysql_native_password`. No RSA path, no clear text, no `ed25519` and no `parsec`. | 8e.4, 13.12e |
+| The lexer | The measured reading of seven servers. Executable comments and hints are refused. | 7.61 |
+| The grammar | No variable, no `:=`, no parameter, no write word, no lock, no foreign introducer, and a closed list of functions. | 7.65 |
+| The types | Binary strings, geometry and vectors are refused before the query runs. `BIGINT` and `DECIMAL` are exact texts. A zero date is `null`. | 7.67 |
+| The cancel | `KILL QUERY` on a short connection of the same account, then a close. | 8e.8 |
+| The versions | MySQL 8.4 and newer, MariaDB 11.4 and newer. Another product of the protocol is refused. | 8e.15 |
+| The importer | No Grafana target maps to a `mysql` block, because no measured dashboard reads MySQL. | 15.6 |
+
+Open question: do these defaults fit the real use of the servers? Default today: the table as written.
+
 ## 20. Glossary and references
 
 ### 20.1 Glossary
@@ -1455,7 +1499,7 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | `save_id` | The UUID of one save attempt, sent as `Idempotency-Key`. |
 | section | A row of a dashboard: an optional title and its panels. |
 | series U | The conformance cases of ProcurAuth for a PEP. |
-| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"` or `kafka "<id>"` block. |
+| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` or `mysql "<id>"` block. |
 | SQLSTATE | The five-character error code of PostgreSQL. Hune maps it to a code of section 6 (8a.8). |
 | store | The place of the documents, behind the `Store` trait (section 5). |
 | subject | The person or key of a request. In mode `open`, the subject is `-`. |
@@ -1499,6 +1543,9 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | KIP-74 | Add a Fetch response size limit in bytes: a first batch can be larger than the request (8c.7) | `cwiki.apache.org`, Kafka Improvement Proposals |
 | KIP-430 | Return authorized operations in the Describe responses: the checks K2 to K4 (8c.13) | `cwiki.apache.org`, Kafka Improvement Proposals |
 | KIP-896 | Remove the old protocol API versions in Kafka 4.0: the version range of 8c.15 | `cwiki.apache.org`, Kafka Improvement Proposals |
+| MYSQL-PROTOCOL | The MySQL client/server protocol: the packets, the connection phase, `caching_sha2_password`, the prepared statements and the binary rows (8e.4, 8e.17) | `dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL.html` |
+| MYSQL-REFMAN | MySQL 8.4 Reference Manual: the comments, the literals, the SQL modes, `max_execution_time`, `KILL`, `SHOW GRANTS` | `dev.mysql.com/doc/refman/8.4/en/` |
+| MARIADB-KB | MariaDB documentation: the client/server protocol, `max_statement_time`, the authentication plugins, `SHOW GRANTS` | `mariadb.com/docs` |
 | REDPANDA-DOCS | Redpanda documentation: the Kafka API compatibility, the ACLs, the SASL mechanisms, `rpk` | `docs.redpanda.com` |
 
 ### 20.3 Measured use of one Grafana instance

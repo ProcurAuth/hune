@@ -39,7 +39,7 @@ hune import-grafana --in <dir>
 | Option | Value | Rule |
 |---|---|---|
 | `--in` | directory | Necessary. The export directory of 15.4. The importer reads only the names of 15.4. |
-| `--source-map` | `<grafana-key>=<source-id>` | Necessary, 1 to 64 times. Maps a Grafana data source to a `clickhouse "<id>"`, `postgres "<id>"` or `mongodb "<id>"` block (15.9). No Grafana data source maps to a `kafka` block. The key is a data source uid or name, the name of a data source variable, or the name of an item of `__inputs`. |
+| `--source-map` | `<grafana-key>=<source-id>` | Necessary, 1 to 64 times. Maps a Grafana data source to a `clickhouse "<id>"`, `postgres "<id>"` or `mongodb "<id>"` block (15.9). No Grafana data source maps to a `kafka` block or to a `mysql` block. The key is a data source uid or name, the name of a data source variable, or the name of an item of `__inputs`. |
 | `--folders` | JSON file | Optional. The folder map of 15.7. |
 | `--link-prefix` | `<old>=<new>` | Optional, at most one time. Both parts start and end with `/`. Example: `/grafana/=/dashboards/`. |
 | `--accept` | text file | Optional. The list of accepted losses (15.10). |
@@ -168,7 +168,7 @@ and `wideLayout` = `false` of a `stat`. A `barchart` maps `custom.axisGridShow`,
 
 ### 15.6 The mapping table
 
-The importer maps no Grafana target to a `kafka` block. The table has no row for a Kafka query, because no Grafana dashboard of 1.3 reads Kafka (18.10c). A Grafana data source that is not in the table is `unsupported` (15.5).
+The importer maps no Grafana target to a `kafka` block. The table has no row for a Kafka query, because no Grafana dashboard of 1.3 reads Kafka (18.10c). The same holds for a `mysql` block: no Grafana dashboard of 1.3 reads MySQL, so a target of the Grafana type `mysql` is `unsupported` (18.10d). A Grafana data source that is not in the table is `unsupported` (15.5).
 
 The column "Hune" names the member of the document format of section 4. The column "v2" gives the path below the v2
 resource. The column "v1" gives the path in a v1 dashboard. In the v2 form, `E` is `spec.elements.<key>.spec` (one panel),
@@ -858,7 +858,7 @@ fallback: the dashboard is not imported. A SQL text that names such a variable o
 `unsupported`, because the importer cannot give it a value. Fallback: panel removed, item removed for an annotation, or
 the dashboard is not imported for a query variable.
 
-The source id must fit the label rule of a source block (13.12 to 13.12d). The kind of the block follows the type of the
+The source id must fit the label rule of a source block (13.12 to 13.12e). The kind of the block follows the type of the
 Grafana data source. The type `grafana-clickhouse-datasource` gives a `clickhouse` block. The types
 `grafana-postgresql-datasource` and `postgres` give a `postgres` block.
 
@@ -867,7 +867,7 @@ kind, else exit code 2. Without `-c`, the importer takes the dialect of 7.19 fro
 
 The importer checks the kind of the block after the conversion. This check runs for each source id that a panel or a variable uses with a typed data source. A block of another kind stops the command with exit code 2, before any write. A reference with no type, such as an old data source name, takes the kind of the block. Without `-c`, such a reference has the dialect `clickhouse`. With `-c`, each source id of the map MUST name a block of the kind `clickhouse`, `postgres` or `mongodb`, else exit code 2.
 
-A source id that names a `kafka` block gives exit code 2 too, because no Grafana data source type gives the kind `kafka`. A `kafka` block in the configuration has no other effect on the importer.
+A source id that names a `kafka` block gives exit code 2 too, because no Grafana data source type gives the kind `kafka`. A `kafka` block in the configuration has no other effect on the importer. A `mysql` block follows the same rules as a `kafka` block.
 
 ### 15.10 The acceptance file
 
@@ -1425,6 +1425,7 @@ that names a production database or a host of a real deployment.
 | PostgreSQL source integration | The client, the grammar, the limits, the cancellation, the types, the role (16.9a). | `tests/compose/pgsource.yaml` | `pgsource` |
 | MongoDB source integration | The client, the grammar, the limits, the cancellation, the types, the user (16.9b). The cases with no server run in `rust`. | `tests/compose/mongosource.yaml` | `mongosource` |
 | Kafka source integration | The client, the grammar, the filter, the limits, the cancellation, the types, the account, on Apache Kafka and Redpanda (16.9c). The cases with no broker run in `rust`. | `tests/compose/kafkasource.yaml` | `kafkasource` |
+| MySQL source integration | The client, the lexer on the servers, the grammar, the limits, the cancellation, the types, the account, on MySQL and MariaDB (16.9d). The cases with no server run in `rust`. | `docker run` of `tests/ci/mysqlsource.sh`, no compose project | `mysqlsource` |
 | Front-end units | The pure functions of the browser, with golden vectors (16.10a). | the browser test image, with Node | `frontend` |
 | Browser | The front end and the editor (16.10). | `tests/compose/browser.yaml` | `browser` |
 | PostgreSQL failover | Patroni with three nodes (16.11). | `tests/failover/compose.yaml` | `failover` |
@@ -1777,6 +1778,7 @@ sample, unchanged.
 | K23 | The stores of 13.10: 17 tests in `crates/hune/src/config/tests/stores.rs`. One test for each of C2, C10 and C30 to C36, the labels, the limit of 16 volumes, the removed keys (`unknown attribute`), a file with no primary store (the exact message of C10), a file with two primary stores, and a read-only PostgreSQL store next to a primary volume. |
 | K24 | The keys `server.history` and `server.export` (13.8): 7 tests in `crates/hune/src/config/tests/rights.rs`. An absent key stops the start, with the key, the type and the value. A value that is not a Boolean stops the start. `true` and `false` give their value with the source `file`. The effective configuration shows both keys. The keys also apply in the mode `open`. |
 | K25 | The block `kafka "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `sasl_mechanism` and of `tls_mode`, with the keys that the mode forbids; a topic that starts with `__`; a broker with `://`, `@` or a blank; the contradictions C14, C15 and C39 to C45; the warnings W10 and W11; the output of `print-config` for the example of 13.12d; the tables of 13.12d in the reference document. |
+| MY26 | The block `mysql "<id>"` (13.12e): each key at its minimum and its maximum, and one step out; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `auth_plugin` and of `tls_mode`, with the block `tls` that the mode needs or forbids; the host rule of 13.13; the contradictions C70 to C74 and C14 and C15 with a `mysql` block, each with its exact message; the warning W15 for a loopback host and for another host; the lines of `print-config` (13.20). |
 
 ### 16.6 Store conformance suite
 
@@ -2122,6 +2124,54 @@ The cases of the first part need no broker. They run with the fake client of 8c.
 | KF18 | The closed list of brokers. A block whose `brokers` holds `127.0.0.1:<port>`, while the broker announces `localhost:<port>`, gives `misconfigured` with the check K1. Hune opens no connection to the announced address. |
 | KF19 | The server path, with the real client in the server of the tests. An options query, a preview, an annotation query and a panel query run on a `kafka` source. With `server.query_inspect = true`, the inspect text is the compact JSON of T1. The line `query.run` has `source_kind` `kafka`, the field `kafka_code` and the SHA-256 of T1. |
 | KF20 | The closed list of requests. The proxy records the API key of each request for a run of the cases KF02, KF06, KF16 and KF17. Each key is one of the nine keys of 8c.5. No Fetch holds a group, and each Metadata request has `allow_auto_topic_creation` = `false`. No API key of a write exists in the code (16.18). |
+
+### 16.9d MySQL source integration cases
+
+The `mysqlsource` job runs these cases on the oldest and the newest supported release of each product: MySQL 8.4 LTS, the newest MySQL release, MariaDB 11.4 LTS and the newest MariaDB LTS release. Each image has a tag and a digest in `tests/images.lock`.
+
+Each server runs in a disposable container of `docker run` on the default network of Docker. Its port is a free port of `127.0.0.1` (16.17a). The job makes no Docker network. The four servers start at the same time, and the job builds its tests while they start.
+
+Each server has TLS with a test CA and a certificate for the name `localhost` only. At its first start, each server gets the fixture of `tests/fixtures/mysql-source/`. The fixture has the database `shop` with one table for each type of 7.67 and the table `orders` with 10,000 rows. It also has a definer function that writes, a view that calls it, and the accounts below. The script gives the passwords to the fixture in variables, so no fixture file holds a password.
+
+- `hune_ro`: the account of 8e.14, with `SELECT` on `shop.*`, `REQUIRE SSL` and `MAX_USER_CONNECTIONS`. Its plugin is `caching_sha2_password` on MySQL and `mysql_native_password` on MariaDB. On MariaDB the fixture installs `auth_mysql_sha2`, and `hune_sha2` has `caching_sha2_password`.
+- Deviant accounts, one for each refused form of M1 and M2: `SELECT` on `*.*`, `INSERT` on `shop.*`, `EXECUTE`, `FILE`, `WITH GRANT OPTION`, a role with `INSERT`, `SELECT` on `mysql.*`, and a `PROXY` grant on MariaDB.
+- `hune_ed`: an account with `ed25519` on MariaDB, for the refused plugin of MY09.
+
+The cases use three clients. The first is the binary of the build, or the server of the crate `hune` in the process of the test. The second is the client of the crate `hune-source`, called directly. The third is the command line client of the image, with no option of Hune. A raw client of the tests sends exact bytes for MY02.
+
+The name of each test starts with its case id in lower case, for example `my06_row_limit_is_exact`. The script `tests/ci/mysqlsource.sh` reports each case MY01 to MY25 as PASS, FAIL or SKIP for each server. It gives the connection to the tests in variables with the prefix `HUNE_TEST_MYS_`. The program of Hune reads none of them. A run with no network sets `HUNE_MYS_NO_PULL=1`.
+
+The cases with no server run with the fake server of 8e.17 in the job `rust`. They are MY21 to MY25 and the parts with no server of MY01, MY09, MY13 and MY16. Each case that names a real server has its part in the job `mysqlsource`.
+
+| Case | Check |
+|---|---|
+| MY01 | The probe. `hune_ro` gives `up` on each server. Each deviant account gives `misconfigured`, and the log line `source.misconfigured` names its check (M1 or M2) and no text of a grant. The advice A1 and A2 each write one `source.advice` line for one change. The part with no server runs the grammar of M1 on the recorded lines of each server, the hash of MariaDB included. |
+| MY02 | The lexer on the servers. The raw client sends each vector of `tests/fixtures/sql-lex-vectors-my.json` that has a server reading, and each refused form of 7.61, to each server. The answer of each server MUST agree with the tokens of Hune: a comment where Hune reads a comment, and code where Hune reads code. |
+| MY03 | Values. For 2,000 random values of each run (16.4), `SELECT '$v'`, `SELECT "$v"` and `SELECT x FROM t WHERE x IN ($v)` give back exactly the value, or Hune refuses the value. The values hold quote marks, backslashes, `--`, `#`, `/*!`, `*/`, `$`, backticks, `\N` and Unicode spaces. A placeholder in a prefixed string is refused at save and at run. |
+| MY04 | Time limits. A heavy query with no refused function, for example a recursive CTE, stops at the time limit of the session: `504 query_timeout`, with the error 3024 on MySQL and 1969 on MariaDB. A server that does not answer, behind a proxy that holds the bytes, gives `504 query_timeout` at the deadline of the client. |
+| MY05 | Cancellation. A heavy query and a close of the client connection: the statement leaves the process list within 2 s, and the server got `KILL QUERY` from the account. A row cap stops the query in the same way. A stop of the Hune process by the signal KILL leaves the statement to the time limit of the server. The killed connection never runs another query. |
+| MY06 | Limits. A result of exactly `max_result_rows` rows passes, and one more gives `422 query_limit`. A result above `max_result_bytes` gives its code. A row of 20 MB gives `422 query_limit` before Hune reads it. A ceiling `max_rows` gives `403 ceiling_exceeded`. |
+| MY07 | Types. Each type of 7.67 gives its kind and its value, against the golden file of each product in `tests/golden/mysql/`. A zero date gives `null`. Each refused type gives `422 query_error` with `mysql_code` `null`, and the server ran no statement: the general log of the server shows a prepare and no execute. |
+| MY08 | The read-only rule. A query that reads the view of the definer function gives `422 query_error` with `mysql_code` 1792, and the table of the function stays empty. With the global `sql_mode` set to `ANSI_QUOTES,NO_BACKSLASH_ESCAPES` and the global `time_zone` set to `+05:00` by the administrator, a query still reads `"a"` as a string, a backslash as an escape, and `NOW()` in UTC. The statement check refuses each text of 7.65 at run time. |
+| MY09 | The login. `caching_sha2_password` with the full path (after a restart of the server) and the fast path, and `mysql_native_password` on MariaDB, succeed with TLS. A wrong password gives `502 source_misconfigured` and the state `misconfigured`. An account with another plugin (`ed25519` on MariaDB, `sha256_password` on MySQL) gives `misconfigured`. The part with no server checks the scrambles with fixed vectors and refuses a switch to `mysql_clear_password`. |
+| MY10 | The link. The test CA succeeds. A CA that did not sign the certificate gives `misconfigured`. A connection to `127.0.0.1` fails the name check, because the certificate holds `localhost` only. A server with no TLS and `verify-full` gives `misconfigured`. `tls_mode = "disable"` with `mysql_native_password` works on the loopback interface. The environment variables of 13.24 change nothing. |
+| MY11 | A stopped server: the panel query fails with a retryable `source_unavailable`, `/readyz` stays 200, and the state is `down`. After the restart, the state is `up`. |
+| MY12 | The pool and the session. After 50 queries on 4 pooled connections, each connection has the pins of 8e.5, read back after each reset. After a change of the global `sql_mode` by the administrator, the next query still runs with the pins. |
+| MY13 | The closed list of commands. A proxy records the command byte of each packet of the client after the login, for a run of MY06, MY07 and MY12. Each byte is in the list of 8e.17, and the capability flags of the login have no flag that 8e.4 refuses. The part with no server: the fake server sends a request for a local file (0xFB), and Hune closes the connection and sends no byte of a file. |
+| MY14 | The macros. Each macro of 7.63 gives the rows of its golden file on each server, also with the global `time_zone` of the server set to `+05:00`. The worked example of 7.63 gives its rows. |
+| MY15 | The account alone. The command line client of the image logs in as `hune_ro`. Each statement of 8e.14 fails with the error number that 8e.14 gives, on each server. |
+| MY16 | The product and the version. Each server of the job passes M0 with its product. The part with no server: the fake server sends the version texts `5.7.44`, `8.0.40`, `10.11.9-MariaDB`, `5.5.5-10.6.20-MariaDB` and `8.0.11-TiDB-v7.5.0`, and each gives `misconfigured`. The texts `8.4.13`, `9.7.4`, `26.10.0` and `11.4.14-MariaDB-ubu2404` pass. |
+| MY17 | The time column. A `time_series` query with a first column `time` or `time_sec` of Unix seconds gives a column of the kind `time` (7.68). |
+| MY18 | Errors. A syntax error (1064), an unknown table (1146), a table that the account cannot read (1142), and a write through the view (1792) give their codes of 8e.9 with `mysql_code`. No message of `source_misconfigured` holds a text of the server. |
+| MY19 | Annotations. An annotation query on each server gives marks by 7.69, and the macro `$__time` gives the marks of January 1970 that 7.69 names. |
+| MY20 | The server path, with the real client in the server of the tests. An options query, a preview, an annotation query and a panel query run on a `mysql` source. With `server.query_inspect = true`, the inspect text is the final SQL. The line `query.run` has `source_kind` `mysql`, the field `mysql_code` and the SHA-256 of the SQL. |
+| MY21 | A panel query on a `mysql` source, with the fake server, gives a frame with the columns and kinds of 7.67. A dashboard with one panel on each kind of source runs each panel. |
+| MY22 | `GET /api/sources` lists the `mysql` source with `kind` `mysql` and its state, and no host, user, database or secret. |
+| MY23 | A save, a restore and a preview with SQL for a `mysql` source that breaks 7.61 or 7.65 are refused, with the pointer of the line (7.66). The set holds an executable comment, a hint, `@x`, `:=`, `INTO OUTFILE`, `FOR UPDATE`, `SLEEP` and an introducer. |
+| MY24 | Mode `authzen`: the ceilings `max_rows` and `max_duration` lower the limits of a MySQL query. A result above the ceiling gives `403 ceiling_exceeded`. |
+| MY25 | The log holds no SQL text, no row, no grant line and no value of a MySQL query. `query.run` has `source_kind` `mysql` and the field `mysql_code`. The action document holds the `mysql` source in `resources`. |
+
+The seeded random tests MYR01 of 16.4 run in the job `rust` with the other seeds.
 
 ### 16.10 Browser tests
 
@@ -3010,13 +3060,15 @@ Fuzz tests run from M7. `tests/images.lock` has no image with a nightly toolchai
 `rust:nightly-trixie` does not exist (2026-11-22). Thus the `nightly` job prints a note and runs no fuzz target. A person
 runs the targets with `tests/ci/fuzz.sh` or `tests/ci/nightly.sh --local`, on a host with the nightly toolchain.
 
-The targets of `fuzz/` are `lexer`, `lexer_pg`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse` and `kafka_wire_decode`. Each target
+The targets of `fuzz/` are `lexer`, `lexer_pg`, `lexer_my`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse`, `kafka_wire_decode` and `mysql_wire_decode`. Each target
 runs 10 minutes, with a corpus from the fixtures. A crash fails the job, and its input becomes a regression test.
 
 The target `kafka_query_parse` gives random texts to the parser, the grammar and the save checks of the Kafka query language (7.39 to 7.47). The target `kafka_wire_decode` gives random bytes to the decoders of the answers of 8c.5 and to the record batch decoder of 8c.6, with the codecs. Neither target may panic, allocate above the caps of 8c.7, or loop.
 
 The target `lexer_pg` reads the lexer and the statement check of the dialect `postgres` (7.20, 7.25). Bit 3 of the flags
 byte of `expand` selects the dialect `postgres`. With bit 3 clear, the dialect is `clickhouse`.
+
+The target `lexer_my` reads the lexer and the statement check of the dialect `mysql` (7.61, 7.65). Bit 4 of the flags byte of `expand` selects the dialect `mysql`, and bit 4 wins over bit 3. The target `mysql_wire_decode` gives random bytes to the decoders of 8e.17: the handshake, the OK and ERR packets, the column definitions and the rows. It may not panic, allocate above the caps of 8e.7, or loop.
 
 The front-end tool `ast_fuzz.mjs` (16.10a) tests the tree of the query editor. It runs in Node. A person runs it by hand: the job `nightly` does not run it yet. It is not a target of `fuzz/`. A crash or a property that fails fails the job, and its text becomes a vector of `tests/fixtures/ast/`.
 
@@ -3042,7 +3094,7 @@ The scripts `tests/ci/all.sh` and `tests/ci/release.sh` are the release path of 
 with no GitHub Actions and no GitHub billing. The workflows in `.github/workflows` are an option. They run the same jobs on GitHub.
 
 The script `tests/ci/all.sh` runs the jobs of the merge gate at the same time: `policy`, `rust`, `store`, `pgsource`,
-`mongosource`, `kafkasource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
+`mongosource`, `kafkasource`, `mysqlsource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
 long as its longest chain of jobs, and not the sum of the jobs. 16.17a gives the order, the options and the isolation of the jobs.
 
 The script runs `procurauth` and `failover` on each full run, with no path filter. The job `failover` is a stub until M5.
@@ -3061,13 +3113,14 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `pgsource` | push | `tests/ci/pgsource.sh` | The cases of 16.9a on PostgreSQL 15 and 18, with the compose project `tests/compose/pgsource.yaml`. The job also runs the ignored tests `pg_real` of the binary `hune`, which hold the cases A47, A50 and A51. |
 | `mongosource` | push | `tests/ci/mongosource.sh` | The cases of 16.9b on MongoDB 7.0 and 8.x, with the compose project `tests/compose/mongosource.yaml`. A build with no `mongo-driver` feature runs only the cases of the first part. |
 | `kafkasource` | push | `tests/ci/kafkasource.sh` | The cases of 16.9c on Apache Kafka 4.x and Redpanda, with the compose project `tests/compose/kafkasource.yaml`. The two brokers run at the same time. The job takes about one minute. |
+| `mysqlsource` | push | `tests/ci/mysqlsource.sh` | The cases of 16.9d on MySQL and MariaDB, with `docker run` on the default network and no compose project. The four servers run at the same time. |
 | `frontend` | push | `tests/ci/frontend.sh` | Build the browser test image; `node --test tests/frontend/` in it (16.10a). |
 | `browser` | push | `tests/ci/browser.sh` | Build the test image; `npx playwright test` in it. |
 | `import` | push | `tests/ci/import.sh` | `cargo test -p hune-grafana --locked`; the CLI cases of 16.13 on the release binary; the expansion vectors from `tests/compose/grafana.yaml`. The job runs the service `import-tests` with `docker compose run` (`ci_compose_exec`), because the service `plugin-fetch` ends early with the code 0. A time limit of 25 minutes ends the run. |
 | `image` | push | `tests/ci/image.sh` | The musl builds of 17.2 on an amd64 and an arm64 runner; the cases of 16.15; the case I14. |
 | `procurauth` | pull request that changes `crates/hune/src/access/`, the configuration code (`crates/hune/src/config/`, `crates/hclconf/`), `tests/conformance/` or the ProcurAuth commit (11.32); nightly; release | `tests/conformance/run.sh` | 16.12. |
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
-| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource` and `kafkasource` jobs on both versions again. The job `pgsource` runs after the job `source`. |
+| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource` and `mysqlsource` jobs on their versions again. The job `pgsource` runs after the job `source`. |
 | `load` | manual | `tests/load/run.sh` | 16.16. |
 
 A pull request merges only when the jobs of the merge gate pass. The gate grows with the milestones of section 18, because
@@ -3086,6 +3139,7 @@ a job can only pass when its code exists:
 | MPG | also `pgsource` | `api`: also A47 to A51 |
 | MMG | also `mongosource` | `api`: also A52 to A56 |
 | MKF | also `kafkasource` | `api`: also A147 to A151 |
+| MMY | also `mysqlsource` | no change: MY21 to MY25 run in `rust` (16.9d) |
 
 The file `tests/ci/gate-cases.txt` holds this table as data: one line `<milestone> <job> <case ids>` for each cell. The
 file `tests/ci/milestone` holds the last milestone that passed, for example `M2`. The jobs `store` and `api` run every
@@ -3112,8 +3166,8 @@ Some jobs wait for a build task. Each task runs one time, and its result serves 
 | `build-debug` | `cargo test --workspace --locked --no-run` in the builder: the debug artifacts of the test profile. | `policy`, `rust`, `frontend` |
 | `build-binary` | Fetch the sources of `Cargo.lock` one time, then build the release musl binary one time (17.2). | `store`, `image`, `procurauth`, `frontend`; `api` and `browser` when their compose files exist |
 
-The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource`, `kafkasource` and `source` run `cargo` on the host and wait for no task. 
-The jobs `pgsource`, `mongosource` and `kafkasource` build their tests in the background while their containers start. They also run their two versions (for `kafkasource`, the two brokers) at the same time. Each version has its own compose project, ports and output.
+The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource`, `kafkasource`, `mysqlsource` and `source` run `cargo` on the host and wait for no task. 
+The jobs `pgsource`, `mongosource`, `kafkasource` and `mysqlsource` build their tests in the background while their containers start. They also run their two versions (for `kafkasource`, the two brokers) at the same time. Each version has its own compose project, ports and output.
 
 Each job and each task writes its output to `target/ci-logs/<name>.log`. The script prints one line when a task starts and one line when it ends. It prints one line each minute that names the tasks that run. At the end it prints a table with the duration of each task and the total. It also shows the failed lines and the last 40 lines of the log of each failed task.
 
@@ -3150,12 +3204,14 @@ are split with `''` where they would match the policy script itself.
 | No simple protocol for the SQL of a caller (8a.5) | `grep -rnE --include='*.rs' 'simple_query\|batch_execute\|copy_in\|copy_out' crates \| grep -vE '^crates/hune-store/\|^crates/hune-source/src/postgres/fixed\.rs:\|/tests/'` prints nothing |
 | Closed list of Kafka requests (8c.5) | The constant `API_KEYS` of `crates/hune-source/src/kafka/wire.rs` holds exactly the keys 18, 17, 36, 3, 2, 1, 10, 9 and 15. No other file of `crates/` outside the tests defines an API key: `grep -rnE --include='*.rs' 'api_key *[:=] *[0-9]+' crates/hune-source/src/kafka` prints only the lines of `API_KEYS`. The names `Produce`, `OffsetCommit`, `JoinGroup`, `SyncGroup`, `Heartbeat`, `CreateTopics`, `DeleteTopics`, `DeleteRecords`, `InitProducerId`, `AlterConfigs` and `CreateAcls` do not appear in `crates/*/src/kafka/` outside the comments and the tests. |
 | No decompressor crate outside its module (8c.2) | `grep -rnE --include='*.rs' '(^\|[^[:alnum:]_:])(miniz_oxide\|snap\|lz4_flex\|ruzstd)::' crates \| grep -vE '^crates/hune-source/src/kafka/codecs\.rs:\|/tests/'` prints nothing |
+| Closed list of MySQL commands (8e.17) | The constant `COMMANDS` of `crates/hune-source/src/mysql/wire.rs` holds exactly the bytes 0x01, 0x03, 0x16, 0x17, 0x19 and 0x1F, and the capability flags of the login hold none of `CLIENT_LOCAL_FILES`, `CLIENT_MULTI_STATEMENTS`, `CLIENT_MULTI_RESULTS`, `CLIENT_COMPRESS` and `CLIENT_CONNECT_ATTRS`. No other file of `crates/` outside the tests writes a command byte. |
+| No text of a caller in `COM_QUERY` (8e.6) | The function that sends `COM_QUERY` takes a value of the closed enum of `crates/hune-source/src/mysql/fixed.rs`: `grep -rnE --include='*.rs' 'com_query' crates \| grep -vE '^crates/hune-source/src/mysql/(fixed\|wire\|conn)\.rs:\|/tests/'` prints nothing. |
 | No unsafe code | each crate root holds `#![forbid(unsafe_code)]`: `grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs` prints nothing |
 | No remote load in the front end | `grep -rnE "(src\|href)=[\"']?https?:\|import[^;]*[\"']https?:\|url\([\"']?https?:" web` |
 | No inline script | `grep -rnP '<script(?![^>]*\bsrc=)(?![^>]*type="application/json")' web` |
 | npm only in test images | `find . -name package.json -not -path './tests/browser/*' -not -path './tools/parity/*' -not -path './target/*' -not -path './vendor/*'` prints nothing |
 | Copied chart engine | `tools/check-vendor-lock.sh --chdash`: each file of `web/js/vendor/chdash/` and `web/css/vendor/chdash/` is in `web/js/vendor/chdash/chdash.lock.json` with its correct SHA-256, each changed copy holds `// hune:`, and the reverse of `vendor/chdash.patch` gives the upstream hashes of the lock (9.24) |
-| Lexer vectors | the SHA-256 of `tests/fixtures/sql-lex-vectors.json` equals its line in `tests/images.lock` (`tools/check-vendor-lock.sh`) |
+| Lexer vectors | the SHA-256 of `tests/fixtures/sql-lex-vectors.json` equals its line in `tests/images.lock` (`tools/check-vendor-lock.sh`). The tests of the lexers check the lines of `sql-lex-vectors-pg.json` and `sql-lex-vectors-my.json`. |
 | Engine `hclconf` | `crates/hclconf/PROVENANCE` exists, says "not a copy" and names the edition 2021; `crates/hclconf/Cargo.toml` holds `edition = "2021"` (17.1) |
 | Configuration reference | `hune print-reference --format markdown \| diff -u docs/configuration-reference.md -` (K13, 13.21) |
 | Licences, advisories, bans, sources | `cargo deny --locked check advisories bans licenses sources` with `deny.toml` (17.9) |
@@ -3206,7 +3262,7 @@ hune/
     hclconf/                 HCL engine of Hune, with PROVENANCE; edition = "2021" (below)
     hune-store/             Store trait, volume, PostgreSQL, conformance suite (feature "conformance")
     hune-source/            DataSource trait, ClickHouse HTTP client, frames, limits; src/postgres/, src/mongo/ and
-                             src/kafka/ hold the clients of the other kinds (src/kafka/codecs.rs names the decompressors)
+                             src/kafka/ and src/mysql/ hold the clients of the other kinds (src/kafka/codecs.rs names the decompressors)
     hune-grafana/           the importer (pure functions)
     hune/                   the binary: build.rs, src/main.rs, src/config/ (key table), src/cli/ (output.rs),
                              src/server/, src/access/, tests/ (api, failover)
@@ -3223,7 +3279,7 @@ hune/
     images.lock              every test image and archive, with its digest
     ci/                      one script for each CI job, `all.sh` (the merge gate) and `release.sh` (16.17, 17.3)
     compose/                 the compose projects of the test layers; kafkasource.yaml is the project of the Kafka brokers
-    fixtures/                synthetic data: grafana/, dashboards/, clickhouse/, kafka-source/, sql-lex-vectors.json
+    fixtures/                synthetic data: grafana/, dashboards/, clickhouse/, kafka-source/, mysql-source/, sql-lex-vectors.json
     golden/                  expansion vectors, reports, documents
     browser/  conformance/  failover/  load/
   tools/
@@ -4085,6 +4141,8 @@ The Kafka source uses four crates from crates.io for the decompressors of the re
 - `ruzstd` =0.9.1 (MIT), the decoder of zstd. It needs the crate `twox-hash` too.
 
 Each licence expression holds a licence of the `allow` list, so `deny.toml` needs no new exception. A search of the sources of the six crates found no read of an environment variable (13.23). Only `crates/hune-source/src/kafka/codecs.rs` names them (16.18). The file `deps.lock.txt` gives the versions of `adler2` and `twox-hash`.
+
+The MySQL source uses no crate of its own (8e.17). It uses `tokio`, `rustls`, `tokio-rustls` and `sha2` of the workspace, and `ring` for the SHA-1 of `mysql_native_password`. `ring` is the provider of `rustls`, so it is already a line of `deps.lock.txt`. The crate `hune-source` names it as a direct dependency with an exact pin. The measure of 8e.17 refused the crate `mysql_async`: it reads three environment variables, it brings 44 crates and `webpki-roots`, and it always sends `CLIENT_LOCAL_FILES`.
 
 `deny.toml`:
 

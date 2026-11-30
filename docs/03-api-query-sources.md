@@ -5090,8 +5090,9 @@ After the login, and after each `COM_RESET_CONNECTION` (8e.10), Hune sends one `
 | `character_set_client`, `character_set_connection`, `character_set_results` | `utf8mb4` | A multibyte character never hides a quote mark (7.61), and each text arrives as UTF-8 (7.67). |
 | `time_zone` | `+00:00` | The macros and the `TIMESTAMP` values are in UTC (7.63, 7.67). The same SQL gives the same result on each instance (7.3). |
 | `transaction_read_only` | `ON` | The session side of the read-only rule. |
+| `sql_select_limit` | `18446744073709551615` | The largest value. A smaller global value cuts each result with no error, and Hune never cuts a result (8e.7). |
 
-The setup check (M0 of 8e.13) reads `@@sql_mode`, the three character sets, `@@time_zone` and `@@transaction_read_only` with one `SELECT` of constants. A value that differs from the table closes the connection, and the state of the source becomes `misconfigured`. `sql_mode` compares as a set of names, so the order of the server does not matter. A server that refuses the `SET SESSION` statement gives the same result.
+The setup check (M0 of 8e.13) reads `@@sql_mode`, the three character sets, `@@time_zone`, `@@transaction_read_only` and `@@sql_select_limit` with one `SELECT` of constants. A value that differs from the table closes the connection, and the state of the source becomes `misconfigured`. `sql_mode` compares as a set of names, so the order of the server does not matter. A server that refuses the `SET SESSION` statement gives the same result.
 
 A query cannot change these values. The statement check refuses `SET` as a first word, the hints and the executable comments (7.61, 7.65). `SET_VAR` exists only in a hint.
 
@@ -5229,7 +5230,7 @@ The mandatory checks give the state `misconfigured` when one of them fails. They
 
 | Check | Statement | It passes when |
 |---|---|---|
-| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only` | The product and the version are supported (8e.15), and the other values are the values of 8e.5. This check also runs on each new connection and after each reset (8e.5). |
+| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit` | The product and the version are supported (8e.15), and the other values are the values of 8e.5. This check also runs on each new connection and after each reset (8e.5). |
 | M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line has one of the two forms below. |
 | M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES`, and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). |
 
