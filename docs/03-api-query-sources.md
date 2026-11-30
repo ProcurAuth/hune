@@ -5301,7 +5301,9 @@ The rules of R1. The reply is an array of names and values, in pairs. Hune reads
 
 1. The reply is not a null: the user exists.
 2. `flags` holds `on`, and holds none of `nopass`, `allkeys` and `allcommands`.
-3. `commands` is a text of rules separated by one space. A rule that starts with `-` passes. A rule that starts with `+` passes when it is `+@read`, or `+<command>` or `+<command>|<sub>` for a command of 8f.5. Each other rule fails, for example `+@all`, `+@write`, `+set` or `+config|get`.
+3. `commands` is a text of rules separated by one space. A rule that starts with `-` passes. A rule that starts with `+` passes when it is one of the closed list below. Each other rule fails, for example `+@all`, `+@write`, `+set`, `+acl` or `+config|get`.
+   - The closed list of rules that add a right: `+@read`, `+auth`, `+info`, `+dbsize`, `+slowlog|get`, `+scan`, `+type`, `+pttl`, `+getrange`, `+hmget`, `+hscan`, `+lrange`, `+sscan`, `+zrange` and `+acl|getuser`. The rule `+@read` adds no command that writes on the servers of 8f.15 (measured, 8f.15).
+
 4. `keys` is a text of rules separated by one space, or an array of patterns. Each rule MUST be `~<pattern>` or `%R~<pattern>`, and an item of an array is a pattern. The pattern `*` fails, and so do the rules `allkeys`, `%W~...` and `%RW~...`.
 5. `selectors`, when the reply has it, is an empty array.
 

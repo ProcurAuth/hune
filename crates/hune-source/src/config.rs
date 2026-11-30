@@ -477,3 +477,115 @@ impl fmt::Debug for KafkaSourceConfig {
             .finish()
     }
 }
+
+/// The `tls_mode` of a `redis "<id>"` block (13.12r, 8f.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RedisTlsMode {
+    /// TLS 1.2 or 1.3, with the check of the certificate and of the host name.
+    VerifyFull,
+    /// No TLS: the password and the values cross the network in clear text (W19).
+    Disable,
+}
+
+impl RedisTlsMode {
+    /// Gives the mode as the text of the configuration.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RedisTlsMode::VerifyFull => "verify-full",
+            RedisTlsMode::Disable => "disable",
+        }
+    }
+}
+
+/// The `account_check` of a `redis "<id>"` block (13.12r, 8f.13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RedisAccountCheck {
+    /// The probe reads the rules of the user with ACL GETUSER (checks R1 and A1).
+    Acl,
+    /// The probe does not read the rules (W18).
+    None,
+}
+
+impl RedisAccountCheck {
+    /// Gives the value as the text of the configuration.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RedisAccountCheck::Acl => "acl",
+            RedisAccountCheck::None => "none",
+        }
+    }
+}
+
+/// The typed configuration of one `redis "<id>"` block (13.12r): one standalone server of Redis, KeyDB or
+/// Valkey (8f.1). The configuration of the binary builds it once at start. The password never shows in
+/// `Debug`.
+#[derive(Clone)]
+pub struct RedisSourceConfig {
+    /// The id of the block.
+    pub id: SourceId,
+    /// The label for the page.
+    pub label: String,
+    /// The one host that Hune connects to (8f.4): a DNS name or an IP address, with no port.
+    pub host: String,
+    /// The port of the host.
+    pub port: u16,
+    /// The mode of TLS.
+    pub tls_mode: RedisTlsMode,
+    /// The PEM bytes of the CA certificates: `Some` for `verify-full`, `None` for `disable`.
+    pub tls_ca_pem: Option<Vec<u8>>,
+    /// The ACL user of 8f.14: not `default` (13.13).
+    pub user: String,
+    /// The password. The crate never logs it and never shows it in an error.
+    pub password: String,
+    /// The check of the account by the probe.
+    pub account_check: RedisAccountCheck,
+    /// The lists `keys` (1 to 256 patterns) and `redact` (0 to 256 patterns) of 7.83.
+    pub key_lists: hune_core::redis::KeyLists,
+    /// The time for the connection, TLS and the login (8f.4).
+    pub connect_timeout: Duration,
+    /// The deadline of a query, in whole seconds (8f.8).
+    pub max_execution_time: Duration,
+    /// The row limit of a result.
+    pub max_result_rows: u64,
+    /// The byte limit of a result.
+    pub max_result_bytes: u64,
+    /// The largest value, field, item or member that Hune reads (8f.7). At most `max_result_bytes` (C84).
+    pub max_value_bytes: u64,
+    /// The most calls of SCAN, HSCAN or SSCAN in one query (7.85).
+    pub max_scan_steps: u32,
+    /// The value of COUNT of each call of SCAN, HSCAN or SSCAN (8f.5).
+    pub scan_count: u32,
+    /// The most queries at one time on the source.
+    pub max_concurrent: u32,
+    /// The longest wait for a place (8f.11).
+    pub queue_wait: Duration,
+    /// The most queries at one time for one subject. `None` in mode `open`.
+    pub max_concurrent_per_subject: Option<u32>,
+}
+
+impl fmt::Debug for RedisSourceConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedisSourceConfig")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("tls_mode", &self.tls_mode)
+            .field("tls_ca_pem_bytes", &self.tls_ca_pem.as_ref().map(Vec::len))
+            .field("user", &self.user)
+            .field("password", &"(hidden)")
+            .field("account_check", &self.account_check)
+            .field("key_lists", &self.key_lists)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("max_execution_time", &self.max_execution_time)
+            .field("max_result_rows", &self.max_result_rows)
+            .field("max_result_bytes", &self.max_result_bytes)
+            .field("max_value_bytes", &self.max_value_bytes)
+            .field("max_scan_steps", &self.max_scan_steps)
+            .field("scan_count", &self.scan_count)
+            .field("max_concurrent", &self.max_concurrent)
+            .field("queue_wait", &self.queue_wait)
+            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
+            .finish()
+    }
+}
