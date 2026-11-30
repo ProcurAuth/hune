@@ -5,14 +5,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { longToWide, preparePanelFields } from "../../web/js/transform.js";
 import { grafanaValue } from "../../web/js/frame.js";
-import { baseDisplayNames } from "../../web/js/names.js";
+import { baseDisplayNames, interpolateDisplayName } from "../../web/js/names.js";
 import { toFields } from "./helpers.mjs";
 // The session gives the cap of the cells of a transform (6.10): the default of `server.transform_max_cells`.
 import { withCells } from "./session_cells.mjs";
 
 const v = JSON.parse(readFileSync(new URL("./vectors/FE-14-long-to-wide.json", import.meta.url)));
 const column = (f) => Array.from({ length: f.values.length }, (_, i) => grafanaValue(f, i));
-const shape = (fields) => fields.map((f) => ({ name: f.name, labels: f.labels, values: column(f) }));
+// The labels of a series are an object with no prototype (9.22): the test compares their own members.
+const shape = (fields) => fields.map((f) => ({ name: f.name, labels: f.labels && { ...f.labels }, values: column(f) }));
 
 test("FE-14 worked example of 9.22 and the display names", () => {
   const out = longToWide(toFields(v.worked.cols));
@@ -86,4 +87,20 @@ test("FE-14 the caps: 8,001 fields or 10,011,001 cells are an error before a fie
   });
   // With no valid value in the session, the step fails closed.
   for (const bad of [undefined, -1, 2.5]) withCells(bad, () => assert.throws(() => longToWide(query(2, 2)), { message: "The long-to-wide failed: the session has no valid transform_max_cells" }));
+});
+
+test("FE-14 a label named __proto__ or constructor stays an own label of the series", () => {
+  const out = longToWide(toFields([
+    { name: "t", kind: "time", values: [1, 1] },
+    { name: "__proto__", kind: "text", values: ["p2", "p1"] },
+    { name: "constructor", kind: "text", values: ["c", "c"] },
+    { name: "v", kind: "number", values: [2, 1] },
+  ]));
+  const series = out.slice(1);
+  assert.deepEqual(series.map((f) => Object.keys(f.labels)), [["__proto__", "constructor"], ["__proto__", "constructor"]]);
+  assert.deepEqual(series.map((f) => [f.labels.__proto__, f.labels.constructor]), [["p1", "c"], ["p2", "c"]]);
+  assert.deepEqual(series.map((f) => interpolateDisplayName("${__field.labels.__proto__}", f, "b")), ["p1", "p2"]);
+  assert.deepEqual(baseDisplayNames(out).slice(1), ['v {__proto__="p1", constructor="c"}', 'v {__proto__="p2", constructor="c"}']);
+  // A name of Object.prototype that is no label column gives the empty text.
+  assert.equal(interpolateDisplayName("[${__field.labels.toString}]", series[0], "b"), "[]");
 });
