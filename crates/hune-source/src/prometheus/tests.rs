@@ -777,6 +777,37 @@ async fn pq07_a_server_that_does_not_answer_gives_query_timeout_at_the_deadline(
     assert_eq!(s.state(), SourceState::Up);
 }
 
+/// The decode of the answer runs off the async worker, within the deadline of the request. A drop leaves the decode
+/// to end on its own, and the permits come back at its end.
+#[tokio::test]
+async fn pq07_the_decode_of_a_large_answer_stops_at_the_deadline() {
+    let fake = healthy();
+    let mut c = config();
+    c.max_result_bytes = 64 << 20;
+    c.max_series = 1;
+    let s =
+        PromSource::with_fake_deadline(c, ResultMemoryBudget::new(1 << 30), fake.clone(), Duration::from_millis(20))
+            .unwrap();
+    s.probe().await;
+    // About 7 MB of samples: the decode in a debug build takes much more than 20 ms.
+    fake.set_default(PromKind::QueryRange, FakePromReply::json(matrix_one(400_000)));
+    let mut l = limits();
+    l.max_result_rows = 1_000_000;
+    l.max_result_bytes = 64 << 20;
+    let e = s.query(query_of(range_plan()), l, ctx()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("query_timeout", 504));
+    assert_eq!(s.state(), SourceState::Up, "a deadline is not a state change");
+    // The decode ends on its own, and then the permits come back.
+    for _ in 0..1000 {
+        if s.admission_stats().in_flight == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(s.admission_stats().in_flight, 0);
+    assert_eq!(s.admission_stats().memory_in_use, 0);
+}
+
 #[tokio::test]
 async fn pq07_a_timeout_of_the_server_gives_query_timeout_before_the_deadline() {
     let fake = healthy();

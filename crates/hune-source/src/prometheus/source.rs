@@ -14,10 +14,10 @@
 //! 3. The admission of 8.8 gives the permits (`max_concurrent`, `queue_wait`, the limit of one subject, and the
 //!    memory budget of `2 x max_result_bytes`). The wait can be long, so the gate of step 2 runs again after it.
 //! 4. The plan becomes one request of the closed enum (8d.5). The client sends it with `limit` and `timeout`, and
-//!    the decoder of `hune-core` makes the frame.
+//!    the decoder of `hune-core` makes the frame in `spawn_blocking`, within the same deadline.
 //!
 //! The future of [`PromSource::query`] is safe to drop: the connection closes, so the server cancels the query
-//! (8d.7), and the permits come back.
+//! (8d.7), and the permits come back. A decode that runs at the drop ends on its own and then gives the permits back.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,7 +29,7 @@ use hune_core::prom::{FrameCaps, PromPlan, decode_frame_owned};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio::time::{Instant, timeout_at};
 
-use crate::admission::{Admission, AdmissionStats, Busy};
+use crate::admission::{Admission, AdmissionStats, Busy, Permits};
 use crate::budget::{MAX_RESERVATION, ResultMemoryBudget};
 use crate::config::PromSourceConfig;
 use crate::error::{Ceiling, ErrorCtx, SourceError, SourceSetupError, exec_seconds};
@@ -47,7 +47,8 @@ const VIEWER_MISCONFIGURED: &str =
     "The source is misconfigured. The log line source.misconfigured of the server holds the reason.";
 
 /// The text of `source_unavailable` for a source that passed no probe yet.
-const NOT_VERIFIED: &str = "The source passed no probe yet: the server did not answer, or a check did not run to the end.";
+const NOT_VERIFIED: &str =
+    "The source passed no probe yet: the server did not answer, or a check did not run to the end.";
 
 /// What the last verdict lets through (8d.11). A verdict is a probe that passes or a `misconfigured` state. A
 /// fault of a probe, for example a timeout or a status 503, is not a verdict: it changes no gate.
@@ -397,10 +398,10 @@ impl PromSource {
         }
         let permits = self.inner.admission.acquire(ctx.subject.as_str(), deadline).await;
         ctx.queue_wait.set(arrival.elapsed());
-        let _permits = permits.map_err(|why| self.busy(why))?;
+        let permits = permits.map_err(|why| self.busy(why))?;
         // The wait for the permits can last `queue_wait`: a verdict of a probe in that time applies.
         self.check_gate()?;
-        let (result, changes_state) = self.execute(&plan, &limits, ctx.query_id).await;
+        let (result, changes_state) = self.execute(&plan, &limits, ctx.query_id, permits).await;
         self.note_result(&result, changes_state);
         result
     }
@@ -445,11 +446,16 @@ impl PromSource {
     }
 
     /// Sends the request of the plan and decodes the answer. It gives the result and the flag of the state.
+    ///
+    /// The decode is CPU work, so it runs in `spawn_blocking`, never on an async worker, within the deadline of the
+    /// request. The permits move into the task of the decode. A deadline or a drop of the future leaves the decode to
+    /// end on its own: the caps of 8d.6 bound it, and the permits come back at its end.
     async fn execute(
         &self,
         plan: &PromPlan,
         limits: &EffectiveLimits,
         query_id: Uuid,
+        permits: Permits,
     ) -> (Result<Frame, SourceError>, bool) {
         let cfg = &self.inner.config;
         let ectx = ErrorCtx { source: &cfg.id, query_id, limits };
@@ -477,17 +483,27 @@ impl PromSource {
             ..FrameStats::default()
         };
         // The decoder drops the body before it makes the frame (8d.6).
-        match decode_frame_owned(
-            plan,
-            answer.status,
-            answer.content_type.as_deref(),
-            answer.body,
-            &caps,
-            query_id.to_string(),
-            stats,
-        ) {
-            Ok(frame) => (Ok(frame), true),
-            Err(fault) => {
+        let plan = plan.clone();
+        let decode = tokio::task::spawn_blocking(move || {
+            let frame = decode_frame_owned(
+                &plan,
+                answer.status,
+                answer.content_type.as_deref(),
+                answer.body,
+                &caps,
+                query_id.to_string(),
+                stats,
+            );
+            (frame, permits)
+        });
+        match timeout_at(deadline, decode).await {
+            Err(_) => (Err(ectx.timeout()), false),
+            Ok(Err(_)) => (
+                Err(SourceError::Internal { message: "The decoder of the answer stopped with no result.".to_owned() }),
+                false,
+            ),
+            Ok(Ok((Ok(frame), _permits))) => (Ok(frame), true),
+            Ok(Ok((Err(fault), _permits))) => {
                 let m = map_fault(&ectx, keys, fault);
                 (Err(m.error), m.changes_state)
             }
