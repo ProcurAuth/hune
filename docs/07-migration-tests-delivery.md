@@ -1686,7 +1686,7 @@ The ad hoc filters (F36) add these tests to the groups of the table:
 
 The lookup join (D160 to D169, 4.25b, 7.90 to 7.99) adds the unit tests LJ01 to LJ29. They run in the job `rust` (16.17). The name of each test starts with `ljNN_`, where NN is the number of its case. The tests of the server are in the crate `hune`, and LJ22 and LJ23 name their files. The cases LJ30 to LJ49 are in 16.8, and the front tests and the browser cases are in 16.10 and 16.10a.
 
-The tests of `hune-core` are in `crates/hune-core/tests/`, and their vectors are in `tests/golden/lookup/`. `document_lookup.rs` has LJ01 to LJ03, LJ17, LJ18 and LJ20. `lookup_join.rs` has LJ04 to LJ11 and the messages of LJ27, and `lookup_size_memory.rs` has the memory check of LJ09. `lookup_keys_sql.rs` and `lookup_keys_mongo.rs` have LJ12, LJ13 and LJ15. `sql_random.rs` has LJ14, and `mongo_random.rs` has LJ16. `lookup_review.rs` has more cases of LJ04, LJ07, LJ11 and LJ15: the keys of a 32-bit float column, the lower-case ObjectId keys and the size of an answer with zero keys.
+The tests of `hune-core` are in `crates/hune-core/tests/`, and their vectors are in `tests/golden/lookup/`. `document_lookup.rs` has LJ01 to LJ03, LJ17, LJ18 and LJ20. `lookup_join.rs` has LJ04 to LJ11 and the messages of LJ27, and `lookup_size_memory.rs` has the memory check of LJ09. `lookup_keys_sql.rs` and `lookup_keys_mongo.rs` have LJ12, LJ13 and LJ15. `sql_random.rs` has LJ14, and `mongo_random.rs` has LJ16. `lookup_review.rs` has more cases of LJ04, LJ07, LJ11 and LJ15.
 
 | Case | Check |
 |---|---|
