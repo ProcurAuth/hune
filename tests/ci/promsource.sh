@@ -314,6 +314,11 @@ run_tests() {
     echo "-- cargo test -p hune-core --lib (tests named pq* with no server)" >>"$rt_nolog"
     # shellcheck disable=SC2086
     cargo test -p hune-core --locked ${HUNE_PQS_CARGO_ARGS:-} ${RT_NORUN:-} --lib -- ::pq --test-threads=4 >>"$rt_nolog" 2>&1 || rt_rc=1
+    # The vectors of the engine and of the decoder: the files of the tests of hune-core whose names start with `pq`.
+    echo "-- cargo test -p hune-core --test prom_expand --test prom_frames (tests named pq*)" >>"$rt_nolog"
+    # shellcheck disable=SC2086
+    cargo test -p hune-core --locked ${HUNE_PQS_CARGO_ARGS:-} ${RT_NORUN:-} --test prom_expand --test prom_frames -- pq \
+        --test-threads=4 >>"$rt_nolog" 2>&1 || rt_rc=1
     return "$rt_rc"
 }
 

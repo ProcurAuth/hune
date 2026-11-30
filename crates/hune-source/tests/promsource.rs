@@ -14,10 +14,9 @@
 //! - `HUNE_TEST_PQS_PROXY_URL` and `HUNE_TEST_PQS_PROXY_LOG` (a path): an `nginx` proxy in front of the plain
 //!   Prometheus, and its access log.
 //! - `HUNE_TEST_PQS_VM_URL`: VictoriaMetrics.
-//! - `HUNE_TEST_PQS_PROM_CONTAINER` (optional): the name of the container of the plain Prometheus, for the case that
-//!   stops it. The test is skipped when the variable is not set. `HUNE_TEST_PQS_PROM_SIDECARS` (optional) lists the
-//!   containers that share its network (the exporter and the proxy): the test restarts them after the restart of the
-//!   Prometheus, because a container that shares a network cannot follow a restart of its owner.
+//! - `HUNE_TEST_PQS_STOP_URL` and `HUNE_TEST_PQS_STOP_CONTAINER` (optional): a third Prometheus with no data and no
+//!   container next to it, and the name of its container. The case PQ11 stops it and starts it again, so no other
+//!   test sees the stop. The test is skipped when the variables are not set.
 //!
 //! The fixture data is the backfill `spike_bf`: 3 series (`series` = `s0`, `s1`, `s2`, `grp` = `bf`), 120 samples
 //! each, 15 s apart from T0 = 1794211200, with the value `1000 * k + i` for the series k and the sample i. The
@@ -546,24 +545,22 @@ async fn pq11_a_parse_error_and_a_many_to_many_match() {
 #[tokio::test]
 #[ignore = "needs Prometheus and VictoriaMetrics: run tests/ci/promsource.sh"]
 async fn pq11_a_stopped_server_gives_down_and_the_restart_gives_up() {
-    let Ok(name) = std::env::var("HUNE_TEST_PQS_PROM_CONTAINER") else {
-        eprintln!("HUNE_TEST_PQS_PROM_CONTAINER is not set: the case is skipped");
+    let (Ok(name), Ok(url)) = (std::env::var("HUNE_TEST_PQS_STOP_CONTAINER"), std::env::var("HUNE_TEST_PQS_STOP_URL"))
+    else {
+        eprintln!("HUNE_TEST_PQS_STOP_CONTAINER or HUNE_TEST_PQS_STOP_URL is not set: the case is skipped");
         return;
     };
     let docker = |args: &[&str]| {
         let out = std::process::Command::new("docker").args(args).output().expect("docker");
         assert!(out.status.success(), "docker {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
-    let s = source(prom_cfg());
+    let s = source(config(&url));
     assert_eq!(s.probe().await.state, SourceState::Up);
     docker(&["stop", "-t", "2", &name]);
-    let e = run(&s, backfill()).await.unwrap_err();
+    let e = run(&s, instant("vector(1)", T0)).await.unwrap_err();
     assert_eq!((e.code(), e.http_status()), ("source_unavailable", 503));
     assert_eq!(s.state(), SourceState::Down);
     docker(&["start", &name]);
-    for sidecar in std::env::var("HUNE_TEST_PQS_PROM_SIDECARS").unwrap_or_default().split_whitespace() {
-        docker(&["restart", "-t", "2", sidecar]);
-    }
     let mut up = false;
     for _ in 0..60 {
         if s.probe().await.state == SourceState::Up {
