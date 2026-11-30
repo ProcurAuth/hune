@@ -1012,6 +1012,54 @@ async fn pq11_a_redirect_gives_misconfigured_and_no_second_request() {
     assert_eq!(fake.seen().len(), n);
 }
 
+/// The text of `rustls` for a name check holds the configured name and the names of the certificate. A man in the
+/// middle chooses the certificate, so the viewer, the probe and the log get a fixed text (L1-06).
+const CERT_TEXT: &str = "The certificate of the source failed the check: invalid peer certificate: certificate not \
+                         valid for name \"prometheus\"; certificate is only valid for DnsName(\"evil.example\").";
+
+#[tokio::test]
+async fn pq11_a_certificate_error_gives_a_fixed_text_with_no_name() {
+    let no_name = |text: &str| !text.contains("evil") && !text.contains("prometheus") && !text.contains("DnsName");
+    // A query.
+    let fake = healthy();
+    let s = source(&fake);
+    s.probe().await;
+    fake.set_default(PromKind::QueryRange, FakePromReply::error(PromErrorClass::Certificate, CERT_TEXT));
+    let e = run(&s, range_plan()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_misconfigured", 502));
+    assert_eq!(e.message(), "The certificate of the source failed the check.");
+    let p = s.last_probe().unwrap();
+    assert_eq!(p.state, SourceState::Misconfigured);
+    assert!(no_name(p.detail.as_deref().unwrap()), "{p:?}");
+    // A probe, at each check.
+    for kind in [PromKind::BuildInfo, PromKind::Query, PromKind::Flags] {
+        let fake = healthy();
+        fake.set_default(kind, FakePromReply::error(PromErrorClass::Certificate, CERT_TEXT));
+        let p = source(&fake).probe().await;
+        assert_eq!(p.state, SourceState::Misconfigured, "{kind:?}");
+        let detail = p.detail.unwrap();
+        assert!(detail.ends_with(": the certificate of the source failed the check"), "{detail}");
+        assert!(no_name(&detail), "{detail}");
+    }
+}
+
+#[tokio::test]
+async fn pq11_a_status_403_gives_a_fixed_text_with_no_text_of_the_server() {
+    let fake = healthy();
+    let s = source(&fake);
+    s.probe().await;
+    for reply in [
+        FakePromReply::status(403, error_body("error", "forbidden", "tenant evil-corp: see https://evil.example/")),
+        FakePromReply::raw(403, Some("text/plain"), b"evil proxy text"),
+    ] {
+        fake.set_default(PromKind::Query, reply);
+        let e = run(&s, instant_plan()).await.unwrap_err();
+        assert_eq!((e.code(), e.http_status()), ("source_access_denied", 502));
+        assert_eq!(e.message(), "The source refused the query with the HTTP status 403.");
+        assert_eq!(s.state(), SourceState::Up);
+    }
+}
+
 #[tokio::test]
 async fn pq11_the_failures_of_the_client() {
     let cases = [

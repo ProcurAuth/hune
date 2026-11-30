@@ -5,6 +5,9 @@
 //! The map reads the status and the member `errorType`, never the text of a message, to choose the code. The
 //! messages that Hune writes hold no byte of an answer. A `query_error` keeps the first line of the message of the
 //! server, cut at 1,000 bytes (8d.8). The statuses 413, 414, 429 and 431 change no state of the source.
+//!
+//! A failed certificate check and the status 403 give a fixed text. The text of `rustls` holds the names of the
+//! certificate, and a man in the middle chooses them. The text of a 403 comes from the server or from a proxy.
 
 use hune_core::prom::AnswerFault;
 
@@ -44,6 +47,12 @@ fn query_error(ectx: &ErrorCtx<'_>, error_type: Option<String>, message: impl In
         message: message.into(),
     }
 }
+
+/// The text of a failed certificate check. It holds no text of `rustls` (L1-06).
+const CERTIFICATE_TEXT: &str = "The certificate of the source failed the check.";
+
+/// The text of `source_access_denied`. It holds no text of the answer.
+const ACCESS_DENIED_TEXT: &str = "The source refused the query with the HTTP status 403.";
 
 /// The message of a `query_error` from a server error: the first line of its text, or a fixed sentence.
 fn server_message(message: Option<String>, status: u16) -> String {
@@ -88,7 +97,7 @@ fn map_status(ectx: &ErrorCtx<'_>, status: u16, json_error: Option<(Option<Strin
             return changes(SourceError::SourceAccessDenied {
                 source: ectx.source.clone(),
                 query_id: ectx.query_id,
-                message: server_message(json_error.and_then(|(_, m)| m), status),
+                message: ACCESS_DENIED_TEXT.to_owned(),
             });
         }
         429 => {
@@ -140,7 +149,7 @@ pub(crate) fn map_client(ectx: &ErrorCtx<'_>, keys: KeyLimits, e: PromError) -> 
     match e.class {
         PromErrorClass::Timeout => changes(ectx.timeout()),
         PromErrorClass::TooLarge => changes(bytes_limit(keys)),
-        PromErrorClass::Certificate => changes(ectx.misconfigured(e.message)),
+        PromErrorClass::Certificate => changes(ectx.misconfigured(CERTIFICATE_TEXT)),
         PromErrorClass::Redirect => map_status(ectx, e.status.unwrap_or(302), None),
         PromErrorClass::Network | PromErrorClass::Tls | PromErrorClass::Closed => changes(ectx.unavailable(e.message)),
         PromErrorClass::Encoding => changes(ectx.bad_response(e.message)),
