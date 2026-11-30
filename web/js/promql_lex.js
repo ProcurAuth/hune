@@ -89,8 +89,11 @@ function numberEnd(s, at) {
   return i;
 }
 
+// The names of the formats of 7.9 that a placeholder can have. A `${name:format}` with another format is no form of 7.6.
+const FORMATS = new Set(["raw", "csv", "singlequote", "sqlstring", "json", "pipe", "regex", "glob", "lucene", "percentencode", "queryparam", "distributed", "doublequote", "html", "text"]);
+
 // The end of the name of a placeholder that starts with the "$" at `at`, or -1 when no form of 7.6 starts there.
-// The forms are `$name`, `${name}` and `${name:format}`, with a name and a format of [A-Za-z0-9_]+.
+// The forms are `$name`, `${name}` and `${name:format}`, with a name of [A-Za-z0-9_]+ and a format of 7.9.
 function placeholderEnd(s, at) {
   let i = at + 1;
   if (s.charCodeAt(i) === OPEN_BRACE) {
@@ -102,7 +105,7 @@ function placeholderEnd(s, at) {
       i += 1;
       const formatStart = i;
       while (i < s.length && isNameChar(s.charCodeAt(i))) i += 1;
-      if (i === formatStart) return -1;
+      if (i === formatStart || !FORMATS.has(s.slice(formatStart, i))) return -1;
     }
     return s.charCodeAt(i) === CLOSE_BRACE ? i + 1 : -1;
   }
