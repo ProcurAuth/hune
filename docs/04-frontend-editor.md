@@ -121,6 +121,7 @@ web/
     queries.js               the queries of a panel, the join of frames, the display prefix and the state of a panel: pure functions (4.15a, 9.8d, 9.22a)
     sqlscan.js               placeholders of a SQL text or a JSON text, with app_sql_lex.js, sql_lex_pg.js and a JSON reader: only the editor imports it (9.10, 7.19)
     sql_lex_pg.js            lexer of the dialect `postgres` (7.20), only for sqlscan.js
+    promql_lex.js            lexer of PromQL (7.52): the colours and the tree of a `prometheus` source; the editor loads it on demand
     grid.js                  sections and grid (9.8)
     panel_frame.js           panel header, menu, states, View data (9.11)
     panel_wait.js            the wait of a panel: first load and reload, the test of the same data: pure functions (9.11)
@@ -175,7 +176,7 @@ web/
                              display, the shared rows of the legend and the tooltip) and index.js (the registry). A table imports rows.js only.
       sql_editor.js          the SQL text area (10.3); sql_fold_view.js: the folded view, the markers, the band and the pair marks (10.3e, 10.3f)
       ast/                   the minimal syntax tree of the query text, pure modules with no DOM access (10.3c):
-                             nodes.js  tokens_ch.js  tokens_pg.js  sql_tree.js  json_tree.js  format.js  structure.js
+                             nodes.js  tokens_ch.js  tokens_pg.js  tokens_promql.js  sql_tree.js  json_tree.js  format.js  structure.js
     vendor/chdash/           copied modules, shim modules, LICENSE, chdash.lock.json (9.24)
 ```
 
@@ -3090,7 +3091,7 @@ The page draws the marks of the annotations (4.5b) on each panel of the type `ti
 16. The note. The title bar of a panel with a problem shows a note (hook `panel-<id>-annot-note`). Its text is the text of rule 5, or "Annotations: <k> failed". The tooltip of the note lists the name of each failed annotation and its message.
     - A failed annotation draws no mark, and the other annotations draw. The state of the panel stays `ready`. The next trigger tries again, and the frame has no "Retry" for it.
 17. The messages. The text of an error comes from `ApiError` (6.7). The page shows the code and the message, never a cell. An aborted request makes no note.
-    - An annotation runs on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source. The page sends the same request and reads the same answer for the four kinds. The route refuses a kind that a later version adds with `400 bad_request` (6.21a). The page shows this refusal as the note of rule 16, with its message.
+    - An annotation runs on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Prometheus source. The page sends the same request and reads the same answer for the five kinds. The route refuses a kind that a later version adds with `400 bad_request` (6.21a). The page shows this refusal as the note of rule 16, with its message.
 18. Where it draws. A `timeseries` panel with `data.reuse` and each copy of a `repeat` draw the marks that apply to their own id. A panel of another type shows nothing and has no note. The `state_timeline` and the `status_history` of Grafana draw annotations, but Hune does not draw them in this version.
 19. The viewPanel shows the picture, the card and the keys at full size.
 20. Print shows the lines, the regions and the triangles. It hides the card and the keys.
@@ -5518,13 +5519,14 @@ The chip of a hidden query is muted. The button "Add query" (`query-add`) ends t
 |---|---|---|
 | Name | `query.ref`, `extra_queries[i].ref` | A text (`query-ref`) of the grammar of 4.3. The error is "A name starts with a letter, then letters, digits or _, 16 characters at most.". A name that another query of the panel uses gives "Another query has this name.". `A` for the first query writes no member. |
 | Data | `data` | "Query" or "Reuse a panel". The choice is in the popover "Query options" (rules of the row below). |
-| Source | `query.source` or `extra_queries[i].source` | A select of the items of `GET api/sources` (6.22). An item shows the label, the kind and the state: `Label (MongoDB, <state>)` for a source of the kind `mongodb`, and `Label (Kafka, <state>)` for a source of the kind `kafka`. The kind names are `ClickHouse`, `PostgreSQL`, `MongoDB` and `Kafka`. An unknown kind shows as the API gives it. A source that the list does not hold shows as `<id> (not available to you)`. |
+| Source | `query.source` or `extra_queries[i].source` | A select of the items of `GET api/sources` (6.22). An item shows the label, the kind and the state: `Label (MongoDB, <state>)` for a source of the kind `mongodb`, `Label (Kafka, <state>)` for a source of the kind `kafka`, and `Label (Prometheus, <state>)` for a source of the kind `prometheus`. The kind names are `ClickHouse`, `PostgreSQL`, `MongoDB`, `Kafka` and `Prometheus`. An unknown kind shows as the API gives it. A source that the list does not hold shows as `<id> (not available to you)`. |
 | Format | `query.format` or `extra_queries[i].format` | `table` or `time_series`. A panel of the type `logs` also has `logs` (4.33f). A panel of the type `treemap` or `service_graph` has `table` only (4.33j, 4.33k). |
 | Minimum interval | `query.min_interval` | Empty, or a duration of 4.4 from `1ms` to `1d` (4.15). The visible label is "Min interval". |
 | Max data points | `query.max_data_points` | Empty, or 1 to 10,000. The visible label is "Max points". |
 | Relative time | `query.time_from` | Empty, or a text of 4.15, such as `now-6h` or `now/d`. The error is "A relative time starts with now-, as in now-6h, or with now/, as in now/d." |
 | Time shift | `query.time_shift` | Empty, or a text of 4.15, such as `1d`. The error is "A time shift has a count and a unit, as in 1d." |
 | Hide time info | `query.hide_time_override` | A check box. |
+| Instant | `query.instant` or `extra_queries[i].instant` | A check box (`query-instant`), only for a query of a `prometheus` source (7.51). The editor writes `instant: true` when it is checked, and removes the member when it is clear. A change of the source to another kind removes the member. |
 | SQL | `query.sql` or `extra_queries[i].sql` | The SQL text area below. |
 | Source panel | `reuse.panel` | For "Reuse a panel": a select of the panels with a query, other than this panel. |
 | Apply its transformations | `reuse.with_transforms` | A check box. |
@@ -5582,6 +5584,7 @@ The SQL text area:
 - The spans of the whole text give the state of a string or of a comment at the first drawn row. A comment that starts above the window keeps its colour. The editor does not change the highlighter of the engine. It gives the highlighter only the plain text between two spans.
 - One difference from a draw of the whole text is known. A name in backticks that holds a pair of keywords, such as `order by`, can show another colour at the border of a window.
 - The colours follow the lexer of the dialect `clickhouse` for each source. For a `postgres` source, a `#` shows as a comment, and an `E` string is not coloured as such. This is a known limit. It changes no request. A `mongodb` source and a `kafka` source have a JSON text as the query. The editor shows it with no SQL colours.
+- A `prometheus` source has PromQL text. The editor loads `promql_lex.js` the first time that it shows such a text, and it colours the tokens of 7.52. A macro and a placeholder get the colour of a variable.
 - The structure of the text follows the lexer of the dialect of the source (10.3c). The structure is the format, the folds, the bracket pair and the current block. For a `postgres` source, it reads `#` as an operator and reads an `E` string as the server does. The colours keep the known limit above. Where the two differ, the structure is the correct one.
 - An error with a line and a column (6.8 `sql_invalid`, or an item of `invalid_document`) marks its place. The page
   converts a byte column to UTF-16 units with the rule of `utf16_offset` of ClickHouse Dash.
@@ -5863,7 +5866,7 @@ Tab "Variables" (`variables`, 0 to 64 items; hook `settings-variables`):
 Tab "Annotations" (`annotations`, 0 to 8 items; hook `settings-annotations`):
 
 - A row shows the name, the source and the colour of an annotation. A click opens its form. The button "Add annotation" is not active at 8 items, and its tooltip says "A dashboard has 8 annotations at most.".
-- The form has these controls: `name` (1 to 256 characters, unique: the error is "This name exists.") and `source`. The select `source` lists the sources of `GET api/sources` of the kinds `clickhouse`, `postgres`, `mongodb` and `kafka`. Its hint is "A ClickHouse, PostgreSQL, MongoDB or Kafka source.".
+- The form has these controls: `name` (1 to 256 characters, unique: the error is "This name exists.") and `source`. The select `source` lists the sources of `GET api/sources` of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `prometheus`. Its hint is "A ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus source.".
 - The form also has `sql` (the text area of 10.3, with no "Run") and `color` (the colour control of 10.3a). The syntax tree of `sql` has the dialect of the kind of the source (10.3c). The form has the switch `enabled` and the group "Panels".
 - The group "Panels" has the choice "All time series" (no `panels` member) and the choice "Some panels". The second choice shows the list of the panels of the draft with the type `timeseries` and a check box for each one. It needs 1 panel or more: the last check box stays on, with the message "Choose one panel at least.".
 - A new annotation has the colour `red`, `enabled` equal to `true` and the choice "All time series". Its source is the first ClickHouse source of the list, else the first source of the list. Its SQL template is ClickHouse SQL.
@@ -5882,7 +5885,9 @@ Rules:
 
 1. The tree is never a security check. The server is the only authority on the validity of a query (7, 11). A fault of the tree never stops a save, a run, a preview or a change of the draft. The tree adds no member to the document and sends no request.
 2. The tree is built from the lexers that exist. The colours, the selection (case B57) and the tree then agree on comments, strings and names. The module `ast/tokens_ch.js` reads the spans of `app_sql_lex.js` and the code between them. The module `ast/tokens_pg.js` reads `lexPg` of `sql_lex_pg.js`. The module `ast/json_tree.js` has its own strict JSON reader with positions.
-3. The dialect follows the kind of the source of the query. The kind `clickhouse` gives the ClickHouse rules. The kind `postgres` gives the PostgreSQL rules. The kind `mongodb` or `kafka` gives the JSON rules. A query with no source (a new panel) has the ClickHouse rules. A change of the source builds the tree again, because the page gives the editor a function that reads the kind of the source now.
+   - The module `ast/tokens_promql.js` reads the tokens of `promql_lex.js`.
+3. The dialect follows the kind of the source of the query. The kind `clickhouse` gives the ClickHouse rules. The kind `postgres` gives the PostgreSQL rules. The kind `mongodb` or `kafka` gives the JSON rules. The kind `prometheus` gives the PromQL rules.
+   - A query with no source (a new panel) has the ClickHouse rules. A change of the source builds the tree again, because the page gives the editor a function that reads the kind of the source now.
 4. A macro (`$__name` and `$__name(...)`) and a variable (`$name`, `${name}`, `${name:format}`, with the forms of 7.6) are opaque. The tree never splits them, and the format never writes them again. A literal, a name and a comment keep their bytes.
 5. A position is a UTF-16 offset in the text, as `selectionStart` gives it. An `end` is not in its node.
 6. The tree is tolerant. A text that is not complete or not correct gives a partial tree with nodes of the type `error`. It never gives an exception. A text that no dialect reads gives a tree that has one statement and errors.
@@ -5904,6 +5909,7 @@ The tree has these node types:
 | `subquery`, `paren`, `array`, `call` | A pair of brackets, with `open` and `close` (the offsets of the brackets). A `subquery` holds a query. A `call` is a word that touches its bracket. |
 | `list`, `expr`, `literal`, `macro`, `variable`, `comment`, `error` | The parts of a clause. An `error` has `error` equal to `unclosed` or `unmatched`. |
 | `doc`, `object`, `member`, `array`, `string`, `number`, `literal`, `error` | The JSON tree of a MongoDB query or of a Kafka query. A `member` has `name` and one value. |
+| `script`, `paren`, `call`, `array`, `selector`, `comment`, `error` | The tree of a PromQL text. An `array` is a pair of `[` and `]`, and a `selector` is a pair of `{` and `}`. A `call` is a word that touches its `(`. |
 
 - A node that has `open` and `close` on two lines or more has `foldable` equal to `true`. This holds for a subquery, a paren, a call, an array, an object and a JSON array.
 - A node has `close` only when the text holds the bracket that ends it. If not, it has `error` equal to `unclosed`.
@@ -5923,7 +5929,7 @@ Caps. The caps are constants of `ast/nodes.js`. They are not keys of the configu
 
 - Above a cap the result has `capped` with `reason` and `at`. The format, the folds, the block and the pair stop, and the status line shows the notice of 10.3g. The colours go on. The save and the run go on.
 - A text of exactly the cap value works. A text of one byte, one level or one node more is capped.
-- The text of a source of the kind `mongodb` or `kafka` has the same caps. The server has its own limits (7.28, 7.39). They are not the caps of the tree.
+- The text of a source of the kind `mongodb`, `kafka` or `prometheus` has the same caps. The server has its own limits (7.28, 7.39). They are not the caps of the tree.
 
 Time:
 
@@ -5954,6 +5960,7 @@ Entry:
 - The button "Format" (`sql-format`) is under the SQL area. The key `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS) does the same (10.3g).
 - With no selection, the format works on the whole text. With a selection, it works on each statement that the selection touches, and the rest of the text stays as it is. The smallest unit is a statement. A selection inside a subquery formats the whole statement of it.
 - A JSON text (the kind `mongodb` or `kafka`) formats as one value. A selection is not used for it.
+- A PromQL text (the kind `prometheus`) has no format. The button and the key change nothing, and the status line says "The format has no rules for PromQL.".
 
 Refusal. The format changes nothing, and the status line says why, when one of these holds:
 

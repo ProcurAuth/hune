@@ -30,11 +30,11 @@ Rules of this document:
 
 ### 1.1 What Hune is
 
-Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels and record panels over ClickHouse, PostgreSQL, MongoDB and Kafka sources. It imports Grafana dashboards.
+Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels, record panels and metric panels over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus sources. It imports Grafana dashboards.
 
 Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, the copy of a store, export, import and restore.
 
-The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). Kafka is the fourth data source, for Apache Kafka and Redpanda (section 8c, milestone MKF). ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
+The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). Kafka is the fourth data source, for Apache Kafka and Redpanda (section 8c, milestone MKF). Prometheus is the fifth data source, for Prometheus and the servers that copy its HTTP API (section 8d, milestone MPQ). ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
 
 ### 1.2 The two use cases
 
@@ -98,8 +98,9 @@ The rule is: "minimise the work to the measured use of 1.3". A feature that the 
 | Alerting and contact points | Out | 0 alert rules; Alertmanager configuration empty | none |
 | MongoDB as a data source | In (milestone MMG; in the release 0.1.0) | 2 queries (1 percent); the importer maps them from MMG (15.6) | 8b, 15 |
 | Kafka as a data source (Apache Kafka and Redpanda) | In (milestone MKF) | Read-only panels of records, offsets and consumer lag; no store of past lag | 8c |
+| Prometheus as a data source (and the servers that copy its HTTP API) | In (milestone MPQ) | Read-only PromQL panels, variables and annotations; the most used Grafana source | 8d |
 | PostgreSQL as a data source | In (milestone MPG; in the release 0.1.0) | Second SQL source of the query engine | 8a |
-| Annotations from a query on a time series (saved query on a ClickHouse, PostgreSQL, MongoDB or Kafka source, read only, with caps). The built-in annotations and the alerts of Grafana stay out. | In | Common Grafana feature | 4.5b, 9.19d, 15 |
+| Annotations from a query on a time series (saved query on a ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus source, read only, with caps). The built-in annotations and the alerts of Grafana stay out. | In | Common Grafana feature | 4.5b, 9.19d, 15 |
 | Library panels, playlists, snapshots | Out | 0 uses | none |
 | Organisations, teams, users and roles in the product | Out | One identity; ProcurAuth gives the subjects | 11 |
 | API keys, service accounts, correlations | Out | 0 uses | none |
@@ -263,6 +264,16 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D116 | The modules of the six types have no `innerHTML`, `eval`, `new Function`, `setInterval` and no regular expression built from data. Each cap counts before the work, a composite key is a nested map, and a leak case for each type checks that nothing stays after a dashboard change. | 9.19j to 9.19o, 16.10a |
 | D117 | The scope list of 18.13, the ranges of sections in 4.26 and 15.6, the one-frame lists of 4.15 and 4.34 and the default range of 9.14 name every panel type that exists. | 4.15, 4.26, 4.34, 9.14, 15.6, 18.13 |
 | D118 | A `clock` has 16 `options` members, and the zone line and the caption have the fixed size 12 px and the weight 400. The pattern set has 21 tokens. | 4.33i, 9.19k |
+| D130 | Prometheus is a data source from the milestone MPQ: the block `prometheus "<id>"`, the query language of 7.50 to 7.59 and the client of section 8d. One kind serves Prometheus and the servers that copy its HTTP API. The security choices are open questions, with the defaults of section 8d (19.41p). | 7.50 to 7.59, 8d, 13.12p, 19.41p |
+| D131 | The query of a Prometheus panel is PromQL text in the member `sql`. Hune reads it with a lexer and never parses it. The optional member `instant` gives the type of the query, with no new `format_version`. | 4.15, 7.51, 7.52 |
+| D132 | A value of a variable enters PromQL only as the text of a label matcher, inside its quote marks. It never becomes a name, a function, a duration, a number or an operator. The property PP proves it on the final text. | 7.53, 7.55 |
+| D133 | A Prometheus source only reads. The client sends only the six requests of 8d.5, and no other path exists in the code. With `flags_check = "required"`, the probe refuses a server with a write route or an admin route on. | 8d.3, 8d.5, 8d.11, 8d.12 |
+| D134 | The Prometheus client is code of Hune on the HTTP client of the ClickHouse source, with no new crate. | 8d.1, 8d.4, 17.9 |
+| D135 | The frame of a Prometheus query has the long form: `Time`, one text column for each label and `Value`. The page makes the series with the long-to-wide, and the legend of Grafana is the property `display_name`. A native histogram is an error. | 7.57, 9.13, 9.22 |
+| D136 | The step of a range query is the interval of 7.4 with the scrape interval as its floor, and at least the range divided by 11,000. The times start and end on a multiple of the step, in UTC. | 7.51, 7.54 |
+| D137 | The query of a Prometheus variable is `label_names()`, `label_values(<label>)` or `label_values(<selector>, <label>)`. Hune has no `metrics()` and no `query_result()`. | 7.56 |
+| D138 | A warning of the server is an error, because it can mean a partial result. A count of series or rows above a cap is an error, never a cut. | 8d.6, 8d.8 |
+| D139 | A Prometheus annotation runs a range query with a step of 60 s at least, and it merges the active samples of each series into regions with the rule of Grafana. | 7.58 |
 | D119 | The cap of an `xyzchart` stays at 20,000 points. The draw of 20,000 points takes 88 ms to 204 ms in the software canvas of the test host, and the budget of B505 is 250 ms. | 4.35, 9.19o |
 
 ## 3. Architecture
@@ -298,7 +309,7 @@ The repository is one Cargo workspace with six crates. The ProcurAuth crates are
 | `hune-core` | library | Document format 3: types, closed parse, validation, canonical JSON, etag, limits, id rules. ClickHouse lexer, macros, variables, escaping, interval rule, frame types. No I/O. | `serde`, `serde_json`, `sha2`, `ryu`, `regex` |
 | `hclconf` | library | Strict HCL engine with a key table, written in Hune from section 13, with a `PROVENANCE` file. It is an own engine and not a copy of another HCL engine. The crate is pinned to `edition = "2021"`, and `PROVENANCE` records it: in edition 2024, `std::env::remove_var` is an `unsafe` function, and R5 forbids `unsafe`. | none |
 | `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom` |
-| `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
+| `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the Prometheus client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
 | `hune-grafana` | library | Grafana v1 and v2 JSON to format 3 and the loss report, as pure functions | `hune-core`, `serde`, `serde_json` |
 | `hune` | binary | Configuration types on `hclconf`, the HTTP server and its router, the access glue (PEP and `PdpTransport`), the embedded `web/` files, telemetry, the command line | the five crates above, `tokio`, `hyper`, `hyper-util`, `rustls`, `procurauth-pep`, `procurauth-core` |
 
@@ -335,9 +346,9 @@ These rules apply to all code of the workspace. The `policy` job of section 17 c
 | R3 No process spawn | No code uses `std::process::Command` or an `exec` function. |
 | R4 One writer of files | Only `hune-store/src/volume/` creates, writes, renames or removes files and directories. The one exception is the report file of `import-grafana --report`, written by one function in `hune/src/cli/`. |
 | R5 No unsafe code | Each crate of the workspace sets `unsafe_code = "forbid"`. |
-| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, PDP, OTLP) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
+| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, PDP, OTLP) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
 | R7 No crate that reads variables | No `reqwest` (it reads proxy variables) and no OpenTelemetry SDK (it reads `OTEL_*`). |
-| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo` and `Kafka` (8a.2, 8b.2, 8c.2). No `dyn` trait object for these four. |
+| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo`, `Kafka` and `Prometheus` (8a.2, 8b.2, 8c.2, 8d.2). No `dyn` trait object for these five. |
 
 ### 3.5 Start of `serve`
 
@@ -400,7 +411,7 @@ The table gives every cache of the server. No cache holds query results.
 | Catalog | uid; folder id | The current document: canonical bytes, parsed document, lexed SQL of each panel and variable, etag, version, folder. The title of each folder. The errors of each invalid document. | 10,000 dashboards and 1,000 folders (5.7) | Own writes update it at once. The poller applies outside changes (5.8). |
 | PDP answers (inside `procurauth-pep`) | subject, action, resource with its chain, match mode, usage side | The decision | `cache_max_entries` of the PEP configuration (section 11) | An answer expires after `access.pdp.cache_ttl` |
 | Static files | path under `/static/{build-hash}/` | The bytes, the media type, the SHA-256 | Fixed at build | Never: a new build gives a new hash |
-| Connection pools | one pool for each source (ClickHouse, PostgreSQL, MongoDB or Kafka; a Kafka source has one pool for each broker); one pool for the PostgreSQL store | Idle connections | Section 8; `storage.postgres.max_connections` | Idle timeout; a broken connection leaves the pool |
+| Connection pools | one pool for each source (ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus; a Kafka source has one pool for each broker); one pool for the PostgreSQL store | Idle connections | Section 8; `storage.postgres.max_connections` | Idle timeout; a broken connection leaves the pool |
 
 ### 3.10 Flow: open a dashboard
 
@@ -424,7 +435,7 @@ The table gives every cache of the server. No cache holds query results.
 6. The server checks the time range, `max_data_points` and the variable values (section 7).
 7. `hune-core` expands the stored SQL with the macros and the variable values. It escapes each value as section 7 specifies. The server checks the statement and the size of the final SQL.
 8. The server takes a permit of the source and of the subject, or waits at most `queue_wait` (section 8).
-9. `hune-source` sends the SQL to ClickHouse in the body of an HTTP POST. The request has the settings, `query_id` and `log_comment` of section 8. For a PostgreSQL source it sends the SQL in one Parse message, in a read-only transaction (section 8a). For a MongoDB source it sends a typed read command (section 8b). For a Kafka source it sends Fetch requests of a consumer with no group, and it filters the records itself (section 8c).
+9. `hune-source` sends the SQL to ClickHouse in the body of an HTTP POST. The request has the settings, `query_id` and `log_comment` of section 8. For a PostgreSQL source it sends the SQL in one Parse message, in a read-only transaction (section 8a). For a MongoDB source it sends a typed read command (section 8b). For a Kafka source it sends Fetch requests of a consumer with no group, and it filters the records itself (section 8c). For a Prometheus source it sends the PromQL text in the form body of an HTTP POST (section 8d).
 10. The server reads the rows as a stream, builds the columnar frame of section 7 and sends it.
 11. The browser draws the panel. It then computes each panel that reuses this frame, with its transforms (section 9).
 

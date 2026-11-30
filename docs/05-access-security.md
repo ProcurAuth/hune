@@ -408,7 +408,7 @@ Hune gives each operation a node of this tree:
 service        access.identity.audience
 ├── folder     the id of a folder
 │   └── dashboard   the uid of a dashboard
-└── source     the id of a clickhouse, postgres, mongodb or kafka block
+└── source     the id of a clickhouse, postgres, mongodb, kafka or prometheus block
 ```
 
 The type `folder` has the depth 1, the type `dashboard` has the depth 2, and the type `source` has the depth 1. P 4.1
@@ -465,7 +465,7 @@ Both backends give the same tree, because the tree comes from the catalog above 
 |---|---|---|
 | `folder:<f>` | The directory `<path of the volume>/<f>/` | The row of the table of folders with the id `<f>` |
 | `dashboard:<u>` | The file `<path of the volume>/<f>/<u>.json`, whose member `uid` is `<u>` | The row of the table of dashboards with the uid `<u>` and the folder id `<f>` |
-| `source:<s>` | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"` or `kafka "<s>"` of the configuration | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"` or `kafka "<s>"` of the configuration |
+| `source:<s>` | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"` or `prometheus "<s>"` of the configuration | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"` or `prometheus "<s>"` of the configuration |
 
 A move changes the chain of a dashboard. The grants on the old folder no longer apply to it, and the grants
 on the new folder apply at once.
@@ -1203,6 +1203,16 @@ A `kafka` block is a node `source:<id>` of the tree of 11.15, as the blocks of t
 - The content of a record can be personal or secret data. A grant of `source.query` on a Kafka source gives the content of each listed topic. The operator uses one source block for each set of topics that needs another rule, because the topic is not a fact of a question.
 - The series U (11.32) needs no change. Its fixtures use ClickHouse.
 
+### 11.36p The Prometheus source in the access layer
+
+A `prometheus` block is a node `source:<id>` of the tree of 11.15, as the blocks of the other kinds are. The access layer does not tell the kinds apart. The rules of 11.36 apply, with these changes:
+
+- `source.query` on S(s) covers a save, a draft run and a preview on a Prometheus source. `dashboard.read` covers a panel query, an options query and an annotation query.
+- The PDP never gets the kind of a source, a metric name, a label or the query. A rule of the PDP names the source id only.
+- The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them with the checks of 8d.6 and 8d.7, and it sends the lower time as the member `timeout`.
+- A grant of `source.query` gives each series of the server, or of the tenant of the block. Prometheus has no account that limits the series. The operator uses one source block for each server or tenant that needs another rule (8d.12).
+- The series U (11.32) needs no change. Its fixtures use ClickHouse.
+
 ### 11.35 A write into a read-only store
 
 A configuration can have a primary store. Each other store is read-only (5.42). Hune never writes into a read-only store, whatever the PDP says.
@@ -1239,11 +1249,12 @@ The names of the tests in this section are the layers of section 16:
 
 | Asset | Place | Why it matters |
 |---|---|---|
-| The data that the dashboards show | ClickHouse, PostgreSQL, MongoDB and Kafka sources | The business data of the operator. A leak is the main risk. |
+| The data that the dashboards show | ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus sources | The business data of the operator. A leak is the main risk. |
 | The ClickHouse credentials | `password_env` or `password_file` of each `clickhouse` block | They give each read that the account permits. |
 | The PostgreSQL source credentials | `password_env` or `password_file` of each `postgres` block | They give each read that the role permits. |
 | The MongoDB source credentials | `password_env` or `password_file` of each `mongodb` block | They give each read that the user permits. |
 | The Kafka source credentials | `password_env` or `password_file` of each `kafka` block | They give each read that the account permits, on the listed topics. |
+| The Prometheus source credentials | `password`, `token` and `header_value` of each `prometheus` block, from `_env` or `_file` | Prometheus has no roles: the credential gives each route of the port of the server (8d.12). |
 | The dashboards and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
 | The PostgreSQL credentials | `storage.postgres.password_env` or `password_file` | They give write access to each dashboard. |
 | The PostgreSQL owner credentials | `storage.postgres.owner.password_env` or `password_file` | They give the right to change the schema and to read and write every table. |
@@ -1254,6 +1265,7 @@ The names of the tests in this section are the layers of section 16:
 | The capacity of a PostgreSQL source | The PostgreSQL server | A heavy query slows the other users of the server. |
 | The capacity of a MongoDB source | The MongoDB server | A heavy pipeline slows the other users of the server. |
 | The capacity of a Kafka source | The brokers | A wide scan or many connections slow the producers and the consumers. |
+| The capacity of a Prometheus source | The server | A query over many series or many points slows the server for its rules and its scrapes. |
 
 ### 12.3 Trust boundaries
 
@@ -1281,6 +1293,7 @@ The names of the tests in this section are the layers of section 16:
 | Hune to a PostgreSQL source | SQL, credentials, session parameters. The server returns the results. | The server applies the grants of the role and the limits of the session. | TLS (12.14), a read-only role, session and transaction (8a.3), closed grammar (7.25), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a MongoDB source | A query tree, credentials, read preference. The server returns documents. | The server applies the roles of the user and the limits of the command. | TLS (12.14), a read-only user (8b.13), a closed list of commands (8b.5), a closed grammar (7.28 to 7.33), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a Kafka source | Requests of the closed list of 8c.5, credentials. The brokers return record batches. | The brokers apply the ACLs of the account and their own quotas. | TLS (12.14), a read-only account (8c.14), a closed list of requests (8c.5), a closed list of brokers (8c.4), a closed grammar (7.39 to 7.43), limits and ceilings (11.24). The page renders each value as text (12.8). |
+| Hune to a Prometheus source | Requests of the closed list of 8d.5, a credential. The server returns JSON series. | The server checks the credential and applies its flags of queries. | TLS (12.14), a closed list of requests (8d.5), the probe of the start flags (8d.11), the network of the operator (8d.12), the property PP (7.55), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to PostgreSQL | Documents and history. The owner role also sends the DDL of the schema work at start. | PostgreSQL keeps the bytes. | TLS (12.14), a pool role with DML only (12.13), the schema work on one owner session (5.28), closed parse of each document at load (section 4). |
 | Hune to the volume | Documents and history. | Nothing: people and git also write the files. | Closed parse, id rule, size limits, no symbolic link, one writer (section 5). |
 | Hune to the PDP | Questions and the credential. The PDP returns the decisions. | The decisions of the PDP. | TLS (11.12), check of each answer, fail closed (11.28). |
@@ -1322,7 +1335,7 @@ The names of the tests in this section are the layers of section 16:
 | T28a | Availability | Many large request bodies at the same time fill the memory. | `MAX_INFLIGHT_DOC_BODIES` and `MAX_INFLIGHT_SMALL_BODIES` (12.16). | API suite: a create while 8 large bodies are in flight gets `503 server_busy` (section 16). |
 | T29 | All | A malicious or unexpected crate. | `cargo deny`, `deps.lock.txt`, exact pins, one git source (12.17). | Policy job. |
 | T30 | All | A changed release archive. | `SHA256SUMS`; the same sources give the same bytes (section 17). | Release workflow check. |
-| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, MongoDB, Kafka, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. Kafka suite: KF10. |
+| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. Kafka suite: KF10. Prometheus suite: PQ09. |
 | T32 | Data | A probe or `/metrics` shows data to the users. | Second listener; labels with no uid, subject or SQL (14.2, 14.8). | Unit: the label set of each metric. |
 | T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | The role of the pool has DML grants only and cannot change the schema. The schema work uses the owner role on one session that closes before the pool opens (12.13, 5.28). The pod holds the owner secret for its life, so a person who runs code in the pod can read it and change the schema. The operator accepts this risk. | Store suite: DDL with the application role fails (SP-42). |
 | T34 | Data | Authored SQL writes or changes data on a PostgreSQL source. | Four layers: the role (R1 to R6 of 8a.12), `default_transaction_read_only` on the session, `BEGIN READ ONLY`, and the closed grammar (7.25). | PostgreSQL suite: PS07 and PS08; the unit tests of 7.25. |
@@ -1401,6 +1414,12 @@ The names of the tests in this section are the layers of section 16:
 | T116 | Other servers | An answer of a broker steers Hune to a host that the operator did not list. | The closed list `brokers`: Hune compares each address of a Metadata or a FindCoordinator answer with it, and the probe check K1 gives `misconfigured` (8c.4, 8c.13). | Kafka suite: KF18. |
 | T117 | Credentials | The account has more rights than a read: `Write`, `Create`, `Delete` or `Alter` on a topic, a right on the cluster, or `Read` on a group. | The probe reads the authorized operations of KIP-430 and refuses the account (K2 to K4 of 8c.13). PLAIN needs TLS (C44). | Kafka suite: KF01, KF09, KF13. |
 | T118 | Kafka capacity | A wide range, a large batch, a compressed batch that grows a lot, or many partitions load the broker or Hune. | The scan bound before the first fetch, the caps of 8c.7, `max_wait_ms` of 0, the deadline, and a close of the connections at a cancel. A fetch with no session leaves no state on the broker (8c.8). | Kafka suite: KF05, KF06, KF14. |
+| T120 | Data | Authored query text, or a value of a variable, writes samples, deletes series, takes a snapshot, or stops or reloads a Prometheus server. | Three layers: the closed list of six read requests (8d.5), PromQL with no statement that writes, and the probe that refuses a server with a write route or an admin route on (8d.11, P2). The network of the operator closes the rest (8d.12). | Prometheus suite: PQ01, PQ12, PQ13. Policy check of 16.18. |
+| T121 | Data | A value of a variable leaves its matcher value and becomes PromQL code: an operator, a function, a selector or a comment that hides the rest. | The value is a matcher value only. The escape of 7.53 follows the quote mark of its string, a backtick in a raw string is refused, and the property PP checks each token of the final text (7.55). | Property R12 (16.4); fuzz target `promql_lex`; Prometheus suite: PQ05. |
+| T122 | Other servers | A redirect, or a path of a caller, sends a request of Hune to another host or another route. | Hune follows no redirect, and a status 3xx is `source_misconfigured`. The URL and the path prefix come from the configuration only. The paths are constants of the code (8d.4, 8d.5). | Rust units of 8d.8; Prometheus suite: PQ11. |
+| T123 | Prometheus capacity | A query over a wide range, a small step, many series or a heavy function loads the server or Hune. | The step of 7.51 (11,000 points for each series at most), `limit` = cap + 1, the byte caps on the answer and the frame, `timeout`, the deadline and the admission (8d.6, 8d.7). The flags of the server bound its own work. | Prometheus suite: PQ06, PQ07. |
+| T124 | Availability | A server, or a person in the middle, sends a huge body, a deep JSON value, a wrong shape or a hostile number. | The byte cap stops the read, the decoder of `hune-core` checks each shape and each number, and an error never cuts the frame (8d.6). | Fuzz target `prom_answer_decode`; Rust units of 8d.6. |
+| T125 | Data | A partial answer of the server, for example a store of Thanos that did not answer, shows as a complete frame. | A non-empty `warnings` is an error, and a count of series at the cap is an error (8d.6). | Rust units of 8d.6; Prometheus suite: PQ06. |
 | T119 | Availability | A broker, or a person in the middle, sends a wrong size, a wrong CRC, a hostile batch or a decompression bomb. | The size of each answer is checked before its body, the CRC-32C of each batch, `max_batch_bytes` bounds the decompression, and the codec crates stay in one module (8c.4, 8c.6, 8c.7, 16.18). | Fuzz target `kafka_wire_decode`; Kafka suite: KF06, KF14. |
 
 ### 12.5 The open mode warning
@@ -1586,6 +1605,8 @@ For a `mongodb` source, the query is a JSON tree and not SQL. The parser reads i
 
 For a `kafka` source, the query is a JSON tree and not SQL. The parser reads it with the profile of 7.39.
 
+For a `prometheus` source, the query is PromQL text. The lexer of 7.52 reads it, and a value enters only a matcher value (7.53). The property PP checks the final text (7.55).
+
 - The grammar is a closed allowlist of query types, members, filters and operators (7.40 to 7.43).
 - Each value of a variable is a typed operand of a filter (7.45, 7.46). It is never a name, a pointer, a topic, a group or a time of the range.
 - The broker gets no query text. It gets only the closed requests of 8c.5, and Hune filters the records itself.
@@ -1593,7 +1614,7 @@ For a `kafka` source, the query is a JSON tree and not SQL. The parser reads it 
 
 ### 12.10 Secrets
 
-The secrets are the passwords of the ClickHouse, `postgres`, `mongodb` and `kafka` sources, and the PostgreSQL passwords of the store and of the owner role. The PDP token is a secret too.
+The secrets are the passwords of the ClickHouse, `postgres`, `mongodb` and `kafka` sources, and the PostgreSQL passwords of the store and of the owner role. The password, the token and the header value of a `prometheus` source are secrets too. The PDP token is a secret too.
 
 - A secret accepts only `_env` and `_file` (13.5). A secret in clear text in the file stops the start.
 - Hune reads each secret one time, at start. A change of a secret needs a restart (14.21).
@@ -1604,6 +1625,7 @@ The secrets are the passwords of the ClickHouse, `postgres`, `mongodb` and `kafk
 - The password of a `postgres` source goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`, Hune also requires channel binding (8a.4).
 - The password of a `mongodb` source goes in the SCRAM-SHA-256 exchange of the driver. Hune offers no other mechanism, so a server cannot make it send the password in clear text (8b.4). Hune sets the options of the driver in code, never in a connection string.
 - The password of a `kafka` source goes in the SASL exchange of the key `sasl_mechanism`: SCRAM-SHA-256 or SCRAM-SHA-512, or PLAIN over TLS only (C44, 8c.4). Hune offers no other mechanism. The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12d). Hune reads no property file and no JAAS file.
+- The password or the token of a `prometheus` source goes in the header `Authorization` of each request, over TLS only (C62, 8d.4). The value of `header_name` is a secret too, because a proxy can use it as a key.
 - The PDP token goes in `Authorization: Bearer` on the link to the PDP (11.12).
 - The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`,
   the pool prefers channel binding and the owner session requires it (12.13). The password of the owner role goes the
@@ -1726,6 +1748,7 @@ each check of 8.12, with the database `analytics`.
 | PostgreSQL source | `tokio-postgres-rustls` | `tls.ca_file` of the block | `tls.server_name` of the block | `sslmode = "disable"`; warning when the host is not a loopback address |
 | MongoDB source | the driver `mongodb` with `rustls` (8b.2) | `tls.ca_file` of the block | The host name of each address that the driver connects to | `tls_mode = "disable"`; warning when a host is not a loopback address |
 | Kafka source | `rustls` in the own client of 8c.4 | `tls.ca_file` of the block | The host of each address that Hune connects to, also in SNI | `tls_mode = "disable"`; warning when a host is not a loopback address (W10) |
+| Prometheus source | `rustls` in the client of 8.3 | `tls.ca_file` of the block | `tls.server_name`, also in SNI | An `http` URL; warning when the host is not a loopback address (W12) |
 | PostgreSQL store (pool and owner connection) | `tokio-postgres-rustls` | `storage.postgres.tls.ca_file` | `storage.postgres.tls.server_name` | `sslmode = "disable"`; warning when the host is not a loopback address |
 | PDP | the own `PdpTransport` with `rustls` (11.12) | `access.pdp.ca_file` | the host of `access.pdp.url` | `plain_http = true`; warning always |
 | OTLP collector | `rustls` in the own `hyper` client | `telemetry.ca_file` | the host of `telemetry.otlp_endpoint` | `http` endpoint, no `ca_file` |
@@ -1758,6 +1781,7 @@ Hune never writes these values to a log line, a metric label or a span attribute
 - The text of a Kafka error. A log line holds the Kafka error code only.
 - The query tree of a Kafka source, stored or expanded. A log line can hold the SHA-256 of the compact JSON text of the expanded query (8c.12).
 - The content of a Kafka record: its key, its value and its headers (8c.3, rule 10).
+- The PromQL text of a Prometheus source, stored or final, the labels and the samples of an answer, and the member `error` of an answer. A log line holds the SHA-256 of the final text and the `errorType` only (8d.10).
 - The values of the query parameters of 7.6a. They go to ClickHouse in the request URI (8.3), and Hune never logs this URI.
 
 These values are permitted in a log line:
@@ -1808,6 +1832,7 @@ Hune does not use a keyed hash. The hash must equal the SHA-256 of the member `s
 | Size, depth and nodes of a Kafka query | The constants of 7.39 | `422 sql_invalid`, or `422 invalid_document` at save |
 | Work of one Kafka query | `max_scan_offsets` before the first fetch, and `max_fetch_bytes`, `max_batch_bytes` and `max_partitions` (8c.7) | `422 query_limit`, or `ceiling_exceeded` for the rows |
 | Connections of one Kafka source | `(max_concurrent + 1) × n` for `n` brokers (8c.10) | The queue of `queue_wait`, then `503 source_busy` |
+| Work of one Prometheus query | The step of 7.51, `max_series`, `max_result_rows`, `max_result_bytes`, `max_query_size` and `timeout` (8d.6) | `422 query_limit` or `422 sql_too_large`, or `ceiling_exceeded` for the rows |
 | Calls to the PDP at one time | `access.pdp.max_connections`; wait `access.pdp.timeout` | `503 pdp_unavailable` |
 | Connections to PostgreSQL | `storage.postgres.max_connections`; wait `storage.postgres.statement_timeout` | `503 storage_unavailable` |
 | Questions and items of one options request | 200 and 50 | A page with a `next` value (11.26) |
@@ -1884,6 +1909,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - The application role can make a large object, because PostgreSQL needs no right for it. The next start then refuses the database. The operator removes the large object (12.13, T112, 14.25).
 - A grant of `source.query` gives the content of each record of the listed topics of a Kafka source (11.36). Hune filters no record by subject. The account limits the data, and the closed grammar does not.
 - The client of a Kafka source has the limits of 8c.16. One answer and one batch are outside the memory budget. A scan reads each record of its range. The probe cannot see a right on a topic that is not on the list.
+- A grant of `source.query` gives each series of a Prometheus source (11.36p). Prometheus has no roles, so the read-only rule rests on the routes, the start flags and the network (8d.12). The probe cannot see a proxy, a second process or a route of another port (8d.11).
 - Several writers on one shared volume (NFS, FUSE) are not supported. `flock` on these file systems is best effort.
 - A compromised edge can sign any identity. A compromised PDP can grant anything.
 - The draft of the editor stays in `localStorage` of the browser until the save succeeds (section 10). Another program
@@ -1940,3 +1966,13 @@ The account of a `kafka` source is the real boundary of its queries. 8c.14 gives
 - A broker with an authorizer. The broker settings of 8c.14, as advice: no open topic when no ACL exists, and no automatic topic creation.
 
 The probe of 8c.13 checks the mandatory items with the authorized operations of Metadata and DescribeGroups, and gives the state `misconfigured` when one fails. The test of 16.9c creates the user with the commands of 8c.14 and logs in as this user. It checks each write attempt of 8c.14 with a plain client of the image of the broker.
+
+### 12.21p The Prometheus source server
+
+A `prometheus` source has no read-only account, because Prometheus has no roles. 8d.12 gives the contract of its server, and it is the only contract. This paragraph is a summary, and 8d.12 wins over it. The contract has these items:
+
+- The process has no write route and no admin route on. For Prometheus, the flags `web.enable-admin-api`, `web.enable-lifecycle`, `web.enable-remote-write-receiver` and `web.enable-otlp-receiver` are off.
+- Only Hune, or a proxy that lets through the requests of 8d.5 only, reaches the port of the server.
+- The credential of Hune is its own, and a tenant of Hune holds only the data of the dashboards.
+
+The probe of 8d.11 reads the start flags when `flags_check = "required"`, and it gives the state `misconfigured` when a flag is on. The test of 16.9p checks each write call with a plain client and the credential of Hune.

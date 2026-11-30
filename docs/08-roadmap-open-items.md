@@ -44,6 +44,7 @@ The column "State" gives the state at version 0.1.1. The file `implementation-st
 | MPG | PostgreSQL data source | Dialect, client, role checks, block, importer rows and tests (18.10a) | `pgsource` job and the cases of 18.10a green | Done |
 | MMG | MongoDB data source | Query language, client behind a narrow interface, user checks, block, importer rows and tests (18.10b) | `mongosource` job and the cases of 18.10b green | Done |
 | MKF | Kafka data source | Query language, client on the wire protocol, ACL checks, block and tests, for Apache Kafka and Redpanda (18.10c) | `kafkasource` job and the cases of 18.10c green | Done |
+| MPQ | Prometheus data source | PromQL lexer and escape rules, client on the HTTP API, probe of the start flags, block and tests, for Prometheus and the servers that copy its API (18.10p) | `promsource` job and the cases of 18.10p green | In progress |
 
 ### 18.3 M0: Measure
 
@@ -362,6 +363,27 @@ Exit criteria:
 - The `kafkasource` job passes: KF01 to KF20 on the newest Apache Kafka 4.x release and on the newest Redpanda release. The cases A147 to A151, K25, B414 and B415 pass.
 - The security choices of 19.41 are settled, or their defaults apply.
 
+### 18.10p MPQ: Prometheus data source
+
+State: In progress on the branch of the work. The client is code of Hune on the HTTP client of the ClickHouse source.
+
+MPQ comes after MKF. It is outside the milestones M0 to M7. It needs the generic parts of MPG, MMG and MKF: the source type, the admission, the probe loop and the access rules. It does not need M7.
+
+It follows the rule of 18.14 and the steps of 8.14. The query is PromQL text in the member `sql` (4.15). Item 7 of 18.14 adds the optional member `instant`, with no new `format_version`. The owner asked for the source and approved it. The survey of 2026-11-29 measured it as the most used data source of the public Grafana dashboards. No Grafana dashboard of 1.3 reads Prometheus, so the importer maps no query to it (15.6).
+
+Content:
+
+- In `hune-core`: the lexer, the escape rules, the macros, the property PP and the queries of the variables. Also the checks at save, the decoder of the answer and the frames (7.50 to 7.59).
+- The client of `hune-source` (section 8d): the six requests, the limits, the cancellation, the probe of the start flags and the error map.
+- The block and its keys (13.12p, 13.14), and the access rules (11.36p). Also the logs and the spans (section 14), the member `instant`, and the PromQL mode of the editor (10).
+- The tests of 16.9p, the random tests R12, the fuzz targets `promql_lex` and `prom_answer_decode`, and the cases A152 to A156, K25p and B510 to B515.
+
+Exit criteria:
+
+- The unit tests, the vectors and the random tests R12 pass.
+- The `promsource` job passes: PQ01 to PQ16 on the newest Prometheus 3.x release and on the newest VictoriaMetrics release. The cases A152 to A156, K25p and B510 to B515 pass.
+- The security choices of 19.41p are settled, or their defaults apply.
+
 ### 18.11 Assumptions of the roadmap
 
 This paragraph gives the assumptions of the roadmap. It gives no effort and no schedule.
@@ -404,7 +426,7 @@ It is not after M7, because M5 to M7 give such an installation nothing that it u
 These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 
 - alerts, alert rules and contact points;
-- data sources other than ClickHouse, PostgreSQL, MongoDB and Kafka (milestones MPG, MMG and MKF);
+- data sources other than ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus (milestones MPG, MMG, MKF and MPQ);
 - the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source are in scope (4.5b);
 - library panels, playlists, snapshots, correlations and Explore;
 - ad hoc filters with an operator other than `=` and `!=`;
@@ -499,6 +521,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.34 | The query model of the MongoDB plugin and the MongoDB version | Open question |
 | 19.35 | The card view of the list page, the threshold of its filters and the new look | Decision to read again |
 | 19.41 | The security choices of the Kafka source | Open question |
+| 19.41p | The security choices of the Prometheus source | Open question |
 
 ### 19.2 Unused
 
@@ -812,7 +835,7 @@ The facts of Grafana:
 
 The differences:
 
-- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
+- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Prometheus source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
 - Hune reads each number in a time column as epoch milliseconds, for each kind of source (7.37, rule 4). A query that gives Unix seconds gives marks in January 1970 in Hune. The result of Grafana for such a number is not measured for the PostgreSQL and MongoDB plugins.
 - Hune reads the roles `time`, `timeend`, `title`, `text` and `tags` and ignores the others. It has no role `id`, no `mappings` and no `color` column. It has no fallback to the first time field when a column is named `time`. It has no fallback of `text` to the first text column.
 - A `NULL` or 0 in `timeEnd` gives a point, also in a Nullable column. Grafana loses the region of such a column. An end below the time gives an error in Hune. Grafana draws a region.
@@ -1399,6 +1422,28 @@ The design of section 8c and of 7.38 to 7.47 has choices that no review of real 
 
 Open question: do these defaults fit the real use of the clusters? Default today: the table as written.
 
+### 19.41p The security choices of the Prometheus source
+
+The design of section 8d and of 7.50 to 7.59 has choices that no review of real use has validated. Each choice has a default, and the code follows the default. Each one is an open question, and a review can change a default.
+
+| Choice | Default | Where |
+|---|---|---|
+| One kind for several products | The kind `prometheus` serves Prometheus and the servers that copy its HTTP API. The tests run Prometheus 3.x and VictoriaMetrics. | 8d.1, 8d.13 |
+| The query form | PromQL text in `sql`, and the optional member `instant`. A JSON object would need an escape of each quote mark of PromQL, and it would hide the PromQL from the colours of the editor. | 4.15, 7.51 |
+| The client | Code of Hune on the HTTP client of the ClickHouse source, with no new crate. | 8d.1, 17.9 |
+| The read-only rule | The closed list of six requests, the probe of the start flags, and the network of the operator. Prometheus has no roles. | 8d.3, 8d.12 |
+| The flags check | A necessary key with no default: `required` for Prometheus, `none` with the warning W13 for a server that shows no flags. | 8d.11, 13.12p |
+| The variables | A matcher value only, also for author text. No value in a duration, a number, a name or a function. Without a format, a regex matcher escapes the value. | 7.53 |
+| The macros | `$__interval`, `$__interval_ms`, `$__rate_interval`, `$__rate_interval_ms`, `$__range`, `$__range_s` and `$__range_ms`, with an exact duration text. No `$__from` and no `$__to`. | 7.54 |
+| The step | The interval of 7.4 with the scrape interval as floor, at least the range divided by 11,000, and times on a multiple of the step in UTC. | 7.51 |
+| The frame | The long form, sorted series, and the legend as the property `display_name`. Native histograms are an error. | 7.57 |
+| The warnings | A non-empty `warnings` is an error. `infos` has no effect. | 8d.6 |
+| The size of a text | 64 KiB at most, because the server needs a time that grows with the square of the length of some texts. | 8d.14, 13.12p |
+| The variable queries | `label_names()` and the two forms of `label_values`. No `metrics()` and no `query_result()`. | 7.56 |
+| The importer | No Grafana Prometheus target maps to a `prometheus` block yet. A later change can map `expr`, `instant` and `legendFormat`. | 15.6 |
+
+Open question: do these defaults fit the real use of the servers? Default today: the table as written.
+
 ## 20. Glossary and references
 
 ### 20.1 Glossary
@@ -1455,7 +1500,7 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | `save_id` | The UUID of one save attempt, sent as `Idempotency-Key`. |
 | section | A row of a dashboard: an optional title and its panels. |
 | series U | The conformance cases of ProcurAuth for a PEP. |
-| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"` or `kafka "<id>"` block. |
+| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` or `prometheus "<id>"` block. |
 | SQLSTATE | The five-character error code of PostgreSQL. Hune maps it to a code of section 6 (8a.8). |
 | store | The place of the documents, behind the `Store` trait (section 5). |
 | subject | The person or key of a request. In mode `open`, the subject is `-`. |
@@ -1499,6 +1544,9 @@ Open question: do these defaults fit the real use of the clusters? Default today
 | KIP-74 | Add a Fetch response size limit in bytes: a first batch can be larger than the request (8c.7) | `cwiki.apache.org`, Kafka Improvement Proposals |
 | KIP-430 | Return authorized operations in the Describe responses: the checks K2 to K4 (8c.13) | `cwiki.apache.org`, Kafka Improvement Proposals |
 | KIP-896 | Remove the old protocol API versions in Kafka 4.0: the version range of 8c.15 | `cwiki.apache.org`, Kafka Improvement Proposals |
+| PROMETHEUS-API | The HTTP API of Prometheus 3.16.0: the requests, the answer, the error types and `limit` (8d.5, 8d.6) | `prometheus.io/docs/prometheus/latest/querying/api/` |
+| PROMQL-LEXER | `promql/parser/lex.go` of Prometheus 3.16.0: the strings, the escapes and the comments (7.52) | `github.com/prometheus/prometheus` |
+| GRAFANA-PROMLIB | The Prometheus data source of Grafana 13.3.0: the macros, the step, the escape of a value, the variable queries, the annotations (7.51 to 7.58) | `github.com/grafana/grafana-prometheus-datasource` |
 | REDPANDA-DOCS | Redpanda documentation: the Kafka API compatibility, the ACLs, the SASL mechanisms, `rpk` | `docs.redpanda.com` |
 
 ### 20.3 Measured use of one Grafana instance

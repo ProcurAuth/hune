@@ -72,7 +72,7 @@ the list, in the order of the file (13.25).
 | List | Values in brackets with commas. | `["a", "b"]` | |
 
 Some durations must be a whole number of seconds: `access.identity.max_age`, `access.identity.clock_skew` and the
-`max_execution_time` of each `clickhouse`, `postgres`, `mongodb` and `kafka` block. For these keys, `"1500ms"` stops the start and `"2000ms"` is valid.
+`max_execution_time` of each `clickhouse`, `postgres`, `mongodb`, `kafka` and `prometheus` block. For these keys, `"1500ms"` stops the start and `"2000ms"` is valid.
 
 ### 13.5 `_env` and `_file`
 
@@ -119,6 +119,10 @@ These keys accept the indirection:
 | `mongodb "<id>".password` | E, F | yes |
 | `kafka "<id>".user` | V, E, F | no |
 | `kafka "<id>".password` | E, F | yes |
+| `prometheus "<id>".user` | V, E, F | no |
+| `prometheus "<id>".password` | E, F | yes |
+| `prometheus "<id>".token` | E, F | yes |
+| `prometheus "<id>".header_value` | E, F | yes |
 
 Each other key accepts only the form V.
 
@@ -150,13 +154,15 @@ Each other key accepts only the form V.
 | `postgres "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
 | `mongodb "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
 | `kafka "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
+| `prometheus "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
 | `clickhouse "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
 | `postgres "<id>".tls` | 0 or 1 | `sslmode = "verify-full"` of the block | `sslmode = "disable"` of the block |
 | `mongodb "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
+| `prometheus "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 
-The tables of 13.8 to 13.12d are the complete key table. These rules apply to each row:
+The tables of 13.8 to 13.12d and 13.12p are the complete key table. These rules apply to each row:
 
 - Seven keys have a default value: `server.query_inspect`, the three keys `server.repeat_max_per_*`, `server.compress_static`, `server.transform_max_cells` and `server.list_filters_min_dashboards`. The key `clickhouse "<id>".adhoc_columns` is optional with no default (13.12). Each other key that applies is necessary. A key that does not apply is forbidden.
 - "Forms" uses V, E and F of 13.5.
@@ -520,16 +526,85 @@ kafka "events" {
 
 This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. The certificate of each broker MUST hold the host name of its item of `brokers` (8c.4).
 
+### 13.12p Key table: prometheus
+
+The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for panel queries (section 8d). The server is Prometheus or a server that copies its API: one kind serves them (8d.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the five kinds of source (C15). In this table, `<id>` stands for the label.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
+|---|---|---|---|---|---|---|
+| `prometheus "<id>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document. | no | V | always | never | `"Metrics"` |
+| `prometheus "<id>".url` | URL with the scheme `http` or `https`, a host, an optional port and an optional path prefix (13.13). No query, fragment or user info. | no | V | always | never | `"https://prometheus:9090"` |
+| `prometheus "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | an `https` URL | an `http` URL | `"/run/secrets/prometheus-ca/ca.crt"` |
+| `prometheus "<id>".tls.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. | no | V | an `https` URL | an `http` URL | `"prometheus"` |
+| `prometheus "<id>".auth` | `"none"`, `"basic"` or `"bearer"`. The credential of each request (8d.4). `none` sends no credential. | no | V | always | never | `"basic"` |
+| `prometheus "<id>".user` | Text of 1 to 255 bytes, no control character and no `:`. The user of `basic`. | no | V, E, F | `auth = "basic"` | `auth` is not `"basic"` | `user_file = "/run/secrets/prometheus/username"` |
+| `prometheus "<id>".password` | Text of 1 to 1024 bytes. The password of `basic`. | yes | E, F | `auth = "basic"` | `auth` is not `"basic"` | `password_file = "/run/secrets/prometheus/password"` |
+| `prometheus "<id>".token` | Text of 1 to 4096 bytes of the characters of RFC 6750 (13.13). The token of `bearer`. | yes | E, F | `auth = "bearer"` | `auth` is not `"bearer"` | `token_file = "/run/secrets/prometheus/token"` |
+| `prometheus "<id>".header_name` | A header name of 1 to 64 bytes (13.13). One more header of each request, for example a tenant header. The key is optional and has no default: absent, Hune sends no such header. | no | V | `header_value` exists | never | `"X-Scope-OrgID"` |
+| `prometheus "<id>".header_value` | Text of 1 to 1024 bytes of visible ASCII characters and spaces, with no space at either end. The value of the header. | yes | E, F | `header_name` exists | never | `header_value_file = "/run/secrets/prometheus/tenant"` |
+| `prometheus "<id>".scrape_interval` | Duration, 1s to 1h. The scrape interval of the server. It is the floor of the interval and the base of `$__rate_interval` (7.51, 7.54). | no | V | always | never | `"15s"` |
+| `prometheus "<id>".flags_check` | `"required"` or `"none"`. `required`: the probe reads the start flags and refuses a write route (8d.11, P2). `none`: the server shows no flags, and the start gives W13. | no | V | always | never | `"required"` |
+| `prometheus "<id>".connect_timeout` | Duration, 100ms to 60s. The connection and TLS. | no | V | always | never | `"5s"` |
+| `prometheus "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8d). The member `timeout` of each query. | no | V | always | never | `"1m"` |
+| `prometheus "<id>".max_result_rows` | Integer, 1 to 1000000000. The most samples of a range query, series of an instant query, or names of a variable query. | no | V | always | never | `100000` |
+| `prometheus "<id>".max_result_bytes` | Size, 1048576 to 1073741824. The most bytes of an answer, and the most bytes of a frame. | no | V | always | never | `33554432` |
+| `prometheus "<id>".max_series` | Integer, 1 to 100000. The most series of an answer (8d.6). | no | V | always | never | `2000` |
+| `prometheus "<id>".max_query_size` | Size, 1024 to 65536. The largest final PromQL text (7.55). | no | V | always | never | `16384` |
+| `prometheus "<id>".max_concurrent` | Integer, 1 to 256. The most queries at one time on this source (8d.9). | no | V | always | never | `16` |
+| `prometheus "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
+| `prometheus "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
+
+Only the seven keys of 13.2, rule 7, have a default value. The keys `auth`, `scrape_interval` and `flags_check` have no default. A wrong default would hide a credential, change the rate of each panel, or skip a check of the server. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `prometheus` block, so `print-reference` writes none.
+
+The key `max_query_size` has the upper bound 64 KiB. The server of Prometheus 3.16.0 needs a time that grows with the square of the length of some texts. During that work, it stops neither at `timeout` nor at a close of the connection (8d.14). A text of 80 KB took 23 s of CPU, and a text of 600 KB took more than 4 minutes.
+
+An example block, with the keys in the order of the table:
+
+```hcl
+prometheus "metrics" {
+  label                      = "Metrics"
+  url                        = "https://prometheus:9090"
+  auth                       = "basic"
+  user_file                  = "/run/secrets/prometheus/username"
+  password_file              = "/run/secrets/prometheus/password"
+  scrape_interval            = "15s"
+  flags_check                = "required"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_series                 = 2000
+  max_query_size             = 16384
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 6
+
+  tls {
+    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
+    server_name = "prometheus"
+  }
+}
+```
+
+This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. A Grafana Mimir block adds the prefix and the tenant header:
+
+```hcl
+  url               = "https://mimir:8080/prometheus"
+  header_name       = "X-Scope-OrgID"
+  header_value_file = "/run/secrets/mimir/tenant"
+  flags_check       = "none"
+```
+
 ### 13.13 Checks of values after the key table
 
 `hclconf` checks the type, the range and the form of each key. Hune then checks these values:
 
 | Value | Check |
 |---|---|
-| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `kafka "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
+| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `kafka "<id>".tls.ca_file`, `prometheus "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
 | `access.identity.public_keys` | The rules of 11.9. |
 | `access.identity.audience` | 1 to 256 bytes of UTF-8, no control character. |
-| The label of a `clickhouse`, `postgres`, `mongodb` or `kafka` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
+| The label of a `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
 | `postgres "<id>".search_path` | 1 to 8 names, each one matches `^[a-z_][a-z0-9_]{0,62}$`, none starts with `pg_temp`, and no name is repeated. The names are separated by `,` with no blank. |
 | `postgres "<id>".host` | A DNS name or an IP address. A text that starts with `/` is refused, so no key can name a Unix socket. |
 | `mongodb "<id>".host`, and each item of `mongodb "<id>".hosts` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket, a connection string or the scheme `mongodb+srv`. An item of `hosts` is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. A port with a leading zero is refused. |
@@ -537,6 +612,9 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | Each item of `kafka "<id>".brokers` | `host:port`. The host is a DNS name or an IP address, with an IPv6 address in brackets, and the port is from 1 to 65535 with no leading zero. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused. |
 | `kafka "<id>".brokers`, `topics`, `groups` | A list holds no duplicate item. Two items of `brokers` are equal when their hosts are equal without regard to case and their ports are equal. A topic and a group compare exactly and case-sensitively. |
 | Each item of `kafka "<id>".topics` | `^[A-Za-z0-9._-]{1,249}$`, not `.` and not `..`. An item that starts with `__` is refused: it names an internal topic, for example `__consumer_offsets`. The error is `expected a topic that does not start with "__", found "__consumer_offsets"`. The item `.` or `..` gives `expected a topic that is not "." or "..", found "."`. |
+| `prometheus "<id>".url` | The rules of a URL of 13.13, with an optional path prefix. The prefix is 1 to 8 segments, each `/` and 1 to 64 bytes of `[A-Za-z0-9._~-]`, and not `.` or `..`. The URL has no `/` at its end. Example: `https://mimir:8080/prometheus`. The error is `expected a path prefix of 1 to 8 segments of [A-Za-z0-9._~-], found "/a//b"`. |
+| `prometheus "<id>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. The name is not a name that Hune sets or that the transport owns, with no regard to case: `Host`, `Authorization`, `Proxy-Authorization`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `TE`, `Trailer`, `Connection`, `Keep-Alive`, `Upgrade`, `Expect`, `Accept`, `Accept-Encoding`, `User-Agent`, `Cookie` and `Forwarded`, and each name that starts with `Proxy-` or `X-Forwarded-`. The error is `expected a header name that Hune does not set, found "Authorization"`. |
+| `prometheus "<id>".token` | 1 to 4096 bytes of the characters of the token of RFC 6750: `[A-Za-z0-9._~+/-]`, then 0 or more `=`. |
 | `clickhouse "<id>".adhoc_columns` | Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`: a plain column name, with no dot and no map access. No item is repeated, and the comparison is exact and case-sensitive. A bad item gives `expected an item that matches ^[A-Za-z_][A-Za-z0-9_]{0,63}$, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. |
 | A build without the cargo feature `mongo-driver` | Stage 2 refuses each `mongodb` block with the error `mongodb "<id>": this build has no MongoDB driver`. The error has the line of the block. The modes of the store commands and of `import-grafana` do not make this check (13.18). |
 | `server.base_path` | The rule of 13.8. |
@@ -603,8 +681,8 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C11 | `server.max_result_memory_bytes`, `clickhouse "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, clickhouse "prod".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `clickhouse "prod".max_result_bytes` (33554432)`` |
 | C12 | `clickhouse "<id>".max_concurrent_per_subject`, `clickhouse "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``clickhouse "prod".max_concurrent_per_subject, clickhouse "prod".max_concurrent: `clickhouse "prod".max_concurrent_per_subject` (20) is more than `clickhouse "prod".max_concurrent` (16)`` |
 | C13 | `access.mode`, `clickhouse "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C14 | `clickhouse`, `postgres`, `mongodb`, `kafka` | The file has 1 to 64 source blocks in all, of the four kinds. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb, kafka: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"`, `mongodb "<label>"` or `kafka "<label>"` in all, found <n>`` |
-| C15 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"`, `kafka "<id>"` | A label is unique across the four kinds. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
+| C14 | `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` | The file has 1 to 64 source blocks in all, of the five kinds. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb, kafka, prometheus: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"`, `mongodb "<label>"`, `kafka "<label>"` or `prometheus "<label>"` in all, found <n>`` |
+| C15 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"` | A label is unique across the five kinds. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
 | C16 | `postgres "<id>".sslmode`, `postgres "<id>".tls` | The block `tls` exists only with `verify-full`. | ``postgres "x".tls: missing block; expected when `postgres "x".sslmode` is "verify-full"`` and ``postgres "x".tls: not permitted when `postgres "x".sslmode` is "disable"; the key is only for `postgres "x".sslmode` = "verify-full"``. |
 | C17 | `server.max_result_memory_bytes`, `postgres "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, postgres "metrics".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `postgres "metrics".max_result_bytes` (33554432)`` |
 | C18 | `postgres "<id>".max_concurrent_per_subject`, `postgres "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``postgres "metrics".max_concurrent_per_subject, postgres "metrics".max_concurrent: `postgres "metrics".max_concurrent_per_subject` (20) is more than `postgres "metrics".max_concurrent` (16)`` |
@@ -636,6 +714,13 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C44 | `kafka "<id>".sasl_mechanism`, `kafka "<id>".tls_mode` | The mechanism `plain` needs `tls_mode = "verify-full"`: PLAIN sends the password as it is. | ``kafka "events".sasl_mechanism, kafka "events".tls_mode: `kafka "events".sasl_mechanism` ("plain") sends the password in clear text, and `kafka "events".tls_mode` is "disable"; give tls_mode = "verify-full" or a SCRAM mechanism`` |
 | C45 | `kafka "<id>".max_batch_bytes`, `kafka "<id>".max_fetch_bytes` | One batch fits in the bytes of one query: `max_batch_bytes` is at most `max_fetch_bytes`. | ``kafka "events".max_batch_bytes, kafka "events".max_fetch_bytes: `kafka "events".max_batch_bytes` (67108864) is more than `kafka "events".max_fetch_bytes` (33554432)`` |
 
+| C60 | `prometheus "<id>".url`, `prometheus "<id>".tls` | An `https` URL needs the block `tls`, and an `http` URL forbids it. | ``prometheus "metrics".url, prometheus "metrics".tls: `prometheus "metrics".url` ("https://prometheus:9090") needs the block tls`` |
+| C61 | `prometheus "<id>".auth`, `user`, `password`, `token` | The keys `user` and `password` exist only with `auth = "basic"`, and then both are necessary. The key `token` exists only with `auth = "bearer"`, and then it is necessary. | ``prometheus "x".token: not permitted when `prometheus "x".auth` is "basic"; the key is only for `prometheus "x".auth` = "bearer"``, and the texts of the engine for a necessary key. |
+| C62 | `prometheus "<id>".auth`, `prometheus "<id>".url` | The values `basic` and `bearer` need an `https` URL: they send a secret in each request. | ``prometheus "metrics".auth, prometheus "metrics".url: `prometheus "metrics".auth` ("basic") sends a secret in each request, and `prometheus "metrics".url` has the scheme "http"; give an https URL or auth = "none"`` |
+| C63 | `prometheus "<id>".header_name`, `prometheus "<id>".header_value` | The two keys exist together or not at all. | ``prometheus "x".header_value: missing secret; give `header_value_env` or `header_value_file` `` and ``prometheus "x".header_name: missing attribute; expected a header name of 1 to 64 bytes`` |
+| C64 | `server.max_result_memory_bytes`, `prometheus "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, prometheus "metrics".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `prometheus "metrics".max_result_bytes` (33554432)`` |
+| C65 | `prometheus "<id>".max_concurrent_per_subject`, `prometheus "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``prometheus "metrics".max_concurrent_per_subject, prometheus "metrics".max_concurrent: `prometheus "metrics".max_concurrent_per_subject` (20) is more than `prometheus "metrics".max_concurrent` (16)`` |
+| C66 | `access.mode`, `prometheus "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
 The checks C26 and C27 are in stage 3 of 13.19. The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 is the exception: it uses the effective values of the two users.
 
 A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
@@ -672,6 +757,9 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W9 | The block `geomap` exists | `geomap.tile_url` | `geomap.tile_url is set: the browser of each viewer contacts <origin>. That host sees the address of the viewer and the area of the map.` The origin is `https://`, the host and the port. |
 | W10 | `kafka "<id>".tls_mode = "disable"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".tls_mode` | `kafka "<id>".tls_mode is disable for a host that is not a loopback address.` |
 | W11 | `kafka "<id>".sasl_mechanism = "none"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".sasl_mechanism` | `kafka "<id>".sasl_mechanism is none for a host that is not a loopback address: the broker sees no user.` |
+| W12 | A `prometheus` URL with the scheme `http` and a host that is not a loopback address | `prometheus "<id>".url` | `prometheus "<id>".url has no TLS to a host that is not a loopback address.` |
+| W13 | `prometheus "<id>".flags_check = "none"` | `prometheus "<id>".flags_check` | `prometheus "<id>".flags_check is none: the probe does not check the write routes of the server; the network must guard them (8d.12).` |
+| W14 | `prometheus "<id>".auth = "none"` and a host that is not a loopback address | `prometheus "<id>".auth` | `prometheus "<id>".auth is none for a host that is not a loopback address: the server sees no credential.` |
 
 A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`.
 
@@ -899,7 +987,7 @@ hune print-config --config <path>
 it writes the effective configuration on the standard output and exits with 0.
 
 The output has one line for each key that has a value, in the order of the key table. The labelled blocks come in the
-order of the key table. The `clickhouse` blocks come first, then the `postgres` blocks, then the `mongodb` blocks, then the `kafka` blocks. Each kind keeps the order of the file. Each line has this form:
+order of the key table. The `clickhouse` blocks come first, then the `postgres` blocks, then the `mongodb` blocks, then the `kafka` blocks, then the `prometheus` blocks. Each kind keeps the order of the file. Each line has this form:
 
 ```text
 <key path> = <value>  # <source>
@@ -1353,11 +1441,11 @@ the fields of this table.
 | `server.shutdown_timeout` | error | The grace ends with requests in flight (14.13). | `in_flight` |
 | `server.signal_again` | error | A second signal during a stop. | `signal` |
 | `http.request` | info | Each answer of `server.listen`. | `request_id`, `method`, `route`, `status`, `code`, `duration_ms`, `request_bytes`, `response_bytes`, `subject`, `client` |
-| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
+| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `prometheus_error_type`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
 | `query.adhoc` | info | A panel query with the filters of an `adhoc` variable (7.7a), before the query runs. | `request_id`, `uid`, `panel`, `ref`, `source`, `variable`, `count`, `keys` |
-| `source.down` | warn | The ping of a source changes to a failure (section 8, 8a, 8b, 8c). | `source`, `source_kind`, `error` |
+| `source.down` | warn | The ping of a source changes to a failure (section 8, 8a, 8b, 8c, 8d). | `source`, `source_kind`, `error` |
 | `source.up` | info | The ping of a source changes to a success. | `source`, `source_kind`, `down_seconds` |
-| `source.misconfigured` | error | The state of a source changes to `misconfigured` (8.11): `readonly` is not 2, the login failed, the certificate check failed, or a key is above a constraint of the profile. For a PostgreSQL source (8a.12): a mandatory check fails, the login failed, the certificate check failed, or the server refused a startup parameter. For a MongoDB source (8b.12): a mandatory check fails, the login failed or the certificate check failed. For a Kafka source (8c.13): a mandatory check fails, the login failed, the certificate check failed, or an answer named a broker that `brokers` does not hold. | `source`, `source_kind`, `reason`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code` |
+| `source.misconfigured` | error | The state of a source changes to `misconfigured` (8.11): `readonly` is not 2, the login failed, the certificate check failed, or a key is above a constraint of the profile. For a PostgreSQL source (8a.12): a mandatory check fails, the login failed, the certificate check failed, or the server refused a startup parameter. For a MongoDB source (8b.12): a mandatory check fails, the login failed or the certificate check failed. For a Kafka source (8c.13): a mandatory check fails, the login failed, the certificate check failed, or an answer named a broker that `brokers` does not hold. For a Prometheus source (8d.11): a check P0 to P2 fails, the credential is refused, or the certificate check failed. | `source`, `source_kind`, `reason`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `prometheus_error_type` |
 | `source.advice` | warn | An advice check of 8a.12 fails on a PostgreSQL source, an advice check of 8b.12 fails on a MongoDB source, or an advice check of 8c.13 fails on a Kafka source. One line for each change. | `source`, `check`, `names` (at most 5) |
 | `source.version_unsupported` | warn | The version of a source is below the oldest supported release (8.13, 8a.14, 8b.14). One line for each change. | `source`, `source_kind`, `version` |
 | `store.document_invalid` | warn | A document fails the closed parse (section 4). | `uid`, `folder`, `errors` (at most 20 objects with `pointer` and `message`) |
@@ -1404,7 +1492,7 @@ Rules for the fields:
 - `client` is the address of the TCP peer. Hune does not read `X-Forwarded-For`.
 - `resource` is the text form of a chain (11.16), for example `service:dashboards/folder:transit/dashboard:score`.
 - `ceiling` in `query.run` is `true` when a ceiling lowered a limit of the query.
-- `source_kind` is `clickhouse`, `postgres`, `mongodb` or `kafka`. Of the four fields `clickhouse_code`, `sqlstate`, `mongo_code` and `kafka_code`, only the one of the kind of the source is not `null`. For a Kafka source, `reason` of `source.misconfigured` is the check of 8c.13 and its first names, for example `K2: orders`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
+- `source_kind` is `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus`. Of the five fields `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code` and `prometheus_error_type`, only the one of the kind of the source can be other than `null`. For a Prometheus source, `reason` of `source.misconfigured` is the check of 8d.11 and its first name, for example `P2: web.enable-admin-api`. For a Kafka source, `reason` of `source.misconfigured` is the check of 8c.13 and its first names, for example `K2: orders`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
 - `status` in `query.run` is the HTTP status of the answer, or 499 when the client closed the connection before the
   answer (8.9). `outcome` is `ok`, `timeout`, `limit`, `ceiling`, `sql_error`, `unavailable` or `cancelled`: the
   values of the label `status` of `hune_query_duration_seconds` (14.8).
@@ -1463,7 +1551,7 @@ The values of the labels:
 | `route` | The route templates of section 6 with the method, `GET /static/*`, `GET /d/*`, `GET /`, and `unmatched`. |
 | `status` of `hune_http_requests_total` | The HTTP status code, three digits. |
 | `reason` of `hune_http_refused_total` | `max_connections`, `header_timeout`, `body_timeout`, `uri_too_long`, `headers_too_large`, `payload_too_large`, `cross_site_request`, `unsupported_media_type` |
-| `source` | The labels of the `clickhouse`, `postgres`, `mongodb` and `kafka` blocks (64 at most in all). |
+| `source` | The labels of the `clickhouse`, `postgres`, `mongodb`, `kafka` and `prometheus` blocks (64 at most in all). |
 | `status` of `hune_query_duration_seconds` | `ok`, `timeout`, `limit`, `ceiling`, `sql_error`, `unavailable`, `cancelled` |
 | `reason` of `hune_source_refused_total` | `queue_wait`, `per_subject`, `memory` |
 | `backend` | `volume`, `postgres` |
@@ -1524,13 +1612,14 @@ telemetry {
 | A query to PostgreSQL | CLIENT | `postgres.query` | `db.system.name = "postgresql"`, `server.address`, `server.port`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the SQLSTATE) |
 | A query to MongoDB | CLIENT | `mongodb.query` | `db.system.name = "mongodb"`, `server.address`, `server.port`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the server code) |
 | A query to Kafka | CLIENT | `kafka.query` | `messaging.system = "kafka"`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the Kafka error code) |
+| A query to Prometheus | CLIENT | `prometheus.query` | `db.system = "prometheus"`, `server.address`, `server.port`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the `errorType` of the answer) |
 | An operation of the store | CLIENT | `store.<op>` | `hune.store.backend`, and `db.system.name = "postgresql"` for PostgreSQL |
 | A request to the PDP | CLIENT | `pdp.evaluate` | `server.address`, `hune.questions` |
 
 Rules:
 
 - A request with a valid W3C `traceparent` header is a child of that trace. Else the SERVER span starts a new trace.
-- Hune sends `traceparent` to ClickHouse and to the PDP. It sends nothing to PostgreSQL, neither for the store nor for a source. It sends nothing to MongoDB or to Kafka either.
+- Hune sends `traceparent` to ClickHouse and to the PDP. It sends nothing to PostgreSQL, neither for the store nor for a source. It sends nothing to MongoDB, to Kafka or to Prometheus either.
 - The span status is error for a status of 500 or more, and for a CLIENT span that failed.
 - No attribute holds SQL text, a variable value, row data, a subject or a secret (12.15).
 - The requests of `server.ops_listen` make no span.
@@ -1744,7 +1833,7 @@ The bounded items that are not in 12.16:
 
 | Dependency | Effect | What the operator sees | Recovery |
 |---|---|---|---|
-| One source (ClickHouse, PostgreSQL, MongoDB or Kafka) | The panels of that source show the error of section 8, 8a, 8b or 8c, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
+| One source (ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus) | The panels of that source show the error of section 8, 8a, 8b, 8c or 8d, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
 | PostgreSQL | The catalog serves the lists, the dashboards and the panel SQL. The saves get `503 storage_unavailable` with `Retry-After: 5`. | `hune_store_up` is 0; `hune_store_catalog_age_seconds` grows; `store.sync_failed`. | Automatic: the next poll; `store.sync_recovered` (14.23). |
 | PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). A blocker that outlasts the start budget makes the platform restart the pod: each restart is one more attempt (14.4). | `store.schema.waiting` with the `reason` and the `sqlstate`. The `reason` names the holder of the schema lock when Hune finds it. | Automatic: the next try. Find and end the session that holds the lock. |
 | The schema of the database leaves the window of the binary | The process writes `store.schema.refused` and exits with 1. | `store.schema.refused` with the key and the reason. | Update the binary to a release that has this schema, or restore a backup into a new database (14.22). |
