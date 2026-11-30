@@ -34,7 +34,7 @@ fn kinds(sql: &str) -> String {
             (TokenKind::PrefixedString, false) => 's',
             (TokenKind::Operator, _) => 'O',
             (TokenKind::Parameter, _) => 'R',
-            (TokenKind::ExecutableComment | TokenKind::NulByte, _) => '!',
+            (TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent, _) => '!',
         })
         .collect()
 }

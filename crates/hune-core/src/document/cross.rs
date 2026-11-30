@@ -865,29 +865,65 @@ fn skip_block_flat(b: &[u8], i: usize) -> usize {
     b.get(i + 2..).and_then(|rest| rest.windows(2).position(|w| w == b"*/")).map_or(b.len(), |found| i + 2 + found + 2)
 }
 
-/// Reads a number of `mysql` from `i`: ASCII letters, digits, `_`, `.` and `$`. A sign directly after `e` or `E`
-/// is part of the number only when a digit follows the sign, and never in a number that starts with `0x`. The
-/// placeholders that start at a `$` go to `out`. Gives the end.
-fn my_number(sql: &str, mut i: usize, out: &mut Vec<(usize, String)>) -> usize {
+/// Reads a number of `mysql` from `i` with the rules of 7.61, and gives its end. The placeholders that start at a `$`
+/// in it go to `out`.
+///
+/// - `0x` and hex digits, or `0b` and binary digits, ends after the digits when a digit follows the prefix and no name
+///   byte (an ASCII letter, a digit, `_` or `$`) follows the digits. Otherwise it is a name: the run of name bytes.
+/// - Digits and an `e` or an `E`, an optional sign and a digit, ends after the digits of the exponent.
+/// - Digits and a `.`, or a `.` and a digit, is a decimal: digits, and then an optional exponent. An `e` with no digit
+///   after it, and no sign and digit after it, is a refused form. It ends after the `e` and the sign, and MySQL reads
+///   the next byte as code. The scan reads it as code too, so `1.5e-- $x` names `x`.
+/// - Digits and another name byte is a name: the run of name bytes. Thus `1e-- $x` is a name and a comment.
+fn my_number(sql: &str, i: usize, out: &mut Vec<(usize, String)>) -> usize {
     let b = sql.as_bytes();
-    let hex = b.get(i) == Some(&b'0') && matches!(b.get(i + 1), Some(b'x' | b'X'));
-    while let Some(&c) = b.get(i) {
-        if c == b'$' {
-            i = placeholder(sql, i, out);
-        } else if c.is_ascii_alphanumeric() || c == b'_' || c == b'.' {
-            i += 1;
-        } else {
-            break;
+    let digits = |mut k: usize| {
+        while b.get(k).is_some_and(u8::is_ascii_digit) {
+            k += 1;
         }
-        if !hex
-            && b.get(i - 1).is_some_and(|c| matches!(c, b'e' | b'E'))
-            && matches!(b.get(i), Some(b'+' | b'-'))
-            && b.get(i + 1).is_some_and(u8::is_ascii_digit)
-        {
-            i += 1;
+        k
+    };
+    let name_byte = |k: usize| b.get(k).is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'$');
+    // A name reads to the end of the name bytes. A `$` in it starts a placeholder.
+    let name = |mut k: usize, out: &mut Vec<(usize, String)>| {
+        while name_byte(k) {
+            k = if b[k] == b'$' { placeholder(sql, k, out) } else { k + 1 };
         }
+        k
+    };
+    // The exponent at `k` (an `e` or an `E`): its end, or `None` when no digit follows the `e` or the sign.
+    let exponent = |k: usize| {
+        let sign = usize::from(matches!(b.get(k + 1), Some(b'+' | b'-')));
+        b.get(k + 1 + sign).is_some_and(u8::is_ascii_digit).then(|| digits(k + 1 + sign))
+    };
+    let decimal = |dot: usize| {
+        let k = digits(dot + 1);
+        if !matches!(b.get(k), Some(b'e' | b'E')) {
+            return k;
+        }
+        exponent(k).unwrap_or_else(|| k + 1 + usize::from(matches!(b.get(k + 1), Some(b'+' | b'-'))))
+    };
+    if b[i] == b'.' {
+        return decimal(i);
     }
-    i
+    let radix: Option<fn(&u8) -> bool> = match (b[i], b.get(i + 1)) {
+        (b'0', Some(b'x')) => Some(u8::is_ascii_hexdigit),
+        (b'0', Some(b'b')) => Some(|c: &u8| matches!(c, b'0' | b'1')),
+        _ => None,
+    };
+    if let Some(is_digit) = radix {
+        let mut k = i + 2;
+        while b.get(k).is_some_and(is_digit) {
+            k += 1;
+        }
+        return if k > i + 2 && !name_byte(k) { k } else { name(k, out) };
+    }
+    let k = digits(i);
+    match b.get(k) {
+        Some(b'.') => decimal(k),
+        Some(b'e' | b'E') => exponent(k).unwrap_or_else(|| name(k, out)),
+        _ => name(k, out),
+    }
 }
 
 /// Reads a string of `mysql` from its opening quote. A backslash hides the next byte from the lexer, but not a `$`
@@ -1141,6 +1177,17 @@ mod tests {
         assert!(names("1e-- $x").is_empty());
         assert_eq!(names("1e-- $x\n$y"), ["y"]);
         assert_eq!(names("1e-- '\n$y\n'"), ["y"]);
+        // A decimal with an `e` and no digit is a refused form: MySQL drops the number and reads the second
+        // `-` as code. The scan reads the code too.
+        for sql in ["1.5e-- $x", ".5e-- $x", "1.e-- $x", "1.5E--\t$x"] {
+            assert_eq!(names(sql), ["x"], "{sql:?}");
+        }
+        // The refused token holds the sign, so `--` after `e+` starts a comment, as MySQL reads it.
+        assert!(names("1.5e+-- $x").is_empty());
+        // A number ends after a decimal part or a complete exponent, and the bytes after it start a new token.
+        assert_eq!(names("1.0# $x\n$y"), ["y"]);
+        assert_eq!(names("1e5'$x'"), ["x"]);
+        assert_eq!(names("0x1F$x 0b1$y 1.0$z"), ["x", "y", "z"]);
         // A string, a double-quoted string and a quoted name hold placeholders. A prefixed string holds none.
         assert_eq!(names("select 'it''s $a', \"q\"\"$b\", `n``$c`"), ["a", "b", "c"]);
         assert!(names("select B'$a', X'$b', N'$c', x'$d'").is_empty());

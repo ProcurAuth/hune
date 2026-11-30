@@ -57,7 +57,8 @@ pub enum StatementFault {
     Introducer(&'static str),
     /// `mysql`: the words `NEXT` or `PREVIOUS` followed by `VALUE` (7.65, rule 11).
     SequenceValue,
-    /// `mysql`: an executable comment or a NUL byte. The lexer refuses it first. This check is a second guard.
+    /// `mysql`: an executable comment, a NUL byte, or a decimal number with an exponent that has no digit. The lexer
+    /// refuses it first. This check is a second guard.
     RefusedForm,
 }
 
@@ -157,7 +158,9 @@ impl StatementFault {
             StatementFault::Backslash => "a backslash outside a string is not permitted",
             StatementFault::Introducer(_) => "an introducer other than _utf8mb4 and _binary is not permitted",
             StatementFault::SequenceValue => "NEXT VALUE and PREVIOUS VALUE (a sequence) are not permitted",
-            StatementFault::RefusedForm => "an executable comment and a NUL byte are not permitted",
+            StatementFault::RefusedForm => {
+                "an executable comment, a NUL byte and a decimal number with an exponent with no digit are not permitted"
+            }
         }
     }
 }
@@ -415,10 +418,14 @@ fn refused_introducer(src: &str, t: &Token) -> Option<&'static str> {
 /// `:=` (6), `?` (7), the backslash (8), the introducers (9), the refused function calls (10), the sequence
 /// values (11) and the tokens that do not close (12). The depth counts `(`, `[` and `{` tokens. Words and names
 /// compare with ASCII letters folded. A `;` at depth 1 or more fails. A refused form of the lexer (an executable
-/// comment, a NUL byte) fails too: the lexer refuses it first, and this check is a second guard.
+/// comment, a NUL byte, a decimal number with an exponent that has no digit) fails too: the lexer refuses it first,
+/// and this check is a second guard.
 pub fn check_statement_mysql(src: &str, tokens: &[Token]) -> Result<(), StatementError> {
     let fail = |fault: StatementFault, at: usize| Err(StatementError { fault, position: Position::at(src, at) });
-    if let Some(t) = tokens.iter().find(|t| matches!(t.kind, TokenKind::ExecutableComment | TokenKind::NulByte)) {
+    let refused_form = |t: &&Token| {
+        matches!(t.kind, TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent)
+    };
+    if let Some(t) = tokens.iter().find(refused_form) {
         return fail(StatementFault::RefusedForm, t.start);
     }
     if let Some(t) = tokens.iter().find(|t| !t.closed) {

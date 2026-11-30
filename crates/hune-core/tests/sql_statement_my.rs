@@ -429,6 +429,45 @@ fn a_refused_form_of_the_lexer_fails_the_check() {
         "SELECT /*+ MAX_EXECUTION_TIME(1) */ 1",
         "SELECT 1\0",
         "SELECT '\0'",
+        "SELECT 1.5e-- 1",
+    ] {
+        assert_eq!(refused(sql), StatementFault::RefusedForm, "{sql:?}");
+    }
+}
+
+// ---- a number glued to a word (review 1, finding 1; review 3, F1) ----
+
+#[test]
+fn a_number_glued_to_a_word_hides_no_word() {
+    // The servers end a number after a decimal part or a complete exponent (7.61). The word after it is visible.
+    for sql in [
+        "SELECT id FROM t WHERE id = 1.0for share",
+        "SELECT id FROM t WHERE id = .5for share",
+        "SELECT id FROM t WHERE id = 1E+5for SHARE",
+        "SELECT id FROM t WHERE id = 1.0e1for share",
+        "SELECT id FROM t WHERE id = 2e0lock in share mode",
+        "SELECT COUNT(*) AS n FROM orders a WHERE a.id = 1.0lock in share mode",
+        "SELECT id FROM t WHERE id = 0x1.5for share",
+    ] {
+        assert_eq!(refused(sql), StatementFault::LockingRead, "{sql:?}");
+    }
+    refused_word("SELECT 'x' FROM t WHERE id = 1.0into outfile '/tmp/x'", "into");
+    refused_word("SELECT * FROM t WHERE 1 = 1.0procedure analyse()", "procedure");
+    refused_word("SELECT * FROM t WHERE 1 = 1e1update", "update");
+    // A name that starts with digits holds its letters: the servers read `1for` as one name.
+    accepted("SELECT 1for FROM t");
+}
+
+#[test]
+fn a_decimal_with_an_exponent_with_no_digit_fails_the_check() {
+    // Review 3, F1: MySQL reads `1.5e-- 1` as code, so a lexer that read a comment let `SLEEP` and `@@` run.
+    for sql in [
+        "SELECT 1.5e-- 1, SLEEP(1)",
+        "SELECT 1.5e-- 1 AS a, SLEEP(1) AS s, @@hostname IS NOT NULL AS h",
+        "SELECT id FROM shop.orders WHERE id = 1.5e-- 1 OR id = 1 FOR SHARE",
+        "SELECT .5e-- 1\n, 2",
+        "SELECT 1.e",
+        "SELECT pi(1.e)",
     ] {
         assert_eq!(refused(sql), StatementFault::RefusedForm, "{sql:?}");
     }

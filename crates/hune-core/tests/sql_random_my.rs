@@ -55,7 +55,7 @@ fn env_number(name: &str) -> Option<u64> {
 
 /// A token of the independent tokenizer: the class letter, the start, the end and the flag `closed`.
 /// Letters: `b` blank, `c` comment, `w` word, `n` number, `p` punctuation, `s` string, `q` quoted name, `x`
-/// prefixed string.
+/// prefixed string, `!` a refused number.
 type T2 = (char, usize, usize, bool);
 
 fn tokenize(src: &str) -> Vec<T2> {
@@ -139,15 +139,7 @@ fn tokenize(src: &str) -> Vec<T2> {
             }
             class = 'q';
         } else if c.is_ascii_digit() || (c == b'.' && at(i + 1).is_some_and(|d| d.is_ascii_digit())) {
-            let hex = c == b'0' && matches!(at(i + 1), Some(b'x' | b'X'));
-            while i < n && (s[i].is_ascii_alphanumeric() || matches!(s[i], b'_' | b'$' | b'.')) {
-                let e = matches!(s[i], b'e' | b'E');
-                i += 1;
-                if e && !hex && matches!(at(i), Some(b'+' | b'-')) && at(i + 1).is_some_and(|d| d.is_ascii_digit()) {
-                    i += 1;
-                }
-            }
-            class = 'n';
+            (i, class) = number(s, i);
         } else if c.is_ascii_alphabetic() || matches!(c, b'_' | b'$') || c >= 0x80 {
             while i < n && (s[i].is_ascii_alphanumeric() || matches!(s[i], b'_' | b'$') || s[i] >= 0x80) {
                 i += 1;
@@ -162,6 +154,42 @@ fn tokenize(src: &str) -> Vec<T2> {
     out
 }
 
+/// Reads a number of 7.61 from `start`, and gives its end and its class: `n`, or `!` for a refused form. The parts
+/// are read one after the other: the integer digits or a radix prefix, the fraction, the exponent, and a name tail.
+fn number(s: &[u8], start: usize) -> (usize, char) {
+    let at = |i: usize| s.get(i).copied();
+    let is_digit = |i: usize| at(i).is_some_and(|d| d.is_ascii_digit());
+    let name_byte = |i: usize| at(i).is_some_and(|d| d.is_ascii_alphanumeric() || d == b'_' || d == b'$');
+    let skip = |mut i: usize, f: &dyn Fn(u8) -> bool| {
+        while at(i).is_some_and(f) {
+            i += 1;
+        }
+        i
+    };
+    let tail = |i: usize| skip(i, &|d: u8| d.is_ascii_alphanumeric() || d == b'_' || d == b'$');
+    // `0x` and `0b`, lower case only: the digits, then the end, or a name when no digit or a name byte follows.
+    if at(start) == Some(b'0') && matches!(at(start + 1), Some(b'x' | b'b')) {
+        let hex = at(start + 1) == Some(b'x');
+        let end = skip(start + 2, &|d: u8| if hex { d.is_ascii_hexdigit() } else { d == b'0' || d == b'1' });
+        return if end > start + 2 && !name_byte(end) { (end, 'n') } else { (tail(end), 'n') };
+    }
+    let mut i = skip(start, &|d: u8| d.is_ascii_digit());
+    let fraction = at(i) == Some(b'.');
+    if fraction {
+        i = skip(i + 1, &|d: u8| d.is_ascii_digit());
+    }
+    if matches!(at(i), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(at(i + 1), Some(b'+' | b'-')));
+        if is_digit(i + 1 + sign) {
+            return (skip(i + 1 + sign, &|d: u8| d.is_ascii_digit()), 'n');
+        }
+        if fraction {
+            return (i + 1 + sign, '!');
+        }
+    }
+    if fraction { (i, 'n') } else { (tail(i), 'n') }
+}
+
 fn class_of(kind: TokenKind) -> char {
     match kind {
         TokenKind::Blank => 'b',
@@ -172,6 +200,7 @@ fn class_of(kind: TokenKind) -> char {
         TokenKind::String => 's',
         TokenKind::QuotedName => 'q',
         TokenKind::PrefixedString => 'x',
+        TokenKind::IncompleteExponent => '!',
         other => panic!("the mysql lexer never makes {other:?}"),
     }
 }
@@ -247,6 +276,11 @@ const SOUP: &[&str] = &[
     "1e-",
     "0x1e",
     ".5",
+    "1.",
+    "1.0",
+    "1.e",
+    "e5",
+    "for",
     "_",
     "@",
     "?",
@@ -306,7 +340,8 @@ struct Piece {
 const AFFIX: &[&str] = &["", "", "p", "-", "e", "\\"];
 const GLUE: &[&str] = &[
     " ", " ", " ", "\n", "", "-", "--", "- ", "e", "1e", "1e-", "0x", "x", "X", "N", "B", "_latin1", "_utf8mb4", ".",
-    "@", "/", "*", "#", "$", "(", ")", ",", "+", "'", "-- x\n", "1e-- x\n", "/* x */", "_gbk", ":",
+    "@", "/", "*", "#", "$", "(", ")", ",", "+", "'", "-- x\n", "1e-- x\n", "/* x */", "_gbk", ":", "1.", "1.5e",
+    "for", "e5",
 ];
 const SEPARATORS: &[&str] = &[" ", "\n", " /* c */ ", " -- c\n", "  ", " # c\n"];
 
@@ -626,9 +661,11 @@ fn myr01_fixed_cases() {
     for (glue, value) in [("X", "a"), ("N", "a"), ("B", "1"), ("x", "a")] {
         assert!(matches!(one(Ctx::Literal, glue, "", value), Err(ExpandError::ValueRefused(_))), "{glue}");
     }
-    for (glue, value) in [("1e", "5"), ("1e", "-5"), ("x", "5"), ("N", "5"), (".", "5"), ("1.5e", "-3")] {
+    for (glue, value) in [("1e", "5"), ("1e", "-5"), ("x", "5"), ("N", "5"), (".", "5"), ("1.", "5")] {
         assert!(matches!(one(Ctx::Number, glue, "", value), Err(ExpandError::ValueRefused(_))), "{glue}{value}");
     }
+    // `1.5e` before the placeholder is a refused form of the stored text (7.61): the lexer stops it first.
+    assert!(matches!(one(Ctx::Number, "1.5e", "", "-3"), Err(ExpandError::Invalid(_))));
     // A value that is no number never goes into code.
     for value in ["a", "1; DROP TABLE t", "1e5", "0x1", "--5", "- 5", "", "5 "] {
         assert!(matches!(one(Ctx::Number, " ", "", value), Err(ExpandError::ValueRefused(_))), "{value:?}");
@@ -641,6 +678,11 @@ fn myr01_fixed_cases() {
     assert_eq!(one(Ctx::Single, "", "", "\\' OR 1=1 -- ").unwrap(), "SELECT 1 '\\\\'' OR 1=1 -- '");
     assert_eq!(one(Ctx::Double, "", "", "\\\" OR 1=1 -- ").unwrap(), "SELECT 1 \"\\\\\"\" OR 1=1 -- \"");
     assert_eq!(one(Ctx::Name, "", "", "a`b").unwrap(), "SELECT 1 `a``b`");
+    // A number ends after a decimal part, so the word after the value is a word of its own.
+    assert_eq!(one(Ctx::Number, " ", "for", "1.5").unwrap(), "SELECT 1  1.5for");
+    // A decimal with an exponent with no digit is a refused form, also when a value completes it (review 3, F1).
+    assert!(matches!(one(Ctx::Number, "1.5e-- x\n", "\n", "7"), Err(ExpandError::Invalid(_))));
+    assert!(matches!(one(Ctx::Number, " ", "e-- x\n", "1.5"), Err(ExpandError::ValueRefused(_))));
     // The multiline form of 7.61.
     assert!(matches!(one(Ctx::Number, "1e-- '\n", "\n'", "7"), Err(ExpandError::Invalid(_))));
     assert_eq!(one(Ctx::Number, "1e-- x\n", "\n", "7").unwrap(), "SELECT 1 1e-- x\n7\n");

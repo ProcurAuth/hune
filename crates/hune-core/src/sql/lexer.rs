@@ -56,6 +56,10 @@ pub enum TokenKind {
     /// A NUL byte of the dialect `mysql` (7.61). It is always a lexer error, and it ends each token that
     /// holds it. The other lexers never make this token.
     NulByte,
+    /// A number of the dialect `mysql` with a `.`, and then an `e` or an `E` that no digit follows, and no sign and
+    /// digit follow (7.61). Examples: `1.e`, `.5e+`, `1.5e-- x`. The token ends after the `e` and the sign. MySQL and
+    /// MariaDB read this form in two ways, so the token is always a lexer error. The other lexers never make it.
+    IncompleteExponent,
 }
 
 impl TokenKind {
@@ -226,6 +230,8 @@ pub enum LexErrorKind {
     ExecutableComment,
     /// A NUL byte in a text of `mysql` (7.61).
     NulByte,
+    /// A number of `mysql` with a `.` and an exponent with no digit, for example `1.5e` (7.61).
+    IncompleteExponent,
 }
 
 impl LexErrorKind {
@@ -239,6 +245,9 @@ impl LexErrorKind {
             LexErrorKind::UnclosedHeredoc => "a heredoc is not closed",
             LexErrorKind::ExecutableComment => "a comment that starts with /*!, /*M!, /*m! or /*+ is not permitted",
             LexErrorKind::NulByte => "a NUL byte is not permitted",
+            LexErrorKind::IncompleteExponent => {
+                "a number with a decimal point and an exponent with no digit is not permitted"
+            }
         }
     }
 }
@@ -272,6 +281,7 @@ pub fn token_fault(token: &Token) -> Option<LexErrorKind> {
         TokenKind::Heredoc if !token.closed => Some(LexErrorKind::UnclosedHeredoc),
         TokenKind::ExecutableComment => Some(LexErrorKind::ExecutableComment),
         TokenKind::NulByte => Some(LexErrorKind::NulByte),
+        TokenKind::IncompleteExponent => Some(LexErrorKind::IncompleteExponent),
         _ => None,
     }
 }
@@ -850,26 +860,86 @@ fn my_quoted_name_end(b: &[u8], open: usize) -> (usize, bool) {
     (b.len(), false)
 }
 
-/// Gives the end of a number of `mysql` that starts at `pos` (7.61). It has ASCII letters, digits, `_`, `$` and `.`.
-/// A sign directly after `e` or `E` is part of it only when a digit follows the sign, and never in a number that
-/// starts with `0x` or `0X`. A sign with no digit after it ends the number: `1e-- x` is the name `1e` and a comment.
-fn my_number_end(b: &[u8], mut pos: usize) -> usize {
-    let hex = b.get(pos) == Some(&b'0') && matches!(b.get(pos + 1), Some(b'x' | b'X'));
-    while pos < b.len() {
-        let c = b[pos];
-        if !(c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$' | b'.')) {
-            break;
-        }
+/// Tells if a byte continues a name that starts with a digit in the dialect `mysql` (7.61): an ASCII letter, a digit,
+/// `_` or `$`. A byte from 0x80 ends the number token, and a word token follows it.
+fn is_my_number_name_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_' || c == b'$'
+}
+
+fn my_digits_end(b: &[u8], mut pos: usize) -> usize {
+    while b.get(pos).is_some_and(u8::is_ascii_digit) {
         pos += 1;
-        if !hex
-            && matches!(c, b'e' | b'E')
-            && matches!(b.get(pos), Some(b'+' | b'-'))
-            && b.get(pos + 1).is_some_and(u8::is_ascii_digit)
-        {
-            pos += 1;
-        }
     }
     pos
+}
+
+/// Gives the end of a complete exponent of `mysql` that starts at `at`, the offset of an `e` or an `E`: an optional
+/// sign and at least one digit. Gives `None` when no digit follows the `e` or the sign.
+fn my_exponent_end(b: &[u8], at: usize) -> Option<usize> {
+    let mut i = at + 1;
+    if matches!(b.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    b.get(i).is_some_and(u8::is_ascii_digit).then(|| my_digits_end(b, i))
+}
+
+/// Gives the end of a decimal of `mysql` from its `.` at `dot`, and tells if the form is refused (7.61). The decimal
+/// has digits after the `.`, and then an optional complete exponent. It ends after its last digit. An `e` or an `E`
+/// that no digit follows, and no sign and digit follow, is a refused form. The token then ends after the `e` and
+/// the sign: MySQL drops the whole number and reads the next byte alone, and MariaDB refuses the text.
+fn my_decimal_end(b: &[u8], dot: usize) -> (usize, bool) {
+    let i = my_digits_end(b, dot + 1);
+    if !matches!(b.get(i), Some(b'e' | b'E')) {
+        return (i, false);
+    }
+    match my_exponent_end(b, i) {
+        Some(end) => (end, false),
+        None => (if matches!(b.get(i + 1), Some(b'+' | b'-')) { i + 2 } else { i + 1 }, true),
+    }
+}
+
+/// Gives the end of a number of `mysql` that starts at `pos`, and tells if the form is refused (7.61). The rules
+/// follow MySQL and MariaDB:
+///
+/// - `0x` and hex digits, or `0b` and binary digits, is a number when a digit follows the prefix and no name byte
+///   follows the digits. Otherwise the token is a name: the run of name bytes. Thus `0x1g` and `0x` are names.
+/// - Digits and a complete exponent (`e` or `E`, an optional sign, digits) is a number. It ends after its last digit,
+///   so `1e5x` is the number `1e5` and the word `x`.
+/// - Digits and a `.`, or a `.` and a digit, is a decimal (see [`my_decimal_end`]). Thus `1.0for` is the number `1.0`
+///   and the word `for`, and `1.5.5` is two numbers.
+/// - Digits and another name byte is a name: the run of name bytes. Thus `1e`, `1abc` and `1e-- x` hold a name.
+///
+/// The token of a name is a `Number` token too.
+fn my_number_end(b: &[u8], pos: usize) -> (usize, bool) {
+    let name_end = |mut i: usize| {
+        while b.get(i).is_some_and(|&c| is_my_number_name_byte(c)) {
+            i += 1;
+        }
+        i
+    };
+    if b[pos] == b'.' {
+        return my_decimal_end(b, pos);
+    }
+    let radix_digit: Option<fn(&u8) -> bool> = match (b[pos], b.get(pos + 1)) {
+        (b'0', Some(b'x')) => Some(u8::is_ascii_hexdigit),
+        (b'0', Some(b'b')) => Some(|c: &u8| matches!(c, b'0' | b'1')),
+        _ => None,
+    };
+    if let Some(is_digit) = radix_digit {
+        let mut i = pos + 2;
+        while b.get(i).is_some_and(is_digit) {
+            i += 1;
+        }
+        let literal = i > pos + 2 && !b.get(i).is_some_and(|&c| is_my_number_name_byte(c));
+        return (if literal { i } else { name_end(i) }, false);
+    }
+    let i = my_digits_end(b, pos);
+    match b.get(i) {
+        Some(b'.') => my_decimal_end(b, i),
+        Some(b'e' | b'E') => (my_exponent_end(b, i).unwrap_or_else(|| name_end(i)), false),
+        Some(&c) if is_my_number_name_byte(c) => (name_end(i), false),
+        _ => (i, false),
+    }
 }
 
 fn my_word_end(b: &[u8], mut pos: usize) -> usize {
@@ -932,7 +1002,8 @@ fn next_token_my(b: &[u8], pos: usize) -> Token {
         closed = cl;
         (TokenKind::QuotedName, e)
     } else if c.is_ascii_digit() || (c == b'.' && b.get(pos + 1).is_some_and(u8::is_ascii_digit)) {
-        (TokenKind::Number, my_number_end(b, pos))
+        let (e, refused) = my_number_end(b, pos);
+        (if refused { TokenKind::IncompleteExponent } else { TokenKind::Number }, e)
     } else if is_word_start(c) || c == b'$' {
         (TokenKind::Word, my_word_end(b, pos))
     } else {
@@ -1021,7 +1092,7 @@ mod tests {
                 TokenKind::Operator => 'O',
                 TokenKind::Parameter => 'R',
                 // The kinds of the dialect `mysql` (7.61): the `clickhouse` lexer never makes them.
-                TokenKind::ExecutableComment | TokenKind::NulByte => '!',
+                TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent => '!',
             })
             .collect()
     }

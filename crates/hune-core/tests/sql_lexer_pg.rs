@@ -39,7 +39,7 @@ fn letter(t: &Token) -> char {
         TokenKind::Operator => return 'O',
         TokenKind::Parameter => return 'R',
         // The kinds of the dialect `mysql` (7.61): the `postgres` lexer never makes them.
-        TokenKind::ExecutableComment | TokenKind::NulByte => return '!',
+        TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent => return '!',
     };
     if t.closed { shut } else { open }
 }
@@ -70,6 +70,7 @@ fn error_name(kind: Option<LexErrorKind>) -> Option<&'static str> {
         LexErrorKind::UnclosedHeredoc => "UnclosedHeredoc",
         LexErrorKind::ExecutableComment => "ExecutableComment",
         LexErrorKind::NulByte => "NulByte",
+        LexErrorKind::IncompleteExponent => "IncompleteExponent",
     })
 }
 
