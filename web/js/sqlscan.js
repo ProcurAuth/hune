@@ -1,7 +1,7 @@
 // Placeholders of a SQL text (9.10, 7.6). Pure module with no DOM access.
-// The scan keeps the union of the names of four readers: the copied lexer (7.5), sql_lex_pg.js (7.20), sql_lex_my.js (7.61)
-// and a reader of the strings of a JSON text for MongoDB and Kafka (7.34, 7.45). It never finds one name less than a run (7.19).
-// A placeholder is not read across a string.
+// The scan keeps the union of the names of four readers. They are the copied lexer (7.5), sql_lex_pg.js (7.20), sql_lex_my.js
+// (7.61) and a JSON reader for MongoDB and Kafka (7.34, 7.45). It never finds one name less than a run (7.19). A placeholder is
+// not read across a string.
 // Forms: $name, ${name} and ${name:format}, and the query parameter {name:Type} of ClickHouse (7.6a). A name is the
 // longest run of [A-Za-z0-9_].
 // A name that starts with "__" is a macro (7.10), not a variable. The form [[name]] is plain text.

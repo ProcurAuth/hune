@@ -2,7 +2,8 @@
 // of the server lexer (`lexer.rs`). The vectors tests/fixtures/sql-lex-vectors-my.json bind the two: change both together.
 // It reads UTF-16 code units: a unit of a multibyte character is at least 0x80, as every byte of it, so the tokens agree.
 // The tokens cover the text with no gap. A token that the text ends before it closes has `closed: false`.
-// A NUL byte is a token of its own, and it ends each token that holds it: the lexer reads the text between two NUL bytes
+//
+// A NUL byte is a token of its own. It ends each token that holds it, so the lexer reads the text between two NUL bytes
 // alone. An executable comment (`/*!`, `/*M!`, `/*m!`, `/*+`) has its own kind. The server refuses both forms (7.61).
 // This module gives the tokens only. The server is the only authority on the validity of a query.
 
@@ -52,8 +53,8 @@ function isWordChar(c) {
   return isWordStart(c) || isDigit(c);
 }
 
-// True when a line comment starts at `at` (7.61): "#", or "--" before a control unit from 0x01 to 0x1F, a space, 0x7F or the
-// end of the part. `lim` is the end of the part: the next NUL byte or the end of the text.
+// True when a line comment starts at `at` (7.61). A line comment starts with "#". It also starts with "--" before a control
+// unit from 0x01 to 0x1F, a space, 0x7F or the end of the part. `lim` is the end of the part: the next NUL byte or the end.
 function startsLineComment(s, at, lim) {
   const c = s.charCodeAt(at);
   if (c === HASH) return true;
@@ -77,8 +78,8 @@ function isExecutable(s, at, lim) {
   return c2 === 33 || c2 === 43 || ((c2 === 77 || c2 === 109) && c3 === 33);
 }
 
-// The end of a block comment: the first "*/" after the "/*", with no nesting. The star of the opening mark is not part of the
-// closing mark, so "/*/" is open. `cursor.close` holds the last answer of the search, so the scan of the text is linear.
+// The end of a block comment: the first "*/" after the "/*". A block comment does not nest. The star of the mark "/*" is not
+// part of the mark "*/", so "/*/" is open. `cursor.close` holds the last answer of the search, so the scan is linear.
 function blockCommentEnd(s, at, lim, cursor) {
   if (cursor.close >= 0 && cursor.close < at + 2) cursor.close = s.indexOf("*/", at + 2);
   const found = cursor.close;
@@ -118,7 +119,7 @@ function quotedNameEnd(s, open, lim) {
 }
 
 // The end of a number: ASCII letters, digits, "_", "$" and ".". A sign directly after "e" or "E" is part of the number only
-// when a digit follows the sign, and never in a number that starts with "0x" or "0X". So "1e-- x" is the number "1e" and a comment.
+// when a digit follows the sign. A number that starts with "0x" or "0X" has no sign. So "1e-- x" is the number "1e" and a comment.
 function numberEnd(s, at, lim) {
   const hex = s.charCodeAt(at) === 48 && (s.charCodeAt(at + 1) === 120 || s.charCodeAt(at + 1) === 88);
   let i = at;
