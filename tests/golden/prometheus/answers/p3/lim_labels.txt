@@ -1,0 +1,9 @@
+# GET /api/v1/labels limit=1
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:28 GMT
+Content-Length: 86
+
+{"status":"success","data":["__name__"],"warnings":["results truncated due to limit"]}

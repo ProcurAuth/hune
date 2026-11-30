@@ -432,7 +432,8 @@ test("the dialect follows the source when it changes from ClickHouse to Kafka, a
   settle(200);
   press(FORMAT_KEY);
   assert.match(status(editor), /the text is not valid JSON/);
-  kind = "prometheus";
+  // A kind that this page does not know reads as ClickHouse. The kind `prometheus` is known: it has its own dialect (10.3c).
+  kind = "future";
   editor.refresh();
   settle(200);
   press(FORMAT_KEY);
@@ -549,5 +550,105 @@ test("the fold keys say what they did when there is nothing to fold", () => {
   input.fire(meta);
   assert.equal(meta.defaultPrevented, false);
   settle(10);
+  editor.destroy();
+});
+
+// --- FE-132: a text of a `prometheus` source (10.3, 10.3c, 10.3d) ----------------------------------------------------------
+
+// Waits until the module of PromQL, which the editor loads on demand, is there and the editor used it.
+async function promqlLoaded() {
+  await import("../../web/js/editor/ast/tokens_promql.js");
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+// The class names of the coloured spans that the colour layer drew, with their text.
+const coloured = (editor) => {
+  const out = [];
+  const visit = (n) => {
+    if (typeof n === "string") return;
+    if (/^tok-/.test(n.className)) out.push(`${n.className.slice(4)}:${n.textContent}`);
+    else n.children.forEach(visit);
+  };
+  visit(editor.el.find((n) => n.tag === "code"));
+  return out;
+};
+
+const PROMQL_TEXT = 'sum by (job) (rate(http_requests_total{job=~"$job"}[$__rate_interval])) # note';
+
+test("FE-132: a PromQL text has no format: the key and the button change nothing and the status line says why", async () => {
+  const { editor, input, press, settle, changes } = setup({ lines: ["sum(rate(x[5m]))"], dialect: () => "prometheus" });
+  await promqlLoaded();
+  settle(200);
+  input.focus();
+  fakeDocument.commands = [];
+  const event = keyEvent(FORMAT_KEY);
+  input.fire(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(input.value, "sum(rate(x[5m]))");
+  assert.deepEqual(fakeDocument.commands, []);
+  assert.equal(status(editor), "The format has no rules for PromQL.");
+  testid(editor, "sql-format").click();
+  assert.equal(input.value, "sum(rate(x[5m]))");
+  assert.deepEqual(fakeDocument.commands, []);
+  // The refusal holds for an empty text and for a text with an open bracket, and a selection does not matter.
+  editor.setLines(["sum(rate(x[5m]"]);
+  input.setSelectionRange(2, 5);
+  press(FORMAT_KEY);
+  assert.equal(status(editor), "The format has no rules for PromQL.");
+  assert.equal(input.value, "sum(rate(x[5m]");
+  editor.setLines([""]);
+  press(FORMAT_KEY);
+  assert.equal(status(editor), "The format has no rules for PromQL.");
+  // The save path is the same as for each kind: nothing in the text changed, and the editor sent no change of its own.
+  settle(400);
+  assert.deepEqual(changes, []);
+  editor.destroy();
+});
+
+test("FE-132: a PromQL text gets its colours after the module loads: strings, comments, numbers, words, macros and placeholders", async () => {
+  const { editor, settle } = setup({ lines: [PROMQL_TEXT], dialect: () => "prometheus" });
+  // The text shows at once, with no colour, until the module of PromQL is there.
+  assert.equal(editor.el.find((n) => n.tag === "code").textContent.trimEnd(), PROMQL_TEXT);
+  await promqlLoaded();
+  settle(200);
+  const spans = coloured(editor);
+  assert.ok(spans.includes("kw:by"), spans.join(" | "));
+  assert.ok(spans.includes("fn:rate"));
+  assert.ok(spans.includes("var:$job"), "a placeholder in a matcher value");
+  assert.ok(spans.includes("var:$__rate_interval"), "a macro");
+  assert.ok(spans.includes("str:\"") || spans.some((x) => x.startsWith("str:")));
+  assert.ok(spans.includes("com:# note"));
+  assert.equal(editor.el.find((n) => n.tag === "code").textContent.trimEnd(), PROMQL_TEXT);
+  assert.equal(status(editor), "");
+  editor.destroy();
+});
+
+test("FE-132: the colours follow the source: a change from PromQL to ClickHouse draws the text with the engine of ClickHouse", async () => {
+  let kind = "prometheus";
+  const { editor, settle } = setup({ lines: ["SELECT 'a' FROM t WHERE x = $v"], dialect: () => kind });
+  await promqlLoaded();
+  settle(200);
+  assert.ok(coloured(editor).some((x) => x === "var:$v"));
+  assert.ok(!coloured(editor).some((x) => x.startsWith("kw:SELECT")));
+  kind = "clickhouse";
+  editor.refresh();
+  settle(200);
+  assert.ok(coloured(editor).some((x) => x === "kw:SELECT"), coloured(editor).join(" | "));
+  assert.ok(!coloured(editor).some((x) => x.startsWith("var:")));
+  kind = "prometheus";
+  editor.refresh();
+  settle(200);
+  assert.ok(coloured(editor).some((x) => x === "var:$v"));
+  editor.destroy();
+});
+
+test("FE-132: a PromQL text gives a tree with no fault notice, and a text above a cap gives the notice of the cap", async () => {
+  const { editor, settle } = setup({ lines: ["sum(", "  rate(x[5m])", ")"], dialect: () => "prometheus" });
+  await promqlLoaded();
+  settle(200);
+  assert.equal(status(editor), "");
+  editor.setLines(["(".repeat(129)]);
+  settle(400);
+  assert.match(status(editor), /^Format and folds are off: the text goes deeper than 128 levels\.$/);
   editor.destroy();
 });

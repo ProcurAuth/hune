@@ -3132,7 +3132,7 @@ The kind `prometheus` is the fifth kind of data source. One kind serves Promethe
 - The document format gets one optional member: `instant` of a query (4.15, 7.51). There is no new `format_version`. The member `sql` of a panel query holds the lines of the PromQL text.
 - The query of a `query` variable is one of three closed forms, not PromQL (7.56).
 - PromQL has no statement that writes. The read-only rule has three parts. They are the closed requests of the client (8d.5), the probe of the start flags (8d.11) and the network of the operator (8d.12).
-- This section is the design for the milestone MPQ (18.10p). Its security choices are open questions (19.4p). Each open question has the default that this section states.
+- This section is the design for the milestone MPQ (18.10p). Its security choices are open questions (19.41p). Each open question has the default that this section states.
 
 ### 7.51 The query types and the step
 
@@ -3174,7 +3174,7 @@ The engine reads the query text with one lexer in `hune-core`. The lexer follows
 |---|---|
 | Blank | A run of space, TAB, LF and CR. No other byte is a blank: a Unicode space is unknown. |
 | Comment | Starts with `#`. Ends before the next LF or CR, or at the end of the text. |
-| String | `"..."` or `'...'`. A backslash and the next character are one escape. The quote mark of the string ends it. A LF before the end gives an open string. |
+| String | `"..."` or `'...'`. A backslash and the next character are one escape, also a LF. The quote mark of the string ends it. A LF that is not part of an escape gives an open string. |
 | Raw string | `` `...` ``. No escape exists. The next backtick ends it. A LF is part of it. |
 | Number | Starts with a digit, or with `.` and a digit. Continues with ASCII letters, digits, `_` and `.`. A `+` or `-` directly after an `e` or `E` is part of it, when the number does not start with `0x` or `0X`. A duration such as `5m` or `1h30m` is a number token. |
 | Word | Starts with an ASCII letter or `_`. Continues with ASCII letters, digits, `_` and `:`. |
@@ -3182,7 +3182,7 @@ The engine reads the query text with one lexer in `hune-core`. The lexer follows
 | Punctuation | One of the single bytes `(`, `)`, `{`, `}`, `[`, `]`, `,` and `:`. |
 | Macro | In code: `$__` and the longest run of `[A-Za-z0-9_]`, or `${__name}` with an optional `:format`. 7.59 checks the name and the format. |
 | Placeholder | In code: another form of 7.6 (`$name`, `${name}`, `${name:format}`). |
-| Unknown | Any other byte in code, for example `;`, `\`, `?`, a `!` with no `=` or `~` after it, a `$` that starts no form of 7.6, and each byte from 0x80. A `${` that does not match 7.6 is unknown too. |
+| Unknown | Any other byte in code, for example `;`, `\`, `?`, a `!` with no `=` or `~` after it, a `$` that starts no form of 7.6, and each byte from 0x80. A `${` that does not match 7.6 gives one unknown token up to the place where the grammar of 7.6 fails, and the rest follows the table. A character from 0x80 is one unknown token of its UTF-8 bytes. |
 
 An unknown token is a lexer error. An open string or an open raw string is a lexer error too. At run time a lexer error gives `422 sql_invalid`. At save it gives `422 invalid_document` (7.59, item PR1).
 
@@ -3225,9 +3225,9 @@ The selection of 7.8 is a single value, a list, or the `all_value`. The text of 
 
 | Operator | Selection | Format (7.9) | Text before the escape |
 |---|---|---|---|
-| `=`, `!=` | single value or `all_value` | none, `raw`, `csv`, `text` | The value. |
-| `=`, `!=` | list | `csv`, `pipe`, `json`, `glob`, `text`, `doublequote`, `distributed`, `lucene`, `percentencode`, `queryparam`, `html` | The text of 7.9. |
+| `=`, `!=` | single value or `all_value` | none, `raw` | The value. |
 | `=`, `!=` | list | none, `raw` | Document error (item PR4). |
+| `=`, `!=` | any | another format of 7.9, for example `csv`, `pipe`, `json` or `glob` | The text of 7.9. |
 | `=~`, `!~` | any | none, `regex` | The text of the format `regex` of 7.9: one value escaped, a list as `(a\|b)`, and the `all_value` as it is. |
 | `=~`, `!~` | any | `pipe` | The values joined by `\|`, with no escape of the regular expression. |
 | `=~`, `!~` | single value or `all_value` | `raw` | The value, read by the server as a regular expression. |
@@ -5266,7 +5266,7 @@ The test of 16.9p checks the contract on a real Prometheus. A plain client with 
 - The CI tests the newest Prometheus 3.x release and the newest VictoriaMetrics release (16.9p). Each image has a tag and a digest in `tests/images.lock`.
 - VictoriaMetrics takes the requests of 8d.5, except `flags`. It needs `flags_check = "none"`. Its language MetricsQL reads more forms than PromQL. Hune sends the PromQL text, and the server reads it.
 - VictoriaMetrics 1.157.0 differs on these points, measured for this section. It ignores `limit` on `query` and `query_range`, so the byte cap bounds the answer.
-  - It gives a `vector` for a scalar, and an empty `vector` for a string. It drops a `NaN` sample. Its points cap is 30,000 for each series. Its `buildinfo` gives the fixed version `2.24.0`. It serves an admin snapshot and `/-/reload` with no flag, so only the network guards them (8d.12).
+  - It gives a `vector` for a scalar, and an empty `vector` for a string. It drops a `NaN` sample, also at the import. It answers `/api/v1/status/flags` with the status 400. Its points cap is 30,000 for each series. Its `buildinfo` gives the fixed version `2.24.0`. It serves an admin snapshot and `/-/reload` with no flag, so only the network guards them (8d.12).
 - Grafana Mimir, Thanos Query and Cortex copy the HTTP API. The CI does not test them. Mimir needs the prefix `/prometheus` in `url` and the tenant header `X-Scope-OrgID`. Thanos Query takes the tenant header `THANOS-TENANT`. Both need `flags_check = "none"`.
 
 ### 8d.14 Known limits

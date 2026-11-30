@@ -1,0 +1,1077 @@
+# TYPE spike_bf gauge
+spike_bf{series="s0",grp="bf"} 0 1794211200
+spike_bf{series="s0",grp="bf"} 1 1794211215
+spike_bf{series="s0",grp="bf"} 2 1794211230
+spike_bf{series="s0",grp="bf"} 3 1794211245
+spike_bf{series="s0",grp="bf"} 4 1794211260
+spike_bf{series="s0",grp="bf"} 5 1794211275
+spike_bf{series="s0",grp="bf"} 6 1794211290
+spike_bf{series="s0",grp="bf"} 7 1794211305
+spike_bf{series="s0",grp="bf"} 8 1794211320
+spike_bf{series="s0",grp="bf"} 9 1794211335
+spike_bf{series="s0",grp="bf"} 10 1794211350
+spike_bf{series="s0",grp="bf"} 11 1794211365
+spike_bf{series="s0",grp="bf"} 12 1794211380
+spike_bf{series="s0",grp="bf"} 13 1794211395
+spike_bf{series="s0",grp="bf"} 14 1794211410
+spike_bf{series="s0",grp="bf"} 15 1794211425
+spike_bf{series="s0",grp="bf"} 16 1794211440
+spike_bf{series="s0",grp="bf"} 17 1794211455
+spike_bf{series="s0",grp="bf"} 18 1794211470
+spike_bf{series="s0",grp="bf"} 19 1794211485
+spike_bf{series="s0",grp="bf"} 20 1794211500
+spike_bf{series="s0",grp="bf"} 21 1794211515
+spike_bf{series="s0",grp="bf"} 22 1794211530
+spike_bf{series="s0",grp="bf"} 23 1794211545
+spike_bf{series="s0",grp="bf"} 24 1794211560
+spike_bf{series="s0",grp="bf"} 25 1794211575
+spike_bf{series="s0",grp="bf"} 26 1794211590
+spike_bf{series="s0",grp="bf"} 27 1794211605
+spike_bf{series="s0",grp="bf"} 28 1794211620
+spike_bf{series="s0",grp="bf"} 29 1794211635
+spike_bf{series="s0",grp="bf"} 30 1794211650
+spike_bf{series="s0",grp="bf"} 31 1794211665
+spike_bf{series="s0",grp="bf"} 32 1794211680
+spike_bf{series="s0",grp="bf"} 33 1794211695
+spike_bf{series="s0",grp="bf"} 34 1794211710
+spike_bf{series="s0",grp="bf"} 35 1794211725
+spike_bf{series="s0",grp="bf"} 36 1794211740
+spike_bf{series="s0",grp="bf"} 37 1794211755
+spike_bf{series="s0",grp="bf"} 38 1794211770
+spike_bf{series="s0",grp="bf"} 39 1794211785
+spike_bf{series="s0",grp="bf"} 40 1794211800
+spike_bf{series="s0",grp="bf"} 41 1794211815
+spike_bf{series="s0",grp="bf"} 42 1794211830
+spike_bf{series="s0",grp="bf"} 43 1794211845
+spike_bf{series="s0",grp="bf"} 44 1794211860
+spike_bf{series="s0",grp="bf"} 45 1794211875
+spike_bf{series="s0",grp="bf"} 46 1794211890
+spike_bf{series="s0",grp="bf"} 47 1794211905
+spike_bf{series="s0",grp="bf"} 48 1794211920
+spike_bf{series="s0",grp="bf"} 49 1794211935
+spike_bf{series="s0",grp="bf"} 50 1794211950
+spike_bf{series="s0",grp="bf"} 51 1794211965
+spike_bf{series="s0",grp="bf"} 52 1794211980
+spike_bf{series="s0",grp="bf"} 53 1794211995
+spike_bf{series="s0",grp="bf"} 54 1794212010
+spike_bf{series="s0",grp="bf"} 55 1794212025
+spike_bf{series="s0",grp="bf"} 56 1794212040
+spike_bf{series="s0",grp="bf"} 57 1794212055
+spike_bf{series="s0",grp="bf"} 58 1794212070
+spike_bf{series="s0",grp="bf"} 59 1794212085
+spike_bf{series="s0",grp="bf"} 60 1794212100
+spike_bf{series="s0",grp="bf"} 61 1794212115
+spike_bf{series="s0",grp="bf"} 62 1794212130
+spike_bf{series="s0",grp="bf"} 63 1794212145
+spike_bf{series="s0",grp="bf"} 64 1794212160
+spike_bf{series="s0",grp="bf"} 65 1794212175
+spike_bf{series="s0",grp="bf"} 66 1794212190
+spike_bf{series="s0",grp="bf"} 67 1794212205
+spike_bf{series="s0",grp="bf"} 68 1794212220
+spike_bf{series="s0",grp="bf"} 69 1794212235
+spike_bf{series="s0",grp="bf"} 70 1794212250
+spike_bf{series="s0",grp="bf"} 71 1794212265
+spike_bf{series="s0",grp="bf"} 72 1794212280
+spike_bf{series="s0",grp="bf"} 73 1794212295
+spike_bf{series="s0",grp="bf"} 74 1794212310
+spike_bf{series="s0",grp="bf"} 75 1794212325
+spike_bf{series="s0",grp="bf"} 76 1794212340
+spike_bf{series="s0",grp="bf"} 77 1794212355
+spike_bf{series="s0",grp="bf"} 78 1794212370
+spike_bf{series="s0",grp="bf"} 79 1794212385
+spike_bf{series="s0",grp="bf"} 80 1794212400
+spike_bf{series="s0",grp="bf"} 81 1794212415
+spike_bf{series="s0",grp="bf"} 82 1794212430
+spike_bf{series="s0",grp="bf"} 83 1794212445
+spike_bf{series="s0",grp="bf"} 84 1794212460
+spike_bf{series="s0",grp="bf"} 85 1794212475
+spike_bf{series="s0",grp="bf"} 86 1794212490
+spike_bf{series="s0",grp="bf"} 87 1794212505
+spike_bf{series="s0",grp="bf"} 88 1794212520
+spike_bf{series="s0",grp="bf"} 89 1794212535
+spike_bf{series="s0",grp="bf"} 90 1794212550
+spike_bf{series="s0",grp="bf"} 91 1794212565
+spike_bf{series="s0",grp="bf"} 92 1794212580
+spike_bf{series="s0",grp="bf"} 93 1794212595
+spike_bf{series="s0",grp="bf"} 94 1794212610
+spike_bf{series="s0",grp="bf"} 95 1794212625
+spike_bf{series="s0",grp="bf"} 96 1794212640
+spike_bf{series="s0",grp="bf"} 97 1794212655
+spike_bf{series="s0",grp="bf"} 98 1794212670
+spike_bf{series="s0",grp="bf"} 99 1794212685
+spike_bf{series="s0",grp="bf"} 100 1794212700
+spike_bf{series="s0",grp="bf"} 101 1794212715
+spike_bf{series="s0",grp="bf"} 102 1794212730
+spike_bf{series="s0",grp="bf"} 103 1794212745
+spike_bf{series="s0",grp="bf"} 104 1794212760
+spike_bf{series="s0",grp="bf"} 105 1794212775
+spike_bf{series="s0",grp="bf"} 106 1794212790
+spike_bf{series="s0",grp="bf"} 107 1794212805
+spike_bf{series="s0",grp="bf"} 108 1794212820
+spike_bf{series="s0",grp="bf"} 109 1794212835
+spike_bf{series="s0",grp="bf"} 110 1794212850
+spike_bf{series="s0",grp="bf"} 111 1794212865
+spike_bf{series="s0",grp="bf"} 112 1794212880
+spike_bf{series="s0",grp="bf"} 113 1794212895
+spike_bf{series="s0",grp="bf"} 114 1794212910
+spike_bf{series="s0",grp="bf"} 115 1794212925
+spike_bf{series="s0",grp="bf"} 116 1794212940
+spike_bf{series="s0",grp="bf"} 117 1794212955
+spike_bf{series="s0",grp="bf"} 118 1794212970
+spike_bf{series="s0",grp="bf"} 119 1794212985
+spike_bf{series="s1",grp="bf"} 1000 1794211200
+spike_bf{series="s1",grp="bf"} 1001 1794211215
+spike_bf{series="s1",grp="bf"} 1002 1794211230
+spike_bf{series="s1",grp="bf"} 1003 1794211245
+spike_bf{series="s1",grp="bf"} 1004 1794211260
+spike_bf{series="s1",grp="bf"} 1005 1794211275
+spike_bf{series="s1",grp="bf"} 1006 1794211290
+spike_bf{series="s1",grp="bf"} 1007 1794211305
+spike_bf{series="s1",grp="bf"} 1008 1794211320
+spike_bf{series="s1",grp="bf"} 1009 1794211335
+spike_bf{series="s1",grp="bf"} 1010 1794211350
+spike_bf{series="s1",grp="bf"} 1011 1794211365
+spike_bf{series="s1",grp="bf"} 1012 1794211380
+spike_bf{series="s1",grp="bf"} 1013 1794211395
+spike_bf{series="s1",grp="bf"} 1014 1794211410
+spike_bf{series="s1",grp="bf"} 1015 1794211425
+spike_bf{series="s1",grp="bf"} 1016 1794211440
+spike_bf{series="s1",grp="bf"} 1017 1794211455
+spike_bf{series="s1",grp="bf"} 1018 1794211470
+spike_bf{series="s1",grp="bf"} 1019 1794211485
+spike_bf{series="s1",grp="bf"} 1020 1794211500
+spike_bf{series="s1",grp="bf"} 1021 1794211515
+spike_bf{series="s1",grp="bf"} 1022 1794211530
+spike_bf{series="s1",grp="bf"} 1023 1794211545
+spike_bf{series="s1",grp="bf"} 1024 1794211560
+spike_bf{series="s1",grp="bf"} 1025 1794211575
+spike_bf{series="s1",grp="bf"} 1026 1794211590
+spike_bf{series="s1",grp="bf"} 1027 1794211605
+spike_bf{series="s1",grp="bf"} 1028 1794211620
+spike_bf{series="s1",grp="bf"} 1029 1794211635
+spike_bf{series="s1",grp="bf"} 1030 1794211650
+spike_bf{series="s1",grp="bf"} 1031 1794211665
+spike_bf{series="s1",grp="bf"} 1032 1794211680
+spike_bf{series="s1",grp="bf"} 1033 1794211695
+spike_bf{series="s1",grp="bf"} 1034 1794211710
+spike_bf{series="s1",grp="bf"} 1035 1794211725
+spike_bf{series="s1",grp="bf"} 1036 1794211740
+spike_bf{series="s1",grp="bf"} 1037 1794211755
+spike_bf{series="s1",grp="bf"} 1038 1794211770
+spike_bf{series="s1",grp="bf"} 1039 1794211785
+spike_bf{series="s1",grp="bf"} 1040 1794211800
+spike_bf{series="s1",grp="bf"} 1041 1794211815
+spike_bf{series="s1",grp="bf"} 1042 1794211830
+spike_bf{series="s1",grp="bf"} 1043 1794211845
+spike_bf{series="s1",grp="bf"} 1044 1794211860
+spike_bf{series="s1",grp="bf"} 1045 1794211875
+spike_bf{series="s1",grp="bf"} 1046 1794211890
+spike_bf{series="s1",grp="bf"} 1047 1794211905
+spike_bf{series="s1",grp="bf"} 1048 1794211920
+spike_bf{series="s1",grp="bf"} 1049 1794211935
+spike_bf{series="s1",grp="bf"} 1050 1794211950
+spike_bf{series="s1",grp="bf"} 1051 1794211965
+spike_bf{series="s1",grp="bf"} 1052 1794211980
+spike_bf{series="s1",grp="bf"} 1053 1794211995
+spike_bf{series="s1",grp="bf"} 1054 1794212010
+spike_bf{series="s1",grp="bf"} 1055 1794212025
+spike_bf{series="s1",grp="bf"} 1056 1794212040
+spike_bf{series="s1",grp="bf"} 1057 1794212055
+spike_bf{series="s1",grp="bf"} 1058 1794212070
+spike_bf{series="s1",grp="bf"} 1059 1794212085
+spike_bf{series="s1",grp="bf"} 1060 1794212100
+spike_bf{series="s1",grp="bf"} 1061 1794212115
+spike_bf{series="s1",grp="bf"} 1062 1794212130
+spike_bf{series="s1",grp="bf"} 1063 1794212145
+spike_bf{series="s1",grp="bf"} 1064 1794212160
+spike_bf{series="s1",grp="bf"} 1065 1794212175
+spike_bf{series="s1",grp="bf"} 1066 1794212190
+spike_bf{series="s1",grp="bf"} 1067 1794212205
+spike_bf{series="s1",grp="bf"} 1068 1794212220
+spike_bf{series="s1",grp="bf"} 1069 1794212235
+spike_bf{series="s1",grp="bf"} 1070 1794212250
+spike_bf{series="s1",grp="bf"} 1071 1794212265
+spike_bf{series="s1",grp="bf"} 1072 1794212280
+spike_bf{series="s1",grp="bf"} 1073 1794212295
+spike_bf{series="s1",grp="bf"} 1074 1794212310
+spike_bf{series="s1",grp="bf"} 1075 1794212325
+spike_bf{series="s1",grp="bf"} 1076 1794212340
+spike_bf{series="s1",grp="bf"} 1077 1794212355
+spike_bf{series="s1",grp="bf"} 1078 1794212370
+spike_bf{series="s1",grp="bf"} 1079 1794212385
+spike_bf{series="s1",grp="bf"} 1080 1794212400
+spike_bf{series="s1",grp="bf"} 1081 1794212415
+spike_bf{series="s1",grp="bf"} 1082 1794212430
+spike_bf{series="s1",grp="bf"} 1083 1794212445
+spike_bf{series="s1",grp="bf"} 1084 1794212460
+spike_bf{series="s1",grp="bf"} 1085 1794212475
+spike_bf{series="s1",grp="bf"} 1086 1794212490
+spike_bf{series="s1",grp="bf"} 1087 1794212505
+spike_bf{series="s1",grp="bf"} 1088 1794212520
+spike_bf{series="s1",grp="bf"} 1089 1794212535
+spike_bf{series="s1",grp="bf"} 1090 1794212550
+spike_bf{series="s1",grp="bf"} 1091 1794212565
+spike_bf{series="s1",grp="bf"} 1092 1794212580
+spike_bf{series="s1",grp="bf"} 1093 1794212595
+spike_bf{series="s1",grp="bf"} 1094 1794212610
+spike_bf{series="s1",grp="bf"} 1095 1794212625
+spike_bf{series="s1",grp="bf"} 1096 1794212640
+spike_bf{series="s1",grp="bf"} 1097 1794212655
+spike_bf{series="s1",grp="bf"} 1098 1794212670
+spike_bf{series="s1",grp="bf"} 1099 1794212685
+spike_bf{series="s1",grp="bf"} 1100 1794212700
+spike_bf{series="s1",grp="bf"} 1101 1794212715
+spike_bf{series="s1",grp="bf"} 1102 1794212730
+spike_bf{series="s1",grp="bf"} 1103 1794212745
+spike_bf{series="s1",grp="bf"} 1104 1794212760
+spike_bf{series="s1",grp="bf"} 1105 1794212775
+spike_bf{series="s1",grp="bf"} 1106 1794212790
+spike_bf{series="s1",grp="bf"} 1107 1794212805
+spike_bf{series="s1",grp="bf"} 1108 1794212820
+spike_bf{series="s1",grp="bf"} 1109 1794212835
+spike_bf{series="s1",grp="bf"} 1110 1794212850
+spike_bf{series="s1",grp="bf"} 1111 1794212865
+spike_bf{series="s1",grp="bf"} 1112 1794212880
+spike_bf{series="s1",grp="bf"} 1113 1794212895
+spike_bf{series="s1",grp="bf"} 1114 1794212910
+spike_bf{series="s1",grp="bf"} 1115 1794212925
+spike_bf{series="s1",grp="bf"} 1116 1794212940
+spike_bf{series="s1",grp="bf"} 1117 1794212955
+spike_bf{series="s1",grp="bf"} 1118 1794212970
+spike_bf{series="s1",grp="bf"} 1119 1794212985
+spike_bf{series="s2",grp="bf"} 2000 1794211200
+spike_bf{series="s2",grp="bf"} 2001 1794211215
+spike_bf{series="s2",grp="bf"} 2002 1794211230
+spike_bf{series="s2",grp="bf"} 2003 1794211245
+spike_bf{series="s2",grp="bf"} 2004 1794211260
+spike_bf{series="s2",grp="bf"} 2005 1794211275
+spike_bf{series="s2",grp="bf"} 2006 1794211290
+spike_bf{series="s2",grp="bf"} 2007 1794211305
+spike_bf{series="s2",grp="bf"} 2008 1794211320
+spike_bf{series="s2",grp="bf"} 2009 1794211335
+spike_bf{series="s2",grp="bf"} 2010 1794211350
+spike_bf{series="s2",grp="bf"} 2011 1794211365
+spike_bf{series="s2",grp="bf"} 2012 1794211380
+spike_bf{series="s2",grp="bf"} 2013 1794211395
+spike_bf{series="s2",grp="bf"} 2014 1794211410
+spike_bf{series="s2",grp="bf"} 2015 1794211425
+spike_bf{series="s2",grp="bf"} 2016 1794211440
+spike_bf{series="s2",grp="bf"} 2017 1794211455
+spike_bf{series="s2",grp="bf"} 2018 1794211470
+spike_bf{series="s2",grp="bf"} 2019 1794211485
+spike_bf{series="s2",grp="bf"} 2020 1794211500
+spike_bf{series="s2",grp="bf"} 2021 1794211515
+spike_bf{series="s2",grp="bf"} 2022 1794211530
+spike_bf{series="s2",grp="bf"} 2023 1794211545
+spike_bf{series="s2",grp="bf"} 2024 1794211560
+spike_bf{series="s2",grp="bf"} 2025 1794211575
+spike_bf{series="s2",grp="bf"} 2026 1794211590
+spike_bf{series="s2",grp="bf"} 2027 1794211605
+spike_bf{series="s2",grp="bf"} 2028 1794211620
+spike_bf{series="s2",grp="bf"} 2029 1794211635
+spike_bf{series="s2",grp="bf"} 2030 1794211650
+spike_bf{series="s2",grp="bf"} 2031 1794211665
+spike_bf{series="s2",grp="bf"} 2032 1794211680
+spike_bf{series="s2",grp="bf"} 2033 1794211695
+spike_bf{series="s2",grp="bf"} 2034 1794211710
+spike_bf{series="s2",grp="bf"} 2035 1794211725
+spike_bf{series="s2",grp="bf"} 2036 1794211740
+spike_bf{series="s2",grp="bf"} 2037 1794211755
+spike_bf{series="s2",grp="bf"} 2038 1794211770
+spike_bf{series="s2",grp="bf"} 2039 1794211785
+spike_bf{series="s2",grp="bf"} 2040 1794211800
+spike_bf{series="s2",grp="bf"} 2041 1794211815
+spike_bf{series="s2",grp="bf"} 2042 1794211830
+spike_bf{series="s2",grp="bf"} 2043 1794211845
+spike_bf{series="s2",grp="bf"} 2044 1794211860
+spike_bf{series="s2",grp="bf"} 2045 1794211875
+spike_bf{series="s2",grp="bf"} 2046 1794211890
+spike_bf{series="s2",grp="bf"} 2047 1794211905
+spike_bf{series="s2",grp="bf"} 2048 1794211920
+spike_bf{series="s2",grp="bf"} 2049 1794211935
+spike_bf{series="s2",grp="bf"} 2050 1794211950
+spike_bf{series="s2",grp="bf"} 2051 1794211965
+spike_bf{series="s2",grp="bf"} 2052 1794211980
+spike_bf{series="s2",grp="bf"} 2053 1794211995
+spike_bf{series="s2",grp="bf"} 2054 1794212010
+spike_bf{series="s2",grp="bf"} 2055 1794212025
+spike_bf{series="s2",grp="bf"} 2056 1794212040
+spike_bf{series="s2",grp="bf"} 2057 1794212055
+spike_bf{series="s2",grp="bf"} 2058 1794212070
+spike_bf{series="s2",grp="bf"} 2059 1794212085
+spike_bf{series="s2",grp="bf"} 2060 1794212100
+spike_bf{series="s2",grp="bf"} 2061 1794212115
+spike_bf{series="s2",grp="bf"} 2062 1794212130
+spike_bf{series="s2",grp="bf"} 2063 1794212145
+spike_bf{series="s2",grp="bf"} 2064 1794212160
+spike_bf{series="s2",grp="bf"} 2065 1794212175
+spike_bf{series="s2",grp="bf"} 2066 1794212190
+spike_bf{series="s2",grp="bf"} 2067 1794212205
+spike_bf{series="s2",grp="bf"} 2068 1794212220
+spike_bf{series="s2",grp="bf"} 2069 1794212235
+spike_bf{series="s2",grp="bf"} 2070 1794212250
+spike_bf{series="s2",grp="bf"} 2071 1794212265
+spike_bf{series="s2",grp="bf"} 2072 1794212280
+spike_bf{series="s2",grp="bf"} 2073 1794212295
+spike_bf{series="s2",grp="bf"} 2074 1794212310
+spike_bf{series="s2",grp="bf"} 2075 1794212325
+spike_bf{series="s2",grp="bf"} 2076 1794212340
+spike_bf{series="s2",grp="bf"} 2077 1794212355
+spike_bf{series="s2",grp="bf"} 2078 1794212370
+spike_bf{series="s2",grp="bf"} 2079 1794212385
+spike_bf{series="s2",grp="bf"} 2080 1794212400
+spike_bf{series="s2",grp="bf"} 2081 1794212415
+spike_bf{series="s2",grp="bf"} 2082 1794212430
+spike_bf{series="s2",grp="bf"} 2083 1794212445
+spike_bf{series="s2",grp="bf"} 2084 1794212460
+spike_bf{series="s2",grp="bf"} 2085 1794212475
+spike_bf{series="s2",grp="bf"} 2086 1794212490
+spike_bf{series="s2",grp="bf"} 2087 1794212505
+spike_bf{series="s2",grp="bf"} 2088 1794212520
+spike_bf{series="s2",grp="bf"} 2089 1794212535
+spike_bf{series="s2",grp="bf"} 2090 1794212550
+spike_bf{series="s2",grp="bf"} 2091 1794212565
+spike_bf{series="s2",grp="bf"} 2092 1794212580
+spike_bf{series="s2",grp="bf"} 2093 1794212595
+spike_bf{series="s2",grp="bf"} 2094 1794212610
+spike_bf{series="s2",grp="bf"} 2095 1794212625
+spike_bf{series="s2",grp="bf"} 2096 1794212640
+spike_bf{series="s2",grp="bf"} 2097 1794212655
+spike_bf{series="s2",grp="bf"} 2098 1794212670
+spike_bf{series="s2",grp="bf"} 2099 1794212685
+spike_bf{series="s2",grp="bf"} 2100 1794212700
+spike_bf{series="s2",grp="bf"} 2101 1794212715
+spike_bf{series="s2",grp="bf"} 2102 1794212730
+spike_bf{series="s2",grp="bf"} 2103 1794212745
+spike_bf{series="s2",grp="bf"} 2104 1794212760
+spike_bf{series="s2",grp="bf"} 2105 1794212775
+spike_bf{series="s2",grp="bf"} 2106 1794212790
+spike_bf{series="s2",grp="bf"} 2107 1794212805
+spike_bf{series="s2",grp="bf"} 2108 1794212820
+spike_bf{series="s2",grp="bf"} 2109 1794212835
+spike_bf{series="s2",grp="bf"} 2110 1794212850
+spike_bf{series="s2",grp="bf"} 2111 1794212865
+spike_bf{series="s2",grp="bf"} 2112 1794212880
+spike_bf{series="s2",grp="bf"} 2113 1794212895
+spike_bf{series="s2",grp="bf"} 2114 1794212910
+spike_bf{series="s2",grp="bf"} 2115 1794212925
+spike_bf{series="s2",grp="bf"} 2116 1794212940
+spike_bf{series="s2",grp="bf"} 2117 1794212955
+spike_bf{series="s2",grp="bf"} 2118 1794212970
+spike_bf{series="s2",grp="bf"} 2119 1794212985
+# TYPE fx_requests counter
+fx_requests_total{method="GET",code="200",zone="eu"} 100 1794211200
+fx_requests_total{method="GET",code="200",zone="eu"} 110 1794211215
+fx_requests_total{method="GET",code="200",zone="eu"} 120 1794211230
+fx_requests_total{method="GET",code="200",zone="eu"} 130 1794211245
+fx_requests_total{method="GET",code="200",zone="eu"} 140 1794211260
+fx_requests_total{method="GET",code="200",zone="eu"} 150 1794211275
+fx_requests_total{method="GET",code="200",zone="eu"} 160 1794211290
+fx_requests_total{method="GET",code="200",zone="eu"} 170 1794211305
+fx_requests_total{method="GET",code="200",zone="eu"} 180 1794211320
+fx_requests_total{method="GET",code="200",zone="eu"} 190 1794211335
+fx_requests_total{method="GET",code="200",zone="eu"} 200 1794211350
+fx_requests_total{method="GET",code="200",zone="eu"} 210 1794211365
+fx_requests_total{method="GET",code="200",zone="eu"} 220 1794211380
+fx_requests_total{method="GET",code="200",zone="eu"} 230 1794211395
+fx_requests_total{method="GET",code="200",zone="eu"} 240 1794211410
+fx_requests_total{method="GET",code="200",zone="eu"} 250 1794211425
+fx_requests_total{method="GET",code="200",zone="eu"} 260 1794211440
+fx_requests_total{method="GET",code="200",zone="eu"} 270 1794211455
+fx_requests_total{method="GET",code="200",zone="eu"} 280 1794211470
+fx_requests_total{method="GET",code="200",zone="eu"} 290 1794211485
+fx_requests_total{method="GET",code="200",zone="eu"} 300 1794211500
+fx_requests_total{method="GET",code="200",zone="eu"} 310 1794211515
+fx_requests_total{method="GET",code="200",zone="eu"} 320 1794211530
+fx_requests_total{method="GET",code="200",zone="eu"} 330 1794211545
+fx_requests_total{method="GET",code="200",zone="eu"} 340 1794211560
+fx_requests_total{method="GET",code="200",zone="eu"} 350 1794211575
+fx_requests_total{method="GET",code="200",zone="eu"} 360 1794211590
+fx_requests_total{method="GET",code="200",zone="eu"} 370 1794211605
+fx_requests_total{method="GET",code="200",zone="eu"} 380 1794211620
+fx_requests_total{method="GET",code="200",zone="eu"} 390 1794211635
+fx_requests_total{method="GET",code="200",zone="eu"} 400 1794211650
+fx_requests_total{method="GET",code="200",zone="eu"} 410 1794211665
+fx_requests_total{method="GET",code="200",zone="eu"} 420 1794211680
+fx_requests_total{method="GET",code="200",zone="eu"} 430 1794211695
+fx_requests_total{method="GET",code="200",zone="eu"} 440 1794211710
+fx_requests_total{method="GET",code="200",zone="eu"} 450 1794211725
+fx_requests_total{method="GET",code="200",zone="eu"} 460 1794211740
+fx_requests_total{method="GET",code="200",zone="eu"} 470 1794211755
+fx_requests_total{method="GET",code="200",zone="eu"} 480 1794211770
+fx_requests_total{method="GET",code="200",zone="eu"} 490 1794211785
+fx_requests_total{method="POST",code="500",zone="us"} 3 1794211200
+fx_requests_total{method="POST",code="500",zone="us"} 4 1794211215
+fx_requests_total{method="POST",code="500",zone="us"} 5 1794211230
+fx_requests_total{method="POST",code="500",zone="us"} 6 1794211245
+fx_requests_total{method="POST",code="500",zone="us"} 7 1794211260
+fx_requests_total{method="POST",code="500",zone="us"} 8 1794211275
+fx_requests_total{method="POST",code="500",zone="us"} 9 1794211290
+fx_requests_total{method="POST",code="500",zone="us"} 10 1794211305
+fx_requests_total{method="POST",code="500",zone="us"} 11 1794211320
+fx_requests_total{method="POST",code="500",zone="us"} 12 1794211335
+fx_requests_total{method="POST",code="500",zone="us"} 13 1794211350
+fx_requests_total{method="POST",code="500",zone="us"} 14 1794211365
+fx_requests_total{method="POST",code="500",zone="us"} 15 1794211380
+fx_requests_total{method="POST",code="500",zone="us"} 16 1794211395
+fx_requests_total{method="POST",code="500",zone="us"} 17 1794211410
+fx_requests_total{method="POST",code="500",zone="us"} 18 1794211425
+fx_requests_total{method="POST",code="500",zone="us"} 19 1794211440
+fx_requests_total{method="POST",code="500",zone="us"} 20 1794211455
+fx_requests_total{method="POST",code="500",zone="us"} 21 1794211470
+fx_requests_total{method="POST",code="500",zone="us"} 22 1794211485
+fx_requests_total{method="POST",code="500",zone="us"} 23 1794211500
+fx_requests_total{method="POST",code="500",zone="us"} 24 1794211515
+fx_requests_total{method="POST",code="500",zone="us"} 25 1794211530
+fx_requests_total{method="POST",code="500",zone="us"} 26 1794211545
+fx_requests_total{method="POST",code="500",zone="us"} 27 1794211560
+fx_requests_total{method="POST",code="500",zone="us"} 28 1794211575
+fx_requests_total{method="POST",code="500",zone="us"} 29 1794211590
+fx_requests_total{method="POST",code="500",zone="us"} 30 1794211605
+fx_requests_total{method="POST",code="500",zone="us"} 31 1794211620
+fx_requests_total{method="POST",code="500",zone="us"} 32 1794211635
+fx_requests_total{method="POST",code="500",zone="us"} 33 1794211650
+fx_requests_total{method="POST",code="500",zone="us"} 34 1794211665
+fx_requests_total{method="POST",code="500",zone="us"} 35 1794211680
+fx_requests_total{method="POST",code="500",zone="us"} 36 1794211695
+fx_requests_total{method="POST",code="500",zone="us"} 37 1794211710
+fx_requests_total{method="POST",code="500",zone="us"} 38 1794211725
+fx_requests_total{method="POST",code="500",zone="us"} 39 1794211740
+fx_requests_total{method="POST",code="500",zone="us"} 40 1794211755
+fx_requests_total{method="POST",code="500",zone="us"} 41 1794211770
+fx_requests_total{method="POST",code="500",zone="us"} 42 1794211785
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211200
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211215
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211230
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211245
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211260
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211275
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211290
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211305
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211320
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211335
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211350
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211365
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211380
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211395
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211410
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211425
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211440
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211455
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211470
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211485
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211500
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211515
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211530
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211545
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211560
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211575
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211590
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211605
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211620
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211635
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211650
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211665
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211680
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211695
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211710
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211725
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211740
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211755
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211770
+fx_requests_total{method="GET",code="404",zone="eu"} 12 1794211785
+# TYPE fx_temperature_celsius gauge
+fx_temperature_celsius{room="a",floor="1"} 20 1794211200
+fx_temperature_celsius{room="a",floor="1"} 20.25 1794211215
+fx_temperature_celsius{room="a",floor="1"} 20.50 1794211230
+fx_temperature_celsius{room="a",floor="1"} 20.75 1794211245
+fx_temperature_celsius{room="a",floor="1"} 21 1794211260
+fx_temperature_celsius{room="a",floor="1"} 21.25 1794211275
+fx_temperature_celsius{room="a",floor="1"} 21.50 1794211290
+fx_temperature_celsius{room="a",floor="1"} 21.75 1794211305
+fx_temperature_celsius{room="a",floor="1"} 20 1794211320
+fx_temperature_celsius{room="a",floor="1"} 20.25 1794211335
+fx_temperature_celsius{room="a",floor="1"} 20.50 1794211350
+fx_temperature_celsius{room="a",floor="1"} 20.75 1794211365
+fx_temperature_celsius{room="a",floor="1"} 21 1794211380
+fx_temperature_celsius{room="a",floor="1"} 21.25 1794211395
+fx_temperature_celsius{room="a",floor="1"} 21.50 1794211410
+fx_temperature_celsius{room="a",floor="1"} 21.75 1794211425
+fx_temperature_celsius{room="a",floor="1"} 20 1794211440
+fx_temperature_celsius{room="a",floor="1"} 20.25 1794211455
+fx_temperature_celsius{room="a",floor="1"} 20.50 1794211470
+fx_temperature_celsius{room="a",floor="1"} 20.75 1794211485
+fx_temperature_celsius{room="a",floor="1"} 21 1794211500
+fx_temperature_celsius{room="a",floor="1"} 21.25 1794211515
+fx_temperature_celsius{room="a",floor="1"} 21.50 1794211530
+fx_temperature_celsius{room="a",floor="1"} 21.75 1794211545
+fx_temperature_celsius{room="a",floor="1"} 20 1794211560
+fx_temperature_celsius{room="a",floor="1"} 20.25 1794211575
+fx_temperature_celsius{room="a",floor="1"} 20.50 1794211590
+fx_temperature_celsius{room="a",floor="1"} 20.75 1794211605
+fx_temperature_celsius{room="a",floor="1"} 21 1794211620
+fx_temperature_celsius{room="a",floor="1"} 21.25 1794211635
+fx_temperature_celsius{room="a",floor="1"} 21.50 1794211650
+fx_temperature_celsius{room="a",floor="1"} 21.75 1794211665
+fx_temperature_celsius{room="a",floor="1"} 20 1794211680
+fx_temperature_celsius{room="a",floor="1"} 20.25 1794211695
+fx_temperature_celsius{room="a",floor="1"} 20.50 1794211710
+fx_temperature_celsius{room="a",floor="1"} 20.75 1794211725
+fx_temperature_celsius{room="a",floor="1"} 21 1794211740
+fx_temperature_celsius{room="a",floor="1"} 21.25 1794211755
+fx_temperature_celsius{room="a",floor="1"} 21.50 1794211770
+fx_temperature_celsius{room="a",floor="1"} 21.75 1794211785
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211200
+fx_temperature_celsius{room="b",floor="2"} 19 1794211215
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211230
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211245
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211260
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211275
+fx_temperature_celsius{room="b",floor="2"} 19 1794211290
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211305
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211320
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211335
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211350
+fx_temperature_celsius{room="b",floor="2"} 19 1794211365
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211380
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211395
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211410
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211425
+fx_temperature_celsius{room="b",floor="2"} 19 1794211440
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211455
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211470
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211485
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211500
+fx_temperature_celsius{room="b",floor="2"} 19 1794211515
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211530
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211545
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211560
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211575
+fx_temperature_celsius{room="b",floor="2"} 19 1794211590
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211605
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211620
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211635
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211650
+fx_temperature_celsius{room="b",floor="2"} 19 1794211665
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211680
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211695
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211710
+fx_temperature_celsius{room="b",floor="2"} 19.25 1794211725
+fx_temperature_celsius{room="b",floor="2"} 19 1794211740
+fx_temperature_celsius{room="b",floor="2"} 18.75 1794211755
+fx_temperature_celsius{room="b",floor="2"} 18.50 1794211770
+fx_temperature_celsius{room="b",floor="2"} 18.25 1794211785
+# TYPE fx_load gauge
+fx_load{host="h1"} 0 1794211200
+fx_load{host="h1"} 1 1794211215
+fx_load{host="h1"} 2 1794211230
+fx_load{host="h1"} 3 1794211245
+fx_load{host="h1"} 0 1794211260
+fx_load{host="h1"} 1 1794211275
+fx_load{host="h1"} 2 1794211290
+fx_load{host="h1"} 3 1794211305
+fx_load{host="h1"} 0 1794211320
+fx_load{host="h1"} 1 1794211335
+fx_load{host="h1"} 2 1794211350
+fx_load{host="h1"} 3 1794211365
+fx_load{host="h1"} 0 1794211380
+fx_load{host="h1"} 1 1794211395
+fx_load{host="h1"} 2 1794211410
+fx_load{host="h1"} 3 1794211425
+fx_load{host="h1"} 0 1794211440
+fx_load{host="h1"} 1 1794211455
+fx_load{host="h1"} 2 1794211470
+fx_load{host="h1"} 3 1794211485
+fx_load{host="h1"} 0 1794211500
+fx_load{host="h1"} 1 1794211515
+fx_load{host="h1"} 2 1794211530
+fx_load{host="h1"} 3 1794211545
+fx_load{host="h1"} 0 1794211560
+fx_load{host="h1"} 1 1794211575
+fx_load{host="h1"} 2 1794211590
+fx_load{host="h1"} 3 1794211605
+fx_load{host="h1"} 0 1794211620
+fx_load{host="h1"} 1 1794211635
+fx_load{host="h1"} 2 1794211650
+fx_load{host="h1"} 3 1794211665
+fx_load{host="h1"} 0 1794211680
+fx_load{host="h1"} 1 1794211695
+fx_load{host="h1"} 2 1794211710
+fx_load{host="h1"} 3 1794211725
+fx_load{host="h1"} 0 1794211740
+fx_load{host="h1"} 1 1794211755
+fx_load{host="h1"} 2 1794211770
+fx_load{host="h1"} 3 1794211785
+fx_load{host="h2"} 2 1794211200
+fx_load{host="h2"} 2.50 1794211215
+fx_load{host="h2"} 3 1794211230
+fx_load{host="h2"} 2 1794211245
+fx_load{host="h2"} 2.50 1794211260
+fx_load{host="h2"} 3 1794211275
+fx_load{host="h2"} 2 1794211290
+fx_load{host="h2"} 2.50 1794211305
+fx_load{host="h2"} 3 1794211320
+fx_load{host="h2"} 2 1794211335
+fx_load{host="h2"} 2.50 1794211350
+fx_load{host="h2"} 3 1794211365
+fx_load{host="h2"} 2 1794211380
+fx_load{host="h2"} 2.50 1794211395
+fx_load{host="h2"} 3 1794211410
+fx_load{host="h2"} 2 1794211425
+fx_load{host="h2"} 2.50 1794211440
+fx_load{host="h2"} 3 1794211455
+fx_load{host="h2"} 2 1794211470
+fx_load{host="h2"} 2.50 1794211485
+fx_load{host="h2"} 3 1794211500
+fx_load{host="h2"} 2 1794211515
+fx_load{host="h2"} 2.50 1794211530
+fx_load{host="h2"} 3 1794211545
+fx_load{host="h2"} 2 1794211560
+fx_load{host="h2"} 2.50 1794211575
+fx_load{host="h2"} 3 1794211590
+fx_load{host="h2"} 2 1794211605
+fx_load{host="h2"} 2.50 1794211620
+fx_load{host="h2"} 3 1794211635
+fx_load{host="h2"} 2 1794211650
+fx_load{host="h2"} 2.50 1794211665
+fx_load{host="h2"} 3 1794211680
+fx_load{host="h2"} 2 1794211695
+fx_load{host="h2"} 2.50 1794211710
+fx_load{host="h2"} 3 1794211725
+fx_load{host="h2"} 2 1794211740
+fx_load{host="h2"} 2.50 1794211755
+fx_load{host="h2"} 3 1794211770
+fx_load{host="h2"} 2 1794211785
+# TYPE fx_weird_label gauge
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211200
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211215
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211230
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211245
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211260
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211275
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211290
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211305
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211320
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211335
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211350
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211365
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211380
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211395
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211410
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211425
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211440
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211455
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211470
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211485
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211500
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211515
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211530
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211545
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211560
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211575
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211590
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211605
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211620
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211635
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211650
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211665
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211680
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211695
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211710
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211725
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211740
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211755
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211770
+fx_weird_label{path="a\"b\\c é",kind="x"} 7 1794211785
+# TYPE fx_special gauge
+fx_special{kind="nan"} NaN 1794211200
+fx_special{kind="nan"} NaN 1794211215
+fx_special{kind="nan"} NaN 1794211230
+fx_special{kind="nan"} NaN 1794211245
+fx_special{kind="nan"} NaN 1794211260
+fx_special{kind="nan"} NaN 1794211275
+fx_special{kind="nan"} NaN 1794211290
+fx_special{kind="nan"} NaN 1794211305
+fx_special{kind="nan"} NaN 1794211320
+fx_special{kind="nan"} NaN 1794211335
+fx_special{kind="nan"} NaN 1794211350
+fx_special{kind="nan"} NaN 1794211365
+fx_special{kind="nan"} NaN 1794211380
+fx_special{kind="nan"} NaN 1794211395
+fx_special{kind="nan"} NaN 1794211410
+fx_special{kind="nan"} NaN 1794211425
+fx_special{kind="nan"} NaN 1794211440
+fx_special{kind="nan"} NaN 1794211455
+fx_special{kind="nan"} NaN 1794211470
+fx_special{kind="nan"} NaN 1794211485
+fx_special{kind="nan"} NaN 1794211500
+fx_special{kind="nan"} NaN 1794211515
+fx_special{kind="nan"} NaN 1794211530
+fx_special{kind="nan"} NaN 1794211545
+fx_special{kind="nan"} NaN 1794211560
+fx_special{kind="nan"} NaN 1794211575
+fx_special{kind="nan"} NaN 1794211590
+fx_special{kind="nan"} NaN 1794211605
+fx_special{kind="nan"} NaN 1794211620
+fx_special{kind="nan"} NaN 1794211635
+fx_special{kind="nan"} NaN 1794211650
+fx_special{kind="nan"} NaN 1794211665
+fx_special{kind="nan"} NaN 1794211680
+fx_special{kind="nan"} NaN 1794211695
+fx_special{kind="nan"} NaN 1794211710
+fx_special{kind="nan"} NaN 1794211725
+fx_special{kind="nan"} NaN 1794211740
+fx_special{kind="nan"} NaN 1794211755
+fx_special{kind="nan"} NaN 1794211770
+fx_special{kind="nan"} NaN 1794211785
+fx_special{kind="posinf"} +Inf 1794211200
+fx_special{kind="posinf"} +Inf 1794211215
+fx_special{kind="posinf"} +Inf 1794211230
+fx_special{kind="posinf"} +Inf 1794211245
+fx_special{kind="posinf"} +Inf 1794211260
+fx_special{kind="posinf"} +Inf 1794211275
+fx_special{kind="posinf"} +Inf 1794211290
+fx_special{kind="posinf"} +Inf 1794211305
+fx_special{kind="posinf"} +Inf 1794211320
+fx_special{kind="posinf"} +Inf 1794211335
+fx_special{kind="posinf"} +Inf 1794211350
+fx_special{kind="posinf"} +Inf 1794211365
+fx_special{kind="posinf"} +Inf 1794211380
+fx_special{kind="posinf"} +Inf 1794211395
+fx_special{kind="posinf"} +Inf 1794211410
+fx_special{kind="posinf"} +Inf 1794211425
+fx_special{kind="posinf"} +Inf 1794211440
+fx_special{kind="posinf"} +Inf 1794211455
+fx_special{kind="posinf"} +Inf 1794211470
+fx_special{kind="posinf"} +Inf 1794211485
+fx_special{kind="posinf"} +Inf 1794211500
+fx_special{kind="posinf"} +Inf 1794211515
+fx_special{kind="posinf"} +Inf 1794211530
+fx_special{kind="posinf"} +Inf 1794211545
+fx_special{kind="posinf"} +Inf 1794211560
+fx_special{kind="posinf"} +Inf 1794211575
+fx_special{kind="posinf"} +Inf 1794211590
+fx_special{kind="posinf"} +Inf 1794211605
+fx_special{kind="posinf"} +Inf 1794211620
+fx_special{kind="posinf"} +Inf 1794211635
+fx_special{kind="posinf"} +Inf 1794211650
+fx_special{kind="posinf"} +Inf 1794211665
+fx_special{kind="posinf"} +Inf 1794211680
+fx_special{kind="posinf"} +Inf 1794211695
+fx_special{kind="posinf"} +Inf 1794211710
+fx_special{kind="posinf"} +Inf 1794211725
+fx_special{kind="posinf"} +Inf 1794211740
+fx_special{kind="posinf"} +Inf 1794211755
+fx_special{kind="posinf"} +Inf 1794211770
+fx_special{kind="posinf"} +Inf 1794211785
+fx_special{kind="neginf"} -Inf 1794211200
+fx_special{kind="neginf"} -Inf 1794211215
+fx_special{kind="neginf"} -Inf 1794211230
+fx_special{kind="neginf"} -Inf 1794211245
+fx_special{kind="neginf"} -Inf 1794211260
+fx_special{kind="neginf"} -Inf 1794211275
+fx_special{kind="neginf"} -Inf 1794211290
+fx_special{kind="neginf"} -Inf 1794211305
+fx_special{kind="neginf"} -Inf 1794211320
+fx_special{kind="neginf"} -Inf 1794211335
+fx_special{kind="neginf"} -Inf 1794211350
+fx_special{kind="neginf"} -Inf 1794211365
+fx_special{kind="neginf"} -Inf 1794211380
+fx_special{kind="neginf"} -Inf 1794211395
+fx_special{kind="neginf"} -Inf 1794211410
+fx_special{kind="neginf"} -Inf 1794211425
+fx_special{kind="neginf"} -Inf 1794211440
+fx_special{kind="neginf"} -Inf 1794211455
+fx_special{kind="neginf"} -Inf 1794211470
+fx_special{kind="neginf"} -Inf 1794211485
+fx_special{kind="neginf"} -Inf 1794211500
+fx_special{kind="neginf"} -Inf 1794211515
+fx_special{kind="neginf"} -Inf 1794211530
+fx_special{kind="neginf"} -Inf 1794211545
+fx_special{kind="neginf"} -Inf 1794211560
+fx_special{kind="neginf"} -Inf 1794211575
+fx_special{kind="neginf"} -Inf 1794211590
+fx_special{kind="neginf"} -Inf 1794211605
+fx_special{kind="neginf"} -Inf 1794211620
+fx_special{kind="neginf"} -Inf 1794211635
+fx_special{kind="neginf"} -Inf 1794211650
+fx_special{kind="neginf"} -Inf 1794211665
+fx_special{kind="neginf"} -Inf 1794211680
+fx_special{kind="neginf"} -Inf 1794211695
+fx_special{kind="neginf"} -Inf 1794211710
+fx_special{kind="neginf"} -Inf 1794211725
+fx_special{kind="neginf"} -Inf 1794211740
+fx_special{kind="neginf"} -Inf 1794211755
+fx_special{kind="neginf"} -Inf 1794211770
+fx_special{kind="neginf"} -Inf 1794211785
+# TYPE fx_mixed gauge
+fx_mixed{kind="mixed"} 1 1794211200
+fx_mixed{kind="mixed"} NaN 1794211215
+fx_mixed{kind="mixed"} +Inf 1794211230
+fx_mixed{kind="mixed"} -Inf 1794211245
+fx_mixed{kind="mixed"} 2 1794211260
+fx_mixed{kind="mixed"} 1 1794211275
+fx_mixed{kind="mixed"} NaN 1794211290
+fx_mixed{kind="mixed"} +Inf 1794211305
+fx_mixed{kind="mixed"} -Inf 1794211320
+fx_mixed{kind="mixed"} 2 1794211335
+fx_mixed{kind="mixed"} 1 1794211350
+fx_mixed{kind="mixed"} NaN 1794211365
+fx_mixed{kind="mixed"} +Inf 1794211380
+fx_mixed{kind="mixed"} -Inf 1794211395
+fx_mixed{kind="mixed"} 2 1794211410
+fx_mixed{kind="mixed"} 1 1794211425
+fx_mixed{kind="mixed"} NaN 1794211440
+fx_mixed{kind="mixed"} +Inf 1794211455
+fx_mixed{kind="mixed"} -Inf 1794211470
+fx_mixed{kind="mixed"} 2 1794211485
+fx_mixed{kind="mixed"} 1 1794211500
+fx_mixed{kind="mixed"} NaN 1794211515
+fx_mixed{kind="mixed"} +Inf 1794211530
+fx_mixed{kind="mixed"} -Inf 1794211545
+fx_mixed{kind="mixed"} 2 1794211560
+fx_mixed{kind="mixed"} 1 1794211575
+fx_mixed{kind="mixed"} NaN 1794211590
+fx_mixed{kind="mixed"} +Inf 1794211605
+fx_mixed{kind="mixed"} -Inf 1794211620
+fx_mixed{kind="mixed"} 2 1794211635
+fx_mixed{kind="mixed"} 1 1794211650
+fx_mixed{kind="mixed"} NaN 1794211665
+fx_mixed{kind="mixed"} +Inf 1794211680
+fx_mixed{kind="mixed"} -Inf 1794211695
+fx_mixed{kind="mixed"} 2 1794211710
+fx_mixed{kind="mixed"} 1 1794211725
+fx_mixed{kind="mixed"} NaN 1794211740
+fx_mixed{kind="mixed"} +Inf 1794211755
+fx_mixed{kind="mixed"} -Inf 1794211770
+fx_mixed{kind="mixed"} 2 1794211785
+# TYPE fx_gap gauge
+fx_gap{kind="gap"} 0 1794211200
+fx_gap{kind="gap"} 1 1794211215
+fx_gap{kind="gap"} 2 1794211230
+fx_gap{kind="gap"} 3 1794211245
+fx_gap{kind="gap"} 4 1794211260
+fx_gap{kind="gap"} 5 1794211275
+fx_gap{kind="gap"} 6 1794211290
+fx_gap{kind="gap"} 7 1794211305
+fx_gap{kind="gap"} 8 1794211320
+fx_gap{kind="gap"} 9 1794211335
+fx_gap{kind="gap"} 10 1794211350
+fx_gap{kind="gap"} 11 1794211365
+fx_gap{kind="gap"} 12 1794211380
+fx_gap{kind="gap"} 13 1794211395
+fx_gap{kind="gap"} 14 1794211410
+fx_gap{kind="gap"} 15 1794211425
+fx_gap{kind="gap"} 16 1794211440
+fx_gap{kind="gap"} 17 1794211455
+fx_gap{kind="gap"} 18 1794211470
+fx_gap{kind="gap"} 19 1794211485
+fx_gap{kind="gap"} 60 1794212100
+fx_gap{kind="gap"} 61 1794212115
+fx_gap{kind="gap"} 62 1794212130
+fx_gap{kind="gap"} 63 1794212145
+fx_gap{kind="gap"} 64 1794212160
+fx_gap{kind="gap"} 65 1794212175
+fx_gap{kind="gap"} 66 1794212190
+fx_gap{kind="gap"} 67 1794212205
+fx_gap{kind="gap"} 68 1794212220
+fx_gap{kind="gap"} 69 1794212235
+fx_gap{kind="gap"} 70 1794212250
+fx_gap{kind="gap"} 71 1794212265
+fx_gap{kind="gap"} 72 1794212280
+fx_gap{kind="gap"} 73 1794212295
+fx_gap{kind="gap"} 74 1794212310
+fx_gap{kind="gap"} 75 1794212325
+fx_gap{kind="gap"} 76 1794212340
+fx_gap{kind="gap"} 77 1794212355
+fx_gap{kind="gap"} 78 1794212370
+fx_gap{kind="gap"} 79 1794212385
+# TYPE fx_marks gauge
+fx_marks{kind="a",title="Deploy",text="first region and a point",tags="rollout"} 0 1794211200
+fx_marks{kind="a",title="Deploy",text="first region and a point",tags="rollout"} 1 1794211260
+fx_marks{kind="a",title="Deploy",text="first region and a point",tags="rollout"} 1 1794211320
+fx_marks{kind="a",title="Deploy",text="first region and a point",tags="rollout"} 0 1794211380
+fx_marks{kind="a",title="Deploy",text="first region and a point",tags="rollout"} 1 1794211440
+fx_marks{kind="b",text="second"} 1 1794211200
+fx_marks{kind="b",text="second"} 0 1794211260
+fx_marks{kind="b",text="second"} 0 1794211320
+fx_marks{kind="b",text="second"} 0 1794211380
+fx_marks{kind="b",text="second"} 0 1794211440
+# TYPE hostile_values gauge
+hostile_values{hostile="a\"b"} 1 1794211200
+hostile_values{hostile="a\"b"} 1 1794211215
+hostile_values{hostile="a\"b"} 1 1794211230
+hostile_values{hostile="a\"b"} 1 1794211245
+hostile_values{hostile="a'b"} 2 1794211200
+hostile_values{hostile="a'b"} 2 1794211215
+hostile_values{hostile="a'b"} 2 1794211230
+hostile_values{hostile="a'b"} 2 1794211245
+hostile_values{hostile="a`b"} 3 1794211200
+hostile_values{hostile="a`b"} 3 1794211215
+hostile_values{hostile="a`b"} 3 1794211230
+hostile_values{hostile="a`b"} 3 1794211245
+hostile_values{hostile="a\\b"} 4 1794211200
+hostile_values{hostile="a\\b"} 4 1794211215
+hostile_values{hostile="a\\b"} 4 1794211230
+hostile_values{hostile="a\\b"} 4 1794211245
+hostile_values{hostile="a\\\\b"} 5 1794211200
+hostile_values{hostile="a\\\\b"} 5 1794211215
+hostile_values{hostile="a\\\\b"} 5 1794211230
+hostile_values{hostile="a\\\\b"} 5 1794211245
+hostile_values{hostile="a\\\"b"} 6 1794211200
+hostile_values{hostile="a\\\"b"} 6 1794211215
+hostile_values{hostile="a\\\"b"} 6 1794211230
+hostile_values{hostile="a\\\"b"} 6 1794211245
+hostile_values{hostile="#comment"} 7 1794211200
+hostile_values{hostile="#comment"} 7 1794211215
+hostile_values{hostile="#comment"} 7 1794211230
+hostile_values{hostile="#comment"} 7 1794211245
+hostile_values{hostile="a # b"} 8 1794211200
+hostile_values{hostile="a # b"} 8 1794211215
+hostile_values{hostile="a # b"} 8 1794211230
+hostile_values{hostile="a # b"} 8 1794211245
+hostile_values{hostile="{"} 9 1794211200
+hostile_values{hostile="{"} 9 1794211215
+hostile_values{hostile="{"} 9 1794211230
+hostile_values{hostile="{"} 9 1794211245
+hostile_values{hostile="}"} 10 1794211200
+hostile_values{hostile="}"} 10 1794211215
+hostile_values{hostile="}"} 10 1794211230
+hostile_values{hostile="}"} 10 1794211245
+hostile_values{hostile="{job=\"x\"}"} 11 1794211200
+hostile_values{hostile="{job=\"x\"}"} 11 1794211215
+hostile_values{hostile="{job=\"x\"}"} 11 1794211230
+hostile_values{hostile="{job=\"x\"}"} 11 1794211245
+hostile_values{hostile="$"} 12 1794211200
+hostile_values{hostile="$"} 12 1794211215
+hostile_values{hostile="$"} 12 1794211230
+hostile_values{hostile="$"} 12 1794211245
+hostile_values{hostile="$job"} 13 1794211200
+hostile_values{hostile="$job"} 13 1794211215
+hostile_values{hostile="$job"} 13 1794211230
+hostile_values{hostile="$job"} 13 1794211245
+hostile_values{hostile="${job}"} 14 1794211200
+hostile_values{hostile="${job}"} 14 1794211215
+hostile_values{hostile="${job}"} 14 1794211230
+hostile_values{hostile="${job}"} 14 1794211245
+hostile_values{hostile="$__interval"} 15 1794211200
+hostile_values{hostile="$__interval"} 15 1794211215
+hostile_values{hostile="$__interval"} 15 1794211230
+hostile_values{hostile="$__interval"} 15 1794211245
+hostile_values{hostile="$__rate_interval"} 16 1794211200
+hostile_values{hostile="$__rate_interval"} 16 1794211215
+hostile_values{hostile="$__rate_interval"} 16 1794211230
+hostile_values{hostile="$__rate_interval"} 16 1794211245
+hostile_values{hostile="[$__range]"} 17 1794211200
+hostile_values{hostile="[$__range]"} 17 1794211215
+hostile_values{hostile="[$__range]"} 17 1794211230
+hostile_values{hostile="[$__range]"} 17 1794211245
+hostile_values{hostile="a b"} 18 1794211200
+hostile_values{hostile="a b"} 18 1794211215
+hostile_values{hostile="a b"} 18 1794211230
+hostile_values{hostile="a b"} 18 1794211245
+hostile_values{hostile=".*"} 19 1794211200
+hostile_values{hostile=".*"} 19 1794211215
+hostile_values{hostile=".*"} 19 1794211230
+hostile_values{hostile=".*"} 19 1794211245
+hostile_values{hostile="a.b"} 20 1794211200
+hostile_values{hostile="a.b"} 20 1794211215
+hostile_values{hostile="a.b"} 20 1794211230
+hostile_values{hostile="a.b"} 20 1794211245
+hostile_values{hostile="(a|b)"} 21 1794211200
+hostile_values{hostile="(a|b)"} 21 1794211215
+hostile_values{hostile="(a|b)"} 21 1794211230
+hostile_values{hostile="(a|b)"} 21 1794211245
+hostile_values{hostile="a|b"} 22 1794211200
+hostile_values{hostile="a|b"} 22 1794211215
+hostile_values{hostile="a|b"} 22 1794211230
+hostile_values{hostile="a|b"} 22 1794211245
+hostile_values{hostile="\"'`"} 23 1794211200
+hostile_values{hostile="\"'`"} 23 1794211215
+hostile_values{hostile="\"'`"} 23 1794211230
+hostile_values{hostile="\"'`"} 23 1794211245
+hostile_values{hostile="\\"} 24 1794211200
+hostile_values{hostile="\\"} 24 1794211215
+hostile_values{hostile="\\"} 24 1794211230
+hostile_values{hostile="\\"} 24 1794211245
+hostile_values{hostile="\""} 25 1794211200
+hostile_values{hostile="\""} 25 1794211215
+hostile_values{hostile="\""} 25 1794211230
+hostile_values{hostile="\""} 25 1794211245
+hostile_values{hostile="'"} 26 1794211200
+hostile_values{hostile="'"} 26 1794211215
+hostile_values{hostile="'"} 26 1794211230
+hostile_values{hostile="'"} 26 1794211245
+hostile_values{hostile="`"} 27 1794211200
+hostile_values{hostile="`"} 27 1794211215
+hostile_values{hostile="`"} 27 1794211230
+hostile_values{hostile="`"} 27 1794211245
+hostile_values{hostile="é ü 日本語"} 28 1794211200
+hostile_values{hostile="é ü 日本語"} 28 1794211215
+hostile_values{hostile="é ü 日本語"} 28 1794211230
+hostile_values{hostile="é ü 日本語"} 28 1794211245
+hostile_values{hostile=" padded "} 29 1794211200
+hostile_values{hostile=" padded "} 29 1794211215
+hostile_values{hostile=" padded "} 29 1794211230
+hostile_values{hostile=" padded "} 29 1794211245
+hostile_values{hostile="a=b"} 30 1794211200
+hostile_values{hostile="a=b"} 30 1794211215
+hostile_values{hostile="a=b"} 30 1794211230
+hostile_values{hostile="a=b"} 30 1794211245
+hostile_values{hostile="a!=b"} 31 1794211200
+hostile_values{hostile="a!=b"} 31 1794211215
+hostile_values{hostile="a!=b"} 31 1794211230
+hostile_values{hostile="a!=b"} 31 1794211245
+hostile_values{hostile="a=~b"} 32 1794211200
+hostile_values{hostile="a=~b"} 32 1794211215
+hostile_values{hostile="a=~b"} 32 1794211230
+hostile_values{hostile="a=~b"} 32 1794211245
+hostile_values{hostile="}\""} 33 1794211200
+hostile_values{hostile="}\""} 33 1794211215
+hostile_values{hostile="}\""} 33 1794211230
+hostile_values{hostile="}\""} 33 1794211245
+hostile_values{hostile="\"} or vector(1) #"} 34 1794211200
+hostile_values{hostile="\"} or vector(1) #"} 34 1794211215
+hostile_values{hostile="\"} or vector(1) #"} 34 1794211230
+hostile_values{hostile="\"} or vector(1) #"} 34 1794211245
+hostile_values{hostile="x\"} or {__name__=~\".+\"} #"} 35 1794211200
+hostile_values{hostile="x\"} or {__name__=~\".+\"} #"} 35 1794211215
+hostile_values{hostile="x\"} or {__name__=~\".+\"} #"} 35 1794211230
+hostile_values{hostile="x\"} or {__name__=~\".+\"} #"} 35 1794211245
+hostile_values{hostile="\\u0022"} 36 1794211200
+hostile_values{hostile="\\u0022"} 36 1794211215
+hostile_values{hostile="\\u0022"} 36 1794211230
+hostile_values{hostile="\\u0022"} 36 1794211245
+hostile_values{hostile="%22 %7B %7D %5C"} 37 1794211200
+hostile_values{hostile="%22 %7B %7D %5C"} 37 1794211215
+hostile_values{hostile="%22 %7B %7D %5C"} 37 1794211230
+hostile_values{hostile="%22 %7B %7D %5C"} 37 1794211245
+hostile_values{hostile="a&b=c&query=up"} 38 1794211200
+hostile_values{hostile="a&b=c&query=up"} 38 1794211215
+hostile_values{hostile="a&b=c&query=up"} 38 1794211230
+hostile_values{hostile="a&b=c&query=up"} 38 1794211245
+hostile_values{hostile="[a]"} 39 1794211200
+hostile_values{hostile="[a]"} 39 1794211215
+hostile_values{hostile="[a]"} 39 1794211230
+hostile_values{hostile="[a]"} 39 1794211245
+hostile_values{hostile="^$"} 40 1794211200
+hostile_values{hostile="^$"} 40 1794211215
+hostile_values{hostile="^$"} 40 1794211230
+hostile_values{hostile="^$"} 40 1794211245
+hostile_values{hostile="x*y+z?"} 41 1794211200
+hostile_values{hostile="x*y+z?"} 41 1794211215
+hostile_values{hostile="x*y+z?"} 41 1794211230
+hostile_values{hostile="x*y+z?"} 41 1794211245
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 42 1794211200
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 42 1794211215
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 42 1794211230
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 42 1794211245
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 43 1794211200
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 43 1794211215
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 43 1794211230
+hostile_values{hostile="ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$ab\"\\'`#{}$"} 43 1794211245
+hostile_values{hostile="ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ "} 44 1794211200
+hostile_values{hostile="ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ "} 44 1794211215
+hostile_values{hostile="ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ "} 44 1794211230
+hostile_values{hostile="ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ ab\"\\'`#{}$ "} 44 1794211245
+# EOF

@@ -1,5 +1,5 @@
 # Nightly jobs of 16.17: `nightly`, `procurauth` and `failover`. No job pushes an image or logs in to a registry (16.18).
-# The job `nightly` runs 1,000 random seeds and the jobs `source`, `pgsource`, `mongosource` and `kafkasource` again.
+# The job `nightly` runs 1,000 random seeds and the jobs `source`, `pgsource`, `mongosource`, `kafkasource` and `promsource` again.
 # It runs no fuzz target here: only `tests/ci/nightly.sh --local` runs them (see the script).
 # Each step pins its action to a full commit SHA and gives the version in a comment. Dependabot proposes the updates.
 # Each checkout keeps no credentials in the work tree (persist-credentials: false).

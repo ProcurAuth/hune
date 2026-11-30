@@ -9,7 +9,8 @@ publish = false
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
+# `raw_value`: the decoder of the Prometheus answer reads the exact text of a sample time (7.57, 8d.6).
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 ryu.workspace = true
 regex.workspace = true

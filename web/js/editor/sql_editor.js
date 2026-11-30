@@ -39,13 +39,14 @@ const CAP_NOTICES = {
   too_deep: () => `Format and folds are off: the text goes deeper than ${MAX_AST_DEPTH} levels.`,
   too_many_nodes: () => `Format and folds are off: the text has more than ${NUMBER(MAX_AST_NODES)} nodes.`,
 };
+const PROMQL_FORMAT_NOTICE = "The format has no rules for PromQL.";
 const FAULT_NOTICE = "Format and folds stopped: an error occurred in the structure code. The text is not changed.";
 const KEYS_TEXT = "Keys: Ctrl+Shift+F formats the text (Cmd+Shift+F on macOS). Ctrl+Shift+[ folds or unfolds the block at the caret. Ctrl+Shift+] unfolds all. Ctrl+Shift+\\ jumps to the partner of a bracket.";
 
 let counter = 0;
 
 // options: { lines, label, onChange(lines) (300 ms after the last key), onRun() (optional: the SQL of a variable has no "Run"),
-//   dialect: "clickhouse" | "postgres" | "mongodb" | "kafka", or a function that gives it (10.3c; read at each parse, so a change of the source works),
+//   dialect: "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus", or a function that gives it (10.3c; read at each parse, so a change of the source works),
 //   variables: the names of the variables of the document, or a function that gives them (the JSON reader needs them),
 //   tools: nodes (buttons) that the tool row shows after "Unfold all" (10.3g) }
 export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect = "clickhouse", variables = [], tools = [] }) {
@@ -132,11 +133,55 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
   // --- the dialect -------------------------------------------------------------------------------------------------
 
   // The kinds `mongodb` and `kafka` both have a JSON text (7.34, 7.38): they share the dialect `json` and one code path.
-  // A kind that this page does not know reads as ClickHouse, as before.
+  // The kind `prometheus` has the dialect `promql` (10.3c). A kind that this page does not know reads as ClickHouse, as before.
   function currentDialect() {
     const d = typeof dialect === "function" ? dialect() : dialect;
     if (d === "mongodb" || d === "kafka") return "json";
+    if (d === "prometheus") return "promql";
     return d === "postgres" ? d : "clickhouse";
+  }
+
+  // --- the module of PromQL --------------------------------------------------------------------------------------------
+  // The editor loads `ast/tokens_promql.js` (and so `promql_lex.js`) the first time that it shows a text of a `prometheus` source (10.3, 9.30).
+  // Until the module is there, the text has no colour and the tree is empty. When it arrives, the colours and the tree are made again.
+  let promql = null;
+  let promqlAsked = false;
+  function loadPromql() {
+    if (promql || promqlAsked || destroyed) return;
+    promqlAsked = true;
+    import("./ast/tokens_promql.js").then(
+      (mod) => {
+        promql = mod;
+        if (destroyed) return;
+        // The tree of the old state (empty) is no result: it is dropped, and the text is painted and parsed again.
+        tree = null;
+        if (currentDialect() === "promql") {
+          paint();
+          scheduleParse();
+        }
+      },
+      () => {
+        // The module did not load: the text of a PromQL source stays plain in this area, and the save and the run go on.
+      },
+    );
+  }
+
+  // The painter of the colour layer for the dialect now: the spans of PromQL, none while the module loads (a plain text), or the engine.
+  // It tells if the painter changed, so the caller paints the text again.
+  const NO_SPANS = () => [];
+  let painterKey = "engine";
+  function syncPainter() {
+    let key = "engine";
+    let fn = null;
+    if (currentDialect() === "promql") {
+      loadPromql();
+      key = promql ? "promql" : "wait";
+      fn = promql ? promql.promqlSpans : NO_SPANS;
+    }
+    if (key === painterKey) return false;
+    painterKey = key;
+    colour.setPainter(fn);
+    return true;
   }
 
   function variableNames() {
@@ -145,6 +190,10 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
   }
 
   function parse(text, d) {
+    if (d === "promql") {
+      // The module is not there yet: an empty tree, until `loadPromql` makes the tree again.
+      return promql ? promql.parsePromql(text) : { root: { type: "script", start: 0, end: text.length, children: [] }, tokens: [], capped: null };
+    }
     return d === "json" ? parseJson(text, { variables: variableNames() }) : parseSql(text, d);
   }
 
@@ -184,6 +233,7 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
 
   // The colour layer draws the rows near the visible rows only (sql_colour.js). The scroll position is the one of the last scroll event.
   function paintCode(text) {
+    syncPainter();
     colour.setText(text);
     colour.draw(scroll.top, scroll.height);
   }
@@ -607,12 +657,16 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
   function runFormat() {
     if (destroyed) return;
     const text = input.value;
+    const d = currentDialect();
+    if (d === "promql") {
+      say(PROMQL_FORMAT_NOTICE);
+      return;
+    }
     if (text.trim() === "") {
       say("Nothing to format.");
       return;
     }
     leaveFolded();
-    const d = currentDialect();
     const a = input.selectionStart;
     const b = input.selectionEnd;
     let res;
@@ -920,6 +974,8 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
     },
     // Tells the editor that the dialect or the variable names changed: the tree is built again.
     refresh() {
+      // The colours depend on the dialect for a PromQL source: a change of the kind of the source paints the text again.
+      if (syncPainter()) paint();
       if (current()) return;
       foldedKeys.clear();
       leaveFolded();

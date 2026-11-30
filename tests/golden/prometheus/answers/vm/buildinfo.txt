@@ -1,0 +1,9 @@
+# GET /api/v1/status/buildinfo 
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:21:01 GMT
+Content-Length: 48
+
+{"status":"success","data":{"version":"2.24.0"}}

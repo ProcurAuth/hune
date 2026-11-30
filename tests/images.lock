@@ -24,3 +24,6 @@ grafana grafana/grafana-oss:12.4.2@sha256:83749231c3835e390a3144e5e940203e42b958
 grafana-clickhouse-plugin https://grafana.com/api/plugins/grafana-clickhouse-datasource/versions/4.5.1/download?os=linux&arch=amd64@sha256:234cb01b654ec3ba4e55ecda7cc38b4e8791fedf7c6075daa9ba15a3c38c308c
 kafka-4 apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
 redpanda redpandadata/redpanda:v26.3.1@sha256:260532f70fd840bf2159106bd4ef900f199c1f5ca2a23cb362642320513b90f5
+# The servers of the job promsource (16.9p): the newest Prometheus 3.x and VictoriaMetrics at the time of the spike (2026-11-30). The digests are the multi-architecture index digests.
+prometheus prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+victoria-metrics victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20

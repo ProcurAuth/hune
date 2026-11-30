@@ -1,0 +1,9 @@
+# GET /api/v1/label/job/values match[]=up start=1796005228 end=1796005528
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:29 GMT
+Content-Length: 49
+
+{"status":"success","data":["fake","prometheus"]}

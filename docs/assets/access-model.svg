@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 600" width="1100" height="600" role="img" aria-label="Access model of Hune: the resource tree with the service, folders, dashboards and sources, the question that Hune sends to the PDP with the chain of ancestors, the three actions and the two ceilings">
   <title>Access model: the resource tree, the actions and the ceilings</title>
-  <desc>The service is the root. A folder holds dashboards. A source is a child of the service, and it can be a ClickHouse, PostgreSQL, MongoDB or Kafka block. Hune sends the node and the chain of its ancestors to the PDP. A grant on a node covers each node below it. There are three actions, dashboard.read, dashboard.write and source.query, and two ceilings, max_rows and max_duration.</desc>
+  <desc>The service is the root. A folder holds dashboards. A source is a child of the service, and it can be a ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus block. Hune sends the node and the chain of its ancestors to the PDP. A grant on a node covers each node below it. There are three actions, dashboard.read, dashboard.write and source.query, and two ceilings, max_rows and max_duration.</desc>
   <defs>
     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0L10 5L0 10z" fill="#a5b4fc"/>
@@ -29,8 +29,8 @@
     <text x="240" y="216" font-size="12" fill="#c7d2fe">the id of a folder</text>
     <text x="240" y="276" font-size="12" fill="#c7d2fe">the uid of a dashboard</text>
     <text x="240" y="314" font-size="12" fill="#bae6fd">the id of a clickhouse,</text>
-    <text x="240" y="330" font-size="12" fill="#bae6fd">postgres, mongodb or</text>
-    <text x="240" y="346" font-size="12" fill="#bae6fd">kafka block</text>
+    <text x="240" y="330" font-size="12" fill="#bae6fd">postgres, mongodb, kafka</text>
+    <text x="240" y="346" font-size="12" fill="#bae6fd">or prometheus block</text>
     <text x="40" y="364" font-size="12" fill="#c7d2fe">A folder grant covers its dashboards, now and later.</text>
 
     <text x="500" y="124" font-size="13" font-weight="700" fill="#a5b4fc" letter-spacing="0.8">THE QUESTION FOR THE DASHBOARD  score</text>
