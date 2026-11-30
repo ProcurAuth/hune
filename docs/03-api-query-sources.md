@@ -5219,7 +5219,10 @@ The probe runs these checks in this order. The first failure gives the state and
 
 - A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
 - A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to the server until a probe succeeds. The pool closes its idle connections at the change.
-- A query on a `down` source still goes to the server. A success sets the state `up` only when the last probe passed.
+- A later probe that fails for another reason, for example a timeout or the status 503, sets `down`. It does not succeed, so the queries still fail with `502 source_misconfigured`.
+- A query on a source that has passed no probe since the start sends nothing to the server. It gets `503 source_unavailable`. This is the case of a source whose first probe met a fault.
+- A query checks the state again when it gets its permits of 8.8, because the wait can last `queue_wait`.
+- A query on a `down` source that has passed a probe still goes to the server. A success sets the state `up` only when the last probe passed. A query never moves a `misconfigured` source to another state: only a probe that passes does.
 - A change of state writes the log line `source.up`, `source.down` or `source.misconfigured` and sets the metric `hune_source_up` (14.7, 14.8). The line `source.misconfigured` has the check, for example `P2`, and the name of the first flag that fails in the field `reason`.
 - The versions of the compatible servers are not comparable, so a Prometheus source never writes `source.version_unsupported`. The check P1 is the check of the API.
 
