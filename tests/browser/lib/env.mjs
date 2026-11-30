@@ -609,6 +609,7 @@ export function redisSkipReason() {
  * The passwords are random and live under target/browser/redis/ only. They go to the container in the environment of the
  * process and to the client on its standard input, never in an argument. The container name is `hune-redis-b-<pid>`, with
  * `-<tag>` when `tag` is not empty. `stop()` removes the container with `docker rm -f -v`. `block` is the block of `hune_ro`.
+ * `admin(input)` gives the replies of the commands of `input`, one on each line, as the user `default`.
  */
 export async function startRedis(tag = "") {
   if (!/^[a-z0-9]*$/.test(tag)) throw new Error(`startRedis: the tag must match [a-z0-9]*, got ${JSON.stringify(tag)}`);
@@ -662,6 +663,12 @@ export async function startRedis(tag = "") {
   };
   // The client of the image as the user `default`, on the port with no TLS inside the container. One command on each line of `input`.
   const cli = (input) => sh(DOCKER, ["exec", "-i", "-e", "REDISCLI_AUTH", name, "redis-cli", "--no-auth-warning"], { env, input });
+  /** The replies of the commands of `input` as the user `default`, for the checks of a case. */
+  rd.admin = (input) => {
+    const q = cli(input);
+    if (q.status !== 0) throw new Error(`redis-cli failed: ${(q.stderr || "").slice(0, 300)}`);
+    return q.stdout;
+  };
   const fail = (what, detail) => {
     const logs = ((sh(DOCKER, ["logs", "--tail", "30", name]).stdout || "") + "").slice(-800);
     rd.stop();

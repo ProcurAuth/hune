@@ -306,6 +306,9 @@ export const cases = [
       t.eq(panelQueries(p).filter((r) => /\/panels\/2\/query$/.test(r.url)).map((r) => r.status), [422], "the panel query of the page answers 422");
       const box = await p.text(p.tid("panel-2-error"));
       t.assert(box.includes("sql_invalid") && box.includes(error.message), `the panel shows the code and the message of the error: ${box}`);
+      // The server refused no command of `hune_ro`: Hune sent no command for the key outside `keys`, which the account cannot read.
+      const errors = rd.admin("INFO errorstats\n");
+      t.assert(!/errorstat_NOPERM/.test(errors), "the server refused no command of the account: " + errors);
 
       // A query scan that finds no key: the state `empty`, and the frame has its columns and no row (7.85).
       t.eq(await p.count('[data-testid="table-3"] th'), 0, "the page draws no table for an empty frame");
