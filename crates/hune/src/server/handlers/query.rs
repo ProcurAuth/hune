@@ -1301,7 +1301,7 @@ mod tests {
         let long = format!("up{{job=\"{}\"}}", "a".repeat(20_000));
         let e = prom_plan(&[long.as_str()], panel(false)).unwrap_err();
         assert_eq!(e.code, Code::SqlTooLarge);
-        assert!(e.extras.iter().any(|(k, v)| *k == "limit" && *v == Value::from(16_384u64)));
+        assert!(e.extras.iter().any(|(k, v)| *k == "limit" && *v == 16_384u64));
         // 400 bad_request for a variable that the request does not hold is the error of the values (7.7), not of the text.
         let e = prom_expand_error(&PromExpandError::MissingVariable("env".into()));
         assert_eq!(e.code, Code::BadRequest);
