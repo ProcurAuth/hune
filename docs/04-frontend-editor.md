@@ -5152,7 +5152,7 @@ listeners (16).
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,478 KB at most (1,513,472 bytes), before compression. The measure is 1,508,736 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
+- The JavaScript of the dashboard page in view mode is 1,481 KB at most (1,516,544 bytes), before compression. The measure is 1,511,549 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -5273,7 +5273,7 @@ listeners (16).
 | `panel_kind.js` | 352 | The test of a type that has a query |
 
 - The total is 191,469 bytes: 90,567 bytes of panel modules, 92,929 bytes of model modules and layout, 5,541 bytes of previews, and 2,432 bytes of helpers.
-- The static closure of `main.js` and `dashboard.js` has 817,819 bytes in 67 files. The limit is that measure plus 4,096 bytes, rounded up to a whole KiB: 803 KB (822,272 bytes).
+- The static closure of `main.js` and `dashboard.js` has 820,632 bytes in 67 files, with the six types and the lookup join (below). The limit is that measure plus 4,096 bytes, rounded up to a whole KiB: 806 KB (825,344 bytes).
   The test `static_rules.test.mjs` checks the limit. It also checks that no module of the table above is in the closure (D114). A static import of a panel module fails the test.
 - The six types add 7,359 bytes to the static closure of 810,460 bytes. The parts are in the table below. The panel modules and the model modules are not in the closure.
 
@@ -5290,6 +5290,16 @@ listeners (16).
 | `fields.js` | 12 | `xyzchart` in the set of the panels with a palette |
 
 - The CSS of the six types is not in the measure. Each type loads its sheet on first use (9.11).
+- The lookup join (4.25b, 9.22b) adds 2,813 bytes to the page and to the static closure. The measure goes from 1,508,736 to 1,511,549 bytes, in 122 files.
+
+| Module | Bytes added | What it holds |
+|---|---|---|
+| `panel_frame.js` | 1,757 | The block "Lookup" of "Inspect", with its "Copy SQL" (9.22b, rule 4) |
+| `queries.js` | 1,056 | The prefix "Lookup: " of an error with `part` = `lookup` (9.22b, rule 3) |
+
+- The server runs the lookup and makes the join (7.93), so the page holds no key rule and no new module.
+- The editor code of the lookup (`editor/query_ops.js` and the lookup row of `editor/panel_editor.js`) is not in the measure (10.3).
+- The feature is complete, so each limit is the measure plus 4,096 bytes, rounded up to a whole KiB. The limit of the page is 1,481 KB, and the limit of the static closure is 806 KB.
 
 ## 10. Editor, history and conflicts
 
