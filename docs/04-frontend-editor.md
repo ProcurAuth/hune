@@ -4623,7 +4623,7 @@ The editor (10.3):
    - It is not active for a panel that has `repeat` or is in a repeated section. Its tooltip says "A panel with a repeat has no lookup.".
    - It is not active when `GET api/sources` has no source of the kind `clickhouse`, `postgres` or `mongodb`. Its tooltip says "No source for a lookup is available to you.".
    - An inactive button has `aria-disabled="true"` and the class `is-disabled`, as "Add query" has.
-6. The new lookup. Its source is the first source of `GET api/sources` with the kind `clickhouse`, `postgres` or `mongodb`. Its `key` and its `match` are `id`, and its `fields` are `["name"]`. Its text is the template of the kind of its source:
+6. The lookup that "Add lookup" makes. Its source is the first source of `GET api/sources` with the kind `clickhouse`, `postgres` or `mongodb`. Its `key` and its `match` are `id`, and its `fields` are `["name"]`. Its text is the template of the kind of its source:
    - `clickhouse` and `postgres`: `SELECT id, name FROM my_table WHERE id IN ($__keys)`.
    - `mongodb`: `{"collection": "my_collection", "find": {"filter": {"id": {"$in": "${__keys:json}"}}, "projection": {"_id": 0, "id": 1, "name": 1}}}`.
    - A later change of the source keeps the text.

@@ -3244,7 +3244,7 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 2. The checks before a source query. The server does the steps 4 to 13 of 7.2 for A. It also does the checks of B that need no key. S(B) MUST be declared, else `404 not_found`, and its kind MUST be one of 7.99, else `422 sql_invalid`. The lexer or the parser reads the stored text of B, and the rules of 7.98 apply to it. The check of the variable values (7.7) runs one time for the two texts.
 3. The query A. A passes the admission of 8.8 on S(A) and runs (7.2, steps 14 to 15a). A releases its permits and its reservation when its frame is complete, as each query does.
 4. The hold. The handler holds 2 × the counted bytes of the frame of A (`Frame::approx_bytes`) in the budget `server.max_result_memory_bytes`. It keeps the hold until it writes the answer. The wait follows 7.96.
-5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, the answer of 7.95 comes now, and B does not run.
+5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, the answer of 7.95 comes at once, and B does not run.
 6. The text of B. The engine expands the text of B with the keys (7.91, 7.92) and checks the property P, PG or PM. Then it checks the statement and the size of the final text (7.12, 7.13, 7.25, 7.35).
 7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96.
 8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it reserves the size of the output in the budget, builds the frame of 7.95 and writes the answer. It releases the hold and the reservation after the answer.
@@ -3462,7 +3462,7 @@ The access (D168):
 
 Three guards close the risk of a source that a check does not see:
 
-1. `Document::sql_texts()` gives the text of each lookup, with the owner variant `SqlOwner::Lookup`. Each match on this enum names each variant, with no `_` arm. `gate::document_sources`, the checks of 7.18 and the scan of the names use this function.
+1. `Document::sql_texts()` gives the text of each lookup, with the variant `SqlOwner::Lookup`. Each match on this enum names each variant, with no `_` arm. `gate::document_sources`, the checks of 7.18 and the scan of the names use this function.
 2. The pre-pass (`prepass.rs`, `SourceOf`) reads `lookup.source` in `data.query` and in each item of `extra_queries`.
 3. A corpus test walks the JSON of each valid fixture with no typed model. It collects the `source` of each object that has a member `sql`, at any depth, and the `source` of each `adhoc` variable. The set MUST equal the list of the pre-pass and the list of `document_sources` (16.3, LJ21).
 
