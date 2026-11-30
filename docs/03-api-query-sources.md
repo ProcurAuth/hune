@@ -3225,9 +3225,9 @@ The selection of 7.8 is a single value, a list, or the `all_value`. The text of 
 
 | Operator | Selection | Format (7.9) | Text before the escape |
 |---|---|---|---|
-| `=`, `!=` | single value or `all_value` | none, `raw`, `csv`, `text` | The value. |
-| `=`, `!=` | list | `csv`, `pipe`, `json`, `glob`, `text`, `doublequote`, `distributed`, `lucene`, `percentencode`, `queryparam`, `html` | The text of 7.9. |
+| `=`, `!=` | single value or `all_value` | none, `raw` | The value. |
 | `=`, `!=` | list | none, `raw` | Document error (item PR4). |
+| `=`, `!=` | any | another format of 7.9, for example `csv`, `pipe`, `json` or `glob` | The text of 7.9. |
 | `=~`, `!~` | any | none, `regex` | The text of the format `regex` of 7.9: one value escaped, a list as `(a\|b)`, and the `all_value` as it is. |
 | `=~`, `!~` | any | `pipe` | The values joined by `\|`, with no escape of the regular expression. |
 | `=~`, `!~` | single value or `all_value` | `raw` | The value, read by the server as a regular expression. |
