@@ -60,8 +60,26 @@ fn number(value: impl std::fmt::Display) -> Cow<'static, [u8]> {
     Cow::Owned(value.to_string().into_bytes())
 }
 
+/// The key of a command that reads the value of its key: GETRANGE, HMGET, HSCAN, SSCAN, LRANGE and ZRANGE.
+fn value_key(command: &RedisCommand) -> Option<&hune_core::redis::Key> {
+    match command {
+        RedisCommand::GetRange { key, .. }
+        | RedisCommand::HmGet { key, .. }
+        | RedisCommand::HScan { key, .. }
+        | RedisCommand::SScan { key, .. }
+        | RedisCommand::LRange { key, .. }
+        | RedisCommand::ZRange { key, .. } => Some(key),
+        _ => None,
+    }
+}
+
 /// Builds the arguments of a command: the words of its name, then its arguments.
 fn arguments(command: &RedisCommand) -> Result<Vec<Cow<'_, [u8]>>, RedisError> {
+    // A redacted key never gets a command that reads its value (7.83). The plan never makes one: this is a
+    // second guard.
+    if value_key(command).is_some_and(hune_core::redis::Key::is_redacted) {
+        return Err(encode_fault("A command reads the value of a redacted key."));
+    }
     let mut args: Vec<Cow<'_, [u8]>> = command.name().split(' ').map(|w| Cow::Borrowed(w.as_bytes())).collect();
     match command {
         RedisCommand::Auth { user, password } => {

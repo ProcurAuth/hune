@@ -159,6 +159,67 @@ fn the_encoder_refuses_a_form_outside_the_closed_commands() {
     assert!(encode_pipeline(&[full]).is_ok());
 }
 
+#[test]
+fn the_encoder_refuses_a_value_read_of_a_redacted_key() {
+    let lists = KeyLists::new(
+        vec![KeyPattern::parse("k:*", PatternUse::Keys).unwrap()],
+        vec![KeyPattern::parse("k:secret:*", PatternUse::Redact).unwrap()],
+    );
+    let secret = lists.check(b"k:secret:a", false).unwrap();
+    assert!(secret.is_redacted());
+    let f = || vec![Bytes::from_static(b"f")];
+    for bad in [
+        RedisCommand::GetRange { key: secret.clone(), end: 9 },
+        RedisCommand::HmGet { key: secret.clone(), fields: f() },
+        RedisCommand::HScan { key: secret.clone(), cursor: 0, count: 1 },
+        RedisCommand::SScan { key: secret.clone(), cursor: 0, count: 1 },
+        RedisCommand::LRange { key: secret.clone(), start: 0, stop: 1 },
+        RedisCommand::ZRange { key: secret.clone(), stop: 1, rev: false },
+    ] {
+        let mut out = Vec::new();
+        let e = encode_command(&bad, &mut out).unwrap_err();
+        assert_eq!(e.class, RedisErrorClass::Decode, "{bad:?}");
+        assert!(out.is_empty(), "{bad:?}");
+        assert!(encode_pipeline(&[RedisCommand::DbSize, bad]).is_err());
+    }
+    // TYPE and PTTL read no value: a redacted key passes.
+    assert!(encode_pipeline(&[RedisCommand::Type { key: secret.clone() }, RedisCommand::Pttl { key: secret }]).is_ok());
+}
+
+/// Each command of the closed enum writes an item of `COMMAND_NAMES` as its first words, and nothing else.
+#[test]
+fn each_command_writes_an_item_of_command_names_first() {
+    let k = || key(b"k:a");
+    let all = [
+        RedisCommand::Auth { user: "u".into(), password: Secret::new("p") },
+        RedisCommand::Info { section: InfoSection::Server },
+        RedisCommand::DbSize,
+        RedisCommand::SlowlogGet { count: 1 },
+        RedisCommand::Scan { cursor: 0, pattern: pattern(), count: 1, key_type: Some(KeyType::String) },
+        RedisCommand::Type { key: k() },
+        RedisCommand::Pttl { key: k() },
+        RedisCommand::GetRange { key: k(), end: 1 },
+        RedisCommand::HmGet { key: k(), fields: vec![Bytes::from_static(b"f")] },
+        RedisCommand::HScan { key: k(), cursor: 0, count: 1 },
+        RedisCommand::LRange { key: k(), start: 0, stop: 1 },
+        RedisCommand::SScan { key: k(), cursor: 0, count: 1 },
+        RedisCommand::ZRange { key: k(), stop: 1, rev: true },
+        RedisCommand::AclGetUser { user: "u".into() },
+    ];
+    let mut seen = Vec::new();
+    for c in &all {
+        let parsed = parse_commands(&encode(c)).unwrap();
+        let args = &parsed[0];
+        let one = String::from_utf8(args[0].clone()).unwrap();
+        let two = args.get(1).map(|a| format!("{one} {}", String::from_utf8_lossy(a))).unwrap_or_default();
+        let name = if crate::redis::COMMAND_NAMES.contains(&two.as_str()) { two } else { one };
+        assert!(crate::redis::COMMAND_NAMES.contains(&name.as_str()), "{c:?} writes {name}");
+        assert_eq!(name, c.name());
+        seen.push(name);
+    }
+    assert_eq!(seen, crate::redis::COMMAND_NAMES);
+}
+
 fn control() -> ReplyCaps {
     ReplyCaps::control()
 }
