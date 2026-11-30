@@ -523,3 +523,100 @@ async fn my18_the_server_errors_give_their_codes() {
     assert_eq!(e.code(), "source_access_denied", "{}", e.message());
     assert_eq!(s.state(), SourceState::Up);
 }
+
+/// A small seeded generator for MY03.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// The pieces of the values of MY03 (16.9d): quote marks, backslashes, comments, executable comments, `$`,
+/// backticks, `\N`, Unicode spaces, and plain text.
+const PIECES: [&str; 24] = [
+    "'", "\"", "\\", "\\'", "--", "-- ", "#", "/*!", "/*+", "*/", "/*", "$", "`", "\\N", "\u{a0}", "\u{2028}",
+    "\u{3000}", "a", "1", "-", "x y", "é", ";", "%",
+];
+
+fn hostile(r: &mut Rng) -> String {
+    let n = 1 + r.below(6);
+    (0..n).map(|_| PIECES[r.below(PIECES.len())]).collect()
+}
+
+/// Gives the expanded SQL, or `None` when Hune refuses the value or the expansion.
+fn expanded(template: &str, value: &str) -> Option<String> {
+    use hune_core::sql::{
+        Dialect, ExpandRequest, RequestValues, TextValueType, VariableDef, check_time_range, expand_for, resolve_values,
+    };
+    let defs = vec![VariableDef::text("v", TextValueType::Text)];
+    let mut request = RequestValues::new();
+    request.insert("v", false, &[value]);
+    let resolved = resolve_values(&defs, &request).ok()?;
+    let range = check_time_range(0, 1000).expect("range");
+    expand_for(
+        Dialect::MySql,
+        &ExpandRequest { sql: template, values: &resolved, range, interval: None, max_query_size: 1 << 20 },
+    )
+    .ok()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my03_random_values_come_back_exactly_or_are_refused() {
+    let _g = GLOBALS.read().await;
+    let seed = std::env::var("HUNE_TEST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs())
+    });
+    eprintln!("MY03 seed {seed} (set HUNE_TEST_SEED to run it again)");
+    let mut r = Rng(seed);
+    let values: Vec<String> = (0..2000).map(|_| hostile(&mut r)).collect();
+    // A placeholder in a prefixed string is refused (7.62).
+    for t in ["SELECT X'$v' AS v", "SELECT B'$v' AS v", "SELECT N'$v' AS v"] {
+        assert!(expanded(t, "41").is_none(), "{t}");
+    }
+    let s = source_of(ro_config());
+    let templates = ["SELECT '$v' AS v", "SELECT \"$v\" AS v", "SELECT ${v:sqlstring} AS v"];
+    let mut set = tokio::task::JoinSet::new();
+    let (mut ran, mut refused) = (0u32, 0u32);
+    for v in values {
+        for t in templates {
+            let Some(sql) = expanded(t, &v) else {
+                refused += 1;
+                continue;
+            };
+            ran += 1;
+            let s = s.clone();
+            let v = v.clone();
+            set.spawn(async move {
+                let f = run(&s, &sql, limits(30, 10, 1 << 20)).await;
+                (v, sql, f.map(|f| text(&f, 0, 0)).map_err(|e| format!("{} {}", e.code(), e.message())))
+            });
+            while set.len() >= 8 {
+                check_value(set.join_next().await.expect("task").expect("join"));
+            }
+        }
+    }
+    while let Some(x) = set.join_next().await {
+        check_value(x.expect("join"));
+    }
+    eprintln!("MY03: {ran} queries ran, {refused} expansions refused");
+    assert!(ran > 3000, "most values run: {ran}");
+}
+
+fn check_value((v, sql, got): (String, String, Result<Option<String>, String>)) {
+    match got {
+        Ok(Some(back)) => assert_eq!(back, v, "the value changed: sql {sql:?}"),
+        Ok(None) => panic!("NULL for the value {v:?}: sql {sql:?}"),
+        Err(e) => panic!("the query of the value {v:?} failed: {e}: sql {sql:?}"),
+    }
+}
