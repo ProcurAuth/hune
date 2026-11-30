@@ -5,7 +5,9 @@
 //! `connect_timeout`. The TLS link trusts only the CA of the block and checks the certificate against the host
 //! of the block. The same host goes in SNI when it is a DNS name. Hune sends no client certificate. The first
 //! command of a connection is `AUTH <user> <password>`, and the reply MUST be `+OK`. Hune never sends HELLO or
-//! PING.
+//! PING. The refusal of the login follows 8f.4: `WRONGPASS` and `NOAUTH` are a refusal of the account (class
+//! `Auth`). Another error reply, or a close, is a fault of the moment (class `Network`), for example at
+//! `maxclients`. A reply of another type is a fault of the format (class `Decode`).
 //!
 //! A connection carries one pipeline at a time. [`Conn::request`] writes the commands as one block, and then
 //! it reads one reply for each command, in order. After the last reply the reader MUST hold no byte: else the
@@ -286,8 +288,10 @@ impl Conn {
         matches!(Pin::new(&mut self.io).poll_read(&mut cx, &mut buf), Poll::Pending)
     }
 
-    /// The login of 8f.4: `AUTH <user> <password>`. The reply MUST be `+OK`: any other reply, an error reply or
-    /// a reply that breaks the format gives the class `Auth`. A fault of the link keeps its class.
+    /// The login of 8f.4: `AUTH <user> <password>`. The reply MUST be `+OK`. The error prefixes `WRONGPASS` and
+    /// `NOAUTH` give the class `Auth` (`502 source_misconfigured`). Another error reply gives the class `Network`
+    /// with its prefix (`503 source_unavailable`), as a close does. A reply of another type, or a reply that breaks
+    /// the format, gives the class `Decode` (`502 source_bad_response`).
     async fn login(&mut self, settings: &Settings) -> Result<(), RedisError> {
         let command = RedisCommand::Auth { user: settings.user.clone(), password: settings.password.clone() };
         let mut wire = encode_pipeline(std::slice::from_ref(&command))?;
@@ -303,11 +307,19 @@ impl Conn {
         match result {
             Ok(mut replies) => match replies.pop() {
                 Some(Reply::Simple(ok)) if ok.as_ref() == b"OK" => Ok(()),
-                Some(Reply::Error(prefix)) => Err(refused(prefix)),
-                _ => Err(refused(None)),
+                Some(Reply::Error(prefix)) if matches!(prefix.as_deref(), Some("WRONGPASS" | "NOAUTH")) => {
+                    Err(refused(prefix))
+                }
+                Some(Reply::Error(prefix)) => Err(RedisError {
+                    class: RedisErrorClass::Network,
+                    prefix,
+                    limit: None,
+                    detail: "The Redis server did not take the login now.",
+                }),
+                _ => Err(RedisError::decode("The reply of AUTH is not +OK or an error.")),
             },
             Err(f) => match f.error.class {
-                RedisErrorClass::Decode | RedisErrorClass::Limit => Err(refused(None)),
+                RedisErrorClass::Limit => Err(RedisError::decode("The reply of AUTH is above a cap.")),
                 _ => Err(f.error),
             },
         }

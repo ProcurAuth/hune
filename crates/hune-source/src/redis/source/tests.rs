@@ -653,6 +653,48 @@ async fn rd12_the_real_client_runs_the_probe_and_a_query_through_the_source() {
     assert_eq!(server.requests().len(), before);
 }
 
+/// `-ERR max number of clients reached` and a close at the login of a new connection give `503 source_unavailable`
+/// and the state `down`, and the next query that gets a connection succeeds (8f.4, L2-10). Before the fix the
+/// login gave `misconfigured`, which stays until a probe passes, for all the users of the source.
+#[tokio::test]
+async fn a_login_refused_at_maxclients_gives_down_and_the_next_query_succeeds() {
+    let password = random_text();
+    let inner = with_login(
+        "hune_ro",
+        &password,
+        handler(|r| match r.name().as_str() {
+            "INFO" => Action::Reply(REDIS_INFO_SERVER.to_vec()),
+            "ACL" => Action::Reply(REDIS_HUNE_RO.to_vec()),
+            "DBSIZE" => Action::Reply(replies::integer(42)),
+            _ => Action::Reply(replies::error("ERR unknown command")),
+        }),
+    );
+    let server = FakeServer::start(handler(move |r| {
+        if r.is("AUTH") && r.connection == 1 {
+            Action::ReplyAndClose(replies::error("ERR max number of clients reached"))
+        } else {
+            inner(r)
+        }
+    }))
+    .await;
+    let mut c = config();
+    c.port = server.port();
+    c.password = password;
+    let s = RedisSource::new(c, budget()).unwrap();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    // The server closes the idle connection: the next query opens the connection 1.
+    server.close_connections();
+    assert!(server.wait_closed(1).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let e = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!((e.code(), e.retryable()), ("source_unavailable", true));
+    assert_eq!(s.state(), SourceState::Down);
+    let f = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap();
+    assert_eq!(values(&f), serde_json::json!([[42]]));
+    assert_eq!(s.state(), SourceState::Up);
+    assert_eq!(server.connections(), 3);
+}
+
 #[tokio::test]
 async fn rd11_a_stopped_server_gives_down_and_a_retryable_source_unavailable() {
     // A port with no server: the connection is refused.

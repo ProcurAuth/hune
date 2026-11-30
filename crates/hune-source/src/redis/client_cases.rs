@@ -132,27 +132,54 @@ async fn rd09_a_wrong_password_is_the_class_auth_with_the_prefix_wrongpass() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// The refusal of the login follows 8f.4 (L2-10): `WRONGPASS` and `NOAUTH` are a refusal of the account
+/// (misconfigured). Another error reply, or a close, is a fault of the moment (unavailable), for example at
+/// `maxclients`. A reply of another type is a fault of the format (bad response). Before the fix each reply other
+/// than `+OK` gave the class `Auth`, and so the state `misconfigured`, which stays until a probe passes.
 #[tokio::test]
-async fn rd09_a_reply_to_auth_other_than_ok_is_the_class_auth() {
-    for bytes in [
-        replies::simple("QUEUED"),
-        replies::simple("ok"),
-        replies::integer(1),
-        replies::bulk(b"OK"),
-        replies::error("NOAUTH x"),
-        replies::error("ERR AUTH <password> called without any password configured"),
-        replies::null(),
-        b"_\r\n".to_vec(),
-        b"PONG\r\n".to_vec(),
-        b"*1\r\n+OK\r\n".to_vec(),
-        b"$99999999999\r\n".to_vec(),
+async fn rd09_a_reply_to_auth_is_mapped_by_its_type_and_its_prefix() {
+    use RedisErrorClass::{Auth, Decode, Network};
+    for (bytes, class) in [
+        (replies::error("WRONGPASS invalid username-password pair or user is disabled."), Auth),
+        (replies::error("NOAUTH x"), Auth),
+        (replies::error("ERR AUTH <password> called without any password configured"), Network),
+        (replies::error("ERR max number of clients reached"), Network),
+        (replies::error("err lower case"), Network),
+        (replies::error("LOADING Redis is loading the dataset in memory"), Network),
+        (replies::simple("QUEUED"), Decode),
+        (replies::simple("ok"), Decode),
+        (replies::integer(1), Decode),
+        (replies::bulk(b"OK"), Decode),
+        (replies::null(), Decode),
+        (b"_\r\n".to_vec(), Decode),
+        (b"PONG\r\n".to_vec(), Decode),
+        (b"*1\r\n+OK\r\n".to_vec(), Decode),
+        (b"$99999999999\r\n".to_vec(), Decode),
     ] {
         let b = bytes.clone();
         let server = FakeServer::start(handler(move |_| Action::Reply(b.clone()))).await;
         let c = client(options(server.port(), "x")).await;
         let e = c.acquire().await.unwrap_err();
-        assert_eq!(e.class, RedisErrorClass::Auth, "{:?}", String::from_utf8_lossy(&bytes));
+        assert_eq!(e.class, class, "{:?}", String::from_utf8_lossy(&bytes));
+        let want = match class {
+            Auth => "source_misconfigured",
+            Network => "source_unavailable",
+            _ => "source_bad_response",
+        };
+        let got = match map_error(&e, &ReplyCaps::control()) {
+            Outcome::Misconfigured { .. } => "source_misconfigured",
+            Outcome::Unavailable => "source_unavailable",
+            Outcome::BadResponse => "source_bad_response",
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(got, want, "{:?}", String::from_utf8_lossy(&bytes));
     }
+    // An error reply and then a close, as at `maxclients`: a fault of the moment.
+    let server =
+        FakeServer::start(handler(|_| Action::ReplyAndClose(replies::error("ERR max number of clients reached"))))
+            .await;
+    let e = client(options(server.port(), "x")).await.acquire().await.unwrap_err();
+    assert_eq!((e.class, e.prefix.as_deref()), (Network, Some("ERR")));
     // A cut link is a fault of the link, not of the login.
     let server = FakeServer::start(handler(|_| Action::Close)).await;
     let c = client(options(server.port(), "x")).await;
@@ -258,11 +285,12 @@ async fn rd10_a_mode_that_does_not_match_the_port_gives_no_login() {
     let e = c.acquire().await.unwrap_err();
     assert!(matches!(e.class, RedisErrorClass::Tls | RedisErrorClass::Network), "{e:?}");
     assert_ne!(map_error(&e, &ReplyCaps::control()), Outcome::BadResponse);
-    // A plain client to a TLS server: the reply is not +OK.
+    // A plain client to a TLS server: the reply is a TLS record, not a reply of RESP (8f.4: 502), or a close.
     let server = FakeServer::start_tls(login_server_handler("p", echo_handler()), both_versions()).await;
     let c = client(options(server.port(), "p")).await;
     let e = c.acquire().await.unwrap_err();
-    assert!(matches!(e.class, RedisErrorClass::Auth | RedisErrorClass::Network), "{e:?}");
+    assert!(matches!(e.class, RedisErrorClass::Decode | RedisErrorClass::Network), "{e:?}");
+    assert_ne!(e.class, RedisErrorClass::Auth);
 }
 
 #[tokio::test]
