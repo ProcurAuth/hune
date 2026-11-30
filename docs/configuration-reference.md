@@ -8,7 +8,7 @@ The column Forms uses three letters. V is a value in the file. E is `<name>_env`
 
 A duration is a text with one whole number and one unit: `ms`, `s`, `m` or `h`. A size is a whole number of bytes. An integer is a whole number with no sign and no zero at the start. A text is in double quotes. A list is texts in brackets with commas.
 
-The reference value is the value that the reference files use. It is not a default, except for the seven keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold no `postgres` block, no `mongodb` block, no `kafka` block and no `geomap` block. A reference value in a block `postgres`, `mongodb`, `kafka` or `geomap` is a value for the example block of section 13.
+The reference value is the value that the reference files use. It is not a default, except for the seven keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold no `postgres` block, no `mongodb` block, no `kafka` block, no `redis` block and no `geomap` block. A reference value in a block `postgres`, `mongodb`, `kafka`, `redis` or `geomap` is a value for the example block of section 13.
 
 Section 13 of the specification gives the checks after the key table, the contradictions and the warnings.
 
@@ -35,6 +35,8 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `mongodb "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `kafka "<id>"` | 0 to 64 | always | never |
 | `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
+| `redis "<id>"` | 0 to 64 | always | never |
+| `redis "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 
 ## Block `server`
@@ -311,6 +313,40 @@ The TLS link to one Kafka source (12.14).
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
 | `kafka "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/kafka-events-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
+
+## Block `redis "<id>"`
+
+One standalone server of Redis, KeyDB or Valkey for panel queries (section 8f). The label is the source id and it is unique across the kinds of source.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `redis "<id>".label` | a text of 1 to 240 bytes with no control character | no | V | always | never | `"Cache"` | The label in the page and in the action document: 1 to 60 characters. |
+| `redis "<id>".host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | always | never | `"keydb"` | The one host that Hune connects to (8f.4): a DNS name or an IP address, with no port. A Unix socket path, a URL, a login and a port are not valid. |
+| `redis "<id>".port` | an integer from 1 to 65535 | no | V | always | never | `6379` | The port of the host. |
+| `redis "<id>".tls_mode` | "verify-full" or "disable" | no | V | always | never | `"verify-full"` | The value `verify-full` checks the certificate and the host name (12.14). |
+| `redis "<id>".user` | a text of 1 to 128 bytes with no space and no control character | no | V, E, F | always | never | `user_file = "/run/secrets/redis-cache/username"` | The ACL user of 8f.14: 1 to 128 bytes from `!` to `~`. The value `default` is not valid. |
+| `redis "<id>".password` | a text of 1 to 1024 bytes | yes | E, F | always | never | `password_file = "/run/secrets/redis-cache/password"` | The password of the ACL user. |
+| `redis "<id>".account_check` | "acl" or "none" | no | V | always | never | `"acl"` | The value `acl` makes the probe read the rules of the account with ACL GETUSER and refuse an account that can do more than read (8f.13). The value `none` makes the probe skip this check (W18). |
+| `redis "<id>".keys` | a list of 1 to 256 texts, each of 1 to 512 bytes of printable ASCII | no | V | always | never | `["rpc:ban:*", "hb:*"]` | The keys that a query can read. Each item is a key pattern of 7.83 with a prefix of 1 byte or more. No item is repeated. |
+| `redis "<id>".redact` | a list of 0 to 256 texts, each of 1 to 512 bytes of printable ASCII | no | V | always | never | `["rpc:token:*"]` | The keys whose values Hune never reads. Each item is a key pattern of 7.83, and `*` alone is valid. No item is repeated. The key has no default: `[]` redacts no value. |
+| `redis "<id>".connect_timeout` | a duration from 100ms to 1m | no | V | always | never | `"5s"` | The longest time for the connection, TLS and the login (8f.4). |
+| `redis "<id>".max_execution_time` | a duration from 1s to 1h | no | V | always | never | `"30s"` | The longest run of a query (11.24, section 8f). A whole number of seconds. |
+| `redis "<id>".max_result_rows` | an integer from 1 to 1000000000 | no | V | always | never | `10000` | The most rows of a result. |
+| `redis "<id>".max_result_bytes` | a size in bytes from 1048576 to 1073741824 | no | V | always | never | `16777216` | The most bytes of a result. |
+| `redis "<id>".max_value_bytes` | a size in bytes from 1024 to 67108864 | no | V | always | never | `1048576` | The largest value, field, item or member that Hune reads (8f.7). It is at most `max_result_bytes`. |
+| `redis "<id>".max_scan_steps` | an integer from 1 to 1000000 | no | V | always | never | `10000` | The most calls of SCAN, HSCAN or SSCAN in one query (7.85). |
+| `redis "<id>".scan_count` | an integer from 10 to 1000 | no | V | always | never | `100` | The value of `COUNT` of each call of SCAN, HSCAN or SSCAN (8f.5). A higher value blocks the other clients of the server for a longer time (8f.7). |
+| `redis "<id>".max_concurrent` | an integer from 1 to 256 | no | V | always | never | `4` | The most queries at one time on this source (8f.10). |
+| `redis "<id>".queue_wait` | a duration from 0s to 1m | no | V | always | never | `"5s"` | The longest wait for a place (12.16). |
+| `redis "<id>".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `2` | The most queries at one time for one subject on this source. It is at most `max_concurrent`. |
+
+## Block `redis "<id>".tls`
+
+The TLS link to one Redis source (12.14).
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `redis "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/redis-cache-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
 
 ## Block `geomap`
 

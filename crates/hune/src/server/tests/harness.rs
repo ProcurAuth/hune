@@ -81,6 +81,7 @@ pub fn test_config(volume: &Path) -> Config {
         postgres_sources: Vec::new(),
         mongo_sources: Vec::new(),
         kafka_sources: Vec::new(),
+        redis_sources: Vec::new(),
         geomap: None,
     }
 }

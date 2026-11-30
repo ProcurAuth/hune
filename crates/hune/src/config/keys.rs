@@ -39,7 +39,7 @@ pub const LIST_FILTERS_MIN_BOUND: u32 = 1000;
 pub const MAX_VOLUMES: usize = 16;
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 20] = [
+static BLOCKS: [BlockDesc; 22] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -98,6 +98,14 @@ static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new("kafka.tls", "kafka.tls", "The TLS link to one Kafka source (12.14).")
         .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
     BlockDesc::new(
+        "redis",
+        "redis",
+        "One standalone server of Redis, KeyDB or Valkey for panel queries (section 8f). The label is the source id and it is unique across the kinds of source.",
+    )
+    .labelled(0, 64, "cache"),
+    BlockDesc::new("redis.tls", "redis.tls", "The TLS link to one Redis source (12.14).")
+        .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
+    BlockDesc::new(
         "geomap",
         "geomap",
         "The tile source of the panel type `geomap` (13.12c). The block is optional. Without it, the page contacts no tile host, and a map draws its markers on a plain background.",
@@ -127,8 +135,13 @@ const KAFKA_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 const KAFKA_SASL_NECESSARY: &str = "`sasl_mechanism` is not `\"none\"`";
 const KAFKA_SASL_FORBIDDEN: &str = "`sasl_mechanism = \"none\"`";
 
+/// The text of the column "Necessary when" of a key of `redis "<id>".tls`.
+const REDIS_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
+/// The text of the column "Forbidden when" of a key of `redis "<id>".tls`.
+const REDIS_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
+
 /// The keys, in table order.
-static KEYS: [KeyDesc; 145] = [
+static KEYS: [KeyDesc; 165] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -925,6 +938,117 @@ static KEYS: [KeyDesc; 145] = [
     )
     .when(AUTHZEN)
     .doc_ref(Ref::Int(6)),
+    // 13.12r: redis. The reference files hold no `redis` block, so each reference value is a value of the
+    // reference document only (`doc_ref`). Each key has no default, except the seven keys of 13.2, rule 7.
+    KeyDesc::new(
+        "redis.label",
+        text(1, 240, TextRule::NoControl),
+        "The label in the page and in the action document: 1 to 60 characters.",
+    )
+    .doc_ref(Ref::Str("Cache")),
+    KeyDesc::new(
+        "redis.host",
+        text(1, 253, TextRule::HostOrIp),
+        "The one host that Hune connects to (8f.4): a DNS name or an IP address, with no port. A Unix socket path, a URL, a login and a port are not valid.",
+    )
+    .doc_ref(Ref::Str("keydb")),
+    KeyDesc::new("redis.port", Kind::Integer { min: 1, max: 65535 }, "The port of the host.")
+        .doc_ref(Ref::Int(6379)),
+    KeyDesc::new(
+        "redis.tls_mode",
+        Kind::Enum(&["verify-full", "disable"]),
+        "The value `verify-full` checks the certificate and the host name (12.14).",
+    )
+    .doc_ref(Ref::Str("verify-full")),
+    KeyDesc::new("redis.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .necessary(REDIS_TLS_NECESSARY)
+        .forbidden(REDIS_TLS_FORBIDDEN)
+        .doc_ref(Ref::Str("/run/secrets/redis-cache-ca/ca.crt")),
+    KeyDesc::new(
+        "redis.user",
+        text(1, 128, TextRule::NoControlNoSpace),
+        "The ACL user of 8f.14: 1 to 128 bytes from `!` to `~`. The value `default` is not valid.",
+    )
+    .forms(Forms::Vef)
+    .doc_ref(Ref::File("/run/secrets/redis-cache/username")),
+    KeyDesc::new("redis.password", text(1, 1024, TextRule::Any), "The password of the ACL user.")
+        .secret()
+        .doc_ref(Ref::File("/run/secrets/redis-cache/password")),
+    KeyDesc::new(
+        "redis.account_check",
+        Kind::Enum(&["acl", "none"]),
+        "The value `acl` makes the probe read the rules of the account with ACL GETUSER and refuse an account that can do more than read (8f.13). The value `none` makes the probe skip this check (W18).",
+    )
+    .doc_ref(Ref::Str("acl")),
+    KeyDesc::new(
+        "redis.keys",
+        Kind::TextList { min_items: 1, max_items: 256, item_min: 1, item_max: 512, rule: TextRule::PrintableAscii },
+        "The keys that a query can read. Each item is a key pattern of 7.83 with a prefix of 1 byte or more. No item is repeated.",
+    )
+    .doc_ref(Ref::StrList(&["rpc:ban:*", "hb:*"])),
+    KeyDesc::new(
+        "redis.redact",
+        Kind::TextList { min_items: 0, max_items: 256, item_min: 1, item_max: 512, rule: TextRule::PrintableAscii },
+        "The keys whose values Hune never reads. Each item is a key pattern of 7.83, and `*` alone is valid. No item is repeated. The key has no default: `[]` redacts no value.",
+    )
+    .doc_ref(Ref::StrList(&["rpc:token:*"])),
+    KeyDesc::new(
+        "redis.connect_timeout",
+        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
+        "The longest time for the connection, TLS and the login (8f.4).",
+    )
+    .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "redis.max_execution_time",
+        seconds(1, 3600),
+        "The longest run of a query (11.24, section 8f). A whole number of seconds.",
+    )
+    .doc_ref(Ref::Str("30s")),
+    KeyDesc::new(
+        "redis.max_result_rows",
+        Kind::Integer { min: 1, max: 1_000_000_000 },
+        "The most rows of a result.",
+    )
+    .doc_ref(Ref::Int(10_000)),
+    KeyDesc::new(
+        "redis.max_result_bytes",
+        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
+        "The most bytes of a result.",
+    )
+    .doc_ref(Ref::Int(16_777_216)),
+    KeyDesc::new(
+        "redis.max_value_bytes",
+        Kind::Size { min: 1024, max: 67_108_864 },
+        "The largest value, field, item or member that Hune reads (8f.7). It is at most `max_result_bytes`.",
+    )
+    .doc_ref(Ref::Int(1_048_576)),
+    KeyDesc::new(
+        "redis.max_scan_steps",
+        Kind::Integer { min: 1, max: 1_000_000 },
+        "The most calls of SCAN, HSCAN or SSCAN in one query (7.85).",
+    )
+    .doc_ref(Ref::Int(10_000)),
+    KeyDesc::new(
+        "redis.scan_count",
+        Kind::Integer { min: 10, max: 1000 },
+        "The value of `COUNT` of each call of SCAN, HSCAN or SSCAN (8f.5). A higher value blocks the other clients of the server for a longer time (8f.7).",
+    )
+    .doc_ref(Ref::Int(100)),
+    KeyDesc::new(
+        "redis.max_concurrent",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time on this source (8f.10).",
+    )
+    .doc_ref(Ref::Int(4)),
+    KeyDesc::new("redis.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
+        .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "redis.max_concurrent_per_subject",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
+    )
+    .when(AUTHZEN)
+    .doc_ref(Ref::Int(2)),
     // 13.12c: geomap. The block is optional. In the block each key is necessary, and each key accepts
     // the value form only: the values are public. The reference files hold no block `geomap` (`doc_ref` only).
     KeyDesc::new(
@@ -982,7 +1106,8 @@ mod tests {
                 "clickhouse.password",
                 "postgres.password",
                 "mongodb.password",
-                "kafka.password"
+                "kafka.password",
+                "redis.password"
             ]
         );
     }
@@ -1009,6 +1134,8 @@ mod tests {
                 "mongodb.password",
                 "kafka.user",
                 "kafka.password",
+                "redis.user",
+                "redis.password",
             ]
         );
     }

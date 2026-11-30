@@ -256,6 +256,54 @@ fn check_kafka_list(key: &ResolvedKey) -> Option<String> {
     None
 }
 
+/// Check `redis "<id>".host` (13.13): a DNS name or an IP address. A text that starts with `/`, or that holds `://`,
+/// `@`, `?`, `:` or a blank, is refused, so no key can name a Unix socket, a URL or a port. The result is the problem.
+pub fn check_redis_host(text: &str) -> Option<String> {
+    let bad = text.starts_with('/')
+        || text.contains("://")
+        || text.contains(['@', '?', ':'])
+        || text.chars().any(char::is_whitespace);
+    bad.then(|| {
+        format!(
+            "expected a DNS name or an IP address that does not start with \"/\" and holds none of \"://\", \"@\", \"?\", \":\" and a blank, found {}",
+            quote(text)
+        )
+    })
+}
+
+/// Check `redis "<id>".user` (13.13), after the read of `_env` and `_file`: 1 to 128 bytes from `!` to `~`, and not
+/// `default`. Each client that sends no login is the user `default` (8f.14). The result is the problem.
+fn check_redis_user(text: &str) -> Option<String> {
+    if text == "default" {
+        return Some(format!("expected an ACL user other than \"default\", found {}", quote(text)));
+    }
+    let valid = (1..=128).contains(&text.len()) && text.bytes().all(|b| (b'!'..=b'~').contains(&b));
+    (!valid).then(|| format!("expected an ACL user of 1 to 128 bytes from \"!\" to \"~\", found {}", quote(text)))
+}
+
+/// Check the items of `redis "<id>".keys` and `redis "<id>".redact` (13.13): each item is a key pattern of 7.83 and
+/// no item repeats (exact, case-sensitive). The items of `keys` need a prefix of 1 byte or more. The result is the
+/// first problem.
+fn check_redis_patterns(key: &ResolvedKey) -> Option<String> {
+    let Value::List(items) = &key.value else { return None };
+    let usage = if key.path == "redis.keys" {
+        hune_core::redis::PatternUse::Keys
+    } else {
+        hune_core::redis::PatternUse::Redact
+    };
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for item in items {
+        let Value::Str(text) = item else { continue };
+        if let Err(error) = hune_core::redis::KeyPattern::parse(text, usage) {
+            return Some(error.to_string());
+        }
+        if !seen.insert(text.as_str()) {
+            return Some(format!("expected a list with no repeated item, found {} more than once", quote(text)));
+        }
+    }
+    None
+}
+
 /// Check the items of `clickhouse "<id>".adhoc_columns` (13.13): each item is a plain column name
 /// `^[A-Za-z_][A-Za-z0-9_]{0,63}$` and no item repeats (exact, case-sensitive). The result is the first problem.
 fn check_adhoc_columns(key: &ResolvedKey) -> Option<String> {
@@ -362,7 +410,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "clickhouse.max_execution_time"
             | "postgres.max_execution_time"
             | "mongodb.max_execution_time"
-            | "kafka.max_execution_time" => {
+            | "kafka.max_execution_time"
+            | "redis.max_execution_time" => {
                 if let Value::DurationMs(ms) = key.value
                     && ms % 1000 != 0
                 {
@@ -381,7 +430,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     None => fail(format!("expected {}, found {}", rule_text(allow_path), quote(text))),
                 }
             }
-            "clickhouse.label" | "postgres.label" | "mongodb.label" | "kafka.label" => {
+            "clickhouse.label" | "postgres.label" | "mongodb.label" | "kafka.label" | "redis.label" => {
                 let chars = text.chars().count();
                 if !(1..=60).contains(&chars) {
                     fail(format!(
@@ -434,6 +483,21 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     fail(format!("expected a text that matches ^[A-Za-z0-9._-]{{1,64}}$, found {}", quote(text)));
                 }
             }
+            "redis.host" => {
+                if let Some(message) = check_redis_host(text) {
+                    fail(message);
+                }
+            }
+            "redis.user" => {
+                if let Some(message) = check_redis_user(text) {
+                    fail(message);
+                }
+            }
+            "redis.keys" | "redis.redact" => {
+                if let Some(message) = check_redis_patterns(key) {
+                    fail(message);
+                }
+            }
             "clickhouse.adhoc_columns" => {
                 if let Some(message) = check_adhoc_columns(key) {
                     fail(message);
@@ -456,7 +520,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "clickhouse.tls.ca_file"
             | "postgres.tls.ca_file"
             | "mongodb.tls.ca_file"
-            | "kafka.tls.ca_file" => match read_ca_file(text) {
+            | "kafka.tls.ca_file"
+            | "redis.tls.ca_file" => match read_ca_file(text) {
                 Ok(bytes) => {
                     stage.ca.insert(key.display.clone(), bytes);
                 }
@@ -478,7 +543,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
     // The label of a volume is the id of a store: every mode checks it (13.10).
     let label_blocks = checked.blocks().iter().filter(|b| {
         b.path == "storage.volume"
-            || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka") && mode.checks_labels())
+            || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka" | "redis") && mode.checks_labels())
     });
     for block in label_blocks {
         if let Some(label) = &block.label
