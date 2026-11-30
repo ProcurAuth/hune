@@ -231,12 +231,47 @@ pub(crate) fn read_envelope(text: &str, shape: Shape, caps: ReadCaps) -> Result<
 }
 
 fn read_with(ctx: &Ctx, text: &str, shape: Shape) -> Result<Envelope, ReadFault> {
+    // serde_json copies a string with an escape into a scratch buffer, which keeps its capacity until the end of the
+    // parse. A string with no escape needs no copy. Two parsers can be alive (the member `result` before
+    // `resultType`), and a buffer can have twice the length of the string, so the meter counts four times the
+    // longest string with an escape before the parse (8d.6).
+    if ctx.charge::<serde::de::value::Error>(longest_escaped_string(text).saturating_mul(4)).is_err() {
+        return Err(ctx.fault.get().unwrap_or(ReadFault::Bytes));
+    }
     let mut de = serde_json::Deserializer::from_str(text);
     let result = EnvelopeSeed { ctx, shape }.deserialize(&mut de).and_then(|e| de.end().map(|()| e));
     match result {
         Ok(envelope) => Ok(envelope),
         Err(_) => Err(ctx.fault.get().unwrap_or(ReadFault::Shape(GENERIC_REASON))),
     }
+}
+
+/// The length in bytes of the longest JSON string of `text` that holds a backslash, counted between its quote marks.
+/// The scan reads each byte one time. A text that is not JSON gives a length that the parse then refuses anyway.
+pub(crate) fn longest_escaped_string(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let (mut i, mut longest) = (0, 0);
+    while i < bytes.len() {
+        if bytes[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut escaped = false;
+        i = start;
+        while i < bytes.len() && bytes[i] != b'"' {
+            if bytes[i] == b'\\' {
+                escaped = true;
+                i += 1;
+            }
+            i += 1;
+        }
+        if escaped {
+            longest = longest.max(i.min(bytes.len()) - start);
+        }
+        i += 1;
+    }
+    longest
 }
 
 /// The index of a member name in a closed list, or the length of the list for an unknown name.

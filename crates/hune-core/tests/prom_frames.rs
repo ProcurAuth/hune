@@ -582,6 +582,21 @@ fn pq06_the_decoded_answer_stays_under_max_result_bytes() {
     assert_eq!(run(&names_plan(), 200, JSON_CT, &body, &caps(1_000_000, 10, 16 * max)).unwrap().rows, 20_000);
 }
 
+#[test]
+fn pq06_a_long_text_with_an_escape_counts_its_copy_of_the_parse() {
+    // A label value of 300 kB that ends with an escape: the parser copies it into its scratch buffer, and the reader
+    // copies it again. The meter counts four times the longest text with an escape before the parse (V-01).
+    let max = 1_048_576_u64;
+    let long = "a".repeat(300_000);
+    let escaped = format!(r#"{MATRIX_HEAD}{{"metric":{{"a":"{long}\\"}},"values":[[1,"1"]]}}]}}}}"#);
+    assert!((escaped.len() as u64) < max);
+    let e = run(&range(), 200, JSON_CT, &escaped, &caps(1_000_000, 10, max)).unwrap_err();
+    assert_eq!(e, AnswerFault::ResultBytes);
+    // The same text with no escape needs no copy of the parse: the frame comes.
+    let plain = format!(r#"{MATRIX_HEAD}{{"metric":{{"a":"{long}"}},"values":[[1,"1"]]}}]}}}}"#);
+    assert_eq!(run(&range(), 200, JSON_CT, &plain, &caps(1_000_000, 10, max)).unwrap().rows, 1);
+}
+
 /// A `metric` with the labels `l000`, `l001`, ... with empty values.
 fn many_labels(n: usize) -> Value {
     Value::Object((0..n).map(|i| (format!("l{i:03}"), json!(""))).collect())

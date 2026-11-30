@@ -5159,7 +5159,7 @@ Hune checks the series before the warnings. Thus a cut answer with the warning `
 
 The decoder stops at once at the row number `R + 1`, at the label name number 257, and when its meter passes `max_result_bytes`. It does not read the rest of the answer. Thus these three errors come before the checks of the series, of the warnings and of the native histograms. They also come before a fault of the shape later in the answer.
 
-One query keeps at most `max_result_bytes` of answer text and `max_result_bytes` of decoded answer in memory. The meter of the decoder counts each kept text with its length, each sample with 16 bytes, and each list with its capacity. A list grows to twice its capacity, and the meter counts the new capacity before the list grows.
+One query keeps at most `max_result_bytes` of answer text and `max_result_bytes` of decoded answer in memory. The meter of the decoder counts each kept text with its length, each sample with 16 bytes, and each list with its capacity. A list grows to twice its capacity, and the meter counts the new capacity before the list grows. The JSON parser copies a string with an escape into its own buffer, and two parsers can be alive. Thus the meter also counts four times the longest string with an escape, before the parse.
 
 Hune drops the text of the answer before it makes the frame, and the frame has at most `max_result_bytes` counted bytes. Thus the admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes`, as for the other kinds (8.8, C64).
 
@@ -5293,6 +5293,7 @@ The test of 16.9p checks the contract on a real Prometheus. A plain client with 
 - The CI tests the newest Prometheus 3.x release and the newest VictoriaMetrics release (16.9p). Each image has a tag and a digest in `tests/images.lock`.
 - VictoriaMetrics takes the requests of 8d.5, except `flags`. It needs `flags_check = "none"`. Its language MetricsQL reads more forms than PromQL. Hune sends the PromQL text, and the server reads it.
 - VictoriaMetrics 1.157.0 differs on these points, measured for this section. It ignores `limit` on `query` and `query_range`, so the byte cap bounds the answer.
+  - It ends a comment at LF only, where Prometheus ends it at LF or CR. A text of Hune holds no CR (4.16, 7.7), so the two servers read the same comments.
   - It gives a `vector` for a scalar, and an empty `vector` for a string. It drops a `NaN` sample, also at the import. It answers `/api/v1/status/flags` with the status 400. Its points cap is 30,000 for each series. Its `buildinfo` gives the fixed version `2.24.0`. It serves an admin snapshot and `/-/reload` with no flag, so only the network guards them (8d.12).
 - Grafana Mimir, Thanos Query and Cortex copy the HTTP API. The CI does not test them. Mimir needs the prefix `/prometheus` in `url` and the tenant header `X-Scope-OrgID`. Thanos Query takes the tenant header `THANOS-TENANT`. Both need `flags_check = "none"`.
 
@@ -5306,6 +5307,7 @@ The test of 16.9p checks the contract on a real Prometheus. A plain client with 
 - The legend of Grafana is the property `display_name` of the field (7.57). The display names of Hune put the metric name in the label list.
 - A warning of the server is an error (8d.6). A query that gets a warning on each run shows an error on each run.
 - Hune does not send compressed bodies and does not ask for them.
+- A query that ends at the same time as a failed probe can set the state `up` until the next probe, 30 s at most. It never undoes a `misconfigured` verdict, and the gate of 8d.11 still refuses the queries of a source that passed no probe.
 - Some texts take a time that grows with the square of their length on the server of Prometheus 3.16.0. An example is a sum of 20,000 terms. During that work it stops neither at `timeout` nor at a close of the connection. The key `max_query_size` is thus 64 KiB at most (13.12p). A text of 16 KiB, the reference value, takes about 1 s at most.
 - The time zone of the dashboard does not move the times of a range query (7.51).
 
