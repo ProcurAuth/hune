@@ -22,7 +22,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::admission::Permits;
 use crate::error::{ErrorCtx, SourceError, exec_seconds};
 use crate::mysql::conn::{ConnError, ExecHead, Reply, RowPacket};
-use crate::mysql::errors::{hune_error, map_conn, map_server, unsupported_type};
+use crate::mysql::errors::{hune_error, map_conn, map_row_conn, map_server, unsupported_type};
 use crate::mysql::fixed::Fixed;
 use crate::mysql::frame::{Caps, Fault, MyFrameBuilder, classify};
 use crate::mysql::session::{Connector, Session};
@@ -193,7 +193,7 @@ async fn work(
             }
             Ok(RowPacket::End(_)) => break,
             Err(ConnError::Server(e)) => return Err(Fail::Ended(map_server(ectx, &e))),
-            Err(e) => return Err(Fail::Stop(map_conn(ectx, &e))),
+            Err(e) => return Err(Fail::Stop(map_row_conn(ectx, &e))),
         }
     }
     // Step 10: the statement and the transaction, within 2 s together.

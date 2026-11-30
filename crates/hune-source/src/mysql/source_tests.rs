@@ -356,3 +356,29 @@ async fn my16_the_fake_server_versions_decide_the_state() {
         assert_eq!(p.state, state, "{version}: {:?}", p.detail);
     }
 }
+
+#[tokio::test]
+async fn my_fake_a_packet_above_its_cap_outside_the_rows_gives_bad_response() {
+    let long = "c".repeat(1_200_000);
+    let answer = FakeAnswer::Rows { columns: vec![FakeColumn::bigint(&long)], rows: vec![] };
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", answer)).await;
+    let s = source(&fake);
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("large column definition");
+    assert_eq!(e.code(), "source_bad_response", "{}", e.message());
+}
+
+#[tokio::test]
+async fn my_fake_a_constant_statement_keeps_at_most_1_mib_of_rows() {
+    let mut script = Script::mysql(PASSWORD);
+    script.grants =
+        (0..3).map(|i| format!("GRANT SELECT ON `shop`.`t{i}{}` TO `hune`@`%`", "x".repeat(500_000))).collect();
+    let fake = FakeMySql::start(script).await;
+    let connector = super::session::Connector::new(&config(fake.port())).expect("connector");
+    let mut session = connector.open().await.expect("session");
+    let r = session.conn.run_fixed(super::fixed::Fixed::M1).await;
+    assert!(
+        matches!(r, Err(super::conn::ConnError::Protocol(_))),
+        "the answer of 1.5 MB is refused: {:?}",
+        r.map(|_| "rows")
+    );
+}

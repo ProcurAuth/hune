@@ -35,6 +35,9 @@ use crate::mysql::wire::{
 /// The most rows that a constant statement of the probe can give (8e.13).
 pub(crate) const FIXED_MAX_ROWS: usize = 4096;
 
+/// The most bytes of rows that one constant statement can give: 1 MiB in all (8e.7).
+pub(crate) const FIXED_MAX_BYTES: usize = 1 << 20;
+
 /// The most bytes of column definitions that one answer can hold: 4 MiB.
 const METADATA_CAP: usize = 4 << 20;
 
@@ -467,7 +470,7 @@ impl Conn {
     // -- commands --
 
     /// Runs one constant statement by `COM_QUERY` and reads its answer. A result set holds at most
-    /// [`FIXED_MAX_ROWS`] rows.
+    /// [`FIXED_MAX_ROWS`] rows and [`FIXED_MAX_BYTES`] bytes of rows.
     pub(crate) async fn run_fixed(&mut self, f: Fixed) -> R<Reply> {
         self.send_command(&f.payload()).await?;
         let p = self.read_packet(STEP_CAP).await?;
@@ -478,8 +481,13 @@ impl Conn {
             Head::ResultSet(n) => {
                 let columns = self.read_columns(usize::from(n)).await?;
                 let mut rows = Vec::new();
+                let mut total = 0usize;
                 loop {
                     let p = self.read_packet(STEP_CAP).await?;
+                    total += p.len();
+                    if total > FIXED_MAX_BYTES {
+                        return Err(self.fail(ConnError::Protocol("a constant statement gave more than 1 MiB of rows")));
+                    }
                     if wire::is_end_marker(&p) {
                         let end = wire::parse_end(&p).map_err(|e| self.fail(e.into()))?;
                         self.finish_ok(end)?;

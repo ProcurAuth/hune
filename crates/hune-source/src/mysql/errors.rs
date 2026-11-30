@@ -36,8 +36,25 @@ pub(crate) fn map_server(ectx: &ErrorCtx<'_>, e: &ServerError) -> SourceError {
     }
 }
 
-/// Maps a failure of a connection in a query (8e.9).
+/// Maps a failure of a connection in a query, at a step other than the rows (8e.9). A packet above its cap at such a
+/// step is a fault of the server: `source_bad_response` (8e.7, row "One packet").
 pub(crate) fn map_conn(ectx: &ErrorCtx<'_>, e: &ConnError) -> SourceError {
+    match e {
+        ConnError::TooLarge => ectx.bad_response("A packet of the server is above the cap of its step."),
+        _ => map_any(ectx, e),
+    }
+}
+
+/// Maps a failure of a connection while Hune reads the rows. A row above the row cap gives the code of the byte limit
+/// (8e.7).
+pub(crate) fn map_row_conn(ectx: &ErrorCtx<'_>, e: &ConnError) -> SourceError {
+    match e {
+        ConnError::TooLarge => ectx.bytes(),
+        _ => map_any(ectx, e),
+    }
+}
+
+fn map_any(ectx: &ErrorCtx<'_>, e: &ConnError) -> SourceError {
     match e {
         ConnError::Server(s) => map_server(ectx, s),
         ConnError::Lost(_) => ectx.unavailable(LOST),
@@ -127,7 +144,8 @@ mod tests {
         let ectx = ErrorCtx { source: &source, query_id: Uuid::new_v7(1, [0; 10]), limits: &l };
         assert_eq!(map_server(&ectx, &server(3024)).code(), "ceiling_exceeded");
         assert_eq!(map_conn(&ectx, &ConnError::Lost("x".to_owned())).code(), "source_unavailable");
-        assert_eq!(map_conn(&ectx, &ConnError::TooLarge).code(), "query_limit");
+        assert_eq!(map_conn(&ectx, &ConnError::TooLarge).code(), "source_bad_response");
+        assert_eq!(map_row_conn(&ectx, &ConnError::TooLarge).code(), "query_limit");
         assert_eq!(map_conn(&ectx, &ConnError::LocalInfile).code(), "source_bad_response");
         let u = Unsupported { column: "c\nx".to_owned(), type_name: "blob".to_owned() };
         let e = unsupported_type(&ectx, &u);
