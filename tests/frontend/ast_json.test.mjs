@@ -280,6 +280,17 @@ test("a placeholder with a formats of MongoDB is read in a string and not outsid
   assert.deepEqual(found, ["${x:number}"]);
 });
 
+test("a Redis query reads as a JSON tree: one object with one member that names the query type (7.81, 7.82)", () => {
+  const text = '{"hash": {"key": "rpc:ban:${upstream}", "fields": [{"field": "count", "type": "number"}]}}';
+  const r = parse(text);
+  assert.equal(nodesOf(r.root, "error").length, 0);
+  const top = members(nodesOf(r.root, "object")[0]);
+  assert.deepEqual(Object.keys(top), ["hash"]);
+  assert.deepEqual(Object.keys(members(top.hash)), ["key", "fields"]);
+  const found = r.tokens.filter((t) => t.kind === "variable").map((t) => text.slice(t.start, t.end));
+  assert.deepEqual(found, ["${upstream}"]);
+});
+
 test("a placeholder outside a string is a variable token and an error node", () => {
   const text = '{"a": $host, "b": $__from, "c": ${n}}';
   const r = parse(text);
