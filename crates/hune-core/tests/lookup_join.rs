@@ -212,6 +212,33 @@ fn lj05_the_cap_of_distinct_keys() {
     assert_eq!(extract_keys(&a, &sp, 1).unwrap_err(), LookupFault::TooManyKeys { limit: 1 });
 }
 
+#[test]
+fn lj05_the_default_cap_of_1000_keys() {
+    // `server.lookup_max_keys` has the default 1,000 (7.96). Each key comes two times, and a null key comes between.
+    let f = fields(&["email"]);
+    let sp = spec(&f, false);
+    let mut rows: Vec<Value> = Vec::new();
+    for i in 0..1000 {
+        rows.extend([json!([i.to_string(), 1]), json!([null, 1]), json!([i.to_string(), 1])]);
+    }
+    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &rows);
+    let keys = extract_keys(&a, &sp, 1000).expect("1,000 distinct keys pass");
+    assert_eq!(keys.len(), 1000);
+    assert_eq!(keys.texts()[..3], ["0", "1", "2"]);
+    assert_eq!(keys.texts()[999], "999");
+    // The next distinct key gives `query_limit` with `limit` = `lookup_max_keys`. The scan stops at that row, so the
+    // bad key of the next row gives no error.
+    rows.push(json!(["1000", 1]));
+    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &rows);
+    assert_eq!(extract_keys(&a, &sp, 1000).unwrap_err(), LookupFault::TooManyKeys { limit: 1000 });
+    let mut texts: Vec<Value> = (0..=1000).map(|i| json!([i.to_string(), 1])).collect();
+    texts.push(json!(["bad\u{7}", 1]));
+    let a = frame(&[("user_id", "String"), ("n", "UInt8")], &texts);
+    assert_eq!(extract_keys(&a, &sp, 1000).unwrap_err(), LookupFault::TooManyKeys { limit: 1000 });
+    // With the cap 1,001, the scan reaches the bad key.
+    assert_eq!(extract_keys(&a, &sp, 1001).unwrap_err(), invalid(Part::Query, Reason::BadKey, Some(1002)));
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // LJ06: the join (7.95): the order of A, the values of B, the owner's case (D161) and integers above 2^53.
 // ---------------------------------------------------------------------------------------------------------
@@ -465,6 +492,25 @@ fn lj07_bad_key_duplicate_unknown_and_null_match_in_b_have_their_rows() {
 
 fn keys_small(sp: &LookupSpec<'_>) -> hune_core::lookup::Keys {
     extract_keys(&a_small(), sp, 10).unwrap()
+}
+
+#[test]
+fn lj07_a_match_value_of_the_kind_time_is_a_bad_key_at_its_row() {
+    let f = fields(&["email"]);
+    let sp = spec(&f, false);
+    // B has a `DateTime` match column: the second row has a time, so the fault is at the row 2 of B.
+    let b = frame(&[("user_id", "DateTime"), ("email", "String")], &[json!([null, "x"]), json!(["1700000000", "y"])]);
+    assert_eq!(b.columns[0].kind, Kind::Time);
+    assert_eq!(
+        join(a_small(), &keys_small(&sp), &b, &sp, BIG).unwrap_err(),
+        invalid(Part::Lookup, Reason::UnknownMatch, Some(1)),
+        "a null match value comes first"
+    );
+    let b = frame(&[("user_id", "DateTime"), ("email", "String")], &[json!(["1700000000", "y"])]);
+    assert_eq!(
+        join(a_small(), &keys_small(&sp), &b, &sp, BIG).unwrap_err(),
+        invalid(Part::Lookup, Reason::BadKey, Some(1))
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------

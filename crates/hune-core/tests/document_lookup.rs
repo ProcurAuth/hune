@@ -155,10 +155,16 @@ fn lj01_a_lookup_on_a_one_frame_panel_is_valid() {
 const REFUSALS: &[(&str, ErrorCode, &str)] = &[
     ("lj_missing_member", ErrorCode::MissingMember, "/sections/0/panels/0/data/query/lookup"),
     ("lj_unknown_member", ErrorCode::UnknownMember, "/sections/0/panels/0/data/query/lookup/hide"),
+    ("lj_unknown_member_ref", ErrorCode::UnknownMember, "/sections/0/panels/0/data/query/lookup/ref"),
     ("lj_nested_lookup", ErrorCode::UnknownMember, "/sections/0/panels/0/data/query/lookup/lookup"),
     ("lj_bad_source_id", ErrorCode::BadFormat, "/sections/0/panels/0/data/query/lookup/source"),
     ("lj_empty_sql", ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/sql"),
     ("lj_key_1025_bytes", ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/key"),
+    ("lj_key_empty", ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/key"),
+    ("lj_match_wrong_type", ErrorCode::WrongType, "/sections/0/panels/0/data/query/lookup/match"),
+    ("lj_fields_wrong_type", ErrorCode::WrongType, "/sections/0/panels/0/data/query/lookup/fields"),
+    ("lj_sql_wrong_type", ErrorCode::WrongType, "/sections/0/panels/0/data/query/lookup/sql"),
+    ("lj_lookup_null", ErrorCode::WrongType, "/sections/0/panels/0/data/query/lookup"),
     ("lj_match_control_character", ErrorCode::BadFormat, "/sections/0/panels/0/data/query/lookup/match"),
     ("lj_fields_empty", ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/fields"),
     ("lj_fields_17_names", ErrorCode::TooLarge, "/sections/0/panels/0/data/query/lookup/fields"),
@@ -169,6 +175,7 @@ const REFUSALS: &[(&str, ErrorCode, &str)] = &[
     ("lj_ninth_counted_lookup", ErrorCode::OutOfRange, "/sections/0/panels/2/data/extra_queries/6/lookup"),
     ("lj_ninth_counted_query_lookup", ErrorCode::OutOfRange, "/sections/0/panels/2/data/query/lookup"),
     ("lj_variable_lookup", ErrorCode::UnknownMember, "/variables/0/lookup"),
+    ("lj_annotation_lookup", ErrorCode::UnknownMember, "/annotations/0/lookup"),
 ];
 
 #[test]
@@ -195,7 +202,7 @@ fn lj02_no_refusal_file_is_missing_from_the_table() {
 }
 
 #[test]
-fn lj02_a_name_out_of_its_bounds_and_a_wrong_type_are_refused() {
+fn lj02_a_name_of_1026_bytes_and_a_member_of_a_lookup_of_an_extra_item_are_refused() {
     // A name of 1,024 bytes counts bytes: 513 two-byte characters are 1,026 bytes.
     let mut v = base();
     lookup_of(&mut v)["fields"] = json!(["\u{e9}".repeat(513)]);
@@ -205,24 +212,9 @@ fn lj02_a_name_out_of_its_bounds_and_a_wrong_type_are_refused() {
         (e[0].code, e[0].pointer.as_str()),
         (ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/fields/0")
     );
-    // An empty name, a name that is not text, a lookup that is not an object.
-    for (member, value, code) in [
-        ("key", json!(""), ErrorCode::OutOfRange),
-        ("match", json!(1), ErrorCode::WrongType),
-        ("fields", json!("email"), ErrorCode::WrongType),
-        ("sql", json!("SELECT 1"), ErrorCode::WrongType),
-    ] {
-        let mut v = base();
-        lookup_of(&mut v)[member] = value;
-        let e = errors_of(&v);
-        assert_eq!(e.len(), 1, "{member}: {e:#?}");
-        assert_eq!(e[0].code, code, "{member}");
-    }
-    let mut v = base();
-    *lookup_of(&mut v) = json!(null);
-    let e = errors_of(&v);
-    assert_eq!((e.len(), e[0].code), (1, ErrorCode::WrongType));
-    // A lookup on an extra item has its own pointer, and `null` is not a lookup.
+    // An empty name, a name that is not text and a lookup that is not an object are the files `lj_key_empty`,
+    // `lj_match_wrong_type`, `lj_fields_wrong_type`, `lj_sql_wrong_type` and `lj_lookup_null` of `REFUSALS`.
+    // A lookup on an extra item has its own pointer.
     let mut v = base();
     v["sections"][0]["panels"][2]["data"]["extra_queries"][0]["lookup"]["extra"] = json!(1);
     let e = errors_of(&v);
@@ -253,16 +245,10 @@ fn lj02_a_lookup_in_a_repeated_panel_names_its_pointer_on_an_extra_item_too() {
 }
 
 #[test]
-fn lj02_a_variable_an_annotation_and_an_adhoc_variable_have_no_lookup() {
-    // 4.25b, rule 8: the member is unknown in each of these places.
+fn lj02_an_adhoc_variable_has_no_lookup() {
+    // 4.25b, rule 8: the member is unknown in each of these places. A variable and an annotation are the files
+    // `lj_variable_lookup` and `lj_annotation_lookup` of `REFUSALS`.
     let lookup = json!({"source": "a", "sql": ["SELECT $__keys"], "key": "k", "match": "k", "fields": ["v"]});
-    let annotations: Value =
-        serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/annotations.json")).unwrap();
-    let mut v = annotations.clone();
-    v["annotations"][0]["lookup"] = lookup.clone();
-    let e = errors_of(&v);
-    assert_eq!(e.len(), 1, "{e:#?}");
-    assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::UnknownMember, "/annotations/0/lookup"));
     let adhoc: Value = serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/adhoc.json")).unwrap();
     let index = adhoc["variables"].as_array().unwrap().iter().position(|x| x["kind"] == "adhoc").unwrap();
     let mut v = adhoc;
@@ -398,6 +384,19 @@ fn lj03_the_queries_count_before_the_lookups() {
     assert!(errors_of(&with_panels(vec![p])).is_empty());
 }
 
+#[test]
+fn lj03_a_lookup_of_a_hidden_query_counts() {
+    // 4.25b, rule 7: a hidden lookup counts in rule 4. `data.query` and 7 items fill the 8 of the panel.
+    let mut p = stat_panel(1, 0, 7, false);
+    p["data"]["query"]["hide"] = json!(true);
+    assert!(errors_of(&with_panels(vec![p.clone()])).is_empty());
+    p["data"]["query"]["lookup"] =
+        json!({"source": "prod", "sql": ["SELECT 1 WHERE k IN ($__keys)"], "key": "k", "match": "k", "fields": ["v"]});
+    let e = errors_of(&with_panels(vec![p]));
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup"));
+}
+
 // ------------------------------------------------------------------ LJ17
 
 fn names_of(v: &Value) -> DocumentNames {
@@ -449,6 +448,20 @@ fn lj17_the_variable_names_of_a_query_are_the_union_of_its_text_and_its_lookup_t
     let mut y = v;
     y["sections"][0]["panels"][0]["data"]["query"]["lookup"]["sql"] = json!(["SELECT k FROM r WHERE k IN ($__keys)"]);
     assert_eq!(names_of(&y).panels[0].1, [vec!["beta".to_owned(), "alpha".to_owned()]]);
+}
+
+#[test]
+fn lj17_a_hidden_query_with_a_lookup_has_its_array_of_names() {
+    let mut custom: Value = serde_json::from_slice::<Value>(REPEATS).unwrap()["variables"][0].clone();
+    custom["name"] = json!("gamma");
+    let mut v = base();
+    v["variables"] = json!([custom]);
+    let q = &mut v["sections"][0]["panels"][0]["data"]["query"];
+    q["hide"] = json!(true);
+    q["lookup"]["sql"] = json!(["SELECT k, v FROM r WHERE k IN ($__keys) AND g = $gamma"]);
+    // The hidden query does not run, but its array holds the name that only its lookup uses (6.14).
+    let names = names_of(&v);
+    assert_eq!(names.panels[0], (1, vec![vec!["gamma".to_owned()]]));
 }
 
 // ------------------------------------------------------------------ LJ18
