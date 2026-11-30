@@ -442,6 +442,51 @@ async fn a_connection_held_across_close_idle_is_closed_at_its_release() {
     assert_eq!(c.idle(), 1);
 }
 
+/// A client opens at most `max_concurrent` new connections in one second (8f.10, L2-09): a burst of queries that
+/// each lose their connection (a cancel, a cap) opens them at that rate. Before the fix the burst opened each
+/// connection at once.
+#[tokio::test]
+async fn a_burst_of_new_connections_opens_at_most_max_concurrent_in_one_second() {
+    let server = FakeServer::start(login_server_handler("p", echo_handler())).await;
+    let mut o = options(server.port(), "p");
+    o.max_idle = 2;
+    let c = client(o).await.with_open_wait(Duration::from_secs(10));
+    let started = std::time::Instant::now();
+    let mut times = Vec::new();
+    for _ in 0..6 {
+        // Each connection is dropped, as by an abort: the next query needs a new one.
+        let conn = c.acquire().await.unwrap();
+        times.push(started.elapsed());
+        drop(conn);
+    }
+    assert_eq!(server.connections(), 6);
+    // The connections 3 and 4 wait for the second window, 5 and 6 for the third one.
+    for (i, t) in times.iter().enumerate() {
+        let window = Duration::from_secs((i / 2) as u64);
+        assert!(*t + Duration::from_millis(20) >= window, "connection {i} opened at {t:?}");
+    }
+}
+
+/// A query that needs a new connection past the rate waits within the wait of the client, and then gets the class
+/// `Busy` (`503 source_busy`). The probe waits with no bound of its own and gets its connection.
+#[tokio::test]
+async fn a_query_past_the_rate_of_new_connections_gets_busy_and_the_probe_waits() {
+    let server = FakeServer::start(login_server_handler("p", echo_handler())).await;
+    let mut o = options(server.port(), "p");
+    o.max_idle = 1;
+    let c = client(o).await.with_open_wait(Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    drop(c.acquire().await.unwrap());
+    let e = c.acquire().await.unwrap_err();
+    assert_eq!(e.class, RedisErrorClass::Busy);
+    assert_eq!(map_error(&e, &ReplyCaps::control()), Outcome::Busy);
+    assert_eq!(server.connections(), 1, "the refused query opened nothing");
+    let conn = c.acquire_probe().await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(980), "{:?}", started.elapsed());
+    assert_eq!(server.connections(), 2);
+    drop(conn);
+}
+
 #[tokio::test]
 async fn the_pool_keeps_at_most_max_idle_connections() {
     let server = FakeServer::start(login_server_handler("p", echo_handler())).await;

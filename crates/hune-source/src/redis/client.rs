@@ -11,6 +11,13 @@
 //! (8f.8). A connection that is dropped, or whose request was cancelled or failed, is closed. The pool holds the connection of a query and the one of
 //! the probe, so a source holds up to `max_concurrent + 1` connections (8f.10).
 //!
+//! # The rate of new connections
+//!
+//! The client opens at most `max_concurrent` new connections in one second (8f.10). A query that needs one more
+//! waits for the next second, in the order of arrival, within the wait of the client (`queue_wait` for a source),
+//! and then gets the class `Busy`: `503 source_busy`. The probe waits with no bound of its own: its deadline bounds
+//! it. Thus failed queries cannot make Hune and the server open connections at a high rate.
+//!
 //! # One send for each request
 //!
 //! A reused connection can fail before the first byte of a request goes out. The client then opens a new
@@ -19,6 +26,7 @@
 //! The calls have no deadline of their own, except `connect_timeout` for a new connection. The caller bounds
 //! a call with the deadline of the query.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -36,6 +44,53 @@ pub use crate::redis::pool::IDLE_CLOSE;
 /// The time between two runs of the task that closes idle connections.
 const REAP_INTERVAL: Duration = Duration::from_secs(15);
 
+/// The window of the rate of new connections (8f.10).
+const OPEN_WINDOW: Duration = Duration::from_secs(1);
+
+/// The bound of the new connections of a client: at most `max` in each window of one second (8f.10).
+struct OpenRate {
+    max: usize,
+    /// The times of the last openings, oldest first. The lock is fair: the waiters take the slots in order.
+    opened: tokio::sync::Mutex<VecDeque<tokio::time::Instant>>,
+}
+
+impl OpenRate {
+    /// Waits for a slot and takes it. Gives false when no slot comes within `wait` (`None`: no bound).
+    async fn take(&self, wait: Option<Duration>) -> bool {
+        let slot = async {
+            let mut opened = self.opened.lock().await;
+            loop {
+                let now = tokio::time::Instant::now();
+                while opened.front().is_some_and(|t| now.saturating_duration_since(*t) >= OPEN_WINDOW) {
+                    opened.pop_front();
+                }
+                match opened.front() {
+                    Some(first) if opened.len() >= self.max => {
+                        let free = *first + OPEN_WINDOW;
+                        tokio::time::sleep_until(free).await;
+                    }
+                    _ => {
+                        opened.push_back(now);
+                        return;
+                    }
+                }
+            }
+        };
+        match wait {
+            None => {
+                slot.await;
+                true
+            }
+            Some(w) => tokio::time::timeout(w, slot).await.is_ok(),
+        }
+    }
+}
+
+/// The error of a query that got no new connection within the wait.
+fn busy() -> RedisError {
+    RedisError::new(RedisErrorClass::Busy, "The source opened its most new connections in this second.")
+}
+
 impl Poolable for Conn {
     fn is_usable(&mut self) -> bool {
         Conn::is_usable(self)
@@ -46,6 +101,7 @@ impl Poolable for Conn {
 struct Shared {
     settings: Settings,
     pool: Pool<Conn>,
+    rate: OpenRate,
     reaper: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -102,6 +158,8 @@ impl WireConn {
 /// The real client.
 pub struct WireClient {
     shared: Arc<Shared>,
+    /// The most time that a query waits for a slot of the rate of new connections.
+    open_wait: Duration,
 }
 
 impl std::fmt::Debug for WireClient {
@@ -112,7 +170,8 @@ impl std::fmt::Debug for WireClient {
 
 impl WireClient {
     /// Makes a client. It opens no connection: the TLS settings are built here, so a bad CA stops the start.
-    /// The call needs a Tokio runtime, because it starts the task that closes idle connections.
+    /// The call needs a Tokio runtime, because it starts the task that closes idle connections. A query waits
+    /// for a new connection `connect_timeout` at most; [`WireClient::with_open_wait`] sets another wait.
     ///
     /// # Errors
     ///
@@ -135,7 +194,8 @@ impl WireClient {
             password: options.password.clone(),
             connect_timeout: options.connect_timeout,
         };
-        let shared = Arc::new(Shared { settings, pool: Pool::new(options.max_idle), reaper: Mutex::new(None) });
+        let rate = OpenRate { max: options.max_idle.max(1), opened: tokio::sync::Mutex::new(VecDeque::new()) };
+        let shared = Arc::new(Shared { settings, pool: Pool::new(options.max_idle), rate, reaper: Mutex::new(None) });
         // The reaper closes idle connections after 60 s. It holds a weak pointer, so it ends with the client.
         let weak: Weak<Shared> = Arc::downgrade(&shared);
         let handle = tokio::spawn(async move {
@@ -146,7 +206,29 @@ impl WireClient {
             }
         });
         *shared.reaper.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
-        Ok(WireClient { shared })
+        Ok(WireClient { shared, open_wait: options.connect_timeout })
+    }
+
+    /// Sets the most time that a query waits for a new connection when the source opened `max_concurrent`
+    /// connections in the last second (8f.10). A source sets its `queue_wait`.
+    #[must_use]
+    pub fn with_open_wait(mut self, wait: Duration) -> WireClient {
+        self.open_wait = wait;
+        self
+    }
+
+    /// Takes a connection of the pool, or opens a new one after a slot of the rate. `wait` bounds the wait for
+    /// the slot (`None`: no bound).
+    async fn take(&self, wait: Option<Duration>) -> Result<WireConn, RedisError> {
+        // The generation comes first: a change to `misconfigured` while the connection opens makes it old.
+        let generation = self.shared.pool.generation();
+        if let Some(conn) = self.shared.pool.take(Instant::now()) {
+            return Ok(WireConn::new(conn, true, generation));
+        }
+        if !self.shared.rate.take(wait).await {
+            return Err(busy());
+        }
+        Ok(WireConn::new(conn::open(&self.shared.settings).await?, false, generation))
     }
 
     /// The count of idle connections. The tests read it.
@@ -160,12 +242,11 @@ impl RedisClient for WireClient {
     type Conn = WireConn;
 
     async fn acquire(&self) -> Result<WireConn, RedisError> {
-        // The generation comes first: a change to `misconfigured` while the connection opens makes it old.
-        let generation = self.shared.pool.generation();
-        if let Some(conn) = self.shared.pool.take(Instant::now()) {
-            return Ok(WireConn::new(conn, true, generation));
-        }
-        Ok(WireConn::new(conn::open(&self.shared.settings).await?, false, generation))
+        self.take(Some(self.open_wait)).await
+    }
+
+    async fn acquire_probe(&self) -> Result<WireConn, RedisError> {
+        self.take(None).await
     }
 
     async fn run(
@@ -193,8 +274,14 @@ impl RedisClient for WireClient {
                     return Ok(replies);
                 }
                 Err(failure) if !failure.sent && conn.reused && !retried => {
-                    // The reused connection failed before the first byte. Close it, and start again once.
+                    // The reused connection failed before the first byte. Close it, and start again once, after a
+                    // slot of the rate of new connections.
                     retried = true;
+                    if !self.shared.rate.take(Some(self.open_wait)).await {
+                        conn.in_flight = false;
+                        conn.broken = true;
+                        return Err(busy());
+                    }
                     match conn::open(&self.shared.settings).await {
                         Ok(fresh) => {
                             conn.conn = fresh;

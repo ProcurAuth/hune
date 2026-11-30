@@ -431,7 +431,7 @@ pub async fn run_probe<C: RedisClient>(
     account_check: RedisAccountCheck,
     keys: &[KeyPattern],
 ) -> Result<ProbeReport, RedisError> {
-    let mut conn = client.acquire().await?;
+    let mut conn = client.acquire_probe().await?;
     let report = probe_on(client, &mut conn, user, account_check, keys).await;
     if report.is_ok() {
         client.release(conn);

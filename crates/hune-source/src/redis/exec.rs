@@ -196,6 +196,7 @@ pub(crate) fn client_error(
             query_error(ectx, redis_code, format!("The Redis server refused a command of the query {query}{target}."))
         }
         Outcome::Limit { name, value } => limit_error(limit_name(name), value),
+        Outcome::Busy => SourceError::SourceBusy { source: ectx.source.clone(), message: outcome.message().to_owned() },
     }
 }
 

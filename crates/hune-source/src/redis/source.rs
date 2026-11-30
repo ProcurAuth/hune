@@ -294,7 +294,9 @@ impl RedisSource {
             .client
             .get_or_try_init(|| async {
                 match &inner.maker {
-                    Maker::Wire(options) => WireClient::connect(options.clone()).await.map(SharedClient::new),
+                    Maker::Wire(options) => WireClient::connect(options.clone())
+                        .await
+                        .map(|c| SharedClient::new(c.with_open_wait(inner.config.queue_wait))),
                     Maker::Given => Err(RedisError::network("The source has no client.")),
                 }
             })

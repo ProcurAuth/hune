@@ -27,6 +27,7 @@ impl std::fmt::Debug for SharedConn {
 
 trait ErasedClient: Send + Sync {
     fn acquire(&self) -> BoxFut<'_, Result<SharedConn, RedisError>>;
+    fn acquire_probe(&self) -> BoxFut<'_, Result<SharedConn, RedisError>>;
     fn run<'a>(
         &'a self,
         conn: &'a mut SharedConn,
@@ -44,6 +45,10 @@ where
 {
     fn acquire(&self) -> BoxFut<'_, Result<SharedConn, RedisError>> {
         Box::pin(async move { Ok(SharedConn(Box::new(RedisClient::acquire(self).await?))) })
+    }
+
+    fn acquire_probe(&self) -> BoxFut<'_, Result<SharedConn, RedisError>> {
+        Box::pin(async move { Ok(SharedConn(Box::new(RedisClient::acquire_probe(self).await?))) })
     }
 
     fn run<'a>(
@@ -99,6 +104,10 @@ impl RedisClient for SharedClient {
 
     async fn acquire(&self) -> Result<SharedConn, RedisError> {
         self.inner.acquire().await
+    }
+
+    async fn acquire_probe(&self) -> Result<SharedConn, RedisError> {
+        self.inner.acquire_probe().await
     }
 
     async fn run(

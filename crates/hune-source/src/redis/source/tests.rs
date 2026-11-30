@@ -763,6 +763,46 @@ async fn failed_queries_keep_their_clean_connection() {
     assert_eq!(s.state(), SourceState::Up);
 }
 
+/// The rate of new connections through the source (8f.10, L2-09): with `max_concurrent` 1, a query that needs a
+/// second new connection in the same second waits `queue_wait`, and then gets `503 source_busy`. The state does
+/// not change, and a query after the second succeeds.
+#[tokio::test]
+async fn a_query_past_the_rate_of_new_connections_gets_source_busy() {
+    let password = random_text();
+    let server = FakeServer::start(with_login(
+        "hune_ro",
+        &password,
+        handler(|r| match r.name().as_str() {
+            "INFO" => Action::Reply(REDIS_INFO_SERVER.to_vec()),
+            "ACL" => Action::Reply(REDIS_HUNE_RO.to_vec()),
+            "DBSIZE" => Action::Reply(replies::integer(42)),
+            "TYPE" => Action::Reply(replies::simple("string")),
+            // Above max_value_bytes: the cap stops the reply, and the connection closes.
+            "GETRANGE" => Action::Reply(replies::bulk(&[b'v'; 2_000])),
+            _ => Action::Reply(replies::error("ERR unknown command")),
+        }),
+    ))
+    .await;
+    let mut c = config();
+    c.port = server.port();
+    c.password = password;
+    c.max_concurrent = 1;
+    c.queue_wait = Duration::from_millis(300);
+    let s = RedisSource::new(c, budget()).unwrap();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let get = r#"{"get":{"keys":["app:a"],"columns":["value"],"value":"text"}}"#;
+    let e = s.query(query(get), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!(e.limit_name(), Some("max_value_bytes"));
+    let e = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_busy", 503));
+    assert_eq!(s.state(), SourceState::Up);
+    assert_eq!(server.connections(), 1);
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let f = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap();
+    assert_eq!(values(&f), serde_json::json!([[42]]));
+    assert_eq!(server.connections(), 2);
+}
+
 #[tokio::test]
 async fn rd11_a_stopped_server_gives_down_and_a_retryable_source_unavailable() {
     // A port with no server: the connection is refused.
