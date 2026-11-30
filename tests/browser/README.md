@@ -1,8 +1,8 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B509 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The range has 382 cases.
+This suite runs the browser cases B01 to B515 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The range has 388 cases.
 
-Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. The numbers B450 to B509 are all in use. Some cases also use a real PostgreSQL, a real MongoDB or the ProcurAuth tools (see "What you need").
+Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. The numbers B450 to B515 are all in use. Some cases also use a real PostgreSQL, a real MongoDB, a real Prometheus or the ProcurAuth tools (see "What you need").
 
 ## What you need
 
@@ -13,6 +13,7 @@ Three cases have a letter: B101p, B145a and B145b. These numbers are reserved an
 - For the cases B44, B45 and B135: the local image `postgres:18`. B135 mixes a PostgreSQL source and a ClickHouse source in one panel.
 - For the cases B47 and B48: the local image `mongo:8.0`, `openssl` and a build of `hune` that has the MongoDB driver. Without the driver (a build with `--no-default-features`), the runner reports B47 and B48 as `skip`.
 - For the cases B414 and B415: the image of the line `redpanda` of `tests/images.lock` in the local cache, and `openssl`. A Kafka source needs no feature of the build.
+- For the cases B510 to B515: the image of the line `prometheus` of `tests/images.lock` in the local cache. A Prometheus source needs no feature of the build.
 - For the case B217: the local images `postgres:18` and `mongo:8.0`, `openssl` and the MongoDB driver. Without the driver, the runner reports B217 as `skip`.
 - The debug binary. Build it with `cargo build -p hune --locked`.
 - For the cases B23, B35, B108, B124 and B214: `openssl`, and the tools `fake-pdp` and `access-token` of ProcurAuth. B23, B35 and B214 test the mode `authzen`. B108 and B124 test the access to the text panel and to the annotations in this mode. Without the tools, the runner reports these five cases as `skip`.
@@ -109,6 +110,19 @@ The cases B414 and B415 test the Kafka source in the page. They run against a re
 
 The module `cases/kafka.mjs` gets a disposable container from `startRedpanda`. The container has the name `hune-test-browser-redpanda-<pid>`. It uses the start script and the tool `rp.sh` of `tests/fixtures/kafka-source/`, so it is a smaller copy of the setup of the job `kafkasource`. Only the port with TLS is published, and it is bound to 127.0.0.1. The module starts the container only when the run selects B414 or B415, and it removes the container at exit.
 
+The cases B510 to B515 test the Prometheus source in the page. They run against a real Prometheus. The data is synthetic.
+
+- B510: the editor. The source picker shows `Metrics (Prometheus, up)`. The SQL area colours a comment, a keyword, a function, the strings, a placeholder, a macro and a number. The page requests `promql_lex.js` only when the editor shows the first PromQL text.
+- B511: a time series of a range query has one series for each label set. `display_name` with `${__field.labels.code}` gives the legend. The check box "Instant" writes `instant: true`, and the instant frame has one row for each series. A change of the source to the ClickHouse source removes the member.
+- B512: a `query` variable with `label_values(up, job)` lists the jobs of the server. The server scrapes itself only, so it has one job. A second variable with `label_values(fx_load, host)` has two values, and a change of its value runs the panels again.
+- B513: the folds of `(`, `[` and `{` on two lines, the bracket pair, and the format that changes nothing.
+- B514: an annotation on the series `fx_marks` gives the region and the points of 7.58, and the labels `title`, `text` and `tags` fill the card.
+- B515: a parse error of the server shows its message in the panel. A placeholder in a label name gives the save error of its line. A stopped server gives `source_unavailable`, and the source is then `down`.
+
+The module `cases/prometheus.mjs` gets a disposable container from `startPrometheus`. The container has the name `hune-test-browser-prom-<pid>`. Before the start, `promtool` of the same image writes the samples of `tests/fixtures/prometheus-source/backfill.om` to the data folder. These samples have fixed times in the past, so the retention is 10 years.
+
+The server scrapes itself every 5 s with `prometheus-self.yml`. Its port is bound to 127.0.0.1. B515 stops its server, so it has a second container with the tag `b515`. The module starts a container only when the run selects a case that needs it, and it removes the containers at exit.
+
 The cases B69 to B71 and B90 test the header (9.6, 9.9, 10.2). They use synthetic dashboards, and B70 and B71 also start a server with no primary store.
 
 - B69: the joined time control. The groups, the buttons that join, no second refresh button, and the keyboard.
@@ -139,7 +153,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `run.mjs` | The runner and the case context. |
 | `lib/cdp.mjs` | The DevTools client: pages, clicks, input, waits, request log. |
 | `lib/bidi.mjs` | The WebDriver BiDi client for Firefox, with the same classes and methods (see "Run in Firefox"). |
-| `lib/env.mjs` | The ClickHouse container, `startPostgres`, `startMongo`, `probeMongoDriver`, the volumes, the configuration, the servers and the API helper. Two callers of `startPostgres` or of `startMongo` in one run give two different tags. |
+| `lib/env.mjs` | The ClickHouse container, `startPostgres`, `startMongo`, `probeMongoDriver`, `startPrometheus`, the volumes, the configuration, the servers and the API helper. Two callers of `startPostgres` or of `startMongo` in one run give two different tags. |
 | `lib/authzen.mjs` | The mode `authzen` of B23: keys, tokens, the policy of `fake-pdp`, and its start and stop. |
 | `lib/docs.mjs` | Builders of synthetic dashboard documents. |
 | `lib/preview_fixtures.mjs` | A fixture dashboard with one panel of each of the 19 queried types, on the seed table. |
@@ -158,6 +172,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/inspect_value.mjs` | The case B213: the drawer "Inspect value" of a table cell, its keys and its targets (9.20, 4.18). |
 | `cases/mongo.mjs` | The cases B47 and B48: the MongoDB source in the page. |
 | `cases/kafka.mjs` | The cases B414 and B415: the Kafka source in the page, on a Redpanda with TLS and SASL. |
+| `cases/prometheus.mjs` | The cases B510 to B515: the Prometheus source in the page, on a Prometheus with the backfill of `tests/fixtures/prometheus-source/`. |
 | `cases/header_k.mjs` | The cases B69 to B71, B90, B150 and B151: the header (9.6, 9.9, 10.2). |
 | `cases/var_panel.mjs` | The cases B80 to B86: the placement of a variable in the grid (4.7a, 9.10). |
 | `cases/theme_k.mjs` | The case B91: the colour theme of the chrome (9.25, 9.26). |
