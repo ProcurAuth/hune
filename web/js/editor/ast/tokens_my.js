@@ -12,7 +12,8 @@
 //
 // The kinds. A string `'...'`, a string `"..."` and a prefixed string (`X'..'`, `B'..'`, `N'..'`) are `string`. A quoted
 // name in backticks is `name`. A line comment (`#`, and `--` before a blank or a control unit) and a block comment are
-// `comment`. An executable comment (`/*!`, `/*M!`, `/*+`) and a NUL byte are `other`: the server refuses them (7.61).
+// `comment`. An executable comment (`/*!`, `/*M!`, `/*+`), a NUL byte and a decimal with an "e" that no digit follows
+// (`1.5e`) are `other`: the server refuses them (7.61).
 // The text `1--1` is code: a number, two operators and a number, as MySQL reads `1 - (-1)`.
 //
 // The operators. `lexMy` gives one punctuation token for each unit. This module joins the operators of MySQL into one token:
@@ -40,6 +41,7 @@ const KIND_MAP = Object.freeze(Object.fromEntries([
   [KIND.NUMBER, TOKEN.NUMBER],
   [KIND.PUNCT, TOKEN.PUNCT],
   [KIND.NUL, TOKEN.OTHER],
+  [KIND.EXPONENT, TOKEN.OTHER],
 ]));
 
 // The kinds of `lexMy` that can hold a placeholder: the code tokens of 7.6, by an object look-up. A run of them is read as one text.

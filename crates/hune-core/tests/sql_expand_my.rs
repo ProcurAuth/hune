@@ -271,6 +271,7 @@ fn p_refuses_the_joins_of_the_specification() {
         "SELECT 1$v",
         "SELECT .$v",
         "SELECT $v.5",
+        "SELECT 1.$v",
     ] {
         assert_eq!(c.refused(sql), "v", "{sql}");
     }
@@ -279,7 +280,8 @@ fn p_refuses_the_joins_of_the_specification() {
     assert_eq!(c.refused("SELECT 1e$v"), "v");
     // A hex number takes no exponent sign: the sign and the digit are two tokens that start at the range.
     assert_eq!(c.ok("SELECT 0x1e$v"), "SELECT 0x1e-5");
-    assert_eq!(c.refused("SELECT 1.5e$v"), "v");
+    // `1.5e` and a `$` is a refused form of the stored text (7.61): the lexer stops it before the expansion.
+    assert_eq!(c.invalid("SELECT 1.5e$v"), SqlInvalidKind::Lexer);
 }
 
 #[test]
@@ -370,10 +372,20 @@ fn the_statement_check_of_the_dialect_applies() {
     ] {
         assert_eq!(c.invalid(sql), SqlInvalidKind::Statement, "{sql}");
     }
-    // The lexer refuses an executable comment and a NUL byte before the statement check.
-    for sql in ["SELECT 1 /*! , SLEEP(10) */", "SELECT 1 /*+ SET_VAR(a=1) */", "SELECT 1 /*M!100000 x */", "SELECT 1\0"]
-    {
+    // The lexer refuses an executable comment, a NUL byte and a decimal with an exponent with no digit before the
+    // statement check.
+    for sql in [
+        "SELECT 1 /*! , SLEEP(10) */",
+        "SELECT 1 /*+ SET_VAR(a=1) */",
+        "SELECT 1 /*M!100000 x */",
+        "SELECT 1\0",
+        "SELECT 1.5e-- 1, SLEEP(1)",
+    ] {
         assert_eq!(c.invalid(sql), SqlInvalidKind::Lexer, "{sql:?}");
+    }
+    // A number glued to a word hides no refused word from the check of the final text (review 1, finding 1).
+    for sql in ["SELECT id FROM t WHERE id = 1.0for share", "SELECT id FROM t WHERE id = 2e0lock in share mode"] {
+        assert_eq!(c.invalid(sql), SqlInvalidKind::Statement, "{sql:?}");
     }
     // These texts are accepted.
     for sql in [
@@ -391,6 +403,18 @@ fn the_statement_check_of_the_dialect_applies() {
     ] {
         assert_eq!(c.ok(sql), sql, "{sql}");
     }
+}
+
+#[test]
+fn a_decimal_with_an_exponent_with_no_digit_cannot_hide_a_string() {
+    // Review 3, F1, item 3: MySQL reads `1.5e-- 1` as code, so the string on the next line closes at the quote mark
+    // of the template and the value is code. The lexer refuses the stored text, whatever the value.
+    let sql = "SELECT 1.5e-- 1 AS a, '\n, '$t' AS c\nFROM DUAL";
+    for value in ["x", "AS b, (SELECT COUNT(*) FROM information_schema.TABLES) AS injected, SLEEP(1) AS s #"] {
+        assert_eq!(one(value).invalid(sql), SqlInvalidKind::Lexer, "{value:?}");
+    }
+    // A value that completes the form in the final text is refused.
+    assert_eq!(one("1.5").refused("SELECT ${t}e-- x\n, 2"), "t");
 }
 
 #[test]

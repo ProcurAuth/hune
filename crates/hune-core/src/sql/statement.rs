@@ -52,12 +52,15 @@ pub enum StatementFault {
     Placeholder,
     /// `mysql`: a `\` punctuation token in code (7.65, rule 8).
     Backslash,
-    /// `mysql`: an introducer of a character set other than `utf8mb4` and `binary` (7.65, rule 9).
-    /// The value names the character set.
+    /// `mysql`: an introducer other than `_utf8mb4` and `_binary` (7.65, rule 9). The value names the character set
+    /// when the table of 7.65 lists it, and it is empty for another name, for example `_filename`.
     Introducer(&'static str),
     /// `mysql`: the words `NEXT` or `PREVIOUS` followed by `VALUE` (7.65, rule 11).
     SequenceValue,
-    /// `mysql`: an executable comment or a NUL byte. The lexer refuses it first. This check is a second guard.
+    /// `mysql`: a word or a quoted name of the closed list of refused names (7.65, rule 13). The value names the entry.
+    RefusedName(&'static Refusal),
+    /// `mysql`: an executable comment, a NUL byte, or a decimal number with an exponent that has no digit. The lexer
+    /// refuses it first. This check is a second guard.
     RefusedForm,
 }
 
@@ -78,6 +81,9 @@ macro_rules! refusal {
     };
     (fun $n:literal) => {
         Refusal { name: $n, prefix: false, message: concat!("the function ", $n, " is not permitted") }
+    };
+    (name $n:literal) => {
+        Refusal { name: $n, prefix: false, message: concat!("the name ", $n, " is not permitted") }
     };
     (pre $n:literal) => {
         Refusal {
@@ -144,7 +150,9 @@ impl StatementFault {
             StatementFault::IntoOutfile => "INTO OUTFILE is not permitted",
             StatementFault::InsertInto => "INSERT INTO is not permitted",
             StatementFault::FirstWordPostgres => "the first word must be SELECT, WITH, VALUES or TABLE",
-            StatementFault::RefusedWord(r) | StatementFault::RefusedFunction(r) => r.message,
+            StatementFault::RefusedWord(r) | StatementFault::RefusedFunction(r) | StatementFault::RefusedName(r) => {
+                r.message
+            }
             StatementFault::LockingClause => "a locking clause (FOR UPDATE, FOR SHARE) is not permitted",
             StatementFault::Parameter => "a parameter ($1) is not permitted",
             StatementFault::UnicodeEscape => "the U& form is not permitted",
@@ -157,7 +165,9 @@ impl StatementFault {
             StatementFault::Backslash => "a backslash outside a string is not permitted",
             StatementFault::Introducer(_) => "an introducer other than _utf8mb4 and _binary is not permitted",
             StatementFault::SequenceValue => "NEXT VALUE and PREVIOUS VALUE (a sequence) are not permitted",
-            StatementFault::RefusedForm => "an executable comment and a NUL byte are not permitted",
+            StatementFault::RefusedForm => {
+                "an executable comment, a NUL byte and a decimal number with an exponent with no digit are not permitted"
+            }
         }
     }
 }
@@ -372,11 +382,18 @@ pub const MYSQL_REFUSED_FUNCTIONS: &[Refusal] = &[
     refusal!(fun "lastval"),
 ];
 
-/// The character sets that an introducer can name without a refusal (7.65, rule 9).
+/// The names that 7.65 refuses as a word or as a quoted name, in any letter case (rule 13). The table
+/// `information_schema.PROCESSLIST` shows the SQL text of each session of the account, so it shows the values and the
+/// comments of the other viewers.
+pub const MYSQL_REFUSED_NAMES: &[Refusal] = &[refusal!(name "processlist")];
+
+/// The character sets that an introducer can name without a refusal (7.65, rule 9). The list is an allow list: an
+/// introducer with another name is refused.
 pub const MYSQL_PERMITTED_CHARSETS: &[&str] = &["utf8mb4", "binary"];
 
 /// The character sets that 7.65 names and refuses in an introducer (rule 9). A multibyte character set such as
-/// `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard.
+/// `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard. The check refuses each name that
+/// [`MYSQL_PERMITTED_CHARSETS`] does not hold. This list only gives the name in the failure.
 pub const MYSQL_REFUSED_CHARSETS: &[&str] = &[
     "armscii8", "ascii", "big5", "cp1250", "cp1251", "cp1256", "cp1257", "cp850", "cp852", "cp866", "cp932", "dec8",
     "eucjpms", "euckr", "gb18030", "gb2312", "gbk", "geostd8", "greek", "hebrew", "hp8", "keybcs2", "koi8r", "koi8u",
@@ -398,14 +415,27 @@ fn my_name_of(src: &str, t: &Token) -> Option<String> {
     }
 }
 
-/// Gives the refused character set that the word `t` names as an introducer, or `None`. The word is `_` and the
-/// name of a character set, in any case.
+/// Tells if a word or a quoted name can name the refused name `target` (7.65, rule 13). `target` is in ASCII lower case.
+/// The servers fold the letter case of a table name with their own tables. MySQL 8.4 reads `PROCESSLıST` and
+/// `PROCEſSLIST` as `PROCESSLIST`, and MariaDB 11.4 reads `PROCESSLİST` in the same way. Thus a character from U+0080
+/// matches each letter of `target`, and an ASCII letter matches in any case.
+fn may_name(name: &str, target: &str) -> bool {
+    name.chars().count() == target.len()
+        && name.chars().zip(target.chars()).all(|(c, t)| !c.is_ascii() || c.eq_ignore_ascii_case(&t))
+}
+
+/// Gives the refused introducer that the word `t` starts, or `None` (7.65, rule 9). The word is `_` and a name in any
+/// case. Each name other than the names of [`MYSQL_PERMITTED_CHARSETS`] is refused. The value is the name of the table
+/// of 7.65, or an empty name for a name that the table does not list. The caller checks that a string follows.
 fn refused_introducer(src: &str, t: &Token) -> Option<&'static str> {
     if t.kind != TokenKind::Word {
         return None;
     }
     let name = t.text(src).strip_prefix('_')?.to_ascii_lowercase();
-    MYSQL_REFUSED_CHARSETS.iter().copied().find(|set| *set == name)
+    if MYSQL_PERMITTED_CHARSETS.contains(&name.as_str()) {
+        return None;
+    }
+    Some(MYSQL_REFUSED_CHARSETS.iter().copied().find(|set| *set == name).unwrap_or(""))
 }
 
 /// Checks the statement of the dialect `mysql` (7.65). `tokens` MUST be the tokens of `src` from the lexer of
@@ -413,12 +443,16 @@ fn refused_introducer(src: &str, t: &Token) -> Option<&'static str> {
 ///
 /// The rules are: the first word (1), one statement (2), the refused words (3), the locking reads (4), `@` (5),
 /// `:=` (6), `?` (7), the backslash (8), the introducers (9), the refused function calls (10), the sequence
-/// values (11) and the tokens that do not close (12). The depth counts `(`, `[` and `{` tokens. Words and names
+/// values (11), the tokens that do not close (12) and the refused names (13). The depth counts `(`, `[` and `{` tokens. Words and names
 /// compare with ASCII letters folded. A `;` at depth 1 or more fails. A refused form of the lexer (an executable
-/// comment, a NUL byte) fails too: the lexer refuses it first, and this check is a second guard.
+/// comment, a NUL byte, a decimal number with an exponent that has no digit) fails too: the lexer refuses it first,
+/// and this check is a second guard.
 pub fn check_statement_mysql(src: &str, tokens: &[Token]) -> Result<(), StatementError> {
     let fail = |fault: StatementFault, at: usize| Err(StatementError { fault, position: Position::at(src, at) });
-    if let Some(t) = tokens.iter().find(|t| matches!(t.kind, TokenKind::ExecutableComment | TokenKind::NulByte)) {
+    let refused_form = |t: &&Token| {
+        matches!(t.kind, TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent)
+    };
+    if let Some(t) = tokens.iter().find(refused_form) {
         return fail(StatementFault::RefusedForm, t.start);
     }
     if let Some(t) = tokens.iter().find(|t| !t.closed) {
@@ -481,6 +515,11 @@ pub fn check_statement_mysql(src: &str, tokens: &[Token]) -> Result<(), Statemen
             && let Some(r) = MYSQL_REFUSED_FUNCTIONS.iter().find(|r| name == r.name)
         {
             return fail(StatementFault::RefusedFunction(r), t.start);
+        }
+        if let Some(name) = my_name_of(src, t)
+            && let Some(r) = MYSQL_REFUSED_NAMES.iter().find(|r| may_name(&name, r.name))
+        {
+            return fail(StatementFault::RefusedName(r), t.start);
         }
     }
     Ok(())

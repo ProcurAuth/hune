@@ -18,7 +18,7 @@ const LETTERS = {
   [KIND.NUMBER]: "N",
   [KIND.PUNCT]: "P",
 };
-const REFUSED = new Set([KIND.EXECUTABLE, KIND.NUL]);
+const REFUSED = new Set([KIND.EXECUTABLE, KIND.NUL, KIND.EXPONENT]);
 
 function letters(text) {
   return lexMy(text)
@@ -30,6 +30,7 @@ function letters(text) {
 function fault(t) {
   if (t.kind === KIND.NUL) return "NulByte";
   if (t.kind === KIND.EXECUTABLE) return "ExecutableComment";
+  if (t.kind === KIND.EXPONENT) return "IncompleteExponent";
   if (t.closed) return null;
   if (t.kind === KIND.BLOCK) return "UnclosedBlockComment";
   if (t.kind === KIND.NAME) return "UnclosedQuotedName";
@@ -101,6 +102,10 @@ test("FE-140: the table of 7.61", () => {
     ["/*+ BKA(t) */", "!"],
     ["1 2", "NW"],
     ["'a", "s"],
+    ["1.0for", "NW"],
+    ["1e5x", "NW"],
+    ["1.5e-- x", "!P_W"],
+    ["0x1g", "N"],
   ];
   for (const [sql, want] of table) assert.equal(letters(sql), want, sql);
 });
@@ -111,6 +116,7 @@ test("FE-140: the kinds of the letters, and the code kinds of 7.6", () => {
   assert.deepEqual(kinds("n'a'"), [KIND.PREFIXED]);
   assert.deepEqual(kinds("/*M! x */"), [KIND.EXECUTABLE]);
   assert.deepEqual(kinds("\0"), [KIND.NUL]);
+  assert.deepEqual(kinds("1.5e"), [KIND.EXPONENT]);
   assert.deepEqual(kinds("# a"), [KIND.LINE]);
   const code = Object.values(KIND).filter(isCodeKind).sort();
   assert.deepEqual(code, [KIND.BLANK, KIND.NUMBER, KIND.PUNCT, KIND.WORD].sort());
@@ -120,7 +126,21 @@ test("FE-140: the first fault is the first faulty token, at its start", () => {
   assert.deepEqual(firstFault("SELECT 1 /*! , SLEEP(10) */"), { error: "ExecutableComment", at: 9 });
   assert.deepEqual(firstFault("'a\0b'"), { error: "UnclosedString", at: 0 });
   assert.deepEqual(firstFault("1 \0 'a"), { error: "NulByte", at: 2 });
+  assert.deepEqual(firstFault("SELECT 1.5e-- 1, SLEEP(1)"), { error: "IncompleteExponent", at: 7 });
   assert.equal(firstFault("SELECT `a`, \"b\", X'41' # c"), null);
+});
+
+test("FE-140: a number ends after its decimal part or its exponent, as the servers read it", () => {
+  const texts = (sql) => lexMy(sql).map((t) => sql.slice(t.start, t.end));
+  assert.deepEqual(texts("1.0for share"), ["1.0", "for", " ", "share"]);
+  assert.deepEqual(texts(".5for"), [".5", "for"]);
+  assert.deepEqual(texts("2e0lock"), ["2e0", "lock"]);
+  assert.deepEqual(texts("1e5e"), ["1e5", "e"]);
+  assert.deepEqual(texts("1.5.6"), ["1.5", ".6"]);
+  assert.deepEqual(texts("0x1.5for"), ["0x1", ".5", "for"]);
+  for (const name of ["1a", "1e", "1ee5", "0x1g", "0x", "0B10", "0X10", "1_000", "1$x"]) assert.deepEqual(texts(name), [name], name);
+  assert.deepEqual(texts("1.5e+x"), ["1.5e+", "x"]);
+  assert.equal(lexMy("1.5e+x")[0].kind, KIND.EXPONENT);
 });
 
 test("FE-140: a text with multibyte characters keeps the positions of UTF-16", () => {
@@ -137,7 +157,7 @@ test("FE-140: the call never throws and always covers the text, for any input", 
 });
 
 test("FE-140: random texts of the MySQL alphabet: the tokens cover the text", () => {
-  const pieces = ["'", '"', "`", "$", "$$", "--", "-- ", "--\t", "#", "/*", "/*!", "/*+", "/*M!", "*/", "\\", "\n", "\r", " ", "-", "+", "1", "e", "0x", ".", "a", "X'", "n'", "é", "😀", "\0", ";", "@", "(", ")"];
+  const pieces = ["'", '"', "`", "$", "$$", "--", "-- ", "--\t", "#", "/*", "/*!", "/*+", "/*M!", "*/", "\\", "\n", "\r", " ", "-", "+", "1", "e", "0x", ".", "a", "X'", "n'", "é", "😀", "\0", ";", "@", "(", ")", "1.", "1.5e"];
   let seed = 20261130;
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
   for (let n = 0; n < 5000; n += 1) {

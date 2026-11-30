@@ -103,6 +103,7 @@ test("FE-142: each kind of lexMy maps to the kind of the common stream that the 
     [KIND.EXECUTABLE, "/*! a */", TOKEN.OTHER],
     [KIND.EXECUTABLE, "/*+ BKA(t) */", TOKEN.OTHER],
     [KIND.NUL, "\0", TOKEN.OTHER],
+    [KIND.EXPONENT, "1.5e-", TOKEN.OTHER],
     [KIND.WORD, "abc", TOKEN.WORD],
     [KIND.NAME, "`a b`", TOKEN.NAME],
     [KIND.STRING, "'a'", TOKEN.STRING],

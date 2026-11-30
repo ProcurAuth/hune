@@ -3140,7 +3140,7 @@ The rules come from a measure of 2026-11-30 on MySQL 8.4.13, 9.7.4 and 26.10.0, 
 | String | `'...'` or `"..."`. A backslash escapes the next byte. A doubled quote mark of the string is one quote mark of the text. |
 | Prefixed string | `X'...'`, `B'...'` and `N'...'`, in any case, with the prefix directly before the quote mark. The prefix is part of the token. It follows the rule of a string. |
 | Quoted name | `` `...` ``. A doubled backtick is one backtick of the name. A backslash is an ordinary byte. |
-| Number | Starts with a digit, or with `.` and a digit. Continues with letters, digits, `_`, `$` and `.`. A `+` or `-` directly after an `e` or an `E` is part of the number only when a digit follows it, and never in a number that starts with `0x` or `0X`. |
+| Number | Starts with a digit, or with `.` and a digit. After the first digits, a `.` starts a decimal part: digits, and then an optional exponent. An exponent is `e` or `E`, an optional `+` or `-`, and at least one digit. A number also has an exponent directly after its first digits. The number ends after its last digit, so `1.0for` is the number `1.0` and the word `for`. Digits followed by another letter, `_` or `$` make one name token, for example `1a`, `1e` and `1_000`. `0x` and hex digits, or `0b` and binary digits, end at the last digit when no letter, digit, `_` or `$` follows. Else they make a name, for example `0x1g`. |
 | Word | Starts with an ASCII letter, `_`, `$` or a byte from 0x80. Continues with these bytes and digits. |
 | Punctuation | Any other single byte, for example `, ( ) . ; : @ ? \ - + * / = < > ! ~ & \| ^ %`. |
 
@@ -3149,6 +3149,7 @@ These forms are lexer errors:
 1. A NUL byte, at any place. The SQL lines of 4.16 hold no control character other than TAB, so only a test can hold one.
 2. A block comment that starts with `/*!`, `/*M!`, `/*m!` or `/*+`. A server runs the content of an executable comment as SQL when the version of the comment is at or below its own version. MariaDB reads the versions in another way than MySQL. A comment `/*+` holds optimizer hints that change the statement and the session for the statement (`SET_VAR`, `MAX_EXECUTION_TIME`).
 3. A string, a prefixed string, a quoted name or a block comment that the text ends before it closes.
+4. A decimal part followed by an `e` or an `E` that has no digit after it, and no sign and digit after it. Examples are `1.e`, `.5e+` and `1.5e-- x`. MySQL ignores the number with its `e` and its sign, and reads the next byte alone. MariaDB refuses the text.
 
 The vectors of this lexer are in the repository, in the letter notation of 7.5 and 7.20. `X` is a prefixed string and `x` an open one, and `!` is a refused form.
 
@@ -3165,10 +3166,16 @@ The vectors of this lexer are in the repository, in the letter notation of 7.5 a
 | `/* a */` | `B` | | `/* a /* b */` | `B` |
 | `/*! 1 */` | `!` | | `/*+ BKA(t) */` | `!` |
 | `1` U+00A0 `2` | `NW` | | `'a` | `s` |
+| `1.0for` | `NW` | | `1e5x` | `NW` |
+| `1.5e-- x` | `!P_W` | | `0x1g` | `N` |
 
 The tokens joined in order give the text again, with no gap. The text `1--1` gives a number, two punctuation tokens and a number: MySQL reads `1 - (-1)`.
 
 The rule of the sign in a number follows the server. MySQL reads `1e+5` and `1e-5` as numbers, and `1e` as a name when no digit follows the sign. Thus `1e-- x` is the name `1e` and a comment for MySQL, and the lexer reads the same comment. A lexer that took the `-` into the number would read code there. A value in a string of the next line could then become code.
+
+The decimal form is different. MySQL reads `1.5e-- x` as a minus sign and the code ` x`, and MariaDB refuses it. A lexer that read a comment there would let the code after it pass the statement check. Thus the lexer refuses this form (item 4).
+
+The end of a number follows the server too. A server ends a number after its decimal part or after its exponent, so the letters after it start a word. A lexer that put `1.0for` in one token would hide the words `FOR SHARE` from the statement check of 7.65.
 
 The code tokens of 7.6 are the Blank, Word, Number and Punctuation tokens. The engine finds placeholders in a string and in a quoted name. A placeholder in a prefixed string is a document error (7.62).
 
@@ -3279,10 +3286,11 @@ The engine checks the statement at save, on the stored text, and at run time, on
 6. A `:` punctuation token directly followed by a `=` punctuation token is refused. This closes the assignment `:=`.
 7. A `?` punctuation token in code is refused. It is a parameter of a prepared statement, and Hune sends no parameter.
 8. A `\` punctuation token in code is refused. It has no use in a read.
-9. An introducer is `_` and the name of a character set of the table below, and then a string or a prefixed string. Blanks and comments can come before the string. An introducer other than `_utf8mb4` and `_binary` is refused. A multibyte character set such as `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard.
+9. An introducer is a word that starts with `_`, and then a string or a prefixed string. Blanks and comments can come before the string. An introducer other than `_utf8mb4` and `_binary` is refused, also with a name that the table below does not list. MariaDB accepts `_filename`, which is in no list of character sets. A multibyte character set such as `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard.
 10. A call of a refused function is refused. A call is a word, or a quoted name, followed by `(` after blanks and comments. A quoted name matches a refused function in all letter cases. The list is below.
 11. The words `NEXT` and `PREVIOUS` followed by `VALUE` are refused at any depth. They read the sequences of MariaDB, and `NEXT VALUE FOR` writes the sequence.
 12. A token that does not close is refused.
+13. The name `PROCESSLIST` is refused as a word and as a quoted name, in any letter case. The table `information_schema.PROCESSLIST` shows the SQL text of each session of the account, thus the values and the subjects of the other viewers. A character from U+0080 matches each letter of the name. MySQL 8.4 reads `PROCESSLıST` and `PROCEſSLIST` as `PROCESSLIST`, and MariaDB 11.4 reads `PROCESSLİST` in the same way.
 
 The list of refused functions is closed. It is a defence in depth: the account of 8e.14 and the read-only transaction of 8e.6 are the boundary. A refused name stops the query before it runs, and the message names the function.
 
@@ -3326,7 +3334,9 @@ A failure gives `422 sql_invalid` at run time and `422 invalid_document` at save
 | `SELECT @a := 1`, `SELECT @@hostname` | Refused: `@`. |
 | `SELECT ?` | Refused: a parameter. |
 | `SELECT SLEEP(10)`, ``SELECT `sleep` (10)`` | Refused: `SLEEP`. |
-| `SELECT _latin1'a'` | Refused: an introducer. |
+| `SELECT _latin1'a'`, `SELECT _filename'a'` | Refused: an introducer. |
+| `SELECT INFO FROM information_schema.PROCESSLIST` | Refused: the name `PROCESSLIST`. |
+| `SELECT id FROM t WHERE id = 1.0for share` | Refused: a locking read. The number ends before `for` (7.61). |
 | `SELECT 1 /*! , SLEEP(10) */` | Refused: a lexer error (7.61). |
 | `-- only a comment` | Refused: no first word. |
 

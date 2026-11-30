@@ -39,7 +39,7 @@ fn letter(t: &Token) -> char {
         TokenKind::PrefixedString => ('x', 'X'),
         TokenKind::Number => return 'N',
         TokenKind::Punct => return 'P',
-        TokenKind::ExecutableComment | TokenKind::NulByte => return '!',
+        TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent => return '!',
         other => panic!("the mysql lexer never makes {other:?}"),
     };
     if t.closed { shut } else { open }
@@ -72,6 +72,7 @@ fn error_name(kind: Option<LexErrorKind>) -> Option<&'static str> {
         LexErrorKind::UnclosedHeredoc => "UnclosedHeredoc",
         LexErrorKind::ExecutableComment => "ExecutableComment",
         LexErrorKind::NulByte => "NulByte",
+        LexErrorKind::IncompleteExponent => "IncompleteExponent",
     })
 }
 
@@ -125,6 +126,10 @@ fn the_table_of_7_61() {
         ("/*+ BKA(t) */", "!"),
         ("1\u{a0}2", "NW"),
         ("'a", "s"),
+        ("1.0for", "NW"),
+        ("1e5x", "NW"),
+        ("1.5e-- x", "!P_W"),
+        ("0x1g", "N"),
     ];
     for (src, want) in cases {
         assert_eq!(&letters(src), want, "{src:?}");
@@ -193,10 +198,16 @@ fn the_other_dialects_do_not_change() {
     assert!(lex_for(Dialect::ClickHouse, "/*! a */").is_ok());
     assert!(lex_for(Dialect::Postgres, "/*+ a */").is_ok());
     assert!(lex_for(Dialect::Postgres, "a\0b").is_ok());
-    for s in ["/*! a */", "/*+ a */", "a\0b", "1--1", "'a\\'b'", "\"a\\\"b\"", "x'41'"] {
+    for s in ["/*! a */", "/*+ a */", "a\0b", "1--1", "'a\\'b'", "\"a\\\"b\"", "x'41'", "1.5e-- x", "1.e"] {
         for dialect in [Dialect::ClickHouse, Dialect::Postgres] {
             for t in lex_all_for(dialect, s) {
-                assert!(!matches!(t.kind, TokenKind::ExecutableComment | TokenKind::NulByte), "{dialect:?} {s:?}");
+                assert!(
+                    !matches!(
+                        t.kind,
+                        TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent
+                    ),
+                    "{dialect:?} {s:?}"
+                );
             }
         }
     }
@@ -252,6 +263,76 @@ fn the_sign_of_a_number_needs_a_digit() {
     // The first token of each is the number up to the exponent letter and no more.
     assert_eq!(my("1e-5")[0].text("1e-5"), "1e-5");
     assert_eq!(my("1e-")[0].text("1e-"), "1e");
+}
+
+/// The token texts of a text, for the number rules.
+fn texts(src: &str) -> Vec<&str> {
+    my(src).iter().map(|t| t.text(src)).collect()
+}
+
+#[test]
+fn a_number_ends_after_a_decimal_part_or_a_complete_exponent() {
+    // Measures L7.09, L7.27 and L7.41: the servers end the number there, and the letters after it start a word.
+    assert_eq!(texts("1e5x"), ["1e5", "x"]);
+    assert_eq!(texts("1.a"), ["1.", "a"]);
+    assert_eq!(texts("1e5e"), ["1e5", "e"]);
+    // The refused words of 7.65 after a number are words, so the statement check sees them.
+    for (src, word) in [
+        ("1.0for", "for"),
+        (".5for", "for"),
+        ("2e0lock", "lock"),
+        ("1.0into", "into"),
+        ("1.0procedure", "procedure"),
+        ("1E+5for", "for"),
+        ("1.5e-3for", "for"),
+        ("0x1F.5for", "for"),
+    ] {
+        let t = my(src);
+        let last = t.last().unwrap();
+        assert_eq!((last.kind, last.text(src)), (TokenKind::Word, word), "{src:?}");
+    }
+    // A decimal part ends at the next byte that is not a digit: a dot starts a second number.
+    assert_eq!(texts("1.5.6"), ["1.5", ".6"]);
+    assert_eq!(texts("1..2"), ["1.", ".2"]);
+    assert_eq!(texts("1.0_x"), ["1.0", "_x"]);
+    assert_eq!(texts("1.0$x"), ["1.0", "$x"]);
+    assert_eq!(texts("1e5.5"), ["1e5", ".5"]);
+    // Digits and a letter that starts no complete exponent are one name: the servers read `1a`, `1e`, `0x1g` as names.
+    for src in ["1a", "1e", "1ex", "1ea", "1ee5", "1_000", "1$x", "0x1g", "0x", "0b", "0b102", "0B10", "0X10", "1x"] {
+        assert_eq!(texts(src), [src], "{src:?}");
+        assert_eq!(my(src)[0].kind, TokenKind::Number, "{src:?}");
+    }
+    // A name that starts with a digit ends at a dot or at a sign.
+    assert_eq!(texts("1a.5"), ["1a", ".5"]);
+    assert_eq!(texts("1ee-5"), ["1ee", "-", "5"]);
+    assert_eq!(texts("0b1e-5"), ["0b1e", "-", "5"]);
+    // A hex or binary number ends after its digits when no name byte follows them.
+    assert_eq!(texts("0x1.5"), ["0x1", ".5"]);
+    assert_eq!(texts("0b1.5"), ["0b1", ".5"]);
+    assert_eq!(texts("0xAbC+1"), ["0xAbC", "+", "1"]);
+}
+
+#[test]
+fn a_decimal_with_an_exponent_with_no_digit_is_refused() {
+    // Review 3, F1: MySQL drops `1.5e-` and reads the second `-` as code, and MariaDB gives the error 1064. A lexer that
+    // read a comment there let the text after it run as code.
+    for src in ["1.5e-- 1", ".5e-- 1", "1.e-- 1", "1.5E--\t1", "1.5e--\n1", "SELECT 1.5e-- 1, SLEEP(1)"] {
+        let e = lex_for(Dialect::MySql, src).unwrap_err();
+        assert_eq!(e.kind, LexErrorKind::IncompleteExponent, "{src:?}");
+        assert!(!my(src).iter().any(|t| t.kind == TokenKind::LineComment), "{src:?}");
+    }
+    // The token holds the `e` and the sign, and no more.
+    for (src, first) in [("1.e", "1.e"), ("1.5e+", "1.5e+"), (".5E-x", ".5E-"), ("1.5ex", "1.5e"), ("1.e)", "1.e")] {
+        let t = my(src);
+        assert_eq!((t[0].kind, t[0].text(src)), (TokenKind::IncompleteExponent, first), "{src:?}");
+        assert_cover(src, &t);
+    }
+    // A complete exponent after a decimal is a number, and an integer with `e` and no digit is a name.
+    for src in ["1.5e5", "1.e2", ".5e+2", "1.5E-3"] {
+        assert!(lex_for(Dialect::MySql, src).is_ok(), "{src:?}");
+    }
+    assert_eq!(letters("1e-- 1"), "NL");
+    assert!(LexErrorKind::IncompleteExponent.message().contains("exponent"));
 }
 
 #[test]
@@ -370,14 +451,14 @@ fn the_prefixes() {
     for src in ["X\"a\"", "N\"a\"", "B\"1\""] {
         assert_eq!(letters(src), "WS", "{src}");
     }
-    // After a word byte, a digit, a `$` or a `.` that ends a number, the prefix is part of the word or the number.
-    for src in ["ax'x'", "_x'x'", "1x'x'", "$x'x'", "\u{e9}x'x'", "0xx'x'", "1.x'x'"] {
+    // After a word byte, a digit or a `$`, the prefix is part of the word or of the name that starts with a digit.
+    for src in ["ax'x'", "_x'x'", "1x'x'", "$x'x'", "\u{e9}x'x'", "0xx'x'"] {
         let t = my(src);
         assert_eq!(t.len(), 2, "{src:?}");
         assert_eq!(t[1].kind, TokenKind::String, "{src:?}");
     }
-    // After a punctuation byte or a blank, a prefix starts a token.
-    for src in ["(x'x'", "=x'x'", ",x'x'", ";x'x'", "-x'x'", " x'x'", "\nx'x'"] {
+    // After a punctuation byte, a blank or a number that ends at a dot, a prefix starts a token.
+    for src in ["(x'x'", "=x'x'", ",x'x'", ";x'x'", "-x'x'", " x'x'", "\nx'x'", "1.x'x'", "1.5x'x'"] {
         assert_eq!(my(src).last().unwrap().kind, TokenKind::PrefixedString, "{src:?}");
     }
     // `E`, `U&` and a character set name are no prefix: they are a word and a string.
@@ -607,6 +688,11 @@ const SOUP: &[&str] = &[
     "_",
     "0",
     ".5",
+    "1.",
+    "1.0",
+    "1.e",
+    "e5",
+    "for",
 ];
 
 fn soup(rng: &mut Rng) -> String {
@@ -761,8 +847,8 @@ fn make_piece(rng: &mut Rng) -> Piece {
         }
         7 | 8 => {
             let n = *rng.pick(&[
-                "1", "42", "0x1F", "1e3", "1_000", ".5", "1.e3", "0b101", "1e-5", "1e+5", "1.5.6", "1abc", "0x1e",
-                "1e", "1$x", "12.5e-3",
+                "1", "42", "0x1F", "1e3", "1_000", ".5", "1.e3", "0b101", "1e-5", "1e+5", "1.5", "1abc", "0x1e", "1e",
+                "1$x", "12.5e-3", "1.", "1x", "0x1g", "1ee5", "0B1", ".5E+2",
             ]);
             Piece { text: n.to_owned(), letter: 'N' }
         }

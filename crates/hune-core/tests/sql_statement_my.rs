@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tests of the MySQL statement check (7.65, test MY-statement of 16.9d).
 //!
-//! The file has every example of the table of 7.65, each of the 12 rules, each refused function, each
+//! The file has every example of the table of 7.65, each of the 13 rules, each refused function, each
 //! character set of rule 9, and the bypass attempts: comments between tokens, case, quoted names, nested
 //! queries, prefixes and strings. The tokens come from the lexer of the dialect `mysql` (7.61).
 
 use hune_core::sql::lexer::lex_all_for;
 use hune_core::sql::statement::{
-    MYSQL_PERMITTED_CHARSETS, MYSQL_REFUSED_CHARSETS, MYSQL_REFUSED_FUNCTIONS, MYSQL_REFUSED_WORDS,
-    check_statement_for, check_statement_mysql,
+    MYSQL_PERMITTED_CHARSETS, MYSQL_REFUSED_CHARSETS, MYSQL_REFUSED_FUNCTIONS, MYSQL_REFUSED_NAMES,
+    MYSQL_REFUSED_WORDS, check_statement_for, check_statement_mysql,
 };
 use hune_core::sql::{Dialect, StatementFault, Token};
 
@@ -85,6 +85,12 @@ fn table_of_7_65_refused() {
     refused_function("SELECT SLEEP(10)", "sleep");
     refused_function("SELECT `sleep` (10)", "sleep");
     assert_eq!(refused("SELECT _latin1'a'"), StatementFault::Introducer("latin1"));
+    assert_eq!(refused("SELECT _filename'a'"), StatementFault::Introducer(""));
+    assert!(matches!(
+        refused("SELECT INFO FROM information_schema.PROCESSLIST"),
+        StatementFault::RefusedName(r) if r.name == "processlist"
+    ));
+    assert_eq!(refused("SELECT id FROM t WHERE id = 1.0for share"), StatementFault::LockingRead);
     assert_eq!(refused("-- only a comment"), StatementFault::NoFirstWord);
     // The row `SELECT 1 /*! , SLEEP(10) */` is a lexer error. The check refuses it too, as a second guard.
     assert_eq!(refused("SELECT 1 /*! , SLEEP(10) */"), StatementFault::RefusedForm);
@@ -322,6 +328,27 @@ fn rule_9_each_refused_character_set() {
     }
 }
 
+#[test]
+fn rule_9_is_an_allow_list() {
+    // Review 3, F5: MariaDB accepts `_filename'a'`, and `filename` is in no list of character sets. Each name other
+    // than `utf8mb4` and `binary` is refused, and the failure names a character set of the table only.
+    for (sql, name) in [
+        ("SELECT _filename'a'", ""),
+        ("SELECT _FILENAME 'a'", ""),
+        ("SELECT _filename/* c */X'41'", ""),
+        ("SELECT _nosuchset'a'", ""),
+        ("SELECT _x \"a\"", ""),
+        ("SELECT _'a'", ""),
+        ("SELECT _latin1'a'", "latin1"),
+    ] {
+        assert_eq!(refused(sql), StatementFault::Introducer(name), "{sql:?}");
+    }
+    // A name that starts with `_` and no string after it is a name.
+    accepted("SELECT _filename FROM t");
+    accepted("SELECT _x, 'a' FROM t");
+    accepted("SELECT _x AS 'a' FROM t");
+}
+
 // ---- rule 10: the refused functions ----
 
 #[test]
@@ -417,6 +444,45 @@ fn rule_12_unclosed_tokens() {
     }
 }
 
+// ---- rule 13: the refused names ----
+
+#[test]
+fn rule_13_refused_names() {
+    // Review 3, F3: `information_schema.PROCESSLIST` shows the SQL text of the other sessions of the account.
+    let names: Vec<&str> = MYSQL_REFUSED_NAMES.iter().map(|r| r.name).collect();
+    assert_eq!(names, ["processlist"]);
+    for sql in [
+        "SELECT INFO FROM information_schema.PROCESSLIST",
+        "SELECT * FROM information_schema.`processlist`",
+        "SELECT * FROM INFORMATION_SCHEMA.ProcessList",
+        "SELECT * FROM `information_schema`.`PROCESSLIST`",
+        "SELECT ID, USER, LEFT(INFO,160) FROM information_schema.PROCESSLIST WHERE INFO LIKE '/*hune %'",
+        "SELECT (SELECT COUNT(*) FROM information_schema . processlist)",
+        "SELECT * FROM information_schema /* c */ . /* d */ `ProcessList`",
+        "WITH p AS (TABLE information_schema.processlist) SELECT * FROM p",
+        "TABLE information_schema.PROCESSLIST",
+        "SELECT * FROM performance_schema.processlist",
+        // MySQL 8.4 reads `ı` as `I` and `ſ` as `S` in this name, and MariaDB 11.4 reads `İ` as `I` (measured).
+        "SELECT * FROM information_schema.PROCESSLıST",
+        "SELECT * FROM information_schema.PROCEſSLIST",
+        "SELECT * FROM information_schema.`PROCESSLİST`",
+        "SELECT * FROM information_schema.`processlıst`",
+        // The check does not copy the fold of each server: each character from U+0080 matches each letter.
+        "SELECT * FROM information_schema.PRÖCESSLIST",
+    ] {
+        match refused(sql) {
+            StatementFault::RefusedName(r) => assert_eq!(r.name, "processlist", "{sql:?}"),
+            f => panic!("{sql:?}: {f:?}"),
+        }
+    }
+    // A string, a comment, a longer name and a prefix are no refused name.
+    accepted("SELECT 'processlist', \"PROCESSLIST\" /* processlist */ -- processlist\n");
+    accepted("SELECT processlist_id, `processlist ids`, xprocesslist FROM t");
+    // A name with another length is no refused name: the servers fold one character to one character.
+    accepted("SELECT 1 AS `PROCESS\u{200b}LIST`, 2 AS `PROCEßLIST`, 3 AS `processlist `");
+    assert!(refused("SELECT * FROM information_schema.PROCESSLIST").message().contains("processlist"));
+}
+
 // ---- the refused forms of the lexer ----
 
 #[test]
@@ -429,6 +495,45 @@ fn a_refused_form_of_the_lexer_fails_the_check() {
         "SELECT /*+ MAX_EXECUTION_TIME(1) */ 1",
         "SELECT 1\0",
         "SELECT '\0'",
+        "SELECT 1.5e-- 1",
+    ] {
+        assert_eq!(refused(sql), StatementFault::RefusedForm, "{sql:?}");
+    }
+}
+
+// ---- a number glued to a word (review 1, finding 1; review 3, F1) ----
+
+#[test]
+fn a_number_glued_to_a_word_hides_no_word() {
+    // The servers end a number after a decimal part or a complete exponent (7.61). The word after it is visible.
+    for sql in [
+        "SELECT id FROM t WHERE id = 1.0for share",
+        "SELECT id FROM t WHERE id = .5for share",
+        "SELECT id FROM t WHERE id = 1E+5for SHARE",
+        "SELECT id FROM t WHERE id = 1.0e1for share",
+        "SELECT id FROM t WHERE id = 2e0lock in share mode",
+        "SELECT COUNT(*) AS n FROM orders a WHERE a.id = 1.0lock in share mode",
+        "SELECT id FROM t WHERE id = 0x1.5for share",
+    ] {
+        assert_eq!(refused(sql), StatementFault::LockingRead, "{sql:?}");
+    }
+    refused_word("SELECT 'x' FROM t WHERE id = 1.0into outfile '/tmp/x'", "into");
+    refused_word("SELECT * FROM t WHERE 1 = 1.0procedure analyse()", "procedure");
+    refused_word("SELECT * FROM t WHERE 1 = 1e1update", "update");
+    // A name that starts with digits holds its letters: the servers read `1for` as one name.
+    accepted("SELECT 1for FROM t");
+}
+
+#[test]
+fn a_decimal_with_an_exponent_with_no_digit_fails_the_check() {
+    // Review 3, F1: MySQL reads `1.5e-- 1` as code, so a lexer that read a comment let `SLEEP` and `@@` run.
+    for sql in [
+        "SELECT 1.5e-- 1, SLEEP(1)",
+        "SELECT 1.5e-- 1 AS a, SLEEP(1) AS s, @@hostname IS NOT NULL AS h",
+        "SELECT id FROM shop.orders WHERE id = 1.5e-- 1 OR id = 1 FOR SHARE",
+        "SELECT .5e-- 1\n, 2",
+        "SELECT 1.e",
+        "SELECT pi(1.e)",
     ] {
         assert_eq!(refused(sql), StatementFault::RefusedForm, "{sql:?}");
     }

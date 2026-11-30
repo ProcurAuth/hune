@@ -13,7 +13,7 @@
 //! The table of 7.19 lists the items that a dialect changes. The new [`TokenKind`](super::TokenKind)
 //! values `EString`, `PrefixedString`, `Operator` and `Parameter` belong to the lexer of `postgres`
 //! (7.20). The lexer of `clickhouse` never makes them. The lexer of `mysql` (7.61) makes `PrefixedString`,
-//! `ExecutableComment` and `NulByte`.
+//! `ExecutableComment`, `NulByte` and `IncompleteExponent`.
 
 /// The dialect of the SQL text of a source (7.19).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

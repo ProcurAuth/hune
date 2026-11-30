@@ -4,7 +4,8 @@
 // The tokens cover the text with no gap. A token that the text ends before it closes has `closed: false`.
 //
 // A NUL byte is a token of its own. It ends each token that holds it, so the lexer reads the text between two NUL bytes
-// alone. An executable comment (`/*!`, `/*M!`, `/*m!`, `/*+`) has its own kind. The server refuses both forms (7.61).
+// alone. An executable comment (`/*!`, `/*M!`, `/*m!`, `/*+`) has its own kind. A decimal with an "e" that no digit
+// follows, and no sign and digit follow (`1.5e-- x`), has its own kind too. The server refuses the three forms (7.61).
 // This module gives the tokens only. The server is the only authority on the validity of a query.
 
 export const KIND = Object.freeze({
@@ -19,6 +20,7 @@ export const KIND = Object.freeze({
   NUMBER: "number",
   PUNCT: "punct",
   NUL: "nul",
+  EXPONENT: "exponent",
 });
 
 const LF = 10;
@@ -118,21 +120,70 @@ function quotedNameEnd(s, open, lim) {
   return [lim, false];
 }
 
-// The end of a number: ASCII letters, digits, "_", "$" and ".". A sign directly after "e" or "E" is part of the number only
-// when a digit follows the sign. A number that starts with "0x" or "0X" has no sign. So "1e-- x" is the number "1e" and a comment.
-function numberEnd(s, at, lim) {
-  const hex = s.charCodeAt(at) === 48 && (s.charCodeAt(at + 1) === 120 || s.charCodeAt(at + 1) === 88);
+// True for a unit that continues a name that starts with a digit: an ASCII letter, a digit, "_" or "$".
+function isNumberNameUnit(c) {
+  return isAlpha(c) || isDigit(c) || c === 95 || c === DOLLAR;
+}
+
+function digitsEnd(s, at, lim) {
   let i = at;
-  while (i < lim) {
-    const c = s.charCodeAt(i);
-    if (!(isAlpha(c) || isDigit(c) || c === 95 || c === DOLLAR || c === 46)) break;
-    i += 1;
-    if (!hex && (c === 101 || c === 69) && i + 1 < lim) {
-      const sign = s.charCodeAt(i);
-      if ((sign === 43 || sign === DASH) && isDigit(s.charCodeAt(i + 1))) i += 1;
-    }
-  }
+  while (i < lim && isDigit(s.charCodeAt(i))) i += 1;
   return i;
+}
+
+// The end of a complete exponent at `at` (an "e" or an "E"): an optional sign and at least one digit. -1 when no digit
+// follows the "e" or the sign.
+function exponentEnd(s, at, lim) {
+  let i = at + 1;
+  if (i < lim && (s.charCodeAt(i) === 43 || s.charCodeAt(i) === DASH)) i += 1;
+  return i < lim && isDigit(s.charCodeAt(i)) ? digitsEnd(s, i, lim) : -1;
+}
+
+// The end of a decimal from its "." at `dot`: [end, refused]. Digits, then an optional exponent. An "e" that no digit
+// follows, and no sign and digit follow, is a refused form: the token ends after the "e" and the sign.
+function decimalEnd(s, dot, lim) {
+  const i = digitsEnd(s, dot + 1, lim);
+  const c = i < lim ? s.charCodeAt(i) : -1;
+  if (c !== 101 && c !== 69) return [i, false];
+  const e = exponentEnd(s, i, lim);
+  if (e >= 0) return [e, false];
+  const sign = i + 1 < lim && (s.charCodeAt(i + 1) === 43 || s.charCodeAt(i + 1) === DASH);
+  return [sign ? i + 2 : i + 1, true];
+}
+
+// The end of a number: [end, refused] (7.61). The rules follow MySQL and MariaDB:
+// - "0x" and hex digits, or "0b" and binary digits, end at the last digit when a digit follows the prefix and no name unit
+//   follows the digits. Else the token is a name: the run of name units ("0x1g").
+// - Digits and a complete exponent end after the last digit of the exponent: "1e5x" is "1e5" and the word "x".
+// - Digits and a ".", or a "." and a digit, is a decimal (`decimalEnd`): "1.0for" is "1.0" and the word "for".
+// - Digits and another name unit is a name: the run of name units. Thus "1e-- x" is the name "1e" and a comment.
+function numberEnd(s, at, lim) {
+  const nameEnd = (from) => {
+    let i = from;
+    while (i < lim && isNumberNameUnit(s.charCodeAt(i))) i += 1;
+    return i;
+  };
+  if (s.charCodeAt(at) === 46) return decimalEnd(s, at, lim);
+  const second = at + 1 < lim ? s.charCodeAt(at + 1) : -1;
+  if (s.charCodeAt(at) === 48 && (second === 120 || second === 98)) {
+    const hex = second === 120;
+    let i = at + 2;
+    while (i < lim) {
+      const c = s.charCodeAt(i);
+      if (!(hex ? isDigit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102) : c === 48 || c === 49)) break;
+      i += 1;
+    }
+    const literal = i > at + 2 && !(i < lim && isNumberNameUnit(s.charCodeAt(i)));
+    return [literal ? i : nameEnd(i), false];
+  }
+  const i = digitsEnd(s, at, lim);
+  const c = i < lim ? s.charCodeAt(i) : -1;
+  if (c === 46) return decimalEnd(s, i, lim);
+  if (c === 101 || c === 69) {
+    const e = exponentEnd(s, i, lim);
+    return [e >= 0 ? e : nameEnd(i), false];
+  }
+  return [nameEnd(i), false];
 }
 
 function wordEnd(s, at, lim) {
@@ -171,8 +222,9 @@ function nextToken(s, at, lim, cursor) {
     kind = KIND.NAME;
     [end, closed] = quotedNameEnd(s, at, lim);
   } else if (isDigit(c) || (c === 46 && at + 1 < lim && isDigit(s.charCodeAt(at + 1)))) {
-    kind = KIND.NUMBER;
-    end = numberEnd(s, at, lim);
+    let refused;
+    [end, refused] = numberEnd(s, at, lim);
+    kind = refused ? KIND.EXPONENT : KIND.NUMBER;
   } else if (isWordStart(c)) {
     kind = KIND.WORD;
     end = wordEnd(s, at, lim);
