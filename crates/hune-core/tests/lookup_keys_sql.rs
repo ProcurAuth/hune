@@ -26,116 +26,104 @@ fn expand_keys(dialect: Dialect, sql: &str, keys: Option<&[&str]>) -> Result<Str
     )
 }
 
-fn ch(sql: &str, keys: &[&str]) -> Result<String, ExpandError> {
-    expand_keys(Dialect::ClickHouse, sql, Some(keys))
+/// The vectors of the expansion (16.3, LJ13) and the places of 7.98 item 6.
+const VECTORS: &str = include_str!("../../../tests/golden/lookup/expand_sql.json");
+
+fn vectors() -> serde_json::Value {
+    serde_json::from_str(VECTORS).expect("expand_sql.json")
 }
 
-fn pg(sql: &str, keys: &[&str]) -> Result<String, ExpandError> {
-    expand_keys(Dialect::Postgres, sql, Some(keys))
-}
-
-fn refused_variable(r: Result<String, ExpandError>) -> String {
-    match r {
-        Err(ExpandError::ValueRefused(v)) => v.variable,
-        other => panic!("{other:?}"),
+fn dialect_of(text: &str) -> Dialect {
+    match text {
+        "clickhouse" => Dialect::ClickHouse,
+        "postgres" => Dialect::Postgres,
+        other => panic!("expand_sql.json: the dialect {other:?} is unknown"),
     }
 }
 
-fn invalid_kind(r: Result<String, ExpandError>) -> SqlInvalidKind {
-    match r {
-        Err(ExpandError::Invalid(i)) => i.kind,
-        other => panic!("{other:?}"),
+/// The keys of a case: a list, `null` (no keys) or `{first, count}` (the decimal texts from `first`).
+fn keys_of(name: &str, keys: &serde_json::Value) -> Option<Vec<String>> {
+    match keys {
+        serde_json::Value::Null => None,
+        serde_json::Value::Array(items) => Some(
+            items.iter().map(|k| k.as_str().unwrap_or_else(|| panic!("{name}: a key is a text")).to_owned()).collect(),
+        ),
+        serde_json::Value::Object(range) => {
+            let first = range["first"].as_u64().unwrap_or_else(|| panic!("{name}: first"));
+            let count = range["count"].as_u64().unwrap_or_else(|| panic!("{name}: count"));
+            Some((first..first + count).map(|k| k.to_string()).collect())
+        }
+        other => panic!("{name}: keys {other}"),
     }
 }
 
-// ---- LJ13: the expansion for ClickHouse ----
-
-#[test]
-fn lj13_clickhouse_keys_are_string_literals_and_csv_keys_are_numbers() {
-    let sql = "SELECT email FROM users WHERE id IN ($__keys)";
-    assert_eq!(ch(sql, &["1", "2"]).unwrap(), "SELECT email FROM users WHERE id IN ('1','2')");
-    assert_eq!(ch(sql, &["a'b"]).unwrap(), r"SELECT email FROM users WHERE id IN ('a\'b')");
-    assert_eq!(ch(sql, &[r"a\b"]).unwrap(), r"SELECT email FROM users WHERE id IN ('a\\b')");
-    // The braced form is the same as the plain form.
-    assert_eq!(ch("SELECT 1 WHERE id IN (${__keys})", &["1", "2"]).unwrap(), "SELECT 1 WHERE id IN ('1','2')");
-    // A UInt64 above 2^53 stays a text: no double.
-    assert_eq!(
-        ch(sql, &["18446744073709551615"]).unwrap(),
-        "SELECT email FROM users WHERE id IN ('18446744073709551615')"
-    );
-    // The format csv: the keys as they are.
-    let csv = "SELECT email FROM users WHERE id IN (${__keys:csv})";
-    assert_eq!(ch(csv, &["1", "2"]).unwrap(), "SELECT email FROM users WHERE id IN (1,2)");
-    assert_eq!(ch(csv, &["-3", "1.5"]).unwrap(), "SELECT email FROM users WHERE id IN (-3,1.5)");
-    assert_eq!(refused_variable(ch(csv, &["1", "x"])), "__keys");
-    assert_eq!(refused_variable(ch(csv, &["1 OR 1=1"])), "__keys");
-    assert_eq!(refused_variable(ch(csv, &["1e5"])), "__keys");
-}
-
-#[test]
-fn lj13_clickhouse_another_format_is_an_error_and_a_string_stays_text() {
-    for format in ["json", "raw", "singlequote", "sqlstring", "pipe", "regex"] {
-        let sql = format!("SELECT 1 WHERE id IN (${{__keys:{format}}})");
-        assert_eq!(invalid_kind(ch(&sql, &["1"])), SqlInvalidKind::Macro, "{format}");
+fn kind_of(name: &str, text: &str) -> SqlInvalidKind {
+    match text {
+        "lexer" => SqlInvalidKind::Lexer,
+        "statement" => SqlInvalidKind::Statement,
+        "macro" => SqlInvalidKind::Macro,
+        "placeholder" => SqlInvalidKind::Placeholder,
+        "context" => SqlInvalidKind::Context,
+        "parameter" => SqlInvalidKind::Parameter,
+        other => panic!("{name}: the kind {other:?} is unknown"),
     }
-    // In a comment, the name stays text (7.91). Any other place that is not code is an error (7.98 item 6).
-    let sql = "SELECT 1 FROM t -- $__keys\nWHERE id IN ($__keys) /* ${__keys} */";
-    assert_eq!(ch(sql, &["7"]).unwrap(), "SELECT 1 FROM t -- $__keys\nWHERE id IN ('7') /* ${__keys} */");
 }
 
-#[test]
-fn lj13_clickhouse_two_uses_get_the_same_keys() {
-    let sql = "SELECT 1 WHERE a IN ($__keys) OR b IN ($__keys)";
-    assert_eq!(ch(sql, &["x", "y"]).unwrap(), "SELECT 1 WHERE a IN ('x','y') OR b IN ('x','y')");
-}
-
-// ---- LJ13: the expansion for PostgreSQL ----
+// ---- LJ13: the expansion on the vectors ----
 
 #[test]
-fn lj13_postgres_keys_use_the_escapes_of_7_21() {
-    let sql = "SELECT email FROM users WHERE id IN ($__keys)";
-    assert_eq!(pg(sql, &["1", "2"]).unwrap(), "SELECT email FROM users WHERE id IN ('1','2')");
-    assert_eq!(pg(sql, &["a'b"]).unwrap(), "SELECT email FROM users WHERE id IN ('a''b')");
-    // A backslash is a plain character in a standard string.
-    assert_eq!(pg(sql, &[r"a\b"]).unwrap(), r"SELECT email FROM users WHERE id IN ('a\b')");
-    let csv = "SELECT email FROM users WHERE id IN (${__keys:csv})";
-    assert_eq!(pg(csv, &["1", "2"]).unwrap(), "SELECT email FROM users WHERE id IN (1,2)");
-    assert_eq!(refused_variable(pg(csv, &["1", "x"])), "__keys");
-    assert_eq!(invalid_kind(pg("SELECT 1 WHERE id IN (${__keys:json})", &["1"])), SqlInvalidKind::Macro);
-    let text = "SELECT 1 FROM t -- $__keys\nWHERE id IN ($__keys) /* ${__keys} */";
-    assert_eq!(pg(text, &["7"]).unwrap(), "SELECT 1 FROM t -- $__keys\nWHERE id IN ('7') /* ${__keys} */");
-}
-
-#[test]
-fn lj13_postgres_a_group_macro_interval_cannot_hold_the_keys() {
-    let sql = "SELECT $__timeGroup(ts, $__keys) FROM t WHERE id IN ($__keys)";
-    assert!(pg(sql, &["1"]).is_err());
-}
-
-// ---- LJ13: no keys ----
-
-#[test]
-fn lj13_without_keys_the_name_is_not_a_macro() {
-    for dialect in [Dialect::ClickHouse, Dialect::Postgres] {
-        for sql in ["SELECT 1 WHERE id IN ($__keys)", "SELECT 1 WHERE id IN (${__keys})"] {
-            match expand_keys(dialect, sql, None) {
+fn lj13_the_vectors_of_expand_sql_json() {
+    let file = vectors();
+    let cases = file["cases"].as_array().expect("cases");
+    let mut seen = std::collections::BTreeSet::new();
+    for case in cases {
+        let case = case.as_object().expect("a case is an object");
+        let name = case["name"].as_str().expect("name");
+        for member in case.keys() {
+            assert!(
+                ["name", "dialect", "sql", "keys", "out", "each", "refused", "invalid", "message"]
+                    .contains(&member.as_str()),
+                "{name}: the member {member:?} is unknown"
+            );
+        }
+        let dialect = dialect_of(case["dialect"].as_str().expect("dialect"));
+        let sql = case["sql"].as_str().expect("sql");
+        let keys = keys_of(name, &case["keys"]);
+        let refs: Option<Vec<&str>> = keys.as_ref().map(|k| k.iter().map(String::as_str).collect());
+        let got = expand_keys(dialect, sql, refs.as_deref());
+        let outcomes = ["out", "refused", "invalid"].iter().filter(|m| case.contains_key(**m)).count();
+        assert_eq!(outcomes, 1, "{name}: a case has one outcome");
+        if let Some(out) = case.get("out") {
+            let mut want = out.as_str().expect("out").to_owned();
+            if let Some(each) = case.get("each") {
+                let each = each.as_str().expect("each");
+                let list: Vec<String> = keys.iter().flatten().map(|k| each.replace("{}", k)).collect();
+                want = want.replace("{keys}", &list.join(","));
+            }
+            assert_eq!(got.as_deref(), Ok(want.as_str()), "{name}");
+            seen.insert(format!("{dialect:?} out"));
+        } else if let Some(variable) = case.get("refused") {
+            match got {
+                Err(ExpandError::ValueRefused(v)) => assert_eq!(Some(v.variable.as_str()), variable.as_str(), "{name}"),
+                other => panic!("{name}: {other:?}"),
+            }
+            seen.insert(format!("{dialect:?} refused"));
+        } else {
+            let kind = case["invalid"].as_str().expect("invalid");
+            match got {
                 Err(ExpandError::Invalid(i)) => {
-                    assert_eq!(i.kind, SqlInvalidKind::Macro, "{dialect:?} {sql}");
-                    assert_eq!(i.message, "$__keys is not a macro of Hune");
+                    assert_eq!(i.kind, kind_of(name, kind), "{name}");
+                    if let Some(message) = case.get("message") {
+                        assert_eq!(Some(i.message.as_str()), message.as_str(), "{name}");
+                    }
                 }
-                other => panic!("{dialect:?} {sql}: {other:?}"),
+                other => panic!("{name}: {other:?}"),
             }
-        }
-        // A comment keeps the name as text. A string does not (7.98 item 9).
-        assert_eq!(expand_keys(dialect, "SELECT 1 -- $__keys", None).unwrap(), "SELECT 1 -- $__keys");
-        match expand_keys(dialect, "SELECT '$__keys'", None) {
-            Err(ExpandError::Invalid(i)) => {
-                assert_eq!(i.kind, SqlInvalidKind::Context);
-                assert_eq!(i.message, OUTSIDE);
-            }
-            other => panic!("{other:?}"),
+            seen.insert(format!("{dialect:?} invalid"));
         }
     }
+    // Each dialect has each outcome.
+    assert_eq!(seen.len(), 6, "{seen:?}");
 }
 
 // ---- LJ12: the checks at save ----
@@ -234,31 +222,24 @@ fn lj12_a_query_that_has_a_lookup_reads_as_a_panel() {
 
 const CODE_ONLY: &str = "$__keys is permitted only in code, outside the argument of a macro (4.25b).";
 
-/// A text in which the first `$__keys` is in a place other than code, or in a macro argument, and the second is code.
-fn bad_places(dialect: Dialect) -> Vec<&'static str> {
-    let mut v = vec![
-        "SELECT 'x$__keys' FROM t WHERE id IN ($__keys)",
-        "SELECT \"${__keys}\" FROM t WHERE id IN ($__keys)",
-        "SELECT 1 FROM t WHERE id IN ($__keys) AND $__timeFilter($__keys)",
-    ];
-    match dialect {
-        Dialect::ClickHouse => v.extend([
-            "SELECT $$ $__keys $$ FROM t WHERE id IN ($__keys)",
-            "SELECT `${__keys:csv}` FROM t WHERE id IN ($__keys)",
-        ]),
-        Dialect::Postgres => v.extend([
-            "SELECT E'$__keys' FROM t WHERE id IN ($__keys)",
-            "SELECT $q$ $__keys $q$ FROM t WHERE id IN ($__keys)",
-            "SELECT B'$__keys' FROM t WHERE id IN ($__keys)",
-        ]),
-    }
-    v
+/// The texts of `forbidden_places` of the vectors: the first `$__keys` is in a place other than code, or in a macro
+/// argument, and the second is code (7.98 item 6).
+fn bad_places(dialect: Dialect) -> Vec<String> {
+    let name = match dialect {
+        Dialect::ClickHouse => "clickhouse",
+        Dialect::Postgres => "postgres",
+    };
+    let file = vectors();
+    let texts = file["forbidden_places"][name].as_array().unwrap_or_else(|| panic!("forbidden_places.{name}"));
+    let texts: Vec<String> = texts.iter().map(|t| t.as_str().expect("a text").to_owned()).collect();
+    assert!(texts.len() >= 5, "{name}: {texts:?}");
+    texts
 }
 
 #[test]
 fn lj12_keys_in_a_lookup_text_are_valid_in_code_outside_a_macro_argument_only() {
     for d in DIALECTS {
-        for sql in bad_places(d) {
+        for sql in bad_places(d).iter().map(String::as_str) {
             let r = check(d, sql, SqlUse::Lookup);
             let faults = messages(&r);
             assert_eq!(faults.len(), 1, "{d:?} {sql}: {faults:?}");
@@ -278,7 +259,7 @@ fn lj12_keys_in_a_lookup_text_are_valid_in_code_outside_a_macro_argument_only() 
 fn lj12_keys_in_every_place_but_a_comment_are_not_permitted_outside_a_lookup() {
     for d in DIALECTS {
         for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
-            for sql in bad_places(d) {
+            for sql in bad_places(d).iter().map(String::as_str) {
                 let r = check(d, sql, usage);
                 // Each `$__keys` of the text is a fault.
                 assert_eq!(r.faults.len(), sql.matches("__keys").count(), "{d:?} {usage:?} {sql}");
@@ -295,7 +276,7 @@ fn lj12_keys_in_every_place_but_a_comment_are_not_permitted_outside_a_lookup() {
 #[test]
 fn lj13_the_expansion_refuses_keys_in_a_forbidden_place() {
     for d in DIALECTS {
-        for sql in bad_places(d) {
+        for sql in bad_places(d).iter().map(String::as_str) {
             match expand_keys(d, sql, Some(&["1", "2"])) {
                 Err(ExpandError::Invalid(i)) => {
                     assert!(matches!(i.kind, SqlInvalidKind::Context | SqlInvalidKind::Macro), "{d:?} {sql}: {i:?}");
