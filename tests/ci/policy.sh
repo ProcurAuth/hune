@@ -297,8 +297,12 @@ run_check "No decompressor crate outside its module (8c.2)" \
 #   - The reader of a literal reads its escapes (\r, \n, \xHH, \u{H}, \\ and \"). A CR or an LF in a literal
 #     is refused outside resp.rs and fake_server.rs: only the codec writes a line of the protocol.
 #   - The scan of the code skips a comment line and the unit tests of a file: the lines from a #[cfg(test)] at the
-#     start of a line that comes just before a `mod <name> {`, to the end of the file. Another #[cfg(test)] at the
-#     start of a line (on a declaration of a module in a file of its own, or on an item) does not end the scan.
+#     start of a line that comes just before a `mod <name> {`, to the brace that closes this module. The count of
+#     the braces skips the string literals, the raw strings, the char literals and the comments. Another
+#     #[cfg(test)] at the start of a line (on a declaration of a module in a file of its own, or on an item) does
+#     not stop the scan.
+#   - The macro concat! is refused in the code of the Redis source: it joins two literals into one, and the check of
+#     the names reads each literal alone.
 #   - The check of the RESP array header exempts `fake_server.rs`: the fake server of 8f.17 writes replies, and the
 #     header of a reply is the same as the header of a command.
 #   - The check of the crates cannot compare deps.lock.txt with an earlier commit. It refuses the names of the Redis
@@ -323,9 +327,12 @@ BEGIN {
     hexchr["0a"] = "\n"; hexchr["0d"] = "\n"
     for (i = 32; i < 127; i++) hexchr[sprintf("%02x", i)] = sprintf("%c", i)
 }
-FNR == 1 { intest = 0; pending = 0 }
-intest { next }
-pending && /^(pub(\([a-z]+\))? )?mod [A-Za-z0-9_]+[ \t]*\{/ { intest = 1; next }
+FNR == 1 { intest = 0; pending = 0; depth = 0 }
+# The lines of a test module, to the brace that closes it.
+intest { depth += code_braces($0); if (depth <= 0) intest = 0; next }
+pending && /^(pub(\([a-z]+\))? )?mod [A-Za-z0-9_]+[ \t]*\{/ {
+    intest = 1; depth = code_braces($0); if (depth <= 0) intest = 0; next
+}
 pending && !/^[ \t]*#\[/ { pending = 0 }
 /^#\[cfg\(test\)\]/ { pending = 1 }
 /^[ \t]*\/\// { next }
@@ -349,6 +356,23 @@ function unescape(s,    out, c, n, i, h, j) {
         else { out = out " "; i += 2 }
     }
     return out
+}
+# The count of `{` less the count of `}` of a line of code. The char literals, the raw strings (with no `#` or one),
+# the string literals and the comment at the end of the line do not count.
+function code_braces(s,    t, a, r, b, n) {
+    t = s
+    gsub(/'[^'\\]'|'\\[^']+'/, "", t)
+    while (match(t, /r#"/)) {
+        a = substr(t, 1, RSTART - 1); r = substr(t, RSTART + 3); b = index(r, "\"#")
+        if (b == 0) { t = a; break }
+        t = a substr(r, b + 2)
+    }
+    gsub(/r"[^"]*"/, "", t)
+    gsub(/"([^"\\]|\\.)*"/, "", t)
+    sub(/\/\/.*/, "", t)
+    sub(/\/\*.*\*\//, "", t)
+    n = gsub(/\{/, "{", t)
+    return n - gsub(/\}/, "}", t)
 }
 # Takes the next string literal of `rest` into `lit` (its text, escapes read). Gives 0 when no literal is left.
 function next_literal(    raw) {
@@ -378,6 +402,8 @@ BEGIN {
     allowed["ACL GETUSER"] = 1
     allowed["SLOWLOG GET"] = 1
 }
+# concat! joins literals into one name that the check below never reads.
+/concat![ \t]*[(\[{]/ { print FILENAME ":" FNR ": " $0; next }
 {
     rest = $0
     while (next_literal()) {

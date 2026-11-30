@@ -34,7 +34,9 @@
 //! [`RedisSource::probe`] runs the checks R0, R1 and the advice A1 within `connect_timeout` plus 10 s (8f.13).
 //! It takes no permit. A failed check, a failed login, a failed certificate check and a reply that names another
 //! server give `misconfigured`. Another fault gives `down`, except on a `misconfigured` source: only a probe that
-//! passes moves a source out of `misconfigured`. At the change to `misconfigured`, the pool closes its idle
+//! passes moves a source out of `misconfigured`, and only a probe that started after the last change to
+//! `misconfigured`. The result of a probe that a change to `misconfigured` overtook is dropped: it read the server
+//! with a connection or a verdict from before the change. At the change to `misconfigured`, the pool closes its idle
 //! connections. A query that succeeds on a `down` source gives `up` only when the last probe passed.
 //!
 //! The server reads the notices: [`RedisSource::watch_state`] for the lines `source.up`, `source.down` and
@@ -109,6 +111,10 @@ struct Inner {
     last_probe_passed: AtomicBool,
     probe_lock: AsyncMutex<()>,
     probe_seq: AtomicU64,
+    /// The count of the changes to `misconfigured`. A probe that started before the last change drops its result.
+    misconfigured_epoch: AtomicU64,
+    /// Held while a verdict changes the state: the end of a probe, and a query that sets `misconfigured`.
+    verdict: Mutex<()>,
     last_probe: Mutex<Option<Probe>>,
     notes: Mutex<Notes>,
     /// What a watcher of the state reads at each change: the new state and the detail of `last_probe` for it.
@@ -224,6 +230,8 @@ impl RedisSource {
                 last_probe_passed: AtomicBool::new(false),
                 probe_lock: AsyncMutex::new(()),
                 probe_seq: AtomicU64::new(0),
+                misconfigured_epoch: AtomicU64::new(0),
+                verdict: Mutex::new(()),
                 last_probe: Mutex::new(None),
                 notes: Mutex::new(Notes::default()),
                 #[cfg(test)]
@@ -317,6 +325,7 @@ impl RedisSource {
             }
         }
         if new == SourceState::Misconfigured {
+            self.inner.misconfigured_epoch.fetch_add(1, Ordering::AcqRel);
             self.inner.verified.store(false, Ordering::Release);
             // The pool closes its idle connections at the change (8f.13). A connection in use closes at the end
             // of its query, because a query that fails never gives its connection back.
@@ -351,6 +360,7 @@ impl RedisSource {
                 self.set_state_if(SourceState::Unknown, SourceState::Down);
             }
             Err(SourceError::SourceMisconfigured { message, .. }) => {
+                let _verdict = self.inner.verdict.lock().unwrap_or_else(PoisonError::into_inner);
                 // The reason goes in the last probe before the change of the state, so the watcher of the
                 // server reads it for the log line `source.misconfigured`. The text of the error is fixed: it
                 // names no rule of the account.
@@ -493,8 +503,15 @@ impl RedisSource {
     }
 
     async fn run_probe(&self) -> Probe {
+        let epoch = self.inner.misconfigured_epoch.load(Ordering::Acquire);
         let previous = self.state();
         let (probe, advice) = self.probe_steps(previous).await;
+        let _verdict = self.inner.verdict.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.inner.misconfigured_epoch.load(Ordering::Acquire) != epoch {
+            // A change to `misconfigured` came while the probe ran: its result is dropped (V-01). The state, the
+            // flags and the last probe stay. The next probe starts after the change.
+            return self.last_probe().unwrap_or(probe);
+        }
         // The last probe decides if a query can set `up` again: a probe that faults keeps `down`.
         self.inner.last_probe_passed.store(probe.state == SourceState::Up, Ordering::Release);
         if probe.state == SourceState::Up {
