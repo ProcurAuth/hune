@@ -699,6 +699,7 @@ fn in_array(q: &hune_core::mongo::MongoQuery) -> Vec<MongoValue> {
 fn key_text(rng: &mut Rng) -> String {
     match rng.below(6) {
         0 => rng.below(2_000_000_000).to_string(),
+        1 if rng.percent(30) => format!("0{}", rng.below(1000)),
         1 => format!("-{}", rng.below(1000)),
         2 => (*rng.pick(&["9223372036854775807", "-9223372036854775808", "9223372036854775808", "2147483648"]))
             .to_owned(),
@@ -721,7 +722,11 @@ fn run_keys_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut (usize, usiz
         "json" => !k.starts_with('$'),
         "json_number" => {
             let digits = k.strip_prefix('-').unwrap_or(k);
-            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && k.parse::<i64>().is_ok()
+            // The grammar of 7.92: `^-?(0|[1-9][0-9]*)$`, and the range of Int64.
+            (digits == "0"
+                || (digits.starts_with(|c: char| ('1'..='9').contains(&c))
+                    && digits.bytes().all(|b| b.is_ascii_digit())))
+                && k.parse::<i64>().is_ok()
         }
         _ => MongoValue::object_id_from_hex(k).is_some(),
     };

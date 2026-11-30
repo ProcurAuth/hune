@@ -75,6 +75,10 @@ pub struct AdhocSave<'a> {
 /// The message of `$__keys` outside the text of a lookup (4.25b, 7.98).
 const KEYS_NOT_PERMITTED: &str = "$__keys is permitted only in the text of a lookup (4.25b).";
 
+/// The message of `$__keys` in the text of a lookup, in a place other than code or in the argument of a macro (7.98
+/// item 6).
+const KEYS_CODE_ONLY: &str = "$__keys is permitted only in code, outside the argument of a macro (4.25b).";
+
 /// The message of `$__adhocFilters` in a query that has a lookup, or in the lookup (7.10a rule 4, 7.98).
 const ADHOC_WITH_LOOKUP: &str = "$__adhocFilters is not permitted in a query that has a lookup.";
 
@@ -318,11 +322,14 @@ impl Checker<'_> {
         }
     }
 
-    /// Checks `$__keys` in code (4.25b, 7.98). It is valid only in the text of a lookup, with no format or with `csv`.
-    /// Inside a string, a quoted name or a comment it stays text, as any `__` name does.
-    fn keys_placeholder(&mut self, ph: &placeholders::Placeholder<'_>) {
+    /// Checks `$__keys` (4.25b, 7.98 items 5, 6 and 9). In the text of a lookup it is valid in code only, outside the
+    /// argument of a macro, with no format or with `csv`. Outside the text of a lookup it is valid in a comment only,
+    /// and a comment is not read.
+    fn keys_placeholder(&mut self, ph: &placeholders::Placeholder<'_>, place: Place) {
         if self.usage != SqlUse::Lookup {
             self.fault(ErrorCode::NotPermitted, ph.start, KEYS_NOT_PERMITTED.to_owned());
+        } else if place != Place::Code || ph.start < self.macro_args_to {
+            self.fault(ErrorCode::NotPermitted, ph.start, KEYS_CODE_ONLY.to_owned());
         } else if let Some(f) = ph.format
             && f != placeholders::Format::Csv
         {
@@ -334,8 +341,8 @@ impl Checker<'_> {
     }
 
     fn placeholder(&mut self, ph: &placeholders::Placeholder<'_>, place: Place) {
-        if ph.name == placeholders::KEYS_NAME && place == Place::Code && !self.interval_arguments.contains(&ph.start) {
-            self.keys_placeholder(ph);
+        if ph.name == placeholders::KEYS_NAME {
+            self.keys_placeholder(ph, place);
             return;
         }
         if ph.name.starts_with("__") {
@@ -475,6 +482,7 @@ impl Checker<'_> {
             Ok(call) => call,
         };
         let Some(call) = call else { return };
+        self.macro_args_to = self.macro_args_to.max(self.tokens[call.close].start);
         if m == PgMacro::ConditionalAll {
             if let Some(message) = self.conditional_fault(&call) {
                 self.fault(ErrorCode::BadFormat, ph.start, format!("$__conditionalAll: {message}"));

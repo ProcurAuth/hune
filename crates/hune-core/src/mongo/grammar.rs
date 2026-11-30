@@ -634,6 +634,9 @@ pub enum Class<'s> {
         /// The name of the format, as written.
         format: Option<&'s str>,
     },
+    /// A string that holds `$__keys`, and is not exactly this placeholder: a longer string, or a string that starts
+    /// with `$__`. The text of a lookup gives L7. Any other text gives `not_permitted`: the callers decide.
+    KeysMisplaced,
     /// Text with one placeholder or more. The string does not start with `$`.
     Embedded(Vec<Part<'s>>),
     /// A fault.
@@ -861,6 +864,9 @@ pub fn classify<'s>(s: &'s str, vars: &dyn VariableNames, macros_on: bool, warns
                 }
             }
         }
+        if found.iter().any(|f| f.name == KEYS_NAME) {
+            return Class::KeysMisplaced;
+        }
         if macros_on && (s.starts_with("$__") || s.starts_with("${__")) {
             return bad(
                 Item::L5,
@@ -908,9 +914,7 @@ pub fn classify<'s>(s: &'s str, vars: &dyn VariableNames, macros_on: bool, warns
                 at = f.end;
                 any = true;
             }
-            None if f.name == KEYS_NAME => {
-                return bad(Item::L7, ErrorCode::BadFormat, KEYS_WHOLE_ONLY);
-            }
+            None if f.name == KEYS_NAME => return Class::KeysMisplaced,
             None => {
                 warns.push((WarnKind::MacroInText, format!("{} stays text in a longer string", shown(&name_of(f)))))
             }
@@ -1277,6 +1281,14 @@ impl<'a> Walker<'a, '_> {
                 }
                 self.keys_used = true;
                 Leaf::Whole
+            }
+            Class::KeysMisplaced => {
+                if self.check.usage == SqlUse::Lookup {
+                    self.fault(Item::L7, ErrorCode::BadFormat, false, KEYS_WHOLE_ONLY);
+                } else {
+                    self.fault(Item::L5, ErrorCode::NotPermitted, false, KEYS_NOT_PERMITTED);
+                }
+                return Leaf::Failed;
             }
             Class::Macro(m) => {
                 if m.needs_interval() && self.check.usage.has_no_interval() {

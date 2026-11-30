@@ -126,10 +126,9 @@ fn lj14_json_oid_gives_object_ids() {
 
 #[test]
 fn lj14_only_a_whole_leaf_with_a_format_of_a_list_is_valid() {
-    // An embedded placeholder is an error of the grammar. A string that starts with `$__` is one macro or an error.
-    assert_eq!(invalid_kind(keys_in(r#""a${__keys:json}""#, &["1"])), InvalidKind::Placeholder);
-    for leaf in [r#""${__keys:json}a""#, r#""${__keys:json}${__keys:json}""#] {
-        assert_eq!(invalid_kind(keys_in(leaf, &["1"])), InvalidKind::Macro, "{leaf}");
+    // A longer string, also one that starts with `$__keys`, is an error of the grammar (L7).
+    for leaf in [r#""a${__keys:json}""#, r#""${__keys:json}a""#, r#""${__keys:json}${__keys:json}""#] {
+        assert_eq!(invalid_kind(keys_in(leaf, &["1"])), InvalidKind::Placeholder, "{leaf}");
     }
     // No format, or another format.
     for leaf in [
@@ -303,4 +302,102 @@ fn lj16_variables_do_not_change_the_lookup_checks() {
     let v: Vec<VariableDef> = defs();
     let r = save_with(text, &v, SqlUse::Lookup);
     assert!(r.faults.is_empty(), "{:?}", r.faults);
+}
+
+// ---- 7.98 items 4, 7, 8 and 9 ----
+
+const WHOLE_ONLY_LEAVES: [&str; 5] = [
+    r#""x $__keys""#,
+    r#""a${__keys:json}""#,
+    r#""$__keys y""#,
+    r#""${__keys:json}${__keys:json}""#,
+    r#""${__keys:json}a""#,
+];
+
+#[test]
+fn lj16_keys_in_any_string_leaf_outside_a_lookup_are_not_permitted() {
+    for usage in [SqlUse::Panel, SqlUse::Variable, SqlUse::Annotation, SqlUse::LookupQuery] {
+        for leaf in WHOLE_ONLY_LEAVES.iter().copied().chain([r#""${__keys:json}""#, r#""$__keys""#]) {
+            let r = save_use(&lookup_text(leaf), usage);
+            let got = faults(&r);
+            assert_eq!(got.len(), 1, "{usage:?} {leaf}: {got:?}");
+            assert_eq!(got[0].0, ErrorCode::NotPermitted, "{usage:?} {leaf}");
+            assert!(got[0].2.ends_with(OUTSIDE), "{usage:?} {leaf}: {}", got[0].2);
+        }
+        // A key and a name place give L6, which is `not_permitted` too.
+        for text in [
+            r#"{"collection":"hosts","aggregate":[{"$match":{"${__keys:json}":1}}]}"#,
+            r#"{"collection":"${__keys:json}","aggregate":[{"$limit":1}]}"#,
+        ] {
+            let r = save_use(text, usage);
+            assert!(
+                !r.faults.is_empty() && r.faults.iter().all(|f| f.code == ErrorCode::NotPermitted),
+                "{usage:?} {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lj16_keys_in_a_lookup_text_give_l7_for_a_longer_string_and_l6_for_a_key_or_a_name() {
+    for leaf in WHOLE_ONLY_LEAVES {
+        let r = save_use(&lookup_text(leaf), SqlUse::Lookup);
+        assert!(r.faults.iter().all(|f| f.code == ErrorCode::BadFormat), "{leaf}: {:?}", r.faults);
+        assert!(!r.faults.is_empty(), "{leaf}");
+    }
+    let in_key = r#"{"collection":"hosts","aggregate":[{"$match":{"${__keys:json}":1,"k":"${__keys:json}"}}]}"#;
+    let r = save_use(in_key, SqlUse::Lookup);
+    assert_eq!(faults(&r).iter().map(|f| f.0).collect::<Vec<_>>(), [ErrorCode::NotPermitted]);
+    let in_name = r#"{"collection":"${__keys:json}","aggregate":[{"$match":{"k":"${__keys:json}"}}]}"#;
+    let r = save_use(in_name, SqlUse::Lookup);
+    assert_eq!(faults(&r).iter().map(|f| f.0).collect::<Vec<_>>(), [ErrorCode::NotPermitted]);
+}
+
+#[test]
+fn lj16_the_expansion_of_a_lookup_text_needs_one_whole_leaf_of_keys() {
+    for text in [
+        r#"{"collection":"hosts","aggregate":[{"$limit":1}]}"#.to_owned(),
+        r#"{"collection":"hosts","aggregate":[{"$match":{"a":"$__timeFrom"}}]}"#.to_owned(),
+    ] {
+        match run_keys(&text, Some(&["1"])) {
+            Err(e @ MongoExpandError::Invalid(_)) => {
+                assert_eq!(e.api_code(), "sql_invalid");
+                assert_eq!(e.to_string(), MISSING, "{text}");
+            }
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+    // A text with no `$__keys` is valid for a request with no keys.
+    assert!(run_keys(r#"{"collection":"hosts","aggregate":[{"$limit":1}]}"#, None).is_ok());
+    // Every wrong place fails at run.
+    for leaf in WHOLE_ONLY_LEAVES {
+        assert_eq!(invalid_kind(keys_in(leaf, &["1"])), InvalidKind::Placeholder, "{leaf}");
+        assert_eq!(invalid_kind(run_keys(&find_text(leaf), None).map(|q| in_of(&q))), InvalidKind::Macro, "{leaf}");
+    }
+}
+
+#[test]
+fn lj14_json_number_follows_the_grammar_of_an_integer() {
+    let leaf = r#""${__keys:json_number}""#;
+    assert_eq!(
+        keys_in(leaf, &["0", "-0", "-7"]).unwrap(),
+        MongoValue::Array(vec![MongoValue::Int32(0), MongoValue::Int32(0), MongoValue::Int32(-7)])
+    );
+    for bad in ["007", "-007", "00", "01"] {
+        assert_eq!(refused(keys_in(leaf, &["1", bad])).0, "__keys", "{bad}");
+    }
+}
+
+#[test]
+fn lj14_keys_are_valid_as_the_operand_of_in_in_an_expression() {
+    // 7.92: the usual place is the operand of `$in` in a filter (Q) or in an expression (E).
+    let text =
+        r#"{"collection":"hosts","aggregate":[{"$match":{"$expr":{"$in":["$user_id","${__keys:json_number}"]}}}]}"#;
+    let r = save_use(text, SqlUse::Lookup);
+    assert!(r.faults.is_empty(), "{:?}", r.faults);
+    let q = run_keys(text, Some(&["1", "2"])).unwrap();
+    let QueryBody::Aggregate(stages) = &q.body else { panic!() };
+    let expr = stages[0].get("$match").unwrap().get("$expr").unwrap().get("$in").unwrap();
+    let MongoValue::Array(items) = expr else { panic!("{expr:?}") };
+    assert_eq!(items[1], MongoValue::Array(vec![MongoValue::Int32(1), MongoValue::Int32(2)]));
 }

@@ -327,6 +327,17 @@ fn run(
     if let Some(f) = report.faults.first() {
         return Err(invalid(f));
     }
+    // The text of a lookup MUST have one whole-leaf `$__keys`. The save refuses it too (7.98 item 4).
+    if usage == SqlUse::Lookup && !report.keys_used {
+        return Err(MongoExpandError::Invalid(MongoInvalid {
+            kind: InvalidKind::Placeholder,
+            message: "A lookup query must use $__keys.".to_owned(),
+            pointer: String::new(),
+            stage: Stage::Stored,
+            line: None,
+            column: None,
+        }));
+    }
     // Step 4 and 5: the expansion and the property PM for each inserted value.
     let base = bson_size(top);
     let mut ex = Ex { req, path: Vec::new(), inserted: Vec::new(), nodes: 0, added: 0, base };
@@ -564,6 +575,11 @@ impl<'a> Ex<'a> {
                 }
                 Ok(v)
             }
+            // The check of the stored tree refuses this string, so this is a guard.
+            Class::KeysMisplaced => Err(placeholder_error(
+                "$__keys is valid only when the string is exactly one placeholder",
+                pointer(&self.owned_path()),
+            )),
             Class::Bad(b) => Err(placeholder_error(&b.message, pointer(&self.owned_path()))),
         }
     }
@@ -787,10 +803,13 @@ pub fn parse_number(text: &str) -> Option<MongoValue> {
     }
 }
 
-/// The format `json_number` of `$__keys` (7.92): an integer in the range of Int64, with no fraction and no exponent. It
-/// gives an Int32 or an Int64, never a Double. A decimal text is refused, as the key rule has no float (D163).
+/// The format `json_number` of `$__keys` (7.92): the text MUST match `^-?(0|[1-9][0-9]*)$` and fit in an Int64. It
+/// gives an Int32 or an Int64, never a Double. A decimal text and a leading zero are refused (D163).
 fn parse_key_integer(text: &str) -> Option<MongoValue> {
-    if !is_number_text(text) || text.contains('.') {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let grammar = digits == "0"
+        || (digits.starts_with(|c: char| ('1'..='9').contains(&c)) && digits.bytes().all(|c| c.is_ascii_digit()));
+    if !grammar {
         return None;
     }
     let n = text.parse::<i64>().ok()?;

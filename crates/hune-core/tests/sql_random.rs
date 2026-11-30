@@ -1557,8 +1557,8 @@ mod keys {
     };
 
     const TEMPLATE: &str =
-        "SELECT a FROM t WHERE k IN ($__keys) AND z = '$__keys' -- $__keys\nAND m IN (${__keys}) AND p = 1";
-    const CSV_TEMPLATE: &str = "SELECT a FROM t WHERE k IN (${__keys:csv}) AND p = '${__keys:csv}x'";
+        "SELECT a FROM t WHERE k IN ($__keys) AND z = 'lit' -- $__keys\nAND m IN (${__keys}) AND p = 1";
+    const CSV_TEMPLATE: &str = "SELECT a FROM t WHERE k IN (${__keys:csv}) AND p = 'lit' -- ${__keys:csv}";
 
     fn expand_keys(dialect: Dialect, sql: &str, keys: &[String]) -> Result<String, ExpandError> {
         let values = ResolvedValues::default();
@@ -1627,7 +1627,7 @@ mod keys {
                 .map(|(lo, hi)| decode_for(dialect, &out[lo..hi]))
                 .collect();
             let mut expected = keys.clone();
-            expected.push("$__keys".to_owned());
+            expected.push("lit".to_owned());
             expected.extend(keys.iter().cloned());
             assert_eq!(strings, expected, "seed {seed} case {case}: gave {out:?}");
         }
@@ -1681,12 +1681,12 @@ mod keys {
                 let all_numbers = keys.iter().all(|k| is_number(k));
                 match expand_keys(dialect, CSV_TEMPLATE, &keys) {
                     Ok(out) => {
-                        // The name in the string `'${__keys:csv}x'` stays text (7.10).
+                        // The name in the comment stays text (7.91).
                         assert!(all_numbers, "seed {seed} case {case}: {keys:?} gave {out:?}");
                         let list = keys.join(",");
                         assert_eq!(
                             out,
-                            format!("SELECT a FROM t WHERE k IN ({list}) AND p = '${{__keys:csv}}x'"),
+                            format!("SELECT a FROM t WHERE k IN ({list}) AND p = 'lit' -- ${{__keys:csv}}"),
                             "seed {seed} case {case}"
                         );
                         numbers += 1;
