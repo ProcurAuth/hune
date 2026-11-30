@@ -251,6 +251,37 @@ fn pr6_a_raw_string_with_author_text_that_holds_a_backtick() {
 }
 
 #[test]
+fn pr6_reads_the_author_text_of_a_variable_one_time() {
+    // 5,000 placeholders of a closed custom variable with 10,000 options of 300 bytes in a raw string. The check reads
+    // the options one time for the variable, not one time for each placeholder.
+    let owned: Vec<String> = (0..10_000).map(|i| format!("{i:0300}")).collect();
+    let options: Vec<&str> = owned.iter().map(String::as_str).collect();
+    let mut with_tick = owned.clone();
+    with_tick.push("a`b".to_owned());
+    let tick_options: Vec<&str> = with_tick.iter().map(String::as_str).collect();
+    let d = vec![
+        VariableDef::custom("c", &options, false, false, None),
+        VariableDef::custom("ct", &tick_options, false, false, None),
+    ];
+    let ctx = SaveContext { variables: &d, usage: SqlUse::Panel };
+    let text = format!("x{{a=~`{}`}}", "$c".repeat(5000));
+    let start = std::time::Instant::now();
+    let r = save_checks(&[text.as_str()], &ctx);
+    let took = start.elapsed();
+    assert!(r.faults.is_empty(), "{:?}", r.faults.first());
+    assert!(took.as_millis() < 500, "save_checks took {took:?}");
+    // The result for each placeholder stays the same: each one gives its item.
+    let text = format!("x{{a=~`{}`}}", "$ct".repeat(5000));
+    let start = std::time::Instant::now();
+    let r = save_checks(&[text.as_str()], &ctx);
+    let took = start.elapsed();
+    assert!(r.faults.iter().all(|(i, f)| *i == Pr6 && f.code == BadFormat));
+    assert_eq!(r.faults.len(), MAX_ERRORS - 1);
+    assert!(r.more_faults);
+    assert!(took.as_millis() < 500, "save_checks took {took:?}");
+}
+
+#[test]
 fn pr7_the_item_for_instant_on_another_kind() {
     let e = instant_fault("/sections/0/panels/2/data/query/instant");
     assert_eq!(e.pointer, "/sections/0/panels/2/data/query/instant");

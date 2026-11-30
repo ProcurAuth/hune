@@ -6,7 +6,7 @@
 //! query, not of the text: [`instant_fault`] makes its item. Warning 4 (a placeholder in a display text) is a check of
 //! the page texts. The caller runs item 9 of 7.18 (an unknown source id) with `crate::sql::check_source`.
 
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 
 use crate::error::{ErrorCode, ValidationError};
 use crate::limits::{MAX_ERRORS, MAX_WARNINGS};
@@ -184,11 +184,19 @@ struct Checker<'a> {
     adhoc: &'a [&'a str],
     faults: Lowest<(PromItem, ErrorCode, String)>,
     warnings: Lowest<(PromWarning, String)>,
+    /// The result of [`author_backtick`] for each variable that a raw string names: the check reads the author
+    /// text of a variable one time.
+    backtick: HashMap<&'a str, bool>,
 }
 
-impl Checker<'_> {
-    fn var(&self, name: &str) -> Option<&VariableDef> {
+impl<'a> Checker<'a> {
+    fn var(&self, name: &str) -> Option<&'a VariableDef> {
         self.ctx.variables.iter().find(|v| v.name == name)
+    }
+
+    /// [`author_backtick`] of `def`, read one time for each variable.
+    fn author_backtick(&mut self, def: &'a VariableDef) -> bool {
+        *self.backtick.entry(def.name.as_str()).or_insert_with(|| author_backtick(def))
     }
 
     fn fault(&mut self, item: PromItem, code: ErrorCode, at: usize, message: impl FnOnce() -> String) {
@@ -312,7 +320,7 @@ impl Checker<'_> {
                         }
                         continue;
                     };
-                    let (list, backtick) = (def.may_be_list(), raw && author_backtick(def));
+                    let (list, backtick) = (def.may_be_list(), raw && self.author_backtick(def));
                     match place {
                         StringPlace::Other => {
                             self.fault(PromItem::Pr3, ErrorCode::NotPermitted, ph.start, || {
@@ -456,6 +464,7 @@ fn check_bounded(
         adhoc,
         faults: Lowest::new(fault_room),
         warnings: Lowest::new(warning_room),
+        backtick: HashMap::new(),
     };
     c.walk();
     let (more_faults, more_warnings) = (c.faults.more, c.warnings.more);
