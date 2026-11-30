@@ -829,6 +829,7 @@ dependencies = [
  "lz4_flex",
  "miniz_oxide",
  "mongodb",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "ruzstd",

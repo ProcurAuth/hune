@@ -31,6 +31,7 @@ mod error;
 mod grants;
 mod kafka;
 mod mongo;
+mod mysql;
 mod postgres;
 mod request;
 mod source;
