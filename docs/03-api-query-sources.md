@@ -5314,10 +5314,12 @@ The rules of R1. The reply is an array of names and values, in pairs. Hune reads
    - The closed list of rules that add a right: `+auth`, `+info`, `+dbsize`, `+slowlog|get`, `+scan`, `+type`, `+pttl`, `+getrange`, `+hmget`, `+hscan`, `+lrange`, `+sscan`, `+zrange` and `+acl|getuser`.
    - A category fails, `+@read` too. On KeyDB 6.3, `@read` holds the whole command MEMORY and the command RREPLAY (8f.15).
 
-4. `keys` is a text of rules separated by one space, or an array of patterns. Each rule MUST be `~<pattern>` or `%R~<pattern>`, and an item of an array is a pattern. The pattern `*` fails, and so do the rules `allkeys`, `%W~...` and `%RW~...`.
+4. `keys` is a text of rules separated by one space, or an array of patterns. Each rule MUST be `~<pattern>` or `%R~<pattern>`, and an item of an array is a pattern. The pattern MUST be an item of the key `keys` of the block, with the same text. Each other rule fails, for example `allkeys`, `~*`, `~**`, `~?*`, a pattern of another application, `%W~...` and `%RW~...`.
 5. `selectors`, when the reply has it, is an empty array.
 
-The probe runs R0, then R1. The first failure gives the state and the reason, and the later check does not run. A failed login gives `misconfigured` before R0. The reason holds the check and the first rule that fails, for example `R1: +@all`. A rule of the account is not a secret.
+The probe runs R0, then R1. The first failure gives the state and the reason, and the later check does not run.
+
+A reply of INFO or of ACL GETUSER that Hune cannot read fails its check. So does an error reply, except the prefixes `LOADING`, `BUSY`, `MASTERDOWN` and `TRYAGAIN`, which give the state `down`. A failed login gives `misconfigured` before R0. The reason holds the check and the first rule that fails, for example `R1: +@all`. A rule of the account is not a secret.
 
 The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7). The line holds the check and the first names.
 
