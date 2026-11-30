@@ -142,8 +142,21 @@ fn random_request(rng: &mut Rng) -> RequestValues {
 
 const NAMES: &[&str] = &["t", "m", "q", "qa", "av", "c", "cm", "k", "iv", "nope"];
 const FORMATS: &[&str] = &[
-    "raw", "csv", "pipe", "regex", "json", "glob", "text", "lucene", "html", "queryparam", "percentencode",
-    "distributed", "doublequote", "singlequote", "sqlstring",
+    "raw",
+    "csv",
+    "pipe",
+    "regex",
+    "json",
+    "glob",
+    "text",
+    "lucene",
+    "html",
+    "queryparam",
+    "percentencode",
+    "distributed",
+    "doublequote",
+    "singlequote",
+    "sqlstring",
 ];
 /// Formats that 7.9 does not list: a `${name:zz}` is no placeholder in a string, and a lexer fault in code.
 const UNKNOWN_FORMATS: &[&str] = &["date", "zz"];
@@ -269,7 +282,8 @@ impl Gen<'_> {
     }
 
     fn duration(&mut self) -> String {
-        let d = *self.rng.pick(&["5m", "1h30m", "$__interval", "$__rate_interval", "$__range", "${__interval}", "5m:1m"]);
+        let d =
+            *self.rng.pick(&["5m", "1h30m", "$__interval", "$__rate_interval", "$__range", "${__interval}", "5m:1m"]);
         if self.rng.percent(4) && d.contains('$') {
             self.facts.glue = true;
             return format!("{}{d}", self.rng.pick(&["5", "x", "1."]));
@@ -571,7 +585,14 @@ fn random_prom_r12_seeds() {
     });
     eprintln!(
         "random R12: {} cases, {} expanded, {} refused, {} invalid, {} outside, {}/{} probes, {} variable queries",
-        stats.cases, stats.ok, stats.refused, stats.invalid, stats.outside, stats.probes_ok, stats.probes, stats.variables
+        stats.cases,
+        stats.ok,
+        stats.refused,
+        stats.invalid,
+        stats.outside,
+        stats.probes_ok,
+        stats.probes,
+        stats.variables
     );
     if env_number("HUNE_TEST_SEED").is_none() {
         assert!(stats.ok * 100 >= stats.cases * 15, "too few expansions: {} of {}", stats.ok, stats.cases);
@@ -585,10 +606,55 @@ fn random_prom_r12_seeds() {
 fn random_prom_lexer_and_checks_never_panic_on_hostile_text() {
     let mut rng = Rng(777);
     let pieces: &[&str] = &[
-        "{", "}", "[", "]", "(", ")", ",", ":", "\"", "'", "`", "\\", "#", "\n", "\r", " ", "$", "${", "${t}", "$t",
-        "${t:csv}", "${t:zz}", "$__interval", "${__range}", "$__x", "=", "!=", "=~", "!~", "!", "~", "==", "up",
-        "a:b", "5m", "1e-3", "0x1f", ".5", ";", "\u{2028}", "é", "\u{a0}", "[[t]]", "label_values", "label_names",
-        "\"$t\"", "'$m'", "`$q`", "# $t\n",
+        "{",
+        "}",
+        "[",
+        "]",
+        "(",
+        ")",
+        ",",
+        ":",
+        "\"",
+        "'",
+        "`",
+        "\\",
+        "#",
+        "\n",
+        "\r",
+        " ",
+        "$",
+        "${",
+        "${t}",
+        "$t",
+        "${t:csv}",
+        "${t:zz}",
+        "$__interval",
+        "${__range}",
+        "$__x",
+        "=",
+        "!=",
+        "=~",
+        "!~",
+        "!",
+        "~",
+        "==",
+        "up",
+        "a:b",
+        "5m",
+        "1e-3",
+        "0x1f",
+        ".5",
+        ";",
+        "\u{2028}",
+        "é",
+        "\u{a0}",
+        "[[t]]",
+        "label_values",
+        "label_names",
+        "\"$t\"",
+        "'$m'",
+        "`$q`",
+        "# $t\n",
     ];
     let d = defs();
     for _ in 0..30_000 {

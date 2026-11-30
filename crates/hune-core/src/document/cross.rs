@@ -387,7 +387,7 @@ fn shared_row(
 ///
 /// This is the name scan of 7.19. The document does not know the dialect of the query here, so the
 /// scan reads the text with three readers: the lexer rules of `clickhouse`, the lexer rules of
-/// `postgres` and the JSON reader of `mongodb` (7.34). It gives the union of the answers, in the
+/// `postgres`, the JSON reader of `mongodb` (7.34) and the lexer of PromQL (7.52). It gives the union of the answers, in the
 /// order of the text. A name that only one reader finds is an extra name, and an extra name is
 /// allowed. The scan never finds one name less than the run of the query. A comment, a heredoc and
 /// a dollar quote hold no reference (7.6). A string and a quoted name do. The scan applies no
@@ -396,6 +396,7 @@ pub fn referenced_names(sql: &str) -> Vec<String> {
     let mut found = scan_clickhouse(sql);
     found.extend(scan_postgres(sql));
     found.extend(scan_json(sql));
+    found.extend(crate::prom::lexer::placeholder_names(sql));
     found.sort_by_key(|(at, _)| *at);
     found.dedup();
     found.into_iter().map(|(_, name)| name).collect()
@@ -412,6 +413,7 @@ pub fn dependency_names(sql: &str) -> Vec<String> {
     let mut found = scan_clickhouse(sql);
     found.extend(scan_postgres(sql));
     found.extend(scan_json(sql));
+    found.extend(crate::prom::lexer::placeholder_names(sql));
     found.extend(scan_loose(sql));
     found.sort_by_key(|(at, _)| *at);
     found.dedup();

@@ -3,9 +3,7 @@
 #![allow(dead_code)]
 
 use hune_core::prom::{PromExpandError, PromExpandRequest, PromPlan, PromUse, prepare};
-use hune_core::sql::{
-    RequestValues, ResolvedValues, TextValueType, VariableDef, check_time_range, resolve_values,
-};
+use hune_core::sql::{RequestValues, ResolvedValues, TextValueType, VariableDef, check_time_range, resolve_values};
 
 pub const FROM_MS: i64 = 1_794_211_200_000;
 pub const TO_MS: i64 = 1_794_232_800_000;

@@ -126,7 +126,10 @@ fn label_values(c: &mut Cursor<'_>) -> Result<Form, FormFault> {
     if metric && last == first && c.is_punct(")") {
         let label = first.unwrap_or(0);
         if !is_label(c.tokens[label].text(c.src)) {
-            return Err(FormFault { token: Some(label), message: "the label must match [A-Za-z_][A-Za-z0-9_]* and have 1024 bytes at most" });
+            return Err(FormFault {
+                token: Some(label),
+                message: "the label must match [A-Za-z_][A-Za-z0-9_]* and have 1024 bytes at most",
+            });
         }
         c.at += 1;
         return Ok(Form::LabelValues { label, selector: None });

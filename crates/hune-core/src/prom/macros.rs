@@ -21,15 +21,8 @@ pub enum PromMacro {
 }
 
 /// The names of the macros, with the first `__`, in the order of the table of 7.54.
-pub const MACRO_NAMES: [&str; 7] = [
-    "__interval",
-    "__interval_ms",
-    "__rate_interval",
-    "__rate_interval_ms",
-    "__range",
-    "__range_s",
-    "__range_ms",
-];
+pub const MACRO_NAMES: [&str; 7] =
+    ["__interval", "__interval_ms", "__rate_interval", "__rate_interval_ms", "__range", "__range_s", "__range_ms"];
 
 /// The three numbers that the macros use (7.54): `I`, `C` and `W`, all in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
