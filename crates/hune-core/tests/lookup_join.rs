@@ -800,6 +800,111 @@ fn lj10_the_json_of_the_output_keeps_kinds_and_digits() {
     assert_eq!(values[3][1], Value::Null, "the null note of the second B row");
 }
 
+/// The name, the type text and the kind of each column.
+fn shape(f: &Frame) -> Vec<(&str, &str, Kind)> {
+    f.columns.iter().map(|c| (c.name.as_str(), c.type_text.as_str(), c.kind)).collect()
+}
+
+#[test]
+fn lj10_a_field_of_each_kind_of_7_16_keeps_the_type_the_kind_and_the_text_of_b() {
+    // A has the keys 1, 2 and 3. B has no row for the key 3.
+    let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &[json!(["1", 1]), json!(["2", 2]), json!(["3", 3])]);
+    let b = frame(
+        &[
+            ("user_id", "UInt64"),
+            ("t", "DateTime64(3)"),
+            ("score", "Float64"),
+            ("big", "UInt64"),
+            ("name", "String"),
+            ("ok", "Bool"),
+            ("nothing", "Nullable(Nothing)"),
+        ],
+        &[
+            json!(["1", "1794211200.125", 0.5, "18446744073709551615", "ann", true, null]),
+            json!(["2", "1794211201", -2, "9007199254740993", "bob", false, null]),
+        ],
+    );
+    let f = fields(&["t", "score", "big", "name", "ok", "nothing"]);
+    let out = run(a, &b, &spec(&f, false)).expect("join");
+    // Each kind of 7.16: the columns come after the key, in the order of `fields`, with the type and the kind of B.
+    assert_eq!(
+        shape(&out),
+        [
+            ("user_id", "UInt64", Kind::NumberText),
+            ("t", "DateTime64(3)", Kind::Time),
+            ("score", "Float64", Kind::Number),
+            ("big", "UInt64", Kind::NumberText),
+            ("name", "String", Kind::Text),
+            ("ok", "Bool", Kind::Bool),
+            ("nothing", "Nullable(Nothing)", Kind::Null),
+            ("n", "UInt8", Kind::Number),
+        ]
+    );
+    assert_eq!(cells(&out, "t"), [json!("1794211200.125"), json!("1794211201"), Value::Null]);
+    assert_eq!(cells(&out, "score"), [json!("0.5"), json!("-2"), Value::Null]);
+    // A `number_text` field above 2^53 keeps its text: no double rounds it.
+    assert_eq!(cells(&out, "big"), [json!("18446744073709551615"), json!("9007199254740993"), Value::Null]);
+    assert_eq!(cells(&out, "name"), [json!("ann"), json!("bob"), Value::Null]);
+    assert_eq!(cells(&out, "ok"), [json!(true), json!(false), Value::Null]);
+    assert_eq!(cells(&out, "nothing"), vec![Value::Null; 3]);
+    let json = out.to_json();
+    assert!(json.contains(r#"["18446744073709551615","9007199254740993",null]"#), "{json}");
+    assert!(json.contains(r#"[true,false,null]"#), "{json}");
+}
+
+#[test]
+fn lj10_one_field_and_16_fields_in_the_order_of_fields() {
+    let a = a_small();
+    // One field.
+    let out = run(a.clone(), &b_small(), &spec(&fields(&["email"]), false)).expect("join");
+    assert_eq!(names(&out), ["user_id", "email", "n"]);
+    assert_eq!(cells(&out, "email"), [json!("a"), json!("b"), json!("c")]);
+    // 16 fields, the most that 4.25b permits, in the reverse order of the columns of B. B has no row for the key 3.
+    let types = ["String", "UInt8", "Int64", "Float64"];
+    let mut columns: Vec<(String, String)> = vec![("user_id".to_owned(), "UInt64".to_owned())];
+    columns.extend((0..16).map(|i| (format!("f{i:02}"), types[i % 4].to_owned())));
+    let column_refs: Vec<(&str, &str)> = columns.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let row = |key: &str| -> Value {
+        let mut cells = vec![json!(key)];
+        // A `String` is a text, an `Int64` a text of digits (8.4), and the other two types a JSON number.
+        cells.extend((0..16).map(|i| match i % 4 {
+            0 => json!(format!("v{i}")),
+            2 => json!(i.to_string()),
+            _ => json!(i),
+        }));
+        Value::Array(cells)
+    };
+    let b = frame(&column_refs, &[row("2"), row("1")]);
+    let wanted: Vec<String> = (0..16).rev().map(|i| format!("f{i:02}")).collect();
+    let out = run(a, &b, &spec(&wanted, false)).expect("join");
+    let mut want_names = vec!["user_id".to_owned()];
+    want_names.extend(wanted.iter().cloned());
+    want_names.push("n".to_owned());
+    assert_eq!(names(&out), want_names);
+    for (i, name) in wanted.iter().enumerate() {
+        let source = 15 - i;
+        let column = &out.columns[1 + i];
+        assert_eq!(column.type_text, types[source % 4], "{name}");
+        let want = if source % 4 == 0 { json!(format!("v{source}")) } else { json!(source.to_string()) };
+        assert_eq!(cells(&out, name), [want.clone(), want, Value::Null], "{name}");
+    }
+}
+
+#[test]
+fn lj10_a_sparse_mongodb_field_gives_null_cells_and_a_long_keeps_its_digits() {
+    let b = mongo(&[
+        r#"{"user_id":{"$numberLong":"1"},"phone":"p1","big":{"$numberLong":"9007199254740993"}}"#,
+        r#"{"user_id":{"$numberLong":"2"},"big":{"$numberLong":"-9223372036854775808"}}"#,
+    ]);
+    let f = fields(&["phone", "big"]);
+    let out = run(a_small(), &b, &spec(&f, true)).expect("join");
+    assert_eq!(names(&out), ["user_id", "phone", "big", "n"]);
+    // The field `phone` is absent in the second document: its cell is null, as for the key 3 that B lacks.
+    assert_eq!(cells(&out, "phone"), [json!("p1"), Value::Null, Value::Null]);
+    assert_eq!((out.columns[2].type_text.as_str(), out.columns[2].kind), ("long", Kind::NumberText));
+    assert_eq!(cells(&out, "big"), [json!("9007199254740993"), json!("-9223372036854775808"), Value::Null]);
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // LJ11: zero keys (7.95).
 // ---------------------------------------------------------------------------------------------------------
