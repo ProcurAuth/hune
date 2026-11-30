@@ -5,8 +5,8 @@
 //! `currentOp` and in the profiler. An operator finds the queries of Hune with
 //! `db.currentOp({"command.comment.app": "hune"})`. The driver option `appName` is [`APP_NAME`].
 //!
-//! The members have this order: `app`, `kind`, `uid` or `folder`, `panel` (then `ref`) or `variable`, `query_id`,
-//! `request_id` and `subject`. A value is a text, or an integer for `panel`. The document has 1,024
+//! The members have this order: `app`, `kind`, `uid` or `folder`, `panel` (then `ref` and `lookup`) or `variable`,
+//! `query_id`, `request_id` and `subject`. A value is a text, an integer for `panel`, or `true` for `lookup`. The document has 1,024
 //! bytes at most, as the compact JSON text counts them. When it is longer, [`comment_document`]
 //! shortens `subject`. Then it drops `subject`, `request_id`, `variable`, `folder` and `uid`, in this
 //! order, until it fits.
@@ -57,6 +57,10 @@ fn build(c: &LogComment, query_id: &Uuid, keep: Keep) -> Document {
     }
     if let Some(v) = &c.query_ref {
         d.push(("ref".to_owned(), text(v)));
+    }
+    // The member of the query B of a lookup comes after `ref`, or after `panel` (8.10, 8b.11).
+    if c.lookup {
+        d.push(("lookup".to_owned(), MongoValue::Bool(true)));
     }
     if let (Some(v), true) = (&c.variable, keep.variable) {
         d.push(("variable".to_owned(), text(v)));
@@ -127,6 +131,7 @@ mod tests {
             folder: None,
             panel: Some(3),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("req-1".to_owned()),
             subject: Some("alice".to_owned()),
@@ -151,6 +156,27 @@ mod tests {
         assert!(panel < query_ref && query_ref < query, "{text}");
     }
 
+    // LJ24: the `comment` of a MongoDB B has `"lookup": true` after `ref`, or after `panel`, and before `query_id`.
+    #[test]
+    fn lj24_the_comment_of_a_lookup_has_the_member_lookup_before_the_query_id() {
+        let mut c = full();
+        c.lookup = true;
+        let v = comment_document(&c, &query_id());
+        assert_eq!(
+            json(&v),
+            r#"{"app":"hune","kind":"panel","uid":"node-load","panel":3,"lookup":true,"query_id":"019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d","request_id":"req-1","subject":"alice"}"#
+        );
+        assert_eq!(v.get("lookup"), Some(&MongoValue::Bool(true)));
+        c.query_ref = Some("B".to_owned());
+        assert_eq!(
+            json(&comment_document(&c, &query_id())),
+            r#"{"app":"hune","kind":"panel","uid":"node-load","panel":3,"ref":"B","lookup":true,"query_id":"019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d","request_id":"req-1","subject":"alice"}"#
+        );
+        // The comment of A has no such member.
+        c.lookup = false;
+        assert!(comment_document(&c, &query_id()).get("lookup").is_none());
+    }
+
     #[test]
     fn the_members_have_the_order_of_8b11() {
         let v = comment_document(&full(), &query_id());
@@ -164,6 +190,7 @@ mod tests {
             folder: Some("ops".to_owned()),
             panel: None,
             query_ref: None,
+            lookup: false,
             variable: Some("host".to_owned()),
             request_id: Some("r".to_owned()),
             subject: None,

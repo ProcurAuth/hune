@@ -110,6 +110,7 @@ pub fn ctx_for(subject: &str) -> QueryCtx {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-5f2c".to_owned()),
             subject: Some(subject.to_owned()),

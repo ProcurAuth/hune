@@ -567,6 +567,7 @@ pub async fn run_query(
         // The comment of an annotation query has the index in place of the panel (8.10).
         panel: info.panel.or(info.annotation),
         query_ref: info.query_ref.map(str::to_owned),
+        lookup: false,
         variable: info.variable.map(str::to_owned),
         request_id: Some(ctx.request_id.clone()),
         subject: Some(ctx.subject.clone()),

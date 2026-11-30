@@ -1229,6 +1229,7 @@ mod tests {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r1".to_owned()),
             subject: Some("alice".to_owned()),

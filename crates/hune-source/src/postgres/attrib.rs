@@ -80,6 +80,10 @@ impl Members<'_> {
         if let Some(v) = &c.query_ref {
             text(&mut s, "ref", v);
         }
+        // The member of the query B of a lookup comes after `ref`, or after `panel` (8.10, 8a.11).
+        if c.lookup {
+            s.push_str(",\"lookup\":true");
+        }
         if let (Some(v), true) = (&c.variable, self.keep_variable) {
             text(&mut s, "variable", v);
         }
@@ -98,7 +102,8 @@ impl Members<'_> {
 
 /// Makes the attribution comment of 8a.11: `/*hune {json}*/`.
 ///
-/// The members follow the order of 8.10, with `ref` after `panel` and `query_id` after `panel`, `ref` or `variable`.
+/// The members follow the order of 8.10, with `ref` after `panel`, `lookup` after `ref` or `panel`, and `query_id` after
+/// `panel`, `ref`, `lookup` or `variable`.
 pub(crate) fn comment(log: &LogComment, query_id: &Uuid) -> String {
     let mut m = Members {
         c: log,
@@ -179,6 +184,7 @@ mod tests {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-5f2c".into()),
             subject: subject.map(str::to_owned),
@@ -222,6 +228,27 @@ mod tests {
         let name = application_name(LogKind::Annotation, &qid());
         assert_eq!(name, "hune/annotation/019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d");
         assert!(name.len() <= APPLICATION_NAME_MAX_BYTES);
+    }
+
+    // LJ24: the comment of a PostgreSQL B has `"lookup": true` after `ref`, or after `panel`, and before `query_id`.
+    #[test]
+    fn lj24_the_comment_of_a_lookup_has_the_member_lookup_before_the_query_id() {
+        let mut l = panel(None);
+        l.lookup = true;
+        assert_eq!(
+            comment(&l, &qid()),
+            r#"/*hune {"app":"hune","kind":"panel","uid":"nodes","panel":4,"lookup":true,"query_id":"019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d","request_id":"r-5f2c"}*/"#
+        );
+        l.query_ref = Some("B".into());
+        let c = comment(&l, &qid());
+        assert_eq!(
+            c,
+            r#"/*hune {"app":"hune","kind":"panel","uid":"nodes","panel":4,"ref":"B","lookup":true,"query_id":"019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d","request_id":"r-5f2c"}*/"#
+        );
+        assert!(closes_only_at_the_end(&c));
+        // The comment of A has no such member.
+        l.lookup = false;
+        assert!(!comment(&l, &qid()).contains("lookup"));
     }
 
     #[test]
