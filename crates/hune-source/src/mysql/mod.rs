@@ -7,8 +7,12 @@
 
 pub(crate) mod auth;
 pub(crate) mod conn;
+pub(crate) mod errors;
+pub(crate) mod exec;
 pub(crate) mod fixed;
 pub(crate) mod frame;
+pub(crate) mod grants;
+pub(crate) mod probe;
 pub(crate) mod session;
 pub(crate) mod version;
 pub mod wire;
