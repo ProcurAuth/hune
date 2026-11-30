@@ -5118,7 +5118,7 @@ One query does these steps:
 4. It sends the time limit: `max_execution_time` is the effective `max_execution_time` in milliseconds on MySQL, and `max_statement_time` is the same value in seconds on MariaDB. A transport failure here, on a reused connection, makes Hune open a new connection and start again one time. After this step, Hune never sends the query again.
 5. It sends `START TRANSACTION READ ONLY`.
 6. It sends `COM_STMT_PREPARE` with the final SQL (7.2, step 12) and the attribution comment of 8e.12 before it.
-7. It reads the answer: the parameter count and the column definitions. A parameter count other than 0 stops the query with `422 sql_invalid`. A column of a type that 7.67 refuses stops the query here with `422 query_error`. A syntax error, or a table that does not exist, also stops it here (8e.9).
+7. It reads the answer: the parameter count and the column definitions. A parameter count other than 0 stops the query with `422 query_error`, with `mysql_code` set to `null`. A column of a type that 7.67 refuses stops the query here in the same way. A syntax error, or a table that does not exist, also stops it here (8e.9).
 8. It sends `COM_STMT_EXECUTE` with no parameter, no cursor and the iteration count 1.
 9. Hune reads each row as it arrives. It decodes the row by 7.67, adds the row to the columns, and updates the counts of 8e.7. A row above a cap stops the query (8e.7). The column definitions of the answer MUST have the types of step 7, else the query stops with `502 source_bad_response`.
 10. At the end of the rows, it makes the frame (7.16). It sends `COM_STMT_CLOSE` and `ROLLBACK`, and it puts the connection back in the pool (8e.10).

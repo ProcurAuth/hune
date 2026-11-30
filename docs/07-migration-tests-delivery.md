@@ -3068,7 +3068,7 @@ The target `kafka_query_parse` gives random texts to the parser, the grammar and
 The target `lexer_pg` reads the lexer and the statement check of the dialect `postgres` (7.20, 7.25). Bit 3 of the flags
 byte of `expand` selects the dialect `postgres`. With bit 3 clear, the dialect is `clickhouse`.
 
-The target `lexer_my` reads the lexer and the statement check of the dialect `mysql` (7.61, 7.65). Bit 4 of the flags byte of `expand` selects the dialect `mysql`, and bit 4 wins over bit 3. The target `mysql_wire_decode` gives random bytes to the decoders of 8e.17: the handshake, the OK and ERR packets, the column definitions and the rows. It may not panic, allocate above the caps of 8e.7, or loop.
+The target `lexer_my` reads the lexer and the statement check of the dialect `mysql` (7.61, 7.65). Bit 6 of the flags byte of `expand` selects the dialect `mysql`, and bit 6 wins over bit 3. Bit 4 opens the `custom` variables (F41). The target `mysql_wire_decode` gives random bytes to the decoders of 8e.17: the handshake, the OK and ERR packets, the column definitions and the rows. It may not panic, allocate above the caps of 8e.7, or loop.
 
 The front-end tool `ast_fuzz.mjs` (16.10a) tests the tree of the query editor. It runs in Node. A person runs it by hand: the job `nightly` does not run it yet. It is not a target of `fuzz/`. A crash or a property that fails fails the job, and its text becomes a vector of `tests/fixtures/ast/`.
 
