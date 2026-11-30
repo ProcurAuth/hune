@@ -3188,9 +3188,15 @@ The engine reads the query text with one lexer in `hune-core`. The lexer follows
 
 An unknown token is a lexer error. An open string or an open raw string is a lexer error too. At run time a lexer error gives `422 sql_invalid`. At save it gives `422 invalid_document` (7.59, item PR1).
 
-The lexer of Prometheus has three states that read strings or comments. Two states read the three string forms and the comments with the rules of the table: the statements, and the text inside `{` and `}`. The state inside `[` and `]` reads no string and no comment: a quote mark or a `#` there is an error of the server. Hune reads them as a string or a comment, so it accepts more than the server there, and the server refuses the text. It never runs a text that the two lexers read in two ways.
+The lexer of Prometheus reads strings and comments in three states. They are the statements, the text inside `{` and `}`, and the text inside `[` and `]`. The first two states read the three string forms and the comments with the rules of the table.
 
-The places of a string. The engine counts the punctuation tokens `(`, `[` and `{` that are code, and their pairs. A string is in braces when the last bracket that is open before it is a `{`. A string in braces is a matcher value when the code token before it is the operator `=`, `!=`, `=~` or `!~`. Blanks and comments between them do not count. This operator is the operator of the matcher.
+The state inside `[` and `]` refuses a quote mark or a `#` directly after the `[`. After the first token, it reads a `#` comment with the rule of the table, and it refuses a string. For example, Prometheus 3.16.0 accepts `up[5m # c` LF `]`. Hune reads comments and strings there as in the other states.
+
+Thus Hune and the server find the same ends of the comments there, and the server refuses each string there. Hune never runs a text that the two lexers read in two ways.
+
+The places of a string. The engine counts the punctuation tokens `(`, `[` and `{` that are code, and their pairs. A closer `)`, `]` or `}` closes the last open bracket, whatever its kind. A closer with no open bracket changes nothing.
+
+A string is in braces when the last bracket that is open before it is a `{`. A string in braces is a matcher value when the code token before it is the operator `=`, `!=`, `=~` or `!~`. Blanks and comments between them do not count. This operator is the operator of the matcher.
 
 Each other string is not a matcher value. Examples are a quoted name in braces, a quoted metric name and an argument of `label_replace`.
 
@@ -3245,15 +3251,21 @@ The escape of the string comes last, on the whole text, as in 7.8. It follows th
 |---|---|
 | `"..."` | `\` becomes `\\`, and `"` becomes `\"`. |
 | `'...'` | `\` becomes `\\`, and `'` becomes `\'`. |
-| `` `...` `` | No escape exists. A text with a backtick gives `422 variable_value_refused` with the reason "The value holds a backtick, and a raw string cannot hold it.". |
+| `` `...` `` | No escape exists. A value with a backslash or a backtick gives `422 variable_value_refused` with the reason "The value holds a backslash or a backtick, and a raw string cannot hold it.". |
 
 A value has no control character (7.7), so no other escape applies. The server refuses `\'` in a `"` string. Thus the escape of a quote mark applies only to its own kind of string.
+
+The rule of the raw string reads each value of the selection before the format. A value can be a free value, an option, the `all_value` or the value of a `constant`. VictoriaMetrics reads a backslash before a backtick in a raw string as an escape. Thus a value that ends with a backslash would move the end of the string for this server, and the next value could become code.
+
+A format puts a backslash only before a byte of the value, so it never puts one before a backtick. The text of the format `regex` thus stays valid in a raw string. A text of a format with a backtick gives the same error.
 
 The format `regex` of 7.9 puts a `\` before each of `\ ^ $ * + ? . ( ) | [ ] { } /`. The server reads regular expressions with the syntax RE2, which accepts a `\` before each punctuation byte. RE2 anchors each matcher at both ends. The escape of the string then doubles each `\`. Example: the values `a.b` and `c"d` of a `multi` variable in `job=~"${job}"` give `job=~"(a\\.b|c\"d)"`.
 
 Without a format, a regex matcher escapes the value. Grafana does not escape a single value of a variable that is not `multi`, so its `.` matches each character. Hune matches the value as it is written. The format `raw` gives the Grafana result. The `all_value` stays as it is: with the common `all_value` `.*`, the matcher `job=~"$job"` gives `job=~".*"` for "All".
 
-The property PP of 7.55 proves that the text stays inside its string. It puts no limit on what a regular expression matches. A free value `.*` with the format `raw` or `pipe` matches each value of the label. This is the same limit as a `LIKE` pattern in SQL (12.9).
+The property PP of 7.55 proves that the text stays inside its string. It puts no limit on what a regular expression matches. In a regex matcher, each format other than none and `regex` gives a single free value with no regex escape. Thus the value acts as a regular expression. For one value, `raw`, `csv`, `pipe`, `json`, `glob`, `distributed` and `text` give the value as it is. The other formats of 7.9 change some bytes, and the server reads their text as a regular expression too.
+
+Thus a free value `.*` with one of these formats matches each value of the label. This is the same limit as a `LIKE` pattern in SQL (12.9).
 
 ### 7.54 Macros
 
@@ -3364,6 +3376,8 @@ The source decodes the answer of 8d.6 and gives a frame of 7.16. The frame has t
 
 A label column can have the name `Time` or `Value`. The frame then has two columns with one name, as 7.16 permits. The display names of 9.13 count them.
 
+The frame has at most 256 label columns, the number of `MAX_FRAME_COLUMNS` of 7.16c. An answer whose series hold more than 256 distinct label names in all gives `422 query_error`, with the member `prometheus_error_type` set to `null`. The message is "The answer holds more than 256 label names; aggregate the series, for example with sum by (...).". The decoder stops at the label name number 257 (8d.6).
+
 The display names. The value column is `Value`, so the rule of 9.13 adds no name part for it.
 
 The long-to-wide gives each series its labels, and 9.13 makes the name from them. The label set `{__name__="up", job="api"}` gives `{__name__="up", job="api"}`. The one label `{instance="a:9100"}` gives `a:9100`. Grafana writes `up{job="api"}` and `{instance="a:9100"}`. The property `display_name` with `${__field.labels.<key>}` gives each form of the legend of Grafana: the legend `{{instance}}` is `${__field.labels.instance}`.
@@ -3399,7 +3413,7 @@ The checks of 7.18 run for a source of the kind `prometheus` with the items of t
 | PR3 | A placeholder of a variable of the document in code, or in a string that is not a matcher value (7.53). | `not_permitted` |
 | PR4 | In a matcher value: a format that 7.53 refuses for the operator and for a variable that can give a list, or a format that 7.9 does not list with the name of a variable of the document. In any place: a placeholder of an `adhoc` variable (4.10c). | `not_permitted` |
 | PR5 | The query of a variable that is not one of the forms of 7.56, a placeholder in its `<label>`, or a macro in it. | `bad_format` |
-| PR6 | A raw string with a placeholder whose author text holds a backtick: an option of a closed `custom` variable, an `all_value`, or the value of a `constant`. | `bad_format` |
+| PR6 | A raw string with a placeholder whose author text holds a backslash or a backtick: an option of a closed `custom` variable, an `all_value`, or the value of a `constant` (7.53). | `bad_format` |
 | PR7 | The member `instant` with the value `true` on a query whose source has another kind. This check runs for each kind of source. | `not_permitted` |
 
 Warnings, in the member `warnings` of 6.13 and 6.15:
@@ -5121,9 +5135,10 @@ An answer with the status `200` holds one JSON object: `status`, `data`, and the
 - `status` MUST be `success`. `data` MUST have the shape of its request. `query` and `query_range` give `resultType` and `result`. `labels` and `label_values` give an array of texts. `buildinfo` gives an object, and `flags` gives an object of texts.
 - `query_range` MUST give `resultType` = `matrix`. `query` gives `matrix`, `vector`, `scalar` or `string` (7.57).
 - A series has `metric`, an object of texts, and `values` or `value`, `histograms` or `histogram`. A sample is an array of two items: a time and a text. A time is a JSON number from 0 to 4294967295.999 with 3 decimals at most (7.3). A text of a value is a decimal number, `NaN`, `+Inf` or `-Inf`.
-- A label name that comes twice in one `metric`, a sample of another shape, and an unknown `resultType` give `502 source_bad_response`.
+- A label name that comes twice in one `metric`, a sample of another shape, and an unknown `resultType` give `502 source_bad_response`. The decoder finds a label name twice when the name comes the second time.
 - The answer MUST have a `Content-Type` that starts with `application/json`, and no `Content-Encoding` other than `identity`. A body that is not valid UTF-8 gives `422 query_error` with `prometheus_error_type` = `null`. The decoder ignores the members that this section does not name, for example the member `stats` of VictoriaMetrics.
 - The decoder reads the text of each value into a double at once, so a sample takes 16 bytes in memory.
+- The decoder keeps each label name of the answer one time, in a table of at most 256 names. A label of a series holds the place of its name in this table and its value.
 - A non-empty array `warnings` gives `422 query_error` with `prometheus_error_type` = `warnings` and the first warning as the message (8d.8). A warning of the server can mean a partial result, for example a store of Thanos that did not answer. `infos` holds hints only, and Hune ignores it.
 
 The caps, in the order of the checks:
@@ -5133,14 +5148,20 @@ The caps, in the order of the checks:
 | Bytes of the answer | The key `max_result_bytes`. Hune counts the bytes of the body as they arrive and stops at the cap. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Series | The key `max_series`. Hune sends `limit` = `min(max_series, R) + 1`, with `R` the effective `max_result_rows`. An answer with more than `max_series` series is the overflow. The decoder keeps `max_series` series at most, and it checks each later series before it drops it. | `422 query_limit` with `limit` = `max_series` and `value` = the key. |
 | Series or names above `R` | An answer with more than `R` series, or more than `R` names of `labels` or `label_values`, is the overflow of the rows. Hune checks it before the warnings, because a cut answer has the warning of `limit`. | The row error below. |
-| Rows | The effective `max_result_rows` (7.2, step 13), named `R`: the samples of a `matrix`, the series of a `vector`, the names of `labels` and of `label_values`. A row that would be number `R + 1` is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8d.8). |
-| Bytes of the frame | The key `max_result_bytes`. Hune counts for each value of the frame the length in bytes of its JSON text, plus 1, before it makes the text. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Rows | The effective `max_result_rows` (7.2, step 13), named `R`: the samples of a `matrix`, the series of a `vector`, the names of `labels` and of `label_values`. A row that would be number `R + 1` is the overflow. The decoder counts the samples of all the series and the names, and it stops at the sample or the name number `R + 1`. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8d.8). |
+| Label names | The series of the answer hold at most 256 distinct label names in all (7.57). The decoder stops at the name number 257. | `422 query_error` with `prometheus_error_type` = `null` and the message of 7.57. |
+| Bytes of the decoded answer | The key `max_result_bytes`. A meter counts the bytes that the decoder keeps, before each allocation. A count above the key stops the decoder before the allocation. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Bytes of the frame | The key `max_result_bytes`. Hune counts for each column name and for each value of the frame the length in bytes of its JSON text, plus 1, before it makes the text. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Points of a series | The step of 7.51 keeps each series at 11,000 points or fewer. The server refuses more with `bad_data`. | 8d.8. |
 | Time | 8d.7. | 8d.8. |
 
 Hune checks the series before the warnings. Thus a cut answer with the warning `results truncated due to limit` gives `query_limit` first. After the warnings, Hune checks the native histograms (7.57), and then the rows and the bytes of the frame. Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it.
 
-One query keeps at most `max_result_bytes` of answer, its decoded series and its frame in memory. The decoded series take less memory than the text of the answer, because a sample is 16 bytes. Hune drops the text of the answer before it makes the frame. Thus the admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes`, as for the other kinds (8.8, C64).
+The decoder stops at once at the row number `R + 1`, at the label name number 257, and when its meter passes `max_result_bytes`. It does not read the rest of the answer. Thus these three errors come before the checks of the series, of the warnings and of the native histograms. They also come before a fault of the shape later in the answer.
+
+One query keeps at most `max_result_bytes` of answer text and `max_result_bytes` of decoded answer in memory. The meter of the decoder counts each kept text with its length, each sample with 16 bytes, and each list with its capacity. A list grows to twice its capacity, and the meter counts the new capacity before the list grows.
+
+Hune drops the text of the answer before it makes the frame, and the frame has at most `max_result_bytes` counted bytes. Thus the admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes`, as for the other kinds (8.8, C64).
 
 ### 8d.7 Time limits and cancellation
 
@@ -5164,7 +5185,7 @@ Hune maps an error by the HTTP status and the member `errorType` of the answer. 
 | The other checks of 8d.6 | `422 query_limit` | `limit` = the name of the key, `value` as 8d.6 gives |
 | The status 400, 406 or 422 with a JSON body, for example `bad_data`, `execution`, `cost_limit` or `not_acceptable`; a non-empty `warnings` | `422 query_error` | `source`, `prometheus_error_type`, `query_id` |
 | The status 413, 414 or 431: a proxy refuses a long request | `422 query_error` | `source`, `prometheus_error_type` = `null`, `query_id` |
-| A native histogram sample, a text that is not valid UTF-8 (7.57) | `422 query_error` | `source`, `prometheus_error_type` = `null`, `query_id` |
+| A native histogram sample, more than 256 label names, a text that is not valid UTF-8 (7.57) | `422 query_error` | `source`, `prometheus_error_type` = `null`, `query_id` |
 | The status 401; a status 3xx; the status 404 on a path of 8d.5; a failed certificate check; a failed check of the probe | `502 source_misconfigured` | `source` |
 | The status 403 | `502 source_access_denied` | `source`, `query_id` |
 | The status 499 with `canceled` | no answer: the client left (8d.7) | none |
@@ -5278,6 +5299,7 @@ The test of 16.9p checks the contract on a real Prometheus. A plain client with 
 - Hune sets one credential for all viewers. It filters no series by subject (12.18). The access is `source.query` on the source (11.36p).
 - A value of a variable enters a matcher value only. A variable cannot give a duration, a metric name, a function or a number. A panel that needs one uses a fixed text, or one panel for each case. The macros of 7.54 give the durations of the range.
 - The page draws no native histogram (7.57).
+- A frame has at most 256 label columns (7.57). An answer whose series hold more label names is an error, and the author aggregates the series first.
 - The legend of Grafana is the property `display_name` of the field (7.57). The display names of Hune put the metric name in the label list.
 - A warning of the server is an error (8d.6). A query that gets a warning on each run shows an error on each run.
 - Hune does not send compressed bodies and does not ask for them.
