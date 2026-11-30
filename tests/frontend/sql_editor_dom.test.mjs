@@ -421,6 +421,52 @@ test("a Kafka text that is not valid JSON gives the JSON refusal, never the Clic
   editor.destroy();
 });
 
+const REDIS_TEXT = '{"get":{"keys":["rpc:ban:${v}","hb:eu"],"columns":["key","ttl_ms","value"],"value":"text"}}';
+
+test("a Redis source gives the JSON tree and the JSON format, as a Kafka source does (7.81)", () => {
+  let kind = "redis";
+  const { editor, input, press, settle } = setup({ lines: [REDIS_TEXT], dialect: () => kind, variables: () => ["v"] });
+  settle(200);
+  assert.equal(status(editor), "");
+  input.focus();
+  input.setSelectionRange(2, 5);
+  press(FORMAT_KEY);
+  const formatted = input.value;
+  assert.notEqual(formatted, REDIS_TEXT);
+  assert.ok(formatted.includes('"rpc:ban:${v}"'), "the placeholder stays");
+  assert.ok(formatted.includes('"get": {'), "the JSON format writes `: `");
+  // The same text on a Kafka source and on a MongoDB source gives the same result: one JSON path for the three kinds.
+  for (kind of ["kafka", "mongodb"]) {
+    editor.setLines([REDIS_TEXT]);
+    press(FORMAT_KEY);
+    assert.equal(input.value, formatted);
+  }
+  editor.destroy();
+});
+
+test("a Redis text that is not valid JSON gives the JSON refusal, never the ClickHouse one", () => {
+  const { editor, input, press } = setup({ lines: ['{"get":{"keys":'], dialect: () => "redis" });
+  input.focus();
+  press(FORMAT_KEY);
+  assert.match(status(editor), /^Format needs a complete text: line 1, column 1: the text is not valid JSON\.$/);
+  assert.equal(input.value, '{"get":{"keys":');
+  editor.destroy();
+});
+
+test("the dialect follows the source when it changes from ClickHouse to Redis", () => {
+  let kind = "clickhouse";
+  const { editor, input, press, settle } = setup({ lines: ["SELECT (1"], dialect: () => kind });
+  input.focus();
+  press(FORMAT_KEY);
+  assert.match(status(editor), /a bracket has no match/);
+  kind = "redis";
+  editor.refresh();
+  settle(200);
+  press(FORMAT_KEY);
+  assert.match(status(editor), /the text is not valid JSON/);
+  editor.destroy();
+});
+
 test("the dialect follows the source when it changes from ClickHouse to Kafka, and an unknown kind reads as ClickHouse", () => {
   let kind = "clickhouse";
   const { editor, input, press, settle } = setup({ lines: ["SELECT (1"], dialect: () => kind });

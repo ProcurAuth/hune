@@ -126,6 +126,20 @@ test("findMacros finds $__from and $__to in a Kafka text and nothing else", () =
   assert.deepEqual(findMacros('{"messages":{"from":{"time":"$__from"},"until":{"time":"${__to}"},"limit":5,"filter":{"value":{"eq":"$v"}}}}'), ["__from", "__to"]);
 });
 
+// The Redis query text (7.81, 7.87) is a JSON text too. A value becomes a key or a part of a key: the forms of 7.87.
+const redisCases = [
+  ["the key of a hash with an embedded placeholder", '{"hash":{"key":"rpc:ban:${upstream}","fields":[{"field":"count","type":"number"}]}}', ["upstream"]],
+  ["the member keys of get as a JSON list", '{"get":{"keys":"${keys:json}","columns":["key","value"]}}', ["keys"]],
+  ["the items of keys of get, with and without a format", '{"get":{"keys":["a:$x","b:${y:text}","c:${x}"]}}', ["x", "y"]],
+  ["a pattern with no placeholder gives no name", '{"scan":{"pattern":"rpc:ban:*","limit":100,"columns":["key","ttl_ms"]}}', []],
+];
+
+for (const [name, text, expected] of redisCases) {
+  test(`findVariableNames, Redis text: ${name}`, () => {
+    assert.deepEqual(findVariableNames(text), expected);
+  });
+}
+
 test("the union of the readers finds at least the names of each reader", () => {
   // A JSON text read as SQL (quoted names) gives the same names as the JSON reader for a plain text.
   assert.deepEqual(findVariableNames('{"a":"$x"} -- "$y"'), ["x", "y"]);

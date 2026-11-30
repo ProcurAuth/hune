@@ -55,7 +55,7 @@ export const SQL_NODE = Object.freeze({
   ERROR: "error",
 });
 
-/** The types of a node of a JSON tree (the pipeline of a MongoDB query or the query of Kafka). */
+/** The types of a node of a JSON tree (the pipeline of a MongoDB query or the query of Kafka or of Redis). */
 export const JSON_NODE = Object.freeze({
   DOC: "doc",
   OBJECT: "object",

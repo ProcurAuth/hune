@@ -1,6 +1,6 @@
 // Placeholders of a SQL text (9.10, 7.6). Pure module with no DOM access.
 // The scan keeps the union of the names of three readers: the copied lexer (7.5), sql_lex_pg.js (7.20) and a reader of
-// the strings of a JSON text for MongoDB and Kafka (7.34, 7.45). It never finds one name less than a run (7.19). A placeholder is not
+// the strings of a JSON text for MongoDB, Kafka and Redis (7.34, 7.45, 7.87). It never finds one name less than a run (7.19). A placeholder is not
 // read across a string.
 // Forms: $name, ${name} and ${name:format}, and the query parameter {name:Type} of ClickHouse (7.6a). A name is the
 // longest run of [A-Za-z0-9_].
@@ -30,7 +30,7 @@ const FORMATS = new Set([
   "text",
 ]);
 
-// The formats that only a JSON text of MongoDB and Kafka has (7.34, 7.45). A SQL text does not read them.
+// The formats that only a JSON text of MongoDB, Kafka and Redis has (7.34, 7.45, 7.87). A SQL text does not read them.
 const FORMATS_JSON = new Set([...FORMATS, "number", "date", "oid", "bool", "json_number", "json_oid"]);
 
 const PLACEHOLDER = /\$(?:\{([A-Za-z0-9_]+)(?::([A-Za-z0-9_]+))?\}|([A-Za-z0-9_]+))/g;
