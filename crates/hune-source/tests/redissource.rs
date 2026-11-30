@@ -409,8 +409,11 @@ async fn rd06_the_limits_give_their_codes() {
     let e = err(&source1, &config1, &field5m).await;
     assert_eq!(limit_of(&e), ("max_value_bytes", Some(1_048_576)));
     // A connection that a cap stopped in a reply never goes back to the pool: the proxy sees its close.
-    let open_after = proxy1.in_flight();
-    assert!(open_after.is_empty() || proxy1.wait_closed(&open_after, Duration::from_secs(2)).await.is_ok());
+    let stopped = proxy1.commands().into_iter().filter(|c| c.name == "GETRANGE" || c.name == "HMGET").map(|c| c.conn);
+    let stopped: Vec<usize> = stopped.collect();
+    assert_eq!(stopped.len(), 2);
+    let took = proxy1.wait_closed(&stopped, Duration::from_secs(2)).await;
+    assert!(took.is_ok(), "{}: the connections {took:?} of a stopped reply stay open", server());
     // Replies that the proxy delays give `504 query_timeout` at the deadline of 1 s.
     proxy.delay_replies(Duration::from_secs(4));
     let start = Instant::now();
