@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The binary of the build as a child process of a test (16.9r): a configuration with one `redis` block, a volume with
-//! the dashboards of the test, and a small blocking HTTP client. Only the crate `hune` includes this file: it needs
+//! the dashboards of the test, and a small HTTP client that blocks. Only the crate `hune` includes this file: it needs
 //! the path of the binary (`CARGO_BIN_EXE_hune`). Tests are not product code: they can start a process.
 #![allow(dead_code)]
 
@@ -192,7 +192,7 @@ pub fn serve_must_stop(path: &Path) -> (ExitStatus, String) {
     }
 }
 
-/// A running `hune serve`. The drop kills the process and waits for it.
+/// A process of `hune serve` that runs. The drop kills the process and waits for it.
 pub struct Server {
     pub child: Option<Child>,
     pub dir: PathBuf,
