@@ -8,8 +8,9 @@ use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::limits::{MAX_QUERIES, MAX_QUERIES_PER_PANEL};
 use serde_json::{Value, json};
 
-// The fixture is in a sub folder: the pre-pass test of the server reads the files of `tests/fixtures/dashboards` only.
-const FIXTURE: &[u8] = include_bytes!("../../../tests/fixtures/dashboards/lookup/lookup.json");
+// The pre-pass tests of the server read this fixture too (16.3, LJ21 and LJ22). Its lookup on the item `B` of
+// `extra_queries` is in a hidden query.
+const FIXTURE: &[u8] = include_bytes!("../../../tests/fixtures/dashboards/lookup.json");
 const QUERIES: &[u8] = include_bytes!("../../../tests/fixtures/dashboards/queries.json");
 const MINIMAL: &[u8] = include_bytes!("../../../tests/fixtures/dashboards/minimal.json");
 const REPEATS: &[u8] = include_bytes!("../../../tests/fixtures/dashboards/repeats.json");

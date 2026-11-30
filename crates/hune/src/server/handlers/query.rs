@@ -4,6 +4,7 @@
 
 use super::dashboards::path_uid;
 use super::gate;
+use super::lookup::{Chain, InspectRule};
 use super::support::{StoreOp, map_store_error, services};
 use crate::config::LogLevel;
 use crate::server::ctx::{Ctx, Request};
@@ -401,6 +402,9 @@ pub struct RunInfo<'a> {
     pub time_series: bool,
     /// The PDP action of a `ceiling_exceeded` error (11.24).
     pub action: &'static str,
+    /// `true` for the query B of a lookup (4.25b, 7.97): the line `query.run` has `lookup` = `true` and the attribution
+    /// comment has the member `lookup` (8.10). `false` for each other query (14.7).
+    pub lookup: bool,
 }
 
 /// The result of a query that did not give a frame.
@@ -518,12 +522,38 @@ pub fn expand_query_adhoc(
     interval: Option<Interval>,
     adhoc: Option<&AdhocRun<'_>>,
 ) -> Result<Expanded, ApiError> {
+    expand_query_with(cfg, lines, values, range, interval, adhoc, None)
+}
+
+/// Like `expand_query_adhoc`, with the keys of a lookup (4.25b, 7.91, 7.92). `keys` is `Some` only for the text of
+/// the query B of a lookup: `$__keys` then gives the keys, and the text MUST use it. A `kafka` source never gets
+/// keys (7.99): the call gives `500` then, as a guard.
+pub fn expand_query_with(
+    cfg: &SourceBlock<'_>,
+    lines: &[String],
+    values: &ResolvedValues,
+    range: TimeRange,
+    interval: Option<Interval>,
+    adhoc: Option<&AdhocRun<'_>>,
+    keys: Option<&[String]>,
+) -> Result<Expanded, ApiError> {
     if let Some(dialect) = cfg.dialect() {
-        let Prepared { sql, params } =
-            expand_sql_adhoc(dialect, &lines.join("\n"), values, range, interval, cfg.max_query_size, adhoc)?;
+        let sql = lines.join("\n");
+        let request = ExpandRequest {
+            keys,
+            sql: &sql,
+            values,
+            range,
+            interval,
+            max_query_size: usize::try_from(cfg.max_query_size).unwrap_or(usize::MAX),
+        };
+        let Prepared { sql, params } = expand_prepared_adhoc(dialect, &request, adhoc).map_err(|e| expand_error(&e))?;
         return Ok(prepared(cfg.kind, sql, params));
     }
     if cfg.kind == SourceKind::Kafka {
+        if keys.is_some() {
+            return Err(ApiError::internal());
+        }
         let lists = cfg.kafka.ok_or_else(ApiError::internal)?;
         let request = KafkaExpandRequest { values, range, topics: lists.topics, groups: lists.groups };
         let plan = hune_core::kafka::prepare(lines, &request).map_err(|e| kafka_expand_error(&e))?;
@@ -532,7 +562,7 @@ pub fn expand_query_adhoc(
     }
     let lists = cfg.mongo.ok_or_else(ApiError::internal)?;
     let request = MongoExpandRequest {
-        keys: None,
+        keys,
         values,
         range,
         interval,
@@ -567,6 +597,7 @@ pub async fn run_query(
         // The comment of an annotation query has the index in place of the panel (8.10).
         panel: info.panel.or(info.annotation),
         query_ref: info.query_ref.map(str::to_owned),
+        lookup: info.lookup,
         variable: info.variable.map(str::to_owned),
         request_id: Some(ctx.request_id.clone()),
         subject: Some(ctx.subject.clone()),
@@ -799,6 +830,7 @@ fn write_run_line(
         .opt_str("uid", info.uid)
         .field("panel", info.panel.map_or(Value::Null, Value::from))
         .opt_str("ref", info.query_ref)
+        .field("lookup", info.lookup)
         .opt_str("variable", info.variable)
         .field("annotation", info.annotation.map_or(Value::Null, Value::from))
         .field("source", info.source)
@@ -929,22 +961,90 @@ pub fn frame_response_with_sql(
 /// Like `frame_response_with_sql`. With `query_ref`, the answer gets the member `ref` (6.20): the ref of the
 /// request. It comes before the member `sql`, which stays the last member.
 pub fn frame_response_for_query(
-    mut frame: Frame,
+    frame: Frame,
     etag: Option<String>,
     interval_ms: Option<u64>,
     sql: Option<&str>,
     query_ref: Option<&str>,
 ) -> Response {
+    let json = frame_json(frame, etag, interval_ms, None, sql, query_ref);
+    bytes_response(StatusCode::OK, "application/json", Bytes::from(json.into_bytes()))
+}
+
+/// The member `lookup` of the answer of a query whose lookup ran (7.95, 7.97).
+pub struct LookupMember<'a> {
+    /// The query id of B (8.10).
+    pub query_id: &'a str,
+    /// The count of the distinct keys that went to B.
+    pub keys: usize,
+    /// The count of the rows of B: the keys that matched.
+    pub rows: usize,
+    /// The stats of B (7.16).
+    pub stats: hune_core::frame::FrameStats,
+    /// The final text of B, for Inspect, when the subject may see it (7.97). It is the last member of the object.
+    pub sql: Option<&'a str>,
+}
+
+impl LookupMember<'_> {
+    /// Writes the compact JSON object of the member.
+    fn to_json(&self) -> String {
+        let mut out = String::from("{\"query_id\":");
+        hune_core::frame::write_json_string(&mut out, self.query_id);
+        out.push_str(&format!(",\"keys\":{},\"rows\":{}", self.keys, self.rows));
+        out.push_str(&format!(",\"stats\":{{\"elapsed_ms\":{}", self.stats.elapsed_ms));
+        for (name, v) in [
+            ("read_rows", self.stats.read_rows),
+            ("read_bytes", self.stats.read_bytes),
+            ("result_bytes", self.stats.result_bytes),
+        ] {
+            out.push_str(&format!(",\"{name}\":{}", v.map_or_else(|| "null".to_owned(), |n| n.to_string())));
+        }
+        out.push('}');
+        if let Some(sql) = self.sql {
+            out.push_str(",\"sql\":");
+            hune_core::frame::write_json_string(&mut out, sql);
+        }
+        out.push('}');
+        out
+    }
+}
+
+/// The JSON text of the answer of a panel query: the members of the frame, `lookup`, `ref`, then `sql` (6.20, 7.97).
+pub fn frame_json(
+    mut frame: Frame,
+    etag: Option<String>,
+    interval_ms: Option<u64>,
+    lookup: Option<&LookupMember<'_>>,
+    sql: Option<&str>,
+    query_ref: Option<&str>,
+) -> String {
     frame.etag = etag;
     frame.interval_ms = interval_ms;
     let mut json = frame.to_json();
+    drop(frame);
+    if let Some(l) = lookup {
+        add_raw_member(&mut json, "lookup", &l.to_json());
+    }
     if let Some(r) = query_ref {
         add_text_member(&mut json, "ref", r);
     }
     if let Some(sql) = sql {
         add_sql_member(&mut json, sql);
     }
-    bytes_response(StatusCode::OK, "application/json", Bytes::from(json.into_bytes()))
+    json
+}
+
+/// Adds `,"<name>":<raw>` before the last `}` of a JSON object. The name is a fixed text, and `raw` is a JSON value.
+fn add_raw_member(json: &mut String, name: &str, raw: &str) {
+    if !json.ends_with('}') {
+        return;
+    }
+    json.pop();
+    json.push_str(",\"");
+    json.push_str(name);
+    json.push_str("\":");
+    json.push_str(raw);
+    json.push('}');
 }
 
 /// Adds `,"sql":"..."` before the last `}` of a JSON object.
@@ -1009,6 +1109,33 @@ pub async fn panel_query(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     // the query when the document has an `adhoc` variable on its source (7.10a).
     let (plain, adhoc_input) = adhoc_split(&body.value, doc.document(), &ctx.state)?;
     let values = read_values(&plain, &variable_defs(doc.document()), &range)?;
+    // A query with a lookup follows 7.93: A, then B with the keys of A, then the join (4.25b).
+    if let Some(lookup) = query.lookup {
+        let folder = services(&ctx)?.catalog.get(&uid).map(|e| e.folder().as_str().to_owned());
+        let inspect = match &folder {
+            Some(folder) => InspectRule::Panel { folder, uid: uid.as_str() },
+            None => InspectRule::Hidden,
+        };
+        return super::lookup::run(Chain {
+            ctx: &ctx,
+            doc: &doc,
+            panel: panel.id,
+            query,
+            lookup,
+            kind: QueryKind::Panel,
+            uid: Some(uid.as_str()),
+            folder: None,
+            query_ref,
+            action: "dashboard.read",
+            range,
+            interval,
+            values: &values,
+            ceilings: &grant.ceilings,
+            etag: Some(etag.to_hex()),
+            inspect,
+        })
+        .await;
+    }
     let adhoc = adhoc_run(doc.document(), &ctx.state, query.source.as_str(), &adhoc_input)?;
     let expanded = expand_query_adhoc(&cfg, query.sql, &values, range, Some(interval), adhoc.as_ref())?;
     if let Some(run) = adhoc.as_ref().filter(|r| !r.is_empty()) {
@@ -1025,6 +1152,7 @@ pub async fn panel_query(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         source: query.source.as_str(),
         time_series: query.format == QueryFormat::TimeSeries,
         action: "dashboard.read",
+        lookup: false,
     };
     // The expanded SQL goes into the answer only when the key is true and the subject may see it.
     // The copy stays in this function: it never goes to a log, a span or a metric.
@@ -1142,6 +1270,7 @@ pub async fn variable_options(ctx: Ctx, req: Request) -> Result<Response, ApiErr
         // The options query never applies the rule of 7.16b (7.16b).
         time_series: false,
         action: "dashboard.read",
+        lookup: false,
     };
     match run_query(&ctx, source, &info, expanded, effective_limits(&cfg, true, &grant.ceilings)).await {
         Ok(frame) => Ok(options_response(&frame, Some(&etag.to_hex()))),

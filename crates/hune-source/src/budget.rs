@@ -79,6 +79,18 @@ impl ResultMemoryBudget {
         let permit = Arc::clone(&self.semaphore).acquire_many_owned(bytes as u32).await.ok()?;
         Some(MemoryReservation { _permit: permit, bytes })
     }
+
+    /// Waits for a reservation until `deadline`: the hold and the output reservation of a lookup (7.93 steps 4 and 8,
+    /// 7.96). The wait is fair, as for `reserve`, and the future is safe to drop.
+    ///
+    /// The result is `None` when the deadline comes first. It is `None` at once when the budget can never hold
+    /// `bytes`. The drop of the reservation gives the bytes back.
+    pub async fn reserve_until(&self, bytes: u64, deadline: tokio::time::Instant) -> Option<MemoryReservation> {
+        if !self.can_hold(bytes) {
+            return None;
+        }
+        tokio::time::timeout_at(deadline, self.reserve(bytes)).await.ok().flatten()
+    }
 }
 
 #[cfg(test)]
@@ -126,5 +138,48 @@ mod tests {
         assert!(!waiter.is_finished());
         drop(r);
         assert_eq!(waiter.await.unwrap(), Some(5));
+    }
+
+    // LJ29: the hold of a lookup waits, gives the bytes back on drop, and stops at the deadline.
+    #[tokio::test]
+    async fn lj29_reserve_until_waits_for_the_bytes_and_gives_them_back_on_drop() {
+        let b = ResultMemoryBudget::new(10);
+        let first = b.try_reserve(8).unwrap();
+        let b2 = b.clone();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        let waiter = tokio::spawn(async move { b2.reserve_until(6, deadline).await });
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished(), "the hold waits while the budget is full");
+        drop(first);
+        let held = waiter.await.unwrap().expect("the bytes came back before the deadline");
+        assert_eq!((held.bytes(), b.in_use()), (6, 6));
+        drop(held);
+        assert_eq!(b.in_use(), 0);
+    }
+
+    #[tokio::test]
+    async fn lj29_reserve_until_gives_none_at_the_deadline_and_holds_nothing() {
+        let b = ResultMemoryBudget::new(10);
+        let first = b.try_reserve(8).unwrap();
+        let started = tokio::time::Instant::now();
+        let deadline = started + std::time::Duration::from_millis(50);
+        assert!(b.reserve_until(6, deadline).await.is_none());
+        assert!(started.elapsed() >= std::time::Duration::from_millis(50));
+        assert_eq!(b.in_use(), 8, "the refused hold takes no byte");
+        drop(first);
+        assert_eq!(b.in_use(), 0);
+    }
+
+    #[tokio::test]
+    async fn lj29_a_hold_above_the_whole_budget_gives_none_at_once() {
+        let b = ResultMemoryBudget::new(10);
+        let started = std::time::Instant::now();
+        let far = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+        assert!(b.reserve_until(11, far).await.is_none());
+        assert!(b.reserve_until(MAX_RESERVATION + 1, far).await.is_none());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "no wait");
+        // A hold of 0 bytes passes at once and takes nothing.
+        let zero = b.reserve_until(0, far).await.unwrap();
+        assert_eq!((zero.bytes(), b.in_use()), (0, 0));
     }
 }

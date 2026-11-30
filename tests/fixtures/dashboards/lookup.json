@@ -295,6 +295,7 @@
                 "sql": [
                   "SELECT sku, sum(qty) AS stock FROM shop.stock GROUP BY sku"
                 ],
+                "hide": true,
                 "lookup": {
                   "source": "refdata",
                   "sql": [

@@ -346,7 +346,8 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
         if report.errors_stopped() {
             break;
         }
-        if let Err(e) = check_source(text.source.as_str(), &declared_sources) {
+        let undeclared = check_source(text.source.as_str(), &declared_sources).err();
+        if let Some(e) = &undeclared {
             report.error_with(|| {
                 let pointer = match text.pointer.strip_suffix("/sql") {
                     Some(base) => format!("{base}/source"),
@@ -359,14 +360,57 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
                 )
             });
         }
+        // The text of a query that has a lookup has the rules of 7.98 too (`LookupQuery`), and the text of a lookup has
+        // its own rules (`Lookup`): `$__keys` MUST expand in it, and `$__adhocFilters` is refused in both.
         let usage = match text.owner {
             SqlOwner::Variable { .. } => SqlUse::Variable,
+            SqlOwner::Panel { .. } if text.with_lookup => SqlUse::LookupQuery,
             SqlOwner::Panel { .. } => SqlUse::Panel,
-            // 7.98: the lookup lot replaces this with SqlUse::Lookup.
-            SqlOwner::Lookup { .. } => SqlUse::Panel,
+            SqlOwner::Lookup { .. } => SqlUse::Lookup,
             SqlOwner::Annotation { .. } => SqlUse::Annotation,
         };
         let block = declared.iter().find(|d| d.id == text.source.as_str());
+        // 7.98, items 1 and 2: the source of a lookup that the configuration does not declare, or whose kind is not a
+        // kind of B (7.99), gets one error and no other check of its text.
+        if let SqlOwner::Lookup { .. } = text.owner {
+            if undeclared.is_some() {
+                continue;
+            }
+            if let Some(b) = block
+                && !super::lookup::lookup_kind(b.kind)
+            {
+                report.error_with(|| {
+                    ValidationError::new(
+                        text.pointer.strip_suffix("/sql").map_or_else(|| text.pointer.clone(), |base| format!("{base}/source")),
+                        ErrorCode::NotPermitted,
+                        format!(
+                            "source must be a source of the kind clickhouse, postgres or mongodb for a lookup; value {} of the kind {}",
+                            text.source,
+                            b.kind.as_str()
+                        ),
+                    )
+                });
+                continue;
+            }
+        }
+        // 7.98, item 3: the source of a query that has a lookup has a kind of A (7.99). The four kinds of today are
+        // kinds of A, so only a kind that 8.2 adds later gives this error. The other checks of the text still run.
+        if text.with_lookup
+            && let Some(b) = block
+            && !super::lookup::lookup_query_kind(b.kind)
+        {
+            report.error_with(|| {
+                ValidationError::new(
+                    text.pointer.strip_suffix("/sql").map_or_else(|| text.pointer.clone(), |base| format!("{base}/lookup")),
+                    ErrorCode::NotPermitted,
+                    format!(
+                        "source must be a source of the kind clickhouse, postgres, mongodb or kafka for a query with a lookup; value {} of the kind {}",
+                        text.source,
+                        b.kind.as_str()
+                    ),
+                )
+            });
+        }
         // An annotation runs on a `clickhouse`, a `postgres`, a `mongodb` or a `kafka` source (4.5b): its text gets the checks of the kind below. A kind that 8.2 adds later is refused, and the
         // text of the annotation then gets no other check.
         if let SqlOwner::Annotation { index } = text.owner
@@ -409,6 +453,52 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
     }
     hune_core::document::text_warnings_into(doc, &mut report);
     report.into_parts()
+}
+
+/// The checks of the kind of S(B) on the stored text of a lookup, at run time (7.93 step 2, 7.98): 7.18 for
+/// `clickhouse`, 7.26 for `postgres` and 7.36 for `mongodb`, with the rules of a lookup text. A load does not run the
+/// checks of 7.18, so a document that a person wrote in a volume can reach a run with a fault. The function gives the
+/// first error, or `None`. A `kafka` source is never B (7.99): it gives an error.
+pub fn lookup_text_fault(doc: &Document, block: &SourceBlock<'_>, lines: &[String]) -> Option<ValidationError> {
+    use hune_core::report::SaveReport;
+    use hune_core::sql::{AdhocSave, SqlUse, save_checks_into_adhoc};
+    const POINTER: &str = "/lookup/sql";
+    let defs = super::query::variable_defs(doc);
+    let mut report = SaveReport::new();
+    match block.kind {
+        hune_source::SourceKind::ClickHouse | hune_source::SourceKind::Postgres => {
+            let dialect = block.dialect()?;
+            let adhoc_names: Vec<&str> = doc
+                .variables()
+                .iter()
+                .filter(|v| matches!(v.kind, hune_core::document::VariableKind::Adhoc { .. }))
+                .map(|v| v.name.as_str())
+                .collect();
+            let on_source = doc.variables().iter().any(
+                |v| matches!(&v.kind, hune_core::document::VariableKind::Adhoc { source, .. } if source.as_str() == block.id),
+            );
+            let adhoc = AdhocSave { names: &adhoc_names, on_source };
+            save_checks_into_adhoc(dialect, &lines.join("\n"), SqlUse::Lookup, &defs, adhoc, POINTER, &mut report);
+        }
+        hune_source::SourceKind::MongoDb => {
+            let lists = block.mongo?;
+            let ctx = hune_core::mongo::SaveContext {
+                variables: &defs,
+                collections: lists.collections,
+                databases: lists.databases,
+                usage: SqlUse::Lookup,
+            };
+            hune_core::mongo::save_checks_into(lines, &ctx, POINTER, &mut report);
+        }
+        hune_source::SourceKind::Kafka => {
+            return Some(ValidationError::new(
+                POINTER,
+                ErrorCode::NotPermitted,
+                "A lookup cannot run on a source of the kind kafka.",
+            ));
+        }
+    }
+    report.into_parts().0.into_iter().next()
 }
 
 /// The checks at save of each `adhoc` variable (7.18, items 17 and 18): its source is a declared `clickhouse` source

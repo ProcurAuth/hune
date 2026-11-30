@@ -76,6 +76,7 @@ fn ctx() -> QueryCtx {
             folder: None,
             panel: Some(1),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-adhoc".into()),
             subject: Some("-".into()),

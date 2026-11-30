@@ -358,6 +358,9 @@ pub struct LogComment {
     /// The ref of the query of a panel that has several queries (4.15a, 6.20). It follows the grammar of 4.3, so
     /// it needs no escape. Absent when the request has no ref.
     pub query_ref: Option<String>,
+    /// `true` for the query B of a lookup (4.25b, 7.97): the comment gets the member `"lookup": true` after `ref`, or
+    /// after `panel` when `ref` is absent (8.10). `false` for each other query: the member is absent.
+    pub lookup: bool,
     /// The variable name. It comes in place of `panel`.
     pub variable: Option<String>,
     /// The request id of 6.3. Absent for a probe.
@@ -380,6 +383,7 @@ impl LogComment {
             folder: None,
             panel: None,
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: None,
             subject: None,
@@ -387,7 +391,7 @@ impl LogComment {
     }
 
     /// Writes the compact JSON of 8.10, with the members in this order: `app`, `kind`, `uid`,
-    /// `folder`, `panel`, `ref`, `variable`, `request_id`, `subject`.
+    /// `folder`, `panel`, `ref`, `lookup`, `variable`, `request_id`, `subject`.
     ///
     /// The result has 1,024 bytes at most. When it is larger, the function shortens `subject`
     /// first, then it drops `subject`.
@@ -424,6 +428,9 @@ impl LogComment {
         }
         if let Some(v) = &self.query_ref {
             text(&mut s, "ref", v);
+        }
+        if self.lookup {
+            s.push_str(",\"lookup\":true");
         }
         if let Some(v) = &self.variable {
             text(&mut s, "variable", v);
@@ -563,6 +570,7 @@ mod tests {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-5f2c".into()),
             subject: Some("user:alice".into()),
@@ -578,6 +586,7 @@ mod tests {
             folder: Some("transit".into()),
             panel: None,
             query_ref: None,
+            lookup: false,
             variable: Some("node".into()),
             request_id: Some("r-1".into()),
             subject: Some("-".into()),
@@ -594,6 +603,47 @@ mod tests {
             r.to_json(),
             r#"{"app":"hune","kind":"panel","uid":"nodes","panel":4,"ref":"B","request_id":"r-5f2c","subject":"user:alice"}"#
         );
+    }
+
+    // LJ24: the `log_comment` of a ClickHouse B has `"lookup": true` after `ref`, or after `panel` (8.10, 7.97).
+    #[test]
+    fn lj24_the_log_comment_of_a_lookup_has_the_member_lookup_after_ref_or_panel() {
+        let mut b = LogComment {
+            kind: LogKind::Panel,
+            uid: Some("nodes".into()),
+            folder: None,
+            panel: Some(4),
+            query_ref: Some("B".into()),
+            lookup: true,
+            variable: None,
+            request_id: Some("r-5f2c".into()),
+            subject: Some("user:alice".into()),
+        };
+        assert_eq!(
+            b.to_json(),
+            r#"{"app":"hune","kind":"panel","uid":"nodes","panel":4,"ref":"B","lookup":true,"request_id":"r-5f2c","subject":"user:alice"}"#
+        );
+        b.query_ref = None;
+        assert_eq!(
+            b.to_json(),
+            r#"{"app":"hune","kind":"panel","uid":"nodes","panel":4,"lookup":true,"request_id":"r-5f2c","subject":"user:alice"}"#
+        );
+        // The preview of a new dashboard keeps the kind `preview`.
+        b.kind = LogKind::Preview;
+        b.uid = None;
+        b.folder = Some("transit".into());
+        assert_eq!(
+            b.to_json(),
+            r#"{"app":"hune","kind":"preview","folder":"transit","panel":4,"lookup":true,"request_id":"r-5f2c","subject":"user:alice"}"#
+        );
+        // The comment of A has no such member.
+        b.lookup = false;
+        assert!(!b.to_json().contains("lookup"));
+        // A long subject is cut first: the member stays, and the comment keeps its bound.
+        b.lookup = true;
+        b.subject = Some("s".repeat(5000));
+        let json = b.to_json();
+        assert!(json.len() <= LOG_COMMENT_MAX_BYTES && json.contains(",\"lookup\":true,"), "{json}");
     }
 
     #[test]

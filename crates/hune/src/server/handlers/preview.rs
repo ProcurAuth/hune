@@ -173,7 +173,14 @@ pub async fn preview(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         (_, _, Some(f)) => gate::Draft::New { folder: f },
         _ => return Err(ApiError::internal()),
     };
-    let grant = gate::preview(&ctx, &source_id, draft_ref).await?;
+    // The source of the lookup of the draft panel (4.25b, 7.99): `source.query` on it is one more other permission. An
+    // id that the configuration does not declare never goes to the PDP: the validation refuses it (7.98, item 1).
+    let lookup_source = v
+        .pointer("/panel/data/query/lookup/source")
+        .and_then(Value::as_str)
+        .filter(|id| ctx.state.source(id).is_some())
+        .map(str::to_owned);
+    let grant = gate::preview(&ctx, &source_id, draft_ref, lookup_source.as_deref()).await?;
     // The draft: section 4, then 7.18, in `spawn_blocking` (6.27).
     let (doc, _warnings) = validate_document(&ctx, req.place.take(), draft_document(v), None, false)
         .await?
@@ -194,6 +201,33 @@ pub async fn preview(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         // The filters of the `adhoc` variable of the source apply to the draft panel too (7.7a, 7.10a).
         let (plain, adhoc_input) = super::query::adhoc_split(v, doc.document(), &ctx.state)?;
         let values = read_values(&plain, &defs, &range)?;
+        // A draft whose query has a lookup runs the steps of 7.93 (6.22, 7.99).
+        if let Some(lookup) = query.lookup.as_deref() {
+            // The net of 11.21: the source of the lookup was a question of the decision, or it is the use.
+            if lookup.source.as_str() != source_id && lookup_source.as_deref() != Some(lookup.source.as_str()) {
+                return Err(ApiError::internal());
+            }
+            let view = query.find_query(None).ok_or_else(ApiError::internal)?;
+            return super::lookup::run(super::lookup::Chain {
+                ctx: &ctx,
+                doc: &doc,
+                panel: panel.id,
+                query: view,
+                lookup,
+                kind: QueryKind::Preview,
+                uid: uid.as_deref(),
+                folder: folder.as_deref(),
+                query_ref: None,
+                action: "source.query",
+                range,
+                interval,
+                values: &values,
+                ceilings: &grant.ceilings,
+                etag: None,
+                inspect: super::lookup::InspectRule::Preview,
+            })
+            .await;
+        }
         let adhoc = super::query::adhoc_run(doc.document(), &ctx.state, &source_id, &adhoc_input)?;
         let expanded =
             super::query::expand_query_adhoc(&cfg, &query.sql, &values, range, Some(interval), adhoc.as_ref())?;
@@ -208,6 +242,7 @@ pub async fn preview(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
             source: &source_id,
             time_series: query.format == QueryFormat::TimeSeries,
             action: "source.query",
+            lookup: false,
         };
         let shown = ctx.state.config.server.query_inspect.then(|| expanded.text.clone());
         return match run_query(&ctx, source, &info, expanded, effective_limits(&cfg, false, &grant.ceilings)).await {
@@ -241,6 +276,7 @@ pub async fn preview(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         source: &source_id,
         time_series: false,
         action: "source.query",
+        lookup: false,
     };
     match run_query(&ctx, source, &info, expanded, effective_limits(&cfg, true, &grant.ceilings)).await {
         Ok(frame) => Ok(options_response(&frame, None)),

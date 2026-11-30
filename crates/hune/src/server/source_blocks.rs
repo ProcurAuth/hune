@@ -32,6 +32,9 @@ pub struct SourceBlock<'a> {
     pub max_result_bytes: u64,
     /// The size limit of the expanded SQL, or of the expanded MongoDB command in BSON bytes. It is 0 for a `kafka` block, which has no such key.
     pub max_query_size: u64,
+    /// The longest wait in the admission queue (8.8). The handler of a lookup waits at most this time of S(A) for
+    /// the memory of 7.96.
+    pub queue_wait: Duration,
     /// The lists `databases` and `collections` of a `mongodb` block (7.33). `None` for the other kinds.
     pub mongo: Option<MongoLists<'a>>,
     /// The lists `topics` and `groups` of a `kafka` block (7.44). `None` for the other kinds.
@@ -73,6 +76,7 @@ impl<'a> SourceBlock<'a> {
             max_result_rows: 100_000,
             max_result_bytes: 33_554_432,
             max_query_size: 1_048_576,
+            queue_wait: Duration::from_secs(5),
             mongo: None,
             kafka: None,
             adhoc_columns: None,
@@ -138,6 +142,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         max_result_rows: c.max_result_rows,
         max_result_bytes: c.max_result_bytes,
         max_query_size: c.max_query_size,
+        queue_wait: c.queue_wait,
         mongo: None,
         kafka: None,
         adhoc_columns: c.adhoc_columns.as_deref(),
@@ -152,6 +157,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         max_result_rows: p.max_result_rows,
         max_result_bytes: p.max_result_bytes,
         max_query_size: p.max_query_size,
+        queue_wait: p.queue_wait,
         mongo: None,
         kafka: None,
         adhoc_columns: None,
@@ -168,6 +174,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
             max_result_rows: m.max_result_rows,
             max_result_bytes: m.max_result_bytes,
             max_query_size: m.max_query_size,
+            queue_wait: m.queue_wait,
             mongo: Some(MongoLists { databases: &m.databases, collections: &m.collections }),
             kafka: None,
             adhoc_columns: None,
@@ -186,6 +193,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
             max_result_bytes: k.max_result_bytes,
             // A `kafka` block has no key `max_query_size`: the limits of 7.39 bound the query text.
             max_query_size: 0,
+            queue_wait: k.queue_wait,
             mongo: None,
             kafka: Some(KafkaLists { topics: &k.topics, groups: k.groups.as_deref() }),
             adhoc_columns: None,

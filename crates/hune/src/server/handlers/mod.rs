@@ -7,6 +7,7 @@ mod dashboards;
 mod folders;
 pub(crate) mod gate;
 mod history;
+mod lookup;
 mod pages;
 mod paging;
 pub(crate) mod prepass;

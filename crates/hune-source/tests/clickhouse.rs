@@ -86,6 +86,7 @@ fn ctx() -> QueryCtx {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-5f2c".into()),
             subject: Some("-".into()),

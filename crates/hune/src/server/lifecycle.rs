@@ -126,13 +126,14 @@ where
     }
     let metrics = Arc::new(Metrics::new(super::build_info::VERSION, super::build_info::COMMIT, unix_seconds()));
     // Step 4: build the sources. This step sends nothing on the network.
-    let sources = super::sources::build_sources(&config)?;
+    let (sources, budget) = super::sources::build_sources(&config)?;
     // The PEP and its transport. This step sends nothing on the network (11.6).
     let access = crate::access::Access::from_config(&config, logger.clone(), metrics.clone())
         .map_err(|e| StartError::new("access", e))?;
     // The telemetry handle and the exporter task. This step sends nothing on the network (14.9).
     let (telemetry, exporter) = build_telemetry(&config, &logger, &metrics)?;
-    let state = AppState::new(config.clone(), logger.clone(), metrics, shell, sources, access, telemetry, timing);
+    let state =
+        AppState::new(config.clone(), logger.clone(), metrics, shell, (sources, budget), access, telemetry, timing);
 
     // Step 5: bind the ops listener. It serves at once, and `/readyz` answers 503.
     let ops_listener = TcpListener::bind(config.server.ops_listen).await.map_err(|e| {

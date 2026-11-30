@@ -107,6 +107,9 @@ pub struct ServerConfig {
     /// The list page shows its sort control and its tag filter above this number of dashboards (9.7). The session
     /// gives it to the page (6.10). The default is `LIST_FILTERS_MIN_DEFAULT`.
     pub list_filters_min_dashboards: u32,
+    /// The most distinct keys that a query with a lookup sends to its lookup (4.25b, 7.96). The default is
+    /// `LOOKUP_MAX_KEYS_DEFAULT`.
+    pub lookup_max_keys: u32,
     /// The most open connections on `listen`.
     pub max_connections: u32,
     /// The idle time after which Hune closes a kept connection.
@@ -510,8 +513,9 @@ const HIDDEN_VALUE: &str = "<hidden>";
 /// The keys that have a default value (13.7): each can be absent, and the default applies. The effective
 /// configuration shows the default with the source `default`. A row is the key, the default and the key that
 /// the entry follows in the key table. The defaults of the repeat keys are the constants of `hune-core`. The defaults of
-/// `server.transform_max_cells` and `server.list_filters_min_dashboards` are constants of the key table, because the server never builds a frame.
-fn defaulted_keys() -> [(&'static str, String, &'static str); 7] {
+/// `server.transform_max_cells`, `server.list_filters_min_dashboards` and `server.lookup_max_keys` are constants of the
+/// key table: no other code owns these values.
+fn defaulted_keys() -> [(&'static str, String, &'static str); 8] {
     [
         ("server.query_inspect", "false".to_string(), "server.export"),
         ("server.repeat_max_per_panel", hune_core::limits::MAX_REPEAT_PER_PANEL.to_string(), "server.query_inspect"),
@@ -532,6 +536,7 @@ fn defaulted_keys() -> [(&'static str, String, &'static str); 7] {
             keys::LIST_FILTERS_MIN_DEFAULT.to_string(),
             "server.transform_max_cells",
         ),
+        ("server.lookup_max_keys", keys::LOOKUP_MAX_KEYS_DEFAULT.to_string(), "server.list_filters_min_dashboards"),
     ]
 }
 const DEFAULT_SOURCE: &str = "default";
