@@ -75,9 +75,11 @@
 .qbar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-8) var(--space-6); }
 .qbar__item { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .qbar__item--source { flex: 1 1 150px; max-width: 280px; }
-.qbar__item--name, .qbar__item--num { flex: 0 0 auto; }
+.qbar__item--name, .qbar__item--num, .qbar__item--word { flex: 0 0 auto; }
 .qbar__item--name .input { width: 48px; }
 .qbar__item--num .input { width: 52px; }
+/* "Key" and "Match" of the row "Lookup" (9.22b): a column name is longer than a ref. */
+.qbar__item--word .input { width: 120px; }
 .qbar .qbar__item--fixed .seg__item { padding: 0 var(--space-8); }
 .qbar__item--grow { flex: 1 1 240px; max-width: none; }
 .qbar__item--end { flex: 0 0 auto; margin-left: auto; }
@@ -454,8 +456,8 @@ input[type="file"]::file-selector-button:hover { border-color: var(--button-bord
 }
 @media (max-width: 600px) {
   .qbar__item--source, .qbar__item--grow { flex: 1 1 100%; max-width: none; }
-  .qbar__item--name, .qbar__item--num { flex: 1 1 130px; }
-  .qbar__item--name .input, .qbar__item--num .input { width: 100%; }
+  .qbar__item--name, .qbar__item--num, .qbar__item--word { flex: 1 1 130px; }
+  .qbar__item--name .input, .qbar__item--num .input, .qbar__item--word .input { width: 100%; }
   .qopt { flex: 1 1 140px; }
   .qopt__button { width: 100%; }
   .qbar__item--end { flex: 1 1 90px; margin-left: 0; }

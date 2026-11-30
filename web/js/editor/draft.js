@@ -245,13 +245,18 @@ export function placeInSection(doc, name, sectionIndex) {
 /** The variables that a repeat can name: the kind `query` or `custom`, with `multi` = true (4.13a, rule 1). */
 export const repeatableVariables = (doc) => doc.variables.filter(canRepeatBy);
 
-/** The text that says why a panel cannot repeat, or "" (4.13a, rules 4, 7 and 8). */
+// True when a query of the panel has a lookup (4.25b): `data.query` or an item of `data.extra_queries`.
+const hasLookup = (panel) => !!panel.data && [panel.data.query, ...(panel.data.extra_queries || [])].some((q) => !!q && !!q.lookup);
+
+/** The text that says why a panel cannot repeat, or "" (4.13a, rules 4, 7 and 8; 4.25b, rule 6). */
 export function panelRepeatRefusal(doc, id) {
   const at = locatePanel(doc, id);
   if (!at) return "";
   if (!hasQuery(at.panel.type)) return `A ${at.panel.type} panel has no query, so it cannot repeat.`;
   if (at.panel.data && at.panel.data.reuse) return "A panel that reuses another panel cannot repeat.";
   if (at.panel.data && at.panel.data.extra_queries) return "A panel with several queries cannot repeat.";
+  // A lookup has no repeat (4.25b, rule 6, 9.22b, rule 12).
+  if (hasLookup(at.panel)) return "A panel with a lookup has no repeat.";
   if (doc.sections[at.section].repeat) return "This section repeats. A repeat has one level only.";
   if (reusersOf(doc, id).length) return "Another panel reuses this panel. A panel that is the source of a reuse cannot repeat.";
   return "";
@@ -293,6 +298,7 @@ export function sectionRepeatRefusal(doc, index) {
   if (section.title === null) return "The first section has no header, so its copies could not be told apart.";
   if (doc.variables.some((v) => v.placement && v.placement.section === index)) return "A control of a variable is placed in this section.";
   if (section.panels.some((p) => p.repeat || (p.data && (p.data.reuse || p.data.extra_queries)))) return "A panel of this section repeats, reuses another panel or has several queries.";
+  if (section.panels.some(hasLookup)) return "A panel of this section has a lookup. A lookup has no repeat.";
   return "";
 }
 

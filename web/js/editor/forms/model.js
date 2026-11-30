@@ -239,7 +239,7 @@ const allPanelIds = (doc) => doc.sections.flatMap((s) => s.panels.map((p) => p.i
 
 // --- members in the canonical order -----------------------------------------------------------------------------------------
 
-const QUERY_ORDER = ["source", "format", "sql", "min_interval", "max_data_points", "time_from", "time_shift", "hide_time_override", "ref", "hide"];
+const QUERY_ORDER = ["source", "format", "sql", "min_interval", "max_data_points", "time_from", "time_shift", "hide_time_override", "ref", "hide", "lookup"];
 
 /** A copy of `data.query` with the member `key` set (a value) or removed (`undefined`), in the canonical order of 4.15. */
 export function setQueryMember(query, key, value) {
@@ -266,12 +266,16 @@ export function fieldNameHints(frame) {
 
 // --- variables ---------------------------------------------------------------------------------------------------------------
 
-/** The panels (and sections) whose text names `name` after a rename: `[{ id, title }]`. The scan is the name scan of 9.10 on the SQL. */
+/**
+ * The panels (and sections) whose text names `name` after a rename: `[{ id, title }]`. The scan is the name scan of 9.10 on the SQL.
+ * The text of the lookup of `data.query` counts with its query (9.22b, rule 1).
+ */
 export function stalePanels(doc, name) {
   const out = [];
   for (const section of doc.sections) {
     for (const p of section.panels) {
-      if (p.data && p.data.query && variableNamesOfLines(p.data.query.sql).includes(name)) out.push({ id: p.id, title: p.title });
+      const q = p.data && p.data.query;
+      if (q && variableNamesOfLines(q.lookup ? [...q.sql, ...q.lookup.sql] : q.sql).includes(name)) out.push({ id: p.id, title: p.title });
     }
   }
   return out;

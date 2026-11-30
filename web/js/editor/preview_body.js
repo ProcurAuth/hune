@@ -1,6 +1,7 @@
 // The body of a preview request (6.22, 10.3). Pure module: no DOM access.
 
 import { findMacros, sqlText, variableNamesOfLines } from "../sqlscan.js";
+import { namedLines } from "./query_ops.js";
 
 // The names of the variables that a query names, with their parents (7.14), in document order.
 export function neededVariables(variables, sqlLines) {
@@ -50,7 +51,8 @@ export function previewRange(query, range, { panelRange = null, now = Date.now()
  * `target` is { uid } for a saved dashboard or { folder } for a new one.
  */
 export function previewBody({ doc, panel, target, range, maxDataPoints, known }) {
-  const needed = neededVariables(doc.variables, panel.data.query.sql);
+  // The variables of the text of the lookup go with the query (9.22b, rule 1).
+  const needed = neededVariables(doc.variables, namedLines(panel.data.query));
   // `$__adhocFilters` reads the adhoc variable of the source of the query (7.10a): the draft needs it too.
   const query = panel.data.query;
   const adhoc = findMacros(sqlText(query.sql)).includes("__adhocFilters") && doc.variables.find((v) => v.kind === "adhoc" && v.source === query.source);

@@ -13,6 +13,7 @@ import { badge, button, clear, el, notify, openDialog, uniqueId } from "../ui.js
 import { renderDiff } from "./diff_view.js";
 import { makeSaveId } from "./draft.js";
 import { neededVariables, previewBody } from "./preview_body.js";
+import { namedLines } from "./query_ops.js";
 
 const HEAD_CLASS = { Kind: "history__kind", "Saved by": "history__by", Size: "history__size num" };
 const KIND_TONE = { create: "ok", save: null, restore: "info", move: "info", delete: "error", external: "warn" };
@@ -288,7 +289,8 @@ export function createHistory(E) {
     rt.set(panel.id, { note: null, action: null, state: "loading" });
     const range = E.api.runtime.range;
     try {
-      const needed = neededVariables(doc.variables, q.sql);
+      // The variables of the text of the lookup go with the query (9.22b, rule 1).
+      const needed = neededVariables(doc.variables, namedLines(q));
       const known = {};
       for (const v of needed) {
         if (v.kind !== "query") {
