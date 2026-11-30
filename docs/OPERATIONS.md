@@ -105,6 +105,48 @@ Two advice checks never change the state. Each one writes the log line `source.a
 
 A source holds up to `(max_concurrent + 1) x n` connections to the brokers, with `n` the number of brokers. Set the connection limits of the brokers with this number in mind. The broker can apply a quota to the client id of the key `client_id` or to the user.
 
+## A Redis, KeyDB or Valkey source
+
+A block `redis "<id>"` reads from Redis, from KeyDB or from Valkey. The ACL user of the block is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8f.13 and 8f.14 of the specification have the full rules.
+
+The server MUST have ACLs: Redis 6.2 or later, KeyDB 6.3, or Valkey 7.2 or later. The user MUST be a dedicated ACL user, which is not the user `default`. It MUST have a password. It MUST have the key patterns of the key `keys`, and no `~*`. It MUST have the read commands that the queries need, and no category, not even `@read`. A query type with no command in the account gives `502 source_access_denied`.
+
+Command for Redis 7 or later and for Valkey, as an administrator of the server:
+
+```text
+ACL SETUSER hune_ro reset on ><the password of the secret store> ~rpc:ban:* ~hb:* resetchannels -@all +info +dbsize +slowlog|get +scan +type +pttl +getrange +hmget +hscan +lrange +sscan +zrange +acl|getuser
+```
+
+For Redis 6.2 and KeyDB, write the user in the ACL file of the server (`aclfile`) with the hash of the password:
+
+```text
+user hune_ro on #<the SHA-256 of the password> ~rpc:ban:* ~hb:* resetchannels -@all +info +dbsize +slowlog|get +scan +type +pttl +getrange +hmget +hscan +lrange +sscan +zrange +acl|getuser
+```
+
+The grant `acl|getuser` is for `account_check = "acl"`. It lets the user read the password hashes of each user of the server. Use long random passwords for each user. Or set `account_check = "none"` and remove this grant. Then the probe does not check the rules of the user, and Hune writes the warning W18.
+
+The server SHOULD also have these settings. Hune cannot check them:
+
+- The user `default` is `off`, or it has a long password. A user `default` with `nopass` gives each right to each client on the network.
+- No `rename-command` that gives the name of a read command to another command.
+- TLS on the port of Hune. The server is on a private network.
+- A `maxclients` that is higher than the sum of `max_concurrent + 1` of each Hune source and the connections of the other clients.
+
+The probe runs at start and then every 30 s. It never delays the start, and `/readyz` does not depend on it. The states are the states of the Kafka source above. The mandatory checks run in this order, and the first failure gives the reason:
+
+| Check | It passes when |
+| --- | --- |
+| R0 | The server is a standalone server of version 6.2.0 or later. |
+| R1 | With `account_check = "acl"`: the user is on, has no `nopass`, has only the read commands of the list, no key pattern `*`, and no selector. |
+
+The advice check A1 never changes the state. It writes the log line `source.advice` one time for each change. It tells that a pattern of the key `keys` is not a key pattern of the account.
+
+A source holds up to `max_concurrent + 1` connections. A command that the server runs blocks the other clients of the server. Hune bounds the cost of each command. The key `scan_count` and the caps of the block set the load.
+
+A walk of SCAN reads the whole key space of the database 0. Set `max_scan_steps` with the size of the key space in mind.
+
+The slow log of the server keeps the arguments of the commands of each client. The query `slowlog` of Hune drops them, but the account can read them with `slowlog|get`. Remove this grant when the slow log can hold secrets.
+
 ## Backup and restore
 
 The command `hune export --to <dir>` writes a store as a volume layout. The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard. The history of the page restores an old version with no stop. A volume works well with `git`. Section 14.22 of the specification has the procedures.
@@ -129,6 +171,9 @@ The command `hune export --to <dir>` writes a store as a volume layout. The comm
 | `502 source_misconfigured` on a Kafka source | Read the log line `source.misconfigured`. Its field `reason` names the check (K0 to K4) and the first names. Fix the account, the list `brokers` or the certificate. |
 | `422 query_limit` with `max_scan_offsets` | The range of the Kafka query is too wide. Make the range of offsets or of time smaller. |
 | `422 query_error` with `kafka_code` 1 | Retention removed records of the range during the query. Run the query again. |
+| `502 source_misconfigured` on a Redis source | Read the log line `source.misconfigured`. Its field `reason` names the check (R0 or R1) and the first rule. Fix the user, the login or the certificate. |
+| `502 source_access_denied` on a Redis source | The account lacks the command of the query type, or a key pattern. Read the advice A1 and grant the command. |
+| `422 query_limit` with `max_scan_steps` | The walk of the query needs more steps than the key permits. Use a more exact pattern, or set a higher cap. |
 | `403 ceiling_exceeded` | A result went above a ceiling of the PDP or a key of the source. The body names the limit. |
 | `503 pdp_unavailable` | The PDP does not answer or the answer is not valid. Hune never grants in this case. |
 | The volume does not start | Another process holds the lock. The message names the path and the holder. |
