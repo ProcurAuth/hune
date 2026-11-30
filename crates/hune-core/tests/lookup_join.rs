@@ -72,111 +72,106 @@ fn cells(f: &Frame, column: &str) -> Vec<Value> {
 // LJ04: the key rule on the vectors (7.94, D163).
 // ---------------------------------------------------------------------------------------------------------
 
-#[test]
-fn lj04_key_rule_vectors() {
-    use FrameValue::{Bool, Null, Number, Text};
-    let long_ok = "a".repeat(1024);
-    let long_bad = "a".repeat(1025);
-    let two_byte_bad = "\u{e9}".repeat(513); // 1,026 bytes
-    let two_byte_ok = "\u{e9}".repeat(512); // 1,024 bytes
-    let digits_ok = format!("1{}", "0".repeat(1023));
-    let digits_bad = format!("1{}", "0".repeat(1024));
-    // (kind, value, the canonical text or None for a bad key)
-    let vectors: Vec<(Kind, FrameValue<'_>, Option<&str>)> = vec![
-        // text
-        (Kind::Text, Text("abc"), Some("abc")),
-        (Kind::Text, Text(" a "), Some(" a ")),
-        (Kind::Text, Text("Ab"), Some("Ab")),
-        (Kind::Text, Text("0123"), Some("0123")),
-        (Kind::Text, Text("123"), Some("123")),
-        (Kind::Text, Text("\u{e9}"), Some("\u{e9}")),
-        (Kind::Text, Text(""), None),
-        (Kind::Text, Text(&long_ok), Some(&long_ok)),
-        (Kind::Text, Text(&long_bad), None),
-        (Kind::Text, Text(&two_byte_ok), Some(&two_byte_ok)),
-        (Kind::Text, Text(&two_byte_bad), None),
-        (Kind::Text, Text("a\u{7}b"), None),
-        (Kind::Text, Text("a\u{0}b"), None),
-        (Kind::Text, Text("a\nb"), None),
-        (Kind::Text, Text("a\u{7f}b"), None),
-        // number_text
-        (Kind::NumberText, Text("123"), Some("123")),
-        (Kind::NumberText, Text("0"), Some("0")),
-        (Kind::NumberText, Text("-5"), Some("-5")),
-        (Kind::NumberText, Text("-0"), Some("-0")),
-        (Kind::NumberText, Text("9007199254740993"), Some("9007199254740993")),
-        (Kind::NumberText, Text("18446744073709551615"), Some("18446744073709551615")),
-        (Kind::NumberText, Text("12.50"), None),
-        (Kind::NumberText, Text("0123"), None),
-        (Kind::NumberText, Text("+1"), None),
-        (Kind::NumberText, Text("-"), None),
-        (Kind::NumberText, Text(""), None),
-        (Kind::NumberText, Text("1e3"), None),
-        (Kind::NumberText, Text(" 1"), None),
-        (Kind::NumberText, Text(&digits_ok), Some(&digits_ok)),
-        (Kind::NumberText, Text(&digits_bad), None),
-        // number: the value, not the text
-        (Kind::Number, Number("123"), Some("123")),
-        (Kind::Number, Number("123.0"), Some("123")),
-        (Kind::Number, Number("1e3"), Some("1000")),
-        (Kind::Number, Number("1E+3"), Some("1000")),
-        (Kind::Number, Number("10e-1"), Some("1")),
-        (Kind::Number, Number("0"), Some("0")),
-        (Kind::Number, Number("-0"), Some("0")),
-        (Kind::Number, Number("-0.0"), Some("0")),
-        (Kind::Number, Number("0.0e999999"), Some("0")),
-        (Kind::Number, Number("-5"), Some("-5")),
-        (Kind::Number, Number("-12.0"), Some("-12")),
-        (Kind::Number, Number("9007199254740992"), Some("9007199254740992")),
-        (Kind::Number, Number("9007199254740992.0"), Some("9007199254740992")),
-        (Kind::Number, Number("9e15"), Some("9000000000000000")),
-        (Kind::Number, Number("-9007199254740992"), Some("-9007199254740992")),
-        (Kind::Number, Number("9007199254740993"), None),
-        (Kind::Number, Number("9007199254740993.0"), None),
-        (Kind::Number, Number("-9007199254740993"), None),
-        (Kind::Number, Number("1e16"), None),
-        (Kind::Number, Number("1e999999999999"), None),
-        (Kind::Number, Number("99999999999999999999"), None),
-        (Kind::Number, Number("1.5"), None),
-        (Kind::Number, Number("1e-1"), None),
-        (Kind::Number, Number("1e-999999999999"), None),
-        (Kind::Number, Number("0.1"), None),
-        (Kind::Number, Number("1."), None),
-        (Kind::Number, Number(".5"), None),
-        (Kind::Number, Number("1e"), None),
-        (Kind::Number, Number("e3"), None),
-        (Kind::Number, Number("+1"), None),
-        (Kind::Number, Number("1.2.3"), None),
-        (Kind::Number, Number("-"), None),
-        (Kind::Number, Number(""), None),
-        (Kind::Number, Text("nan"), None),
-        (Kind::Number, Text("inf"), None),
-        (Kind::Number, Text("-inf"), None),
-        (Kind::Number, Text("NaN"), None),
-        // time and bool
-        (Kind::Time, Number("1794211200"), None),
-        (Kind::Time, Number("1794211200.5"), None),
-        (Kind::Bool, Bool(true), None),
-        (Kind::Bool, Bool(false), None),
-        (Kind::Null, Text("x"), None),
-    ];
-    for (kind, value, want) in vectors {
-        let got = canonical_key(kind, value);
-        match want {
-            Some(text) => assert_eq!(got.as_ref().map(|k| k.as_deref()), Ok(Some(text)), "{kind} {value:?}"),
-            None => assert!(got.is_err(), "{kind} {value:?} must be a bad key, got {got:?}"),
+/// The vectors of the key rule (16.3, LJ04): one row of the two tables of 7.94 or one extra row of 16.3 in each case.
+const KEYS: &str = include_str!("../../../tests/golden/lookup/keys.json");
+
+/// Gives the kind of a vector from its text (7.16).
+fn kind_of(text: &str) -> Kind {
+    match text {
+        "time" => Kind::Time,
+        "number" => Kind::Number,
+        "number_text" => Kind::NumberText,
+        "text" => Kind::Text,
+        "bool" => Kind::Bool,
+        "null" => Kind::Null,
+        other => panic!("keys.json: the kind {other:?} is not a kind of 7.16"),
+    }
+}
+
+/// The cell of a vector. The members `text`, `number`, `bool`, `null` and `text_repeat` give one cell.
+enum Cell {
+    Null,
+    Bool(bool),
+    Number(String),
+    Text(String),
+}
+
+impl Cell {
+    fn of(case: &serde_json::Map<String, Value>) -> Cell {
+        let name = &case["name"];
+        let cells: Vec<Cell> = case
+            .iter()
+            .filter_map(|(member, v)| match member.as_str() {
+                "text" => Some(Cell::Text(v.as_str().unwrap_or_else(|| panic!("{name}: text")).to_owned())),
+                "number" => Some(Cell::Number(v.as_str().unwrap_or_else(|| panic!("{name}: number")).to_owned())),
+                "bool" => Some(Cell::Bool(v.as_bool().unwrap_or_else(|| panic!("{name}: bool")))),
+                "null" => {
+                    assert_eq!(v, &json!(true), "{name}: null");
+                    Some(Cell::Null)
+                }
+                "text_repeat" => {
+                    let unit = v["unit"].as_str().unwrap_or_else(|| panic!("{name}: unit"));
+                    let count = v["count"].as_u64().unwrap_or_else(|| panic!("{name}: count")) as usize;
+                    let prefix = v.get("prefix").map_or("", |p| p.as_str().unwrap_or_else(|| panic!("{name}: prefix")));
+                    Some(Cell::Text(format!("{prefix}{}", unit.repeat(count))))
+                }
+                "name" | "kind" | "want" | "key" => None,
+                other => panic!("{name}: the member {other:?} is unknown"),
+            })
+            .collect();
+        assert_eq!(cells.len(), 1, "{name}: a case has one cell");
+        cells.into_iter().next().unwrap_or(Cell::Null)
+    }
+
+    fn value(&self) -> FrameValue<'_> {
+        match self {
+            Cell::Null => FrameValue::Null,
+            Cell::Bool(b) => FrameValue::Bool(*b),
+            Cell::Number(t) => FrameValue::Number(t),
+            Cell::Text(t) => FrameValue::Text(t),
         }
     }
-    // A null cell of any kind is not a key.
-    for kind in [Kind::Time, Kind::Number, Kind::NumberText, Kind::Text, Kind::Bool, Kind::Null] {
-        assert_eq!(canonical_key(kind, Null), Ok(None), "{kind}");
+}
+
+#[test]
+fn lj04_key_rule_vectors() {
+    let file: Value = serde_json::from_str(KEYS).expect("keys.json");
+    let cases = file["cases"].as_array().expect("cases");
+    let mut wants = std::collections::BTreeMap::new();
+    for case in cases {
+        let case = case.as_object().expect("a case is an object");
+        let name = case["name"].as_str().expect("name");
+        let kind = kind_of(case["kind"].as_str().expect("kind"));
+        let cell = Cell::of(case);
+        let got = canonical_key(kind, cell.value());
+        let want = case["want"].as_str().expect("want");
+        *wants.entry(want).or_insert(0) += 1;
+        match want {
+            "key" => {
+                let key = case["key"].as_str().unwrap_or_else(|| panic!("{name}: key"));
+                assert_eq!(got.as_ref().map(|k| k.as_deref()), Ok(Some(key)), "{name}");
+            }
+            // The key of a long cell is the text of the cell.
+            "key_repeat" => {
+                let Cell::Text(text) = &cell else { panic!("{name}: key_repeat needs a text") };
+                assert_eq!(got.as_ref().map(|k| k.as_deref()), Ok(Some(text.as_str())), "{name}");
+            }
+            "bad_key" => assert!(got.is_err(), "{name}: {kind} must be a bad key, got {got:?}"),
+            "not_a_key" => assert_eq!(got, Ok(None), "{name}"),
+            other => panic!("{name}: the want {other:?} is unknown"),
+        }
+        assert_eq!(case.contains_key("key"), want == "key", "{name}: only the want key has a member key");
     }
+    // The file holds each outcome, and each control character of 7.94.
+    assert!(wants.len() == 4 && wants.values().all(|n| *n > 0), "{wants:?}");
+    let controls = cases.iter().filter(|c| c["name"].as_str().is_some_and(|n| n.contains("control character")));
+    assert_eq!(controls.count(), 33);
     // The four forms of the same integer give one text.
     let same = [
-        canonical_key(Kind::NumberText, Text("123")),
-        canonical_key(Kind::Number, Number("123")),
-        canonical_key(Kind::Number, Number("123.0")),
-        canonical_key(Kind::Text, Text("123")),
+        canonical_key(Kind::NumberText, FrameValue::Text("123")),
+        canonical_key(Kind::Number, FrameValue::Number("123")),
+        canonical_key(Kind::Number, FrameValue::Number("123.0")),
+        canonical_key(Kind::Text, FrameValue::Text("123")),
     ];
     assert!(same.iter().all(|k| k.as_ref().map(|c| c.as_deref()) == Ok(Some("123"))));
 }
