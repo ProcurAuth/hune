@@ -3374,7 +3374,7 @@ The character set 63 (`binary`) of a string type marks a binary string. A string
 | `NULL` | `null` | `null` | `null`. |
 | A string type with the character set 63, `GEOMETRY`, `VECTOR` and any other type | none | none | `422 query_error` before the query runs (rule below). |
 
-A JSON column of MariaDB is a `LONGTEXT` with a check, so it has the type `text`. A `BOOL` column is a `TINYINT(1)`, so it has the kind `number`. A zero date (`0000-00-00`), or a date with a zero month or a zero day, gives `null`: it is not a real date. Grafana gives the text of such a value.
+A JSON column of MariaDB is a `LONGTEXT` with a check, so it has the type `text`. MySQL gives an integer literal the type `BIGINT`, and MariaDB gives it `INT`: `SELECT 1` gives the text `"1"` on MySQL and the number `1` on MariaDB. A `BOOL` column is a `TINYINT(1)`, so it has the kind `number`. A zero date (`0000-00-00`), or a date with a zero month or a zero day, gives `null`: it is not a real date. Grafana gives the text of such a value.
 
 The rule for another type. A column of a type that the table refuses gives `422 query_error` with `mysql_code` set to `null`. The message names the column and the type. The author converts the column in the SQL, for example `HEX(col)`, `CAST(col AS CHAR)` or `ST_AsText(col)`. Examples of such types are `BINARY`, `VARBINARY`, `BLOB`, the results of `UNHEX` and `AES_ENCRYPT`, and the geometry types.
 
@@ -5057,7 +5057,7 @@ The read-only rule holds on four sides. The account cannot write. The session is
 | 1 | The configuration is closed and strict. A secret comes only from `_env` or `_file`. No environment variable and no option file (`my.cnf`, `.mylogin.cnf`) has an effect. | 13.2, 13.5, 13.12e, 13.23 |
 | 2 | The account is read-only by its grants: `SELECT` only, on named databases or tables, and no role. The probe reads `SHOW GRANTS FOR CURRENT_USER()` and refuses an account that can do more. | 8e.13, 8e.14 |
 | 3 | Each connection pins its session: `sql_mode`, the character sets, `time_zone` and `transaction_read_only = ON`. Hune reads the values back on each new connection and after each reset. | 8e.5 |
-| 4 | Each query runs in `START TRANSACTION READ ONLY` and ends with `ROLLBACK`. The server refuses each write to a table in such a transaction, also the write of a stored function that a view calls. | 8e.6 |
+| 4 | Each query runs in `START TRANSACTION READ ONLY` and ends with `ROLLBACK`. The server refuses each write to a table in such a transaction, also the write of a stored function that a view calls. A schema change commits the transaction first, so the grants and the grammar refuse it. | 8e.6 |
 | 5 | The SQL goes in one `COM_STMT_PREPARE`, so a second statement is impossible. The client never sets `CLIENT_MULTI_STATEMENTS` and never sets `CLIENT_LOCAL_FILES`. | 8e.4, 8e.6 |
 | 6 | The grammar is closed: the lexer refuses executable comments and hints, and the statement check refuses the first words, the words, the variables and the functions of 7.65. | 7.61, 7.65 |
 | 7 | The result has a hard cap on rows and on bytes. The query has a time limit on the server and a deadline in the client, with `KILL QUERY` from a second connection. | 8e.7, 8e.8 |
@@ -5073,12 +5073,12 @@ The read-only rule holds on four sides. The account cannot write. The session is
 - The version text gives the product. A text that holds `-MariaDB` is MariaDB. Else the server is MySQL. 8e.15 gives the versions that the probe accepts.
 - With `tls_mode = "verify-full"`, Hune sends `SSLRequest` and makes the TLS session before it sends a byte of the login. It uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`, and only the certificates of `tls.ca_file` as trust roots. Hune checks the certificate against the `host` of the block and sends this name in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate. A server with no TLS stops the connection with `502 source_misconfigured`.
 - With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a host that is not a loopback address (W15), and the contradiction for `caching_sha2_password` (C74).
-- Hune sends `HandshakeResponse41` with the capability flags `CLIENT_PROTOCOL_41`, `CLIENT_SECURE_CONNECTION`, `CLIENT_PLUGIN_AUTH`, `CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA`, `CLIENT_CONNECT_WITH_DB`, `CLIENT_TRANSACTIONS`, `CLIENT_DEPRECATE_EOF`, and `CLIENT_SSL` with TLS. It never sends `CLIENT_LOCAL_FILES`, `CLIENT_MULTI_STATEMENTS`, `CLIENT_MULTI_RESULTS`, `CLIENT_COMPRESS`, `CLIENT_CONNECT_ATTRS` or `CLIENT_QUERY_ATTRIBUTES`. The character set of the handshake is 45 (`utf8mb4_general_ci`). The database is the key `database`.
+- Hune sends `HandshakeResponse41` with the capability flags `CLIENT_PROTOCOL_41`, `CLIENT_SECURE_CONNECTION`, `CLIENT_PLUGIN_AUTH`, `CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA`, `CLIENT_CONNECT_WITH_DB`, `CLIENT_TRANSACTIONS`, `CLIENT_DEPRECATE_EOF`, and `CLIENT_SSL` with TLS. It never sends `CLIENT_LOCAL_FILES`, `CLIENT_MULTI_STATEMENTS`, `CLIENT_MULTI_RESULTS`, `CLIENT_COMPRESS`, `CLIENT_CONNECT_ATTRS` or `CLIENT_QUERY_ATTRIBUTES`. The character set of the handshake is 45 (`utf8mb4_general_ci`). The database is the key `database`. The flags of `SSLRequest` and of `HandshakeResponse41` are equal, because the server reads the flags of the first packet.
 - The login uses the plugin of the key `auth_plugin`, and only this plugin. With `caching_sha2_password`, Hune sends the SHA-256 scramble. When the server asks for the full login (the byte 4), Hune sends the password and a NUL inside TLS. It never asks for the RSA key of the server. With `mysql_native_password`, Hune sends the SHA-1 scramble of the protocol.
 - An `AuthSwitchRequest` to the plugin of the key gets the answer of that plugin. A switch to any other plugin stops the login with `502 source_misconfigured`. Examples of refused plugins: `mysql_clear_password`, `sha256_password`, `dialog`, `client_ed25519`, `parsec`, `authentication_ldap_sasl_client`.
 - The connection setup, TLS, the login and the session of 8e.5 must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on, and the Nagle delay is off.
-- Each packet starts with its length and a sequence id. Hune reads the header first. A sequence id other than the next one stops the connection with `502 source_bad_response`. A length above the cap of the step (8e.7) stops the connection before Hune reads the body.
+- Each packet starts with its length and a sequence id. Hune reads the header first. A sequence id other than the next one stops the connection with `502 source_bad_response`. An ERR packet with the sequence id 0 is the exception: MySQL sends the error 4031 by itself when it closes an idle connection. Hune reads it as a lost connection (8e.6, step 4). A length above the cap of the step (8e.7) stops the connection before Hune reads the body.
 
 ### 8e.5 The session
 
@@ -5376,7 +5376,7 @@ The client is code of Hune in the module `crates/hune-source/src/mysql/`. The me
 | Item | `mysql_async` 0.37.1 | The client of Hune |
 |---|---|---|
 | New crates in the graph of the binary | 44, of which 27 come from the crate `url` | 0 |
-| Size of a static musl test program | 1,769,696 bytes more than the same program with `regex` | MEASURE |
+| Size of a static musl test program | 1,769,696 bytes more than the same program with `regex` | 155,648 bytes more, for a prototype of about 1,200 lines that ran on four servers |
 | Environment reads | `MYSQL_ASYNC_BUFFER_POOL_CAP`, `MYSQL_ASYNC_BUFFER_SIZE_CAP` and `MYSQL_ASYNC_BUFFER_INIT_CAP` at each connection | None |
 | Capability flags | Always `CLIENT_MULTI_STATEMENTS` and `CLIENT_LOCAL_FILES` | The list of 8e.4 |
 | Trust roots | `webpki-roots` in each build, a ban of `deny.toml` | Only `tls.ca_file` |
