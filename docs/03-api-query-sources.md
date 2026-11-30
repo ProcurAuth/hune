@@ -5266,7 +5266,7 @@ The test of 16.9p checks the contract on a real Prometheus. A plain client with 
 - The CI tests the newest Prometheus 3.x release and the newest VictoriaMetrics release (16.9p). Each image has a tag and a digest in `tests/images.lock`.
 - VictoriaMetrics takes the requests of 8d.5, except `flags`. It needs `flags_check = "none"`. Its language MetricsQL reads more forms than PromQL. Hune sends the PromQL text, and the server reads it.
 - VictoriaMetrics 1.157.0 differs on these points, measured for this section. It ignores `limit` on `query` and `query_range`, so the byte cap bounds the answer.
-  - It gives a `vector` for a scalar, and an empty `vector` for a string. It drops a `NaN` sample. Its points cap is 30,000 for each series. Its `buildinfo` gives the fixed version `2.24.0`. It serves an admin snapshot and `/-/reload` with no flag, so only the network guards them (8d.12).
+  - It gives a `vector` for a scalar, and an empty `vector` for a string. It drops a `NaN` sample, also at the import. It answers `/api/v1/status/flags` with the status 400. Its points cap is 30,000 for each series. Its `buildinfo` gives the fixed version `2.24.0`. It serves an admin snapshot and `/-/reload` with no flag, so only the network guards them (8d.12).
 - Grafana Mimir, Thanos Query and Cortex copy the HTTP API. The CI does not test them. Mimir needs the prefix `/prometheus` in `url` and the tenant header `X-Scope-OrgID`. Thanos Query takes the tenant header `THANOS-TENANT`. Both need `flags_check = "none"`.
 
 ### 8d.14 Known limits
