@@ -916,6 +916,28 @@ def seed_kafka_query_parse():
             put("kafka_query_parse", "record-%02d-%02d" % (f_index, r_index), b"\x02" + (base % f).encode("utf-8") + b"\x00" + record)
 
 
+def seed_lookup_join():
+    """Seeds of the target lookup_join: one flag byte, the frame A, a line `---`, the frame B (all as texts of 8.4)."""
+    def frame(names, types, rows):
+        return "\n".join([json.dumps(names), json.dumps(types)] + [json.dumps(r) for r in rows]) + "\n"
+
+    a = frame(["k", "n"], ["UInt64", "UInt8"], [["42", 1], ["7", 2], ["42", 3], [None, 4], ["9007199254740993", 5]])
+    cases = {
+        "owner": (14, a, frame(["m", "f", "g"], ["UInt64", "String", "Int64"], [["7", "a", "1"], ["42", "b", "-2"]])),
+        "all-null-b": (14, a, frame(["m", "f", "g"], ["Nullable(UInt64)", "String", "String"], [["7", "a", "b"], [None, "c", "d"]])),
+        "sparse": (15, a, frame(["m", "f"], ["Int32", "String"], [[7, "a"]])),
+        "no-b": (1, a, ""),
+        "dup-match": (14, a, frame(["m", "f", "g"], ["UInt64", "String", "String"], [["7", "a", "b"], ["7", "c", "d"]])),
+        "float-key": (14, frame(["k"], ["Float64"], [[1], [2.0], [1e3]]), frame(["m", "f", "g"], ["Float64", "String", "String"], [[1, "a", "b"], [1000, "c", "d"]])),
+        "bad-key": (14, frame(["k"], ["Decimal(10, 2)"], [["1.50"]]), frame(["m", "f", "g"], ["String", "String", "String"], [])),
+        "cap-keys": (2, a, frame(["m", "f", "g"], ["UInt64", "String", "String"], [])),
+        "cap-size": (46, a, frame(["m", "f", "g"], ["UInt64", "String", "String"], [["7", "a", "b"], ["42", "c", "d"]])),
+        "no-rows": (14, frame(["k", "n"], ["UInt64", "UInt8"], []), ""),
+    }
+    for name, (flags, left, right) in cases.items():
+        put("lookup_join", name, bytes([flags]) + (left + "---\n" + right).encode("utf-8"))
+
+
 if __name__ == "__main__":
     seed_lexer()
     seed_lexer_pg()
@@ -929,3 +951,4 @@ if __name__ == "__main__":
     seed_kafka()
     seed_annotation()
     seed_kafka_query_parse()
+    seed_lookup_join()

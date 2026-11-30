@@ -268,6 +268,19 @@ impl Data {
         }
     }
 
+    /// Gives the text of the cell `row` of a text column, or `None` for a NULL, a cell out of range or another form.
+    fn text_cell(&self, row: usize) -> Option<&str> {
+        let Data::Text { buf, ends, nulls } = self else {
+            return None;
+        };
+        let end = *ends.get(row)? as usize;
+        if nulls.as_ref().is_some_and(|n| n[row]) {
+            return None;
+        }
+        let start = if row == 0 { 0 } else { ends[row - 1] as usize };
+        Some(&buf[start..end])
+    }
+
     fn push_text(&mut self, text: &str) -> Result<(), FrameError> {
         if let Data::Text { buf, ends, nulls } = self {
             if buf.len().saturating_add(text.len()) > u32::MAX as usize {
@@ -373,6 +386,105 @@ impl Column {
             }
             Data::Bool(v) => v.capacity(),
             Data::Null(_) => 0,
+        }
+    }
+
+    /// Makes a column of the kind `null`, with `len` null cells (7.94). Its type text is `null`.
+    ///
+    /// The lookup join (7.94) uses it for a `fields` column that a MongoDB frame lacks (7.16c).
+    pub(crate) fn null_column(name: impl Into<String>, len: usize) -> Self {
+        Column {
+            name: name.into(),
+            type_text: "null".to_owned(),
+            kind: Kind::Null,
+            form: ValueForm::Null,
+            data: Data::Null(len),
+        }
+    }
+
+    /// Makes an empty column with the name, the type text, the kind and the form of `self`.
+    ///
+    /// The column reserves room for `rows` cells and `text_bytes` bytes of text, so a copy of
+    /// cells does not grow the buffers by steps.
+    pub(crate) fn empty_like(&self, rows: usize, text_bytes: usize) -> Self {
+        let data = match &self.data {
+            Data::Text { .. } => Data::Text {
+                buf: String::with_capacity(text_bytes.min(u32::MAX as usize)),
+                ends: Vec::with_capacity(rows),
+                nulls: None,
+            },
+            Data::Bool(_) => Data::Bool(Vec::with_capacity(rows)),
+            Data::Null(_) => Data::Null(0),
+        };
+        Column { name: self.name.clone(), type_text: self.type_text.clone(), kind: self.kind, form: self.form, data }
+    }
+
+    /// Adds a NULL cell at the end.
+    pub(crate) fn push_null(&mut self) {
+        self.data.push_null();
+    }
+
+    /// Adds a copy of the cell `row` of `from` at the end. A cell that is out of range copies as a NULL.
+    ///
+    /// # Errors
+    /// The column holds more than 4 GiB of text, or `from` has a form other than the form of `self`.
+    pub(crate) fn push_copy(&mut self, from: &Column, row: usize) -> Result<(), FrameError> {
+        match (&mut self.data, &from.data) {
+            (Data::Text { .. }, Data::Text { .. }) => match from.data.text_cell(row) {
+                Some(text) => self.data.push_text(text),
+                None => {
+                    self.data.push_null();
+                    Ok(())
+                }
+            },
+            (Data::Bool(to), Data::Bool(src)) => {
+                to.push(src.get(row).copied().unwrap_or(2));
+                Ok(())
+            }
+            (Data::Null(n), Data::Null(_)) => {
+                *n += 1;
+                Ok(())
+            }
+            _ => Err(FrameError::new("a cell has the form of another column")),
+        }
+    }
+
+    /// Gives the byte length of the raw text of the cell `row`: the digits or the text of a value, with no quote
+    /// mark and no escape. It is 4 for `true`, 5 for `false`, and 0 for a NULL or a cell out of range.
+    pub(crate) fn cell_len(&self, row: usize) -> usize {
+        match &self.data {
+            Data::Text { .. } => self.data.text_cell(row).map_or(0, str::len),
+            Data::Bool(v) => match v.get(row) {
+                Some(0) => 5,
+                Some(1) => 4,
+                _ => 0,
+            },
+            Data::Null(_) => 0,
+        }
+    }
+
+    /// Gives the byte length of the JSON text of the cell `row`, as `Frame::write_json` writes it (7.96).
+    ///
+    /// A text has its quote marks and its escapes. A number or a time has its digits. A NULL is 4 (`null`),
+    /// `true` is 4 and `false` is 5. A cell out of range is 0.
+    pub(crate) fn json_cell_len(&self, row: usize) -> u64 {
+        match self.value(row) {
+            None => 0,
+            Some(FrameValue::Null) => 4,
+            Some(FrameValue::Bool(true)) => 4,
+            Some(FrameValue::Bool(false)) => 5,
+            Some(FrameValue::Number(digits)) => digits.len() as u64,
+            Some(FrameValue::Text(text)) => json_string_len(text),
+        }
+    }
+
+    /// Gives the sum of `json_cell_len` over each cell of the column. The cost is linear in the bytes of the column.
+    pub(crate) fn json_bytes(&self) -> u64 {
+        match &self.data {
+            Data::Null(n) => (*n as u64).saturating_mul(4),
+            Data::Bool(_) | Data::Text { .. } => {
+                (0..self.len()).fold(0u64, |sum, row| sum.saturating_add(self.json_cell_len(row)))
+            }
         }
     }
 
@@ -813,6 +925,50 @@ pub fn write_json_string(out: &mut String, s: &str) {
     out.push('"');
 }
 
+/// The bytes that `write_json_string` adds to a byte, by the value of the byte: 5 for a control character with
+/// a 6-byte escape, 1 for `"`, `\`, the line end, the carriage return and the tab, and 0 for each other byte.
+const ESCAPE_EXTRA: [u8; 256] = {
+    let mut table = [0u8; 256];
+    let mut i = 0;
+    while i < 0x20 {
+        table[i] = 5;
+        i += 1;
+    }
+    table[b'\n' as usize] = 1;
+    table[b'\r' as usize] = 1;
+    table[b'\t' as usize] = 1;
+    table[b'"' as usize] = 1;
+    table[b'\\' as usize] = 1;
+    table
+};
+
+/// Tells if one of the 8 bytes of `x` is below 0x20, or is `"` or `\`.
+fn has_escape_byte(x: u64) -> bool {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGHS: u64 = 0x8080_8080_8080_8080;
+    let has_zero = |v: u64| v.wrapping_sub(ONES) & !v & HIGHS != 0;
+    let below_0x20 = x.wrapping_sub(ONES * 0x20) & !x & HIGHS != 0;
+    below_0x20 || has_zero(x ^ (ONES * u64::from(b'"'))) || has_zero(x ^ (ONES * u64::from(b'\\')))
+}
+
+/// Gives the byte length of `s` written as a JSON string by [`write_json_string`]: the two quote marks, and the
+/// escapes of `"`, `\`, the line end, the carriage return, the tab (2 bytes) and the other control characters (6 bytes).
+///
+/// The cost is linear. A block of 8 bytes with no byte to escape takes one test.
+pub(crate) fn json_string_len(s: &str) -> u64 {
+    // Each byte of a multi-byte character is at least 0x80 and stays as it is.
+    let bytes = s.as_bytes();
+    let mut extra = 0u64;
+    let (blocks, rest) = bytes.as_chunks::<8>();
+    for block in blocks {
+        if has_escape_byte(u64::from_le_bytes(*block)) {
+            extra += block.iter().map(|b| u64::from(ESCAPE_EXTRA[usize::from(*b)])).sum::<u64>();
+        }
+    }
+    extra += rest.iter().map(|b| u64::from(ESCAPE_EXTRA[usize::from(*b)])).sum::<u64>();
+    bytes.len() as u64 + 2 + extra
+}
+
 /// Builds a frame row by row from the lines of 8.4.
 #[derive(Debug)]
 pub struct FrameBuilder {
@@ -882,5 +1038,35 @@ impl FrameBuilder {
             c.data.shrink();
         }
         Frame { etag: None, query_id, interval_ms: None, columns: self.columns, rows: self.rows, stats }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_string_len_equals_the_length_that_write_json_string_writes() {
+        let mut texts: Vec<String> = (0u32..0x80).filter_map(char::from_u32).map(String::from).collect();
+        texts.extend(
+            ["", "a\"b\\c\nd\re\tf\u{1}g\u{7f}h", "\u{e9}\u{20ac}\u{1f600}", "\u{0}\u{1f}\u{2028}"].map(String::from),
+        );
+        // A special character at each place of a block of 8 bytes, in texts of 0 to 40 bytes, with a multi-byte text.
+        for len in 0..40usize {
+            for special in ['"', '\\', '\n', '\u{1f}', '\u{7f}', '\u{e9}'] {
+                for at in 0..len.max(1) {
+                    let mut t: Vec<char> = vec!['x'; len];
+                    if let Some(c) = t.get_mut(at) {
+                        *c = special;
+                    }
+                    texts.push(t.into_iter().collect());
+                }
+            }
+        }
+        for t in texts {
+            let mut out = String::new();
+            write_json_string(&mut out, &t);
+            assert_eq!(json_string_len(&t), out.len() as u64, "{t:?}");
+        }
     }
 }
