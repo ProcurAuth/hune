@@ -297,9 +297,9 @@ ci_compose_exec() {
 
 # ---- The merge gate (16.17) ----
 
-CI_MILESTONES="M0 M1 M2 M3a M3b M4 M5 M6 M7 MPG MMG MKF"
+CI_MILESTONES="M0 M1 M2 M3a M3b M4 M5 M6 M7 MPG MMG MKF MMY"
 
-# ci_ms_index MILESTONE : print the position of the milestone in the order M0..M7, MPG, MMG, MKF (MPG is after M7, MMG after MPG, MKF after MMG).
+# ci_ms_index MILESTONE : print the position of the milestone in the order M0..M7, MPG, MMG, MKF, MMY (MPG is after M7, MMG after MPG, MKF after MMG, MMY after MKF).
 ci_ms_index() {
     ci_i=0
     for ci_m in $CI_MILESTONES; do

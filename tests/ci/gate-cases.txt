@@ -44,3 +44,7 @@ MMG api A52..A56
 MKF gate kafkasource
 MKF kafkasource KF01..KF20
 MKF api A147..A151
+# The milestone MMY (the MySQL and MariaDB source) comes after MKF: the job mysqlsource joins the gate. The cases MY01 to MY20
+# are the cases of 16.9d that need a server. MY21 to MY25 have no server and run in the job rust.
+MMY gate mysqlsource
+MMY mysqlsource MY01..MY20
