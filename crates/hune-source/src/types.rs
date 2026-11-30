@@ -106,6 +106,8 @@ pub enum SourceKind {
     MongoDb,
     /// An Apache Kafka or Redpanda cluster (8c).
     Kafka,
+    /// A MySQL or MariaDB server (8e).
+    MySql,
 }
 
 impl SourceKind {
@@ -116,6 +118,7 @@ impl SourceKind {
             SourceKind::Postgres => "postgres",
             SourceKind::MongoDb => "mongodb",
             SourceKind::Kafka => "kafka",
+            SourceKind::MySql => "mysql",
         }
     }
 }
@@ -284,6 +287,11 @@ pub enum PreparedQuery {
     KafkaQuery {
         /// The typed plan of the expanded query.
         plan: hune_core::kafka::KafkaPlan,
+    },
+    /// One MySQL or MariaDB SQL statement (8e.2, 8e.6). It has no parameter: the text is final.
+    MySqlSql {
+        /// The final SQL text, without the attribution comment of 8e.12.
+        sql: String,
     },
 }
 

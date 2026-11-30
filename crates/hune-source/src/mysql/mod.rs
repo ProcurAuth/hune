@@ -8,5 +8,7 @@
 pub(crate) mod auth;
 pub(crate) mod conn;
 pub(crate) mod fixed;
+pub(crate) mod frame;
+pub(crate) mod session;
 pub(crate) mod version;
 pub mod wire;
