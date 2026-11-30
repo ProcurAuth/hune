@@ -19,6 +19,8 @@
 #               hune_bad_nopass  the flag nopass                (rule 2)
 #               hune_bad_write   +set                           (rule 3)
 #               hune_bad_keys    ~*                             (rule 4 on Redis and Valkey, rule 2 on KeyDB)
+#               hune_bad_glob    ~** in place of the patterns   (rule 4: the glob is not an item of keys)
+#               hune_bad_extra   ~app:* ~outside:*              (rule 4: outside:* is not an item of keys)
 #               hune_bad_read    +@read in place of the list    (rule 3)
 #               hune_bad_wkeys   %W~app:*     (Redis and Valkey only; KeyDB refuses the rule)  (rule 4)
 #               hune_bad_sel     the selector (+set ~x:*)  (Redis and Valkey only)  (rule 5)
@@ -79,6 +81,8 @@ users_for_all() {
     printf '%s\n' "ACL SETUSER hune_bad_nopass reset on nopass $KEYS resetchannels -@all $COMMANDS"
     printf '%s\n' "ACL SETUSER hune_bad_write $BASE $KEYS resetchannels -@all $COMMANDS +set"
     printf '%s\n' "ACL SETUSER hune_bad_keys $BASE ~* resetchannels -@all $COMMANDS"
+    printf '%s\n' "ACL SETUSER hune_bad_glob $BASE ~** resetchannels -@all $COMMANDS"
+    printf '%s\n' "ACL SETUSER hune_bad_extra $BASE ~app:* ~outside:* resetchannels -@all $COMMANDS"
     printf '%s\n' "ACL SETUSER hune_bad_read $BASE $KEYS resetchannels -@all +@read"
 }
 # users_new : the rules that Redis 7 and Valkey know and KeyDB 6.3 refuses (8f.15).
@@ -89,10 +93,10 @@ users_new() {
 }
 
 if [ "$SERVER" = keydb ]; then
-    want=6
+    want=8
     reply=$(users_for_all | admin 2>&1)
 else
-    want=9
+    want=11
     reply=$( { users_for_all; users_new; } | admin 2>&1)
 fi
 got=$(printf '%s\n' "$reply" | grep -c '^OK$' || true)

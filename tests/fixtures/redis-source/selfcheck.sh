@@ -180,6 +180,14 @@ verdict FR03 "hune_bad_all: +@all and ~*" user_has hune_bad_all +@all
 verdict FR03 "hune_bad_nopass: nopass" user_has hune_bad_nopass nopass
 verdict FR03 "hune_bad_write: +set" user_has hune_bad_write +set
 verdict FR03 "hune_bad_read: +@read" user_has hune_bad_read +@read
+# Redis and Valkey show the key rules as one text (~**), KeyDB as an array of patterns (**).
+glob_ok() { user_has hune_bad_glob '~**' || user_has hune_bad_glob '**'; }
+verdict FR03 "hune_bad_glob: the key pattern **" glob_ok
+extra_ok() {
+    x=$(getuser hune_bad_extra)
+    { word_in '~app:*' "$x" || word_in 'app:*' "$x"; } && { word_in '~outside:*' "$x" || word_in 'outside:*' "$x"; }
+}
+verdict FR03 "hune_bad_extra: the key patterns app:* and outside:*" extra_ok
 if [ "$SERVER" = keydb ]; then
     verdict FR03 "hune_bad_keys: allkeys (KeyDB shows the rule ~* so)" user_has hune_bad_keys allkeys
 else
@@ -201,7 +209,7 @@ login_ok() {
 verdict FR04 "hune_ro logs in on the plain port" login_ok hune_ro "$RDS_RO_PASSWORD"
 # shellcheck disable=SC2086
 verdict FR04 "hune_ro logs in with TLS and the CA of the run, with the name localhost" login_ok hune_ro "$RDS_RO_PASSWORD" $TLS_ARGS
-for u in hune_bad_all hune_bad_write hune_bad_keys hune_bad_read; do
+for u in hune_bad_all hune_bad_write hune_bad_keys hune_bad_glob hune_bad_extra hune_bad_read; do
     verdict FR04 "$u logs in" login_ok "$u" "$RDS_BAD_PASSWORD"
 done
 verdict FR04 "hune_bad_nopass logs in with any password" login_ok hune_bad_nopass anything
