@@ -531,6 +531,127 @@ export async function startRedpanda(tag = "") {
   return rp;
 }
 
+export const PROM_ID = "prom";
+/** The time of the first sample of `tests/fixtures/prometheus-source/backfill.om`, in epoch milliseconds (T0 of its README). */
+export const PROM_T0 = 1794211200000;
+
+/**
+ * The block `prometheus "prom"` (8d, 13.12p) for a server of 127.0.0.1 with the scheme `http`: no `tls` block (C60), `auth = "none"`
+ * (C62), and a loopback host, so the start gives no warning W12 and no W14. The block has each other key of 13.12p with its
+ * reference value, except the keys of `basic`, of `bearer` and of the extra header, which `auth = "none"` forbids or which are optional.
+ */
+export function prometheusBlockText({ url, label = "Metrics" }) {
+  return [
+    `prometheus "${PROM_ID}" {`,
+    `  label              = ${JSON.stringify(label)}`,
+    `  url                = ${JSON.stringify(url)}`,
+    '  auth               = "none"',
+    '  scrape_interval    = "15s"',
+    '  flags_check        = "required"',
+    '  connect_timeout    = "5s"',
+    '  max_execution_time = "1m"',
+    "  max_result_rows    = 100000",
+    "  max_result_bytes   = 33554432",
+    "  max_series         = 2000",
+    "  max_query_size     = 16384",
+    "  max_concurrent     = 16",
+    '  queue_wait         = "5s"',
+    "}",
+  ].join("\n");
+}
+
+/** The name of the container of `startPrometheus(tag)`. */
+export function promContainerName(tag = "") {
+  return `hune-test-browser-prom-${process.pid}${tag ? `-${tag}` : ""}`;
+}
+
+/**
+ * Start a disposable Prometheus on 127.0.0.1 the way `tests/ci/promsource.sh` starts its first server, with no exporter and no
+ * proxy. The image is the line `prometheus` of tests/images.lock. Before the start, `promtool tsdb create-blocks-from openmetrics`
+ * of the same image writes the samples of `tests/fixtures/prometheus-source/backfill.om` to the data folder (fixed times from
+ * `PROM_T0`). The retention is 10 years, so the server keeps these old blocks. The configuration is `prometheus-self.yml`: the server
+ * scrapes itself every 5 s as `job="prometheus"`. The data folder is under target/browser/prom/. The call waits for the backfill and
+ * for the first scrape. It sets no write route on, so the probe P2 (8d.11) passes. The data is synthetic.
+ *
+ * The container name and the folder come from `tag`, as for `startPostgres`: two callers in one run MUST give two different tags.
+ * `stop()` removes the container with `docker rm -f -v`. `block` is the configuration block of the source.
+ */
+const promTags = new Set();
+export async function startPrometheus(tag = "") {
+  if (!/^[a-z0-9]*$/.test(tag)) throw new Error(`startPrometheus: the tag must match [a-z0-9]*, got ${JSON.stringify(tag)}`);
+  if (promTags.has(tag)) throw new Error(`startPrometheus: the tag ${JSON.stringify(tag)} is already in use in this run`);
+  promTags.add(tag);
+  const port = await freePort();
+  const name = promContainerName(tag);
+  // The container goes away at exit on every path, also when the runner stops in the middle of a case.
+  process.on("exit", () => {
+    sh(DOCKER, ["rm", "-f", "-v", name]);
+    sh(DOCKER, ["rm", "-f", "-v", `${name}-promtool`]);
+  });
+  const dir = join(WORK, tag ? `prom-${tag}` : "prom");
+  rmSync(dir, { recursive: true, force: true });
+  const data = join(dir, "data");
+  mkdirSync(data, { recursive: true });
+  const image = lockedImage("prometheus");
+  const fixtures = `${ROOT}/tests/fixtures/prometheus-source`;
+  // The container runs as the user of the runner, so the files of the data folder stay removable by the runner.
+  const user = `${process.getuid()}:${process.getgid()}`;
+  sh(DOCKER, ["rm", "-f", "-v", name]);
+  const fill = sh(DOCKER, [
+    "run", "--rm", "--name", `${name}-promtool`, "--user", user, "--entrypoint", "promtool",
+    "-v", `${fixtures}/backfill.om:/in/backfill.om:ro`, "-v", `${data}:/data`,
+    image, "tsdb", "create-blocks-from", "openmetrics", "/in/backfill.om", "/data",
+  ]);
+  if (fill.status !== 0) throw new Error("promtool (backfill) failed: " + (fill.stderr || "").slice(-800));
+  const r = sh(DOCKER, [
+    "run", "-d", "--name", name, "--user", user,
+    "-p", `127.0.0.1:${port}:9090`,
+    "-v", `${fixtures}/prometheus-self.yml:/etc/prometheus/prometheus.yml:ro`, "-v", `${data}:/data`,
+    image, "--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/data", "--storage.tsdb.retention.time=10y",
+  ]);
+  if (r.status !== 0) throw new Error("docker run (prometheus) failed: " + r.stderr);
+  const url = `http://127.0.0.1:${port}`;
+  const prom = {
+    name,
+    port,
+    url,
+    block: prometheusBlockText({ url }),
+    /** The `data` member of an answer of the HTTP API of the server, for a GET path with its query (the checks of the cases). */
+    async api(path) {
+      const res = await fetch(url + path);
+      const body = await res.json();
+      if (res.status !== 200 || body.status !== "success") throw new Error(`Prometheus ${path}: ${res.status} ${JSON.stringify(body).slice(0, 300)}`);
+      return body.data;
+    },
+    /** Stop the server and keep the container: a query then finds no server (B515). */
+    halt() {
+      const q = sh(DOCKER, ["stop", "-t", "2", name]);
+      if (q.status !== 0) throw new Error("docker stop (prometheus) failed: " + q.stderr);
+    },
+    stop() {
+      sh(DOCKER, ["rm", "-f", "-v", name]);
+    },
+  };
+  // Ready, then the backfill (two series of fx_load at T0 + 5 min) and the first scrape (the series up).
+  const t5 = (PROM_T0 + 300000) / 1000;
+  for (let i = 0; i < 120; i++) {
+    try {
+      const ready = await fetch(url + "/-/ready");
+      if (ready.status === 200) {
+        const fx = await prom.api(`/api/v1/query?query=fx_load&time=${t5}`);
+        const up = await prom.api("/api/v1/query?query=up");
+        if (fx.result.length === 2 && up.result.length === 1) return prom;
+      }
+    } catch {
+      // not ready
+    }
+    await sleep(500);
+  }
+  const logs = ((sh(DOCKER, ["logs", name]).stderr || "") + "").slice(-1500);
+  prom.stop();
+  throw new Error("Prometheus did not become ready\n" + logs);
+}
+
 /** The dashboard of the fixture with its SQL on the seed table (as `seed_dashboard()` in real_ch.rs). */
 export function seedDashboardText() {
   return readFileSync(join(ROOT, "tests/fixtures/dashboards/nodes.json"), "utf8")
@@ -583,7 +704,7 @@ export function addRootDashboard(dir, uid, title, tags = []) {
 }
 
 /** Build the configuration text from `print-reference` with the values of this run. */
-export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, basePath = "/", accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [] }) {
+export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, basePath = "/", accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, promBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [] }) {
   const ref = sh(BINARY, ["print-reference", "--format", "hcl", "--profile", "local"]);
   if (ref.status !== 0) throw new Error("print-reference failed: " + ref.stderr);
   let t = ref.stdout;
@@ -668,6 +789,8 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   if (mongoBlock) t = t.trimEnd() + "\n\n" + mongoBlock.trimEnd() + "\n";
   // A Kafka source (B401, B402): the block is added after the other sources.
   if (kafkaBlock) t = t.trimEnd() + "\n\n" + kafkaBlock.trimEnd() + "\n";
+  // A Prometheus source (B510 to B515): the block is added after the other sources.
+  if (promBlock) t = t.trimEnd() + "\n\n" + promBlock.trimEnd() + "\n";
   // A block `geomap` (B227, 13.12c): it goes at the end of the file.
   if (geomapBlock) t = t.trimEnd() + "\n\n" + geomapBlock.trimEnd() + "\n";
   // With `server.history = false` the primary store keeps no earlier version and has no `history_keep` (C31).
@@ -714,6 +837,7 @@ export async function startServer(name, ch, opts = {}) {
     pgBlock: opts.postgres ? opts.postgres.block : null,
     mongoBlock: opts.mongodb ? opts.mongodb.block : null,
     kafkaBlock: opts.kafka ? opts.kafka.block : null,
+    promBlock: opts.prometheus ? opts.prometheus.block : null,
     geomapBlock: opts.geomapBlock ?? null,
     queryInspect: opts.queryInspect ?? null,
     serverLines: opts.serverLines || [],
