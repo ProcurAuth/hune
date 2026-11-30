@@ -620,3 +620,59 @@ fn check_value((v, sql, got): (String, String, Result<Option<String>, String>)) 
         Err(e) => panic!("the query of the value {v:?} failed: {e}: sql {sql:?}"),
     }
 }
+
+/// The stored SQL of the worked example of 7.63, on the table of the fixture.
+const WORKED: &str = "SELECT $__timeGroupAlias(created_at, $__interval), host, AVG(`load`) AS `load`\nFROM node_load\nWHERE $__timeFilter(created_at) AND host IN ($host) AND env = '$env'\nGROUP BY 1, host\nORDER BY 1";
+
+/// The final SQL of the worked example of 7.63.
+const WORKED_FINAL: &str = "SELECT UNIX_TIMESTAMP(created_at) DIV 20 * 20 AS \"time\", host, AVG(`load`) AS `load`\nFROM node_load\nWHERE created_at BETWEEN FROM_UNIXTIME(1794211200) AND FROM_UNIXTIME(1794232800) AND host IN ('a1','b''2') AND env = 'prod'\nGROUP BY 1, host\nORDER BY 1";
+
+fn worked_sql() -> String {
+    use hune_core::sql::{
+        Dialect, ExpandRequest, RequestValues, VariableDef, check_time_range, compute_interval, expand_for,
+        resolve_values,
+    };
+    let defs = vec![
+        VariableDef::query("host", true, false, None),
+        VariableDef::custom("env", &["prod", "dev"], false, false, None),
+    ];
+    let mut request = RequestValues::new();
+    request.insert("host", false, &["a1", "b'2"]);
+    request.insert("env", false, &["prod"]);
+    let resolved = resolve_values(&defs, &request).expect("values");
+    let range = check_time_range(1_794_211_200_000, 1_794_232_800_000).expect("range");
+    let interval = compute_interval(&range, 1200, 0).ok();
+    expand_for(
+        Dialect::MySql,
+        &ExpandRequest { sql: WORKED, values: &resolved, range, interval, max_query_size: 1 << 20 },
+    )
+    .expect("expansion")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my14_the_worked_example_gives_its_rows_in_utc() {
+    let _g = GLOBALS.write().await;
+    let sql = worked_sql();
+    assert_eq!(sql, WORKED_FINAL);
+    let s = source_of(ro_config());
+    let first = ok(&s, &sql).await;
+    // Two hosts of `prod`, 2,161 samples each from 08:00:00 to 14:00:00, in buckets of 20 s: 1,081 buckets each.
+    assert_eq!(first.rows, 2162);
+    assert_eq!(first.columns[0].name, "time");
+    assert_eq!(text(&first, 0, 0).as_deref(), Some("1794211200"));
+    assert_eq!(text(&first, 0, first.rows - 1).as_deref(), Some("1794232800"));
+    // The global time zone of the server changes nothing: the session has `+00:00` (8e.5).
+    let zone = admin_one("SELECT @@global.time_zone");
+    admin("SET GLOBAL time_zone = '+05:00'");
+    let again = run(&source_of(ro_config()), &sql, limits(30, 100_000, 64 << 20)).await;
+    admin(&format!("SET GLOBAL time_zone = '{zone}'"));
+    let again = again.unwrap_or_else(|e| panic!("{} {}", e.code(), e.message()));
+    assert_eq!(again.rows, first.rows);
+    for c in 0..first.columns.len() {
+        assert_eq!(again.columns[c].kind, first.columns[c].kind);
+        for r in 0..first.rows {
+            assert_eq!(text(&again, c, r), text(&first, c, r), "column {c}, row {r}");
+        }
+    }
+}
