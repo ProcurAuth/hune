@@ -900,22 +900,22 @@ impl<'a> Walker<'a, '_> {
                         None
                     }
                     Class::Text | Class::Bad(_) => {
-                        self.bad_value("keys must be an array of texts");
+                        self.bad_value("the member keys must be an array of texts");
                         None
                     }
                 };
             }
             _ => {
-                self.bad_value("keys must be an array of texts");
+                self.bad_value("the member keys must be an array of texts");
                 return None;
             }
         };
         if items.is_empty() && self.stored() {
-            self.bad_value(format!("keys has 1 to {MAX_QUERY_KEYS} items"));
+            self.bad_value(format!("the member keys has 1 to {MAX_QUERY_KEYS} items"));
             return None;
         }
         if items.len() > MAX_QUERY_KEYS {
-            self.too_large(format!("keys has more than {MAX_QUERY_KEYS} items"));
+            self.too_large(format!("the member keys has more than {MAX_QUERY_KEYS} items"));
             return None;
         }
         let mut out: Vec<Key> = Vec::with_capacity(items.len());

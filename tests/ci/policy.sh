@@ -286,13 +286,19 @@ find crates -name "*.rs" -path "*/src/kafka/*" -not -path "*/tests/*" -not -name
 run_check "No decompressor crate outside its module (8c.2)" \
     "grep -rnE --include='*.rs' '(^|[^[:alnum:]_:])(miniz_oxide|snap|lz4_flex|ruzstd)::' crates | grep -vE '^crates/hune-source/src/kafka/codecs\\.rs:|/tests/|/tests\\.rs:'"
 
-# --- 5e The four checks of the Redis source (8f.2, 8f.5, 16.18) ---
+# --- 5e The five checks of the Redis source (8f.2, 8f.5, 16.18) ---
 # The checks pass when the files of the Redis source do not exist. Differences from the text of 16.18, and why:
 #   - The exemption `/tests/` also holds the files named tests.rs and fixtures.rs (the unit tests of a module).
-#   - A refused name is refused as a literal in capitals only. A search in any case would refuse the words `set` and
-#     `memory` (values of SCAN TYPE and of INFO), and `keys` (a key of the query).
-#   - The scan of the code skips a comment line and the unit tests of a file: the lines after its first
-#     #[cfg(test)] at the start of a line. A #[cfg(test)] that is indented (on a statement) does not end the scan.
+#   - A literal that is one word is refused when it is a refused name in capitals. A search in any case would refuse
+#     the words `set` and `memory` (values of SCAN TYPE and of INFO), and `keys` (a key of the query). A literal
+#     that holds a blank or a line end is a command line: the first word of each line is refused in any case.
+#   - The words ACL and SLOWLOG alone in capitals are refused: a name with a subcommand is one text of COMMAND_NAMES.
+#     In lower case, "slowlog" is the name of a query type.
+#   - The reader of a literal reads its escapes (\r, \n, \xHH, \u{H}, \\ and \"). A CR or an LF in a literal
+#     is refused outside resp.rs and fake_server.rs: only the codec writes a line of the protocol.
+#   - The scan of the code skips a comment line and the unit tests of a file: the lines from a #[cfg(test)] at the
+#     start of a line that comes just before a `mod <name> {`, to the end of the file. Another #[cfg(test)] at the
+#     start of a line (on a declaration of a module in a file of its own, or on an item) does not end the scan.
 #   - The check of the RESP array header exempts `fake_server.rs`: the fake server of 8f.17 writes replies, and the
 #     header of a reply is the same as the header of a command.
 #   - The check of the crates cannot compare deps.lock.txt with an earlier commit. It refuses the names of the Redis
@@ -310,11 +316,55 @@ want=$(printf '%s\n' AUTH INFO DBSIZE SLOWLOG GET SCAN TYPE PTTL GETRANGE HMGET 
     LC_ALL=C sort | tr '\n' ' ')
 [ "$got" = "$want" ] || echo "$f: the words of COMMAND_NAMES are [$got], the table of 8f.5 gives [$want]"
 SH
+cat >target/ci-policy-redis-lib.awk <<'AWK'
+# The part that the awk programs of the Redis checks share: the skip of the unit tests and of the comment lines, and
+# the reader of a string literal. A program that comes after this file sees only the lines of the code.
+BEGIN {
+    hexchr["0a"] = "\n"; hexchr["0d"] = "\n"
+    for (i = 32; i < 127; i++) hexchr[sprintf("%02x", i)] = sprintf("%c", i)
+}
+FNR == 1 { intest = 0; pending = 0 }
+intest { next }
+pending && /^(pub(\([a-z]+\))? )?mod [A-Za-z0-9_]+[ \t]*\{/ { intest = 1; next }
+pending && !/^[ \t]*#\[/ { pending = 0 }
+/^#\[cfg\(test\)\]/ { pending = 1 }
+/^[ \t]*\/\// { next }
+# The text of a literal with its escapes read. A CR or an LF gives an LF; another control character gives a blank.
+function unescape(s,    out, c, n, i, h, j) {
+    out = ""; n = length(s); i = 1
+    while (i <= n) {
+        c = substr(s, i, 1)
+        if (c != "\\") { out = out c; i++; continue }
+        c = substr(s, i + 1, 1)
+        if (c == "r" || c == "n") { out = out "\n"; i += 2 }
+        else if (c == "x") { h = tolower(substr(s, i + 2, 2)); out = out ((h in hexchr) ? hexchr[h] : " "); i += 4 }
+        else if (c == "u") {
+            j = index(substr(s, i), "}")
+            if (j == 0) { out = out " "; i += 2; continue }
+            h = tolower(substr(s, i + 3, j - 4)); sub(/^0+/, "", h)
+            if (length(h) == 1) h = "0" h
+            out = out ((h in hexchr) ? hexchr[h] : " "); i += j
+        }
+        else if (c == "\\" || c == "\"" || c == "'") { out = out c; i += 2 }
+        else { out = out " "; i += 2 }
+    }
+    return out
+}
+# Takes the next string literal of `rest` into `lit` (its text, escapes read). Gives 0 when no literal is left.
+function next_literal(    raw) {
+    if (!match(rest, /"([^"\\]|\\.)*"/)) return 0
+    raw = substr(rest, RSTART + 1, RLENGTH - 2)
+    rest = substr(rest, RSTART + RLENGTH)
+    lit = unescape(raw)
+    return 1
+}
+AWK
 cat >target/ci-policy-redis-names.awk <<'AWK'
 # A refused command name must not be a string literal of the code of the Redis source. A literal is refused when it is
-# a refused name in capitals ("SET"), or when it is a name in capitals with a subcommand ("CONFIG GET"). The commands
-# ACL GETUSER and SLOWLOG GET are the only ones that the first word ACL or SLOWLOG allows. A name in lower case is
-# not refused: the words "set" and "memory" are values of SCAN TYPE and of INFO, and "keys" is a key of the query.
+# a refused name in capitals ("SET"), the word ACL or SLOWLOG alone in capitals, or when a line of it has a refused
+# name as its first word in any case ("CONFIG GET", "flushall\r\n"). The commands ACL GETUSER and SLOWLOG GET are the
+# only ones that the first word ACL or SLOWLOG allows. A word alone in lower case is not refused: the words "set" and
+# "memory" are values of SCAN TYPE and of INFO, and "keys" is a key of the query.
 BEGIN {
     n = split("SET SETEX PSETEX SETNX GETSET APPEND SETRANGE SETBIT INCR DECR INCRBY DECRBY INCRBYFLOAT MSET MSETNX " \
         "DEL UNLINK EXPIRE PEXPIRE EXPIREAT PEXPIREAT PERSIST RENAME RENAMENX COPY MOVE RESTORE GETDEL GETEX BITOP " \
@@ -328,34 +378,43 @@ BEGIN {
     allowed["ACL GETUSER"] = 1
     allowed["SLOWLOG GET"] = 1
 }
-FNR == 1 { intest = 0 }
-/^#\[cfg\(test\)\]/ { intest = 1 }
-intest { next }
-/^[ \t]*\/\// { next }
 {
-    line = $0
-    while (match(line, /"[^"\\]*"/)) {
-        lit = substr(line, RSTART + 1, RLENGTH - 2)
-        line = substr(line, RSTART + RLENGTH)
+    rest = $0
+    while (next_literal()) {
         bad = 0
         if (lit in refused) bad = 1
-        if (lit ~ /^[A-Z]+ [A-Z]+/) {
-            first = lit
-            sub(/ .*/, "", first)
-            if (first in refused) bad = 1
-            if ((first == "ACL" || first == "SLOWLOG") && !(lit in allowed)) bad = 1
+        if (lit == "ACL" || lit == "SLOWLOG") bad = 1
+        if (lit ~ /[ \t\n]/) {
+            nl = split(lit, lines, "\n")
+            for (k = 1; k <= nl; k++) {
+                words = toupper(lines[k])
+                sub(/^[ \t]+/, "", words)
+                gsub(/[ \t]+/, " ", words)
+                first = words
+                sub(/ .*/, "", first)
+                two = words
+                if (match(two, /^[^ ]+ [^ ]+/)) two = substr(two, 1, RLENGTH)
+                if (first in refused) bad = 1
+                if ((first == "ACL" || first == "SLOWLOG") && !(two in allowed)) bad = 1
+            }
         }
         if (bad) { print FILENAME ":" FNR ": " $0; break }
     }
 }
 AWK
+cat >target/ci-policy-redis-crlf.awk <<'AWK'
+# A CR or an LF in a string literal is a line of the protocol: only resp.rs writes one (and the fake server of the
+# tests). The program comes after ci-policy-redis-lib.awk.
+{
+    rest = $0
+    while (next_literal()) {
+        if (index(lit, "\n")) { print FILENAME ":" FNR ": " $0; break }
+    }
+}
+AWK
 cat >target/ci-policy-redis-resp.awk <<'AWK'
 # Only resp.rs writes the bytes of a command: the header of a RESP array (`*<count>\r\n`) does not appear in another
-# file of the code of the Redis source.
-FNR == 1 { intest = 0 }
-/^#\[cfg\(test\)\]/ { intest = 1 }
-intest { next }
-/^[ \t]*\/\// { next }
+# file of the code of the Redis source. The program comes after ci-policy-redis-lib.awk.
 /\*(\{[^}]*\}|%d|[0-9]+)\\r\\n/ { print FILENAME ":" FNR ": " $0 }
 AWK
 # The files of the code: each .rs file under src/redis/, except the tests and the modules that the parent declares with
@@ -377,9 +436,11 @@ SH
 redis_files='sh target/ci-policy-redis-files.sh'
 run_check "Closed list of Redis commands (8f.5)" "sh target/ci-policy-redis-commands.sh"
 run_check "No refused command name in the Redis source (8f.5)" \
-    "$redis_files | xargs -r awk -f target/ci-policy-redis-names.awk"
+    "$redis_files | xargs -r awk -f target/ci-policy-redis-lib.awk -f target/ci-policy-redis-names.awk"
 run_check "Only resp.rs writes the bytes of a command (8f.2)" \
-    "$redis_files | grep -vE '/resp\\.rs\$|/fake_server\\.rs\$' | xargs -r awk -f target/ci-policy-redis-resp.awk"
+    "$redis_files | grep -vE '/resp\\.rs\$|/fake_server\\.rs\$' | xargs -r awk -f target/ci-policy-redis-lib.awk -f target/ci-policy-redis-resp.awk"
+run_check "Only resp.rs writes a line end of the protocol (8f.2)" \
+    "$redis_files | grep -vE '/resp\\.rs\$|/fake_server\\.rs\$' | xargs -r awk -f target/ci-policy-redis-lib.awk -f target/ci-policy-redis-crlf.awk"
 run_check "No Redis client crate (8f.2)" \
     "grep -nE '^(redis|fred|deadpool-redis|bb8-redis|r2d2_redis|redis-protocol|redis-async|mobc-redis|rustis|resp) ' deps.lock.txt; grep -nE '^(redis|fred|deadpool-redis|bb8-redis|r2d2_redis|redis-protocol|redis-async|mobc-redis|rustis|resp)[[:space:]]*=' Cargo.toml crates/*/Cargo.toml fuzz/Cargo.toml"
 

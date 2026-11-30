@@ -125,7 +125,10 @@ pub fn check_r0(reply: &Reply) -> Result<(), ProbeError> {
     let mut server_mode: Option<&[u8]> = None;
     let mut version: Option<&[u8]> = None;
     for line in text.split(|b| *b == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let line = match line.split_last() {
+            Some((b'\r', head)) => head,
+            _ => line,
+        };
         let Some(colon) = line.iter().position(|b| *b == b':') else { continue };
         let (name, value) = (&line[..colon], &line[colon + 1..]);
         let slot = match name {
