@@ -114,13 +114,38 @@ pub struct Parsed {
     pub span: Span,
 }
 
+/// The limits of the parser: the depth, the values and the size of one string. Each language that uses
+/// the profile gives its own constants (7.39 for Kafka, 7.81 for Redis).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseLimits {
+    /// The depth of objects and arrays. The top object has depth 1.
+    pub depth: usize,
+    /// The values of the tree.
+    pub nodes: usize,
+    /// One string value or member name, in bytes.
+    pub string_bytes: usize,
+}
+
+/// The limits of 7.39.
+pub const KAFKA_LIMITS: ParseLimits =
+    ParseLimits { depth: MAX_QUERY_DEPTH, nodes: MAX_QUERY_NODES, string_bytes: MAX_QUERY_STRING_BYTES };
+
 /// Reads a query text with the profile of 7.39.
 ///
 /// # Errors
 ///
 /// A fault of the profile or a limit of 7.39 gives a [`JsonError`] with the byte offset.
 pub fn parse_text(text: &str) -> Result<Parsed, JsonError> {
-    let mut p = Reader { b: text.as_bytes(), pos: 0, nodes: 0 };
+    parse_text_with(text, KAFKA_LIMITS)
+}
+
+/// Reads a query text with the profile of 7.39 and the limits of the caller.
+///
+/// # Errors
+///
+/// A fault of the profile or a limit gives a [`JsonError`] with the byte offset.
+pub fn parse_text_with(text: &str, limits: ParseLimits) -> Result<Parsed, JsonError> {
+    let mut p = Reader { b: text.as_bytes(), pos: 0, nodes: 0, limits };
     if text.starts_with('\u{feff}') {
         return Err(p.err(JsonErrorKind::BadFormat, "the text starts with a byte order mark"));
     }
@@ -137,6 +162,7 @@ struct Reader<'a> {
     b: &'a [u8],
     pos: usize,
     nodes: usize,
+    limits: ParseLimits,
 }
 
 impl Reader<'_> {
@@ -165,8 +191,9 @@ impl Reader<'_> {
 
     fn count_node(&mut self) -> Result<(), JsonError> {
         self.nodes += 1;
-        if self.nodes > MAX_QUERY_NODES {
-            return Err(self.err(JsonErrorKind::TooLarge, "the tree has more than 10000 values"));
+        if self.nodes > self.limits.nodes {
+            let n = self.limits.nodes;
+            return Err(self.err(JsonErrorKind::TooLarge, format!("the tree has more than {n} values")));
         }
         Ok(())
     }
@@ -198,8 +225,9 @@ impl Reader<'_> {
     }
 
     fn array(&mut self, depth: usize) -> Result<(KValue, Span), JsonError> {
-        if depth > MAX_QUERY_DEPTH {
-            return Err(self.err(JsonErrorKind::TooDeep, "the depth of objects and arrays is above 16"));
+        if depth > self.limits.depth {
+            let d = self.limits.depth;
+            return Err(self.err(JsonErrorKind::TooDeep, format!("the depth of objects and arrays is above {d}")));
         }
         let start = self.pos;
         self.pos += 1;
@@ -226,8 +254,9 @@ impl Reader<'_> {
     }
 
     fn object(&mut self, depth: usize) -> Result<(KValue, Span), JsonError> {
-        if depth > MAX_QUERY_DEPTH {
-            return Err(self.err(JsonErrorKind::TooDeep, "the depth of objects and arrays is above 16"));
+        if depth > self.limits.depth {
+            let d = self.limits.depth;
+            return Err(self.err(JsonErrorKind::TooDeep, format!("the depth of objects and arrays is above {d}")));
         }
         let start = self.pos;
         self.pos += 1;
@@ -354,10 +383,9 @@ impl Reader<'_> {
                 0x00..=0x1f => return Err(self.bad("a control character in a string")),
                 _ => out.push(c),
             }
-            if out.len() > MAX_QUERY_STRING_BYTES {
-                return Err(
-                    self.err(JsonErrorKind::TooLarge, format!("{what} has more than {MAX_QUERY_STRING_BYTES} bytes"))
-                );
+            if out.len() > self.limits.string_bytes {
+                let n = self.limits.string_bytes;
+                return Err(self.err(JsonErrorKind::TooLarge, format!("{what} has more than {n} bytes")));
             }
         }
         // The input is a `str` and the escapes give whole characters, so the bytes are UTF-8.
