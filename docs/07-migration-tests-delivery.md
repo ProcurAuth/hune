@@ -2143,7 +2143,7 @@ The `redissource` job runs these cases on the newest Redis release, the newest V
 
 Each server has one port with TLS and one port with no TLS on the loopback interface. The certificate holds the name `localhost` only. The user `default` has a random password, and it serves the fixture only. At its first start, each server gets the fixture of `tests/fixtures/redis-source/`:
 
-- the user `hune_ro` of 8f.14 with the key patterns of the tests, and deviant users, one for each rule of R1: `+@all`, `nopass`, `+set`, `~*`, `~**`, a key pattern outside `keys`, a rule `%W~` and a selector (the last two on Redis and Valkey only). A user with the rule `%RW~` shows the rule `~`: check R1 cannot see it, so the state is `up` (8f.16);
+- the user `hune_ro` of 8f.14 with the key patterns of the tests, and deviant users, one for each rule of R1: `+@all`, `nopass`, `+set`, `+@read`, `~*`, `~**`, a key pattern outside `keys`, a rule `%W~` and a selector (the last two on Redis and Valkey only). A user with the rule `%RW~` shows the rule `~`: check R1 cannot see it, so the state is `up` (8f.16);
 - keys of each type of 7.82 under the patterns of the tests, with and without a time to live, and values that are not UTF-8;
 - a string of 5 MiB, a hash with a field of 5 MiB, and sorted sets with equal scores and the scores `inf` and `-inf`;
 - the keys of a pattern of `redact`, and the keys of the pattern `outside:*` that the list `keys` of the tests does not hold;
