@@ -373,9 +373,9 @@ impl MySqlSource {
                 }
             };
             let held = permits.take().expect("the permits are held at each turn of the loop");
-            let end = exec::server_end(run.limits);
-            let mut flight = InFlight::new(session, held, Arc::clone(&self.inner.killer), end);
-            let outcome = exec::run(flight.session_mut(), run, &self.inner.killer).await;
+            let mark = exec::EndMark::new(run.limits);
+            let mut flight = InFlight::new(session, held, Arc::clone(&self.inner.killer), mark.clone());
+            let outcome = exec::run(flight.session_mut(), run, &self.inner.killer, &mark).await;
             let (session, held) = flight.finish();
             if outcome.begin_fault && reused && !retried {
                 retried = true;

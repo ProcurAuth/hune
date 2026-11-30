@@ -62,6 +62,17 @@ fn single(rows: &[Vec<Option<Vec<u8>>>]) -> Result<Option<String>, ()> {
     }
 }
 
+/// Tells if a database that the account sees matches a line of M1. `information_schema` is visible to each account,
+/// and `performance_schema` too on MySQL.
+pub(crate) fn schema_is_covered(product: Product, name: &[u8], patterns: &[String]) -> bool {
+    if name.eq_ignore_ascii_case(b"information_schema")
+        || (product == Product::MySql && name.eq_ignore_ascii_case(b"performance_schema"))
+    {
+        return true;
+    }
+    patterns.iter().any(|p| grants::like_matches(p.as_bytes(), name))
+}
+
 /// Checks M2 from the count of the applicable roles and the current role (8e.13).
 pub(crate) fn check_m2(product: Product, count: Option<&str>, role: Option<&str>) -> Result<(), &'static str> {
     if count != Some("0") {
@@ -104,14 +115,40 @@ async fn checks(conn: &mut Conn, product: Product) -> Result<Vec<&'static str>, 
     if texts.is_empty() {
         return Err(Verdict::Misconfigured("M1: SHOW GRANTS gave no line.".to_owned()));
     }
-    if let Err((line, reason)) = grants::check_lines(texts) {
-        return Err(Verdict::Misconfigured(format!("M1: line {line}: {reason}.")));
+    let mut patterns = Vec::new();
+    for (i, text) in texts.iter().enumerate() {
+        match grants::grant_database(text) {
+            Ok(Some(db)) => patterns.push(db),
+            Ok(None) => {}
+            Err(reason) => return Err(Verdict::Misconfigured(format!("M1: line {}: {reason}.", i + 1))),
+        }
     }
     // MariaDB: the grants of `PUBLIC` apply to each account, and `SHOW GRANTS FOR CURRENT_USER()` does not list them.
     if product == Product::MariaDb && !rows(conn, Fixed::M1Public, "M1").await?.is_empty() {
         return Err(Verdict::Misconfigured(
             "M1: the pseudo-role PUBLIC has a grant, which applies to each account.".to_owned(),
         ));
+    }
+    // A grant to the anonymous account, or to the same user name on another host, also applies and has no line in
+    // M1. Each database that the account can see MUST match a line of M1.
+    for row in rows(conn, Fixed::M1Schemata, "M1").await? {
+        let [Some(name)] = row.as_slice() else {
+            return Err(Verdict::Misconfigured("M1: the list of the databases has another shape.".to_owned()));
+        };
+        if !schema_is_covered(product, name, &patterns) {
+            return Err(Verdict::Misconfigured(
+                "M1: the account sees a database that no line of SHOW GRANTS gives, so another grant applies."
+                    .to_owned(),
+            ));
+        }
+    }
+    for (f, what) in [(Fixed::M1ReadUsers, "mysql.user"), (Fixed::M1ReadStatements, "the statements of other sessions")]
+    {
+        match conn.run_fixed(f).await {
+            Err(ConnError::Server(s)) if !UNAVAILABLE.contains(&s.code) => {}
+            Ok(_) => return Err(Verdict::Misconfigured(format!("M1: the account reads {what}."))),
+            Err(e) => return Err(statement_fault("M1", &e)),
+        }
     }
     let bad_shape = |c: &str| Verdict::Misconfigured(format!("{c}: the statement gave another shape."));
     let count = single(&rows(conn, Fixed::M2Count, "M2").await?).map_err(|()| bad_shape("M2"))?;
@@ -143,6 +180,19 @@ pub(crate) fn state_of(previous: SourceState, v: &Verdict) -> SourceState {
 mod tests {
     use super::*;
     use crate::mysql::wire::ServerError;
+
+    #[test]
+    fn my01_each_visible_database_matches_a_grant() {
+        let patterns = vec!["shop".to_owned(), "logs\\_2026".to_owned()];
+        assert!(schema_is_covered(Product::MySql, b"shop", &patterns));
+        assert!(schema_is_covered(Product::MySql, b"SHOP", &patterns));
+        assert!(schema_is_covered(Product::MySql, b"logs_2026", &patterns));
+        assert!(schema_is_covered(Product::MySql, b"information_schema", &patterns));
+        assert!(schema_is_covered(Product::MySql, b"performance_schema", &patterns));
+        assert!(!schema_is_covered(Product::MariaDb, b"performance_schema", &patterns));
+        assert!(!schema_is_covered(Product::MySql, b"mysql", &patterns));
+        assert!(!schema_is_covered(Product::MySql, b"logsx2026", &patterns));
+    }
 
     #[test]
     fn m2_reads_the_two_products() {

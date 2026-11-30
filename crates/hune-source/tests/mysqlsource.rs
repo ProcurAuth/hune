@@ -815,3 +815,60 @@ async fn my13_a_proxy_sees_only_the_closed_list_of_commands_and_no_refused_flag(
     assert!(!r.flags.is_empty());
     assert!(r.flags.iter().all(|f| f & refused == 0), "a refused flag: {:x?}", r.flags);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my01_a_grant_to_the_anonymous_account_fails_m1() {
+    let _g = GLOBALS.write().await;
+    let e = env();
+    admin("DROP USER IF EXISTS ''@'%'");
+    admin(&format!("CREATE USER ''@'%' IDENTIFIED BY '{}'", e.plugin_password));
+    admin("GRANT SELECT ON mysql.* TO ''@'%'");
+    let s = source_of(ro_config());
+    let p = s.probe().await;
+    let q = run(&s, "SELECT COUNT(*) AS n FROM mysql.user", limits(30, 1000, 1 << 20)).await;
+    admin("DROP USER IF EXISTS ''@'%'");
+    assert_eq!(p.state, SourceState::Misconfigured, "{:?}", p.detail);
+    assert!(p.detail.unwrap_or_default().starts_with("M1"));
+    assert!(q.is_err(), "a query of mysql.user gives no rows");
+    assert_eq!(source_of(ro_config()).probe().await.state, SourceState::Up);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my01_a_second_account_with_the_same_user_name_fails_m1() {
+    let _g = GLOBALS.write().await;
+    let e = env();
+    let f = ok(&source_of(ro_config()), "SELECT SUBSTRING_INDEX(USER(), '@', -1) AS h").await;
+    let host = text(&f, 0, 0).expect("the host of Hune");
+    let Some(dot) = host.rfind('.') else {
+        // The server sees an IPv6 address: a pattern of the same user name needs an IPv4 host.
+        return;
+    };
+    let pattern = format!("{}%", &host[..=dot]);
+    let pw = &e.plugin_password;
+    admin(&format!("DROP USER IF EXISTS 'my01_h'@'{host}', 'my01_h'@'{pattern}'"));
+    admin(&format!("CREATE USER 'my01_h'@'{host}' IDENTIFIED BY '{pw}'"));
+    admin(&format!("GRANT SELECT ON shop.* TO 'my01_h'@'{host}'"));
+    admin(&format!("CREATE USER 'my01_h'@'{pattern}' IDENTIFIED BY '{pw}'"));
+    admin(&format!("GRANT SELECT ON mysql.* TO 'my01_h'@'{pattern}'"));
+    let mut c = config("my01_h", pw);
+    if mariadb() {
+        c.auth_plugin = MySqlAuthPlugin::MysqlNativePassword;
+    }
+    let p = source_of(c).probe().await;
+    admin(&format!("DROP USER IF EXISTS 'my01_h'@'{host}', 'my01_h'@'{pattern}'"));
+    assert_eq!(p.state, SourceState::Misconfigured, "{:?}", p.detail);
+    assert!(p.detail.unwrap_or_default().starts_with("M1"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server of tests/ci/mysqlsource.sh"]
+async fn my06_a_select_of_5000_columns_gives_query_error() {
+    let _g = GLOBALS.read().await;
+    let s = source_of(ro_config());
+    let sql = format!("SELECT {}", (0..5000).map(|i| format!("1 AS c{i}")).collect::<Vec<_>>().join(", "));
+    let e = run(&s, &sql, limits(30, 1000, 64 << 20)).await.expect_err("above 4096 columns");
+    assert_eq!((e.code(), e.mysql_code()), ("query_error", Some(None)), "{}", e.message());
+    assert_eq!(ok(&s, "SELECT 1 AS n").await.rows, 1);
+}

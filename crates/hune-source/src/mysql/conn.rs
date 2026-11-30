@@ -65,6 +65,9 @@ pub(crate) enum ConnError {
     Certificate(String),
     /// The client refuses what the server offers or asks: a plugin, TLS, a capability. The text is fixed.
     Refused(&'static str),
+    /// A prepared statement has more than 4096 columns or parameters (8e.7). The connection is closed: Hune did not
+    /// read the definitions.
+    TooManyColumns,
 }
 
 impl std::fmt::Display for ConnError {
@@ -77,6 +80,7 @@ impl std::fmt::Display for ConnError {
             ConnError::LocalInfile => f.write_str("request for a local file"),
             ConnError::Certificate(w) => write!(f, "certificate: {w}"),
             ConnError::Refused(w) => write!(f, "refused: {w}"),
+            ConnError::TooManyColumns => f.write_str("more than 4096 columns"),
         }
     }
 }
@@ -566,7 +570,7 @@ impl Conn {
         }
         let ok = wire::parse_prepare_ok(&p).map_err(|e| self.fail(e.into()))?;
         if u64::from(ok.columns) > wire::MAX_COLUMNS || u64::from(ok.params) > wire::MAX_COLUMNS {
-            return Err(self.fail(ConnError::Protocol("the statement has too many columns or parameters")));
+            return Err(self.fail(ConnError::TooManyColumns));
         }
         // The definitions of the parameters carry no value that Hune reads.
         self.read_columns(usize::from(ok.params)).await?;

@@ -222,7 +222,18 @@ fn usage_tail(p: &mut P) -> bool {
 /// # Errors
 ///
 /// The line does not have one of the two forms of 8e.13.
+#[cfg(test)]
 pub(crate) fn check_line(line: &[u8]) -> Result<(), &'static str> {
+    grant_database(line).map(|_| ())
+}
+
+/// Checks one line like [`check_line`] and gives the database pattern of a `SELECT` line, or `None` for the line
+/// `USAGE`.
+///
+/// # Errors
+///
+/// As [`check_line`].
+pub(crate) fn grant_database(line: &[u8]) -> Result<Option<String>, &'static str> {
     let Some(t) = tokenize(line) else {
         return Err("the line has a form that the check does not read");
     };
@@ -234,7 +245,7 @@ pub(crate) fn check_line(line: &[u8]) -> Result<(), &'static str> {
         if !(p.word("ON") && p.punct(b'*') && p.punct(b'.') && p.punct(b'*') && p.word("TO") && p.account()) {
             return Err("the USAGE line has another form");
         }
-        return if usage_tail(&mut p) { Ok(()) } else { Err("the USAGE line has a refused tail") };
+        return if usage_tail(&mut p) { Ok(None) } else { Err("the USAGE line has a refused tail") };
     }
     // The list of privileges: SELECT, or SELECT (names), separated by commas.
     loop {
@@ -276,7 +287,7 @@ pub(crate) fn check_line(line: &[u8]) -> Result<(), &'static str> {
     if !p.done() {
         return Err("the SELECT grant has a tail, for example WITH GRANT OPTION");
     }
-    Ok(())
+    Ok(Some(db))
 }
 
 /// Tells if the database name of a grant, read as a `LIKE` pattern, matches `name` (8e.13, form 2).
@@ -331,6 +342,7 @@ pub(crate) fn like_matches(pattern: &[u8], name: &[u8]) -> bool {
 /// # Errors
 ///
 /// The first line that fails.
+#[cfg(test)]
 pub(crate) fn check_lines<'a>(lines: impl IntoIterator<Item = &'a [u8]>) -> Result<(), (usize, &'static str)> {
     for (i, line) in lines.into_iter().enumerate() {
         check_line(line).map_err(|r| (i + 1, r))?;

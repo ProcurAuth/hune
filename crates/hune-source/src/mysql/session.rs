@@ -24,6 +24,8 @@ pub(crate) struct Session {
     pub conn: Conn,
     /// The product of the handshake.
     pub product: Product,
+    /// The identity of the server (8e.8): the values of `Fixed::Identity`, joined.
+    pub identity: Vec<u8>,
     opened: Instant,
 }
 
@@ -76,6 +78,7 @@ pub(crate) fn open_error(e: &ConnError) -> OpenError {
         ConnError::LocalInfile => OpenError::Misconfigured("The server asked for a local file.".to_owned()),
         ConnError::Protocol(m) => OpenError::Misconfigured(format!("The server broke the protocol: {m}.")),
         ConnError::TooLarge => OpenError::Misconfigured("The server sent a packet above its cap.".to_owned()),
+        ConnError::TooManyColumns => OpenError::Misconfigured("The server sent more than 4096 columns.".to_owned()),
     }
 }
 
@@ -165,7 +168,8 @@ impl Connector {
             let mut conn = Conn::open(&self.target).await.map_err(|e| open_error(&e))?;
             let version = product_of(conn.server_version())?;
             pin(&mut conn).await?;
-            Ok(Session { conn, product: version.product, opened: Instant::now() })
+            let identity = read_identity(&mut conn, version.product).await?;
+            Ok(Session { conn, product: version.product, identity, opened: Instant::now() })
         };
         match timeout(self.connect_timeout, setup).await {
             Ok(r) => r,
@@ -190,6 +194,21 @@ pub(crate) fn product_of(text: &str) -> Result<Version, OpenError> {
             v.product.as_str()
         )),
     })
+}
+
+/// Reads the identity of the server on a connection (8e.8): `@@server_uuid` on MySQL, `@@hostname` and
+/// `@@server_id` on MariaDB, joined with a byte 0.
+///
+/// # Errors
+///
+/// The statement fails or gives no single row.
+pub(crate) async fn read_identity(conn: &mut Conn, product: Product) -> Result<Vec<u8>, OpenError> {
+    match conn.run_fixed(Fixed::Identity(product)).await.map_err(|e| open_error(&e))? {
+        Reply::Rows(t) if t.rows.len() == 1 => {
+            Ok(t.rows[0].iter().map(|v| v.clone().unwrap_or_default()).collect::<Vec<_>>().join(&0u8))
+        }
+        _ => Err(OpenError::Misconfigured("M0: the identity of the server gave no single row.".to_owned())),
+    }
 }
 
 /// Sends the pins of 8e.5 and reads them back (M0).

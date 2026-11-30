@@ -63,6 +63,9 @@ fn map_any(ectx: &ErrorCtx<'_>, e: &ConnError) -> SourceError {
         ConnError::Lost(_) => ectx.unavailable(LOST),
         ConnError::TooLarge => ectx.bytes(),
         ConnError::LocalInfile => ectx.bad_response("The server asked for a local file."),
+        ConnError::TooManyColumns => {
+            hune_error(ectx, "The result has more than 4096 columns, the limit of the source.")
+        }
         ConnError::Protocol(m) => ectx.bad_response(format!("The server broke the protocol: {m}.")),
         ConnError::Certificate(_) | ConnError::Refused(_) => ectx.misconfigured(
             "The source is misconfigured. The log line source.misconfigured of the server holds the reason.",

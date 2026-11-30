@@ -48,6 +48,14 @@ pub(crate) enum Fixed {
     M1,
     /// The check M1 on MariaDB, second statement: the grants of the pseudo-role `PUBLIC`, which apply to each account.
     M1Public,
+    /// The check M1: the databases where the account has a right, whatever grant gives it.
+    M1Schemata,
+    /// The check M1: a read of `mysql.user`, which MUST fail.
+    M1ReadUsers,
+    /// The check M1: a read of the statements of other sessions, which MUST fail.
+    M1ReadStatements,
+    /// The identity of the server, read on each connection: a kill goes only to the server of its query (8e.8).
+    Identity(Product),
     /// The check M2, first statement: the number of applicable roles.
     M2Count,
     /// The check M2, second statement: the current role.
@@ -83,6 +91,11 @@ impl Fixed {
                 .to_owned(),
             Fixed::M1 => "SHOW GRANTS FOR CURRENT_USER()".to_owned(),
             Fixed::M1Public => "SHOW GRANTS FOR PUBLIC".to_owned(),
+            Fixed::M1Schemata => "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA".to_owned(),
+            Fixed::M1ReadUsers => "SELECT 1 FROM mysql.user LIMIT 0".to_owned(),
+            Fixed::M1ReadStatements => "SELECT 1 FROM performance_schema.events_statements_history LIMIT 0".to_owned(),
+            Fixed::Identity(Product::MySql) => "SELECT @@server_uuid".to_owned(),
+            Fixed::Identity(Product::MariaDb) => "SELECT @@hostname, @@server_id".to_owned(),
             Fixed::M2Count => "SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES".to_owned(),
             Fixed::M2Role => "SELECT CURRENT_ROLE()".to_owned(),
             Fixed::A1(Product::MySql) => "SELECT @@global.max_execution_time".to_owned(),

@@ -119,9 +119,10 @@ async fn my_fake_a_query_gives_the_frame_and_runs_the_steps_of_8e6_in_order() {
     let q = queries_of(&seen, ids[1]);
     assert!(q[0].starts_with("SET SESSION sql_mode = "), "{q:?}");
     assert!(q[1].starts_with("SELECT @@version,"));
-    assert_eq!(q[2], "SET SESSION max_execution_time = 30000");
-    assert_eq!(q[3], "START TRANSACTION READ ONLY");
-    assert_eq!(q[4], "ROLLBACK");
+    assert_eq!(q[2], "SELECT @@server_uuid");
+    assert_eq!(q[3], "SET SESSION max_execution_time = 30000");
+    assert_eq!(q[4], "START TRANSACTION READ ONLY");
+    assert_eq!(q[5], "ROLLBACK");
     // The SQL of the caller goes by COM_STMT_PREPARE only, with the attribution comment.
     assert!(queries_of(&seen, ids[1]).iter().all(|t| !t.contains("metrics")));
     let prepared: Vec<&String> = seen
@@ -204,8 +205,13 @@ async fn my_fake_a_dropped_query_sends_kill_query_and_closes_the_session() {
     let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
     let fake = FakeMySql::start(script).await;
     let s = source(&fake);
-    let r = tokio::time::timeout(Duration::from_millis(500), run(&s, SQL, limits(30, 10))).await;
-    assert!(r.is_err(), "the query hangs");
+    let task = {
+        let s = s.clone();
+        tokio::spawn(async move { run(&s, SQL, limits(30, 10)).await })
+    };
+    assert!(wait_for(|| executes(&fake.seen()) == 1, Duration::from_secs(5)).await, "the query runs");
+    task.abort();
+    let _ = task.await;
     let ids = logins(&fake.seen());
     let target = ids[1];
     for _ in 0..100 {
@@ -463,8 +469,13 @@ async fn my05_a_kill_that_the_server_refuses_keeps_the_permits_until_the_server_
     script.kill_error = Some(1095);
     let fake = FakeMySql::start(script).await;
     let s = source(&fake);
-    let r = tokio::time::timeout(Duration::from_millis(400), run(&s, SQL, limits(2, 10))).await;
-    assert!(r.is_err(), "the query hangs");
+    let task = {
+        let s = s.clone();
+        tokio::spawn(async move { run(&s, SQL, limits(2, 10)).await })
+    };
+    assert!(wait_for(|| executes(&fake.seen()) == 1, Duration::from_secs(5)).await, "the query runs");
+    task.abort();
+    let _ = task.await;
     assert!(s.settle_kills(Duration::from_secs(2)).await);
     // The kill failed: the statement can run until the time limit of the session (2 s plus 1 s).
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -525,4 +536,117 @@ async fn my12_a_reset_that_hangs_gives_503_within_connect_timeout_and_clears_the
     assert_eq!(e.code(), "source_unavailable");
     assert!(start.elapsed() < Duration::from_millis(900), "{:?}", start.elapsed());
     assert_eq!(s.idle_connections(), 0);
+}
+
+#[tokio::test]
+async fn my01_a_database_that_no_grant_line_gives_and_a_read_of_mysql_user_fail_m1() {
+    let mut script = Script::mysql(PASSWORD);
+    script.schemata = vec!["information_schema".into(), "performance_schema".into(), "shop".into()];
+    let fake = FakeMySql::start(script.clone()).await;
+    let s = source(&fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    // A grant to the anonymous account: the database `mysql` is visible, and no line of M1 gives it.
+    let mut wide = script.clone();
+    wide.schemata.push("mysql".into());
+    fake.set_script(wide);
+    let p = s.probe().await;
+    assert_eq!(p.state, SourceState::Misconfigured);
+    assert!(p.detail.unwrap_or_default().starts_with("M1"));
+    // The read of mysql.user passes: M1 fails.
+    let mut reads = script.clone();
+    reads.reads_users = true;
+    fake.set_script(reads);
+    let p = s.probe().await;
+    assert_eq!(p.state, SourceState::Misconfigured);
+    assert!(p.detail.unwrap_or_default().contains("mysql.user"));
+    fake.set_script(script);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+}
+
+#[tokio::test]
+async fn my06_a_result_of_more_than_4096_columns_gives_query_error_with_no_kill() {
+    let columns: Vec<FakeColumn> = (0..5000).map(|i| FakeColumn::bigint(&format!("c{i}"))).collect();
+    let answer = FakeAnswer::Rows { columns, rows: vec![] };
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", answer)).await;
+    let s = source(&fake);
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("too many columns");
+    assert_eq!((e.code(), e.mysql_code()), ("query_error", Some(None)), "{}", e.message());
+    assert!(s.settle_kills(Duration::from_secs(1)).await);
+    assert!(fake.killed().is_empty());
+}
+
+/// A TCP balancer on 127.0.0.1 that sends each new connection to the next server of the list, and counts the open
+/// connections.
+async fn balancer(backends: Vec<u16>, open: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> u16 {
+    use std::sync::atomic::Ordering;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = l.local_addr().expect("address").port();
+    tokio::spawn(async move {
+        let mut k = 0usize;
+        while let Ok((mut c, _)) = l.accept().await {
+            let b = backends[k % backends.len()];
+            k += 1;
+            let open = std::sync::Arc::clone(&open);
+            tokio::spawn(async move {
+                open.fetch_add(1, Ordering::AcqRel);
+                if let Ok(mut s) = tokio::net::TcpStream::connect(("127.0.0.1", b)).await {
+                    let _ = tokio::io::copy_bidirectional(&mut c, &mut s).await;
+                }
+                open.fetch_sub(1, Ordering::AcqRel);
+            });
+        }
+    });
+    port
+}
+
+fn executes(seen: &[Seen]) -> usize {
+    seen.iter().filter(|s| matches!(s, Seen::Execute(_))).count()
+}
+
+#[tokio::test]
+async fn my05_behind_a_balancer_the_kill_reaches_the_server_of_the_query() {
+    let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
+    let a = FakeMySql::start(script.clone()).await;
+    let b = FakeMySql::start(script).await;
+    let open = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let port = balancer(vec![a.port(), b.port()], std::sync::Arc::clone(&open)).await;
+    let mut c = config(port);
+    c.max_concurrent = 1;
+    let s = MySqlSource::new(c, ResultMemoryBudget::new(1 << 30)).expect("source");
+    // The probe takes the connection 1 (server A); the query takes the connection 2 (server B) and hangs.
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let task = {
+        let s = s.clone();
+        tokio::spawn(async move { run(&s, SQL, limits(30, 10)).await })
+    };
+    assert!(wait_for(|| executes(&b.seen()) == 1, Duration::from_secs(3)).await, "the query runs on B");
+    task.abort();
+    let _ = task.await;
+    assert!(s.settle_kills(Duration::from_secs(3)).await);
+    assert!(a.killed().is_empty(), "no kill reaches A: {:?}", a.killed());
+    assert_eq!(b.killed().len(), 1, "B gets the kill");
+    assert!(wait_for(|| s.admission_stats().in_flight == 0, Duration::from_secs(2)).await);
+}
+
+#[tokio::test]
+async fn my05_the_kill_connection_closes_after_60_s_with_no_kill() {
+    let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
+    let a = FakeMySql::start(script).await;
+    let open = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let port = balancer(vec![a.port()], std::sync::Arc::clone(&open)).await;
+    let s = MySqlSource::new(config(port), ResultMemoryBudget::new(1 << 30)).expect("source");
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let task = {
+        let s = s.clone();
+        tokio::spawn(async move { run(&s, SQL, limits(30, 10)).await })
+    };
+    assert!(wait_for(|| executes(&a.seen()) == 1, Duration::from_secs(3)).await);
+    task.abort();
+    let _ = task.await;
+    assert!(s.settle_kills(Duration::from_secs(2)).await);
+    assert_eq!(a.killed().len(), 1);
+    let gone = || open.load(std::sync::atomic::Ordering::Acquire) == 0;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!gone(), "the kill connection stays open after a kill");
+    assert!(wait_for(gone, Duration::from_secs(64)).await, "the kill connection closes after 60 s with no kill");
 }

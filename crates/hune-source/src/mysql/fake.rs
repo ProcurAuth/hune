@@ -140,6 +140,10 @@ pub struct Script {
     pub grants: Vec<String>,
     /// The lines of `SHOW GRANTS FOR PUBLIC` (MariaDB).
     pub public_grants: Vec<String>,
+    /// The databases of `information_schema.SCHEMATA`.
+    pub schemata: Vec<String>,
+    /// True: the reads of `mysql.user` and of the statements of other sessions pass (a deviant account).
+    pub reads_users: bool,
     /// The count of M2.
     pub role_count: String,
     /// The current role of M2.
@@ -156,6 +160,8 @@ pub struct Script {
     pub kill_error: Option<u16>,
     /// True: the fake never answers `COM_RESET_CONNECTION`.
     pub hang_reset: bool,
+    /// The identity of the server (`@@server_uuid`, or `@@hostname`). Empty: a text made from the port of the fake.
+    pub identity: String,
 }
 
 impl Script {
@@ -184,6 +190,8 @@ impl Script {
                 "GRANT SELECT ON `shop`.* TO `hune`@`%`".to_owned(),
             ],
             public_grants: Vec::new(),
+            schemata: vec!["information_schema".to_owned(), "shop".to_owned()],
+            reads_users: false,
             role_count: "0".to_owned(),
             current_role: Some("NONE".to_owned()),
             a1: "60000".to_owned(),
@@ -192,6 +200,7 @@ impl Script {
             time_limit_error: None,
             kill_error: None,
             hang_reset: false,
+            identity: String::new(),
         }
     }
 
@@ -222,6 +231,7 @@ pub enum Seen {
 }
 
 struct Shared {
+    port: u16,
     script: Mutex<Script>,
     seen: Mutex<Vec<Seen>>,
     next_id: AtomicU32,
@@ -261,6 +271,7 @@ impl FakeMySql {
         let listener = TcpListener::bind(addr).await.expect("bind the fake MySQL server");
         let addr = listener.local_addr().expect("the address of the fake");
         let shared = Arc::new(Shared {
+            port: addr.port(),
             script: Mutex::new(script),
             seen: Mutex::new(Vec::new()),
             next_id: AtomicU32::new(100),
@@ -599,12 +610,37 @@ fn query_answer(shared: &Shared, s: &Script, text: &str) -> Vec<Vec<u8>> {
     if text.starts_with("SET SESSION ") || text == "START TRANSACTION READ ONLY" || text == "ROLLBACK" {
         return vec![ok_packet(0)];
     }
+    if text == "SELECT @@server_uuid" || text == "SELECT @@hostname, @@server_id" {
+        let id = if s.identity.is_empty() { format!("fake-{}", shared.port) } else { s.identity.clone() };
+        return if text.contains("server_id") {
+            text_result("id_", &[Some(id), Some("1".to_owned())])
+        } else {
+            text_result("id_", &[Some(id)])
+        };
+    }
     if text.starts_with("SELECT @@version,") {
         return text_result("m0_", &s.m0);
     }
     match text {
         "SHOW GRANTS FOR CURRENT_USER()" => text_lines(&s.grants),
         "SHOW GRANTS FOR PUBLIC" => text_lines(&s.public_grants),
+        "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA" => {
+            let mut out = vec![vec![1u8], column_packet(&FakeColumn::text("SCHEMA_NAME"))];
+            for name in &s.schemata {
+                let mut row = Vec::new();
+                lenenc_str(&mut row, name.as_bytes());
+                out.push(row);
+            }
+            out.push(ok_packet(0xFE));
+            out
+        }
+        "SELECT 1 FROM mysql.user LIMIT 0" | "SELECT 1 FROM performance_schema.events_statements_history LIMIT 0" => {
+            if s.reads_users {
+                vec![vec![1u8], column_packet(&FakeColumn::bigint("1")), ok_packet(0xFE)]
+            } else {
+                vec![err_packet(1142, "SELECT command denied")]
+            }
+        }
         "SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES" => text_result("c", &[Some(s.role_count.clone())]),
         "SELECT CURRENT_ROLE()" => text_result("r", std::slice::from_ref(&s.current_role)),
         "SELECT @@global.max_execution_time" | "SELECT @@global.max_statement_time" => {
