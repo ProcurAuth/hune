@@ -420,6 +420,7 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
         | SourceError::QuerySqlError { .. }
         | SourceError::QueryMongoError { .. }
         | SourceError::QueryKafkaError { .. }
+        | SourceError::QueryRedisError { .. }
         | SourceError::ProxyRefused { .. }
         | SourceError::SourceAccessDenied { .. } => "sql_error",
         SourceError::SourceUnavailable { .. }
@@ -448,9 +449,9 @@ fn prepared(kind: SourceKind, sql: String, params: QueryParams) -> Expanded {
     let query = match kind {
         // The engine refuses a query parameter on a `postgres` source (7.26), so `params` is empty here.
         SourceKind::Postgres => PreparedQuery::PostgresSql { sql },
-        // A `mongodb` or `kafka` source never gets SQL: `expand_query` makes its query. The arm keeps the
-        // match closed and gives the ClickHouse form, which the source refuses as a wrong kind.
-        SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka => {
+        // A `mongodb`, `kafka` or `redis` source never gets SQL: `expand_query` makes its query. The arm keeps
+        // the match closed and gives the ClickHouse form, which the source refuses as a wrong kind.
+        SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Redis => {
             PreparedQuery::ClickHouseSql { sql, params }
         }
     };
@@ -529,6 +530,11 @@ pub fn expand_query_adhoc(
         let plan = hune_core::kafka::prepare(lines, &request).map_err(|e| kafka_expand_error(&e))?;
         let text = plan.t1_json.clone();
         return Ok(Expanded { query: PreparedQuery::KafkaQuery { plan }, text });
+    }
+    if cfg.kind == SourceKind::Redis {
+        // The server builds no block of the kind `redis` yet: a later lot connects 7.87 and 8f to the server. A block
+        // of this kind never reaches this point, and the guard gives a clear error.
+        return Err(ApiError::new(Code::InternalError, "This server does not run queries of the kind redis yet."));
     }
     let lists = cfg.mongo.ok_or_else(ApiError::internal)?;
     let request = MongoExpandRequest {
@@ -680,7 +686,8 @@ pub async fn run_query(
     }
 }
 
-/// Starts the CLIENT span of a query (14.10): `clickhouse.query`, `postgres.query`, `mongodb.query` or `kafka.query`.
+/// Starts the CLIENT span of a query (14.10): `clickhouse.query`, `postgres.query`, `mongodb.query`, `kafka.query` or
+/// `redis.query`.
 /// It holds the source, the address of its server and the query id. It holds no query text and no value.
 fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span {
     let (which, system) = match kind {
@@ -688,6 +695,7 @@ fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span
         SourceKind::Postgres => (ClientSpan::PostgresQuery, "postgresql"),
         SourceKind::MongoDb => (ClientSpan::MongoQuery, "mongodb"),
         SourceKind::Kafka => (ClientSpan::KafkaQuery, "kafka"),
+        SourceKind::Redis => (ClientSpan::RedisQuery, "redis"),
     };
     let mut span = ctx.trace.client(which);
     if kind == SourceKind::Kafka {
@@ -707,8 +715,9 @@ fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span
 
 /// Ends the span of a query. `Ok(rows)` is a frame. `Err` is a failure: the error of the source, or
 /// `None` for a query that ended with no result. `error.type` is the SQLSTATE for a PostgreSQL
-/// source, the server code for a MongoDB source, the Kafka error code for a Kafka source and the ClickHouse
-/// error code for a ClickHouse source, or the code of the API error when the source gave none.
+/// source, the server code for a MongoDB source, the Kafka error code for a Kafka source, the error prefix of the
+/// server for a Redis source and the ClickHouse error code for a ClickHouse source, or the code of the API error
+/// when the source gave none.
 fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Option<&SourceError>>) {
     let Some(mut span) = span else { return };
     match outcome {
@@ -722,6 +731,9 @@ fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Opt
                     (SourceKind::MongoDb, _, _, Some(code)) => span.set_str("error.type", &code.to_string()),
                     (SourceKind::Kafka, ..) if e.kafka_code().flatten().is_some() => {
                         span.set_str("error.type", &e.kafka_code().flatten().unwrap_or_default().to_string());
+                    }
+                    (SourceKind::Redis, ..) if e.redis_code().flatten().is_some() => {
+                        span.set_str("error.type", e.redis_code().flatten().unwrap_or_default());
                     }
                     _ => span.set_str("error.type", e.code()),
                 }

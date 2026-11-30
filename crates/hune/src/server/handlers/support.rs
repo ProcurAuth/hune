@@ -376,7 +376,7 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
                     format!("/annotations/{index}/source"),
                     ErrorCode::NotPermitted,
                     format!(
-                        "source must be a source of the kind clickhouse, postgres, mongodb or kafka for an annotation; value {} of the kind {}",
+                        "source must be a source of the kind clickhouse, postgres, mongodb, kafka or redis for an annotation; value {} of the kind {}",
                         text.source,
                         b.kind.as_str()
                     ),

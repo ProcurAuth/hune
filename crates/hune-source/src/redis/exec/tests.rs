@@ -710,6 +710,31 @@ async fn rd06_the_deadline_gives_query_timeout_and_closes_the_connection() {
     assert_eq!((e.code(), e.ceiling()), ("ceiling_exceeded", Some("max_duration")));
 }
 
+/// On a runtime of one thread, another task runs between two replies of a walk: the plan gives the runtime a turn
+/// after each reply (8f.8). The fake client answers at once, so only the turn of the plan lets the task run.
+#[tokio::test(flavor = "current_thread")]
+async fn the_plan_gives_the_runtime_a_turn_after_each_reply() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    let flag = Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let fake = FakeRedis::new();
+    {
+        let (flag, seen) = (flag.clone(), seen.clone());
+        fake.set_handler(move |_| {
+            let mut seen = seen.lock().unwrap();
+            seen.push(flag.load(Ordering::SeqCst));
+            let cursor: &[u8] = if seen.len() == 1 { b"1" } else { b"0" };
+            Ok(vec![Reply::Array(vec![Reply::bulk(cursor), Reply::Array(vec![])])])
+        });
+    }
+    let task_flag = flag.clone();
+    let task = tokio::spawn(async move { task_flag.store(true, Ordering::SeqCst) });
+    exec(&fake, r#"{"count":{"pattern":"app:*"}}"#).await.unwrap();
+    assert_eq!(*seen.lock().unwrap(), [false, true]);
+    task.await.unwrap();
+}
+
 // ---- The real client on the fake server (RD12) ----
 
 fn wire_options(port: u16, password: &str) -> ConnectOptions {
