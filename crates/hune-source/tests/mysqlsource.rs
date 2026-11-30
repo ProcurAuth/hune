@@ -228,7 +228,8 @@ async fn my01_each_account_gives_its_state() {
         assert_eq!(p.state, SourceState::Misconfigured, "{u}: {:?}", p.detail);
         let detail = p.detail.unwrap_or_default();
         assert!(detail.starts_with(check.as_str()), "{u}: {detail}");
-        assert!(!detail.contains("GRANT") && !detail.contains('`'), "{u}: the detail holds no grant text: {detail}");
+        // The detail is a fixed text of Hune: it holds no part of a line of the server.
+        assert!(!detail.contains(u.as_str()) && !detail.contains('`'), "{u}: the detail holds no grant text: {detail}");
     }
 }
 
