@@ -4,7 +4,9 @@
 //! RD12).
 //!
 //! The handler sees one command at a time and chooses an [`Action`]. The action is bytes to write as they are,
-//! a close of the connection, no answer at all, an answer after a delay, or an answer in small pieces.
+//! a close of the connection, no answer at all, an answer after a delay, an answer in small pieces, or an
+//! answer and then a TLS `close_notify` on a link that stays open. A TLS server records the SNI name of each
+//! connection.
 //! The server never checks the bytes that the handler gives. A test can thus send RESP3 bytes, a huge length,
 //! a count of 2^62, five levels of arrays, a cursor that is not digits, `MOVED`, `NOPERM`, `LOADING`, a key
 //! outside the prefix, or an endless cursor. The module [`replies`] makes the bytes of the usual replies.
@@ -17,10 +19,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-use tokio_rustls::TlsAcceptor;
+use tokio_rustls::{LazyConfigAcceptor, TlsAcceptor};
 
 /// The most arguments of a command that the server accepts.
 const MAX_ARGS: usize = 1_024;
@@ -70,6 +72,9 @@ pub enum Action {
     Delayed(Duration, Vec<u8>),
     /// Writes these bytes in pieces of `chunk` bytes, with a delay after each piece.
     Drip { chunk: usize, delay: Duration, bytes: Vec<u8> },
+    /// Writes these bytes, and after the delay sends a TLS `close_notify` with no close of the socket. The
+    /// server then waits for the close of the client. A plain link gets the bytes only.
+    ReplyThenCloseNotify { delay: Duration, bytes: Vec<u8> },
 }
 
 /// The function that chooses the action.
@@ -228,8 +233,16 @@ pub fn parse_commands(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>, String> {
     Ok(out)
 }
 
-trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
-impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Stream for T {}
+trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {
+    /// Queues a TLS alert `close_notify`. A plain link has none.
+    fn close_notify(&mut self) {}
+}
+impl Stream for TcpStream {}
+impl Stream for tokio_rustls::server::TlsStream<TcpStream> {
+    fn close_notify(&mut self) {
+        self.get_mut().1.send_close_notify();
+    }
+}
 
 /// The fake server.
 pub struct FakeServer {
@@ -240,6 +253,7 @@ pub struct FakeServer {
     closed: Arc<AtomicUsize>,
     kill: Arc<Notify>,
     tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    server_names: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl Drop for FakeServer {
@@ -314,6 +328,21 @@ async fn serve(
                     tokio::time::sleep(delay).await;
                 }
             }
+            Action::ReplyThenCloseNotify { delay, bytes } => {
+                if stream.write_all(&bytes).await.is_err() || stream.flush().await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(delay).await;
+                stream.close_notify();
+                let _ = stream.flush().await;
+                // The socket stays open until the client closes it or sends a byte.
+                let mut byte = [0u8; 1];
+                tokio::select! {
+                    () = kill.notified() => {}
+                    _ = stream.read(&mut byte) => {}
+                }
+                break;
+            }
         }
     }
     closed.fetch_add(1, Ordering::SeqCst);
@@ -330,34 +359,66 @@ impl FakeServer {
         FakeServer::start_with(handler, Some(acceptor)).await
     }
 
+    /// Starts a server that speaks TLS with the acceptor, on a free port of the address `ip`.
+    ///
+    /// # Panics
+    ///
+    /// When the address cannot take a listener.
+    pub async fn start_tls_at(ip: std::net::IpAddr, handler: Handler, acceptor: TlsAcceptor) -> FakeServer {
+        FakeServer::start_at(SocketAddr::new(ip, 0), handler, Some(acceptor)).await
+    }
+
     async fn start_with(handler: Handler, acceptor: Option<TlsAcceptor>) -> FakeServer {
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        FakeServer::start_at(SocketAddr::from(([127, 0, 0, 1], 0)), handler, acceptor).await
+    }
+
+    async fn start_at(bind: SocketAddr, handler: Handler, acceptor: Option<TlsAcceptor>) -> FakeServer {
+        let listener = TcpListener::bind(bind).await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         let requests = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
         let closed = Arc::new(AtomicUsize::new(0));
         let kill = Arc::new(Notify::new());
         let tasks: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+        let server_names: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
         let accept = {
-            let (requests, connections, closed, kill, tasks) =
-                (requests.clone(), connections.clone(), closed.clone(), kill.clone(), tasks.clone());
+            let (requests, connections, closed, kill, tasks, names) = (
+                requests.clone(),
+                connections.clone(),
+                closed.clone(),
+                kill.clone(),
+                tasks.clone(),
+                server_names.clone(),
+            );
             tokio::spawn(async move {
                 loop {
                     let Ok((tcp, _)) = listener.accept().await else { break };
                     let index = connections.fetch_add(1, Ordering::SeqCst);
-                    let (handler, requests, closed, kill) =
-                        (handler.clone(), requests.clone(), closed.clone(), kill.clone());
+                    let (handler, requests, closed, kill, names) =
+                        (handler.clone(), requests.clone(), closed.clone(), kill.clone(), names.clone());
                     let acceptor = acceptor.clone();
                     let task = tokio::spawn(async move {
                         let stream: Box<dyn Stream> = match acceptor {
                             None => Box::new(tcp) as Box<dyn Stream>,
-                            Some(a) => match a.accept(tcp).await {
-                                Ok(s) => Box::new(s),
-                                Err(_) => {
-                                    closed.fetch_add(1, Ordering::SeqCst);
-                                    return;
+                            Some(a) => {
+                                // The ClientHello first: the SNI name is recorded even when the handshake fails.
+                                let accepted =
+                                    match LazyConfigAcceptor::new(rustls::server::Acceptor::default(), tcp).await {
+                                        Ok(start) => {
+                                            let name = start.client_hello().server_name().map(str::to_owned);
+                                            names.lock().unwrap_or_else(PoisonError::into_inner).push(name);
+                                            start.into_stream(a.config().clone()).await.ok()
+                                        }
+                                        Err(_) => None,
+                                    };
+                                match accepted {
+                                    Some(s) => Box::new(s),
+                                    None => {
+                                        closed.fetch_add(1, Ordering::SeqCst);
+                                        return;
+                                    }
                                 }
-                            },
+                            }
                         };
                         serve(stream, index, handler, requests, closed, kill).await;
                     });
@@ -366,7 +427,13 @@ impl FakeServer {
             })
         };
         tasks.lock().unwrap_or_else(PoisonError::into_inner).push(accept);
-        FakeServer { addr, requests, connections, closed, kill, tasks }
+        FakeServer { addr, requests, connections, closed, kill, tasks, server_names }
+    }
+
+    /// The SNI name of each TLS connection, in the order of the ClientHello: `None` for a connection with no
+    /// SNI. An IP address never goes in SNI (RFC 6066).
+    pub fn server_names(&self) -> Vec<Option<String>> {
+        self.server_names.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// The port that the server listens on.

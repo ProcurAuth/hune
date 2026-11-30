@@ -269,28 +269,21 @@ impl Conn {
         Ok(out)
     }
 
-    /// Tells if the connection can serve a new request: the peer has not closed the link while the connection
-    /// was idle, and no byte waits to be read. The check reads no byte.
-    pub(crate) fn is_usable(&self) -> bool {
+    /// Tells if an idle connection can serve a new request (8f.10). RESP2 sends nothing without a command, so an
+    /// idle connection with something to read is broken: a byte in the reader, a byte that TLS holds, a byte or
+    /// the end of the stream on the socket, a TLS `close_notify`, or a fault.
+    ///
+    /// The check polls one read with no waker. TLS reads each record that waits on the socket: a record with no
+    /// data, such as a session ticket of TLS 1.3, leaves the link usable. A connection that fails the check is
+    /// closed, so a byte that the check takes is never lost for a request.
+    pub(crate) fn is_usable(&mut self) -> bool {
         if self.reader.buffered() != 0 {
             return false;
         }
-        let tcp = match &self.io {
-            Io::Plain(s) => s,
-            Io::Tls(s) => s.get_ref().0,
-            #[cfg(test)]
-            Io::Mock(_) => return true,
-        };
         let mut cx = Context::from_waker(Waker::noop());
         let mut byte = [0u8; 1];
         let mut buf = ReadBuf::new(&mut byte);
-        match tcp.poll_peek(&mut cx, &mut buf) {
-            Poll::Pending => true,
-            Poll::Ready(Ok(0)) | Poll::Ready(Err(_)) => false,
-            // Bytes on an idle link. On TLS 1.3 they can be a session ticket: the link is alive. On a plain
-            // link the server sent data that Hune did not ask for: the link is not usable.
-            Poll::Ready(Ok(_)) => matches!(self.io, Io::Tls(_)),
-        }
+        matches!(Pin::new(&mut self.io).poll_read(&mut cx, &mut buf), Poll::Pending)
     }
 
     /// The login of 8f.4: `AUTH <user> <password>`. The reply MUST be `+OK`: any other reply, an error reply or

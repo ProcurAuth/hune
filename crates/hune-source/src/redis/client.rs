@@ -5,7 +5,7 @@
 //! # Pool
 //!
 //! The client has one pool. It keeps at most `max_concurrent` idle connections and closes an idle connection
-//! after 60 s. [`RedisClient::acquire`] takes an idle connection, or opens a new one. A connection goes back
+//! after 60 s, or when it has something to read: RESP2 sends nothing without a command. [`RedisClient::acquire`] takes an idle connection, or opens a new one. A connection goes back
 //! to the pool only through [`RedisClient::release`], and only when it is clean: no request in flight, no
 //! fault, no error reply and no unread byte. A connection that is dropped, or whose request was cancelled,
 //! failed or got an error reply, is closed (8f.8). The pool holds the connection of a query and the one of
@@ -37,7 +37,7 @@ pub use crate::redis::pool::IDLE_CLOSE;
 const REAP_INTERVAL: Duration = Duration::from_secs(15);
 
 impl Poolable for Conn {
-    fn is_usable(&self) -> bool {
+    fn is_usable(&mut self) -> bool {
         Conn::is_usable(self)
     }
 }
