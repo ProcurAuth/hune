@@ -88,12 +88,13 @@ impl SourceBlock<'_> {
     }
 }
 
-/// Gives the dialect of the SQL of a source kind (7.19). The kinds `mongodb` and `kafka` have none (7.27, 7.38).
+/// Gives the dialect of the SQL of a source kind (7.19). The kinds `mongodb`, `kafka` and `redis` have none (7.27,
+/// 7.38, 7.80).
 pub fn dialect_of(kind: SourceKind) -> Option<Dialect> {
     match kind {
         SourceKind::ClickHouse => Some(Dialect::ClickHouse),
         SourceKind::Postgres => Some(Dialect::Postgres),
-        SourceKind::MongoDb | SourceKind::Kafka => None,
+        SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Redis => None,
     }
 }
 

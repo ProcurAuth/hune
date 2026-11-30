@@ -409,6 +409,6 @@ async fn probe_on<C: RedisClient>(
 }
 
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 #[cfg(test)]
 mod tests;

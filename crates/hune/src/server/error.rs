@@ -228,13 +228,14 @@ impl Code {
 
     /// The extra members of the code for the kind of the source that caused the error (6.8). Only
     /// `query_error` depends on the kind: it has `clickhouse_code` for a ClickHouse source and
-    /// `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source and `kafka_code` for a Kafka
-    /// source. The four members never appear together.
+    /// `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source, `kafka_code` for a Kafka source and
+    /// `redis_code` for a Redis source. The five members never appear together.
     pub fn extra_members_for(self, kind: SourceKind) -> &'static [&'static str] {
         match self {
             Code::QueryError if kind == SourceKind::Postgres => &["source", "sqlstate", "query_id"],
             Code::QueryError if kind == SourceKind::MongoDb => &["source", "mongo_code", "query_id"],
             Code::QueryError if kind == SourceKind::Kafka => &["source", "kafka_code", "query_id"],
+            Code::QueryError if kind == SourceKind::Redis => &["source", "redis_code", "query_id"],
             Code::BadRequest => &["errors"],
             Code::Forbidden => &["action"],
             Code::CeilingExceeded => &["action", "ceiling", "limit"],
@@ -321,7 +322,8 @@ impl ApiError {
             self.code.extra_members().contains(&key)
                 || self.code.extra_members_for(SourceKind::Postgres).contains(&key)
                 || self.code.extra_members_for(SourceKind::MongoDb).contains(&key)
-                || self.code.extra_members_for(SourceKind::Kafka).contains(&key),
+                || self.code.extra_members_for(SourceKind::Kafka).contains(&key)
+                || self.code.extra_members_for(SourceKind::Redis).contains(&key),
             "{key} is not a member of {}",
             self.code.as_str()
         );
@@ -519,7 +521,9 @@ mod tests {
         assert_eq!(Code::QueryError.extra_members_for(SourceKind::Postgres), ["source", "sqlstate", "query_id"]);
         assert_eq!(Code::QueryError.extra_members_for(SourceKind::MongoDb), ["source", "mongo_code", "query_id"]);
         assert_eq!(Code::QueryError.extra_members_for(SourceKind::Kafka), ["source", "kafka_code", "query_id"]);
+        assert_eq!(Code::QueryError.extra_members_for(SourceKind::Redis), ["source", "redis_code", "query_id"]);
         for code in Code::ALL.into_iter().filter(|c| *c != Code::QueryError) {
+            assert_eq!(code.extra_members_for(SourceKind::Redis), code.extra_members(), "{}", code.as_str());
             assert_eq!(code.extra_members_for(SourceKind::Postgres), code.extra_members(), "{}", code.as_str());
             assert_eq!(code.extra_members_for(SourceKind::MongoDb), code.extra_members(), "{}", code.as_str());
             assert_eq!(code.extra_members_for(SourceKind::Kafka), code.extra_members(), "{}", code.as_str());

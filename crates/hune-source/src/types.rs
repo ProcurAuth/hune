@@ -106,6 +106,8 @@ pub enum SourceKind {
     MongoDb,
     /// An Apache Kafka or Redpanda cluster (8c).
     Kafka,
+    /// A standalone server of Redis, KeyDB or Valkey (8f).
+    Redis,
 }
 
 impl SourceKind {
@@ -116,6 +118,7 @@ impl SourceKind {
             SourceKind::Postgres => "postgres",
             SourceKind::MongoDb => "mongodb",
             SourceKind::Kafka => "kafka",
+            SourceKind::Redis => "redis",
         }
     }
 }
@@ -285,6 +288,23 @@ pub enum PreparedQuery {
         /// The typed plan of the expanded query.
         plan: hune_core::kafka::KafkaPlan,
     },
+    /// One Redis query (7.80 to 7.87, 8f.6). The plan is the expanded query: each key is a checked key of the
+    /// lists `keys` and `redact`, and the plan holds no text of a command. The source runs the steps of 8f.6.
+    RedisQuery {
+        /// The typed plan of the expanded query (7.87, step 7).
+        plan: hune_core::redis::RedisPlan,
+        /// The compact JSON text of the tree T1 (7.87, step 7): the inspect text of 6.20 and the input of the
+        /// SHA-256 of the log line `query.run` (8f.12). It holds each key with its value: it never goes to a
+        /// log, a span or a metric.
+        t1_json: String,
+    },
+}
+
+impl PreparedQuery {
+    /// Makes the query of a Redis source from the result of `hune_core::redis::prepare`.
+    pub fn redis(prepared: hune_core::redis::RedisPrepared) -> PreparedQuery {
+        PreparedQuery::RedisQuery { plan: prepared.plan, t1_json: prepared.t1_json }
+    }
 }
 
 /// The effective limits of one query (7.2, 8.1, 11.24).
