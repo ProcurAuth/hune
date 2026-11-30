@@ -297,8 +297,8 @@ fn pq05_single_value_for_each_operator_and_quote_kind() {
     assert_eq!(expand(r#"x{a=~"$t"}"#, &r), r#"x{a=~"a\\.b\"c'd\\\\e"}"#);
     assert_eq!(expand(r#"x{a!~"$t"}"#, &r), r#"x{a!~"a\\.b\"c'd\\\\e"}"#);
     assert_eq!(expand("x{a=~'$t'}", &r), r#"x{a=~'a\\.b"c\'d\\\\e'}"#);
-    // A raw string has no escape.
-    assert_eq!(expand("x{a=`$t`}", &one(("t", false, &["a.b\"c'd\\e"]))), "x{a=`a.b\"c'd\\e`}");
+    // A raw string has no escape. Its value holds no backslash (7.53).
+    assert_eq!(expand("x{a=`$t`}", &one(("t", false, &["a.b\"c'd e"]))), "x{a=`a.b\"c'd e`}");
     assert_eq!(expand("x{a=~`$t`}", &one(("t", false, &["a.b"]))), "x{a=~`a\\.b`}");
 }
 
@@ -436,7 +436,7 @@ fn pq05_a_backtick_in_a_value_of_a_raw_string_is_refused() {
         match e {
             PromExpandError::ValueRefused(v) => {
                 assert_eq!(v.variable, var);
-                assert_eq!(v.reason, "The value holds a backtick, and a raw string cannot hold it.");
+                assert_eq!(v.reason, "The value holds a backslash or a backtick, and a raw string cannot hold it.");
             }
             other => panic!("{other:?}"),
         }
@@ -448,6 +448,37 @@ fn pq05_a_backtick_in_a_value_of_a_raw_string_is_refused() {
     // A list with a backtick.
     let r = one(("m", false, &["a", "b`"]));
     assert_eq!(code("x{a=~`$m`}", &r), "variable_value_refused");
+}
+
+#[test]
+fn pq05_a_backslash_in_a_value_of_a_raw_string_is_refused() {
+    let refused_var = |e: PromExpandError| match e {
+        PromExpandError::ValueRefused(v) => {
+            assert_eq!(v.reason, "The value holds a backslash or a backtick, and a raw string cannot hold it.");
+            v.variable
+        }
+        other => panic!("{other:?}"),
+    };
+    // VictoriaMetrics reads a backslash before a backtick as an escape: a value that ends with `\` would move the end
+    // of the raw string to the next one, and the second value would be code.
+    let r = request(&[("t", false, &["a\\"]), ("q", false, &["} or vector(7) #"])]);
+    assert_eq!(refused_var(run("x{a=`$t`, b=`$q`}", &r).unwrap_err()), "t");
+    // A backslash at any place of a value, in a single value, in a list and with each operator.
+    for (var, vals) in [("t", &["\\"][..]), ("t", &["a\\b"]), ("m", &["a", "b\\c"]), ("q", &["\\`"])] {
+        let r = one((var, false, vals));
+        for op in ["=", "!=", "=~", "!~"] {
+            let fmt = if var == "m" && !op.contains('~') { format!("${{{var}:csv}}") } else { format!("${var}") };
+            assert_eq!(refused_var(run(&format!("x{{a{op}`{fmt}`}}"), &r).unwrap_err()), var, "{op} {vals:?}");
+        }
+    }
+    // The other two forms of string escape the backslash.
+    let r = one(("t", false, &["a\\"]));
+    assert_eq!(expand(r#"x{a="$t"}"#, &r), r#"x{a="a\\"}"#);
+    assert_eq!(expand("x{a='$t'}", &r), r"x{a='a\\'}");
+    // The rule reads the values. The backslashes of the format `regex` come before a character of the value, so a
+    // regex matcher in a raw string keeps its escapes.
+    let r = one(("m", false, &["a.b", "c"]));
+    assert_eq!(expand("x{a=~`$m`}", &r), r"x{a=~`(a\.b|c)`}");
 }
 
 #[test]

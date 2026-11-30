@@ -14,7 +14,7 @@ use crate::prom::lexer::{
     MatcherOp, StringPlace, Token, TokenKind, first_error, lex_all, placeholder_of, string_places,
 };
 use crate::prom::macros::{MacroValues, PromMacro};
-use crate::prom::matcher::{BACKTICK_REASON, matcher_refusal, matcher_text, push_escaped};
+use crate::prom::matcher::{RAW_STRING_REASON, matcher_refusal, matcher_text, push_escaped, selection_refuses_raw};
 use crate::prom::plan::{InstantPlan, LabelValuesPlan, LabelsPlan, PromPlan, RangePlan};
 use crate::report::shown;
 use crate::sql::placeholders::{BraceFault, Format, Found, is_name_byte, next as next_in};
@@ -368,8 +368,9 @@ fn string_has_insert<'a>(
                 let (plain, free) = matcher_text(op, ph.name, r, ph.format).map_err(|m| stored(text, ph.start, m))?;
                 let mut piece = String::with_capacity(plain.len());
                 if raw {
-                    if plain.contains('`') {
-                        return Err(refused(ph.name, BACKTICK_REASON));
+                    // A value with a backslash or a backtick, or a text of the format with a backtick (7.53).
+                    if selection_refuses_raw(r) || plain.contains('`') {
+                        return Err(refused(ph.name, RAW_STRING_REASON));
                     }
                     piece.push_str(&plain);
                 } else {

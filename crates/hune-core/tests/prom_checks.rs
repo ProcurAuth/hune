@@ -227,7 +227,7 @@ fn pr5_the_query_of_a_variable() {
 }
 
 #[test]
-fn pr6_a_raw_string_with_author_text_that_holds_a_backtick() {
+fn pr6_a_raw_string_with_author_text_that_holds_a_backslash_or_a_backtick() {
     let d = vec![
         VariableDef::custom("co", &["a", "b`c"], false, false, None),
         VariableDef::custom("open", &["a", "b`c"], false, false, None).with_open(true),
@@ -235,6 +235,9 @@ fn pr6_a_raw_string_with_author_text_that_holds_a_backtick() {
         VariableDef::constant("kc", "k`v"),
         VariableDef::text("t", TextValueType::Text),
         VariableDef::custom("fine", &["a"], false, false, None),
+        VariableDef::custom("cb", &["a", "b\\"], false, false, None),
+        VariableDef::query("avb", true, true, Some("x\\y")),
+        VariableDef::constant("kb", "k\\v"),
     ];
     let ctx = SaveContext { variables: &d, usage: SqlUse::Panel };
     let run = |t: &str| save_checks(&[t], &ctx).faults.iter().map(|(i, f)| (*i, f.code)).collect::<Vec<_>>();
@@ -242,6 +245,14 @@ fn pr6_a_raw_string_with_author_text_that_holds_a_backtick() {
     assert_eq!(run("up{a=~`${co:raw}`}"), [(Pr6, BadFormat)]);
     assert_eq!(run("up{a=~`$av`}"), [(Pr6, BadFormat)]);
     assert_eq!(run("up{a=`$kc`}"), [(Pr6, BadFormat)]);
+    // A backslash in the author text is the same fault: VictoriaMetrics reads it as an escape in a raw string.
+    assert_eq!(run("up{a=`$cb`}"), [(Pr6, BadFormat)]);
+    assert_eq!(run("up{a=~`$avb`}"), [(Pr6, BadFormat)]);
+    assert_eq!(run("up{a=`$kb`}"), [(Pr6, BadFormat)]);
+    assert!(run("up{a=\"$cb\"}").is_empty());
+    assert!(run("up{a='$kb'}").is_empty());
+    let msg = save_checks(&["up{a=`$kb`}"], &ctx).faults[0].1.message.clone();
+    assert!(msg.contains("backslash or a backtick"), "{msg}");
     // The other two forms of string take the backtick. An open variable, a text variable and a clean option are fine.
     assert!(run("up{a=\"$co\"}").is_empty());
     assert!(run("up{a='$kc'}").is_empty());

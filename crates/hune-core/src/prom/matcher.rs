@@ -6,8 +6,26 @@ use crate::sql::formats::{self, Subject};
 use crate::sql::placeholders::Format;
 use crate::sql::values::{Resolved, Selection};
 
-/// The reason of `variable_value_refused` for a backtick in a value (7.53).
-pub const BACKTICK_REASON: &str = "The value holds a backtick, and a raw string cannot hold it.";
+/// The reason of `variable_value_refused` for a backslash or a backtick in a value of a raw string (7.53).
+pub const RAW_STRING_REASON: &str = "The value holds a backslash or a backtick, and a raw string cannot hold it.";
+
+/// Tells if a text cannot go into a raw string (7.53): it holds a backtick, or a backslash. VictoriaMetrics reads a
+/// backslash before a backtick in a raw string as an escape, so a backslash could move the end of the string.
+pub fn raw_string_refuses(text: &str) -> bool {
+    text.contains(['`', '\\'])
+}
+
+/// Tells if a value of the selection of `r` cannot go into a raw string ([`raw_string_refuses`]). The check reads
+/// the values before the format: the backslashes that a format adds, as `regex` does, always come before a byte of
+/// the value, and thus never before a backtick.
+pub fn selection_refuses_raw(r: &Resolved) -> bool {
+    match &r.selection {
+        Selection::Single { value, .. } => raw_string_refuses(value),
+        Selection::AllValue(t) => raw_string_refuses(t),
+        Selection::Empty => false,
+        Selection::List { values, .. } => values.iter().any(|v| raw_string_refuses(v)),
+    }
+}
 
 /// Tells why the table of 7.53 refuses a format for an operator and a selection (item PR4), or `None` when it
 /// accepts it. `list` tells if the selection is a list: at save, a variable that can be a list.

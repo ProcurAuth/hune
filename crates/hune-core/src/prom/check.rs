@@ -13,7 +13,7 @@ use crate::limits::{MAX_ERRORS, MAX_WARNINGS};
 use crate::prom::form::parse_form;
 use crate::prom::lexer::{StringPlace, Token, TokenKind, error_kind, lex_all, placeholder_of, string_places};
 use crate::prom::macros::{MACRO_NAMES, PromMacro};
-use crate::prom::matcher::format_refusal;
+use crate::prom::matcher::{format_refusal, raw_string_refuses};
 use crate::report::{SaveReport, Warning, shown};
 use crate::sql::placeholders::{BraceFault, Found, is_name_byte, next as next_in, next_double_bracket};
 use crate::sql::values::{VariableDef, VariableKind};
@@ -41,7 +41,7 @@ pub enum PromItem {
     Pr4,
     /// PR5: a query of a variable that is not one of the forms of 7.56.
     Pr5,
-    /// PR6: a raw string with a placeholder whose author text holds a backtick.
+    /// PR6: a raw string with a placeholder whose author text holds a backslash or a backtick.
     Pr6,
 }
 
@@ -160,10 +160,10 @@ impl<T> Lowest<T> {
     }
 }
 
-/// Tells if an option of the variable is author text with a backtick (item PR6): an option of a closed `custom`
-/// variable, an `all_value` and the value of a `constant`.
-fn author_backtick(def: &VariableDef) -> bool {
-    let has = |s: &str| s.contains('`');
+/// Tells if an option of the variable is author text with a backslash or a backtick (item PR6): an option of a
+/// closed `custom` variable, an `all_value` and the value of a `constant`.
+fn author_raw_fault(def: &VariableDef) -> bool {
+    let has = raw_string_refuses;
     if let Some(l) = def.list_options()
         && l.all_value.as_deref().is_some_and(has)
     {
@@ -184,9 +184,9 @@ struct Checker<'a> {
     adhoc: &'a [&'a str],
     faults: Lowest<(PromItem, ErrorCode, String)>,
     warnings: Lowest<(PromWarning, String)>,
-    /// The result of [`author_backtick`] for each variable that a raw string names: the check reads the author
+    /// The result of [`author_raw_fault`] for each variable that a raw string names: the check reads the author
     /// text of a variable one time.
-    backtick: HashMap<&'a str, bool>,
+    raw_fault: HashMap<&'a str, bool>,
 }
 
 impl<'a> Checker<'a> {
@@ -194,9 +194,9 @@ impl<'a> Checker<'a> {
         self.ctx.variables.iter().find(|v| v.name == name)
     }
 
-    /// [`author_backtick`] of `def`, read one time for each variable.
-    fn author_backtick(&mut self, def: &'a VariableDef) -> bool {
-        *self.backtick.entry(def.name.as_str()).or_insert_with(|| author_backtick(def))
+    /// [`author_raw_fault`] of `def`, read one time for each variable.
+    fn author_raw_fault(&mut self, def: &'a VariableDef) -> bool {
+        *self.raw_fault.entry(def.name.as_str()).or_insert_with(|| author_raw_fault(def))
     }
 
     fn fault(&mut self, item: PromItem, code: ErrorCode, at: usize, message: impl FnOnce() -> String) {
@@ -320,7 +320,7 @@ impl<'a> Checker<'a> {
                         }
                         continue;
                     };
-                    let (list, backtick) = (def.may_be_list(), raw && self.author_backtick(def));
+                    let (list, raw_fault) = (def.may_be_list(), raw && self.author_raw_fault(def));
                     match place {
                         StringPlace::Other => {
                             self.fault(PromItem::Pr3, ErrorCode::NotPermitted, ph.start, || {
@@ -335,10 +335,10 @@ impl<'a> Checker<'a> {
                                 self.fault(PromItem::Pr4, ErrorCode::NotPermitted, ph.start, || {
                                     format!("{}: {reason}", written())
                                 });
-                            } else if backtick {
+                            } else if raw_fault {
                                 self.fault(PromItem::Pr6, ErrorCode::BadFormat, ph.start, || {
                                     format!(
-                                        "{}: the author text of the variable holds a backtick, and a raw string cannot hold it",
+                                        "{}: the author text of the variable holds a backslash or a backtick, and a raw string cannot hold it",
                                         written()
                                     )
                                 });
@@ -464,7 +464,7 @@ fn check_bounded(
         adhoc,
         faults: Lowest::new(fault_room),
         warnings: Lowest::new(warning_room),
-        backtick: HashMap::new(),
+        raw_fault: HashMap::new(),
     };
     c.walk();
     let (more_faults, more_warnings) = (c.faults.more, c.warnings.more);
