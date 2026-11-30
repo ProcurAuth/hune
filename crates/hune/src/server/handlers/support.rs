@@ -322,7 +322,9 @@ pub type SaveWarning = hune_core::report::Warning;
 /// the warnings 1 to 5 on each SQL text, then the warning 6 on the display texts. They also run the check 9 (the source id) at the member
 /// `source`. Each text is checked with the language of its source (7.18, 7.26, 7.36): the kind of the
 /// source gives it. A `mongodb` source runs the checks L1 to L9 and the warnings 1 to 3 of 7.36 on its
-/// texts. A `kafka` source runs the checks KQ1 to KQ8 and the warnings of 7.47. `declared` lists the blocks of the sources of the configuration.
+/// texts. A `kafka` source runs the checks KQ1 to KQ8 and the warnings of 7.47. A `mysql` source runs the checks of
+/// 7.18 with the dialect `mysql` and the changes of 7.66. `declared` lists the blocks of the sources of the
+/// configuration.
 ///
 /// The items go into one bounded report of the core: each list holds at most its cap, and its last item says that
 /// the list stops (4.35, 4.36, 6.13). A check never makes an item past the cap. The checks stop when the list of
@@ -365,8 +367,9 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
             SqlOwner::Annotation { .. } => SqlUse::Annotation,
         };
         let block = declared.iter().find(|d| d.id == text.source.as_str());
-        // An annotation runs on a `clickhouse`, a `postgres`, a `mongodb` or a `kafka` source (4.5b): its text gets the checks of the kind below. A kind that 8.2 adds later is refused, and the
-        // text of the annotation then gets no other check.
+        // An annotation runs on a `clickhouse`, a `postgres`, a `mongodb`, a `kafka` or a `mysql` source (4.5b, 7.69):
+        // its text gets the checks of the kind below. A kind that 8.2 adds later is refused, and the text of the
+        // annotation then gets no other check.
         if let SqlOwner::Annotation { index } = text.owner
             && let Some(b) = block
             && !super::annotation::annotation_kind(b.kind)
@@ -376,7 +379,7 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
                     format!("/annotations/{index}/source"),
                     ErrorCode::NotPermitted,
                     format!(
-                        "source must be a source of the kind clickhouse, postgres, mongodb or kafka for an annotation; value {} of the kind {}",
+                        "source must be a source of the kind clickhouse, postgres, mongodb, kafka or mysql for an annotation; value {} of the kind {}",
                         text.source,
                         b.kind.as_str()
                     ),

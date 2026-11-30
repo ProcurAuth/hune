@@ -206,6 +206,8 @@ pub enum ClientSpan<'a> {
     MongoQuery,
     /// A query to Kafka. The name is `kafka.query`.
     KafkaQuery,
+    /// A query to MySQL or MariaDB. The name is `mysql.query`.
+    MySqlQuery,
     /// An operation of the store. The name is `store.<op>`.
     StoreOperation(&'a str),
     /// A request to the PDP. The name is `pdp.evaluate`.
@@ -269,6 +271,7 @@ impl Telemetry {
             ClientSpan::PostgresQuery => self.make(SpanType::PostgresQuery, "postgres.query", parent),
             ClientSpan::MongoQuery => self.make(SpanType::MongoQuery, "mongodb.query", parent),
             ClientSpan::KafkaQuery => self.make(SpanType::KafkaQuery, "kafka.query", parent),
+            ClientSpan::MySqlQuery => self.make(SpanType::MySqlQuery, "mysql.query", parent),
             ClientSpan::StoreOperation(op) => {
                 self.make(SpanType::StoreOperation, &format!("store.{}", span::clip(op)), parent)
             }

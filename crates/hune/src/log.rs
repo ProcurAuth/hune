@@ -424,7 +424,7 @@ impl Logger {
     }
 
     /// Writes `source.down` (14.7). Call it one time for each change of state. `kind` is
-    /// `clickhouse`, `postgres`, `mongodb` or `kafka`.
+    /// `clickhouse`, `postgres`, `mongodb`, `kafka` or `mysql`.
     pub fn source_down(&self, source: &str, kind: &str, error: &str) {
         self.event(LogLevel::Warn, "source.down")
             .field("source", source)
@@ -443,9 +443,10 @@ impl Logger {
     }
 
     /// Writes `source.misconfigured` (14.7). `clickhouse_code` is `null` for a PostgreSQL source, a
-    /// MongoDB source and a Kafka source. `sqlstate` is `null` for a ClickHouse source, a MongoDB source, a Kafka
-    /// source, and a PostgreSQL source that gave none. `mongo_code` and `kafka_code` are `null`: the probe of
-    /// a MongoDB source or of a Kafka source gives no code.
+    /// MongoDB source, a Kafka source and a MySQL source. `sqlstate` is `null` for a ClickHouse source, a MongoDB
+    /// source, a Kafka source, a MySQL source, and a PostgreSQL source that gave none. `mongo_code`, `kafka_code`
+    /// and `mysql_code` are `null`: the probe of a MongoDB, Kafka or MySQL source gives no code. The `reason` of a
+    /// MySQL source names the check, for example `M1: line 2`, and holds no text of the server (8e.13).
     pub fn source_misconfigured(&self, source: &str, kind: &str, reason: &str, sqlstate: Option<&str>) {
         self.event(LogLevel::Error, "source.misconfigured")
             .field("source", source)
@@ -455,10 +456,11 @@ impl Logger {
             .opt_str("sqlstate", sqlstate)
             .field("mongo_code", Value::Null)
             .field("kafka_code", Value::Null)
+            .field("mysql_code", Value::Null)
             .emit();
     }
 
-    /// Writes `source.advice` (14.7): one advice check of 8a.12 or 8b.12 has changed
+    /// Writes `source.advice` (14.7): one advice check of 8a.12, 8b.12, 8c.13 or 8e.13 has changed
     /// to a failure. `names` are the first names of the check (5 at most). The line holds no SQL text
     /// and no value of a query.
     pub fn source_advice(&self, source: &str, check: &str, names: &[String]) {

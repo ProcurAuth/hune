@@ -85,6 +85,8 @@ pub enum SpanType {
     MongoQuery,
     /// A query to Kafka. It has `messaging.system` and no server address and no port (14.10).
     KafkaQuery,
+    /// A query to MySQL or MariaDB. It has the same attribute keys as a query to ClickHouse (14.10).
+    MySqlQuery,
     /// An operation of the store.
     StoreOperation,
     /// A request to the PDP.
@@ -112,7 +114,9 @@ impl SpanType {
     pub fn allowed_keys(self) -> &'static [&'static str] {
         match self {
             SpanType::Request => REQUEST_KEYS,
-            SpanType::ClickhouseQuery | SpanType::PostgresQuery | SpanType::MongoQuery => CLICKHOUSE_KEYS,
+            SpanType::ClickhouseQuery | SpanType::PostgresQuery | SpanType::MongoQuery | SpanType::MySqlQuery => {
+                CLICKHOUSE_KEYS
+            }
             SpanType::KafkaQuery => KAFKA_KEYS,
             SpanType::StoreOperation => STORE_KEYS,
             SpanType::PdpEvaluate => PDP_KEYS,

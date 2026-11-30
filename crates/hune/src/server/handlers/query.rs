@@ -30,7 +30,7 @@ use hune_core::sql::{
 };
 use hune_source::{
     AnySource, EffectiveLimits, LogComment, PreparedQuery, QueryCtx, QueryKind, QueueWait, SourceError, SourceKind,
-    SubjectId, TraceParent, Uuid, apply_time_series_rule,
+    SubjectId, TraceParent, Uuid, apply_mysql_time_series_rule, apply_time_series_rule,
 };
 use hune_store::{CatalogEntry, Etag, Store};
 use procurauth_pep::ceilings::Ceilings;
@@ -275,7 +275,8 @@ fn code_of(name: &str) -> Code {
 /// Maps the error of a source to the API error of 6.8. `action` is the PDP action of a
 /// `ceiling_exceeded` error (11.24). A `query_error` of a PostgreSQL source has the member `sqlstate`,
 /// a `query_error` of a MongoDB source has the member `mongo_code`, a `query_error` of a Kafka source has the
-/// member `kafka_code` and a `query_error` of a ClickHouse source has the member `clickhouse_code`: the error of the source gives its own members.
+/// member `kafka_code`, a `query_error` of a MySQL source has the member `mysql_code` and a `query_error` of a
+/// ClickHouse source has the member `clickhouse_code`: the error of the source gives its own members.
 pub fn source_error(e: &SourceError, action: &'static str) -> ApiError {
     // A fault of Hune (for example a refusal of the wire guard, 8b.5) has the fixed text of
     // `internal_error`: the message of the source is for the log and never goes to the client.
@@ -397,7 +398,8 @@ pub struct RunInfo<'a> {
     pub annotation: Option<u32>,
     pub source: &'a str,
     /// True for the query of a panel whose format is `time_series`. A `postgres` source then applies
-    /// the rule of 7.16b to its frame (7.2, step 15a). The other queries set it to false.
+    /// the rule of 7.16b to its frame, and a `mysql` source the rule of 7.68 (7.2, step 15a). The other queries set
+    /// it to false.
     pub time_series: bool,
     /// The PDP action of a `ceiling_exceeded` error (11.24).
     pub action: &'static str,
@@ -420,6 +422,7 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
         | SourceError::QuerySqlError { .. }
         | SourceError::QueryMongoError { .. }
         | SourceError::QueryKafkaError { .. }
+        | SourceError::QueryMySqlError { .. }
         | SourceError::ProxyRefused { .. }
         | SourceError::SourceAccessDenied { .. } => "sql_error",
         SourceError::SourceUnavailable { .. }
@@ -432,6 +435,7 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
 }
 
 /// The query after the expansion (7.2, steps 8 to 12, 7.35 for a `mongodb` source, or 7.46 for a `kafka` source).
+/// A `mysql` source follows the steps 8 to 12 with the rules of 7.61 to 7.65.
 pub struct Expanded {
     /// The query that the source runs.
     pub query: PreparedQuery,
@@ -448,6 +452,8 @@ fn prepared(kind: SourceKind, sql: String, params: QueryParams) -> Expanded {
     let query = match kind {
         // The engine refuses a query parameter on a `postgres` source (7.26), so `params` is empty here.
         SourceKind::Postgres => PreparedQuery::PostgresSql { sql },
+        // The engine refuses a query parameter on a `mysql` source too (7.66, item 16). The text is final.
+        SourceKind::MySql => PreparedQuery::MySqlSql { sql },
         // A `mongodb` or `kafka` source never gets SQL: `expand_query` makes its query. The arm keeps the
         // match closed and gives the ClickHouse form, which the source refuses as a wrong kind.
         SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka => {
@@ -603,6 +609,10 @@ pub async fn run_query(
     };
     guard.done = true;
     let mut span = guard.span.take();
+    // The probe that a query waits for gives the product of a MySQL source: the span gets it at the end too.
+    if let (Some(s), Some(system)) = (span.as_mut(), mysql_system(source)) {
+        s.set_str("db.system.name", system);
+    }
     let Some(result) = result else {
         end_query_span(span.take(), source_kind, Err(None));
         observe_queue_wait(ctx, info, &queue_wait);
@@ -615,10 +625,19 @@ pub async fn run_query(
     let queue = observe_queue_wait(ctx, info, &queue_wait);
     match result {
         Ok(mut frame) => {
-            // Step 15a (7.2): the rule of 7.16b, for the format `time_series` of a PostgreSQL source.
-            // A frame that does not pass the rule stays as it is: the page shows the error of 9.22.
-            if source_kind == SourceKind::Postgres && info.time_series && info.kind != QueryKind::Options {
-                let _ = apply_time_series_rule(&mut frame);
+            // Step 15a (7.2): the rule of 7.16b, for the format `time_series` of a PostgreSQL source, and the rule
+            // of 7.68 for a MySQL source. A frame that does not pass the rule stays as it is: the page shows the
+            // error of 9.22.
+            if info.time_series && info.kind != QueryKind::Options {
+                match source_kind {
+                    SourceKind::Postgres => {
+                        let _ = apply_time_series_rule(&mut frame);
+                    }
+                    SourceKind::MySql => {
+                        let _ = apply_mysql_time_series_rule(&mut frame);
+                    }
+                    SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka => {}
+                }
             }
             end_query_span(span.take(), source_kind, Ok(frame.rows as i64));
             metrics.observe_query(info.source, "ok", elapsed);
@@ -680,14 +699,28 @@ pub async fn run_query(
     }
 }
 
-/// Starts the CLIENT span of a query (14.10): `clickhouse.query`, `postgres.query`, `mongodb.query` or `kafka.query`.
-/// It holds the source, the address of its server and the query id. It holds no query text and no value.
+/// Gives `db.system.name` of a MySQL source from the version text of its last probe (14.10, 8e.4): `mariadb` when
+/// the text holds `-MariaDB`, else `mysql`. It gives `None` for another kind and before a probe that read a version.
+fn mysql_system(source: &AnySource) -> Option<&'static str> {
+    if source.kind() != SourceKind::MySql {
+        return None;
+    }
+    let version = source.last_probe()?.version?;
+    Some(if version.contains("-MariaDB") { "mariadb" } else { "mysql" })
+}
+
+/// Starts the CLIENT span of a query (14.10): `clickhouse.query`, `postgres.query`, `mongodb.query`, `kafka.query` or
+/// `mysql.query`. It holds the source, the address of its server and the query id. It holds no query text and no
+/// value. A MySQL source has `db.system.name` = `mysql` until a probe gave the product (8e.4).
 fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span {
     let (which, system) = match kind {
         SourceKind::ClickHouse => (ClientSpan::ClickhouseQuery, "clickhouse"),
         SourceKind::Postgres => (ClientSpan::PostgresQuery, "postgresql"),
         SourceKind::MongoDb => (ClientSpan::MongoQuery, "mongodb"),
         SourceKind::Kafka => (ClientSpan::KafkaQuery, "kafka"),
+        SourceKind::MySql => {
+            (ClientSpan::MySqlQuery, ctx.state.source(source).and_then(mysql_system).unwrap_or("mysql"))
+        }
     };
     let mut span = ctx.trace.client(which);
     if kind == SourceKind::Kafka {
@@ -707,8 +740,9 @@ fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span
 
 /// Ends the span of a query. `Ok(rows)` is a frame. `Err` is a failure: the error of the source, or
 /// `None` for a query that ended with no result. `error.type` is the SQLSTATE for a PostgreSQL
-/// source, the server code for a MongoDB source, the Kafka error code for a Kafka source and the ClickHouse
-/// error code for a ClickHouse source, or the code of the API error when the source gave none.
+/// source, the server code for a MongoDB source, the Kafka error code for a Kafka source, the error number for a
+/// MySQL source and the ClickHouse error code for a ClickHouse source, or the code of the API error when the source
+/// gave none.
 fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Option<&SourceError>>) {
     let Some(mut span) = span else { return };
     match outcome {
@@ -722,6 +756,9 @@ fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Opt
                     (SourceKind::MongoDb, _, _, Some(code)) => span.set_str("error.type", &code.to_string()),
                     (SourceKind::Kafka, ..) if e.kafka_code().flatten().is_some() => {
                         span.set_str("error.type", &e.kafka_code().flatten().unwrap_or_default().to_string());
+                    }
+                    (SourceKind::MySql, ..) if e.mysql_code().flatten().is_some() => {
+                        span.set_str("error.type", &e.mysql_code().flatten().unwrap_or_default().to_string());
                     }
                     _ => span.set_str("error.type", e.code()),
                 }
@@ -772,8 +809,8 @@ fn write_run_line(
     queue: Option<std::time::Duration>,
     outcome: Outcome<'_>,
 ) {
-    let (status, name, code, ch_code, sqlstate, mongo_code, kafka_code, rows, bytes) = match outcome {
-        Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, None, Some(rows), Some(bytes)),
+    let (status, name, code, ch_code, sqlstate, mongo_code, kafka_code, mysql_code, rows, bytes) = match outcome {
+        Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, None, None, Some(rows), Some(bytes)),
         Outcome::Failed { error, outcome } => (
             error.http_status(),
             outcome,
@@ -785,6 +822,8 @@ fn write_run_line(
             error.mongo_code().flatten(),
             // `kafka_code` is `null` for a source of another kind, and for an error of Hune.
             error.kafka_code().flatten(),
+            // `mysql_code` is `null` for a source of another kind, and for an error of Hune (8e.9).
+            error.mysql_code().flatten(),
             None,
             None,
         ),
@@ -815,6 +854,7 @@ fn write_run_line(
         .opt_str("sqlstate", sqlstate)
         .field("mongo_code", mongo_code.map_or(Value::Null, Value::from))
         .field("kafka_code", kafka_code.map_or(Value::Null, Value::from))
+        .field("mysql_code", mysql_code.map_or(Value::Null, Value::from))
         .field("max_result_rows", limits.max_result_rows)
         .field("max_execution_time_s", limits.max_execution_time.as_secs())
         .field("ceiling", limits.rows_from_ceiling || limits.time_from_ceiling)
