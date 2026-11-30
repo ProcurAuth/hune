@@ -493,19 +493,41 @@ fn two_replies_in_one_buffer_are_read_in_order_and_the_rest_is_counted() {
 }
 
 /// The body of the fuzz target `redis_resp_decode` (16.16): the decoder never panics, gives the same replies
-/// for any size of read, keeps the caps, and never gives an array of more than 4 levels.
+/// for any size of read, keeps the caps, and never gives an array of more than 4 levels. The mode 3 is the
+/// encoder: the request reads back with the exact bytes of its key and its fields.
 fn fuzz_body(data: &[u8]) {
     let Some((mode, rest)) = data.split_first() else { return };
+    if mode % 4 == 3 {
+        let mut raw = b"k:".to_vec();
+        raw.extend_from_slice(&rest[..rest.len().min(1000)]);
+        let Ok(k) = lists().check(&raw, false) else { return };
+        let fields: Vec<Bytes> =
+            rest.get(1000..).unwrap_or(&[]).chunks(16).take(64).map(Bytes::copy_from_slice).collect();
+        let mut commands =
+            vec![RedisCommand::Type { key: k.clone() }, RedisCommand::GetRange { key: k.clone(), end: 9 }];
+        if !fields.is_empty() {
+            commands.push(RedisCommand::HmGet { key: k, fields: fields.clone() });
+        }
+        let parsed = parse_commands(&encode_pipeline(&commands).unwrap()).unwrap();
+        assert_eq!(parsed.len(), commands.len());
+        assert!(parsed.iter().all(|a| a.contains(&raw)));
+        if !fields.is_empty() {
+            for (i, f) in fields.iter().enumerate() {
+                assert_eq!(parsed[2][2 + i], f.as_ref());
+            }
+        }
+        return;
+    }
     let caps = match mode % 3 {
         0 => ReplyCaps::control(),
         1 => ReplyCaps::data(1 << 16, 1 << 10),
         _ => ReplyCaps::data(0, 16),
     };
     let whole = decode_chunked(rest, usize::MAX, &caps);
-    let chunk = usize::from(mode / 3) % 9 + 1;
+    let chunk = usize::from(mode / 4) % 9 + 1;
     let split = decode_chunked(rest, chunk, &caps);
     assert_eq!(format!("{:?}", whole.replies), format!("{:?}", split.replies));
-    assert_eq!(whole.error.is_some(), split.error.is_some());
+    assert_eq!(whole.error.as_ref().map(|e| (e.class, e.limit)), split.error.as_ref().map(|e| (e.class, e.limit)));
     assert!(whole.unused <= rest.len());
     fn depth(r: &Reply) -> usize {
         match r {

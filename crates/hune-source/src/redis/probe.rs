@@ -331,7 +331,7 @@ impl ProbeReport {
     }
 }
 
-/// Takes the one reply of a pipeline of one command, as a value or as the failure of a missing right.
+/// Takes the one reply of a pipeline of one command, as a value or as the failure of a right that the account lacks.
 fn single(mut replies: Vec<Reply>) -> Result<Reply, RedisError> {
     match (replies.pop(), replies.is_empty()) {
         (Some(r), true) => Ok(r),

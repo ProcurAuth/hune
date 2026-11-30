@@ -269,7 +269,7 @@ async fn the_connect_timeout_bounds_the_connection_and_the_login() {
 }
 
 /// A listener that reads the login, then reads for 400 ms before it answers, and then answers each command.
-/// It gives the bytes that came in during the wait: a pipeline is written as one block before any reply.
+/// It gives the bytes that came in the wait: a pipeline is written as one block before any reply.
 #[tokio::test]
 async fn a_pipeline_is_written_in_full_before_the_first_reply_is_read() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -113,7 +113,7 @@ impl WireClient {
     ///
     /// # Errors
     ///
-    /// The class `Certificate` when `tls_mode` is `verify-full` and the CA list is missing or not valid.
+    /// The class `Certificate` when `tls_mode` is `verify-full` and the CA list is absent or not valid.
     pub async fn connect(options: ConnectOptions) -> Result<WireClient, RedisError> {
         let tls = match options.tls_mode {
             RedisTlsMode::Disable => None,

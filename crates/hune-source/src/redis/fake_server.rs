@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A fake server for the tests: a tokio TCP server on the loopback address that reads commands in the RESP2 form
+//! A fake server for the tests: a tokio TCP server on the loopback address. It reads commands in the RESP2 form
 //! (arrays of bulk strings) and answers with the bytes that a handler gives. It records each command (16.9r,
 //! RD12).
 //!
-//! The handler sees one command at a time and chooses an [`Action`]: bytes to write as they are, a close of the
-//! connection, no answer at all, an answer after a delay, or an answer in small pieces. The server never
-//! checks the bytes that the handler gives, so a test can send RESP3 bytes, a huge length, a count of 2^62, five
-//! levels of arrays, a cursor that is not digits, `MOVED`, `NOPERM`, `LOADING`, a key outside the prefix, or an
-//! endless cursor. The module [`replies`] makes the bytes of the usual replies.
+//! The handler sees one command at a time and chooses an [`Action`]. The action is bytes to write as they are,
+//! a close of the connection, no answer at all, an answer after a delay, or an answer in small pieces.
+//! The server never checks the bytes that the handler gives. A test can thus send RESP3 bytes, a huge length,
+//! a count of 2^62, five levels of arrays, a cursor that is not digits, `MOVED`, `NOPERM`, `LOADING`, a key
+//! outside the prefix, or an endless cursor. The module [`replies`] makes the bytes of the usual replies.
 //!
 //! The module is for tests. It reads each command with a strict parser: [`parse_command`].
 

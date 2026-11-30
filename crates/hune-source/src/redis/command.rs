@@ -12,7 +12,8 @@
 
 use std::fmt;
 
-use bytes::Bytes;
+/// The type of the fields of `HMGET`. The re-export lets a caller that has no `bytes` crate build the command.
+pub use bytes::Bytes;
 use hune_core::redis::{InfoSection, Key, KeyPattern, KeyType};
 
 /// The command names of 8f.5, in the order of the table. This is the only place of the module that holds a

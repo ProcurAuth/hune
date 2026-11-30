@@ -185,7 +185,7 @@ fn parse_length(line: &[u8]) -> Result<i64, RedisError> {
     Ok(line.iter().fold(0i64, |acc, d| acc * 10 + i64::from(d - b'0')))
 }
 
-/// Reads the value of an integer reply: an optional `-`, and then a decimal number with no leading zero.
+/// Reads the value of an integer reply: an optional `-`, and then a decimal number with no zero before another digit.
 fn parse_integer(line: &[u8]) -> Result<i64, RedisError> {
     let (negative, digits) = match line.split_first() {
         Some((b'-', rest)) => (true, rest),
@@ -214,7 +214,7 @@ fn error_prefix(line: &[u8]) -> Option<String> {
     valid.then(|| String::from_utf8_lossy(word).into_owned())
 }
 
-/// One level of an array that the reader is filling.
+/// One level of an array that the reader fills.
 struct Level {
     items: Vec<Reply>,
     remaining: usize,
@@ -347,8 +347,8 @@ impl ReplyReader {
     ///
     /// # Errors
     ///
-    /// `Network` when the stream ends or fails, `Decode` for a fault of the format or a cap of a control
-    /// reply, `Limit` for a cap of a query reply. After an error the reader and the stream are not in step:
+    /// `Network` when the stream ends or fails. `Decode` for a fault of the format or a cap of a control
+    /// reply. `Limit` for a cap of a query reply. After an error the reader and the stream are not in step:
     /// the caller closes the connection.
     pub async fn read_reply<R: AsyncRead + Unpin>(
         &mut self,
