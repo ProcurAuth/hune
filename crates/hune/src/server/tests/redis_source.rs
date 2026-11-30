@@ -250,6 +250,11 @@ impl Model {
     }
 }
 
+/// A fake client of a server that passes the probe and holds the keys of the model.
+pub(super) fn healthy() -> FakeRedis {
+    Model::new().fake()
+}
+
 fn probing() -> Timing {
     Timing { probe_sources: true, ..test_timing() }
 }
