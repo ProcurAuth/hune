@@ -25,7 +25,7 @@ use crate::mongo::tree::{FIND_MEMBERS, FindSpec, MongoQuery, QueryBody};
 use crate::mongo::value::{Document, MongoValue};
 use crate::report::shown;
 use crate::sql::SqlUse;
-use crate::sql::placeholders::{Format, is_name_byte};
+use crate::sql::placeholders::{Format, KEYS_NAME, is_name_byte};
 use crate::sql::values::{ResolvedValues, VariableDef};
 
 // ---- The tables of 7.31 ----
@@ -364,7 +364,7 @@ impl Fault {
         pointer(&self.path)
     }
 
-    fn top(item: Item, code: ErrorCode, message: impl Into<String>) -> Fault {
+    pub(crate) fn top(item: Item, code: ErrorCode, message: impl Into<String>) -> Fault {
         Fault { item, code, path: Vec::new(), at_key: false, message: message.into() }
     }
 }
@@ -402,6 +402,8 @@ pub struct Report {
     pub more_faults: bool,
     /// True when the walk found more warnings than the list holds.
     pub more_warnings: bool,
+    /// True when the tree has one whole-leaf `$__keys` with a valid format in a lookup text (4.25b, 7.98).
+    pub keys_used: bool,
 }
 
 /// The most faults that one walk collects. The walk goes on, so the work stays bounded by the tree.
@@ -626,6 +628,9 @@ pub enum Class<'s> {
         /// The format.
         format: WholeFormat,
     },
+    /// Exactly one `$__keys` with a format of a list (4.25b, 7.92): the array of the keys of a lookup. The format is
+    /// `json`, `json_number` or `json_oid`. Only the text of a lookup permits it: the callers check this.
+    Keys(WholeFormat),
     /// Text with one placeholder or more. The string does not start with `$`.
     Embedded(Vec<Part<'s>>),
     /// A fault.
@@ -840,6 +845,9 @@ pub fn classify<'s>(s: &'s str, vars: &dyn VariableNames, macros_on: bool, warns
                     return Class::Whole { name: f.name, format };
                 }
                 None => {
+                    if f.name == KEYS_NAME {
+                        return keys_class(f.format);
+                    }
                     if f.format.is_some() {
                         return bad(Item::L5, ErrorCode::BadFormat, format!("{} takes no format", name_of(f)));
                     }
@@ -897,6 +905,9 @@ pub fn classify<'s>(s: &'s str, vars: &dyn VariableNames, macros_on: bool, warns
                 at = f.end;
                 any = true;
             }
+            None if f.name == KEYS_NAME => {
+                return bad(Item::L7, ErrorCode::BadFormat, KEYS_WHOLE_ONLY);
+            }
             None => {
                 warns.push((WarnKind::MacroInText, format!("{} stays text in a longer string", shown(&name_of(f)))))
             }
@@ -910,6 +921,24 @@ pub fn classify<'s>(s: &'s str, vars: &dyn VariableNames, macros_on: bool, warns
     }
     Class::Embedded(parts)
 }
+
+/// The message of a `$__keys` that is not a whole leaf with a format of a list (4.25b, 7.92).
+const KEYS_WHOLE_ONLY: &str =
+    "$__keys is valid only when the string is exactly one placeholder with the format json, json_number or json_oid";
+
+/// The class of a whole-leaf `$__keys` (7.92, L7): the format MUST be `json`, `json_number` or `json_oid`. With no
+/// format, or with another format, the string is a fault. This is the one macro of 7.34 that has a format.
+fn keys_class(format: Option<&str>) -> Class<'static> {
+    match format {
+        Some("json") => Class::Keys(WholeFormat::Json),
+        Some("json_number") => Class::Keys(WholeFormat::JsonNumber),
+        Some("json_oid") => Class::Keys(WholeFormat::JsonOid),
+        _ => bad(Item::L7, ErrorCode::BadFormat, KEYS_WHOLE_ONLY),
+    }
+}
+
+/// The message of `$__keys` outside the text of a lookup (4.25b, 7.98).
+const KEYS_NOT_PERMITTED: &str = "$__keys is permitted only in the text of a lookup (4.25b).";
 
 fn name_of(f: &Found<'_>) -> String {
     if f.braced { format!("${{{}}}", f.name) } else { format!("${}", f.name) }
@@ -1113,6 +1142,8 @@ struct Walker<'a, 'c> {
     more_warnings: bool,
     stages: usize,
     stage_limit_reported: bool,
+    /// True when the walk met a whole-leaf `$__keys` with a valid format, in the text of a lookup.
+    keys_used: bool,
 }
 
 /// Checks the grammar of the whole tree (7.29 to 7.33). `top` is the top object that [`shape_top`]
@@ -1138,9 +1169,16 @@ pub fn check_top_limited(top: &MongoValue, check: &Check<'_>, fault_limit: usize
         more_warnings: false,
         stages: 0,
         stage_limit_reported: false,
+        keys_used: false,
     };
     w.top(top);
-    Report { faults: w.faults, warnings: w.warnings, more_faults: w.more_faults, more_warnings: w.more_warnings }
+    Report {
+        faults: w.faults,
+        warnings: w.warnings,
+        more_faults: w.more_faults,
+        more_warnings: w.more_warnings,
+        keys_used: w.keys_used,
+    }
 }
 
 impl<'a> Walker<'a, '_> {
@@ -1224,8 +1262,17 @@ impl<'a> Walker<'a, '_> {
             Class::VarRef => Leaf::VarRef,
             Class::Whole { .. } => Leaf::Whole,
             Class::Embedded(_) => Leaf::Embedded,
+            Class::Keys(_) => {
+                // The array of the keys replaces one leaf, so the leaf is a whole-leaf placeholder (7.92).
+                if self.check.usage != SqlUse::Lookup {
+                    self.fault(Item::L5, ErrorCode::NotPermitted, false, KEYS_NOT_PERMITTED);
+                    return Leaf::Failed;
+                }
+                self.keys_used = true;
+                Leaf::Whole
+            }
             Class::Macro(m) => {
-                if m.needs_interval() && self.check.usage != SqlUse::Panel {
+                if m.needs_interval() && self.check.usage.has_no_interval() {
                     // An annotation has no interval, as a variable (7.36, L9).
                     let owner = if self.check.usage == SqlUse::Annotation { "an annotation" } else { "a variable" };
                     self.fault(

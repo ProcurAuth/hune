@@ -532,6 +532,7 @@ pub fn expand_query_adhoc(
     }
     let lists = cfg.mongo.ok_or_else(ApiError::internal)?;
     let request = MongoExpandRequest {
+        keys: None,
         values,
         range,
         interval,
@@ -897,6 +898,7 @@ pub fn expand_sql_adhoc(
     adhoc: Option<&AdhocRun<'_>>,
 ) -> Result<Prepared, ApiError> {
     let request = ExpandRequest {
+        keys: None,
         sql,
         values,
         range,

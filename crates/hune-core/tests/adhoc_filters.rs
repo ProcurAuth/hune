@@ -125,7 +125,7 @@ fn run_sql(sql: &str, run: Option<&AdhocRun<'_>>, dialect: Dialect) -> Result<St
     let resolved = resolve_values(&defs(), &values).unwrap();
     let range = check_time_range(FROM, TO).unwrap();
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    let req = ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 1_048_576 };
+    let req = ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 1_048_576 };
     expand_prepared_adhoc(dialect, &req, run).map(|p| p.sql)
 }
 
@@ -454,7 +454,7 @@ fn place_run(sql: &str, run: &AdhocRun<'_>) -> Result<String, ExpandError> {
     let resolved = resolve_values(&place_defs(), &values).unwrap();
     let range = check_time_range(FROM, TO).unwrap();
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    let req = ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 1_048_576 };
+    let req = ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 1_048_576 };
     expand_prepared_adhoc(Dialect::ClickHouse, &req, Some(run)).map(|p| p.sql)
 }
 

@@ -196,6 +196,7 @@ pub fn try_prepared(text: &str, from_ms: i64, to_ms: i64) -> Result<MongoQuery, 
     prepare_query(
         &[text],
         &MongoExpandRequest {
+            keys: None,
             values: &values,
             range,
             interval: Some(interval),
@@ -218,6 +219,7 @@ pub fn prepare_with(
     prepare_query(
         &[text],
         &MongoExpandRequest {
+            keys: None,
             values,
             range,
             interval: Some(interval),

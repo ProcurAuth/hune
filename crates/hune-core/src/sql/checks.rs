@@ -27,19 +27,37 @@ pub enum SqlUse {
     Variable,
     /// The SQL of an annotation (4.5b). It has no interval, as the SQL of a variable.
     Annotation,
+    /// The SQL of a lookup query B (4.25b, 7.98). It has the interval of the panel, as `Panel`. It MUST use `$__keys`
+    /// at least one time in code. `$__adhocFilters` is not permitted.
+    Lookup,
+    /// The SQL of a query A that has a lookup (4.25b, 7.98). It has the rules of `Panel`, except that
+    /// `$__adhocFilters` is not permitted.
+    LookupQuery,
 }
 
 impl SqlUse {
     /// Tells if the SQL has no interval: a macro that needs the interval is `not_permitted` (7.18 item 5).
-    fn has_no_interval(self) -> bool {
-        matches!(self, SqlUse::Variable | SqlUse::Annotation)
+    pub(crate) fn has_no_interval(self) -> bool {
+        match self {
+            SqlUse::Variable | SqlUse::Annotation => true,
+            SqlUse::Panel | SqlUse::Lookup | SqlUse::LookupQuery => false,
+        }
+    }
+
+    /// Tells if the SQL is a query that has a lookup, or the lookup itself (4.25b): `$__adhocFilters` is not
+    /// permitted in it (7.10a rule 4).
+    pub(crate) fn has_lookup(self) -> bool {
+        match self {
+            SqlUse::Lookup | SqlUse::LookupQuery => true,
+            SqlUse::Panel | SqlUse::Variable | SqlUse::Annotation => false,
+        }
     }
 
     /// Gives the words of the messages: `a variable` or `an annotation`.
     fn owner(self) -> &'static str {
         match self {
             SqlUse::Annotation => "an annotation",
-            _ => "a variable",
+            SqlUse::Variable | SqlUse::Panel | SqlUse::Lookup | SqlUse::LookupQuery => "a variable",
         }
     }
 }
@@ -53,6 +71,15 @@ pub struct AdhocSave<'a> {
     /// True when the document has an `adhoc` variable whose source is the source of the text.
     pub on_source: bool,
 }
+
+/// The message of `$__keys` outside the text of a lookup (4.25b, 7.98).
+const KEYS_NOT_PERMITTED: &str = "$__keys is permitted only in the text of a lookup (4.25b).";
+
+/// The message of `$__adhocFilters` in a query that has a lookup, or in the lookup (7.10a rule 4, 7.98).
+const ADHOC_WITH_LOOKUP: &str = "$__adhocFilters is not permitted in a query that has a lookup.";
+
+/// The message of a lookup text that has no `$__keys` that expands (4.25b, 7.98).
+const KEYS_MISSING: &str = "A lookup query must use $__keys.";
 
 /// One fault of 7.18. The caller makes one `invalid_document` item from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +246,8 @@ struct Checker<'a> {
     adhoc: AdhocSave<'a>,
     /// The highest end offset of the argument of a macro call so far. A placeholder before it is inside an argument.
     macro_args_to: usize,
+    /// True when the text has one `$__keys` in code with a valid format (4.25b, 7.98).
+    keys_used: bool,
 }
 
 impl Checker<'_> {
@@ -289,7 +318,26 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks `$__keys` in code (4.25b, 7.98). It is valid only in the text of a lookup, with no format or with `csv`.
+    /// Inside a string, a quoted name or a comment it stays text, as any `__` name does.
+    fn keys_placeholder(&mut self, ph: &placeholders::Placeholder<'_>) {
+        if self.usage != SqlUse::Lookup {
+            self.fault(ErrorCode::NotPermitted, ph.start, KEYS_NOT_PERMITTED.to_owned());
+        } else if let Some(f) = ph.format
+            && f != placeholders::Format::Csv
+        {
+            let msg = format!("the format {} of $__keys is not permitted: use no format or csv", f.name());
+            self.fault(ErrorCode::BadFormat, ph.start, msg);
+        } else {
+            self.keys_used = true;
+        }
+    }
+
     fn placeholder(&mut self, ph: &placeholders::Placeholder<'_>, place: Place) {
+        if ph.name == placeholders::KEYS_NAME && place == Place::Code && !self.interval_arguments.contains(&ph.start) {
+            self.keys_placeholder(ph);
+            return;
+        }
         if ph.name.starts_with("__") {
             if self.interval_arguments.contains(&ph.start) {
                 return;
@@ -367,7 +415,9 @@ impl Checker<'_> {
     /// term of the top-level conjunction of a `WHERE` or `PREWHERE` clause. The run applies the same rules, so the save
     /// and the run agree.
     fn adhoc_macro(&mut self, ph: &placeholders::Placeholder<'_>) {
-        let message = if self.usage != SqlUse::Panel {
+        let message = if self.usage.has_lookup() {
+            Some(ADHOC_WITH_LOOKUP.to_owned())
+        } else if self.usage != SqlUse::Panel {
             Some(format!("$__adhocFilters is not permitted in the SQL of {} (7.10a)", self.usage.owner()))
         } else if !self.adhoc.on_source {
             Some("$__adhocFilters needs an adhoc variable whose source is the source of the query (7.10a)".to_owned())
@@ -395,7 +445,11 @@ impl Checker<'_> {
             return;
         }
         if ph.name == adhoc::MACRO_NAME {
-            let msg = "$__adhocFilters is permitted only on a clickhouse source (7.10a)".to_owned();
+            let msg = if self.usage.has_lookup() {
+                ADHOC_WITH_LOOKUP.to_owned()
+            } else {
+                "$__adhocFilters is permitted only on a clickhouse source (7.10a)".to_owned()
+            };
             self.fault(ErrorCode::NotPermitted, ph.start, msg);
             return;
         }
@@ -659,6 +713,7 @@ fn check_bounded(
         adhoc_places: None,
         adhoc,
         macro_args_to: 0,
+        keys_used: false,
     };
     for t in &tokens {
         if let Some(kind) = token_fault(t) {
@@ -669,6 +724,10 @@ fn check_bounded(
         c.fault(ErrorCode::BadFormat, e.position.offset, e.fault.message().to_owned());
     }
     c.walk();
+    // The text of a lookup MUST have one `$__keys` that expands, so the fault is at the first line (4.25b, 7.98).
+    if usage == SqlUse::Lookup && !c.keys_used {
+        c.fault(ErrorCode::BadFormat, 0, KEYS_MISSING.to_owned());
+    }
     if dialect == Dialect::ClickHouse {
         c.words();
     }

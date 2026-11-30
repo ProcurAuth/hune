@@ -257,7 +257,14 @@ fn the_expansion_and_the_checks_agree() {
         "SELECT ${nope:zz}",
         "SELECT '$qm'",
     ] {
-        let req = ExpandRequest { sql, values: &resolved, range, interval: Some(interval), max_query_size: 10_000 };
+        let req = ExpandRequest {
+            keys: None,
+            sql,
+            values: &resolved,
+            range,
+            interval: Some(interval),
+            max_query_size: 10_000,
+        };
         match expand_for(Dialect::Postgres, &req) {
             Err(ExpandError::Invalid(i)) if i.kind != SqlInvalidKind::Statement && i.kind != SqlInvalidKind::Lexer => {
                 assert!(!check(sql).faults.is_empty(), "{sql}");

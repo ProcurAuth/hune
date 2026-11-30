@@ -37,6 +37,10 @@ pub struct ExpandRequest<'a> {
     pub interval: Option<Interval>,
     /// `max_query_size` of the source, in bytes (7.13).
     pub max_query_size: usize,
+    /// The keys of a lookup query (4.25b, 7.91): the distinct key texts that the server took from the frame of the
+    /// query that has the lookup. `Some` only for the text of a lookup. They never come from a request. With
+    /// `Some`, `$__keys` is a free multi-value list in code. With `None`, `$__keys` is not a macro (7.10).
+    pub keys: Option<&'a [String]>,
 }
 
 /// The cause of a `sql_invalid` error.
@@ -356,6 +360,12 @@ impl Expander<'_> {
                 Found::Placeholder(ph) => ph,
             };
             p = ph.end;
+            if ph.name == placeholders::KEYS_NAME
+                && let Some(keys) = self.req.keys
+            {
+                self.keys_list(&ph, keys, interval_argument, out)?;
+                continue;
+            }
             if ph.name.starts_with("__") && self.dialect == Dialect::Postgres {
                 match self.pg_macro(&ph, hi, out, depth, interval_argument)? {
                     Some(next) => return Ok(next),
@@ -479,6 +489,53 @@ impl Expander<'_> {
                 out.ins.push(Insertion { start, end: out.text.len(), shape, variable: ph.name.to_owned() });
             }
         }
+    }
+
+    /// Expands `$__keys` in the code of a lookup query (4.25b, 7.91). The keys are free text, so they are one free
+    /// multi-value list. This is the one case where a `__` name is not a macro and takes a format (7.10).
+    ///
+    /// With no format, each key is a string literal of the dialect, joined by `,` (7.8 row "Code, list, none", 7.21).
+    /// With the format `csv`, each key MUST be a number (7.7) and the keys are joined by `,`. The code is the code of
+    /// every free list ([`render_code`]): the property P checks one range for the whole list, and so one string
+    /// token or one number for each key. Another format is an error.
+    fn keys_list(
+        &self,
+        ph: &placeholders::Placeholder<'_>,
+        keys: &[String],
+        interval_argument: bool,
+        out: &mut Frag,
+    ) -> Result<(), ExpandError> {
+        let fault = |m: String| self.stored(SqlInvalidKind::Macro, m, ph.start);
+        if interval_argument {
+            return Err(fault(format!(
+                "${} is not permitted in the interval argument of a group macro (7.23)",
+                placeholders::KEYS_NAME
+            )));
+        }
+        if let Some(f) = ph.format
+            && f != Format::Csv
+        {
+            return Err(fault(format!(
+                "the format {} of ${} is not permitted: use no format or csv (4.25b)",
+                f.name(),
+                placeholders::KEYS_NAME
+            )));
+        }
+        // The server never runs a lookup with zero keys (D166). An empty list gives the result of 7.8 as any free list.
+        debug_assert!(!keys.is_empty(), "a lookup query has at least one key");
+        let resolved = Resolved {
+            class: VariableClass::Query,
+            open: false,
+            all: false,
+            selection: Selection::List { values: keys.to_vec(), author: false },
+        };
+        let (text, shape) = render_code(self.dialect, placeholders::KEYS_NAME, &resolved, ph.format)?;
+        let start = out.text.len();
+        self.push(out, &text)?;
+        if let Some(shape) = shape {
+            out.ins.push(Insertion { start, end: out.text.len(), shape, variable: placeholders::KEYS_NAME.to_owned() });
+        }
+        Ok(())
     }
 
     /// Expands `$__adhocFilters` (7.10a). The macro needs the filters of an `adhoc` variable on the source of the query,

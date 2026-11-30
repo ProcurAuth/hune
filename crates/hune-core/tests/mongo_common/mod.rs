@@ -80,6 +80,7 @@ pub fn run_with(
     prepare(
         &[text],
         &MongoExpandRequest {
+            keys: None,
             values: &values,
             range,
             interval,

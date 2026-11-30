@@ -121,6 +121,7 @@ async fn count(src: &ClickHouseSource, key: &str, op: &str, value: &str) -> Resu
     let range = check_time_range(0, 1000).unwrap();
     let sql = "SELECT count() AS rows_kept FROM analytics.adhoc_types WHERE $__adhocFilters";
     let req = ExpandRequest {
+        keys: None,
         sql,
         values: &resolved,
         range,

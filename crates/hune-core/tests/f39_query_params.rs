@@ -56,6 +56,7 @@ fn run_with(
     expand_prepared(
         dialect,
         &ExpandRequest {
+            keys: None,
             sql,
             values: &values,
             range: check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap(),
@@ -599,6 +600,7 @@ fn pq_the_final_sql_is_the_same_for_all_values_of_the_variables_of_query_paramet
             // A value with a control character or an empty open value fails 7.7 first: no SQL, no request.
             let Ok(values) = resolve_values(&defs(), &r) else { continue };
             let req = ExpandRequest {
+                keys: None,
                 sql: template,
                 values: &values,
                 range: check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap(),

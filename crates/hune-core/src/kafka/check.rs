@@ -27,7 +27,8 @@ pub struct SaveContext<'a> {
     pub topics: &'a [String],
     /// The key `groups` of the source. `None` for a source with no key `groups`: a query `lag` is refused.
     pub groups: Option<&'a [String]>,
-    /// A panel, a `query` variable or an annotation. No check of 7.47 depends on it: the language has no
+    /// A panel, a `query` variable, an annotation or a query that has a lookup. Only the use `Lookup` changes a check
+    /// (4.25b: a kafka source is never a lookup). No other check of 7.47 depends on it: the language has no
     /// interval macro. The field keeps the shape of the context of the other kinds.
     pub usage: SqlUse,
 }
@@ -103,6 +104,21 @@ pub fn save_checks_into<S: AsRef<str>>(lines: &[S], ctx: &SaveContext<'_>, sql_p
 
 /// Runs the checks and keeps at most `fault_room` faults and `warning_room` warnings.
 fn check_bounded(text: &str, ctx: &SaveContext<'_>, fault_room: usize, warning_room: usize) -> KafkaSaveResult {
+    // A kafka source is never the source of a lookup (4.25b, D169): the text is not read. The server refuses it too.
+    match ctx.usage {
+        SqlUse::Lookup => {
+            let fault = SaveFault {
+                code: ErrorCode::NotPermitted,
+                line_index: 0,
+                column: 1,
+                message: "A kafka source cannot be the source of a lookup.".to_owned(),
+            };
+            let (faults, more_faults) = if fault_room > 0 { (vec![fault], false) } else { (Vec::new(), true) };
+            return KafkaSaveResult { faults, warnings: Vec::new(), more_faults, more_warnings: false };
+        }
+        // A query that has a lookup reads as a panel: the language has no interval macro and no ad hoc macro.
+        SqlUse::Panel | SqlUse::Variable | SqlUse::Annotation | SqlUse::LookupQuery => {}
+    }
     let parsed = match parse_text(text) {
         Ok(p) => p,
         Err(e) => {
