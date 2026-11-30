@@ -109,7 +109,13 @@ A source holds up to `(max_concurrent + 1) x n` connections to the brokers, with
 
 A block `redis "<id>"` reads from Redis, from KeyDB or from Valkey. The ACL user of the block is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8f.13 and 8f.14 of the specification have the full rules.
 
-The server MUST have ACLs: Redis 6.2 or later, KeyDB 6.3, or Valkey 7.2 or later. The user MUST be a dedicated ACL user, which is not the user `default`. It MUST have a password. It MUST have the key patterns of the key `keys`, and no `~*`. It MUST have the read commands that the queries need, and no category, not even `@read`. A query type with no command in the account gives `502 source_access_denied`.
+The server MUST have ACLs: Redis 6.2 or later, KeyDB 6.3, or Valkey 7.2 or later. The account MUST have these items:
+
+- A dedicated ACL user, which is not the user `default`, with a password.
+- The key patterns of the key `keys`, and no `~*`.
+- The read commands that the queries need, and no category, not even `@read`.
+
+A query type with no command in the account gives `502 source_access_denied`.
 
 Command for Redis 7 or later and for Valkey, as an administrator of the server:
 
