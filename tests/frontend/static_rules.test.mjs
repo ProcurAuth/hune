@@ -139,8 +139,8 @@ test("the routes that only the editor calls stay in editor/api_editor.js: no oth
 });
 
 test("no module of the pure layer touches the DOM", () => {
-  const pure = ["frame", "names", "fields", "units", "display", "colors", "mappings", "links", "transform", "transform_more", "reduce", "table_model", "time", "time_calendar", "var_options", "url_state", "sqlscan", "runtime", "var_layout", "repeat", "markdown", "timeline_model", "bucket_model", "heat_model", "annotations", "queries", "status_model", "clock_model", "treemap_model", "treemap_layout", "graph_model", "calendar_model", "xyz_model"];
-  const editorPure = ["layout", "diff", "draft", "sql_text", "json_check", "save_logic", "preview_body", "draft_runtime", "text_check", "query_ops"];
+  const pure = ["frame", "names", "fields", "units", "display", "colors", "mappings", "links", "transform", "transform_more", "reduce", "table_model", "time", "time_calendar", "var_options", "url_state", "sqlscan", "runtime", "var_layout", "repeat", "markdown", "timeline_model", "bucket_model", "heat_model", "annotations", "queries", "status_model", "clock_model", "treemap_model", "treemap_layout", "graph_model", "calendar_model", "xyz_model", "promql_lex"];
+  const editorPure = ["layout", "diff", "draft", "sql_text", "json_check", "save_logic", "preview_body", "draft_runtime", "text_check", "query_ops", "ast/tokens_promql"];
   for (const name of [...pure, ...editorPure.map((n) => `editor/${n}`)]) {
     const src = text(join(WEB, "js", `${name}.js`)).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     assert.ok(!/(?<![.\w])document\.|\b(window|navigator|localStorage|HTMLElement)\b/.test(src), `${name}.js`);

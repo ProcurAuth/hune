@@ -11,8 +11,8 @@ const LETTERS = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)
 // The refs that "Add query" offers, in order: A to Z, then AA to AZ (10.3).
 const OFFERED = [...LETTERS, ...LETTERS.map((l) => `A${l}`)];
 
-/** The queries of the panel as plain items { ref, source, format, sql, hide }, in the order of the document. */
-const listOf = (panel) => queriesOf(panel).map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, hide: q.hide }));
+/** The queries of the panel as plain items { ref, source, format, sql, hide, instant }, in the order of the document. */
+const listOf = (panel) => queriesOf(panel).map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, hide: q.hide, instant: q.instant === true }));
 
 /** The panel with its queries written from the list `items`: the canonical forms of 4.15a and 4.38. The panel members stay in `data.query`. */
 function withList(panel, items) {
@@ -22,17 +22,34 @@ function withList(panel, items) {
   for (const key of PANEL_MEMBERS) if (Object.hasOwn(old, key)) query = setQueryMember(query, key, old[key]);
   query = setQueryMember(query, "ref", first.ref === "A" ? undefined : first.ref);
   query = setQueryMember(query, "hide", first.hide ? true : undefined);
+  // The member `instant` (7.51) is written for `true` only: the canonical form leaves out `false` (4.15). The queries keep it, whatever the kind of the source.
+  query = setQueryMember(query, "instant", first.instant ? true : undefined);
   const data = { query };
-  if (rest.length) data.extra_queries = rest.map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, ...(q.hide ? { hide: true } : {}) }));
+  if (rest.length) data.extra_queries = rest.map((q) => ({ ref: q.ref, source: q.source, format: q.format, sql: q.sql, ...(q.hide ? { hide: true } : {}), ...(q.instant ? { instant: true } : {}) }));
   return { ...panel, data };
 }
 
-/** The panel with the member `patch` ({ source, format, sql }) set in the query at `index`. */
+/** The panel with the member `patch` ({ source, format, sql, hide, instant }) set in the query at `index`. An `instant` that is not `true` removes the member. */
 export function setQueryAt(panel, index, patch) {
   const items = listOf(panel);
   items[index] = { ...items[index], ...patch };
   return withList(panel, items);
 }
+
+/** The kind of source whose queries have the member `instant` (7.51). A query of another kind never has it. */
+export const INSTANT_KIND = "prometheus";
+
+/** True when a query of a source of this kind shows the check box "Instant" (10.3). */
+export const hasInstant = (kind) => kind === INSTANT_KIND;
+
+/** The panel with `instant: true` in the query at `index` when `on` is true, else with no member `instant`. */
+export const setQueryInstant = (panel, index, on) => setQueryAt(panel, index, { instant: on === true });
+
+/**
+ * The panel with the source `source` in the query at `index`. `kind` is the kind of this source. A source of another kind than
+ * `prometheus` removes the member `instant` in the same change (10.3). An unknown kind removes it too.
+ */
+export const setQuerySource = (panel, index, source, kind) => setQueryAt(panel, index, hasInstant(kind) ? { source } : { source, instant: false });
 
 /** The first free ref of the list A to Z, then AA to AZ, or null when there is none. */
 export const freeRef = (panel) => OFFERED.find((r) => !queriesOf(panel).some((q) => q.ref === r)) || null;
@@ -55,7 +72,7 @@ export function addRefusal(panel, repeats) {
 export function addQuery(panel, index) {
   const items = listOf(panel);
   const from = items[index] || items[0];
-  items.push({ ref: freeRef(panel), source: from.source, format: from.format, sql: [""], hide: false });
+  items.push({ ref: freeRef(panel), source: from.source, format: from.format, sql: [""], hide: false, instant: false });
   return withList(panel, items);
 }
 

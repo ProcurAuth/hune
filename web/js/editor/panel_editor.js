@@ -14,7 +14,7 @@ import { PANEL_TYPES, REDUCE_TYPES, TIMELINE_TYPES, allPanels, canBeReuseSource,
 import { MAX_IN_FLIGHT } from "../runtime.js";
 import { hasQuery } from "../panel_kind.js";
 import { queriesOf, visibleQueries } from "../queries.js";
-import { addQuery, addRefusal, deleteQuery, hideQuery, matchersOf, refError, renameQuery, setQueryAt } from "./query_ops.js";
+import { addQuery, addRefusal, deleteQuery, hasInstant, hideQuery, matchersOf, refError, renameQuery, setQueryAt, setQueryInstant, setQuerySource } from "./query_ops.js";
 import { createJsonArea } from "./json_area.js";
 import { TYPE_INFO, debounced, errorLink, field, glyph, optionGroup, segmentedField, selectOf, stubFrame, typeList } from "./form.js";
 import { colorModeEditor, thresholdsEditor } from "./forms/colors_form.js";
@@ -42,7 +42,7 @@ function sqlPointer(pointer) {
 // The root of one control of the options pane: `data-option` has the member that the control writes (9.29, 10.3h rule 12).
 const own = (member, ...children) => el("div", { class: "orow", dataset: { option: member } }, ...children);
 
-const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka" };
+const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka", prometheus: "Prometheus" };
 
 const UNITS = ["none", "short", "percent", "percentunit", "ms", "s", "bytes", "decbytes", "suffix:", "prefix:"];
 const DURATION = /^([1-9][0-9]{0,8})(ms|s|m|h|d)$/;
@@ -524,8 +524,26 @@ export function createPanelEditor(E, id) {
     // The row has no room for a visible label here: the label stays for the screen reader, and the title says the name.
     source.node.querySelector(".field__label").classList.add("visually-hidden");
     source.control.title = "Source";
+    // The kind of the source of the query now, or "" for a source that the list does not hold.
+    const kindOfSource = (sourceId) => (E.sources.find((s) => s.id === sourceId) || {}).kind || "";
+    // The check box "Instant" (10.3, 7.51): only for a query of a `prometheus` source. It is in the row of the query, and the source decides if it shows.
+    const instant = toggle({
+      label: "Instant",
+      kind: "check",
+      checked: q.instant === true,
+      testid: "query-instant",
+      onChange: (checked) => apply((x) => setQueryInstant(x, state.qi, checked)),
+    });
+    instant.input.title = "Run an instant query: one value for each series at the end of the range.";
+    const instantItem = el("div", { class: "qbar__item qbar__item--check", hidden: !hasInstant(kindOfSource(q.source)) }, instant.el);
     source.control.addEventListener("change", () => {
-      apply((x) => setQueryAt(x, state.qi, { source: source.control.value }));
+      const kind = kindOfSource(source.control.value);
+      // A change of the source to another kind removes the member `instant` in the same draft change (10.3).
+      apply((x) => setQuerySource(x, state.qi, source.control.value, kind));
+      instantItem.hidden = !hasInstant(kind);
+      if (!hasInstant(kind)) instant.input.checked = false;
+      // The colours and the tree of the text follow the kind of the source now (10.3c).
+      if (sqlEditor) sqlEditor.refresh();
       paintRun();
     });
     const format = segmentedField("Format", [{ value: "table", label: "Table" }, ...(p.type === "service_graph" || p.type === "treemap" ? [] : [{ value: "time_series", label: "Time series" }]), ...(p.type === "logs" ? [{ value: "logs", label: "Logs" }] : [])], q.format, (value) => apply((x) => setQueryAt(x, state.qi, { format: value })));
@@ -604,6 +622,7 @@ export function createPanelEditor(E, id) {
       el("div", { class: "qbar", role: "group", "aria-label": "Query settings" },
         el("div", { class: "qbar__item qbar__item--source" }, source.node),
         el("div", { class: "qbar__item qbar__item--fixed" }, format.node),
+        instantItem,
         el("div", { class: "qbar__item qbar__item--name" }, nameField(p, q).node),
         el("div", { class: "qbar__item qbar__item--num" }, minInterval.node),
         el("div", { class: "qbar__item qbar__item--num" }, maxPoints.node),
