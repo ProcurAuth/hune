@@ -1425,7 +1425,7 @@ that names a production database or a host of a real deployment.
 | PostgreSQL source integration | The client, the grammar, the limits, the cancellation, the types, the role (16.9a). | `tests/compose/pgsource.yaml` | `pgsource` |
 | MongoDB source integration | The client, the grammar, the limits, the cancellation, the types, the user (16.9b). The cases with no server run in `rust`. | `tests/compose/mongosource.yaml` | `mongosource` |
 | Kafka source integration | The client, the grammar, the filter, the limits, the cancellation, the types, the account, on Apache Kafka and Redpanda (16.9c). The cases with no broker run in `rust`. | `tests/compose/kafkasource.yaml` | `kafkasource` |
-| Redis source integration | The client, the grammar, the limits, the cancellation, the types, the account, on Redis, Valkey and KeyDB (16.9r). The cases with no server run in `rust`. | `tests/ci/redissource.sh` with `docker run`, and no compose project | `redissource` |
+| Redis source integration | The client, the query language, the limits, the cancellation, the slow log, the account, on Redis, Valkey and KeyDB (16.9r). The cases with no server run in `rust`. | `tests/ci/redissource.sh` (`docker run`, no compose file) | `redissource` |
 | Front-end units | The pure functions of the browser, with golden vectors (16.10a). | the browser test image, with Node | `frontend` |
 | Browser | The front end and the editor (16.10). | `tests/compose/browser.yaml` | `browser` |
 | PostgreSQL failover | Patroni with three nodes (16.11). | `tests/failover/compose.yaml` | `failover` |
@@ -2143,13 +2143,13 @@ The `redissource` job runs these cases on the newest Redis release, the newest V
 
 Each server has one port with TLS and one port with no TLS on the loopback interface. The certificate holds the name `localhost` only. The user `default` has a random password, and it serves the fixture only. At its first start, each server gets the fixture of `tests/fixtures/redis-source/`:
 
-- the user `hune_ro` of 8f.14 with the key patterns of the tests, and deviant users, one for each rule of R1: `+@all`, `nopass`, `+set`, `~*`, a rule `%RW~` and a selector (the last two on Redis and Valkey only);
+- the user `hune_ro` of 8f.14 with the key patterns of the tests, and deviant users, one for each rule of R1: `+@all`, `nopass`, `+set`, `~*`, a rule `%W~` and a selector (the last two on Redis and Valkey only). A user with the rule `%RW~` shows the rule `~`: check R1 cannot see it, so the state is `up` (8f.16);
 - keys of each type of 7.82 under the patterns of the tests, with and without a time to live, and values that are not UTF-8;
 - a string of 5 MiB, a hash with a field of 5 MiB, and sorted sets with equal scores and the scores `inf` and `-inf`;
 - the keys of a pattern of `redact`, and the keys of the pattern `outside:*` that the list `keys` of the tests does not hold;
 - the pattern `big:*` with 200,000 keys, for the cap of a walk.
 
-The file `tests/fixtures/redis-source/apply.sh` gives the passwords to the client of the image in variables, so no fixture file holds a password.
+The file `tests/fixtures/redis-source/apply.sh` gives the passwords to the client of the image in variables, so no fixture file holds a password. The container starts the server with an ACL file, and `apply.sh` saves the users in it. A restart of the container thus keeps the users, and it loses the data, because the server saves nothing to disk.
 
 The cases use three clients. The first is the binary of the build, or the server of the crate `hune` in the process of the test. The second is the client of the crate `hune-source`, called directly. The third is the client of the image of the server, with no option of Hune.
 
@@ -3103,7 +3103,7 @@ The scripts `tests/ci/all.sh` and `tests/ci/release.sh` are the release path of 
 with no GitHub Actions and no GitHub billing. The workflows in `.github/workflows` are an option. They run the same jobs on GitHub.
 
 The script `tests/ci/all.sh` runs the jobs of the merge gate at the same time: `policy`, `rust`, `store`, `pgsource`,
-`mongosource`, `kafkasource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
+`mongosource`, `kafkasource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
 long as its longest chain of jobs, and not the sum of the jobs. 16.17a gives the order, the options and the isolation of the jobs.
 
 The script runs `procurauth` and `failover` on each full run, with no path filter. The job `failover` is a stub until M5.
@@ -3122,13 +3122,14 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `pgsource` | push | `tests/ci/pgsource.sh` | The cases of 16.9a on PostgreSQL 15 and 18, with the compose project `tests/compose/pgsource.yaml`. The job also runs the ignored tests `pg_real` of the binary `hune`, which hold the cases A47, A50 and A51. |
 | `mongosource` | push | `tests/ci/mongosource.sh` | The cases of 16.9b on MongoDB 7.0 and 8.x, with the compose project `tests/compose/mongosource.yaml`. A build with no `mongo-driver` feature runs only the cases of the first part. |
 | `kafkasource` | push | `tests/ci/kafkasource.sh` | The cases of 16.9c on Apache Kafka 4.x and Redpanda, with the compose project `tests/compose/kafkasource.yaml`. The two brokers run at the same time. The job takes about one minute. |
+| `redissource` | push | `tests/ci/redissource.sh` | The cases of 16.9r on Redis, Valkey and KeyDB. Each server is one container of `docker run` with its ports on `127.0.0.1`: the job makes no Docker network and uses no compose file. The three servers run at the same time. The job takes about 30 s after the build. |
 | `frontend` | push | `tests/ci/frontend.sh` | Build the browser test image; `node --test tests/frontend/` in it (16.10a). |
 | `browser` | push | `tests/ci/browser.sh` | Build the test image; `npx playwright test` in it. |
 | `import` | push | `tests/ci/import.sh` | `cargo test -p hune-grafana --locked`; the CLI cases of 16.13 on the release binary; the expansion vectors from `tests/compose/grafana.yaml`. The job runs the service `import-tests` with `docker compose run` (`ci_compose_exec`), because the service `plugin-fetch` ends early with the code 0. A time limit of 25 minutes ends the run. |
 | `image` | push | `tests/ci/image.sh` | The musl builds of 17.2 on an amd64 and an arm64 runner; the cases of 16.15; the case I14. |
 | `procurauth` | pull request that changes `crates/hune/src/access/`, the configuration code (`crates/hune/src/config/`, `crates/hclconf/`), `tests/conformance/` or the ProcurAuth commit (11.32); nightly; release | `tests/conformance/run.sh` | 16.12. |
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
-| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource` and `kafkasource` jobs on both versions again. The job `pgsource` runs after the job `source`. |
+| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource` and `redissource` jobs on all versions again. The job `pgsource` runs after the job `source`. |
 | `load` | manual | `tests/load/run.sh` | 16.16. |
 
 A pull request merges only when the jobs of the merge gate pass. The gate grows with the milestones of section 18, because
@@ -3147,6 +3148,7 @@ a job can only pass when its code exists:
 | MPG | also `pgsource` | `api`: also A47 to A51 |
 | MMG | also `mongosource` | `api`: also A52 to A56 |
 | MKF | also `kafkasource` | `api`: also A147 to A151 |
+| MRD | also `redissource` | `api`: also A152 to A156 |
 
 The file `tests/ci/gate-cases.txt` holds this table as data: one line `<milestone> <job> <case ids>` for each cell. The
 file `tests/ci/milestone` holds the last milestone that passed, for example `M2`. The jobs `store` and `api` run every
@@ -3173,8 +3175,10 @@ Some jobs wait for a build task. Each task runs one time, and its result serves 
 | `build-debug` | `cargo test --workspace --locked --no-run` in the builder: the debug artifacts of the test profile. | `policy`, `rust`, `frontend` |
 | `build-binary` | Fetch the sources of `Cargo.lock` one time, then build the release musl binary one time (17.2). | `store`, `image`, `procurauth`, `frontend`; `api` and `browser` when their compose files exist |
 
-The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource`, `kafkasource` and `source` run `cargo` on the host and wait for no task. 
-The jobs `pgsource`, `mongosource` and `kafkasource` build their tests in the background while their containers start. They also run their two versions (for `kafkasource`, the two brokers) at the same time. Each version has its own compose project, ports and output.
+The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource`, `kafkasource`, `redissource` and `source` run `cargo` on the host and wait for no task. 
+The jobs `pgsource`, `mongosource`, `kafkasource` and `redissource` build their tests in the background while their containers start. They also run their versions (for `kafkasource`, the two brokers; for `redissource`, the three servers) at the same time. Each version has its own ports and output.
+
+The job `redissource` has no compose project and no Docker network. Each server is one container of `docker run` on the default bridge network. Its ports are on `127.0.0.1` only. The script removes each container in a `trap`.
 
 Each job and each task writes its output to `target/ci-logs/<name>.log`. The script prints one line when a task starts and one line when it ends. It prints one line each minute that names the tasks that run. At the end it prints a table with the duration of each task and the total. It also shows the failed lines and the last 40 lines of the log of each failed task.
 
@@ -3211,6 +3215,10 @@ are split with `''` where they would match the policy script itself.
 | No simple protocol for the SQL of a caller (8a.5) | `grep -rnE --include='*.rs' 'simple_query\|batch_execute\|copy_in\|copy_out' crates \| grep -vE '^crates/hune-store/\|^crates/hune-source/src/postgres/fixed\.rs:\|/tests/'` prints nothing |
 | Closed list of Kafka requests (8c.5) | The constant `API_KEYS` of `crates/hune-source/src/kafka/wire.rs` holds exactly the keys 18, 17, 36, 3, 2, 1, 10, 9 and 15. No other file of `crates/` outside the tests defines an API key: `grep -rnE --include='*.rs' 'api_key *[:=] *[0-9]+' crates/hune-source/src/kafka` prints only the lines of `API_KEYS`. The names `Produce`, `OffsetCommit`, `JoinGroup`, `SyncGroup`, `Heartbeat`, `CreateTopics`, `DeleteTopics`, `DeleteRecords`, `InitProducerId`, `AlterConfigs` and `CreateAcls` do not appear in `crates/*/src/kafka/` outside the comments and the tests. |
 | No decompressor crate outside its module (8c.2) | `grep -rnE --include='*.rs' '(^\|[^[:alnum:]_:])(miniz_oxide\|snap\|lz4_flex\|ruzstd)::' crates \| grep -vE '^crates/hune-source/src/kafka/codecs\.rs:\|/tests/'` prints nothing |
+| Closed list of Redis commands (8f.5) | The constant `COMMAND_NAMES` of `crates/hune-source/src/redis/command.rs` holds exactly the 14 commands of the table of 8f.5: AUTH, INFO, DBSIZE, SLOWLOG GET, SCAN, TYPE, PTTL, GETRANGE, HMGET, HSCAN, LRANGE, SSCAN, ZRANGE and ACL GETUSER. A name with a subcommand is one text or two texts. |
+| No refused command name in the Redis source (8f.5) | No string literal in capitals of `crates/*/src/redis/` is a refused name: each write command, `KEYS`, `SELECT`, `HELLO`, `CONFIG`, `DEBUG`, `EVAL`, `EVALSHA`, `FCALL`, `FUNCTION`, `SCRIPT`, `MODULE`, `MONITOR`, `SUBSCRIBE`, `PSUBSCRIBE`, `MULTI`, `EXEC`, `FLUSHALL`, `FLUSHDB`, `SHUTDOWN`, `REPLICAOF`, `SLAVEOF`, `MIGRATE`, `CLIENT`, `MEMORY`, `OBJECT`, `SORT`, `HGETALL`, `SMEMBERS`, `SET`, `DEL`, `PING`, each `ACL` command other than `ACL GETUSER` and each `SLOWLOG` command other than `SLOWLOG GET`. The check skips the comments, the unit tests (the lines after the first `#[cfg(test)]` at the start of a line) and each module that its parent declares with `#[cfg(test)] mod`. A name in lower case is not refused, because `set` and `memory` are values of SCAN TYPE and of INFO. |
+| Only `resp.rs` writes the bytes of a command (8f.2) | The header of a RESP array (`*<count>\r\n`, as `*{}\r\n` or `*%d\r\n`) does not appear in `crates/*/src/redis/` outside `resp.rs`, the unit tests and `fake_server.rs`. The fake server writes replies, and the header of a reply is the same as the header of a command. |
+| No Redis client crate (8f.2) | `deps.lock.txt`, `Cargo.toml`, `crates/*/Cargo.toml` and `fuzz/Cargo.toml` hold no crate `redis`, `fred`, `deadpool-redis`, `bb8-redis`, `r2d2_redis`, `redis-protocol`, `redis-async`, `mobc-redis`, `rustis` or `resp`. |
 | No unsafe code | each crate root holds `#![forbid(unsafe_code)]`: `grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs` prints nothing |
 | No remote load in the front end | `grep -rnE "(src\|href)=[\"']?https?:\|import[^;]*[\"']https?:\|url\([\"']?https?:" web` |
 | No inline script | `grep -rnP '<script(?![^>]*\bsrc=)(?![^>]*type="application/json")' web` |

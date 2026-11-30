@@ -57,9 +57,22 @@ The name of a test starts with its case id in lower case. The test runs in the c
 
 ## The Redis source tests
 
-The job `redissource` runs the container tests of the Redis source (cases RD01 to RD18 of the specification, section 16.9r). It uses the newest Redis release, the newest Valkey release and the newest KeyDB release. Each image is pinned by its digest in `tests/images.lock`. The three servers run at the same time on `127.0.0.1`, with synthetic data and random passwords.
+The job `redissource` runs the container tests of the Redis source (cases RD01 to RD18 of the specification, section 16.9r). It uses the newest Redis, Valkey and KeyDB releases. Each image is pinned by its digest in `tests/images.lock`. The three servers run at the same time on `127.0.0.1`, with synthetic data and random passwords.
 
-Run `tests/ci/redissource.sh` to run all the cases on the three servers. The variable `HUNE_RDS_NO_PULL=1` makes the script use the images of the local cache. The script gives the connection to the tests in variables with the prefix `HUNE_TEST_RDS_`. The program of Hune reads none of them.
+The job makes no Docker network and uses no compose file, because the host can have no free address pool. Each server is one container of `docker run` on the default bridge network. Its two ports (one with TLS, one with no TLS) are published on `127.0.0.1` only. The script removes the containers in a `trap`. The job takes about 30 s after the build.
+
+Run `tests/ci/redissource.sh` to run all the cases on the three servers. The option `--servers redis` selects one server. The variable `HUNE_RDS_NO_PULL=1` makes the script use the images of the local cache.
+
+To run one test, start one server and keep it:
+
+```sh
+tests/ci/redissource.sh --servers redis --dev target/redissource-dev
+. target/redissource-dev/env.sh
+cargo test -p hune-source --locked --offline -- --include-ignored rd06
+tests/ci/redissource.sh --down target/redissource-dev
+```
+
+The name of a test starts with its case id in lower case. The option `--dev` starts the first server of the list, applies the fixture and writes `env.sh` with the variables `HUNE_TEST_RDS_*`. The folder holds passwords, so keep it under `target/`. The program of Hune reads none of these variables. The option `--down` removes the container.
 
 ## Release
 
