@@ -6,12 +6,18 @@
 //! The reader keeps at most `max_series` series. An answer with more series is counted, and the reader drops
 //! the series that it holds, so the memory stays bounded. Each fault has a fixed English reason that holds no
 //! byte of the answer.
+//!
+//! The reader also stops at once at row number `R + 1` (a sample of a series, or a name), at label name number 257,
+//! and when the bytes that it keeps pass `max_result_bytes`. A meter counts these bytes before each allocation: the
+//! text of each kept string, and the capacity of each list. A list grows to twice its capacity, under the meter.
+//! Thus the body and the decoded answer stay under `2 x max_result_bytes` (8d.6).
 
 use serde::Deserialize;
 use serde::Deserializer as _;
 use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// The greatest `warning` text or `error` text that the reader keeps: the first line, cut at this length.
@@ -23,10 +29,19 @@ const MAX_TIME_MS: i64 = 4_294_967_295_999;
 /// One sample: the time in epoch milliseconds and the value.
 pub(crate) type Sample = (i64, f64);
 
-/// One series: its labels, sorted by name with no duplicate, and its samples.
+/// The greatest number of distinct label names in the series of one answer (8d.6). The same number as
+/// `MAX_FRAME_COLUMNS` of the MongoDB frames (7.16c).
+pub(crate) const MAX_LABEL_NAMES: usize = 256;
+
+/// The bytes that the meter counts for one name of the table of label names: the `String`, the index and a share
+/// of the node of the map. The text of the name counts in addition.
+const NAME_ENTRY_BYTES: usize = 64;
+
+/// One series: its labels and its samples. A label is the index of its name in the list `columns` of the
+/// payload, and its value. The labels come sorted by index, thus by name, with no duplicate.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Series {
-    pub labels: Vec<(String, String)>,
+    pub labels: Vec<(u16, String)>,
     pub samples: Vec<Sample>,
 }
 
@@ -44,10 +59,11 @@ pub(crate) enum Shape {
 /// The data of an answer that the reader keeps.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Payload {
-    /// A `matrix` or a `vector`. `count` is the number of series of the answer. `series` is empty when `count`
-    /// is above `max_series`. `native` is true when one series holds a native histogram. `matrix` is true for a
-    /// `matrix`.
-    Series { series: Vec<Series>, count: u64, native: bool, matrix: bool },
+    /// A `matrix` or a `vector`. `columns` holds the label names of the series in byte order, each once: the
+    /// index of a label of a series is a place in this list. `count` is the number of series of the answer.
+    /// `series` is empty when `count` is above `max_series`. `native` is true when one series holds a native
+    /// histogram. `matrix` is true for a `matrix`.
+    Series { series: Vec<Series>, columns: Vec<String>, count: u64, native: bool, matrix: bool },
     /// A `scalar`.
     Scalar(Sample),
     /// A `string`: its time and its text.
@@ -67,20 +83,139 @@ pub(crate) struct Envelope {
     pub warning: Option<String>,
 }
 
-/// The state that the seeds share: the cap of series, and the reason of the first fault.
+/// The caps that the reader checks while it reads (8d.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReadCaps {
+    /// The key `max_series`.
+    pub max_series: u64,
+    /// `R`: the rows. A sample of a series is a row, and a name of `labels` or `label_values` is a row.
+    pub max_rows: u64,
+    /// The bytes that the reader keeps, at most: the key `max_result_bytes`.
+    pub max_bytes: u64,
+}
+
+impl ReadCaps {
+    /// The caps of a reader that keeps a few short texts: the answers of `buildinfo` and `flags`.
+    const TEXTS: ReadCaps = ReadCaps { max_series: 0, max_rows: 0, max_bytes: u64::MAX };
+}
+
+/// Why the reader stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadFault {
+    /// The answer breaks 8d.6. The fixed reason holds no byte of the answer.
+    Shape(&'static str),
+    /// Row number `R + 1`: a sample of a series, or a name.
+    Rows,
+    /// The bytes that the reader keeps pass `max_bytes`.
+    Bytes,
+    /// Label name number [`MAX_LABEL_NAMES`] + 1 in the series of the answer.
+    LabelNames,
+}
+
+impl ReadFault {
+    /// The fixed English reason of the fault.
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            ReadFault::Shape(r) => r,
+            ReadFault::Rows => "The answer has more rows than the cap.",
+            ReadFault::Bytes => "The decoded answer is larger than the cap of bytes.",
+            ReadFault::LabelNames => "The answer holds more than 256 label names.",
+        }
+    }
+}
+
+/// The state that the seeds share: the caps, the first fault, the meter of the kept bytes, the count of the rows
+/// and the table of the label names.
 struct Ctx {
-    max_series: u64,
-    reason: Cell<Option<&'static str>>,
+    caps: ReadCaps,
+    fault: Cell<Option<ReadFault>>,
     /// The first warning, set while the list is read.
     warning: RefCell<Option<String>>,
+    /// The bytes that the reader keeps: the meter.
+    kept: Cell<u64>,
+    /// The rows that the reader read.
+    rows: Cell<u64>,
+    /// The label names of the series, each once, with the index of each one in the order of arrival.
+    names: RefCell<BTreeMap<String, u16>>,
 }
 
 impl Ctx {
-    fn bad<E: de::Error>(&self, reason: &'static str) -> E {
-        if self.reason.get().is_none() {
-            self.reason.set(Some(reason));
+    fn new(caps: ReadCaps) -> Ctx {
+        Ctx {
+            caps,
+            fault: Cell::new(None),
+            warning: RefCell::new(None),
+            kept: Cell::new(0),
+            rows: Cell::new(0),
+            names: RefCell::new(BTreeMap::new()),
         }
-        E::custom(reason)
+    }
+
+    /// Records the first fault and gives the error that stops serde.
+    fn stop<E: de::Error>(&self, fault: ReadFault) -> E {
+        if self.fault.get().is_none() {
+            self.fault.set(Some(fault));
+        }
+        E::custom(fault.reason())
+    }
+
+    fn bad<E: de::Error>(&self, reason: &'static str) -> E {
+        self.stop(ReadFault::Shape(reason))
+    }
+
+    /// Counts `bytes` more on the meter, before the reader allocates them. A count above `max_bytes` stops the
+    /// reader before the allocation, so the meter never passes the cap.
+    fn charge<E: de::Error>(&self, bytes: usize) -> Result<(), E> {
+        let kept = self.kept.get().saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
+        if kept > self.caps.max_bytes {
+            return Err(self.stop(ReadFault::Bytes));
+        }
+        self.kept.set(kept);
+        Ok(())
+    }
+
+    /// Pushes `item`. A full list grows to twice its capacity, 4 items at least, and the meter counts the new
+    /// capacity first.
+    fn push<T, E: de::Error>(&self, list: &mut Vec<T>, item: T) -> Result<(), E> {
+        if list.len() == list.capacity() {
+            let more = list.capacity().max(4);
+            self.charge(more.saturating_mul(size_of::<T>()))?;
+            list.reserve_exact(more);
+        }
+        list.push(item);
+        Ok(())
+    }
+
+    /// A copy of `text`, counted on the meter.
+    fn text<E: de::Error>(&self, text: &str) -> Result<String, E> {
+        self.charge(text.len())?;
+        Ok(text.to_owned())
+    }
+
+    /// Counts one row. Row number `R + 1` stops the reader.
+    fn row<E: de::Error>(&self) -> Result<(), E> {
+        let rows = self.rows.get() + 1;
+        self.rows.set(rows);
+        if rows > self.caps.max_rows {
+            return Err(self.stop(ReadFault::Rows));
+        }
+        Ok(())
+    }
+
+    /// The index of a label name in the table. A new name gets the next index. Name number
+    /// [`MAX_LABEL_NAMES`] + 1 stops the reader.
+    fn label_name<E: de::Error>(&self, name: &str) -> Result<u16, E> {
+        let mut names = self.names.borrow_mut();
+        if let Some(&i) = names.get(name) {
+            return Ok(i);
+        }
+        if names.len() >= MAX_LABEL_NAMES {
+            return Err(self.stop(ReadFault::LabelNames));
+        }
+        self.charge(name.len().saturating_add(NAME_ENTRY_BYTES))?;
+        let i = u16::try_from(names.len()).map_err(|_| self.stop(ReadFault::LabelNames))?;
+        names.insert(name.to_owned(), i);
+        Ok(i)
     }
 }
 
@@ -90,14 +225,17 @@ const GENERIC_REASON: &str = "The answer does not have the JSON shape of 8d.6.";
 /// Reads the body of an answer with the status 200.
 ///
 /// # Errors
-/// The fixed reason of the first fault.
-pub(crate) fn read_envelope(text: &str, shape: Shape, max_series: u64) -> Result<Envelope, &'static str> {
-    let ctx = Ctx { max_series, reason: Cell::new(None), warning: RefCell::new(None) };
+/// The first fault: the fixed reason of a fault of the shape, or the cap that stops the reader.
+pub(crate) fn read_envelope(text: &str, shape: Shape, caps: ReadCaps) -> Result<Envelope, ReadFault> {
+    read_with(&Ctx::new(caps), text, shape)
+}
+
+fn read_with(ctx: &Ctx, text: &str, shape: Shape) -> Result<Envelope, ReadFault> {
     let mut de = serde_json::Deserializer::from_str(text);
-    let result = EnvelopeSeed { ctx: &ctx, shape }.deserialize(&mut de).and_then(|e| de.end().map(|()| e));
+    let result = EnvelopeSeed { ctx, shape }.deserialize(&mut de).and_then(|e| de.end().map(|()| e));
     match result {
         Ok(envelope) => Ok(envelope),
-        Err(_) => Err(ctx.reason.get().unwrap_or(GENERIC_REASON)),
+        Err(_) => Err(ctx.fault.get().unwrap_or(ReadFault::Shape(GENERIC_REASON))),
     }
 }
 
@@ -216,6 +354,7 @@ impl<'de> Visitor<'de> for WarningsSeed<'_> {
         while let Some(item) = seq.next_element_seed(FirstLineSeed { cut: MESSAGE_CUT_BYTES, bad: self.0 })? {
             if first {
                 first = false;
+                self.0.charge(item.len())?;
                 *self.0.warning.borrow_mut() = Some(item);
             }
         }
@@ -408,14 +547,26 @@ impl<'de> Visitor<'de> for NamesVisitor<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Payload, A::Error> {
         let mut names = Vec::new();
-        while let Some(n) = seq.next_element_seed(PlainTextSeed(self.0))? {
-            names.push(n);
+        while let Some(n) = seq.next_element_seed(NameSeed(self.0))? {
+            self.0.push(&mut names, n)?;
         }
         Ok(Payload::Names(names))
     }
 }
 
-/// A text, kept whole.
+/// A name of `labels` or `label_values`: one row. Row number `R + 1` stops the reader before the text is read.
+struct NameSeed<'a>(&'a Ctx);
+
+impl<'de> DeserializeSeed<'de> for NameSeed<'_> {
+    type Value = String;
+
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<String, D::Error> {
+        self.0.row()?;
+        PlainTextSeed(self.0).deserialize(d)
+    }
+}
+
+/// A text, kept whole and counted on the meter.
 struct PlainTextSeed<'a>(&'a Ctx);
 
 impl<'de> DeserializeSeed<'de> for PlainTextSeed<'_> {
@@ -429,7 +580,7 @@ impl<'de> DeserializeSeed<'de> for PlainTextSeed<'_> {
                 f.write_str("a text")
             }
             fn visit_str<E: de::Error>(self, v: &str) -> Result<String, E> {
-                Ok(v.to_owned())
+                self.0.text(v)
             }
             fn visit_unit<E: de::Error>(self) -> Result<String, E> {
                 Err(self.0.bad("A name is not a text."))
@@ -454,19 +605,42 @@ impl<'de> Visitor<'de> for SeriesListVisitor<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Payload, A::Error> {
+        let ctx = self.ctx;
         let (mut series, mut count, mut native) = (Vec::new(), 0u64, false);
-        while let Some((s, hist)) = seq.next_element_seed(SeriesSeed { ctx: self.ctx, rt: self.rt })? {
+        while let Some((s, hist)) = seq.next_element_seed(SeriesSeed { ctx, rt: self.rt })? {
             native |= hist;
             count += 1;
-            if count > self.ctx.max_series {
-                // The answer is above the cap: the reader drops what it holds and only counts the rest.
+            if count > ctx.caps.max_series {
+                // The answer is above the cap: the reader drops what it holds and only counts the rest. The meter
+                // keeps its count, so it stays above the bytes that the reader holds.
                 series = Vec::new();
             } else {
-                series.push(s);
+                ctx.push(&mut series, s)?;
             }
         }
-        Ok(Payload::Series { series, count, native, matrix: self.rt == ResultType::Matrix })
+        let columns = label_columns(ctx, &mut series)?;
+        Ok(Payload::Series { series, columns, count, native, matrix: self.rt == ResultType::Matrix })
     }
+}
+
+/// Takes the table of the label names: the names in byte order. The index of each label of `series` becomes the
+/// place of its name in this order, and the labels of each series are sorted by it.
+fn label_columns<E: de::Error>(ctx: &Ctx, series: &mut [Series]) -> Result<Vec<String>, E> {
+    let names = std::mem::take(&mut *ctx.names.borrow_mut());
+    ctx.charge(names.len().saturating_mul(size_of::<String>() + size_of::<u16>()))?;
+    let mut place = vec![0u16; names.len()];
+    let mut columns = Vec::with_capacity(names.len());
+    for (name, i) in names {
+        place[usize::from(i)] = u16::try_from(columns.len()).map_err(|_| ctx.stop(ReadFault::LabelNames))?;
+        columns.push(name);
+    }
+    for s in series {
+        for label in &mut s.labels {
+            label.0 = place[usize::from(label.0)];
+        }
+        s.labels.sort_unstable_by_key(|l| l.0);
+    }
+    Ok(columns)
 }
 
 struct SeriesSeed<'a> {
@@ -513,7 +687,10 @@ impl<'de> Visitor<'de> for SeriesSeed<'_> {
                     samples = Some(if k == 1 {
                         map.next_value_seed(SamplesSeed(ctx))?
                     } else {
-                        vec![map.next_value_seed(SampleSeed(ctx))?]
+                        let one = map.next_value_seed(SampleSeed(ctx))?;
+                        // A list of one sample, with a capacity of one.
+                        ctx.charge(size_of::<Sample>())?;
+                        vec![one]
                     });
                 }
                 3 | 4 => {
@@ -536,11 +713,12 @@ impl<'de> Visitor<'de> for SeriesSeed<'_> {
     }
 }
 
-/// The member `metric`: an object of texts. The labels come sorted by name. A name twice is a fault.
+/// The member `metric`: an object of texts. Each label is the index of its name in the table of the names, and
+/// its value. A name twice is a fault, found when the name comes the second time.
 struct LabelsSeed<'a>(&'a Ctx);
 
 impl<'de> DeserializeSeed<'de> for LabelsSeed<'_> {
-    type Value = Vec<(String, String)>;
+    type Value = Vec<(u16, String)>;
 
     fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
         d.deserialize_map(self)
@@ -548,23 +726,48 @@ impl<'de> DeserializeSeed<'de> for LabelsSeed<'_> {
 }
 
 impl<'de> Visitor<'de> for LabelsSeed<'_> {
-    type Value = Vec<(String, String)>;
+    type Value = Vec<(u16, String)>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("an object of texts")
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let mut labels: Vec<(String, String)> = Vec::new();
-        while let Some(name) = map.next_key::<String>()? {
-            let value = map.next_value_seed(PlainTextSeed(self.0))?;
-            labels.push((name, value));
-        }
-        labels.sort_by(|a, b| a.0.cmp(&b.0));
-        if labels.windows(2).any(|w| w[0].0 == w[1].0) {
-            return Err(self.0.bad("A label name comes twice in one metric."));
+        let ctx = self.0;
+        let mut labels: Vec<(u16, String)> = Vec::new();
+        // One bit for each index of the table: the names of this metric.
+        let mut seen = [0u64; MAX_LABEL_NAMES / 64];
+        while let Some(i) = map.next_key_seed(LabelNameSeed(ctx))? {
+            let (word, bit) = (usize::from(i / 64), i % 64);
+            if seen[word] & (1 << bit) != 0 {
+                return Err(ctx.bad("A label name comes twice in one metric."));
+            }
+            seen[word] |= 1 << bit;
+            let value = map.next_value_seed(PlainTextSeed(ctx))?;
+            ctx.push(&mut labels, (i, value))?;
         }
         Ok(labels)
+    }
+}
+
+/// A label name: its index in the table of the names of the answer. A known name allocates nothing.
+struct LabelNameSeed<'a>(&'a Ctx);
+
+impl<'de> DeserializeSeed<'de> for LabelNameSeed<'_> {
+    type Value = u16;
+
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<u16, D::Error> {
+        struct V<'a>(&'a Ctx);
+        impl Visitor<'_> for V<'_> {
+            type Value = u16;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a label name")
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<u16, E> {
+                self.0.label_name(v)
+            }
+        }
+        d.deserialize_str(V(self.0))
     }
 }
 
@@ -590,7 +793,7 @@ impl<'de> Visitor<'de> for SamplesSeed<'_> {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<Sample>, A::Error> {
         let mut samples = Vec::new();
         while let Some(s) = seq.next_element_seed(SampleSeed(self.0))? {
-            samples.push(s);
+            self.0.push(&mut samples, s)?;
         }
         Ok(samples)
     }
@@ -602,13 +805,15 @@ enum PairValue {
     Text(String),
 }
 
-/// A sample: the pair `(time, number)`.
+/// A sample of a series: the pair `(time, number)`, and one row. Row number `R + 1` stops the reader before the
+/// pair is read.
 struct SampleSeed<'a>(&'a Ctx);
 
 impl<'de> DeserializeSeed<'de> for SampleSeed<'_> {
     type Value = Sample;
 
     fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Sample, D::Error> {
+        self.0.row()?;
         match (PairSeed { ctx: self.0, text: false }).deserialize(d)? {
             (t, PairValue::Number(v)) => Ok((t, v)),
             (_, PairValue::Text(_)) => Err(self.0.bad("A sample has no number.")),
@@ -911,13 +1116,13 @@ pub(crate) fn read_flags(text: &str) -> Result<Vec<Option<String>>, &'static str
             Ok((ok, data))
         }
     }
-    let ctx = Ctx { max_series: 0, reason: Cell::new(None), warning: RefCell::new(None) };
+    let ctx = Ctx::new(ReadCaps::TEXTS);
     let mut de = serde_json::Deserializer::from_str(text);
     let parsed = Top(&ctx).deserialize(&mut de).and_then(|v| de.end().map(|()| v));
     match parsed {
         Ok((true, Some(flags))) => Ok(flags),
         Ok(_) => Err("The answer has no success status or no member data."),
-        Err(_) => Err(ctx.reason.get().unwrap_or(GENERIC_REASON)),
+        Err(_) => Err(ctx.fault.get().map_or(GENERIC_REASON, ReadFault::reason)),
     }
 }
 
@@ -926,7 +1131,7 @@ pub(crate) fn read_flags(text: &str) -> Result<Vec<Option<String>>, &'static str
 /// # Errors
 /// The fixed reason: the text is not `{"status":"success","data":{"version":"..."}}`, or a member comes twice.
 pub(crate) fn read_version(text: &str) -> Result<String, &'static str> {
-    let ctx = Ctx { max_series: 0, reason: Cell::new(None), warning: RefCell::new(None) };
+    let ctx = Ctx::new(ReadCaps::TEXTS);
     struct Info<'a>(&'a Ctx);
     impl<'de> DeserializeSeed<'de> for Info<'_> {
         type Value = Option<String>;
@@ -989,13 +1194,126 @@ pub(crate) fn read_version(text: &str) -> Result<String, &'static str> {
     match parsed {
         Ok((true, Some(v))) => Ok(v),
         Ok(_) => Err("The answer has no success status or no data.version."),
-        Err(_) => Err(ctx.reason.get().unwrap_or(GENERIC_REASON)),
+        Err(_) => Err(ctx.fault.get().map_or(GENERIC_REASON, ReadFault::reason)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bytes that a payload holds on the heap, from the capacities of its lists and texts.
+    fn heap_of(p: &Payload) -> u64 {
+        let text = |t: &String| t.capacity() as u64;
+        let list = |n: usize, size: usize| (n * size) as u64;
+        match p {
+            Payload::Series { series, columns, .. } => {
+                let each: u64 = series
+                    .iter()
+                    .map(|x| {
+                        list(x.labels.capacity(), size_of::<(u16, String)>())
+                            + x.labels.iter().map(|(_, v)| text(v)).sum::<u64>()
+                            + list(x.samples.capacity(), size_of::<Sample>())
+                    })
+                    .sum();
+                list(series.capacity(), size_of::<Series>())
+                    + each
+                    + list(columns.capacity(), size_of::<String>())
+                    + columns.iter().map(text).sum::<u64>()
+            }
+            Payload::Names(n) => list(n.capacity(), size_of::<String>()) + n.iter().map(text).sum::<u64>(),
+            Payload::Text(_, t) => text(t),
+            Payload::Scalar(_) => 0,
+        }
+    }
+
+    /// Reads `text` and gives the result and the meter at the end.
+    fn read_counted(text: &str, shape: Shape, caps: ReadCaps) -> (Result<Envelope, ReadFault>, u64) {
+        let ctx = Ctx::new(caps);
+        let result = read_with(&ctx, text, shape);
+        (result, ctx.kept.get())
+    }
+
+    /// `head`, then `item` `n` times with `,` between, then `tail`.
+    fn repeat(head: &str, item: &str, n: usize, tail: &str) -> String {
+        let mut s = String::from(head);
+        for i in 0..n {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(item);
+        }
+        s.push_str(tail);
+        s
+    }
+
+    const MATRIX: &str = r#"{"status":"success","data":{"resultType":"matrix","result":["#;
+
+    #[test]
+    fn the_meter_counts_at_least_the_heap_of_the_payload() {
+        let caps = ReadCaps { max_series: 1000, max_rows: u64::MAX, max_bytes: u64::MAX };
+        let series: Vec<String> = (0..37)
+            .map(|i| {
+                let labels: Vec<String> =
+                    (0..i % 7).map(|k| format!(r#""l{}":"{}""#, (i + k) % 11, "v".repeat(i))).collect();
+                let samples: Vec<String> = (0..i * 3).map(|t| format!(r#"[{t},"{i}.5"]"#)).collect();
+                format!(r#"{{"metric":{{{}}},"values":[{}]}}"#, labels.join(","), samples.join(","))
+            })
+            .collect();
+        let vector: Vec<String> =
+            (0..21).map(|i| format!(r#"{{"metric":{{"a":"{i}","b{i}":"x"}},"value":[1,"2"]}}"#)).collect();
+        let bodies = [
+            (Shape::Range, format!("{MATRIX}{}]}}}}", series.join(","))),
+            (
+                Shape::Instant,
+                format!(r#"{{"status":"success","data":{{"resultType":"vector","result":[{}]}}}}"#, vector.join(",")),
+            ),
+            (Shape::Names, repeat(r#"{"status":"success","data":["#, r#""a name""#, 1000, "]}")),
+            (
+                Shape::Instant,
+                r#"{"status":"success","data":{"resultType":"string","result":[1,"some text"]}}"#.to_owned(),
+            ),
+            (Shape::Instant, r#"{"status":"success","data":{"resultType":"scalar","result":[1,"2"]}}"#.to_owned()),
+        ];
+        for (shape, body) in &bodies {
+            let (result, kept) = read_counted(body, *shape, caps);
+            let envelope = result.unwrap_or_else(|f| panic!("{f:?}"));
+            let heap = heap_of(envelope.payload.as_ref().unwrap());
+            assert!(kept >= heap, "the meter {kept} is below the heap {heap}");
+        }
+    }
+
+    #[test]
+    fn the_hostile_answers_of_the_review_stay_under_the_cap() {
+        // Three answers of 1 MiB at most that made the decoder keep 2 to 11 times the body. The meter stops each
+        // one, and it never passes the cap: the body and the decoded answer stay under 2 x max_result_bytes.
+        let max = 1u64 << 20;
+        let caps = ReadCaps { max_series: 2000, max_rows: u64::MAX, max_bytes: max };
+        let fill = |head: &str, item: &str, tail: &str| {
+            let n = (max as usize - head.len() - tail.len()) / (item.len() + 1);
+            repeat(head, item, n, tail)
+        };
+        let names = fill(r#"{"status":"success","data":["#, r#""""#, "]}");
+        let labels = fill(&format!(r#"{MATRIX}{{"values":[],"metric":{{"#), r#""a":"""#, "}}]}}");
+        let samples = fill(&format!(r#"{MATRIX}{{"metric":{{}},"values":["#), r#"[0,"0"]"#, "]}]}}");
+        for (shape, body, fault) in [
+            (Shape::Names, &names, ReadFault::Bytes),
+            (Shape::Range, &labels, ReadFault::Shape("A label name comes twice in one metric.")),
+            (Shape::Range, &samples, ReadFault::Bytes),
+        ] {
+            assert!(body.len() as u64 <= max);
+            let (result, kept) = read_counted(body, shape, caps);
+            assert_eq!(result.unwrap_err(), fault);
+            assert!(kept <= max, "the meter {kept} passes the cap");
+            assert!(body.len() as u64 + kept <= 2 * max);
+        }
+        // 300,000 distinct label names in one metric: name 257 stops the reader, with a few kB kept.
+        let items: Vec<String> = (0..300_000).map(|i| format!(r#""n{i}":"""#)).collect();
+        let body = format!(r#"{MATRIX}{{"values":[],"metric":{{{}}}}}]}}}}"#, items.join(","));
+        let (result, kept) = read_counted(&body, Shape::Range, ReadCaps { max_bytes: u64::MAX, ..caps });
+        assert_eq!(result.unwrap_err(), ReadFault::LabelNames);
+        assert!(kept < 64 * 1024, "{kept}");
+    }
 
     #[test]
     fn times_are_exact() {

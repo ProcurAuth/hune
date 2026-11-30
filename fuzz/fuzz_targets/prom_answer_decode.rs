@@ -109,7 +109,12 @@ fuzz_target!(|data: &[u8]| {
                 Err(AnswerFault::Status { status: s }) => assert_eq!(s, status),
                 Err(AnswerFault::Warnings { message }) => assert!(message.len() <= 1000 && !message.contains('\n')),
                 Err(AnswerFault::BadResponse { message }) => assert!(message.is_ascii() && !message.is_empty()),
-                Err(AnswerFault::ResultBytes | AnswerFault::NativeHistogram | AnswerFault::NotUtf8) => {}
+                Err(
+                    AnswerFault::ResultBytes
+                    | AnswerFault::NativeHistogram
+                    | AnswerFault::NotUtf8
+                    | AnswerFault::LabelNames,
+                ) => {}
             }
         }
     }

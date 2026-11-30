@@ -122,6 +122,11 @@ pub(crate) fn map_fault(ectx: &ErrorCtx<'_>, keys: KeyLimits, fault: AnswerFault
             None,
             "The answer holds native histogram samples; use a function such as histogram_quantile() to get numbers.",
         )),
+        AnswerFault::LabelNames => changes(query_error(
+            ectx,
+            None,
+            "The answer holds more than 256 label names; aggregate the series, for example with sum by (...).",
+        )),
         AnswerFault::NotUtf8 => changes(query_error(ectx, None, "The answer holds a text that is not valid UTF-8.")),
         AnswerFault::BadResponse { message } => changes(ectx.bad_response(message)),
     }

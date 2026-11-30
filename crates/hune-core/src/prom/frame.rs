@@ -2,13 +2,15 @@
 //! The frames of a Prometheus answer (7.57, 7.58) and the count of 8d.6. Pure: no I/O.
 //!
 //! The builders check the caps row by row, before they make a cell. A row number `R + 1` is the fault
-//! [`AnswerFault::Rows`]. The count of bytes adds, for each value of the frame, the length of its JSON text plus 1.
-//! A cell that does not fit gives [`AnswerFault::ResultBytes`] before the cell exists.
+//! [`AnswerFault::Rows`]. The count of bytes adds, for each column name and each value of the frame, the length of
+//! its JSON text plus 1. A cell that does not fit gives [`AnswerFault::ResultBytes`] before the cell exists.
+//!
+//! The work of a frame is linear in its rows times its columns. A series with no row makes no cell, and the frame
+//! has at most 256 label columns (8d.6).
 
 use crate::frame::{Frame, FrameBuilder, FrameStats};
 use crate::prom::answer::{AnswerFault, FrameCaps};
 use crate::prom::wire::{Sample, Series};
-use std::collections::BTreeSet;
 
 /// The type texts that give the right kind to a column. The builder replaces them with the names of 7.57.
 const KIND_TIME: &str = "DateTime64(3)";
@@ -33,6 +35,17 @@ struct Room {
 impl Room {
     fn new(caps: &FrameCaps) -> Self {
         Room { max_rows: caps.max_rows, max_bytes: caps.max_result_bytes, rows: 0, bytes: 0 }
+    }
+
+    /// Counts the column names: for each name, the length of its JSON text plus 1.
+    fn names<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) -> Result<(), AnswerFault> {
+        for n in names {
+            self.bytes = self.bytes.saturating_add(escaped_len(n) + 1);
+        }
+        if self.bytes > self.max_bytes {
+            return Err(AnswerFault::ResultBytes);
+        }
+        Ok(())
     }
 
     /// Counts one row of `bytes` bytes. The row number is checked first.
@@ -95,28 +108,15 @@ fn value_cell(v: f64, buf: &mut ryu::Buffer) -> (&str, u64) {
     }
 }
 
-/// The label names of the series in byte order, each once.
-fn label_columns(series: &[Series]) -> Vec<&str> {
-    let set: BTreeSet<&str> = series.iter().flat_map(|s| s.labels.iter().map(|(n, _)| n.as_str())).collect();
-    set.into_iter().collect()
-}
-
-/// Puts the value of each label column of `s` into `out`. It gives the bytes of these cells.
-fn label_cells<'a>(s: &'a Series, columns: &[&str], out: &mut [Option<&'a str>]) -> u64 {
-    let mut bytes = 0u64;
-    let mut labels = s.labels.iter().peekable();
-    for (i, name) in columns.iter().enumerate() {
-        while labels.next_if(|(n, _)| n.as_str() < *name).is_some() {}
-        match labels.next_if(|(n, _)| n.as_str() == *name) {
-            Some((_, v)) => {
-                out[i] = Some(v.as_str());
-                bytes += escaped_len(v) + 1;
-            }
-            None => {
-                out[i] = None;
-                bytes += 4 + 1;
-            }
-        }
+/// Puts the value of each label column of `s` into `out`, one cell for each column: `null` when the series has no
+/// such label. It gives the bytes of these cells. The index of a label of `s` is its column.
+fn label_cells<'a>(s: &'a Series, out: &mut [Option<&'a str>]) -> u64 {
+    out.fill(None);
+    // A `null` cell takes 4 + 1 bytes.
+    let mut bytes = 5 * out.len() as u64;
+    for (i, v) in &s.labels {
+        out[usize::from(*i)] = Some(v.as_str());
+        bytes = bytes - 5 + escaped_len(v) + 1;
     }
     bytes
 }
@@ -140,12 +140,17 @@ fn finish(b: FrameBuilder, types: &[&str], bytes: u64, meta: Meta) -> Frame {
     frame
 }
 
-/// The frame of a `matrix` or a `vector` (7.57): `Time`, one column for each label name, `Value`. The series MUST
+/// The frame of a `matrix` or a `vector` (7.57): `Time`, one column for each label name, `Value`. `labels` holds
+/// the label names in byte order, and the index of a label of a series is its place in `labels`. The series MUST
 /// be sorted. The frame has one row for each sample.
-pub(crate) fn samples_frame(series: &[Series], caps: &FrameCaps, meta: Meta) -> Result<Frame, AnswerFault> {
-    let labels = label_columns(series);
+pub(crate) fn samples_frame(
+    series: &[Series],
+    labels: &[String],
+    caps: &FrameCaps,
+    meta: Meta,
+) -> Result<Frame, AnswerFault> {
     let mut names = vec!["Time".to_owned()];
-    names.extend(labels.iter().map(|n| (*n).to_owned()));
+    names.extend(labels.iter().cloned());
     names.push("Value".to_owned());
     let mut proxies = vec![KIND_TIME];
     proxies.extend(std::iter::repeat_n(KIND_TEXT, labels.len()));
@@ -153,12 +158,13 @@ pub(crate) fn samples_frame(series: &[Series], caps: &FrameCaps, meta: Meta) -> 
     let mut types = vec!["timestamp"];
     types.extend(std::iter::repeat_n("label", labels.len()));
     types.push("float");
-    let mut b = builder(names, proxies)?;
     let mut room = Room::new(caps);
+    room.names(names.iter().map(String::as_str))?;
+    let mut b = builder(names, proxies)?;
     let mut cells: Vec<Option<&str>> = vec![None; labels.len()];
     let (mut time_buf, mut num_buf) = (String::new(), ryu::Buffer::new());
-    for s in series {
-        let label_bytes = label_cells(s, &labels, &mut cells);
+    for s in series.iter().filter(|s| !s.samples.is_empty()) {
+        let label_bytes = label_cells(s, &mut cells);
         for &(t, v) in &s.samples {
             push_seconds(&mut time_buf, t);
             let (value, value_len) = value_cell(v, &mut num_buf);
@@ -173,13 +179,14 @@ pub(crate) fn samples_frame(series: &[Series], caps: &FrameCaps, meta: Meta) -> 
 /// The frame of a `scalar` (7.57): one row with `Time` and `Value`.
 pub(crate) fn scalar_frame(sample: Sample, caps: &FrameCaps, meta: Meta) -> Result<Frame, AnswerFault> {
     let one = Series { labels: Vec::new(), samples: vec![sample] };
-    samples_frame(std::slice::from_ref(&one), caps, meta)
+    samples_frame(std::slice::from_ref(&one), &[], caps, meta)
 }
 
 /// The frame of a `string` (7.57): one row with `Time` and `Value`. The value has the type `string`.
 pub(crate) fn string_frame(time_ms: i64, text: &str, caps: &FrameCaps, meta: Meta) -> Result<Frame, AnswerFault> {
-    let mut b = builder(vec!["Time".to_owned(), "Value".to_owned()], vec![KIND_TIME, "String"])?;
     let mut room = Room::new(caps);
+    room.names(["Time", "Value"])?;
+    let mut b = builder(vec!["Time".to_owned(), "Value".to_owned()], vec![KIND_TIME, "String"])?;
     let mut time = String::new();
     push_seconds(&mut time, time_ms);
     room.take(time.len() as u64 + 1 + escaped_len(text) + 1)?;
@@ -190,8 +197,9 @@ pub(crate) fn string_frame(time_ms: i64, text: &str, caps: &FrameCaps, meta: Met
 /// The frame of `labels` and `label_values` (7.56): one text column, one row for each name, in the order of
 /// the answer.
 pub(crate) fn names_frame(column: &str, names: &[String], caps: &FrameCaps, meta: Meta) -> Result<Frame, AnswerFault> {
-    let mut b = builder(vec![column.to_owned()], vec!["String"])?;
     let mut room = Room::new(caps);
+    room.names([column])?;
+    let mut b = builder(vec![column.to_owned()], vec!["String"])?;
     for n in names {
         room.take(escaped_len(n) + 1)?;
         b.push_cells([Some(n.as_str())]).map_err(|_| internal("The frame refused a cell."))?;
@@ -199,24 +207,33 @@ pub(crate) fn names_frame(column: &str, names: &[String], caps: &FrameCaps, meta
     Ok(finish(b, &["string"], room.bytes, meta))
 }
 
-/// The frame of the marks of a range plan (7.58): `Time`, `TimeEnd`, then one column for each label name. The
-/// series MUST be sorted. The frame has one row for each region. `step_ms` is the step `I`.
-pub(crate) fn marks_frame(series: &[Series], step_ms: u64, caps: &FrameCaps, meta: Meta) -> Result<Frame, AnswerFault> {
-    let labels = label_columns(series);
+/// The frame of the marks of a range plan (7.58): `Time`, `TimeEnd`, then one column for each label name. `labels`
+/// holds the label names in byte order, as for [`samples_frame`]. The series MUST be sorted. The frame has one row
+/// for each region. `step_ms` is the step `I`.
+pub(crate) fn marks_frame(
+    series: &[Series],
+    labels: &[String],
+    step_ms: u64,
+    caps: &FrameCaps,
+    meta: Meta,
+) -> Result<Frame, AnswerFault> {
     let mut names = vec!["Time".to_owned(), "TimeEnd".to_owned()];
-    names.extend(labels.iter().map(|n| (*n).to_owned()));
+    names.extend(labels.iter().cloned());
     let mut proxies = vec![KIND_TIME, KIND_TIME];
     proxies.extend(std::iter::repeat_n(KIND_TEXT, labels.len()));
     let mut types = vec!["timestamp", "timestamp"];
     types.extend(std::iter::repeat_n("label", labels.len()));
-    let mut b = builder(names, proxies)?;
     let mut room = Room::new(caps);
+    room.names(names.iter().map(String::as_str))?;
+    let mut b = builder(names, proxies)?;
     let mut cells: Vec<Option<&str>> = vec![None; labels.len()];
     let (mut start_buf, mut end_buf) = (String::new(), String::new());
     let step = i64::try_from(step_ms).unwrap_or(i64::MAX);
     for s in series {
-        let label_bytes = label_cells(s, &labels, &mut cells);
+        // The label cells of the series, made at its first region: a series with no active sample makes no cell.
+        let mut label_bytes = None;
         let mut emit = |start: i64, end: i64, room: &mut Room, b: &mut FrameBuilder| -> Result<(), AnswerFault> {
+            let label_bytes = *label_bytes.get_or_insert_with(|| label_cells(s, &mut cells));
             push_seconds(&mut start_buf, start);
             push_seconds(&mut end_buf, end);
             room.take(start_buf.len() as u64 + 1 + end_buf.len() as u64 + 1 + label_bytes)?;
@@ -266,6 +283,34 @@ mod tests {
             let mut out = String::new();
             write_json_string(&mut out, s);
             assert_eq!(escaped_len(s), out.len() as u64, "{s:?}");
+        }
+    }
+
+    fn meta() -> Meta {
+        Meta { query_id: "q".into(), stats: FrameStats::default(), interval_ms: None }
+    }
+
+    #[test]
+    fn a_series_with_no_row_makes_no_cell() {
+        // One series with 256 labels and one sample, then 200,000 series with no sample, or with no active sample
+        // for the marks. The work of the frame follows its rows times its columns, not its series times its
+        // columns: the label cells of a series exist only for its rows.
+        let columns: Vec<String> = (0..256).map(|i| format!("l{i:03}")).collect();
+        for marks in [false, true] {
+            let mut series =
+                vec![Series { labels: (0..256).map(|i| (i, String::new())).collect(), samples: vec![(1000, 1.0)] }];
+            let empty = if marks { vec![(1000, 0.0)] } else { Vec::new() };
+            series.extend((0..200_000).map(|k| Series { labels: vec![(0, k.to_string())], samples: empty.clone() }));
+            let caps = FrameCaps { max_rows: 10, max_series: 1_000_000, max_result_bytes: 1 << 30 };
+            let start = std::time::Instant::now();
+            let f = if marks {
+                marks_frame(&series, &columns, 1000, &caps, meta())
+            } else {
+                samples_frame(&series, &columns, &caps, meta())
+            };
+            let took = start.elapsed();
+            assert_eq!(f.unwrap().rows, 1);
+            assert!(took.as_millis() < 150, "marks {marks}: {took:?}");
         }
     }
 

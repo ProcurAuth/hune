@@ -223,7 +223,8 @@ fn pq02_an_empty_result_gives_time_and_value_and_no_row() {
         let f = golden(&instant(), server, case);
         assert_eq!(names(&f), ["Time", "Value"], "{server}/{case}");
         assert_eq!(f.rows, 0);
-        assert_eq!(f.stats.result_bytes, Some(0));
+        // The column names count: `"Time"` 6 + 1 and `"Value"` 7 + 1.
+        assert_eq!(f.stats.result_bytes, Some(15));
     }
     let f = ok(&range(), &matrix_body(&[]));
     assert_eq!(names(&f), ["Time", "Value"]);
@@ -396,33 +397,59 @@ fn pq06_the_byte_cap_is_exact() {
     assert!(bytes > row0 as u64);
     assert_eq!(run_saved(&range(), &s, &caps(1000, 10, bytes)).unwrap().stats.result_bytes, Some(bytes));
     assert_eq!(run_saved(&range(), &s, &caps(1000, 10, bytes - 1)).unwrap_err(), AnswerFault::ResultBytes);
-    // A small case that one can count by hand: one row, `Time` 1 + 1, `Value` 3 + 1, no label.
+    // A small case that one can count by hand: the column names `"Time"` 6 + 1 and `"Value"` 7 + 1, and one row,
+    // `Time` 1 + 1, `Value` 3 + 1, no label. The decoded answer takes more bytes than this frame, so a cap this
+    // small stops the reader first (`one_series` below has room for the decoded answer).
     let body = vector_body(&[json!({"metric": {}, "value": [1, "1"]})]);
-    let f = run(&instant(), 200, JSON_CT, &body, &caps(10, 10, 6)).unwrap();
-    assert_eq!(f.stats.result_bytes, Some(6));
-    assert_eq!(run(&instant(), 200, JSON_CT, &body, &caps(10, 10, 5)).unwrap_err(), AnswerFault::ResultBytes);
+    let f = run(&instant(), 200, JSON_CT, &body, &big()).unwrap();
+    assert_eq!(f.stats.result_bytes, Some(15 + 6));
     // A null label counts 4 + 1, and the escapes count: `"a\"b"` is 6 bytes.
     let body = vector_body(&[
         json!({"metric": {"a": "a\"b"}, "value": [1, "1"]}),
         json!({"metric": {"b": "x"}, "value": [1, "NaN"]}),
     ]);
     let f = run(&instant(), 200, JSON_CT, &body, &big()).unwrap();
-    // Row 1: 2 + (6+1) + 5 + (3+1) = 18. Row 2: 2 + 5 + (3+1) + (5+1) = 17.
-    assert_eq!(f.stats.result_bytes, Some(18 + 17));
-    assert_eq!(run(&instant(), 200, JSON_CT, &body, &caps(10, 10, 34)).unwrap_err(), AnswerFault::ResultBytes);
+    // The names: 7 + `"a"` 4 + `"b"` 4 + 8 = 23. Row 1: 2 + (6+1) + 5 + (3+1) = 18. Row 2: 2 + 5 + (3+1) + (5+1) = 17.
+    assert_eq!(f.stats.result_bytes, Some(23 + 18 + 17));
+    // The cap is exact at the last cell and at the column names. The series repeats a label of 100 bytes on 50
+    // rows: the frame is larger than the decoded answer, so the frame count meets the cap first.
+    let (body, names, rows) = one_series(50);
+    let bytes = names + rows.iter().sum::<u64>();
+    let f = run(&range(), 200, JSON_CT, &body, &caps(50, 1, bytes)).unwrap();
+    assert_eq!((f.rows, f.stats.result_bytes), (50, Some(bytes)));
+    assert_eq!(run(&range(), 200, JSON_CT, &body, &caps(50, 1, bytes - 1)).unwrap_err(), AnswerFault::ResultBytes);
+    // The names alone pass the cap: the frame then has no row.
+    assert_eq!(run(&range(), 200, JSON_CT, &body, &caps(50, 1, names - 1)).unwrap_err(), AnswerFault::ResultBytes);
+}
+
+/// A matrix of one series with the label `a` of 100 bytes and `n` samples at the times 1 to `n` with the value 1:
+/// the body, the bytes of the column names and the bytes of each row, counted by hand.
+fn one_series(n: i64) -> (String, u64, Vec<u64>) {
+    let values: Vec<Value> = (1..=n).map(|t| json!([t, "1"])).collect();
+    let body = matrix_body(&[json!({"metric": {"a": "v".repeat(100)}, "values": values})]);
+    // `"Time"` 6 + 1, `"a"` 3 + 1, `"Value"` 7 + 1.
+    let names = 7 + 4 + 8;
+    // `Time` (its digits + 1), the label (102 + 1), `Value` (`1.0`: 3 + 1).
+    let rows = (1..=n).map(|t| t.to_string().len() as u64 + 1 + 103 + 4).collect();
+    (body, names, rows)
 }
 
 #[test]
 fn pq06_the_row_check_comes_before_the_byte_check_of_the_same_row() {
-    // Two samples. Each row has `Time` (1 + 1) and `Value` (3 + 1): 6 bytes.
-    let body = matrix_body(&[json!({"metric": {}, "values": [[1, "1"], [2, "1"]]})]);
-    // Row 2 breaks both caps: the row number is checked first.
-    let e = run(&range(), 200, JSON_CT, &body, &caps(1, 1, 6)).unwrap_err();
-    assert_eq!(e, AnswerFault::Rows { effective: 1 });
-    // Row 1 breaks the byte cap first.
-    let e = run(&range(), 200, JSON_CT, &body, &caps(1, 1, 5)).unwrap_err();
+    // 51 samples. The cap of bytes holds the column names and 50 rows.
+    let (body, names, rows) = one_series(51);
+    let fifty = names + rows[..50].iter().sum::<u64>();
+    // Row 51 breaks both caps: the row number is checked first.
+    let e = run(&range(), 200, JSON_CT, &body, &caps(50, 1, fifty)).unwrap_err();
+    assert_eq!(e, AnswerFault::Rows { effective: 50 });
+    // The reader stops at sample 51 before the frame exists: the row error comes first, also when row 50 of the
+    // frame would break the byte cap.
+    let e = run(&range(), 200, JSON_CT, &body, &caps(50, 1, fifty - 1)).unwrap_err();
+    assert_eq!(e, AnswerFault::Rows { effective: 50 });
+    // With room for the rows, row 50 breaks the byte cap first.
+    let e = run(&range(), 200, JSON_CT, &body, &caps(51, 1, fifty - 1)).unwrap_err();
     assert_eq!(e, AnswerFault::ResultBytes);
-    assert_eq!(run(&range(), 200, JSON_CT, &body, &caps(2, 1, 12)).unwrap().rows, 2);
+    assert_eq!(run(&range(), 200, JSON_CT, &body, &caps(51, 1, fifty + rows[50])).unwrap().rows, 51);
 }
 
 #[test]
@@ -463,6 +490,151 @@ fn pq06_a_native_histogram_is_refused() {
     // A null member is no histogram.
     let body = matrix_body(&[json!({"metric": {"a": "1"}, "values": [[1, "1"]], "histograms": null})]);
     assert_eq!(ok(&range(), &body).rows, 1);
+}
+
+// ---- pq06: the memory of the reader (8d.6) ----
+
+/// `head`, then `item` `n` times with `,` between, then `tail`.
+fn repeat_body(head: &str, item: &str, n: usize, tail: &str) -> String {
+    let mut s = String::with_capacity(head.len() + n * (item.len() + 1) + tail.len());
+    s.push_str(head);
+    for i in 0..n {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(item);
+    }
+    s.push_str(tail);
+    s
+}
+
+/// A tail that breaks the JSON of an array or an object: a reader that reads it gives a fault of the shape.
+const BROKEN: &str = ",{";
+
+const MATRIX_HEAD: &str = r#"{"status":"success","data":{"resultType":"matrix","result":["#;
+
+#[test]
+fn pq06_the_reader_stops_at_name_r_plus_1() {
+    let head = r#"{"status":"success","data":["#;
+    // Name 1,001 stops the reader: it never reads the broken tail.
+    let body = repeat_body(head, r#""""#, 1001, BROKEN);
+    for plan in [names_plan(), values_plan()] {
+        let e = run(&plan, 200, JSON_CT, &body, &caps(1000, 10, 1 << 20)).unwrap_err();
+        assert_eq!(e, AnswerFault::Rows { effective: 1000 });
+    }
+    // With 1,000 names the reader reads to the end and finds the fault of the shape: the object has no end.
+    let body = repeat_body(head, r#""""#, 1000, "]");
+    bad(run(&names_plan(), 200, JSON_CT, &body, &caps(1000, 10, 1 << 20)));
+}
+
+#[test]
+fn pq06_the_reader_stops_at_sample_r_plus_1_across_the_series() {
+    // Two series of 600 and 401 samples: sample 1,001 stops the reader in the second series.
+    let s1 = repeat_body(r#"{"metric":{"a":"1"},"values":["#, r#"[1,"1"]"#, 600, "]}");
+    let s2 = repeat_body(r#"{"metric":{"a":"2"},"values":["#, r#"[1,"1"]"#, 401, BROKEN);
+    let body = format!("{MATRIX_HEAD}{s1},{s2}");
+    for plan in [range(), instant(), marks(1000)] {
+        let e = run(&plan, 200, JSON_CT, &body, &caps(1000, 10, 1 << 20)).unwrap_err();
+        assert_eq!(e, AnswerFault::Rows { effective: 1000 });
+    }
+    // A vector: each series is one row.
+    let head = r#"{"status":"success","data":{"resultType":"vector","result":["#;
+    let body = repeat_body(head, r#"{"metric":{},"value":[1,"1"]}"#, 1001, BROKEN);
+    let e = run(&instant(), 200, JSON_CT, &body, &caps(1000, 2000, 1 << 20)).unwrap_err();
+    assert_eq!(e, AnswerFault::Rows { effective: 1000 });
+    // With 1,000 samples the reader reads to the end: the series has no end.
+    let s2 = repeat_body(r#"{"metric":{"a":"2"},"values":["#, r#"[1,"1"]"#, 400, "]");
+    bad(run(&range(), 200, JSON_CT, &format!("{MATRIX_HEAD}{s1},{s2}"), &caps(1000, 10, 1 << 20)));
+}
+
+#[test]
+fn pq06_a_label_name_twice_stops_the_reader_at_once() {
+    // The second `a` is the fault, before the reader reads the broken tail.
+    let body = format!(r#"{MATRIX_HEAD}{{"values":[],"metric":{{"a":"","b":"","a":""{BROKEN}"#);
+    assert_eq!(bad(run(&range(), 200, JSON_CT, &body, &big())), "A label name comes twice in one metric.");
+    // One metric with the same name 100,000 times.
+    let body = repeat_body(&format!(r#"{MATRIX_HEAD}{{"values":[],"metric":{{"#), r#""a":"""#, 100_000, "}}]}}");
+    assert_eq!(bad(run(&range(), 200, JSON_CT, &body, &big())), "A label name comes twice in one metric.");
+}
+
+#[test]
+fn pq06_the_decoded_answer_stays_under_max_result_bytes() {
+    let max = 64 * 1024;
+    // 20,000 empty names: a body of 60 kB. The frame takes 60 kB too, but each name takes 24 bytes and more in
+    // memory, so the reader stops when the bytes that it keeps pass the cap.
+    let head = r#"{"status":"success","data":["#;
+    let body = repeat_body(head, r#""""#, 20_000, "]}");
+    assert!(body.len() < max as usize);
+    let e = run(&names_plan(), 200, JSON_CT, &body, &caps(1_000_000, 10, max)).unwrap_err();
+    assert_eq!(e, AnswerFault::ResultBytes);
+    // The reader stops at once: it never reads the broken tail.
+    let body = repeat_body(head, r#""""#, 20_000, BROKEN);
+    let e = run(&names_plan(), 200, JSON_CT, &body, &caps(1_000_000, 10, max)).unwrap_err();
+    assert_eq!(e, AnswerFault::ResultBytes);
+    // 7,000 samples `[0,"0"]` of one series: a body of 56 kB and a frame of 42 kB, but 112 kB of samples.
+    let body = repeat_body(&format!(r#"{MATRIX_HEAD}{{"metric":{{}},"values":["#), r#"[0,"0"]"#, 7000, "]}]}}");
+    assert!(body.len() < max as usize);
+    let e = run(&range(), 200, JSON_CT, &body, &caps(1_000_000, 10, max)).unwrap_err();
+    assert_eq!(e, AnswerFault::ResultBytes);
+    // With room, the same answers give their frames.
+    assert_eq!(run(&range(), 200, JSON_CT, &body, &caps(1_000_000, 10, 4 * max)).unwrap().rows, 7000);
+    let body = repeat_body(head, r#""""#, 20_000, "]}");
+    assert_eq!(run(&names_plan(), 200, JSON_CT, &body, &caps(1_000_000, 10, 16 * max)).unwrap().rows, 20_000);
+}
+
+/// A `metric` with the labels `l000`, `l001`, ... with empty values.
+fn many_labels(n: usize) -> Value {
+    Value::Object((0..n).map(|i| (format!("l{i:03}"), json!(""))).collect())
+}
+
+#[test]
+fn pq06_more_than_256_label_names_is_a_fault() {
+    assert_eq!(hune_core::prom::MAX_PROM_LABEL_COLUMNS, 256);
+    // 256 names in one series: 256 label columns. The column names count in the bytes of the frame.
+    let f = ok(&range(), &matrix_body(&[json!({"metric": many_labels(256), "values": [[1, "1"]]})]));
+    assert_eq!(f.columns.len(), 258);
+    // The names: `"Time"` 7, `"Value"` 8, and `"l000"` 6 + 1 for each label. The row: 2, 256 x 3, 4.
+    assert_eq!(f.stats.result_bytes, Some(7 + 8 + 256 * 7 + 2 + 256 * 3 + 4));
+    // 257 names in one series, or across the series.
+    let one = matrix_body(&[json!({"metric": many_labels(257), "values": [[1, "1"]]})]);
+    assert_eq!(run(&range(), 200, JSON_CT, &one, &big()).unwrap_err(), AnswerFault::LabelNames);
+    let spread: Vec<Value> = (0..257).map(|i| json!({"metric": {format!("l{i}"): "x"}, "value": [1, "1"]})).collect();
+    assert_eq!(run(&instant(), 200, JSON_CT, &vector_body(&spread), &big()).unwrap_err(), AnswerFault::LabelNames);
+    assert_eq!(ok(&instant(), &vector_body(&spread[..256])).columns.len(), 258);
+    // The marks too.
+    let marks_body = matrix_body(&[json!({"metric": many_labels(257), "values": [[1, "1"]]})]);
+    assert_eq!(run(&marks(1000), 200, JSON_CT, &marks_body, &big()).unwrap_err(), AnswerFault::LabelNames);
+    // Name 257 stops the reader at once: one metric with 300,000 names and a broken tail.
+    let items: Vec<String> = (0..300_000).map(|i| format!(r#""n{i}":"""#)).collect();
+    let body = format!(r#"{MATRIX_HEAD}{{"values":[],"metric":{{{}{BROKEN}"#, items.join(","));
+    let start = std::time::Instant::now();
+    assert_eq!(run(&range(), 200, JSON_CT, &body, &big()).unwrap_err(), AnswerFault::LabelNames);
+    assert!(start.elapsed().as_millis() < 500, "{:?}", start.elapsed());
+}
+
+#[test]
+fn pq06_a_series_with_no_row_makes_no_cell() {
+    // One series with 256 labels and one sample, then `n` series with no sample (`values` is empty) or, for the
+    // marks, with no active sample. The frame has one row: its work does not grow with series x columns.
+    for (n, max_ms) in [(2_000, 500), (50_000, 1_500)] {
+        let mut items = vec![json!({"metric": many_labels(256), "values": [[1, "1"]]})];
+        items.extend((0..n).map(|k| json!({"metric": {"l000": k.to_string()}, "values": []})));
+        let body = matrix_body(&items);
+        let c = caps(1_000_000, 100_000, 1 << 30);
+        let start = std::time::Instant::now();
+        let f = run(&range(), 200, JSON_CT, &body, &c).unwrap();
+        let took = start.elapsed();
+        assert_eq!((f.rows, f.columns.len()), (1, 258));
+        assert!(took.as_millis() < max_ms, "{n} empty series: {took:?}");
+        let mut items = vec![json!({"metric": many_labels(256), "values": [[1, "1"]]})];
+        items.extend((0..n).map(|k| json!({"metric": {"l000": k.to_string()}, "values": [[1, "0"]]})));
+        let body = matrix_body(&items);
+        let start = std::time::Instant::now();
+        let f = run(&marks(1000), 200, JSON_CT, &body, &c).unwrap();
+        let took = start.elapsed();
+        assert_eq!((f.rows, f.columns.len()), (1, 258));
+        assert!(took.as_millis() < max_ms, "{n} series with no mark: {took:?}");
+    }
 }
 
 // ---- pq11: the errors ----
@@ -765,10 +937,17 @@ fn pq14_the_caps_apply_to_the_samples_and_to_the_marks() {
     assert_eq!(go(4, 1 << 20).unwrap().rows, 2);
     assert_eq!(go(3, 1 << 20).unwrap_err(), AnswerFault::Rows { effective: 3 });
     let ok_bytes = go(4, 1 << 20).unwrap().stats.result_bytes.unwrap();
-    // Row 1: `0` and `100`, label `"x"`: (1+1) + (3+1) + (3+1) = 10. Row 2: `300`, `300`, `"x"`: 4 + 4 + 4 = 12.
-    assert_eq!(ok_bytes, 22);
-    assert_eq!(go(4, 22).unwrap().rows, 2);
-    assert_eq!(go(4, 21).unwrap_err(), AnswerFault::ResultBytes);
+    // The names: `"Time"` 6 + 1, `"TimeEnd"` 9 + 1, `"a"` 3 + 1 = 21. Row 1: `0` and `100`, label `"x"`:
+    // (1+1) + (3+1) + (3+1) = 10. Row 2: `300`, `300`, `"x"`: 4 + 4 + 4 = 12.
+    assert_eq!(ok_bytes, 21 + 22);
+    // The cap is exact. With a label of 1,000 bytes on each mark, the frame is larger than the decoded answer, so
+    // the frame count meets the cap first. Row 1: 2 + 4 + (1002 + 1). Row 2: 4 + 4 + (1002 + 1).
+    let long = matrix_body(&[json!({"metric": {"a": "x".repeat(1000)}, "values": values})]);
+    let go = |bytes: u64| run(&marks(100_000), 200, JSON_CT, &long, &caps(4, 10, bytes));
+    let exact = 21 + (2 + 4 + 1003) + (4 + 4 + 1003);
+    assert_eq!(go(1 << 20).unwrap().stats.result_bytes, Some(exact));
+    assert_eq!(go(exact).unwrap().rows, 2);
+    assert_eq!(go(exact - 1).unwrap_err(), AnswerFault::ResultBytes);
     // The series cap, and the warnings, come first.
     let e = run(&marks(100_000), 200, JSON_CT, &body, &caps(100, 0, 1 << 20)).unwrap_err();
     assert_eq!(e, AnswerFault::Series { count: 1 });
