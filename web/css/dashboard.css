@@ -228,3 +228,5 @@
 .inspect__block + .inspect__block { margin-top: var(--space-16); padding-top: var(--space-12); border-top: 1px solid var(--border); }
 .inspect__ref { margin: 0 0 var(--space-4); font-size: var(--fs-md); font-weight: var(--fw-medium); }
 .inspect__block .btn { margin-top: var(--space-8); }
+/* The block "Lookup" (9.22b): the text of the lookup under the text of its query. */
+.inspect__lookup { margin-top: var(--space-12); }

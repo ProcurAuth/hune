@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { badgeText, firstError, partMessage, partOf } from "../../web/js/queries.js";
 import { lookupLine } from "../../web/js/editor/query_ops.js";
+import { inspectLookupSql, inspectModel } from "../../web/js/panel_frame.js";
 
 // An error as the API client gives it: `part` is an extra member (6.8).
 const apiError = (message, part, code = "sql_invalid") => Object.assign(new Error(message), { status: 422, code, retryable: false, extra: part === undefined ? {} : { part }, requestId: "r1" });
@@ -49,4 +50,16 @@ test("FE-161 the line of the keys: a frame with the member lookup, a frame witho
   assert.equal(lookupLine(undefined), "");
   assert.equal(lookupLine({ lookup: { keys: "3", rows: 1 } }), "", "a member that is not read says nothing");
   assert.equal(lookupLine({ lookup: null }), "");
+});
+
+test("FE-161 Inspect: the text of the lookup shows only when the answer has it (9.22b, rule 4; 7.97)", () => {
+  const frame = { query_id: "q", rows: 2, sql: "SELECT user_id FROM t", lookup: { query_id: "l", keys: 2, rows: 1, stats: {}, sql: "SELECT id, email FROM u WHERE id IN ('1','2')" } };
+  assert.equal(inspectLookupSql(frame), "SELECT id, email FROM u WHERE id IN ('1','2')");
+  // The model of the query does not change: its text stays the text of the query.
+  assert.equal(inspectModel(frame).sql, "SELECT user_id FROM t");
+  // No right on the source of the lookup: the member `lookup` has no `sql`.
+  assert.equal(inspectLookupSql({ ...frame, lookup: { query_id: "l", keys: 2, rows: 1, stats: {} } }), null);
+  assert.equal(inspectLookupSql({ query_id: "q", rows: 0 }), null, "the lookup did not run");
+  for (const sql of [null, 5, {}, ["SELECT 1"], true]) assert.equal(inspectLookupSql({ lookup: { sql } }), null, JSON.stringify(sql));
+  for (const bad of [null, undefined, "SELECT 1", { lookup: null }, { lookup: "SELECT 1" }]) assert.equal(inspectLookupSql(bad), null, JSON.stringify(bad));
 });
