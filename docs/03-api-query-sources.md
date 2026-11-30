@@ -3454,7 +3454,9 @@ The decode of a value follows the member `value` of the query:
 
 A key name, a field name of a hash and the name of a command of the slow log are always of the type `text`.
 
-The rule of a decode fault. The server never repairs a value. A fault gives `422 query_error` with `redis_code` set to `null`. The message names the query type and the key, the pattern or the field, and it holds no byte of the value. Example: "A value of the key rpc:tokens is not valid UTF-8; use the mode base64.".
+The rule of a decode fault. The server never repairs a value.
+
+A fault gives `422 query_error` with `redis_code` set to `null`. The message names the query type and the key of the query, the pattern or the field of the query. It never names a key or a field that the server gave, and it holds no byte of the value. A character outside printable ASCII shows as `?`. Example: "A value of the key rpc:tokens is not valid UTF-8; use the mode base64.".
 
 The time column of a time series. The column `time` of `slowlog` has the kind `time`, and so does a field of the type `time_s` or `time_ms`. Hune does not change a number to a time. The format `time_series` of a panel (4.15) needs a column of the kind `time`, as for the other kinds (9.22).
 
@@ -5327,7 +5329,7 @@ The rules of R1. The reply is an array of names and values, in pairs. Hune reads
 
 The probe runs R0, then R1. The first failure gives the state and the reason, and the later check does not run.
 
-A reply of INFO or of ACL GETUSER that Hune cannot read fails its check. So does an error reply, except the prefixes `LOADING`, `BUSY`, `MASTERDOWN` and `TRYAGAIN`, which give the state `down`. A failed login gives `misconfigured` before R0. The reason holds the check and the first rule that fails, for example `R1: +@all`. A rule of the account is not a secret.
+A reply of INFO or of ACL GETUSER that Hune cannot read fails its check. So does an error reply, except the prefixes `LOADING`, `BUSY`, `MASTERDOWN` and `TRYAGAIN`, which give the state `down`. An error reply with a prefix of `source_misconfigured` in 8f.9 gives `misconfigured` with the reason of 8f.9. A failed login gives `misconfigured` before R0. The reason holds the check and the first rule that fails, for example `R1: +@all`. A rule of the account is not a secret.
 
 The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7). The line holds the check and the first names.
 
