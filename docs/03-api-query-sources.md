@@ -3399,7 +3399,7 @@ An annotation can read a `mysql` source (7.37). The rules of 7.37 read the kinds
 | `title`, `text`, `tags` | `char`, `varchar`, `text`, `enum`, `set`, `json`, `time` |
 | Refused: `bad_time`, `bad_end` or `bad_text` | A text for a time. A number for a text. A `decimal` with a fraction for a time. |
 
-The macros `$__time` and `$__timeEpoch` give Unix seconds, and a number for the role `time` is epoch milliseconds. Such a column gives marks in January 1970. Give the time value itself, for example `created_at AS time`, or multiply the seconds by 1000.
+The macros `$__time` and `$__timeEpoch` give a column `time_sec` of Unix seconds. 7.37 does not read the name `time_sec`, so such a query gives `422 annotation_invalid` with the reason `no_time`. A number for the role `time` is epoch milliseconds, so `UNIX_TIMESTAMP(created_at) AS time` gives marks in January 1970. Give the time value itself, for example `created_at AS time`, or multiply the seconds by 1000.
 
 ## 8. Data sources
 

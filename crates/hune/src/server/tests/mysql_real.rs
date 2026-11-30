@@ -232,3 +232,63 @@ async fn my20_the_four_routes_run_on_a_real_mysql_source_with_the_inspect_text_a
         assert!(!listed.contains(&hidden), "{hidden}: {listed}");
     }
 }
+
+/// MY19: an annotation query gives its marks by 7.69. A time column gives the marks at its times. The macro `$__time`
+/// gives a column `time_sec`, which is not a role of 7.37: `annotation_invalid` with the reason `no_time`. A column
+/// `time` of Unix seconds is read as epoch milliseconds: marks in January 1970.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a server: run tests/ci/mysqlsource.sh"]
+async fn my19_an_annotation_query_gives_marks_and_time_gives_january_1970() {
+    let filter = "FROM shop.node_load WHERE $__timeFilter(created_at) AND host = 'c3' AND `load` = 1.0 ORDER BY 1";
+    let at_time = format!("SELECT created_at AS time, host AS title, env AS text {filter}");
+    let in_seconds = format!("SELECT UNIX_TIMESTAMP(created_at) AS time, host AS title, env AS text {filter}");
+    let macro_time = format!("SELECT $__time(created_at), host AS title, env AS text {filter}");
+    let mut doc: Value = serde_json::from_str(&doc_on("my19dash", "my19", "table", &["SELECT 1 AS n"])).unwrap();
+    doc["annotations"] = json!([
+        {"name": "At the time", "source": "my19", "color": "red", "sql": [at_time]},
+        {"name": "In seconds", "source": "my19", "color": "blue", "sql": [in_seconds]},
+        {"name": "Macro", "source": "my19", "color": "green", "sql": [macro_time]}
+    ]);
+    let stored = serde_json::to_string_pretty(&doc).unwrap();
+    let h = Harness::start_with(
+        Timing { probe_sources: true, ..test_timing() },
+        |root| {
+            fill(root);
+            std::fs::write(root.join("transit/my19dash.json"), &stored).unwrap();
+        },
+        |c| c.mysql_sources.push(block("my19")),
+    )
+    .await;
+    wait_state(&h, "my19", "up", Duration::from_secs(60)).await;
+    let etag = etag_of(&get(h.addr, "/api/dashboards/my19dash").await);
+    let body = json!({"etag": etag, "from_ms": 1_794_211_200_000_i64, "to_ms": 1_794_232_800_000_i64, "variables": {}});
+    let mut marks = Vec::new();
+    for index in 0..2 {
+        let r = call(
+            h.addr,
+            "POST",
+            &format!("/api/dashboards/my19dash/annotations/{index}/query"),
+            &[JSON],
+            &serde_json::to_vec(&body).unwrap(),
+        )
+        .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        marks.push(r.json());
+    }
+    assert_eq!(marks[0]["rows"], 44);
+    assert_eq!(marks[0]["annotations"][0][0], json!(1_794_211_200_000_i64));
+    // The same rows in seconds: the first mark is 1,794,211,200 ms after the epoch, on 1970-01-21.
+    assert_eq!(marks[1]["rows"], 44);
+    assert_eq!(marks[1]["annotations"][0][0], json!(1_794_211_200_i64));
+    assert_eq!(marks[1]["annotations"][0][2], "c3");
+    let r = call(
+        h.addr,
+        "POST",
+        "/api/dashboards/my19dash/annotations/2/query",
+        &[JSON],
+        &serde_json::to_vec(&body).unwrap(),
+    )
+    .await;
+    assert_eq!((r.status, r.code().as_str()), (422, "annotation_invalid"), "{}", r.text());
+    assert_eq!(r.json()["error"]["reason"], "no_time");
+}
