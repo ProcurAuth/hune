@@ -111,6 +111,9 @@ struct Inner {
     probe_seq: AtomicU64,
     last_probe: Mutex<Option<Probe>>,
     notes: Mutex<Notes>,
+    /// What a watcher of the state reads at each change: the new state and the detail of `last_probe` for it.
+    #[cfg(test)]
+    seen_at_change: Mutex<Vec<(SourceState, Option<String>)>>,
 }
 
 /// One Redis, KeyDB or Valkey source (8f). A clone shares the client, the admission and the state.
@@ -223,6 +226,8 @@ impl RedisSource {
                 probe_seq: AtomicU64::new(0),
                 last_probe: Mutex::new(None),
                 notes: Mutex::new(Notes::default()),
+                #[cfg(test)]
+                seen_at_change: Mutex::new(Vec::new()),
             }),
         })
     }
@@ -289,7 +294,9 @@ impl RedisSource {
             .client
             .get_or_try_init(|| async {
                 match &inner.maker {
-                    Maker::Wire(options) => WireClient::connect(options.clone()).await.map(SharedClient::new),
+                    Maker::Wire(options) => WireClient::connect(options.clone())
+                        .await
+                        .map(|c| SharedClient::new(c.with_open_wait(inner.config.queue_wait))),
                     Maker::Given => Err(RedisError::network("The source has no client.")),
                 }
             })
@@ -297,10 +304,17 @@ impl RedisSource {
             .cloned()
     }
 
+    /// Changes the state. The caller writes `last_probe` first: a watcher reads the reason at the change.
     fn set_state(&self, new: SourceState) -> SourceState {
         let prev = SourceState::from_u8(self.inner.state.swap(new.to_u8(), Ordering::AcqRel));
         if prev != new {
             self.inner.state_tx.send_replace(new);
+            #[cfg(test)]
+            {
+                // The read of the watcher of the server, at the instant of the change.
+                let detail = self.last_probe().filter(|p| p.state == new).and_then(|p| p.detail);
+                self.inner.seen_at_change.lock().unwrap_or_else(PoisonError::into_inner).push((new, detail));
+            }
         }
         if new == SourceState::Misconfigured {
             self.inner.verified.store(false, Ordering::Release);
@@ -337,16 +351,17 @@ impl RedisSource {
                 self.set_state_if(SourceState::Unknown, SourceState::Down);
             }
             Err(SourceError::SourceMisconfigured { message, .. }) => {
-                let previous = self.set_state(SourceState::Misconfigured);
-                // The reason goes in the last probe, so the server writes it in the log line
-                // `source.misconfigured`. The text of the error is fixed: it names no rule of the account.
+                // The reason goes in the last probe before the change of the state, so the watcher of the
+                // server reads it for the log line `source.misconfigured`. The text of the error is fixed: it
+                // names no rule of the account.
                 *self.inner.last_probe.lock().unwrap_or_else(PoisonError::into_inner) = Some(Probe {
                     state: SourceState::Misconfigured,
-                    previous,
+                    previous: self.state(),
                     version: None,
                     version_supported: None,
                     detail: Some(message.clone()),
                 });
+                self.set_state(SourceState::Misconfigured);
             }
             Err(_) => {}
         }
@@ -486,11 +501,12 @@ impl RedisSource {
             // The flag comes before the state: a query that sees `up` finds it.
             self.inner.verified.store(true, Ordering::Release);
         }
+        // The last probe comes before the state: the watcher of the server reads its reason at the change.
+        *self.inner.last_probe.lock().unwrap_or_else(PoisonError::into_inner) = Some(probe.clone());
         self.set_state(probe.state);
         if let Some(advice) = advice {
             self.keep_notes(&advice);
         }
-        *self.inner.last_probe.lock().unwrap_or_else(PoisonError::into_inner) = Some(probe.clone());
         self.inner.probe_seq.fetch_add(1, Ordering::AcqRel);
         probe
     }

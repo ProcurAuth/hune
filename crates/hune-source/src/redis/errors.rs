@@ -46,6 +46,8 @@ pub enum Outcome {
         /// The member `redis_code`.
         redis_code: Option<String>,
     },
+    /// `503 source_busy`: no new connection within the wait (8f.10).
+    Busy,
     /// `422 query_limit`: the name of the key and its value.
     Limit {
         /// The name of the key of the configuration.
@@ -74,6 +76,7 @@ impl Outcome {
             Outcome::Unavailable => "The Redis server is not available.",
             Outcome::BadResponse => "The Redis server sent a reply that Hune cannot accept.",
             Outcome::QueryError { .. } => "The Redis server refused a command of the query.",
+            Outcome::Busy => "The source opened its most new connections in this second: try again.",
             Outcome::Limit { .. } => "A limit of the source stopped the query.",
         }
     }
@@ -102,6 +105,7 @@ pub fn map_error(error: &RedisError, caps: &ReplyCaps) -> Outcome {
             reason: "The Redis server names another host: Hune supports one standalone server.",
         },
         RedisErrorClass::Decode => Outcome::BadResponse,
+        RedisErrorClass::Busy => Outcome::Busy,
         RedisErrorClass::Limit => {
             let limit = error.limit.unwrap_or(RedisLimit::MaxResultBytes);
             Outcome::Limit { name: limit.as_str(), value: caps.limit_value(limit) }
@@ -187,6 +191,7 @@ mod tests {
             Outcome::AccessDenied,
             Outcome::BadResponse,
             Outcome::QueryTimeout,
+            Outcome::Busy,
             Outcome::QueryError { redis_code: None },
             Outcome::Limit { name: "max_result_bytes", value: 1 },
         ] {

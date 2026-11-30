@@ -10,7 +10,7 @@
 //! a drop is closed and not released (8f.8). The tests read the counts.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -58,6 +58,8 @@ struct Inner {
     released: AtomicUsize,
     closed: AtomicUsize,
     caps: Mutex<Vec<ReplyCaps>>,
+    /// The generation of the pool: `close_idle` starts a new one (8f.10).
+    generation: AtomicU64,
 }
 
 /// The fake client.
@@ -77,6 +79,7 @@ pub struct FakeConn {
     inner: Arc<Inner>,
     broken: bool,
     done: bool,
+    generation: u64,
 }
 
 impl std::fmt::Debug for FakeConn {
@@ -149,7 +152,8 @@ impl FakeRedis {
         self.inner.released.load(Ordering::SeqCst)
     }
 
-    /// The count of connections that were closed: dropped, or released after a fault or an error reply.
+    /// The count of connections that were closed: dropped, or released after a fault, or released after a call
+    /// of `close_idle` that came while a query held them.
     pub fn closed(&self) -> usize {
         self.inner.closed.load(Ordering::SeqCst)
     }
@@ -176,7 +180,8 @@ impl RedisClient for FakeRedis {
             return Err(e);
         }
         self.inner.acquired.fetch_add(1, Ordering::SeqCst);
-        Ok(FakeConn { inner: self.inner.clone(), broken: false, done: false })
+        let generation = self.inner.generation.load(Ordering::SeqCst);
+        Ok(FakeConn { inner: self.inner.clone(), broken: false, done: false, generation })
     }
 
     async fn run(
@@ -196,12 +201,8 @@ impl RedisClient for FakeRedis {
                 conn.broken = true;
                 Err(RedisError::new(RedisErrorClass::Decode, "The fake script has a wrong number of replies."))
             }
-            Ok(replies) => {
-                if replies.iter().any(Reply::is_error) {
-                    conn.broken = true;
-                }
-                Ok(replies)
-            }
+            // An error reply leaves the connection clean, as in the real client (8f.8).
+            Ok(replies) => Ok(replies),
             Err(e) => {
                 conn.broken = true;
                 Err(e)
@@ -211,11 +212,14 @@ impl RedisClient for FakeRedis {
 
     fn release(&self, mut conn: FakeConn) {
         conn.done = true;
-        let counter = if conn.broken { &self.inner.closed } else { &self.inner.released };
+        let old = conn.generation != self.inner.generation.load(Ordering::SeqCst);
+        let counter = if conn.broken || old { &self.inner.closed } else { &self.inner.released };
         counter.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn close_idle(&self) {}
+    fn close_idle(&self) {
+        self.inner.generation.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 #[cfg(test)]
@@ -253,12 +257,17 @@ mod tests {
         // A dropped connection is closed.
         let c = fake.acquire().await.unwrap();
         drop(c);
-        // A connection that had an error reply is closed at its release.
+        // A connection that had an error reply goes back: the reply came in full (8f.8).
         fake.set_handler(|_| Ok(vec![Reply::error("WRONGTYPE")]));
         let mut c = fake.acquire().await.unwrap();
         fake.run(&mut c, &[info()], ReplyCaps::control()).await.unwrap();
         fake.release(c);
-        assert_eq!((fake.acquired(), fake.released(), fake.closed()), (3, 1, 2));
+        // A connection that had a fault is closed at its release.
+        fake.push_error(RedisError::network("cut"));
+        let mut c = fake.acquire().await.unwrap();
+        fake.run(&mut c, &[info()], ReplyCaps::control()).await.unwrap_err();
+        fake.release(c);
+        assert_eq!((fake.acquired(), fake.released(), fake.closed()), (4, 2, 2));
     }
 
     #[tokio::test]

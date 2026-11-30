@@ -358,6 +358,33 @@ async fn a_misconfigured_source_sends_nothing_closes_its_idle_connections_and_le
     assert_eq!(values(&f), serde_json::json!([["app:a", "cache:1"], [null, 2500], ["alpha", "one"]]));
 }
 
+/// A query that ends after the change to `misconfigured` never gives its connection back: the pool refuses a
+/// connection of an older generation (8f.10, L1-06). Before the fix the next probe reused it, with no login and no
+/// check of the certificate.
+#[tokio::test]
+async fn a_query_that_ends_after_the_change_to_misconfigured_does_not_give_its_connection_back() {
+    let fake = scripted("redis", "hune_ro");
+    let s = source_with(config(), &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let released = fake.released();
+    // Query A: a slow DBSIZE.
+    fake.push(Step::replies(vec![Reply::Integer(5)]).after(Duration::from_millis(300)));
+    let a = tokio::spawn({
+        let s = s.clone();
+        async move { s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Query B: the login fails, and the source becomes misconfigured while A runs.
+    fake.push_acquire_error(RedisError::new(RedisErrorClass::Auth, "login"));
+    let e = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!(e.code(), "source_misconfigured");
+    // A ends with its frame, and its connection is closed, not released.
+    let closed = fake.closed();
+    assert!(a.await.unwrap().is_ok());
+    assert_eq!(fake.released(), released, "the connection of A went back to the pool");
+    assert_eq!(fake.closed(), closed + 1);
+}
+
 #[tokio::test]
 async fn a_query_on_an_unknown_source_waits_for_the_first_probe() {
     let fake = scripted("keydb", "hune_ro");
@@ -434,6 +461,73 @@ async fn a_query_that_meets_moved_sets_misconfigured_and_keeps_the_reason() {
     let before = fake.seen().len();
     assert_eq!(s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err().code(), "source_misconfigured");
     assert_eq!(fake.seen().len(), before);
+}
+
+/// At each change of the state, the watcher of the server reads the reason in `last_probe` for its log line. The
+/// source writes `last_probe` before it changes the state (L1-07, L3-04): before the fix the watcher could read the
+/// last probe of the earlier state, and log a fallback text in place of "R1: +@all".
+#[tokio::test]
+async fn the_reason_is_in_last_probe_at_the_change_of_the_state() {
+    let seen = |s: &RedisSource| s.inner.seen_at_change.lock().unwrap().clone();
+    // A probe that fails R1.
+    let fake = scripted("redis", "bad_all");
+    let s = source_with(config(), &fake);
+    s.probe().await;
+    assert_eq!(seen(&s), [(SourceState::Misconfigured, Some("R1: +@all".to_owned()))]);
+    // A query that meets MOVED, on an `up` source.
+    let fake = scripted("redis", "hune_ro");
+    let s = source_with(config(), &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    fake.push_replies(vec![Reply::error("MOVED"), Reply::Integer(1), Reply::Integer(1), Reply::Integer(1)]);
+    s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    let changes = seen(&s);
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[0], (SourceState::Up, None));
+    assert_eq!(changes[1].0, SourceState::Misconfigured);
+    assert!(changes[1].1.as_deref().is_some_and(|d| d.contains("another host")), "{changes:?}");
+    // A fault of the link: the reason of `down`.
+    let fake = scripted("redis", "hune_ro");
+    fake.push_acquire_error(RedisError::network("cut"));
+    let s = source_with(config(), &fake);
+    s.probe().await;
+    let changes = seen(&s);
+    assert_eq!(changes[0].0, SourceState::Down);
+    assert!(changes[0].1.as_deref().is_some_and(|d| d.contains("cut")), "{changes:?}");
+}
+
+/// L1-01 end to end: a probe whose ACL GETUSER gives an error reply other than the four prefixes of `down`, or a
+/// reply that the check cannot read, gives the state `misconfigured` with the reason of R1, not `down`. The
+/// queries then send nothing.
+#[tokio::test]
+async fn an_error_reply_or_an_unreadable_reply_of_acl_getuser_gives_misconfigured_through_the_source() {
+    for acl in [
+        Reply::error("ERR"),
+        Reply::Error(None),
+        Reply::bulk(b"flags"),
+        Reply::Array(vec![Reply::bulk(b"flags")]),
+        Reply::Integer(7),
+    ] {
+        let fake = FakeRedis::new();
+        fake.push_replies(vec![wire_reply(REDIS_INFO_SERVER)]).push_replies(vec![acl.clone()]);
+        let s = source_with(config(), &fake);
+        let p = s.probe().await;
+        assert_eq!(
+            (p.state, p.detail.as_deref()),
+            (SourceState::Misconfigured, Some("R1: the rules of the account cannot be read")),
+            "{acl:?}"
+        );
+        let before = fake.seen().len();
+        assert_eq!(s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err().code(), "source_misconfigured");
+        assert_eq!(fake.seen().len(), before);
+    }
+    // The same for INFO: the reason of R0.
+    let fake = FakeRedis::new();
+    fake.push_replies(vec![Reply::error("ERR")]);
+    let p = source_with(config(), &fake).probe().await;
+    assert_eq!(
+        (p.state, p.detail.as_deref()),
+        (SourceState::Misconfigured, Some("R0: the reply of INFO cannot be read"))
+    );
 }
 
 #[tokio::test]
@@ -584,6 +678,129 @@ async fn rd12_the_real_client_runs_the_probe_and_a_query_through_the_source() {
         "source_misconfigured"
     );
     assert_eq!(server.requests().len(), before);
+}
+
+/// `-ERR max number of clients reached` and a close at the login of a new connection give `503 source_unavailable`
+/// and the state `down`, and the next query that gets a connection succeeds (8f.4, L2-10). Before the fix the
+/// login gave `misconfigured`, which stays until a probe passes, for all the users of the source.
+#[tokio::test]
+async fn a_login_refused_at_maxclients_gives_down_and_the_next_query_succeeds() {
+    let password = random_text();
+    let inner = with_login(
+        "hune_ro",
+        &password,
+        handler(|r| match r.name().as_str() {
+            "INFO" => Action::Reply(REDIS_INFO_SERVER.to_vec()),
+            "ACL" => Action::Reply(REDIS_HUNE_RO.to_vec()),
+            "DBSIZE" => Action::Reply(replies::integer(42)),
+            _ => Action::Reply(replies::error("ERR unknown command")),
+        }),
+    );
+    let server = FakeServer::start(handler(move |r| {
+        if r.is("AUTH") && r.connection == 1 {
+            Action::ReplyAndClose(replies::error("ERR max number of clients reached"))
+        } else {
+            inner(r)
+        }
+    }))
+    .await;
+    let mut c = config();
+    c.port = server.port();
+    c.password = password;
+    let s = RedisSource::new(c, budget()).unwrap();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    // The server closes the idle connection: the next query opens the connection 1.
+    server.close_connections();
+    assert!(server.wait_closed(1).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let e = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!((e.code(), e.retryable()), ("source_unavailable", true));
+    assert_eq!(s.state(), SourceState::Down);
+    let f = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap();
+    assert_eq!(values(&f), serde_json::json!([[42]]));
+    assert_eq!(s.state(), SourceState::Up);
+    assert_eq!(server.connections(), 3);
+}
+
+/// A connection whose pipeline ended with each reply read in full goes back to the pool, also after an error reply
+/// of the server or a fault of the frame (8f.8, L2-09). Before the fix each failed query closed a clean connection:
+/// 200 queries that meet WRONGTYPE opened 200 connections, each with TLS and the login.
+#[tokio::test]
+async fn failed_queries_keep_their_clean_connection() {
+    let password = random_text();
+    let server = FakeServer::start(with_login(
+        "hune_ro",
+        &password,
+        handler(|r| match r.name().as_str() {
+            "INFO" => Action::Reply(REDIS_INFO_SERVER.to_vec()),
+            "ACL" => Action::Reply(REDIS_HUNE_RO.to_vec()),
+            "HSCAN" => {
+                Action::Reply(replies::error("WRONGTYPE Operation against a key holding the wrong kind of value"))
+            }
+            // A set member that is not UTF-8: a fault of the frame after the whole reply.
+            "SSCAN" => Action::Reply(replies::scan("0", &[b"\xff"])),
+            _ => Action::Reply(replies::error("ERR unknown command")),
+        }),
+    ))
+    .await;
+    let mut c = config();
+    c.port = server.port();
+    c.password = password;
+    c.max_concurrent = 1;
+    let s = RedisSource::new(c, budget()).unwrap();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    for i in 0..200 {
+        let (q, code) = if i % 2 == 0 {
+            (r#"{"hash":{"key":"app:h","limit":10,"value":"text"}}"#, "query_error")
+        } else {
+            (r#"{"set":{"key":"app:s","limit":10,"value":"text"}}"#, "query_error")
+        };
+        let e = s.query(query(q), limits(100, 1 << 20), ctx()).await.unwrap_err();
+        assert_eq!(e.code(), code, "query {i}");
+    }
+    assert_eq!(server.connections(), 1, "one connection served the probe and the 200 queries");
+    assert_eq!(server.requests_named("AUTH").len(), 1);
+    assert_eq!(s.state(), SourceState::Up);
+}
+
+/// The rate of new connections through the source (8f.10, L2-09): with `max_concurrent` 1, a query that needs a
+/// second new connection in the same second waits `queue_wait`, and then gets `503 source_busy`. The state does
+/// not change, and a query after the second succeeds.
+#[tokio::test]
+async fn a_query_past_the_rate_of_new_connections_gets_source_busy() {
+    let password = random_text();
+    let server = FakeServer::start(with_login(
+        "hune_ro",
+        &password,
+        handler(|r| match r.name().as_str() {
+            "INFO" => Action::Reply(REDIS_INFO_SERVER.to_vec()),
+            "ACL" => Action::Reply(REDIS_HUNE_RO.to_vec()),
+            "DBSIZE" => Action::Reply(replies::integer(42)),
+            "TYPE" => Action::Reply(replies::simple("string")),
+            // Above max_value_bytes: the cap stops the reply, and the connection closes.
+            "GETRANGE" => Action::Reply(replies::bulk(&[b'v'; 2_000])),
+            _ => Action::Reply(replies::error("ERR unknown command")),
+        }),
+    ))
+    .await;
+    let mut c = config();
+    c.port = server.port();
+    c.password = password;
+    c.max_concurrent = 1;
+    c.queue_wait = Duration::from_millis(300);
+    let s = RedisSource::new(c, budget()).unwrap();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let get = r#"{"get":{"keys":["app:a"],"columns":["value"],"value":"text"}}"#;
+    let e = s.query(query(get), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!(e.limit_name(), Some("max_value_bytes"));
+    let e = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!((e.code(), e.http_status()), ("source_busy", 503));
+    assert_eq!(s.state(), SourceState::Up);
+    assert_eq!(server.connections(), 1);
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let f = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap();
+    assert_eq!(values(&f), serde_json::json!([[42]]));
+    assert_eq!(server.connections(), 2);
 }
 
 #[tokio::test]

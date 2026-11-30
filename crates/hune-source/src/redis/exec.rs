@@ -12,7 +12,11 @@
 //!    walk that needs more than `max_scan_steps` calls gives `422 query_limit` and no part of a result.
 //! 5. For `get` and `scan`, it sends the commands of the key of each row in pipelines (below).
 //! 6. It makes the frame with the builders of `hune_core::redis`.
-//! 7. It gives the connection back to the pool. The connection of a query that fails is closed.
+//! 7. It gives the connection back to the pool when its last pipeline ended with each reply read in full: after a
+//!    frame, an error reply of the server or a fault of the frame. A fault of the client (a cap, the link), a
+//!    value above `max_value_bytes`, the deadline or a cancel closes it (8f.8).
+//!
+//! The row check of `get` (more keys than `R`) comes before step 2: such a query takes no connection.
 //!
 //! # The commands of the key of a row (7.85)
 //!
@@ -40,6 +44,7 @@
 //! the plan drops, and the connection closes with it. The plan gives the runtime a turn after each reply and
 //! after each 4,096 items of a reply.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use bytes::Bytes;
@@ -191,6 +196,7 @@ pub(crate) fn client_error(
             query_error(ectx, redis_code, format!("The Redis server refused a command of the query {query}{target}."))
         }
         Outcome::Limit { name, value } => limit_error(limit_name(name), value),
+        Outcome::Busy => SourceError::SourceBusy { source: ectx.source.clone(), message: outcome.message().to_owned() },
     }
 }
 
@@ -231,15 +237,26 @@ async fn turn(done: usize) {
 pub(crate) async fn run<C: RedisClient>(client: &C, run: &Run<'_>) -> Result<Frame, SourceError> {
     let ectx = ErrorCtx { source: run.source, query_id: run.query_id, limits: run.limits };
     let started = Instant::now();
+    // Each key of `get` is a row: a list of more than R keys gives the row error before the connection (8f.7).
+    if let RedisPlan::Get(p) = run.plan
+        && p.keys.len() as u64 > run.limits.max_result_rows
+    {
+        return Err(ectx.rows());
+    }
     let work = async {
         let mut conn = client
             .acquire()
             .await
             .map_err(|e| client_error(&ectx, &e, &ReplyCaps::control(), query_name(run.plan), ""))?;
-        let frame = Exec { client, conn: &mut conn, run, ectx, steps: 0, started }.plan().await?;
-        // A frame means a clean connection: each reply came, and none was an error reply.
-        client.release(conn);
-        Ok(frame)
+        let mut exec = Exec { client, conn: &mut conn, run, ectx, steps: 0, started, cut: AtomicBool::new(false) };
+        let result = exec.plan().await;
+        let cut = exec.cut.load(Ordering::Acquire);
+        // Each reply of the last pipeline came in full: the connection is clean, also after an error reply or a
+        // fault of the frame (8f.8). The client refuses it again when it saw a fault.
+        if !cut {
+            client.release(conn);
+        }
+        result
     };
     match tokio::time::timeout(run.limits.max_execution_time, work).await {
         Ok(result) => result,
@@ -256,6 +273,9 @@ struct Exec<'r, 'c, C: RedisClient> {
     /// The calls of SCAN, HSCAN or SSCAN of the query so far.
     steps: u32,
     started: Instant,
+    /// True when a reply stopped in its middle: a fault of the client, or a value above `max_value_bytes` that
+    /// the cap of a real client stops before its end. The connection then closes.
+    cut: AtomicBool,
 }
 
 impl<C: RedisClient> Exec<'_, '_, C> {
@@ -315,7 +335,10 @@ impl<C: RedisClient> Exec<'_, '_, C> {
     async fn send(&mut self, commands: &[RedisCommand], caps: ReplyCaps) -> Result<Vec<Reply>, SourceError> {
         let replies = match self.client.run(&mut *self.conn, commands, caps).await {
             Ok(r) => r,
-            Err(e) => return Err(self.error_of(&e, &caps, None)),
+            Err(e) => {
+                self.cut.store(true, Ordering::Release);
+                return Err(self.error_of(&e, &caps, None));
+            }
         };
         if replies.len() != commands.len() {
             return Err(self.bad("The Redis client gave a wrong number of replies."));
@@ -342,12 +365,13 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         };
         let max = self.run.config.max_value_bytes;
         if bytes.len() as u64 > max {
+            self.cut.store(true, Ordering::Release);
             return Err(limit_error(LimitName::MaxValueBytes, max));
         }
         Ok(bytes)
     }
 
-    async fn plan(mut self) -> Result<Frame, SourceError> {
+    async fn plan(&mut self) -> Result<Frame, SourceError> {
         let plan = self.run.plan;
         match plan {
             RedisPlan::Info(p) => self.info(p).await,
@@ -386,6 +410,10 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         let Reply::Array(entries) = reply else {
             return Err(self.bad("The reply of SLOWLOG GET is not an array."));
         };
+        // The server gives `count` entries at most (7.84).
+        if entries.len() > usize::from(count) {
+            return Err(self.bad("The reply of SLOWLOG GET has more entries than the count of the query."));
+        }
         let mut b = SlowlogBuilder::new(self.frame_caps());
         for (i, entry) in entries.iter().enumerate() {
             // An entry is an array of 4 items or more: an integer, an integer, an integer and an array of bulk
@@ -416,10 +444,6 @@ impl<C: RedisClient> Exec<'_, '_, C> {
     // ---- get, scan and count (7.85) ----
 
     async fn get(&mut self, p: &GetPlan) -> Result<Frame, SourceError> {
-        // Each key is a row: a list of more than R keys gives the row error before the first command.
-        if p.keys.len() as u64 > self.run.limits.max_result_rows {
-            return Err(self.ectx.rows());
-        }
         let mut b = KeyRowsBuilder::new(&p.columns, p.value, false, self.frame_caps());
         self.key_rows(&p.keys, &mut b).await?;
         b.finish(self.query_id(), self.stats()).map_err(|f| self.fault(f))
@@ -621,18 +645,24 @@ impl<C: RedisClient> Exec<'_, '_, C> {
 
     /// The count of items that a range asks: `min(N, R + 1, B + 1)`, with `B` = `max_result_bytes` / 64 (8f.7). A
     /// row counts 64 bytes at least, so a result of more than `B` rows breaks the byte cap.
-    fn range_count(&self, n: u64) -> i64 {
+    ///
+    /// A plan with `N` = 0 is refused: the range `0 -1` would ask the whole list or set. The grammar never makes
+    /// such a plan (7.86); this is a second guard.
+    fn range_count(&self, n: u64) -> Result<i64, SourceError> {
+        if n == 0 {
+            return Err(self.ectx.bad_response("The plan asks a range of 0 items."));
+        }
         let l = self.run.limits;
         let rows = l.max_result_rows.saturating_add(1);
         let bytes = (l.max_result_bytes / ROW_OVERHEAD_BYTES).saturating_add(1);
         let n = n.min(rows).min(bytes);
-        i64::try_from(n).unwrap_or(i64::MAX)
+        Ok(i64::try_from(n).unwrap_or(i64::MAX))
     }
 
     async fn list(&mut self, p: &ListPlan) -> Result<Frame, SourceError> {
         let n = self.range_count(match p.range {
             ListRange::First(n) | ListRange::Last(n) => n,
-        });
+        })?;
         let (start, stop) = match p.range {
             ListRange::First(_) => (0, n - 1),
             ListRange::Last(_) => (-n, -1),
@@ -660,7 +690,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
     }
 
     async fn zset(&mut self, p: &ZSetPlan) -> Result<Frame, SourceError> {
-        let n = self.range_count(p.limit);
+        let n = self.range_count(p.limit)?;
         let rev = p.order == ZOrder::HighestFirst;
         let reply = self.one(RedisCommand::ZRange { key: p.key.clone(), stop: n - 1, rev }, self.data_caps()).await?;
         // RESP2 gives the members and the scores in one array: member, score, member, score.

@@ -132,27 +132,54 @@ async fn rd09_a_wrong_password_is_the_class_auth_with_the_prefix_wrongpass() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// The refusal of the login follows 8f.4 (L2-10): `WRONGPASS` and `NOAUTH` are a refusal of the account
+/// (misconfigured). Another error reply, or a close, is a fault of the moment (unavailable), for example at
+/// `maxclients`. A reply of another type is a fault of the format (bad response). Before the fix each reply other
+/// than `+OK` gave the class `Auth`, and so the state `misconfigured`, which stays until a probe passes.
 #[tokio::test]
-async fn rd09_a_reply_to_auth_other_than_ok_is_the_class_auth() {
-    for bytes in [
-        replies::simple("QUEUED"),
-        replies::simple("ok"),
-        replies::integer(1),
-        replies::bulk(b"OK"),
-        replies::error("NOAUTH x"),
-        replies::error("ERR AUTH <password> called without any password configured"),
-        replies::null(),
-        b"_\r\n".to_vec(),
-        b"PONG\r\n".to_vec(),
-        b"*1\r\n+OK\r\n".to_vec(),
-        b"$99999999999\r\n".to_vec(),
+async fn rd09_a_reply_to_auth_is_mapped_by_its_type_and_its_prefix() {
+    use RedisErrorClass::{Auth, Decode, Network};
+    for (bytes, class) in [
+        (replies::error("WRONGPASS invalid username-password pair or user is disabled."), Auth),
+        (replies::error("NOAUTH x"), Auth),
+        (replies::error("ERR AUTH <password> called without any password configured"), Network),
+        (replies::error("ERR max number of clients reached"), Network),
+        (replies::error("err lower case"), Network),
+        (replies::error("LOADING Redis is loading the dataset in memory"), Network),
+        (replies::simple("QUEUED"), Decode),
+        (replies::simple("ok"), Decode),
+        (replies::integer(1), Decode),
+        (replies::bulk(b"OK"), Decode),
+        (replies::null(), Decode),
+        (b"_\r\n".to_vec(), Decode),
+        (b"PONG\r\n".to_vec(), Decode),
+        (b"*1\r\n+OK\r\n".to_vec(), Decode),
+        (b"$99999999999\r\n".to_vec(), Decode),
     ] {
         let b = bytes.clone();
         let server = FakeServer::start(handler(move |_| Action::Reply(b.clone()))).await;
         let c = client(options(server.port(), "x")).await;
         let e = c.acquire().await.unwrap_err();
-        assert_eq!(e.class, RedisErrorClass::Auth, "{:?}", String::from_utf8_lossy(&bytes));
+        assert_eq!(e.class, class, "{:?}", String::from_utf8_lossy(&bytes));
+        let want = match class {
+            Auth => "source_misconfigured",
+            Network => "source_unavailable",
+            _ => "source_bad_response",
+        };
+        let got = match map_error(&e, &ReplyCaps::control()) {
+            Outcome::Misconfigured { .. } => "source_misconfigured",
+            Outcome::Unavailable => "source_unavailable",
+            Outcome::BadResponse => "source_bad_response",
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(got, want, "{:?}", String::from_utf8_lossy(&bytes));
     }
+    // An error reply and then a close, as at `maxclients`: a fault of the moment.
+    let server =
+        FakeServer::start(handler(|_| Action::ReplyAndClose(replies::error("ERR max number of clients reached"))))
+            .await;
+    let e = client(options(server.port(), "x")).await.acquire().await.unwrap_err();
+    assert_eq!((e.class, e.prefix.as_deref()), (Network, Some("ERR")));
     // A cut link is a fault of the link, not of the login.
     let server = FakeServer::start(handler(|_| Action::Close)).await;
     let c = client(options(server.port(), "x")).await;
@@ -258,11 +285,12 @@ async fn rd10_a_mode_that_does_not_match_the_port_gives_no_login() {
     let e = c.acquire().await.unwrap_err();
     assert!(matches!(e.class, RedisErrorClass::Tls | RedisErrorClass::Network), "{e:?}");
     assert_ne!(map_error(&e, &ReplyCaps::control()), Outcome::BadResponse);
-    // A plain client to a TLS server: the reply is not +OK.
+    // A plain client to a TLS server: the reply is a TLS record, not a reply of RESP (8f.4: 502), or a close.
     let server = FakeServer::start_tls(login_server_handler("p", echo_handler()), both_versions()).await;
     let c = client(options(server.port(), "p")).await;
     let e = c.acquire().await.unwrap_err();
-    assert!(matches!(e.class, RedisErrorClass::Auth | RedisErrorClass::Network), "{e:?}");
+    assert!(matches!(e.class, RedisErrorClass::Decode | RedisErrorClass::Network), "{e:?}");
+    assert_ne!(e.class, RedisErrorClass::Auth);
 }
 
 #[tokio::test]
@@ -358,9 +386,9 @@ async fn replies_come_in_the_order_of_the_commands_and_an_error_reply_is_a_value
     let cmds = [info(), RedisCommand::Type { key: key("k:a") }, RedisCommand::DbSize];
     let r = c.run(&mut conn, &cmds, ReplyCaps::control()).await.unwrap();
     assert_eq!(r, vec![Reply::bulk(b"v"), Reply::error("WRONGTYPE"), Reply::Integer(7)]);
-    // The reply with an error closes the connection: it does not go back to the pool.
+    // Each reply came in full: the connection goes back to the pool, also after an error reply (8f.8).
     c.release(conn);
-    assert_eq!(c.idle(), 0);
+    assert_eq!(c.idle(), 1);
 }
 
 #[tokio::test]
@@ -390,6 +418,73 @@ async fn the_pool_reuses_a_clean_connection_and_closes_the_others() {
     assert_eq!(c.idle(), 1);
     c.close_idle();
     assert_eq!(c.idle(), 0);
+}
+
+/// `close_idle` starts a new generation of the pool: a connection that a query held at that time is closed at
+/// its release, and the next acquire opens a new connection with the login (8f.10, L1-06).
+#[tokio::test]
+async fn a_connection_held_across_close_idle_is_closed_at_its_release() {
+    let server = FakeServer::start(login_server_handler("p", echo_handler())).await;
+    let c = client(options(server.port(), "p")).await;
+    let mut conn = c.acquire().await.unwrap();
+    run_one(&c, &mut conn, info()).await.unwrap();
+    c.close_idle();
+    c.release(conn);
+    assert_eq!(c.idle(), 0, "the connection of the older generation is not kept");
+    assert!(server.wait_closed(1).await);
+    let mut conn = c.acquire().await.unwrap();
+    run_one(&c, &mut conn, info()).await.unwrap();
+    assert_eq!(server.connections(), 2);
+    let names: Vec<String> = server.requests().iter().map(|r| r.name()).collect();
+    assert_eq!(names, ["AUTH", "INFO", "AUTH", "INFO"]);
+    // A connection of the new generation goes back as before.
+    c.release(conn);
+    assert_eq!(c.idle(), 1);
+}
+
+/// A client opens at most `max_concurrent` new connections in one second (8f.10, L2-09): a burst of queries that
+/// each lose their connection (a cancel, a cap) opens them at that rate. Before the fix the burst opened each
+/// connection at once.
+#[tokio::test]
+async fn a_burst_of_new_connections_opens_at_most_max_concurrent_in_one_second() {
+    let server = FakeServer::start(login_server_handler("p", echo_handler())).await;
+    let mut o = options(server.port(), "p");
+    o.max_idle = 2;
+    let c = client(o).await.with_open_wait(Duration::from_secs(10));
+    let started = std::time::Instant::now();
+    let mut times = Vec::new();
+    for _ in 0..6 {
+        // Each connection is dropped, as by an abort: the next query needs a new one.
+        let conn = c.acquire().await.unwrap();
+        times.push(started.elapsed());
+        drop(conn);
+    }
+    assert_eq!(server.connections(), 6);
+    // The connections 3 and 4 wait for the second window, 5 and 6 for the third one.
+    for (i, t) in times.iter().enumerate() {
+        let window = Duration::from_secs((i / 2) as u64);
+        assert!(*t + Duration::from_millis(20) >= window, "connection {i} opened at {t:?}");
+    }
+}
+
+/// A query that needs a new connection past the rate waits within the wait of the client, and then gets the class
+/// `Busy` (`503 source_busy`). The probe waits with no bound of its own and gets its connection.
+#[tokio::test]
+async fn a_query_past_the_rate_of_new_connections_gets_busy_and_the_probe_waits() {
+    let server = FakeServer::start(login_server_handler("p", echo_handler())).await;
+    let mut o = options(server.port(), "p");
+    o.max_idle = 1;
+    let c = client(o).await.with_open_wait(Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    drop(c.acquire().await.unwrap());
+    let e = c.acquire().await.unwrap_err();
+    assert_eq!(e.class, RedisErrorClass::Busy);
+    assert_eq!(map_error(&e, &ReplyCaps::control()), Outcome::Busy);
+    assert_eq!(server.connections(), 1, "the refused query opened nothing");
+    let conn = c.acquire_probe().await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(980), "{:?}", started.elapsed());
+    assert_eq!(server.connections(), 2);
+    drop(conn);
 }
 
 #[tokio::test]
@@ -431,7 +526,7 @@ async fn a_cancelled_request_never_goes_back_to_the_pool() {
 
 #[tokio::test]
 async fn a_request_that_fails_never_goes_back_to_the_pool() {
-    for bytes in [b"_\r\n".to_vec(), b"+OK\r\n+EXTRA\r\n".to_vec(), b"$5\r\nab".to_vec(), replies::error("ERR boom")] {
+    for bytes in [b"_\r\n".to_vec(), b"+OK\r\n+EXTRA\r\n".to_vec(), b"$5\r\nab".to_vec()] {
         let b = bytes.clone();
         let server = FakeServer::start(login_server_handler(
             "p",

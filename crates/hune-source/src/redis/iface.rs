@@ -132,6 +132,9 @@ pub enum RedisErrorClass {
     Limit,
     /// The server names another host: `MOVED` or `ASK`.
     Redirect,
+    /// No new connection within the wait of the client: the source opens at most `max_concurrent` new
+    /// connections in one second (8f.10). This class adds to the list of 8f.17: it gives `503 source_busy`.
+    Busy,
 }
 
 /// The cap of 8f.7 that stopped a reply in the client.
@@ -385,6 +388,12 @@ pub trait RedisClient: Send + Sync {
     /// within `connect_timeout` (8f.4, 8f.10).
     fn acquire(&self) -> impl Future<Output = Result<Self::Conn, RedisError>> + Send;
 
+    /// Takes a connection for the probe. The probe waits for a new connection with no bound of its own: the
+    /// deadline of the probe bounds it (8f.13). The default is [`RedisClient::acquire`].
+    fn acquire_probe(&self) -> impl Future<Output = Result<Self::Conn, RedisError>> + Send {
+        self.acquire()
+    }
+
     /// Sends one pipeline of 1 to `MAX_PIPELINE` commands on the connection, and reads one reply for each, in
     /// order, with the caps of 8f.7. An error reply is a value of the result: the other replies still come.
     /// The call has no deadline of its own: the caller bounds it, and a drop of the future closes the
@@ -396,10 +405,11 @@ pub trait RedisClient: Send + Sync {
         caps: ReplyCaps,
     ) -> impl Future<Output = Result<Vec<Reply>, RedisError>> + Send;
 
-    /// Gives a connection back to the pool after a good request. The client keeps it only when it is still
-    /// clean.
+    /// Gives a connection back to the pool after a request. The client keeps it only when it is still clean, and
+    /// when no call of [`RedisClient::close_idle`] came after the query took it.
     fn release(&self, conn: Self::Conn);
 
-    /// Closes each idle connection of the pool: the source calls it when its state becomes `misconfigured`.
+    /// Closes each idle connection of the pool, and refuses at its release each connection that a query holds
+    /// now: the source calls it when its state becomes `misconfigured` (8f.10).
     fn close_idle(&self);
 }
