@@ -4605,6 +4605,43 @@ Example 1. The frame of `A` has `time` = `[0, 300, 600]` and `a` = `[1, 2, 3]`. 
 
 Example 2. A `stat` with the same two queries has the fields `time`, `A a`, `time` and `B b`. Each field has 3 rows. The stat shows two tiles.
 
+### 9.22b The lookup in the page and in the editor
+
+A query with a lookup (4.25b) gives one frame. The server runs the lookup and makes the join (7.93 to 7.95). The page sends the request of 9.8d, with no member for the lookup and no key. It draws the one frame. A lookup has no slot, no ref and no request of its own.
+
+The page:
+
+1. The slot. The slot of the query is the slot of 9.8d. The names of the query in 6.14 hold the names of its lookup. Thus a change of a variable that only the lookup names marks the slot (9.8d, rule 5).
+2. The frame. The columns of `fields` are ordinary fields of the frame. The long-to-wide of 9.22, the transforms and the combination of 9.22a apply as for a query with no lookup. The page does not read the member `lookup` of the frame to draw it.
+3. The errors. The message of an error with `part` = `lookup` starts with "Lookup: ". In a panel with `extra_queries`, the prefix of 9.8d comes first, for example "Query B: Lookup: <message>". An error with `part` = `query`, or with no `part`, keeps the text of 9.8d. The badge of a partial result (9.8d) uses the same text.
+4. Inspect. The block of the query shows the text of the query, then the text of its lookup when the answer has it (7.97).
+
+The editor (10.3):
+
+5. "Add lookup". The tab "Query" shows the button "Add lookup" (`query-lookup-add`) under the SQL area of the selected query. It has the look of "Add query": a small button with the icon `plus`. A click adds the member `lookup` to the selected query, and the lookup row and its SQL area show. A query has one lookup at most, so the button shows only for a query with no lookup.
+   - The button is not active at 8 counted queries (4.25b, rule 4). Its tooltip says "A panel has 8 queries at most. A lookup counts as one query.".
+   - It is not active for a panel that has `repeat` or is in a repeated section. Its tooltip says "A panel with a repeat has no lookup.".
+   - It is not active when `GET api/sources` has no source of the kind `clickhouse`, `postgres` or `mongodb`. Its tooltip says "No source for a lookup is available to you.".
+   - An inactive button has `aria-disabled="true"` and the class `is-disabled`, as "Add query" has.
+6. The new lookup. Its source is the first source of `GET api/sources` with the kind `clickhouse`, `postgres` or `mongodb`. Its `key` and its `match` are `id`, and its `fields` are `["name"]`. Its text is the template of the kind of its source:
+   - `clickhouse` and `postgres`: `SELECT id, name FROM my_table WHERE id IN ($__keys)`.
+   - `mongodb`: `{"collection": "my_collection", "find": {"filter": {"id": {"$in": "${__keys:json}"}}, "projection": {"_id": 0, "id": 1, "name": 1}}}`.
+   - A later change of the source keeps the text.
+7. The lookup row. The row is one element with `role="group"` and the name "Lookup", over the SQL area of the lookup. Its controls come in this order: "Source", "Key", "Match", "Fields" and "Delete lookup".
+   - "Source" (`query-lookup-source`) is a native select, as "Source" of the row "Query settings" (10.3). Its items are the sources of `GET api/sources` with the kind `clickhouse`, `postgres` or `mongodb` only. An item shows `Label (Kind, state)`, and a source that the list does not hold shows as `<id> (not available to you)`.
+   - "Key" (`query-lookup-key`), "Match" (`query-lookup-match`) and "Fields" (`query-lookup-fields`) are text controls with a label chip of 12 px at the left, as "Name" has (10.3).
+   - "Fields" holds the names separated by `,`. The editor removes the blanks at the two ends of each name. A name that holds a `,` needs the tab "JSON".
+   - An error shows in a box under its control, as for "Name". The box floats. The text is "A name has 1 to 1,024 bytes and no control character." for "Key" and "Match". For "Fields" it is "Give 1 to 16 names, each name one time, and not the name of Match.". A text with an error does not change the draft.
+   - "Delete lookup" (`query-lookup-delete`) is an icon button with the icon `close`, the name "Delete lookup" and the tooltip "Delete lookup". It removes the member `lookup` of the selected query.
+   - A change of a text applies to the draft 300 ms after the last key (10.3).
+8. The SQL area of the lookup (`query-lookup-sql`). It is a second SQL area of 10.3, under the lookup row, with the same rules. The dialect, the structure and the colours follow the kind of the source of the lookup (10.3c). A `mongodb` source has a JSON text with no SQL colours, as 10.3 says.
+9. "Run". "Run" and `Ctrl+Enter` in either SQL area send one preview of the selected query with its lookup (6.22). The body holds the lookup in `data.query`. Thus the preview runs the query and its lookup together, as the dashboard does.
+10. The line of the keys. After a preview with a frame, the line `query-lookup-matched` under the SQL area of the lookup says "Lookup: matched <rows> of <keys> keys.". The numbers are `rows` and `keys` of the member `lookup` of the frame (7.95). A frame with no member `lookup` gives "Lookup: the query gave no key.". The line is empty before the first preview and after an error.
+11. The errors of the lookup. An error with `part` = `lookup` and the code `sql_invalid` or `variable_value_refused` marks the SQL area of the lookup. With a line and a column, it marks the place, as 10.3 says for the SQL area of a query. An item of `invalid_document` whose pointer is under `/panel/data/query/lookup/sql` marks its line in the same area.
+12. The other rules. The eye of a chip hides the query and its lookup. "Delete" of a query deletes its lookup too. The group "Repeat options" is not active for a panel with a lookup, and its tooltip says "A panel with a lookup has no repeat.". A change between two types with `data.query` keeps the lookup.
+
+The pure functions of the editor for a lookup are in `editor/query_ops.js`, and the text of the errors is in `queries.js`. The vectors FE-160 and FE-161 test them (16.10a). The browser cases B570 to B572 test the page and the editor (16.10).
+
 ### 9.23 Panel reuse
 
 A panel with the data `reuse` (4.15) shows the result of another panel of the same dashboard (`FE-15`). The source
@@ -5567,6 +5604,7 @@ The rules of the queries:
 - The group "Repeat options" is not active for a panel that has extra queries, and its tooltip says why (4.15a, rule 8).
 - The list of the source panels of "Reuse a panel" shows a source with extra queries with the note "<n> queries". For a panel of the type `barchart`, `xychart`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` the list has no such source (4.15, rule 6).
 - The tab "Panel" shows the number of queries and the number that are hidden.
+- "Add lookup", under the SQL area of the selected query, adds a lookup to that query (4.25b). 9.22b gives the button, the row "Lookup", the second SQL area and their rules.
 
 The SQL text area:
 

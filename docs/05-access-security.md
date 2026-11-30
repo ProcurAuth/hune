@@ -675,6 +675,11 @@ Rules for the table:
 - Inspect (panel query row): when `server.query_inspect` is `true`, Hune asks one more question in one operation. The question is `source.query` on S(s), with s the source of the query that the request runs (4.15a). A subject can see the SQL of a query of one source and not of another. The other permission is `dashboard.write` on N(uid). A `false` answer, or an error, removes `sql` and does not change the status (6.20).
 - A panel with several queries needs no new question. Each request of 6.20 runs one query and asks `dashboard.read` on N(uid), as before. The questions of the requests of one panel are equal. The cache and the one-flight rule of 11.27 make one call of the library for them. With `cache_ttl = "0s"` each request asks its own question, so the PDP gets one question for each request that the page sends (9.8d). The PDP does not see the ref or the source of the query.
 - The server refuses a hidden query after the question `dashboard.read` and before any byte to a source. It gives `400 bad_request` (6.20). A subject without `dashboard.read` gets `403`, so it learns nothing about the queries.
+- A query with a lookup (4.25b, 7.99) needs no new action. The sources that a document names include the member `source` of each `lookup`, also in a hidden query. Thus a create, a save and a restore ask `source.query` on the source of each lookup.
+- The pre-pass also reads the member `source` of the `lookup` of `data.query` and of each item of `data.extra_queries`. A corpus test checks that the pre-pass and `gate::document_sources` find the same sources (7.99, LJ21).
+- The run of a query with a lookup asks one question `dashboard.read` on N(uid), as before. The PDP sees no key and does not see the lookup.
+- Inspect of a query with a lookup asks one more question in the same operation: `source.query` on S(b), with b the source of the lookup. A `false` answer, or an error, removes only the text of the lookup (7.97).
+- A preview of a draft panel with a lookup asks `source.query` on S(b) as one more other permission. Hune removes it when b is the id of the route. The ceilings of the run are the lower value of each ceiling over the two answers (7.99).
 - `validate_only=true` (6.15) asks only the use question. It asks no `source.query`, because it runs no SQL and writes
   nothing.
 - `download=true` (6.14, 6.17) asks the same question as the same route without the parameter.
@@ -1907,6 +1912,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - The page runs a pattern only on a text of 1,024 code units or fewer, and a longer text never matches (9.14). This bounds a common pattern such as `(.*)-(.*)`. It does not bound a pattern with nested repetitions such as `(a+)+$`, which can be slow on a short text. The check of the document does not refuse such a pattern, and the same people can write the pattern and the SQL.
 - The value of a `constant` and the items of an `interval` variable are text that an author wrote. The server puts them in the SQL as author text. A person who can write the document can also write the SQL, so the variables give no more power. The account of the source and its `readonly` profile are the boundary (7.12).
 - The images of the tile host of 13.12c are outside the control of Hune. Hune checks their size and their CORS header (9.19i). It cannot check what they show. The privacy note of 12.8b tells what the host learns.
+- A query with a lookup (4.25b) gives a viewer the `fields` of its lookup for each key that the query gives. The keys can come from any time range or any free value of a variable. An author who puts a free variable in the query chooses that. The transform `organize` hides a column on the screen only, and the answer still holds it. The keys of the query go to the server of the source of the lookup. The logs of that server can show them (7.97).
 
 ### 12.19 The PostgreSQL source account
 
