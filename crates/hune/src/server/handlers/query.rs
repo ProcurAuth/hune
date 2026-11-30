@@ -421,6 +421,7 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
         | SourceError::QuerySqlError { .. }
         | SourceError::QueryMongoError { .. }
         | SourceError::QueryKafkaError { .. }
+        | SourceError::QueryPromError { .. }
         | SourceError::ProxyRefused { .. }
         | SourceError::SourceAccessDenied { .. } => "sql_error",
         SourceError::SourceUnavailable { .. }
@@ -561,11 +562,9 @@ pub fn expand_prom_plan(
 
 /// Makes the prepared query of a `prometheus` source from its plan (7.2, step 12). The text of the member `sql` (6.20)
 /// and the input of `sql_sha256` is the text of the plan (8d.10).
-fn prom_prepared(plan: PromPlan) -> Result<Expanded, ApiError> {
+fn prom_prepared(plan: PromPlan) -> Expanded {
     let (text, interval_ms) = (plan.text(), plan.interval_ms());
-    // The variant `PreparedQuery::PromQuery { plan }` of the client (lot B) takes the plan here.
-    let _ = (&plan, &text, interval_ms);
-    Err(ApiError::internal())
+    Expanded { query: PreparedQuery::PromQuery { plan }, text, interval_ms }
 }
 
 /// Expands the query lines of a panel or a variable for the kind of the source (7.2, steps 8 to 12).
@@ -609,7 +608,7 @@ pub fn expand_query_with(
 ) -> Result<Expanded, ApiError> {
     if cfg.kind == SourceKind::Prometheus {
         let usage = usage.ok_or_else(ApiError::internal)?;
-        return prom_prepared(expand_prom_plan(cfg, lines, values, range, usage)?);
+        return Ok(prom_prepared(expand_prom_plan(cfg, lines, values, range, usage)?));
     }
     if let Some(dialect) = cfg.dialect() {
         let Prepared { sql, params } =
@@ -815,6 +814,9 @@ fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Opt
                     (SourceKind::Postgres, _, Some(state), _) => span.set_str("error.type", state),
                     (SourceKind::ClickHouse, Some(code), _, _) => span.set_str("error.type", &code.to_string()),
                     (SourceKind::MongoDb, _, _, Some(code)) => span.set_str("error.type", &code.to_string()),
+                    (SourceKind::Prometheus, ..) if e.prometheus_error_type().flatten().is_some() => {
+                        span.set_str("error.type", e.prometheus_error_type().flatten().unwrap_or_default());
+                    }
                     (SourceKind::Kafka, ..) if e.kafka_code().flatten().is_some() => {
                         span.set_str("error.type", &e.kafka_code().flatten().unwrap_or_default().to_string());
                     }
@@ -867,6 +869,12 @@ fn write_run_line(
     queue: Option<std::time::Duration>,
     outcome: Outcome<'_>,
 ) {
+    // `prometheus_error_type` is `null` for a source of another kind, for an error of Hune and for an answer that has no
+    // valid `errorType` (8d.8).
+    let prom_type = match &outcome {
+        Outcome::Failed { error, .. } => error.prometheus_error_type().flatten().map(str::to_owned),
+        Outcome::Ok { .. } => None,
+    };
     let (status, name, code, ch_code, sqlstate, mongo_code, kafka_code, rows, bytes) = match outcome {
         Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, None, Some(rows), Some(bytes)),
         Outcome::Failed { error, outcome } => (
@@ -910,6 +918,7 @@ fn write_run_line(
         .opt_str("sqlstate", sqlstate)
         .field("mongo_code", mongo_code.map_or(Value::Null, Value::from))
         .field("kafka_code", kafka_code.map_or(Value::Null, Value::from))
+        .field("prometheus_error_type", prom_type.map_or(Value::Null, Value::from))
         .field("max_result_rows", limits.max_result_rows)
         .field("max_execution_time_s", limits.max_execution_time.as_secs())
         .field("ceiling", limits.rows_from_ceiling || limits.time_from_ceiling)
