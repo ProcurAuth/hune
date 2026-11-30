@@ -3351,7 +3351,7 @@ The source decodes the answer of 8d.6 and gives a frame of 7.16. The frame has t
 |---|---|---|---|
 | `Time` | `timestamp` | `time` | The time of the sample: Unix seconds with 3 decimals at most and no trailing zero. |
 | One column for each label name | `label` | `text` | The value of the label, or `null` for a series without this label. |
-| `Value` | `float` | `number` | The value of the sample. `NaN`, `+Inf` and `-Inf` give `"nan"`, `"inf"` and `"-inf"`. |
+| `Value` | `float` | `number` | The value of the sample: the shortest JSON number that reads back as the same double, for example `1.0` or `0.25`. `NaN`, `+Inf` and `-Inf` give `"nan"`, `"inf"` and `"-inf"`. |
 
 - The label columns hold each label name of the series of the answer, `__name__` included, in byte order of the names. They come between `Time` and `Value`.
 - The series come in the order of their label sets. Two label sets compare by their pairs, sorted by name, one pair after the other: the name first, then the value, in byte order. A shorter set that is the start of a longer one comes first. The server gives a `vector` in an order that changes from one run to the next, so Hune sorts it.
@@ -5101,7 +5101,7 @@ Hune sends the requests of this closed table only. No other request exists in th
 
 The members:
 
-- A POST sends the members as a body of the type `application/x-www-form-urlencoded`. A GET sends them in the query of the URL. Each value is percent-encoded: each byte outside `A-Z`, `a-z`, `0-9`, `-`, `.`, `_` and `~` becomes `%XX`. The server of Prometheus takes `label_values` with GET only.
+- A POST sends the members as a body of the type `application/x-www-form-urlencoded`. A GET sends them in the query of the URL, where the name `match[]` is `match%5B%5D`. Each value is percent-encoded: each byte outside `A-Z`, `a-z`, `0-9`, `-`, `.`, `_` and `~` becomes `%XX`. The server of Prometheus takes `label_values` with GET only.
 - `query` is the final text of 7.55. `time`, `start`, `end` and `step` follow 7.51. `timeout` is the effective `max_execution_time` in whole seconds, for example `60s`. The server applies it and caps it with its own flag `query.timeout`.
 - `limit` is the largest number of series or names that Hune accepts, plus 1 (8d.6). A server of a version below 3.2 ignores `limit` on `query` and `query_range`. Then the byte cap of 8d.6 bounds the answer.
 - `<label>` is the label of 7.56. Its grammar keeps it a path segment with no percent sign.
@@ -5122,7 +5122,7 @@ An answer with the status `200` holds one JSON object: `status`, `data`, and the
 - `query_range` MUST give `resultType` = `matrix`. `query` gives `matrix`, `vector`, `scalar` or `string` (7.57).
 - A series has `metric`, an object of texts, and `values` or `value`, `histograms` or `histogram`. A sample is an array of two items: a time and a text. A time is a JSON number from 0 to 4294967295.999 with 3 decimals at most (7.3). A text of a value is a decimal number, `NaN`, `+Inf` or `-Inf`.
 - A label name that comes twice in one `metric`, a sample of another shape, and an unknown `resultType` give `502 source_bad_response`.
-- The answer MUST have a `Content-Type` that starts with `application/json`. The decoder ignores the members that this section does not name, for example the member `stats` of VictoriaMetrics.
+- The answer MUST have a `Content-Type` that starts with `application/json`, and no `Content-Encoding` other than `identity`. A body that is not valid UTF-8 gives `422 query_error` with `prometheus_error_type` = `null`. The decoder ignores the members that this section does not name, for example the member `stats` of VictoriaMetrics.
 - The decoder reads the text of each value into a double at once, so a sample takes 16 bytes in memory.
 - A non-empty array `warnings` gives `422 query_error` with `prometheus_error_type` = `warnings` and the first warning as the message (8d.8). A warning of the server can mean a partial result, for example a store of Thanos that did not answer. `infos` holds hints only, and Hune ignores it.
 
@@ -5131,13 +5131,14 @@ The caps, in the order of the checks:
 | Limit | Rule | Result |
 |---|---|---|
 | Bytes of the answer | The key `max_result_bytes`. Hune counts the bytes of the body as they arrive and stops at the cap. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
-| Series | The key `max_series`. Hune sends `limit` = `min(max_series, R) + 1`, with `R` the effective `max_result_rows`. An answer with more than `max_series` series is the overflow. | `422 query_limit` with `limit` = `max_series` and `value` = the key. |
+| Series | The key `max_series`. Hune sends `limit` = `min(max_series, R) + 1`, with `R` the effective `max_result_rows`. An answer with more than `max_series` series is the overflow. The decoder keeps `max_series` series at most, and it checks each later series before it drops it. | `422 query_limit` with `limit` = `max_series` and `value` = the key. |
+| Series or names above `R` | An answer with more than `R` series, or more than `R` names of `labels` or `label_values`, is the overflow of the rows. Hune checks it before the warnings, because a cut answer has the warning of `limit`. | The row error below. |
 | Rows | The effective `max_result_rows` (7.2, step 13), named `R`: the samples of a `matrix`, the series of a `vector`, the names of `labels` and of `label_values`. A row that would be number `R + 1` is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8d.8). |
 | Bytes of the frame | The key `max_result_bytes`. Hune counts for each value of the frame the length in bytes of its JSON text, plus 1, before it makes the text. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | Points of a series | The step of 7.51 keeps each series at 11,000 points or fewer. The server refuses more with `bad_data`. | 8d.8. |
 | Time | 8d.7. | 8d.8. |
 
-Hune checks the series before the warnings. Thus a cut answer with the warning `results truncated due to limit` gives `query_limit` first. Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it.
+Hune checks the series before the warnings. Thus a cut answer with the warning `results truncated due to limit` gives `query_limit` first. After the warnings, Hune checks the native histograms (7.57), and then the rows and the bytes of the frame. Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it.
 
 One query keeps at most `max_result_bytes` of answer, its decoded series and its frame in memory. The decoded series take less memory than the text of the answer, because a sample is 16 bytes. Hune drops the text of the answer before it makes the frame. Thus the admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes`, as for the other kinds (8.8, C64).
 
@@ -5191,7 +5192,7 @@ Hune maps an error by the HTTP status and the member `errorType` of the answer. 
 
 ### 8d.11 Probe and state of a source
 
-At start, and then every 30 s, Hune runs a probe on each source. The start does not wait for it, and the readiness does not depend on it (14.4). The deadline of the whole probe is `connect_timeout` plus 5 s. A probe writes no `query.run` line.
+At start, and then every 30 s, Hune runs a probe on each source. The start does not wait for it, and the readiness does not depend on it (14.4). The deadline of the whole probe is `connect_timeout` plus 5 s. A probe writes no `query.run` line. Each answer of the probe has 1 MiB at most, whatever the keys of the block: the answer of `flags` has about 6 KiB.
 
 The probe runs these checks in this order. The first failure gives the state and the reason, and the later checks do not run.
 
@@ -5213,7 +5214,7 @@ The probe runs these checks in this order. The first failure gives the state and
 |---|---|
 | `unknown` | Before the first result of the probe. |
 | `up` | Each check passed. |
-| `misconfigured` | A check failed with an answer of the server: P2, a status 3xx, 401 or 404, an answer that breaks the shape of a check, or a failed certificate check. |
+| `misconfigured` | A check failed with an answer of the server: P2, a status 3xx, a status 4xx other than 408 and 429, an answer that breaks the shape of a check, or a failed certificate check. |
 | `down` | The probe failed for another reason, or a query got `source_unavailable` after the last good probe. |
 
 - A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
@@ -5309,6 +5310,6 @@ pub trait PromClient: Send + Sync {
 pub struct PromAnswer { pub status: u16, pub content_type: Option<String>, pub body: Vec<u8> }
 ```
 
-- `PromError` has a class: `Network`, `Tls`, `Timeout`, `TooLarge`, `Redirect` or `Closed`. The error map of 8d.8 reads the class, the status and the decoded body.
+- `PromError` has a class: `Network`, `Tls`, `Certificate`, `Timeout`, `TooLarge`, `Redirect` (with the status), `Encoding`, `Request` or `Closed`. The error map of 8d.8 reads the class, the status and the decoded body.
 - The method and the path of each variant are one constant table of the module. The policy check of 16.18 reads it.
 - The decoder of the answer and the frame builder are pure functions of `hune-core` (8d.2). The fuzz target `prom_answer_decode` (16.16) gives them random bytes.
