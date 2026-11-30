@@ -1162,13 +1162,15 @@ fn extra_query(cx: &mut Ctx, f: &Field<'_>) -> Option<ExtraQuery> {
     let format = obj.en::<QueryFormat>(cx, "format");
     let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
     let hide = optional(&mut obj, "hide", |f| f.boolean(cx));
-    obj.finish(cx, &["ref", "source", "format", "sql", "hide"]);
+    let instant = optional(&mut obj, "instant", |f| f.boolean(cx));
+    obj.finish(cx, &["ref", "source", "format", "sql", "hide", "instant"]);
     Some(ExtraQuery {
         query_ref: query_ref?,
         source: source?,
         format: format?,
         sql: sql?,
         hide: hide?.unwrap_or(false),
+        instant: instant?.unwrap_or(false),
     })
 }
 
@@ -1207,6 +1209,7 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String) -> Option<Que
         first_ref.clone_from(r);
     }
     let hide = optional(&mut obj, "hide", |f| f.boolean(cx));
+    let instant = optional(&mut obj, "instant", |f| f.boolean(cx));
     obj.finish(
         cx,
         &[
@@ -1220,6 +1223,7 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String) -> Option<Que
             "hide_time_override",
             "ref",
             "hide",
+            "instant",
         ],
     );
     Some(QueryData {
@@ -1233,6 +1237,7 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String) -> Option<Que
         hide_time_override: hide_time_override?.unwrap_or(false),
         query_ref: query_ref?.unwrap_or_else(|| DEFAULT_QUERY_REF.to_owned()),
         hide: hide?.unwrap_or(false),
+        instant: instant?.unwrap_or(false),
         extra_queries: Vec::new(),
     })
 }

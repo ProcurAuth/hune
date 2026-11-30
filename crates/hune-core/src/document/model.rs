@@ -939,6 +939,9 @@ pub struct QueryData {
     pub query_ref: String,
     /// `true`: the query does not run (4.15a, rule 3). Default `false`.
     pub hide: bool,
+    /// `true`: an instant query of a `prometheus` source (4.15, 7.51). Default `false`: a range query. The canonical
+    /// form leaves out `false`.
+    pub instant: bool,
     /// The other queries of the panel (4.15a): 0 to `MAX_QUERIES_PER_PANEL` minus 1 items. The canonical form
     /// leaves out an empty list.
     pub extra_queries: Vec<ExtraQuery>,
@@ -960,6 +963,8 @@ pub struct ExtraQuery {
     pub sql: Vec<String>,
     /// `true`: the query does not run. Default `false`.
     pub hide: bool,
+    /// `true`: an instant query of a `prometheus` source (4.15a). Default `false`.
+    pub instant: bool,
 }
 
 /// One query of a panel, as `data.query` or as an item of `data.extra_queries` (4.15a).
@@ -977,6 +982,8 @@ pub struct QueryView<'a> {
     pub sql: &'a [String],
     /// `true`: the query does not run.
     pub hide: bool,
+    /// `true`: an instant query of a `prometheus` source (7.51).
+    pub instant: bool,
 }
 
 impl QueryView<'_> {
@@ -996,6 +1003,7 @@ impl QueryData {
             format: self.format,
             sql: &self.sql,
             hide: self.hide,
+            instant: self.instant,
         };
         let rest = self.extra_queries.iter().enumerate().map(|(i, q)| QueryView {
             position: i + 1,
@@ -1004,6 +1012,7 @@ impl QueryData {
             format: q.format,
             sql: &q.sql,
             hide: q.hide,
+            instant: q.instant,
         });
         std::iter::once(first).chain(rest).collect()
     }
