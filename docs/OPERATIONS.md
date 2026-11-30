@@ -111,7 +111,7 @@ A block `mysql "<id>"` reads from MySQL or from MariaDB. The account of the bloc
 
 Hune supports MySQL 8.4 LTS and newer releases, and MariaDB 11.4 and newer releases. The account MUST be a dedicated user, which is not `root`. It MUST have `SELECT` grants only, on the databases or the tables that the dashboards read.
 
-The account MUST have no role, no grant on `*.*` other than `USAGE`, and no grant on `mysql`, `sys`, `performance_schema` or `information_schema`. A database pattern with `%` or `_` that matches one of these four, such as `` `my_ql` ``, is also refused. A `SELECT` on `*.*` or on `mysql` reads `mysql.user`, and thus the password hashes of all accounts. On MariaDB, the pseudo-role `PUBLIC` MUST have no grant, because its grants apply to each account.
+The account MUST have no role, no grant on `*.*` other than `USAGE`, and no grant on `mysql`, `sys`, `performance_schema` or `information_schema`. A database pattern with `%` or `_` that matches one of these four, such as `` `my_ql` ``, is also refused. A `SELECT` on `*.*` or on `mysql` reads `mysql.user`, and thus the password hashes of all accounts. On MariaDB, the pseudo-role `PUBLIC` MUST have no grant, because its grants apply to each account. The anonymous account MUST have no grant. Another account with the same user name and a host that matches Hune MUST NOT exist.
 
 SQL for MySQL, as an administrator of the server:
 
@@ -149,7 +149,7 @@ The mandatory checks run in this order. The first failure gives the state and th
 | Check | Statement | It passes when |
 | --- | --- | --- |
 | M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit, @@transaction_isolation` | The product and the version are supported, and the session has the values that Hune set. This check also runs on each new connection and after each reset. |
-| M1 | `SHOW GRANTS FOR CURRENT_USER()`, and on MariaDB `SHOW GRANTS FOR PUBLIC` | Each line is `GRANT USAGE ON *.*`, or a grant of `SELECT` or `SELECT (<columns>)` on a named database or table. No line has `WITH GRANT OPTION`. No grant names or matches `mysql`, `sys`, `performance_schema` or `information_schema`. On MariaDB, `PUBLIC` has no grant. |
+| M1 | `SHOW GRANTS FOR CURRENT_USER()`, and on MariaDB `SHOW GRANTS FOR PUBLIC`; the databases of `information_schema.SCHEMATA`; a read of `mysql.user` and of `performance_schema.events_statements_history` | Each line is `GRANT USAGE ON *.*`, or a grant of `SELECT` or `SELECT (<columns>)` on a named database or table. No line has `WITH GRANT OPTION`. No grant names or matches `mysql`, `sys`, `performance_schema` or `information_schema`. On MariaDB, `PUBLIC` has no grant. Each visible database matches a line. The two reads fail. |
 | M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES` and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). M2 also finds a role in `mandatory_roles` of MySQL. |
 
 Check M0 refuses an older version, and another product of the same protocol, for example TiDB. The reason of a failed M1 names the number of the line. It never holds the text of the line, because a grant line of MariaDB can hold the hash of the password. A query on a `misconfigured` source fails at once with `502 source_misconfigured`.

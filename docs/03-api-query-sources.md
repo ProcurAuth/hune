@@ -5079,7 +5079,7 @@ The read-only rule holds on four sides. The account cannot write. The session is
 
 - Hune reads no `MYSQL_*` or `MARIADB_*` variable, no option file and no login path file. It builds the connection from the keys of the block only (13.23).
 - The connection goes to the `host` and the `port` of the block. A DNS name resolves at each new connection. Hune tries each address in order. It never uses a second host, a Unix socket, a named pipe or a proxy.
-- The server sends the handshake (protocol version 10). Hune reads the version text, the connection id, the scramble of 20 bytes, the capability flags and the name of the plugin. A protocol version other than 10, or a scramble of another length, stops the connection with `502 source_bad_response`.
+- The server sends the handshake (protocol version 10). Hune reads the version text, the connection id, the scramble of 20 bytes, the capability flags and the name of the plugin. A protocol version other than 10, or a scramble of another length, stops the connection. At the login, it gives `502 source_misconfigured` and the state `misconfigured`, because the server is not a supported product.
 - The version text gives the product. A text that holds `-MariaDB` is MariaDB. Else the server is MySQL. 8e.15 gives the versions that the probe accepts.
 - With `tls_mode = "verify-full"`, Hune sends `SSLRequest` and makes the TLS session before it sends a byte of the login. It uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`, and only the certificates of `tls.ca_file` as trust roots. Hune checks the certificate against the `host` of the block and sends this name in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate. A server with no TLS stops the connection with `502 source_misconfigured`.
 - With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a host that is not a loopback address (W15), and the contradiction for `caching_sha2_password` (C74).
@@ -5148,7 +5148,7 @@ The text that Hune sends in step 6 is the attribution comment (8e.12), a line en
 | Rows | The effective `max_result_rows` (7.2, step 13). Hune reads one row more than the limit. The extra row is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8e.9). |
 | Bytes | The key `max_result_bytes`. Hune counts for each value the length in bytes of its compact JSON text (7.16), plus 1. It checks the count after each row. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | One packet | A packet of a row holds `max_result_bytes` plus 1 MiB at most, after the join of its parts of 16 MiB. A packet of another step holds 1 MiB at most. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. Another step gives `502 source_bad_response`. |
-| Columns | 4,096 columns at most. MySQL has the same limit for a table. | `422 query_error` |
+| Columns | 4,096 columns at most. A `SELECT` can give more, for example with constants. Hune then closes the connection with no kill, because the statement did not run. | `422 query_error` with `mysql_code` set to `null` |
 | Time | 8e.8. | 8e.9. |
 | SQL size | The key `max_query_size`, on the final SQL without the comment (7.13). | `422 sql_too_large` |
 
@@ -5160,9 +5160,11 @@ One query keeps at most `max_result_bytes` of frame and one packet in memory. Th
 
 - The deadline starts at step 3 of 8e.6. It is the effective `max_execution_time` plus 5 s. At the deadline, Hune sends `KILL QUERY`, closes the connection, and answers as 8e.9 says.
 - The server limit is the effective `max_execution_time`. MySQL applies `max_execution_time` to a read-only `SELECT`, also in a prepared statement. MariaDB applies `max_statement_time` to each statement. The server stops first with the error 3024 (MySQL) or 1969 (MariaDB).
-- `KILL QUERY <id>` goes on the kill connection of the source, with the same account, the same TLS rules and the same `connect_timeout`. The kill connection goes to the IP address of the query connection, not to a new address of `host`. The certificate check and SNI still use `host`. Thus a name with several servers never sends a kill to another server. The id is the connection id of the handshake of the query connection. An account can kill the statements of its own connections with no privilege.
+- `KILL QUERY <id>` goes on the kill connection of the source, with the same account, the same TLS rules and the same `connect_timeout`. The kill connection goes to the IP address of the query connection, not to a new address of `host`. The certificate check and SNI still use `host`.
+- Each connection reads the identity of its server after the pins: `SELECT @@server_uuid` on MySQL, and `SELECT @@hostname, @@server_id` on MariaDB. A kill goes only on a kill connection with the identity of the query connection. Behind one address, a balancer can send a new connection to another server: Hune closes such a kill connection and tries again, four times at most. Thus a kill never stops a statement on another server.
+- The id of the kill is the connection id of the handshake of the query connection. An account can kill the statements of its own connections with no privilege.
 - Each source keeps one kill connection. Hune opens it at the first kill, and closes it after 60 s with no kill. One `KILL QUERY` runs at a time on it. The wait for the turn and the kill share the time limit `connect_timeout`. When the kill connection fails, Hune opens a new one and sends the kill one more time.
-- A kill is done when the server answers OK, or the error 1094 because the statement already ended. MySQL and MariaDB do not stop a statement when the client closes its connection. Thus, after a kill that is not done, Hune keeps the permits of the query until the server limit passes, plus 1 s. The server then never runs more statements of the source than `max_concurrent`.
+- A kill is done when the server answers OK, or the error 1094 because the statement already ended. MySQL and MariaDB do not stop a statement when the client closes its connection. Thus, after a kill that is not done, Hune keeps the permits of the query until the server limit passes, plus 1 s. The server limit counts from `COM_STMT_EXECUTE`, the start of the statement. The server then never runs more statements of the source than `max_concurrent`.
 - A close of the TCP connection alone does not stop a statement that sends no row: the server sees the close only when it writes. The measure of 8e.15 gives the times. Thus Hune sends `KILL QUERY` before it closes the connection.
 - The browser aborts a query when the time range, a variable or the page changes (9.8). Hune MUST find the close of the client connection while it waits for the server. It MUST then send `KILL QUERY` at once and close the connection.
 - The statement MUST leave the process list within 2 s after the client closes its connection. The test MY05 proves it on a kept HTTP/1.1 connection.
@@ -5246,7 +5248,7 @@ The mandatory checks give the state `misconfigured` when one of them fails. They
 | Check | Statement | It passes when |
 |---|---|---|
 | M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit, @@transaction_isolation` | The product and the version are supported (8e.15), and the other values are the values of 8e.5. This check also runs on each new connection and after each reset (8e.5). |
-| M1 | `SHOW GRANTS FOR CURRENT_USER()`, and on MariaDB also `SHOW GRANTS FOR PUBLIC` | Each line of the first statement has one of the two forms below. On MariaDB, the second statement gives no line. |
+| M1 | `SHOW GRANTS FOR CURRENT_USER()`, and on MariaDB `SHOW GRANTS FOR PUBLIC`; `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA`; `SELECT 1 FROM mysql.user LIMIT 0` and `SELECT 1 FROM performance_schema.events_statements_history LIMIT 0` | Each line of the first statement has one of the two forms below. On MariaDB, the second statement gives no line. Each database of `SCHEMATA` matches the database of a line, except `information_schema`, and `performance_schema` on MySQL. The two reads fail with an error of the server. |
 | M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES`, and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). A role in `mandatory_roles` of MySQL has no line in `SHOW GRANTS`, so M2 finds it. |
 
 The forms of a line of M1. Names compare with ASCII letters folded to lower case. A name is in backticks, with a doubled backtick inside:
@@ -5259,6 +5261,10 @@ Each other line fails M1. This includes another privilege, `ALL PRIVILEGES`, `SE
 `SELECT` on `*.*` or on the database `mysql` is refused because it reads `mysql.user`, and thus the password hashes of all accounts.
 
 On MariaDB, the grants of the pseudo-role `PUBLIC` apply to each account. `SHOW GRANTS FOR CURRENT_USER()` does not list them, and M2 does not count them. Thus a grant to `PUBLIC` fails M1, whatever it holds.
+
+A grant to the anonymous account `''@'<host>'` also applies to the account. So does a grant to the same user name with another host pattern. `SHOW GRANTS FOR CURRENT_USER()` lists neither.
+
+`information_schema.SCHEMATA` lists each database where the account has a right, whatever grant gives it. Thus M1 compares that list with its lines. The two reads that MUST fail close the databases that each account sees: `mysql` on both products, and `performance_schema` on MySQL.
 
 The check M2 refuses each role, active or not. A role can hold any privilege. Without a role, the lines of M1 are the complete rights of the account. A role that the account got by a `GRANT` has a line of its own in `SHOW GRANTS` on both products, so M1 refuses it first. MySQL shows the rights of a role only with `USING`.
 
@@ -5287,6 +5293,7 @@ The account of the source is the real security boundary of this kind. This parag
 - no grant on `*.*` other than `USAGE`, and no grant on the databases `mysql`, `sys`, `performance_schema` and `information_schema`;
 - no grant on a pattern with `%` or `_` that matches one of these four databases;
 - on MariaDB, no grant to `PUBLIC` (M1);
+- no grant to the anonymous account, and no other account with the same user name whose host matches the address of Hune (M1);
 - no role, and no role in `mandatory_roles` of MySQL (M2);
 - no `WITH GRANT OPTION`, no `PROXY` grant, no dynamic privilege, no `EXECUTE`, no `FILE`, no `PROCESS` and no `CREATE TEMPORARY TABLES`;
 - the plugin of the key `auth_plugin`: `caching_sha2_password` on MySQL, and `mysql_native_password` or `caching_sha2_password` on MariaDB where the server has it.
@@ -5388,6 +5395,7 @@ The same test runs the probe against this account and expects the state `up`. It
 - A function that the server stops at the time limit can give a value with no error. MySQL gives 1 for `SLEEP`, and each server gives 0 for `BENCHMARK`. The grammar refuses both, but a stored function that a view calls can hold them. Such a query then gives a frame with the value, because the server sends no error and the deadline of the client comes later.
 - The functions `UNIX_TIMESTAMP` and `FROM_UNIXTIME` give 0 or NULL outside their range, for example before 1970. A macro of 7.63 on such a time gives no row and no error.
 - A server behind a proxy that multiplexes connections is not supported (8e.10).
+- On MariaDB, the identity of a server for a kill is its host name and its `server_id` (8e.8). Two servers with the same host name and the same `server_id` behind one address look the same, so a kill can reach the wrong one. Give each server its own `server_id`.
 
 ### 8e.17 The wire client
 
