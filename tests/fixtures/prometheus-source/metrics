@@ -1,0 +1,18 @@
+# HELP spike_requests_total Total requests.
+# TYPE spike_requests_total counter
+spike_requests_total{method="GET",code="200",zone="eu"} 1027
+spike_requests_total{method="POST",code="500",zone="us"} 3
+spike_requests_total{method="GET",code="404",zone="eu"} 12
+# HELP spike_temperature_celsius Temperature.
+# TYPE spike_temperature_celsius gauge
+spike_temperature_celsius{room="a",floor="1"} 21.5
+spike_temperature_celsius{room="b",floor="2"} 19.25
+# HELP spike_weird_label Label with quote, backslash and UTF-8.
+# TYPE spike_weird_label gauge
+spike_weird_label{path="a\"b\\c é",kind="x"} 7
+# HELP spike_nan A NaN gauge.
+# TYPE spike_nan gauge
+spike_nan{kind="nan"} NaN
+# HELP spike_inf A +Inf gauge.
+# TYPE spike_inf gauge
+spike_inf{kind="inf"} +Inf
