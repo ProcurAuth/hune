@@ -152,6 +152,10 @@ pub struct Script {
     pub rules: Vec<Rule>,
     /// An ERR packet for the `SET SESSION` of the time limit (the code), or `None`.
     pub time_limit_error: Option<u16>,
+    /// An ERR packet for each `KILL QUERY` (the code), or `None`. With a code, the fake records no kill.
+    pub kill_error: Option<u16>,
+    /// True: the fake never answers `COM_RESET_CONNECTION`.
+    pub hang_reset: bool,
 }
 
 impl Script {
@@ -186,6 +190,8 @@ impl Script {
             a2: "0".to_owned(),
             rules: Vec::new(),
             time_limit_error: None,
+            kill_error: None,
+            hang_reset: false,
         }
     }
 
@@ -243,7 +249,16 @@ impl FakeMySql {
     ///
     /// The bind fails.
     pub async fn start(script: Script) -> FakeMySql {
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind the fake MySQL server");
+        FakeMySql::start_at(script, "127.0.0.1:0").await
+    }
+
+    /// Starts the fake on an address, for example `[::1]:<port>`.
+    ///
+    /// # Panics
+    ///
+    /// The bind fails.
+    pub async fn start_at(script: Script, addr: &str) -> FakeMySql {
+        let listener = TcpListener::bind(addr).await.expect("bind the fake MySQL server");
         let addr = listener.local_addr().expect("the address of the fake");
         let shared = Arc::new(Shared {
             script: Mutex::new(script),
@@ -467,6 +482,9 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<()> {
             }
             com::RESET_CONNECTION => {
                 note(Seen::Reset(id));
+                if s.hang_reset {
+                    std::future::pending::<()>().await;
+                }
                 link.write(&ok_packet(0)).await?;
             }
             com::QUERY => {
@@ -564,6 +582,9 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<()> {
 
 fn query_answer(shared: &Shared, s: &Script, text: &str) -> Vec<Vec<u8>> {
     if let Some(n) = text.strip_prefix("KILL QUERY ") {
+        if let Some(code) = s.kill_error {
+            return vec![err_packet(code, "You are not owner of thread")];
+        }
         if let Ok(target) = n.trim().parse::<u32>() {
             shared.killed.lock().unwrap_or_else(PoisonError::into_inner).push(target);
         }

@@ -8,20 +8,26 @@
 //! What closes the session. The caller reuses a session in one case only: an ERR packet before the execute,
 //! or a stop of Hune before the execute, with `COM_STMT_CLOSE` and `ROLLBACK` done within 2 s. A cap, the
 //! deadline and a transport fault close the session. For a cap and the deadline, [`Killer::kill`] sends
-//! `KILL QUERY` first on a short connection: a close of the socket alone does not stop a statement that sends
-//! no row (8e.8). The drop of the whole future (the client left) is the job of [`InFlight`].
+//! `KILL QUERY` first on the kill connection of the source: a close of the socket alone does not stop a statement
+//! that sends no row (8e.8). The drop of the whole future (the client left) is the job of [`InFlight`].
+//!
+//! A kill goes to the address of the query connection. A kill that the server does not confirm keeps the permits of
+//! the query until the time limit of the session has passed, so the server never runs more statements of the source
+//! than its admission allows.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant as StdInstant};
 
 use hune_core::frame::Frame;
 use hune_core::ids::SourceId;
-use tokio::sync::Mutex;
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::sync::{Mutex, Notify};
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
 use crate::admission::Permits;
 use crate::error::{ErrorCtx, SourceError, exec_seconds};
-use crate::mysql::conn::{ConnError, ExecHead, Reply, RowPacket};
+use crate::mysql::conn::{Conn, ConnError, ExecHead, Reply, RowPacket};
 use crate::mysql::errors::{hune_error, map_conn, map_row_conn, map_server, unsupported_type};
 use crate::mysql::fixed::Fixed;
 use crate::mysql::frame::{Caps, Fault, MyFrameBuilder, classify};
@@ -36,32 +42,112 @@ pub(crate) const DEADLINE_MARGIN: Duration = Duration::from_secs(5);
 pub(crate) const CLEANUP_LIMIT: Duration = Duration::from_secs(2);
 /// The room of one row packet above `max_result_bytes` (8e.7).
 pub(crate) const ROW_ROOM: u64 = 1 << 20;
+/// The kill connection closes when it had no kill for this time (8e.8).
+pub(crate) const KILL_IDLE: Duration = Duration::from_secs(60);
+/// The time after the server limit at which an unconfirmed kill gives the permits back (8e.8).
+pub(crate) const HOLD_MARGIN: Duration = Duration::from_secs(1);
+/// The error of `KILL QUERY` for a connection that no longer exists: the statement ended, so the kill is done.
+const ER_NO_SUCH_THREAD: u16 = 1094;
 
-/// Sends `KILL QUERY` on a short connection, one at a time for each source (8e.8).
-#[derive(Debug)]
+/// The kill connection of a source.
+struct KillSession {
+    conn: Conn,
+    addr: Option<SocketAddr>,
+    used: Instant,
+    /// True while a command is on the link. A command that a time limit stopped leaves it true: the link is then in
+    /// an unknown state and the session is not used again.
+    busy: bool,
+}
+
+/// Sends `KILL QUERY` on the kill connection of a source, one at a time (8e.8).
 pub(crate) struct Killer {
     connector: Connector,
-    turn: Mutex<()>,
+    kept: Mutex<Option<KillSession>>,
+    pending: AtomicUsize,
+    settled: Notify,
+}
+
+impl std::fmt::Debug for Killer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Killer").field("pending", &self.pending.load(Ordering::Acquire)).finish_non_exhaustive()
+    }
+}
+
+/// A kill on its way. The count of the kills on their way goes down at its drop.
+pub(crate) struct KillTicket {
+    killer: Arc<Killer>,
+}
+
+impl Drop for KillTicket {
+    fn drop(&mut self) {
+        if self.killer.pending.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.killer.settled.notify_waiters();
+        }
+    }
 }
 
 impl Killer {
     /// Makes the killer of a source.
     pub(crate) fn new(connector: Connector) -> Killer {
-        Killer { connector, turn: Mutex::new(()) }
+        Killer { connector, kept: Mutex::new(None), pending: AtomicUsize::new(0), settled: Notify::new() }
     }
 
-    /// Sends `KILL QUERY <id>`. The wait for the turn and the kill share the time limit `connect_timeout`. A
-    /// lost kill is not an error: the caller closes the connection anyway.
-    pub(crate) async fn kill(&self, id: u32) {
-        let limit = self.connector.connect_timeout();
-        let _ = timeout(limit, async {
-            let _turn = self.turn.lock().await;
-            if let Ok(mut conn) = self.connector.login().await {
-                let _ = conn.run_fixed(Fixed::KillQuery { id }).await;
-                conn.quit().await;
+    /// Counts one kill on its way, before the kill starts.
+    pub(crate) fn ticket(self: &Arc<Self>) -> KillTicket {
+        self.pending.fetch_add(1, Ordering::AcqRel);
+        KillTicket { killer: Arc::clone(self) }
+    }
+
+    /// Waits until no kill is on its way, for `within` at most. Gives true when none is left (14.13, step 5).
+    pub(crate) async fn settle(&self, within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        loop {
+            let notified = self.settled.notified();
+            if self.pending.load(Ordering::Acquire) == 0 {
+                return true;
             }
-        })
-        .await;
+            if timeout_at(deadline, notified).await.is_err() {
+                return self.pending.load(Ordering::Acquire) == 0;
+            }
+        }
+    }
+
+    /// Sends `KILL QUERY <id>` to `addr`, the address of the query connection. The wait for the turn and the kill
+    /// share the time limit `connect_timeout`. Gives true when the server confirmed the kill: an OK packet, or the
+    /// error 1094 because the statement already ended.
+    pub(crate) async fn kill(&self, id: u32, addr: Option<SocketAddr>) -> bool {
+        let limit = self.connector.connect_timeout();
+        timeout(limit, self.kill_now(id, addr)).await.unwrap_or(false)
+    }
+
+    async fn kill_now(&self, id: u32, addr: Option<SocketAddr>) -> bool {
+        let mut kept = self.kept.lock().await;
+        // The kept session first, then one new session.
+        for _ in 0..2 {
+            let usable = kept
+                .as_ref()
+                .is_some_and(|k| k.addr == addr && !k.busy && !k.conn.is_broken() && k.used.elapsed() < KILL_IDLE);
+            if !usable {
+                *kept = None;
+                let opened = match addr {
+                    Some(a) => self.connector.login_at(a).await,
+                    None => self.connector.login().await,
+                };
+                let Ok(conn) = opened else { return false };
+                *kept = Some(KillSession { conn, addr, used: Instant::now(), busy: false });
+            }
+            let Some(k) = kept.as_mut() else { return false };
+            k.used = Instant::now();
+            k.busy = true;
+            let r = k.conn.run_fixed(Fixed::KillQuery { id }).await;
+            k.busy = false;
+            match r {
+                Ok(_) => return true,
+                Err(ConnError::Server(e)) => return e.code == ER_NO_SUCH_THREAD,
+                Err(_) => *kept = None,
+            }
+        }
+        false
     }
 }
 
@@ -83,6 +169,9 @@ pub(crate) struct Run<'a> {
 pub(crate) struct Outcome {
     /// The frame, or the error of 8e.9.
     pub result: Result<Frame, SourceError>,
+    /// The end of the time limit of the session when a kill was not confirmed: the caller keeps the permits until
+    /// then (8e.8).
+    pub hold_until: Option<Instant>,
     /// True when the session is clean and can go back to the pool.
     pub keep: bool,
     /// True when the first statement failed by a transport fault: a reused session that gives this can be
@@ -211,31 +300,59 @@ async fn work(
 /// Runs the steps 3 to 10 of 8e.6 on `session`. At the deadline and at a cap or a transport fault it sends
 /// `KILL QUERY` first, and the caller closes the session. The future is safe to drop: [`InFlight`] kills and
 /// closes then.
-pub(crate) async fn run(session: &mut Session, run: &Run<'_>, killer: &Killer) -> Outcome {
+/// The end of the time limit of the session of a query that starts now: the server stops the statement by then
+/// (8e.8).
+pub(crate) fn server_end(limits: &EffectiveLimits) -> Instant {
+    Instant::now() + Duration::from_secs(exec_seconds(limits)) + HOLD_MARGIN
+}
+
+pub(crate) async fn run(session: &mut Session, run: &Run<'_>, killer: &Arc<Killer>) -> Outcome {
     let ectx = ErrorCtx { source: run.source, query_id: run.query_id, limits: run.limits };
     let id = session.conn.connection_id();
+    let addr = session.conn.peer();
     // Step 3.
     let started = StdInstant::now();
+    let end = server_end(run.limits);
     let deadline = Instant::now() + Duration::from_secs(exec_seconds(run.limits)) + DEADLINE_MARGIN;
+    let kill = || async {
+        let _ticket = killer.ticket();
+        if killer.kill(id, addr).await { None } else { Some(end) }
+    };
+    let done = |result, keep, begin_fault| Outcome { result, keep, begin_fault, hold_until: None };
     match timeout_at(deadline, work(session, run, &ectx, started)).await {
-        Ok(Ok((frame, cleaned))) => {
-            Outcome { result: Ok(frame), keep: cleaned && session.is_open(), begin_fault: false }
-        }
+        Ok(Ok((frame, cleaned))) => done(Ok(frame), cleaned && session.is_open(), false),
         Ok(Err(Fail::Clean(e))) => {
             let cleaned = timeout(CLEANUP_LIMIT, session.conn.run_fixed(Fixed::Rollback)).await;
             let keep = matches!(cleaned, Ok(Ok(Reply::Ok))) && session.is_open();
-            Outcome { result: Err(e), keep, begin_fault: false }
+            done(Err(e), keep, false)
         }
-        Ok(Err(Fail::Ended(e))) => Outcome { result: Err(e), keep: false, begin_fault: false },
-        Ok(Err(Fail::Begin(e))) => Outcome { result: Err(e), keep: false, begin_fault: true },
+        Ok(Err(Fail::Ended(e))) => done(Err(e), false, false),
+        Ok(Err(Fail::Begin(e))) => done(Err(e), false, true),
         Ok(Err(Fail::Stop(e))) => {
-            killer.kill(id).await;
-            Outcome { result: Err(e), keep: false, begin_fault: false }
+            let hold_until = kill().await;
+            Outcome { result: Err(e), keep: false, begin_fault: false, hold_until }
         }
         Err(_) => {
-            killer.kill(id).await;
-            Outcome { result: Err(ectx.timeout()), keep: false, begin_fault: false }
+            // At the deadline the time limit of the session has passed: the permits need no hold.
+            let _ = kill().await;
+            done(Err(ectx.timeout()), false, false)
         }
+    }
+}
+
+/// Keeps the permits of a query whose kill the server did not confirm until `until`, in a task (8e.8).
+pub(crate) fn hold_permits(permits: Permits, until: Instant) {
+    if until <= Instant::now() {
+        return;
+    }
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => {
+            handle.spawn(async move {
+                sleep_until(until).await;
+                drop(permits);
+            });
+        }
+        Err(_) => drop(permits),
     }
 }
 
@@ -247,11 +364,13 @@ pub(crate) struct InFlight {
     session: Option<Session>,
     permits: Option<Permits>,
     killer: Arc<Killer>,
+    end: Instant,
 }
 
 impl InFlight {
-    pub(crate) fn new(session: Session, permits: Permits, killer: Arc<Killer>) -> InFlight {
-        InFlight { session: Some(session), permits: Some(permits), killer }
+    /// Arms the guard. `end` is the end of the time limit of the session ([`server_end`]).
+    pub(crate) fn new(session: Session, permits: Permits, killer: Arc<Killer>, end: Instant) -> InFlight {
+        InFlight { session: Some(session), permits: Some(permits), killer, end }
     }
 
     /// Gives the session for the run.
@@ -276,15 +395,23 @@ impl Drop for InFlight {
         let (Some(session), permits) = (self.session.take(), self.permits.take()) else { return };
         let killer = Arc::clone(&self.killer);
         let id = session.conn.connection_id();
+        let addr = session.conn.peer();
+        let end = self.end;
+        // The ticket counts the kill before the task starts, so the stop of 14.13 waits for it.
+        let ticket = killer.ticket();
         match tokio::runtime::Handle::try_current() {
             Ok(handle) => {
                 handle.spawn(async move {
-                    killer.kill(id).await;
+                    let confirmed = killer.kill(id, addr).await;
+                    drop(ticket);
                     drop(session);
+                    if !confirmed {
+                        sleep_until(end).await;
+                    }
                     drop(permits);
                 });
             }
-            Err(_) => drop((session, permits)),
+            Err(_) => drop((session, permits, ticket)),
         }
     }
 }

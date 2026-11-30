@@ -5150,13 +5150,14 @@ One query keeps at most `max_result_bytes` of frame and one packet in memory. Th
 
 - The deadline starts at step 3 of 8e.6. It is the effective `max_execution_time` plus 5 s. At the deadline, Hune sends `KILL QUERY`, closes the connection, and answers as 8e.9 says.
 - The server limit is the effective `max_execution_time`. MySQL applies `max_execution_time` to a read-only `SELECT`, also in a prepared statement. MariaDB applies `max_statement_time` to each statement. The server stops first with the error 3024 (MySQL) or 1969 (MariaDB).
-- `KILL QUERY <id>` goes on a short connection to the same `host` and `port`, with the same account, the same TLS rules and the same `connect_timeout`. The id is the connection id of the handshake of the query connection. An account can kill the statements of its own connections with no privilege.
-- One `KILL QUERY` runs at a time for each source. The wait for the turn and the kill share the time limit `connect_timeout`. A lost kill is not an error, because Hune closes the connection anyway.
+- `KILL QUERY <id>` goes on the kill connection of the source, with the same account, the same TLS rules and the same `connect_timeout`. The kill connection goes to the IP address of the query connection, not to a new address of `host`. The certificate check and SNI still use `host`. Thus a name with several servers never sends a kill to another server. The id is the connection id of the handshake of the query connection. An account can kill the statements of its own connections with no privilege.
+- Each source keeps one kill connection. Hune opens it at the first kill, and closes it after 60 s with no kill. One `KILL QUERY` runs at a time on it. The wait for the turn and the kill share the time limit `connect_timeout`. When the kill connection fails, Hune opens a new one and sends the kill one more time.
+- A kill is done when the server answers OK, or the error 1094 because the statement already ended. MySQL and MariaDB do not stop a statement when the client closes its connection. Thus, after a kill that is not done, Hune keeps the permits of the query until the server limit passes, plus 1 s. The server then never runs more statements of the source than `max_concurrent`.
 - A close of the TCP connection alone does not stop a statement that sends no row: the server sees the close only when it writes. The measure of 8e.15 gives the times. Thus Hune sends `KILL QUERY` before it closes the connection.
 - The browser aborts a query when the time range, a variable or the page changes (9.8). Hune MUST find the close of the client connection while it waits for the server. It MUST then send `KILL QUERY` at once and close the connection.
 - The statement MUST leave the process list within 2 s after the client closes its connection. The test MY05 proves it on a kept HTTP/1.1 connection.
 - A connection that carried a killed or dropped query never goes back to the pool. Its id is never used again for a kill, so a late kill cannot stop the query of another connection.
-- At a stop, the queries in flight continue for the time of 14.13. Then Hune sends the kills, closes the connections, and the requests get `503 server_stopping`.
+- At a stop, the queries in flight continue for the time of 14.13. Then Hune sends the kills, closes the connections, and the requests get `503 server_stopping`. Step 5 of 14.13 waits for the kills on their way, within its 1 s.
 - The log line of a query that the client left has the outcome `cancelled` and the status 499 (14.7).
 
 ### 8e.9 Error mapping
@@ -5190,9 +5191,10 @@ Hune maps an error by the error number of the ERR packet, never by the message. 
 
 ### 8e.10 Connection pool
 
-- Each source has one pool of at most `max_concurrent` connections. The probe has its own connection, and a kill uses one more short connection. A source thus holds `max_concurrent + 2` connections at most. The operator sets `MAX_USER_CONNECTIONS` of the account to this number or more (8e.14).
+- Each source has one pool of at most `max_concurrent` connections. The probe has its own connection, and the kills use one more connection. A source thus holds `max_concurrent + 2` connections at most. The operator sets `MAX_USER_CONNECTIONS` of the account to this number or more (8e.14).
 - The pool keeps at most `max_concurrent` idle connections. It closes an idle connection after 60 s, and a connection that is older than 1 hour when the connection goes back. The idle time is below the `wait_timeout` of a usual server (8 hours).
-- A connection goes back to the pool with `COM_RESET_CONNECTION`. The server then gives the session the global values again, removes the prepared statements and the user variables, and ends the transaction. Hune sends the pins of 8e.5 again and reads them back before the next query. A failure of one of these steps closes the connection.
+- A connection that leaves the pool for a query gets `COM_RESET_CONNECTION`. The server then gives the session the global values again, removes the prepared statements and the user variables, and ends the transaction. Hune sends the pins of 8e.5 again and reads them back before the query. A failure of one of these steps closes the connection.
+- The whole checkout has the time limit `connect_timeout`: the resets of the idle connections and the open of a new one. A reset that passes this limit closes each idle connection of the pool, because they share the same link. The query then gets `503 source_unavailable`.
 - A new connection does the TCP connect, the TLS handshake, the login and the session of 8e.5 within `connect_timeout`.
 - A connection never goes back to the pool in the cases of 8e.6 and 8e.8 that close it.
 - Hune supports a direct connection to the server. A proxy that shares one server connection between clients is not supported, for example ProxySQL with its multiplex option. The pins of the session and the connection id of a kill need one server session for each connection.

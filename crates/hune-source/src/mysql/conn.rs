@@ -16,6 +16,7 @@
 //! A future that a timeout drops leaves the connection in an unknown state: the caller drops the connection.
 
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -278,6 +279,7 @@ pub(crate) struct Conn {
     broken: bool,
     connection_id: u32,
     server_version: String,
+    peer: Option<SocketAddr>,
 }
 
 impl std::fmt::Debug for Conn {
@@ -295,6 +297,25 @@ impl Conn {
     /// the login fails, or a packet breaks the protocol.
     pub(crate) async fn open(t: &Target) -> R<Conn> {
         let tcp = tcp_connect(&t.host, t.port).await?;
+        Conn::start(t, tcp).await
+    }
+
+    /// Connects to one address and logs in, with the TLS name and SNI of `host`. The kill of a query uses the address
+    /// of the query connection, so it reaches the server that runs the statement (8e.8).
+    ///
+    /// # Errors
+    ///
+    /// As [`Conn::open`].
+    pub(crate) async fn open_at(t: &Target, addr: SocketAddr) -> R<Conn> {
+        let socket = if addr.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.map_err(|e| lost(&e))?;
+        let _ = socket.set_keepalive(true);
+        let tcp = socket.connect(addr).await.map_err(|e| lost(&e))?;
+        let _ = tcp.set_nodelay(true);
+        Conn::start(t, tcp).await
+    }
+
+    async fn start(t: &Target, tcp: TcpStream) -> R<Conn> {
+        let peer = tcp.peer_addr().ok();
         let mut c = Conn {
             io: Io::Plain(tcp),
             seq: 0,
@@ -302,6 +323,7 @@ impl Conn {
             broken: false,
             connection_id: 0,
             server_version: String::new(),
+            peer,
         };
         let first = c.read_packet(LOGIN_CAP).await?;
         let hs = match wire::parse_initial(&first)? {
@@ -455,6 +477,11 @@ impl Conn {
     /// Gives the connection id of the handshake. `KILL QUERY` uses it (8e.8).
     pub(crate) fn connection_id(&self) -> u32 {
         self.connection_id
+    }
+
+    /// Gives the address of the server at the TCP level. The kill of a query goes to this address (8e.8).
+    pub(crate) fn peer(&self) -> Option<SocketAddr> {
+        self.peer
     }
 
     /// Gives the version text of the handshake.

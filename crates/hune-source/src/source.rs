@@ -197,6 +197,15 @@ impl AnySource {
         }
     }
 
+    /// Waits until the kills of the source that are on their way end, for `within` at most (14.13, step 5). Gives
+    /// true when none is left. Only a MySQL source sends its kills from a task (8e.8): the other kinds give true.
+    pub async fn settle_kills(&self, within: std::time::Duration) -> bool {
+        match self {
+            AnySource::MySql(s) => s.settle_kills(within).await,
+            _ => true,
+        }
+    }
+
     /// Runs the probe of 8.11.
     pub async fn probe(&self) -> Probe {
         match self {

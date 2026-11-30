@@ -184,6 +184,12 @@ impl MySqlSource {
         std::mem::take(&mut self.inner.notes.lock().unwrap_or_else(PoisonError::into_inner).queue)
     }
 
+    /// Waits until no kill of the source is on its way, for `within` at most (14.13, step 5). Gives true when none is
+    /// left.
+    pub async fn settle_kills(&self, within: Duration) -> bool {
+        self.inner.killer.settle(within).await
+    }
+
     /// Gives the versions below the oldest supported release. The check M0 refuses such a version, so the list
     /// is always empty (8e.15).
     pub fn take_version_unsupported(&self) -> Vec<String> {
@@ -321,11 +327,14 @@ impl MySqlSource {
         result
     }
 
-    /// Takes an idle session (reset and pinned again), or opens a new one (8e.10).
+    /// Takes an idle session (reset and pinned again), or opens a new one (8e.10). The whole checkout has the time
+    /// limit `connect_timeout`. A reset that passes it clears the pool: the other idle sessions share the same link.
     async fn checkout(&self, fresh_only: bool) -> Result<(Session, bool), OpenError> {
+        let late = || OpenError::Unavailable("The connection setup passed connect_timeout.".to_owned());
+        let deadline = Instant::now() + self.inner.connector.connect_timeout();
         if !fresh_only {
             while let Some(mut s) = self.inner.pool.take() {
-                let reset = timeout(self.inner.connector.connect_timeout(), async {
+                let reset = timeout_at(deadline, async {
                     s.conn.reset().await.map_err(|e| crate::mysql::session::open_error(&e))?;
                     pin(&mut s.conn).await
                 })
@@ -334,11 +343,18 @@ impl MySqlSource {
                     Ok(Ok(())) => return Ok((s, true)),
                     // A pin that a reset cannot set again is a change of the server: the state follows the probe.
                     Ok(Err(OpenError::Misconfigured(m))) => return Err(OpenError::Misconfigured(m)),
-                    _ => continue,
+                    Ok(Err(OpenError::Unavailable(_))) => continue,
+                    Err(_) => {
+                        self.inner.pool.clear();
+                        return Err(late());
+                    }
                 }
             }
         }
-        Ok((self.inner.connector.open().await?, false))
+        match timeout_at(deadline, self.inner.connector.open()).await {
+            Ok(r) => r.map(|s| (s, false)),
+            Err(_) => Err(late()),
+        }
     }
 
     async fn execute(&self, run: &Run<'_>, permits: crate::admission::Permits) -> Result<Frame, SourceError> {
@@ -357,7 +373,8 @@ impl MySqlSource {
                 }
             };
             let held = permits.take().expect("the permits are held at each turn of the loop");
-            let mut flight = InFlight::new(session, held, Arc::clone(&self.inner.killer));
+            let end = exec::server_end(run.limits);
+            let mut flight = InFlight::new(session, held, Arc::clone(&self.inner.killer), end);
             let outcome = exec::run(flight.session_mut(), run, &self.inner.killer).await;
             let (session, held) = flight.finish();
             if outcome.begin_fault && reused && !retried {
@@ -375,7 +392,10 @@ impl MySqlSource {
             } else {
                 drop(session);
             }
-            drop(held);
+            match outcome.hold_until {
+                Some(until) => exec::hold_permits(held, until),
+                None => drop(held),
+            }
             return outcome.result;
         }
     }

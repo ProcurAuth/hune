@@ -414,3 +414,115 @@ async fn my12_the_pins_hold_the_isolation_of_the_session() {
     });
     assert!(pins.is_some_and(|t| t.contains("transaction_isolation = 'REPEATABLE-READ'")));
 }
+
+fn logins_count(fake: &FakeMySql) -> usize {
+    logins(&fake.seen()).len()
+}
+
+async fn wait_for(mut check: impl FnMut() -> bool, within: Duration) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed() < within {
+        if check() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    check()
+}
+
+#[tokio::test]
+async fn my05_the_kills_of_queries_that_leave_together_share_one_kill_connection() {
+    let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
+    let fake = FakeMySql::start(script).await;
+    let mut c = config(fake.port());
+    c.max_concurrent = 4;
+    let s = MySqlSource::new(c, ResultMemoryBudget::new(1 << 30)).expect("source");
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let before = logins_count(&fake);
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..4 {
+        let s = s.clone();
+        set.spawn(async move { run(&s, SQL, limits(30, 10)).await });
+    }
+    assert!(wait_for(|| logins_count(&fake) == before + 4, Duration::from_secs(3)).await, "four query sessions");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    set.abort_all();
+    while set.join_next().await.is_some() {}
+    let dropped = std::time::Instant::now();
+    assert!(s.settle_kills(Duration::from_secs(2)).await, "the kills end");
+    assert!(dropped.elapsed() < Duration::from_secs(2));
+    assert_eq!(fake.killed().len(), 4, "{:?}", fake.killed());
+    // One kill connection for the four kills.
+    assert_eq!(logins_count(&fake), before + 5, "{:?}", fake.seen());
+    assert!(wait_for(|| s.admission_stats().in_flight == 0, Duration::from_secs(2)).await);
+}
+
+#[tokio::test]
+async fn my05_a_kill_that_the_server_refuses_keeps_the_permits_until_the_server_limit() {
+    let mut script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
+    script.kill_error = Some(1095);
+    let fake = FakeMySql::start(script).await;
+    let s = source(&fake);
+    let r = tokio::time::timeout(Duration::from_millis(400), run(&s, SQL, limits(2, 10))).await;
+    assert!(r.is_err(), "the query hangs");
+    assert!(s.settle_kills(Duration::from_secs(2)).await);
+    // The kill failed: the statement can run until the time limit of the session (2 s plus 1 s).
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(s.admission_stats().in_flight, 1, "the permits stay with the statement");
+    assert!(wait_for(|| s.admission_stats().in_flight == 0, Duration::from_secs(4)).await, "then they come back");
+}
+
+#[tokio::test]
+async fn my05_the_kill_goes_to_the_address_of_the_query_connection() {
+    // `localhost` gives `::1` first, then `127.0.0.1`. The query runs on 127.0.0.1; then a second fake opens on
+    // `[::1]` with the same port. The kill MUST reach the server of the query.
+    let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
+    let b = FakeMySql::start(script.clone()).await;
+    let mut c = config(b.port());
+    c.host = "localhost".to_owned();
+    let s = MySqlSource::new(c, ResultMemoryBudget::new(1 << 30)).expect("source");
+    let task = {
+        let s = s.clone();
+        tokio::spawn(async move { run(&s, SQL, limits(30, 10)).await })
+    };
+    assert!(wait_for(|| logins(&b.seen()).len() == 2, Duration::from_secs(3)).await, "{:?}", b.seen());
+    if tokio::net::TcpListener::bind(("::1", 0)).await.is_err() {
+        // The host has no IPv6 loopback: the case has no meaning here.
+        task.abort();
+        return;
+    }
+    let a = FakeMySql::start_at(script, &format!("[::1]:{}", b.port())).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    task.abort();
+    let _ = task.await;
+    assert!(s.settle_kills(Duration::from_secs(2)).await);
+    let id = logins(&b.seen())[1];
+    assert_eq!(b.killed(), vec![id]);
+    assert!(a.killed().is_empty(), "{:?}", a.seen());
+}
+
+#[tokio::test]
+async fn my12_a_reset_that_hangs_gives_503_within_connect_timeout_and_clears_the_pool() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
+    let mut c = config(fake.port());
+    c.connect_timeout = Duration::from_millis(500);
+    c.max_concurrent = 4;
+    let s = MySqlSource::new(c, ResultMemoryBudget::new(1 << 30)).expect("source");
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..4 {
+        let s = s.clone();
+        set.spawn(async move { run(&s, SQL, limits(30, 1000)).await.map(|_| ()) });
+    }
+    while let Some(r) = set.join_next().await {
+        r.expect("join").expect("query");
+    }
+    assert!(s.idle_connections() >= 2, "{}", s.idle_connections());
+    let mut script = Script::mysql(PASSWORD).rule("FROM metrics", rows_answer());
+    script.hang_reset = true;
+    fake.set_script(script);
+    let start = std::time::Instant::now();
+    let e = run(&s, SQL, limits(30, 1000)).await.expect_err("hung reset");
+    assert_eq!(e.code(), "source_unavailable");
+    assert!(start.elapsed() < Duration::from_millis(900), "{:?}", start.elapsed());
+    assert_eq!(s.idle_connections(), 0);
+}

@@ -141,6 +141,19 @@ impl Connector {
         }
     }
 
+    /// Connects to one address and logs in, with no pin. The kill of a query uses it (8e.8).
+    ///
+    /// # Errors
+    ///
+    /// The setup fails or passes `connect_timeout`.
+    pub(crate) async fn login_at(&self, addr: std::net::SocketAddr) -> Result<Conn, OpenError> {
+        match timeout(self.connect_timeout, Conn::open_at(&self.target, addr)).await {
+            Ok(Ok(c)) => Ok(c),
+            Ok(Err(e)) => Err(open_error(&e)),
+            Err(_) => Err(OpenError::Unavailable("The connection setup passed connect_timeout.".to_owned())),
+        }
+    }
+
     /// Connects, logs in, checks the product and the version, and pins the session (8e.4, 8e.5).
     ///
     /// # Errors
