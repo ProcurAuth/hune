@@ -160,6 +160,7 @@ pub fn ctx_for(subject: &str) -> QueryCtx {
         subject: SubjectId::new(subject),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 

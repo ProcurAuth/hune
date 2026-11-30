@@ -204,6 +204,7 @@ pub fn ctx() -> QueryCtx {
         subject: SubjectId::new("user:alice"),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 

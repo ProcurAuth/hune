@@ -30,8 +30,8 @@ use hune_core::sql::{
     TimeRange, ValuesError, VariableDef, check_time_range, compute_interval, expand_prepared_adhoc, resolve_values_at,
 };
 use hune_source::{
-    AnySource, EffectiveLimits, LogComment, PreparedQuery, QueryCtx, QueryKind, QueueWait, SourceError, SourceKind,
-    SubjectId, TraceParent, Uuid, apply_time_series_rule,
+    AnySource, EffectiveLimits, KeptMemory, LogComment, PreparedQuery, QueryCtx, QueryKind, QueueWait, SourceError,
+    SourceKind, SubjectId, TraceParent, Uuid, apply_time_series_rule,
 };
 use hune_store::{CatalogEntry, Etag, Store};
 use procurauth_pep::ceilings::Ceilings;
@@ -587,6 +587,19 @@ pub async fn run_query(
     expanded: Expanded,
     limits: EffectiveLimits,
 ) -> Result<Frame, Failure> {
+    run_query_keeping(ctx, source, info, expanded, limits, None).await
+}
+
+/// Like [`run_query`]. With `keep` (the lookup B of 7.93), the admission adds `keep.extra()` bytes to the reservation
+/// of the query and puts the reservation in the cell of `keep`, where it stays after the query (7.96, 8.8).
+pub async fn run_query_keeping(
+    ctx: &Ctx,
+    source: &AnySource,
+    info: &RunInfo<'_>,
+    expanded: Expanded,
+    limits: EffectiveLimits,
+    keep: Option<KeptMemory>,
+) -> Result<Frame, Failure> {
     let query_id = Uuid::now_v7();
     let source_kind = source.kind();
     let span = query_span(ctx, info.source, source_kind, query_id);
@@ -609,6 +622,7 @@ pub async fn run_query(
         subject: SubjectId::new(ctx.subject.clone()),
         traceparent: span.traceparent().and_then(|t| TraceParent::parse(&t)),
         queue_wait: QueueWait::new(),
+        keep_memory: keep,
     };
     let queue_wait = qctx.queue_wait.clone();
     // The hash of the text of the expanded query. The text itself stays here and goes nowhere else.

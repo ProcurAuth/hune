@@ -1805,7 +1805,7 @@ Hune does not use a keyed hash. The hash must equal the SHA-256 of the member `s
 | Queries of one panel, and of one document | 8 and 400 (constants of section 4). The page starts at most 519 requests for one trigger and sends 6 at the same time (9.8d). | A document above a limit is refused at save (4.35). |
 | Queries at one time on one source | `max_concurrent`; wait `queue_wait` | `503 source_busy` with `Retry-After: 1` |
 | Queries at one time for one subject on one source (`authzen`) | `max_concurrent_per_subject`; wait `queue_wait` | `503 source_busy` with `Retry-After: 1` |
-| Memory of the results in flight | `server.max_result_memory_bytes`; each query reserves 2 times its `max_result_bytes`; wait `queue_wait` | `503 source_busy` with `Retry-After: 1` |
+| Memory of the results in flight | `server.max_result_memory_bytes`; each query reserves 2 times its `max_result_bytes`; a lookup takes one reservation of the hold of A and of B, in the order of 8.8 (7.96); wait `queue_wait` | `503 source_busy` with `Retry-After: 1` |
 | Time of one query | effective `max_execution_time` plus 5 s (sections 8, 8a, 8b and 8c) | The code of section 8, or `ceiling_exceeded` (11.24) |
 | Rows and bytes of one result | effective `max_result_rows`, `max_result_bytes` | The code of section 8, or `ceiling_exceeded` |
 | Rows of one annotation query, and marks of one panel | `MAX_ANNOTATION_ROWS` (1,000) and `MAX_ANNOTATIONS_PER_PANEL` (2,000) | `422 query_limit` or `ceiling_exceeded`, and the note of the panel (9.19d) |
