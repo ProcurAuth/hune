@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The member `lookup` of a query (4.25b, D161 to D168): the typed model, the closed schema, the counts, the rule of
 //! `repeat`, the canonical form, the texts for the checks at save and the variable names. The tests have the ids LJ01
-//! to LJ03, LJ17 and LJ18 of 16.3.
+//! to LJ03, LJ17, LJ18 and LJ20 of 16.3.
 
 use hune_core::document::{DocumentNames, PanelData, PanelType, SqlOwner, validate};
 use hune_core::error::{ErrorCode, ValidationError};
@@ -493,4 +493,207 @@ fn lj18_the_sql_texts_give_the_lookup_text_with_its_owner_pointer_and_source() {
     v["sections"][0]["panels"][0]["data"]["query"]["hide"] = json!(true);
     let doc = validate(&serde_json::to_vec(&v).unwrap(), None).unwrap();
     assert!(doc.document().sql_texts().iter().any(|t| matches!(t.owner, SqlOwner::Lookup { id: 1, query: 0 })));
+}
+
+// ------------------------------------------------------------------ LJ20
+
+/// A seeded generator (splitmix64): a seed gives the same documents on each platform (16.4).
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn percent(&mut self, p: u64) -> bool {
+        self.next() % 100 < p
+    }
+
+    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[self.below(items.len())]
+    }
+}
+
+/// The pieces of a name or of a line: quote marks, a backslash, blanks, a `$`, and characters of 2, 3 and 4 bytes.
+const PIECES: &[&str] =
+    &["a", "Z", "_", "0", " ", "\t", "\"", "\\", "/", "$", "{", "}", ".", "\u{e9}", "\u{2028}", "\u{1f600}"];
+
+/// A name of 1 to 1,024 bytes with no control character (4.25b, rule 2).
+fn random_name(rng: &mut Rng) -> String {
+    if rng.percent(3) {
+        return "n".repeat(1024);
+    }
+    let mut name: String = (0..1 + rng.below(12)).map(|_| rng.pick(PIECES)).filter(|p| *p != "\t").collect();
+    if name.is_empty() {
+        name.push('k');
+    }
+    name
+}
+
+/// The lines of a text: each line is valid for 4.16, and the text names `$__keys`.
+fn random_sql(rng: &mut Rng) -> Value {
+    let mut lines: Vec<String> = (0..1 + rng.below(3))
+        .map(|_| {
+            let tail: String =
+                (0..rng.below(20)).map(|_| rng.pick(PIECES)).filter(|p| *p != "$" && *p != "\u{2028}").collect();
+            format!("SELECT k, v FROM t WHERE x = '{tail}'")
+        })
+        .collect();
+    lines.push(rng.pick(&["AND k IN ($__keys)", "AND k IN (${__keys:csv})", "\"${__keys:json}\""]).to_owned());
+    json!(lines)
+}
+
+fn random_lookup(rng: &mut Rng) -> Value {
+    let matched = random_name(rng);
+    let mut fields: Vec<String> = Vec::new();
+    let count = if rng.percent(10) { 16 } else { 1 + rng.below(16) };
+    while fields.len() < count {
+        let name = random_name(rng);
+        if name != matched && !fields.contains(&name) {
+            fields.push(name);
+        }
+    }
+    json!({"source": rng.pick(&["accounts", "refdata", "events", "s-2"]), "sql": random_sql(rng),
+        "key": random_name(rng), "match": matched, "fields": fields})
+}
+
+/// A document with 0 to 8 lookups on 1 panel or more, and the count of its lookups.
+fn random_document(rng: &mut Rng) -> (Value, usize) {
+    let lookups = rng.below(9);
+    // Each panel has `data.query` and 0 to 3 items. A query holds one lookup at most, and a panel of n queries has
+    // room for n lookups in its 8 (4.25b, rule 4). More panels come until the room holds the lookups.
+    let mut slots: Vec<Vec<bool>> = (0..1 + rng.below(4)).map(|_| vec![false; 1 + rng.below(4)]).collect();
+    while slots.iter().map(Vec::len).sum::<usize>() < lookups {
+        slots.push(vec![false; 1 + rng.below(4)]);
+    }
+    let mut placed = 0;
+    while placed < lookups {
+        let p = rng.below(slots.len());
+        let q = rng.below(slots[p].len());
+        if !slots[p][q] {
+            slots[p][q] = true;
+            placed += 1;
+        }
+    }
+    let panels: Vec<Value> = slots
+        .iter()
+        .enumerate()
+        .map(|(i, queries)| {
+            let mut panel = stat_panel(i as u32 + 1, i as u32, queries.len() - 1, false);
+            for (q, has_lookup) in queries.iter().enumerate() {
+                let query =
+                    if q == 0 { &mut panel["data"]["query"] } else { &mut panel["data"]["extra_queries"][q - 1] };
+                // A hidden query keeps its lookup (4.25b, rule 7). A `false` stays out of the canonical bytes.
+                if rng.percent(20) {
+                    query["hide"] = json!(true);
+                }
+                if *has_lookup {
+                    query["lookup"] = random_lookup(rng);
+                }
+            }
+            panel
+        })
+        .collect();
+    (with_panels(panels), lookups)
+}
+
+/// Writes a text as JSON. A character may be an escape `\uXXXX`, with a pair of surrogates above the plane 0.
+fn write_text(rng: &mut Rng, text: &str, out: &mut String) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str(if rng.percent(50) { "\\\\" } else { "\\u005c" }),
+            '/' if rng.percent(50) => out.push_str("\\/"),
+            c if (c as u32) < 0x20 || (!c.is_ascii() && rng.percent(50)) => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{unit:04x}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// Writes a value as JSON with the members of each object in a random order and random blanks between the tokens.
+fn write_random(rng: &mut Rng, v: &Value, out: &mut String) {
+    let blank = |rng: &mut Rng, out: &mut String| out.push_str(rng.pick(&["", "", " ", "\n", "\t", "  \r\n"]));
+    match v {
+        Value::Object(map) => {
+            let mut members: Vec<(&String, &Value)> = map.iter().collect();
+            for i in (1..members.len()).rev() {
+                members.swap(i, rng.below(i + 1));
+            }
+            out.push('{');
+            for (i, (name, value)) in members.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                blank(rng, out);
+                write_text(rng, name, out);
+                blank(rng, out);
+                out.push(':');
+                blank(rng, out);
+                write_random(rng, value, out);
+                blank(rng, out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                blank(rng, out);
+                write_random(rng, item, out);
+                blank(rng, out);
+            }
+            out.push(']');
+        }
+        Value::String(text) => write_text(rng, text, out),
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+fn lookups_of(doc: &hune_core::document::CanonicalDocument) -> usize {
+    doc.document()
+        .panels()
+        .map(|(_, p)| match &p.data {
+            PanelData::Query(q) => q.queries().iter().filter(|v| v.lookup.is_some()).count(),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[test]
+fn lj20_a_second_parse_of_the_canonical_bytes_of_1000_random_documents_gives_the_same_bytes() {
+    let mut rng = Rng(0x4C4A_3230);
+    let mut counts = [0usize; 9];
+    for case in 0..1000 {
+        let (value, lookups) = random_document(&mut rng);
+        counts[lookups] += 1;
+        let mut input = String::new();
+        write_random(&mut rng, &value, &mut input);
+        let doc = validate(input.as_bytes(), None).unwrap_or_else(|e| panic!("case {case}: {e:#?}\n{input}"));
+        let again = validate(doc.bytes(), None).unwrap_or_else(|e| panic!("case {case}: {e:#?}"));
+        assert_eq!(again.bytes(), doc.bytes(), "case {case}: a second parse changes the bytes");
+        assert_eq!(again.etag(), doc.etag(), "case {case}");
+        // The canonical bytes hold the value of the input and each of its lookups.
+        let canonical: Value = serde_json::from_slice(doc.bytes()).unwrap();
+        assert_eq!(canonical, value, "case {case}");
+        assert_eq!((lookups_of(&doc), lookups_of(&again)), (lookups, lookups), "case {case}");
+    }
+    // Each count of lookups from 0 to 8 occurs.
+    assert!(counts.iter().all(|n| *n > 50), "{counts:?}");
 }
