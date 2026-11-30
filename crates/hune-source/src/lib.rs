@@ -72,7 +72,11 @@ pub use mongo::{
 };
 #[cfg(feature = "mongo-driver")]
 pub use mongo::{MongoDriver, decode_document as decode_mongo_document};
-pub use mysql::{MySqlSource, apply_time_series_rule as apply_mysql_time_series_rule, wire as mysql_wire};
+pub use mysql::{
+    FakeAnswer as FakeMySqlAnswer, FakeColumn as FakeMySqlColumn, FakeMySql, FakeRule as FakeMySqlRule,
+    FakeScript as FakeMySqlScript, FakeSeen as FakeMySqlSeen, FakeValue as FakeMySqlValue, MySqlSource,
+    apply_time_series_rule as apply_mysql_time_series_rule, wire as mysql_wire,
+};
 pub use postgres::{AdviceChange, PostgresSource, apply_time_series_rule};
 pub use source::{AnySource, DataSource};
 pub use types::{

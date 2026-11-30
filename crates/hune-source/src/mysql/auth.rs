@@ -201,11 +201,6 @@ impl<'a> Auth<'a> {
     }
 }
 
-/// Cuts a plugin name of the server to a short text of safe characters. For a log detail only.
-pub(crate) fn clean_plugin_name(name: &[u8]) -> String {
-    name.iter().take(40).map(|&b| if b.is_ascii_alphanumeric() || b == b'_' { char::from(b) } else { '?' }).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,12 +317,5 @@ mod tests {
         }
         assert!(matches!(a.on_packet(&[1, 3]), Err(AuthError::Refused(_))));
         assert!(Auth::new(Plugin::Native, b"pw", true).on_packet(&[]).is_err());
-    }
-
-    #[test]
-    fn a_plugin_name_of_the_server_is_cleaned_for_the_log() {
-        assert_eq!(clean_plugin_name(b"client_ed25519"), "client_ed25519");
-        assert_eq!(clean_plugin_name(b"a b\n\"c"), "a?b??c");
-        assert_eq!(clean_plugin_name(&[b'x'; 100]).len(), 40);
     }
 }
