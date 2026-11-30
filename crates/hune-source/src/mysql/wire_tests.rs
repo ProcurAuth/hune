@@ -48,15 +48,15 @@ fn notation(v: &Value<'_>) -> String {
     }
 }
 
-fn column(type_code: u8, flags: u16, charset: u16, length: u32) -> Column {
-    Column { name: "c".to_owned(), charset, length, type_code, flags, decimals: 0 }
+fn column(type_code: u8, flags: u16, charset: u16, length: u32, decimals: u8) -> Column {
+    Column { name: "c".to_owned(), charset, length, type_code, flags, decimals }
 }
 
 #[test]
 fn each_measured_row_decodes_to_the_value_of_the_measure() {
     let mut rows = 0;
     for v in VECTORS {
-        let col = column(v.type_code, v.flags, v.charset, v.length);
+        let col = column(v.type_code, v.flags, v.charset, v.length, v.decimals);
         for (payload, expected) in v.rows {
             let bytes = unhex(payload);
             let got = parse_binary_row(&bytes, std::slice::from_ref(&col))
@@ -162,7 +162,7 @@ fn a_server_without_a_required_flag_is_not_accepted_by_the_flag_check() {
 }
 
 #[test]
-fn the_flags_of_the_two_login_packets_are_equal_and_never_hold_a_refused_flag() {
+fn my13_the_flags_of_the_two_login_packets_are_equal_and_never_hold_a_refused_flag() {
     for tls in [false, true] {
         let flags = cap::client_flags(tls);
         assert_eq!(flags & cap::REFUSED, 0);
@@ -219,7 +219,7 @@ fn the_response_holds_the_fields_in_order() {
 }
 
 #[test]
-fn the_list_of_commands_is_closed() {
+fn my13_the_list_of_commands_is_closed() {
     assert_eq!(COMMANDS, [0x01, 0x03, 0x16, 0x17, 0x19, 0x1f]);
     assert_eq!(com_text(com::QUERY, "SELECT 1")[0], 0x03);
     assert_eq!(com_text(com::STMT_PREPARE, "x")[0], 0x16);
@@ -228,7 +228,7 @@ fn the_list_of_commands_is_closed() {
 }
 
 fn nulls(n: usize, null_at: Option<usize>) -> (Vec<Column>, Vec<u8>) {
-    let columns: Vec<Column> = (0..n).map(|_| column(ty::TINY, 0, 63, 4)).collect();
+    let columns: Vec<Column> = (0..n).map(|_| column(ty::TINY, 0, 63, 4, 0)).collect();
     let mut bitmap = vec![0u8; (n + 9) / 8];
     if let Some(i) = null_at {
         let bit = i + 2;
@@ -271,18 +271,18 @@ fn the_null_bitmap_has_the_offset_2_at_7_8_and_9_columns() {
 
 #[test]
 fn a_binary_row_with_a_wrong_shape_is_refused() {
-    let cols = [column(ty::TINY, 0, 63, 4)];
+    let cols = [column(ty::TINY, 0, 63, 4, 0)];
     assert!(parse_binary_row(&[1, 0, 1], &cols).is_err(), "header is not 0");
     assert!(parse_binary_row(&[0, 0, 1, 9], &cols).is_err(), "a byte follows the last value");
     assert!(parse_binary_row(&[0, 0], &cols).is_err(), "a value is missing");
     assert!(parse_binary_row(&[], &cols).is_err());
-    let unknown = [column(99, 0, 63, 4)];
+    let unknown = [column(99, 0, 63, 4, 0)];
     assert_eq!(parse_binary_row(&[0, 0, 1], &unknown), Err(WireError::UnknownType(99)));
     // A date with a length byte that is not 0, 4, 7 or 11, a month of 13, a time of 35 days.
-    let date = [column(ty::DATE, 0x80, 63, 10)];
+    let date = [column(ty::DATE, 0x80, 63, 10, 0)];
     assert!(parse_binary_row(&[0, 0, 5, 0, 0, 0, 0, 0], &date).is_err());
     assert!(parse_binary_row(&[0, 0, 4, 0xe8, 7, 13, 1], &date).is_err());
-    let time = [column(ty::TIME, 0x80, 63, 10)];
+    let time = [column(ty::TIME, 0x80, 63, 10, 0)];
     assert!(parse_binary_row(&[0, 0, 8, 0, 35, 0, 0, 0, 0, 0, 0], &time).is_err());
     assert!(parse_binary_row(&[0, 0, 8, 0, 34, 0, 0, 0, 22, 59, 59], &time).is_ok());
 }

@@ -323,12 +323,8 @@ impl MyFrameBuilder {
         Ok(MyFrameBuilder { types, inner, caps, rows: 0, bytes: 0, line: String::new() })
     }
 
-    /// Gives the number of rows that the builder holds.
-    pub(crate) fn rows(&self) -> u64 {
-        self.rows
-    }
-
     /// Gives the count of bytes: for each value, its JSON length plus 1.
+    #[cfg(test)]
     pub(crate) fn bytes(&self) -> u64 {
         self.bytes
     }

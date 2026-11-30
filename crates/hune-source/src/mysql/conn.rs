@@ -25,7 +25,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio_rustls::TlsConnector;
 
-use crate::mysql::auth::{self, Auth, AuthError, Plugin, Step};
+use crate::mysql::auth::{Auth, AuthError, Plugin, Step};
 use crate::mysql::fixed::Fixed;
 use crate::mysql::wire::{
     self, Assembler, Column, Handshake, Head, Initial, LOGIN_CAP, Login, OkPacket, STEP_CAP, ServerError, WireError,
@@ -464,11 +464,6 @@ impl Conn {
         self.broken
     }
 
-    /// Tells if the link is inside TLS.
-    pub(crate) fn is_tls(&self) -> bool {
-        self.tls
-    }
-
     // -- commands --
 
     /// Runs one constant statement by `COM_QUERY` and reads its answer. A result set holds at most
@@ -598,11 +593,6 @@ impl Conn {
             let _ = self.io.shutdown().await;
         }
     }
-}
-
-/// The error of a failed login, with the plugin names cleaned for a log (used by the callers of `open`).
-pub(crate) fn plugin_name_for_log(name: &[u8]) -> String {
-    auth::clean_plugin_name(name)
 }
 
 /// Makes a TLS connector from the settings of the block. The CA of the block is the only trust root (8e.4).

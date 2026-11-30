@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Tests of the type `MySqlSource` against the fake server: the steps of 8e.6, the pool of 8e.10, the probe of
+//! 8e.13, the error map of 8e.9 and the kill of 8e.8. The names give the case ids of 16.9d where they apply.
+
+use std::time::Duration;
+
+use hune_core::ids::SourceId;
+
+use super::fake::{FakeAnswer, FakeColumn, FakeMySql, FakeValue, Script, Seen};
+use super::source::MySqlSource;
+use crate::budget::ResultMemoryBudget;
+use crate::config::{MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode};
+use crate::error::SourceError;
+use crate::types::{
+    EffectiveLimits, LogComment, PreparedQuery, QueryCtx, QueryKind, QueueWait, SourceState, SubjectId, Uuid,
+};
+
+const PASSWORD: &str = "fake-test-password";
+const SQL: &str = "SELECT ts AS time, v FROM metrics ORDER BY ts";
+
+fn config(port: u16) -> MySqlSourceConfig {
+    MySqlSourceConfig {
+        id: SourceId::parse("shop").expect("id"),
+        label: "Shop".to_owned(),
+        host: "127.0.0.1".to_owned(),
+        port,
+        database: "shop".to_owned(),
+        user: "hune".to_owned(),
+        password: PASSWORD.to_owned(),
+        auth_plugin: MySqlAuthPlugin::MysqlNativePassword,
+        tls_mode: MySqlTlsMode::Disable,
+        tls_ca_pem: None,
+        connect_timeout: Duration::from_secs(2),
+        max_execution_time: Duration::from_secs(30),
+        max_result_rows: 1000,
+        max_result_bytes: 1 << 20,
+        max_query_size: 1 << 20,
+        max_concurrent: 2,
+        queue_wait: Duration::from_secs(2),
+        max_concurrent_per_subject: None,
+    }
+}
+
+fn limits(seconds: u64, rows: u64) -> EffectiveLimits {
+    EffectiveLimits {
+        max_execution_time: Duration::from_secs(seconds),
+        max_result_rows: rows,
+        max_result_bytes: 1 << 20,
+        max_query_size: 1 << 20,
+        rows_from_ceiling: false,
+        time_from_ceiling: false,
+    }
+}
+
+fn ctx() -> QueryCtx {
+    QueryCtx {
+        kind: QueryKind::Panel,
+        query_id: Uuid::now_v7(),
+        log_comment: LogComment::probe(),
+        subject: SubjectId::open(),
+        traceparent: None,
+        queue_wait: QueueWait::new(),
+    }
+}
+
+fn rows_answer() -> FakeAnswer {
+    FakeAnswer::Rows {
+        columns: vec![FakeColumn::datetime("time"), FakeColumn::double("v"), FakeColumn::text("host")],
+        rows: vec![
+            vec![
+                FakeValue::DateTime(2026, 11, 30, 8, 0, 0, 0),
+                FakeValue::Double(1.5),
+                FakeValue::Text("a".to_owned()),
+            ],
+            vec![FakeValue::DateTime(2026, 11, 30, 8, 1, 0, 0), FakeValue::Null, FakeValue::Text("b".to_owned())],
+        ],
+    }
+}
+
+fn source(fake: &FakeMySql) -> MySqlSource {
+    MySqlSource::new(config(fake.port()), ResultMemoryBudget::new(1 << 30)).expect("source")
+}
+
+async fn run(s: &MySqlSource, sql: &str, l: EffectiveLimits) -> Result<hune_core::frame::Frame, SourceError> {
+    s.query(PreparedQuery::MySqlSql { sql: sql.to_owned() }, l, ctx()).await
+}
+
+fn queries_of(seen: &[Seen], conn: u32) -> Vec<String> {
+    seen.iter()
+        .filter_map(|s| match s {
+            Seen::Query(c, t) if *c == conn => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn logins(seen: &[Seen]) -> Vec<u32> {
+    seen.iter()
+        .filter_map(|s| match s {
+            Seen::Login(c, ..) => Some(*c),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn my_fake_a_query_gives_the_frame_and_runs_the_steps_of_8e6_in_order() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
+    let s = source(&fake);
+    let frame = run(&s, SQL, limits(30, 1000)).await.expect("frame");
+    assert_eq!(s.state(), SourceState::Up);
+    assert_eq!(frame.rows, 2);
+    let names: Vec<&str> = frame.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["time", "v", "host"]);
+    let seen = fake.seen();
+    // The probe ran on its own connection, then the query opened one.
+    let ids = logins(&seen);
+    assert_eq!(ids.len(), 2, "{seen:?}");
+    let q = queries_of(&seen, ids[1]);
+    assert!(q[0].starts_with("SET SESSION sql_mode = "), "{q:?}");
+    assert!(q[1].starts_with("SELECT @@version,"));
+    assert_eq!(q[2], "SET SESSION max_execution_time = 30000");
+    assert_eq!(q[3], "START TRANSACTION READ ONLY");
+    assert_eq!(q[4], "ROLLBACK");
+    // The SQL of the caller goes by COM_STMT_PREPARE only, with the attribution comment.
+    assert!(queries_of(&seen, ids[1]).iter().all(|t| !t.contains("metrics")));
+    let prepared: Vec<&String> = seen
+        .iter()
+        .filter_map(|x| match x {
+            Seen::Prepare(_, t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(prepared.len(), 1);
+    assert!(prepared[0].starts_with("/*hune {") && prepared[0].ends_with(SQL), "{}", prepared[0]);
+    assert!(seen.contains(&Seen::Close(ids[1])));
+    assert!(fake.killed().is_empty());
+}
+
+#[tokio::test]
+async fn my_fake_a_second_query_reuses_the_session_with_a_reset_and_the_pins() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
+    let s = source(&fake);
+    run(&s, SQL, limits(30, 1000)).await.expect("first");
+    assert_eq!(s.idle_connections(), 1);
+    run(&s, SQL, limits(30, 1000)).await.expect("second");
+    let seen = fake.seen();
+    let ids = logins(&seen);
+    assert_eq!(ids.len(), 2, "no new login: {seen:?}");
+    let at = seen.iter().position(|x| *x == Seen::Reset(ids[1])).expect("a reset");
+    let after: Vec<&Seen> = seen[at + 1..].iter().take(2).collect();
+    assert!(matches!(after[0], Seen::Query(_, t) if t.starts_with("SET SESSION sql_mode")), "{after:?}");
+    assert!(matches!(after[1], Seen::Query(_, t) if t.starts_with("SELECT @@version,")), "{after:?}");
+}
+
+#[tokio::test]
+async fn my_fake_mariadb_takes_the_time_limit_in_seconds() {
+    let fake = FakeMySql::start(Script::mariadb(PASSWORD).rule("FROM metrics", rows_answer())).await;
+    let s = source(&fake);
+    run(&s, SQL, limits(12, 1000)).await.expect("frame");
+    let seen = fake.seen();
+    assert!(seen.iter().any(|x| matches!(x, Seen::Query(_, t) if t == "SET SESSION max_statement_time = 12")));
+}
+
+#[tokio::test]
+async fn my_fake_each_server_error_maps_to_its_code() {
+    let script = Script::mysql(PASSWORD)
+        .rule("missing_table", FakeAnswer::PrepareError(1146, "Table 'shop.missing_table' doesn't exist".to_owned()))
+        .rule("denied", FakeAnswer::PrepareError(1142, "SELECT command denied".to_owned()))
+        .rule("slow", FakeAnswer::ExecuteError(3024, "Query execution was interrupted".to_owned()))
+        .rule("params", FakeAnswer::Params(1))
+        .rule("blob", FakeAnswer::Rows { columns: vec![FakeColumn::blob("b")], rows: vec![] });
+    let fake = FakeMySql::start(script).await;
+    let s = source(&fake);
+    let e = run(&s, "SELECT 1 FROM missing_table", limits(30, 10)).await.expect_err("1146");
+    assert_eq!((e.code(), e.mysql_code()), ("query_error", Some(Some(1146))));
+    assert!(e.message().contains("missing_table"));
+    let e = run(&s, "SELECT 1 FROM denied", limits(30, 10)).await.expect_err("1142");
+    assert_eq!(e.code(), "source_access_denied");
+    let e = run(&s, "SELECT 1 FROM slow", limits(30, 10)).await.expect_err("3024");
+    assert_eq!(e.code(), "query_timeout");
+    let e = run(&s, "SELECT 1 FROM params", limits(30, 10)).await.expect_err("params");
+    assert_eq!((e.code(), e.mysql_code()), ("query_error", Some(None)));
+    let e = run(&s, "SELECT 1 FROM blob", limits(30, 10)).await.expect_err("blob");
+    assert_eq!((e.code(), e.mysql_code()), ("query_error", Some(None)));
+    assert!(e.message().contains("blob"));
+    // No statement with parameters reached COM_STMT_EXECUTE.
+    assert_eq!(s.state(), SourceState::Up);
+}
+
+#[tokio::test]
+async fn my_fake_the_row_cap_stops_the_result_and_kills_the_statement() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
+    let s = source(&fake);
+    let e = run(&s, SQL, limits(30, 1)).await.expect_err("cap");
+    assert_eq!(e.code(), "query_limit");
+    let ids = logins(&fake.seen());
+    assert!(fake.killed().contains(&ids[1]), "{:?}", fake.killed());
+    assert_eq!(s.idle_connections(), 0, "a session after a kill never goes back to the pool");
+}
+
+#[tokio::test]
+async fn my_fake_a_dropped_query_sends_kill_query_and_closes_the_session() {
+    let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
+    let fake = FakeMySql::start(script).await;
+    let s = source(&fake);
+    let r = tokio::time::timeout(Duration::from_millis(500), run(&s, SQL, limits(30, 10))).await;
+    assert!(r.is_err(), "the query hangs");
+    let ids = logins(&fake.seen());
+    let target = ids[1];
+    for _ in 0..100 {
+        if fake.killed().contains(&target) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(fake.killed().contains(&target), "KILL QUERY {target}: {:?}", fake.seen());
+    assert_eq!(s.admission_stats().in_flight, 0);
+    assert_eq!(s.idle_connections(), 0);
+}
+
+#[tokio::test]
+async fn my_fake_the_deadline_kills_the_statement_and_gives_query_timeout() {
+    let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
+    let fake = FakeMySql::start(script).await;
+    let s = source(&fake);
+    let started = std::time::Instant::now();
+    let e = run(&s, SQL, limits(1, 10)).await.expect_err("deadline");
+    assert_eq!(e.code(), "query_timeout");
+    // The deadline is max_execution_time plus 5 s (8e.8).
+    assert!(started.elapsed() >= Duration::from_secs(6), "{:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    assert_eq!(fake.killed().len(), 1);
+}
+
+#[tokio::test]
+async fn my01_the_fake_probe_reads_m1_m2_and_the_advice() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD)).await;
+    let s = source(&fake);
+    let p = s.probe().await;
+    assert_eq!(p.state, SourceState::Up);
+    assert_eq!(p.version.as_deref(), Some("8.4.3"));
+    assert!(s.take_advice_changes().is_empty());
+
+    let mut script = Script::mysql(PASSWORD);
+    script.a1 = "0".to_owned();
+    script.a2 = "ON".to_owned();
+    fake.set_script(script);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    let advice: Vec<&str> = s.take_advice_changes().iter().map(|a| a.check).collect();
+    assert_eq!(advice, ["A1", "A2"]);
+    s.probe().await;
+    assert!(s.take_advice_changes().is_empty(), "an advice that still fails is not new");
+
+    for (what, change) in [
+        (
+            "M1",
+            Box::new(|s: &mut Script| s.grants.push("GRANT INSERT ON `shop`.* TO `hune`@`%`".to_owned()))
+                as Box<dyn Fn(&mut Script)>,
+        ),
+        ("M2", Box::new(|s: &mut Script| s.role_count = "1".to_owned())),
+        ("M2", Box::new(|s: &mut Script| s.current_role = Some("`r`@`%`".to_owned()))),
+        ("M0", Box::new(|s: &mut Script| s.m0[6] = Some("0".to_owned()))),
+    ] {
+        let mut script = Script::mysql(PASSWORD);
+        change(&mut script);
+        fake.set_script(script);
+        let p = s.probe().await;
+        assert_eq!(p.state, SourceState::Misconfigured, "{what}");
+        let detail = p.detail.unwrap_or_default();
+        assert!(detail.starts_with(what), "{what}: {detail}");
+        assert!(!detail.contains("INSERT"), "the detail never holds a grant line: {detail}");
+    }
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("misconfigured");
+    assert_eq!(e.code(), "source_misconfigured");
+    fake.set_script(Script::mysql(PASSWORD));
+    assert_eq!(s.probe().await.state, SourceState::Up);
+}
+
+#[tokio::test]
+async fn my09_a_wrong_password_is_misconfigured_and_a_closed_port_is_down() {
+    let fake = FakeMySql::start(Script::mysql("another-password")).await;
+    let s = source(&fake);
+    let p = s.probe().await;
+    assert_eq!(p.state, SourceState::Misconfigured, "{:?}", p.detail);
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("misconfigured");
+    assert_eq!(e.code(), "source_misconfigured");
+    assert!(!e.message().contains("another-password"));
+
+    let port = fake.port();
+    drop(fake);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let s = MySqlSource::new(config(port), ResultMemoryBudget::new(1 << 30)).expect("source");
+    let p = s.probe().await;
+    assert_eq!(p.state, SourceState::Down, "{:?}", p.detail);
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("down");
+    assert_eq!(e.code(), "source_unavailable");
+}
+
+#[tokio::test]
+async fn my_fake_the_ceilings_of_zero_and_the_size_refuse_before_the_network() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
+    let s = source(&fake);
+    assert_eq!(run(&s, SQL, limits(30, 0)).await.expect_err("rows").code(), "ceiling_exceeded");
+    assert_eq!(run(&s, SQL, limits(0, 10)).await.expect_err("time").code(), "ceiling_exceeded");
+    let mut l = limits(30, 10);
+    l.max_query_size = 8;
+    let e = run(&s, SQL, l).await.expect_err("size");
+    assert_eq!((e.code(), e.mysql_code()), ("query_error", Some(None)));
+    assert!(fake.seen().is_empty());
+}
+
+#[tokio::test]
+async fn my_fake_a_lost_connection_at_execute_gives_source_unavailable() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::CloseAtExecute)).await;
+    let s = source(&fake);
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("lost");
+    assert_eq!(e.code(), "source_unavailable");
+    assert_eq!(s.idle_connections(), 0);
+}
+
+#[tokio::test]
+async fn my13_a_request_for_a_local_file_closes_the_connection_and_sends_no_file() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::LocalInfile)).await;
+    let s = source(&fake);
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("infile");
+    assert_eq!(e.code(), "source_bad_response");
+    assert_eq!(s.idle_connections(), 0);
+    let seen = fake.seen();
+    let ids = logins(&seen);
+    let at = seen.iter().position(|x| *x == Seen::Execute(ids[1])).expect("execute");
+    // After the 0xFB answer, the client sent no packet on that connection (no file, no empty packet).
+    assert!(
+        seen[at + 1..].iter().all(|x| !matches!(x, Seen::Close(c) | Seen::Query(c, _) | Seen::Quit(c) if *c == ids[1])),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn my16_the_fake_server_versions_decide_the_state() {
+    for (version, state) in [
+        ("5.7.44", SourceState::Misconfigured),
+        ("8.0.40", SourceState::Misconfigured),
+        ("10.11.9-MariaDB", SourceState::Misconfigured),
+        ("5.5.5-10.6.20-MariaDB", SourceState::Misconfigured),
+        ("8.0.11-TiDB-v7.5.0", SourceState::Misconfigured),
+        ("8.4.13", SourceState::Up),
+        ("9.7.4", SourceState::Up),
+        ("26.10.0", SourceState::Up),
+        ("11.4.14-MariaDB-ubu2404", SourceState::Up),
+    ] {
+        let mut script = if version.contains("MariaDB") { Script::mariadb(PASSWORD) } else { Script::mysql(PASSWORD) };
+        script.version = version.to_owned();
+        let fake = FakeMySql::start(script).await;
+        let p = source(&fake).probe().await;
+        assert_eq!(p.state, state, "{version}: {:?}", p.detail);
+    }
+}

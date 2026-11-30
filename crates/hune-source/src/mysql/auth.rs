@@ -201,11 +201,6 @@ impl<'a> Auth<'a> {
     }
 }
 
-/// Cuts a plugin name of the server to a short text of safe characters. For a log detail only.
-pub(crate) fn clean_plugin_name(name: &[u8]) -> String {
-    name.iter().take(40).map(|&b| if b.is_ascii_alphanumeric() || b == b'_' { char::from(b) } else { '?' }).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn the_native_scramble_has_the_known_vectors() {
+    fn my09_the_native_scramble_has_the_known_vectors() {
         // The vectors come from `hashlib` of Python for the formula of the protocol.
         assert_eq!(scramble_native(b"secret", &nonce()), unhex("b32bb3a583e1340c0a1108d58b1be49781ad8c2f"));
         assert_eq!(
@@ -229,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sha2_scramble_has_the_known_vector() {
+    fn my09_the_sha2_scramble_has_the_known_vector() {
         assert_eq!(
             scramble_sha2(b"secret", &nonce()),
             unhex("746ebe205d56a0707acb3e796e834e0dd7b1d61743b26bd5202c7a623230c7c9")
@@ -272,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_to_another_plugin_is_refused() {
+    fn my09_a_switch_to_another_plugin_is_refused() {
         for plugin in ["mysql_clear_password", "sha256_password", "dialog", "client_ed25519", "parsec"] {
             for key in [Plugin::Native, Plugin::CachingSha2] {
                 let mut a = Auth::new(key, b"pw", true);
@@ -293,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sha2_login_has_a_fast_path_and_a_full_path_that_needs_tls() {
+    fn my09_the_sha2_login_has_a_fast_path_and_a_full_path_that_needs_tls() {
         let mut a = Auth::new(Plugin::CachingSha2, b"secret", true);
         assert_eq!(a.on_packet(&[1, 3]), Ok(Step::Wait));
         assert_eq!(a.on_packet(&[0, 0, 0, 2, 0, 0, 0]), Ok(Step::Done));
@@ -322,12 +317,5 @@ mod tests {
         }
         assert!(matches!(a.on_packet(&[1, 3]), Err(AuthError::Refused(_))));
         assert!(Auth::new(Plugin::Native, b"pw", true).on_packet(&[]).is_err());
-    }
-
-    #[test]
-    fn a_plugin_name_of_the_server_is_cleaned_for_the_log() {
-        assert_eq!(clean_plugin_name(b"client_ed25519"), "client_ed25519");
-        assert_eq!(clean_plugin_name(b"a b\n\"c"), "a?b??c");
-        assert_eq!(clean_plugin_name(&[b'x'; 100]).len(), 40);
     }
 }
