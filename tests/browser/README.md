@@ -117,7 +117,7 @@ The cases B550 and B551 test the Redis source in the page. They run against a re
 
 The module `cases/redis.mjs` gets a disposable container from `startRedis` of `lib/env.mjs`. The container has the name `hune-redis-b-<pid>`. It starts the server as the job `redissource` does: TLS for the name `localhost`, and the user `default` with a random password in an ACL file. Only the port with TLS is published, and it is bound to 127.0.0.1.
 
-The account `hune_ro` follows 8f.14, and its key patterns are the patterns of the block. The module starts the container only when the run selects B550 or B551, and it removes the container at exit.
+The account `hune_ro` follows 8f.14, and its key patterns are the patterns of the block. The module starts the container only when the run selects B550 or B551. The end of the last selected case removes the container, also after a failure, and the exit of the runner removes it again.
 
 B551 needs a document that a save refuses, because one panel reads a key outside `keys` (7.89). The case writes this document in the volume before the start of its server. The case also checks that a save of the same document gives `bad_reference`.
 

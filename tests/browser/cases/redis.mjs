@@ -8,8 +8,9 @@
 //
 // The module starts a disposable Redis (`startRedis` in lib/env.mjs: the image line `redis-8` of tests/images.lock, TLS for the
 // name `localhost`, the user `default` with a random password, the account `hune_ro` of 8f.14 with the key patterns of the block,
-// and a few keys) and removes it at exit. It does this only when this run selects B550 or B551 (the argument `--only`). When
-// Docker does not answer, or the image is not in the local cache, both cases are `skip` with the reason. All data is synthetic.
+// and a few keys). It does this only when this run selects B550 or B551 (the argument `--only`). The container is removed at the
+// end of the last selected case, also after a failure, and again at exit. When Docker does not answer, or the image is not in the
+// local cache, both cases are `skip` with the reason. All data is synthetic.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { doc, panel, section } from "../lib/docs.mjs";
@@ -19,17 +20,18 @@ import { axisTexts, panelQueries, sleep, waitPanelsReady } from "../lib/h.mjs";
 
 const CASES = ["B550", "B551"];
 
+/** The cases of this module that the run selects (the argument `--only`). */
 function selected() {
   const i = process.argv.indexOf("--only");
-  if (i < 0) return true;
-  return String(process.argv[i + 1] || "")
-    .split(",")
-    .some((id) => CASES.includes(id));
+  if (i < 0) return CASES;
+  const only = String(process.argv[i + 1] || "").split(",");
+  return CASES.filter((id) => only.includes(id));
 }
 
 let skipReason;
 let rdStart = null;
-if (selected() && process.argv.includes("--cases-dir") === false) {
+const left = new Set(selected());
+if (left.size > 0 && process.argv.includes("--cases-dir") === false) {
   skipReason = redisSkipReason() || undefined;
   if (!skipReason) {
     const name = `hune-redis-b-${process.pid}`;
@@ -53,6 +55,14 @@ async function redis() {
   const r = await rdStart;
   if (r.error) throw new Error("Redis: " + r.error.message);
   return r.rd;
+}
+
+/** The end of a case: the end of the last selected case removes the container. */
+async function release(id) {
+  left.delete(id);
+  if (left.size > 0 || !rdStart) return;
+  const r = await rdStart;
+  if (r.rd) r.rd.stop();
 }
 
 /** The text of a query as lines of the panel (4.15): one JSON text, cut at line feeds. */
@@ -304,3 +314,15 @@ export const cases = [
     },
   },
 ];
+
+// Each case releases the container at its end, also after a failure.
+for (const c of cases) {
+  const body = c.run;
+  c.run = async (t) => {
+    try {
+      await body.call(c, t);
+    } finally {
+      await release(c.id);
+    }
+  };
+}
