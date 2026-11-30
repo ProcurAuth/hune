@@ -5365,7 +5365,7 @@ The same test runs the probe against this account and expects the state `up`. It
 - Hune sets one account for all viewers. It filters no row by subject (12.18).
 - An error message of the server can hold a value of the data. The page shows the first line of the message (6.7). The log never holds it (12.15).
 - The time limit of MySQL applies to a read-only `SELECT` only. A `SELECT` that calls a stored function that changes data has no such limit, and neither has another statement that the grammar lets pass. They have only the deadline of the client and `KILL QUERY`.
-- A function that the server stops at the time limit can give a value with no error. MySQL gives 1 for `SLEEP`, and each server gives 0 for `BENCHMARK`. The grammar refuses both, but a stored function can hold them. The deadline of the client and `KILL QUERY` stop the query, and the answer is then an error.
+- A function that the server stops at the time limit can give a value with no error. MySQL gives 1 for `SLEEP`, and each server gives 0 for `BENCHMARK`. The grammar refuses both, but a stored function that a view calls can hold them. Such a query then gives a frame with the value, because the server sends no error and the deadline of the client comes later.
 - The functions `UNIX_TIMESTAMP` and `FROM_UNIXTIME` give 0 or NULL outside their range, for example before 1970. A macro of 7.63 on such a time gives no row and no error.
 - A server behind a proxy that multiplexes connections is not supported (8e.10).
 
