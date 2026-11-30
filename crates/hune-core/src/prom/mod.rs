@@ -21,6 +21,9 @@ pub mod matcher;
 pub mod plan;
 
 pub use answer::{AnswerFault, FrameCaps, ProbeFault, check_buildinfo, check_flags, check_vector_one, decode_frame};
-pub use check::{SaveContext, save_checks_into};
+pub use check::{
+    PromItem, PromSaveResult, PromSaveWarning, PromWarning, SaveContext, instant_fault, save_checks, save_checks_adhoc,
+    save_checks_into, save_checks_into_adhoc,
+};
 pub use expand::{MAX_PROM_URL_QUERY_BYTES, PromExpandError, PromExpandRequest, PromInvalid, PromUse, prepare};
 pub use plan::{InstantPlan, LabelValuesPlan, LabelsPlan, PromPlan, RangePlan, seconds_text};
