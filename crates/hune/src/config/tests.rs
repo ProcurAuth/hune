@@ -35,7 +35,7 @@ fn stores_read_only_postgres(text: &str) -> String {
 }
 
 /// The secret files that the example files name, and the test files that replace them.
-const FILES: [(&str, &str, &str); 19] = [
+const FILES: [(&str, &str, &str); 22] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", CA_A),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -55,6 +55,9 @@ const FILES: [(&str, &str, &str); 19] = [
     ("/run/secrets/kafka-events/username", "kfe-user", "hune_ro\n"),
     ("/run/secrets/kafka-events/password", "kfe-pw", "kfepass\n"),
     ("/run/secrets/kafka-events-ca/ca.crt", "kfe-ca.crt", CA_A),
+    ("/run/secrets/redis-cache/username", "rdc-user", "hune_ro\n"),
+    ("/run/secrets/redis-cache/password", "rdc-pw", "rdcpass\n"),
+    ("/run/secrets/redis-cache-ca/ca.crt", "rdc-ca.crt", CA_A),
 ];
 
 struct Fx {
@@ -280,6 +283,8 @@ fn the_reference_document_has_a_row_for_each_key() {
             key.path.replacen("mongodb", "mongodb \"<id>\"", 1)
         } else if key.path.starts_with("kafka.") {
             key.path.replacen("kafka", "kafka \"<id>\"", 1)
+        } else if key.path.starts_with("redis.") {
+            key.path.replacen("redis", "redis \"<id>\"", 1)
         } else {
             key.path.to_string()
         };
@@ -456,7 +461,8 @@ fn base_text_for(fx: &Fx, path: &str) -> String {
         || path == "clickhouse.max_concurrent_per_subject"
         || path == "postgres.max_concurrent_per_subject"
         || path == "mongodb.max_concurrent_per_subject"
-        || path == "kafka.max_concurrent_per_subject";
+        || path == "kafka.max_concurrent_per_subject"
+        || path == "redis.max_concurrent_per_subject";
     let mut text = if distributed { fx.distributed() } else { fx.local() };
     // A title is only in a read-only store: the reference files have none.
     if path == "storage.volume.title" {
@@ -484,6 +490,10 @@ fn base_text_for(fx: &Fx, path: &str) -> String {
     if path.starts_with("kafka.") {
         let authzen = path == "kafka.max_concurrent_per_subject";
         text = append(&if authzen { fx.distributed() } else { fx.local() }, &fx.substitute(&kafka::block(authzen)));
+    }
+    if path.starts_with("redis.") {
+        let authzen = path == "redis.max_concurrent_per_subject";
+        text = append(&if authzen { fx.distributed() } else { fx.local() }, &fx.substitute(&redis::block(authzen)));
     }
     // The reference files do not set the optional keys that have a default.
     if let Some(attr) = path.strip_prefix("server.").filter(|a| {
@@ -575,6 +585,8 @@ fn k01_each_numeric_key_accepts_its_minimum_and_maximum_and_refuses_the_values_o
                 key.path.replacen("mongodb", "mongodb \"events\"", 1)
             } else if key.path.starts_with("kafka.") {
                 key.path.replacen("kafka", "kafka \"events\"", 1)
+            } else if key.path.starts_with("redis.") {
+                key.path.replacen("redis", "redis \"cache\"", 1)
             } else {
                 key.path.to_string()
             };
@@ -1345,7 +1357,7 @@ fn the_limit_of_clickhouse_blocks_is_one_to_sixty_four() {
     // C14: no source block of any kind.
     assert_eq!(
         fx.one(&head),
-        "clickhouse, postgres, mongodb, kafka: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"` or `kafka \"<label>\"` in all, found 0"
+        "clickhouse, postgres, mongodb, kafka, redis: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"` or `redis \"<label>\"` in all, found 0"
     );
 }
 
@@ -1811,6 +1823,7 @@ mod mongodb;
 mod owner;
 mod pep;
 mod postgres;
+mod redis;
 mod repeat;
 mod rights;
 mod static_gzip;

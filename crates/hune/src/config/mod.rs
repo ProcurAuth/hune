@@ -72,6 +72,11 @@ pub struct Config {
     /// read mode, a block whose label is not a valid source id has no entry, because that mode does not
     /// check the labels.
     pub kafka_sources: Vec<hune_source::KafkaSourceConfig>,
+    /// The blocks `redis "<id>"` (13.12r), in file order. The labels share one space with the other kinds of source
+    /// (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a block whose
+    /// label is not a valid source id has no entry, because that mode does not check the labels. The server does
+    /// not start a source from this list yet.
+    pub redis_sources: Vec<hune_source::RedisSourceConfig>,
     /// The block `geomap` (13.12c), or `None` when the file has none: then the page contacts no tile host. With a partial
     /// read mode that does not check the block, it is `None` too.
     pub geomap: Option<GeomapConfig>,
@@ -466,7 +471,7 @@ impl ReadMode {
             }
     }
 
-    /// True when stage 2 checks the labels of the `clickhouse`, `postgres`, `mongodb` and `kafka` blocks.
+    /// True when stage 2 checks the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka` and `redis` blocks.
     fn checks_labels(self) -> bool {
         self != ReadMode::StoreCommands
     }

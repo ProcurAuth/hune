@@ -9,7 +9,7 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 19] = [
+const FILES: [(&str, &str, &str); 22] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -29,6 +29,9 @@ const FILES: [(&str, &str, &str); 19] = [
     ("/run/secrets/kafka-events/username", "kfe-user", "hune_ro\n"),
     ("/run/secrets/kafka-events/password", "kfe-pw", "kfepass-cli\n"),
     ("/run/secrets/kafka-events-ca/ca.crt", "kfe-ca.crt", "@ca-a.pem"),
+    ("/run/secrets/redis-cache/username", "rdc-user", "hune_ro\n"),
+    ("/run/secrets/redis-cache/password", "rdc-pw", "rdcpass-cli\n"),
+    ("/run/secrets/redis-cache-ca/ca.crt", "rdc-ca.crt", "@ca-a.pem"),
 ];
 
 /// The example block of 13.12a, for the mode `open`.
@@ -81,6 +84,34 @@ mongodb "events" {
 
   tls {
     ca_file = "/run/secrets/mongodb-events-ca/ca.crt"
+  }
+}
+"#;
+
+/// The example block of 13.12r, for the mode `open`.
+const REDIS_BLOCK: &str = r#"
+redis "cache" {
+  label                      = "Cache"
+  host                       = "keydb"
+  port                       = 6379
+  tls_mode                   = "verify-full"
+  user_file                  = "/run/secrets/redis-cache/username"
+  password_file              = "/run/secrets/redis-cache/password"
+  account_check              = "acl"
+  keys                       = ["rpc:ban:*", "hb:*"]
+  redact                     = ["rpc:token:*"]
+  connect_timeout            = "5s"
+  max_execution_time         = "30s"
+  max_result_rows            = 10000
+  max_result_bytes           = 16777216
+  max_value_bytes            = 1048576
+  max_scan_steps             = 10000
+  scan_count                 = 100
+  max_concurrent             = 4
+  queue_wait                 = "5s"
+
+  tls {
+    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
   }
 }
 "#;
@@ -549,6 +580,110 @@ fn k25_a_bad_kafka_block_stops_check_config_and_a_warning_shows_on_the_standard_
     let err = text(&out.stderr);
     assert!(err.contains("warning: kafka \"events\".tls_mode: kafka \"events\".tls_mode is disable for a host that is not a loopback address."), "{err}");
     assert!(err.contains("warning: kafka \"events\".sasl_mechanism: kafka \"events\".sasl_mechanism is none for a host that is not a loopback address: the broker sees no user."), "{err}");
+}
+
+/// The kind `redis` has no driver feature: each build accepts the example block of 13.12r. `check-config` and
+/// `print-config` show every key with its source and hide the password.
+#[test]
+fn k26_a_redis_block_passes_check_config_and_print_config_and_hides_the_password() {
+    let s = Setup::new();
+    let text = format!("{}{}", s.config_text("local.hcl"), s.back_paths(REDIS_BLOCK));
+    let config = s.write("redis.hcl", &text);
+    let check = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(check.status.code(), Some(0), "{}", text_of(&check.stderr));
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    let stdout = s.back(&text_of(&out.stdout));
+    for line in [
+        "redis \"cache\".label = \"Cache\"  # file",
+        "redis \"cache\".host = \"keydb\"  # file",
+        "redis \"cache\".port = 6379  # file",
+        "redis \"cache\".tls_mode = \"verify-full\"  # file",
+        "redis \"cache\".tls.ca_file = \"/run/secrets/redis-cache-ca/ca.crt\"  # file",
+        "redis \"cache\".user = \"hune_ro\"  # file:/run/secrets/redis-cache/username",
+        "redis \"cache\".password = <hidden>  # file:/run/secrets/redis-cache/password",
+        "redis \"cache\".account_check = \"acl\"  # file",
+        "redis \"cache\".keys = [\"rpc:ban:*\", \"hb:*\"]  # file",
+        "redis \"cache\".redact = [\"rpc:token:*\"]  # file",
+        "redis \"cache\".max_value_bytes = 1048576  # file",
+        "redis \"cache\".queue_wait = \"5s\"  # file",
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert_eq!(stdout.lines().filter(|l| l.starts_with("redis \"cache\".")).count(), 19);
+    assert!(!text_of(&out.stdout).contains("rdcpass-cli") && !text_of(&out.stderr).contains("rdcpass-cli"));
+    // The password comes from a variable: the source shows the name and never the value.
+    let env_text = text.replace(
+        &format!("password_file              = \"{}\"", s.path("rdc-pw")),
+        "password_env               = \"RDS_CLI_PASSWORD\"",
+    );
+    let config = s.write("redis-env.hcl", &env_text);
+    let args = ["print-config", "-c", config.to_str().unwrap()];
+    let out = hune(&args, &[("RDS_CLI_PASSWORD", "from-env")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    assert!(text_of(&out.stdout).contains("redis \"cache\".password = <hidden>  # env:RDS_CLI_PASSWORD\n"));
+    assert!(!text_of(&out.stdout).contains("from-env"));
+    let out = hune(&args, &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text_of(&out.stderr).contains("redis \"cache\".password: the environment variable RDS_CLI_PASSWORD is not set")
+    );
+}
+
+/// A mistake in a `redis` block stops `check-config` and `print-config` with the line of the key, and a warning shows.
+#[test]
+fn k26_a_bad_redis_block_stops_check_config_and_a_warning_shows_on_the_standard_error() {
+    let s = Setup::new();
+    let source = format!("{}{}", s.config_text("local.hcl"), s.back_paths(REDIS_BLOCK));
+    let line = |body: &str, needle: &str| body.lines().position(|l| l.contains(needle)).unwrap() + 1;
+    for (from, to, expected) in [
+        (
+            "keys                       = [\"rpc:ban:*\", \"hb:*\"]",
+            "keys                       = [\"*\"]",
+            "redis \"cache\".keys: expected a key pattern with a prefix of 1 byte or more, found \"*\"",
+        ),
+        (
+            "host                       = \"keydb\"",
+            "host                       = \"::1\"",
+            "redis \"cache\".host: expected a DNS name or an IP address",
+        ),
+        (
+            "scan_count                 = 100",
+            "scan_count                 = 9",
+            "redis \"cache\".scan_count: expected an integer from 10 to 1000, found 9",
+        ),
+        (
+            "max_value_bytes            = 1048576",
+            "max_value_bytes            = 67108864",
+            "redis \"cache\".max_value_bytes, redis \"cache\".max_result_bytes: `redis \"cache\".max_value_bytes` (67108864) is more than `redis \"cache\".max_result_bytes` (16777216)",
+        ),
+    ] {
+        let bad = source.replace(from, to);
+        assert_ne!(bad, source);
+        let config = s.write("bad.hcl", &bad);
+        for command in ["check-config", "print-config"] {
+            let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
+            assert_eq!(out.status.code(), Some(1), "{command}");
+            assert_eq!(text(&out.stdout), "");
+            assert!(text(&out.stderr).contains(expected), "{}", text(&out.stderr));
+            // A contradiction has no line. The other errors have the line of the key.
+            if !expected.contains(", redis") {
+                let at = line(&bad, to);
+                assert!(text(&out.stderr).contains(&format!("(line {at})")), "{}", text(&out.stderr));
+            }
+        }
+    }
+    // W18 and W19 are warnings: the exit code is 0 and the line is on the standard error.
+    let warn = source
+        .replace("tls_mode                   = \"verify-full\"", "tls_mode                   = \"disable\"")
+        .replace("account_check              = \"acl\"", "account_check              = \"none\"")
+        .replace(&format!("\n  tls {{\n    ca_file = \"{}\"\n  }}\n", s.path("rdc-ca.crt")), "");
+    let config = s.write("warn.hcl", &warn);
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let err = text(&out.stderr);
+    assert!(err.contains("warning: redis \"cache\".account_check: redis \"cache\".account_check is none: the probe does not check that the account only reads."), "{err}");
+    assert!(err.contains("warning: redis \"cache\".tls_mode: redis \"cache\".tls_mode is disable for a host that is not a loopback address: the password and the values cross the network in clear text."), "{err}");
 }
 
 #[test]
