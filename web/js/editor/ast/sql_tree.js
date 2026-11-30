@@ -1,4 +1,4 @@
-// The minimal syntax tree of a SQL text for the query editor (F42): dialects `clickhouse` and `postgres`.
+// The minimal syntax tree of a SQL text for the query editor (F42): dialects `clickhouse`, `postgres` and `mysql`.
 // Pure module: no DOM access. The tree is never a security check. The server stays the only authority on the validity
 // of a query, and a fault of the tree never stops a save or a run. The editor loads this module on demand, so it is not
 // in the page measure of 9.30.
@@ -9,7 +9,8 @@
 //   query > clause*          (a set operation, such as UNION ALL, is a clause with no brackets)
 //   clause > list | expr     (a list has one expr for each top-level comma part)
 //   expr > paren | array | call | subquery | literal | macro | variable | comment | error | expr (a lambda)
-// A subquery is a bracket whose first word is SELECT or WITH. It holds (with >) query.
+// A subquery is a bracket whose first word is SELECT or WITH (also VALUES in PostgreSQL and MySQL, and TABLE in MySQL).
+// It holds (with >) query.
 // A macro `$__name(...)` has `open` and `close`, and `opaque` is true. The editor never rewrites it.
 // Its children only make the bracket pairs complete.
 // A variable is `$name`, `${name}` or `${name:format}`. Each is one node and is never split.
@@ -78,30 +79,50 @@ const WEAK = new Set(["FORMAT", "SETTINGS", "WINDOW", "OFFSET", "FETCH", "FOR", 
 // The clause keywords that are also names of functions: a "(" after them means a call.
 const CALLISH = new Set(["FORMAT", "SETTINGS", "WINDOW", "SET"]);
 
-// The tables of the two dialects: the one-word clause keywords, the words of a join kind, and the lambda.
+// The tables of the three dialects. Each table has the one-word clause keywords, the words of a join kind and the lambda.
+// It also has the first words of a subquery (`sub`) and of the main statement after a WITH list (`starters`). `dml` tells if
+// an INSERT, an UPDATE, a DELETE or a MERGE in a bracket is a query. `limitBy` tells if `LIMIT BY` is a clause.
 const CLICKHOUSE = {
-  pg: false,
   lambda: true,
+  limitBy: true,
+  dml: false,
+  sub: new Set(["SELECT", "WITH"]),
+  starters: STARTERS,
   simple: new Set(["SELECT", "FROM", "PREWHERE", "WHERE", "HAVING", "QUALIFY", "WINDOW", "LIMIT", "OFFSET", "SETTINGS", "FORMAT", "VALUES"]),
   mods: new Set(["GLOBAL", "ANY", "ALL", "ASOF", "SEMI", "ANTI", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL", "PASTE", "ARRAY"]),
   first: null,
 };
 const POSTGRES = {
-  pg: true,
   lambda: false,
+  limitBy: false,
+  dml: true,
+  sub: new Set(["SELECT", "WITH", "VALUES"]),
+  starters: STARTERS,
   simple: new Set(["SELECT", "FROM", "WHERE", "HAVING", "WINDOW", "LIMIT", "OFFSET", "FETCH", "FOR", "SET", "RETURNING", "VALUES"]),
   mods: new Set(["NATURAL", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS"]),
   first: null,
 };
+// MySQL has the clauses of PostgreSQL except RETURNING (10.3c). `TABLE t` is a query, as `SELECT * FROM t` (7.65 rule 1):
+// TABLE starts a clause, a subquery and the main statement after a WITH list.
+const MYSQL = {
+  lambda: false,
+  limitBy: false,
+  dml: false,
+  sub: new Set(["SELECT", "WITH", "VALUES", "TABLE"]),
+  starters: new Set([...STARTERS, "TABLE"]),
+  simple: new Set(["SELECT", "FROM", "WHERE", "HAVING", "WINDOW", "LIMIT", "OFFSET", "FETCH", "FOR", "SET", "VALUES", "TABLE"]),
+  mods: new Set(["NATURAL", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS"]),
+  first: null,
+};
 // The first words of all multi-word clauses and of the set operations.
-for (const d of [CLICKHOUSE, POSTGRES]) d.first = new Set([...d.simple, ...d.mods, "GROUP", "ORDER", "UNION", "EXCEPT", "INTERSECT", "JOIN"]);
+for (const d of [CLICKHOUSE, POSTGRES, MYSQL]) d.first = new Set([...d.simple, ...d.mods, "GROUP", "ORDER", "UNION", "EXCEPT", "INTERSECT", "JOIN"]);
 // In PostgreSQL, ON CONFLICT of an INSERT is a clause too.
 POSTGRES.first.add("ON");
 
 // The upper-case form of a keyword of the tables above, or of the words that the build compares. Any other word is not a
 // keyword: its entry in the word table of a build is null, and no string is made for it.
 const KEYWORDS = new Set([
-  ...STARTERS, ...NOT_CALL, ...BLOCK_PREV, ...WEAK, ...CALLISH, ...CLICKHOUSE.first, ...POSTGRES.first,
+  ...STARTERS, ...NOT_CALL, ...BLOCK_PREV, ...WEAK, ...CALLISH, ...CLICKHOUSE.first, ...POSTGRES.first, ...MYSQL.first,
   "BY", "AS", "NOT", "MATERIALIZED", "RECURSIVE", "WITH", "SELECT", "ALL", "DISTINCT", "JOIN", "FILL", "ARRAY", "VALUES", "LIMIT", "CONFLICT", "ROWS",
 ]);
 
@@ -140,12 +161,15 @@ function keywordOf(s, a, b) {
   return w;
 }
 
-// The tokenizer of each dialect. The module of PostgreSQL registers its own with `setTokenizer`.
-const TOKENIZERS = { clickhouse: tokensClickHouse, postgres: null };
+// The tokenizer of each dialect. The modules of PostgreSQL and of MySQL register their own with `setTokenizer`.
+const TOKENIZERS = { clickhouse: tokensClickHouse, postgres: null, mysql: null };
+
+// The table of each dialect by name. Another name reads as "clickhouse".
+const DIALECTS = { clickhouse: CLICKHOUSE, postgres: POSTGRES, mysql: MYSQL };
 
 /**
- * Sets the tokenizer of a dialect: `fn(text)` returns the tokens of the common stream. The module that reads PostgreSQL
- * calls this function once. Without it, `parseSql` for `postgres` needs the tokens as its third argument.
+ * Sets the tokenizer of a dialect: `fn(text)` returns the tokens of the common stream. The modules that read PostgreSQL and
+ * MySQL call this function once. Without it, `parseSql` for `postgres` or `mysql` needs the tokens as its third argument.
  */
 export function setTokenizer(dialect, fn) {
   if (dialect in TOKENIZERS && typeof fn === "function") TOKENIZERS[dialect] = fn;
@@ -193,7 +217,7 @@ function spansLines(feeds, start, end) {
 }
 
 /**
- * Parses a SQL text into a tree. `dialect` is "clickhouse" or "postgres"; another value reads as "clickhouse".
+ * Parses a SQL text into a tree. `dialect` is "clickhouse", "postgres" or "mysql"; another value reads as "clickhouse".
  * `tokens` is the token list of the text when the caller has it already. If it is absent, the tokenizer of the dialect runs.
  * The result is `{ root, tokens, capped }`. `root` is a `script` node that spans the whole text. `capped` is null, or
  * `{ reason, at }` with a reason of `AST_REASONS` when a cap of nodes.js stopped the build.
@@ -201,7 +225,8 @@ function spansLines(feeds, start, end) {
  */
 export function parseSql(text, dialect = "clickhouse", tokens = null) {
   const s = String(text ?? "");
-  const d = dialect === "postgres" ? POSTGRES : CLICKHOUSE;
+  const name = dialect === "postgres" || dialect === "mysql" ? dialect : "clickhouse";
+  const d = DIALECTS[name];
   let toks = tokens;
   // The cap first: a text over the cap gets one `other` token that covers it, and no token object is made.
   const over = overCap(s);
@@ -209,7 +234,7 @@ export function parseSql(text, dialect = "clickhouse", tokens = null) {
     return { root: node(SQL_NODE.SCRIPT, 0, s.length), tokens: toks || [{ kind: TOKEN.OTHER, start: 0, end: s.length, closed: true }], capped: { reason: "too_large", at: over } };
   }
   if (!toks) {
-    const tokenize = TOKENIZERS[dialect === "postgres" ? "postgres" : "clickhouse"];
+    const tokenize = TOKENIZERS[name];
     // A dialect with no tokenizer yet gives one `other` token: the tokens cover the text and the tree is empty.
     if (!tokenize) {
       const other = s.length > 0 ? [{ kind: TOKEN.OTHER, start: 0, end: s.length, closed: true }] : [];
@@ -738,9 +763,9 @@ function build(s, tokens, d) {
     if (code === OPEN_PAREN) {
       const nx = nextCode(i);
       const first = nx < n ? kw[nx] : null;
-      isQuery = first === "SELECT" || first === "WITH" || (d.pg && first === "VALUES");
+      isQuery = d.sub.has(first);
       // A data-modifying statement in a bracket (a PostgreSQL CTE body) is a query when a word or a name follows its first word.
-      if (!isQuery && d.pg && (first === "INSERT" || first === "UPDATE" || first === "DELETE" || first === "MERGE")) {
+      if (!isQuery && d.dml && (first === "INSERT" || first === "UPDATE" || first === "DELETE" || first === "MERGE")) {
         const after = nextCode(nx);
         isQuery = after < n && (tokens[after].kind === TOKEN.WORD || tokens[after].kind === TOKEN.NAME);
       }
@@ -801,7 +826,7 @@ function build(s, tokens, d) {
     if (code === SEMICOLON && brDepth === 0) return endStatement(i);
     if (top.k === WITH && code !== CLOSE_PAREN && code !== CLOSE_BRACKET && code !== CLOSE_BRACE) {
       if (code === COMMA) return eat(i);
-      if (kind === TOKEN.WORD && STARTERS.has(kw[i])) return endWith(i);
+      if (kind === TOKEN.WORD && d.starters.has(kw[i])) return endWith(i);
       const form = cteForm(i);
       const nd = form === 1 ? mkNamed(SQL_NODE.CTE, t.start, t.end, s.slice(t.start, t.end)) : mk(SQL_NODE.CTE, t.start, t.end);
       nd.form = form === 1 ? "name" : "expr";
@@ -832,7 +857,7 @@ function build(s, tokens, d) {
     if (kind === TOKEN.WORD) {
       const w = kw[i];
       if (host.k === QUERY) {
-        if (w === "BY" && !d.pg && host.cur && host.cur.name === "LIMIT") {
+        if (w === "BY" && d.limitBy && host.cur && host.cur.name === "LIMIT") {
           popTo(CLAUSE);
           top.node.name = "LIMIT BY";
           top.node.by = t.start;
@@ -840,7 +865,7 @@ function build(s, tokens, d) {
           return eat(i);
         }
         if (clauseAt(i)) return startClause(i);
-      } else if (host.k === CTE && w !== null && STARTERS.has(w) && !afterDot()) {
+      } else if (host.k === CTE && w !== null && d.starters.has(w) && !afterDot()) {
         return endWith(i);
       }
       if (host.k === CTE && host.form === 2 && w === "AS") host.asIdx = i;

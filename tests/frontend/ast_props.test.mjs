@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The property tests of the syntax tree of the query editor (F42): parseSql (two dialects), parseJson and the formatter.
+// The property tests of the syntax tree of the query editor (F42): parseSql (three dialects), parseJson and the formatter.
+// FE-142 to FE-144 add the dialect `mysql` (the target sql_my and the format kind mysql).
 // The inputs are the shared corpus in tests/fixtures/ast/ (the real queries of the repository and the hostile cases)
 // and seeded random mutations of it. The seeds are fixed, so a failure repeats. The tree is never a security check:
 // these tests check structure only.
@@ -30,6 +31,7 @@ const EVERYTHING = [...REAL_SQL, ...REAL_JSON, ...HOSTILE];
 const TARGETS = {
   sql_ch: { faults: (t) => sqlFaults(t, "clickhouse"), parse: (t) => parseSql(t, "clickhouse") },
   sql_pg: { faults: (t) => sqlFaults(t, "postgres"), parse: (t) => parseSql(t, "postgres") },
+  sql_my: { faults: (t) => sqlFaults(t, "mysql"), parse: (t) => parseSql(t, "mysql") },
   json: { faults: jsonFaults, parse: (t) => parseJson(t) },
 };
 
@@ -179,7 +181,7 @@ test("the depth cap: a deep text gives `capped` and a partial tree", () => {
 test("the node cap: 100,000 nodes at most, then `capped` with too_many_nodes", () => {
   const text = hostile("cap_numbers_exact");
   assert.equal(text.length, 262144);
-  for (const target of ["sql_ch", "sql_pg"]) {
+  for (const target of ["sql_ch", "sql_pg", "sql_my"]) {
     const r = TARGETS[target].parse(text);
     assert.equal(r.capped && r.capped.reason, "too_many_nodes", target);
     let count = 0;
@@ -288,7 +290,7 @@ function scaleFaults(label, parse, unitSpec) {
   return [verdict];
 }
 
-for (const [target, units] of [["sql_ch", SQL_UNITS], ["sql_pg", SQL_UNITS], ["json", JSON_UNITS]]) {
+for (const [target, units] of [["sql_ch", SQL_UNITS], ["sql_pg", SQL_UNITS], ["sql_my", SQL_UNITS], ["json", JSON_UNITS]]) {
   test(`${target}: the time is linear (time(2n) / time(n) < 3)`, { timeout: 300000 }, () => {
     const faults = [];
     for (const [name, unitSpec] of Object.entries(units)) faults.push(...scaleFaults(name, TARGETS[target].parse, unitSpec));
@@ -324,7 +326,7 @@ function formatInputs(kind, seed) {
   return out;
 }
 
-for (const kind of ["clickhouse", "postgres", "json"]) {
+for (const kind of ["clickhouse", "postgres", "mysql", "json"]) {
   test(`format ${kind}: same tokens, idempotent, no joined line comment`, { skip: skipFormat, timeout: 300000 }, () => {
     const failures = [];
     for (const { name, text } of formatInputs(kind, 31337)) {
@@ -338,7 +340,7 @@ for (const kind of ["clickhouse", "postgres", "json"]) {
 test("format: the huge hostile inputs end in 5 seconds or less and keep the tokens", { skip: skipFormat, timeout: 300000 }, () => {
   const failures = [];
   for (const h of HOSTILE.filter((x) => x.name.startsWith("cap_") || x.name.startsWith("deep_"))) {
-    for (const kind of ["clickhouse", "postgres", "json"]) {
+    for (const kind of ["clickhouse", "postgres", "mysql", "json"]) {
       const t0 = performance.now();
       const faults = formatFaults(FORMATTER, h.text, kind);
       const ms = performance.now() - t0;

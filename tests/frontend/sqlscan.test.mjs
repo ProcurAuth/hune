@@ -73,6 +73,44 @@ for (const [name, sql, expected] of postgresCases) {
   });
 }
 
+// FE-141: the reader of the dialect `mysql` (7.61, 7.19). The union of the readers names each name that the lexer of MySQL finds.
+// MySQL reads `--` before a unit that is not a blank or a control unit as two minus signs. The other readers read a comment there,
+// so only the reader of `mysql` finds these names.
+const mysqlOnlyCases = [
+  ["two minus signs before a dollar are code", "SELECT 1--$x", ["x"]],
+  ["two minus signs before a braced placeholder", "SELECT a--${y:csv}", ["y"]],
+  ["two minus signs at the start of a line", "SELECT a\n--$z\nFROM t", ["z"]],
+];
+
+for (const [name, sql, expected] of mysqlOnlyCases) {
+  test(`FE-141: findVariableNames, a name that only the reader of mysql finds: ${name}`, () => {
+    assert.deepEqual(findVariableNames(sql), expected);
+  });
+}
+
+// The other forms of 7.61 give the names of the union: a reader of another dialect can find more names, never fewer.
+const mysqlCases = [
+  ["a block comment does not nest", "SELECT /* a /* b */ $x */ 1", ["x"]],
+  ["a nested comment hides the inner names", "/* $a /* $b */ $c */", ["c"]],
+  ["a double-quoted string holds a name", 'SELECT "$x"', ["x"]],
+  ["a backtick name holds a name", "SELECT `col_$x` FROM t", ["x"]],
+  ["two minus signs and a blank are a comment in each reader", "SELECT 1 -- $x\n, $y", ["y"]],
+  ["a hash is a comment for mysql and an operator for postgres", "SELECT 1 # $x\n, $y", ["x", "y"]],
+  ["mysql reads `1e-- ` as a number and a comment, the other readers read code", "SELECT 1e-- $x\n, $y", ["x", "y"]],
+  ["a dollar in a number or a word starts a placeholder", "SELECT 1$x, a$y", ["x", "y"]],
+];
+
+for (const [name, sql, expected] of mysqlCases) {
+  test(`FE-141: findVariableNames, mysql text: ${name}`, () => {
+    assert.deepEqual(findVariableNames(sql), expected);
+  });
+}
+
+test("FE-141: findMacros and variableNamesOfLines find a name that only the reader of mysql finds", () => {
+  assert.deepEqual(findMacros("SELECT 1--$__timeFrom()"), ["__timeFrom"]);
+  assert.deepEqual(variableNamesOfLines(["SELECT 2--$a", "FROM t -- $b", "WHERE c = $c"]), ["a", "c"]);
+});
+
 // The JSON reader of MongoDB query text (7.19, 7.34). The cases are JavaScript strings of JSON text.
 // The scan also finds the name of an operator such as `$in`: the page keeps only the names of the variables of the document.
 const mongoCases = [

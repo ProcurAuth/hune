@@ -1,13 +1,14 @@
 // Placeholders of a SQL text (9.10, 7.6). Pure module with no DOM access.
-// The scan keeps the union of the names of three readers: the copied lexer (7.5), sql_lex_pg.js (7.20) and a reader of
-// the strings of a JSON text for MongoDB and Kafka (7.34, 7.45). It never finds one name less than a run (7.19). A placeholder is not
-// read across a string.
+// The scan keeps the union of the names of four readers. They are the copied lexer (7.5), sql_lex_pg.js (7.20), sql_lex_my.js
+// (7.61) and a JSON reader for MongoDB and Kafka (7.34, 7.45). It never finds one name less than a run (7.19). A placeholder is
+// not read across a string.
 // Forms: $name, ${name} and ${name:format}, and the query parameter {name:Type} of ClickHouse (7.6a). A name is the
 // longest run of [A-Za-z0-9_].
 // A name that starts with "__" is a macro (7.10), not a variable. The form [[name]] is plain text.
 
 import { sqlLex } from "./vendor/chdash/app_sql_lex.js";
 import { isCodeKind, isCommentKind, lexPg } from "./sql_lex_pg.js";
+import { KIND as MY, isCodeKind as isCodeMy, lexMy } from "./sql_lex_my.js";
 
 // The formats of 7.9. A placeholder with another format is not read.
 // The formats after "raw" are valid only inside a string (D7). The server refuses them in code.
@@ -54,10 +55,9 @@ function segments(text) {
   return out;
 }
 
-// The same segments with the lexer of the dialect `postgres` (7.20). A run of code tokens is one segment, because a
-// placeholder such as ${name:csv} is more than one token. A string, a quoted name and a dollar quote is one segment.
-// A comment is left out.
-function segmentsPg(text) {
+// The segments of the tokens of a lexer. A run of code tokens is one segment, because a placeholder such as ${name:csv} is
+// more than one token. A token that `isRead` keeps is one segment. Any other token is left out.
+function segmentsOf(text, tokens, isCode, isRead) {
   const out = [];
   let run = -1;
   let runEnd = 0;
@@ -65,20 +65,33 @@ function segmentsPg(text) {
     if (run >= 0) out.push({ text: text.slice(run, runEnd), at: run });
     run = -1;
   };
-  for (const token of lexPg(text)) {
-    if (isCodeKind(token.kind)) {
+  for (const token of tokens) {
+    if (isCode(token.kind)) {
       if (run < 0) run = token.start;
       runEnd = token.end;
       continue;
     }
     flush();
-    if (!isCommentKind(token.kind)) out.push({ text: text.slice(token.start, token.end), at: token.start });
+    if (isRead(token.kind)) out.push({ text: text.slice(token.start, token.end), at: token.start });
   }
   flush();
   return out;
 }
 
-// The third reader (7.19, 7.34, 7.45): each string of a JSON text, keys too, with its escapes decoded. A string that is not
+// The segments with the lexer of the dialect `postgres` (7.20). A string, a quoted name and a dollar quote is one segment.
+// A comment is left out.
+function segmentsPg(text) {
+  return segmentsOf(text, lexPg(text), isCodeKind, (kind) => !isCommentKind(kind));
+}
+
+// The segments with the lexer of the dialect `mysql` (7.61). A string `'...'` or `"..."` and a quoted name is one segment.
+// A comment, a prefixed string, an executable comment and a NUL byte are left out, as in the name scan of the server.
+// Thus `1--$x` names `x`: MySQL reads `--` before a `$` as two minus signs, and the other readers read a comment.
+function segmentsMy(text) {
+  return segmentsOf(text, lexMy(text), isCodeMy, (kind) => kind === MY.STRING || kind === MY.NAME);
+}
+
+// The fourth reader (7.19, 7.34, 7.45): each string of a JSON text, keys too, with its escapes decoded. A string that is not
 // valid JSON stays as written. A string with no end reads to the end of the text.
 function segmentsJson(text) {
   return [...text.matchAll(/"(?:[^"\\]+|\\[^])*"?/g)].map((m) => {
@@ -132,7 +145,13 @@ function paramsOf(text) {
 // All placeholder names in first-use order, with duplicates: the union of the scan of each dialect.
 function allNames(text) {
   const s = String(text ?? "");
-  const found = [...namesOf(segments(s)), ...namesOf(segmentsPg(s)), ...namesOf(segmentsJson(s), FORMATS_JSON), ...paramsOf(s)];
+  const found = [
+    ...namesOf(segments(s)),
+    ...namesOf(segmentsPg(s)),
+    ...namesOf(segmentsMy(s)),
+    ...namesOf(segmentsJson(s), FORMATS_JSON),
+    ...paramsOf(s),
+  ];
   found.sort((a, b) => a.at - b.at);
   return found.filter((f, i) => i === 0 || f.at !== found[i - 1].at || f.name !== found[i - 1].name).map((f) => f.name);
 }

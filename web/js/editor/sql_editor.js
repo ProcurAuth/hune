@@ -10,6 +10,7 @@ import { formatJson, formatSql } from "./ast/format.js";
 import { parseJson } from "./ast/json_tree.js";
 import { parseSql } from "./ast/sql_tree.js";
 import "./ast/tokens_pg.js";
+import "./ast/tokens_my.js";
 import { blockAt, bracketPartner, folds, foldedRows, nonBlankBefore, offsetAfterNonBlank, outerFolds } from "./ast/structure.js";
 import { createColourLayer } from "./sql_colour.js";
 import { ROW, createFoldView } from "./sql_fold_view.js";
@@ -45,7 +46,7 @@ const KEYS_TEXT = "Keys: Ctrl+Shift+F formats the text (Cmd+Shift+F on macOS). C
 let counter = 0;
 
 // options: { lines, label, onChange(lines) (300 ms after the last key), onRun() (optional: the SQL of a variable has no "Run"),
-//   dialect: "clickhouse" | "postgres" | "mongodb" | "kafka", or a function that gives it (10.3c; read at each parse, so a change of the source works),
+//   dialect: "clickhouse" | "postgres" | "mysql" | "mongodb" | "kafka", or a function that gives it (10.3c; read at each parse, so a change of the source works),
 //   variables: the names of the variables of the document, or a function that gives them (the JSON reader needs them),
 //   tools: nodes (buttons) that the tool row shows after "Unfold all" (10.3g) }
 export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect = "clickhouse", variables = [], tools = [] }) {
@@ -136,7 +137,7 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
   function currentDialect() {
     const d = typeof dialect === "function" ? dialect() : dialect;
     if (d === "mongodb" || d === "kafka") return "json";
-    return d === "postgres" ? d : "clickhouse";
+    return d === "postgres" || d === "mysql" ? d : "clickhouse";
   }
 
   function variableNames() {

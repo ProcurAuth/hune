@@ -12,6 +12,7 @@ import { AST_REASONS, MAX_AST_INPUT_BYTES, TOKEN, utf8Length, walk } from "../..
 import { parseJson } from "../../../web/js/editor/ast/json_tree.js";
 import { tokensClickHouse } from "../../../web/js/editor/ast/tokens_ch.js";
 import { tokensPostgres } from "../../../web/js/editor/ast/tokens_pg.js";
+import { tokensMySql } from "../../../web/js/editor/ast/tokens_my.js";
 import { parseSql } from "../../../web/js/editor/ast/sql_tree.js";
 
 /** The root of the repository. */
@@ -184,7 +185,7 @@ export function resultFaults(text, r, type, brackets = BRACKETS) {
   return out;
 }
 
-/** The faults of `parseSql` for a text and a dialect ("clickhouse" or "postgres"). */
+/** The faults of `parseSql` for a text and a dialect ("clickhouse", "postgres" or "mysql"). */
 export function sqlFaults(text, dialect) {
   let r;
   try {
@@ -206,15 +207,16 @@ export function jsonFaults(text) {
   return resultFaults(text, r, "doc", "[]{}");
 }
 
-/** The non-blank tokens of a text as `kind:closed:text` strings, for a formatter kind ("clickhouse", "postgres" or "json"). */
+/** The non-blank tokens of a text as `kind:closed:text` strings, for a formatter kind ("clickhouse", "postgres", "mysql" or "json"). */
 export function significantTokens(text, kind) {
-  const tokens = kind === "json" ? parseJson(text).tokens : kind === "postgres" ? tokensPostgres(text) : tokensClickHouse(text);
-  return tokens.filter((t) => t.kind !== TOKEN.BLANK).map((t) => `${t.kind}:${t.closed ? 1 : 0}:${text.slice(t.start, t.end)}`);
+  return allTokens(text, kind).filter((t) => t.kind !== TOKEN.BLANK).map((t) => `${t.kind}:${t.closed ? 1 : 0}:${text.slice(t.start, t.end)}`);
 }
 
 /** The tokens of a text for a formatter kind, with the blanks. */
 function allTokens(text, kind) {
-  return kind === "json" ? parseJson(text).tokens : kind === "postgres" ? tokensPostgres(text) : tokensClickHouse(text);
+  if (kind === "json") return parseJson(text).tokens;
+  if (kind === "postgres") return tokensPostgres(text);
+  return kind === "mysql" ? tokensMySql(text) : tokensClickHouse(text);
 }
 
 /** Loads the module of the formatter, or gives null when the file is not there yet. */
@@ -299,6 +301,8 @@ export function formatFaults(fmt, text, kind) {
     if (t.kind !== TOKEN.COMMENT) continue;
     const body = once.slice(t.start, t.end);
     if (body.startsWith("/*")) continue;
+    // In MySQL a NUL byte ends each token, also a line comment (7.61): the NUL byte is a token of its own, never code.
+    if (kind === "mysql" && once[t.end] === "\0") continue;
     if (t.end < once.length && once[t.end] !== "\n" && once[t.end] !== "\r") {
       out.push(`a line comment at ${t.start} is followed by code on its line`);
       break;
