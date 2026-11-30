@@ -386,9 +386,9 @@ async fn replies_come_in_the_order_of_the_commands_and_an_error_reply_is_a_value
     let cmds = [info(), RedisCommand::Type { key: key("k:a") }, RedisCommand::DbSize];
     let r = c.run(&mut conn, &cmds, ReplyCaps::control()).await.unwrap();
     assert_eq!(r, vec![Reply::bulk(b"v"), Reply::error("WRONGTYPE"), Reply::Integer(7)]);
-    // The reply with an error closes the connection: it does not go back to the pool.
+    // Each reply came in full: the connection goes back to the pool, also after an error reply (8f.8).
     c.release(conn);
-    assert_eq!(c.idle(), 0);
+    assert_eq!(c.idle(), 1);
 }
 
 #[tokio::test]
@@ -481,7 +481,7 @@ async fn a_cancelled_request_never_goes_back_to_the_pool() {
 
 #[tokio::test]
 async fn a_request_that_fails_never_goes_back_to_the_pool() {
-    for bytes in [b"_\r\n".to_vec(), b"+OK\r\n+EXTRA\r\n".to_vec(), b"$5\r\nab".to_vec(), replies::error("ERR boom")] {
+    for bytes in [b"_\r\n".to_vec(), b"+OK\r\n+EXTRA\r\n".to_vec(), b"$5\r\nab".to_vec()] {
         let b = bytes.clone();
         let server = FakeServer::start(login_server_handler(
             "p",

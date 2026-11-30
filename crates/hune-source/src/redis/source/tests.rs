@@ -722,6 +722,47 @@ async fn a_login_refused_at_maxclients_gives_down_and_the_next_query_succeeds() 
     assert_eq!(server.connections(), 3);
 }
 
+/// A connection whose pipeline ended with each reply read in full goes back to the pool, also after an error reply
+/// of the server or a fault of the frame (8f.8, L2-09). Before the fix each failed query closed a clean connection:
+/// 200 queries that meet WRONGTYPE opened 200 connections, each with TLS and the login.
+#[tokio::test]
+async fn failed_queries_keep_their_clean_connection() {
+    let password = random_text();
+    let server = FakeServer::start(with_login(
+        "hune_ro",
+        &password,
+        handler(|r| match r.name().as_str() {
+            "INFO" => Action::Reply(REDIS_INFO_SERVER.to_vec()),
+            "ACL" => Action::Reply(REDIS_HUNE_RO.to_vec()),
+            "HSCAN" => {
+                Action::Reply(replies::error("WRONGTYPE Operation against a key holding the wrong kind of value"))
+            }
+            // A set member that is not UTF-8: a fault of the frame after the whole reply.
+            "SSCAN" => Action::Reply(replies::scan("0", &[b"\xff"])),
+            _ => Action::Reply(replies::error("ERR unknown command")),
+        }),
+    ))
+    .await;
+    let mut c = config();
+    c.port = server.port();
+    c.password = password;
+    c.max_concurrent = 1;
+    let s = RedisSource::new(c, budget()).unwrap();
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    for i in 0..200 {
+        let (q, code) = if i % 2 == 0 {
+            (r#"{"hash":{"key":"app:h","limit":10,"value":"text"}}"#, "query_error")
+        } else {
+            (r#"{"set":{"key":"app:s","limit":10,"value":"text"}}"#, "query_error")
+        };
+        let e = s.query(query(q), limits(100, 1 << 20), ctx()).await.unwrap_err();
+        assert_eq!(e.code(), code, "query {i}");
+    }
+    assert_eq!(server.connections(), 1, "one connection served the probe and the 200 queries");
+    assert_eq!(server.requests_named("AUTH").len(), 1);
+    assert_eq!(s.state(), SourceState::Up);
+}
+
 #[tokio::test]
 async fn rd11_a_stopped_server_gives_down_and_a_retryable_source_unavailable() {
     // A port with no server: the connection is refused.

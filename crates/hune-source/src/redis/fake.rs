@@ -201,12 +201,8 @@ impl RedisClient for FakeRedis {
                 conn.broken = true;
                 Err(RedisError::new(RedisErrorClass::Decode, "The fake script has a wrong number of replies."))
             }
-            Ok(replies) => {
-                if replies.iter().any(Reply::is_error) {
-                    conn.broken = true;
-                }
-                Ok(replies)
-            }
+            // An error reply leaves the connection clean, as in the real client (8f.8).
+            Ok(replies) => Ok(replies),
             Err(e) => {
                 conn.broken = true;
                 Err(e)
@@ -261,12 +257,17 @@ mod tests {
         // A dropped connection is closed.
         let c = fake.acquire().await.unwrap();
         drop(c);
-        // A connection that had an error reply is closed at its release.
+        // A connection that had an error reply goes back: the reply came in full (8f.8).
         fake.set_handler(|_| Ok(vec![Reply::error("WRONGTYPE")]));
         let mut c = fake.acquire().await.unwrap();
         fake.run(&mut c, &[info()], ReplyCaps::control()).await.unwrap();
         fake.release(c);
-        assert_eq!((fake.acquired(), fake.released(), fake.closed()), (3, 1, 2));
+        // A connection that had a fault is closed at its release.
+        fake.push_error(RedisError::network("cut"));
+        let mut c = fake.acquire().await.unwrap();
+        fake.run(&mut c, &[info()], ReplyCaps::control()).await.unwrap_err();
+        fake.release(c);
+        assert_eq!((fake.acquired(), fake.released(), fake.closed()), (4, 2, 2));
     }
 
     #[tokio::test]

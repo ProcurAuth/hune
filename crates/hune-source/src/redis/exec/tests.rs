@@ -189,8 +189,8 @@ async fn rd04_the_modes_text_and_base64_and_a_value_that_is_not_utf8() {
     let e = exec(&fake, r#"{"get":{"keys":["app:bin"],"columns":["value"],"value":"text"}}"#).await.unwrap_err();
     assert_eq!((e.code(), e.redis_code()), ("query_error", Some(None)));
     assert!(e.message().contains("app:bin") && e.message().contains("base64"), "{}", e.message());
-    // A query that fails closes its connection.
-    assert_eq!((fake.released(), fake.closed()), (0, 1));
+    // A fault of the frame after the whole reply keeps the connection: it goes back to the pool (8f.8).
+    assert_eq!((fake.released(), fake.closed()), (1, 0));
 }
 
 #[tokio::test]
@@ -221,6 +221,8 @@ async fn rd06_get_with_more_keys_than_r_gives_the_row_error_before_a_command() {
     let e = exec_with(&fake, &p, limits(2, 1 << 20), &config()).await.unwrap_err();
     assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_result_rows"), Some(2)));
     assert!(fake.seen().is_empty());
+    // The check comes before the connection (L2-09): the query takes none.
+    assert_eq!(fake.acquired(), 0);
     let mut l = limits(2, 1 << 20);
     l.rows_from_ceiling = true;
     let e = exec_with(&fake, &p, l, &config()).await.unwrap_err();
@@ -581,7 +583,8 @@ async fn rd07_a_key_of_another_type_gives_query_error_wrongtype_and_a_key_that_d
         let e = exec(&fake, q).await.unwrap_err();
         assert_eq!((e.code(), e.http_status(), e.redis_code()), ("query_error", 422, Some(Some("WRONGTYPE"))), "{q}");
         assert!(e.message().contains("on the key app:"), "{}", e.message());
-        assert_eq!((fake.released(), fake.closed()), (0, 1));
+        // The error reply came in full: the connection goes back to the pool (8f.8).
+        assert_eq!((fake.released(), fake.closed()), (1, 0));
     }
     let fake = model().fake();
     for (q, rows) in [

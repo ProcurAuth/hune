@@ -7,8 +7,8 @@
 //! The client has one pool. It keeps at most `max_concurrent` idle connections and closes an idle connection
 //! after 60 s, or when it has something to read: RESP2 sends nothing without a command. [`RedisClient::acquire`] takes an idle connection, or opens a new one. A connection goes back
 //! to the pool only through [`RedisClient::release`], and only when it is clean: no request in flight, no
-//! fault, no error reply and no unread byte. A connection that is dropped, or whose request was cancelled,
-//! failed or got an error reply, is closed (8f.8). The pool holds the connection of a query and the one of
+//! fault and no unread byte. An error reply of the server leaves the connection clean: each reply came in full
+//! (8f.8). A connection that is dropped, or whose request was cancelled or failed, is closed. The pool holds the connection of a query and the one of
 //! the probe, so a source holds up to `max_concurrent + 1` connections (8f.10).
 //!
 //! # One send for each request
@@ -65,7 +65,7 @@ pub struct WireConn {
     reused: bool,
     /// True while a request is in flight. A future that is dropped in the middle leaves it true.
     in_flight: bool,
-    /// True after a fault or an error reply.
+    /// True after a fault: a cap, a fault of the format or of the link.
     broken: bool,
     /// The generation of the pool when the query took or opened the connection (8f.10).
     generation: u64,
@@ -187,11 +187,9 @@ impl RedisClient for WireClient {
         loop {
             match conn.conn.request(&wire, commands.len(), &caps).await {
                 Ok(replies) => {
+                    // Each reply came in full and no byte is left: the connection stays clean, also after an
+                    // error reply (8f.8).
                     conn.in_flight = false;
-                    // A connection with an error reply is closed, as a failed request (8f.8).
-                    if replies.iter().any(Reply::is_error) {
-                        conn.broken = true;
-                    }
                     return Ok(replies);
                 }
                 Err(failure) if !failure.sent && conn.reused && !retried => {

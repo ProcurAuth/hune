@@ -502,7 +502,7 @@ async fn noperm_on_a_probe_command_is_a_failure_of_its_check() {
     fake.push_replies(vec![Reply::error("NOPERM")]);
     let r = run_probe(&fake, "u", RedisAccountCheck::Acl, &[]).await.unwrap();
     assert_eq!(r.failure.unwrap().reason, "R0: the account cannot run INFO");
-    assert_eq!((fake.released(), fake.closed()), (0, 1), "an error reply closes the connection");
+    assert_eq!((fake.released(), fake.closed()), (1, 0), "an error reply came in full: the connection goes back");
     let fake = FakeRedis::new();
     fake.push_replies(vec![reply(REDIS_INFO_SERVER)]).push_replies(vec![Reply::error("NOPERM")]);
     let r = run_probe(&fake, "u", RedisAccountCheck::Acl, &[]).await.unwrap();
