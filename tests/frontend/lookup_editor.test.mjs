@@ -245,6 +245,7 @@ test("FE-160 Run needs the source of each lookup, and a save names the source of
   assert.deepEqual(lookupSourcesOf(withLookupAt(p, 1)), ["mg", "ch"]);
   assert.deepEqual(lookupSourcesOf(one()), []);
   assert.deepEqual(lookupSourcesOf({ id: 2, type: "table", data: { reuse: { panel: 1, with_transforms: true } } }), [], "a reuse has no query");
+  assert.deepEqual(lookupSourcesOf(setQueryAt(one(), 0, { lookup: 5 })), [], "a lookup that is not an object names no source");
 });
 
 test("FE-160 the errors that mark the SQL area of the lookup, and the place of an error with no line", () => {

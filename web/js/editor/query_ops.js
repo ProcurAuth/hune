@@ -280,8 +280,11 @@ export function lookupSqlPointer(pointer) {
   return m ? { index: m[1] === undefined ? 0 : Number(m[1]) + 1, line: Number(m[2]) } : null;
 }
 
-/** The sources of the lookups of a panel, in the order of the queries (4.25b). A save asks `source.query` on each one (7.99). */
-export const lookupSourcesOf = (panel) => queriesOf(panel).filter((q) => q.lookup).map((q) => q.lookup.source);
+/**
+ * The sources of the lookups of a panel, in the order of the queries (4.25b). A save asks `source.query` on each one (7.99).
+ * A lookup with no text in `source` (the tab "JSON" can write it) names no source here: the server refuses it at save.
+ */
+export const lookupSourcesOf = (panel) => queriesOf(panel).filter((q) => q.lookup && typeof q.lookup.source === "string").map((q) => q.lookup.source);
 
 /** The sources that the preview of a query uses: its source, then the source of its lookup (6.22, 7.99). "Run" needs each one in `GET api/sources`. */
 export const sourcesOfQuery = (q) => (q.lookup ? [q.source, q.lookup.source] : [q.source]);
