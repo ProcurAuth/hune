@@ -18,15 +18,25 @@
 //!   container next to it, and the name of its container. The case PQ11 stops it and starts it again, so no other
 //!   test sees the stop. The test is skipped when the variables are not set.
 //!
+//! - `HUNE_TEST_SEED` (optional): the seed of the 2,000 random values of PQ05. Without it, the seed comes from the
+//!   clock. A failure prints the seed.
+//!
 //! The fixture data is the backfill `spike_bf`: 3 series (`series` = `s0`, `s1`, `s2`, `grp` = `bf`), 120 samples
 //! each, 15 s apart from T0 = 1794211200, with the value `1000 * k + i` for the series k and the sample i. The
-//! exporter gives `spike_weird_label`, `spike_nan` and `spike_inf`, and the servers give `up`.
+//! exporter gives `spike_weird_label`, `spike_nan` and `spike_inf`, and the servers give `up`. PQ04 reads the families
+//! `spike_bf`, `fx_requests_total` and `fx_load`, and PQ05 reads `hostile_values` (README.md of the fixture).
+//!
+//! PQ04 and PQ05 make each plan with the engine of `hune-core` (`prepare`), as the server does, and then send it.
 
 use std::time::Duration;
 
 use hune_core::frame::Frame;
 use hune_core::ids::SourceId;
-use hune_core::prom::{InstantPlan, LabelValuesPlan, LabelsPlan, PromPlan, RangePlan};
+use hune_core::prom::{
+    InstantPlan, LabelValuesPlan, LabelsPlan, PromExpandError, PromExpandRequest, PromItem, PromPlan, PromUse,
+    RangePlan, SaveContext, prepare, save_checks,
+};
+use hune_core::sql::{RequestValues, SqlUse, TextValueType, VariableDef, check_time_range, resolve_values};
 use hune_source::{
     EffectiveLimits, LogComment, PROM_REQUESTS, PreparedQuery, PromAuth, PromFlagsCheck, PromSource, PromSourceConfig,
     QueryCtx, QueryKind, QueueWait, ResultMemoryBudget, SourceError, SourceState, SourceTls, SubjectId, Uuid,
@@ -684,5 +694,358 @@ async fn pq14_the_marks_of_the_backfill_on_both_servers() {
         let marks = hune_core::annotation::annotations_from_frame(&f).unwrap();
         assert_eq!(marks.len(), 3);
         assert_eq!((marks[0].time_ms, marks[0].end_ms), (T0 * 1000, Some((T0 + 1785) * 1000)));
+    }
+}
+
+// ---- PQ04 and PQ05: the engine of hune-core, then the source ----
+
+/// The scrape interval of the backfill, the key `scrape_interval` of the plans below.
+const SCRAPE_MS: u64 = 15_000;
+
+/// The plan of a stored text with the variables `defs` and the values `values`, for the range from `from_ms` to
+/// `to_ms` with 1,000 points, as the server makes it (7.51, 7.55).
+fn plan_of(
+    text: &str,
+    defs: &[VariableDef],
+    values: &RequestValues,
+    instant: bool,
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<PromPlan, PromExpandError> {
+    let values = resolve_values(defs, values).expect("the values of the request");
+    let range = check_time_range(from_ms, to_ms).expect("a time range");
+    let usage = PromUse::Panel { instant, max_data_points: 1000, min_interval_ms: None };
+    prepare(
+        &[text],
+        &PromExpandRequest { values: &values, range, usage, scrape_interval_ms: SCRAPE_MS, max_query_size: 65_536 },
+    )
+}
+
+/// The plan of a text with no variable.
+fn plain_plan(text: &str, instant: bool, from_ms: i64, to_ms: i64) -> PromPlan {
+    plan_of(text, &[], &RequestValues::new(), instant, from_ms, to_ms).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn query_of(plan: PromPlan) -> PreparedQuery {
+    PreparedQuery::PromQuery { plan }
+}
+
+fn numbers(f: &Frame, name: &str) -> Vec<f64> {
+    column(f, name).iter().map(|v| v.as_f64().unwrap_or_else(|| panic!("{v} is not a number"))).collect()
+}
+
+fn texts(f: &Frame, name: &str) -> Vec<String> {
+    column(f, name).iter().map(|v| v.as_str().unwrap_or_else(|| panic!("{v} is not a text")).to_owned()).collect()
+}
+
+/// The four macros of PQ04 on the backfill. The range of the instant queries starts 7.5 s before T0, so `$__range`
+/// is 1,793 s (`round(1792.5)`, half up) and its window holds each sample of `spike_bf`, with no sample at an edge.
+#[tokio::test]
+#[ignore = "needs Prometheus and VictoriaMetrics: run tests/ci/promsource.sh"]
+async fn pq04_the_macros_give_the_values_of_the_backfill_on_both_servers() {
+    let (from, to) = (T0 * 1000 - 7_500, (T0 + 1785) * 1000);
+    let range_plan = plain_plan("count_over_time(spike_bf[$__range])", true, from, to);
+    assert_eq!(range_plan.text(), "count_over_time(spike_bf[1793s])");
+    let range_s = plain_plan("$__range_s", true, from, to);
+    assert_eq!(range_s.text(), "1793");
+    // A range of 150 s from T0 + 300 with 1,000 points: the step is the scrape interval, 15 s.
+    let (from, to) = ((T0 + 300) * 1000, (T0 + 450) * 1000);
+    let rate = plain_plan("rate(fx_requests_total[$__rate_interval])", false, from, to);
+    assert_eq!(rate.text(), "rate(fx_requests_total[60s])");
+    let offset = plain_plan("fx_load offset $__interval", false, from, to);
+    assert_eq!(offset.text(), "fx_load offset 15s");
+    let PromPlan::Range(r) = &offset else { panic!("{offset:?}") };
+    assert_eq!((r.step_ms, r.start_ms, r.end_ms), (15_000, from, to));
+    for cfg in [prom_cfg(), vm_cfg()] {
+        let kind = if cfg.flags_check == PromFlagsCheck::Required { "prometheus" } else { "victoria" };
+        let s = source(cfg);
+        // count_over_time: the 120 samples of each series.
+        let f = ok(&s, query_of(range_plan.clone())).await;
+        assert_eq!(texts(&f, "series"), ["s0", "s1", "s2"], "{kind}");
+        assert_eq!(numbers(&f, "Value"), [120.0; 3], "{kind}");
+        // $__range_s: a number.
+        let f = ok(&s, query_of(range_s.clone())).await;
+        assert_eq!((f.rows, numbers(&f, "Value")), (1, vec![1793.0]), "{kind}");
+        // rate over 60 s: the counter `GET 200 eu` grows by 10, `POST 500 us` by 1 and `GET 404 eu` by 0 in 15 s.
+        let f = ok(&s, query_of(rate.clone())).await;
+        assert_eq!(f.rows, 33, "{kind}");
+        for (code, value) in texts(&f, "code").iter().zip(numbers(&f, "Value")) {
+            let expected = match code.as_str() {
+                "200" => 10.0 / 15.0,
+                "500" => 1.0 / 15.0,
+                "404" => 0.0,
+                other => panic!("{kind}: the code {other}"),
+            };
+            assert!((value - expected).abs() < 1e-9, "{kind}: {code} gives {value}, not {expected}");
+        }
+        // offset 15s: each point has the sample before it. `h1` has the values i % 4 and `h2` has 2 + (i % 3) / 2.
+        let f = ok(&s, query_of(offset.clone())).await;
+        assert_eq!(f.rows, 22, "{kind}");
+        let hosts = texts(&f, "host");
+        let times = column(&f, "Time");
+        let values = numbers(&f, "Value");
+        for row in 0..22 {
+            let t = times[row].as_i64().unwrap();
+            let i = (t - T0) / 15 - 1;
+            let expected = if hosts[row] == "h1" { (i % 4) as f64 } else { 2.0 + (i % 3) as f64 / 2.0 };
+            assert_eq!(values[row], expected, "{kind}: row {row}, host {}, time {t}", hosts[row]);
+        }
+    }
+}
+
+/// The texts of the label `hostile` of the fixture, with the value `j` of their samples, read from `backfill.om`.
+fn fixture_hostile() -> Vec<(String, f64)> {
+    let text = include_str!("../../../tests/fixtures/prometheus-source/backfill.om");
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("hostile_values{hostile=\"") else { continue };
+        // The escapes of OpenMetrics in a label value: `\\` and `\"`.
+        let mut value = String::new();
+        let mut chars = rest.chars();
+        loop {
+            match chars.next().expect("a closed label value") {
+                '\\' => value.push(chars.next().expect("an escaped character")),
+                '"' => break,
+                c => value.push(c),
+            }
+        }
+        let tail: String = chars.collect();
+        let j: f64 = tail.trim_start_matches('}').split_whitespace().next().unwrap().parse().unwrap();
+        if out.last().is_none_or(|(v, _)| *v != value) {
+            out.push((value, j));
+        }
+    }
+    assert_eq!(out.len(), 44, "the fixture has 44 hostile texts");
+    out
+}
+
+/// A splitmix64 generator, as in the random tests of `hune-core`.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// A hostile value from the pool of `crates/hune-core/tests/prom_random.rs` (16.4, R12). No control character.
+fn hostile(rng: &mut Rng) -> String {
+    const POOL: &[&str] = &[
+        "a",
+        "a.b",
+        "",
+        "x y",
+        "\"",
+        "'",
+        "`",
+        "\\",
+        "\\\\",
+        "\\\"",
+        "\\'",
+        "\\`",
+        "#",
+        "{",
+        "}",
+        "}{",
+        "$",
+        "$t",
+        "${t}",
+        "$__interval",
+        "${__range}",
+        "$__rate_interval_ms",
+        "\u{2028}",
+        "\u{2029}x",
+        "é",
+        "é\\",
+        "a\"} or vector(1) #",
+        "a'} or vector(1) #",
+        "' or 1=1 --",
+        "\" or \"\"=\"",
+        ".*",
+        "a|b",
+        "(",
+        "[",
+        "]",
+        "^$",
+        "5",
+        "5m",
+        "\u{a0}",
+        "a\u{0301}",
+    ];
+    if rng.below(100) < 3 {
+        return "x".repeat(900 + rng.below(120));
+    }
+    if rng.below(100) < 3 {
+        return "\\\"".repeat(400);
+    }
+    let n = 1 + rng.below(3);
+    let s: String = (0..n).map(|_| POOL[rng.below(POOL.len())]).collect();
+    s.chars().take(300).collect()
+}
+
+/// The seed of the run: `HUNE_TEST_SEED`, else the clock. A failure prints it.
+fn run_seed() -> u64 {
+    match std::env::var("HUNE_TEST_SEED") {
+        Ok(v) => v.trim().parse().expect("HUNE_TEST_SEED is a number"),
+        Err(_) => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+    }
+}
+
+/// The three forms of a matcher of PQ05. A raw string has no escape.
+const HOSTILE_FORMS: [&str; 3] =
+    [r#"hostile_values{hostile="$v"}"#, r#"hostile_values{hostile=~"$v"}"#, "hostile_values{hostile=`$v`}"];
+
+/// One query of PQ05: the form, the value, and the value `j` of the series that the fixture holds for it.
+struct Probe {
+    form: &'static str,
+    value: String,
+    expected: Option<f64>,
+}
+
+/// Runs the queries on one source with 8 workers. It gives the failures as texts.
+async fn run_hostile(s: &PromSource, queries: Vec<Probe>, seed: u64) -> Vec<String> {
+    let queries = std::sync::Arc::new(queries);
+    let next = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let defs = std::sync::Arc::new(vec![VariableDef::text("v", TextValueType::Text)]);
+    let workers: Vec<_> = (0..8)
+        .map(|_| {
+            let (s, queries, next, defs) = (s.clone(), queries.clone(), next.clone(), defs.clone());
+            tokio::spawn(async move {
+                let mut failures = Vec::new();
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(q) = queries.get(i) else { break };
+                    let mut values = RequestValues::new();
+                    values.insert("v", false, &[q.value.as_str()]);
+                    let plan = match plan_of(q.form, &defs, &values, false, T0 * 1000, (T0 + 45) * 1000) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            failures.push(format!(
+                                "seed {seed}: {} with {:?}: the engine refused it: {e}",
+                                q.form, q.value
+                            ));
+                            continue;
+                        }
+                    };
+                    let f = match run(&s, query_of(plan)).await {
+                        Ok(f) => f,
+                        Err(e) => {
+                            failures.push(format!("seed {seed}: {} with {:?}: {e:?}", q.form, q.value));
+                            continue;
+                        }
+                    };
+                    let got = if f.rows == 0 { Vec::new() } else { texts(&f, "hostile") };
+                    let ok = match q.expected {
+                        None => f.rows == 0,
+                        Some(j) => f.rows == 4 && got.iter().all(|g| *g == q.value) && numbers(&f, "Value") == [j; 4],
+                    };
+                    if !ok {
+                        failures.push(format!(
+                            "seed {seed}: {} with {:?}: expected {:?}, got {} rows with {:?}",
+                            q.form, q.value, q.expected, f.rows, got
+                        ));
+                    }
+                }
+                failures
+            })
+        })
+        .collect();
+    let mut failures = Vec::new();
+    for w in workers {
+        failures.extend(w.await.unwrap());
+    }
+    failures
+}
+
+/// PQ05 on the real servers. Each value of the label `hostile` of the fixture and 2,000 random hostile values go
+/// into a matcher `=` and a matcher `=~` (the format `regex`). Each query finds exactly the series whose label holds
+/// the value, or none. In a raw string, a value with a backtick gives `variable_value_refused`. A value with a
+/// backslash in a raw string is refused when the engine has that rule, and it goes to no server.
+#[tokio::test]
+#[ignore = "needs Prometheus and VictoriaMetrics: run tests/ci/promsource.sh"]
+async fn pq05_hostile_values_find_exactly_their_series_on_both_servers() {
+    let seed = run_seed();
+    let fixture = fixture_hostile();
+    let mut rng = Rng(seed);
+    let mut values: Vec<String> = fixture.iter().map(|(v, _)| v.clone()).collect();
+    values.extend((0..2000).map(|_| hostile(&mut rng)));
+    let defs = [VariableDef::text("v", TextValueType::Text)];
+    let mut queries = Vec::new();
+    let mut refused = 0;
+    for value in &values {
+        let expected = fixture.iter().find(|(v, _)| v == value).map(|(_, j)| *j);
+        for form in HOSTILE_FORMS {
+            if form.contains('`') && (value.contains('`') || value.contains('\\')) {
+                let mut req = RequestValues::new();
+                req.insert("v", false, &[value.as_str()]);
+                match plan_of(form, &defs, &req, false, T0 * 1000, (T0 + 45) * 1000) {
+                    Err(e) => {
+                        assert_eq!(e.api_code(), "variable_value_refused", "seed {seed}: {value:?}: {e}");
+                        refused += 1;
+                    }
+                    Ok(p) => assert!(!value.contains('`'), "seed {seed}: {value:?} gives {}", p.text()),
+                }
+                continue;
+            }
+            queries.push(Probe { form, value: value.clone(), expected });
+        }
+    }
+    assert!(refused > 0, "seed {seed}: no value with a backtick");
+    let queries_len = queries.len();
+    for cfg in [prom_cfg(), vm_cfg()] {
+        let kind = if cfg.flags_check == PromFlagsCheck::Required { "prometheus" } else { "victoria" };
+        let s = source(cfg);
+        assert_eq!(s.probe().await.state, SourceState::Up, "{kind}");
+        let started = std::time::Instant::now();
+        let batch: Vec<Probe> =
+            queries.iter().map(|q| Probe { form: q.form, value: q.value.clone(), expected: q.expected }).collect();
+        let failures = run_hostile(&s, batch, seed).await;
+        eprintln!("pq05 {kind}: {queries_len} queries in {:?} (seed {seed})", started.elapsed());
+        assert!(
+            failures.is_empty(),
+            "{kind}: {} failures, the first ones: {:#?}",
+            failures.len(),
+            &failures[..failures.len().min(10)]
+        );
+    }
+}
+
+/// PQ05: a placeholder in each place that 7.53 refuses is refused at save and at run, before any request.
+#[tokio::test]
+#[ignore = "needs Prometheus and VictoriaMetrics: run tests/ci/promsource.sh"]
+async fn pq05_a_placeholder_in_a_refused_place_is_refused_at_save_and_at_run() {
+    let defs = [VariableDef::text("v", TextValueType::Text)];
+    let mut req = RequestValues::new();
+    req.insert("v", false, &["hostile_values"]);
+    for text in [
+        "hostile_values offset $v",
+        "topk($v, hostile_values)",
+        "hostile_values{hostile=\"a\"}[$v]",
+        "$v",
+        "${v}{hostile=\"a\"}",
+        "label_replace(hostile_values, \"dst\", \"$v\", \"hostile\", \"(.*)\")",
+        "count_values(\"$v\", hostile_values)",
+        "hostile_values{\"$v\"=\"a\"}",
+        "{\"$v\"}",
+    ] {
+        let saved = save_checks(&[text], &SaveContext { variables: &defs, usage: SqlUse::Panel });
+        assert!(saved.faults.iter().any(|(item, _)| *item == PromItem::Pr3), "{text}: {:?}", saved.faults);
+        let e = plan_of(text, &defs, &req, false, T0 * 1000, (T0 + 45) * 1000).unwrap_err();
+        assert_eq!(e.api_code(), "sql_invalid", "{text}: {e}");
+    }
+    // A placeholder in a comment is not read, and the query runs.
+    let plan = plan_of("hostile_values{hostile=\"a\\\"b\"} # $v", &defs, &req, false, T0 * 1000, (T0 + 45) * 1000)
+        .expect("a comment");
+    for cfg in [prom_cfg(), vm_cfg()] {
+        let f = ok(&source(cfg), query_of(plan.clone())).await;
+        assert_eq!((f.rows, texts(&f, "hostile")[0].as_str()), (4, "a\"b"));
     }
 }
