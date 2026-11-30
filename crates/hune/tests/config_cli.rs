@@ -644,8 +644,8 @@ fn k26_a_bad_redis_block_stops_check_config_and_a_warning_shows_on_the_standard_
         ),
         (
             "host                       = \"keydb\"",
-            "host                       = \"::1\"",
-            "redis \"cache\".host: expected a DNS name or an IP address",
+            "host                       = \"[::1]\"",
+            "redis \"cache\".host: expected a DNS name",
         ),
         (
             "scan_count                 = 100",
@@ -719,7 +719,12 @@ fn print_config_reads_a_value_from_the_named_variable_and_nothing_else() {
 #[test]
 fn k14_variables_that_the_file_does_not_name_change_nothing() {
     let s = Setup::new();
-    let config = s.config("distributed.hcl");
+    // The file has a `redis` block, so the rows of 13.24 for the kind `redis` have a block to change.
+    let redis = s.back_paths(REDIS_BLOCK).replace(
+        "  queue_wait                 = \"5s\"\n",
+        "  queue_wait                 = \"5s\"\n  max_concurrent_per_subject = 2\n",
+    );
+    let config = s.write("hune.hcl", &format!("{}{redis}", s.config_text("distributed.hcl")));
     let args = ["print-config", "-c", config.to_str().unwrap()];
     let clean = hune(&args, &[]);
     assert_eq!(clean.status.code(), Some(0));
@@ -750,6 +755,12 @@ fn k14_variables_that_the_file_does_not_name_change_nothing() {
         ("MONGODB_AUTH_MECHANISM", "PLAIN"),
         ("MONGODB_READ_PREFERENCE", "primary"),
         ("MONGOSH_HOME", "/nonexistent"),
+        ("REDIS_URL", "redis://127.0.0.4:6379"),
+        ("REDIS_HOST", "127.0.0.4"),
+        ("REDIS_PORT", "6380"),
+        ("REDIS_PASSWORD", "wrong"),
+        ("REDISCLI_AUTH", "wrong"),
+        ("VALKEYCLI_AUTH", "wrong"),
         ("TZ", "Pacific/Kiritimati"),
         ("HUNE_LOG_LEVEL", "debug"),
         ("HUNE_LISTEN", "127.0.0.1:1"),
@@ -758,6 +769,16 @@ fn k14_variables_that_the_file_does_not_name_change_nothing() {
     assert_eq!(with_bad.status.code(), Some(0));
     assert_eq!(with_bad.stdout, clean.stdout, "print-config is byte-equal");
     assert_eq!(with_bad.stderr, clean.stderr);
+    // The `redis` block keeps the values of the file: its host, its port and its login.
+    let shown = text_of(&clean.stdout);
+    for line in [
+        "redis \"cache\".host = \"keydb\"  # file",
+        "redis \"cache\".port = 6379  # file",
+        "redis \"cache\".password = <hidden>  # file:",
+    ] {
+        assert!(shown.contains(line), "{line}");
+    }
+    assert!(!shown.contains("127.0.0.4") && !shown.contains("6380") && !shown.contains("wrong"));
 }
 
 #[test]

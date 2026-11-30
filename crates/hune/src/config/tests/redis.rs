@@ -880,6 +880,43 @@ fn k26_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_five_kinds
 }
 
 #[test]
+fn k26_stage_2_gives_the_pep_the_redis_block_as_the_server_does() {
+    // 11.36r: a `redis` block is a node `source:<id>`. Stage 2 (check-config) and the start of `serve` build the same
+    // inputs of the PEP, so the check of the action document sees the block.
+    let fx = Fx::new();
+    let text = authzen_file(&fx);
+    let file = fx.dir.path().join("hune.hcl");
+    crate::config::test_support::write_file(&file, &text).unwrap();
+    let env = CapturedEnvironment::default();
+    let checked = hclconf::check_file_with(&file, &crate::config::keys::SCHEMA, &env, ReadMode::All.engine()).unwrap();
+    let stage = crate::config::stage2::run(&checked, ReadMode::All).unwrap();
+    let from_stage2 = crate::config::stage2::pep_inputs(&checked, &stage).unwrap();
+    let loaded = load_with(&file, &env, ReadMode::All).unwrap();
+    let from_config = crate::access::PepInputs::from_config(&loaded.config).unwrap().unwrap();
+    assert_eq!(from_stage2.sources, from_config.sources);
+    let redis: Vec<&crate::access::SourceInfo> =
+        from_config.sources.iter().filter(|s| s.kind == hune_source::SourceKind::Redis).collect();
+    assert_eq!(redis.len(), 1, "{:?}", from_config.sources);
+    assert_eq!(
+        (redis[0].id.as_str(), redis[0].label.as_str(), redis[0].max_rows, redis[0].max_seconds),
+        ("cache", "Cache", 10_000, 30)
+    );
+    let doc = from_config.build_document().unwrap().to_value();
+    let paths: Vec<&str> = doc["resources"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+    assert!(paths.contains(&"source:cache"), "{paths:?}");
+}
+
+#[test]
+fn k26_c15_the_action_document_never_sees_two_sources_with_one_label() {
+    // In the mode `authzen`, the duplicate label is the only error: the check of the action document does not add one.
+    let fx = Fx::new();
+    let text = replace_once(&authzen_file(&fx), "redis \"cache\" {", "redis \"prod\" {");
+    let errors = fx.errors(&text);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("duplicate label"), "{errors:?}");
+}
+
+#[test]
 fn k26_c15_a_label_is_unique_across_the_five_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
