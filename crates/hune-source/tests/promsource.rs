@@ -495,7 +495,13 @@ async fn pq10_label_names_label_values_and_a_selector_give_the_options() {
         let names =
             ok(&s, q(PromPlan::LabelNames(LabelsPlan { start_ms: T0 * 1000, end_ms: (T0 + 1785) * 1000 }))).await;
         assert_eq!(names.columns[0].name, "label");
-        assert_eq!(column(&names, "label"), ["__name__", "grp", "series"]);
+        // The fixture of the job has more families in this window: the names hold the labels of `spike_bf`, in byte
+        // order, each one time.
+        let got: Vec<String> = column(&names, "label").iter().map(|v| v.as_str().expect("a text").to_owned()).collect();
+        for name in ["__name__", "grp", "series"] {
+            assert!(got.iter().any(|g| g == name), "{name} is not in {got:?}");
+        }
+        assert!(got.windows(2).all(|w| w[0] < w[1]), "the names are not sorted: {got:?}");
         let values = |label: &str, selector: Option<&str>| {
             q(PromPlan::LabelValues(LabelValuesPlan {
                 label: label.to_owned(),
@@ -600,9 +606,16 @@ async fn pq12_the_proxy_log_holds_only_the_requests_of_the_table() {
     assert!(lines.len() >= 7, "{lines:?}");
     let mut seen = std::collections::BTreeSet::new();
     for line in lines {
-        let request = line.split('"').nth(1).expect("a request line");
-        let mut parts = request.split(' ');
-        let (method, target) = (parts.next().unwrap(), parts.next().unwrap());
+        // The format `pq` of tests/fixtures/prometheus-source/nginx-proxy.conf: the method, the URI, the status, the
+        // port, then the user, `User-Agent`, `Accept` and `Accept-Encoding` in quote marks.
+        let request = line;
+        let mut parts = line.split(' ');
+        let (method, target) = (parts.next().expect("a method"), parts.next().expect("a URI"));
+        let quoted: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+        assert_eq!(quoted.len(), 4, "{line}");
+        assert!(quoted[1].starts_with("hune/"), "the User-Agent of {line}");
+        assert_eq!(quoted[2], "application/json", "the Accept of {line}");
+        assert_eq!(quoted[3], "-", "Hune asks for no compressed body: {line}");
         let path = target.split('?').next().unwrap();
         let def = PROM_REQUESTS
             .iter()
