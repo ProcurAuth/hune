@@ -556,6 +556,45 @@ async fn rd07_a_member_that_is_not_utf8_in_the_mode_text_gives_query_error_with_
     assert_eq!(values(&f), json!([["c2VjcmV0/w=="]]));
 }
 
+/// A key of a walk of SCAN comes from the server: an error of a command of its row, and a value that is not
+/// UTF-8, name the pattern of the query and never the key (7.88, L3-01).
+#[tokio::test]
+async fn an_error_on_a_key_of_a_scan_names_the_pattern_and_never_the_key() {
+    let hostile = "app:TOKEN\u{202e}x";
+    let mut m = Model::new();
+    m.put(hostile, Val::Str(vec![0xff]), -1);
+    let fake = m.clone().fake();
+    let e = exec(&fake, r#"{"scan":{"pattern":"app:*","limit":10,"columns":["key","value"],"value":"text"}}"#)
+        .await
+        .unwrap_err();
+    assert_eq!((e.code(), e.redis_code()), ("query_error", Some(None)));
+    assert!(!e.message().contains("TOKEN") && !e.message().contains('\u{202e}'), "{}", e.message());
+    assert!(e.message().contains("app:*"), "{}", e.message());
+    // An error reply on GETRANGE of a scanned key.
+    m.put("app:a\u{1b}b", Val::Str(b"v".to_vec()), -1);
+    let model = m.clone();
+    let fake = FakeRedis::new();
+    fake.set_handler(move |commands| {
+        Ok(commands
+            .iter()
+            .map(|c| match c {
+                RedisCommand::GetRange { .. } => Reply::error("WRONGTYPE"),
+                other => model.answer(other),
+            })
+            .collect())
+    });
+    let e = exec(&fake, r#"{"scan":{"pattern":"app:*","limit":10,"columns":["key","value"],"value":"text"}}"#)
+        .await
+        .unwrap_err();
+    assert_eq!((e.code(), e.redis_code()), ("query_error", Some(Some("WRONGTYPE"))));
+    assert!(!e.message().contains("TOKEN") && !e.message().contains('\u{202e}'), "{}", e.message());
+    assert!(e.message().contains("on a key of the pattern app:*"), "{}", e.message());
+    // A key of the query `get` is named, in printable ASCII only.
+    let e =
+        exec(&fake, r#"{"get":{"keys":["app:a\u001bb"],"columns":["key","value"],"value":"text"}}"#).await.unwrap_err();
+    assert!(e.message().contains("on the key app:a?b"), "{}", e.message());
+}
+
 // ---- info, dbsize and slowlog (7.84) ----
 
 #[tokio::test]

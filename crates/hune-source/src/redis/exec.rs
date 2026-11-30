@@ -95,23 +95,36 @@ pub(crate) fn query_name(plan: &RedisPlan) -> &'static str {
     }
 }
 
-/// The name of a key in a message: its text, cut to 128 bytes, or a fixed text for a key that is not UTF-8.
+/// The name of a key in a message: its text in printable ASCII (each other byte gives `?`), cut to 128 bytes.
 fn key_name(key: &Key) -> String {
-    let Ok(text) = std::str::from_utf8(key.as_bytes()) else {
-        return "(a key that is not UTF-8)".to_owned();
-    };
-    if text.len() <= SHOWN_KEY_BYTES {
-        return text.to_owned();
+    let bytes = key.as_bytes();
+    let mut out: String = bytes
+        .iter()
+        .take(SHOWN_KEY_BYTES)
+        .map(|b| if (b' '..=b'~').contains(b) { char::from(*b) } else { '?' })
+        .collect();
+    if bytes.len() > SHOWN_KEY_BYTES {
+        out.push_str("...");
     }
-    let mut end = SHOWN_KEY_BYTES;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &text[..end])
+    out
 }
 
-/// The part of a message that names what a command reads: the key or the pattern.
-fn target(command: Option<&RedisCommand>) -> String {
+/// The part of a message that names what a command reads: the key or the pattern. A key of a query `scan` comes
+/// from the server: the message names the pattern of the query in its place (7.88).
+fn target(plan: &RedisPlan, command: Option<&RedisCommand>) -> String {
+    match (plan, command) {
+        (
+            RedisPlan::Scan(p),
+            Some(RedisCommand::Type { .. } | RedisCommand::Pttl { .. } | RedisCommand::GetRange { .. }),
+        ) => {
+            format!(" on a key of the pattern {}", p.pattern.as_str())
+        }
+        (_, command) => command_target(command),
+    }
+}
+
+/// The part of a message that names what a command reads, for a key or a pattern of the query.
+fn command_target(command: Option<&RedisCommand>) -> String {
     match command {
         Some(RedisCommand::Scan { pattern, .. }) => format!(" with the pattern {}", pattern.as_str()),
         Some(
@@ -293,7 +306,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
     }
 
     fn error_of(&self, e: &RedisError, caps: &ReplyCaps, command: Option<&RedisCommand>) -> SourceError {
-        client_error(&self.ectx, e, caps, self.name(), &target(command))
+        client_error(&self.ectx, e, caps, self.name(), &target(self.run.plan, command))
     }
 
     /// Sends one pipeline and gives its replies. The first error reply, in the order of the commands, is the
@@ -416,7 +429,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         let mut set = ScanKeys::new(&run.config.key_lists, &p.pattern, p.limit, self.frame_caps());
         self.walk_keys(&p.pattern, p.key_type, |key| set.offer(key)).await?;
         let keys = set.into_keys();
-        let mut b = KeyRowsBuilder::new(&p.columns, p.value, true, self.frame_caps());
+        let mut b = KeyRowsBuilder::for_scan(&p.columns, p.value, &p.pattern, self.frame_caps());
         self.key_rows(&keys, &mut b).await?;
         b.finish(self.query_id(), self.stats()).map_err(|f| self.fault(f))
     }

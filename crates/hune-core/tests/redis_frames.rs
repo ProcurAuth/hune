@@ -6,6 +6,7 @@
 mod redis_common;
 
 use hune_core::frame::{Frame, FrameStats, FrameValue, Kind};
+use hune_core::redis::pattern::{KeyPattern, PatternUse};
 use hune_core::redis::plan::{HashField, HashFieldType, InfoField, InfoFieldType, InfoPlan, InfoSection};
 use hune_core::redis::{
     BuildFault, FrameCaps, HashScanBuilder, Key, KeyColumn, KeyReplies, KeyRowsBuilder, ListBuilder, ListRange,
@@ -798,9 +799,10 @@ fn the_frames_of_hash_scan_and_set_are_in_byte_order() {
         }
         other => panic!("{other:?}"),
     }
+    // The field comes from the server: the message names the key of the query only (7.88, L3-01).
     match b.offer(b"fld".to_vec(), b"\xff".to_vec()) {
         Err(BuildFault::DecodeFault { message }) => {
-            assert!(message.contains("fld") && message.contains("hb:h"), "{message}")
+            assert!(!message.contains("fld") && message.contains("hb:h"), "{message}")
         }
         other => panic!("{other:?}"),
     }
@@ -848,4 +850,54 @@ fn the_value_column_of_each_query_type() {
     ] {
         assert_eq!(v(t), None, "{t}");
     }
+}
+
+/// A fault of a key or a field that the server gave names the pattern or the key of the query, never the name of
+/// the server. Each name in a message holds printable ASCII only: no control and no bidi mark (7.88, L3-01).
+#[test]
+fn a_decode_fault_never_names_a_key_or_a_field_of_the_server() {
+    use KeyColumn::*;
+    let hostile = |m: &str| m.contains("TOKEN") || m.chars().any(|c| c.is_control() || !c.is_ascii());
+    let decode = |r: Result<(), BuildFault>| match r {
+        Err(BuildFault::DecodeFault { message }) => message,
+        other => panic!("{other:?}"),
+    };
+    // A key of a walk of SCAN, with a bidi mark, and a value that is not UTF-8.
+    let pattern = KeyPattern::parse("hb:*", PatternUse::Keys).unwrap();
+    let scanned = lists().admit_scanned(&pattern, b"hb:TOKEN\xe2\x80\xae".to_vec()).unwrap();
+    let mut b = KeyRowsBuilder::for_scan(&[Key, Value], Some(ValueMode::Text), &pattern, roomy());
+    let m = decode(b.push(replies(&scanned, b"string", -1, Some(b"\xff"))));
+    assert!(!hostile(&m) && m.contains("hb:*"), "{m}");
+    assert_eq!(m, "A value of a key of the pattern hb:* is not valid UTF-8 in the query scan; use the mode base64.");
+    let mut b = KeyRowsBuilder::new(&[Value], Some(ValueMode::Text), true, roomy());
+    assert!(!hostile(&decode(b.push(replies(&scanned, b"string", -1, Some(b"\xff"))))));
+    // A field of a walk of HSCAN: its value, and a field name that is not UTF-8.
+    let k = key("hb:a");
+    let mut b = HashScanBuilder::new(&k, 10, ValueMode::Text, roomy());
+    let m = decode(b.offer(b"f-TOKEN\xe2\x80\xae".to_vec(), b"\xff".to_vec()));
+    assert!(!hostile(&m) && m.contains("hb:a"), "{m}");
+    let m = decode(b.offer(b"f-TOKEN\xff".to_vec(), b"v".to_vec()));
+    assert!(!hostile(&m), "{m}");
+    // A key of the query with a control or a bidi mark: the message shows `?` in its place.
+    for raw in ["hb:a\u{202e}b", "hb:a\u{1b}[31mb", "hb:a\nb", "hb:\u{2066}x\u{2069}"] {
+        let q = key(raw);
+        let m = decode(KeyRowsBuilder::new(&[Value], Some(ValueMode::Text), false, roomy()).push(replies(
+            &q,
+            b"string",
+            -1,
+            Some(b"\xff"),
+        )));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+        assert!(m.contains("hb:"), "{m}");
+        let m = decode(ListBuilder::new(&q, ListRange::First(1), ValueMode::Text, 1, roomy()).push(b"\xff"));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+        let m = decode(ZSetBuilder::new(&q, ValueMode::Text, roomy()).push(b"\xff", b"1"));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+        let m = decode(SetBuilder::new(&q, 10, ValueMode::Text, roomy()).offer(b"\xff".to_vec()));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+    }
+    // A long key of the query is cut.
+    let long = key(&format!("hb:{}", "\u{e9}".repeat(400)));
+    let m = decode(SetBuilder::new(&long, 10, ValueMode::Text, roomy()).offer(b"\xff".to_vec()));
+    assert!(m.len() < 400 && m.contains("..."), "{m}");
 }

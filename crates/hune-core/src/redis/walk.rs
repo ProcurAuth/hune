@@ -257,10 +257,10 @@ impl HashScanBuilder {
                 self.key
             )));
         };
+        // The field comes from the server: the message names the key of the query only (7.88).
         let Some(value_cell) = decode(&value, self.mode) else {
             return Err(BuildFault::decode(format!(
-                "A value of the field {} of the key {} is not valid UTF-8 in the query hash; use the mode base64.",
-                crate::redis::frame::name_in_message(field_text),
+                "A value of a field of the key {} is not valid UTF-8 in the query hash; use the mode base64.",
                 self.key
             )));
         };
