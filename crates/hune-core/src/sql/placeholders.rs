@@ -114,6 +114,10 @@ impl Format {
     }
 }
 
+/// The reserved name of the keys of a lookup query (4.25b, 7.91). It is valid only in the text of a lookup. The name
+/// starts with `__`, so no variable has it (4.3).
+pub const KEYS_NAME: &str = "__keys";
+
 /// A placeholder that matches the grammar of 7.6.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placeholder<'a> {

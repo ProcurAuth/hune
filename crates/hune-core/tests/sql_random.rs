@@ -919,7 +919,7 @@ fn check_run(
     };
     let range = check_time_range(F * 1000, T * 1000).unwrap();
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    let er = ExpandRequest { sql: &tpl.text, values: &resolved, range, interval, max_query_size: 1 << 20 };
+    let er = ExpandRequest { keys: None, sql: &tpl.text, values: &resolved, range, interval, max_query_size: 1 << 20 };
     let first = expand(&er);
     // R5: the same inputs give the same bytes.
     assert_eq!(first, expand(&er), "not deterministic\n{}", ctx());
@@ -982,7 +982,7 @@ fn outcome(defs: &[VariableDef], req: &Request, tpl: &Template) -> (Result<Strin
     };
     let range = check_time_range(F * 1000, T * 1000).unwrap();
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    let er = ExpandRequest { sql: &tpl.text, values: &resolved, range, interval, max_query_size: 1 << 20 };
+    let er = ExpandRequest { keys: None, sql: &tpl.text, values: &resolved, range, interval, max_query_size: 1 << 20 };
     (expand(&er), saved)
 }
 
@@ -1143,7 +1143,8 @@ fn random_one_string_literal_holds_any_value() {
             r.insert("t", false, &[&v]);
             let resolved = resolve_values(&defs, &r).unwrap();
             let sql = "SELECT 'a${t}b' AS x, \"y\" -- $t\nFROM z WHERE k = '$t'";
-            let er = ExpandRequest { sql, values: &resolved, range, interval: None, max_query_size: 1 << 16 };
+            let er =
+                ExpandRequest { keys: None, sql, values: &resolved, range, interval: None, max_query_size: 1 << 16 };
             let out = expand(&er).unwrap_or_else(|e| panic!("seed {seed}: {v:?}: {e:?}"));
             let tokens = lex(&out).unwrap();
             let strings: Vec<String> = tokens
@@ -1316,7 +1317,7 @@ mod pg {
             Err(e) => panic!("{e}"),
         };
         let range = check_time_range(0, 1000).unwrap();
-        let req = ExpandRequest { sql, values: &resolved, range, interval: None, max_query_size: 1 << 20 };
+        let req = ExpandRequest { keys: None, sql, values: &resolved, range, interval: None, max_query_size: 1 << 20 };
         expand_for(Dialect::Postgres, &req)
     }
 
@@ -1537,5 +1538,182 @@ mod pg {
         assert!(stats.ok * 100 >= stats.cases * 15, "too few expansions: {} of {}", stats.ok, stats.cases);
         assert!(stats.refused > 0, "the property P never fired");
         assert!(stats.bad_refused > 0);
+    }
+}
+
+// ---- the keys of a lookup query (4.25b, 7.91, LJ13) ----
+//
+// The keys come from a result of another source, so they are free text: any writer of that source can make them.
+// The generator makes lists of hostile keys from the pieces above (quotes, backslashes, comment marks, `$`, Unicode
+// spaces). For each dialect and each list, the expansion of `$__keys` gives an error, or the output has the tokens
+// of the output for harmless keys and each key decodes to itself (property P, 7.11). The format `csv` gives the keys
+// as they are for a list of numbers, and `variable_value_refused` for any other list.
+
+mod keys {
+    use super::{Rng, decode, env_number, has_control, hostile_value, number_value};
+    use hune_core::sql::{
+        Dialect, ExpandError, ExpandRequest, ResolvedValues, Token, TokenKind, check_time_range, expand_for,
+        lex_all_for,
+    };
+
+    const TEMPLATE: &str =
+        "SELECT a FROM t WHERE k IN ($__keys) AND z = 'lit' -- $__keys\nAND m IN (${__keys}) AND p = 1";
+    const CSV_TEMPLATE: &str = "SELECT a FROM t WHERE k IN (${__keys:csv}) AND p = 'lit' -- ${__keys:csv}";
+
+    fn expand_keys(dialect: Dialect, sql: &str, keys: &[String]) -> Result<String, ExpandError> {
+        let values = ResolvedValues::default();
+        let range = check_time_range(0, 1000).unwrap();
+        let req =
+            ExpandRequest { sql, values: &values, range, interval: None, max_query_size: 1 << 22, keys: Some(keys) };
+        expand_for(dialect, &req)
+    }
+
+    fn decode_for(dialect: Dialect, content: &str) -> String {
+        match dialect {
+            Dialect::ClickHouse => decode(content, '\''),
+            Dialect::Postgres => content.replace("''", "'"),
+        }
+    }
+
+    /// The kind of each token, and the text of each token that holds no key.
+    fn skeleton<'a>(out: &'a str, tokens: &'a [Token]) -> Vec<(TokenKind, Option<&'a str>)> {
+        tokens
+            .iter()
+            .map(|t| {
+                let keep = !matches!(t.kind, TokenKind::String | TokenKind::Number);
+                (t.kind, keep.then(|| t.text(out)))
+            })
+            .collect()
+    }
+
+    fn key_list(rng: &mut Rng) -> Vec<String> {
+        let n = 1 + rng.below(6);
+        (0..n).map(|_| hostile_value(rng)).collect()
+    }
+
+    fn run_hostile_seed(dialect: Dialect, seed: u64, cases: usize, ok: &mut usize, refused: &mut usize) {
+        let mut rng = Rng(seed ^ 0x4B45);
+        for case in 0..cases {
+            let mut keys = key_list(&mut rng);
+            // A key with a control character is a fault of the key rule, which the server checks first. The engine
+            // must still be safe with it: it gives an error or the structure of P.
+            if rng.percent(5) {
+                let i = rng.below(keys.len());
+                keys[i].push('\u{1}');
+            }
+            let out = match expand_keys(dialect, TEMPLATE, &keys) {
+                Ok(o) => o,
+                Err(ExpandError::ValueRefused(r)) => {
+                    assert_eq!(r.variable, "__keys", "seed {seed} case {case}: {keys:?}");
+                    *refused += 1;
+                    continue;
+                }
+                Err(e) => panic!("seed {seed} case {case}: {keys:?}: {e:?}"),
+            };
+            *ok += 1;
+            let harmless: Vec<String> = (0..keys.len()).map(|i| format!("k{i}")).collect();
+            let want = expand_keys(dialect, TEMPLATE, &harmless).unwrap();
+            let (got_tokens, want_tokens) = (lex_all_for(dialect, &out), lex_all_for(dialect, &want));
+            assert_eq!(
+                skeleton(&out, &got_tokens),
+                skeleton(&want, &want_tokens),
+                "seed {seed} case {case}: {keys:?} gave {out:?}"
+            );
+            // The strings, in order: the keys of the first list, the literal of the template, the keys of the second.
+            let strings: Vec<String> = got_tokens
+                .iter()
+                .filter(|t| t.kind == TokenKind::String)
+                .filter_map(|t| t.content_range(&out))
+                .map(|(lo, hi)| decode_for(dialect, &out[lo..hi]))
+                .collect();
+            let mut expected = keys.clone();
+            expected.push("lit".to_owned());
+            expected.extend(keys.iter().cloned());
+            assert_eq!(strings, expected, "seed {seed} case {case}: gave {out:?}");
+        }
+    }
+
+    fn seeds() -> Vec<u64> {
+        match env_number("HUNE_TEST_SEED") {
+            Some(s) => vec![s],
+            None => (1..=env_number("HUNE_TEST_SEEDS").unwrap_or(16)).collect(),
+        }
+    }
+
+    fn hostile(dialect: Dialect) {
+        let cases = env_number("HUNE_TEST_CASES").unwrap_or(1000) as usize;
+        let (mut ok, mut refused) = (0, 0);
+        for seed in seeds() {
+            run_hostile_seed(dialect, seed, cases, &mut ok, &mut refused);
+        }
+        eprintln!("random keys {dialect:?}: {ok} expanded, {refused} refused");
+        // The test must reach the expansion. The property P may refuse a list, but never all of them.
+        assert!(ok > 0, "no key list expanded");
+    }
+
+    #[test]
+    fn random_keys_clickhouse_property_p() {
+        hostile(Dialect::ClickHouse);
+    }
+
+    #[test]
+    fn random_keys_postgres_property_p() {
+        hostile(Dialect::Postgres);
+    }
+
+    fn is_number(s: &str) -> bool {
+        let s = s.strip_prefix('-').unwrap_or(s);
+        let (i, f) = s.split_once('.').map_or((s, None), |(i, f)| (i, Some(f)));
+        let digits = |t: &str| !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit());
+        digits(i) && f.is_none_or(digits)
+    }
+
+    fn csv(dialect: Dialect) {
+        let cases = env_number("HUNE_TEST_CASES").unwrap_or(1000) as usize;
+        let (mut numbers, mut refused) = (0, 0);
+        for seed in seeds() {
+            let mut rng = Rng(seed ^ 0x4353);
+            for case in 0..cases {
+                let n = 1 + rng.below(5);
+                let keys: Vec<String> = (0..n)
+                    .map(|_| if rng.percent(85) { number_value(&mut rng) } else { hostile_value(&mut rng) })
+                    .collect();
+                let all_numbers = keys.iter().all(|k| is_number(k));
+                match expand_keys(dialect, CSV_TEMPLATE, &keys) {
+                    Ok(out) => {
+                        // The name in the comment stays text (7.91).
+                        assert!(all_numbers, "seed {seed} case {case}: {keys:?} gave {out:?}");
+                        let list = keys.join(",");
+                        assert_eq!(
+                            out,
+                            format!("SELECT a FROM t WHERE k IN ({list}) AND p = 'lit' -- ${{__keys:csv}}"),
+                            "seed {seed} case {case}"
+                        );
+                        numbers += 1;
+                    }
+                    Err(ExpandError::ValueRefused(r)) => {
+                        assert_eq!(r.variable, "__keys", "seed {seed} case {case}");
+                        assert!(
+                            !all_numbers || keys.iter().any(|k| has_control(k)),
+                            "seed {seed} case {case}: {keys:?}"
+                        );
+                        refused += 1;
+                    }
+                    Err(e) => panic!("seed {seed} case {case}: {keys:?}: {e:?}"),
+                }
+            }
+        }
+        eprintln!("random keys csv {dialect:?}: {numbers} lists of numbers, {refused} refused");
+        assert!(numbers > 0 && refused > 0);
+    }
+
+    #[test]
+    fn random_keys_csv_clickhouse() {
+        csv(Dialect::ClickHouse);
+    }
+
+    #[test]
+    fn random_keys_csv_postgres() {
+        csv(Dialect::Postgres);
     }
 }

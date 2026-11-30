@@ -53,7 +53,7 @@ fn expand_with(sql: &str, req: &RequestValues, len_ms: i64) -> Result<String, Ex
         ValuesError::BadRequest(m) => panic!("bad request: {m}"),
     })?;
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    expand(&ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 262_144 })
+    expand(&ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 262_144 })
 }
 
 fn six_hours() -> i64 {
@@ -217,8 +217,14 @@ fn auto_gives_the_table_text_for_the_range() {
     let resolved = resolve_values_at(&defs(), &req, &range).unwrap();
     for points in [1, 100, 1200, 10_000] {
         let interval = Some(compute_interval(&range, points, 1).unwrap());
-        let er =
-            ExpandRequest { sql: "SELECT '${bucket}'", values: &resolved, range, interval, max_query_size: 1 << 20 };
+        let er = ExpandRequest {
+            keys: None,
+            sql: "SELECT '${bucket}'",
+            values: &resolved,
+            range,
+            interval,
+            max_query_size: 1 << 20,
+        };
         assert_eq!(expand(&er).unwrap(), "SELECT '10m'");
     }
     // The text is author text: it stays whole in a quoted name, and the macro `$__interval_s` is not changed.
@@ -293,8 +299,14 @@ fn a_constant_has_the_escapes_of_its_context() {
     let plain = [VariableDef::constant("n", "42 + 1")];
     let range = range_of(1000);
     let resolved = resolve_values_at(&plain, &RequestValues::new(), &range).unwrap();
-    let er =
-        ExpandRequest { sql: "SELECT ${n}, $n", values: &resolved, range, interval: None, max_query_size: 1 << 20 };
+    let er = ExpandRequest {
+        keys: None,
+        sql: "SELECT ${n}, $n",
+        values: &resolved,
+        range,
+        interval: None,
+        max_query_size: 1 << 20,
+    };
     assert_eq!(expand(&er).unwrap(), "SELECT 42 + 1, 42 + 1");
     // An empty constant gives an empty text.
     assert_eq!(expand_with("SELECT '${empty}'", &none, six_hours()).unwrap(), "SELECT ''");
@@ -308,6 +320,7 @@ fn the_value_is_not_read_again() {
     req.insert("t", false, &["X"]);
     let resolved = resolve_values_at(&defs, &req, &range).unwrap();
     let er = ExpandRequest {
+        keys: None,
         sql: "SELECT '${c}', '${t}'",
         values: &resolved,
         range,
@@ -337,10 +350,23 @@ fn a_list_macro_or_a_heredoc_refuses_the_new_kinds() {
     // A missing member of an `interval` is a `bad_request`, as for any variable. A `constant` needs none.
     let range = range_of(six_hours());
     let resolved = resolve_values_at(&defs(), &RequestValues::new(), &range).unwrap();
-    let er =
-        ExpandRequest { sql: "SELECT '${bucket}'", values: &resolved, range, interval: None, max_query_size: 1 << 20 };
+    let er = ExpandRequest {
+        keys: None,
+        sql: "SELECT '${bucket}'",
+        values: &resolved,
+        range,
+        interval: None,
+        max_query_size: 1 << 20,
+    };
     assert!(matches!(expand(&er), Err(ExpandError::MissingVariable(n)) if n == "bucket"));
-    let er = ExpandRequest { sql: "SELECT '${k}'", values: &resolved, range, interval: None, max_query_size: 1 << 20 };
+    let er = ExpandRequest {
+        keys: None,
+        sql: "SELECT '${k}'",
+        values: &resolved,
+        range,
+        interval: None,
+        max_query_size: 1 << 20,
+    };
     assert!(expand(&er).is_ok());
 }
 
@@ -474,7 +500,9 @@ fn run_case(rng: &mut Rng, seed: u64, case: usize) {
         Err(other) => panic!("{label}: {other:?}"),
     };
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    let go = |sql: &str| expand(&ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 1 << 20 });
+    let go = |sql: &str| {
+        expand(&ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 1 << 20 })
+    };
     let auto_text = "10m";
     let expected_iv = if iv_value == "$__auto" { auto_text } else { iv_value.as_str() };
     // R1: a value stays in its literal and decodes to itself. A string and a quoted name, for each kind.

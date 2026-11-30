@@ -52,6 +52,7 @@ fn save_and_run(lines: &[&str]) -> (Vec<(ErrorCode, String)>, Result<(), MongoEx
     let run = prepare(
         lines,
         &MongoExpandRequest {
+            keys: None,
             values: &values,
             range,
             interval: Some(compute_interval(&range, 1200, 1).unwrap()),
@@ -262,6 +263,7 @@ fn ms03_a_hostile_value_stays_a_value_in_its_leaf() {
             prepare(
                 &[&text],
                 &MongoExpandRequest {
+                    keys: None,
                     values: &values,
                     range,
                     interval: Some(compute_interval(&range, 1200, 1).unwrap()),

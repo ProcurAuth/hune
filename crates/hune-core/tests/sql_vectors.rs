@@ -86,6 +86,7 @@ fn run(v: &Value) -> Outcome {
         Ok(resolved) => {
             let sql = v["template"].as_str().unwrap();
             match expand(&ExpandRequest {
+                keys: None,
                 sql,
                 values: &resolved,
                 range,

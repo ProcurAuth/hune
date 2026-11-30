@@ -35,7 +35,7 @@ fn expand(dialect: Dialect, sql: &str, defs: &[VariableDef], values: &RequestVal
     };
     let range = check_time_range(FROM, TO).unwrap();
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    let req = ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 262_144 };
+    let req = ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 262_144 };
     match expand_for(dialect, &req) {
         Ok(s) => Out::Sql(s),
         Err(ExpandError::ValueRefused(r)) => Out::Refused(format!("{}: {}", r.variable, r.reason)),

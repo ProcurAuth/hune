@@ -60,6 +60,7 @@ fn golden_pipeline_vectors() {
             let run = prepare(
                 &lines,
                 &MongoExpandRequest {
+                    keys: None,
                     values: &values,
                     range,
                     interval: Some(compute_interval(&range, 1200, 1).unwrap()),
@@ -149,6 +150,7 @@ fn run_expansion(case: &Value) -> Result<String, (String, String, String)> {
     let res = prepare(
         &lines,
         &MongoExpandRequest {
+            keys: None,
             values: &values,
             range,
             interval,

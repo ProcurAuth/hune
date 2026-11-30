@@ -22,13 +22,14 @@ use std::fmt;
 
 use crate::mongo::grammar::{
     Check, Class, EmbFormat, Fault, Item, Macro, Part, Phase, ResolvedNames, WholeFormat, check_top, classify,
-    shape_top,
+    keys_format, shape_top,
 };
 use crate::mongo::json::{JsonError, JsonErrorKind, Seg, Span, parse_text, pointer};
 use crate::mongo::limits::{MAX_QUERY_ARRAY_ITEMS, MAX_QUERY_DEPTH, MAX_QUERY_NODES, MAX_QUERY_STRING_BYTES};
 use crate::mongo::tree::MongoQuery;
 use crate::mongo::value::{Document, MongoValue};
 use crate::sql::formats::{self, Subject};
+use crate::sql::placeholders::KEYS_NAME;
 use crate::sql::values::{Resolved, ResolvedValues, Selection, ValueRefused, is_number_text};
 use crate::sql::{Interval, SqlUse, Stage, TimeRange};
 
@@ -139,6 +140,11 @@ pub struct MongoExpandRequest<'a> {
     pub collections: &'a [String],
     /// The key `databases` of the source (7.33).
     pub databases: &'a [String],
+    /// The keys of a lookup query (4.25b, 7.92): the distinct key texts that the server took from the frame of the
+    /// query that has the lookup. `Some` only for the text of a lookup. They never come from a request. With `Some`,
+    /// a whole-leaf `"${__keys:json}"`, `"${__keys:json_number}"` or `"${__keys:json_oid}"` is the array of the
+    /// keys. With `None`, `$__keys` is not a macro (7.34).
+    pub keys: Option<&'a [String]>,
 }
 
 /// Joins the SQL lines of a panel with one LF between two lines (7.28, 7.35 step 1).
@@ -309,12 +315,28 @@ fn run(
         return Err(invalid(&faults[0]));
     }
     let vars = ResolvedNames(req.values);
-    let usage = if req.interval.is_some() { SqlUse::Panel } else { SqlUse::Variable };
+    // The text of a lookup has the interval of the panel (7.98). The keys are present only for such a text.
+    let usage = match (req.keys.is_some(), req.interval.is_some()) {
+        (true, _) => SqlUse::Lookup,
+        (false, true) => SqlUse::Panel,
+        (false, false) => SqlUse::Variable,
+    };
     let check =
         Check { phase: Phase::Stored, vars: &vars, collections: req.collections, databases: req.databases, usage };
     let report = check_top(top, &check);
     if let Some(f) = report.faults.first() {
         return Err(invalid(f));
+    }
+    // The text of a lookup MUST have one whole-leaf `$__keys`. The save refuses it too (7.98 item 4).
+    if usage == SqlUse::Lookup && !report.keys_used {
+        return Err(MongoExpandError::Invalid(MongoInvalid {
+            kind: InvalidKind::Placeholder,
+            message: "A lookup query must use $__keys.".to_owned(),
+            pointer: String::new(),
+            stage: Stage::Stored,
+            line: None,
+            column: None,
+        }));
     }
     // Step 4 and 5: the expansion and the property PM for each inserted value.
     let base = bson_size(top);
@@ -533,6 +555,12 @@ impl<'a> Ex<'a> {
         match classify(s, &vars, true, &mut warns) {
             Class::Text | Class::Path | Class::VarRef => Ok(MongoValue::String(s.to_owned())),
             Class::Macro(m) => self.macro_value(m),
+            Class::Keys { format } => {
+                let v = self.keys_value(format)?;
+                self.record(KEYS_NAME);
+                self.account(KEYS_NAME, &v)?;
+                Ok(v)
+            }
             Class::Whole { name, format } => {
                 let v = self.whole(name, format)?;
                 self.record(name);
@@ -547,8 +575,47 @@ impl<'a> Ex<'a> {
                 }
                 Ok(v)
             }
+            // The check of the stored tree refuses this string, so this is a guard.
+            Class::KeysMisplaced => Err(placeholder_error(
+                "$__keys is valid only when the string is exactly one placeholder",
+                pointer(&self.owned_path()),
+            )),
             Class::Bad(b) => Err(placeholder_error(&b.message, pointer(&self.owned_path()))),
         }
+    }
+
+    /// The array of the keys of a lookup (4.25b, 7.92). The array replaces one leaf (PM1). Each key is a free value:
+    /// PM2 applies to each string, and PM4 to each number and each ObjectId.
+    fn keys_value(&self, format: Option<&str>) -> Result<MongoValue, MongoExpandError> {
+        // The check of the stored tree refuses `$__keys` when the request has no keys and when the format is not a
+        // format of a list, so these two are guards.
+        let keys = self
+            .req
+            .keys
+            .ok_or_else(|| placeholder_error("$__keys is not a macro of Hune", pointer(&self.owned_path())))?;
+        let format = keys_format(format).ok_or_else(|| {
+            placeholder_error("the format of $__keys is not a format of a list", pointer(&self.owned_path()))
+        })?;
+        let name = KEYS_NAME;
+        let out: Result<Vec<MongoValue>, MongoExpandError> = keys
+            .iter()
+            .map(|t| match format {
+                WholeFormat::Json => text_leaf(name, t, false),
+                WholeFormat::JsonNumber => {
+                    parse_key_integer(t).ok_or_else(|| refused(name, "A key is not an integer of the range of Int64."))
+                }
+                WholeFormat::JsonOid => {
+                    MongoValue::object_id_from_hex(t).ok_or_else(|| refused(name, "A key is not an ObjectId."))
+                }
+                WholeFormat::Text | WholeFormat::Number | WholeFormat::Date | WholeFormat::Oid | WholeFormat::Bool => {
+                    Err(placeholder_error(
+                        "the format of $__keys is not a format of a list",
+                        pointer(&self.owned_path()),
+                    ))
+                }
+            })
+            .collect();
+        list_leaf(name, out?)
     }
 
     fn macro_value(&self, m: Macro) -> Result<MongoValue, MongoExpandError> {
@@ -736,6 +803,19 @@ pub fn parse_number(text: &str) -> Option<MongoValue> {
     }
 }
 
+/// The format `json_number` of `$__keys` (7.92): the text MUST match `^-?(0|[1-9][0-9]*)$` and fit in an Int64. It
+/// gives an Int32 or an Int64, never a Double. A decimal text and a leading zero are refused (D163).
+fn parse_key_integer(text: &str) -> Option<MongoValue> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let grammar = digits == "0"
+        || (digits.starts_with(|c: char| ('1'..='9').contains(&c)) && digits.bytes().all(|c| c.is_ascii_digit()));
+    if !grammar {
+        return None;
+    }
+    let n = text.parse::<i64>().ok()?;
+    Some(i32::try_from(n).map_or(MongoValue::Int64(n), MongoValue::Int32))
+}
+
 /// The format `date` (7.34): `YYYY-MM-DDTHH:MM:SS[.fff]Z`, or 1 to 16 digits of epoch milliseconds.
 pub fn parse_date(text: &str) -> Option<MongoValue> {
     if (1..=16).contains(&text.len()) && text.bytes().all(|c| c.is_ascii_digit()) {
@@ -757,7 +837,15 @@ mod tests {
     ) -> MongoExpandRequest<'a> {
         let range = check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap();
         let interval = if variable { None } else { Some(compute_interval(&range, 1200, 1).unwrap()) };
-        MongoExpandRequest { values, range, interval, max_query_size: 262_144, collections: cols, databases: dbs }
+        MongoExpandRequest {
+            keys: None,
+            values,
+            range,
+            interval,
+            max_query_size: 262_144,
+            collections: cols,
+            databases: dbs,
+        }
     }
 
     fn run_text(text: &str, defs: &[VariableDef], req: &RequestValues) -> Result<MongoQuery, MongoExpandError> {

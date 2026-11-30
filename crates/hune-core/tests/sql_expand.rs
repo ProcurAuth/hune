@@ -31,7 +31,7 @@ impl Case {
         })?;
         let range = check_time_range(FROM, TO).unwrap();
         let interval = with_interval.then(|| compute_interval(&range, 1200, 1).unwrap());
-        expand(&ExpandRequest { sql, values: &resolved, range, interval, max_query_size: limit })
+        expand(&ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: limit })
     }
 
     fn run(&self, sql: &str) -> Result<String, ExpandError> {
@@ -168,6 +168,7 @@ fn the_interval_follows_the_request() {
     let interval = compute_interval(&range, 1920, 1).unwrap();
     let resolved = resolve_values(&[], &RequestValues::new()).unwrap();
     let r = ExpandRequest {
+        keys: None,
         sql: "SELECT $__interval_s, $__timeInterval(t)",
         values: &resolved,
         range,
@@ -596,7 +597,14 @@ fn size_limit() {
     let resolved = resolve_values(&defs, &r).unwrap();
     let sql = format!("SELECT {}", "$q,".repeat(80_000));
     let range = check_time_range(0, 1000).unwrap();
-    let out = expand(&ExpandRequest { sql: &sql, values: &resolved, range, interval: None, max_query_size: 1_000_000 });
+    let out = expand(&ExpandRequest {
+        keys: None,
+        sql: &sql,
+        values: &resolved,
+        range,
+        interval: None,
+        max_query_size: 1_000_000,
+    });
     assert!(matches!(out, Err(ExpandError::TooLarge { .. })));
 }
 
@@ -607,7 +615,9 @@ fn missing_variable_member() {
     r.insert("t", false, &["1"]);
     let resolved = resolve_values(&defs, &r).unwrap();
     let range = check_time_range(0, 1000).unwrap();
-    let ex = |sql: &str| expand(&ExpandRequest { sql, values: &resolved, range, interval: None, max_query_size: 1000 });
+    let ex = |sql: &str| {
+        expand(&ExpandRequest { keys: None, sql, values: &resolved, range, interval: None, max_query_size: 1000 })
+    };
     assert_eq!(ex("SELECT $t"), Ok("SELECT 1".to_owned()));
     assert_eq!(ex("SELECT $u"), Err(ExpandError::MissingVariable("u".to_owned())));
     assert_eq!(ex("SELECT '$u'"), Err(ExpandError::MissingVariable("u".to_owned())));

@@ -11,7 +11,7 @@ use crate::error::ErrorCode;
 use crate::limits::{MAX_ERRORS, MAX_WARNINGS};
 use crate::mongo::expand::join_lines;
 use crate::mongo::grammar::{
-    Check, DefNames, Fault, Phase, WarnKind, Warning as MongoWarning, check_top_limited, shape_top_limited,
+    Check, DefNames, Fault, Item, Phase, WarnKind, Warning as MongoWarning, check_top_limited, shape_top_limited,
 };
 use crate::mongo::json::{JsonErrorKind, parse_text, pointer};
 use crate::report::{SaveReport, Warning};
@@ -140,6 +140,17 @@ fn check_bounded(text: &str, ctx: &SaveContext<'_>, fault_room: usize, warning_r
     for f in report.faults {
         found.push((parsed.span.locate(&parsed.value, &f.path, f.at_key), f));
     }
+    // The text of a lookup MUST have one whole-leaf `$__keys` that expands, so the fault is at the first line
+    // (4.25b, 7.98). The check of the grammar finds no such leaf in a text that has none.
+    let mut more_missing = false;
+    if ctx.usage == SqlUse::Lookup && !report.keys_used {
+        if found.len() < fault_room {
+            found.push((0, Fault::top(Item::L7, ErrorCode::BadFormat, "A lookup query must use $__keys.")));
+        } else {
+            more_missing = true;
+        }
+    }
+    more_faults |= more_missing;
     found.sort_by_key(|(o, _)| *o);
     let mut cursor = PositionCursor::new(text);
     let faults = found

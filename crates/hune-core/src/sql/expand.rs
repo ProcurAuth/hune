@@ -20,6 +20,15 @@ use super::rules::{Place, context_fault, interval_argument_shape};
 use super::statement::check_statement_for;
 use super::values::{Resolved, ResolvedValues, Selection, ValueRefused, VariableClass, is_number_text};
 
+/// The message of a `$__keys` in a place other than code, or in the argument of a macro, in a lookup text (7.98 item 6).
+const KEYS_CODE_ONLY: &str = "$__keys is permitted only in code, outside the argument of a macro (4.25b).";
+
+/// The message of a `$__keys` outside the text of a lookup (7.98 item 9).
+const KEYS_NOT_PERMITTED: &str = "$__keys is permitted only in the text of a lookup (4.25b).";
+
+/// The message of the text of a lookup that has no `$__keys` that expands (7.98 item 4).
+const KEYS_MISSING: &str = "A lookup query must use $__keys.";
+
 /// The most levels of macros inside the argument of a macro.
 const MAX_MACRO_DEPTH: usize = 16;
 
@@ -37,6 +46,10 @@ pub struct ExpandRequest<'a> {
     pub interval: Option<Interval>,
     /// `max_query_size` of the source, in bytes (7.13).
     pub max_query_size: usize,
+    /// The keys of a lookup query (4.25b, 7.91): the distinct key texts that the server took from the frame of the
+    /// query that has the lookup. `Some` only for the text of a lookup. They never come from a request. With
+    /// `Some`, `$__keys` is a free multi-value list in code. With `None`, `$__keys` is not a macro (7.10).
+    pub keys: Option<&'a [String]>,
 }
 
 /// The cause of a `sql_invalid` error.
@@ -218,6 +231,8 @@ struct Expander<'a> {
     adhoc: Option<&'a AdhocRun<'a>>,
     /// The permitted places of `$__adhocFilters` in the stored text, read one time when the first macro needs them.
     adhoc_places: std::cell::OnceCell<adhoc::AdhocPlaces>,
+    /// True when one `$__keys` of the text expanded (4.25b, 7.98 item 4).
+    keys_used: std::cell::Cell<bool>,
 }
 
 fn invalid(kind: SqlInvalidKind, message: String, stage: Stage, at: Option<Position>) -> ExpandError {
@@ -356,6 +371,12 @@ impl Expander<'_> {
                 Found::Placeholder(ph) => ph,
             };
             p = ph.end;
+            if ph.name == placeholders::KEYS_NAME
+                && let Some(keys) = self.req.keys
+            {
+                self.keys_list(&ph, keys, depth, out)?;
+                continue;
+            }
             if ph.name.starts_with("__") && self.dialect == Dialect::Postgres {
                 match self.pg_macro(&ph, hi, out, depth, interval_argument)? {
                     Some(next) => return Ok(next),
@@ -481,6 +502,60 @@ impl Expander<'_> {
         }
     }
 
+    /// Expands `$__keys` in the code of a lookup query (4.25b, 7.91). The keys are free text, so they are one free
+    /// multi-value list. This is the one case where a `__` name is not a macro and takes a format (7.10).
+    ///
+    /// With no format, each key is a string literal of the dialect, joined by `,` (7.8 row "Code, list, none", 7.21).
+    /// With the format `csv`, each key MUST be a number (7.7) and the keys are joined by `,`. The code is the code of
+    /// every free list ([`render_code`]): the property P checks one range for the whole list, and so one string
+    /// token or one number for each key. Another format is an error.
+    fn keys_list(
+        &self,
+        ph: &placeholders::Placeholder<'_>,
+        keys: &[String],
+        depth: usize,
+        out: &mut Frag,
+    ) -> Result<(), ExpandError> {
+        let fault = |m: String| self.stored(SqlInvalidKind::Macro, m, ph.start);
+        // The argument of a macro is at a depth above 0, also the interval argument of a group macro (7.98 item 6).
+        if depth > 0 {
+            return Err(fault(KEYS_CODE_ONLY.to_owned()));
+        }
+        if let Some(f) = ph.format
+            && f != Format::Csv
+        {
+            return Err(fault(format!(
+                "the format {} of ${} is not permitted: use no format or csv (4.25b)",
+                f.name(),
+                placeholders::KEYS_NAME
+            )));
+        }
+        // The server never runs a lookup with zero keys (D166). An empty list gives the result of 7.8 as any free list.
+        debug_assert!(!keys.is_empty(), "a lookup query has at least one key");
+        let resolved = Resolved {
+            class: VariableClass::Query,
+            open: false,
+            all: false,
+            selection: Selection::List { values: keys.to_vec(), author: false },
+        };
+        let (text, shape) = render_code(self.dialect, placeholders::KEYS_NAME, &resolved, ph.format)?;
+        let start = out.text.len();
+        self.push(out, &text)?;
+        if let Some(shape) = shape {
+            out.ins.push(Insertion { start, end: out.text.len(), shape, variable: placeholders::KEYS_NAME.to_owned() });
+        }
+        self.keys_used.set(true);
+        Ok(())
+    }
+
+    /// The error of a `$__keys` in a string, a quoted name, a heredoc, a dollar quote or a prefixed string (7.98
+    /// items 6 and 9). In the text of a lookup the keys are valid in code only. Elsewhere the name is valid nowhere
+    /// but in a comment.
+    fn keys_place_error(&self, ph: &placeholders::Placeholder<'_>) -> ExpandError {
+        let message = if self.req.keys.is_some() { KEYS_CODE_ONLY } else { KEYS_NOT_PERMITTED };
+        self.stored(SqlInvalidKind::Context, message.to_owned(), ph.start)
+    }
+
     /// Expands `$__adhocFilters` (7.10a). The macro needs the filters of an `adhoc` variable on the source of the query,
     /// a place outside another macro, and a place of [`adhoc::AdhocPlaces`] (one term of the top-level conjunction of
     /// a `WHERE` or `PREWHERE` clause). The text is `1=1` or the filters in parentheses. Each value literal is a free
@@ -540,6 +615,9 @@ impl Expander<'_> {
                 }
                 Found::Placeholder(ph) => ph,
             };
+            if ph.name == placeholders::KEYS_NAME {
+                return Err(self.keys_place_error(&ph));
+            }
             if ph.name.starts_with("__") || !self.req.values.is_declared(ph.name) {
                 self.push(out, self.slice(ph.start, ph.end))?;
                 continue;
@@ -759,6 +837,11 @@ impl Expander<'_> {
         while p < hi {
             let Some(found) = placeholders::next_for(self.dialect, src, p, hi) else { break };
             p = found.end();
+            if let Found::Placeholder(ph) = &found
+                && ph.name == placeholders::KEYS_NAME
+            {
+                return Err(self.keys_place_error(ph));
+            }
             if let Found::Placeholder(ph) = found
                 && !ph.name.starts_with("__")
                 && self.req.values.is_declared(ph.name)
@@ -1015,9 +1098,20 @@ pub fn expand_prepared_adhoc(
     let tokens = lex_for(dialect, req.sql)
         .map_err(|e| invalid(SqlInvalidKind::Lexer, e.to_string(), Stage::Stored, Some(e.position)))?;
     let stored = stored_params(dialect, req, &tokens)?;
-    let ex = Expander { dialect, req, tokens: &tokens, adhoc, adhoc_places: std::cell::OnceCell::new() };
+    let ex = Expander {
+        dialect,
+        req,
+        tokens: &tokens,
+        adhoc,
+        adhoc_places: std::cell::OnceCell::new(),
+        keys_used: std::cell::Cell::new(false),
+    };
     let mut out = Frag::default();
     ex.expand_tokens(0, tokens.len(), &mut out, 0)?;
+    // The text of a lookup MUST have one `$__keys` that expands. The save refuses it too (7.98 item 4).
+    if req.keys.is_some() && !ex.keys_used.get() {
+        return Err(ex.stored(SqlInvalidKind::Placeholder, KEYS_MISSING.to_owned(), 0));
+    }
     let final_tokens = lex_for(dialect, &out.text).map_err(|e| {
         // In the dialect `postgres`, a final text that does not lex, while the stored text lexes, comes from a
         // free value that joins or opens a token (7.24, `E$name` with `\`). The value is refused. The error can
