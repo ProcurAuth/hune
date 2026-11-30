@@ -449,8 +449,8 @@ impl Column {
         }
     }
 
-    /// Gives the byte length of the text of the cell `row`: the digits or the text of a value,
-    /// 4 for `true`, 5 for `false`, and 0 for a NULL or a cell that is out of range (7.95).
+    /// Gives the byte length of the raw text of the cell `row`: the digits or the text of a value, with no quote
+    /// mark and no escape. It is 4 for `true`, 5 for `false`, and 0 for a NULL or a cell out of range.
     pub(crate) fn cell_len(&self, row: usize) -> usize {
         match &self.data {
             Data::Text { .. } => self.data.text_cell(row).map_or(0, str::len),
@@ -463,13 +463,28 @@ impl Column {
         }
     }
 
-    /// Gives the sum of `cell_len` over every cell of the column, in one step that does not depend on the rows.
-    pub(crate) fn text_bytes(&self) -> u64 {
+    /// Gives the byte length of the JSON text of the cell `row`, as `Frame::write_json` writes it (7.96).
+    ///
+    /// A text has its quote marks and its escapes. A number or a time has its digits. A NULL is 4 (`null`),
+    /// `true` is 4 and `false` is 5. A cell out of range is 0.
+    pub(crate) fn json_cell_len(&self, row: usize) -> u64 {
+        match self.value(row) {
+            None => 0,
+            Some(FrameValue::Null) => 4,
+            Some(FrameValue::Bool(true)) => 4,
+            Some(FrameValue::Bool(false)) => 5,
+            Some(FrameValue::Number(digits)) => digits.len() as u64,
+            Some(FrameValue::Text(text)) => json_string_len(text),
+        }
+    }
+
+    /// Gives the sum of `json_cell_len` over each cell of the column. The cost is linear in the bytes of the column.
+    pub(crate) fn json_bytes(&self) -> u64 {
         match &self.data {
-            // A NULL adds no byte to the buffer.
-            Data::Text { buf, .. } => buf.len() as u64,
-            Data::Bool(v) => v.iter().map(|b| u64::from(*b == 0) * 5 + u64::from(*b == 1) * 4).sum(),
-            Data::Null(_) => 0,
+            Data::Null(n) => (*n as u64).saturating_mul(4),
+            Data::Bool(_) | Data::Text { .. } => {
+                (0..self.len()).fold(0u64, |sum, row| sum.saturating_add(self.json_cell_len(row)))
+            }
         }
     }
 
@@ -910,6 +925,50 @@ pub fn write_json_string(out: &mut String, s: &str) {
     out.push('"');
 }
 
+/// The bytes that `write_json_string` adds to a byte, by the value of the byte: 5 for a control character with
+/// a 6-byte escape, 1 for `"`, `\`, the line end, the carriage return and the tab, and 0 for each other byte.
+const ESCAPE_EXTRA: [u8; 256] = {
+    let mut table = [0u8; 256];
+    let mut i = 0;
+    while i < 0x20 {
+        table[i] = 5;
+        i += 1;
+    }
+    table[b'\n' as usize] = 1;
+    table[b'\r' as usize] = 1;
+    table[b'\t' as usize] = 1;
+    table[b'"' as usize] = 1;
+    table[b'\\' as usize] = 1;
+    table
+};
+
+/// Tells if one of the 8 bytes of `x` is below 0x20, or is `"` or `\`.
+fn has_escape_byte(x: u64) -> bool {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGHS: u64 = 0x8080_8080_8080_8080;
+    let has_zero = |v: u64| v.wrapping_sub(ONES) & !v & HIGHS != 0;
+    let below_0x20 = x.wrapping_sub(ONES * 0x20) & !x & HIGHS != 0;
+    below_0x20 || has_zero(x ^ (ONES * u64::from(b'"'))) || has_zero(x ^ (ONES * u64::from(b'\\')))
+}
+
+/// Gives the byte length of `s` written as a JSON string by [`write_json_string`]: the two quote marks, and the
+/// escapes of `"`, `\`, the line end, the carriage return, the tab (2 bytes) and the other control characters (6 bytes).
+///
+/// The cost is linear. A block of 8 bytes with no byte to escape takes one test.
+pub(crate) fn json_string_len(s: &str) -> u64 {
+    // Each byte of a multi-byte character is at least 0x80 and stays as it is.
+    let bytes = s.as_bytes();
+    let mut extra = 0u64;
+    let (blocks, rest) = bytes.as_chunks::<8>();
+    for block in blocks {
+        if has_escape_byte(u64::from_le_bytes(*block)) {
+            extra += block.iter().map(|b| u64::from(ESCAPE_EXTRA[usize::from(*b)])).sum::<u64>();
+        }
+    }
+    extra += rest.iter().map(|b| u64::from(ESCAPE_EXTRA[usize::from(*b)])).sum::<u64>();
+    bytes.len() as u64 + 2 + extra
+}
+
 /// Builds a frame row by row from the lines of 8.4.
 #[derive(Debug)]
 pub struct FrameBuilder {
@@ -979,5 +1038,35 @@ impl FrameBuilder {
             c.data.shrink();
         }
         Frame { etag: None, query_id, interval_ms: None, columns: self.columns, rows: self.rows, stats }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_string_len_equals_the_length_that_write_json_string_writes() {
+        let mut texts: Vec<String> = (0u32..0x80).filter_map(char::from_u32).map(String::from).collect();
+        texts.extend(
+            ["", "a\"b\\c\nd\re\tf\u{1}g\u{7f}h", "\u{e9}\u{20ac}\u{1f600}", "\u{0}\u{1f}\u{2028}"].map(String::from),
+        );
+        // A special character at each place of a block of 8 bytes, in texts of 0 to 40 bytes, with a multi-byte text.
+        for len in 0..40usize {
+            for special in ['"', '\\', '\n', '\u{1f}', '\u{7f}', '\u{e9}'] {
+                for at in 0..len.max(1) {
+                    let mut t: Vec<char> = vec!['x'; len];
+                    if let Some(c) = t.get_mut(at) {
+                        *c = special;
+                    }
+                    texts.push(t.into_iter().collect());
+                }
+            }
+        }
+        for t in texts {
+            let mut out = String::new();
+            write_json_string(&mut out, &t);
+            assert_eq!(json_string_len(&t), out.len() as u64, "{t:?}");
+        }
     }
 }

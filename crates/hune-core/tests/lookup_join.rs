@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The key rule and the join of the lookup (4.25b, 7.92 to 7.96): the tests LJ20 to LJ27.
+//! The key rule and the join of the lookup (4.25b, 7.94 to 7.97): the tests LJ20 to LJ27.
 //!
 //! The module is pure. The tests build frames with `FrameBuilder` (ClickHouse and PostgreSQL types) and with
 //! `MongoFrameBuilder` (MongoDB), then call `extract_keys`, `without_b` and `join`.
@@ -460,17 +460,75 @@ fn keys_small(sp: &LookupSpec<'_>) -> hune_core::lookup::Keys {
 
 #[test]
 fn lj23_a_fault_never_holds_a_cell_value() {
-    // The reasons and parts have fixed texts. The fault has no text field that could hold a key.
+    // The reasons have fixed texts. The fault has no text field that could hold a key.
     for reason in Reason::ALL {
-        assert!(!reason.message().is_empty() && !reason.as_str().is_empty());
+        assert!(!reason.message(Part::Query).is_empty() && !reason.as_str().is_empty());
     }
-    assert_eq!(Part::Query.as_str(), "query");
-    assert_eq!(Part::Lookup.as_str(), "lookup");
     let secret = "SECRET-VALUE-4711";
     let a = frame(&[("user_id", "String"), ("n", "UInt8")], &[json!([format!("{secret}\u{7}"), 1])]);
     let f = fields(&["email"]);
     let fault = extract_keys(&a, &spec(&f, false), 10).unwrap_err();
     assert!(!format!("{fault:?}").contains(secret));
+}
+
+#[test]
+fn lj23_the_messages_are_the_sentences_of_the_table_of_7_97() {
+    let key_a = "A key of the query is not a text, an integer text or an integer of 2^53 or less.";
+    let key_b = "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less.";
+    // (reason, text of the member `reason`, the sentence for a fault of A, the sentence for a fault of B)
+    let table = [
+        (Reason::NoKeyColumn, "no_key_column", "The key of the lookup is not exactly one column of the query."),
+        (Reason::DuplicateColumn, "duplicate_column", "A field of the lookup has the name of a column of the query."),
+        (
+            Reason::NoMatchColumn,
+            "no_match_column",
+            "The match of the lookup is not exactly one column of the lookup result.",
+        ),
+        (Reason::NoColumn, "no_column", "A field of the lookup is not exactly one column of the lookup result."),
+        (Reason::DuplicateMatch, "duplicate_match", "Two rows of the lookup have the same match value."),
+        (
+            Reason::UnknownMatch,
+            "unknown_match",
+            "A row of the lookup has a match value that is not a key of the query.",
+        ),
+    ];
+    for (reason, text, sentence) in table {
+        assert_eq!(reason.as_str(), text);
+        assert_eq!(reason.message(Part::Query), sentence, "{text}");
+        assert_eq!(reason.message(Part::Lookup), sentence, "{text}");
+    }
+    assert_eq!(Reason::BadKey.as_str(), "bad_key");
+    assert_eq!(Reason::BadKey.message(Part::Query), key_a);
+    assert_eq!(Reason::BadKey.message(Part::Lookup), key_b);
+    // The order of `ALL` is the order of the table.
+    assert_eq!(
+        Reason::ALL.map(Reason::as_str),
+        [
+            "no_key_column",
+            "duplicate_column",
+            "no_match_column",
+            "no_column",
+            "bad_key",
+            "duplicate_match",
+            "unknown_match"
+        ]
+    );
+    // A fault of A and a fault of B pick their sentence with `part`. The member `part` of the HTTP error is `lookup`.
+    let f = fields(&["email"]);
+    let a = frame(&[("user_id", "Decimal(10, 2)")], &[json!(["1.50"])]);
+    let Err(fault @ LookupFault::Invalid { part, reason, .. }) = extract_keys(&a, &spec(&f, false), 10) else {
+        panic!("expected a bad key");
+    };
+    assert_eq!((part, reason.message(part)), (Part::Query, key_a));
+    assert_eq!(fault.http_part(), "lookup");
+    assert_eq!(LookupFault::TooManyKeys { limit: 1 }.http_part(), "lookup");
+    assert_eq!(LookupFault::TooLarge { size: 2, limit: 1 }.http_part(), "lookup");
+    let b = frame(&[("user_id", "Decimal(10, 2)"), ("email", "String")], &[json!(["1.50", "x"])]);
+    let keys = extract_keys(&a_small(), &spec(&f, false), 10).unwrap();
+    let Err(LookupFault::Invalid { part, reason, row }) = join(a_small(), &keys, &b, &spec(&f, false), BIG) else {
+        panic!("expected a bad match value");
+    };
+    assert_eq!((part, reason, row, reason.message(part)), (Part::Lookup, Reason::BadKey, Some(1), key_b));
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -530,9 +588,10 @@ fn lj24_the_size_check_runs_before_any_build() {
         }
         other => panic!("expected TooLarge, got {:?}", other.map(|f| f.rows)),
     };
-    // The size counts each cell: the text length plus 8. 1,000 x (1 MiB + 8) for `blob`, the A cells, no more.
-    let a_size = 1000 * (1 + 8) + 1000 * (1 + 8);
-    assert_eq!(size, 1000 * ((1 << 20) + 8) + a_size);
+    // The size counts each cell: the bytes of its JSON text plus 8 (7.96). The text `blob` has two quote marks.
+    // The A cells are `"7"` (3 bytes) and `1` (1 byte).
+    let a_size = 1000 * (3 + 8) + 1000 * (1 + 8);
+    assert_eq!(size, 1000 * ((1 << 20) + 2 + 8) + a_size);
     println!("LJ24 size check: {elapsed:?} for a size of {size} bytes");
     assert!(elapsed.as_millis() < 50, "the size check took {elapsed:?}");
     // The cap is the limit: a size equal to the cap passes, one byte less fails.
@@ -552,13 +611,84 @@ fn lj24_the_size_counts_null_cells_bools_and_the_cells_of_a() {
     let f = fields(&["email"]);
     let sp = spec(&f, false);
     let keys = extract_keys(&a, &sp, 10).unwrap();
-    // A: user_id (1+8, 1+8), flag (4+8, 5+8), note (2+8, 0+8). Email: (3+8, 0+8).
-    let want = 9 + 9 + 12 + 13 + 10 + 8 + 11 + 8;
+    // The JSON text of each cell, plus 8. A: user_id `"1"` and `"2"` (3+8, 3+8), flag `true` and `false` (4+8, 5+8),
+    // note `"ab"` and `null` (4+8, 4+8). Email: `"abc"` and `null` (5+8, 4+8).
+    let want = 11 + 11 + 12 + 13 + 12 + 12 + 13 + 12;
     assert_eq!(
         join(a.clone(), &keys, &b, &sp, want - 1).unwrap_err(),
         LookupFault::TooLarge { size: want, limit: want - 1 }
     );
     assert!(join(a, &keys, &b, &sp, want).is_ok());
+}
+
+/// Gives the bytes of the cells of the member `values` of the JSON of a frame, with no bracket and no comma, and
+/// the count of cells. The frame MUST have at least one row.
+fn values_json_bytes(f: &Frame) -> (u64, u64) {
+    let json = f.to_json();
+    let start = json.find("\"values\":").expect("values") + "\"values\":".len();
+    let end = json.rfind(",\"rows\":").expect("rows");
+    let values = &json[start..end];
+    let (cols, rows) = (f.columns.len(), f.rows);
+    // One pair of brackets for the whole array, a pair for each column, and the commas of the two levels.
+    let separators = 2 + cols * 2 + (cols - 1) + cols * (rows - 1);
+    ((values.len() - separators) as u64, (cols * rows) as u64)
+}
+
+#[test]
+fn lj24_the_size_equals_the_json_of_the_values_plus_8_for_each_cell() {
+    // Texts that need escapes: a quote mark, a backslash, a line end, a tab, a control character, a non-ASCII text.
+    let tricky = "he said \"hi\"\\ \n\t\u{1} \u{e9}\u{20ac}";
+    let a = frame(
+        &[
+            ("user_id", "String"),
+            ("note", "Nullable(String)"),
+            ("flag", "Nullable(Bool)"),
+            ("ratio", "Nullable(Float64)"),
+            ("big", "UInt64"),
+            ("t", "Nullable(DateTime64(3))"),
+        ],
+        &[
+            json!(["a\"b\\c", tricky, true, 1.5, "18446744073709551615", "1794211200.125"]),
+            json!(["\u{e9}", null, false, null, "0", null]),
+            json!(["a\"b\\c", "plain", null, "nan", "7", "1794211201"]),
+            json!(["no-row-in-b", tricky, true, 2, "9007199254740993", "1"]),
+            json!([null, null, null, null, "1", "2"]),
+        ],
+    );
+    let b = frame(
+        &[("user_id", "String"), ("email", "Nullable(String)"), ("score", "Float64"), ("ok", "Bool")],
+        &[json!(["\u{e9}", tricky, 0.25, true]), json!(["a\"b\\c", null, -3, false])],
+    );
+    let f = fields(&["email", "score", "ok"]);
+    let sp = spec(&f, false);
+    let keys = extract_keys(&a, &sp, 10).unwrap();
+    // The size that the join reports.
+    let Err(LookupFault::TooLarge { size, .. }) = join(a.clone(), &keys, &b, &sp, 0) else {
+        panic!("a cap of 0 must refuse");
+    };
+    let out = join(a, &keys, &b, &sp, size).expect("a cap equal to the size passes");
+    // The same size, from the JSON that the frame writes.
+    let (bytes, cells) = values_json_bytes(&out);
+    assert_eq!(cells, 5 * 9);
+    assert_eq!(size, bytes + 8 * cells);
+    // The text of a cell is not the raw text: the escapes and the quote marks count.
+    let raw: u64 = out
+        .columns
+        .iter()
+        .flat_map(|c| c.values())
+        .map(|v| match v {
+            FrameValue::Text(t) | FrameValue::Number(t) => t.len() as u64,
+            FrameValue::Bool(b) => {
+                if b {
+                    4
+                } else {
+                    5
+                }
+            }
+            FrameValue::Null => 0,
+        })
+        .sum();
+    assert!(bytes > raw, "the JSON text is longer than the raw text");
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -588,6 +718,24 @@ fn lj25_without_b_puts_the_null_columns_after_the_key_column() {
     let out = without_b(empty, &sp);
     assert_eq!((names(&out), out.rows), (vec!["user_id", "email", "phone", "n"], 0));
     assert!(out.to_json().contains(r#""rows":0"#));
+}
+
+#[test]
+fn lj25_a_frame_of_a_with_no_column_stays_as_it_is() {
+    // A `mongodb` A with no document has no column (7.16c, 7.95): no key, no check, and the frame does not change.
+    let a = mongo(&[]);
+    assert!(a.columns.is_empty());
+    let f = fields(&["email"]);
+    let sp = spec(&f, true);
+    let keys = extract_keys(&a, &sp, 10).expect("no document is not a fault");
+    assert!(keys.is_empty());
+    assert_eq!(without_b(a.clone(), &sp), a);
+    // The same with a `fields` name that is also a name of nothing: no `duplicate_column` on a frame with no column.
+    // A frame with columns but no key column stays a fault.
+    assert_eq!(
+        extract_keys(&a_small(), &LookupSpec { key: "none", ..sp }, 10).unwrap_err(),
+        invalid(Part::Query, Reason::NoKeyColumn, None)
+    );
 }
 
 #[test]

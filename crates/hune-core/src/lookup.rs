@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The key rule and the join of a lookup query (4.25b, 7.92 to 7.96).
+//! The key rule and the join of a lookup query (4.25b, 7.94 to 7.97).
 //!
 //! A panel query can have a lookup. The server runs query A and calls [`extract_keys`] on the frame of A.
 //! The call gives the distinct keys of A. The server sends them to the lookup query B. Then the server
 //! calls [`join`] with the frame of A and the frame of B. The result is one frame (7.16).
 //!
-//! The key rule (7.92). A key and a match value each get a canonical key text ([`canonical_key`]). Two
+//! The key rule (7.94). A key and a match value each get a canonical key text ([`canonical_key`]). Two
 //! values join when their texts are equal byte for byte.
 //!
 //! | Kind of the cell | Canonical key text |
@@ -16,14 +16,14 @@
 //! | `time`, `bool` | A bad key. |
 //! | a null cell | Not a key. |
 //!
-//! The result (7.94). The frame has the rows and the columns of A, in the order of A. The columns of
+//! The result (7.95). The frame has the rows and the columns of A, in the order of A. The columns of
 //! `fields` come in the order of `fields`, directly after the key column. A `fields` column keeps the
 //! name, the type text and the kind of the column of B. A key that B does not have gives null cells.
 //!
-//! The caps (7.95). [`extract_keys`] stops at the first distinct key above `max_keys`. [`join`] computes
+//! The caps (7.96). [`extract_keys`] stops at the first distinct key above `max_keys`. [`join`] computes
 //! the size of the output before it builds any cell. It refuses a size above the cap.
 //!
-//! A fault never holds a key or a cell value (7.96). The module does no I/O. It reads no clock and no
+//! A fault never holds a key or a cell value (7.97). The module does no I/O. It reads no clock and no
 //! random source. Its cost is linear: one hash set over the keys of A, one pass over the rows of B and
 //! one pass over the cells of the output.
 
@@ -31,16 +31,16 @@ use crate::frame::{Column, Frame, FrameValue, Kind};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-/// The longest key text, in bytes (7.92). It is the cap of a free text (7.7).
+/// The longest key text, in bytes (7.94). It is the cap of a free text (7.7).
 pub const MAX_KEY_BYTES: usize = 1024;
 
-/// The largest integer that a `number` key holds: 2^53 (7.92).
+/// The largest integer that a `number` key holds: 2^53 (7.94).
 const MAX_NUMBER_KEY: u64 = 1 << 53;
 
 /// The count of digits of `MAX_NUMBER_KEY`.
 const MAX_NUMBER_DIGITS: usize = 16;
 
-/// The size that a cell adds to the output, on top of its text (7.95).
+/// The size that a cell adds to the output, on top of the bytes of its JSON text (7.96).
 const CELL_OVERHEAD: u64 = 8;
 
 /// The names of the lookup that the join reads (4.25b).
@@ -52,22 +52,22 @@ pub struct LookupSpec<'a> {
     pub match_field: &'a str,
     /// The names of the columns of B that join, in the order of the output.
     pub fields: &'a [String],
-    /// `true` for a source of the kind `mongodb` (7.16c): a `fields` name that B lacks is a null column.
+    /// `true` for a source of the kind `mongodb` (7.16c): a `fields` name that B lacks is a null column (7.95, check 4).
     pub sparse_b: bool,
 }
 
 /// The reason of a `lookup_invalid` error: the closed list of 7.97.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reason {
-    /// `key` does not name exactly one column of A.
+    /// `key` does not name exactly one column of A (7.95, check 1).
     NoKeyColumn,
-    /// `match` does not name exactly one column of B.
-    NoMatchColumn,
-    /// A `fields` name is not exactly one column of B, and B is not sparse.
-    NoColumn,
-    /// A `fields` name is equal to the name of a column of A, or B has the name two times.
+    /// A `fields` name is the name of a column of A (7.95, check 2).
     DuplicateColumn,
-    /// A key or a match value breaks the key rule (7.92).
+    /// `match` does not name exactly one column of B (7.95, check 3).
+    NoMatchColumn,
+    /// A `fields` name is not exactly one column of B, and B is not sparse (7.95, check 4).
+    NoColumn,
+    /// A key of A or a match value of B breaks the key rule (7.94).
     BadKey,
     /// Two rows of B have the same match value.
     DuplicateMatch,
@@ -76,12 +76,12 @@ pub enum Reason {
 }
 
 impl Reason {
-    /// Every reason, in the order of 7.97.
+    /// Every reason, in the order of the table of 7.97.
     pub const ALL: [Reason; 7] = [
         Reason::NoKeyColumn,
+        Reason::DuplicateColumn,
         Reason::NoMatchColumn,
         Reason::NoColumn,
-        Reason::DuplicateColumn,
         Reason::BadKey,
         Reason::DuplicateMatch,
         Reason::UnknownMatch,
@@ -91,52 +91,53 @@ impl Reason {
     pub fn as_str(self) -> &'static str {
         match self {
             Reason::NoKeyColumn => "no_key_column",
+            Reason::DuplicateColumn => "duplicate_column",
             Reason::NoMatchColumn => "no_match_column",
             Reason::NoColumn => "no_column",
-            Reason::DuplicateColumn => "duplicate_column",
             Reason::BadKey => "bad_key",
             Reason::DuplicateMatch => "duplicate_match",
             Reason::UnknownMatch => "unknown_match",
         }
     }
 
-    /// Gives the fixed English sentence of the reason. It never holds a value of a cell.
-    pub fn message(self) -> &'static str {
-        match self {
-            Reason::NoKeyColumn => "The key does not name exactly one column of the query.",
-            Reason::NoMatchColumn => "The match does not name exactly one column of the lookup.",
-            Reason::NoColumn => "A name of fields is not exactly one column of the lookup.",
-            Reason::DuplicateColumn => "A name of fields is the name of a column of the query or of two columns.",
-            Reason::BadKey => "A key or a match value is not an integer or a text that the key rule accepts.",
-            Reason::DuplicateMatch => "Two rows of the lookup have the same match value.",
-            Reason::UnknownMatch => "A row of the lookup has a match value that is null or is not a key of the query.",
+    /// Gives the fixed English sentence of the reason, as the table of 7.97 writes it. It never holds a value
+    /// of a cell. Only `bad_key` has two sentences: `part` tells if the fault is a key of A ([`Part::Query`])
+    /// or a match value of B ([`Part::Lookup`]). For each other reason, `part` has no effect.
+    pub fn message(self, part: Part) -> &'static str {
+        match (self, part) {
+            (Reason::NoKeyColumn, _) => "The key of the lookup is not exactly one column of the query.",
+            (Reason::DuplicateColumn, _) => "A field of the lookup has the name of a column of the query.",
+            (Reason::NoMatchColumn, _) => "The match of the lookup is not exactly one column of the lookup result.",
+            (Reason::NoColumn, _) => "A field of the lookup is not exactly one column of the lookup result.",
+            (Reason::BadKey, Part::Query) => {
+                "A key of the query is not a text, an integer text or an integer of 2^53 or less."
+            }
+            (Reason::BadKey, Part::Lookup) => {
+                "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less."
+            }
+            (Reason::DuplicateMatch, _) => "Two rows of the lookup have the same match value.",
+            (Reason::UnknownMatch, _) => "A row of the lookup has a match value that is not a key of the query.",
         }
     }
 }
 
-/// The part of the request that holds a fault (7.97).
+/// The frame that holds a fault: A or B.
+///
+/// It picks the sentence of `bad_key` ([`Reason::message`]) and tells which frame the member `row` counts in.
+/// It is not the member `part` of the HTTP error. That member is `lookup` for each fault of this module,
+/// because the keys, the join and B all have `part` = `lookup` (7.97). See [`LookupFault::http_part`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
-    /// Query A.
+    /// Query A: a fault of a key or of a column of A.
     Query,
-    /// The lookup B, the keys or the join.
+    /// The lookup B: a fault of a column or of a row of B.
     Lookup,
-}
-
-impl Part {
-    /// Gives the text of the member `part` of the error (6.8).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Part::Query => "query",
-            Part::Lookup => "lookup",
-        }
-    }
 }
 
 /// The fault of a key extraction or of a join.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LookupFault {
-    /// `422 lookup_invalid`. `row` counts from 1 in the frame of `part`. It is `None` for a fault of a column.
+    /// `422 lookup_invalid` (7.97). `row` counts from 1 in the frame of `part`. It is `None` for a fault of a column.
     Invalid {
         /// The frame that holds the fault.
         part: Part,
@@ -145,21 +146,30 @@ pub enum LookupFault {
         /// The row, or `None`.
         row: Option<u64>,
     },
-    /// `422 query_limit` with `limit` = `lookup_max_keys`: A has more distinct keys than the cap (7.95).
+    /// `422 query_limit` with `limit` = `lookup_max_keys`: A has more distinct keys than the cap (7.96).
     TooManyKeys {
         /// The cap.
         limit: u64,
     },
-    /// `422 query_limit` with `limit` = `max_result_bytes`: the output is above the cap (7.95).
+    /// `422 query_limit` with `limit` = `max_result_bytes`: the output is above the cap (7.96).
     TooLarge {
-        /// The size of the output, as 7.95 counts it. It saturates at `u64::MAX`.
+        /// The size of the output, as 7.96 counts it. It saturates at `u64::MAX`.
         size: u64,
         /// The cap that applies.
         limit: u64,
     },
 }
 
-/// The error of a key that breaks the key rule (7.92). It holds no value.
+impl LookupFault {
+    /// Gives the member `part` of the HTTP error: `lookup` for each fault of this module (7.96, 7.97).
+    pub fn http_part(&self) -> &'static str {
+        match self {
+            LookupFault::Invalid { .. } | LookupFault::TooManyKeys { .. } | LookupFault::TooLarge { .. } => "lookup",
+        }
+    }
+}
+
+/// The error of a key that breaks the key rule (7.94). It holds no value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BadKey;
 
@@ -167,7 +177,7 @@ fn invalid(part: Part, reason: Reason, row: Option<u64>) -> LookupFault {
     LookupFault::Invalid { part, reason, row }
 }
 
-/// Gives the canonical key text of one cell (7.92).
+/// Gives the canonical key text of one cell (7.94).
 ///
 /// A null cell gives `Ok(None)`: it is not a key. A value that the key rule refuses gives `Err(BadKey)`.
 /// The function reads the value of the cell, not the type text of the column.
@@ -290,7 +300,7 @@ fn parse_exponent(text: &str) -> Result<i64, BadKey> {
     Ok(if negative { -value } else { value })
 }
 
-/// The distinct keys of A and the key of each row of A (7.92, 7.95).
+/// The distinct keys of A and the key of each row of A (7.94, 7.96).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keys {
     /// The distinct canonical key texts, in the order of their first row.
@@ -312,7 +322,7 @@ impl Keys {
         self.texts.len()
     }
 
-    /// Tells if A has no key: no row, or only null keys. B does not run then (7.93).
+    /// Tells if A has no key: no row, or only null keys. B does not run then (7.93, 7.95).
     pub fn is_empty(&self) -> bool {
         self.texts.is_empty()
     }
@@ -341,10 +351,12 @@ fn check_query_names(a: &Frame, spec: &LookupSpec<'_>) -> Result<usize, LookupFa
     Ok(key_index)
 }
 
-/// Step 1 of 7.93: reads the key column of A and makes the keys. B has not run.
+/// Step 5 of 7.93: reads the key column of A and makes the keys. B has not run.
 ///
-/// - `key` MUST name exactly one column of A: else `no_key_column`.
-/// - A `fields` name that is a column name of A gives `duplicate_column`.
+/// - A frame of A with no column (a `mongodb` A with no document, 7.16c) has no key. The function gives no key and
+///   makes no other check.
+/// - `key` MUST name exactly one column of A: else `no_key_column` (7.95, check 1).
+/// - A `fields` name that is a column name of A gives `duplicate_column` (check 2).
 /// - A bad key gives `bad_key` with its row, counted from 1. A null cell gives no key for its row.
 /// - Duplicate keys are permitted. The distinct keys keep the order of their first row.
 /// - The first distinct key above `max_keys` gives [`LookupFault::TooManyKeys`] at once. The function reads no more.
@@ -354,6 +366,9 @@ fn check_query_names(a: &Frame, spec: &LookupSpec<'_>) -> Result<usize, LookupFa
 /// # Errors
 /// A [`LookupFault`], as the list above says.
 pub fn extract_keys(a: &Frame, spec: &LookupSpec<'_>, max_keys: usize) -> Result<Keys, LookupFault> {
+    if a.columns.is_empty() {
+        return Ok(Keys { texts: Vec::new(), index: HashMap::new(), row_key: vec![None; a.rows] });
+    }
     let key_index = check_query_names(a, spec)?;
     let column = &a.columns[key_index];
     let cap = max_keys.min(u32::MAX as usize);
@@ -383,8 +398,12 @@ pub fn extract_keys(a: &Frame, spec: &LookupSpec<'_>, max_keys: usize) -> Result
     Ok(Keys { texts, index, row_key })
 }
 
-/// Makes a null column of the type text `null` for each `fields` name and puts them after the key column of `a`.
-fn with_null_fields(a: Frame, spec: &LookupSpec<'_>) -> Frame {
+/// Step 5 of 7.93, zero keys (7.95): A has no key. Gives A with a null column (type text `null`, kind `null`)
+/// for each `fields` name, directly after the key column. Call it only after [`extract_keys`] passed.
+///
+/// A frame of A with no column stays as it is (7.95). A frame with columns but no key column also stays as
+/// it is: [`extract_keys`] refuses it before this call.
+pub fn without_b(a: Frame, spec: &LookupSpec<'_>) -> Frame {
     let Frame { etag, query_id, interval_ms, columns, rows, stats } = a;
     let key_index = columns.iter().position(|c| c.name == spec.key);
     let mut out = Vec::with_capacity(columns.len() + spec.fields.len());
@@ -394,16 +413,7 @@ fn with_null_fields(a: Frame, spec: &LookupSpec<'_>) -> Frame {
             out.extend(spec.fields.iter().map(|f| Column::null_column(f.clone(), rows)));
         }
     }
-    if key_index.is_none() {
-        out.extend(spec.fields.iter().map(|f| Column::null_column(f.clone(), rows)));
-    }
     Frame { etag, query_id, interval_ms, columns: out, rows, stats }
-}
-
-/// Step 2a of 7.93, 7.94: A has no key. Gives A with a null column (type text `null`, kind `null`) for each
-/// `fields` name, directly after the key column. Call it only after [`extract_keys`] passed.
-pub fn without_b(a: Frame, spec: &LookupSpec<'_>) -> Frame {
-    with_null_fields(a, spec)
 }
 
 /// The source of one `fields` column of the output.
@@ -414,7 +424,7 @@ enum FieldSource<'b> {
     Missing(&'b str),
 }
 
-/// Step 2b of 7.93, 7.94: the left join of A and B.
+/// Step 8 of 7.93 (7.95, 7.96): the left join of A and B.
 ///
 /// 1. It checks the names. `match` MUST name exactly one column of B, else `no_match_column`. A B with no column
 ///    at all and `sparse_b` (a MongoDB result with no document) gives null columns and checks no match.
@@ -422,8 +432,10 @@ enum FieldSource<'b> {
 ///    B lacks is a null column. A name that B has two times gives `no_column`.
 /// 2. It reads each row of B, from 1. A bad match value gives `bad_key`. A null, or a text that is not a key of
 ///    `keys`, gives `unknown_match`. A key that B already gave gives `duplicate_match`.
-/// 3. It computes the size of the output: the sum, over each cell, of the byte length of its text plus 8. A null
-///    cell counts 8. A size above `max_output_bytes` gives [`LookupFault::TooLarge`]. Nothing is built then.
+/// 3. It computes the size of the output (7.96): the sum, over each cell, of the byte length of the JSON text of
+///    its value plus 8. A text counts its quote marks and its escapes, as `Frame::write_json` writes them. A null
+///    cell counts 4 + 8, `true` 4 + 8, `false` 5 + 8, and a number its digits + 8. A size above `max_output_bytes`
+///    gives [`LookupFault::TooLarge`]. Nothing is built then.
 /// 4. It builds the output. A row of A keeps its place. It gets the cells of the row of B that has its key, or
 ///    null cells when its key is null or B has no row for it. A keeps `query_id`, `interval_ms`, `etag`,
 ///    `rows` and `stats`.
@@ -483,22 +495,36 @@ pub fn join(
         keys.row_key.get(a_row).copied().flatten().and_then(|k| b_row_of_key[k as usize])
     };
 
-    // Step 3: the size, before any cell is built.
+    // Step 3: the size, before any cell is built (7.96). A cell counts the bytes of its JSON text plus 8.
     let rows = a.rows as u64;
     let mut size: u64 = 0;
     for column in &a.columns {
-        size = size.saturating_add(column.text_bytes()).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
+        size = size.saturating_add(column.json_bytes()).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
     }
+    // The count of the rows of A for each key, so each cell of B is read one time and not for each row of A.
+    let mut rows_of_key = vec![0u64; keys.texts.len()];
+    for id in keys.row_key.iter().take(a.rows).flatten() {
+        rows_of_key[*id as usize] += 1;
+    }
+    let matched: u64 = rows_of_key.iter().zip(&b_row_of_key).filter(|(_, r)| r.is_some()).map(|(n, _)| *n).sum();
+    let unmatched = rows.saturating_sub(matched);
+    // The text bytes of each field column: they size the buffer of the column.
     let mut field_bytes = vec![0u64; sources.len()];
     for (source, bytes) in sources.iter().zip(&mut field_bytes) {
-        if let FieldSource::Column(column) = source {
-            for a_row in 0..a.rows {
-                if let Some(r) = b_row(a_row) {
-                    *bytes = bytes.saturating_add(column.cell_len(r) as u64);
+        let json_bytes = match source {
+            FieldSource::Column(column) => {
+                let mut json = unmatched.saturating_mul(4);
+                for (n, row) in rows_of_key.iter().zip(&b_row_of_key) {
+                    if let Some(r) = *row {
+                        json = json.saturating_add(n.saturating_mul(column.json_cell_len(r)));
+                        *bytes = bytes.saturating_add(n.saturating_mul(column.cell_len(r) as u64));
+                    }
                 }
+                json
             }
-        }
-        size = size.saturating_add(*bytes).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
+            FieldSource::Missing(_) => rows.saturating_mul(4),
+        };
+        size = size.saturating_add(json_bytes).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
     }
     if size > max_output_bytes {
         return Err(LookupFault::TooLarge { size, limit: max_output_bytes });

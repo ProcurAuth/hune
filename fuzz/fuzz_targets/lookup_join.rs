@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Fuzz target `lookup_join` (16.16, 7.92 to 7.96).
+//! Fuzz target `lookup_join` (16.16, 7.94 to 7.97).
 //!
 //! The input is one flag byte, then the text of two answers of ClickHouse in the format of 8.4, as for
 //! `frame_decode`. A line `---` ends the first answer (frame A). The rest is frame B. In each answer, line 1
