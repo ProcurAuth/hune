@@ -628,9 +628,12 @@ pub enum Class<'s> {
         /// The format.
         format: WholeFormat,
     },
-    /// Exactly one `$__keys` with a format of a list (4.25b, 7.92): the array of the keys of a lookup. The format is
-    /// `json`, `json_number` or `json_oid`. Only the text of a lookup permits it: the callers check this.
-    Keys(WholeFormat),
+    /// Exactly one `$__keys` as the whole string (4.25b, 7.92). Only the text of a lookup permits it, and only with
+    /// a format of [`keys_format`]: the callers check both, in this order.
+    Keys {
+        /// The name of the format, as written.
+        format: Option<&'s str>,
+    },
     /// Text with one placeholder or more. The string does not start with `$`.
     Embedded(Vec<Part<'s>>),
     /// A fault.
@@ -846,7 +849,7 @@ pub fn classify<'s>(s: &'s str, vars: &dyn VariableNames, macros_on: bool, warns
                 }
                 None => {
                     if f.name == KEYS_NAME {
-                        return keys_class(f.format);
+                        return Class::Keys { format: f.format };
                     }
                     if f.format.is_some() {
                         return bad(Item::L5, ErrorCode::BadFormat, format!("{} takes no format", name_of(f)));
@@ -926,14 +929,14 @@ pub fn classify<'s>(s: &'s str, vars: &dyn VariableNames, macros_on: bool, warns
 const KEYS_WHOLE_ONLY: &str =
     "$__keys is valid only when the string is exactly one placeholder with the format json, json_number or json_oid";
 
-/// The class of a whole-leaf `$__keys` (7.92, L7): the format MUST be `json`, `json_number` or `json_oid`. With no
-/// format, or with another format, the string is a fault. This is the one macro of 7.34 that has a format.
-fn keys_class(format: Option<&str>) -> Class<'static> {
+/// The format of a whole-leaf `$__keys` (7.92, L7): `json`, `json_number` or `json_oid`. With no format, or with
+/// another format, it gives `None` and the string is a fault. This is the one macro of 7.34 that has a format.
+pub(crate) fn keys_format(format: Option<&str>) -> Option<WholeFormat> {
     match format {
-        Some("json") => Class::Keys(WholeFormat::Json),
-        Some("json_number") => Class::Keys(WholeFormat::JsonNumber),
-        Some("json_oid") => Class::Keys(WholeFormat::JsonOid),
-        _ => bad(Item::L7, ErrorCode::BadFormat, KEYS_WHOLE_ONLY),
+        Some("json") => Some(WholeFormat::Json),
+        Some("json_number") => Some(WholeFormat::JsonNumber),
+        Some("json_oid") => Some(WholeFormat::JsonOid),
+        _ => None,
     }
 }
 
@@ -1262,10 +1265,14 @@ impl<'a> Walker<'a, '_> {
             Class::VarRef => Leaf::VarRef,
             Class::Whole { .. } => Leaf::Whole,
             Class::Embedded(_) => Leaf::Embedded,
-            Class::Keys(_) => {
+            Class::Keys { format } => {
                 // The array of the keys replaces one leaf, so the leaf is a whole-leaf placeholder (7.92).
                 if self.check.usage != SqlUse::Lookup {
                     self.fault(Item::L5, ErrorCode::NotPermitted, false, KEYS_NOT_PERMITTED);
+                    return Leaf::Failed;
+                }
+                if keys_format(format).is_none() {
+                    self.fault(Item::L7, ErrorCode::BadFormat, false, KEYS_WHOLE_ONLY);
                     return Leaf::Failed;
                 }
                 self.keys_used = true;

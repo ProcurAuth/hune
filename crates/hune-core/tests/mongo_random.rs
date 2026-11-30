@@ -665,3 +665,146 @@ fn random_parser_and_checks_never_panic_on_hostile_text() {
         let _ = run(&s, &request(&[("host", false, &["x"])]));
     }
 }
+
+// ---- the keys of a lookup query (4.25b, 7.92, LJ15) ----
+//
+// The keys come from a result of another source, so they are free text. The generator makes lists of keys from the
+// hostile pieces above and from numbers, and a format for the whole-leaf `$__keys`. For each case the expansion
+// gives `variable_value_refused` for `__keys` exactly when a key does not fit the format, and else a tree that
+// has the structure of the tree for harmless keys, with one array that holds the keys as typed values (PM1, PM2,
+// PM4).
+
+/// Replaces each array under the key `$in` by null, so two trees compare apart from the array of the keys.
+fn without_in_arrays(v: &MongoValue) -> MongoValue {
+    match v {
+        MongoValue::Document(d) => MongoValue::Document(
+            d.iter()
+                .map(|(k, x)| (k.clone(), if k == "$in" { MongoValue::Null } else { without_in_arrays(x) }))
+                .collect(),
+        ),
+        MongoValue::Array(a) => MongoValue::Array(a.iter().map(without_in_arrays).collect()),
+        other => other.clone(),
+    }
+}
+
+/// The array under the key `$in` of the first `$match` stage.
+fn in_array(q: &hune_core::mongo::MongoQuery) -> Vec<MongoValue> {
+    let hune_core::mongo::QueryBody::Aggregate(stages) = &q.body else { panic!("not an aggregate") };
+    match stages[0].get("$match").and_then(|m| m.get("k")).and_then(|k| k.get("$in")) {
+        Some(MongoValue::Array(items)) => items.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn key_text(rng: &mut Rng) -> String {
+    match rng.below(6) {
+        0 => rng.below(2_000_000_000).to_string(),
+        1 => format!("-{}", rng.below(1000)),
+        2 => (*rng.pick(&["9223372036854775807", "-9223372036854775808", "9223372036854775808", "2147483648"]))
+            .to_owned(),
+        3 => {
+            (*rng.pick(&["507f1f77bcf86cd799439011", "0123456789ABCDEF01234567", "507f1f77bcf86cd79943901"])).to_owned()
+        }
+        _ => hostile(rng),
+    }
+}
+
+fn run_keys_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut (usize, usize)) {
+    let n = 1 + rng.below(6);
+    let keys: Vec<String> = (0..n).map(|_| key_text(rng)).collect();
+    let format = *rng.pick(&["json", "json_number", "json_oid"]);
+    let text = format!(
+        r#"{{"collection":"hosts","aggregate":[{{"$match":{{"t":"$__timeFrom","k":{{"$in":"${{__keys:{format}}}"}}}}}},{{"$limit":10}}]}}"#
+    );
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let fits = |k: &String| match format {
+        "json" => !k.starts_with('$'),
+        "json_number" => {
+            let digits = k.strip_prefix('-').unwrap_or(k);
+            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && k.parse::<i64>().is_ok()
+        }
+        _ => MongoValue::object_id_from_hex(k).is_some(),
+    };
+    let all_fit = keys.iter().all(fits);
+    match run_keys(&text, &refs) {
+        Ok(q) => {
+            assert!(all_fit, "seed {seed} case {case}: {format} accepted {keys:?}");
+            stats.0 += 1;
+            let items = in_array(&q);
+            assert_eq!(items.len(), keys.len(), "seed {seed} case {case}");
+            for (item, key) in items.iter().zip(&keys) {
+                match (format, item) {
+                    ("json", MongoValue::String(s)) => {
+                        assert_eq!(s, key, "seed {seed} case {case}");
+                        assert!(!s.starts_with('$'), "PM2: seed {seed} case {case}: {s:?}");
+                    }
+                    ("json_number", MongoValue::Int32(v)) => assert_eq!(&v.to_string(), key, "seed {seed} case {case}"),
+                    ("json_number", MongoValue::Int64(v)) => assert_eq!(&v.to_string(), key, "seed {seed} case {case}"),
+                    ("json_oid", v) => {
+                        assert_eq!(v.object_id_hex(), Some(key.to_ascii_lowercase()), "seed {seed} case {case}")
+                    }
+                    other => panic!("seed {seed} case {case}: {other:?} for {key:?}"),
+                }
+            }
+            // PM1: apart from the array of the keys, the tree is the tree for harmless keys.
+            let harmless: Vec<String> = (0..keys.len())
+                .map(|i| if format == "json_oid" { format!("{i:024x}") } else { i.to_string() })
+                .collect();
+            let harmless: Vec<&str> = harmless.iter().map(String::as_str).collect();
+            let want = run_keys(&text, &harmless).unwrap();
+            assert_eq!(
+                without_in_arrays(&q.to_value()),
+                without_in_arrays(&want.to_value()),
+                "PM1: seed {seed} case {case}"
+            );
+        }
+        Err(MongoExpandError::ValueRefused(r)) => {
+            assert_eq!(r.variable, "__keys", "seed {seed} case {case}");
+            assert!(!all_fit, "seed {seed} case {case}: {format} refused {keys:?}: {}", r.reason);
+            stats.1 += 1;
+        }
+        Err(e) => panic!("seed {seed} case {case}: {keys:?}: {e:?}"),
+    }
+}
+
+#[test]
+fn random_keys_property_pm() {
+    let cases = env_number("HUNE_TEST_CASES").unwrap_or(1000) as usize;
+    let seeds: Vec<u64> = match env_number("HUNE_TEST_SEED") {
+        Some(s) => vec![s],
+        None => (1..=env_number("HUNE_TEST_SEEDS").unwrap_or(8)).collect(),
+    };
+    let (mut ok, mut refused) = (0, 0);
+    for seed in seeds {
+        let mut rng = Rng(seed ^ 0x4B59, false);
+        let mut stats = (0, 0);
+        for case in 0..cases {
+            run_keys_case(&mut rng, seed, case, &mut stats);
+        }
+        ok += stats.0;
+        refused += stats.1;
+    }
+    eprintln!("random keys mongo: {ok} expanded, {refused} refused");
+    assert!(ok > 0 && refused > 0, "the test must reach both outcomes");
+}
+
+/// Runs the lookup text with keys. Variables: those of `mongo_common`.
+fn run_keys(text: &str, keys: &[&str]) -> Result<hune_core::mongo::MongoQuery, MongoExpandError> {
+    let keys: Vec<String> = keys.iter().map(|s| (*s).to_owned()).collect();
+    let values = hune_core::sql::resolve_values(&defs(), &RequestValues::new()).unwrap();
+    let range = hune_core::sql::check_time_range(FROM_MS, TO_MS).unwrap();
+    let interval = Some(hune_core::sql::compute_interval(&range, 1200, 1).unwrap());
+    let (c, d) = (collections(), databases());
+    hune_core::mongo::prepare(
+        &[text],
+        &hune_core::mongo::MongoExpandRequest {
+            keys: Some(&keys),
+            values: &values,
+            range,
+            interval,
+            max_query_size: 262_144,
+            collections: &c,
+            databases: &d,
+        },
+    )
+}

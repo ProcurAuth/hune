@@ -22,7 +22,7 @@ use std::fmt;
 
 use crate::mongo::grammar::{
     Check, Class, EmbFormat, Fault, Item, Macro, Part, Phase, ResolvedNames, WholeFormat, check_top, classify,
-    shape_top,
+    keys_format, shape_top,
 };
 use crate::mongo::json::{JsonError, JsonErrorKind, Seg, Span, parse_text, pointer};
 use crate::mongo::limits::{MAX_QUERY_ARRAY_ITEMS, MAX_QUERY_DEPTH, MAX_QUERY_NODES, MAX_QUERY_STRING_BYTES};
@@ -544,7 +544,7 @@ impl<'a> Ex<'a> {
         match classify(s, &vars, true, &mut warns) {
             Class::Text | Class::Path | Class::VarRef => Ok(MongoValue::String(s.to_owned())),
             Class::Macro(m) => self.macro_value(m),
-            Class::Keys(format) => {
+            Class::Keys { format } => {
                 let v = self.keys_value(format)?;
                 self.record(KEYS_NAME);
                 self.account(KEYS_NAME, &v)?;
@@ -570,12 +570,16 @@ impl<'a> Ex<'a> {
 
     /// The array of the keys of a lookup (4.25b, 7.92). The array replaces one leaf (PM1). Each key is a free value:
     /// PM2 applies to each string, and PM4 to each number and each ObjectId.
-    fn keys_value(&self, format: WholeFormat) -> Result<MongoValue, MongoExpandError> {
-        // The check of the stored tree refuses `$__keys` when the request has no keys, so this is a guard.
+    fn keys_value(&self, format: Option<&str>) -> Result<MongoValue, MongoExpandError> {
+        // The check of the stored tree refuses `$__keys` when the request has no keys and when the format is not a
+        // format of a list, so these two are guards.
         let keys = self
             .req
             .keys
             .ok_or_else(|| placeholder_error("$__keys is not a macro of Hune", pointer(&self.owned_path())))?;
+        let format = keys_format(format).ok_or_else(|| {
+            placeholder_error("the format of $__keys is not a format of a list", pointer(&self.owned_path()))
+        })?;
         let name = KEYS_NAME;
         let out: Result<Vec<MongoValue>, MongoExpandError> = keys
             .iter()
