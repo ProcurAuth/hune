@@ -53,6 +53,8 @@ CREATE USER 'hune_bad_role_nodef'@'%' IDENTIFIED VIA mysql_native_password USING
 GRANT SELECT ON shop.* TO 'hune_bad_role_nodef'@'%';
 GRANT r_write TO 'hune_bad_role_nodef'@'%';
 CREATE USER 'hune_bad_mysqldb'@'%' IDENTIFIED VIA mysql_native_password USING PASSWORD('@BAD_PASSWORD@') REQUIRE SSL;
+GRANT SELECT ON shop.* TO 'hune_bad_mysqldb'@'%';
+-- The grant on shop lets the login with the database shop pass, so the check M1 finds the grant on mysql.
 GRANT SELECT ON mysql.* TO 'hune_bad_mysqldb'@'%';
 CREATE USER 'hune_bad_proxy'@'%' IDENTIFIED VIA mysql_native_password USING PASSWORD('@BAD_PASSWORD@') REQUIRE SSL;
 GRANT SELECT ON shop.* TO 'hune_bad_proxy'@'%';

@@ -110,3 +110,17 @@ path = "fuzz_targets/kafka_query_parse.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "lexer_my"
+path = "fuzz_targets/lexer_my.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mysql_wire_decode"
+path = "fuzz_targets/mysql_wire_decode.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,1 @@
+select "a\"b", 'it''s', `b``c`, _utf8mb4'x', N'y', X'1F', B'101', 0x1F, 0b101
