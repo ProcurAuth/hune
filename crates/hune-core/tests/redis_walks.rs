@@ -172,6 +172,59 @@ fn a_key_outside_the_prefix_or_not_utf8_is_refused_without_the_key() {
     assert!(set.into_keys()[0].is_redacted());
 }
 
+/// The set of a walk of SCAN bounds its memory: a key longer than `MAX_KEY_BYTES` is a `query_error` that names
+/// the pattern, and the set counts each key plus 64 bytes against `max_result_bytes` (7.85, L2-04). Before the
+/// fix, 200 keys of 1 MiB under a cap of 1 MiB made a set of 200 MiB.
+#[test]
+fn the_set_of_scan_bounds_the_length_of_a_key_and_its_bytes() {
+    let l = lists();
+    let mut set = ScanKeys::new(&l, &pattern(), 1_000, caps(1_000, 1 << 20));
+    let huge = |i: usize| {
+        let mut k = format!("hb:{i:03}").into_bytes();
+        k.resize(1 << 20, b'x');
+        k
+    };
+    match set.offer(huge(0)) {
+        Err(BuildFault::DecodeFault { message }) => {
+            assert_eq!(message, "A key of the pattern hb:* has more than 1024 bytes in the query scan.");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The longest key passes, one byte more does not; the set of count has the same rule.
+    let mut set = ScanKeys::new(&l, &pattern(), 1_000, caps(1_000, 1 << 20));
+    let mut k = b"hb:".to_vec();
+    k.resize(1_024, b'y');
+    set.offer(k.clone()).unwrap();
+    k.push(b'y');
+    assert!(matches!(set.offer(k.clone()), Err(BuildFault::DecodeFault { .. })));
+    assert!(matches!(CountSet::new(&l, &pattern(), 1 << 20).offer(k), Err(BuildFault::DecodeFault { .. })));
+    // 2,000 keys of 1,000 bytes: (1,000 + 64) x 2,000 bytes are above 1 MiB.
+    let mut set = ScanKeys::new(&l, &pattern(), 100_000, caps(100_000, 1 << 20));
+    let mut fault = None;
+    for i in 0..2_000 {
+        let mut k = format!("hb:{i:05}").into_bytes();
+        k.resize(1_000, b'z');
+        if let Err(e) = set.offer(k) {
+            fault = Some((i, e));
+            break;
+        }
+    }
+    let (at, e) = fault.expect("the set stops at max_result_bytes");
+    assert_eq!(e, BuildFault::ByteLimit);
+    assert_eq!(at, (1 << 20) / 1_064, "the key that takes the count above the cap");
+    // The exact count: a key of 4 bytes counts 68 bytes.
+    let mut set = ScanKeys::new(&l, &pattern(), 10, caps(10, 68 * 2));
+    set.offer(b"hb:a".to_vec()).unwrap();
+    set.offer(b"hb:b".to_vec()).unwrap();
+    assert_eq!(set.offer(b"hb:c".to_vec()), Err(BuildFault::ByteLimit));
+    // A key that leaves a full set gives its bytes back: a set of `limit` keys never stops on bytes alone.
+    let mut set = ScanKeys::new(&l, &pattern(), 2, caps(10, 68 * 2));
+    for k in ["hb:z", "hb:y", "hb:x", "hb:a", "hb:b"] {
+        set.offer(k.as_bytes().to_vec()).unwrap();
+    }
+    assert_eq!(set.into_keys().len(), 2);
+}
+
 // ---- the set of count ----
 
 #[test]
