@@ -26,6 +26,9 @@ pub(crate) fn map_server(ectx: &ErrorCtx<'_>, e: &ServerError) -> SourceError {
         return SourceError::QueryMemoryLimit { message };
     }
     if ACCESS.contains(&e.code) {
+        // The message of the server names the account and the address of Hune: the viewer gets a fixed text.
+        let message =
+            format!("The account of the source has no right to read an object of this query (MySQL error {}).", e.code);
         return SourceError::SourceAccessDenied { source: ectx.source.clone(), query_id: ectx.query_id, message };
     }
     SourceError::QueryMySqlError {
@@ -132,7 +135,9 @@ mod tests {
             assert_eq!(map_server(&ectx, &server(code)).code(), "query_memory_limit", "{code}");
         }
         for code in [1142, 1143, 1044, 1227, 1370] {
-            assert_eq!(map_server(&ectx, &server(code)).code(), "source_access_denied", "{code}");
+            let e = map_server(&ectx, &server(code));
+            assert_eq!(e.code(), "source_access_denied", "{code}");
+            assert!(!e.message().contains("message") && e.message().contains(&code.to_string()), "{}", e.message());
         }
         for code in [1064, 1146, 1054, 1153, 1792, 1290] {
             let e = map_server(&ectx, &server(code));
