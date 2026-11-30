@@ -1,0 +1,9 @@
+# POST /api/v1/query query=spike_bf time=1794211260 limit=2
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:28 GMT
+Content-Length: 281
+
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"spike_bf","grp":"bf","series":"s0"},"value":[1794211260,"4"]},{"metric":{"__name__":"spike_bf","grp":"bf","series":"s1"},"value":[1794211260,"1004"]}]},"warnings":["results truncated due to limit"]}

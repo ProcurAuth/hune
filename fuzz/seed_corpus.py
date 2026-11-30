@@ -916,6 +916,37 @@ def seed_kafka_query_parse():
             put("kafka_query_parse", "record-%02d-%02d" % (f_index, r_index), b"\x02" + (base % f).encode("utf-8") + b"\x00" + record)
 
 
+def seed_prom_answer_decode():
+    """Seeds of the target prom_answer_decode: the saved answers of `tests/golden/prometheus/answers` with the
+    header of 8 bytes of the target: the reader and the status, then the caps."""
+    root = ROOT / "tests" / "golden" / "prometheus" / "answers"
+    caps = struct.pack("<HH", 4096, 100) + (1 << 20).to_bytes(3, "little")
+    for path in sorted(root.glob("*/*.txt")):
+        head, _, body = path.read_text().replace("\r\n", "\n").partition("\n\n")
+        lines = head.split("\n")
+        request, status_line = lines[0], lines[1]
+        status = int(status_line.split(" ")[1])
+        is_json = any(l.lower().startswith("content-type: application/json") for l in lines[2:])
+        flags = {200: 0, 400: 1, 503: 2}.get(status, 2) << 3
+        if not is_json:
+            flags |= 0x20
+        kinds = []
+        if "/api/v1/query_range" in request:
+            kinds = [0, 1]
+        elif "/api/v1/query " in request or request.endswith("/api/v1/query"):
+            kinds = [2, 6]
+        elif "/api/v1/labels" in request:
+            kinds = [3]
+        elif "/api/v1/label/" in request:
+            kinds = [4]
+        elif "buildinfo" in request:
+            kinds = [5]
+        elif "flags" in request:
+            kinds = [7]
+        for kind in kinds:
+            put("prom_answer_decode", "%s-%s-k%d" % (path.parent.name, path.stem, kind), bytes([flags | kind]) + caps + body.rstrip("\n").encode("utf-8"))
+
+
 if __name__ == "__main__":
     seed_lexer()
     seed_lexer_pg()
@@ -929,3 +960,4 @@ if __name__ == "__main__":
     seed_kafka()
     seed_annotation()
     seed_kafka_query_parse()
+    seed_prom_answer_decode()

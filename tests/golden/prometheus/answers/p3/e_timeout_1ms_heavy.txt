@@ -1,0 +1,9 @@
+# POST /api/v1/query_range query=sum(rate(up[1y])) start=1793412575 end=1796004575 step=1m timeout=1ms
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:09:36 GMT
+Content-Length: 159
+
+{"status":"error","errorType":"bad_data","error":"exceeded maximum resolution of 11,000 points per timeseries. Try decreasing the query resolution (?step=XX)"}

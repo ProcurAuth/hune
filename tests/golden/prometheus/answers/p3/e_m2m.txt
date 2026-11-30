@@ -1,0 +1,9 @@
+# POST /api/v1/query query=up + on() group_left up
+HTTP/1.1 422 Unprocessable Entity
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:29 GMT
+Content-Length: 349
+
+{"status":"error","errorType":"execution","error":"found duplicate series for the match group {} on the right hand-side of the operation: [{__name__=\"up\", instance=\"localhost:18081\", job=\"fake\"}, {__name__=\"up\", instance=\"localhost:9090\", job=\"prometheus\"}];many-to-many matching not allowed: matching labels must be unique on one side"}

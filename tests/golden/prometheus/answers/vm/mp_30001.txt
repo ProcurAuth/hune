@@ -1,0 +1,12 @@
+# POST /api/v1/query_range query=vector(1) start=0 end=30000 step=1
+HTTP/1.1 422 Unprocessable Entity
+Access-Control-Allow-Headers: *
+Access-Control-Allow-Methods: *
+Access-Control-Allow-Origin: *
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:21:24 GMT
+Content-Length: 309
+
+{"status":"error","errorType":"422","error":"error when executing query=\"vector(1)\" on the time range (start=0, end=30000000, step=1000): too many points for the given start=0, end=30000000 and step=1000: 30001; the maximum number of points is 30000; (see -search.maxPointsPerTimeseries command-line flag)"}

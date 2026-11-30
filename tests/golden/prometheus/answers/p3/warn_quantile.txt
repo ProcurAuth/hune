@@ -1,0 +1,9 @@
+# POST /api/v1/query query=quantile(2, up)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:49 GMT
+Content-Length: 194
+
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1796005549.696,"+Inf"]}]},"warnings":["PromQL warning: quantile value should be between 0 and 1, got 2 (1:10)"]}

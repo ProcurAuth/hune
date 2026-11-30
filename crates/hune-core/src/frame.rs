@@ -876,6 +876,37 @@ impl FrameBuilder {
         Ok(())
     }
 
+    /// Adds one row of cells that the caller made, with no check of the value.
+    ///
+    /// A cell is `None` for a NULL, or the text of the value: the digits of a `number` or a `time` column, or the
+    /// content of a `text` column. The caller MUST give valid digits, because the JSON output writes them as they
+    /// are. The call works for the columns that keep text: the kinds `time`, `number`, `number_text` and `text`.
+    ///
+    /// # Errors
+    /// The row has a wrong number of cells, or a column keeps no text. A builder that gave an error MUST NOT be
+    /// used again.
+    pub fn push_cells<'a>(&mut self, cells: impl IntoIterator<Item = Option<&'a str>>) -> Result<(), FrameError> {
+        let mut cells = cells.into_iter();
+        let n = self.columns.len();
+        for col in &mut self.columns {
+            let Some(cell) = cells.next() else {
+                return Err(FrameError::new(format!("a row has fewer values than the {n} of the header")));
+            };
+            if !matches!(col.data, Data::Text { .. }) {
+                return Err(FrameError::new("a column of this kind takes no cell of text"));
+            }
+            match cell {
+                None => col.data.push_null(),
+                Some(t) => col.data.push_text(t)?,
+            }
+        }
+        if cells.next().is_some() {
+            return Err(FrameError::new(format!("a row has more than {n} values")));
+        }
+        self.rows += 1;
+        Ok(())
+    }
+
     /// Ends the frame.
     pub fn finish(mut self, query_id: String, stats: FrameStats) -> Frame {
         for c in &mut self.columns {

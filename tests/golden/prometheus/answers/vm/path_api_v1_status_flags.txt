@@ -1,0 +1,11 @@
+# GET /api/v1/status/flags 
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Vary: Accept-Encoding
+X-Content-Type-Options: nosniff
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:20:19 GMT
+Content-Length: 51
+
+unsupported path requested: "/api/v1/status/flags"
+

@@ -1,0 +1,12 @@
+# GET /api/v1/labels start=1794211200 end=1794211260 match[]=spike_bf
+HTTP/1.1 200 OK
+Access-Control-Allow-Headers: *
+Access-Control-Allow-Methods: *
+Access-Control-Allow-Origin: *
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:21:02 GMT
+Content-Length: 55
+
+{"status":"success","data":["__name__","grp","series"]}
