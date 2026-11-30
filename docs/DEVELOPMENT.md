@@ -32,7 +32,7 @@ The Rust tests that need a database or a server are ignored by default. The scri
 
 ## The merge gate
 
-The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
+The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
 
 The option `--only JOB[,JOB]` runs some jobs, `--from JOB` runs the jobs from `JOB` on, and `--max-jobs N` limits the number of tasks at the same time. The jobs are heavy: run only the one that covers your change. When all jobs pass on a clean tree, the script records the commit in `target/ci-all.ok`.
 
@@ -54,6 +54,25 @@ tests/ci/kafkasource.sh --down target/kafkasource-dev
 ```
 
 The name of a test starts with its case id in lower case. The test runs in the crate `hune-source` or in the crate `hune`. The option `--dev` starts the first broker of the list, applies the fixture and writes `env.sh` with the variables `HUNE_TEST_KFS_*`. The folder holds passwords, so keep it under `target/`. The program of Hune reads none of these variables. The option `--down` removes the containers.
+
+## The Prometheus source tests
+
+The job `promsource` runs the container tests of the Prometheus source (cases PQ01 to PQ16 of the specification, section 16.9p). It uses the newest Prometheus 3.x release and the newest VictoriaMetrics release. Each image is pinned by its digest in `tests/images.lock`. The job also starts a second Prometheus with the four write flags on, and two `nginx` containers. The servers run on `127.0.0.1`, with synthetic data and a random password.
+
+The job uses `docker run` on the default bridge of Docker. It makes no Docker network and no compose project. Each port is a free port of `127.0.0.1`. A `trap` removes each container, also after a failure.
+
+Run `tests/ci/promsource.sh` to run all the cases on both servers. The variable `HUNE_PQS_NO_PULL=1` makes the script use the images of the local cache. The cases PQ01, PQ05, PQ06, PQ07, PQ09, PQ11 and PQ14 also have a part with no server. This part runs in the job `rust`.
+
+To run one test, start the servers and keep them:
+
+```sh
+tests/ci/promsource.sh --dev target/promsource-dev
+. target/promsource-dev/env.sh
+cargo test -p hune-source --locked --offline -- --include-ignored pq06
+tests/ci/promsource.sh --down target/promsource-dev
+```
+
+The name of a test starts with its case id in lower case. The test runs in the crate `hune-source` or in the crate `hune`. The option `--dev` starts the servers, loads the fixture and writes `env.sh` with the variables `HUNE_TEST_PQS_*`. The folder holds a password, so keep it under `target/`. The program of Hune reads none of these variables. The option `--down` removes the containers.
 
 ## Release
 
