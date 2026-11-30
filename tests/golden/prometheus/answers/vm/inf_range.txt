@@ -1,0 +1,12 @@
+# POST /api/v1/query_range query=(vector(1)/0) or (-vector(1)/0) start=1796005224 end=1796005284 step=15
+HTTP/1.1 200 OK
+Access-Control-Allow-Headers: *
+Access-Control-Allow-Methods: *
+Access-Control-Allow-Origin: *
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:21:24 GMT
+Content-Length: 240
+
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[[1796005224,"+Inf"],[1796005239,"+Inf"],[1796005254,"+Inf"],[1796005269,"+Inf"],[1796005284,"+Inf"]]}]},"stats":{"seriesFetched": "0","executionTimeMsec":0}}

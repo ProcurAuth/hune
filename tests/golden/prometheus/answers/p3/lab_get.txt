@@ -1,0 +1,9 @@
+# GET /api/v1/labels start=1794211200 end=1794211260 match[]=spike_bf
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:28 GMT
+Content-Length: 55
+
+{"status":"success","data":["__name__","grp","series"]}

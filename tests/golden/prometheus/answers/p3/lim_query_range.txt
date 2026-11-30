@@ -1,0 +1,9 @@
+# POST /api/v1/query_range query=spike_bf start=1794211200 end=1794211230 step=15 limit=2
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:28 GMT
+Content-Length: 361
+
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"spike_bf","grp":"bf","series":"s0"},"values":[[1794211200,"0"],[1794211215,"1"],[1794211230,"2"]]},{"metric":{"__name__":"spike_bf","grp":"bf","series":"s1"},"values":[[1794211200,"1000"],[1794211215,"1001"],[1794211230,"1002"]]}]},"warnings":["results truncated due to limit"]}

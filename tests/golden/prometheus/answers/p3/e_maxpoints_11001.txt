@@ -1,0 +1,9 @@
+# POST /api/v1/query_range query=vector(1) start=0 end=11001 step=1
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:29 GMT
+Content-Length: 159
+
+{"status":"error","errorType":"bad_data","error":"exceeded maximum resolution of 11,000 points per timeseries. Try decreasing the query resolution (?step=XX)"}

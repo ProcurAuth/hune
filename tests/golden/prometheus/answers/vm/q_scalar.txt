@@ -1,0 +1,12 @@
+# POST /api/v1/query query=1 time=1794212000 timeout=10s
+HTTP/1.1 200 OK
+Access-Control-Allow-Headers: *
+Access-Control-Allow-Methods: *
+Access-Control-Allow-Origin: *
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:21:01 GMT
+Content-Length: 154
+
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1794212000,"1"]}]},"stats":{"seriesFetched": "0","executionTimeMsec":0}}

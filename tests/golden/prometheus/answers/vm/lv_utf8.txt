@@ -1,0 +1,12 @@
+# GET /api/v1/label/path/values start=1796004961 end=1796005261
+HTTP/1.1 200 OK
+Access-Control-Allow-Headers: *
+Access-Control-Allow-Methods: *
+Access-Control-Allow-Origin: *
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:21:02 GMT
+Content-Length: 42
+
+{"status":"success","data":["a\"b\\c é"]}

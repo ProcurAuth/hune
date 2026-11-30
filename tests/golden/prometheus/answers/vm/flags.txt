@@ -1,0 +1,11 @@
+# GET /flags 
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Vary: Accept-Encoding
+X-Server-Hostname: f93f9b409993
+Date: Mon, 30 Nov 2026 02:21:24 GMT
+Content-Length: 50
+
+-retentionPeriod="10y"
+-storageDataPath="/vmdata"
+
