@@ -3269,6 +3269,7 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `text` | The text as it is: no trim, no case fold and no Unicode normalisation. It has 1 to 1,024 bytes and no control character (U+0000 to U+001F, U+007F). Else `bad_key`. |
 | `number_text` | An integer only: the text as it is when it matches `^-?(0\|[1-9][0-9]*)$`. Another text, for example the decimal `12.50`, gives `bad_key`. |
 | `number` | The value MUST be an integer with an absolute value of 2^53 (9007199254740992) or less. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
+| A value of a column of the type `Float32` or `BFloat16` (ClickHouse) or `float4` (PostgreSQL), after the wrappers of 7.16 | `bad_key`. Above 2^24, the shortest text of a 32-bit float is not its value, so two values can give one text. A `Float64`, `float8` or Double column keeps the rule of `number`. |
 | `time`, `bool` | `bad_key`. |
 | `null`, and a null cell of each kind | Not a key. In A, the row stays, its cells of `fields` are null, and no key goes to B. In B, it gives `unknown_match`. |
 
@@ -3288,6 +3289,7 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `123.0` of a Double | `number` | `123` |
 | `9007199254740992` of a Double (2^53) | `number` | `9007199254740992` |
 | `9007199254740994` of a Double | `number` | `bad_key`: above 2^53 |
+| `123456790.0` of a `Float32`, `BFloat16` or `float4` column | `number` | `bad_key`: a 32-bit float |
 | `"18446744073709551615"` of a `UInt64` column | `number_text` | `18446744073709551615` |
 | `"0123"` | `text` | `0123`, which does not join `123` |
 | `" a1"` | `text` | ` a1`, with its blank |

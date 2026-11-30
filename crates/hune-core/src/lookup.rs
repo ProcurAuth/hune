@@ -13,6 +13,7 @@
 //! | `text` | The text as it is: 1 to 1,024 bytes, no control character. |
 //! | `number_text` | The text, when it is an integer: `^-?(0\|[1-9][0-9]*)$`. |
 //! | `number` | The integer value, when its absolute value is at most 2^53. |
+//! | `number` of a 32-bit float type (`Float32`, `BFloat16`, `float4`) | A bad key. |
 //! | `time`, `bool` | A bad key. |
 //! | a null cell | Not a key. |
 //!
@@ -27,7 +28,7 @@
 //! random source. Its cost is linear: one hash set over the keys of A, one pass over the rows of B and
 //! one pass over the cells of the output.
 
-use crate::frame::{Column, Frame, FrameValue, Kind};
+use crate::frame::{Column, Frame, FrameValue, Kind, strip_wrappers};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -180,7 +181,8 @@ fn invalid(part: Part, reason: Reason, row: Option<u64>) -> LookupFault {
 /// Gives the canonical key text of one cell (7.94).
 ///
 /// A null cell gives `Ok(None)`: it is not a key. A value that the key rule refuses gives `Err(BadKey)`.
-/// The function reads the value of the cell, not the type text of the column.
+/// The function reads the value of the cell, not the type text of the column. The join uses
+/// [`canonical_cell_key`], which also applies the rule of the type.
 ///
 /// # Errors
 /// The cell is a `time`, a `bool`, a text of more than 1,024 bytes or a text with a control character.
@@ -199,6 +201,35 @@ pub fn canonical_key(kind: Kind, value: FrameValue<'_>) -> Result<Option<Cow<'_,
         Kind::Time | Kind::Bool | Kind::Null => Err(BadKey),
     }
     .map(Some)
+}
+
+/// Tells if a column type is a 32-bit float (7.94): `Float32` and `BFloat16` of ClickHouse, `float4` of PostgreSQL.
+/// The rule reads the type text after the wrappers `Nullable`, `LowCardinality` and `SimpleAggregateFunction`.
+///
+/// Above 2^24, the shortest text of a 32-bit float is not its value. Two values can then give one text, and a row of
+/// A would get the fields of the user of another row. Thus each value of such a column is a bad key.
+fn is_32_bit_float(type_text: &str) -> bool {
+    matches!(strip_wrappers(type_text), "Float32" | "BFloat16" | "float4")
+}
+
+/// Gives the canonical key text of one cell of a column with the type text `type_text` (7.94).
+///
+/// A null cell gives `Ok(None)`: it is not a key. A cell that is not null in a column of a 32-bit float type
+/// (`Float32`, `BFloat16`, `float4`) gives `Err(BadKey)`. Each other cell gets the rule of [`canonical_key`]. A
+/// `Float64` or `float8` column keeps the rule of `number`: an integer of at most 2^53.
+///
+/// # Errors
+/// The cell is a value of a 32-bit float type, or [`canonical_key`] refuses it.
+pub fn canonical_cell_key<'v>(
+    type_text: &str,
+    kind: Kind,
+    value: FrameValue<'v>,
+) -> Result<Option<Cow<'v, str>>, BadKey> {
+    match value {
+        FrameValue::Null => Ok(None),
+        _ if is_32_bit_float(type_text) => Err(BadKey),
+        _ => canonical_key(kind, value),
+    }
 }
 
 /// The text rule: 1 to 1,024 bytes, and no control character U+0000 to U+001F or U+007F.
@@ -377,7 +408,7 @@ pub fn extract_keys(a: &Frame, spec: &LookupSpec<'_>, max_keys: usize) -> Result
     let mut row_key: Vec<Option<u32>> = Vec::with_capacity(a.rows);
     for row in 0..a.rows {
         let value = column.value(row).unwrap_or(FrameValue::Null);
-        let key = canonical_key(column.kind, value)
+        let key = canonical_cell_key(&column.type_text, column.kind, value)
             .map_err(|BadKey| invalid(Part::Query, Reason::BadKey, Some(row as u64 + 1)))?;
         let Some(key) = key else {
             row_key.push(None);
@@ -467,8 +498,8 @@ fn plan<'b>(a: &Frame, keys: &Keys, b: &'b Frame, spec: &LookupSpec<'b>) -> Resu
         for row in 0..b.rows {
             let number = Some(row as u64 + 1);
             let value = column.value(row).unwrap_or(FrameValue::Null);
-            let key =
-                canonical_key(column.kind, value).map_err(|BadKey| invalid(Part::Lookup, Reason::BadKey, number))?;
+            let key = canonical_cell_key(&column.type_text, column.kind, value)
+                .map_err(|BadKey| invalid(Part::Lookup, Reason::BadKey, number))?;
             let id = key.and_then(|k| keys.index.get(k.as_ref()).copied()).ok_or(invalid(
                 Part::Lookup,
                 Reason::UnknownMatch,
