@@ -44,6 +44,7 @@
 //! the plan drops, and the connection closes with it. The plan gives the runtime a turn after each reply and
 //! after each 4,096 items of a reply.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -445,7 +446,8 @@ impl<C: RedisClient> Exec<'_, '_, C> {
 
     async fn get(&mut self, p: &GetPlan) -> Result<Frame, SourceError> {
         let mut b = KeyRowsBuilder::new(&p.columns, p.value, false, self.frame_caps());
-        self.key_rows(&p.keys, &mut b).await?;
+        // At most 64 keys: the copy is small.
+        self.key_rows(p.keys.clone(), &mut b).await?;
         b.finish(self.query_id(), self.stats()).map_err(|f| self.fault(f))
     }
 
@@ -453,9 +455,11 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         let run = self.run;
         let mut set = ScanKeys::new(&run.config.key_lists, &p.pattern, p.limit, self.frame_caps());
         self.walk_keys(&p.pattern, p.key_type, |key| set.offer(key)).await?;
+        // The rows take the keys of the set: each key goes after its row, so the memory of the set and the
+        // memory of the rows never add up (8f.7).
         let keys = set.into_keys();
         let mut b = KeyRowsBuilder::for_scan(&p.columns, p.value, &p.pattern, self.frame_caps());
-        self.key_rows(&keys, &mut b).await?;
+        self.key_rows(keys, &mut b).await?;
         b.finish(self.query_id(), self.stats()).map_err(|f| self.fault(f))
     }
 
@@ -479,13 +483,18 @@ impl<C: RedisClient> Exec<'_, '_, C> {
     }
 
     /// Sends the commands of the key of each row, and adds the rows in the order of the keys (7.85).
-    async fn key_rows(&mut self, keys: &[Key], b: &mut KeyRowsBuilder) -> Result<(), SourceError> {
+    ///
+    /// The function takes the keys: it drops each group of keys after its rows.
+    async fn key_rows(&mut self, keys: Vec<Key>, b: &mut KeyRowsBuilder) -> Result<(), SourceError> {
         let (with_type, with_ttl) = (b.needs_type(), b.needs_ttl());
         let per_key = usize::from(with_type) + usize::from(with_ttl);
         let group_size = MAX_PIPELINE.checked_div(per_key).unwrap_or(MAX_PIPELINE);
         let reads = getrange_batch(self.run.limits.max_result_bytes, self.run.config.max_value_bytes);
         let end = self.run.config.max_value_bytes;
-        for group in keys.chunks(group_size) {
+        let mut keys: VecDeque<Key> = VecDeque::from(keys);
+        while !keys.is_empty() {
+            let group: Vec<Key> = keys.drain(..group_size.min(keys.len())).collect();
+            let group = group.as_slice();
             // TYPE and PTTL of each key of the group, in one pipeline.
             let mut meta: Vec<(Option<Bytes>, Option<i64>)> = vec![(None, None); group.len()];
             if per_key > 0 {
