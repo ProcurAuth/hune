@@ -189,10 +189,15 @@ fn the_scan_of_28000_unclosed_tags_is_linear() {
 
 #[test]
 fn the_scan_of_closed_and_unclosed_tags_keeps_its_answer() {
-    // A closed heredoc and a closed dollar quote hide their text. An unclosed opener hides nothing.
-    assert_eq!(distinct(referenced_names("select $a$ $x $a$, $b$ $y, $z")), ["b", "y", "z"]);
+    // The readers of `clickhouse` and `postgres` hide the text of a closed heredoc and of a closed dollar quote
+    // (the unit tests of the scan check this). The reader of `mysql` has no heredoc: its words hold the
+    // placeholders, so the union names them too (7.19). An unclosed opener hides nothing.
+    assert_eq!(distinct(referenced_names("select $a$ $x $a$, $b$ $y, $z")), ["a", "x", "b", "y", "z"]);
     // The closing tag must be the same tag: `$a$` does not close `$ab$`. Two `$a$` after it make a pair.
-    assert_eq!(distinct(referenced_names("$ab$ $m $a$ $n $ab$ $o $a$ $p $a$ $q")), ["o", "q"]);
+    assert_eq!(
+        distinct(referenced_names("$ab$ $m $a$ $n $ab$ $o $a$ $p $a$ $q")),
+        ["ab", "m", "a", "n", "o", "p", "q"]
+    );
     // Many distinct openers and one closing pair that is far away.
     let mut text = String::new();
     for k in 0..4999 {
@@ -200,7 +205,8 @@ fn the_scan_of_closed_and_unclosed_tags_keeps_its_answer() {
     }
     text.push_str("$u4999$ $hidden $u4999$ ${visible}");
     let names = distinct(referenced_names(&text));
-    assert!(!names.contains(&"hidden".to_owned()), "a name in a closed heredoc");
+    // The reader of `mysql` reads the text of the heredoc as code.
+    assert!(names.contains(&"hidden".to_owned()), "a name in a heredoc is code for mysql");
     assert!(names.contains(&"visible".to_owned()) && names.contains(&"u0".to_owned()));
 }
 

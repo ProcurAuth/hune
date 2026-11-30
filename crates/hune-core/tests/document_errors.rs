@@ -1327,14 +1327,15 @@ fn two_cycles_give_two_errors() {
 #[test]
 fn no_cycle_cases() {
     // A chain, a diamond, a reference to a name that is not a variable, to a text variable,
-    // and placeholders in a comment, a heredoc or a longer name.
+    // and placeholders in a comment or a longer name.
     let text_var =
         json!({"kind": "text", "name": "t", "label": null, "hide": "none", "value_type": "text", "default": ""});
     let v = with_variables(vec![
         query_variable("a", "SELECT $b, $c"),
         query_variable("b", "SELECT $d"),
         query_variable("c", "SELECT $d, $t, $unknown, $__timeFilter(x)"),
-        query_variable("d", "SELECT 1 -- $a\n/* $a */, $$ $a $$, $dd"),
+        // A heredoc is code for `mysql`, so its placeholder would be a reference (7.19): the text has none.
+        query_variable("d", "SELECT 1 -- $a\n/* $a */, $dd"),
         text_var,
     ]);
     assert!(errors_of(&v).is_empty(), "{:#?}", errors_of(&v));

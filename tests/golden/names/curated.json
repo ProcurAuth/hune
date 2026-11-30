@@ -47,5 +47,8 @@
 {"id":"mongo macro string","text":"{\"t\": \"$__timeFrom\", \"u\": \"${__timeTo}\", \"v\": \"x $__from y\", \"w\": \"$notmacro\"}","names":["notmacro"]},
 {"id":"json mixed with sql string","text":"SELECT '\"$a\"', \"'$b'\", '\"', $c, \"\"","names":["a","b","c"]},
 {"id":"quote then escape","text":"SELECT \"a\\\"$b\", \"c\\\\\", $d","names":["b","d"]},
-{"id":"lines like a document","text":"SELECT\n  $__timeInterval(ts) AS t,\n  sum(v)\nFROM x\nWHERE $__timeFilter(ts)\n  AND h IN (${host})\n  AND e = '${env}'","names":["host","env"]}
+{"id":"lines like a document","text":"SELECT\n  $__timeInterval(ts) AS t,\n  sum(v)\nFROM x\nWHERE $__timeFilter(ts)\n  AND h IN (${host})\n  AND e = '${env}'","names":["host","env"]},
+{"id":"mysql dash without a blank","text":"SELECT 1--$x","names":[]},
+{"id":"mysql double-quoted string","text":"SELECT \"$x\"","names":["x"]},
+{"id":"mysql exponent sign","text":"SELECT 1e-- $a\n$b","names":["b"]}
 ]
