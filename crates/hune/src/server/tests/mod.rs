@@ -21,6 +21,7 @@ mod kafka_source;
 #[cfg(feature = "mongo-driver")]
 mod mongo_real;
 mod mongo_source;
+mod mysql_source;
 mod pg_env;
 mod pg_real;
 mod pg_serve;
