@@ -105,6 +105,55 @@ Two advice checks never change the state. Each one writes the log line `source.a
 
 A source holds up to `(max_concurrent + 1) x n` connections to the brokers, with `n` the number of brokers. Set the connection limits of the brokers with this number in mind. The broker can apply a quota to the client id of the key `client_id` or to the user.
 
+## A MySQL or MariaDB source
+
+A block `mysql "<id>"` reads from MySQL or from MariaDB. The account of the block is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8e.13 and 8e.14 of the specification have the full rules.
+
+Hune supports MySQL 8.4 LTS and newer releases, and MariaDB 11.4 and newer releases. The account MUST be a dedicated user, which is not `root`. It MUST have `SELECT` grants only, on the databases or the tables that the dashboards read. It MUST have no role, no grant on `*.*` other than `USAGE`, and no grant on `mysql`, `sys`, `performance_schema` or `information_schema`. A `SELECT` on `*.*` or on `mysql` reads `mysql.user`, and thus the password hashes of all accounts.
+
+SQL for MySQL, as an administrator of the server:
+
+```sql
+CREATE USER 'hune_ro'@'%'
+    IDENTIFIED WITH caching_sha2_password BY '<the password of the secret store>'
+    REQUIRE SSL
+    WITH MAX_USER_CONNECTIONS 18;
+GRANT SELECT ON shop.* TO 'hune_ro'@'%';
+```
+
+SQL for MariaDB, as an administrator of the server:
+
+```sql
+CREATE USER 'hune_ro'@'%'
+    IDENTIFIED VIA mysql_native_password USING PASSWORD('<the password of the secret store>')
+    REQUIRE SSL
+    WITH MAX_USER_CONNECTIONS 18 MAX_STATEMENT_TIME 60;
+GRANT SELECT ON shop.* TO 'hune_ro'@'%';
+```
+
+The key `auth_plugin` of the block MUST name the plugin of the account. For the MariaDB example, set `auth_plugin = "mysql_native_password"`. The value 18 is `max_concurrent` plus 2. A source holds this number of connections at most: the pool, the probe and one short connection for `KILL QUERY`.
+
+The server SHOULD also have these settings. Hune cannot check them all:
+
+- A global time limit: `max_execution_time` on MySQL or `max_statement_time` on MariaDB. On MariaDB, the `MAX_STATEMENT_TIME` of the account is also a limit that the account cannot lift.
+- `local_infile = OFF`. Hune never sends a file, but another client of the server can read a file of its host.
+- When the data permits it, a replica with `read_only`, and also `super_read_only` on MySQL. A replica refuses each write of an account without the administration privileges.
+- A direct connection to the server. Hune does not support a proxy that shares one server connection between clients, for example ProxySQL with its multiplex option.
+
+The probe runs at start and then every 30 s, on its own connection. It never delays the start, and `/readyz` does not depend on it. The source has the four states of the Kafka source above. For this kind, `misconfigured` also covers a product or a version that Hune does not support. It also covers a server that refuses the plugin, TLS or the session statement.
+
+The mandatory checks run in this order. The first failure gives the state and the reason:
+
+| Check | Statement | It passes when |
+| --- | --- | --- |
+| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only, @@sql_select_limit` | The product and the version are supported, and the session has the values that Hune set. This check also runs on each new connection and after each reset. |
+| M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line is `GRANT USAGE ON *.*`, or a grant of `SELECT` or `SELECT (<columns>)` on a named database or table. |
+| M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES` and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). M2 also finds a role in `mandatory_roles` of MySQL. |
+
+Check M0 refuses an older version, and another product of the same protocol, for example TiDB. The reason of a failed M1 names the number of the line. It never holds the text of the line, because a grant line of MariaDB can hold the hash of the password. A query on a `misconfigured` source fails at once with `502 source_misconfigured`.
+
+Two advice checks never change the state. Each one writes the log line `source.advice` one time for each change. Check A1 tells that the global time limit of the server is 0. Check A2 tells that `local_infile` is `ON`.
+
 ## Backup and restore
 
 The command `hune export --to <dir>` writes a store as a volume layout. The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard. The history of the page restores an old version with no stop. A volume works well with `git`. Section 14.22 of the specification has the procedures.
@@ -129,6 +178,8 @@ The command `hune export --to <dir>` writes a store as a volume layout. The comm
 | `502 source_misconfigured` on a Kafka source | Read the log line `source.misconfigured`. Its field `reason` names the check (K0 to K4) and the first names. Fix the account, the list `brokers` or the certificate. |
 | `422 query_limit` with `max_scan_offsets` | The range of the Kafka query is too wide. Make the range of offsets or of time smaller. |
 | `422 query_error` with `kafka_code` 1 | Retention removed records of the range during the query. Run the query again. |
+| `502 source_misconfigured` on a MySQL source | Read the log line `source.misconfigured`. Its field `reason` names the check (M0 to M2) and, for M1, the number of the grant line. Fix the grants, the roles, the session values of the server, the version or the certificate. |
+| `422 query_error` with `mysql_code` 1792 | The server refused a write in the read-only transaction. A stored function that a view calls can cause it. When the SQL of the panel itself writes, report it as the [security policy](../SECURITY.md) tells. |
 | `403 ceiling_exceeded` | A result went above a ceiling of the PDP or a key of the source. The body names the limit. |
 | `503 pdp_unavailable` | The PDP does not answer or the answer is not valid. Hune never grants in this case. |
 | The volume does not start | Another process holds the lock. The message names the path and the holder. |
