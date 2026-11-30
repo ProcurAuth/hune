@@ -7,8 +7,7 @@ mod prom_common;
 use hune_core::error::ErrorCode;
 use hune_core::limits::{MAX_ERRORS, MAX_WARNINGS};
 use hune_core::prom::{
-    PromItem, PromSaveResult, PromWarning, SaveContext, instant_fault, save_checks, save_checks_adhoc,
-    save_checks_into,
+    PromItem, PromSaveResult, PromWarning, SaveContext, instant_fault, save_checks, save_checks_adhoc, save_checks_into,
 };
 use hune_core::report::SaveReport;
 use hune_core::sql::{SqlUse, TextValueType, VariableDef};
@@ -124,7 +123,8 @@ fn pr4_a_format_that_the_table_refuses() {
         }
     }
     // A list in `=` and `!=` with no format or with raw.
-    for t in ["up{a=\"$m\"}", "up{a!=\"$m\"}", "up{a=\"${m:raw}\"}", "up{a=\"$qa\"}", "up{a=\"$cm\"}", "up{a=\"$av\"}"] {
+    for t in ["up{a=\"$m\"}", "up{a!=\"$m\"}", "up{a=\"${m:raw}\"}", "up{a=\"$qa\"}", "up{a=\"$cm\"}", "up{a=\"$av\"}"]
+    {
         assert_eq!(items(t), [(Pr4, NotPermitted)], "{t}");
     }
     // A list with raw in `=~`.

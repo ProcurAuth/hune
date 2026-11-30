@@ -117,3 +117,10 @@ path = "fuzz_targets/prom_answer_decode.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "promql_lex"
+path = "fuzz_targets/promql_lex.rs"
+test = false
+doc = false
+bench = false

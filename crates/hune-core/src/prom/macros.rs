@@ -21,15 +21,8 @@ pub enum PromMacro {
 }
 
 /// The names of the macros, with the first `__`, in the order of the table of 7.54.
-pub const MACRO_NAMES: [&str; 7] = [
-    "__interval",
-    "__interval_ms",
-    "__rate_interval",
-    "__rate_interval_ms",
-    "__range",
-    "__range_s",
-    "__range_ms",
-];
+pub const MACRO_NAMES: [&str; 7] =
+    ["__interval", "__interval_ms", "__rate_interval", "__rate_interval_ms", "__range", "__range_s", "__range_ms"];
 
 /// The three numbers that the macros use (7.54): `I`, `C` and `W`, all in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +69,7 @@ impl PromMacro {
 /// The duration text of a number of milliseconds: `<n/1000>s` when 1,000 divides `n`, else `<n>ms`.
 /// Examples: 20,000 gives `20s`, 90,000 gives `90s` and 200 gives `200ms`.
 pub fn duration_text(ms: u64) -> String {
-    if ms % 1000 == 0 { format!("{}s", ms / 1000) } else { format!("{ms}ms") }
+    if ms.is_multiple_of(1000) { format!("{}s", ms / 1000) } else { format!("{ms}ms") }
 }
 
 #[cfg(test)]

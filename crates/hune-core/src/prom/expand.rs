@@ -220,7 +220,11 @@ fn check_stored(job: &Job<'_>, usage: PromUse) -> Result<(), PromExpandError> {
             TokenKind::Placeholder => {
                 let Some(ph) = placeholder_of(text, t) else { continue };
                 if usage == PromUse::Variable {
-                    return Err(stored(text, t.start, "a placeholder is not permitted here in the query of a variable"));
+                    return Err(stored(
+                        text,
+                        t.start,
+                        "a placeholder is not permitted here in the query of a variable",
+                    ));
                 }
                 let msg = if job.req.values.is_declared(ph.name) {
                     "a placeholder is valid only inside the value of a label matcher"
@@ -247,11 +251,8 @@ fn check_string(job: &Job<'_>, i: usize, t: &Token) -> Result<(), PromExpandErro
             Found::BadBrace { start, fault, .. } => {
                 // A format that 7.9 does not list, on a variable of the document, in a matcher value (item PR4).
                 if let (BraceFault::UnknownFormat(_), StringPlace::Matcher(_)) = (fault, place) {
-                    let name: String = text[start + 2..hi]
-                        .bytes()
-                        .take_while(|b| is_name_byte(*b))
-                        .map(char::from)
-                        .collect();
+                    let name: String =
+                        text[start + 2..hi].bytes().take_while(|b| is_name_byte(*b)).map(char::from).collect();
                     if job.req.values.is_declared(&name) {
                         return Err(stored(text, start, "the format of the placeholder is not in the list of formats"));
                     }
@@ -319,7 +320,13 @@ fn copy(job: &Job<'_>) -> Result<Output, PromExpandError> {
 }
 
 /// Copies one matcher value and expands its placeholders. It tells if an inserted text is in the value.
-fn string_has_insert(job: &Job<'_>, t: &Token, o: &mut Output, i: usize, op: MatcherOp) -> Result<bool, PromExpandError> {
+fn string_has_insert(
+    job: &Job<'_>,
+    t: &Token,
+    o: &mut Output,
+    i: usize,
+    op: MatcherOp,
+) -> Result<bool, PromExpandError> {
     let text = job.text;
     let raw = t.kind == TokenKind::RawString;
     let quote = text[t.start..].chars().next().unwrap_or('"');
@@ -508,7 +515,10 @@ pub fn prepare<S: AsRef<str>>(lines: &[S], req: &PromExpandRequest<'_>) -> Resul
             if let Some(s) = &selector {
                 let size = escaped_len(s);
                 if size > MAX_PROM_URL_QUERY_BYTES {
-                    return Err(PromExpandError::TooLarge { size: size as u64, limit: MAX_PROM_URL_QUERY_BYTES as u64 });
+                    return Err(PromExpandError::TooLarge {
+                        size: size as u64,
+                        limit: MAX_PROM_URL_QUERY_BYTES as u64,
+                    });
                 }
             }
             let label = t0[label].text(&text).to_owned();

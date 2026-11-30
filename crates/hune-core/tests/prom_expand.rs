@@ -136,8 +136,7 @@ fn the_worked_example_of_7_54_byte_for_byte() {
         },
     )
     .unwrap();
-    let want =
-        "sum by (instance) (\n  rate(http_requests_total{job=~\"(api|web\\\\.v2)\", code!=\"500\"}[60s])\n)";
+    let want = "sum by (instance) (\n  rate(http_requests_total{job=~\"(api|web\\\\.v2)\", code!=\"500\"}[60s])\n)";
     assert_eq!(plan.text(), want);
     let r = range_of(plan);
     assert_eq!((r.step_ms, r.start_ms, r.end_ms), (20_000, 1_794_211_200_000, 1_794_232_800_000));
@@ -170,8 +169,9 @@ fn a_duration_with_a_fraction_of_a_second_uses_milliseconds() {
         .unwrap();
     assert_eq!(p.text(), "[3181ms]");
     // The rate interval is max(3,181 + 15,000, 60,000) = 60,000.
-    let p = run_full("[$__rate_interval]", &request(&[]), panel(10_000, Some(1000)), FROM_MS, FROM_MS + 34_990_000, BIG)
-        .unwrap();
+    let p =
+        run_full("[$__rate_interval]", &request(&[]), panel(10_000, Some(1000)), FROM_MS, FROM_MS + 34_990_000, BIG)
+            .unwrap();
     assert_eq!(p.text(), "[60s]");
     // The rate interval from I + C when I is large: I = 300,000 gives 315,000 ms = 315 s.
     let p = run_full("[$__rate_interval]", &request(&[]), panel(10_000, None), FROM_MS, FROM_MS + 2_592_000_000, BIG)
@@ -217,7 +217,7 @@ fn a_macro_stays_text_in_a_string_and_in_a_comment() {
     let r = request(&[]);
     assert_eq!(expand("x{a=\"$__interval\"}", &r), "x{a=\"$__interval\"}");
     assert_eq!(expand("x # $__interval\n", &r), "x # $__interval\n");
-    assert_eq!(expand("label_replace(x, \"a\", \"$__range\", \"b\", \"c\")", &r).contains("$__range"), true);
+    assert!(expand("label_replace(x, \"a\", \"$__range\", \"b\", \"c\")", &r).contains("$__range"));
 }
 
 // ---- 7.53: where a placeholder can stand ----
@@ -253,7 +253,7 @@ fn a_name_that_is_not_a_variable_stays_text_in_a_string_and_in_a_comment() {
     let r = usual();
     assert_eq!(expand("up{a=\"$nope\"}", &r), "up{a=\"$nope\"}");
     assert_eq!(expand("up{a=\"${nope:csv}\"}", &r), "up{a=\"${nope:csv}\"}");
-    assert_eq!(expand("label_replace(up, \"d\", \"$1\", \"s\", \"(.*)\")", &r).contains("\"$1\""), true);
+    assert!(expand("label_replace(up, \"d\", \"$1\", \"s\", \"(.*)\")", &r).contains("\"$1\""));
     assert_eq!(expand("f(\"$nope\")", &r), "f(\"$nope\")");
     assert_eq!(expand("up # $t \"$t\n", &r), "up # $t \"$t\n");
     // A `${` that matches no form stays text in a string.
@@ -275,10 +275,7 @@ fn an_unknown_format_of_a_variable_in_a_matcher_value_is_sql_invalid() {
 fn a_missing_member_is_bad_request() {
     let r = request(&[("t", false, &["x"])]);
     assert_eq!(code("up{a=\"$m\"}", &r), "bad_request");
-    assert_eq!(
-        run("up{a=\"$m\"}", &r).unwrap_err(),
-        PromExpandError::MissingVariable("m".to_owned())
-    );
+    assert_eq!(run("up{a=\"$m\"}", &r).unwrap_err(), PromExpandError::MissingVariable("m".to_owned()));
     // The name that is not a variable of the document is text and needs no member.
     assert_eq!(expand("up{a=\"$z\"}", &r), "up{a=\"$z\"}");
 }
@@ -473,7 +470,8 @@ fn pq05_hostile_values_stay_inside_the_string() {
     ];
     for v in hostile {
         let r = one(("t", false, &[v]));
-        for text in [r#"x{a="$t"}"#, "x{a='$t'}", r#"x{a=~"$t"}"#, "x{a=~'$t'}", r#"x{a!="pre${t}post"}"#, "x{a=`$t`}"] {
+        for text in [r#"x{a="$t"}"#, "x{a='$t'}", r#"x{a=~"$t"}"#, "x{a=~'$t'}", r#"x{a!="pre${t}post"}"#, "x{a=`$t`}"]
+        {
             match run(text, &r) {
                 Ok(p) => {
                     // The final text lexes, with the same token kinds as the stored text.
@@ -659,7 +657,7 @@ fn the_selector_of_a_label_values_request_is_bounded_after_the_percent_escapes()
 #[test]
 fn a_variable_query_has_no_step_and_no_macro() {
     let r = request(&[]);
-    assert!(matches!(variable("label_names()", &r).unwrap().interval_ms(), None));
+    assert!(variable("label_names()", &r).unwrap().interval_ms().is_none());
 }
 
 // ---- 7.55 step 6: the size ----

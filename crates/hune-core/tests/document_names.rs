@@ -227,3 +227,17 @@ fn a_panel_with_28000_tags_gives_its_names_in_a_bound_time() {
     assert!(t.elapsed() < BOUND, "the names need {:?}", t.elapsed());
     assert!(n.panels[0].1[0].is_empty(), "the tags name no variable");
 }
+
+#[test]
+fn the_promql_reader_finds_a_name_that_the_other_readers_miss() {
+    // The dollar quote `$t$ ... $t$` hides its content from the readers of ClickHouse and PostgreSQL, and a
+    // string with `'` is no string of the JSON reader. The lexer of PromQL reads the matcher value (7.19).
+    let text = "$t$ up{a='$u'} $t$";
+    assert!(distinct(referenced_names(text)).contains(&"u".to_owned()), "{:?}", referenced_names(text));
+    assert!(distinct(dependency_names(text)).contains(&"u".to_owned()));
+    // A CR ends a comment of PromQL, and not a comment of ClickHouse.
+    let text = "up # c\r{a=~'$job'}";
+    assert!(distinct(referenced_names(text)).contains(&"job".to_owned()));
+    // A raw string and a string with an escaped quote.
+    assert!(distinct(referenced_names("up{a=`$raw`, b='x\\'$esc'}")).contains(&"raw".to_owned()));
+}
