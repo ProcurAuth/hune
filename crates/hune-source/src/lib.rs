@@ -41,7 +41,8 @@ pub use budget::{MemoryReservation, ResultMemoryBudget};
 pub use clickhouse::{ClickHouseSource, OLDEST_SUPPORTED_VERSION, PROBE_INTERVAL, parse_version};
 pub use config::{
     ClickHouseSourceConfig, KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode,
-    MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, SourceTls,
+    MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, PromAuth,
+    PromFlagsCheck, PromHeader, PromSourceConfig, SourceTls,
 };
 pub use error::{Ceiling, ErrorCtx, LimitName, MESSAGE_MAX_BYTES, Member, SourceError, SourceSetupError, first_line};
 // The modules of the Kafka wire client that the fuzz target and the tests of the binary read.

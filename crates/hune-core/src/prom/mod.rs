@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The Prometheus query model (sections 7.50 to 7.59). The module does no I/O and reads no clock. One kind serves
+//! Prometheus and the servers that copy its HTTP API (8d.1).
+//!
+//! | Module | Sections | Job |
+//! |---|---|---|
+//! | [`plan`] | 7.51, 7.56, 7.58, 8d.5 | The plan of one request: the input of the source. |
+//! | [`answer`] | 7.57, 7.58, 8d.6, 8d.11 | The decoder of an answer, the frame builder and the checks of the probe. |
+//! | [`expand`] | 7.51 to 7.56 | The step, the macros, the placeholders, the escapes, the property PP and the plan. |
+//! | [`check`] | 7.59 | The checks at save PR1 to PR6 and the warnings. |
+
+pub mod answer;
+pub mod check;
+pub mod expand;
+pub mod plan;
+
+pub use answer::{AnswerFault, FrameCaps, ProbeFault, check_buildinfo, check_flags, check_vector_one, decode_frame};
+pub use check::{SaveContext, save_checks_into};
+pub use expand::{MAX_PROM_URL_QUERY_BYTES, PromExpandError, PromExpandRequest, PromInvalid, PromUse, prepare};
+pub use plan::{InstantPlan, LabelValuesPlan, LabelsPlan, PromPlan, RangePlan, seconds_text};
