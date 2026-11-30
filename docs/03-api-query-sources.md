@@ -3489,7 +3489,7 @@ The preview (6.22):
 
 - A draft panel whose `data.query` has a `lookup` is valid, because a lookup is not an extra query. The use stays `source.query` on S(id), the source of A.
 - `source.query` on S(B) is one more other permission. Hune removes it when it equals the use (11.21).
-- The ceilings of both parts are the lower value of each ceiling over the two answers (`Allowed::ceilings_for` of `procurauth-pep`).
+- The ceilings of both parts are the lower value of each ceiling over the two answers (`Allowed::ceilings_for` of `procurauth-pep`). A permit answer with no ceilings for S(B) gives `500 internal_error`, and no part runs.
 - The preview runs A and B with the steps of 7.93.
 
 The kinds of source (D169):

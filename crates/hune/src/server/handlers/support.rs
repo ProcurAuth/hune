@@ -458,16 +458,24 @@ pub fn sql_save_checks(doc: &Document, declared: &[SourceBlock<'_>]) -> (Vec<Val
 /// The checks of the kind of S(B) on the stored text of a lookup, at run time (7.93 step 2, 7.98): 7.18 for
 /// `clickhouse`, 7.26 for `postgres` and 7.36 for `mongodb`, with the rules of a lookup text. A load does not run the
 /// checks of 7.18, so a document that a person wrote in a volume can reach a run with a fault. The function gives the
-/// first error, or `None`. A `kafka` source is never B (7.99): it gives an error.
+/// first error, or `None`. A `kafka` source is never B (7.99): it gives an error. A block with no dialect or no list of
+/// its kind gives `not_permitted` at `/lookup/source`: the check fails closed and never skips the text.
 pub fn lookup_text_fault(doc: &Document, block: &SourceBlock<'_>, lines: &[String]) -> Option<ValidationError> {
     use hune_core::report::SaveReport;
     use hune_core::sql::{AdhocSave, SqlUse, save_checks_into_adhoc};
     const POINTER: &str = "/lookup/sql";
+    let no_check = || {
+        Some(ValidationError::new(
+            "/lookup/source",
+            ErrorCode::NotPermitted,
+            "The text of the lookup cannot get the checks of the kind of its source.",
+        ))
+    };
     let defs = super::query::variable_defs(doc);
     let mut report = SaveReport::new();
     match block.kind {
         hune_source::SourceKind::ClickHouse | hune_source::SourceKind::Postgres => {
-            let dialect = block.dialect()?;
+            let Some(dialect) = block.dialect() else { return no_check() };
             let adhoc_names: Vec<&str> = doc
                 .variables()
                 .iter()
@@ -481,7 +489,7 @@ pub fn lookup_text_fault(doc: &Document, block: &SourceBlock<'_>, lines: &[Strin
             save_checks_into_adhoc(dialect, &lines.join("\n"), SqlUse::Lookup, &defs, adhoc, POINTER, &mut report);
         }
         hune_source::SourceKind::MongoDb => {
-            let lists = block.mongo?;
+            let Some(lists) = block.mongo else { return no_check() };
             let ctx = hune_core::mongo::SaveContext {
                 variables: &defs,
                 collections: lists.collections,

@@ -295,7 +295,9 @@ pub async fn already_exists(ctx: &Ctx, folder: &str, uid: &str) -> Result<ApiErr
 ///
 /// `lookup` is the source of the lookup of the draft panel (4.25b, 7.99). `source.query` on it is one more other
 /// permission, and Hune removes it when it equals the use. The ceilings of the answer are then the lower value of
-/// each ceiling over the answer of the use and the answer of the lookup source: they apply to A and to B.
+/// each ceiling over the answer of the use and the answer of the lookup source: they apply to A and to B. An allowed
+/// answer with no ceilings for the lookup source gives `500 internal_error`: the preview fails closed, and never runs
+/// B with the ceilings of the use alone.
 pub async fn preview(ctx: &Ctx, source: &str, draft: Draft<'_>, lookup: Option<&str>) -> Result<Grant, ApiError> {
     let Some((access, who)) = parts(ctx)? else { return Ok(Grant::default()) };
     let other = match draft {
@@ -308,9 +310,12 @@ pub async fn preview(ctx: &Ctx, source: &str, draft: Draft<'_>, lookup: Option<&
         op = op.also(QUERY, node.clone());
     }
     let allowed = decide(ctx, &access, &who, op).await?;
-    let ceilings = match lookup.as_ref().and_then(|node| allowed.ceilings_for(QUERY, node)) {
-        Some(of_lookup) => lower_ceilings(allowed.ceilings(), of_lookup),
+    let ceilings = match &lookup {
         None => allowed.ceilings().clone(),
+        Some(node) => match allowed.ceilings_for(QUERY, node) {
+            Some(of_lookup) => lower_ceilings(allowed.ceilings(), of_lookup),
+            None => return Err(ApiError::internal()),
+        },
     };
     Ok(Grant { ceilings })
 }
