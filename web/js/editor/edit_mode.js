@@ -20,6 +20,7 @@ import {
 import { loadDraft, removeStored, writeStored, draftKey } from "./draft_store.js";
 import { canMove, movePanel } from "./layout.js";
 import { prettyJson } from "./json_check.js";
+import { lookupSourcesOf } from "./query_ops.js";
 import { openSaveDialog, announceSaved } from "./save.js";
 import { timeDifferences } from "./time_defaults.js";
 import { SaveAttempt } from "./save_logic.js";
@@ -359,7 +360,13 @@ class Editor {
     } else dismissNotice("vars");
     const known = new Set(this.sources.map((s) => s.id));
     const missing = new Set();
-    for (const s of this.doc.sections) for (const p of s.panels) if (p.data && p.data.query && !known.has(p.data.query.source)) missing.add(p.data.query.source);
+    for (const s of this.doc.sections) {
+      for (const p of s.panels) {
+        if (p.data && p.data.query && !known.has(p.data.query.source)) missing.add(p.data.query.source);
+        // The source of a lookup is a source of the dashboard too: a save asks `source.query` on it (7.99, 9.22b).
+        for (const source of lookupSourcesOf(p)) if (!known.has(source)) missing.add(source);
+      }
+    }
     for (const id of missing) notify({ level: "warning", key: `source-${id}`, text: `A save needs the query right on the source ${id}.` });
   }
 

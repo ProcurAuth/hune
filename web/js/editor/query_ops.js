@@ -3,7 +3,7 @@
 // (`min_interval`, `max_data_points`, `time_from`, `time_shift`, `hide_time_override`); the others are the items of `data.extra_queries`.
 // A query can have the member `lookup`: it goes with its query when the query hides, moves or leaves (9.22b, rule 12).
 
-import { MAX_QUERIES_PER_PANEL, queriesOf } from "../queries.js";
+import { MAX_QUERIES_PER_PANEL, partOf, queriesOf } from "../queries.js";
 import { setQueryMember } from "./forms/model.js";
 
 const PANEL_MEMBERS = ["min_interval", "max_data_points", "time_from", "time_shift", "hide_time_override"];
@@ -125,6 +125,15 @@ const TEMPLATES = {
   mongodb: ['{"collection": "my_collection", "find": {"filter": {"id": {"$in": "${__keys:json}"}}, "projection": {"_id": 0, "id": 1, "name": 1}}}'],
 };
 
+/**
+ * True when `lookup` has the five members of 4.25b with their JSON types: texts for `source`, `key` and `match`, arrays of texts for `sql` and
+ * `fields`. Only such a lookup shows in the row "Lookup". The tab "JSON" can write any value, and the server checks the rest at save.
+ */
+export function lookupShapeOk(lookup) {
+  const texts = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");
+  return !!lookup && typeof lookup === "object" && typeof lookup.source === "string" && texts(lookup.sql) && typeof lookup.key === "string" && typeof lookup.match === "string" && texts(lookup.fields);
+}
+
 /** The lookup of the query at `index`, or null. */
 export const lookupAt = (panel, index) => queriesOf(panel)[index]?.lookup || null;
 
@@ -208,6 +217,33 @@ export function checkLookupText(lookup, member, text) {
   return { value: text };
 }
 
+/**
+ * The check of the three texts of the row "Lookup" together (9.22b, rule 7). `texts` is { key, match, fields }, the texts of the controls now.
+ * It gives { patch, errors }: `patch` holds the members that change the draft, and `errors` holds the text of the error of each control, or "".
+ * A text with an error does not go in `patch`. A valid Match that a name of Fields has stays out of `patch` too, and the error shows on "Fields".
+ */
+export function lookupTexts(lookup, texts) {
+  const errors = { key: "", match: "", fields: "" };
+  const patch = {};
+  const key = checkLookupText(lookup, "key", texts.key);
+  if (key.error) errors.key = key.error;
+  else patch.key = key.value;
+  const match = isName(texts.match) ? texts.match : null;
+  if (match === null) errors.match = NAME_ERROR;
+  // The names of Fields are checked against the Match that the draft has after the change.
+  const fields = parseFields(texts.fields, match === null ? lookup.match : match);
+  if (fields.error) errors.fields = fields.error;
+  else patch.fields = fields.fields;
+  if (match !== null) {
+    if ((patch.fields || lookup.fields).includes(match)) errors.fields = FIELDS_ERROR;
+    else patch.match = match;
+  }
+  return { patch, errors };
+}
+
+/** True when `patch` changes a member of `lookup`: a patch with the values of the draft makes no change of the draft. */
+export const changesLookup = (lookup, patch) => Object.keys(patch).some((k) => JSON.stringify(patch[k]) !== JSON.stringify(lookup[k]));
+
 /** The text of the control "Fields" for the array `fields`: the names with `, ` between them. */
 export const fieldsText = (fields) => fields.join(", ");
 
@@ -242,6 +278,24 @@ export function lookupLine(frame) {
 export function lookupSqlPointer(pointer) {
   const m = /^\/data\/(?:query|extra_queries\/(\d+))\/lookup\/sql\/(\d+)/.exec(pointer || "");
   return m ? { index: m[1] === undefined ? 0 : Number(m[1]) + 1, line: Number(m[2]) } : null;
+}
+
+/** The sources of the lookups of a panel, in the order of the queries (4.25b). A save asks `source.query` on each one (7.99). */
+export const lookupSourcesOf = (panel) => queriesOf(panel).filter((q) => q.lookup).map((q) => q.lookup.source);
+
+/** The sources that the preview of a query uses: its source, then the source of its lookup (6.22, 7.99). "Run" needs each one in `GET api/sources`. */
+export const sourcesOfQuery = (q) => (q.lookup ? [q.source, q.lookup.source] : [q.source]);
+
+/** The pointer of the text of the lookup of the query at `index`, relative to the panel: the place of an error with no line (9.22b, rule 11). */
+export const lookupSqlPath = (index) => (index === 0 ? "/data/query/lookup/sql" : `/data/extra_queries/${index - 1}/lookup/sql`);
+
+/**
+ * True when an error of the editor marks the SQL area of the lookup (9.22b, rule 11). `error` is an item of the box "Errors": { pointer, code, part }.
+ * The pointer of a line of the text of a lookup marks it. An error with `part` = `lookup` marks it for the codes `sql_invalid` and `variable_value_refused`.
+ */
+export function inLookupArea(error) {
+  if (lookupSqlPointer(error.pointer)) return true;
+  return partOf(error) === "lookup" && (error.code === "sql_invalid" || error.code === "variable_value_refused");
 }
 
 /** The lines of text of a query that name variables: its text, then the text of its lookup (9.22b, rule 1). */

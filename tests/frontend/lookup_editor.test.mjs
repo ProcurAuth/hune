@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { changeType, panelRepeatRefusal, sectionRepeatRefusal } from "../../web/js/editor/draft.js";
-import { addLookup, addQuery, addRefusal, checkLookupText, countedQueries, deleteLookup, deleteQuery, hideQuery, lookupAt, lookupRefusal, lookupSources, lookupSqlPointer, namedLines, parseFields, previewPanel, setLookup, setQueryAt } from "../../web/js/editor/query_ops.js";
+import { addLookup, addQuery, addRefusal, changesLookup, checkLookupText, countedQueries, deleteLookup, deleteQuery, hideQuery, inLookupArea, lookupAt, lookupRefusal, lookupShapeOk, lookupSources, lookupSourcesOf, lookupSqlPath, lookupSqlPointer, lookupTexts, namedLines, parseFields, previewPanel, setLookup, setQueryAt, sourcesOfQuery } from "../../web/js/editor/query_ops.js";
+import { stalePanels } from "../../web/js/editor/forms/model.js";
 import { previewBody } from "../../web/js/editor/preview_body.js";
 import { queriesOf } from "../../web/js/queries.js";
 
@@ -205,4 +206,76 @@ test("FE-160 the pointer of a lookup line maps to the lookup editor", () => {
   assert.equal(lookupSqlPointer("/data/extra_queries/0/sql/1"), null);
   assert.equal(lookupSqlPointer("/data/query/lookup/key"), null);
   assert.equal(lookupSqlPointer(undefined), null);
+});
+
+test("FE-160 the three texts of the row Lookup apply together, and a text with an error does not change the draft", () => {
+  const lookup = { source: "ch", sql: ["x"], key: "id", match: "id", fields: ["name"] };
+  const name = "A name has 1 to 1,024 bytes and no control character.";
+  const fieldsError = "Give 1 to 16 names, each name one time, and not the name of Match.";
+  const none = { key: "", match: "", fields: "" };
+  // All valid: the patch holds the three members, with the names of Fields cut at each comma.
+  assert.deepEqual(lookupTexts(lookup, { key: "user_id", match: "uid", fields: " email , name " }), { patch: { key: "user_id", fields: ["email", "name"], match: "uid" }, errors: none });
+  // A bad Key: Match and Fields still apply.
+  assert.deepEqual(lookupTexts(lookup, { key: "", match: "uid", fields: "email" }), { patch: { fields: ["email"], match: "uid" }, errors: { ...none, key: name } });
+  // A bad Match: Fields is checked against the Match of the draft.
+  assert.deepEqual(lookupTexts(lookup, { key: "id", match: "a\u0000", fields: "id" }), { patch: { key: "id" }, errors: { ...none, match: name, fields: fieldsError } });
+  // A Match that the names of the draft have: the error shows on Fields, and neither member changes.
+  assert.deepEqual(lookupTexts(lookup, { key: "id", match: "name", fields: "name" }), { patch: { key: "id" }, errors: { ...none, fields: fieldsError } });
+  // A Match that only the new text of Fields has: Match applies, Fields does not.
+  assert.deepEqual(lookupTexts(lookup, { key: "id", match: "email", fields: "email, x" }), { patch: { key: "id", match: "email" }, errors: { ...none, fields: fieldsError } });
+  // Match and Fields change together: the new Match is free in the new Fields.
+  assert.deepEqual(lookupTexts(lookup, { key: "id", match: "name", fields: "email" }), { patch: { key: "id", fields: ["email"], match: "name" }, errors: none });
+  // Key and Match are not trimmed: the text is the name (4.25b).
+  assert.equal(lookupTexts(lookup, { key: " id", match: "id", fields: "name" }).patch.key, " id");
+  // The texts of the draft make no change.
+  assert.equal(changesLookup(lookup, lookupTexts(lookup, { key: "id", match: "id", fields: "name" }).patch), false);
+  assert.equal(changesLookup(lookup, { fields: ["name", "x"] }), true);
+  assert.equal(changesLookup(lookup, { sql: ["x"] }), false);
+  assert.equal(changesLookup(lookup, { sql: ["y"] }), true);
+  assert.equal(changesLookup(lookup, {}), false);
+});
+
+test("FE-160 Run needs the source of each lookup, and a save names the source of each lookup", () => {
+  let p = addQuery(withLookupAt(one()), 0);
+  p = setLookup(p, 0, { source: "mg" });
+  const [a, b] = queriesOf(p);
+  assert.deepEqual(sourcesOfQuery(a), ["prod", "mg"]);
+  assert.deepEqual(sourcesOfQuery(b), ["prod"]);
+  assert.deepEqual(lookupSourcesOf(p), ["mg"]);
+  assert.deepEqual(lookupSourcesOf(withLookupAt(p, 1)), ["mg", "ch"]);
+  assert.deepEqual(lookupSourcesOf(one()), []);
+  assert.deepEqual(lookupSourcesOf({ id: 2, type: "table", data: { reuse: { panel: 1, with_transforms: true } } }), [], "a reuse has no query");
+});
+
+test("FE-160 the errors that mark the SQL area of the lookup, and the place of an error with no line", () => {
+  assert.equal(inLookupArea({ pointer: "/data/query/lookup/sql/2", code: "bad_format" }), true);
+  assert.equal(inLookupArea({ pointer: "/data/extra_queries/0/lookup/sql/0" }), true);
+  assert.equal(inLookupArea({ pointer: "", code: "sql_invalid", part: "lookup" }), true);
+  assert.equal(inLookupArea({ pointer: "", code: "variable_value_refused", part: "lookup" }), true);
+  // The part of an error of the API client is an extra member (6.8).
+  assert.equal(inLookupArea({ code: "sql_invalid", extra: { part: "lookup" } }), true);
+  for (const code of ["lookup_invalid", "query_limit", "query_error", "source_busy", "ceiling_exceeded"]) assert.equal(inLookupArea({ pointer: "", code, part: "lookup" }), false, code);
+  assert.equal(inLookupArea({ pointer: "", code: "sql_invalid", part: "query" }), false);
+  assert.equal(inLookupArea({ pointer: "", code: "sql_invalid", part: null }), false);
+  assert.equal(inLookupArea({ pointer: "/data/query/sql/0", code: "sql_invalid" }), false);
+  assert.equal(inLookupArea({ pointer: "/data/query/lookup/key" }), false, "a member of the row is not a line of the text");
+  assert.equal(lookupSqlPath(0), "/data/query/lookup/sql");
+  assert.equal(lookupSqlPath(3), "/data/extra_queries/2/lookup/sql");
+  // The path and the pointer of a line agree.
+  assert.deepEqual(lookupSqlPointer(`${lookupSqlPath(3)}/4`), { index: 3, line: 4 });
+});
+
+test("FE-160 a rename of a variable lists the panel whose lookup names it", () => {
+  const panel = setLookup(withLookupAt(one()), 0, { sql: ["SELECT id, name FROM u WHERE r = $region AND id IN ($__keys)"] });
+  const doc = { variables: [], sections: [{ title: null, panels: [panel] }] };
+  assert.deepEqual(stalePanels(doc, "region"), [{ id: 1, title: "t" }]);
+  assert.deepEqual(stalePanels(doc, "other"), []);
+});
+
+test("FE-160 only a lookup with the members of 4.25b and their types shows in the row Lookup", () => {
+  const good = withLookupAt(one()).data.query.lookup;
+  assert.equal(lookupShapeOk(good), true);
+  for (const bad of [null, 5, "x", [], { ...good, sql: "SELECT 1" }, { ...good, sql: [1] }, { ...good, fields: "name" }, { ...good, fields: [null] }, { ...good, key: 1 }, { ...good, match: null }, { ...good, source: undefined }]) {
+    assert.equal(lookupShapeOk(bad), false, JSON.stringify(bad));
+  }
 });
