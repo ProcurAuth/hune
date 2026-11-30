@@ -131,13 +131,13 @@ const REFUSALS: &[(&str, ErrorCode, &str)] = &[
     ("lj_key_1025_bytes", ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/key"),
     ("lj_match_control_character", ErrorCode::BadFormat, "/sections/0/panels/0/data/query/lookup/match"),
     ("lj_fields_empty", ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/fields"),
-    ("lj_fields_17_names", ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup/fields"),
+    ("lj_fields_17_names", ErrorCode::TooLarge, "/sections/0/panels/0/data/query/lookup/fields"),
     ("lj_fields_duplicate", ErrorCode::NotUnique, "/sections/0/panels/0/data/query/lookup/fields/1"),
     ("lj_fields_equals_match", ErrorCode::NotPermitted, "/sections/0/panels/0/data/query/lookup/fields/1"),
     ("lj_lookup_in_repeated_panel", ErrorCode::NotPermitted, "/sections/0/panels/0/data/query/lookup"),
     ("lj_lookup_in_repeated_section", ErrorCode::NotPermitted, "/sections/0/panels/0/data/query/lookup"),
     ("lj_ninth_counted_lookup", ErrorCode::OutOfRange, "/sections/0/panels/2/data/extra_queries/6/lookup"),
-    ("lj_ninth_counted_item", ErrorCode::OutOfRange, "/sections/0/panels/2/data/extra_queries/6"),
+    ("lj_ninth_counted_query_lookup", ErrorCode::OutOfRange, "/sections/0/panels/2/data/query/lookup"),
     ("lj_variable_lookup", ErrorCode::UnknownMember, "/variables/0/lookup"),
 ];
 
@@ -282,7 +282,8 @@ fn lj04_a_lookup_counts_as_a_query_in_the_panel_and_in_the_document() {
     let e = errors_of(&four_hundred(true));
     assert_eq!(e.len(), 1, "{e:#?}");
     assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::TooLarge, "/sections"));
-    // A panel with `data.query`, 6 items and a lookup has 8 counted queries: valid. The seventh item is too many.
+    // A panel with `data.query`, 6 items and a lookup has 8 counted queries: valid. With a seventh item, the
+    // queries fill the cap (8), so the lookup is the ninth: the error is at its pointer (4.25b, rule 4).
     let mut p = stat_panel(1, 0, 6, true);
     assert!(errors_of(&with_panels(vec![p.clone()])).is_empty());
     p["data"]["extra_queries"]
@@ -293,8 +294,8 @@ fn lj04_a_lookup_counts_as_a_query_in_the_panel_and_in_the_document() {
     assert_eq!(e.len(), 1, "{e:#?}");
     assert_eq!(
         (e[0].code, e[0].pointer.as_str()),
-        (ErrorCode::OutOfRange, "/sections/0/panels/0/data/extra_queries/6"),
-        "the ninth counted query is the seventh item"
+        (ErrorCode::OutOfRange, "/sections/0/panels/0/data/query/lookup"),
+        "the queries count first, so the error is on the lookup"
     );
     assert!(e[0].message.contains("a lookup counts as a query"), "{}", e[0].message);
 }
@@ -304,13 +305,62 @@ fn lj04_the_message_of_the_ninth_counted_query_says_that_a_lookup_counts_as_a_qu
     let bytes = std::fs::read(invalid_dir().join("lj_ninth_counted_lookup.json")).unwrap();
     let e = validate(&bytes, None).unwrap_err();
     assert!(e[0].message.contains("a lookup counts as a query"), "{}", e[0].message);
-    // One error for the panel, not one for each counted query above the cap.
+    // Each lookup above the cap has its own error, in the order of the queries: the lookup of `data.query` first.
     let mut v: Value = serde_json::from_slice(&bytes).unwrap();
     v["sections"][0]["panels"][2]["data"]["query"]["lookup"] = json!({"source": "a", "sql": ["SELECT $__keys"],
         "key": "k", "match": "k", "fields": ["v"]});
+    let got: Vec<_> = errors_of(&v).into_iter().map(|e| (e.code, e.pointer)).collect();
+    assert_eq!(
+        got,
+        [
+            (ErrorCode::OutOfRange, "/sections/0/panels/2/data/query/lookup".to_owned()),
+            (ErrorCode::OutOfRange, "/sections/0/panels/2/data/extra_queries/6/lookup".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn lj04_the_queries_count_before_the_lookups() {
+    // `data.query` and 4 items are 5 queries. Five lookups follow, in the order of their queries. The lookups
+    // 1 to 3 are the queries 6 to 8. The lookups 4 and 5 are above the cap: the items 2 and 3.
+    // A count in document order would stop at the item 3 itself, not at its lookup.
+    let mut p = stat_panel(1, 0, 4, true);
+    let lookup = p["data"]["query"]["lookup"].clone();
+    for i in 0..4 {
+        p["data"]["extra_queries"][i]["lookup"] = lookup.clone();
+    }
+    let got: Vec<_> = errors_of(&with_panels(vec![p.clone()])).into_iter().map(|e| (e.code, e.pointer)).collect();
+    assert_eq!(
+        got,
+        [
+            (ErrorCode::OutOfRange, "/sections/0/panels/0/data/extra_queries/2/lookup".to_owned()),
+            (ErrorCode::OutOfRange, "/sections/0/panels/0/data/extra_queries/3/lookup".to_owned()),
+        ]
+    );
+    // Three lookups make 8 queries: valid.
+    p["data"]["extra_queries"][2].as_object_mut().unwrap().remove("lookup");
+    p["data"]["extra_queries"][3].as_object_mut().unwrap().remove("lookup");
+    assert!(errors_of(&with_panels(vec![p])).is_empty());
+}
+
+#[test]
+fn lj08_a_variable_an_annotation_and_an_adhoc_variable_have_no_lookup() {
+    // 4.25b, rule 8: the member is unknown in each of these places.
+    let lookup = json!({"source": "a", "sql": ["SELECT $__keys"], "key": "k", "match": "k", "fields": ["v"]});
+    let annotations: Value =
+        serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/annotations.json")).unwrap();
+    let mut v = annotations.clone();
+    v["annotations"][0]["lookup"] = lookup.clone();
     let e = errors_of(&v);
     assert_eq!(e.len(), 1, "{e:#?}");
-    assert_eq!(e[0].pointer, "/sections/0/panels/2/data/extra_queries/6", "the first counted query above the cap");
+    assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::UnknownMember, "/annotations/0/lookup"));
+    let adhoc: Value = serde_json::from_slice(include_bytes!("../../../tests/fixtures/dashboards/adhoc.json")).unwrap();
+    let index = adhoc["variables"].as_array().unwrap().iter().position(|x| x["kind"] == "adhoc").unwrap();
+    let mut v = adhoc;
+    v["variables"][index]["lookup"] = lookup;
+    let e = errors_of(&v);
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert_eq!((e[0].code, e[0].pointer.clone()), (ErrorCode::UnknownMember, format!("/variables/{index}/lookup")));
 }
 
 // ------------------------------------------------------------------ LJ05

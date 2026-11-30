@@ -1033,33 +1033,35 @@ fn grid_members(cx: &mut Ctx, obj: &mut Obj<'_>) -> Option<Grid> {
 struct DataFacts {
     /// The pointer of the member `extra_queries`, when the panel has it.
     extra_pointer: Option<String>,
-    /// The number of queries of the panel: `data.query`, the items of `extra_queries` that the array holds, and the
-    /// lookups (4.25b). A lookup counts as one query.
+    /// The number of queries of the panel: `data.query` and the items of `extra_queries` that the array holds. The
+    /// lookups join it after the check of the cap (4.25b). A lookup counts as one query.
     queries: usize,
     /// The pointers of the members `lookup` of the panel, in document order (4.25b, rule on `repeat`).
     lookups: Vec<String>,
-    /// The queries and the lookups that the walk counted until now, in document order (4.25b).
-    counted: usize,
-    /// `true`: the error of the ninth counted query is already in the list. A panel gives it one time.
-    over_cap: bool,
 }
 
 impl DataFacts {
-    /// Counts one query or one lookup at `pointer`. The first one above `MAX_QUERIES_PER_PANEL` gives
-    /// `out_of_range` there (4.25b, 4.15a rule 6): a lookup counts as a query.
-    fn count(&mut self, cx: &mut Ctx, pointer: &str, what: &str) {
-        self.counted += 1;
-        if self.counted > MAX_QUERIES_PER_PANEL && !self.over_cap {
-            self.over_cap = true;
-            cx.push(
-                pointer,
-                ErrorCode::OutOfRange,
-                format!(
-                    "a panel must have at most {MAX_QUERIES_PER_PANEL} queries, and a lookup counts as a query; \
-                     this {what} is the query number {}",
-                    self.counted
-                ),
-            );
+    /// Checks the cap of the queries of the panel (4.25b, rule 4). The queries count first: `data.query` and the
+    /// items that the array holds. Then the lookups count in the order of their queries. Each lookup above
+    /// `MAX_QUERIES_PER_PANEL` gives `out_of_range` at its own pointer. The check stays silent when the array
+    /// `extra_queries` has more items than it can hold: that array already has its error (4.15a, rule 5).
+    fn check_lookup_cap(&self, cx: &mut Ctx) {
+        let queries = self.queries;
+        if queries > MAX_QUERIES_PER_PANEL {
+            return;
+        }
+        for (i, pointer) in self.lookups.iter().enumerate() {
+            let number = queries + i + 1;
+            if number > MAX_QUERIES_PER_PANEL {
+                cx.push(
+                    pointer,
+                    ErrorCode::OutOfRange,
+                    format!(
+                        "a panel must have at most {MAX_QUERIES_PER_PANEL} queries, and a lookup counts as a query; \
+                         this lookup is the query number {number}"
+                    ),
+                );
+            }
         }
     }
 }
@@ -1121,7 +1123,9 @@ fn query_with_extras(
         None => Some(Vec::new()),
         Some(e) => extra_queries(cx, e, panel_type, &first_ref, facts),
     };
-    // The lookups count as queries: the cap of the document sees them (4.25b, 4.15a rule 6).
+    // The lookups count as queries after the queries of the panel (4.25b, rule 4).
+    facts.check_lookup_cap(cx);
+    // The cap of the document sees them too (4.15a rule 6).
     facts.queries += facts.lookups.len();
     let mut first = first?;
     first.extra_queries = extras?;
@@ -1189,7 +1193,6 @@ fn extra_queries(
 /// Reads one item of `extra_queries` (4.15a). The ref is necessary in an item.
 fn extra_query(cx: &mut Ctx, f: &Field<'_>, facts: &mut DataFacts) -> Option<ExtraQuery> {
     let mut obj = f.object(cx, "extra query")?;
-    facts.count(cx, &f.ptr(), "query");
     let query_ref = obj.get(cx, "ref").and_then(|f| query_ref(cx, &f));
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
     let format = obj.en::<QueryFormat>(cx, "format");
@@ -1221,7 +1224,6 @@ fn query_ref(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
 /// Reads `data.query`. `first_ref` gets the ref of the query: `A` when the member is absent or did not read.
 fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String, facts: &mut DataFacts) -> Option<QueryData> {
     let mut obj = f.object(cx, "query")?;
-    facts.count(cx, &f.ptr(), "query");
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
     let format = obj.en::<QueryFormat>(cx, "format");
     let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
@@ -1279,9 +1281,8 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String, facts: &mut D
 /// Reads the member `lookup` of a query (4.25b): a closed object with five necessary members. The rules of the
 /// kind of the source and of `$__keys` are checks at save and at run, not rules of the format.
 fn lookup(cx: &mut Ctx, f: &Field<'_>, facts: &mut DataFacts) -> Option<Lookup> {
-    // The lookup counts as a query and the rule of `repeat` sees its pointer, even when the object does not read.
+    // The count of the panel and the rule of `repeat` see the pointer, even when the object does not read.
     facts.lookups.push(f.ptr().into_owned());
-    facts.count(cx, &f.ptr(), "lookup");
     let mut obj = f.object(cx, "lookup")?;
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
     let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
@@ -1295,7 +1296,7 @@ fn lookup(cx: &mut Ctx, f: &Field<'_>, facts: &mut DataFacts) -> Option<Lookup> 
 
 /// Reads `lookup.fields` (4.25b): 1 to `MAX_LOOKUP_FIELDS` names, all different, none equal to `match`.
 fn lookup_fields(cx: &mut Ctx, f: &Field<'_>, match_field: Option<&String>) -> Option<Vec<String>> {
-    let items = f.items(cx, 1, MAX_LOOKUP_FIELDS, ErrorCode::OutOfRange)?;
+    let items = f.items(cx, 1, MAX_LOOKUP_FIELDS, ErrorCode::TooLarge)?;
     let parsed: Vec<Option<String>> =
         items.iter().map(|i| i.text(cx, TextRule::bytes(1, MAX_LOOKUP_NAME_BYTES))).collect();
     unique(cx, &items, &parsed);
