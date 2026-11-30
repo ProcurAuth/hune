@@ -5364,7 +5364,7 @@ The same test runs the probe against this account and expects the state `up`. It
 - `information_schema` shows the objects that the account can read. `performance_schema` can show statements and values of other sessions when the account has `SELECT` on it, so the contract refuses such a grant.
 - Hune sets one account for all viewers. It filters no row by subject (12.18).
 - An error message of the server can hold a value of the data. The page shows the first line of the message (6.7). The log never holds it (12.15).
-- The time limit of MySQL applies to a read-only `SELECT` only. Another statement that the grammar lets pass has only the deadline of the client and `KILL QUERY`.
+- The time limit of MySQL applies to a read-only `SELECT` only. A `SELECT` that calls a stored function that changes data has no such limit, and neither has another statement that the grammar lets pass. They have only the deadline of the client and `KILL QUERY`.
 - The functions `UNIX_TIMESTAMP` and `FROM_UNIXTIME` give 0 or NULL outside their range, for example before 1970. A macro of 7.63 on such a time gives no row and no error.
 - A server behind a proxy that multiplexes connections is not supported (8e.10).
 
