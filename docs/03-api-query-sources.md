@@ -3215,11 +3215,13 @@ A field object has exactly the members `field` and `type`. The member `field` is
 Hune reads the reply with these rules:
 
 1. The reply is one bulk string of lines that end with CR LF. Hune skips an empty line and a line that starts with `#`.
-2. Each other line has the form `name:value`. Hune splits it at the first `:`. A line with no `:`, and a name that two lines share, give `502 source_bad_response`.
+2. Each other line has the form `name:value`. Hune splits it at the first `:`. A line with no `:`, a name of more than 128 bytes, and a name that two lines share, give `502 source_bad_response`.
 3. Some values hold sub-fields. These are the values of the sections `keyspace`, `commandstats` and `errorstats`, and the value of a name of the section `replication` that matches `^slave[0-9]+$`.
 4. Such a value is a list of items `k=v` separated by `,`, where `k` matches `^[a-z_]+$` and `v` holds no `,`. Each item gives the field `<name>.<k>` with the value `v`. A value of another form gives `502 source_bad_response`.
 
 Example. The line `db0:keys=12,expires=3,avg_ttl=0` of the section `keyspace` gives the fields `db0.keys`, `db0.expires` and `db0.avg_ttl`.
+
+Hune counts each field while it reads the reply: the length of its name, the length of its value, and 64 bytes. A count above `max_result_bytes` gives `422 query_limit` with `limit` = `max_result_bytes`. Thus a reply of many sub-fields never holds more memory than a result.
 
 The frame with no member `fields` has one row for each field, in the order of the reply:
 
@@ -3297,9 +3299,10 @@ The query `scan` reads the keys of one pattern. Hune walks the key space of the 
 The walk. Hune sends `SCAN <cursor> MATCH <pattern> COUNT <scan_count>`, with the option `TYPE` when the query has the member `type`. The first cursor is 0, and each later cursor is the cursor of the last reply. The walk ends when a reply gives the cursor 0.
 
 - A walk that needs more than `max_scan_steps` calls stops with `422 query_limit`, with `limit` = `max_scan_steps` and `value` = the key. The result never holds a part of a walk.
-- Each key of a reply MUST start with the prefix of the pattern. Another key gives `502 source_bad_response`. A key that is not valid UTF-8 gives `422 query_error`, and the message names the pattern only.
+- Each key of a reply MUST start with the prefix of the pattern. Another key gives `502 source_bad_response`. A key that is not valid UTF-8, or that has more than `MAX_KEY_BYTES` bytes, gives `422 query_error`. The message names the pattern only.
 - A walk can give a key two or more times. The result holds each key one time.
 - Hune keeps a set of `min(limit, R + 1)` keys at most, in byte order, with `R` the effective `max_result_rows` (8f.7). A key above the largest key of a full set is dropped at once.
+- The set counts the length of each key that it holds, plus 64 bytes. A count above `max_result_bytes` gives `422 query_limit` with `limit` = `max_result_bytes`.
 - At the end of the walk, the rows are the keys of the set in byte order. Hune then sends the commands of `get` for each key of a row, with the same columns and the same rules.
 
 The query `count` gives the number of keys of one pattern. It walks as `scan` does, and the walk has the same caps.
@@ -3349,7 +3352,7 @@ The query `list` reads the first or the last items of a list.
 | `last` | one of `first` and `last` | An integer `N` from 1 to 1,000,000,000. The last `N` items. |
 | `value` | yes | The decode of each item: `"text"` or `"base64"`. |
 
-Hune sends `LRANGE <key> 0 <n - 1>` for `first`, and `LRANGE <key> -<n> -1` for `last`, with `n = min(N, R + 1)`. The frame has one row for each item, from the head to the tail of the list. The column `index` (`number`) is the index from the head for `first`, from 0. For `last`, it is the negative index from the tail: the last item has the index -1. The column `value` holds the item.
+Hune sends `LRANGE <key> 0 <n - 1>` for `first`, and `LRANGE <key> -<n> -1` for `last`, with `n = min(N, R + 1, B + 1)`. `B` is `max_result_bytes` divided by 64, the least bytes of a row (8f.7). The frame has one row for each item, from the head to the tail of the list. The column `index` (`number`) is the index from the head for `first`, from 0. For `last`, it is the negative index from the tail: the last item has the index -1. The column `value` holds the item.
 
 The query `set` reads the members of a set. It has the members `key`, `limit` and `value`, with the rules of `hash` with no `fields`. Hune walks the set with `SSCAN <key> <cursor> COUNT <scan_count>`, with the caps of the walk of 7.85. The frame has one column `member` (the type of the mode), with one row for each member in byte order.
 
@@ -3362,7 +3365,7 @@ The query `zset` reads the members of a sorted set with the lowest or the highes
 | `limit` | yes | An integer from 1 to 1,000,000,000. The most rows of the result. |
 | `value` | yes | The decode of each member: `"text"` or `"base64"`. |
 
-Hune sends `ZRANGE <key> 0 <n - 1> WITHSCORES` for `lowest_first`, and the same command with the option `REV` for `highest_first`, with `n = min(limit, R + 1)`. The frame has one row for each member, in the order of the reply:
+Hune sends `ZRANGE <key> 0 <n - 1> WITHSCORES` for `lowest_first`, and the same command with the option `REV` for `highest_first`, with `n = min(limit, R + 1, B + 1)` and `B` of `list`. The frame has one row for each member, in the order of the reply:
 
 | Column | Type | Value |
 |---|---|---|
@@ -5222,19 +5225,21 @@ The cursor MUST be an integer from 0 to 18,446,744,073,709,551,615, with no zero
 
 | Limit | Rule | Result |
 |---|---|---|
-| Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The set of a walk holds `min(limit, R + 1)` items at most, and a range asks `min(N, R + 1)` items. An item that would be number `R + 1` of the result is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8f.9). |
+| Rows | The effective `max_result_rows` (7.2, step 13), named `R`. The set of a walk holds `min(limit, R + 1)` items at most, and a range asks `min(N, R + 1, B + 1)` items, with `B` = `max_result_bytes` / 64. An item that would be number `R + 1` of the result is the overflow. A range that gives `B + 1` items breaks the byte cap below. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8f.9). |
 | Bytes of the result | The key `max_result_bytes`. Hune counts for each value of a row that it holds the length in bytes of its text in the frame, plus 1, and 64 bytes for each row. It checks the count after each row. It computes the length of a cell before it makes its text. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
 | The set of `count` | The size of 7.85: the bytes of the keys, plus 64 for each key. | The same, with `limit` = `max_result_bytes`. |
 | One value | The key `max_value_bytes`, for each value, field, item and member of a reply. Hune reads the length of a bulk string first, and refuses a longer one before it reads its bytes. GETRANGE asks `max_value_bytes` plus 1 bytes at most. | `422 query_limit` with `limit` = `max_value_bytes` and `value` = the key. |
 | Steps of a walk | The key `max_scan_steps`: the most calls of SCAN, HSCAN or SSCAN of one query. | `422 query_limit` with `limit` = `max_scan_steps` and `value` = the key. |
-| One reply of a query | `max_result_bytes` plus 65,536 bytes for each reply of SCAN, HSCAN, SSCAN, HMGET, LRANGE, ZRANGE and GETRANGE. A pipeline holds at most `max_result_bytes / (max_value_bytes + 1)` commands GETRANGE, from 1 to 64. | `422 query_limit` with `limit` = `max_result_bytes`. |
-| Other replies | AUTH, INFO, DBSIZE, SLOWLOG GET, TYPE, PTTL and ACL GETUSER: 4 MiB at most for each reply (`MAX_CONTROL_REPLY_BYTES`). | `502 source_bad_response` |
+| One pipeline of a query | `max_result_bytes` plus 65,536 bytes for the sum of the replies of one pipeline of SCAN, HSCAN, SSCAN, HMGET, LRANGE, ZRANGE or GETRANGE. A pipeline holds at most `max_result_bytes / (max_value_bytes + 1)` commands GETRANGE, from 1 to 64. | `422 query_limit` with `limit` = `max_result_bytes`. |
+| Other replies | AUTH, INFO, DBSIZE, SLOWLOG GET and ACL GETUSER: 4 MiB at most for one reply (`MAX_CONTROL_REPLY_BYTES`). TYPE and PTTL: 128 bytes at most for one reply (`MAX_SMALL_REPLY_BYTES`). | `502 source_bad_response` |
 | The decoder | A line of a simple string, an error or an integer holds 4,096 bytes at most. An array has 4 levels at most. A length or a count is a decimal integer with no sign other than `-1`, and with no zero before another digit. | `502 source_bad_response` |
 | Time | 8f.8. | 8f.9. |
 
 Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune closes the connection of the request in flight. The rest of the reply is still on the wire.
 
-The decoder never reserves memory from a count of the wire. It reserves 1,024 items at most for an array, and it grows the array item by item under the caps above. One query keeps at most `max_result_bytes` of rows in memory, plus one reply. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). One reply is outside the budget, as one reply of a MongoDB server is (8b.15).
+The decoder never reserves memory from a count of the wire. It reserves 1,024 items at most for an array, and it grows the array item by item under the caps above. It counts each item of a reply at its bytes on the wire plus 48 bytes (`REPLY_ITEM_BYTES`). Thus a cap bounds the memory of a reply, not only its bytes. It reserves the exact length of a bulk string one time, after the check of that length.
+
+One query keeps at most `max_result_bytes` of rows in memory, plus one reply. The admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes` (8.8). One reply is outside the budget, as one reply of a MongoDB server is (8b.15).
 
 The server builds each reply before it sends it. The caps of the client thus bound the memory of Hune, and the commands of 8f.5 bound the work of the server: GETRANGE stops at `max_value_bytes`, a range stops at `R + 1` items, and each step of a walk reads about `scan_count` items.
 
@@ -5284,6 +5289,7 @@ An error reply of RESP is one line. Hune maps it by its error prefix, never by i
 - A query holds one connection. One more connection serves the probe. A source thus holds up to `max_concurrent + 1` connections. The operator sets the key `maxclients` of the server with this number in mind.
 - A new connection does the TCP connect, the TLS handshake and the login within `connect_timeout` (8f.4).
 - A connection never goes back to the pool in the cases of 8f.7 and 8f.8 that close it.
+- RESP2 sends nothing without a command. An idle connection with a byte to read, or with bytes that TLS holds, is thus broken. The pool closes it and never gives it out.
 
 ### 8f.11 Admission control
 
