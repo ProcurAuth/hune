@@ -3174,7 +3174,7 @@ The engine reads the query text with one lexer in `hune-core`. The lexer follows
 |---|---|
 | Blank | A run of space, TAB, LF and CR. No other byte is a blank: a Unicode space is unknown. |
 | Comment | Starts with `#`. Ends before the next LF or CR, or at the end of the text. |
-| String | `"..."` or `'...'`. A backslash and the next character are one escape. The quote mark of the string ends it. A LF before the end gives an open string. |
+| String | `"..."` or `'...'`. A backslash and the next character are one escape, also a LF. The quote mark of the string ends it. A LF that is not part of an escape gives an open string. |
 | Raw string | `` `...` ``. No escape exists. The next backtick ends it. A LF is part of it. |
 | Number | Starts with a digit, or with `.` and a digit. Continues with ASCII letters, digits, `_` and `.`. A `+` or `-` directly after an `e` or `E` is part of it, when the number does not start with `0x` or `0X`. A duration such as `5m` or `1h30m` is a number token. |
 | Word | Starts with an ASCII letter or `_`. Continues with ASCII letters, digits, `_` and `:`. |
@@ -3182,7 +3182,7 @@ The engine reads the query text with one lexer in `hune-core`. The lexer follows
 | Punctuation | One of the single bytes `(`, `)`, `{`, `}`, `[`, `]`, `,` and `:`. |
 | Macro | In code: `$__` and the longest run of `[A-Za-z0-9_]`, or `${__name}` with an optional `:format`. 7.59 checks the name and the format. |
 | Placeholder | In code: another form of 7.6 (`$name`, `${name}`, `${name:format}`). |
-| Unknown | Any other byte in code, for example `;`, `\`, `?`, a `!` with no `=` or `~` after it, a `$` that starts no form of 7.6, and each byte from 0x80. A `${` that does not match 7.6 is unknown too. |
+| Unknown | Any other byte in code, for example `;`, `\`, `?`, a `!` with no `=` or `~` after it, a `$` that starts no form of 7.6, and each byte from 0x80. A `${` that does not match 7.6 gives one unknown token up to the place where the grammar of 7.6 fails, and the rest follows the table. A character from 0x80 is one unknown token of its UTF-8 bytes. |
 
 An unknown token is a lexer error. An open string or an open raw string is a lexer error too. At run time a lexer error gives `422 sql_invalid`. At save it gives `422 invalid_document` (7.59, item PR1).
 
