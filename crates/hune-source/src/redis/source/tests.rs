@@ -818,3 +818,56 @@ async fn rd11_a_stopped_server_gives_down_and_a_retryable_source_unavailable() {
     let e = s.query(query(r#"{"dbsize":{}}"#), limits(100, 1 << 20), ctx()).await.unwrap_err();
     assert_eq!((e.code(), e.retryable()), ("source_unavailable", true));
 }
+
+// ---- A probe in flight across a change to misconfigured (V-01) ----
+
+/// A probe that started before a change to `misconfigured` and passes on its old connection does not set `up`:
+/// its result is dropped, and the state stays `misconfigured` until a probe that started after the change passes.
+#[tokio::test]
+async fn v_probe_in_flight_across_misconfigured_sets_up() {
+    let fake = scripted("redis", "hune_ro");
+    let s = source_with(config(), &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    // The next probe: a slow INFO.
+    fake.push(Step::replies(vec![wire_reply(REDIS_INFO_SERVER)]).after(Duration::from_millis(300)));
+    let p = tokio::spawn({
+        let s = s.clone();
+        async move { s.probe().await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    fake.push_acquire_error(RedisError::new(RedisErrorClass::Auth, "login"));
+    let e = s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!(e.code(), "source_misconfigured");
+    assert_eq!(s.state(), SourceState::Misconfigured);
+    p.await.unwrap();
+    assert_eq!(s.state(), SourceState::Misconfigured, "the old probe moved the source out of misconfigured");
+    // The queries still send nothing.
+    let before = fake.seen().len();
+    let e = s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!((e.code(), fake.seen().len()), ("source_misconfigured", before));
+    assert!(s.last_probe().unwrap().detail.is_some_and(|d| d.contains("refused the login")));
+    // A probe that starts after the change and passes moves the source out of misconfigured.
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    assert_eq!(s.state(), SourceState::Up);
+}
+
+/// A probe that started on an `up` source and ends with a fault does not replace the state `misconfigured` that a
+/// query set meanwhile.
+#[tokio::test]
+async fn v_probe_fault_in_flight_overwrites_misconfigured_with_down() {
+    let fake = scripted("redis", "hune_ro");
+    let s = source_with(config(), &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    fake.push(Step::error(RedisError::network("cut")).after(Duration::from_millis(300)));
+    let p = tokio::spawn({
+        let s = s.clone();
+        async move { s.probe().await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    fake.push_acquire_error(RedisError::new(RedisErrorClass::Auth, "login"));
+    let e = s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!(e.code(), "source_misconfigured");
+    p.await.unwrap();
+    assert_eq!(s.state(), SourceState::Misconfigured, "a probe with a fault replaced misconfigured");
+    assert!(s.last_probe().unwrap().detail.is_some_and(|d| d.contains("refused the login")));
+}
