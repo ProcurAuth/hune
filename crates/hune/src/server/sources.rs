@@ -3,13 +3,13 @@
 //! probe tasks and the watchers of the state (8.11).
 
 use super::lifecycle::StartError;
-use super::source_blocks::{kafka_blocks, mongo_blocks, postgres_blocks};
+use super::source_blocks::{kafka_blocks, mongo_blocks, mysql_blocks, postgres_blocks};
 use super::state::{AppState, StopStage};
 use crate::config::{ClickHouseConfig, Config};
 use hune_core::ids::SourceId;
 use hune_source::{
-    AnySource, ClickHouseSource, ClickHouseSourceConfig, KafkaSource, MongoSource, PostgresSource, ResultMemoryBudget,
-    SourceKind, SourceState, SourceTls,
+    AnySource, ClickHouseSource, ClickHouseSourceConfig, KafkaSource, MongoSource, MySqlSource, PostgresSource,
+    ResultMemoryBudget, SourceKind, SourceState, SourceTls,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -39,8 +39,8 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
 }
 
 /// Builds one source for each `clickhouse` block, then one for each `postgres` block, then one for
-/// each `mongodb` block, then one for each `kafka` block, with one shared memory budget. It sends nothing on the network (14.12
-/// step 4). The order is the order of the file in each kind.
+/// each `mongodb` block, then one for each `kafka` block, then one for each `mysql` block, with one shared memory
+/// budget. It sends nothing on the network (14.12 step 4). The order is the order of the file in each kind.
 ///
 /// A build with the cargo feature `mongo-driver` (the default) gives each `mongodb` source the
 /// client of the driver module (8b.2). A build without it gives a source with no client, which stays
@@ -52,16 +52,17 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
 /// A `kafka` source has the wire client of Hune in every build (8c.2): the cargo feature `kafka-codecs` only
 /// adds the decompressors. The same test rule holds: a unit test that gives no fake connector for an id
 /// builds a source that never connects, because the first probe runs only when a test asks for it.
+///
+/// A `mysql` source has the wire client of Hune in every build (8e.17). A unit test points the block at the fake
+/// server of `hune-source` (`FakeMySql`) by its `host` and `port`, so no test needs a hook here.
 pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
-    // This build has no MySQL source: the configuration accepts the block `mysql` (13.12e), and the start refuses it.
-    if let Some(block) = config.mysql_sources.first() {
-        return Err(StartError::new("sources", format!("mysql \"{}\": this build has no MySQL source", block.id)));
-    }
     let budget = ResultMemoryBudget::new(config.server.max_result_memory_bytes);
     let postgres = postgres_blocks(config);
     let mongo = mongo_blocks(config);
     let kafka = kafka_blocks(config);
-    let mut out = Vec::with_capacity(config.clickhouse.len() + postgres.len() + mongo.len() + kafka.len());
+    let mysql = mysql_blocks(config);
+    let mut out =
+        Vec::with_capacity(config.clickhouse.len() + postgres.len() + mongo.len() + kafka.len() + mysql.len());
     for block in &config.clickhouse {
         let cfg = source_config(block)?;
         let source = ClickHouseSource::new(cfg, budget.clone())
@@ -85,6 +86,12 @@ pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
         let source =
             kafka_source(cfg, &budget).map_err(|e| StartError::new("sources", format!("kafka \"{id}\": {e}")))?;
         out.push(AnySource::Kafka(source));
+    }
+    for cfg in mysql {
+        let id = cfg.id.as_str().to_owned();
+        let source = MySqlSource::new(cfg.clone(), budget.clone())
+            .map_err(|e| StartError::new("sources", format!("mysql \"{id}\": {e}")))?;
+        out.push(AnySource::MySql(source));
     }
     Ok(out)
 }
@@ -167,8 +174,9 @@ fn spawn_prober(state: Arc<AppState>, source: AnySource) {
         let mut warned_version: Option<String> = None;
         loop {
             let probe = source.probe().await;
-            // A PostgreSQL, MongoDB or Kafka source queues its advice changes and its unsupported versions (8a.12,
-            // 8a.14, 8b.12, 8c.13). One log line for each. They hold the names of the check and no SQL text.
+            // A PostgreSQL, MongoDB, Kafka or MySQL source queues its advice changes and its unsupported versions
+            // (8a.12, 8a.14, 8b.12, 8c.13, 8e.13). One log line for each. They hold the names of the check and no SQL
+            // text. A MySQL source has no unsupported version: the check M0 refuses such a version (8e.15).
             for change in source.take_advice_changes() {
                 state.logger.source_advice(source.id().as_str(), change.check, &change.names);
             }
@@ -249,7 +257,7 @@ fn spawn_watcher(state: Arc<AppState>, source: AnySource) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::tests::harness::{test_config, test_timing};
+    use crate::server::tests::harness::test_config;
 
     #[test]
     fn maps_the_block_and_hides_the_password_in_debug() {
@@ -265,19 +273,19 @@ mod tests {
         assert_eq!(sources[0].state(), SourceState::Unknown);
     }
 
-    /// A block `mysql "<id>"` as the configuration gives it.
+    /// A block `mysql "<id>"` as the configuration gives it, with no TLS on the loopback address.
     fn mysql_block(id: &str) -> hune_source::MySqlSourceConfig {
         hune_source::MySqlSourceConfig {
             id: SourceId::parse(id).unwrap(),
             label: "Shop".to_owned(),
-            host: "hune-mysql-ro".to_owned(),
+            host: "127.0.0.1".to_owned(),
             port: 3306,
             database: "shop".to_owned(),
             user: "hune_ro".to_owned(),
             password: "secret-password".to_owned(),
-            auth_plugin: hune_source::MySqlAuthPlugin::CachingSha2Password,
-            tls_mode: hune_source::MySqlTlsMode::VerifyFull,
-            tls_ca_pem: Some(Vec::new()),
+            auth_plugin: hune_source::MySqlAuthPlugin::MysqlNativePassword,
+            tls_mode: hune_source::MySqlTlsMode::Disable,
+            tls_ca_pem: None,
             connect_timeout: std::time::Duration::from_secs(5),
             max_execution_time: std::time::Duration::from_secs(60),
             max_result_rows: 100_000,
@@ -290,30 +298,38 @@ mod tests {
     }
 
     #[test]
-    fn a_mysql_block_stops_the_build_of_the_sources_because_this_build_has_no_mysql_source() {
+    fn each_mysql_block_gives_a_mysql_source_after_the_other_kinds_in_file_order() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = test_config(dir.path());
         config.mysql_sources.push(mysql_block("shop"));
         config.mysql_sources.push(mysql_block("other"));
-        let e = build_sources(&config).map(|_| ()).unwrap_err();
-        // The error names the first block of the file. It never shows the password.
-        assert_eq!((e.step, e.error.as_str()), ("sources", "mysql \"shop\": this build has no MySQL source"));
+        let sources = build_sources(&config).unwrap();
+        let got: Vec<(&str, SourceKind, SourceState)> =
+            sources.iter().map(|s| (s.id().as_str(), s.kind(), s.state())).collect();
+        assert_eq!(
+            got,
+            [
+                ("prod", SourceKind::ClickHouse, SourceState::Unknown),
+                ("shop", SourceKind::MySql, SourceState::Unknown),
+                ("other", SourceKind::MySql, SourceState::Unknown),
+            ]
+        );
+        assert_eq!(sources[1].label(), "Shop");
+        // The build sends nothing on the network: no probe ran.
+        assert!(sources[1].last_probe().is_none());
     }
 
-    #[tokio::test]
-    async fn the_start_stops_with_a_mysql_block_before_it_binds_a_port() {
+    #[test]
+    fn a_mysql_block_that_the_source_refuses_stops_the_start_with_its_id_and_no_secret() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = test_config(dir.path());
-        config.mysql_sources.push(mysql_block("shop"));
-        let logger = crate::log::Logger::memory(crate::config::LogLevel::Debug);
-        let result = crate::server::lifecycle::start(
-            Arc::new(config),
-            logger,
-            test_timing(),
-            crate::server::startup::open_store,
-        )
-        .await;
-        let e = result.map(|_| ()).unwrap_err();
-        assert_eq!((e.step, e.error.as_str()), ("sources", "mysql \"shop\": this build has no MySQL source"));
+        let mut block = mysql_block("shop");
+        // `verify-full` with no CA file: the configuration refuses it first (C70), so this is only a guard.
+        block.tls_mode = hune_source::MySqlTlsMode::VerifyFull;
+        config.mysql_sources.push(block);
+        let e = build_sources(&config).map(|_| ()).unwrap_err();
+        assert_eq!(e.step, "sources");
+        assert!(e.error.starts_with("mysql \"shop\": "), "{}", e.error);
+        assert!(!e.error.contains("secret-password"), "{}", e.error);
     }
 }

@@ -2,7 +2,8 @@
 //! Black-box tests of the kind of the source in `hune import-grafana` for MongoDB (15.9, case I23 of 16.13).
 //!
 //! Each test runs the real binary on the synthetic export of `tests/fixtures/grafana/export-mongo`. The
-//! configuration has the block `clickhouse "prod"` and the block `mongodb "events"`.
+//! configuration has the block `clickhouse "prod"` and the block `mongodb "events"`. Two tests add a `kafka` block and
+//! two tests add a `mysql` block: no Grafana data source maps to these kinds (15.6, 15.9).
 
 use std::ffi::OsStr;
 use std::fs;
@@ -226,4 +227,53 @@ fn a_source_map_to_a_kafka_block_gives_exit_code_2_with_its_own_message() {
     assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
     assert!(out.stderr.contains("--source-map mongo=bus"), "{}", out.stderr);
     assert!(out.stderr.contains("the block kafka \"bus\" is not a target of the import"), "{}", out.stderr);
+}
+
+const MYSQL_BLOCK: &str = r#"
+mysql "shop" {
+  label              = "Shop"
+  host               = "127.0.0.1"
+  port               = 3306
+  database           = "shop"
+  user               = "hune_ro"
+  password_file      = "@PW@"
+  auth_plugin        = "mysql_native_password"
+  tls_mode           = "disable"
+  connect_timeout    = "5s"
+  max_execution_time = "1m"
+  max_result_rows    = 100000
+  max_result_bytes   = 33554432
+  max_query_size     = 1048576
+  max_concurrent     = 16
+  queue_wait         = "5s"
+}
+"#;
+
+/// Adds the block `mysql "shop"` to the configuration of the fixture.
+fn add_mysql_block(fx: &Fx) {
+    let pw = fx.config.with_file_name("pw");
+    let mut text = fs::read_to_string(&fx.config).unwrap();
+    text.push_str(&MYSQL_BLOCK.replace("@PW@", &s(&pw)));
+    fs::write(&fx.config, text).unwrap();
+}
+
+#[test]
+fn a_configuration_with_a_mysql_block_does_not_break_the_import() {
+    let fx = Fx::new();
+    add_mysql_block(&fx);
+    let out = fx.run(&MAP, true, &[]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.is_empty(), "{}", out.stderr);
+}
+
+#[test]
+fn a_source_map_to_a_mysql_block_gives_exit_code_2_with_its_own_message() {
+    let fx = Fx::new();
+    add_mysql_block(&fx);
+    let out = fx.run(&["mongo=shop", "clickhouse=prod"], true, &[]);
+    assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.contains("--source-map mongo=shop"), "{}", out.stderr);
+    assert!(out.stderr.contains("the block mysql \"shop\" is not a target of the import"), "{}", out.stderr);
+    // Nothing is written to the volume.
+    assert_eq!(fs::read_dir(&fx.volume).unwrap().count(), 0);
 }
