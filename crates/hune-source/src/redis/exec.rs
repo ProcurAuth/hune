@@ -27,11 +27,12 @@
 //!
 //! # Caps (8f.7)
 //!
-//! The replies of INFO, DBSIZE, SLOWLOG GET, TYPE and PTTL have the control caps: 4 MiB. The replies of SCAN,
-//! HSCAN, SSCAN, HMGET, LRANGE, ZRANGE and GETRANGE have the caps of a query: `max_result_bytes` plus 65,536
-//! bytes for a reply, and `max_value_bytes` for each bulk string. The plan checks the length of each value
-//! again, so a client that does not apply the caps gives the same errors. A range asks `min(N, R + 1)` items,
-//! with `R` the effective `max_result_rows`.
+//! The replies of INFO, DBSIZE and SLOWLOG GET have the control caps: 4 MiB. The replies of TYPE and PTTL have
+//! 128 bytes each at most. The replies of SCAN, HSCAN, SSCAN, HMGET, LRANGE, ZRANGE and GETRANGE have the caps
+//! of a query: `max_result_bytes` plus 65,536 bytes for the sum of the replies of one pipeline, and
+//! `max_value_bytes` for each bulk string. The plan checks the length of each value
+//! again, so a client that does not apply the caps gives the same errors. A range asks `min(N, R + 1, B + 1)`
+//! items, with `R` the effective `max_result_rows` and `B` = `max_result_bytes` / 64, the least bytes of a row.
 //!
 //! # Time (8f.8)
 //!
@@ -44,7 +45,7 @@ use std::time::Instant;
 use bytes::Bytes;
 use hune_core::frame::{Frame, FrameStats};
 use hune_core::ids::SourceId;
-use hune_core::redis::limits::MAX_PIPELINE;
+use hune_core::redis::limits::{MAX_PIPELINE, ROW_OVERHEAD_BYTES};
 use hune_core::redis::{
     BuildFault, CountPlan, CountSet, FrameCaps, GetPlan, HashPlan, HashScanBuilder, InfoPlan, Key, KeyPattern,
     KeyReplies, KeyRowsBuilder, ListBuilder, ListPlan, ListRange, RedisPlan, ScanKeys, ScanPlan, SetBuilder, SetPlan,
@@ -95,23 +96,36 @@ pub(crate) fn query_name(plan: &RedisPlan) -> &'static str {
     }
 }
 
-/// The name of a key in a message: its text, cut to 128 bytes, or a fixed text for a key that is not UTF-8.
+/// The name of a key in a message: its text in printable ASCII (each other byte gives `?`), cut to 128 bytes.
 fn key_name(key: &Key) -> String {
-    let Ok(text) = std::str::from_utf8(key.as_bytes()) else {
-        return "(a key that is not UTF-8)".to_owned();
-    };
-    if text.len() <= SHOWN_KEY_BYTES {
-        return text.to_owned();
+    let bytes = key.as_bytes();
+    let mut out: String = bytes
+        .iter()
+        .take(SHOWN_KEY_BYTES)
+        .map(|b| if (b' '..=b'~').contains(b) { char::from(*b) } else { '?' })
+        .collect();
+    if bytes.len() > SHOWN_KEY_BYTES {
+        out.push_str("...");
     }
-    let mut end = SHOWN_KEY_BYTES;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &text[..end])
+    out
 }
 
-/// The part of a message that names what a command reads: the key or the pattern.
-fn target(command: Option<&RedisCommand>) -> String {
+/// The part of a message that names what a command reads: the key or the pattern. A key of a query `scan` comes
+/// from the server: the message names the pattern of the query in its place (7.88).
+fn target(plan: &RedisPlan, command: Option<&RedisCommand>) -> String {
+    match (plan, command) {
+        (
+            RedisPlan::Scan(p),
+            Some(RedisCommand::Type { .. } | RedisCommand::Pttl { .. } | RedisCommand::GetRange { .. }),
+        ) => {
+            format!(" on a key of the pattern {}", p.pattern.as_str())
+        }
+        (_, command) => command_target(command),
+    }
+}
+
+/// The part of a message that names what a command reads, for a key or a pattern of the query.
+fn command_target(command: Option<&RedisCommand>) -> String {
     match command {
         Some(RedisCommand::Scan { pattern, .. }) => format!(" with the pattern {}", pattern.as_str()),
         Some(
@@ -293,7 +307,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
     }
 
     fn error_of(&self, e: &RedisError, caps: &ReplyCaps, command: Option<&RedisCommand>) -> SourceError {
-        client_error(&self.ectx, e, caps, self.name(), &target(command))
+        client_error(&self.ectx, e, caps, self.name(), &target(self.run.plan, command))
     }
 
     /// Sends one pipeline and gives its replies. The first error reply, in the order of the commands, is the
@@ -416,7 +430,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         let mut set = ScanKeys::new(&run.config.key_lists, &p.pattern, p.limit, self.frame_caps());
         self.walk_keys(&p.pattern, p.key_type, |key| set.offer(key)).await?;
         let keys = set.into_keys();
-        let mut b = KeyRowsBuilder::new(&p.columns, p.value, true, self.frame_caps());
+        let mut b = KeyRowsBuilder::for_scan(&p.columns, p.value, &p.pattern, self.frame_caps());
         self.key_rows(&keys, &mut b).await?;
         b.finish(self.query_id(), self.stats()).map_err(|f| self.fault(f))
     }
@@ -460,7 +474,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
                         commands.push(RedisCommand::Pttl { key: key.clone() });
                     }
                 }
-                let mut replies = self.send(&commands, ReplyCaps::control()).await?.into_iter();
+                let mut replies = self.send(&commands, ReplyCaps::small()).await?.into_iter();
                 for m in &mut meta {
                     if with_type {
                         match replies.next() {
@@ -605,9 +619,13 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         }
     }
 
-    /// The count of items that a range asks: `min(N, R + 1)` (8f.7).
+    /// The count of items that a range asks: `min(N, R + 1, B + 1)`, with `B` = `max_result_bytes` / 64 (8f.7). A
+    /// row counts 64 bytes at least, so a result of more than `B` rows breaks the byte cap.
     fn range_count(&self, n: u64) -> i64 {
-        let n = n.min(self.run.limits.max_result_rows.saturating_add(1));
+        let l = self.run.limits;
+        let rows = l.max_result_rows.saturating_add(1);
+        let bytes = (l.max_result_bytes / ROW_OVERHEAD_BYTES).saturating_add(1);
+        let n = n.min(rows).min(bytes);
         i64::try_from(n).unwrap_or(i64::MAX)
     }
 

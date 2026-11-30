@@ -6,7 +6,8 @@
 //! item of a full set is dropped at once. An item that would be the row `R + 1` of the result is the fault
 //! [`BuildFault::RowLimit`]: the set holds `R + 1` items only when `limit` is above `R`.
 //!
-//! - [`ScanKeys`]: the keys of a query `scan`, as [`Key`] values.
+//! - [`ScanKeys`]: the keys of a query `scan`, as [`Key`] values. The set counts the length of each key that it
+//!   holds, plus 64 bytes, against `max_result_bytes`.
 //! - [`CountSet`]: the different keys of a query `count`, with the size of 7.85.
 //! - [`HashScanBuilder`]: the fields of a query `hash` with no `fields`. A field that the walk gives two
 //!   times keeps its first value.
@@ -20,7 +21,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::frame::{Frame, FrameStats};
 use crate::redis::frame::{BuildFault, Cell, FrameCaps, Rows, Ty, decode, finish_rows, key_text, mode_ty};
-use crate::redis::limits::{COUNT_KEY_OVERHEAD_BYTES, ROW_OVERHEAD_BYTES};
+use crate::redis::limits::{COUNT_KEY_OVERHEAD_BYTES, MAX_KEY_BYTES, ROW_OVERHEAD_BYTES};
 use crate::redis::pattern::{Key, KeyLists, KeyPattern};
 use crate::redis::plan::ValueMode;
 
@@ -109,9 +110,11 @@ impl<K: Ord, V> WalkMap<K, V> {
 // ---- The keys of scan and count ----
 
 /// Admits one key of a reply of SCAN for the walk of a pattern: the key starts with the prefix (else the
-/// reply is bad), and it is valid UTF-8 (else `422 query_error` that names the pattern only).
+/// reply is bad), it is valid UTF-8 and it has `MAX_KEY_BYTES` bytes at most (else `422 query_error` that names
+/// the pattern only).
 fn admit(lists: &KeyLists, pattern: &KeyPattern, key: Vec<u8>, query: &str) -> Result<Key, BuildFault> {
     let key_ok = std::str::from_utf8(&key).is_ok();
+    let long = key.len() > MAX_KEY_BYTES;
     let admitted = lists.admit_scanned(pattern, key).map_err(|_| {
         BuildFault::bad_reply(format!(
             "a key of a reply of SCAN does not start with the prefix of the pattern {}",
@@ -124,10 +127,18 @@ fn admit(lists: &KeyLists, pattern: &KeyPattern, key: Vec<u8>, query: &str) -> R
             crate::redis::frame::name_in_message(pattern.as_str())
         )));
     }
+    if long {
+        return Err(BuildFault::decode(format!(
+            "A key of the pattern {} has more than {MAX_KEY_BYTES} bytes in the query {query}.",
+            crate::redis::frame::name_in_message(pattern.as_str())
+        )));
+    }
     Ok(admitted)
 }
 
-/// The keys of the walk of a query `scan` (7.85): at most `min(limit, R + 1)` keys in byte order.
+/// The keys of the walk of a query `scan` (7.85): at most `min(limit, R + 1)` keys in byte order. The set counts
+/// the length of each key that it holds, plus 64 bytes: a count above `max_result_bytes` is
+/// [`BuildFault::ByteLimit`].
 #[derive(Debug)]
 pub struct ScanKeys<'a> {
     lists: &'a KeyLists,
@@ -138,7 +149,7 @@ pub struct ScanKeys<'a> {
 impl<'a> ScanKeys<'a> {
     /// Makes the set for a query `scan` with the pattern and the member `limit`.
     pub fn new(lists: &'a KeyLists, pattern: &KeyPattern, limit: u64, caps: FrameCaps) -> ScanKeys<'a> {
-        ScanKeys { lists, pattern: pattern.clone(), map: WalkMap::new(limit, caps, None) }
+        ScanKeys { lists, pattern: pattern.clone(), map: WalkMap::new(limit, caps, Some(caps.max_result_bytes)) }
     }
 
     /// Gives one key of a reply of SCAN.
@@ -146,10 +157,12 @@ impl<'a> ScanKeys<'a> {
     /// # Errors
     ///
     /// [`BuildFault::BadReply`] for a key outside the prefix of the pattern. [`BuildFault::DecodeFault`] for a
-    /// key that is not valid UTF-8. [`BuildFault::RowLimit`] when the set holds more than `R` keys.
+    /// key that is not valid UTF-8 or longer than `MAX_KEY_BYTES`. [`BuildFault::RowLimit`] when the set holds
+    /// more than `R` keys. [`BuildFault::ByteLimit`] when the size of the set is above `max_result_bytes`.
     pub fn offer(&mut self, key: Vec<u8>) -> Result<(), BuildFault> {
         let key = admit(self.lists, &self.pattern, key, "scan")?;
-        self.map.offer(key, (), 0).map(|_| ())
+        let weight = key.as_bytes().len() as u64 + COUNT_KEY_OVERHEAD_BYTES;
+        self.map.offer(key, (), weight).map(|_| ())
     }
 
     /// The number of keys that the set holds.
@@ -191,7 +204,8 @@ impl<'a> CountSet<'a> {
     /// # Errors
     ///
     /// [`BuildFault::BadReply`] for a key outside the prefix. [`BuildFault::DecodeFault`] for a key that is not
-    /// valid UTF-8. [`BuildFault::ByteLimit`] when the size is above `max_result_bytes`.
+    /// valid UTF-8 or longer than `MAX_KEY_BYTES`. [`BuildFault::ByteLimit`] when the size is above
+    /// `max_result_bytes`.
     pub fn offer(&mut self, key: Vec<u8>) -> Result<(), BuildFault> {
         let admitted = admit(self.lists, &self.pattern, key, "count")?;
         let bytes = admitted.as_bytes();
@@ -257,10 +271,10 @@ impl HashScanBuilder {
                 self.key
             )));
         };
+        // The field comes from the server: the message names the key of the query only (7.88).
         let Some(value_cell) = decode(&value, self.mode) else {
             return Err(BuildFault::decode(format!(
-                "A value of the field {} of the key {} is not valid UTF-8 in the query hash; use the mode base64.",
-                crate::redis::frame::name_in_message(field_text),
+                "A value of a field of the key {} is not valid UTF-8 in the query hash; use the mode base64.",
                 self.key
             )));
         };

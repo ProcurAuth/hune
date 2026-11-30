@@ -9,16 +9,20 @@
 //! | Check | Command | Rule |
 //! |---|---|---|
 //! | R0 | `INFO server` | `redis_mode` is `standalone` (or, with no `redis_mode`, `server_mode` is). `redis_version` is 6.2.0 or more. |
-//! | R1 | `ACL GETUSER` | With `account_check = "acl"` only: the five rules of 8f.13. |
+//! | R1 | `ACL GETUSER` | With `account_check = "acl"` only: the five rules of 8f.13. Each key pattern of the account is an item of `keys`. |
 //! | A1 | `ACL GETUSER` | Advice: a pattern of `keys` that the account does not list with the same text. |
 //!
 //! The reason of a failure is a fixed text, with the name of the rule when the rule is a rule of the account
 //! (`R1: +@all`). A rule of an account is not a secret. The reply of ACL GETUSER holds the hashes of the
 //! passwords: the checks read the four values that they need and never keep or show any other value.
 //!
-//! A client reply with the prefix `NOPERM` for INFO or for ACL GETUSER means that the account lacks the right to
-//! run the probe. The runner then gives a failure of R0 or R1 with a fixed reason, in place of an error.
+//! The checks fail closed. A reply of INFO or of ACL GETUSER that Hune cannot read fails its check, and so does
+//! an error reply. The prefix `NOPERM` gets a reason of its own: the account lacks the right to run the probe.
+//! Only the prefixes `LOADING`, `BUSY`, `MASTERDOWN` and `TRYAGAIN` and a fault of the link give an error of the
+//! probe, and thus the state `down`. A prefix of `source_misconfigured` (8f.9) gives an error that the caller
+//! maps to `misconfigured`.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use hune_core::redis::limits::MIN_SERVER_VERSION;
@@ -26,7 +30,8 @@ use hune_core::redis::{InfoSection, KeyPattern};
 
 use crate::config::RedisAccountCheck;
 use crate::redis::command::RedisCommand;
-use crate::redis::iface::{RedisClient, RedisError, Reply, ReplyCaps};
+use crate::redis::errors::{ACCESS_DENIED_PREFIX, Outcome, map_error};
+use crate::redis::iface::{RedisClient, RedisError, RedisErrorClass, Reply, ReplyCaps};
 
 /// The time that the probe has after `connect_timeout` (8f.13).
 const PROBE_EXTRA: Duration = Duration::from_secs(10);
@@ -120,7 +125,10 @@ pub fn check_r0(reply: &Reply) -> Result<(), ProbeError> {
     let mut server_mode: Option<&[u8]> = None;
     let mut version: Option<&[u8]> = None;
     for line in text.split(|b| *b == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let line = match line.split_last() {
+            Some((b'\r', head)) => head,
+            _ => line,
+        };
         let Some(colon) = line.iter().position(|b| *b == b':') else { continue };
         let (name, value) = (&line[..colon], &line[colon + 1..]);
         let slot = match name {
@@ -162,11 +170,19 @@ pub fn check_r0(reply: &Reply) -> Result<(), ProbeError> {
     Ok(())
 }
 
+/// The reason of R0 for a reply of INFO that the check cannot read, or for an error reply.
+const R0_UNREADABLE: &str = "the reply of INFO cannot be read";
+
+/// The reason of R1 for a reply of ACL GETUSER that the check cannot read, or for an error reply.
+const R1_UNREADABLE: &str = "the rules of the account cannot be read";
+
 /// What the check R1 reads from the reply of ACL GETUSER, when the account passes: the key patterns of the
 /// account, as text. The advice A1 compares them with the key `keys`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountRules {
-    /// The pattern of each rule `~<pattern>` or `%R~<pattern>`, or of each item of an array of patterns.
+    /// The different patterns of the rules `~<pattern>` and `%R~<pattern>`, or of the items of an array of
+    /// patterns, in the order of their first rule. Each one is an item of `keys`, so the list is never longer
+    /// than `keys`.
     pub key_patterns: Vec<String>,
 }
 
@@ -212,12 +228,13 @@ fn texts<'a>(reply: &'a Reply, detail: &'static str) -> Result<Vec<&'a [u8]>, Pr
     items.iter().map(|i| i.as_bytes().ok_or_else(|| bad(detail))).collect()
 }
 
-/// The check R1 on the reply of `ACL GETUSER <user>` (8f.13): the five rules, in order.
+/// The check R1 on the reply of `ACL GETUSER <user>` (8f.13): the five rules, in order. `keys` is the key `keys`
+/// of the block: rule 4 accepts a key pattern of the account only when it is an item of `keys`.
 ///
 /// # Errors
 ///
 /// `Failed` with the first rule that fails. `BadReply` when the reply has a form that no server gives.
-pub fn check_r1(reply: &Reply) -> Result<AccountRules, ProbeError> {
+pub fn check_r1(reply: &Reply, keys: &[KeyPattern]) -> Result<AccountRules, ProbeError> {
     // Rule 1: the user exists.
     let items = match reply {
         Reply::Null => return Err(failed("the user does not exist")),
@@ -225,7 +242,7 @@ pub fn check_r1(reply: &Reply) -> Result<AccountRules, ProbeError> {
         _ => return Err(bad("The reply of ACL GETUSER is not an array.")),
     };
     let v = user_values(items)?;
-    let (Some(flags), Some(commands), Some(keys)) = (v.flags, v.commands, v.keys) else {
+    let (Some(flags), Some(commands), Some(key_rule)) = (v.flags, v.commands, v.keys) else {
         return Err(bad("The reply of ACL GETUSER lacks flags, commands or keys."));
     };
     // Rule 2: the flags.
@@ -254,7 +271,7 @@ pub fn check_r1(reply: &Reply) -> Result<AccountRules, ProbeError> {
         }
     }
     // Rule 4: the keys.
-    let key_patterns = key_rules(keys)?;
+    let key_patterns = key_rules(key_rule, keys)?;
     // Rule 5: the selectors.
     match v.selectors {
         None => {}
@@ -269,31 +286,56 @@ fn commands_text(reply: &Reply) -> Result<&[u8], ProbeError> {
     reply.as_bytes().ok_or_else(|| bad("The commands of ACL GETUSER are not a string."))
 }
 
-/// Reads the rule of the keys: a text of rules, or an array of patterns (KeyDB).
-fn key_rules(keys: &Reply) -> Result<Vec<String>, ProbeError> {
-    let mut patterns = Vec::new();
-    match keys {
-        Reply::Array(_) => {
-            for pattern in texts(keys, "The keys of ACL GETUSER are not an array of strings.")? {
-                if pattern == b"*" {
-                    return Err(failed(&shown(pattern)));
-                }
-                patterns.push(String::from_utf8_lossy(pattern).into_owned());
+/// The key patterns of the account that rule 4 found, each one time. The set of the texts of `keys` makes each
+/// look-up cost the length of the pattern, so a long reply costs its length and no more.
+struct KeyRuleSet<'k> {
+    block: HashSet<&'k [u8]>,
+    seen: HashSet<&'k [u8]>,
+    patterns: Vec<String>,
+}
+
+impl<'k> KeyRuleSet<'k> {
+    fn new(keys: &'k [KeyPattern]) -> KeyRuleSet<'k> {
+        KeyRuleSet {
+            block: keys.iter().map(|k| k.as_str().as_bytes()).collect(),
+            seen: HashSet::new(),
+            patterns: Vec::new(),
+        }
+    }
+
+    /// Keeps the pattern of one rule when it is an item of `keys`. Else the rule fails R1.
+    fn accept(&mut self, pattern: Option<&[u8]>, rule: &[u8]) -> Result<(), ProbeError> {
+        let Some(item) = pattern.and_then(|p| self.block.get(p).copied()) else {
+            // `~*`, `~**`, `~?*`, a pattern outside `keys`, `allkeys`, `%W~...`, `%RW~...` and each other form.
+            return Err(failed(&shown(rule)));
+        };
+        if self.seen.insert(item) {
+            self.patterns.push(String::from_utf8_lossy(item).into_owned());
+        }
+        Ok(())
+    }
+}
+
+/// Reads the rule of the keys: a text of rules, or an array of patterns (KeyDB). Each pattern MUST be an item of
+/// `keys`, with the same text (8f.13, rule 4). The first rule that fails stops the read.
+fn key_rules(rule: &Reply, keys: &[KeyPattern]) -> Result<Vec<String>, ProbeError> {
+    let mut set = KeyRuleSet::new(keys);
+    match rule {
+        Reply::Array(items) => {
+            for item in items {
+                let pattern =
+                    item.as_bytes().ok_or_else(|| bad("The keys of ACL GETUSER are not an array of strings."))?;
+                set.accept(Some(pattern), pattern)?;
             }
         }
         other => {
             let text = other.as_bytes().ok_or_else(|| bad("The keys of ACL GETUSER are not a string."))?;
             for rule in text.split(|b| *b == b' ').filter(|r| !r.is_empty()) {
-                let pattern = rule.strip_prefix(b"~").or_else(|| rule.strip_prefix(b"%R~"));
-                match pattern {
-                    Some(p) if p != b"*" => patterns.push(String::from_utf8_lossy(p).into_owned()),
-                    // `~*`, `allkeys`, `%W~...`, `%RW~...` and each other form.
-                    _ => return Err(failed(&shown(rule))),
-                }
+                set.accept(rule.strip_prefix(b"~").or_else(|| rule.strip_prefix(b"%R~")), rule)?;
             }
         }
     }
-    Ok(patterns)
+    Ok(set.patterns)
 }
 
 /// The advice A1 (8f.13): a pattern of the key `keys` that the account does not list with the same text.
@@ -308,11 +350,9 @@ pub struct Advice {
 /// The advice A1: compares the text of each pattern of `keys` with the key rules of the account. It compares
 /// texts and not sets of keys.
 pub fn advice_a1(keys: &[KeyPattern], account: &AccountRules) -> Option<Advice> {
-    let names: Vec<String> = keys
-        .iter()
-        .filter(|k| !account.key_patterns.iter().any(|p| p == k.as_str()))
-        .map(|k| k.as_str().to_owned())
-        .collect();
+    let listed: HashSet<&str> = account.key_patterns.iter().map(String::as_str).collect();
+    let names: Vec<String> =
+        keys.iter().filter(|k| !listed.contains(k.as_str())).map(|k| k.as_str().to_owned()).collect();
     (!names.is_empty()).then_some(Advice { check: "A1", names })
 }
 
@@ -331,11 +371,45 @@ impl ProbeReport {
     }
 }
 
-/// Takes the one reply of a pipeline of one command, as a value or as the failure of a right that the account lacks.
-fn single(mut replies: Vec<Reply>) -> Result<Reply, RedisError> {
-    match (replies.pop(), replies.is_empty()) {
-        (Some(r), true) => Ok(r),
-        _ => Err(RedisError::decode("The client gave a wrong number of replies.")),
+/// The result of one command of the probe.
+enum Step {
+    /// A reply that the check reads.
+    Reply(Reply),
+    /// The check fails before it reads a rule.
+    Failed(ProbeFailure),
+}
+
+/// Sorts the result of one command of the probe (8f.13). The check fails closed: `NOPERM`, an error reply with
+/// no prefix or with a prefix of `query_error`, and a reply that Hune cannot read fail it. A fault of the link
+/// and the prefixes `LOADING`, `BUSY`, `MASTERDOWN` and `TRYAGAIN` give an error, so the state becomes `down`
+/// and not `up`. A prefix of `source_misconfigured` (8f.9) gives an error too: the state becomes
+/// `misconfigured`, with the reason of 8f.9.
+fn step(
+    result: Result<Vec<Reply>, RedisError>,
+    check: &'static str,
+    noperm: &str,
+    unreadable: &str,
+) -> Result<Step, RedisError> {
+    let fail = |what: &str| Ok(Step::Failed(ProbeFailure::new(check, what)));
+    let mut replies = match result {
+        Ok(r) => r,
+        Err(e) if matches!(e.class, RedisErrorClass::Decode | RedisErrorClass::Limit) => return fail(unreadable),
+        Err(e) => return Err(e),
+    };
+    let reply = match (replies.pop(), replies.is_empty()) {
+        (Some(r), true) => r,
+        _ => return fail(unreadable),
+    };
+    match reply {
+        Reply::Error(Some(p)) if p == ACCESS_DENIED_PREFIX => fail(noperm),
+        Reply::Error(prefix) => {
+            let e = RedisError::from_reply_prefix(prefix);
+            match map_error(&e, &ReplyCaps::control()) {
+                Outcome::Unavailable | Outcome::Misconfigured { .. } => Err(e),
+                _ => fail(unreadable),
+            }
+        }
+        other => Ok(Step::Reply(other)),
     }
 }
 
@@ -343,13 +417,14 @@ fn single(mut replies: Vec<Reply>) -> Result<Reply, RedisError> {
 /// `account_check = "acl"`, `ACL GETUSER <user>` for the configured user only. The connection goes back to the
 /// pool after a good run. The probe takes no permit of the admission: the caller does not count it.
 ///
-/// An error of the client (the login, the link, a reply that breaks 8f.7) is the `Err`: the caller maps it
-/// with `map_error`. A reply with the prefix `NOPERM` is a failure of the check, because the account lacks the
-/// right to run the probe.
+/// An error of the client (the login, the certificate, the link) is the `Err`: the caller maps it with
+/// `map_error`. So is an error reply with the prefix `LOADING`, `BUSY`, `MASTERDOWN` or `TRYAGAIN`, or with a
+/// prefix of `source_misconfigured`. Each other error reply, and a reply that Hune cannot read, is a failure of
+/// the check (see [`step`]).
 ///
 /// # Errors
 ///
-/// A [`RedisError`] of the client, or of a reply form that no server gives.
+/// A [`RedisError`] of the client, or of one of the four prefixes above.
 pub async fn run_probe<C: RedisClient>(
     client: &C,
     user: &str,
@@ -371,37 +446,29 @@ async fn probe_on<C: RedisClient>(
     account_check: RedisAccountCheck,
     keys: &[KeyPattern],
 ) -> Result<ProbeReport, RedisError> {
-    let info =
-        single(client.run(conn, &[RedisCommand::Info { section: InfoSection::Server }], ReplyCaps::control()).await?)?;
-    match info {
-        Reply::Error(Some(p)) if p == "NOPERM" => {
-            return Ok(ProbeReport::failed(ProbeFailure::new("R0", "the account cannot run INFO")));
-        }
-        Reply::Error(prefix) => return Err(RedisError::from_reply_prefix(prefix)),
-        _ => {}
-    }
+    let result = client.run(conn, &[RedisCommand::Info { section: InfoSection::Server }], ReplyCaps::control()).await;
+    let info = match step(result, "R0", "the account cannot run INFO", R0_UNREADABLE)? {
+        Step::Reply(r) => r,
+        Step::Failed(f) => return Ok(ProbeReport::failed(f)),
+    };
     match check_r0(&info) {
         Ok(()) => {}
         Err(ProbeError::Failed(f)) => return Ok(ProbeReport::failed(f)),
-        Err(ProbeError::BadReply(e)) => return Err(e),
+        Err(ProbeError::BadReply(_)) => return Ok(ProbeReport::failed(ProbeFailure::new("R0", R0_UNREADABLE))),
     }
     drop(info);
     if account_check == RedisAccountCheck::None {
         return Ok(ProbeReport { failure: None, advice: Vec::new() });
     }
-    let reply =
-        single(client.run(conn, &[RedisCommand::AclGetUser { user: user.to_owned() }], ReplyCaps::control()).await?)?;
-    match &reply {
-        Reply::Error(Some(p)) if p == "NOPERM" => {
-            return Ok(ProbeReport::failed(ProbeFailure::new("R1", "the account cannot run ACL GETUSER")));
-        }
-        Reply::Error(prefix) => return Err(RedisError::from_reply_prefix(prefix.clone())),
-        _ => {}
-    }
-    let account = match check_r1(&reply) {
+    let result = client.run(conn, &[RedisCommand::AclGetUser { user: user.to_owned() }], ReplyCaps::control()).await;
+    let reply = match step(result, "R1", "the account cannot run ACL GETUSER", R1_UNREADABLE)? {
+        Step::Reply(r) => r,
+        Step::Failed(f) => return Ok(ProbeReport::failed(f)),
+    };
+    let account = match check_r1(&reply, keys) {
         Ok(a) => a,
         Err(ProbeError::Failed(f)) => return Ok(ProbeReport::failed(f)),
-        Err(ProbeError::BadReply(e)) => return Err(e),
+        Err(ProbeError::BadReply(_)) => return Ok(ProbeReport::failed(ProbeFailure::new("R1", R1_UNREADABLE))),
     };
     // The reply holds the hashes of the passwords: drop it now.
     drop(reply);

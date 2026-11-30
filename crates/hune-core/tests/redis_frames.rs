@@ -6,11 +6,12 @@
 mod redis_common;
 
 use hune_core::frame::{Frame, FrameStats, FrameValue, Kind};
+use hune_core::redis::pattern::{KeyPattern, PatternUse};
 use hune_core::redis::plan::{HashField, HashFieldType, InfoField, InfoFieldType, InfoPlan, InfoSection};
 use hune_core::redis::{
     BuildFault, FrameCaps, HashScanBuilder, Key, KeyColumn, KeyReplies, KeyRowsBuilder, ListBuilder, ListRange,
     SetBuilder, SlowlogBuilder, SlowlogEntry, ValueMode, ZSetBuilder, count_frame, dbsize_frame, hash_fields_frame,
-    info_frame, integer_cell, number_cell, parse_info, slowlog_frame,
+    info_frame, integer_cell, number_cell, parse_info, parse_info_within, slowlog_frame,
 };
 use redis_common::*;
 
@@ -798,9 +799,10 @@ fn the_frames_of_hash_scan_and_set_are_in_byte_order() {
         }
         other => panic!("{other:?}"),
     }
+    // The field comes from the server: the message names the key of the query only (7.88, L3-01).
     match b.offer(b"fld".to_vec(), b"\xff".to_vec()) {
         Err(BuildFault::DecodeFault { message }) => {
-            assert!(message.contains("fld") && message.contains("hb:h"), "{message}")
+            assert!(!message.contains("fld") && message.contains("hb:h"), "{message}")
         }
         other => panic!("{other:?}"),
     }
@@ -848,4 +850,104 @@ fn the_value_column_of_each_query_type() {
     ] {
         assert_eq!(v(t), None, "{t}");
     }
+}
+
+/// A fault of a key or a field that the server gave names the pattern or the key of the query, never the name of
+/// the server. Each name in a message holds printable ASCII only: no control and no bidi mark (7.88, L3-01).
+#[test]
+fn a_decode_fault_never_names_a_key_or_a_field_of_the_server() {
+    use KeyColumn::*;
+    let hostile = |m: &str| m.contains("TOKEN") || m.chars().any(|c| c.is_control() || !c.is_ascii());
+    let decode = |r: Result<(), BuildFault>| match r {
+        Err(BuildFault::DecodeFault { message }) => message,
+        other => panic!("{other:?}"),
+    };
+    // A key of a walk of SCAN, with a bidi mark, and a value that is not UTF-8.
+    let pattern = KeyPattern::parse("hb:*", PatternUse::Keys).unwrap();
+    let scanned = lists().admit_scanned(&pattern, b"hb:TOKEN\xe2\x80\xae".to_vec()).unwrap();
+    let mut b = KeyRowsBuilder::for_scan(&[Key, Value], Some(ValueMode::Text), &pattern, roomy());
+    let m = decode(b.push(replies(&scanned, b"string", -1, Some(b"\xff"))));
+    assert!(!hostile(&m) && m.contains("hb:*"), "{m}");
+    assert_eq!(m, "A value of a key of the pattern hb:* is not valid UTF-8 in the query scan; use the mode base64.");
+    let mut b = KeyRowsBuilder::new(&[Value], Some(ValueMode::Text), true, roomy());
+    assert!(!hostile(&decode(b.push(replies(&scanned, b"string", -1, Some(b"\xff"))))));
+    // A field of a walk of HSCAN: its value, and a field name that is not UTF-8.
+    let k = key("hb:a");
+    let mut b = HashScanBuilder::new(&k, 10, ValueMode::Text, roomy());
+    let m = decode(b.offer(b"f-TOKEN\xe2\x80\xae".to_vec(), b"\xff".to_vec()));
+    assert!(!hostile(&m) && m.contains("hb:a"), "{m}");
+    let m = decode(b.offer(b"f-TOKEN\xff".to_vec(), b"v".to_vec()));
+    assert!(!hostile(&m), "{m}");
+    // A key of the query with a control or a bidi mark: the message shows `?` in its place.
+    for raw in ["hb:a\u{202e}b", "hb:a\u{1b}[31mb", "hb:a\nb", "hb:\u{2066}x\u{2069}"] {
+        let q = key(raw);
+        let m = decode(KeyRowsBuilder::new(&[Value], Some(ValueMode::Text), false, roomy()).push(replies(
+            &q,
+            b"string",
+            -1,
+            Some(b"\xff"),
+        )));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+        assert!(m.contains("hb:"), "{m}");
+        let m = decode(ListBuilder::new(&q, ListRange::First(1), ValueMode::Text, 1, roomy()).push(b"\xff"));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+        let m = decode(ZSetBuilder::new(&q, ValueMode::Text, roomy()).push(b"\xff", b"1"));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+        let m = decode(SetBuilder::new(&q, 10, ValueMode::Text, roomy()).offer(b"\xff".to_vec()));
+        assert!(m.chars().all(|c| (' '..='~').contains(&c)), "{m:?}");
+    }
+    // A long key of the query is cut.
+    let long = key(&format!("hb:{}", "\u{e9}".repeat(400)));
+    let m = decode(SetBuilder::new(&long, 10, ValueMode::Text, roomy()).offer(b"\xff".to_vec()));
+    assert!(m.len() < 400 && m.contains("..."), "{m}");
+}
+
+/// The reader of INFO copies a name into each of its sub-fields: a name of more than 128 bytes is a fault of the
+/// server, and the count of the fields stops a reply of many sub-fields at `max_result_bytes` (7.84, L2-01).
+/// Before the fix, a name of 32 KiB with 10,000 sub-fields made 320 MiB of names from 360 KiB of reply.
+#[test]
+fn the_reader_of_info_bounds_its_memory() {
+    // A different name of letters for each sub-field: the base 26 digits of its index.
+    let k = |mut i: usize| {
+        let mut out = String::new();
+        loop {
+            out.push(char::from(b'a' + (i % 26) as u8));
+            i /= 26;
+            if i == 0 {
+                return out;
+            }
+        }
+    };
+    let reply = |name: &str, subfields: usize| {
+        let items: Vec<String> = (0..subfields).map(|i| format!("{}=1", k(i))).collect();
+        format!("# Keyspace\r\n{name}:{}\r\n", items.join(",")).into_bytes()
+    };
+    // A name of 32 KiB and 10,000 sub-fields.
+    let big = reply(&"d".repeat(32 << 10), 10_000);
+    let started = std::time::Instant::now();
+    assert!(matches!(parse_info(InfoSection::Keyspace, &big), Err(BuildFault::BadReply { .. })));
+    assert!(matches!(parse_info_within(InfoSection::Keyspace, &big, 1 << 20), Err(BuildFault::BadReply { .. })));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    // 128 bytes pass, 129 do not.
+    assert!(parse_info(InfoSection::Server, format!("{}:1\r\n", "n".repeat(128)).as_bytes()).is_ok());
+    assert!(matches!(
+        parse_info(InfoSection::Server, format!("{}:1\r\n", "n".repeat(129)).as_bytes()),
+        Err(BuildFault::BadReply { .. })
+    ));
+    // The count: name, value and 64 bytes for each field, against max_result_bytes.
+    let one = parse_info_within(InfoSection::Server, b"ab:xyz\r\n", 2 + 3 + 64).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(parse_info_within(InfoSection::Server, b"ab:xyz\r\n", 2 + 3 + 63), Err(BuildFault::ByteLimit));
+    // A sub-field counts its full name `<name>.<k>`.
+    let sub = b"# Keyspace\r\ndb0:keys=1\r\n";
+    assert!(parse_info_within(InfoSection::Keyspace, sub, 8 + 1 + 64).is_ok());
+    assert_eq!(parse_info_within(InfoSection::Keyspace, sub, 8 + 1 + 63), Err(BuildFault::ByteLimit));
+    // Many short sub-fields under a small cap: the limit, and the frame gives it too.
+    let many = reply("db0", 100_000);
+    assert_eq!(parse_info_within(InfoSection::Keyspace, &many, 1 << 20), Err(BuildFault::ByteLimit));
+    let plan = InfoPlan { section: InfoSection::Keyspace, fields: None };
+    assert_eq!(
+        info_frame(&plan, &many, caps(1_000_000, 1 << 20), "q".into(), stats()).unwrap_err(),
+        BuildFault::ByteLimit
+    );
 }

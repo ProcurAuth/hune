@@ -19,9 +19,12 @@
 //! - A byte of a type of RESP3 (`_ # , ( ! = % | ~ >`) is a fault.
 //! - The reader reserves 1,024 items at most for an array, whatever its count says. It grows the array item
 //!   by item.
-//! - A reply has a byte cap, and a bulk string has a value cap. The reader checks the length of a bulk string
-//!   BEFORE it reads the bytes, and a fault leaves the rest of the reply unread: the caller closes the
-//!   connection.
+//! - A reply has a byte cap, the replies of one pipeline have a cap for their sum, and a bulk string has a value
+//!   cap. The reader counts each item at its bytes on the wire plus `REPLY_ITEM_BYTES` (48): a decoded item takes
+//!   about this memory. It checks the length of a bulk string BEFORE it reads the bytes, and a fault leaves the
+//!   rest of the reply unread: the caller closes the connection.
+//! - The reader reserves the exact length of a bulk string one time, after the check of the caps. The bytes go
+//!   from the stream into it with no other copy.
 //! - An error reply keeps only its prefix (`^[A-Z][A-Z_]{0,31}$`). The reader drops the message at once.
 //! - The reader gives the runtime a turn after each 4,096 items (8f.8).
 
@@ -33,7 +36,9 @@ use std::task::{Context, Poll, Waker};
 
 use bytes::Bytes;
 use hune_core::redis::limits::MAX_SLOWLOG_COUNT;
-use hune_core::redis::limits::{MAX_FIELDS, MAX_PIPELINE, MAX_RESP_DEPTH, MAX_RESP_LINE_BYTES, MAX_RESP_RESERVE};
+use hune_core::redis::limits::{
+    MAX_FIELDS, MAX_PIPELINE, MAX_RESP_DEPTH, MAX_RESP_LINE_BYTES, MAX_RESP_RESERVE, REPLY_ITEM_BYTES,
+};
 use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 
 use crate::redis::command::RedisCommand;
@@ -41,8 +46,8 @@ use crate::redis::iface::{RedisError, Reply, ReplyCaps};
 
 /// The size of the read buffer of a connection.
 const READ_BUF: usize = 16 * 1024;
-/// The most bytes that the reader asks for in one read of a bulk string.
-const BODY_CHUNK: usize = 64 * 1024;
+/// The fewest bytes of one item on the wire: `+\r\n`.
+const MIN_ITEM_WIRE_BYTES: usize = 3;
 /// The count of items between two turns of the runtime (8f.8).
 const YIELD_EVERY: u32 = 4_096;
 /// The keywords of the arguments. They are not command names.
@@ -60,8 +65,26 @@ fn number(value: impl std::fmt::Display) -> Cow<'static, [u8]> {
     Cow::Owned(value.to_string().into_bytes())
 }
 
+/// The key of a command that reads the value of its key: GETRANGE, HMGET, HSCAN, SSCAN, LRANGE and ZRANGE.
+fn value_key(command: &RedisCommand) -> Option<&hune_core::redis::Key> {
+    match command {
+        RedisCommand::GetRange { key, .. }
+        | RedisCommand::HmGet { key, .. }
+        | RedisCommand::HScan { key, .. }
+        | RedisCommand::SScan { key, .. }
+        | RedisCommand::LRange { key, .. }
+        | RedisCommand::ZRange { key, .. } => Some(key),
+        _ => None,
+    }
+}
+
 /// Builds the arguments of a command: the words of its name, then its arguments.
 fn arguments(command: &RedisCommand) -> Result<Vec<Cow<'_, [u8]>>, RedisError> {
+    // A redacted key never gets a command that reads its value (7.83). The plan never makes one: this is a
+    // second guard.
+    if value_key(command).is_some_and(hune_core::redis::Key::is_redacted) {
+        return Err(encode_fault("A command reads the value of a redacted key."));
+    }
     let mut args: Vec<Cow<'_, [u8]>> = command.name().split(' ').map(|w| Cow::Borrowed(w.as_bytes())).collect();
     match command {
         RedisCommand::Auth { user, password } => {
@@ -225,8 +248,10 @@ pub struct ReplyReader {
     buf: Vec<u8>,
     pos: usize,
     end: usize,
-    /// The bytes of the reply that the reader has taken from the wire, for the byte cap.
+    /// The count of the reply: its bytes on the wire and `REPLY_ITEM_BYTES` for each item, for the cap of a reply.
     consumed: usize,
+    /// The same count for each reply since [`ReplyReader::begin_run`], for the cap of a pipeline.
+    run: usize,
     since_turn: u32,
     line: Vec<u8>,
 }
@@ -240,7 +265,12 @@ impl Default for ReplyReader {
 impl ReplyReader {
     /// Makes a reader with an empty buffer.
     pub fn new() -> ReplyReader {
-        ReplyReader { buf: vec![0; READ_BUF], pos: 0, end: 0, consumed: 0, since_turn: 0, line: Vec::new() }
+        ReplyReader { buf: vec![0; READ_BUF], pos: 0, end: 0, consumed: 0, run: 0, since_turn: 0, line: Vec::new() }
+    }
+
+    /// Starts the count of a new pipeline: the replies that come next share the cap `run_bytes` of their caps.
+    pub fn begin_run(&mut self) {
+        self.run = 0;
     }
 
     /// The bytes that the reader holds and has not used. After the last reply of a pipeline it MUST be 0:
@@ -249,10 +279,20 @@ impl ReplyReader {
         self.end - self.pos
     }
 
-    /// Adds `bytes` to the count of the reply and checks the byte cap.
+    /// Adds `bytes` to the count of the reply and of the pipeline, and checks both caps.
     fn charge(&mut self, bytes: usize, caps: &ReplyCaps) -> Result<(), RedisError> {
         self.consumed = self.consumed.saturating_add(bytes);
-        if self.consumed > caps.reply_bytes() { Err(caps.reply_overflow()) } else { Ok(()) }
+        self.run = self.run.saturating_add(bytes);
+        if self.consumed > caps.reply_bytes() || self.run > caps.run_bytes() {
+            Err(caps.reply_overflow())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The count that the caps still hold, for the reply and for the pipeline.
+    fn room(&self, caps: &ReplyCaps) -> usize {
+        caps.reply_bytes().saturating_sub(self.consumed).min(caps.run_bytes().saturating_sub(self.run))
     }
 
     /// Reads more bytes into the empty buffer. The end of the stream is a fault of the link.
@@ -312,21 +352,22 @@ impl ReplyReader {
     }
 
     /// Reads the body of a bulk string of `len` bytes, and its CR LF. The caller checked `len` against the caps.
+    ///
+    /// The body has one allocation of `len` bytes. Each read of the stream writes into the part that is still
+    /// empty, so a stream that gives one byte at a time costs one byte for each read.
     async fn read_body<R: AsyncRead + Unpin>(&mut self, io: &mut R, len: usize) -> Result<Bytes, RedisError> {
-        let mut out: Vec<u8> = Vec::with_capacity(len.min(BODY_CHUNK));
+        let mut out = vec![0u8; len];
         let take = len.min(self.end - self.pos);
-        out.extend_from_slice(&self.buf[self.pos..self.pos + take]);
+        out[..take].copy_from_slice(&self.buf[self.pos..self.pos + take]);
         self.pos += take;
-        while out.len() < len {
-            let chunk = (len - out.len()).min(BODY_CHUNK);
-            let start = out.len();
-            out.resize(start + chunk, 0);
+        let mut filled = take;
+        while filled < len {
             let n =
-                io.read(&mut out[start..]).await.map_err(|_| network("The connection to the Redis server failed."))?;
-            out.truncate(start + n);
+                io.read(&mut out[filled..]).await.map_err(|_| network("The connection to the Redis server failed."))?;
             if n == 0 {
                 return Err(network("The Redis server closed the connection."));
             }
+            filled += n;
         }
         if self.byte(io).await? != b'\r' || self.byte(io).await? != b'\n' {
             return Err(decode("A bulk string does not end with CR LF."));
@@ -362,12 +403,12 @@ impl ReplyReader {
             let value = match kind {
                 b'+' => {
                     self.read_line(io).await?;
-                    self.charge(self.line.len() + 3, caps)?;
+                    self.charge(self.line.len() + 3 + REPLY_ITEM_BYTES, caps)?;
                     Reply::Simple(Bytes::copy_from_slice(&self.line))
                 }
                 b'-' => {
                     self.read_line(io).await?;
-                    self.charge(self.line.len() + 3, caps)?;
+                    self.charge(self.line.len() + 3 + REPLY_ITEM_BYTES, caps)?;
                     let prefix = error_prefix(&self.line);
                     // The message is not kept.
                     self.line.clear();
@@ -375,12 +416,12 @@ impl ReplyReader {
                 }
                 b':' => {
                     self.read_line(io).await?;
-                    self.charge(self.line.len() + 3, caps)?;
+                    self.charge(self.line.len() + 3 + REPLY_ITEM_BYTES, caps)?;
                     Reply::Integer(parse_integer(&self.line)?)
                 }
                 b'$' => {
                     self.read_line(io).await?;
-                    self.charge(self.line.len() + 3, caps)?;
+                    self.charge(self.line.len() + 3 + REPLY_ITEM_BYTES, caps)?;
                     let len = parse_length(&self.line)?;
                     if len < 0 {
                         Reply::Null
@@ -396,7 +437,7 @@ impl ReplyReader {
                 }
                 b'*' => {
                     self.read_line(io).await?;
-                    self.charge(self.line.len() + 3, caps)?;
+                    self.charge(self.line.len() + 3 + REPLY_ITEM_BYTES, caps)?;
                     let count = parse_length(&self.line)?;
                     if count < 0 {
                         Reply::Null
@@ -405,9 +446,9 @@ impl ReplyReader {
                             return Err(decode("An array of a reply has more than 4 levels."));
                         }
                         let count = usize::try_from(count).map_err(|_| decode("A count of a reply is not valid."))?;
-                        // Each item takes 4 bytes at least on the wire: a count that the cap cannot hold is
-                        // refused here, before any item.
-                        if count > caps.reply_bytes().saturating_sub(self.consumed) / 4 {
+                        // Each item counts 3 bytes on the wire and `REPLY_ITEM_BYTES` at least: a count that the
+                        // caps cannot hold is refused here, before any item.
+                        if count > self.room(caps) / (MIN_ITEM_WIRE_BYTES + REPLY_ITEM_BYTES) {
                             return Err(caps.reply_overflow());
                         }
                         if count == 0 {
@@ -473,10 +514,12 @@ impl AsyncRead for Chunked<'_> {
 
 /// Decodes the replies of an in-memory input, with reads of at most `chunk` bytes (at least 1). The function
 /// is the base of the unit tests and of the fuzz target (16.16): it needs no runtime. It stops at the first
-/// error, or at the end of a reply that ends the input.
+/// error, or at the end of a reply that ends the input. The input is the replies of one pipeline: their sum has
+/// the cap `run_bytes`.
 pub fn decode_chunked(data: &[u8], chunk: usize, caps: &ReplyCaps) -> DecodeRun {
     let mut stream = Chunked { data, chunk: chunk.max(1) };
     let mut reader = ReplyReader::new();
+    reader.begin_run();
     let mut replies = Vec::new();
     let mut error = None;
     while !(stream.data.is_empty() && reader.buffered() == 0) {

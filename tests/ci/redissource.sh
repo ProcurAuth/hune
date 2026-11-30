@@ -42,9 +42,9 @@
 #     name of the certificate), _IP (127.0.0.1), _TLS_PORT (the port with TLS), _PLAIN_PORT (the port with no TLS),
 #     _ADMIN_USER (default), _ADMIN_PASSWORD, _RO_USER (hune_ro: the account of 8f.14 with acl|getuser), _RO_PASSWORD,
 #     _BAD_USERS (a list "user:rule" of the deviant users, with the number of the first rule of R1 (8f.13) that the
-#     user breaks: hune_bad_all, hune_bad_nopass, hune_bad_write, hune_bad_keys and hune_bad_read on each server, with
-#     the rules 3 2 3 4 3 on Redis and Valkey and 2 2 3 2 3 on KeyDB; on Redis and Valkey also hune_bad_wkeys:4 and
-#     hune_bad_sel:5), _BAD_PASSWORD (the password of each deviant user except hune_bad_nopass, which has none),
+#     user breaks: hune_bad_all, hune_bad_nopass, hune_bad_write, hune_bad_keys, hune_bad_glob, hune_bad_extra and
+#     hune_bad_read on each server, with the rules 3 2 3 4 4 4 3 on Redis and Valkey and 2 2 3 2 4 4 3 on KeyDB; on
+#     Redis and Valkey also hune_bad_wkeys:4 and hune_bad_sel:5), _BAD_PASSWORD (the password of each deviant user except hune_bad_nopass, which has none),
 #     _BLIND_USERS (hune_blind_rw on Redis and Valkey, empty on KeyDB: the rule %RW~app:* that ACL GETUSER shows as
 #     ~app:*, so check R1 cannot see it and the state is `up`, 8f.16), _CA_FILE, _WRONG_CA_FILE, _KEYS (the patterns
 #     of the key `keys` of the tests: "app:* big:* bin:* secret:*"), _REDACT (secret:*), _OUTSIDE_PATTERN (outside:*:
@@ -310,11 +310,13 @@ one_server() {
     RDS_BAD_PASSWORD=$(secret)
     export RDS_ADMIN_PASSWORD RDS_RO_PASSWORD RDS_BAD_PASSWORD
     extra=""
-    bad_users="hune_bad_all:3 hune_bad_nopass:2 hune_bad_write:3 hune_bad_keys:4 hune_bad_read:3 hune_bad_wkeys:4 hune_bad_sel:5"
+    bad_users="hune_bad_all:3 hune_bad_nopass:2 hune_bad_write:3 hune_bad_keys:4 hune_bad_glob:4 hune_bad_extra:4"
+    bad_users="$bad_users hune_bad_read:3 hune_bad_wkeys:4 hune_bad_sel:5"
     blind_users="hune_blind_rw"
     if [ "$b" = keydb ]; then
         extra="--server-threads 4"
-        bad_users="hune_bad_all:2 hune_bad_nopass:2 hune_bad_write:3 hune_bad_keys:2 hune_bad_read:3"
+        bad_users="hune_bad_all:2 hune_bad_nopass:2 hune_bad_write:3 hune_bad_keys:2 hune_bad_glob:4"
+        bad_users="$bad_users hune_bad_extra:4 hune_bad_read:3"
         blind_users=""
     fi
     # The password of `default` is not in an argument: the container writes the ACL file from its environment (the SHA-256

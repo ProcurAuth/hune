@@ -4,7 +4,8 @@
 
 use super::fixtures::*;
 use super::*;
-use crate::redis::fake::FakeRedis;
+use crate::redis::errors::{Outcome, map_error};
+use crate::redis::fake::{FakeRedis, Step};
 use crate::redis::iface::RedisErrorClass;
 use crate::redis::resp::decode_chunked;
 use hune_core::redis::PatternUse;
@@ -20,9 +21,20 @@ fn patterns(list: &[&str]) -> Vec<KeyPattern> {
     list.iter().map(|p| KeyPattern::parse(p, PatternUse::Keys).unwrap()).collect()
 }
 
+/// The key `keys` of the block of the tests: the patterns of the fixtures and of the synthetic replies.
+const BLOCK_KEYS: [&str; 5] = ["a:*", "b:*", "app:*", "cache:*", "hb:a"];
+
+fn block() -> Vec<KeyPattern> {
+    patterns(&BLOCK_KEYS)
+}
+
 /// The reason of a failed check, or `None` when it passes.
 fn r1_reason(r: &Reply) -> Option<String> {
-    match check_r1(r) {
+    r1_reason_with(r, &block())
+}
+
+fn r1_reason_with(r: &Reply, keys: &[KeyPattern]) -> Option<String> {
+    match check_r1(r, keys) {
         Ok(_) => None,
         Err(ProbeError::Failed(f)) => {
             assert_eq!(f.check, "R1");
@@ -136,7 +148,7 @@ fn r0_checks_the_mode_and_the_version() {
 fn r1_passes_for_hune_ro_on_the_three_servers() {
     for s in SERVERS {
         let r = reply(user_fixture(s, "hune_ro"));
-        let account = check_r1(&r).unwrap_or_else(|e| panic!("{s}: {e:?}"));
+        let account = check_r1(&r, &block()).unwrap_or_else(|e| panic!("{s}: {e:?}"));
         assert_eq!(account.key_patterns, vec!["app:*".to_owned(), "cache:*".to_owned()], "{s}");
     }
 }
@@ -278,6 +290,51 @@ fn r1_rule_4_keys() {
     assert_eq!(r1_reason(&both).as_deref(), Some("R1: +@all"));
 }
 
+/// Rule 4 is closed: each key pattern of the account MUST be an item of `keys`, with the same text. A glob that
+/// matches each key in another form, and a pattern of another application, fail (L1-02, L1-03).
+#[test]
+fn r1_rule_4_accepts_only_a_pattern_of_the_key_keys() {
+    let with = |k: Reply| user(&["on"], GOOD_COMMANDS, k, None);
+    let arr = |l: &[&str]| Reply::Array(l.iter().map(|p| text(p)).collect());
+    for rules in ["~**", "%R~**", "~*?*", "~?*", "~a:* ~**", "~[a]*", "~a:", "~A:*", "~a:*x"] {
+        let first = rules.split(' ').find(|r| !matches!(*r, "~a:*")).unwrap();
+        assert_eq!(r1_reason(&with(text(rules))).as_deref(), Some(format!("R1: {first}").as_str()), "{rules}");
+    }
+    for items in [&["**"][..], &["*?*"], &["a:*", "?*"], &["a:*", "outside:*"]] {
+        assert!(r1_reason(&with(arr(items))).is_some(), "{items:?}");
+    }
+    assert_eq!(r1_reason(&with(arr(&["a:*", "**"]))).as_deref(), Some("R1: **"));
+    // A pattern of another application, with the block keys [app:*].
+    let app = patterns(&["app:*"]);
+    let r = with(text("~app:* ~session:*"));
+    assert_eq!(r1_reason_with(&r, &app).as_deref(), Some("R1: ~session:*"));
+    assert_eq!(r1_reason_with(&with(text("~app:* %R~app:*")), &app), None);
+    assert_eq!(r1_reason_with(&with(arr(&["app:*", "session:*"])), &app).as_deref(), Some("R1: session:*"));
+    // The fixtures of hune_ro list app:* and cache:*: a block with app:* only fails on the three servers.
+    for s in SERVERS {
+        let reason = r1_reason_with(&reply(user_fixture(s, "hune_ro")), &app).unwrap_or_else(|| panic!("{s}"));
+        assert!(reason.ends_with("cache:*"), "{s}: {reason}");
+    }
+}
+
+/// A long rule of keys costs its length: a set of the texts of `keys`, no text for each rule, and a stop at the
+/// first rule that fails (L2-06).
+#[test]
+fn r1_rule_4_reads_a_reply_of_4_mib_in_one_pass() {
+    let keys = patterns(&["a"]);
+    let many = "~a ".repeat((4 << 20) / 3);
+    let started = std::time::Instant::now();
+    let account = check_r1(&user(&["on"], GOOD_COMMANDS, text(&many), None), &keys).unwrap();
+    // Each pattern comes one time, whatever the count of its rules.
+    assert_eq!(account.key_patterns, vec!["a".to_owned()]);
+    let failing = format!("{many}~b {many}");
+    assert_eq!(r1_reason_with(&user(&["on"], GOOD_COMMANDS, text(&failing), None), &keys).as_deref(), Some("R1: ~b"));
+    let items: Vec<Reply> = (0..200_000).map(|_| text("a")).collect();
+    let account = check_r1(&user(&["on"], GOOD_COMMANDS, Reply::Array(items), None), &keys).unwrap();
+    assert_eq!(account.key_patterns.len(), 1);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+}
+
 #[test]
 fn r1_rule_5_selectors() {
     let with = |s: Option<Reply>| user(&["on"], GOOD_COMMANDS, text("~a:*"), s);
@@ -292,7 +349,7 @@ fn r1_rule_5_selectors() {
         assert!(matches!(&selector, Reply::Array(a) if a.len() == 1));
         assert_eq!(r1_reason(&with(Some(selector))).as_deref(), Some("R1: a selector of the user"), "{s}");
     }
-    assert!(matches!(check_r1(&with(Some(text("x")))), Err(ProbeError::BadReply(_))));
+    assert!(matches!(check_r1(&with(Some(text("x"))), &block()), Err(ProbeError::BadReply(_))));
 }
 
 #[test]
@@ -305,7 +362,7 @@ fn r1_reads_each_value_that_it_needs_and_drops_the_others() {
         }
     }
     // The account keeps only the key patterns.
-    let account = check_r1(&reply(VALKEY_HUNE_RO)).unwrap();
+    let account = check_r1(&reply(VALKEY_HUNE_RO), &block()).unwrap();
     assert!(!format!("{account:?}").contains("0123456789abcdef"));
     // A name that is not read can have any value, with any form, and a second `roles` is no fault.
     let mut r = user(&["on"], GOOD_COMMANDS, text("~a:*"), None);
@@ -318,7 +375,7 @@ fn r1_reads_each_value_that_it_needs_and_drops_the_others() {
 
 #[test]
 fn r1_refuses_a_reply_that_no_server_gives() {
-    let bad = |r: Reply| assert!(matches!(check_r1(&r), Err(ProbeError::BadReply(_))), "{r:?}");
+    let bad = |r: Reply| assert!(matches!(check_r1(&r, &block()), Err(ProbeError::BadReply(_))), "{r:?}");
     bad(Reply::Integer(1));
     bad(Reply::bulk(b"x"));
     bad(Reply::Array(vec![Reply::bulk(b"flags")]));
@@ -356,7 +413,7 @@ fn r1_refuses_a_reply_that_no_server_gives() {
 #[test]
 fn a1_compares_the_text_of_each_pattern_with_the_account() {
     for s in SERVERS {
-        let account = check_r1(&reply(user_fixture(s, "hune_ro"))).unwrap();
+        let account = check_r1(&reply(user_fixture(s, "hune_ro")), &block()).unwrap();
         assert_eq!(advice_a1(&patterns(&["app:*", "cache:*"]), &account), None, "{s}");
         assert_eq!(advice_a1(&patterns(&["cache:*"]), &account), None, "{s}");
         let a = advice_a1(&patterns(&["app:*", "other:*", "x"]), &account).unwrap();
@@ -368,7 +425,7 @@ fn a1_compares_the_text_of_each_pattern_with_the_account() {
     }
     // The rule `%R~` counts as the same pattern.
     let r = user(&["on"], GOOD_COMMANDS, text("%R~app:* ~hb:a"), None);
-    let account = check_r1(&r).unwrap();
+    let account = check_r1(&r, &block()).unwrap();
     assert_eq!(account.key_patterns, vec!["app:*".to_owned(), "hb:a".to_owned()]);
     assert_eq!(advice_a1(&patterns(&["app:*", "hb:a"]), &account), None);
     assert!(advice_a1(&patterns(&["app:"]), &account).is_some());
@@ -393,7 +450,7 @@ fn script(server: &'static str, user_name: &'static str) -> FakeRedis {
 async fn the_probe_runs_r0_and_then_r1_and_gives_the_advice() {
     for s in SERVERS {
         let fake = script(s, "hune_ro");
-        let keys = patterns(&["app:*", "missing:*"]);
+        let keys = patterns(&["app:*", "cache:*", "missing:*"]);
         let report = run_probe(&fake, "hune_ro", RedisAccountCheck::Acl, &keys).await.unwrap();
         assert_eq!(report.failure, None, "{s}");
         assert_eq!(report.advice, vec![Advice { check: "A1", names: vec!["missing:*".to_owned()] }], "{s}");
@@ -467,11 +524,67 @@ async fn an_error_of_the_client_or_another_error_reply_is_an_error_of_the_probe(
     let fake = FakeRedis::new();
     fake.push_error(RedisError::network("cut"));
     assert_eq!(run_probe(&fake, "u", RedisAccountCheck::Acl, &[]).await.unwrap_err().class, RedisErrorClass::Network);
-    // A reply that no server gives is a Decode error.
-    let fake = FakeRedis::new();
-    fake.push_replies(vec![Reply::Integer(3)]);
-    let e = run_probe(&fake, "u", RedisAccountCheck::Acl, &[]).await.unwrap_err();
-    assert_eq!(e.class, RedisErrorClass::Decode);
+    // The four prefixes of 8f.9 that give `down`, on INFO and on ACL GETUSER.
+    for p in ["LOADING", "BUSY", "MASTERDOWN", "TRYAGAIN"] {
+        let fake = FakeRedis::new();
+        fake.push_replies(vec![Reply::error(p)]);
+        let e = run_probe(&fake, "u", RedisAccountCheck::Acl, &[]).await.unwrap_err();
+        assert_eq!(e.prefix.as_deref(), Some(p));
+        let fake = FakeRedis::new();
+        fake.push_replies(vec![reply(REDIS_INFO_SERVER)]).push_replies(vec![Reply::error(p)]);
+        let e = run_probe(&fake, "u", RedisAccountCheck::Acl, &[]).await.unwrap_err();
+        assert_eq!(e.prefix.as_deref(), Some(p));
+    }
+    // A prefix of `source_misconfigured` stays an error: the source maps it with its reason of 8f.9.
+    for p in ["MOVED", "WRONGPASS", "CLUSTERDOWN"] {
+        let fake = FakeRedis::new();
+        fake.push_replies(vec![reply(REDIS_INFO_SERVER)]).push_replies(vec![Reply::error(p)]);
+        let e = run_probe(&fake, "u", RedisAccountCheck::Acl, &[]).await.unwrap_err();
+        assert!(matches!(map_error(&e, &ReplyCaps::control()), Outcome::Misconfigured { .. }), "{p}");
+    }
+}
+
+/// R0 and R1 fail closed (L1-01): an error reply other than the four prefixes of `down`, an error reply with no
+/// prefix, and a reply that Hune cannot read fail the check. Before the fix they gave an error of the probe:
+/// the state `down`, and the queries ran.
+#[tokio::test]
+async fn r0_and_r1_fail_on_an_error_reply_or_a_reply_that_they_cannot_read() {
+    let unreadable = || {
+        vec![
+            Step::replies(vec![Reply::error("ERR")]),
+            Step::replies(vec![Reply::Error(None)]),
+            Step::replies(vec![Reply::error("WRONGTYPE")]),
+            Step::replies(vec![Reply::Integer(3)]),
+            Step::replies(vec![Reply::Null]),
+            Step::replies(vec![Reply::Array(vec![])]),
+            Step::replies(vec![]),
+            Step::replies(vec![Reply::bulk(b"x"), Reply::bulk(b"y")]),
+            Step::error(RedisError::decode("A reply of the Redis server is larger than 4 MiB.")),
+        ]
+    };
+    for (i, step) in unreadable().into_iter().enumerate() {
+        let fake = FakeRedis::new();
+        fake.push(step);
+        let r = run_probe(&fake, "u", RedisAccountCheck::Acl, &block()).await.unwrap_or_else(|e| panic!("{i}: {e}"));
+        let f = r.failure.unwrap_or_else(|| panic!("{i}"));
+        assert_eq!(f.check, "R0", "{i}");
+        assert!(r.advice.is_empty());
+    }
+    // INFO is good, then ACL GETUSER gives each form, and a bulk or a short array.
+    let mut cases = unreadable();
+    cases.push(Step::replies(vec![Reply::bulk(b"flags")]));
+    cases.push(Step::replies(vec![Reply::Array(vec![Reply::bulk(b"flags")])]));
+    cases.push(Step::replies(vec![Reply::Array(vec![Reply::bulk(b"flags"), text("on")])]));
+    for (i, step) in cases.into_iter().enumerate() {
+        let fake = FakeRedis::new();
+        fake.push_replies(vec![reply(REDIS_INFO_SERVER)]).push(step);
+        let r = run_probe(&fake, "u", RedisAccountCheck::Acl, &block()).await.unwrap_or_else(|e| panic!("{i}: {e}"));
+        let f = r.failure.unwrap_or_else(|| panic!("{i}"));
+        assert_eq!(f.check, "R1", "{i}");
+        // The null of index 4 is the reply for a user that does not exist (rule 1).
+        let want = if i == 4 { "R1: the user does not exist" } else { "R1: the rules of the account cannot be read" };
+        assert_eq!(f.reason, want, "{i}");
+    }
 }
 
 #[test]

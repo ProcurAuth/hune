@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 /// The time after which a pool closes an idle connection (8f.10).
 pub const IDLE_CLOSE: Duration = Duration::from_secs(60);
 
-/// A thing that a pool can keep: it tells if it can still serve.
+/// A thing that a pool can keep: it tells if it can still serve. The check can read what waits on the item.
 pub(crate) trait Poolable {
-    fn is_usable(&self) -> bool;
+    fn is_usable(&mut self) -> bool;
 }
 
 /// A pool of idle items, newest last.
@@ -36,7 +36,7 @@ impl<T: Poolable> Pool<T> {
     /// Takes the newest idle item that is still usable. The others that it meets are closed.
     pub(crate) fn take(&self, now: Instant) -> Option<T> {
         let mut idle = self.lock();
-        while let Some((item, since)) = idle.pop_back() {
+        while let Some((mut item, since)) = idle.pop_back() {
             if now.saturating_duration_since(since) < IDLE_CLOSE && item.is_usable() {
                 return Some(item);
             }
@@ -45,7 +45,7 @@ impl<T: Poolable> Pool<T> {
     }
 
     /// Keeps an item that went through a good request. The pool drops the oldest item above `max_idle`.
-    pub(crate) fn put(&self, item: T, now: Instant) {
+    pub(crate) fn put(&self, mut item: T, now: Instant) {
         if !item.is_usable() {
             return;
         }
@@ -58,7 +58,7 @@ impl<T: Poolable> Pool<T> {
 
     /// Closes the items that were idle for [`IDLE_CLOSE`] and the items that are not usable.
     pub(crate) fn reap(&self, now: Instant) {
-        self.lock().retain(|(item, since)| now.saturating_duration_since(*since) < IDLE_CLOSE && item.is_usable());
+        self.lock().retain_mut(|(item, since)| now.saturating_duration_since(*since) < IDLE_CLOSE && item.is_usable());
     }
 
     /// Closes each idle item.
@@ -87,7 +87,7 @@ mod tests {
     }
 
     impl Poolable for Item {
-        fn is_usable(&self) -> bool {
+        fn is_usable(&mut self) -> bool {
             self.alive.load(Ordering::SeqCst)
         }
     }

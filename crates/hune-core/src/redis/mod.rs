@@ -46,7 +46,7 @@ pub use frame::{
     BuildFault, FrameCaps, KeyReplies, KeyRowsBuilder, ListBuilder, SlowlogBuilder, SlowlogEntry, ZSetBuilder,
     count_frame, dbsize_frame, hash_fields_frame, integer_cell, number_cell, slowlog_frame, value_column,
 };
-pub use info::{InfoEntry, info_frame, parse_info};
+pub use info::{InfoEntry, info_frame, parse_info, parse_info_within};
 pub use pattern::{Key, KeyLists, KeyPattern, KeyRefusal, PatternError, PatternUse};
 pub use plan::{
     CountPlan, GetPlan, HashField, HashFieldType, HashPlan, InfoField, InfoFieldType, InfoPlan, InfoSection, KeyColumn,

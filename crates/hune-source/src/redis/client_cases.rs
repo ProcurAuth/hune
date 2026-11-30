@@ -200,19 +200,44 @@ async fn rd10_a_ca_that_did_not_sign_the_certificate_is_a_certificate_fault() {
 
 #[tokio::test]
 async fn rd10_the_name_of_the_host_is_checked_against_the_certificate() {
-    // The certificate holds `clickhouse-test` and `127.0.0.1`. The host `localhost` resolves to the same
-    // address, but it is not in the certificate.
-    let server = FakeServer::start_tls(login_server_handler("p", echo_handler()), both_versions()).await;
+    // The certificate holds `clickhouse-test` and `127.0.0.1`. The server listens on 127.0.0.2, an address of the
+    // loopback that the certificate does not hold: only the check of the name can fail, and it MUST.
+    let loopback2 = std::net::IpAddr::from([127, 0, 0, 2]);
+    let server = FakeServer::start_tls_at(loopback2, login_server_handler("p", echo_handler()), both_versions()).await;
     let mut o = tls_options(server.port(), "p", CA);
-    o.host = "localhost".to_owned();
+    o.host = "127.0.0.2".to_owned();
     let c = client(o).await;
     let e = c.acquire().await.unwrap_err();
-    // A resolver with no `localhost` entry for 127.0.0.1 gives a fault of the link: no login in both cases.
-    assert!(matches!(e.class, RedisErrorClass::Certificate | RedisErrorClass::Network), "{e:?}");
-    assert!(server.requests().is_empty());
+    assert_eq!(e.class, RedisErrorClass::Certificate, "{e:?}");
+    assert!(matches!(map_error(&e, &ReplyCaps::control()), Outcome::Misconfigured { .. }));
+    assert!(server.requests().is_empty(), "no login before the check of the name");
     // The right name: the IP address of the certificate.
+    let server = FakeServer::start_tls(login_server_handler("p", echo_handler()), both_versions()).await;
     let c = client(tls_options(server.port(), "p", CA)).await;
     assert!(c.acquire().await.is_ok());
+}
+
+#[tokio::test]
+async fn rd10_the_host_goes_in_sni_when_it_is_a_dns_name() {
+    // An IP address never goes in SNI.
+    let server = FakeServer::start_tls(login_server_handler("p", echo_handler()), both_versions()).await;
+    let c = client(tls_options(server.port(), "p", CA)).await;
+    c.acquire().await.unwrap();
+    assert_eq!(server.server_names(), vec![None]);
+    // The name `localhost`: the server listens on its first address. The certificate does not hold the name, so
+    // the check of the name fails after the server saw the SNI.
+    let first = tokio::net::lookup_host(("localhost", 0))
+        .await
+        .ok()
+        .and_then(|mut a| a.next())
+        .expect("the host resolves the name localhost");
+    let server = FakeServer::start_tls_at(first.ip(), login_server_handler("p", echo_handler()), both_versions()).await;
+    let mut o = tls_options(server.port(), "p", CA);
+    o.host = "localhost".to_owned();
+    let e = client(o).await.acquire().await.unwrap_err();
+    assert_eq!(server.server_names(), vec![Some("localhost".to_owned())]);
+    assert_eq!(e.class, RedisErrorClass::Certificate, "{e:?}");
+    assert!(server.requests().is_empty());
 }
 
 #[tokio::test]
@@ -442,6 +467,37 @@ async fn an_idle_connection_that_the_server_closed_is_not_given_out() {
     assert_eq!(run_one(&c, &mut conn, info()).await.unwrap(), Reply::bulk(b"INFO"));
 }
 
+/// RESP2 sends nothing without a command: an idle TLS connection with something to read is broken (8f.10,
+/// L2-05). The server sends a `close_notify` on an idle pooled connection and keeps the socket open. Before the
+/// fix the pool read the bytes of the alert as a session ticket, gave the connection out, and the query failed.
+#[tokio::test]
+async fn an_idle_tls_connection_with_a_close_notify_is_not_given_out() {
+    let pw = random_text();
+    for versions in [vec![&rustls::version::TLS13], vec![&rustls::version::TLS12]] {
+        let inner = handler(|r| match r.name().as_str() {
+            "DBSIZE" => Action::ReplyThenCloseNotify { delay: Duration::from_millis(300), bytes: replies::integer(5) },
+            other => Action::Reply(replies::bulk(other.as_bytes())),
+        });
+        let server = FakeServer::start_tls(login_server_handler(&pw, inner), acceptor(&versions)).await;
+        let c = client(tls_options(server.port(), &pw, CA)).await;
+        // A clean TLS connection goes back to the pool and serves again: a session ticket keeps it usable.
+        let mut conn = c.acquire().await.unwrap();
+        assert_eq!(run_one(&c, &mut conn, info()).await.unwrap(), Reply::bulk(b"INFO"));
+        c.release(conn);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut conn = c.acquire().await.unwrap();
+        assert_eq!(server.connections(), 1, "the clean connection is reused");
+        // The reply of DBSIZE, and 300 ms later a close_notify on the idle connection.
+        assert_eq!(run_one(&c, &mut conn, RedisCommand::DbSize).await.unwrap(), Reply::Integer(5));
+        c.release(conn);
+        assert_eq!(c.idle(), 1);
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let mut conn = c.acquire().await.unwrap();
+        assert_eq!(server.connections(), 2, "the pool closes the connection with the alert");
+        assert_eq!(run_one(&c, &mut conn, info()).await.unwrap(), Reply::bulk(b"INFO"));
+    }
+}
+
 fn dead_mock(reused: bool) -> WireConn {
     // The other end is dropped at once: a write fails before the first byte.
     let (ours, theirs) = tokio::io::duplex(1024);
@@ -579,6 +635,28 @@ async fn rd12_the_fake_server_cases_on_a_real_stream() {
     assert!(matches!(outcomes[0], Outcome::Misconfigured { .. }));
     assert_eq!(outcomes[1], Outcome::AccessDenied);
     assert_eq!(outcomes[2], Outcome::Unavailable);
+}
+
+/// The replies of one pipeline share one cap: `max_result_bytes` plus 65,536 bytes (8f.7, L2-02). 64 bulk strings
+/// of 1 MiB under the caps `data(1 MiB, 1 MiB)` stop at the second one, on a real stream.
+#[tokio::test]
+async fn the_replies_of_one_pipeline_share_the_cap_of_max_result_bytes() {
+    let big = replies::bulk(&vec![b'v'; 1 << 20]);
+    let server = FakeServer::start(login_server_handler("p", handler(move |_| Action::Reply(big.clone())))).await;
+    let c = client(options(server.port(), "p")).await;
+    let mut conn = c.acquire().await.unwrap();
+    let commands: Vec<RedisCommand> =
+        (0..64).map(|_| RedisCommand::GetRange { key: key("k:a"), end: 1 << 20 }).collect();
+    let caps = ReplyCaps::data(1 << 20, 1 << 20);
+    let e = c.run(&mut conn, &commands, caps).await.unwrap_err();
+    assert_eq!((e.class, e.limit), (RedisErrorClass::Limit, Some(RedisLimit::MaxResultBytes)));
+    assert_eq!(map_error(&e, &caps), Outcome::Limit { name: "max_result_bytes", value: 1 << 20 });
+    c.release(conn);
+    assert_eq!(c.idle(), 0, "the connection of a pipeline above its cap is closed");
+    // One reply of 1 MiB in a pipeline of its own passes.
+    let mut conn = c.acquire().await.unwrap();
+    let r = c.run(&mut conn, &commands[..1], caps).await.unwrap();
+    assert_eq!(r[0].as_bytes().map(<[u8]>::len), Some(1 << 20));
 }
 
 #[tokio::test]

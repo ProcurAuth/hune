@@ -19,7 +19,9 @@
 //! - [`BuildFault::RowLimit`]: the row `R + 1` (`422 query_limit`, or `403 ceiling_exceeded`).
 //! - [`BuildFault::ByteLimit`]: the count is above `max_result_bytes` (`422 query_limit`).
 //! - [`BuildFault::DecodeFault`] and [`BuildFault::FieldType`]: `422 query_error` with `redis_code` `null`.
-//!   The message names the query type and the key, the pattern or the field. It holds no byte of a value.
+//!   The message names the query type and the key of the query, the pattern or the field of the query. It
+//!   never names a key or a field that the server gave, and it holds no byte of a value. Each name in a
+//!   message holds printable ASCII only: a control or a bidi character becomes `?`.
 //! - [`BuildFault::BadReply`]: `502 source_bad_response`.
 //!
 //! A builder that gave a fault MUST NOT be used again.
@@ -30,7 +32,7 @@ use crate::frame::{Frame, FrameBuilder, FrameStats, write_json_string};
 use crate::kafka::frame::{base64_encode, escaped_len, seconds_text};
 use crate::kafka::json::scan_number;
 use crate::redis::limits::{MAX_TIME_MS, MAX_TIME_S, ROW_OVERHEAD_BYTES};
-use crate::redis::pattern::Key;
+use crate::redis::pattern::{Key, KeyPattern};
 use crate::redis::plan::{HashField, HashFieldType, InfoFieldType, KeyColumn, ListRange, RedisPlan, ValueMode};
 use crate::report::shown;
 
@@ -223,15 +225,9 @@ fn make_frame(
 
 // ---- The cells and the rows ----
 
-#[cfg(test)]
-thread_local! {
-    /// The bytes of cell text that the builders wrote on this thread. The tests read it.
-    static BUILT_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
 fn note_built(_bytes: usize) {
     #[cfg(test)]
-    BUILT_BYTES.with(|c| c.set(c.get() + _bytes as u64));
+    tests::BUILT_BYTES.with(|c| c.set(c.get() + _bytes as u64));
 }
 
 /// One cell of a row, before its text exists. The length is known without a copy.
@@ -345,14 +341,24 @@ fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// A text that goes into a message: the names of the author or of a key, cut when it is long.
+/// A text that goes into a message: the names of the author or of a key, cut when it is long. Each character
+/// outside printable ASCII (a control, a bidi mark, any other character) becomes `?`.
 pub(crate) fn name_in_message(text: &str) -> Cow<'_, str> {
-    shown(text)
+    if text.bytes().all(|b| (b' '..=b'~').contains(&b)) {
+        return shown(text);
+    }
+    // `shown` cuts a text of more than 200 characters: the characters after the first 201 never matter.
+    let printable: String =
+        text.chars().take(MESSAGE_CHARS).map(|c| if (' '..='~').contains(&c) { c } else { '?' }).collect();
+    Cow::Owned(shown(&printable).into_owned())
 }
+
+/// The most characters of a name that a message reads: one more than the cut of `shown`.
+const MESSAGE_CHARS: usize = 201;
 
 pub(crate) fn key_text(key: &Key) -> Cow<'_, str> {
     match std::str::from_utf8(key.as_bytes()) {
-        Ok(t) => shown(t),
+        Ok(t) => name_in_message(t),
         Err(_) => Cow::Borrowed("(a key that is not UTF-8)"),
     }
 }
@@ -516,6 +522,9 @@ pub struct KeyRowsBuilder {
     columns: Vec<KeyColumn>,
     value: Option<ValueMode>,
     query: &'static str,
+    /// The text of the pattern of a query `scan`, for the messages. A key of a scan comes from the server: a
+    /// message names the pattern, never the key.
+    pattern: Option<String>,
     rows: Rows,
 }
 
@@ -527,7 +536,31 @@ impl KeyRowsBuilder {
             columns: columns.to_vec(),
             value,
             query: if scan { "scan" } else { "get" },
+            pattern: None,
             rows: Rows::new(caps),
+        }
+    }
+
+    /// Makes a builder for a query `scan` with its pattern. A message names the pattern, never a key of the walk.
+    pub fn for_scan(
+        columns: &[KeyColumn],
+        value: Option<ValueMode>,
+        pattern: &KeyPattern,
+        caps: FrameCaps,
+    ) -> KeyRowsBuilder {
+        KeyRowsBuilder {
+            pattern: Some(name_in_message(pattern.as_str()).into_owned()),
+            ..KeyRowsBuilder::new(columns, value, true, caps)
+        }
+    }
+
+    /// The part of a message that names the key of a row: the key of a query `get`, or the pattern of a query
+    /// `scan`.
+    fn key_in_message(&self, key: &str) -> String {
+        match (self.query, &self.pattern) {
+            ("get", _) => format!("the key {}", name_in_message(key)),
+            (_, Some(p)) => format!("a key of the pattern {p}"),
+            (_, None) => "a key".to_owned(),
         }
     }
 
@@ -599,8 +632,8 @@ impl KeyRowsBuilder {
                         let mode = self.value.unwrap_or(ValueMode::Text);
                         decode(bytes, mode).ok_or_else(|| {
                             BuildFault::decode(format!(
-                                "A value of the key {} is not valid UTF-8 in the query {}; use the mode base64.",
-                                name_in_message(key_str),
+                                "A value of {} is not valid UTF-8 in the query {}; use the mode base64.",
+                                self.key_in_message(key_str),
                                 self.query
                             ))
                         })?
@@ -853,6 +886,11 @@ pub(crate) fn mode_ty(mode: ValueMode) -> Ty {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// The bytes of cell text that the builders wrote on this thread. The tests read it.
+        pub(super) static BUILT_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
 
     fn caps(bytes: u64) -> FrameCaps {
         FrameCaps { max_rows: 10, max_result_bytes: bytes, rows_from_ceiling: false }

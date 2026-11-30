@@ -25,8 +25,13 @@ pub const MAX_LIMIT: u64 = 1_000_000_000;
 pub const MAX_SLOWLOG_COUNT: u8 = 128;
 /// The most commands of one pipeline (8f.5).
 pub const MAX_PIPELINE: usize = 64;
-/// The largest reply of AUTH, INFO, DBSIZE, SLOWLOG GET, TYPE, PTTL and ACL GETUSER (8f.7).
+/// The largest reply of AUTH, INFO, DBSIZE, SLOWLOG GET and ACL GETUSER (8f.7).
 pub const MAX_CONTROL_REPLY_BYTES: usize = 4 * 1024 * 1024;
+/// The largest reply of TYPE and of PTTL (8f.7).
+pub const MAX_SMALL_REPLY_BYTES: usize = 128;
+/// The bytes that the decoder counts for each item of a reply, above its bytes on the wire (8f.7). A decoded
+/// item takes about this memory, so a cap bounds the memory of a reply and not only its bytes.
+pub const REPLY_ITEM_BYTES: usize = 48;
 /// The margin of a reply of a query above `max_result_bytes` (8f.7).
 pub const REPLY_MARGIN_BYTES: usize = 65_536;
 /// The longest line of a simple string, an error or an integer of RESP (8f.7).
@@ -39,6 +44,10 @@ pub const MAX_RESP_RESERVE: usize = 1_024;
 pub const ROW_OVERHEAD_BYTES: u64 = 64;
 /// The bytes that one key of the set of `count` counts, above its length (7.85).
 pub const COUNT_KEY_OVERHEAD_BYTES: u64 = 64;
+/// The longest name of a line of the reply of INFO (7.84).
+pub const MAX_INFO_NAME_BYTES: usize = 128;
+/// The bytes that one field of the reply of INFO counts, above its name and its value (7.84).
+pub const INFO_FIELD_OVERHEAD_BYTES: u64 = 64;
 /// The largest time in Unix seconds (7.84, 7.86): the end of the year 9999.
 pub const MAX_TIME_S: i64 = 253_402_300_799;
 /// The largest time in epoch milliseconds (7.86).
@@ -61,9 +70,13 @@ mod tests {
         assert_eq!(MAX_KEY_BYTES, 1_024);
         assert_eq!(MAX_PIPELINE, 64);
         assert_eq!(MAX_CONTROL_REPLY_BYTES, 4_194_304);
+        assert_eq!(MAX_SMALL_REPLY_BYTES, 128);
+        assert_eq!(REPLY_ITEM_BYTES, 48);
         assert_eq!(MAX_RESP_LINE_BYTES, 4_096);
         assert_eq!(MAX_RESP_DEPTH, 4);
         assert_eq!(MAX_SLOWLOG_COUNT, 128);
+        assert_eq!(MAX_INFO_NAME_BYTES, 128);
+        assert_eq!(INFO_FIELD_OVERHEAD_BYTES, 64);
         assert_eq!(MIN_SERVER_VERSION, (6, 2, 0));
     }
 }
