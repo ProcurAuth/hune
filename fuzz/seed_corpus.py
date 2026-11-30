@@ -945,6 +945,8 @@ def seed_prom_answer_decode():
             kinds = [7]
         for kind in kinds:
             put("prom_answer_decode", "%s-%s-k%d" % (path.parent.name, path.stem, kind), bytes([flags | kind]) + caps + body.rstrip("\n").encode("utf-8"))
+
+
 def seed_promql_lex():
     """Seeds of the target promql_lex: the texts of `tests/fixtures/promql-lex-vectors.json`, one for each use."""
     vectors = json.loads((ROOT / "tests" / "fixtures" / "promql-lex-vectors.json").read_text())
