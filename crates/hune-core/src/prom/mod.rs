@@ -18,7 +18,10 @@ mod frame;
 pub mod plan;
 mod wire;
 
-pub use answer::{AnswerFault, FrameCaps, ProbeFault, check_buildinfo, check_flags, check_vector_one, decode_frame};
+pub use answer::{
+    AnswerFault, FrameCaps, ProbeFault, check_buildinfo, check_flags, check_vector_one, decode_frame,
+    decode_frame_owned,
+};
 pub use check::{SaveContext, save_checks_into};
 pub use expand::{MAX_PROM_URL_QUERY_BYTES, PromExpandError, PromExpandRequest, PromInvalid, PromUse, prepare};
 pub use plan::{InstantPlan, LabelValuesPlan, LabelsPlan, PromPlan, RangePlan, seconds_text};

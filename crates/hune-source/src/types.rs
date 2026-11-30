@@ -106,6 +106,8 @@ pub enum SourceKind {
     MongoDb,
     /// An Apache Kafka or Redpanda cluster (8c).
     Kafka,
+    /// Prometheus, or a server that copies its HTTP API (8d).
+    Prometheus,
 }
 
 impl SourceKind {
@@ -116,6 +118,7 @@ impl SourceKind {
             SourceKind::Postgres => "postgres",
             SourceKind::MongoDb => "mongodb",
             SourceKind::Kafka => "kafka",
+            SourceKind::Prometheus => "prometheus",
         }
     }
 }
@@ -284,6 +287,12 @@ pub enum PreparedQuery {
     KafkaQuery {
         /// The typed plan of the expanded query.
         plan: hune_core::kafka::KafkaPlan,
+    },
+    /// One Prometheus request or two (7.50 to 7.58, 8d.5). The plan is the expanded query: the final PromQL
+    /// text and the times. The source adds `limit` and `timeout` from its keys and from the effective limits.
+    PromQuery {
+        /// The plan of the expanded query.
+        plan: hune_core::prom::PromPlan,
     },
 }
 

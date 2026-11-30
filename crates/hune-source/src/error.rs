@@ -31,6 +31,8 @@ pub enum LimitName {
     MaxBatchBytes,
     /// The partitions that a Kafka query reads (8c.7).
     MaxPartitions,
+    /// The series of a Prometheus answer (8d.6).
+    MaxSeries,
 }
 
 impl LimitName {
@@ -46,6 +48,7 @@ impl LimitName {
             LimitName::MaxFetchBytes => "max_fetch_bytes",
             LimitName::MaxBatchBytes => "max_batch_bytes",
             LimitName::MaxPartitions => "max_partitions",
+            LimitName::MaxSeries => "max_series",
         }
     }
 }
@@ -210,6 +213,19 @@ pub enum SourceError {
         /// The English message of Hune. It never holds a byte of a record and no text of the broker.
         message: String,
     },
+    /// `422 query_error` of a Prometheus source (8d.8). The member `prometheus_error_type` takes the place of
+    /// `clickhouse_code`, `sqlstate`, `mongo_code` and `kafka_code`. It is the member `errorType` of the answer
+    /// when it matches `^[a-z0-9_]{1,32}$`, `warnings` for a warning, and `None` (JSON `null`) for another cause.
+    QueryPromError {
+        /// The source id.
+        source: SourceId,
+        /// The error type of the server, or `None`.
+        prometheus_error_type: Option<String>,
+        /// The query id.
+        query_id: Uuid,
+        /// The first line of the message of the server, or the English message of Hune.
+        message: String,
+    },
     /// `422 query_error` of a ClickHouse source with `clickhouse_code` = `null` (8.5): a proxy in front of
     /// ClickHouse answered the HTTP status 414 or 431 with no ClickHouse code. The state of the source does not
     /// change, so long values cannot mark a source down (7.6a).
@@ -251,6 +267,7 @@ impl SourceError {
             | SourceError::QuerySqlError { .. }
             | SourceError::QueryMongoError { .. }
             | SourceError::QueryKafkaError { .. }
+            | SourceError::QueryPromError { .. }
             | SourceError::ProxyRefused { .. } => "query_error",
             SourceError::Internal { .. } => "internal_error",
             SourceError::Cancelled => "cancelled",
@@ -268,6 +285,7 @@ impl SourceError {
             | SourceError::QuerySqlError { .. }
             | SourceError::QueryMongoError { .. }
             | SourceError::QueryKafkaError { .. }
+            | SourceError::QueryPromError { .. }
             | SourceError::ProxyRefused { .. } => 422,
             SourceError::SourceAccessDenied { .. }
             | SourceError::SourceMisconfigured { .. }
@@ -304,6 +322,7 @@ impl SourceError {
             | SourceError::QuerySqlError { message, .. }
             | SourceError::QueryMongoError { message, .. }
             | SourceError::QueryKafkaError { message, .. }
+            | SourceError::QueryPromError { message, .. }
             | SourceError::ProxyRefused { message, .. }
             | SourceError::Internal { message } => message,
             SourceError::Cancelled => "",
@@ -323,6 +342,7 @@ impl SourceError {
             | SourceError::QuerySqlError { source, .. }
             | SourceError::QueryMongoError { source, .. }
             | SourceError::QueryKafkaError { source, .. }
+            | SourceError::QueryPromError { source, .. }
             | SourceError::ProxyRefused { source, .. } => Some(source),
             _ => None,
         }
@@ -338,6 +358,7 @@ impl SourceError {
             | SourceError::QuerySqlError { query_id, .. }
             | SourceError::QueryMongoError { query_id, .. }
             | SourceError::QueryKafkaError { query_id, .. }
+            | SourceError::QueryPromError { query_id, .. }
             | SourceError::ProxyRefused { query_id, .. } => Some(*query_id),
             _ => None,
         }
@@ -374,6 +395,15 @@ impl SourceError {
     pub fn kafka_code(&self) -> Option<Option<i64>> {
         match self {
             SourceError::QueryKafkaError { kafka_code, .. } => Some(*kafka_code),
+            _ => None,
+        }
+    }
+
+    /// Gives the member `prometheus_error_type` of the `query_error` of a Prometheus source. The outer `Option`
+    /// tells if the error has the member. The inner `Option` is the value: `None` is JSON `null`.
+    pub fn prometheus_error_type(&self) -> Option<Option<&str>> {
+        match self {
+            SourceError::QueryPromError { prometheus_error_type, .. } => Some(prometheus_error_type.as_deref()),
             _ => None,
         }
     }
@@ -431,6 +461,9 @@ impl SourceError {
         }
         if let Some(code) = self.kafka_code() {
             out.push(("kafka_code", code.map_or(Member::Null, Member::Int)));
+        }
+        if let Some(t) = self.prometheus_error_type() {
+            out.push(("prometheus_error_type", t.map_or(Member::Null, |t| Member::Text(t.to_owned()))));
         }
         if let Some(q) = self.query_id() {
             out.push(("query_id", Member::Text(q.to_string())));
