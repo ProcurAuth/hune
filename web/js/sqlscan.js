@@ -2,6 +2,10 @@
 // The scan keeps the union of the names of three readers: the copied lexer (7.5), sql_lex_pg.js (7.20) and a reader of
 // the strings of a JSON text for MongoDB and Kafka (7.34, 7.45). It never finds one name less than a run (7.19). A placeholder is not
 // read across a string.
+// A fourth reader reads PromQL (7.52). The editor loads it on demand with `ast/tokens_promql.js`, which calls `setPromqlReader`.
+// The page that has no PromQL text never loads it (9.30). The three readers also find each name of a PromQL text: a `#` is not a
+// comment for the reader of PostgreSQL, and a backtick is a name for the copied lexer. So the fourth reader adds no name that
+// is not in the union, and the scan of a page that did not load it is the same.
 // Forms: $name, ${name} and ${name:format}, and the query parameter {name:Type} of ClickHouse (7.6a). A name is the
 // longest run of [A-Za-z0-9_].
 // A name that starts with "__" is a macro (7.10), not a variable. The form [[name]] is plain text.
@@ -92,6 +96,14 @@ function segmentsJson(text) {
   });
 }
 
+// The reader of PromQL: a function that gives the segments of a text, or null while the module of the editor is not loaded.
+let promqlReader = null;
+
+// Sets the reader of PromQL (7.19): `fn(text)` returns `[{ text, at }]`, as the other readers do.
+export function setPromqlReader(fn) {
+  promqlReader = typeof fn === "function" ? fn : null;
+}
+
 // The placeholders of the segments: [{ name, at }], where `at` is the index of the "$" in the text.
 function namesOf(list, formats = FORMATS) {
   const found = [];
@@ -132,7 +144,7 @@ function paramsOf(text) {
 // All placeholder names in first-use order, with duplicates: the union of the scan of each dialect.
 function allNames(text) {
   const s = String(text ?? "");
-  const found = [...namesOf(segments(s)), ...namesOf(segmentsPg(s)), ...namesOf(segmentsJson(s), FORMATS_JSON), ...paramsOf(s)];
+  const found = [...namesOf(segments(s)), ...namesOf(segmentsPg(s)), ...namesOf(segmentsJson(s), FORMATS_JSON), ...(promqlReader ? namesOf(promqlReader(s)) : []), ...paramsOf(s)];
   found.sort((a, b) => a.at - b.at);
   return found.filter((f, i) => i === 0 || f.at !== found[i - 1].at || f.name !== found[i - 1].name).map((f) => f.name);
 }

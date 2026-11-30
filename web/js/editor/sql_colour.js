@@ -22,7 +22,7 @@ const CONTEXT_ROWS = 3;
 const SPAN_CLASS = { [sqlLex.LINE]: "com", [sqlLex.BLOCK]: "com", [sqlLex.STRING]: "str", [sqlLex.DQUOTE]: "str" };
 
 /** The class of each kind of token. Plain text has no class. The engine writes the same classes (wrapHtml of app_highlight.js). */
-const TOKEN_CLASS = { str: "tok-str", com: "tok-com", kw: "tok-kw", fn: "tok-fn", num: "tok-num", null: "tok-null", type: "tok-type" };
+const TOKEN_CLASS = { str: "tok-str", com: "tok-com", kw: "tok-kw", fn: "tok-fn", num: "tok-num", null: "tok-null", type: "tok-type", var: "tok-var" };
 
 /** The first index of the spans whose end is after `offset`. The spans are in order and do not overlap. */
 function firstSpanAfter(spans, offset) {
@@ -64,11 +64,17 @@ function widestColumns(text) {
 /**
  * The tokens of the offsets `a` to `b` of the text, with the spans of the whole text. A span that crosses an edge is cut at the edge.
  * The plain text between two spans goes to the engine in one piece. The edges must not cut a name in backticks.
+ * With `painted`, the spans are the coloured spans of a painter (a dialect with its own lexer): their kinds are the kinds of
+ * `TOKEN_CLASS`, and the text between two spans has no colour.
  */
-function tokensOf(text, spans, a, b) {
+function tokensOf(text, spans, a, b, painted) {
   const out = [];
   const plain = (from, to) => {
     if (to <= from) return;
+    if (painted) {
+      out.push({ start: from, end: to, kind: "plain" });
+      return;
+    }
     const piece = text.slice(from, to);
     let tokens = piece.length >= highlight.wasmMinChars ? highlight.lexAllWasm(piece) : null;
     if (!tokens) tokens = highlight.lexAllJs(piece);
@@ -76,7 +82,7 @@ function tokensOf(text, spans, a, b) {
   };
   let at = a;
   for (let i = firstSpanAfter(spans, a); i < spans.length && spans[i].start < b; i++) {
-    const kind = SPAN_CLASS[spans[i].kind];
+    const kind = painted ? spans[i].kind : SPAN_CLASS[spans[i].kind];
     if (!kind) continue;
     const from = Math.max(spans[i].start, a);
     const to = Math.min(spans[i].end, b);
@@ -101,9 +107,11 @@ export function createColourLayer({ code, gapTop, gapBottom }) {
   let drawn = null;
   let shownWidth = "";
   let onDraw = null;
+  // A painter is a function `(text) => [{ start, end, kind }]` for a dialect that has its own lexer (PromQL). It replaces the engine.
+  let painter = null;
 
   function spansOfText() {
-    if (!spans) spans = sqlLex.spans(text);
+    if (!spans) spans = painter ? painter(text) : sqlLex.spans(text);
     return spans;
   }
 
@@ -129,6 +137,7 @@ export function createColourLayer({ code, gapTop, gapBottom }) {
     let from = list[Math.max(0, rowOf(a) - CONTEXT_ROWS)];
     const lastRow = rowOf(Math.max(a, b - 1)) + CONTEXT_ROWS + 1;
     let to = lastRow < list.length ? list[lastRow] : text.length;
+    if (painter) return [from, to];
     const first = all[firstSpanAfter(all, from)];
     if (first && first.kind === sqlLex.BACKTICK && first.start < from) from = first.start;
     const last = all[firstSpanAfter(all, to - 1)];
@@ -144,7 +153,7 @@ export function createColourLayer({ code, gapTop, gapBottom }) {
     const out = [];
     if (b <= a) return out;
     const [from, to] = context(a, b);
-    for (const t of tokensOf(text, spansOfText(), from, to)) {
+    for (const t of tokensOf(text, spansOfText(), from, to, painter !== null)) {
       if (t.end <= a) continue;
       if (t.start >= b) break;
       const part = text.slice(Math.max(t.start, a), Math.min(t.end, b));
@@ -205,6 +214,22 @@ export function createColourLayer({ code, gapTop, gapBottom }) {
   }
 
   return {
+    /**
+     * Sets the painter of the dialect, or null for the engine of ClickHouse. A painter is `(text) => [{ start, end, kind }]` with the kinds
+     * `str`, `com`, `kw`, `fn`, `num`, `null`, `type` and `var`, in the order of the text with no overlap. The next `draw` shows the new colours.
+     * A call with the painter that the layer has does nothing.
+     */
+    setPainter(next) {
+      const fn = typeof next === "function" ? next : null;
+      if (fn === painter) return;
+      painter = fn;
+      spans = null;
+      drawn = null;
+    },
+    /** True when the layer uses a painter. */
+    get painted() {
+      return painter !== null;
+    },
     /** Sets the text. The next `draw` shows it. A call with the same text does nothing. */
     setText(next) {
       if (next === text && spans) return;
