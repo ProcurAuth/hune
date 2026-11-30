@@ -3244,10 +3244,12 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 2. The checks before a source query. The server does the steps 4 to 13 of 7.2 for A. It also does the checks of B that need no key. S(B) MUST be declared, else `404 not_found`, and its kind MUST be one of 7.99, else `422 sql_invalid`. The lexer or the parser reads the stored text of B, and the rules of 7.98 apply to it. The check of the variable values (7.7) runs one time for the two texts.
 3. The query A. A passes the admission of 8.8 on S(A) and runs (7.2, steps 14 to 15a). A releases its permits and its reservation when its frame is complete, as each query does.
 4. The hold. The hold is 2 × the counted bytes of the frame of A (`Frame::approx_bytes`). The server reserves it at step 7, with the memory of B, in one reservation of the budget `server.max_result_memory_bytes` (7.96).
-5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, B does not run. The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text (7.96) in one reservation, with a wait of `queue_wait` of S(A). Then it builds the answer of 7.95.
+5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, B does not run, and the server does the steps of zero keys below.
 6. The text of B. The engine expands the text of B with the keys (7.91, 7.92) and checks the property P, PG or PM. Then it checks the statement and the size of the final text (7.12, 7.13, 7.25, 7.35).
-7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold, `2 × max_result_bytes` of S(B) and the room of the text of 7.96 in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. The permits of B go back when its frame is complete, and the request keeps the reservation.
-8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95 and the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation after it builds the text of the answer, before it writes the answer. Thus a client that reads slowly holds no byte of the budget.
+7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold, `2 × max_result_bytes` of S(B) and the room of the text of 7.96 in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. B releases its permits when its frame is complete, and the request keeps the reservation.
+8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95 and the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation before it writes the answer, so a client that reads slowly holds no byte of the budget.
+
+Zero keys (step 5). The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text in one reservation (7.96). This wait is at most `queue_wait` of S(A). Then the server builds the answer of 7.95 and releases the reservation before it writes the answer.
 
 The rules of the steps:
 
@@ -3281,7 +3283,7 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 - A row of B whose match value is null, or is not a key of A, gives `unknown_match`. The answer is then an error and not a silent miss.
 - An ObjectId key in upper case never goes to B with the format `json_oid`. The expansion refuses it with `422 variable_value_refused` (7.92). The frame of B gives each ObjectId in lower case (7.16c), so such a key could never match its row.
 - A key with no row of B gets null cells in the columns of `fields`. This is what a left join does.
-- A message never holds a key or the value of a cell (7.97).
+- A message of Hune never holds a key or the value of a cell (7.97). The message of a source is different. The message of a `422 query_error` of B is the first line of the message of S(B) (8.5, 8a.8, 8b.8). This line can quote a key. An example is the ClickHouse code `TYPE_MISMATCH` for a key that is not a number (7.91).
 
 | Cell | Kind | Canonical key text |
 |---|---|---|
@@ -3323,7 +3325,9 @@ The frame of the answer:
 - When B ran, the member `lookup` comes after `stats`. It is an object with the members `query_id`, `keys`, `rows` and `stats`. `query_id` and `stats` are those of B (7.16). `keys` is the count of the distinct keys that went to B. `rows` is the count of the rows of B, which is the count of the keys that matched.
 - The order of A decides the order of the frame. Write a full order in A, for example `ORDER BY orders DESC, user_id`, for a stable top 10.
 
-Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c). The size of this answer has the cap of 7.96. Thus 16 fields of null cells on many rows of A never give a large answer.
+Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c).
+
+The size of the answer of zero keys has the cap of 7.96. Thus 16 fields of null cells on many rows of A never give a large answer.
 
 The format. B has no format, and its frame stays as the source gives it. For a `postgres` A with the format `time_series`, 7.16b applies to the frame of A before the join (7.2, step 15a). The page then makes the long-to-wide of 9.22, and a `text` field of B becomes a label.
 
@@ -3413,6 +3417,8 @@ The error `lookup_invalid` (6.8) has the status 422 and is not retryable. Its me
 | `unknown_match` | A row of B has a null match value, or a match value that is not a key of A. | The row of B | "A row of the lookup has a match value that is not a key of the query." |
 
 The member `row` counts from 1.
+
+The messages of this table and of the caps of 7.96 are texts of Hune, with no key and no cell value. The message of an error of the source of B, for example `query_error`, is the first line of the message of S(B). It can quote a key (7.94).
 
 The member `part`:
 
