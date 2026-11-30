@@ -50,7 +50,6 @@ async function prometheus(tag = "") {
 
 const SQL = '[data-testid="sql-input"]';
 const tid = (id) => `[data-testid="${id}"]`;
-const S = (ms) => ms / 1000;
 // The window of the backfill: the first 10 minutes (each family but fx_marks has its samples from T0 to T0 + 585 s).
 const FROM = PROM_T0;
 const TO = PROM_T0 + 600000;
@@ -74,6 +73,16 @@ function promPanel(id, type, title, sql, o = {}) {
 
 /** The panel `id` of a draft document. */
 const draftPanel = (d, id) => d.document.sections.flatMap((s) => s.panels).find((x) => x.id === id);
+
+/** Wait for a draft whose query of panel `id` passes `pred`. The error gives the query of the last draft. */
+async function untilQuery(p, uid, id, pred, what) {
+  try {
+    return await waitDraft(p, uid, (d) => pred(draftPanel(d, id).data.query));
+  } catch (error) {
+    const d = await draftOf(p, uid);
+    throw new Error(`${error.message}: waiting for ${what}; the query of the draft: ${d ? JSON.stringify(draftPanel(d, id).data.query) : "none"}`);
+  }
+}
 
 /** The chart of a time series panel: the drawn series and the texts of the legend. */
 const chartOf = (p, id) =>
@@ -284,7 +293,8 @@ async function runB511(t) {
   t.eq(await box(), { checked: false, shown: true }, "the check box shows, clear");
   p.clearRequests();
   await p.click(tid("query-instant"));
-  const draft = await waitDraft(p, "pr511", (x) => draftPanel(x, 1).data.query.instant === true);
+  t.eq((await box()).checked, true, "the click checks the box");
+  const draft = await untilQuery(p, "pr511", 1, (q) => q.instant === true, "instant: true");
   t.eq(Object.keys(draftPanel(draft, 1).data.query).at(-1), "instant", "the member instant is the last member of the query (4.15)");
   // The instant query: one row for each series, at the end of the range.
   await p.click(tid("run-button"));
@@ -297,14 +307,15 @@ async function runB511(t) {
   // A change of the source to the ClickHouse source removes the member in the same draft change, and the check box goes.
   const source = await byLabel(p, "Source");
   await p.select(source, "prod");
-  const changed = await waitDraft(p, "pr511", (x) => draftPanel(x, 1).data.query.source === "prod");
+  const changed = await untilQuery(p, "pr511", 1, (q) => q.source === "prod", "the source prod");
   t.assert(!("instant" in draftPanel(changed, 1).data.query), "the change of the source removes instant: " + JSON.stringify(draftPanel(changed, 1).data.query));
   t.eq((await box()).shown, false, "no check box for a ClickHouse source");
-  // Back to the Prometheus source: the check box shows again, clear.
+  // Back to the Prometheus source: the check box shows again, clear. The draft then equals the saved document, so the page drops it.
   await p.select(source, PROM_ID);
-  await waitDraft(p, "pr511", (x) => draftPanel(x, 1).data.query.source === PROM_ID);
+  await p.waitFor(`(() => { const d = JSON.parse(localStorage.getItem("hune.draft.v1.pr511") || "null"); return d === null || d.document.sections[0].panels[0].data.query.source === ${JSON.stringify(PROM_ID)}; })()`, { what: "the source prom in the draft, or no draft" });
   t.eq(await box(), { checked: false, shown: true }, "the check box is clear again");
-  t.assert(!("instant" in draftPanel(await draftOf(p, "pr511"), 1).data.query), "the draft has no member instant");
+  const back = await draftOf(p, "pr511");
+  t.assert(back === null || !("instant" in draftPanel(back, 1).data.query), "the query has no member instant: " + JSON.stringify(back && draftPanel(back, 1).data.query));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -484,12 +495,17 @@ async function runB514(t) {
   await p.waitFor(`(() => { const e = ${plot}; return !!e && !!e.dataset.annotations && JSON.parse(e.dataset.annotations).n === 3; })()`, { what: "3 marks on panel 1" });
   await p.idle();
 
-  // One annotation request. Its frame has the columns Time and TimeEnd, then the labels, one row for each mark (7.58, rule 5).
+  // One annotation request. The answer of 6.21a has one row for each mark, in the order of the time: a region of one sample is a
+  // point, with no end (7.58, rule 5). The labels title, text and tags give the roles of their names (7.58, rule 6).
   const reqs = p.reqs("/annotations/", "POST");
   t.eq(reqs.length, 1, "one annotation request");
-  const frame = (await again(server, reqs[0])).json;
-  t.eq(frame.columns.slice(0, 2).map((c) => [c.name, c.kind]), [["Time", "time"], ["TimeEnd", "time"]], "the frame of the marks starts with Time and TimeEnd");
-  t.eq(frame.rows, 3, "three marks: the series a gives a region and a point, the series b gives a point");
+  const answer = (await again(server, reqs[0])).json;
+  const ms = (s) => PROM_T0 + s * 1000;
+  t.eq(
+    [answer.rows, answer.annotations],
+    [3, [[ms(0), null, "", "second", []], [ms(60), ms(120), "Deploy", "first region and a point", ["rollout"]], [ms(240), null, "Deploy", "first region and a point", ["rollout"]]]],
+    "three marks: the series a gives a region and a point, the series b gives a point",
+  );
 
   // The hook of the panel: the region of a from 60 to 120 s, its point at 240 s, and the point of b at 0 s, in the order of the time.
   const h = JSON.parse(await p.eval(`${plot}.dataset.annotations`));
@@ -545,10 +561,11 @@ async function runB515(t) {
   await waitPanelsReady(p, [2], "ready");
   const q1 = panelQueries(p).find((r) => panelIdOf(r) === 1);
   const answer = (await again(server, q1)).json;
-  t.eq([q1.status, answer.error, answer.prometheus_error_type], [422, "query_error", "bad_data"], "the server refuses the text: " + JSON.stringify(answer));
-  t.assert(/unclosed left parenthesis/.test(answer.message), "the message is the message of the server: " + answer.message);
+  const fault = answer.error || {};
+  t.eq([q1.status, fault.code, fault.prometheus_error_type, fault.source], [422, "query_error", "bad_data", PROM_ID], "the server refuses the text: " + JSON.stringify(answer));
+  t.assert(/^invalid parameter "query": 1:12: parse error: unclosed left parenthesis$/.test(fault.message), "the message is the first line of the error of the server: " + fault.message);
   const shown = await p.text(p.tid("panel-1-error"));
-  t.assert(shown.includes(answer.message), `the panel shows the message of the server: ${shown}`);
+  t.assert(shown.includes(fault.message), `the panel shows the message of the server: ${shown}`);
 
   // (b) A placeholder in a label name: the save refuses it (7.59, item PR3), with the pointer of its line.
   await enterEdit(p);
@@ -572,7 +589,7 @@ async function runB515(t) {
   await waitPanelsReady(v, [1, 2], "error");
   const down = panelQueries(v).filter((r) => panelIdOf(r) === 2);
   t.eq(down.map((r) => r.status), [503], "the query of panel 2 answers 503");
-  t.eq((await again(server, down[0])).json.error, "source_unavailable", "the code is source_unavailable");
+  t.eq(((await again(server, down[0])).json.error || {}).code, "source_unavailable", "the code is source_unavailable");
   const e2 = await v.text(v.tid("panel-2-error"));
   t.assert(/source_unavailable|unavailable/i.test(e2), "the panel shows source_unavailable: " + e2);
   const sources = await (await fetch(server.url + "api/sources")).json();
