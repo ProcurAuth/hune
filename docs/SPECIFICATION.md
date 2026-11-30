@@ -8,7 +8,7 @@ The key words MUST, MUST NOT, SHOULD and MAY follow RFC 2119 and RFC 8174 when t
 | --- | --- | --- |
 | [Part 1: Overview](01-overview.md) | The purpose, the scope, the decisions and the architecture. | 1 to 3 |
 | [Part 2: Document format and storage](02-format-and-storage.md) | The JSON format of a dashboard, the volume and PostgreSQL stores. | 4 and 5 |
-| [Part 3: API, query engine and data sources](03-api-query-sources.md) | The HTTP API, the query engine and the four kinds of data source. | 6 to 8 |
+| [Part 3: API, query engine and data sources](03-api-query-sources.md) | The HTTP API, the query engine and the kinds of data source. | 6 to 8 |
 | [Part 4: Front end and editor](04-frontend-editor.md) | The page, the panels, the editor, the history and the conflicts. | 9 and 10 |
 | [Part 5: Access and security](05-access-security.md) | The access rules, ProcurAuth and the security rules. | 11 and 12 |
 | [Part 6: Configuration and operation](06-configuration-operation.md) | The configuration, the observability and the operation. | 13 and 14 |

@@ -39,7 +39,7 @@ The annotations of a dashboard (4.5b) add no key. Their limits are constants of 
 | 2. Fail-fast | Each configuration error stops the program before it binds a port. The message names the key, the expected type or range, and the value (13.14). | Unit: the text of each error. |
 | 3. No coercion | Hune never changes a value. The text `"5"` is not the integer `5`. `1.0`, `1e3`, `-1` and `007` are not integers. A value out of range stops the start. | Unit: each refused form. |
 | 4. Typed once | `hclconf` checks the file against the key table, and Hune builds one typed structure from it. | Code review; the unit tests of the extraction. |
-| 5. Single source | The environment is captured and cleared at start. No crate reads `RUST_LOG`, `OTEL_*`, a proxy variable or a CA store variable (13.23). The dependencies obey too: the crate `mongodb` is a local copy with no read, the crates of the Kafka decompressors have no read, and the other reads are inert (13.23). | The environment test (13.24). The job `policy` and the test `mongosource_hello` (16.9b, 16.18). |
+| 5. Single source | The environment is captured and cleared at start. No crate reads `RUST_LOG`, `OTEL_*`, a proxy variable or a CA store variable (13.23). The dependencies obey too: the crate `mongodb` is a local copy with no read, the crates of the Kafka decompressors have no read, the Redis client is code of Hune with no read, and the other reads are inert (13.23). | The environment test (13.24). The job `policy` and the test `mongosource_hello` (16.9b, 16.18). |
 | 6. `_env` and `_file` | Exactly one form of each key. A secret accepts only `_env` and `_file`. The tables of 13.8 to 13.12d give the forms of each key (13.5). | Unit: two forms, no form, secret in clear text, absent variable, empty file. |
 | 7. Documented defaults | Seven keys have a default value: `server.query_inspect` (default `false`), `server.repeat_max_per_panel` (default 24), `server.repeat_max_per_section` (default 12), `server.repeat_max_per_dashboard` (default 120), `server.compress_static` (default `true`), `server.transform_max_cells` (default 10000000) and `server.list_filters_min_dashboards` (default 6). The file can omit these keys. No other key has a default value. The key `clickhouse "<id>".adhoc_columns` is optional with no default: absent, no ad hoc filter applies (4.10c). The file gives each other key that applies. A key that does not apply must not be in the file. `hune print-reference` writes complete files and the reference document from the key table (13.21). | The job `policy` compares `docs/configuration-reference.md` with the output. |
 | 8. Effective configuration | `hune print-config` prints the value and the source of each key, with the secrets hidden. `serve` writes the same values in its start log (13.20, 13.22). | Unit: the output for the two example files. |
@@ -72,7 +72,7 @@ the list, in the order of the file (13.25).
 | List | Values in brackets with commas. | `["a", "b"]` | |
 
 Some durations must be a whole number of seconds: `access.identity.max_age`, `access.identity.clock_skew` and the
-`max_execution_time` of each `clickhouse`, `postgres`, `mongodb` and `kafka` block. For these keys, `"1500ms"` stops the start and `"2000ms"` is valid.
+`max_execution_time` of each `clickhouse`, `postgres`, `mongodb`, `kafka` and `redis` block. For these keys, `"1500ms"` stops the start and `"2000ms"` is valid.
 
 ### 13.5 `_env` and `_file`
 
@@ -119,6 +119,8 @@ These keys accept the indirection:
 | `mongodb "<id>".password` | E, F | yes |
 | `kafka "<id>".user` | V, E, F | no |
 | `kafka "<id>".password` | E, F | yes |
+| `redis "<id>".user` | V, E, F | no |
+| `redis "<id>".password` | E, F | yes |
 
 Each other key accepts only the form V.
 
@@ -150,10 +152,12 @@ Each other key accepts only the form V.
 | `postgres "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
 | `mongodb "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
 | `kafka "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
+| `redis "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
 | `clickhouse "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
 | `postgres "<id>".tls` | 0 or 1 | `sslmode = "verify-full"` of the block | `sslmode = "disable"` of the block |
 | `mongodb "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
+| `redis "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 
 The tables of 13.8 to 13.12d are the complete key table. These rules apply to each row:
@@ -354,7 +358,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12b Key table: mongodb
 
-The block `mongodb "<id>"` declares one MongoDB server or one replica set for panel queries (section 8b). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the four kinds of source (C15). In this table, `<id>` stands for the label. The keys `host` and `port` apply to the topology `direct`, and the keys `hosts` and `replica_set` apply to the topology `replica_set`. No key sets a connection string, a mechanism, a read concern or a write concern, and no key permits the scheme `mongodb+srv`.
+The block `mongodb "<id>"` declares one MongoDB server or one replica set for panel queries (section 8b). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. The keys `host` and `port` apply to the topology `direct`, and the keys `hosts` and `replica_set` apply to the topology `replica_set`. No key sets a connection string, a mechanism, a read concern or a write concern, and no key permits the scheme `mongodb+srv`.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -457,7 +461,7 @@ The reference files of 13.16 and 13.17 hold no block `geomap`, so `print-referen
 
 ### 13.12d Key table: kafka
 
-The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8c). The cluster is an Apache Kafka cluster or a Redpanda cluster: one kind serves both (8c.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the four kinds of source (C15). In this table, `<id>` stands for the label. No key sets a client property, a JAAS text, a group id or a property file.
+The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8c). The cluster is an Apache Kafka cluster or a Redpanda cluster: one kind serves both (8c.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. No key sets a client property, a JAAS text, a group id or a property file.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -611,7 +615,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `geomap.tile_url` | The grammar of 13.12c. The error has the form `expected <rule> (<reason>), found <value>`. The reason names the first fault, for example `the host is an IP address`. Stage 2 parses the text one time, and the policy of 12.8 and the session use the parts. |
 | `geomap.attribution` | 1 to 200 characters, and none of the characters of the list of 7.37, item 9. |
 
-Stage 2 gives these messages for a list of a `mongodb` block or of a `kafka` block. A bad item gives `expected an item that matches <rule>, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. The error of stage 1 for `hosts` is `expected a list of 2 to 7 texts, each of 1 to 262 bytes with no space and no control character, found <value>`.
+Stage 2 gives these messages for a list of a `mongodb`, a `kafka` or a `redis` block. A bad item gives `expected an item that matches <rule>, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. The error of stage 1 for `hosts` is `expected a list of 2 to 7 texts, each of 1 to 262 bytes with no space and no control character, found <value>`.
 
 The values that come from E and F get the same checks after Hune reads them. These checks are stage 2 of 13.19, so
 `check-config`, `print-config` and `serve` find the same errors.
@@ -931,7 +935,7 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 | `print-config` | yes | all | Prints the effective configuration (13.20). |
 | `health` | no; each such value is `<not read>` | all, except the checks of the values that it does not read | `GET /livez` on `server.ops_listen` (14.5). |
 | `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
-| `import-grafana` with `--write` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres`, `mongodb` and `kafka` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. |
+| `import-grafana` with `--write` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka` and `redis` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. |
 | `print-reference`, `version` | no file | none | 13.21; `version` prints the version and the commit. |
 
 These subcommands skip each check of 13.13 for the blocks that they do not use, for example the CA file of a
@@ -971,7 +975,7 @@ hune print-config --config <path>
 it writes the effective configuration on the standard output and exits with 0.
 
 The output has one line for each key that has a value, in the order of the key table. The labelled blocks come in the
-order of the key table. The `clickhouse` blocks come first, then the `postgres` blocks, then the `mongodb` blocks, then the `kafka` blocks. Each kind keeps the order of the file. Each line has this form:
+order of the key table. The `clickhouse` blocks come first, then the `postgres` blocks, then the `mongodb` blocks, then the `kafka` blocks, then the `redis` blocks. Each kind keeps the order of the file. Each line has this form:
 
 ```text
 <key path> = <value>  # <source>
@@ -1114,6 +1118,31 @@ kafka "events".queue_wait = "5s"  # file
 kafka "events".max_concurrent_per_subject = 6  # file
 ```
 
+Lines of the output for a `redis` block, for the example of 13.12r:
+
+```text
+redis "cache".label = "Cache"  # file
+redis "cache".host = "keydb"  # file
+redis "cache".port = 6379  # file
+redis "cache".tls_mode = "verify-full"  # file
+redis "cache".tls.ca_file = "/run/secrets/redis-cache-ca/ca.crt"  # file
+redis "cache".user = "hune_ro"  # file:/run/secrets/redis-cache/username
+redis "cache".password = <hidden>  # file:/run/secrets/redis-cache/password
+redis "cache".account_check = "acl"  # file
+redis "cache".keys = ["rpc:ban:*", "hb:*"]  # file
+redis "cache".redact = ["rpc:token:*"]  # file
+redis "cache".connect_timeout = "5s"  # file
+redis "cache".max_execution_time = "30s"  # file
+redis "cache".max_result_rows = 10000  # file
+redis "cache".max_result_bytes = 16777216  # file
+redis "cache".max_value_bytes = 1048576  # file
+redis "cache".max_scan_steps = 10000  # file
+redis "cache".scan_count = 100  # file
+redis "cache".max_concurrent = 4  # file
+redis "cache".queue_wait = "5s"  # file
+redis "cache".max_concurrent_per_subject = 2  # file
+```
+
 Lines of the output for the file of 13.17 that show the other sources:
 
 ```text
@@ -1193,6 +1222,7 @@ Hune reads no environment variable that the file does not name. These are the ru
 - The Kafka client is code of Hune. It reads no environment variable, no client property file and no JAAS file (8c.4). The crates of
   its decompressors (the feature `kafka-codecs`) read no environment variable. A search of their sources found none: `miniz_oxide`,
   `adler2`, `snap`, `lz4_flex`, `twox-hash` and `ruzstd`. The only read is the build script of `snap`, which reads `OUT_DIR` at build time.
+- The Redis client is code of Hune, with no crate. It reads no environment variable, no URL of a client and no file of a client (8f.4). It reads no `REDIS_URL`, no `REDISCLI_AUTH` and no `REDISCLI_HISTFILE`.
 
 The audit of the dependency tree of the binary found reads in other crates. Hune does not change these crates. Each
 read sees an empty environment, because `main` clears the environment first. The result is short:
@@ -1244,6 +1274,7 @@ Each part has these steps:
 | `PGHOST`, `PGPASSWORD`, `PGSSLMODE`, `PGOPTIONS`, `PGSERVICE`, `PGPASSFILE`, `PGSSLROOTCERT` | `127.0.0.4`, `wrong`, `disable`, `-c default_transaction_read_only=off`, `x`, `/nonexistent`, `/nonexistent` | No effect on a PostgreSQL run of the same test. No effect on a `postgres` source from the milestone PG: it connects to its own `host`, and its session keeps `default_transaction_read_only = on` (8a.4). | 1 |
 | `MONGODB_URI`, `MONGODB_HOST`, `MONGODB_USER`, `MONGODB_PASSWORD`, `MONGODB_TLS`, `MONGODB_AUTH_MECHANISM`, `MONGODB_READ_PREFERENCE`, `MONGOSH_HOME` | `mongodb://127.0.0.4:27017/?tls=false&authMechanism=PLAIN`, `127.0.0.4`, `wrong`, `wrong`, `false`, `PLAIN`, `primary`, `/nonexistent` | No effect on a `mongodb` source from the milestone MMG: it connects to its own `host`, with TLS and SCRAM-SHA-256 (8b.4). | 1 |
 | `KAFKA_OPTS`, `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SASL_JAAS_CONFIG`, `KAFKA_HEAP_OPTS`, `RPK_BROKERS`, `RPK_USER`, `RPK_PASS`, `RPK_TLS_ENABLED`, `REDPANDA_BROKERS` | `-Djava.security.auth.login.config=/nonexistent`, `127.0.0.4:9092`, `wrong`, `-Xmx1m`, `127.0.0.4:9092`, `wrong`, `wrong`, `false`, `127.0.0.4:9092` | No effect on a `kafka` source: it connects to its own `brokers`, with its own TLS and its own SASL mechanism (8c.4). | 1 |
+| `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDISCLI_AUTH`, `VALKEYCLI_AUTH` | `redis://127.0.0.4:6379`, `127.0.0.4`, `6380`, `wrong`, `wrong`, `wrong` | No effect on a `redis` source: it connects to its own `host` and `port`, with its own TLS and its own login (8f.4). | 1 |
 | `TZ` | `Pacific/Kiritimati` | Each `ts` ends with `Z` and is UTC. | 1 |
 | `HUNE_LOG_LEVEL` | `debug` | No log line has the level `debug`. | 1 |
 
@@ -1425,12 +1456,12 @@ the fields of this table.
 | `server.shutdown_timeout` | error | The grace ends with requests in flight (14.13). | `in_flight` |
 | `server.signal_again` | error | A second signal during a stop. | `signal` |
 | `http.request` | info | Each answer of `server.listen`. | `request_id`, `method`, `route`, `status`, `code`, `duration_ms`, `request_bytes`, `response_bytes`, `subject`, `client` |
-| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
+| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `redis_code`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
 | `query.adhoc` | info | A panel query with the filters of an `adhoc` variable (7.7a), before the query runs. | `request_id`, `uid`, `panel`, `ref`, `source`, `variable`, `count`, `keys` |
-| `source.down` | warn | The ping of a source changes to a failure (section 8, 8a, 8b, 8c). | `source`, `source_kind`, `error` |
+| `source.down` | warn | The ping of a source changes to a failure (section 8, 8a, 8b, 8c, 8f). | `source`, `source_kind`, `error` |
 | `source.up` | info | The ping of a source changes to a success. | `source`, `source_kind`, `down_seconds` |
-| `source.misconfigured` | error | The state of a source changes to `misconfigured` (8.11): `readonly` is not 2, the login failed, the certificate check failed, or a key is above a constraint of the profile. For a PostgreSQL source (8a.12): a mandatory check fails, the login failed, the certificate check failed, or the server refused a startup parameter. For a MongoDB source (8b.12): a mandatory check fails, the login failed or the certificate check failed. For a Kafka source (8c.13): a mandatory check fails, the login failed, the certificate check failed, or an answer named a broker that `brokers` does not hold. | `source`, `source_kind`, `reason`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code` |
-| `source.advice` | warn | An advice check of 8a.12 fails on a PostgreSQL source, an advice check of 8b.12 fails on a MongoDB source, or an advice check of 8c.13 fails on a Kafka source. One line for each change. | `source`, `check`, `names` (at most 5) |
+| `source.misconfigured` | error | The state of a source changes to `misconfigured` (8.11): `readonly` is not 2, the login failed, the certificate check failed, or a key is above a constraint of the profile. For a PostgreSQL source (8a.12): a mandatory check fails, the login failed, the certificate check failed, or the server refused a startup parameter. For a MongoDB source (8b.12): a mandatory check fails, the login failed or the certificate check failed. For a Kafka source (8c.13): a mandatory check fails, the login failed, the certificate check failed, or an answer named a broker that `brokers` does not hold. For a Redis source (8f.13): a mandatory check fails, the login failed, the certificate check failed, or a reply named another server (`MOVED`, `ASK`). | `source`, `source_kind`, `reason`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `redis_code` |
+| `source.advice` | warn | An advice check of 8a.12 fails on a PostgreSQL source, an advice check of 8b.12 fails on a MongoDB source, an advice check of 8c.13 fails on a Kafka source, or the advice check A1 of 8f.13 fails on a Redis source. One line for each change. | `source`, `check`, `names` (at most 5) |
 | `source.version_unsupported` | warn | The version of a source is below the oldest supported release (8.13, 8a.14, 8b.14). One line for each change. | `source`, `source_kind`, `version` |
 | `store.document_invalid` | warn | A document fails the closed parse (section 4). | `uid`, `folder`, `errors` (at most 20 objects with `pointer` and `message`) |
 | `store.entry_ignored` | warn | The scan of the volume ignores an entry (section 5). | `path` (relative to the root), `reason` |
@@ -1476,7 +1507,7 @@ Rules for the fields:
 - `client` is the address of the TCP peer. Hune does not read `X-Forwarded-For`.
 - `resource` is the text form of a chain (11.16), for example `service:dashboards/folder:transit/dashboard:score`.
 - `ceiling` in `query.run` is `true` when a ceiling lowered a limit of the query.
-- `source_kind` is `clickhouse`, `postgres`, `mongodb` or `kafka`. Of the four fields `clickhouse_code`, `sqlstate`, `mongo_code` and `kafka_code`, only the one of the kind of the source is not `null`. For a Kafka source, `reason` of `source.misconfigured` is the check of 8c.13 and its first names, for example `K2: orders`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
+- `source_kind` is `clickhouse`, `postgres`, `mongodb`, `kafka` or `redis`. Of the fields `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code` and `redis_code`, only the one of the kind of the source is not `null`. For a Redis source, `reason` of `source.misconfigured` is the check of 8f.13 and its first rule, for example `R1: +@all`. For a Kafka source, `reason` of `source.misconfigured` is the check of 8c.13 and its first names, for example `K2: orders`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
 - `status` in `query.run` is the HTTP status of the answer, or 499 when the client closed the connection before the
   answer (8.9). `outcome` is `ok`, `timeout`, `limit`, `ceiling`, `sql_error`, `unavailable` or `cancelled`: the
   values of the label `status` of `hune_query_duration_seconds` (14.8).
@@ -1535,7 +1566,7 @@ The values of the labels:
 | `route` | The route templates of section 6 with the method, `GET /static/*`, `GET /d/*`, `GET /`, and `unmatched`. |
 | `status` of `hune_http_requests_total` | The HTTP status code, three digits. |
 | `reason` of `hune_http_refused_total` | `max_connections`, `header_timeout`, `body_timeout`, `uri_too_long`, `headers_too_large`, `payload_too_large`, `cross_site_request`, `unsupported_media_type` |
-| `source` | The labels of the `clickhouse`, `postgres`, `mongodb` and `kafka` blocks (64 at most in all). |
+| `source` | The labels of the `clickhouse`, `postgres`, `mongodb`, `kafka` and `redis` blocks (64 at most in all). |
 | `status` of `hune_query_duration_seconds` | `ok`, `timeout`, `limit`, `ceiling`, `sql_error`, `unavailable`, `cancelled` |
 | `reason` of `hune_source_refused_total` | `queue_wait`, `per_subject`, `memory` |
 | `backend` | `volume`, `postgres` |
@@ -1596,13 +1627,14 @@ telemetry {
 | A query to PostgreSQL | CLIENT | `postgres.query` | `db.system.name = "postgresql"`, `server.address`, `server.port`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the SQLSTATE) |
 | A query to MongoDB | CLIENT | `mongodb.query` | `db.system.name = "mongodb"`, `server.address`, `server.port`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the server code) |
 | A query to Kafka | CLIENT | `kafka.query` | `messaging.system = "kafka"`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the Kafka error code) |
+| A query to Redis | CLIENT | `redis.query` | `db.system.name = "redis"`, `server.address`, `server.port`, `hune.source`, `hune.query_id`, `hune.rows`, `error.type` (the error prefix of the server) |
 | An operation of the store | CLIENT | `store.<op>` | `hune.store.backend`, and `db.system.name = "postgresql"` for PostgreSQL |
 | A request to the PDP | CLIENT | `pdp.evaluate` | `server.address`, `hune.questions` |
 
 Rules:
 
 - A request with a valid W3C `traceparent` header is a child of that trace. Else the SERVER span starts a new trace.
-- Hune sends `traceparent` to ClickHouse and to the PDP. It sends nothing to PostgreSQL, neither for the store nor for a source. It sends nothing to MongoDB or to Kafka either.
+- Hune sends `traceparent` to ClickHouse and to the PDP. It sends nothing to PostgreSQL, neither for the store nor for a source. It sends nothing to MongoDB, to Kafka or to Redis either.
 - The span status is error for a status of 500 or more, and for a CLIENT span that failed.
 - No attribute holds SQL text, a variable value, row data, a subject or a secret (12.15).
 - The requests of `server.ops_listen` make no span.
@@ -1775,7 +1807,7 @@ is `server.shutdown_grace`. `SHUTDOWN_DRAIN` is a constant of 5 s.
 3. Stop the accept on `server.listen`. Close the idle connections. A request that comes on an open connection gets
    `503 server_stopping` with `Connection: close`.
 4. Let the requests in flight continue, for G minus 3 s at most.
-5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8). A PostgreSQL source gets a cancel request first (8a.7), and a Kafka source gets a close of its connections (8c.8). Their requests
+5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8). A PostgreSQL source gets a cancel request first (8a.7), and a Kafka source and a Redis source get a close of their connections (8c.8, 8f.8). Their requests
    get `503 server_stopping`. A write to the store continues: a PostgreSQL transaction commits or rolls back, and a
    write to the volume ends. This step waits 1 s at most.
 6. Stop the tasks of step 9 of 14.12. Close the pools. Export the OTLP queue, for 2 s at most.
@@ -1816,7 +1848,7 @@ The bounded items that are not in 12.16:
 
 | Dependency | Effect | What the operator sees | Recovery |
 |---|---|---|---|
-| One source (ClickHouse, PostgreSQL, MongoDB or Kafka) | The panels of that source show the error of section 8, 8a, 8b or 8c, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
+| One source (ClickHouse, PostgreSQL, MongoDB, Kafka or Redis) | The panels of that source show the error of section 8, 8a, 8b, 8c or 8f, with `retryable: true`. The other panels work. | `hune_source_up{source}` is 0; `source.down`; `query.run` with the status `unavailable`. | Automatic: the next refresh tries again. No circuit breaker. |
 | PostgreSQL | The catalog serves the lists, the dashboards and the panel SQL. The saves get `503 storage_unavailable` with `Retry-After: 5`. | `hune_store_up` is 0; `hune_store_catalog_age_seconds` grows; `store.sync_failed`. | Automatic: the next poll; `store.sync_recovered` (14.23). |
 | PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). A blocker that outlasts the start budget makes the platform restart the pod: each restart is one more attempt (14.4). | `store.schema.waiting` with the `reason` and the `sqlstate`. The `reason` names the holder of the schema lock when Hune finds it. | Automatic: the next try. Find and end the session that holds the lock. |
 | The schema of the database leaves the window of the binary | The process writes `store.schema.refused` and exits with 1. | `store.schema.refused` with the key and the reason. | Update the binary to a release that has this schema, or restore a backup into a new database (14.22). |
@@ -1985,6 +2017,14 @@ A Kafka password:
 
 Between step 2 and step 3, a new connection fails the login. The source gets the state `misconfigured` at the next probe (8c.13).
 
+A Redis password:
+
+1. Write the new password to the file of `password_file` of the block.
+2. Change the password of the ACL user on the server (8f.14).
+3. Restart each instance at once.
+
+Between step 2 and step 3, a new connection fails the login with the error prefix `WRONGPASS`. The source gets the state `misconfigured` at the next probe (8f.13).
+
 The PostgreSQL password:
 
 1. Write the new password to the file of `storage.postgres.password_file`.
@@ -2000,7 +2040,7 @@ A rotation changes the password of the same roles. It never changes the name of 
 `storage.postgres.user` removes the rights of the old name at the first new start, because the rights are an exact list
 (5.25). The old pods then lose their access during a progressive update. In that case, stop the old pods first.
 
-A CA certificate of ClickHouse, PostgreSQL, MongoDB, Kafka, the PDP or the collector:
+A CA certificate of ClickHouse, PostgreSQL, MongoDB, Kafka, Redis, the PDP or the collector:
 
 1. Add the new CA certificate to the CA file, next to the old one. Restart each instance.
 2. Change the certificate of the server.

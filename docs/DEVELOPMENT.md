@@ -14,7 +14,7 @@ cargo build --release --locked -p hune
 
 The Git dependencies `procurauth-core` and `procurauth-pep` come from `https://github.com/ProcurAuth/procurauth` at a fixed commit. `Cargo.lock` fixes every version. The directory `vendor/mongodb/` is a patched copy of the crate `mongodb` that reads no environment variable (see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)). `tools/check-vendor-lock.sh` checks the copies against their lock files.
 
-The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The second one turns on the decompressors of the Kafka record batches (gzip, snappy, lz4 and zstd). The Kafka client itself is code of Hune, with no Kafka crate. A build with `--no-default-features` has neither feature.
+The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The second one turns on the decompressors of the Kafka record batches (gzip, snappy, lz4 and zstd). The Kafka client itself is code of Hune, with no Kafka crate. The Redis client is code of Hune too, with no crate and no feature. A build with `--no-default-features` has neither feature.
 
 ## Checks
 
@@ -32,7 +32,7 @@ The Rust tests that need a database or a server are ignored by default. The scri
 
 ## The merge gate
 
-The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
+The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
 
 The option `--only JOB[,JOB]` runs some jobs, `--from JOB` runs the jobs from `JOB` on, and `--max-jobs N` limits the number of tasks at the same time. The jobs are heavy: run only the one that covers your change. When all jobs pass on a clean tree, the script records the commit in `target/ci-all.ok`.
 
@@ -54,6 +54,12 @@ tests/ci/kafkasource.sh --down target/kafkasource-dev
 ```
 
 The name of a test starts with its case id in lower case. The test runs in the crate `hune-source` or in the crate `hune`. The option `--dev` starts the first broker of the list, applies the fixture and writes `env.sh` with the variables `HUNE_TEST_KFS_*`. The folder holds passwords, so keep it under `target/`. The program of Hune reads none of these variables. The option `--down` removes the containers.
+
+## The Redis source tests
+
+The job `redissource` runs the container tests of the Redis source (cases RD01 to RD18 of the specification, section 16.9r). It uses the newest Redis release, the newest Valkey release and the newest KeyDB release. Each image is pinned by its digest in `tests/images.lock`. The three servers run at the same time on `127.0.0.1`, with synthetic data and random passwords.
+
+Run `tests/ci/redissource.sh` to run all the cases on the three servers. The variable `HUNE_RDS_NO_PULL=1` makes the script use the images of the local cache. The script gives the connection to the tests in variables with the prefix `HUNE_TEST_RDS_`. The program of Hune reads none of them.
 
 ## Release
 

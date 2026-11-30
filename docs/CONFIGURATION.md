@@ -41,7 +41,7 @@ A secret (a password or a token) accepts only `_env` and `_file`. A secret in cl
 | `storage` | The stores: the blocks `volume "<id>"` and `postgres`. Exactly one store has `primary = true`, or the key `read_only = true` says that no store is the primary store. The primary store is the only store that accepts writes and keeps a history. |
 | `storage.postgres.owner` | The owner role of the database. The block is necessary when the block `postgres` of `storage` exists. Hune uses it at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler. |
 | `access` | The mode `open` or `authzen`, with the blocks `identity` and `pdp` for `authzen`. |
-| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the four kinds. |
+| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `redis "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the kinds. |
 | `geomap` | An optional tile source for the map panel. The map is off without it. |
 
 ## A small example
@@ -142,6 +142,51 @@ These rules apply to the block:
 - No key of the block has a default. Each key is necessary, except `groups` and the keys that depend on a mode.
 
 The account of the block MUST have `Read` on each listed topic and `Describe` on each listed group. It MUST have no other ACL. The probe refuses an account that can do more. Section 8c.14 of the [specification](SPECIFICATION.md) gives the commands for Apache Kafka and for Redpanda. The [operations guide](OPERATIONS.md) shows them.
+
+## A Redis, KeyDB or Valkey source
+
+A block `redis "<id>"` declares one standalone server of Redis, KeyDB or Valkey. The three products use the same kind. Hune only reads the keys of the listed patterns. It never writes a key, runs a script or selects a database.
+
+```hcl
+redis "cache" {
+  label                      = "Cache"
+  host                       = "keydb"
+  port                       = 6379
+  tls_mode                   = "verify-full"
+  user_file                  = "/run/secrets/redis-cache/username"
+  password_file              = "/run/secrets/redis-cache/password"
+  account_check              = "acl"
+  keys                       = ["rpc:ban:*", "hb:*"]
+  redact                     = ["rpc:token:*"]
+  connect_timeout            = "5s"
+  max_execution_time         = "30s"
+  max_result_rows            = 10000
+  max_result_bytes           = 16777216
+  max_value_bytes            = 1048576
+  max_scan_steps             = 10000
+  scan_count                 = 100
+  max_concurrent             = 4
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 2
+
+  tls {
+    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
+  }
+}
+```
+
+These rules apply to the block:
+
+- `host` and `port` name the one server. Hune connects to no other address. A reply `MOVED` or `ASK` gives the state `misconfigured`.
+- `tls_mode = "verify-full"` checks the certificate and the host name. It needs the block `tls` with `ca_file`. The value `"disable"` gives a warning for a host that is not a loopback address.
+- `user` has the forms `user`, `user_env` and `user_file`, and it is not `default`. `password` has the forms `password_env` and `password_file` only.
+- `keys` lists the patterns of the keys that a query can read. `redact` lists the patterns whose values Hune never reads. A pattern is one key, or a prefix with a final `*`.
+- `account_check = "acl"` makes the probe read the rules of the account. The value `"none"` gives a warning.
+- `max_result_rows`, `max_result_bytes`, `max_value_bytes`, `max_scan_steps` and `scan_count` limit one query. `max_value_bytes` is at most `max_result_bytes`.
+- `max_concurrent_per_subject` needs `access.mode = "authzen"`, and it is at most `max_concurrent`.
+- No key of the block has a default. Each key is necessary, except the keys that depend on a mode.
+
+The account of the block MUST be an ACL user with read commands only, on the key patterns of `keys`. The probe refuses an account that can do more. Section 8f.14 of the [specification](SPECIFICATION.md) gives the commands. The [operations guide](OPERATIONS.md) shows them.
 
 ## The commands
 
