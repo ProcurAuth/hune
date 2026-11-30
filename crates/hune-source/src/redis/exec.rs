@@ -30,8 +30,8 @@
 //! The replies of INFO, DBSIZE, SLOWLOG GET, TYPE and PTTL have the control caps: 4 MiB. The replies of SCAN,
 //! HSCAN, SSCAN, HMGET, LRANGE, ZRANGE and GETRANGE have the caps of a query: `max_result_bytes` plus 65,536
 //! bytes for a reply, and `max_value_bytes` for each bulk string. The plan checks the length of each value
-//! again, so a client that does not apply the caps gives the same errors. A range asks `min(N, R + 1)` items,
-//! with `R` the effective `max_result_rows`.
+//! again, so a client that does not apply the caps gives the same errors. A range asks `min(N, R + 1, B + 1)`
+//! items, with `R` the effective `max_result_rows` and `B` = `max_result_bytes` / 64, the least bytes of a row.
 //!
 //! # Time (8f.8)
 //!
@@ -44,7 +44,7 @@ use std::time::Instant;
 use bytes::Bytes;
 use hune_core::frame::{Frame, FrameStats};
 use hune_core::ids::SourceId;
-use hune_core::redis::limits::MAX_PIPELINE;
+use hune_core::redis::limits::{MAX_PIPELINE, ROW_OVERHEAD_BYTES};
 use hune_core::redis::{
     BuildFault, CountPlan, CountSet, FrameCaps, GetPlan, HashPlan, HashScanBuilder, InfoPlan, Key, KeyPattern,
     KeyReplies, KeyRowsBuilder, ListBuilder, ListPlan, ListRange, RedisPlan, ScanKeys, ScanPlan, SetBuilder, SetPlan,
@@ -618,9 +618,13 @@ impl<C: RedisClient> Exec<'_, '_, C> {
         }
     }
 
-    /// The count of items that a range asks: `min(N, R + 1)` (8f.7).
+    /// The count of items that a range asks: `min(N, R + 1, B + 1)`, with `B` = `max_result_bytes` / 64 (8f.7). A
+    /// row counts 64 bytes at least, so a result of more than `B` rows breaks the byte cap.
     fn range_count(&self, n: u64) -> i64 {
-        let n = n.min(self.run.limits.max_result_rows.saturating_add(1));
+        let l = self.run.limits;
+        let rows = l.max_result_rows.saturating_add(1);
+        let bytes = (l.max_result_bytes / ROW_OVERHEAD_BYTES).saturating_add(1);
+        let n = n.min(rows).min(bytes);
         i64::try_from(n).unwrap_or(i64::MAX)
     }
 

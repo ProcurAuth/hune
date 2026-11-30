@@ -481,6 +481,41 @@ async fn rd07_list_asks_min_n_r_plus_1_items_from_the_head_or_the_tail() {
     assert_eq!(e.code(), "source_bad_response");
 }
 
+/// A range asks `min(N, R + 1, B + 1)` items, with `B` = `max_result_bytes` / 64: a row counts 64 bytes at least,
+/// so the item `B + 1` always breaks the byte cap (8f.7, L2-08). Before the fix the range asked `R + 1` items.
+#[tokio::test]
+async fn a_range_asks_at_most_b_plus_1_items_for_the_byte_cap() {
+    let mut m = Model::new();
+    m.put("app:long", Val::List((0..50).map(|i| format!("i{i}").into_bytes()).collect()), -1);
+    m.put("app:z", Val::ZSet((0..50).map(|i| (format!("m{i:02}").into_bytes(), b"1".to_vec())).collect()), -1);
+    // R = 1,000 and max_result_bytes = 640: B = 10.
+    let fake = m.clone().fake();
+    for q in [
+        r#"{"list":{"key":"app:long","first":1000,"value":"text"}}"#,
+        r#"{"list":{"key":"app:long","last":1000,"value":"text"}}"#,
+        r#"{"zset":{"key":"app:z","order":"lowest_first","limit":1000,"value":"text"}}"#,
+        r#"{"zset":{"key":"app:z","order":"highest_first","limit":1000,"value":"text"}}"#,
+    ] {
+        let e = exec_with(&fake, &plan(q), limits(1_000, 640), &config()).await.unwrap_err();
+        assert_eq!((e.limit_name(), e.limit_value()), (Some("max_result_bytes"), Some(640)), "{q}");
+    }
+    let asked: Vec<(i64, i64)> = fake
+        .seen()
+        .iter()
+        .map(|p| match &p[0] {
+            RedisCommand::LRange { start, stop, .. } => (*start, *stop),
+            RedisCommand::ZRange { stop, .. } => (0, *stop),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(asked, [(0, 10), (-11, -1), (0, 10), (0, 10)]);
+    // R + 1 is smaller than B + 1: R wins, as before.
+    let fake = m.fake();
+    let p = plan(r#"{"list":{"key":"app:long","first":1000,"value":"text"}}"#);
+    exec_with(&fake, &p, limits(3, 1 << 20), &config()).await.unwrap_err();
+    assert!(matches!(fake.seen()[0][0], RedisCommand::LRange { start: 0, stop: 3, .. }));
+}
+
 #[tokio::test]
 async fn rd07_set_walks_sscan_and_zset_asks_one_range_in_both_orders() {
     let fake = model().fake();
