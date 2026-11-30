@@ -35,7 +35,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 ## What the project covers
 
 - **The access policy.** A bypass of the check of the identity token is a vulnerability. So is a route that skips the question to the PDP, or a decision that Hune applies in the wrong way.
-- **The query engine.** A way to make a data source run a statement that is not one read statement is a vulnerability. So is a value of a variable that escapes its place in the SQL, or in the query of a MongoDB, a Kafka or a Redis source. A Kafka request that is not one of the nine read requests of section 8c.5 is a vulnerability. A Redis command that is not one of the read commands of section 8f.5 is a vulnerability.
+- **The query engine.** A way to make a data source run a statement that is not one read statement is a vulnerability. So is a value of a variable that escapes its place in the SQL or in a JSON query. A Kafka request that is not one of the nine read requests of section 8c.5 is a vulnerability. A Redis command that is not one of the read commands of section 8f.5 is a vulnerability.
 - **The browser.** A script that runs from a dashboard, a result or a link is a vulnerability. So is a way to load a resource from another origin, or a write route that a page of another site can use.
 - **The stores.** A read or a write outside the folder of a volume is a vulnerability. So is a path traversal.
 - **The configuration.** A secret that appears in the output of `print-config`, in the log, in a metric or in an answer is a vulnerability.
