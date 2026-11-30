@@ -436,6 +436,73 @@ async fn a_query_that_meets_moved_sets_misconfigured_and_keeps_the_reason() {
     assert_eq!(fake.seen().len(), before);
 }
 
+/// At each change of the state, the watcher of the server reads the reason in `last_probe` for its log line. The
+/// source writes `last_probe` before it changes the state (L1-07, L3-04): before the fix the watcher could read the
+/// last probe of the earlier state, and log a fallback text in place of "R1: +@all".
+#[tokio::test]
+async fn the_reason_is_in_last_probe_at_the_change_of_the_state() {
+    let seen = |s: &RedisSource| s.inner.seen_at_change.lock().unwrap().clone();
+    // A probe that fails R1.
+    let fake = scripted("redis", "bad_all");
+    let s = source_with(config(), &fake);
+    s.probe().await;
+    assert_eq!(seen(&s), [(SourceState::Misconfigured, Some("R1: +@all".to_owned()))]);
+    // A query that meets MOVED, on an `up` source.
+    let fake = scripted("redis", "hune_ro");
+    let s = source_with(config(), &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    fake.push_replies(vec![Reply::error("MOVED"), Reply::Integer(1), Reply::Integer(1), Reply::Integer(1)]);
+    s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    let changes = seen(&s);
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[0], (SourceState::Up, None));
+    assert_eq!(changes[1].0, SourceState::Misconfigured);
+    assert!(changes[1].1.as_deref().is_some_and(|d| d.contains("another host")), "{changes:?}");
+    // A fault of the link: the reason of `down`.
+    let fake = scripted("redis", "hune_ro");
+    fake.push_acquire_error(RedisError::network("cut"));
+    let s = source_with(config(), &fake);
+    s.probe().await;
+    let changes = seen(&s);
+    assert_eq!(changes[0].0, SourceState::Down);
+    assert!(changes[0].1.as_deref().is_some_and(|d| d.contains("cut")), "{changes:?}");
+}
+
+/// L1-01 end to end: a probe whose ACL GETUSER gives an error reply other than the four prefixes of `down`, or a
+/// reply that the check cannot read, gives the state `misconfigured` with the reason of R1, not `down`. The
+/// queries then send nothing.
+#[tokio::test]
+async fn an_error_reply_or_an_unreadable_reply_of_acl_getuser_gives_misconfigured_through_the_source() {
+    for acl in [
+        Reply::error("ERR"),
+        Reply::Error(None),
+        Reply::bulk(b"flags"),
+        Reply::Array(vec![Reply::bulk(b"flags")]),
+        Reply::Integer(7),
+    ] {
+        let fake = FakeRedis::new();
+        fake.push_replies(vec![wire_reply(REDIS_INFO_SERVER)]).push_replies(vec![acl.clone()]);
+        let s = source_with(config(), &fake);
+        let p = s.probe().await;
+        assert_eq!(
+            (p.state, p.detail.as_deref()),
+            (SourceState::Misconfigured, Some("R1: the rules of the account cannot be read")),
+            "{acl:?}"
+        );
+        let before = fake.seen().len();
+        assert_eq!(s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err().code(), "source_misconfigured");
+        assert_eq!(fake.seen().len(), before);
+    }
+    // The same for INFO: the reason of R0.
+    let fake = FakeRedis::new();
+    fake.push_replies(vec![Reply::error("ERR")]);
+    let p = source_with(config(), &fake).probe().await;
+    assert_eq!(
+        (p.state, p.detail.as_deref()),
+        (SourceState::Misconfigured, Some("R0: the reply of INFO cannot be read"))
+    );
+}
+
 #[tokio::test]
 async fn a_query_of_another_kind_and_a_ceiling_of_zero_fail_before_a_command() {
     let fake = scripted("redis", "hune_ro");
