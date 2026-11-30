@@ -512,7 +512,7 @@ impl fmt::Debug for PromAuth {
 /// The key `flags_check` of a `prometheus` block (8d.11, 13.12p).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromFlagsCheck {
-    /// `required`: the probe reads `/api/v1/status/flags` and refuses a write route (check P2).
+    /// `required`: the probe reads the request `flags` of 8d.5 and refuses a write route (check P2).
     Required,
     /// `none`: the probe does not read the flags (warning W13).
     None,
