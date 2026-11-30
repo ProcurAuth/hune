@@ -15,6 +15,7 @@ pub mod frame;
 pub mod ids;
 pub mod kafka;
 pub mod limits;
+pub mod lookup;
 pub mod mongo;
 pub mod report;
 pub mod sql;

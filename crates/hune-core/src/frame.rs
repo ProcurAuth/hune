@@ -268,6 +268,19 @@ impl Data {
         }
     }
 
+    /// Gives the text of the cell `row` of a text column, or `None` for a NULL, a cell out of range or another form.
+    fn text_cell(&self, row: usize) -> Option<&str> {
+        let Data::Text { buf, ends, nulls } = self else {
+            return None;
+        };
+        let end = *ends.get(row)? as usize;
+        if nulls.as_ref().is_some_and(|n| n[row]) {
+            return None;
+        }
+        let start = if row == 0 { 0 } else { ends[row - 1] as usize };
+        Some(&buf[start..end])
+    }
+
     fn push_text(&mut self, text: &str) -> Result<(), FrameError> {
         if let Data::Text { buf, ends, nulls } = self {
             if buf.len().saturating_add(text.len()) > u32::MAX as usize {
@@ -372,6 +385,90 @@ impl Column {
                 buf.capacity() + ends.capacity() * 4 + nulls.as_ref().map_or(0, |n| n.capacity())
             }
             Data::Bool(v) => v.capacity(),
+            Data::Null(_) => 0,
+        }
+    }
+
+    /// Makes a column of the kind `null`, with `len` null cells (7.94). Its type text is `null`.
+    ///
+    /// The lookup join (7.94) uses it for a `fields` column that a MongoDB frame lacks (7.16c).
+    pub(crate) fn null_column(name: impl Into<String>, len: usize) -> Self {
+        Column {
+            name: name.into(),
+            type_text: "null".to_owned(),
+            kind: Kind::Null,
+            form: ValueForm::Null,
+            data: Data::Null(len),
+        }
+    }
+
+    /// Makes an empty column with the name, the type text, the kind and the form of `self`.
+    ///
+    /// The column reserves room for `rows` cells and `text_bytes` bytes of text, so a copy of
+    /// cells does not grow the buffers by steps.
+    pub(crate) fn empty_like(&self, rows: usize, text_bytes: usize) -> Self {
+        let data = match &self.data {
+            Data::Text { .. } => Data::Text {
+                buf: String::with_capacity(text_bytes.min(u32::MAX as usize)),
+                ends: Vec::with_capacity(rows),
+                nulls: None,
+            },
+            Data::Bool(_) => Data::Bool(Vec::with_capacity(rows)),
+            Data::Null(_) => Data::Null(0),
+        };
+        Column { name: self.name.clone(), type_text: self.type_text.clone(), kind: self.kind, form: self.form, data }
+    }
+
+    /// Adds a NULL cell at the end.
+    pub(crate) fn push_null(&mut self) {
+        self.data.push_null();
+    }
+
+    /// Adds a copy of the cell `row` of `from` at the end. A cell that is out of range copies as a NULL.
+    ///
+    /// # Errors
+    /// The column holds more than 4 GiB of text, or `from` has a form other than the form of `self`.
+    pub(crate) fn push_copy(&mut self, from: &Column, row: usize) -> Result<(), FrameError> {
+        match (&mut self.data, &from.data) {
+            (Data::Text { .. }, Data::Text { .. }) => match from.data.text_cell(row) {
+                Some(text) => self.data.push_text(text),
+                None => {
+                    self.data.push_null();
+                    Ok(())
+                }
+            },
+            (Data::Bool(to), Data::Bool(src)) => {
+                to.push(src.get(row).copied().unwrap_or(2));
+                Ok(())
+            }
+            (Data::Null(n), Data::Null(_)) => {
+                *n += 1;
+                Ok(())
+            }
+            _ => Err(FrameError::new("a cell has the form of another column")),
+        }
+    }
+
+    /// Gives the byte length of the text of the cell `row`: the digits or the text of a value,
+    /// 4 for `true`, 5 for `false`, and 0 for a NULL or a cell that is out of range (7.95).
+    pub(crate) fn cell_len(&self, row: usize) -> usize {
+        match &self.data {
+            Data::Text { .. } => self.data.text_cell(row).map_or(0, str::len),
+            Data::Bool(v) => match v.get(row) {
+                Some(0) => 5,
+                Some(1) => 4,
+                _ => 0,
+            },
+            Data::Null(_) => 0,
+        }
+    }
+
+    /// Gives the sum of `cell_len` over every cell of the column, in one step that does not depend on the rows.
+    pub(crate) fn text_bytes(&self) -> u64 {
+        match &self.data {
+            // A NULL adds no byte to the buffer.
+            Data::Text { buf, .. } => buf.len() as u64,
+            Data::Bool(v) => v.iter().map(|b| u64::from(*b == 0) * 5 + u64::from(*b == 1) * 4).sum(),
             Data::Null(_) => 0,
         }
     }
