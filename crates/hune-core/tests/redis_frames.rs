@@ -11,7 +11,7 @@ use hune_core::redis::plan::{HashField, HashFieldType, InfoField, InfoFieldType,
 use hune_core::redis::{
     BuildFault, FrameCaps, HashScanBuilder, Key, KeyColumn, KeyReplies, KeyRowsBuilder, ListBuilder, ListRange,
     SetBuilder, SlowlogBuilder, SlowlogEntry, ValueMode, ZSetBuilder, count_frame, dbsize_frame, hash_fields_frame,
-    info_frame, integer_cell, number_cell, parse_info, slowlog_frame,
+    info_frame, integer_cell, number_cell, parse_info, parse_info_within, slowlog_frame,
 };
 use redis_common::*;
 
@@ -900,4 +900,54 @@ fn a_decode_fault_never_names_a_key_or_a_field_of_the_server() {
     let long = key(&format!("hb:{}", "\u{e9}".repeat(400)));
     let m = decode(SetBuilder::new(&long, 10, ValueMode::Text, roomy()).offer(b"\xff".to_vec()));
     assert!(m.len() < 400 && m.contains("..."), "{m}");
+}
+
+/// The reader of INFO copies a name into each of its sub-fields: a name of more than 128 bytes is a fault of the
+/// server, and the count of the fields stops a reply of many sub-fields at `max_result_bytes` (7.84, L2-01).
+/// Before the fix, a name of 32 KiB with 10,000 sub-fields made 320 MiB of names from 360 KiB of reply.
+#[test]
+fn the_reader_of_info_bounds_its_memory() {
+    // A different name of letters for each sub-field: the base 26 digits of its index.
+    let k = |mut i: usize| {
+        let mut out = String::new();
+        loop {
+            out.push(char::from(b'a' + (i % 26) as u8));
+            i /= 26;
+            if i == 0 {
+                return out;
+            }
+        }
+    };
+    let reply = |name: &str, subfields: usize| {
+        let items: Vec<String> = (0..subfields).map(|i| format!("{}=1", k(i))).collect();
+        format!("# Keyspace\r\n{name}:{}\r\n", items.join(",")).into_bytes()
+    };
+    // A name of 32 KiB and 10,000 sub-fields.
+    let big = reply(&"d".repeat(32 << 10), 10_000);
+    let started = std::time::Instant::now();
+    assert!(matches!(parse_info(InfoSection::Keyspace, &big), Err(BuildFault::BadReply { .. })));
+    assert!(matches!(parse_info_within(InfoSection::Keyspace, &big, 1 << 20), Err(BuildFault::BadReply { .. })));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    // 128 bytes pass, 129 do not.
+    assert!(parse_info(InfoSection::Server, format!("{}:1\r\n", "n".repeat(128)).as_bytes()).is_ok());
+    assert!(matches!(
+        parse_info(InfoSection::Server, format!("{}:1\r\n", "n".repeat(129)).as_bytes()),
+        Err(BuildFault::BadReply { .. })
+    ));
+    // The count: name, value and 64 bytes for each field, against max_result_bytes.
+    let one = parse_info_within(InfoSection::Server, b"ab:xyz\r\n", 2 + 3 + 64).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(parse_info_within(InfoSection::Server, b"ab:xyz\r\n", 2 + 3 + 63), Err(BuildFault::ByteLimit));
+    // A sub-field counts its full name `<name>.<k>`.
+    let sub = b"# Keyspace\r\ndb0:keys=1\r\n";
+    assert!(parse_info_within(InfoSection::Keyspace, sub, 8 + 1 + 64).is_ok());
+    assert_eq!(parse_info_within(InfoSection::Keyspace, sub, 8 + 1 + 63), Err(BuildFault::ByteLimit));
+    // Many short sub-fields under a small cap: the limit, and the frame gives it too.
+    let many = reply("db0", 100_000);
+    assert_eq!(parse_info_within(InfoSection::Keyspace, &many, 1 << 20), Err(BuildFault::ByteLimit));
+    let plan = InfoPlan { section: InfoSection::Keyspace, fields: None };
+    assert_eq!(
+        info_frame(&plan, &many, caps(1_000_000, 1 << 20), "q".into(), stats()).unwrap_err(),
+        BuildFault::ByteLimit
+    );
 }

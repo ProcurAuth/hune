@@ -39,6 +39,10 @@ pub const MAX_RESP_RESERVE: usize = 1_024;
 pub const ROW_OVERHEAD_BYTES: u64 = 64;
 /// The bytes that one key of the set of `count` counts, above its length (7.85).
 pub const COUNT_KEY_OVERHEAD_BYTES: u64 = 64;
+/// The longest name of a line of the reply of INFO (7.84).
+pub const MAX_INFO_NAME_BYTES: usize = 128;
+/// The bytes that one field of the reply of INFO counts, above its name and its value (7.84).
+pub const INFO_FIELD_OVERHEAD_BYTES: u64 = 64;
 /// The largest time in Unix seconds (7.84, 7.86): the end of the year 9999.
 pub const MAX_TIME_S: i64 = 253_402_300_799;
 /// The largest time in epoch milliseconds (7.86).
@@ -64,6 +68,8 @@ mod tests {
         assert_eq!(MAX_RESP_LINE_BYTES, 4_096);
         assert_eq!(MAX_RESP_DEPTH, 4);
         assert_eq!(MAX_SLOWLOG_COUNT, 128);
+        assert_eq!(MAX_INFO_NAME_BYTES, 128);
+        assert_eq!(INFO_FIELD_OVERHEAD_BYTES, 64);
         assert_eq!(MIN_SERVER_VERSION, (6, 2, 0));
     }
 }
