@@ -134,5 +134,8 @@
 {"text":"sum by (a) (x{a=\"b\"})","tokens":"W_W_PWP_PWPWOSPP","note":"a matcher inside a call","places":"M"},
 {"text":"x}\"a\"","tokens":"WPS","note":"a closer with no opener","places":"O"},
 {"text":"f({a=\"b\"}, \"c\")","tokens":"WPPWOSPP_SP","note":"a selector as an argument then a string","places":"MO"},
-{"text":"x{a=\"{\", b=\"c\"}","tokens":"WPWOSP_WOSP","note":"a brace inside a string does not count","places":"MM"}
+{"text":"x{a=\"{\", b=\"c\"}","tokens":"WPWOSP_WOSP","note":"a brace inside a string does not count","places":"MM"},
+{"text":"x{(}=~\"v\"","tokens":"WPPPOS","note":"a closer pops the top bracket whatever its kind: the brace stays open","places":"M"},
+{"text":"x{[}=\"v\"","tokens":"WPPPOS","note":"a brace closes a bracket: the brace stays open","places":"M"},
+{"text":"x{a=\"1\"]=\"v\"","tokens":"WPWOSPOS","note":"a bracket closes the brace","places":"MO"}
 ]

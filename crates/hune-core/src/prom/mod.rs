@@ -25,8 +25,8 @@ pub mod plan;
 mod wire;
 
 pub use answer::{
-    AnswerFault, FrameCaps, ProbeFault, check_buildinfo, check_flags, check_vector_one, decode_frame,
-    decode_frame_owned,
+    AnswerFault, FrameCaps, MAX_PROM_LABEL_COLUMNS, ProbeFault, check_buildinfo, check_flags, check_vector_one,
+    decode_frame, decode_frame_owned,
 };
 pub use check::{
     PromItem, PromSaveResult, PromSaveWarning, PromWarning, SaveContext, instant_fault, save_checks, save_checks_adhoc,

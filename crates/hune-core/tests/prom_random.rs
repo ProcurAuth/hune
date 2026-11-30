@@ -505,11 +505,11 @@ fn probe(rng: &mut Rng, at: &str, stats: &mut Stats) {
             let body = &out[s.start + 1..s.end - 1];
             let got = if quote == '`' { body.to_owned() } else { unescape(body) };
             assert_eq!(got, want, "{at}: {text:?} with {value:?} gives {out:?}");
-            assert!(!(quote == '`' && value.contains('`')), "{at}");
+            assert!(!(quote == '`' && value.contains(['`', '\\'])), "{at}");
         }
         Err(e) => {
-            // Only a backtick in a raw string refuses a single value.
-            assert!(quote == '`' && want.contains('`'), "{at}: {text:?} with {value:?}: {e}");
+            // Only a raw string refuses a single value: the value holds a backslash or a backtick (7.53).
+            assert!(quote == '`' && value.contains(['`', '\\']), "{at}: {text:?} with {value:?}: {e}");
             assert_eq!(e.api_code(), "variable_value_refused", "{at}");
         }
     }

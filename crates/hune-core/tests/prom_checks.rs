@@ -227,7 +227,7 @@ fn pr5_the_query_of_a_variable() {
 }
 
 #[test]
-fn pr6_a_raw_string_with_author_text_that_holds_a_backtick() {
+fn pr6_a_raw_string_with_author_text_that_holds_a_backslash_or_a_backtick() {
     let d = vec![
         VariableDef::custom("co", &["a", "b`c"], false, false, None),
         VariableDef::custom("open", &["a", "b`c"], false, false, None).with_open(true),
@@ -235,6 +235,9 @@ fn pr6_a_raw_string_with_author_text_that_holds_a_backtick() {
         VariableDef::constant("kc", "k`v"),
         VariableDef::text("t", TextValueType::Text),
         VariableDef::custom("fine", &["a"], false, false, None),
+        VariableDef::custom("cb", &["a", "b\\"], false, false, None),
+        VariableDef::query("avb", true, true, Some("x\\y")),
+        VariableDef::constant("kb", "k\\v"),
     ];
     let ctx = SaveContext { variables: &d, usage: SqlUse::Panel };
     let run = |t: &str| save_checks(&[t], &ctx).faults.iter().map(|(i, f)| (*i, f.code)).collect::<Vec<_>>();
@@ -242,12 +245,51 @@ fn pr6_a_raw_string_with_author_text_that_holds_a_backtick() {
     assert_eq!(run("up{a=~`${co:raw}`}"), [(Pr6, BadFormat)]);
     assert_eq!(run("up{a=~`$av`}"), [(Pr6, BadFormat)]);
     assert_eq!(run("up{a=`$kc`}"), [(Pr6, BadFormat)]);
+    // A backslash in the author text is the same fault: VictoriaMetrics reads it as an escape in a raw string.
+    assert_eq!(run("up{a=`$cb`}"), [(Pr6, BadFormat)]);
+    assert_eq!(run("up{a=~`$avb`}"), [(Pr6, BadFormat)]);
+    assert_eq!(run("up{a=`$kb`}"), [(Pr6, BadFormat)]);
+    assert!(run("up{a=\"$cb\"}").is_empty());
+    assert!(run("up{a='$kb'}").is_empty());
+    let msg = save_checks(&["up{a=`$kb`}"], &ctx).faults[0].1.message.clone();
+    assert!(msg.contains("backslash or a backtick"), "{msg}");
     // The other two forms of string take the backtick. An open variable, a text variable and a clean option are fine.
     assert!(run("up{a=\"$co\"}").is_empty());
     assert!(run("up{a='$kc'}").is_empty());
     assert!(run("up{a=`$open`}").is_empty());
     assert!(run("up{a=`$t`}").is_empty());
     assert!(run("up{a=`$fine`}").is_empty());
+}
+
+#[test]
+fn pr6_reads_the_author_text_of_a_variable_one_time() {
+    // 5,000 placeholders of a closed custom variable with 10,000 options of 300 bytes in a raw string. The check reads
+    // the options one time for the variable, not one time for each placeholder.
+    let owned: Vec<String> = (0..10_000).map(|i| format!("{i:0300}")).collect();
+    let options: Vec<&str> = owned.iter().map(String::as_str).collect();
+    let mut with_tick = owned.clone();
+    with_tick.push("a`b".to_owned());
+    let tick_options: Vec<&str> = with_tick.iter().map(String::as_str).collect();
+    let d = vec![
+        VariableDef::custom("c", &options, false, false, None),
+        VariableDef::custom("ct", &tick_options, false, false, None),
+    ];
+    let ctx = SaveContext { variables: &d, usage: SqlUse::Panel };
+    let text = format!("x{{a=~`{}`}}", "$c".repeat(5000));
+    let start = std::time::Instant::now();
+    let r = save_checks(&[text.as_str()], &ctx);
+    let took = start.elapsed();
+    assert!(r.faults.is_empty(), "{:?}", r.faults.first());
+    assert!(took.as_millis() < 500, "save_checks took {took:?}");
+    // The result for each placeholder stays the same: each one gives its item.
+    let text = format!("x{{a=~`{}`}}", "$ct".repeat(5000));
+    let start = std::time::Instant::now();
+    let r = save_checks(&[text.as_str()], &ctx);
+    let took = start.elapsed();
+    assert!(r.faults.iter().all(|(i, f)| *i == Pr6 && f.code == BadFormat));
+    assert_eq!(r.faults.len(), MAX_ERRORS - 1);
+    assert!(r.more_faults);
+    assert!(took.as_millis() < 500, "save_checks took {took:?}");
 }
 
 #[test]

@@ -142,10 +142,9 @@ export function lexPromql(text) {
   const s = String(text ?? "");
   const n = s.length;
   const out = [];
-  // The open brackets that are code: the codes of ( [ {. A closer pops up to its opener, when one is open.
+  // The open brackets that are code: the codes of ( [ {. A closer pops the top bracket, whatever its kind, as the
+  // lexer of the server does (7.52). A closer with no open bracket changes nothing.
   const brackets = [];
-  // The counts of the open brackets by kind, so a closer with no opener costs no scan.
-  let open = [0, 0, 0];
   // True when the last token that is not a blank and not a comment is the operator of a matcher.
   let afterMatcher = false;
   let at = 0;
@@ -200,17 +199,8 @@ export function lexPromql(text) {
       end = at + 1;
       if (c === 40 || c === 91 || c === OPEN_BRACE) {
         brackets.push(c);
-        open[c === 40 ? 0 : c === 91 ? 1 : 2] += 1;
       } else if (c === 41 || c === 93 || c === CLOSE_BRACE) {
-        const type = c === 41 ? 0 : c === 93 ? 1 : 2;
-        const opener = type === 0 ? 40 : type === 1 ? 91 : OPEN_BRACE;
-        if (open[type] > 0) {
-          while (brackets.length > 0) {
-            const top = brackets.pop();
-            open[top === 40 ? 0 : top === 91 ? 1 : 2] -= 1;
-            if (top === opener) break;
-          }
-        }
+        brackets.pop();
       }
     } else {
       const stop = operatorEnd(s, at);

@@ -4,6 +4,11 @@ function hasLabels(f) {
   return !!f.labels && Object.keys(f.labels).length > 0;
 }
 
+/** The own label `key` of `labels`, or undefined. A name of Object.prototype, such as `constructor`, is no label. */
+function ownLabel(labels, key) {
+  return labels && Object.hasOwn(labels, key) ? labels[key] : undefined;
+}
+
 /** The base display name of each field of `fields` (steps 1 to 5 of 9.13). */
 export function baseDisplayNames(fields) {
   const labelled = fields.filter(hasLabels);
@@ -25,7 +30,7 @@ export function baseDisplayNames(fields) {
     if (f.name !== "" && f.name !== "Value") parts.push(f.name);
     if (hasLabels(f)) {
       if (commonKey !== null) {
-        const v = f.labels[commonKey];
+        const v = ownLabel(f.labels, commonKey);
         if (v !== undefined && v !== null && v !== "") parts.push(String(v));
       } else {
         const keys = Object.keys(f.labels).sort();
@@ -67,7 +72,7 @@ function fieldValue(field, base, path) {
   if (path === "labels" || path === "formattedLabels") return labels ? formatLabels(labels) : "";
   if (path.startsWith("labels.")) {
     const key = path.slice(7);
-    const v = labels ? labels[key] : undefined;
+    const v = ownLabel(labels, key);
     return v === undefined || v === null ? "" : String(v);
   }
   return undefined;

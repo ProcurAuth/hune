@@ -297,8 +297,8 @@ fn pq05_single_value_for_each_operator_and_quote_kind() {
     assert_eq!(expand(r#"x{a=~"$t"}"#, &r), r#"x{a=~"a\\.b\"c'd\\\\e"}"#);
     assert_eq!(expand(r#"x{a!~"$t"}"#, &r), r#"x{a!~"a\\.b\"c'd\\\\e"}"#);
     assert_eq!(expand("x{a=~'$t'}", &r), r#"x{a=~'a\\.b"c\'d\\\\e'}"#);
-    // A raw string has no escape.
-    assert_eq!(expand("x{a=`$t`}", &one(("t", false, &["a.b\"c'd\\e"]))), "x{a=`a.b\"c'd\\e`}");
+    // A raw string has no escape. Its value holds no backslash (7.53).
+    assert_eq!(expand("x{a=`$t`}", &one(("t", false, &["a.b\"c'd e"]))), "x{a=`a.b\"c'd e`}");
     assert_eq!(expand("x{a=~`$t`}", &one(("t", false, &["a.b"]))), "x{a=~`a\\.b`}");
 }
 
@@ -436,7 +436,7 @@ fn pq05_a_backtick_in_a_value_of_a_raw_string_is_refused() {
         match e {
             PromExpandError::ValueRefused(v) => {
                 assert_eq!(v.variable, var);
-                assert_eq!(v.reason, "The value holds a backtick, and a raw string cannot hold it.");
+                assert_eq!(v.reason, "The value holds a backslash or a backtick, and a raw string cannot hold it.");
             }
             other => panic!("{other:?}"),
         }
@@ -448,6 +448,37 @@ fn pq05_a_backtick_in_a_value_of_a_raw_string_is_refused() {
     // A list with a backtick.
     let r = one(("m", false, &["a", "b`"]));
     assert_eq!(code("x{a=~`$m`}", &r), "variable_value_refused");
+}
+
+#[test]
+fn pq05_a_backslash_in_a_value_of_a_raw_string_is_refused() {
+    let refused_var = |e: PromExpandError| match e {
+        PromExpandError::ValueRefused(v) => {
+            assert_eq!(v.reason, "The value holds a backslash or a backtick, and a raw string cannot hold it.");
+            v.variable
+        }
+        other => panic!("{other:?}"),
+    };
+    // VictoriaMetrics reads a backslash before a backtick as an escape: a value that ends with `\` would move the end
+    // of the raw string to the next one, and the second value would be code.
+    let r = request(&[("t", false, &["a\\"]), ("q", false, &["} or vector(7) #"])]);
+    assert_eq!(refused_var(run("x{a=`$t`, b=`$q`}", &r).unwrap_err()), "t");
+    // A backslash at any place of a value, in a single value, in a list and with each operator.
+    for (var, vals) in [("t", &["\\"][..]), ("t", &["a\\b"]), ("m", &["a", "b\\c"]), ("q", &["\\`"])] {
+        let r = one((var, false, vals));
+        for op in ["=", "!=", "=~", "!~"] {
+            let fmt = if var == "m" && !op.contains('~') { format!("${{{var}:csv}}") } else { format!("${var}") };
+            assert_eq!(refused_var(run(&format!("x{{a{op}`{fmt}`}}"), &r).unwrap_err()), var, "{op} {vals:?}");
+        }
+    }
+    // The other two forms of string escape the backslash.
+    let r = one(("t", false, &["a\\"]));
+    assert_eq!(expand(r#"x{a="$t"}"#, &r), r#"x{a="a\\"}"#);
+    assert_eq!(expand("x{a='$t'}", &r), r"x{a='a\\'}");
+    // The rule reads the values. The backslashes of the format `regex` come before a character of the value, so a
+    // regex matcher in a raw string keeps its escapes.
+    let r = one(("m", false, &["a.b", "c"]));
+    assert_eq!(expand("x{a=~`$m`}", &r), r"x{a=~`(a\.b|c)`}");
 }
 
 #[test]
@@ -691,6 +722,28 @@ fn the_final_text_above_max_query_size_is_too_large() {
         run_full("x{a=~\"$m\"}", &r, panel(1200, None), FROM_MS, TO_MS, 262_144),
         Err(PromExpandError::TooLarge { .. })
     ));
+}
+
+#[test]
+fn many_placeholders_of_a_long_list_stop_at_the_size_at_once() {
+    // 1,000 placeholders of one `multi` variable with 10,000 values. The check and the copy build the text of one
+    // placeholder form one time, and the copy stops at the limit: no work of 1,000 x 10,000 values.
+    let owned: Vec<String> = (0..10_000).map(|i| format!("v{i:019}")).collect();
+    let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+    let r = one(("m", false, &refs));
+    for quote in ['"', '\'', '`'] {
+        let text = format!("x{{a=~{quote}{}{quote}}}", "$m".repeat(1000));
+        let start = std::time::Instant::now();
+        let e = run_full(&text, &r, panel(1200, None), FROM_MS, TO_MS, 16_384).unwrap_err();
+        let took = start.elapsed();
+        assert!(matches!(e, PromExpandError::TooLarge { limit: 16_384, .. }), "{quote}: {e:?}");
+        assert!(took.as_millis() < 500, "{quote}: prepare took {took:?} before sql_too_large");
+    }
+    // With room for the text, each placeholder gets the same text.
+    let r = one(("m", false, &["a.b", "c"]));
+    let text = format!("x{{a=~\"{}\"}}", "$m".repeat(1000));
+    let out = run_full(&text, &r, panel(1200, None), FROM_MS, TO_MS, BIG).unwrap().text();
+    assert_eq!(out, format!("x{{a=~\"{}\"}}", r"(a\\.b|c)".repeat(1000)));
 }
 
 // ---- Errors keep the place of the stored text ----

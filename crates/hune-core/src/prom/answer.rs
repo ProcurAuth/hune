@@ -2,15 +2,24 @@
 //! The decoder of an answer of a Prometheus source and the frame builder (7.57, 7.58, 8d.6). Pure: no I/O.
 //!
 //! The checks run in the order of 8d.6: the shape, the number of series, the warnings, the rows and the bytes of
-//! the frame. The reader of the JSON is in [`crate::prom::wire`] and the frame builders are in
-//! [`crate::prom::frame`].
+//! the frame. The reader stops at once, before the end of the answer, at row number `R + 1`, at label name number
+//! 257, and when its decoded answer passes `max_result_bytes`. The reader of the JSON is in [`crate::prom::wire`]
+//! and the frame builders are in [`crate::prom::frame`].
 
 use crate::frame::{Frame, FrameStats};
 use crate::prom::frame::{Meta, marks_frame, names_frame, samples_frame, scalar_frame, string_frame};
 use crate::prom::plan::PromPlan;
 use crate::prom::wire::{
-    ErrorBody, FLAG_NAMES, Payload, Series, Shape, read_envelope, read_error_body, read_flags, read_version,
+    ErrorBody, FLAG_NAMES, MAX_LABEL_NAMES, Payload, ReadCaps, ReadFault, Series, Shape, read_envelope,
+    read_error_body, read_flags, read_version,
 };
+
+/// The greatest number of distinct label names in the series of one answer, thus of label columns of its frame
+/// (7.57, 8d.6). It is the number of `MAX_FRAME_COLUMNS` of the MongoDB frames (7.16c).
+pub const MAX_PROM_LABEL_COLUMNS: usize = MAX_LABEL_NAMES;
+
+/// The bytes that the reader of the probe P1 keeps at most. The answer of `vector(1)` takes less than 200 bytes.
+const PROBE_READ_BYTES: u64 = 1 << 20;
 
 /// The caps of one answer and its frame (8d.6). The source computes them from its keys and the effective limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,10 +43,13 @@ pub enum AnswerFault {
     Status { status: u16 },
     /// More series than `max_series` (8d.6). Checked before the warnings and before the rows.
     Series { count: u64 },
-    /// More rows than `R` (8d.6). `effective` is `R`.
+    /// More rows than `R` (8d.6). `effective` is `R`. The reader stops at row number `R + 1`.
     Rows { effective: u64 },
-    /// The frame is above `max_result_bytes` (8d.6).
+    /// The frame is above `max_result_bytes`, or the decoded answer is above it while the reader reads (8d.6).
     ResultBytes,
+    /// The series of the answer hold more than [`MAX_PROM_LABEL_COLUMNS`] distinct label names (7.57, 8d.6). The
+    /// reader stops at name number 257. The source maps it to `422 query_error` with no `prometheus_error_type`.
+    LabelNames,
     /// A non-empty `warnings` (8d.6): the first warning, its first line cut at 1,000 bytes.
     Warnings { message: String },
     /// A sample of a native histogram (7.57).
@@ -100,7 +112,13 @@ fn read_payload(
         PromPlan::Instant(_) => Shape::Instant,
         PromPlan::LabelNames(_) | PromPlan::LabelValues(_) => Shape::Names,
     };
-    let envelope = read_envelope(text, shape, caps.max_series).map_err(bad)?;
+    let read = ReadCaps { max_series: caps.max_series, max_rows: caps.max_rows, max_bytes: caps.max_result_bytes };
+    let envelope = read_envelope(text, shape, read).map_err(|f| match f {
+        ReadFault::Shape(reason) => bad(reason),
+        ReadFault::Rows => AnswerFault::Rows { effective: caps.max_rows },
+        ReadFault::Bytes => AnswerFault::ResultBytes,
+        ReadFault::LabelNames => AnswerFault::LabelNames,
+    })?;
     if !envelope.success {
         return Err(bad("The member status is not success."));
     }
@@ -139,7 +157,7 @@ fn build_frame(
     let meta = Meta { query_id, stats, interval_ms: plan.interval_ms() };
     match (plan, payload) {
         (_, Payload::Series { native: true, .. }) => Err(AnswerFault::NativeHistogram),
-        (PromPlan::Range(r), Payload::Series { mut series, .. }) => {
+        (PromPlan::Range(r), Payload::Series { mut series, columns, .. }) => {
             sort_series(&mut series);
             if r.marks {
                 // The samples of the answer have the caps of a panel query (7.58, item 7).
@@ -147,14 +165,14 @@ fn build_frame(
                 if samples > caps.max_rows {
                     return Err(AnswerFault::Rows { effective: caps.max_rows });
                 }
-                marks_frame(&series, r.step_ms, caps, meta)
+                marks_frame(&series, &columns, r.step_ms, caps, meta)
             } else {
-                samples_frame(&series, caps, meta)
+                samples_frame(&series, &columns, caps, meta)
             }
         }
-        (_, Payload::Series { mut series, .. }) => {
+        (_, Payload::Series { mut series, columns, .. }) => {
             sort_series(&mut series);
-            samples_frame(&series, caps, meta)
+            samples_frame(&series, &columns, caps, meta)
         }
         (_, Payload::Scalar(sample)) => scalar_frame(sample, caps, meta),
         (_, Payload::Text(time_ms, text)) => string_frame(time_ms, &text, caps, meta),
@@ -164,7 +182,8 @@ fn build_frame(
 }
 
 /// The series in the order of 7.57: the pairs sorted by name come one after the other, the name first, then
-/// the value, in byte order. A shorter set that starts a longer one comes first. The sort is stable.
+/// the value, in byte order. A shorter set that starts a longer one comes first. The sort is stable. The index of
+/// a label follows the byte order of the names, so the pairs `(index, value)` compare as the pairs of texts.
 fn sort_series(series: &mut [Series]) {
     series.sort_by(|a, b| a.labels.cmp(&b.labels));
 }
@@ -248,7 +267,8 @@ pub fn check_buildinfo(status: u16, content_type: Option<&str>, body: &[u8]) -> 
 /// P1 of 8d.11: the answer of `vector(1)` is a vector with one series, no label and the value `1`.
 pub fn check_vector_one(status: u16, content_type: Option<&str>, body: &[u8]) -> Result<(), ProbeFault> {
     let text = probe_text("P1", status, content_type, body)?;
-    let envelope = read_envelope(text, Shape::Instant, 1).map_err(|r| shape("P1", r))?;
+    let caps = ReadCaps { max_series: 1, max_rows: 1, max_bytes: PROBE_READ_BYTES };
+    let envelope = read_envelope(text, Shape::Instant, caps).map_err(|f| shape("P1", f.reason()))?;
     match envelope.payload {
         Some(Payload::Series { series, count: 1, matrix: false, .. })
             if envelope.success

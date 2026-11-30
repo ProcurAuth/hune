@@ -361,7 +361,7 @@ pub fn placeholder_of<'a>(src: &'a str, t: &Token) -> Option<Placeholder<'a>> {
 }
 
 /// The operator of a label matcher (7.52).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MatcherOp {
     /// `=`
     Eq,

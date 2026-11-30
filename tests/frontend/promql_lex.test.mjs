@@ -184,6 +184,19 @@ test("FE-130: the places of a string follow the bracket and the operator of the 
   }
 });
 
+test("FE-130: each vector with places gives the places of the shared file, as the lexer of the server", () => {
+  if (!existsSync(SHARED)) return;
+  const rows = JSON.parse(readFileSync(SHARED, "utf8")).filter((v) => typeof v.places === "string");
+  assert.ok(rows.length > 0);
+  for (const { text, places } of rows) {
+    const found = lexPromql(text)
+      .filter((t) => t.kind === KIND.STRING || t.kind === KIND.RAW)
+      .map((t) => (t.matcher ? "M" : "O"))
+      .join("");
+    assert.equal(found, places, JSON.stringify(text));
+  }
+});
+
 test("FE-130: a string and a comment keep the characters that look like code", () => {
   const text = 'a{b="c#d}", e=`f"g`} # h{';
   const tokens = lexPromql(text);
