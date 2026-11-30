@@ -429,8 +429,32 @@ pub fn extract_keys(a: &Frame, spec: &LookupSpec<'_>, max_keys: usize) -> Result
     Ok(Keys { texts, index, row_key })
 }
 
+/// The size of the columns of A in the output (7.96): for each cell, the bytes of its JSON text plus 8.
+fn query_columns_size(a: &Frame) -> u64 {
+    let rows = a.rows as u64;
+    a.columns.iter().fold(0u64, |size, column| {
+        size.saturating_add(column.json_bytes()).saturating_add(rows.saturating_mul(CELL_OVERHEAD))
+    })
+}
+
+/// The size of one `fields` column of null cells (7.96): `null` (4 bytes) plus 8 for each row.
+fn null_field_size(rows: u64) -> u64 {
+    rows.saturating_mul(4 + CELL_OVERHEAD)
+}
+
+/// Step 5 of 7.93, zero keys: the size of the output of [`without_b`] (7.95, 7.96), as [`output_size`] counts it.
+/// The function builds no cell. The server compares it with the lower `max_result_bytes` and reserves it before
+/// the build.
+///
+/// A frame of A with no column, or with no column `key`, gets no `fields` column, as in [`without_b`].
+pub fn output_size_without_b(a: &Frame, spec: &LookupSpec<'_>) -> u64 {
+    let fields = if a.columns.iter().any(|c| c.name == spec.key) { spec.fields.len() as u64 } else { 0 };
+    query_columns_size(a).saturating_add(fields.saturating_mul(null_field_size(a.rows as u64)))
+}
+
 /// Step 5 of 7.93, zero keys (7.95): A has no key. Gives A with a null column (type text `null`, kind `null`)
-/// for each `fields` name, directly after the key column. Call it only after [`extract_keys`] passed.
+/// for each `fields` name, directly after the key column. Call it only after [`extract_keys`] passed, and after the
+/// size check of [`output_size_without_b`].
 ///
 /// A frame of A with no column stays as it is (7.95). A frame with columns but no key column also stays as
 /// it is: [`extract_keys`] refuses it before this call.
@@ -515,10 +539,7 @@ fn plan<'b>(a: &Frame, keys: &Keys, b: &'b Frame, spec: &LookupSpec<'b>) -> Resu
 
     // Step 3: the size, before any cell is built (7.96). A cell counts the bytes of its JSON text plus 8.
     let rows = a.rows as u64;
-    let mut size: u64 = 0;
-    for column in &a.columns {
-        size = size.saturating_add(column.json_bytes()).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
-    }
+    let mut size = query_columns_size(a);
     // The count of the rows of A for each key, so each cell of B is read one time and not for each row of A.
     let mut rows_of_key = vec![0u64; keys.texts.len()];
     for id in keys.row_key.iter().take(a.rows).flatten() {
@@ -528,20 +549,21 @@ fn plan<'b>(a: &Frame, keys: &Keys, b: &'b Frame, spec: &LookupSpec<'b>) -> Resu
     let unmatched = rows.saturating_sub(matched);
     let mut field_bytes = vec![0u64; sources.len()];
     for (source, bytes) in sources.iter().zip(&mut field_bytes) {
-        let json_bytes = match source {
-            FieldSource::Column(column) => {
-                let mut json = unmatched.saturating_mul(4);
-                for (n, row) in rows_of_key.iter().zip(&b_row_of_key) {
-                    if let Some(r) = *row {
-                        json = json.saturating_add(n.saturating_mul(column.json_cell_len(r)));
-                        *bytes = bytes.saturating_add(n.saturating_mul(column.cell_len(r) as u64));
-                    }
-                }
-                json
+        let column = match source {
+            FieldSource::Column(column) => column,
+            FieldSource::Missing(_) => {
+                size = size.saturating_add(null_field_size(rows));
+                continue;
             }
-            FieldSource::Missing(_) => rows.saturating_mul(4),
         };
-        size = size.saturating_add(json_bytes).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
+        let mut json = unmatched.saturating_mul(4);
+        for (n, row) in rows_of_key.iter().zip(&b_row_of_key) {
+            if let Some(r) = *row {
+                json = json.saturating_add(n.saturating_mul(column.json_cell_len(r)));
+                *bytes = bytes.saturating_add(n.saturating_mul(column.cell_len(r) as u64));
+            }
+        }
+        size = size.saturating_add(json).saturating_add(rows.saturating_mul(CELL_OVERHEAD));
     }
     Ok(Plan { key_index, sources, b_row_of_key, field_bytes, size })
 }

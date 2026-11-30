@@ -3244,7 +3244,7 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 2. The checks before a source query. The server does the steps 4 to 13 of 7.2 for A. It also does the checks of B that need no key. S(B) MUST be declared, else `404 not_found`, and its kind MUST be one of 7.99, else `422 sql_invalid`. The lexer or the parser reads the stored text of B, and the rules of 7.98 apply to it. The check of the variable values (7.7) runs one time for the two texts.
 3. The query A. A passes the admission of 8.8 on S(A) and runs (7.2, steps 14 to 15a). A releases its permits and its reservation when its frame is complete, as each query does.
 4. The hold. The hold is 2 × the counted bytes of the frame of A (`Frame::approx_bytes`). The server reserves it at step 7, with the memory of B, in one reservation of the budget `server.max_result_memory_bytes` (7.96).
-5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, the server reserves the hold with a wait of `queue_wait` of S(A), and the answer of 7.95 comes at once. B does not run.
+5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, B does not run. The server checks the size of the output (7.96). Then it reserves the hold and the size of the output in one reservation, with a wait of `queue_wait` of S(A), and builds the answer of 7.95.
 6. The text of B. The engine expands the text of B with the keys (7.91, 7.92) and checks the property P, PG or PM. Then it checks the statement and the size of the final text (7.12, 7.13, 7.25, 7.35).
 7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold and `2 × max_result_bytes` of S(B) in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. The permits of B go back when its frame is complete, and the request keeps the reservation.
 8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95 and the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation after it builds the text of the answer, before it writes the answer. Thus a client that reads slowly holds no byte of the budget.
@@ -3254,7 +3254,7 @@ The rules of the steps:
 - A failure at a step gives the error of that step, and the next steps do not occur. Nothing reaches S(B) before step 7.
 - No permit waits for another permit. The request holds no permit of A while B waits for its admission. Thus A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` complete.
 - The request never holds budget bytes while it waits for a permit or for more budget bytes. Its waits are the waits of a plain query, in the order of 8.8.
-- The only waits are the two admissions, and the wait of the hold when A gives zero keys (step 5). `queue_wait` bounds each of them.
+- The only waits are the two admissions, and the wait of the reservation when A gives zero keys (step 5). `queue_wait` bounds each of them.
 - `max_rows` applies to A alone and to B alone.
 - The request future holds the future of the source query that runs, so 8.9 applies to A and to B. A client that closes the connection during A stops the request, and B is never sent. A close during B cancels B as the kind of S(B) says (8.9, 8a.7, 8b.7): a ClickHouse B leaves `system.processes` within 2 s.
 - A request for a hidden query gives `400 bad_request` (6.20), and neither A nor B runs.
@@ -3323,7 +3323,7 @@ The frame of the answer:
 - When B ran, the member `lookup` comes after `stats`. It is an object with the members `query_id`, `keys`, `rows` and `stats`. `query_id` and `stats` are those of B (7.16). `keys` is the count of the distinct keys that went to B. `rows` is the count of the rows of B, which is the count of the keys that matched.
 - The order of A decides the order of the frame. Write a full order in A, for example `ORDER BY orders DESC, user_id`, for a stable top 10.
 
-Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c).
+Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c). The size of this answer has the cap of 7.96. Thus 16 fields of null cells on many rows of A never give a large answer.
 
 The format. B has no format, and its frame stays as the source gives it. For a `postgres` A with the format `time_series`, 7.16b applies to the frame of A before the join (7.2, step 15a). The page then makes the long-to-wide of 9.22, and a `text` field of B becomes a label.
 
@@ -3365,7 +3365,7 @@ Example. The lookup of 4.25b, with three rows of A and the keys `17`, `42` and `
 | Bytes of one key text | 1,024, the cap of a free value of 7.7 | `422 lookup_invalid` with the reason `bad_key` |
 | Rows of B | The effective `max_result_rows` of B: the lowest of the source key, the ceiling `max_rows` and the count of the distinct keys | The code of 8.5, 8a.8 or 8b.8: `422 query_limit`, or `403 ceiling_exceeded` when the ceiling is the effective value |
 | Final text of B | `max_query_size` of S(B) (7.13, 7.35, step 7) | `422 sql_too_large` |
-| Size of the output | The sum over the cells of the output of the bytes of the JSON text of the value plus 8. The sum MUST be at most the lower `max_result_bytes` of S(A) and S(B). | `422 query_limit` with `limit` = `max_result_bytes` and `value` = that lower value |
+| Size of the output | The sum over the cells of the output of the bytes of the JSON text of the value plus 8. The sum MUST be at most the lower `max_result_bytes` of S(A) and S(B). The cap also applies to the answer of zero keys (7.95): a null cell counts 4 + 8. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = that lower value |
 | Count of queries | A lookup counts as one query of the 8 of a panel and of the 400 of a document (4.25b, rule 4) | `out_of_range` or `too_large` at save |
 | Repeat | Refused (4.25b, rule 6) | `not_permitted` at save |
 
@@ -3382,7 +3382,7 @@ The memory:
 - The request never holds budget bytes while it waits for a permit or for more budget bytes. Thus a query that holds a permit and waits for memory never waits for a lookup that waits for that permit.
 - The admission of B waits at most `queue_wait` of S(B). Past it, the answer is `503 source_busy` with `source` = S(B) and `part` = `lookup`. A reservation above the whole budget gives this answer at once.
 - A budget of 2 × `max_result_bytes`, the minimum of C11, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
-- With zero keys, B does not run. The hold then waits at most `queue_wait` of S(A), and the error has `source` = S(A).
+- With zero keys, B does not run. The server reserves the hold and the size of the output in one reservation, after the size check. The request holds no other reservation then. The wait is at most `queue_wait` of S(A), and the error has `source` = S(A).
 - The request keeps the reservation of B after B, until it builds the text of the answer. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
 - A gap exists: between the end of A and the admission of B, the budget does not count the frame of A. `queue_wait` of S(B) bounds the gap. Each frame has the same gap while the server writes it, and the gap holds no source call.
 

@@ -1965,7 +1965,7 @@ The lookup join adds the cases LJ30 to LJ49 (7.90 to 7.99). They are tests of `c
 | Case | Check |
 |---|---|
 | LJ30 | The chain (7.93). A panel query with a lookup on two fake sources gives one frame of 7.95. The fake gets A, then B. The final text of B holds the keys of A in the order of their first row. The answer has the member `lookup` with `keys` and `rows`. |
-| LJ31 | Zero keys. A with no row, and A with null keys only, give the frame with the null columns of `fields` and no member `lookup`. The fake gets no request for B. |
+| LJ31 | Zero keys. A with no row, and A with null keys only, give the frame with the null columns of `fields` and no member `lookup`. The fake gets no request for B. 50,000 null keys and 16 fields with `max_result_bytes` = 1,000,000 give `422 query_limit` with `part` = `lookup`, and no request for B. |
 | LJ32 | The cap. With `server.lookup_max_keys = 3`, 3 distinct keys run B. 4 distinct keys give `422 query_limit` with `limit` = `lookup_max_keys`, `value` = 3 and `part` = `lookup`, and the fake gets no request for B. |
 | LJ33 | The time. In the mode `authzen`, `fake-pdp` gives `max_duration` = 3. The fake answers A in 1.2 s, and B gets `max_execution_time` = 1. When the fake answers A in 2.2 s, the request gives `403 ceiling_exceeded` with `ceiling` = `max_duration` and `part` = `lookup`, and the fake gets no request for B. |
 | LJ34 | One source. A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` give `200`. 10 such requests at the same time each end with `200` or `503 source_busy` within the bound of their waits. |

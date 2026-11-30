@@ -7,7 +7,9 @@
 mod mongo_common;
 
 use hune_core::frame::{Frame, FrameBuilder, FrameStats, FrameValue};
-use hune_core::lookup::{LookupFault, LookupSpec, Part, Reason, extract_keys, join};
+use hune_core::lookup::{
+    LookupFault, LookupSpec, Part, Reason, extract_keys, join, output_size, output_size_without_b, without_b,
+};
 use hune_core::mongo::{MongoExpandError, MongoExpandRequest, MongoValue, QueryBody, prepare};
 use hune_core::sql::{RequestValues, check_time_range, compute_interval, resolve_values};
 use mongo_common::{FROM_MS, TO_MS, collections, databases, defs};
@@ -156,4 +158,37 @@ fn lj15_json_oid_takes_only_lower_case_hexadecimal_digits() {
             other => panic!("{bad}: {other:?}"),
         }
     }
+}
+
+// ---- R3: the size of the answer of zero keys ---------------------------------------------------------------------
+
+// LJ11 (7.95, 7.96): the answer of zero keys has the size rule of the join. Each cell of A and each null cell of the
+// fields count the bytes of their JSON text plus 8, and the count builds no cell.
+#[test]
+fn lj11_the_size_of_the_answer_of_zero_keys_counts_the_null_fields() {
+    let f = fields(&["e1", "e2", "e3"]);
+    let a = frame(&[("user_id", "Nullable(UInt64)"), ("n", "String")], &[json!([null, "ab"]), json!([null, "c\"d"])]);
+    // `user_id`: 2 × (4 + 8). `n`: 4 + 6 + 2 × 8. The fields: 3 × 2 × (4 + 8).
+    assert_eq!(output_size_without_b(&a, &spec(&f)), 24 + 26 + 72);
+    // The JSON text of the values of the answer is shorter than the size.
+    let out = without_b(a.clone(), &spec(&f));
+    let json = out.to_json();
+    let values = &json[json.find("\"values\":").unwrap()..json.find(",\"rows\":").unwrap()];
+    assert!(values.len() as u64 <= 24 + 26 + 72, "{values}");
+    // The same count as `output_size` for a B with no row: each row of A gets null cells.
+    let a = frame(&[("user_id", "UInt64"), ("n", "String")], &[json!(["1", "ab"]), json!(["2", "c\"d"])]);
+    let b = frame(&[("user_id", "UInt64"), ("e1", "String"), ("e2", "UInt8"), ("e3", "String")], &[]);
+    let keys = extract_keys(&a, &spec(&f), 100).expect("keys");
+    let joined = output_size(&a, &keys, &b, &spec(&f)).expect("size");
+    assert_eq!(output_size_without_b(&a, &spec(&f)), joined);
+    // A frame of A with no column has no field and a size of 0.
+    let empty = Frame {
+        etag: None,
+        query_id: "q".into(),
+        interval_ms: None,
+        columns: vec![],
+        rows: 0,
+        stats: FrameStats::default(),
+    };
+    assert_eq!(output_size_without_b(&empty, &spec(&f)), 0);
 }

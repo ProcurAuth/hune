@@ -330,6 +330,33 @@ async fn lj31_zero_keys_give_the_null_fields_and_no_member_lookup() {
     wait_budget_free(&h).await;
 }
 
+// R3 (7.95, 7.96): the answer of zero keys has the cap of the size of the output too. 50,000 rows of A with a null key
+// and 16 fields give about 10 MB of null cells for 350 KB of A: `422 query_limit` with `part` = `lookup`, and no
+// request for B.
+#[tokio::test]
+async fn lj31_zero_keys_with_a_large_output_give_query_limit() {
+    let a_rows: Vec<Value> = (0..50_000).map(|_| json!([null])).collect();
+    let a_body = ch(&["user_id"], &["Nullable(UInt64)"], &a_rows);
+    let fake = Fake::start(ab(answer(a_body), answer(b2()))).await;
+    let fields: Vec<String> = (1..=16).map(|i| format!("f{i:02}")).collect();
+    let wide = json!({"source": "conf", "sql": b_sql(B_TABLE), "key": "user_id", "match": "user_id", "fields": fields});
+    let text = doc("wide", vec![panel(1, &a_sql(A_TABLE), Some(wide))], json!([]));
+    let h = start(&fake, vec![text], |c| {
+        for block in &mut c.clickhouse {
+            block.max_result_bytes = 1_000_000;
+        }
+    })
+    .await;
+    let e = etag(&h, "wide").await;
+    let r = post(&h, "wide", 1, &body(&e, json!({}))).await;
+    assert_eq!(code_and_part(&r), (422, "query_limit".to_owned(), json!("lookup")), "{}", r.text());
+    let err = &r.json()["error"];
+    assert_eq!((err["limit"].as_str(), err["value"].as_u64()), (Some("max_result_bytes"), Some(1_000_000)));
+    assert_eq!(a_requests(&fake).len(), 1);
+    assert!(b_requests(&fake).is_empty(), "the fake gets no request for B");
+    wait_budget_free(&h).await;
+}
+
 // ---- LJ32: the cap of the keys --------------------------------------------------------------------------------
 
 #[tokio::test]

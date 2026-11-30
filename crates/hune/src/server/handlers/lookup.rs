@@ -27,7 +27,7 @@ use bytes::Bytes;
 use http::StatusCode;
 use hune_core::document::{CanonicalDocument, Lookup, QueryFormat, QueryView};
 use hune_core::frame::Frame;
-use hune_core::lookup::{LookupFault, LookupSpec, extract_keys, join, output_size, without_b};
+use hune_core::lookup::{LookupFault, LookupSpec, extract_keys, join, output_size, output_size_without_b, without_b};
 use hune_core::sql::{Interval, ResolvedValues, TimeRange};
 use hune_source::{EffectiveLimits, KeptMemory, MemoryReservation, QueryKind, ResultMemoryBudget, SourceKind};
 use procurauth_pep::ceilings::Ceilings;
@@ -318,10 +318,16 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
     let max_keys = state.config.server.lookup_max_keys;
     let fault = |f: LookupFault| tag(Stage::Lookup)(lookup_error(f, u64::from(max_keys)));
     let keys = extract_keys(&a_frame, &spec, max_keys as usize).map_err(fault)?;
+    let max_output = a_cfg.max_result_bytes.min(b_cfg.max_result_bytes);
     if keys.is_empty() {
-        // Zero keys (7.95): B does not run, and the answer has no member `lookup`. The request holds no reservation
-        // now, so the hold can wait `queue_wait` of S(A).
-        let held = hold(&state.budget, held_bytes, &a_cfg).await.map_err(tag(Stage::Lookup))?;
+        // Zero keys (7.95): B does not run, and the answer has no member `lookup`. The output has the cap of 7.96 too:
+        // 16 null fields can make it much larger than A. The request holds no reservation now, so the reservation of
+        // the hold and of the output can wait `queue_wait` of S(A).
+        let size = output_size_without_b(&a_frame, &spec);
+        if size > max_output {
+            return Err(fault(LookupFault::TooLarge { size, limit: max_output }));
+        }
+        let held = hold(&state.budget, held_bytes.saturating_add(size), &a_cfg).await.map_err(tag(Stage::Lookup))?;
         let json =
             frame_json(without_b(a_frame, &spec), c.etag, Some(c.interval.ms), None, a_text.as_deref(), c.query_ref);
         return Ok(answer(json, held));
@@ -346,7 +352,6 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
     let held = keep.take().ok_or_else(ApiError::internal)?;
     // Step 8: the checks of the join and the size, before any cell is built (7.95, 7.96). The output is at most the
     // lower `max_result_bytes`, so the frame of B and the output fit in the reservation: no wait.
-    let max_output = a_cfg.max_result_bytes.min(b_cfg.max_result_bytes);
     let size = output_size(&a_frame, &keys, &b_frame, &spec).map_err(fault)?;
     if size > max_output {
         return Err(fault(LookupFault::TooLarge { size, limit: max_output }));
