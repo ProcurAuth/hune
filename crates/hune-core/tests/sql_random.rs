@@ -1547,7 +1547,8 @@ mod pg {
 // The generator makes lists of hostile keys from the pieces above (quotes, backslashes, comment marks, `$`, Unicode
 // spaces). For each dialect and each list, the expansion of `$__keys` gives an error, or the output has the tokens
 // of the output for harmless keys and each key decodes to itself (property P, 7.11). The format `csv` gives the keys
-// as they are for a list of numbers, and `variable_value_refused` for any other list.
+// as they are for a list of numbers, and `variable_value_refused` for any other list. The job `rust` runs the seeds 1 to
+// 64 (16.3, LJ14) with 1,000 cases each, on all cores.
 
 mod keys {
     use super::{Rng, decode, env_number, has_control, hostile_value, number_value};
@@ -1636,16 +1637,27 @@ mod keys {
     fn seeds() -> Vec<u64> {
         match env_number("HUNE_TEST_SEED") {
             Some(s) => vec![s],
-            None => (1..=env_number("HUNE_TEST_SEEDS").unwrap_or(16)).collect(),
+            None => (1..=env_number("HUNE_TEST_SEEDS").unwrap_or(64)).collect(),
+        }
+    }
+
+    /// Two counters of a test: the lists that expanded and the lists that the engine refused.
+    #[derive(Default)]
+    struct Counts(usize, usize);
+
+    impl crate::seed_threads::Merge for Counts {
+        fn merge(&mut self, other: Self) {
+            self.0 += other.0;
+            self.1 += other.1;
         }
     }
 
     fn hostile(dialect: Dialect) {
         let cases = env_number("HUNE_TEST_CASES").unwrap_or(1000) as usize;
-        let (mut ok, mut refused) = (0, 0);
-        for seed in seeds() {
-            run_hostile_seed(dialect, seed, cases, &mut ok, &mut refused);
-        }
+        // The seeds run on all cores. Each seed has its own generator, so the cases are the same as on one thread.
+        let Counts(ok, refused) = crate::seed_threads::run_seeds(&seeds(), |seed, c: &mut Counts| {
+            run_hostile_seed(dialect, seed, cases, &mut c.0, &mut c.1);
+        });
         eprintln!("random keys {dialect:?}: {ok} expanded, {refused} refused");
         // The test must reach the expansion. The property P may refuse a list, but never all of them.
         assert!(ok > 0, "no key list expanded");
@@ -1670,8 +1682,8 @@ mod keys {
 
     fn csv(dialect: Dialect) {
         let cases = env_number("HUNE_TEST_CASES").unwrap_or(1000) as usize;
-        let (mut numbers, mut refused) = (0, 0);
-        for seed in seeds() {
+        let Counts(numbers, refused) = crate::seed_threads::run_seeds(&seeds(), |seed, c: &mut Counts| {
+            let (numbers, refused) = (&mut c.0, &mut c.1);
             let mut rng = Rng(seed ^ 0x4353);
             for case in 0..cases {
                 let n = 1 + rng.below(5);
@@ -1689,7 +1701,7 @@ mod keys {
                             format!("SELECT a FROM t WHERE k IN ({list}) AND p = 'lit' -- ${{__keys:csv}}"),
                             "seed {seed} case {case}"
                         );
-                        numbers += 1;
+                        *numbers += 1;
                     }
                     Err(ExpandError::ValueRefused(r)) => {
                         assert_eq!(r.variable, "__keys", "seed {seed} case {case}");
@@ -1697,12 +1709,12 @@ mod keys {
                             !all_numbers || keys.iter().any(|k| has_control(k)),
                             "seed {seed} case {case}: {keys:?}"
                         );
-                        refused += 1;
+                        *refused += 1;
                     }
                     Err(e) => panic!("seed {seed} case {case}: {keys:?}: {e:?}"),
                 }
             }
-        }
+        });
         eprintln!("random keys csv {dialect:?}: {numbers} lists of numbers, {refused} refused");
         assert!(numbers > 0 && refused > 0);
     }
