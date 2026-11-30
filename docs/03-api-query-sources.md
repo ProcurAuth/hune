@@ -5395,6 +5395,7 @@ The same test runs the probe against this account and expects the state `up`. It
 - A function that the server stops at the time limit can give a value with no error. MySQL gives 1 for `SLEEP`, and each server gives 0 for `BENCHMARK`. The grammar refuses both, but a stored function that a view calls can hold them. Such a query then gives a frame with the value, because the server sends no error and the deadline of the client comes later.
 - The functions `UNIX_TIMESTAMP` and `FROM_UNIXTIME` give 0 or NULL outside their range, for example before 1970. A macro of 7.63 on such a time gives no row and no error.
 - A server behind a proxy that multiplexes connections is not supported (8e.10).
+- A `KILL QUERY` that the server gets before the thread of the query starts the statement stops nothing, and the server answers OK. The window is the time between `COM_STMT_EXECUTE` and the start of the statement on the server.
 - On MariaDB, the identity of a server for a kill is its host name and its `server_id` (8e.8). Two servers with the same host name and the same `server_id` behind one address look the same, so a kill can reach the wrong one. Give each server its own `server_id`.
 
 ### 8e.17 The wire client
