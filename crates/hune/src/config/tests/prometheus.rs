@@ -1126,6 +1126,37 @@ fn k25p_c62_basic_and_bearer_need_an_https_url() {
 }
 
 #[test]
+fn k25p_c62_the_custom_header_needs_an_https_url() {
+    let fx = Fx::new();
+    let message = "prometheus \"metrics\".header_value, prometheus \"metrics\".url: `prometheus \"metrics\".header_value` is a secret of each request, and `prometheus \"metrics\".url` has the scheme \"http\"; give an https URL or remove the header";
+    let with_header = |text: &str| {
+        let text = add_line(text, "  scrape_interval ", "  header_name = \"X-Scope-OrgID\"");
+        add_line(&text, "  scrape_interval ", &format!("  header_value_file = {}", quoted(&fx.path("prm-tenant"))))
+    };
+    // `auth = "none"` and the header with an http URL.
+    assert_eq!(fx.one(&with_header(&http_file(&fx, "http://prometheus:9090"))), message);
+    // A loopback address and a path prefix do not change the rule.
+    assert_eq!(fx.one(&with_header(&http_file(&fx, "http://127.0.0.1:9090"))), message);
+    assert_eq!(fx.one(&with_header(&http_file(&fx, "http://mimir:8080/prometheus"))), message);
+    // The form `_env` of the value counts as the key.
+    let text = use_form(
+        &with_header(&http_file(&fx, "http://prometheus:9090")),
+        "header_value_file",
+        "header_value_env",
+        "\"PRS_TENANT\"",
+    );
+    let e = fx.load_env(&text, &[("PRS_TENANT", "tenant-7")]).unwrap_err();
+    assert_eq!(e, [message.to_string()]);
+    // With `basic` too, the two rules of C62 come together.
+    let text = set(&remove_tls_of_prometheus(&header_file(&fx)), "prometheus.url", "\"http://prometheus:9090\"");
+    let errors = fx.errors(&text);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors[0].contains("sends a secret") && errors[1] == message, "{errors:?}");
+    // The header with an https URL is valid.
+    assert!(fx.errors(&header_file(&fx)).is_empty());
+}
+
+#[test]
 fn k25p_c63_the_header_name_and_the_header_value_exist_together_or_not_at_all() {
     let fx = Fx::new();
     let base = header_file(&fx);

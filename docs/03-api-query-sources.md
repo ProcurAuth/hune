@@ -5071,7 +5071,7 @@ The read-only rule holds on three sides. The client sends only the requests of a
 | 5 | A value of a variable enters a query only as a matcher value, inside its quote marks. The property PP proves it on the final text. | 7.53, 7.55 |
 | 6 | Each cost has a cap that Hune checks or sends: the step of 7.51, the `limit` of the series, the bytes of the answer, the rows and the bytes of the frame, the `timeout` of the server and the deadline of the client. | 7.51, 8d.6, 8d.7 |
 | 7 | Hune connects only to the host and the port of `url`. It follows no redirect, and it takes no address from an answer. | 8d.4 |
-| 8 | The link uses TLS with the configured CA file and a name check. A password or a token goes only over TLS (C62). No key skips a check. | 8d.4 |
+| 8 | The link uses TLS with the configured CA file and a name check. A password, a token or the custom header goes only over TLS (C62). No key skips a check. | 8d.4 |
 | 9 | No query text, value, label, sample, header value or secret goes to a log, a metric or a span. A log line holds the error type of the server and the SHA-256 of the final text only. | 12.15 |
 | 10 | The operator puts the server where only Hune, or a proxy that allows only the read routes of 8d.5, reaches its port. | 8d.12 |
 
@@ -5082,7 +5082,7 @@ The read-only rule holds on three sides. The client sends only the requests of a
 - The connections, the pool, the TCP keepalive and the one send again of a reused idle connection follow 8.7. A connection whose request Hune dropped closes.
 - TLS follows 8.6: TLS 1.2 or 1.3 by `rustls` with the provider `ring`, and the trust roots of `tls.ca_file` only. The name `tls.server_name` is the name of the check and of SNI. No key turns the check off.
 - The key `auth` gives the authentication. `none` sends no credential. `basic` sends `Authorization: Basic` with the keys `user` and `password` (RFC 7617, UTF-8). `bearer` sends `Authorization: Bearer` with the key `token` (RFC 6750). A password or a token needs an `https` URL (C62).
-- The optional keys `header_name` and `header_value` add one header to each request, for example the tenant header `X-Scope-OrgID` of Mimir or `THANOS-TENANT` of Thanos. The value is a secret, so it comes from `_env` or `_file` only. 13.13 gives the names that the key refuses.
+- The optional keys `header_name` and `header_value` add one header to each request, for example the tenant header `X-Scope-OrgID` of Mimir or `THANOS-TENANT` of Thanos. The value is a secret, so it comes from `_env` or `_file` only, and it needs an `https` URL (C62). 13.13 gives the names that the key refuses.
 - Hune follows no redirect. A status 3xx gives `502 source_misconfigured` (8d.8).
 - The connection and TLS must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 
