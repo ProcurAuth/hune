@@ -163,12 +163,12 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `idempotency_key_reused` | 422 | false | The `save_id` belongs to a different request (6.6). | none |
 | `invalid_time_range` | 422 | false | A time range that breaks 7.3. | none |
 | `variable_value_refused` | 422 | false | A variable value that the rules of 7.7 or 7.8 refuse. | `variable`, `reason` |
-| `sql_invalid` | 422 | false | The SQL fails the lexer or the statement check (7.5, 7.12), or the query of a `mongodb` source fails the parser or the grammar (7.28 to 7.33, 7.35), or the query of a `kafka` source does (7.39 to 7.44, 7.46). | `line`, `column` (optional) |
+| `sql_invalid` | 422 | false | The SQL fails the lexer or the statement check (7.5, 7.12, 7.61, 7.65), or the query of a `mongodb` source fails the parser or the grammar (7.28 to 7.33, 7.35), or the query of a `kafka` source does (7.39 to 7.44, 7.46). | `line`, `column` (optional) |
 | `sql_too_large` | 422 | false | The expanded SQL is larger than `max_query_size` (7.13), or the command of a `mongodb` source is (7.35, step 7). | `size`, `limit` |
 | `query_limit` | 422 | false | The query stopped at a row, byte or read limit of the source (8.5, 8a.8, 8c.7). | `limit`, `value` |
 | `annotation_invalid` | 422 | false | The result of an annotation query breaks a rule of 7.37: a column, a value, a character, a size or a form of text. The answer holds no value of the result. | `reason` (a text of the closed list of 7.37), `row` (the row, from 1, or `null`) |
 | `query_memory_limit` | 422 | false | The source stopped the query at its memory limit: ClickHouse code 241, PostgreSQL SQLSTATE 53200 or 53400, or MongoDB code 146 or 292 (8.5, 8a.8, 8b.8). A Kafka source never gives this code (8c.9). | none |
-| `query_error` | 422 | false | The source refused the query for another reason (8.5, 8a.8, 8b.8, 8c.9). | `source`, `query_id`, and `clickhouse_code` for a ClickHouse source, `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source or `kafka_code` for a Kafka source |
+| `query_error` | 422 | false | The source refused the query for another reason (8.5, 8a.8, 8b.8, 8c.9, 8e.9). | `source`, `query_id`, and `clickhouse_code` for a ClickHouse source, `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source, `kafka_code` for a Kafka source or `mysql_code` for a MySQL source |
 | `precondition_required` | 428 | false | A write without `If-Match` or without `Idempotency-Key`. | `header` |
 | `headers_too_large` | 431 | false | The request has more than 100 headers, or its headers are larger than 16 KiB. | none |
 | `internal_error` | 500 | false | A fault of Hune. The log line `http.request` has the details (14). | none |
@@ -194,7 +194,7 @@ holds at most `MAX_ERRORS` items (4.35). When the validation stops there, the la
 | `invalid_document` of a preview, and `bad_request` | The request body, for example `/panel/title`. |
 | `stored_document_invalid` | The stored document or version. |
 
-The members of `query_error` are `source`, `query_id` and one of `clickhouse_code`, `sqlstate`, `mongo_code` and `kafka_code`, by the kind of the source. Two of these members never appear together. The member `sqlstate`, `mongo_code` or `kafka_code` is `null` when the error comes from Hune and not from the server (8a.8, 8b.8, 8c.9). The member `clickhouse_code` is `null` when a proxy in front of ClickHouse refuses the request with the status 414 or 431 (8.5).
+The members of `query_error` are `source`, `query_id` and one of `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code` and `mysql_code`, by the kind of the source. Two of these members never appear together. The member `sqlstate`, `mongo_code`, `kafka_code` or `mysql_code` is `null` when the error comes from Hune and not from the server (8a.8, 8b.8, 8c.9, 8e.9). The member `clickhouse_code` is `null` when a proxy in front of ClickHouse refuses the request with the status 414 or 431 (8.5).
 
 The member `reason` of `annotation_invalid` has one of seven values, a closed list: `no_time`, `bad_time`, `bad_end`, `bad_text`, `bad_chars`, `too_long` and `duplicate_column`. 7.37 gives each one. The member `row` is the row of the first fault, counted from 1. It is `null` for a fault of a column. The answer never holds the text of a cell.
 
@@ -776,7 +776,7 @@ The members follow 6.21: `etag`, `from_ms`, `to_ms` and `variables` are necessar
 
 - An index that is not a whole number from 0 to 7 gives `404 not_found` with the message "No such annotation.". An index that no annotation has gives the same answer.
 - An annotation with `enabled` equal to `false` gives `400 bad_request` with the message "This annotation is disabled.". The server runs no query for it.
-- The source of an annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`. The route, the frame shape, the caps and the access question are the same for the four kinds (7.37). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
+- The source of an annotation can have the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `mysql`. The route, the frame shape, the caps and the access question are the same for the five kinds (7.37, 7.69). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
 - A source that the configuration does not declare gives `404 not_found`.
 - The answer has no member `sql`. The route has no inspect view.
 - Hune never writes the title, the text or a tag to a log, a span or a metric (14.7).
@@ -790,7 +790,7 @@ The members follow 6.21: `etag`, `from_ms`, `to_ms` and `variables` are necessar
 { "items": [ { "id": "prod", "label": "Production", "kind": "clickhouse", "state": "up" } ] }
 ```
 
-`kind` is `clickhouse`, `postgres`, `mongodb` or `kafka`. `state` is `unknown`, `up`, `down` or `misconfigured` (8.11, 8a.12, 8b.12, 8c.13). In mode `authzen`, the list holds only the sources that
+`kind` is `clickhouse`, `postgres`, `mongodb`, `kafka` or `mysql`. `state` is `unknown`, `up`, `down` or `misconfigured` (8.11, 8a.12, 8b.12, 8c.13, 8e.13). In mode `authzen`, the list holds only the sources that
 the display filter keeps for `source.query` (11.25). In mode `open`, it holds every source.
 
 `POST /api/sources/{id}/preview` runs a draft panel or the options query of a draft variable. The editor uses it for
@@ -831,7 +831,7 @@ The example cuts the variable and the panel: a real body holds each member of 4.
 - A draft panel of the type `text` has no query. The request gives `400 bad_request`. The message is "This panel has no query." The editor never sends this request (10.3).
 - A draft panel with the member `data.extra_queries` gives `400 bad_request` with the message "A preview runs one query.". The editor sends the selected query as `data.query` of the draft panel, with the members of the panel (10.3). The route does not change, and the body keeps its limit of 512 KiB (6.27).
 
-With `panel`, the answer is the frame of 7.16 without `etag`. It can have the member `sql`, with the rules of 6.20. For a source of the kind `postgres`, the frame follows 7.16a, and the preview applies 7.16b to the format of the draft panel. For a source of the kind `mongodb` or `kafka`, the frame follows 7.16c and 7.16d, or 7.16f. With `variable`, it is the answer of 6.21 without `etag`.
+With `panel`, the answer is the frame of 7.16 without `etag`. It can have the member `sql`, with the rules of 6.20. For a `postgres` or a `mysql` source, the frame follows 7.16a or 7.67, and the preview applies 7.16b or 7.68 to the draft. For a source of the kind `mongodb` or `kafka`, the frame follows 7.16c and 7.16d, or 7.16f. With `variable`, it is the answer of 6.21 without `etag`.
 Errors: the errors of 6.20 without `409 dashboard_changed`, and `403 read_only_store`, `422 invalid_document`.
 
 ### 6.23 ProcurAuth routes
@@ -990,15 +990,15 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 6. It checks the time range (7.3) and `max_data_points` (7.4), and computes the interval (7.4).
 7. It checks the variable values (7.7).
 8. It joins the SQL lines of the query with one LF (U+000A) between two lines. The text has no LF at the end.
-9. It reads the text with the lexer (7.5, or 7.20 for a `postgres` source). It checks the query parameters of the stored text (7.6a, run time, step 1).
-10. It expands the placeholders and the macros (7.6 to 7.11, or 7.21 to 7.24 for a `postgres` source).
+9. It reads the text with the lexer (7.5; 7.20 for `postgres`; 7.61 for `mysql`). It checks the query parameters of the stored text (7.6a, run time, step 1).
+10. It expands the placeholders and the macros (7.6 to 7.11; 7.21 to 7.24 for `postgres`; 7.62 to 7.64 for `mysql`).
 11. It reads the result again with the lexer and checks the property P (7.11).
-12. It checks the statement (7.12, or 7.25) and the size of the final SQL (7.13). Then it checks the query parameters of the final text and their values (7.6a, run time, steps 3 to 5).
+12. It checks the statement (7.12, 7.25 or 7.65) and the size of the final SQL (7.13). Then it checks the query parameters of the final text and their values (7.6a, run time, steps 3 to 5).
 13. It computes the effective limits (8.3). `max_result_rows` is the lower of the source key and `max_rows`.
     `max_execution_time` is the lower of the source key and `max_duration`.
 14. It passes the admission of 8.8.
-15. It sends the query to the source and makes the frame (8.3, 8.4, 7.16, or 8a.5 and 7.16a for a `postgres` source). The values of the query parameters go in the URL of the request (7.6a, 8.3).
-    15a. For a `postgres` source and the format `time_series`, it applies the rule of 7.16b to the frame.
+15. It sends the query to the source and makes the frame (8.3, 8.4, 7.16, 8a.5 and 7.16a for `postgres`, 8e.6 and 7.67 for `mysql`). The values of the query parameters go in the URL of the request (7.6a, 8.3).
+    15a. For a `postgres` source and the format `time_series`, it applies the rule of 7.16b to the frame. For a `mysql` source, it applies the rule of 7.68.
 16. It answers the frame, and writes the log line `query.run` and the metrics (14).
 
 A failure at a step gives the error of that step, and the next steps do not occur. Nothing reaches the source before
@@ -1007,6 +1007,8 @@ step 15.
 For a source of the kind `mongodb`, the steps 8 to 12 are the steps of 7.35. The step 15 follows 8b.5, and the frame follows 7.16c. The step 15a does not exist for this kind (7.16d). The errors of 7.35 are `422 sql_invalid`, `422 variable_value_refused` and `422 sql_too_large`.
 
 For a source of the kind `kafka`, the steps 8 to 12 are the steps of 7.46. The step 15 follows 8c.6, and the frame follows 7.16f. The step 15a does not exist for this kind (7.16f). The errors of 7.46 are `422 sql_invalid` and `422 variable_value_refused`.
+
+For a source of the kind `mysql`, the steps 8 to 12 use the rules of 7.61 to 7.65. The step 15 follows 8e.6, the frame follows 7.67, and the step 15a follows 7.68.
 
 ### 7.3 Time model
 
@@ -1234,7 +1236,7 @@ ClickHouse 26.8 refuses a quoted name in the braces with a syntax error. Hune re
 - A `${name:format}` is a placeholder of 7.6, not a query parameter. A `{` that a number follows, such as `{1:2}`, is not a candidate.
 - The engine never expands the name in the braces as text. The name has no `$`, so the scan of 7.6 never reads it.
 
-Places. A query parameter is permitted only on a ClickHouse source. The SQL of a panel, of an extra query, of a `query` variable and of an annotation can hold it. On a `postgres` source, a candidate is a document error (7.26). The query of a `mongodb` source is JSON, and its grammar has no such form (7.28). The same holds for the query of a `kafka` source (7.39).
+Places. A query parameter is permitted only on a ClickHouse source. The SQL of a panel, of an extra query, of a `query` variable and of an annotation can hold it. On a `postgres` or a `mysql` source, a candidate is a document error (7.26, 7.66). The query of a `mongodb` source is JSON, and its grammar has no such form (7.28). The same holds for the query of a `kafka` source (7.39).
 
 Variables. The name MUST be a variable of the kind `text`, `custom` (closed or open), `query` or `constant`. These names are refused:
 
@@ -1581,7 +1583,7 @@ ORDER BY t
 The macro `$__adhocFilters` puts the filters of the `adhoc` variable of the source in the SQL of a panel. The SQL can also write it `${__adhocFilters}`. It takes no argument and no format.
 
 1. It is permitted in the SQL of a panel and of an extra query (4.15a) of a `clickhouse` source. The document MUST have an `adhoc` variable whose `source` is the source of the query.
-2. It is refused in the SQL of a variable and of an annotation, and inside the argument of another macro. It is refused on a `postgres`, a `mongodb` or a `kafka` source.
+2. It is refused in the SQL of a variable and of an annotation, and inside the argument of another macro. It is refused on a `postgres`, a `mongodb`, a `kafka` or a `mysql` source.
 3. It expands only in code. In a string, a quoted name or a comment, its text stays (7.10).
 4. It MUST be one term of the top-level `AND` of the `WHERE` or `PREWHERE` clause of the outer statement. So a filter never adds a row that the rest of the clause refuses. These six conditions apply to the code tokens of the stored text. Blanks and comments can be between the tokens, and the words match in any case.
    1. The `$` is at depth 0: the count of `(` and `[` before it equals the count of `)` and `]`. Thus a subquery, a CTE, a function argument or a parenthesis cannot hold the macro.
@@ -1796,7 +1798,7 @@ source.
 | `columns` | One item for each column, in the order of the SQL. `name` is the column name, exactly. Two columns can have the same name. `type` is the type text of the source: the ClickHouse type text of the answer, exactly, or the type name of 7.16a. `kind` is the kind of the table below. |
 | `values` | One array for each column, in the order of `columns`. Each array has `rows` items. |
 | `rows` | The number of rows. |
-| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. |
+| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. For a MySQL source, they are `null` too, and `result_bytes` is the count of 8e.7. |
 
 | Kind | JSON value | Value in the browser (9.12) |
 |---|---|---|
@@ -2076,7 +2078,7 @@ The items 10 to 16 use the same function as the run time (7.6a), so the save and
 
 The items 19 and 20 use the rules of the run time (7.10a), so the save and the run agree. A load of a stored document does not run them: a fault gives `422 sql_invalid` when the panel runs.
 
-For an annotation, the pointer names the line of the member `sql` of the annotation, for example `/annotations/0/sql/2`. Item 5 applies to the SQL of an annotation as it applies to the SQL of a variable: `$__timeInterval`, `$__timeInterval_ms`, `$__interval_s` and `$__interval_ms` give `not_permitted`. The text of an annotation gets the checks of the kind of its source: 7.18 for `clickhouse`, 7.26 for `postgres`, 7.36 for `mongodb` and 7.47 for `kafka`. A kind that a later version adds to 8.2 gives `not_permitted` at `/annotations/<i>/source`, and no other check runs on the text of that annotation.
+For an annotation, the pointer names the line of the member `sql` of the annotation, for example `/annotations/0/sql/2`. Item 5 applies to the SQL of an annotation as it applies to the SQL of a variable: `$__timeInterval`, `$__timeInterval_ms`, `$__interval_s` and `$__interval_ms` give `not_permitted`. The text of an annotation gets the checks of the kind of its source: 7.18 for `clickhouse`, 7.26 for `postgres`, 7.36 for `mongodb`, 7.47 for `kafka` and 7.66 for `mysql`. A kind that a later version adds to 8.2 gives `not_permitted` at `/annotations/<i>/source`, and no other check runs on the text of that annotation.
 
 The load of a document (5.8) does not run these checks, because the configuration can change and the format does not
 hold them. A fault of a loaded document gives `422 sql_invalid` or `404 not_found` when its panel runs (7.2).
@@ -2108,29 +2110,29 @@ The checks of one text are linear in its length. A full list makes no more items
 
 ### 7.19 SQL dialects
 
-A source has a kind, and the kind gives the dialect of its SQL. The engine is one program with one dialect for each kind. The sections 7.5 to 7.18 describe the dialect `clickhouse`, and the sections 7.20 to 7.26 describe the dialect `postgres`. Both dialects share the steps of 7.2, the placeholders of 7.6 and the variable rules of 7.7. They also share the formats of 7.9 and the property P of 7.11. A dialect changes only the items of this table.
+A source has a kind, and the kind gives the dialect of its SQL. The engine is one program with one dialect for each kind. The sections 7.5 to 7.18 describe the dialect `clickhouse`, 7.20 to 7.26 the dialect `postgres`, and 7.60 to 7.68 the dialect `mysql`. The dialects share the steps of 7.2, the placeholders of 7.6 and the variable rules of 7.7. They also share the formats of 7.9 and the property P of 7.11. A dialect changes only the items of this table.
 
-| Item | `clickhouse` | `postgres` |
-|---|---|---|
-| Lexer | 7.5 | 7.20 |
-| Line comment | `--` and `#` | `--` only |
-| Escape in a string | `\` and `'` get a backslash | `'` is doubled. A backslash is ordinary, except in an `E` string. |
-| Quoted name | `` ` `` and `"`, with a backslash escape | `"`, doubled |
-| Unicode spaces | Blank | Word bytes |
-| Escape rules | 7.8 | 7.21 |
-| Macros | 7.10 | 7.22, 7.23 |
-| Statement check | 7.12 | 7.25 |
-| Checks at save | 7.18 | 7.26 |
-| Frame types | 7.16 | 7.16a, 7.16b |
-| Client, limits, cancellation | 8.3 to 8.9 | 8a.4 to 8a.7 |
-| Error map | 8.5 | 8a.8 |
-| Account | 8.12 | 8a.13 |
+| Item | `clickhouse` | `postgres` | `mysql` |
+|---|---|---|---|
+| Lexer | 7.5 | 7.20 | 7.61 |
+| Line comment | `--` and `#` | `--` only | `#`, and `--` before a control byte or a space |
+| Escape in a string | `\` and `'` get a backslash | `'` is doubled. A backslash is ordinary, except in an `E` string. | The quote mark is doubled, and `\` gets a backslash |
+| Quoted name | `` ` `` and `"`, with a backslash escape | `"`, doubled | `` ` ``, doubled. `"` is a string. |
+| Unicode spaces | Blank | Word bytes | Word bytes |
+| Escape rules | 7.8 | 7.21 | 7.62 |
+| Macros | 7.10 | 7.22, 7.23 | 7.63, 7.23 |
+| Statement check | 7.12 | 7.25 | 7.65 |
+| Checks at save | 7.18 | 7.26 | 7.66 |
+| Frame types | 7.16 | 7.16a, 7.16b | 7.67, 7.68 |
+| Client, limits, cancellation | 8.3 to 8.9 | 8a.4 to 8a.7 | 8e.4 to 8e.8 |
+| Error map | 8.5 | 8a.8 | 8e.9 |
+| Account | 8.12 | 8a.13 | 8e.14 |
 
 The engine selects the dialect from the kind of the source of the query. At save, the kind comes from the configuration. The importer takes the kind from the type of the Grafana data source (15.9). An unknown source id has no dialect. The save then reports only item 9 of 7.18 and skips the other checks of that SQL.
 
-The name scan. The format check of 4.34 and the answer of 6.14 find the variables that a query text names before they know a dialect. They use the name scan. A variable is named when the lexer of `clickhouse`, the lexer of `postgres` or the JSON reader finds its placeholder (7.6) in the text. The server is the only program that runs the name scan for a page of the viewer. The member `names` of 6.14 gives the result.
+The name scan. The format check of 4.34 and the answer of 6.14 find the variables that a query text names before they know a dialect. They use the name scan. A variable is named when a lexer (`clickhouse`, `postgres` or `mysql`) or the JSON reader finds its placeholder (7.6) in the text. The server is the only program that runs the name scan for a page of the viewer. The member `names` of 6.14 gives the result.
 
-The name scan reads the text with the three readers and keeps the union of the answers. The first two readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28) and of a `kafka` query (7.39). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
+The name scan reads the text with the four readers and keeps the union of the answers. The first three readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28) and of a `kafka` query (7.39). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
 
 The JSON reader accepts the formats of 7.34. A text that has no valid JSON string gives the same names as the two lexers give. The scan of the server does not check the format of a placeholder: it names `${x:unknown}` as `x`. The page scan of earlier versions did not read such a placeholder. This is an extra name, and an extra name is permitted.
 
@@ -2726,8 +2728,8 @@ A warning never stops a save. The checks use the kind of the source of the panel
 The route of 6.21a runs the SQL of an annotation (4.5b). The pipeline is the pipeline of 7.2 with these changes.
 
 - There is no panel and no `max_data_points`. The macros that need only the time range use the range of the request (7.14). Placeholders work as in the SQL of a panel (7.6 to 7.11), and the property P applies.
-- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`.
-- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and the property PM for `mongodb`, and 7.46 and the property PK for `kafka`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
+- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `mysql`.
+- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and PM for `mongodb`, 7.46 and PK for `kafka`, and 7.62 to 7.64 for `mysql`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44, 7.65). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
 - The effective `max_result_rows` is the lowest of the source key, the ceiling `max_rows` and `MAX_ANNOTATION_ROWS` (1,000). A result with more rows gives `422 query_limit`, or `403 ceiling_exceeded` when the ceiling lowered the limit (8.5). The page never gets a cut result.
 - The query takes its permits, its reservation and its place in the queue like a panel query (8.8). The log line has `kind` = `annotation` (14.7).
 
@@ -3113,6 +3115,291 @@ Warnings, in the member `warnings` of 6.13 and 6.15:
 4. A placeholder of 7.6 in a display text, as in warning 6 of 7.18.
 
 A warning never stops a save. The checks use the kind of the source of the panel. An unknown source id gives only item 9 of 7.18.
+
+### 7.60 The dialect `mysql`: scope and status
+
+The kind `mysql` is the fifth kind of data source. It follows the steps of 8.14. One kind serves MySQL and MariaDB: both speak the same client protocol and read the same SQL text for a read. This section and 7.61 to 7.68 give the dialect `mysql`. Section 8e gives its client, its limits, its probe and its account. Section 13 gives its keys (13.12e).
+
+- The dialect has one set of rules for MySQL and for MariaDB. A form that the two servers read in two ways is refused (7.61, 7.65). The client finds the product from the handshake (8e.4), and the product changes only the client.
+- The document format does not change. A panel or a variable of a MySQL source has the same member `data.query` or `query` as a ClickHouse source (4.15). There is no new `format_version` (4.42).
+- The dialect shares the steps of 7.2, the placeholders of 7.6, the variable rules of 7.7, the formats of 7.9 and 7.23 with the others.
+- The table of 7.19 has a column `mysql`, with the sections of each item.
+- The name scan of 7.19 reads the text with the lexer of 7.61 too. The union of the readers thus names each placeholder that the lexer of `mysql` finds. Example: `1--$x` is code for MySQL and a comment for ClickHouse and PostgreSQL.
+
+### 7.61 MySQL lexer
+
+The lexer of the dialect `mysql` follows the lexer of MySQL 8.4 and of MariaDB 11.4, with the session modes of 8e.5. These modes have no `ANSI_QUOTES` and no `NO_BACKSLASH_ESCAPES`, so `"..."` is a string and a backslash escapes the next byte. The session has the character set `utf8mb4` (8e.5), so a multibyte character never hides a quote mark. A position is a byte offset.
+
+The rules come from a measure of 2026-11-30 on MySQL 8.4.13, 9.7.4 and 26.10.0, and on MariaDB 11.4.14, 11.8.10, 12.3.4 and 13.1.2. A raw client sent each form of the table and of the vectors to each server. The seven servers read each form in the same way, except the executable comments. The lexer refuses the forms that run on a condition. A refused form is a lexer error: at run time it gives `422 sql_invalid`, and at save it gives `422 invalid_document` (7.66).
+
+| Token | Rule |
+|---|---|
+| Blank | A run of space, TAB, LF, CR, VT and FF. No other byte is a blank. A Unicode space is a word byte. |
+| Line comment | Starts with `#`. Also starts with `--` when the next byte is a control byte from 0x01 to 0x1F, a space or 0x7F, or when the text ends after `--`. Ends before the next LF. A CR, VT or FF does not end it. |
+| Block comment | From `/*` to the first `*/`. It does not nest: a `/*` inside is an ordinary byte. |
+| String | `'...'` or `"..."`. A backslash escapes the next byte. A doubled quote mark of the string is one quote mark of the text. |
+| Prefixed string | `X'...'`, `B'...'` and `N'...'`, in any case, with the prefix directly before the quote mark. The prefix is part of the token. It follows the rule of a string. |
+| Quoted name | `` `...` ``. A doubled backtick is one backtick of the name. A backslash is an ordinary byte. |
+| Number | Starts with a digit, or with `.` and a digit. Continues with letters, digits, `_`, `$` and `.`. A `+` or `-` directly after an `e` or an `E` is part of the number only when a digit follows it, and never in a number that starts with `0x` or `0X`. |
+| Word | Starts with an ASCII letter, `_`, `$` or a byte from 0x80. Continues with these bytes and digits. |
+| Punctuation | Any other single byte, for example `, ( ) . ; : @ ? \ - + * / = < > ! ~ & \| ^ %`. |
+
+These forms are lexer errors:
+
+1. A NUL byte, at any place. The SQL lines of 4.16 hold no control character other than TAB, so only a test can hold one.
+2. A block comment that starts with `/*!`, `/*M!`, `/*m!` or `/*+`. A server runs the content of an executable comment as SQL when the version of the comment is at or below its own version. MariaDB reads the versions in another way than MySQL. A comment `/*+` holds optimizer hints that change the statement and the session for the statement (`SET_VAR`, `MAX_EXECUTION_TIME`).
+3. A string, a prefixed string, a quoted name or a block comment that the text ends before it closes.
+
+The vectors of this lexer are in the repository, in the letter notation of 7.5 and 7.20. `X` is a prefixed string and `x` an open one, and `!` is a refused form.
+
+| Text | Tokens | | Text | Tokens |
+|---|---|---|---|---|
+| `SELECT 1` | `W_N` | | `'a\'b'` | `S` |
+| `'a''b'` | `S` | | `"a""b"` | `S` |
+| `1 # x` | `N_L` | | `1--1` | `NPPN` |
+| `1--` TAB `x` | `NL` | | `1--` U+00A0 | `NPPW` |
+| `1 -- x` | `N_L` | | `1e-- x` | `NL` |
+| `` `a``b` `` | `Q` | | `` `a\` `` | `Q` |
+| `X'4F'` | `X` | | `_utf8mb4'a'` | `WS` |
+| `a$b` | `W` | | `@x` | `PW` |
+| `/* a */` | `B` | | `/* a /* b */` | `B` |
+| `/*! 1 */` | `!` | | `/*+ BKA(t) */` | `!` |
+| `1` U+00A0 `2` | `NW` | | `'a` | `s` |
+
+The tokens joined in order give the text again, with no gap. The text `1--1` gives a number, two punctuation tokens and a number: MySQL reads `1 - (-1)`.
+
+The rule of the sign in a number follows the server. MySQL reads `1e+5` and `1e-5` as numbers, and `1e` as a name when no digit follows the sign. Thus `1e-- x` is the name `1e` and a comment for MySQL, and the lexer reads the same comment. A lexer that took the `-` into the number would read code there. A value in a string of the next line could then become code.
+
+The code tokens of 7.6 are the Blank, Word, Number and Punctuation tokens. The engine finds placeholders in a string and in a quoted name. A placeholder in a prefixed string is a document error (7.62).
+
+The test MY02 of 16.9d sends each form of the table above, and each refused form, to each server of the tests. It compares the answer of the server with the tokens of Hune. A server that reads a form in another way fails the test, and this section must be measured again.
+
+### 7.62 MySQL escape rules
+
+The table of 7.8 gives the result for each context, selection and format. It holds for the dialect `mysql`, with the escape functions below. The session has no `NO_BACKSLASH_ESCAPES` and no `ANSI_QUOTES` (8e.5).
+
+| Place of the placeholder | Escape of the value |
+|---|---|
+| String `'...'` | `\` becomes `\\`, and `'` becomes `''`. |
+| String `"..."` | `\` becomes `\\`, and `"` becomes `""`. |
+| Quoted name `` `...` `` | `` ` `` becomes ` `` `. Only a `custom` variable (7.8). |
+| Code, as a string literal | The value in `'...'`, with the escape of a string `'...'`. |
+| Prefixed string | A placeholder is a document error (7.66). |
+| Comment | No change. |
+
+- The escape gives the same text of the value with and without `NO_BACKSLASH_ESCAPES`, except a backslash that becomes two backslashes. Thus a value never leaves its literal, also if a session had this mode. Hune never writes `\'`.
+- The formats `singlequote` and `sqlstring` give the same text in code: each value in `'...'`, with the escape of a string `'...'`. Grafana writes `\'` for `singlequote`.
+- In a string, the formats of the last group of 7.9 build their text first. Then the escape of the string applies to the whole text.
+- A value has no control character (7.7), so no other escape applies.
+- The format `regex` writes a `\` before each of `\ ^ $ * + ? . ( ) | [ ] { } /`. The escape of the string then doubles each backslash, and the server reads the text of the format.
+
+### 7.63 MySQL macros
+
+The macros of the dialect `mysql` restate the macros of the core data source `mysql` of Grafana 12.4.2 (`pkg/tsdb/mysql/macros.go` and `pkg/tsdb/mysql/sqleng/sql_engine.go`). `F`, `T` and `I` are the values of 7.10. `N1` is `from_ms` times 1,000,000, and `N2` is `to_ms` times 1,000,000. `G` is the interval of 7.23 in seconds.
+
+| Macro | Arguments | Expansion |
+|---|---|---|
+| `$__time(expr)` | 1 | `UNIX_TIMESTAMP(expr) as time_sec` |
+| `$__timeEpoch(expr)` | 1 | `UNIX_TIMESTAMP(expr) as time_sec` |
+| `$__timeFilter(expr)` | 1 | `expr BETWEEN FROM_UNIXTIME(F) AND FROM_UNIXTIME(T)` |
+| `$__timeFrom` | 0 | `FROM_UNIXTIME(F)` |
+| `$__timeTo` | 0 | `FROM_UNIXTIME(T)` |
+| `$__timeGroup(expr, interval)` | 2 | `UNIX_TIMESTAMP(expr) DIV G * G` |
+| `$__timeGroupAlias(expr, interval)` | 2 | `UNIX_TIMESTAMP(expr) DIV G * G AS "time"` |
+| `$__unixEpochFilter(expr)` | 1 | `expr >= F AND expr <= T` |
+| `$__unixEpochFrom` | 0 | `F` |
+| `$__unixEpochTo` | 0 | `T` |
+| `$__unixEpochNanoFilter(expr)` | 1 | `expr >= N1 AND expr <= N2` |
+| `$__unixEpochNanoFrom` | 0 | `N1` |
+| `$__unixEpochNanoTo` | 0 | `N2` |
+| `$__unixEpochGroup(expr, interval)` | 2 | `expr DIV G * G` |
+| `$__unixEpochGroupAlias(expr, interval)` | 2 | `expr DIV G * G AS "time"` |
+| `$__interval_s`, `$__interval_ms`, `$__from`, `$__to` | 0 | As in 7.10. |
+| `$__conditionalAll(condition, $variable)` | 2 | As in 7.10. |
+
+The rules of 7.10 and of 7.22 apply to the dialect `mysql`. Thus a macro expands only in code, and a macro with 0 arguments takes empty parentheses. A group macro takes exactly 2 arguments, and an unknown `$__name` is a document error. A variable query and an annotation query refuse the interval macros. 7.23 gives the interval argument and `G`.
+
+`FROM_UNIXTIME` and `UNIX_TIMESTAMP` read and write times in the time zone of the session. The session has `time_zone = '+00:00'` (8e.5), so the macros compare and group in UTC. Grafana sets no time zone, so its result follows the time zone of the server.
+
+The texts of the table are the texts of Grafana, so the parity tool of 15.14a compares them as they are. The known differences from Grafana are these:
+
+- Grafana removes each comment of the text before it reads the macros, with patterns that do not know strings. Hune keeps the comments, and it reads a macro only in code.
+- The third argument of a group macro (the fill of Grafana) is refused.
+- `$__interval` has a place only in 7.23, and it stands for `I` exactly.
+- `G` has up to 3 decimals and no exponent (7.23). Grafana writes `G` of `$__timeGroup` with no decimal, so an interval of `500ms` gives `DIV 0` and a column of NULL values there. MySQL and MariaDB accept a decimal `DIV` operand: `7 DIV 0.5` gives `14`.
+- Grafana replaces `$__unixEpochFrom()` and `$__unixEpochTo()` only with no blank between the parentheses. Hune accepts the form of 7.22.
+- Grafana refuses a text that holds `SHOW GRANTS` or a call of `current_user()`, `session_user()`, `system_user()` or `user()`. Hune refuses `SHOW` by the first word and permits the four functions: they show the account of the source, which 8e.14 names.
+- The macros `$__interval_s` and `$__conditionalAll` are not in Grafana. A free value is escaped by 7.62.
+
+Worked example. The stored SQL is:
+
+```sql
+SELECT $__timeGroupAlias(created_at, $__interval), host, AVG(load) AS load
+FROM metrics.node_load
+WHERE $__timeFilter(created_at) AND host IN ($host) AND env = '$env'
+GROUP BY 1, host
+ORDER BY 1
+```
+
+The request has the range of 7.3 and `max_data_points = 1200`, so `I = 20,000` and `G = 20`. The `multi` query variable `host` has the values `a1` and `b'2`. The `custom` variable `env` has the value `prod`. The final SQL is:
+
+```sql
+SELECT UNIX_TIMESTAMP(created_at) DIV 20 * 20 AS "time", host, AVG(load) AS load
+FROM metrics.node_load
+WHERE created_at BETWEEN FROM_UNIXTIME(1794211200) AND FROM_UNIXTIME(1794232800) AND host IN ('a1','b''2') AND env = 'prod'
+GROUP BY 1, host
+ORDER BY 1
+```
+
+### 7.64 Expansion and the property P for MySQL
+
+The expansion of 7.11 runs with the lexer of 7.61 and the escape rules of 7.62. The property P changes in three points:
+
+- String context: the range is inside one closed string token. This token has the quote mark of the original token: a string `'...'` stays a string `'...'`, and a string `"..."` stays a string `"..."`.
+- Code context, numbers: the range is exactly a sequence of numbers with one `,` between two numbers. A number is one Number token, or one `-` punctuation token directly followed by one Number token.
+- Code context, string literals: the range is exactly a sequence of string tokens `'...'` with no prefix, with one `,` between two strings.
+
+In the two code cases, a token starts at the start of the range, and a token ends at its end. A range that starts inside a longer token fails. An `X`, `B` or `N` prefix directly before the range fails, because it joins the first string token. A word directly before the range, for example `_latin1`, makes no new token. The statement check of 7.65 then reads the final text, and it refuses the introducer.
+
+Take the case of a final text that does not lex. The engine refuses the first free value that ends at or after the start of the token that does not close. The error is `422 variable_value_refused`. If no free value is there, the error is `422 sql_invalid`.
+
+Example: the SQL `WHERE n > 0-$min` with the free value `-5` gives `0--5`. The lexer reads the punctuation `-`, the punctuation `-` and the number `5`, as MySQL does. The range starts at a token, so P holds, and MySQL computes `0 - (-5)`. The SQL `WHERE n = X$v` with the free value `41` in a list format gives `X'41'`: the prefixed string starts before the range, so P fails.
+
+The seeded random tests of 16.4 include the hostile pieces of this dialect: `#`, `--` with each control byte, `/*!`, `/*+`, nested comments, `"` strings, a backslash before a quote mark, backticks, prefixes, `@` and Unicode spaces. The test MYR01 runs them (16.9d).
+
+### 7.65 MySQL statement check
+
+The engine checks the statement at save, on the stored text, and at run time, on the final text. The depth counts `(`, `[` and `{` punctuation tokens. Words compare with ASCII letters folded to upper case. A quoted name is not a word, so `` `update` `` is a name and not a refused word.
+
+1. The engine skips blanks, comments and `(` tokens at the start. The first word MUST be `SELECT`, `WITH`, `VALUES` or `TABLE`.
+2. The text holds one statement. A `;` at depth 0 is permitted only as the last token that is not a blank or a comment. A `;` inside a `(`, `[` or `{` is refused. The server also refuses a second statement, because the client sends the text in one `COM_STMT_PREPARE` only (8e.6).
+3. These words are refused at any depth: `INTO`, `INSERT`, `UPDATE`, `DELETE` and `PROCEDURE`. Each one is a reserved word of MySQL, so no bare name can have it. They close `SELECT ... INTO OUTFILE`, `INTO DUMPFILE`, `INTO @var`, the lock `FOR UPDATE`, a CTE before a write, and `PROCEDURE ANALYSE` of MariaDB.
+4. The word `FOR` followed by `SHARE`, and the word `LOCK` followed by `IN`, are refused at any depth. This closes the locks `FOR SHARE` and `LOCK IN SHARE MODE`.
+5. A `@` punctuation token in code is refused. This closes the user variables (`@x`, `@'x'`) and the system variables (`@@x`). A query reads no variable of the session or of the server, and it writes none.
+6. A `:` punctuation token directly followed by a `=` punctuation token is refused. This closes the assignment `:=`.
+7. A `?` punctuation token in code is refused. It is a parameter of a prepared statement, and Hune sends no parameter.
+8. A `\` punctuation token in code is refused. It has no use in a read.
+9. An introducer is `_` and the name of a character set of the table below, and then a string or a prefixed string. Blanks and comments can come before the string. An introducer other than `_utf8mb4` and `_binary` is refused. A multibyte character set such as `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard.
+10. A call of a refused function is refused. A call is a word, or a quoted name, followed by `(` after blanks and comments. A quoted name matches a refused function in all letter cases. The list is below.
+11. The words `NEXT` and `PREVIOUS` followed by `VALUE` are refused at any depth. They read the sequences of MariaDB, and `NEXT VALUE FOR` writes the sequence.
+12. A token that does not close is refused.
+
+The list of refused functions is closed. It is a defence in depth: the account of 8e.14 and the read-only transaction of 8e.6 are the boundary. A refused name stops the query before it runs, and the message names the function.
+
+| Hazard | Refused names |
+|---|---|
+| Time | `SLEEP`, `BENCHMARK` |
+| Locks of the server | `GET_LOCK`, `RELEASE_LOCK`, `RELEASE_ALL_LOCKS`, `IS_FREE_LOCK`, `IS_USED_LOCK` |
+| Waits for replication | `MASTER_POS_WAIT`, `SOURCE_POS_WAIT`, `MASTER_GTID_WAIT`, `WAIT_FOR_EXECUTED_GTID_SET`, `WAIT_UNTIL_SQL_THREAD_AFTER_GTIDS` |
+| Files of the server | `LOAD_FILE` |
+| Session state | `LAST_INSERT_ID` |
+| Sequences of MariaDB | `NEXTVAL`, `SETVAL`, `LASTVAL` |
+
+The character sets of rule 9:
+
+| Group | Names |
+|---|---|
+| Permitted in an introducer | `utf8mb4`, `binary` |
+| Refused in an introducer | `armscii8`, `ascii`, `big5`, `cp1250`, `cp1251`, `cp1256`, `cp1257`, `cp850`, `cp852`, `cp866`, `cp932`, `dec8`, `eucjpms`, `euckr`, `gb18030`, `gb2312`, `gbk`, `geostd8`, `greek`, `hebrew`, `hp8`, `keybcs2`, `koi8r`, `koi8u`, `latin1`, `latin2`, `latin5`, `latin7`, `macce`, `macroman`, `sjis`, `swe7`, `tis620`, `ucs2`, `ujis`, `utf16`, `utf16le`, `utf32`, `utf8`, `utf8mb3` |
+
+`LAST_INSERT_ID(expr)` sets a value of the session, and a later query of another viewer on the same connection can read it. `SETVAL` and `NEXTVAL` change a sequence, which is a table of MariaDB. The read-only transaction refuses each write to a table, but the check stops the query before it runs.
+
+A failure gives `422 sql_invalid` at run time and `422 invalid_document` at save. The check has limits that no client can remove. A stored function or a loadable function (UDF) that an administrator wrote can run any code, and its name is not in the list. Heavy SQL, such as a large join or a recursive CTE, uses CPU without a refused name. The limits of 8e.7 and 8e.8, the read-only transaction and the account of 8e.14 close these cases.
+
+| SQL | Result |
+|---|---|
+| `SELECT 1` | Accepted. |
+| `(SELECT 1) UNION ALL (SELECT 2)` | Accepted. |
+| `WITH x AS (SELECT 1) SELECT * FROM x;` | Accepted. |
+| `VALUES ROW(1), ROW(2)` | Accepted. |
+| `TABLE shop.orders` | Accepted. |
+| ``SELECT 1 AS `update` `` | Accepted: a quoted name. |
+| `SELECT REPLACE(name, 'a', 'b') FROM t` | Accepted: `REPLACE` is not a refused word. |
+| `SELECT _utf8mb4'a'` | Accepted. |
+| `SELECT 1; SELECT 2` | Refused: two statements. |
+| `SHOW TABLES`, `EXPLAIN SELECT 1`, `DESCRIBE t` | Refused: the first word. |
+| `SET @a = 1`, `SET STATEMENT max_statement_time = 0 FOR SELECT 1` | Refused: the first word. |
+| `DO SLEEP(1)`, `CALL p()`, `HANDLER t OPEN`, `LOAD DATA INFILE 'x' INTO TABLE t` | Refused: the first word. |
+| `SELECT * FROM t INTO OUTFILE '/tmp/x'` | Refused: `INTO`. |
+| `SELECT * FROM t FOR UPDATE` | Refused: `UPDATE`. |
+| `SELECT * FROM t FOR SHARE`, `SELECT * FROM t LOCK IN SHARE MODE` | Refused: a locking read. |
+| `SELECT @a := 1`, `SELECT @@hostname` | Refused: `@`. |
+| `SELECT ?` | Refused: a parameter. |
+| `SELECT SLEEP(10)`, ``SELECT `sleep` (10)`` | Refused: `SLEEP`. |
+| `SELECT _latin1'a'` | Refused: an introducer. |
+| `SELECT 1 /*! , SLEEP(10) */` | Refused: a lexer error (7.61). |
+| `-- only a comment` | Refused: no first word. |
+
+### 7.66 Checks at save for MySQL
+
+The checks of 7.18 run with the dialect of the source of the panel, of the variable or of the annotation. The table gives the items with a change. The other items, and the warnings 1, 2, 4, 5 and 6, are the same.
+
+| Item of 7.18 | Change for `mysql` |
+|---|---|
+| 1 | A lexer error of 7.61, a refused form included. |
+| 2 | A failure of the statement check of 7.65 on the stored text. |
+| 3 | A `$__name` that the table of 7.63 does not list. The text "$__name is not a macro of Hune" is the message. |
+| 4 | A macro with a wrong number of arguments. A group macro with a third argument is in this item. An interval argument with a wrong shape or a wrong string (7.23) is in this item. |
+| 5 | In the SQL of a variable or of an annotation: `$__interval_s`, `$__interval_ms`, or a group macro with the interval `$__interval`. |
+| 6 | Does not apply: the dialect has no dollar quote. |
+| 8 | Also a placeholder in a prefixed string (`X`, `B`, `N`). |
+| 10 to 15 | Do not apply. Item 16 applies: each candidate of 7.6a gives `not_permitted`, because query parameters are a form of ClickHouse. At run time, a candidate gives `422 sql_invalid`. |
+| 19 | `$__adhocFilters` gives `not_permitted`, because the ad hoc filters are a form of ClickHouse (7.10a). At run time, it gives `422 sql_invalid`. |
+
+Item 8 for a prefixed string applies only when the name is a variable of the document. A placeholder with another name gives warning 1 of 7.18.
+
+Warning 3 of 7.18 (`FINAL`, `SETTINGS`) does not apply to the dialect `mysql`. This dialect has no other warning of its own.
+
+### 7.67 Frame types for MySQL and MariaDB
+
+The server finds the kind of a column from the column definition of the server. The client reads the definitions of the columns from the answer of `COM_STMT_PREPARE`, before the query runs (8e.6, step 7). It reads the values of the binary rows of `COM_STMT_EXECUTE` and decodes them by the type. The member `type` of the frame holds the name of the type in the table below. The name is in lower case, with ` unsigned` after an unsigned integer type.
+
+The character set 63 (`binary`) of a string type marks a binary string. A string type with another character set is a text. The session has `character_set_results = utf8mb4` (8e.5), so each text arrives as UTF-8.
+
+| Type of the column definition | Type name | Kind | Frame value |
+|---|---|---|---|
+| `TINY`, `SHORT`, `INT24`, `LONG`, signed or unsigned | `tinyint`, `smallint`, `mediumint`, `int` | `number` | The JSON integer. |
+| `YEAR` | `year` | `number` | The JSON integer, for example `2026`. The value 0 stays 0. |
+| `LONGLONG`, signed or unsigned | `bigint` | `number_text` | The text of the digits, with `-` for a negative value. |
+| `FLOAT`, `DOUBLE` | `float`, `double` | `number` | The JSON number as `serde_json` writes it. A `float` is written as a `float`: `0.1` stays `0.1`. |
+| `NEWDECIMAL` | `decimal` | `number_text` | The exact decimal text that the server sends, for example `12.500000000`. |
+| `BIT` with a length of 1 to 53 | `bit` | `number` | The unsigned integer of the bits. |
+| `BIT` with a length of 54 to 64 | `bit` | `number_text` | The text of the digits of the unsigned integer. |
+| `DATE` | `date` | `time` | The Unix seconds of 00:00:00 UTC of that day, an integer. |
+| `DATETIME`, `TIMESTAMP` | `datetime`, `timestamp` | `time` | Unix seconds with up to 6 decimals and no trailing zero. A `DATETIME` is read as UTC. The session has `time_zone = '+00:00'`, so the server gives a `TIMESTAMP` in UTC. |
+| `TIME` | `time` | `text` | `[-]HH:MM:SS`, with 2 or more digits for the hours, and the decimals of the value without trailing zero. An hour can be above 23, for example `838:59:59`. |
+| `VARCHAR`, `VAR_STRING`, `STRING`, `TINY_BLOB`, `BLOB`, `MEDIUM_BLOB`, `LONG_BLOB`, with a character set that is not 63 | `char`, `varchar`, `text` | `text` | The UTF-8 text. `char` keeps no trailing blank, as the server sends it. |
+| `ENUM`, `SET`, or a string type with the flag `ENUM` or `SET` | `enum`, `set` | `text` | The label, or the labels separated by `,`. |
+| `JSON` (MySQL) | `json` | `text` | The JSON text that the server sends. |
+| `NULL` | `null` | `null` | `null`. |
+| A string type with the character set 63, `GEOMETRY`, `VECTOR` and any other type | none | none | `422 query_error` before the query runs (rule below). |
+
+A JSON column of MariaDB is a `LONGTEXT` with a check, so it has the type `text`. A `BOOL` column is a `TINYINT(1)`, so it has the kind `number`. A zero date (`0000-00-00`), or a date with a zero month or a zero day, gives `null`: it is not a real date. Grafana gives the text of such a value.
+
+The rule for another type. A column of a type that the table refuses gives `422 query_error` with `mysql_code` set to `null`. The message names the column and the type. The author converts the column in the SQL, for example `HEX(col)`, `CAST(col AS CHAR)` or `ST_AsText(col)`. Examples of such types are `BINARY`, `VARBINARY`, `BLOB`, the results of `UNHEX` and `AES_ENCRYPT`, and the geometry types.
+
+A value that does not decode, for example a text that is not UTF-8, gives `502 source_bad_response`. The member `stats` of the frame has `read_rows` and `read_bytes` set to `null`, because the server gives no summary. `result_bytes` holds the count of 8e.7.
+
+Examples: the `DATETIME(3)` value `2026-11-09 08:00:00.125` gives `1794211200.125`. The `BIGINT UNSIGNED` value 18446744073709551615 gives the text `"18446744073709551615"`. The `DECIMAL(38,9)` value `12.5` gives the text `"12.500000000"`. The value of `COUNT(*)` is a `bigint`, so it gives a text.
+
+### 7.68 The time column of a MySQL time series
+
+Grafana changes the first column of a `time_series` result when the column is named `time` or `time_sec` and holds Unix seconds. The macros `$__time`, `$__timeEpoch`, `$__timeGroup` and `$__unixEpochGroup` (7.63) give such a column. The server does the same change for a query of a `mysql` source, with the rules of 7.16b and one change. Rule 2 accepts the names `time` and `time_sec`, in lower case.
+
+The server applies the rule after it makes the frame and before it sends the answer (step 15a of 7.2). The preview applies it to the format of the draft panel. The options query (7.14) does not apply it.
+
+### 7.69 Annotation queries of a MySQL source
+
+An annotation can read a `mysql` source (7.37). The rules of 7.37 read the kinds of 7.16, so they apply to the frame of 7.67 with no change. The roles accept these types:
+
+| Role | Types of 7.67 |
+|---|---|
+| `time`, `timeend` (kind `time`) | `date`, `datetime`, `timestamp` |
+| `time`, `timeend` (kind `number` or `number_text`, epoch milliseconds) | `tinyint`, `smallint`, `mediumint`, `int`, `bigint`, `decimal` with no fraction |
+| `title`, `text`, `tags` | `char`, `varchar`, `text`, `enum`, `set`, `json`, `time` |
+| Refused: `bad_time`, `bad_end` or `bad_text` | A text for a time. A number for a text. A `decimal` with a fraction for a time. |
+
+The macros `$__time` and `$__timeEpoch` give Unix seconds, and a number for the role `time` is epoch milliseconds. Such a column gives marks in January 1970. Give the time value itself, for example `created_at AS time`, or multiply the seconds by 1000.
 
 ## 8. Data sources
 
@@ -3568,6 +3855,8 @@ A new kind of source (for example PostgreSQL or MongoDB) needs these changes, in
 The kind `postgres` is the first kind that follows this list. Section 8a, 7.19 to 7.26 and 13.12a give its items. The kind `mongodb` is the second one. Section 8b, 7.16c, 7.27 to 7.36 and 13.12b give its items. Its query is not SQL text, but it fits the member `sql` of 4.15, so item 6 needs no new `format_version`.
 
 The kind `kafka` is the third one. Section 8c, 7.16f, 7.38 to 7.47 and 13.12d give its items. Its query is a JSON text in the member `sql` too.
+
+The kind `mysql` is the fourth one. Section 8e, 7.60 to 7.68 and 13.12e give its items. Its query is SQL text, as for `postgres`.
 
 The ProcurAuth type `source` already covers each kind (11).
 
@@ -4734,3 +5023,379 @@ pub trait KafkaClient: Send + Sync {
 - The interface is the whole surface that the real client has to give. The code of 8c.6 to 8c.13 has no other call to the network.
 - The probe of 8c.13 reads `ApiVersionsAnswer`, `MetadataAnswer` and the group answers, plain structures. The checks K0 to K4 are pure functions of these structures, so a unit test covers them with no broker.
 - The codec of 8c.5 and the decoder of 8c.6 are pure functions from bytes to these structures. The fuzz target `kafka_wire_decode` (16.16) gives them random bytes.
+
+## 8e. MySQL and MariaDB data source
+
+### 8e.1 Scope and status
+
+The kind `mysql` is the fifth kind of data source. It follows the steps of 8.14. This section gives the client, the limits, the probe and the account of the kind. Section 7 gives its dialect (7.60 to 7.66) and its frame types (7.67, 7.68). Section 13 gives its keys (13.12e).
+
+- One kind serves MySQL and MariaDB. Both speak the MySQL client protocol. The client finds the product in the version text of the handshake (8e.4). The product changes only the client: the time limit, the version check and the form of the grants (8e.13, 8e.15). The page shows the kind as "MySQL".
+- The document format does not change. A panel or a variable of a MySQL source has the same member `data.query` or `query` as the other SQL kinds (4.15). The member `source` holds the id of a `mysql` block. There is no new `format_version` (4.42).
+- A MySQL source reads data. It never writes data, never calls a stored procedure and never reads a file of the client or of the server. It never opens a connection to another host than its `host` and `port`.
+- This section is the design for the milestone MMY (18.10d). The security choices of this section are open questions (19.42). Each open question has the default that this section states.
+- The client is code of Hune on the MySQL client protocol. It uses no MySQL crate. 8e.17 gives its parts and the measure that chose it.
+
+### 8e.2 Declaration and code
+
+Each source is a labelled block `mysql "<id>" { ... }` of the configuration (13.12e). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `mysql`. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+
+The code follows the rules of 8.1 and 8.14:
+
+- The crate `hune-source` gets the variant `AnySource::MySql(MySqlSource)`, the variant `PreparedQuery::MySqlSql { sql }` and the value `SourceKind::MySql`. The enum stays an enum, with no `dyn` (R8).
+- The crate `hune-core` gets the dialect `mysql` (7.60 to 7.66) and the rule of 7.68. It does no I/O.
+- The crate `hune-source` holds the module `mysql`. The module has the codec of the protocol, the login, the connections and the pool. It also has the run of a query, the decode of the rows (7.67), the cancel, the error map and the probe. The codec is a set of pure functions of bytes, with a fuzz target (16.16).
+- The client adds no crate. It uses `tokio`, `rustls`, `tokio-rustls` and `sha2` of the workspace, and `ring` for the SHA-1 of `mysql_native_password`. `ring` is already the provider of `rustls`, so the graph of the binary does not change (17.9).
+- The trait `DataSource` has no method that writes data. No function of the client sends a text of a caller by `COM_QUERY`. Each text of `COM_QUERY` is a constant of Hune, with integers that Hune writes (8e.6).
+
+### 8e.3 The security model
+
+The read-only rule holds on four sides. The account cannot write. The session is read-only, and each query runs in a read-only transaction. The text of the query can only be a read, and the protocol carries one statement. The table gives the ten rules. Each rule has a test in 16.9d.
+
+| # | Rule | Where |
+|---|---|---|
+| 1 | The configuration is closed and strict. A secret comes only from `_env` or `_file`. No environment variable and no option file (`my.cnf`, `.mylogin.cnf`) has an effect. | 13.2, 13.5, 13.12e, 13.23 |
+| 2 | The account is read-only by its grants: `SELECT` only, on named databases or tables, and no role. The probe reads `SHOW GRANTS FOR CURRENT_USER()` and refuses an account that can do more. | 8e.13, 8e.14 |
+| 3 | Each connection pins its session: `sql_mode`, the character sets, `time_zone` and `transaction_read_only = ON`. Hune reads the values back on each new connection and after each reset. | 8e.5 |
+| 4 | Each query runs in `START TRANSACTION READ ONLY` and ends with `ROLLBACK`. The server refuses each write to a table in such a transaction, also the write of a stored function that a view calls. | 8e.6 |
+| 5 | The SQL goes in one `COM_STMT_PREPARE`, so a second statement is impossible. The client never sets `CLIENT_MULTI_STATEMENTS` and never sets `CLIENT_LOCAL_FILES`. | 8e.4, 8e.6 |
+| 6 | The grammar is closed: the lexer refuses executable comments and hints, and the statement check refuses the first words, the words, the variables and the functions of 7.65. | 7.61, 7.65 |
+| 7 | The result has a hard cap on rows and on bytes. The query has a time limit on the server and a deadline in the client, with `KILL QUERY` from a second connection. | 8e.7, 8e.8 |
+| 8 | The client sends only the commands of the closed list of 8e.17. It sends no file, and it answers no request of the server for a file. | 8e.17 |
+| 9 | The link uses TLS with the configured CA file and a name check. The login uses only the plugin of the key `auth_plugin`. A password goes in clear text only inside TLS. | 8e.4 |
+| 10 | No SQL text, value, row, grant line or secret goes to a log, a metric or a span. A log line holds the error number of MySQL and the SHA-256 of the SQL only. | 12.15 |
+
+### 8e.4 Connection, TLS and login
+
+- Hune reads no `MYSQL_*` or `MARIADB_*` variable, no option file and no login path file. It builds the connection from the keys of the block only (13.23).
+- The connection goes to the `host` and the `port` of the block. A DNS name resolves at each new connection. Hune tries each address in order. It never uses a second host, a Unix socket, a named pipe or a proxy.
+- The server sends the handshake (protocol version 10). Hune reads the version text, the connection id, the scramble of 20 bytes, the capability flags and the name of the plugin. A protocol version other than 10, or a scramble of another length, stops the connection with `502 source_bad_response`.
+- The version text gives the product. A text that holds `-MariaDB` is MariaDB. Else the server is MySQL. 8e.15 gives the versions that the probe accepts.
+- With `tls_mode = "verify-full"`, Hune sends `SSLRequest` and makes the TLS session before it sends a byte of the login. It uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`, and only the certificates of `tls.ca_file` as trust roots. Hune checks the certificate against the `host` of the block and sends this name in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate. A server with no TLS stops the connection with `502 source_misconfigured`.
+- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a host that is not a loopback address (W15), and the contradiction for `caching_sha2_password` (C74).
+- Hune sends `HandshakeResponse41` with the capability flags `CLIENT_PROTOCOL_41`, `CLIENT_SECURE_CONNECTION`, `CLIENT_PLUGIN_AUTH`, `CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA`, `CLIENT_CONNECT_WITH_DB`, `CLIENT_TRANSACTIONS`, `CLIENT_DEPRECATE_EOF`, and `CLIENT_SSL` with TLS. It never sends `CLIENT_LOCAL_FILES`, `CLIENT_MULTI_STATEMENTS`, `CLIENT_MULTI_RESULTS`, `CLIENT_COMPRESS`, `CLIENT_CONNECT_ATTRS` or `CLIENT_QUERY_ATTRIBUTES`. The character set of the handshake is 45 (`utf8mb4_general_ci`). The database is the key `database`.
+- The login uses the plugin of the key `auth_plugin`, and only this plugin. With `caching_sha2_password`, Hune sends the SHA-256 scramble. When the server asks for the full login (the byte 4), Hune sends the password and a NUL inside TLS. It never asks for the RSA key of the server. With `mysql_native_password`, Hune sends the SHA-1 scramble of the protocol.
+- An `AuthSwitchRequest` to the plugin of the key gets the answer of that plugin. A switch to any other plugin stops the login with `502 source_misconfigured`. Examples of refused plugins: `mysql_clear_password`, `sha256_password`, `dialog`, `client_ed25519`, `parsec`, `authentication_ldap_sasl_client`.
+- The connection setup, TLS, the login and the session of 8e.5 must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
+- TCP keepalive is on, and the Nagle delay is off.
+- Each packet starts with its length and a sequence id. Hune reads the header first. A sequence id other than the next one stops the connection with `502 source_bad_response`. A length above the cap of the step (8e.7) stops the connection before Hune reads the body.
+
+### 8e.5 The session
+
+After the login, and after each `COM_RESET_CONNECTION` (8e.10), Hune sends one `SET SESSION` statement and then reads the values back. The statement holds the values of the table, as constants of Hune.
+
+| Variable | Value | Reason |
+|---|---|---|
+| `sql_mode` | `ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION` | The default of MySQL 8.4. It has no `ANSI_QUOTES`, no `NO_BACKSLASH_ESCAPES` and no `PIPES_AS_CONCAT`, so the lexer of 7.61 reads the text as the server does. |
+| `character_set_client`, `character_set_connection`, `character_set_results` | `utf8mb4` | A multibyte character never hides a quote mark (7.61), and each text arrives as UTF-8 (7.67). |
+| `time_zone` | `+00:00` | The macros and the `TIMESTAMP` values are in UTC (7.63, 7.67). The same SQL gives the same result on each instance (7.3). |
+| `transaction_read_only` | `ON` | The session side of the read-only rule. |
+
+The setup check (M0 of 8e.13) reads `@@sql_mode`, the three character sets, `@@time_zone` and `@@transaction_read_only` with one `SELECT` of constants. A value that differs from the table closes the connection, and the state of the source becomes `misconfigured`. `sql_mode` compares as a set of names, so the order of the server does not matter. A server that refuses the `SET SESSION` statement gives the same result.
+
+A query cannot change these values. The statement check refuses `SET` as a first word, the hints and the executable comments (7.61, 7.65). `SET_VAR` exists only in a hint.
+
+### 8e.6 The query
+
+The SQL of a caller goes in one `COM_STMT_PREPARE`, and nowhere else. Each text of `COM_QUERY` is a constant of Hune. These are all the texts that Hune sends by `COM_QUERY`:
+
+| Text | Use |
+|---|---|
+| The `SET SESSION` statement of 8e.5 | The pins of a session. |
+| `SET SESSION max_execution_time = <n>` (MySQL) or `SET SESSION max_statement_time = <s>` (MariaDB) | The time limit of one query. `<n>` is an integer of milliseconds. `<s>` is an integer of seconds. |
+| `START TRANSACTION READ ONLY` | The start of each query. |
+| `ROLLBACK` | The end of each query. |
+| `KILL QUERY <id>` | The cancel of 8e.8. `<id>` is the integer connection id of the handshake. |
+| The statements of 8e.13 | The setup check and the probe. |
+
+One query does these steps:
+
+1. It passes the admission of 8.8 (8e.11).
+2. It takes a connection from the pool, or opens one (8e.10).
+3. It starts the deadline of 8e.8.
+4. It sends the time limit: `max_execution_time` is the effective `max_execution_time` in milliseconds on MySQL, and `max_statement_time` is the same value in seconds on MariaDB. A transport failure here, on a reused connection, makes Hune open a new connection and start again one time. After this step, Hune never sends the query again.
+5. It sends `START TRANSACTION READ ONLY`.
+6. It sends `COM_STMT_PREPARE` with the final SQL (7.2, step 12) and the attribution comment of 8e.12 before it.
+7. It reads the answer: the parameter count and the column definitions. A parameter count other than 0 stops the query with `422 sql_invalid`. A column of a type that 7.67 refuses stops the query here with `422 query_error`. A syntax error, or a table that does not exist, also stops it here (8e.9).
+8. It sends `COM_STMT_EXECUTE` with no parameter, no cursor and the iteration count 1.
+9. Hune reads each row as it arrives. It decodes the row by 7.67, adds the row to the columns, and updates the counts of 8e.7. A row above a cap stops the query (8e.7). The column definitions of the answer MUST have the types of step 7, else the query stops with `502 source_bad_response`.
+10. At the end of the rows, it makes the frame (7.16). It sends `COM_STMT_CLOSE` and `ROLLBACK`, and it puts the connection back in the pool (8e.10).
+11. It releases the permits.
+
+A text that is longer than `max_query_size` gives `422 query_error` with `mysql_code` set to `null`, before any connection. The server checks `sql_too_large` before (7.13), so this second check is a guard.
+
+After an error, Hune reuses the connection only in one case. The error is an ERR packet of the server before step 8, or a stop of Hune before step 8. Examples of such a stop are a column of a type that 7.67 refuses, and a parameter. In both cases `COM_STMT_CLOSE` and `ROLLBACK` MUST succeed within 2 s. In each other case, Hune closes the connection. This includes a cap, a deadline, a client that left, a transport failure and a protocol fault.
+
+The text that Hune sends in step 6 is the attribution comment (8e.12), a line end, and the final SQL. The SQL is the text that the checks of 7.65 accepted. The comment is not part of the size limit of `max_query_size`.
+
+### 8e.7 The answer and the limits
+
+| Limit | Rule | Result |
+|---|---|---|
+| Rows | The effective `max_result_rows` (7.2, step 13). Hune reads one row more than the limit. The extra row is the overflow. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8e.9). |
+| Bytes | The key `max_result_bytes`. Hune counts for each value the length in bytes of its compact JSON text (7.16), plus 1. It checks the count after each row. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| One packet | A packet of a row holds `max_result_bytes` plus 1 MiB at most, after the join of its parts of 16 MiB. A packet of another step holds 1 MiB at most. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. Another step gives `502 source_bad_response`. |
+| Columns | 4,096 columns at most. MySQL has the same limit for a table. | `422 query_error` |
+| Time | 8e.8. | 8e.9. |
+| SQL size | The key `max_query_size`, on the final SQL without the comment (7.13). | `422 sql_too_large` |
+
+Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it. When a cap stops the query, Hune sends `KILL QUERY` (8e.8) and closes the connection. MySQL has no limit of its own on the rows or the bytes of a result. Thus the cap of the client is the only cap.
+
+One query keeps at most `max_result_bytes` of frame and one packet in memory. The results in flight of one source take at most `max_concurrent × 2 × max_result_bytes`. The admission reserves this memory in the budget `server.max_result_memory_bytes` (8.8). One packet is outside the budget, as one message of PostgreSQL is (8a.15).
+
+### 8e.8 Time limits and cancellation
+
+- The deadline starts at step 3 of 8e.6. It is the effective `max_execution_time` plus 5 s. At the deadline, Hune sends `KILL QUERY`, closes the connection, and answers as 8e.9 says.
+- The server limit is the effective `max_execution_time`. MySQL applies `max_execution_time` to a read-only `SELECT`, also in a prepared statement. MariaDB applies `max_statement_time` to each statement. The server stops first with the error 3024 (MySQL) or 1969 (MariaDB).
+- `KILL QUERY <id>` goes on a short connection to the same `host` and `port`, with the same account, the same TLS rules and the same `connect_timeout`. The id is the connection id of the handshake of the query connection. An account can kill the statements of its own connections with no privilege.
+- One `KILL QUERY` runs at a time for each source. The wait for the turn and the kill share the time limit `connect_timeout`. A lost kill is not an error, because Hune closes the connection anyway.
+- A close of the TCP connection alone does not stop a statement that sends no row: the server sees the close only when it writes. The measure of 8e.15 gives the times. Thus Hune sends `KILL QUERY` before it closes the connection.
+- The browser aborts a query when the time range, a variable or the page changes (9.8). Hune MUST find the close of the client connection while it waits for the server. It MUST then send `KILL QUERY` at once and close the connection.
+- The statement MUST leave the process list within 2 s after the client closes its connection. The test MY05 proves it on a kept HTTP/1.1 connection.
+- A connection that carried a killed or dropped query never goes back to the pool. Its id is never used again for a kill, so a late kill cannot stop the query of another connection.
+- At a stop, the queries in flight continue for the time of 14.13. Then Hune sends the kills, closes the connections, and the requests get `503 server_stopping`.
+- The log line of a query that the client left has the outcome `cancelled` and the status 499 (14.7).
+
+### 8e.9 Error mapping
+
+Hune maps an error by the error number of the ERR packet, never by the message. The member `message` of `query_error` is the first line of the message of the server, cut to 1,000 bytes (6.7).
+
+| Error number or event | Hune code | Members |
+|---|---|---|
+| 3024 `ER_QUERY_TIMEOUT` (MySQL), 1969 `ER_STATEMENT_TIMEOUT` (MariaDB); 1317 `ER_QUERY_INTERRUPTED` when Hune did not send the kill for a client that left; the client deadline (8e.8) | `504 query_timeout` | `source`, `query_id` |
+| The same, when `time_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_duration`, `limit` = the effective seconds |
+| 1205 `ER_LOCK_WAIT_TIMEOUT` | `504 query_timeout` | `source`, `query_id` |
+| The row check of 8e.7 | `422 query_limit` | `limit` = `max_result_rows`, `value` = the effective rows |
+| The row check, when `rows_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_rows`, `limit` = the effective rows |
+| The byte check of 8e.7; a packet of a row above its cap | `422 query_limit` | `limit` = `max_result_bytes`, `value` = the key |
+| 1037 `ER_OUTOFMEMORY`, 1038 `ER_OUT_OF_SORTMEMORY`, 1041 `ER_OUT_OF_RESOURCES`, 1114 `ER_RECORD_FILE_FULL`, 3170 `ER_CAPACITY_EXCEEDED` | `422 query_memory_limit` | none |
+| 1142 `ER_TABLEACCESS_DENIED_ERROR`, 1143 `ER_COLUMNACCESS_DENIED_ERROR`, 1044 `ER_DBACCESS_DENIED_ERROR` in a query, 1227 `ER_SPECIFIC_ACCESS_DENIED_ERROR`, 1370 `ER_PROCACCESS_DENIED_ERROR` | `502 source_access_denied` | `source`, `query_id` |
+| 1045 `ER_ACCESS_DENIED_ERROR` and 1044 or 1049 `ER_BAD_DB_ERROR` at the login; a refused plugin; a server with no TLS for `verify-full`; a failed certificate check (8e.4); a failed setup check or probe check of 8e.13 | `502 source_misconfigured` | `source` |
+| 1040 `ER_CON_COUNT_ERROR`, 1203 `ER_TOO_MANY_USER_CONNECTIONS`, 1226 `ER_USER_LIMIT_REACHED`, 1053 `ER_SERVER_SHUTDOWN`, 1927 `ER_CONNECTION_KILLED`, 1290 `ER_OPTION_PREVENTS_STATEMENT` at the login; a refused, reset or timed-out connection; a TLS fault other than the certificate check | `503 source_unavailable` | `source` |
+| A value that does not decode (7.67); a packet that breaks 8e.4 or 8e.17 | `502 source_bad_response` | `source`, `query_id` |
+| A column of a type that 7.67 refuses | `422 query_error` | `source`, `mysql_code` = `null`, `query_id` |
+| 1792 `ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION` | `422 query_error` | `source`, `mysql_code`, `query_id` |
+| Any other error number, for example 1064 `ER_PARSE_ERROR`, 1146 `ER_NO_SUCH_TABLE`, 1054 `ER_BAD_FIELD_ERROR`, 1153 `ER_NET_PACKET_TOO_LARGE` | `422 query_error` | `source`, `mysql_code`, `query_id` |
+
+- A query that the client left gives no answer (8e.8). Hune knows this case only from its own kill for a client that left.
+- The message of `source_unavailable` is a fixed English text, with the error number when there is one. The message of `source_misconfigured` is one fixed English text for the viewer. The reason, for example `M1` and the line number of a grant, goes to the log line `source.misconfigured` only. No message of these two codes holds text of the server, because a grant line of MariaDB can hold the hash of the password (8e.13). The messages of `query_error`, `source_access_denied` and `query_memory_limit` hold the first line of the server message, cut to 1,000 bytes.
+- The member `limit` of `query_limit` has two values for this kind: `max_result_rows` and `max_result_bytes`.
+- The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8). A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends the query, as in 8.5.
+- A `query_error` of a source of this kind has the member `mysql_code` and no member `clickhouse_code`, `sqlstate`, `mongo_code` or `kafka_code`.
+- The code 1792 shows that a text tried to write. It means that the checks of 7.65 let it pass, or that a stored function that a view calls tried to write. The log line `query.run` has the outcome `sql_error` and the field `mysql_code`.
+- `source_misconfigured` and `source_unavailable` change the state of the source (8e.13). An error of a statement of a query never changes the state.
+
+### 8e.10 Connection pool
+
+- Each source has one pool of at most `max_concurrent` connections. The probe has its own connection, and a kill uses one more short connection. A source thus holds `max_concurrent + 2` connections at most. The operator sets `MAX_USER_CONNECTIONS` of the account to this number or more (8e.14).
+- The pool keeps at most `max_concurrent` idle connections. It closes an idle connection after 60 s, and a connection that is older than 1 hour when the connection goes back. The idle time is below the `wait_timeout` of a usual server (8 hours).
+- A connection goes back to the pool with `COM_RESET_CONNECTION`. The server then gives the session the global values again, removes the prepared statements and the user variables, and ends the transaction. Hune sends the pins of 8e.5 again and reads them back before the next query. A failure of one of these steps closes the connection.
+- A new connection does the TCP connect, the TLS handshake, the login and the session of 8e.5 within `connect_timeout`.
+- A connection never goes back to the pool in the cases of 8e.6 and 8e.8 that close it.
+- Hune supports a direct connection to the server. A proxy that shares one server connection between clients is not supported, for example ProxySQL with its multiplex option. The pins of the session and the connection id of a kill need one server session for each connection.
+
+### 8e.11 Admission control
+
+The admission of 8.8 applies to each panel query, options query, annotation query and preview of a MySQL source. It uses the keys `max_concurrent`, `queue_wait` and `max_concurrent_per_subject` of the block. The pool of 8e.10 has the size of the semaphore of the source. A permit thus gives a connection, or the right to open one. The probe takes no permit. The metrics of 14.8 apply with the label `source`.
+
+### 8e.12 Attribution
+
+- `query_id` is a UUID version 7 for each query, as in 8.10. The frame, the error members and the log line `query.run` give it.
+- The attribution comment is the first line of the text of step 6 of 8e.6. It is a block comment with compact JSON, with the members and the rules of 8a.11:
+
+```text
+/*hune {"app":"hune","kind":"panel","uid":"nodes","panel":4,"query_id":"019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d","request_id":"r-5f2c","subject":"user%3Aalice"}*/
+```
+
+A block comment of MySQL ends at the first `*/`. Each text member is percent-encoded (8a.11), so no `*` and no `/` occur in a value, and the comment can never close early. The comment starts with `/*h`, so it is never an executable comment or a hint. A unit test checks both with random input.
+
+If the comment is longer than 1,024 bytes, Hune shortens and drops the members in the order of 8a.11.
+
+An operator finds the queries of Hune in the server:
+
+```sql
+SELECT ID, USER, TIME, LEFT(INFO, 120) AS info
+FROM information_schema.PROCESSLIST
+WHERE INFO LIKE '/*hune %';
+```
+
+The general log and the slow query log of the server show the comment with the SQL. The log of Hune never holds the SQL text, only its SHA-256 (12.15). The hash covers the final SQL without the comment.
+
+### 8e.13 Probe and state of a source
+
+At start, and then every 30 s, Hune runs a probe on each source. The start does not wait for it, and the readiness does not depend on it (14.4). The probe opens its own connection, with the rules of 8e.4 and 8e.5. It runs the statements below by `COM_QUERY`, each one a constant of Hune. The deadline of the whole probe is `connect_timeout` plus 10 s. A probe writes no `query.run` line.
+
+The mandatory checks give the state `misconfigured` when one of them fails. They run in the order of the table. The first failure gives the state and the reason, and the later checks do not run.
+
+| Check | Statement | It passes when |
+|---|---|---|
+| M0 | `SELECT @@version, @@sql_mode, @@character_set_client, @@character_set_connection, @@character_set_results, @@time_zone, @@transaction_read_only` | The product and the version are supported (8e.15), and the other values are the values of 8e.5. This check also runs on each new connection and after each reset (8e.5). |
+| M1 | `SHOW GRANTS FOR CURRENT_USER()` | Each line has one of the two forms below. |
+| M2 | `SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES`, and `SELECT CURRENT_ROLE()` | The count is 0, and the role is `NONE` (MySQL) or `NULL` (MariaDB). |
+
+The forms of a line of M1. Names compare with ASCII letters folded to lower case. A name is in backticks, with a doubled backtick inside:
+
+1. `GRANT USAGE ON *.* TO <account>`. On MariaDB, the line can end with `IDENTIFIED BY PASSWORD '<hash>'` or `IDENTIFIED VIA <plugin> USING '<text>'`, with `REQUIRE <text>`, and with `WITH` and resource limits (`MAX_USER_CONNECTIONS <n>`, `MAX_STATEMENT_TIME <n>` and the other limits). `WITH GRANT OPTION` is never permitted.
+2. `GRANT <list> ON <database>.<table> TO <account>`, where `<table>` is a name or `*`. Each item of `<list>` is `SELECT` or `SELECT (<column names>)`. The database is a name, never `*`, and never `mysql`, `sys`, `performance_schema` or `information_schema`.
+
+Each other line fails M1. This includes another privilege, `ALL PRIVILEGES`, `SELECT` on `*.*` and a `GRANT` of a role. It also includes a `PROXY` line, a dynamic privilege of MySQL and a line with `WITH GRANT OPTION`. The reason of the log line names the check and the number of the line. It never holds the text of the line: a line of MariaDB can hold the hash of the password.
+
+`SELECT` on `*.*` or on the database `mysql` is refused because it reads `mysql.user`, and thus the password hashes of all accounts.
+
+The check M2 refuses each role, active or not. A role can hold any privilege. Without a role, the lines of M1 are the complete rights of the account. MySQL shows the rights of a role only with `USING`, and MariaDB shows a default role on a line of its own.
+
+The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7).
+
+| Check | Statement | The advice |
+|---|---|---|
+| A1 | `SELECT @@global.max_execution_time` (MySQL) or `SELECT @@global.max_statement_time` (MariaDB) | The value is 0. The server has no time limit of its own, so a client that does not set one can run a query for ever. Set a global value, or a `MAX_STATEMENT_TIME` for the account on MariaDB. |
+| A2 | `SELECT @@global.local_infile` | The value is `ON` or 1. Hune never sends `CLIENT_LOCAL_FILES`, so this has no effect on Hune. Another client of the server can still read a file of its host. |
+
+| State | When |
+|---|---|
+| `unknown` | Before the first result of the probe. |
+| `up` | The probe succeeded and each mandatory check passed. |
+| `misconfigured` | A mandatory check failed; the product or the version is not supported (8e.15); the login failed; the certificate check failed; the server refused the plugin, TLS or the session statement; a statement of the probe failed with an error that is not of the class `503`. A probe fault never leaves this state. |
+| `down` | The probe failed for another reason, or a query got `source_unavailable` after the last good probe. |
+
+The rules of 8a.12 for the states apply with no change. They give the wait on an `unknown` source, the refusal on a `misconfigured` source and the close of the idle connections at the change. They also give the rule of a source that passed no probe and the success of a query on a `down` source. The log lines and the metric `hune_source_up` are the same. A version below the oldest supported release fails the check M0, and the reason names the version.
+
+### 8e.14 Account contract
+
+The account of the source is the real security boundary of this kind. This paragraph is the only contract of the account, and 12.22 refers to it. The account MUST have:
+
+- a dedicated user, which is not `root` and not a user of another application;
+- `SELECT` grants only, on the databases or the tables that the dashboards read, and the grant `USAGE` that each account has (M1);
+- no grant on `*.*` other than `USAGE`, and no grant on the databases `mysql`, `sys`, `performance_schema` and `information_schema`;
+- no role, and no role in `mandatory_roles` of MySQL (M2);
+- no `WITH GRANT OPTION`, no `PROXY` grant, no dynamic privilege, no `EXECUTE`, no `FILE`, no `PROCESS` and no `CREATE TEMPORARY TABLES`;
+- the plugin of the key `auth_plugin`: `caching_sha2_password` on MySQL, and `mysql_native_password` or `caching_sha2_password` on MariaDB where the server has it.
+
+The account SHOULD also have `MAX_USER_CONNECTIONS` set to `max_concurrent` plus 2 or more (8e.10). On MariaDB it SHOULD have `MAX_STATEMENT_TIME`, which the account cannot lift. The operator SHOULD set a global time limit (A1). The SQL below is an example for MySQL:
+
+```sql
+CREATE USER 'hune_ro'@'%'
+    IDENTIFIED WITH caching_sha2_password BY '<the password of the secret store>'
+    REQUIRE SSL
+    WITH MAX_USER_CONNECTIONS 18;
+GRANT SELECT ON shop.* TO 'hune_ro'@'%';
+```
+
+The same account on MariaDB:
+
+```sql
+CREATE USER 'hune_ro'@'%'
+    IDENTIFIED VIA mysql_native_password USING PASSWORD('<the password of the secret store>')
+    REQUIRE SSL
+    WITH MAX_USER_CONNECTIONS 18 MAX_STATEMENT_TIME 60;
+GRANT SELECT ON shop.* TO 'hune_ro'@'%';
+```
+
+The operator SHOULD point the source at a replica with `read_only` and `super_read_only` (MySQL) when the data permits it. A replica refuses each write of an account without the administration privileges.
+
+The block of the configuration names this account (13.12e). The user name comes from exactly one of `user`, `user_env` and `user_file`. The password comes from exactly one of `password_env` and `password_file`, never from the file:
+
+```hcl
+mysql "shop" {
+  user_file     = "/run/secrets/mysql-shop/username"   # or user, or user_env
+  password_file = "/run/secrets/mysql-shop/password"   # or password_env
+  auth_plugin   = "caching_sha2_password"
+  database      = "shop"
+}
+```
+
+The example shows only the keys of the account. Section 13 gives the complete block (13.12e).
+
+The table gives each hazard, what the client does, and what closes it on the server. The client column is a defence in depth. The last column is the boundary.
+
+| Hazard | The client | The server |
+|---|---|---|
+| Write of data (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `LOAD DATA`) | First word, refused words (7.65); `transaction_read_only`; `START TRANSACTION READ ONLY` | `SELECT` grants only (M1) |
+| Change of the schema (`CREATE`, `ALTER`, `DROP`) | First word | `SELECT` grants only (M1) |
+| Code on the server (`CALL`, `DO`, a stored function, an event) | First word; refused functions | No `EXECUTE` (M1); the read-only transaction refuses the writes of a function that a view calls |
+| Files of the server (`INTO OUTFILE`, `LOAD_FILE`, `LOAD DATA INFILE`) | Refused word `INTO`; refused function; first word | No `FILE` (M1) |
+| Files of the client (`LOAD DATA LOCAL INFILE`) | No `CLIENT_LOCAL_FILES`; the client answers no file request (8e.17) | None needed |
+| Password hashes of other accounts (`mysql.user`) | None | No `SELECT` on `*.*` or on `mysql` (M1) |
+| Time (`SLEEP`, `BENCHMARK`, a heavy query) | Refused functions; the time limit of the session; deadline; `KILL QUERY` | A global time limit, or `MAX_STATEMENT_TIME` on MariaDB (A1). The client cannot make heavy SQL impossible. |
+| Locks (`GET_LOCK`, `FOR UPDATE`, `LOCK IN SHARE MODE`, `LOCK TABLES`) | Refused functions and words; first word | `SELECT` grants only; no `LOCK TABLES` |
+| Session state (`SET`, user variables, `LAST_INSERT_ID(expr)`, hints) | First word; `@` and hints refused; `COM_RESET_CONNECTION` after each query; setup check | The global values that only an administrator can set |
+| Other sessions (`KILL`, `SHOW PROCESSLIST` of other accounts) | First word | No `PROCESS`, no `CONNECTION_ADMIN`, no `SUPER` (M1) |
+| Memory and disk of the server | Cap on rows and bytes | `tmp_table_size`, `max_heap_table_size` and the limits of the server |
+| Capacity of connections | `max_concurrent`, admission | `MAX_USER_CONNECTIONS` of the account |
+
+The test of 16.9d logs in as `hune_ro` with the command line client of the image, without Hune, and checks the account alone. Each statement below MUST fail with the error number that the comment gives:
+
+```sql
+INSERT INTO shop.orders (id) VALUES (1);          -- 1142
+UPDATE shop.orders SET id = 2;                    -- 1142
+DELETE FROM shop.orders;                          -- 1142
+CREATE TABLE shop.x (a INT);                      -- 1142
+DROP TABLE shop.orders;                           -- 1142
+SELECT * FROM shop.orders INTO OUTFILE '/tmp/x';  -- MEASURE: no FILE
+SELECT authentication_string FROM mysql.user;     -- 1142
+CREATE TEMPORARY TABLE shop.t (a INT);            -- 1044
+CALL shop.p();                                    -- 1370
+KILL <the id of a connection of another account>; -- 1095
+```
+
+The same test runs the probe against this account and expects the state `up`. It then runs the probe against deviant accounts, one for each refused form, and expects `misconfigured` with the check in the reason. The deviant accounts have `SELECT` on `*.*`, `INSERT` on the database, `EXECUTE`, `FILE`, `WITH GRANT OPTION`, a role with `INSERT`, and `SELECT` on `mysql`.
+
+### 8e.15 Supported versions: MySQL and MariaDB
+
+- Hune supports each LTS release of MySQL that Oracle still maintains at the date of a Hune release, and each newer release. At the date of this document, these are MySQL 8.4 LTS, MySQL 9.7 LTS and the Innovation releases 26.x. MySQL uses calendar versions from 26.7, and `VERSION()` gives the three parts of the version.
+- Hune supports each LTS release of MariaDB from 11.4, and each newer release. At the date of this document, these are MariaDB 11.4, 11.8 and 12.3 LTS, and the release 13.1, which has no long-term support. MariaDB 10.11 is not supported, because its variable for the read-only session has another name.
+- The check M0 refuses an older version. It also refuses a version text that has not the form of MySQL or of MariaDB, for example TiDB. A product of the same protocol with other rules thus never passes.
+- The CI tests the oldest and the newest release of each product (16.9d).
+- The differences between the two products that the client sees:
+  - The time limit: `max_execution_time` in milliseconds on MySQL, for a read-only `SELECT`. `max_statement_time` in seconds on MariaDB, for each statement.
+  - The login: MySQL 8.4 has `caching_sha2_password` by default and `mysql_native_password` off by default. MySQL 9.x has no `mysql_native_password`. MariaDB has `mysql_native_password` by default.
+  - The grants: a line of MariaDB can hold `IDENTIFIED BY PASSWORD`, `REQUIRE` and resource limits. A line of MySQL holds dynamic privileges on their own line.
+  - The roles: `CURRENT_ROLE()` gives `NONE` on MySQL and `NULL` on MariaDB.
+  - The JSON type: MySQL has the type `JSON`. MariaDB has a `LONGTEXT` with a check.
+  - The comments: MariaDB reads `/*M!` as an executable comment. The lexer refuses both forms (7.61).
+- The tests MY02, MY04 and MY05 measure the lexer, the time limits and the cancel on each server of the CI.
+
+### 8e.16 Known limits
+
+- MySQL has no cap of its own on the rows or the bytes of a result. Hune reads the rows and stops at its cap, so a large result crosses the network up to the cap.
+- A packet of a row that is smaller than its cap but larger than `max_result_bytes` is read in full before Hune checks the count. The author limits the columns, for example with `LEFT(col, 1000)`.
+- A stored function that a view calls runs with the rights of its definer. The read-only transaction refuses its writes to tables, but not its time, its locks or its other effects. The account has no `EXECUTE`, but a view of the definer can still call a function. A loadable function (UDF) that an administrator installed is outside this model.
+- `information_schema` shows the objects that the account can read. `performance_schema` can show statements and values of other sessions when the account has `SELECT` on it, so the contract refuses such a grant.
+- Hune sets one account for all viewers. It filters no row by subject (12.18).
+- An error message of the server can hold a value of the data. The page shows the first line of the message (6.7). The log never holds it (12.15).
+- The time limit of MySQL applies to a read-only `SELECT` only. Another statement that the grammar lets pass has only the deadline of the client and `KILL QUERY`.
+- The functions `UNIX_TIMESTAMP` and `FROM_UNIXTIME` give 0 or NULL outside their range, for example before 1970. A macro of 7.63 on such a time gives no row and no error.
+- A server behind a proxy that multiplexes connections is not supported (8e.10).
+
+### 8e.17 The wire client
+
+The client is code of Hune in the module `crates/hune-source/src/mysql/`. The measure of 2026-11-30 compared it with the crate `mysql_async` 0.37.1, the only async client with `rustls` and `ring`:
+
+| Item | `mysql_async` 0.37.1 | The client of Hune |
+|---|---|---|
+| New crates in the graph of the binary | 44, of which 27 come from the crate `url` | 0 |
+| Size of a static musl test program | 1,769,696 bytes more than the same program with `regex` | MEASURE |
+| Environment reads | `MYSQL_ASYNC_BUFFER_POOL_CAP`, `MYSQL_ASYNC_BUFFER_SIZE_CAP` and `MYSQL_ASYNC_BUFFER_INIT_CAP` at each connection | None |
+| Capability flags | Always `CLIENT_MULTI_STATEMENTS` and `CLIENT_LOCAL_FILES` | The list of 8e.4 |
+| Trust roots | `webpki-roots` in each build, a ban of `deny.toml` | Only `tls.ca_file` |
+| Other | A Unix socket by default, and limits that it changes with no error | No such behaviour |
+
+The crate would need a local copy with a patch, as `mongodb` has (8b.2), and an exception in `deny.toml`. The client of Hune needs neither, so it is the safer choice.
+
+The client sends only these commands. The list of the command bytes of the encoder is one constant, and a policy check reads it (16.18).
+
+| Command | Byte | Use |
+|---|---|---|
+| `COM_QUIT` | 0x01 | The close of a connection. |
+| `COM_QUERY` | 0x03 | The constant texts of 8e.6 and 8e.13 only. |
+| `COM_STMT_PREPARE` | 0x16 | The SQL of a query (8e.6). |
+| `COM_STMT_EXECUTE` | 0x17 | The run of the prepared statement, with no parameter and no cursor. |
+| `COM_STMT_CLOSE` | 0x19 | The end of a query. |
+| `COM_RESET_CONNECTION` | 0x1F | The return to the pool (8e.10). |
+
+The packets of the login are `SSLRequest`, `HandshakeResponse41` and the data of the plugin. Hune sends no other command. Examples of commands that do not exist in the code: `COM_INIT_DB`, `COM_FIELD_LIST`, `COM_STMT_SEND_LONG_DATA`, `COM_STMT_FETCH`, `COM_CHANGE_USER`, `COM_BINLOG_DUMP`, `COM_SET_OPTION` and `COM_PROCESS_KILL`.
+
+- An answer of the server that starts with 0xFB (a request for a local file) stops the connection with `502 source_bad_response`. Hune sends no byte of a file.
+- The codec decodes the handshake, the OK, ERR and EOF packets and the column definitions. It also decodes the text rows of the constant statements and the binary rows of 7.67. Each decode is a pure function of bytes with a bound on each length. The fuzz target `mysql_wire_decode` (16.16) gives them random bytes.
+- The text rows serve only the statements of 8e.13. Their values are compared as texts and never go to a frame.
+- The unit tests run the client against a fake server in the same process. The fake server sends scripted packets, errors and delays. The container tests of 16.9d run it against the real servers.
