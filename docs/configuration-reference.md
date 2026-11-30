@@ -212,7 +212,7 @@ The TLS link to one ClickHouse server (12.14).
 
 ## Block `postgres "<id>"`
 
-One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the four kinds of source.
+One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
@@ -244,7 +244,7 @@ The TLS link to one PostgreSQL source (12.14).
 
 ## Block `mongodb "<id>"`
 
-One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the four kinds of source.
+One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
@@ -280,7 +280,7 @@ The TLS link to one MongoDB source (12.14).
 
 ## Block `kafka "<id>"`
 
-One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the four kinds of source.
+One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|

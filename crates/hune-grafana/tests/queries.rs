@@ -503,6 +503,27 @@ fn a_target_with_no_data_source_or_a_data_source_that_no_row_maps_is_removed_in_
 }
 
 #[test]
+fn a_target_of_the_redis_plugin_is_unsupported_and_maps_to_no_source() {
+    // 18.10r: the importer maps no Grafana target to a `redis` block. A target of `redis-datasource` is removed, with
+    // the item of an unknown data source type, in each form.
+    let redis = with_ds(t("B", "GET app:1"), Kind::Ch, json!({"type": "redis-datasource", "uid": "cache"}));
+    let mut x = p("table", vec![t("A", "SELECT 1"), redis]);
+    x.mixed = true;
+    every_form(&[x], |form, r| {
+        let d = doc(r);
+        assert_eq!(refs_of(&d, 0), ["A"], "{form}");
+        let item = r
+            .items
+            .iter()
+            .find(|i| i.reason.contains("redis-datasource"))
+            .unwrap_or_else(|| panic!("{form}: {:#?}", r.items));
+        assert_eq!(item.class, Class::Unsupported, "{form}");
+        assert!(item.reason.contains("is not supported"), "{form}: {}", item.reason);
+        assert!(!String::from_utf8_lossy(r.document_bytes.as_ref().unwrap()).contains("cache"), "{form}");
+    });
+}
+
+#[test]
 fn a_mixed_panel_with_no_usable_target_is_removed() {
     let mut no_ds = t("A", "SELECT 1");
     no_ds.ds = Value::Null;

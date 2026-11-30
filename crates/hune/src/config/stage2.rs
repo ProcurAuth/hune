@@ -256,16 +256,20 @@ fn check_kafka_list(key: &ResolvedKey) -> Option<String> {
     None
 }
 
-/// Check `redis "<id>".host` (13.13): a DNS name or an IP address. A text that starts with `/`, or that holds `://`,
-/// `@`, `?`, `:` or a blank, is refused, so no key can name a Unix socket, a URL or a port. The result is the problem.
+/// Check `redis "<id>".host` (13.13): a DNS name or an IP address. An IPv6 address has no brackets. A text that
+/// starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused. A text with `:` is refused, except an IPv6
+/// address. Thus no key can name a Unix socket, a URL or a port. The result is the problem.
 pub fn check_redis_host(text: &str) -> Option<String> {
+    if text.parse::<std::net::Ipv6Addr>().is_ok() {
+        return None;
+    }
     let bad = text.starts_with('/')
         || text.contains("://")
         || text.contains(['@', '?', ':'])
         || text.chars().any(char::is_whitespace);
     bad.then(|| {
         format!(
-            "expected a DNS name or an IP address that does not start with \"/\" and holds none of \"://\", \"@\", \"?\", \":\" and a blank, found {}",
+            "expected a DNS name or an IP address that does not start with \"/\" and holds none of \"://\", \"@\", \"?\" and a blank, and a \":\" only in an IPv6 address with no brackets, found {}",
             quote(text)
         )
     })
@@ -589,7 +593,7 @@ fn int_key(checked: &Checked, path: &str) -> Option<u64> {
 }
 
 /// The values that the PEP needs, read from the checked keys. It gives `None` in the mode `open`.
-fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs> {
+pub(super) fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs> {
     if text_key(checked, "access.mode")? != "authzen" {
         return None;
     }
@@ -678,6 +682,28 @@ fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs> {
             max_seconds: seconds,
         });
     }
+    // A `redis` block is a node `source:<id>` as the other kinds are (11.36r).
+    for label in checked.labels("redis") {
+        let get_int = |p: &str| match checked.get_in(label, p)?.value {
+            Value::Int(n) => Some(n),
+            _ => None,
+        };
+        let seconds = match checked.get_in(label, "redis.max_execution_time")?.value {
+            Value::DurationMs(ms) => ms / 1000,
+            _ => return None,
+        };
+        let id_label = match &checked.get_in(label, "redis.label")?.value {
+            Value::Str(s) => s.clone(),
+            _ => return None,
+        };
+        sources.push(SourceInfo {
+            kind: hune_source::SourceKind::Redis,
+            id: label.to_string(),
+            label: id_label,
+            max_rows: get_int("redis.max_result_rows")?,
+            max_seconds: seconds,
+        });
+    }
     Some(PepInputs {
         audience: text_key(checked, "access.identity.audience")?,
         header: text_key(checked, "access.identity.header")?,
@@ -706,6 +732,7 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     ids.extend(checked.labels("postgres"));
     ids.extend(checked.labels("mongodb"));
     ids.extend(checked.labels("kafka"));
+    ids.extend(checked.labels("redis"));
     if (1..ids.len()).any(|i| ids[..i].contains(&ids[i])) {
         return Vec::new();
     }
@@ -715,7 +742,7 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         .into_iter()
         .map(|(key, message)| {
             // The key of a source error is `<kind> "<id>".label`: find the line of that key.
-            let source_key = ["clickhouse", "postgres", "mongodb", "kafka"].iter().find_map(|kind| {
+            let source_key = ["clickhouse", "postgres", "mongodb", "kafka", "redis"].iter().find_map(|kind| {
                 let label = key.strip_prefix(&format!("{kind} \""))?.split_once('"')?.0;
                 checked.get_in(label, &format!("{kind}.label"))
             });
