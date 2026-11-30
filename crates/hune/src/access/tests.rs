@@ -308,11 +308,8 @@ fn the_values_of_11_10_reach_the_pep_config() {
     assert!(!c.pdp.allow_plain_http);
 }
 
-/// The test file of the API suite loads, and its document is the golden file (A45).
-#[test]
-fn a45_the_document_of_tests_api_authzen_hcl_is_the_golden_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+/// Loads the test file of the API suite, with its secret files in `d`.
+fn load_authzen(d: &std::path::Path) -> crate::config::LoadedConfig {
     files::put(d.join("jwks.json"), JWKS);
     files::put(d.join("pdp-token"), "pdp-test-token\n");
     files::put(d.join("ch-pw"), "pw\n");
@@ -321,8 +318,15 @@ fn a45_the_document_of_tests_api_authzen_hcl_is_the_golden_file() {
         .replace("/run/secrets/pdp/token", &d.join("pdp-token").display().to_string())
         .replace("/run/secrets/clickhouse/password", &d.join("ch-pw").display().to_string());
     files::put(d.join("hune.hcl"), text);
-    let loaded = crate::config::load(&d.join("hune.hcl"), &crate::config::CapturedEnvironment::default())
-        .unwrap_or_else(|e| panic!("{e:?}"));
+    crate::config::load(&d.join("hune.hcl"), &crate::config::CapturedEnvironment::default())
+        .unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+/// The test file of the API suite loads, and its document is the golden file (A45).
+#[test]
+fn a45_the_document_of_tests_api_authzen_hcl_is_the_golden_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = load_authzen(dir.path());
     // W3: plain_http gives a warning, and nothing else does.
     assert!(loaded.warnings.iter().any(|w| w.key == "access.pdp.plain_http"));
     let i = PepInputs::from_config(&loaded.config).unwrap().expect("mode authzen");
@@ -612,4 +616,45 @@ fn a_file_with_no_primary_store_publishes_neither_write_nor_source_query() {
     let json = doc.to_string();
     assert!(json.contains("dashboard.read") && json.contains("dashboard.export"), "{json}");
     assert!(!json.contains("dashboard.write") && !json.contains("source.query"), "{json}");
+}
+
+#[test]
+fn the_pep_inputs_hold_each_mysql_block_with_its_limits_and_the_document_names_no_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = load_authzen(dir.path()).config;
+    config.mysql_sources.push(hune_source::MySqlSourceConfig {
+        id: hune_core::ids::SourceId::parse("shop").unwrap(),
+        label: "Shop".to_owned(),
+        host: "mysql-host-marker".to_owned(),
+        port: 3306,
+        database: "shop_database_marker".to_owned(),
+        user: "hune_ro".to_owned(),
+        password: "mysql-password-marker".to_owned(),
+        auth_plugin: hune_source::MySqlAuthPlugin::CachingSha2Password,
+        tls_mode: hune_source::MySqlTlsMode::VerifyFull,
+        tls_ca_pem: Some(Vec::new()),
+        connect_timeout: Duration::from_secs(5),
+        max_execution_time: Duration::from_secs(45),
+        max_result_rows: 25_000,
+        max_result_bytes: 33_554_432,
+        max_query_size: 1_048_576,
+        max_concurrent: 16,
+        queue_wait: Duration::from_secs(5),
+        max_concurrent_per_subject: Some(6),
+    });
+    let i = PepInputs::from_config(&config).unwrap().expect("mode authzen");
+    // The `mysql` blocks come last, after the blocks of the other kinds (13.18).
+    let last = i.sources.last().expect("a source");
+    assert_eq!(
+        (last.kind, last.id.as_str(), last.label.as_str(), last.max_rows, last.max_seconds),
+        ("mysql", "shop", "Shop", 25_000, 45)
+    );
+    assert_eq!(i.sources.len(), 3);
+    let doc = i.build_document().unwrap().to_value();
+    let paths: Vec<&str> = doc["resources"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+    assert!(paths.contains(&"source:shop"), "{paths:?}");
+    let text = doc.to_string();
+    for hidden in ["mysql", "MySQL", "MariaDB", "mysql-host-marker", "shop_database_marker", "mysql-password-marker"] {
+        assert!(!text.contains(hidden), "{hidden}");
+    }
 }
