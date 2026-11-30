@@ -477,3 +477,150 @@ impl fmt::Debug for KafkaSourceConfig {
             .finish()
     }
 }
+
+/// The key `auth_plugin` of a `mysql "<id>"` block (13.12e, 8e.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MySqlAuthPlugin {
+    /// `caching_sha2_password`. Its full login sends the password as it is, so it needs TLS (C74).
+    CachingSha2Password,
+    /// `mysql_native_password`.
+    MysqlNativePassword,
+}
+
+impl MySqlAuthPlugin {
+    /// Gives the plugin as the text of the configuration. The text is also the name of the plugin on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MySqlAuthPlugin::CachingSha2Password => "caching_sha2_password",
+            MySqlAuthPlugin::MysqlNativePassword => "mysql_native_password",
+        }
+    }
+}
+
+/// The `tls_mode` of a `mysql "<id>"` block (13.12e, 8e.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MySqlTlsMode {
+    /// TLS 1.2 or 1.3, with the check of the certificate and of the host name.
+    VerifyFull,
+    /// No TLS.
+    Disable,
+}
+
+impl MySqlTlsMode {
+    /// Gives the mode as the text of the configuration.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MySqlTlsMode::VerifyFull => "verify-full",
+            MySqlTlsMode::Disable => "disable",
+        }
+    }
+}
+
+/// The settings of one `mysql "<id>"` block (8e.2, 13.12e).
+///
+/// The binary builds this value from its own configuration types. The crate does not read the file.
+/// The binary has checked each range of 13.12e and the contradictions C70 to C74 before it builds the value.
+#[derive(Clone)]
+pub struct MySqlSourceConfig {
+    /// The id of the block.
+    pub id: SourceId,
+    /// The label for the page.
+    pub label: String,
+    /// The one host that Hune connects to (8e.4). A DNS name or an IP address. The certificate MUST hold this name.
+    pub host: String,
+    /// The port of the host.
+    pub port: u16,
+    /// The default database of the connection (8e.4).
+    pub database: String,
+    /// The name of the read-only account (8e.14).
+    pub user: String,
+    /// The password. The crate never logs it and never shows it in an error.
+    pub password: String,
+    /// The only plugin of the login (8e.4).
+    pub auth_plugin: MySqlAuthPlugin,
+    /// The mode of TLS.
+    pub tls_mode: MySqlTlsMode,
+    /// The PEM bytes of the CA certificates: `Some` exactly when the mode is `verify-full` (C70).
+    pub tls_ca_pem: Option<Vec<u8>>,
+    /// The time for the connection, TLS, login and session setup (8e.4, 8e.5).
+    pub connect_timeout: Duration,
+    /// The time limit of a query, in whole seconds (8e.8).
+    pub max_execution_time: Duration,
+    /// The row limit of a result.
+    pub max_result_rows: u64,
+    /// The byte limit of a result.
+    pub max_result_bytes: u64,
+    /// The size limit of the expanded SQL.
+    pub max_query_size: u64,
+    /// The most queries at one time on the source, and the size of its pool (8e.10).
+    pub max_concurrent: u32,
+    /// The longest wait for a place (12.16).
+    pub queue_wait: Duration,
+    /// The most queries at one time for one subject. `None` in mode `open`.
+    pub max_concurrent_per_subject: Option<u32>,
+}
+
+impl fmt::Debug for MySqlSourceConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MySqlSourceConfig")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("database", &self.database)
+            .field("user", &self.user)
+            .field("password", &"(hidden)")
+            .field("auth_plugin", &self.auth_plugin)
+            .field("tls_mode", &self.tls_mode)
+            .field("tls_ca_pem_bytes", &self.tls_ca_pem.as_ref().map(Vec::len))
+            .field("connect_timeout", &self.connect_timeout)
+            .field("max_execution_time", &self.max_execution_time)
+            .field("max_result_rows", &self.max_result_rows)
+            .field("max_result_bytes", &self.max_result_bytes)
+            .field("max_query_size", &self.max_query_size)
+            .field("max_concurrent", &self.max_concurrent)
+            .field("queue_wait", &self.queue_wait)
+            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mysql_enums_give_the_text_of_the_configuration() {
+        assert_eq!(MySqlAuthPlugin::CachingSha2Password.as_str(), "caching_sha2_password");
+        assert_eq!(MySqlAuthPlugin::MysqlNativePassword.as_str(), "mysql_native_password");
+        assert_eq!(MySqlTlsMode::VerifyFull.as_str(), "verify-full");
+        assert_eq!(MySqlTlsMode::Disable.as_str(), "disable");
+    }
+
+    #[test]
+    fn the_debug_text_of_a_mysql_config_hides_the_password_and_the_ca_bytes() {
+        let config = MySqlSourceConfig {
+            id: SourceId::parse("shop").unwrap(),
+            label: "Shop".to_owned(),
+            host: "hune-mysql-ro".to_owned(),
+            port: 3306,
+            database: "shop".to_owned(),
+            user: "hune_ro".to_owned(),
+            password: "s3cret-value".to_owned(),
+            auth_plugin: MySqlAuthPlugin::CachingSha2Password,
+            tls_mode: MySqlTlsMode::VerifyFull,
+            tls_ca_pem: Some(b"-----BEGIN CERTIFICATE-----".to_vec()),
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 100_000,
+            max_result_bytes: 33_554_432,
+            max_query_size: 1_048_576,
+            max_concurrent: 16,
+            queue_wait: Duration::from_secs(5),
+            max_concurrent_per_subject: None,
+        };
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("s3cret-value") && !shown.contains("BEGIN CERTIFICATE"), "{shown}");
+        assert!(shown.contains("(hidden)") && shown.contains("tls_ca_pem_bytes: Some(27)"), "{shown}");
+    }
+}
