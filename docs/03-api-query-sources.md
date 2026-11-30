@@ -5216,7 +5216,7 @@ The engine gives a plan (7.87, step 7). The source runs it with these steps. Eac
 
 The cursor of a walk. A reply of SCAN, HSCAN or SSCAN is an array of two items. The first is the cursor, a bulk string of decimal digits. The second is an array of bulk strings.
 
-The cursor MUST be an integer from 0 to 18,446,744,073,709,551,615. A reply of HSCAN MUST hold an even number of items. Another form gives `502 source_bad_response`. Hune sends the cursor back as the same digits.
+The cursor MUST be an integer from 0 to 18,446,744,073,709,551,615, with no zero before another digit. A reply of HSCAN MUST hold an even number of items. Another form gives `502 source_bad_response`. Hune sends the cursor back as the same digits.
 
 ### 8f.7 The answer and the limits
 
@@ -5227,7 +5227,7 @@ The cursor MUST be an integer from 0 to 18,446,744,073,709,551,615. A reply of H
 | The set of `count` | The size of 7.85: the bytes of the keys, plus 64 for each key. | The same, with `limit` = `max_result_bytes`. |
 | One value | The key `max_value_bytes`, for each value, field, item and member of a reply. Hune reads the length of a bulk string first, and refuses a longer one before it reads its bytes. GETRANGE asks `max_value_bytes` plus 1 bytes at most. | `422 query_limit` with `limit` = `max_value_bytes` and `value` = the key. |
 | Steps of a walk | The key `max_scan_steps`: the most calls of SCAN, HSCAN or SSCAN of one query. | `422 query_limit` with `limit` = `max_scan_steps` and `value` = the key. |
-| One reply of a query | `max_result_bytes` plus 65,536 bytes for each reply of SCAN, HSCAN, SSCAN, HMGET, LRANGE and ZRANGE. | `422 query_limit` with `limit` = `max_result_bytes`. |
+| One reply of a query | `max_result_bytes` plus 65,536 bytes for each reply of SCAN, HSCAN, SSCAN, HMGET, LRANGE, ZRANGE and GETRANGE. A pipeline holds at most `max_result_bytes / (max_value_bytes + 1)` commands GETRANGE, from 1 to 64. | `422 query_limit` with `limit` = `max_result_bytes`. |
 | Other replies | AUTH, INFO, DBSIZE, SLOWLOG GET, TYPE, PTTL and ACL GETUSER: 4 MiB at most for each reply (`MAX_CONTROL_REPLY_BYTES`). | `502 source_bad_response` |
 | The decoder | A line of a simple string, an error or an integer holds 4,096 bytes at most. An array has 4 levels at most. A length or a count is a decimal integer with no sign other than `-1`, and with no zero before another digit. | `502 source_bad_response` |
 | Time | 8f.8. | 8f.9. |
@@ -5334,6 +5334,7 @@ The advice checks never change the state. Each one that fails writes the log lin
 
 - A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
 - A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to the server until a probe succeeds. The pool closes its idle connections at the change.
+- A query on a source that has passed no probe since the start, or since its last state `misconfigured`, sends nothing to the server. It gets `503 source_unavailable`. A probe with a fault does not pass, and the state `misconfigured` stays.
 - A query on a `down` source still goes to the server. A success sets the state `up` only when the last probe passed. After a probe that failed, only a probe that passes sets `up`.
 - A change of state writes the log line `source.up`, `source.down` or `source.misconfigured` and sets the metric `hune_source_up` (14.7, 14.8). The line `source.misconfigured` has the check, for example `R1`, and the first rule in the field `reason`.
 - A version below 6.2.0 gives `misconfigured` with the check R0. The source never writes `source.version_unsupported`: check R0 is the check of the versions.
