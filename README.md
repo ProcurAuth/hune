@@ -8,7 +8,7 @@
   <a href="https://procurauth.github.io/hune/conformance.html"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FProcurAuth%2Fprocurauth%2Fconformance-results%2Flatest%2Fhune%2Fbadge.json" alt="ProcurAuth conformance"></a>
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-lightgrey" alt="Licence: MIT OR Apache-2.0"></a>
   <img src="https://img.shields.io/badge/binary-linux%20amd64%2C%20static%20musl-4338ca" alt="Static binary for Linux amd64">
-  <img src="https://img.shields.io/badge/sources-ClickHouse%20%7C%20PostgreSQL%20%7C%20MongoDB%20%7C%20Kafka-0ea5e9" alt="Data sources: ClickHouse, PostgreSQL, MongoDB and Kafka">
+  <img src="https://img.shields.io/badge/sources-ClickHouse%20%7C%20PostgreSQL%20%7C%20MongoDB%20%7C%20Kafka%20%7C%20Redis-0ea5e9" alt="Data sources: ClickHouse, PostgreSQL, MongoDB, Kafka and Redis">
   <img src="https://img.shields.io/badge/config-HCL%2C%20closed%20schema-34d399" alt="Configuration: one HCL file with a closed schema">
 </p>
 
@@ -23,9 +23,9 @@
 
 # Hune
 
-Hune is a dashboard server. It shows dashboards of tables, time series, stat panels and charts over ClickHouse, PostgreSQL, MongoDB and Kafka (Apache Kafka and Redpanda). Each dashboard is a JSON document with an editor, a history of versions and a time picker. The command `import-grafana` reads dashboards that you export from Grafana.
+Hune is a dashboard server. It shows dashboards of tables, time series, stat panels and charts. The data comes from ClickHouse, PostgreSQL, MongoDB, Kafka (Apache Kafka and Redpanda) or Redis (Redis, KeyDB and Valkey). Each dashboard is a JSON document with an editor, a history of versions and a time picker. The command `import-grafana` reads dashboards that you export from Grafana.
 
-It is for teams that keep their data in ClickHouse, PostgreSQL, MongoDB or Kafka and want one small server for dashboards. It has one static binary and one configuration file. A folder or a PostgreSQL database keeps the documents. **The server builds every query from the saved document, so a viewer never sends SQL.**
+It is for teams that keep their data in ClickHouse, PostgreSQL, MongoDB, Kafka or Redis and want one small server for dashboards. It has one static binary and one configuration file. A folder or a PostgreSQL database keeps the documents. **The server builds every query from the saved document, so a viewer never sends SQL.**
 
 <p align="center">
   <img src="docs/assets/img/hero.webp" alt="A Hune dashboard in the light theme: four stat panels, a time series, a table and a bar chart" width="100%">
@@ -52,6 +52,7 @@ flowchart LR
     C --> PG[(PostgreSQL)]
     C --> MG[(MongoDB)]
     C --> KF[(Kafka or Redpanda)]
+    C --> RD[(Redis, KeyDB or Valkey)]
 ```
 
 <p align="center">
@@ -66,7 +67,7 @@ A document is JSON with a closed schema. The server writes it in one canonical f
 
 | Area | What Hune does |
 | --- | --- |
-| Data sources | ClickHouse, PostgreSQL, MongoDB, and Kafka (Apache Kafka and Redpanda). Each kind has a closed check of the query text, limits, a cancel and a probe. A Kafka source only reads: records, offsets and consumer lag. |
+| Data sources | ClickHouse, PostgreSQL, MongoDB, Kafka (Apache Kafka and Redpanda) and Redis (Redis, KeyDB and Valkey). Each kind has a closed check of the query text, limits, a cancel and a probe. A Kafka source only reads: records, offsets and consumer lag. A Redis source only reads: server information, keys and values. |
 | Panels | Table, time series, stat, bar chart, pie chart, XY chart, bar gauge, gauge, text, state timeline, status history, heatmap, histogram, logs and map. |
 | Variables | Query, custom, text box, interval, constant and ad hoc filters. A variable can repeat a panel or a row. Transformations and annotations are part of the format. |
 | Editor | Forms for each panel type, a query editor with a syntax tree, a history of versions, a conflict screen and restore. |
@@ -179,7 +180,7 @@ Hune is a program of the [ProcurAuth](https://github.com/ProcurAuth) organisatio
 | **procurauth** | The specification and the reference tools | [ProcurAuth/procurauth](https://github.com/ProcurAuth/procurauth) | [procurauth.github.io/procurauth](https://procurauth.github.io/procurauth/) |
 | **portal** | Backend, edge and PDP | [ProcurAuth/portal](https://github.com/ProcurAuth/portal) | [procurauth.github.io/portal](https://procurauth.github.io/portal/) |
 | **Stowr** | PEP: a browser for S3, Google Cloud Storage and folders | [ProcurAuth/stowr](https://github.com/ProcurAuth/stowr) | [procurauth.github.io/stowr](https://procurauth.github.io/stowr/) |
-| **Hune** | PEP: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka | [ProcurAuth/hune](https://github.com/ProcurAuth/hune) | [procurauth.github.io/hune](https://procurauth.github.io/hune/) |
+| **Hune** | PEP: dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Redis | [ProcurAuth/hune](https://github.com/ProcurAuth/hune) | [procurauth.github.io/hune](https://procurauth.github.io/hune/) |
 | **ClickHouse Dash** | PEP and MCP server: a query console for ClickHouse | Outside this organisation | [Implementations page](https://procurauth.github.io/procurauth/implementations.html#programs) |
 
 To add a program to this list, open an issue in the [specification repository](https://github.com/ProcurAuth/procurauth/issues).
@@ -213,7 +214,7 @@ node --test tests/frontend/
 python3 -I scripts/check-docs.py
 ```
 
-The full gate is `tests/ci/all.sh`. It is heavy, and it starts ClickHouse, PostgreSQL, MongoDB, Apache Kafka and Redpanda. The release path is `tests/ci/all.sh` and `tests/ci/release.sh`. The workflows in `.github/workflows` run the same jobs on GitHub, as an option.
+The full gate is `tests/ci/all.sh`. It is heavy, and it starts ClickHouse, PostgreSQL, MongoDB, Apache Kafka, Redpanda, Redis, Valkey and KeyDB. The release path is `tests/ci/all.sh` and `tests/ci/release.sh`. The workflows in `.github/workflows` run the same jobs on GitHub, as an option.
 
 ## Security
 

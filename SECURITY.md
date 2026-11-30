@@ -35,7 +35,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 ## What the project covers
 
 - **The access policy.** A bypass of the check of the identity token is a vulnerability. So is a route that skips the question to the PDP, or a decision that Hune applies in the wrong way.
-- **The query engine.** A way to make a data source run a statement that is not one read statement is a vulnerability. So is a value of a variable that escapes its place in the SQL, in the MongoDB command or in the Kafka query. A Kafka request that is not one of the nine read requests of section 8c.5 is a vulnerability.
+- **The query engine.** A way to make a data source run a statement that is not one read statement is a vulnerability. So is a value of a variable that escapes its place in the SQL, or in the query of a MongoDB, a Kafka or a Redis source. A Kafka request that is not one of the nine read requests of section 8c.5 is a vulnerability. A Redis command that is not one of the read commands of section 8f.5 is a vulnerability.
 - **The browser.** A script that runs from a dashboard, a result or a link is a vulnerability. So is a way to load a resource from another origin, or a write route that a page of another site can use.
 - **The stores.** A read or a write outside the folder of a volume is a vulnerability. So is a path traversal.
 - **The configuration.** A secret that appears in the output of `print-config`, in the log, in a metric or in an answer is a vulnerability.
@@ -50,13 +50,15 @@ We ask you to wait for the fix before you publish details. We give credit in the
 
 ## Known limits
 
-The limits of the protections are in [What Hune does not protect](docs/SECURITY-MODEL.md#what-hune-does-not-protect) and in [section 12.18](docs/05-access-security.md#1218-what-hune-does-not-protect) of the specification. These limits are not vulnerabilities. Three more limits come from a dependency, from the PostgreSQL protocol and from the Kafka protocol.
+The limits of the protections are in [What Hune does not protect](docs/SECURITY-MODEL.md#what-hune-does-not-protect) and in [section 12.18](docs/05-access-security.md#1218-what-hune-does-not-protect) of the specification. These limits are not vulnerabilities. Four more limits come from a dependency, from the PostgreSQL protocol, from the Kafka protocol and from the Redis servers.
 
 **RUSTSEC-2026-0387.** The crate `procurauth-core` uses `p256` 0.13 on `crypto-bigint` 0.5. The advisory [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) applies to `crypto-bigint` 0.5. Some of its operations on secret values do not run in constant time. Hune uses `p256` only to check ES256 signatures with public keys, and it never signs. The advisory does not apply to a check. `deny.toml` ignores the advisory for this reason, until `procurauth-core` moves to `p256` 0.14.
 
 **One large PostgreSQL row.** A row can be larger than `max_result_bytes` and smaller than this value plus 1 MiB. Hune reads such a row in full before it checks the count. The query can then use 1 MiB more than its memory budget of `2 x max_result_bytes`. [Section 8a.15](docs/03-api-query-sources.md#8a15-known-limits) of the specification gives the details.
 
 **One Kafka answer and one batch.** A broker can send a first record batch that is larger than the request. Hune reads one answer and one decompressed batch outside the memory budget of `2 x max_result_bytes`. The key `max_batch_bytes` bounds each of them. [Section 8c.16](docs/03-api-query-sources.md#8c16-known-limits) of the specification gives the details.
+
+**Key names and large items of a Redis server.** SCAN, DBSIZE and INFO ignore the key patterns of an account, so the account can see the name of each key. The server builds the whole item of a hash, a list, a set or a sorted set before Hune refuses it by its length. [Section 8f.16](docs/03-api-query-sources.md#8f16-known-limits) of the specification gives the details.
 
 ## Test values
 
@@ -75,4 +77,4 @@ The repository holds fixed keys, certificates and passwords for the tests. They 
 
 The table names the main test values. Other unit tests hold short placeholder values, for example `secret-password`, `p4ss-secret` or `pg-password-marker`. These values also protect nothing.
 
-The scripts `tests/ci/pgsource.sh`, `tests/ci/mongosource.sh` and `tests/ci/kafkasource.sh` make the passwords and the certificates of the PostgreSQL, MongoDB and Kafka test services at each run. The conformance test (`tests/conformance/run.sh`) copies the test private keys of the ProcurAuth specification at run time. The repository does not hold them.
+The scripts `tests/ci/pgsource.sh`, `tests/ci/mongosource.sh`, `tests/ci/kafkasource.sh` and `tests/ci/redissource.sh` make the passwords and the certificates of the PostgreSQL, MongoDB, Kafka and Redis test services at each run. The conformance test (`tests/conformance/run.sh`) copies the test private keys of the ProcurAuth specification at run time. The repository does not hold them.
