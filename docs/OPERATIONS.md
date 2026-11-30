@@ -105,6 +105,52 @@ Two advice checks never change the state. Each one writes the log line `source.a
 
 A source holds up to `(max_concurrent + 1) x n` connections to the brokers, with `n` the number of brokers. Set the connection limits of the brokers with this number in mind. The broker can apply a quota to the client id of the key `client_id` or to the user.
 
+## A Prometheus source
+
+A block `prometheus "<id>"` reads from Prometheus, or from a server that copies its HTTP API: VictoriaMetrics, Grafana Mimir or Thanos Query. Prometheus has no accounts and no roles, so a credential that the server accepts can use each route of its port. The routes, the start flags and the network are the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8d.11 and 8d.12 of the specification have the full rules.
+
+The operator MUST make these four points true:
+
+- The process has no write route on. For Prometheus, the flags `web.enable-admin-api`, `web.enable-lifecycle`, `web.enable-remote-write-receiver` and `web.enable-otlp-receiver` are off. The block sets `flags_check = "required"`.
+- Only Hune, or a proxy that lets through the six read requests of section 8d.5, reaches the port of the server.
+- The credential of Hune is its own. No other application uses it.
+- A server with tenants gives Hune a tenant that holds only the data of the dashboards.
+
+The flags of Prometheus are off by default. A start command with none of the four flags meets the first point. The rules of this nginx proxy let only the read routes reach a server that has the write routes on:
+
+```nginx
+location ~ ^/api/v1/(query|query_range|labels|status/buildinfo|status/flags)$ { proxy_pass http://prometheus:9090; }
+location ~ ^/api/v1/label/[A-Za-z_][A-Za-z0-9_]*/values$ { limit_except GET { deny all; } proxy_pass http://prometheus:9090; }
+location / { return 403; }
+```
+
+VictoriaMetrics serves an admin snapshot and `/-/reload` with no flag, and it has no `flags` route. Its block sets `flags_check = "none"`, and only the network guards the server. Use the proxy above. Grafana Mimir and Thanos Query also need `flags_check = "none"`. A Mimir block needs the path prefix `/prometheus` in `url` and the header `X-Scope-OrgID`, and a Thanos block needs the header `THANOS-TENANT`. Give the header value with `header_value_env` or `header_value_file`.
+
+Set the flags `query.timeout`, `query.max-samples` and `query.max-concurrency` of the server. They limit the cost of a query on the server. The keys of the block limit only what Hune accepts.
+
+The probe runs at start and then every 30 s. It never delays the start, and `/readyz` does not depend on it. The state of the source is one of these:
+
+| State | When |
+| --- | --- |
+| `unknown` | Before the first result of the probe. |
+| `up` | Each check passed. |
+| `misconfigured` | A check failed with an answer of the server. Examples: P2, a status 3xx, 401 or 404, an answer of a wrong shape, or a failed certificate check. |
+| `down` | The probe failed for another reason, or a query got `503 source_unavailable` after the last good probe. |
+
+The checks run in this order. The first failure gives the state and the reason:
+
+| Check | It passes when |
+| --- | --- |
+| P0 | `GET /api/v1/status/buildinfo` gives the status 200 and a version text. |
+| P1 | The query `vector(1)` gives one series, with no label and the value 1. |
+| P2 | Only with `flags_check = "required"`. The four flags are `false`, and `enable-feature` names no write receiver. |
+
+A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to the server until a probe succeeds. The check P2 cannot prove all points. A load balancer can send each request to another process, and a restart can change the flags between two probes. A proxy can serve other routes. Hune never calls a write route to test it.
+
+Each Prometheus source has one pool, with `max_concurrent` idle connections at most. Prometheus keeps an idle connection for 5 minutes or more, and Hune closes it after 5 s.
+
+The [development guide](DEVELOPMENT.md) describes the container tests of the Prometheus source, the cases PQ01 to PQ16 and the job `promsource`.
+
 ## Backup and restore
 
 The command `hune export --to <dir>` writes a store as a volume layout. The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard. The history of the page restores an old version with no stop. A volume works well with `git`. Section 14.22 of the specification has the procedures.
@@ -129,6 +175,9 @@ The command `hune export --to <dir>` writes a store as a volume layout. The comm
 | `502 source_misconfigured` on a Kafka source | Read the log line `source.misconfigured`. Its field `reason` names the check (K0 to K4) and the first names. Fix the account, the list `brokers` or the certificate. |
 | `422 query_limit` with `max_scan_offsets` | The range of the Kafka query is too wide. Make the range of offsets or of time smaller. |
 | `422 query_error` with `kafka_code` 1 | Retention removed records of the range during the query. Run the query again. |
+| `502 source_misconfigured` on a Prometheus source | Read the log line `source.misconfigured`. Its field `reason` names the check (P0 to P2) and the first flag that is on. Fix the flags, the path prefix, the credential or the certificate. |
+| `422 query_limit` with `max_series` or `max_result_bytes` | The answer of the Prometheus query is too large. Add a label filter, or make the range or the step larger. |
+| `422 query_error` with `prometheus_error_type` | The server refused the query. The message holds the first line of the error of the server. A warning of the server is also an error. |
 | `403 ceiling_exceeded` | A result went above a ceiling of the PDP or a key of the source. The body names the limit. |
 | `503 pdp_unavailable` | The PDP does not answer or the answer is not valid. Hune never grants in this case. |
 | The volume does not start | Another process holds the lock. The message names the path and the holder. |

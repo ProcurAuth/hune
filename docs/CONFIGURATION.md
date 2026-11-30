@@ -41,7 +41,7 @@ A secret (a password or a token) accepts only `_env` and `_file`. A secret in cl
 | `storage` | The stores: the blocks `volume "<id>"` and `postgres`. Exactly one store has `primary = true`, or the key `read_only = true` says that no store is the primary store. The primary store is the only store that accepts writes and keeps a history. |
 | `storage.postgres.owner` | The owner role of the database. The block is necessary when the block `postgres` of `storage` exists. Hune uses it at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler. |
 | `access` | The mode `open` or `authzen`, with the blocks `identity` and `pdp` for `authzen`. |
-| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the four kinds. |
+| `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the five kinds. |
 | `geomap` | An optional tile source for the map panel. The map is off without it. |
 
 ## A small example
@@ -142,6 +142,63 @@ These rules apply to the block:
 - No key of the block has a default. Each key is necessary, except `groups` and the keys that depend on a mode.
 
 The account of the block MUST have `Read` on each listed topic and `Describe` on each listed group. It MUST have no other ACL. The probe refuses an account that can do more. Section 8c.14 of the [specification](SPECIFICATION.md) gives the commands for Apache Kafka and for Redpanda. The [operations guide](OPERATIONS.md) shows them.
+
+## A Prometheus source
+
+A block `prometheus "<id>"` declares one server of the Prometheus HTTP API. The kind serves Prometheus and the servers that copy its API: VictoriaMetrics, Grafana Mimir and Thanos Query. Hune only reads. It sends six read requests and no other request.
+
+```hcl
+prometheus "metrics" {
+  label                      = "Metrics"
+  url                        = "https://prometheus:9090"
+  auth                       = "basic"
+  user_file                  = "/run/secrets/prometheus/username"
+  password_file              = "/run/secrets/prometheus/password"
+  scrape_interval            = "15s"
+  flags_check                = "required"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_series                 = 2000
+  max_query_size             = 16384
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 6
+
+  tls {
+    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
+    server_name = "prometheus"
+  }
+}
+```
+
+These rules apply to the block:
+
+- `url` has the scheme `http` or `https`, a host, an optional port and an optional path prefix. It has no query, no fragment and no user info. Hune connects only to this host and port, and it follows no redirect.
+- An `https` URL needs the block `tls` with `ca_file` and `server_name`. An `http` URL forbids the block. A URL with `http` and a host that is not a loopback address gives a warning.
+- `auth` is `"none"`, `"basic"` or `"bearer"`. The values `"basic"` and `"bearer"` need an `https` URL. With `"basic"`, the keys `user` and `password` are necessary. With `"bearer"`, the key `token` is necessary.
+- `password`, `token` and `header_value` are secrets. They have the forms `_env` and `_file` only. `user` has the forms `user`, `user_env` and `user_file`.
+- `auth = "none"` on a host that is not a loopback address gives a warning.
+- `scrape_interval` is the scrape interval of the server. It is the lowest step of a range query, and it is the base of the macro `$__rate_interval`. A wrong value changes the rate of each panel, so the key has no default.
+- `flags_check = "required"` makes the probe read the start flags of the server. The probe refuses a server that has a write route on. `"none"` skips this check and gives a warning. Use `"none"` for VictoriaMetrics, Mimir and Thanos, which show no usable flags.
+- `max_result_rows`, `max_result_bytes`, `max_series` and `max_query_size` limit one query. `max_concurrent_per_subject` needs `access.mode = "authzen"`, and it is at most `max_concurrent`.
+- `max_query_size` is 64 KiB at most. Some long texts take a time that grows with the square of their length on the server of Prometheus. The server does not stop them at the time limit. The reference value is 16 KiB.
+- No key of the block has a default. Each key is necessary, except `header_name`, `header_value` and the keys that depend on a mode.
+
+A Grafana Mimir or Thanos server needs a path prefix or a tenant header. The header name is `X-Scope-OrgID` for Mimir and `THANOS-TENANT` for Thanos. The value of the header is a secret:
+
+```hcl
+prometheus "mimir" {
+  url               = "https://mimir:8080/prometheus"
+  header_name       = "X-Scope-OrgID"
+  header_value_file = "/run/secrets/mimir/tenant"
+  flags_check       = "none"
+  # the other keys are as in the first example
+}
+```
+
+Prometheus has no roles, so the read-only rule rests on the routes, the start flags and the network. The operator MUST follow the contract of section 8d.12 of the [specification](SPECIFICATION.md). The [operations guide](OPERATIONS.md) shows it.
 
 ## The commands
 

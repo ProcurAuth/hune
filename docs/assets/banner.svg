@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka">
-  <title>Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus">
+  <title>Hune: dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus</title>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#312e81"/>
@@ -16,7 +16,7 @@
   <g transform="translate(78 80) scale(6.6667)"><rect width="24" height="24" rx="6" fill="#2f5bd8"/><path d="M5 15l4-4 3 3 6-7" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
   <g font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
     <text x="290" y="148" font-size="76" font-weight="800" fill="#ffffff" letter-spacing="-1.5">Hun<tspan fill="#a5b4fc">e</tspan></text>
-    <text x="292" y="196" font-size="24" font-weight="500" fill="#e0e7ff">Dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka</text>
+    <text x="292" y="196" font-size="21" font-weight="500" fill="#e0e7ff">Dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus</text>
     <text x="292" y="240" font-size="20" fill="#9ca3d4">One static binary. Dashboards as JSON. A viewer never sends SQL.</text>
   </g>
   <g fill="none" stroke="#a5b4fc" stroke-opacity="0.35" stroke-width="2">
