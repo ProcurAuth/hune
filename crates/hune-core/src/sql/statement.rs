@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The statement check (7.12 for `clickhouse`, 7.25 for `postgres`).
+//! The statement check (7.12 for `clickhouse`, 7.25 for `postgres`, 7.65 for `mysql`).
 //!
 //! [`check_statement`] is the check of 7.12. It does not change. [`check_statement_postgres`] is
-//! the check of 7.25. [`check_statement_for`] picks the check from a [`Dialect`]. The check of
-//! 7.25 is a defence in depth: the read-only transaction and the role of 8a.13 are the guard.
+//! the check of 7.25. [`check_statement_mysql`] is the check of 7.65. [`check_statement_for`] picks the
+//! check from a [`Dialect`]. The checks of 7.25 and 7.65 are a defence in depth: the read-only transaction
+//! and the role of the source account (8a.13, 8e.14) are the guard.
 
 use super::dialect::Dialect;
 use super::lexer::{Position, Token, TokenKind};
@@ -39,6 +40,25 @@ pub enum StatementFault {
     /// `postgres`: a string, a quoted name, a dollar quote or a block comment that does not close.
     /// The lexer refuses it first. This check is a second guard.
     UnclosedToken,
+    /// `mysql`: the first word is not `SELECT`, `WITH`, `VALUES` or `TABLE` (7.65, rule 1).
+    FirstWordMysql,
+    /// `mysql`: a word `FOR` followed by `SHARE`, or a word `LOCK` followed by `IN` (7.65, rule 4).
+    LockingRead,
+    /// `mysql`: an `@` punctuation token in code (7.65, rule 5).
+    AtSign,
+    /// `mysql`: a `:` punctuation token directly followed by `=` (7.65, rule 6).
+    Assignment,
+    /// `mysql`: a `?` punctuation token in code (7.65, rule 7).
+    Placeholder,
+    /// `mysql`: a `\` punctuation token in code (7.65, rule 8).
+    Backslash,
+    /// `mysql`: an introducer of a character set other than `utf8mb4` and `binary` (7.65, rule 9).
+    /// The value names the character set.
+    Introducer(&'static str),
+    /// `mysql`: the words `NEXT` or `PREVIOUS` followed by `VALUE` (7.65, rule 11).
+    SequenceValue,
+    /// `mysql`: an executable comment or a NUL byte. The lexer refuses it first. This check is a second guard.
+    RefusedForm,
 }
 
 /// An entry of a closed list of 7.25: a refused word or a refused function name.
@@ -129,6 +149,15 @@ impl StatementFault {
             StatementFault::Parameter => "a parameter ($1) is not permitted",
             StatementFault::UnicodeEscape => "the U& form is not permitted",
             StatementFault::UnclosedToken => "a string, a name, a dollar quote or a comment does not close",
+            StatementFault::FirstWordMysql => "the first word must be SELECT, WITH, VALUES or TABLE",
+            StatementFault::LockingRead => "a locking read (FOR SHARE, LOCK IN SHARE MODE) is not permitted",
+            StatementFault::AtSign => "an @ (a user variable or a system variable) is not permitted",
+            StatementFault::Assignment => "an assignment := is not permitted",
+            StatementFault::Placeholder => "a ? (a parameter of a prepared statement) is not permitted",
+            StatementFault::Backslash => "a backslash outside a string is not permitted",
+            StatementFault::Introducer(_) => "an introducer other than _utf8mb4 and _binary is not permitted",
+            StatementFault::SequenceValue => "NEXT VALUE and PREVIOUS VALUE (a sequence) are not permitted",
+            StatementFault::RefusedForm => "an executable comment and a NUL byte are not permitted",
         }
     }
 }
@@ -210,6 +239,7 @@ pub fn check_statement_for(dialect: Dialect, src: &str, tokens: &[Token]) -> Res
     match dialect {
         Dialect::ClickHouse => check_statement(src, tokens),
         Dialect::Postgres => check_statement_postgres(src, tokens),
+        Dialect::MySql => check_statement_mysql(src, tokens),
     }
 }
 
@@ -305,6 +335,150 @@ pub fn check_statement_postgres(src: &str, tokens: &[Token]) -> Result<(), State
             && let Some(name) = name_of(src, t)
             && let Some(r) =
                 REFUSED_FUNCTIONS.iter().find(|r| if r.prefix { name.starts_with(r.name) } else { name == r.name })
+        {
+            return fail(StatementFault::RefusedFunction(r), t.start);
+        }
+    }
+    Ok(())
+}
+
+/// The words that 7.65 refuses at any depth (rule 3). Each one is a reserved word of MySQL, so no bare name has it.
+pub const MYSQL_REFUSED_WORDS: &[Refusal] = &[
+    refusal!(word "into"),
+    refusal!(word "insert"),
+    refusal!(word "update"),
+    refusal!(word "delete"),
+    refusal!(word "procedure"),
+];
+
+/// The closed list of the refused functions of 7.65 (rule 10), in the order of the table.
+pub const MYSQL_REFUSED_FUNCTIONS: &[Refusal] = &[
+    refusal!(fun "sleep"),
+    refusal!(fun "benchmark"),
+    refusal!(fun "get_lock"),
+    refusal!(fun "release_lock"),
+    refusal!(fun "release_all_locks"),
+    refusal!(fun "is_free_lock"),
+    refusal!(fun "is_used_lock"),
+    refusal!(fun "master_pos_wait"),
+    refusal!(fun "source_pos_wait"),
+    refusal!(fun "master_gtid_wait"),
+    refusal!(fun "wait_for_executed_gtid_set"),
+    refusal!(fun "wait_until_sql_thread_after_gtids"),
+    refusal!(fun "load_file"),
+    refusal!(fun "last_insert_id"),
+    refusal!(fun "nextval"),
+    refusal!(fun "setval"),
+    refusal!(fun "lastval"),
+];
+
+/// The character sets that an introducer can name without a refusal (7.65, rule 9).
+pub const MYSQL_PERMITTED_CHARSETS: &[&str] = &["utf8mb4", "binary"];
+
+/// The character sets that 7.65 names and refuses in an introducer (rule 9). A multibyte character set such as
+/// `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard.
+pub const MYSQL_REFUSED_CHARSETS: &[&str] = &[
+    "armscii8", "ascii", "big5", "cp1250", "cp1251", "cp1256", "cp1257", "cp850", "cp852", "cp866", "cp932", "dec8",
+    "eucjpms", "euckr", "gb18030", "gb2312", "gbk", "geostd8", "greek", "hebrew", "hp8", "keybcs2", "koi8r", "koi8u",
+    "latin1", "latin2", "latin5", "latin7", "macce", "macroman", "sjis", "swe7", "tis620", "ucs2", "ujis", "utf16",
+    "utf16le", "utf32", "utf8", "utf8mb3",
+];
+
+/// Gives the name of a word or of a quoted name of `mysql`, in lower case. A quoted name loses its backticks,
+/// and a doubled backtick is one backtick. Any other token gives `None`.
+fn my_name_of(src: &str, t: &Token) -> Option<String> {
+    let text = t.text(src);
+    match t.kind {
+        TokenKind::Word => Some(text.to_ascii_lowercase()),
+        TokenKind::QuotedName => {
+            let inner = text.strip_prefix('`')?.strip_suffix('`')?;
+            Some(inner.replace("``", "`").to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
+
+/// Gives the refused character set that the word `t` names as an introducer, or `None`. The word is `_` and the
+/// name of a character set, in any case.
+fn refused_introducer(src: &str, t: &Token) -> Option<&'static str> {
+    if t.kind != TokenKind::Word {
+        return None;
+    }
+    let name = t.text(src).strip_prefix('_')?.to_ascii_lowercase();
+    MYSQL_REFUSED_CHARSETS.iter().copied().find(|set| *set == name)
+}
+
+/// Checks the statement of the dialect `mysql` (7.65). `tokens` MUST be the tokens of `src` from the lexer of
+/// 7.61.
+///
+/// The rules are: the first word (1), one statement (2), the refused words (3), the locking reads (4), `@` (5),
+/// `:=` (6), `?` (7), the backslash (8), the introducers (9), the refused function calls (10), the sequence
+/// values (11) and the tokens that do not close (12). The depth counts `(`, `[` and `{` tokens. Words and names
+/// compare with ASCII letters folded. A `;` at depth 1 or more fails. A refused form of the lexer (an executable
+/// comment, a NUL byte) fails too: the lexer refuses it first, and this check is a second guard.
+pub fn check_statement_mysql(src: &str, tokens: &[Token]) -> Result<(), StatementError> {
+    let fail = |fault: StatementFault, at: usize| Err(StatementError { fault, position: Position::at(src, at) });
+    if let Some(t) = tokens.iter().find(|t| matches!(t.kind, TokenKind::ExecutableComment | TokenKind::NulByte)) {
+        return fail(StatementFault::RefusedForm, t.start);
+    }
+    if let Some(t) = tokens.iter().find(|t| !t.closed) {
+        return fail(StatementFault::UnclosedToken, t.start);
+    }
+    let sig: Vec<&Token> = tokens.iter().filter(|t| !t.kind.is_trivia()).collect();
+    let first = sig.iter().position(|t| !is_punct(src, t, b'(')).unwrap_or(sig.len());
+    let Some(head) = sig.get(first) else {
+        return fail(StatementFault::NoFirstWord, src.len());
+    };
+    if !["SELECT", "WITH", "VALUES", "TABLE"].iter().any(|w| is_word(src, head, w)) {
+        return fail(StatementFault::FirstWordMysql, head.start);
+    }
+    let mut depth = 0usize;
+    for (k, t) in sig.iter().enumerate().skip(first) {
+        let next = sig.get(k + 1);
+        if is_open(src, t) {
+            depth += 1;
+        } else if is_close(src, t) {
+            depth = depth.saturating_sub(1);
+        } else if is_punct(src, t, b';') && (depth > 0 || next.is_some()) {
+            return fail(StatementFault::SecondStatement, t.start);
+        }
+        if t.kind == TokenKind::Punct {
+            match src.as_bytes().get(t.start) {
+                Some(b'@') => return fail(StatementFault::AtSign, t.start),
+                Some(b'?') => return fail(StatementFault::Placeholder, t.start),
+                Some(b'\\') => return fail(StatementFault::Backslash, t.start),
+                // The two tokens of `:=` have no byte between them.
+                Some(b':') if next.is_some_and(|n| n.start == t.end && is_punct(src, n, b'=')) => {
+                    return fail(StatementFault::Assignment, t.start);
+                }
+                _ => {}
+            }
+        }
+        if t.kind == TokenKind::Word {
+            let word = t.text(src);
+            if let Some(r) = MYSQL_REFUSED_WORDS.iter().find(|r| word.eq_ignore_ascii_case(r.name)) {
+                return fail(StatementFault::RefusedWord(r), t.start);
+            }
+            let follows = |w: &str| next.is_some_and(|n| is_word(src, n, w));
+            if (word.eq_ignore_ascii_case("FOR") && follows("SHARE"))
+                || (word.eq_ignore_ascii_case("LOCK") && follows("IN"))
+            {
+                return fail(StatementFault::LockingRead, t.start);
+            }
+            if (word.eq_ignore_ascii_case("NEXT") || word.eq_ignore_ascii_case("PREVIOUS")) && follows("VALUE") {
+                return fail(StatementFault::SequenceValue, t.start);
+            }
+            // An introducer: `_`, a character set, and then a string or a prefixed string. Blanks and comments
+            // can come before the string.
+            if let Some(set) = refused_introducer(src, t)
+                && next.is_some_and(|n| matches!(n.kind, TokenKind::String | TokenKind::PrefixedString))
+            {
+                return fail(StatementFault::Introducer(set), t.start);
+            }
+        }
+        if next.is_some_and(|n| is_punct(src, n, b'('))
+            && let Some(name) = my_name_of(src, t)
+            && let Some(r) = MYSQL_REFUSED_FUNCTIONS.iter().find(|r| name == r.name)
         {
             return fail(StatementFault::RefusedFunction(r), t.start);
         }

@@ -295,7 +295,7 @@ impl Checker<'_> {
                 return;
             }
             if place == Place::Code {
-                if self.dialect == Dialect::Postgres {
+                if self.dialect != Dialect::ClickHouse {
                     self.pg_macro_call(ph);
                 } else {
                     self.macro_call(ph);
@@ -387,7 +387,8 @@ impl Checker<'_> {
         }
     }
 
-    /// Checks a macro of the dialect `postgres` in code (7.22, 7.23, 7.26).
+    /// Checks a macro of the dialect `postgres` or `mysql` in code (7.22, 7.23, 7.26, 7.63, 7.66). The two dialects
+    /// have the same names, forms and rules for a call.
     fn pg_macro_call(&mut self, ph: &placeholders::Placeholder<'_>) {
         if ph.name == "__interval" {
             let msg = "$__interval is valid only as the interval argument of a group macro (7.23)".to_owned();
@@ -399,9 +400,13 @@ impl Checker<'_> {
             self.fault(ErrorCode::NotPermitted, ph.start, msg);
             return;
         }
-        let Some(AnyMacro::Postgres(m)) = lookup(self.dialect, ph.name) else {
-            self.fault(ErrorCode::BadFormat, ph.start, format!("${} is not a macro of Hune", shown(ph.name)));
-            return;
+        let m = match lookup(self.dialect, ph.name) {
+            Some(AnyMacro::Postgres(m)) => m,
+            Some(AnyMacro::MySql(my)) => my.shape(),
+            _ => {
+                self.fault(ErrorCode::BadFormat, ph.start, format!("${} is not a macro of Hune", shown(ph.name)));
+                return;
+            }
         };
         if ph.format.is_some() {
             self.fault(ErrorCode::BadFormat, ph.start, format!("{} takes no format", m.name()));
