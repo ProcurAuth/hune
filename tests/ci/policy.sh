@@ -286,6 +286,31 @@ find crates -name "*.rs" -path "*/src/kafka/*" -not -path "*/tests/*" -not -name
 run_check "No decompressor crate outside its module (8c.2)" \
     "grep -rnE --include='*.rs' '(^|[^[:alnum:]_:])(miniz_oxide|snap|lz4_flex|ruzstd)::' crates | grep -vE '^crates/hune-source/src/kafka/codecs\\.rs:|/tests/|/tests\\.rs:'"
 
+# --- 5e The two checks of the MySQL source (8e.6, 8e.17, 16.18) ---
+# Both checks pass when the files of the MySQL source do not exist. Differences from the text of 16.18, and why:
+#   - The code names the command byte `com::QUERY`, not a function `com_query`: the second check searches that name.
+#   - The fake server of the tests (fake.rs) reads command bytes and sends none to a server: it is exempt, with the
+#     unit tests of the module (wire_tests.rs and the folders /tests/).
+# Closed list of MySQL commands (8e.17): COMMANDS of wire.rs holds the six bytes, `client_flags` adds no refused flag,
+# and the command bytes appear only in the client files of the module.
+run_check "Closed list of MySQL commands (8e.17)" '
+d=crates/hune-source/src/mysql
+f=$d/wire.rs
+if [ -f "$f" ]; then
+    got=$(awk "/pub const COMMANDS/ && !on {on=1} on {print} on && /\];/ {exit}" "$f" | tr -d " \n")
+    want="pubconstCOMMANDS:[u8;6]=[com::QUIT,com::QUERY,com::STMT_PREPARE,com::STMT_EXECUTE,com::STMT_CLOSE,com::RESET_CONNECTION];"
+    [ "$got" = "$want" ] || echo "$f: COMMANDS is $got"
+    grep -nE "const QUIT: u8 = 0x01;|const QUERY: u8 = 0x03;|const STMT_PREPARE: u8 = 0x16;|const STMT_EXECUTE: u8 = 0x17;|const STMT_CLOSE: u8 = 0x19;|const RESET_CONNECTION: u8 = 0x1f;" "$f" | wc -l | grep -qx 6 || echo "$f: a command byte of com has another value"
+    flags=$(awk "/pub const fn client_flags/ && !on {on=1} on {print} on && /^    }/ {exit}" "$f")
+    printf "%s\n" "$flags" | grep -nE "LOCAL_FILES|MULTI_STATEMENTS|MULTI_RESULTS|COMPRESS|CONNECT_ATTRS|QUERY_ATTRIBUTES|REFUSED" | sed "s|^|$f: client_flags: |"
+fi
+grep -rnE --include="*.rs" "com::(QUIT|QUERY|STMT_PREPARE|STMT_EXECUTE|STMT_CLOSE|RESET_CONNECTION)|com_text\(|com_execute\(|com_close\(" crates | grep -vE "^crates/hune-source/src/mysql/(wire|fixed|conn|fake|wire_tests)\.rs:|/tests/"
+'
+# No text of a caller in COM_QUERY (8e.6): `com::QUERY` appears in wire.rs (its value and the list) and in fixed.rs (the
+# payload of the closed enum Fixed) only.
+run_check "No text of a caller in COM_QUERY (8e.6)" \
+    "grep -rnE --include='*.rs' 'com::QUERY' crates | grep -vE '^crates/hune-source/src/mysql/(fixed|wire|fake|wire_tests)\\.rs:|/tests/'"
+
 # --- 6 No unsafe code ---
 run_check "No unsafe code (R5)" \
     "grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs"
