@@ -26,7 +26,7 @@
 //! # Status
 //!
 //! The client, the connections, the pool, the error map, the probe, the execution of the plans and the type
-//! [`RedisSource`] are complete. The server builds no Redis source yet: the next lot connects it to the server.
+//! [`RedisSource`] are complete. The server builds one [`RedisSource`] for each block `redis "<id>"` at start.
 
 pub mod client;
 #[cfg(test)]
