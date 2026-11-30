@@ -32,6 +32,7 @@ mod grants;
 mod kafka;
 mod mongo;
 mod postgres;
+pub mod redis;
 mod request;
 mod source;
 mod types;
