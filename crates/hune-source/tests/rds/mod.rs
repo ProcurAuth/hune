@@ -460,9 +460,9 @@ pub fn admin_pipe(commands: &[u8], count: usize) {
     assert!(out.contains("errors: 0,") && out.contains(&format!("replies: {count}")), "{out}");
 }
 
-/// The `docker` command with its arguments. It gives true when the command succeeds.
+/// The `docker` command with its arguments. It gives true when the command succeeds. The output is dropped.
 pub fn docker(args: &[&str]) -> bool {
-    Command::new(docker_bin()).args(args).status().expect("docker runs").success()
+    Command::new(docker_bin()).args(args).output().expect("docker runs").status.success()
 }
 
 /// A small pseudo-random generator for the tests (no `rand` crate). The sequence is the same for a seed.

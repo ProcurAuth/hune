@@ -29,6 +29,7 @@ mod queries;
 mod query;
 mod query_params;
 mod real_ch;
+mod redis_real;
 mod redis_source;
 mod repeat;
 mod restore_once;
