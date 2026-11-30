@@ -143,6 +143,16 @@ These rules apply to the block:
 
 The account of the block MUST have `Read` on each listed topic and `Describe` on each listed group. It MUST have no other ACL. The probe refuses an account that can do more. Section 8c.14 of the [specification](SPECIFICATION.md) gives the commands for Apache Kafka and for Redpanda. The [operations guide](OPERATIONS.md) shows them.
 
+## A lookup on a MongoDB source
+
+The member `lookup` of a query adds the fields of a second source to its rows (4.25b of the [specification](SPECIFICATION.md)).
+
+1. Add the collection of the lookup, for example `users`, to `collections` in the block `mongodb "<id>"`.
+2. Write a full order in the query, for example `ORDER BY orders DESC, user_id`, for a stable top 10.
+3. Use the format `json_number` of `$__keys` for a number field, `json` for a string and `json_oid` for an ObjectId.
+4. Hide the key column with the transform `organize`, because the answer keeps it.
+5. After "Run", read the line "Lookup: matched k of n keys." to find a wrong format of `$__keys`.
+
 ## The commands
 
 | Command | Function |
