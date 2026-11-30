@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn the_texts_of_my16_that_pass() {
+    fn my16_the_texts_that_pass() {
         assert_eq!(ok("8.4.13"), Version { product: Product::MySql, major: 8, minor: 4, patch: 13 });
         assert_eq!(ok("9.7.4").product, Product::MySql);
         assert_eq!(ok("26.10.0"), Version { product: Product::MySql, major: 26, minor: 10, patch: 0 });
@@ -164,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn the_texts_of_my16_that_do_not_pass() {
+    fn my16_the_texts_that_do_not_pass() {
         for old in ["5.7.44", "8.0.40", "8.3.0"] {
             assert!(matches!(parse(old), Err(VersionError::TooOld(v)) if v.product == Product::MySql), "{old}");
         }

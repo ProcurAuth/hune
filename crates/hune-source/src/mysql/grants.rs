@@ -296,7 +296,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_measured_lines_of_a_good_account_pass() {
+    fn my01_the_measured_lines_of_a_good_account_pass() {
         for line in [
             "GRANT USAGE ON *.* TO `hune_ro`@`%`",
             "GRANT SELECT ON `shop`.* TO `hune_ro`@`%`",
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn each_refused_form_fails() {
+    fn my01_each_refused_form_fails() {
         for line in [
             "GRANT SELECT ON *.* TO `u`@`%`",
             "GRANT SELECT, INSERT ON `shop`.* TO `u`@`%`",
@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_names_the_line_and_never_its_text() {
+    fn my01_a_failure_names_the_line_and_never_its_text() {
         let lines =
             ["GRANT USAGE ON *.* TO `u`@`%` IDENTIFIED BY PASSWORD '*SECRETHASH'", "GRANT INSERT ON *.* TO `u`@`%`"];
         let e = check_lines(lines.iter().map(|l| l.as_bytes())).expect_err("line 2");

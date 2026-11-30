@@ -169,8 +169,7 @@ async fn my_fake_each_server_error_maps_to_its_code() {
         .rule("denied", FakeAnswer::PrepareError(1142, "SELECT command denied".to_owned()))
         .rule("slow", FakeAnswer::ExecuteError(3024, "Query execution was interrupted".to_owned()))
         .rule("params", FakeAnswer::Params(1))
-        .rule("blob", FakeAnswer::Rows { columns: vec![FakeColumn::blob("b")], rows: vec![] })
-        .rule("infile", FakeAnswer::LocalInfile);
+        .rule("blob", FakeAnswer::Rows { columns: vec![FakeColumn::blob("b")], rows: vec![] });
     let fake = FakeMySql::start(script).await;
     let s = source(&fake);
     let e = run(&s, "SELECT 1 FROM missing_table", limits(30, 10)).await.expect_err("1146");
@@ -185,8 +184,6 @@ async fn my_fake_each_server_error_maps_to_its_code() {
     let e = run(&s, "SELECT 1 FROM blob", limits(30, 10)).await.expect_err("blob");
     assert_eq!((e.code(), e.mysql_code()), ("query_error", Some(None)));
     assert!(e.message().contains("blob"));
-    let e = run(&s, "SELECT 1 FROM infile", limits(30, 10)).await.expect_err("infile");
-    assert_eq!(e.code(), "source_bad_response");
     // No statement with parameters reached COM_STMT_EXECUTE.
     assert_eq!(s.state(), SourceState::Up);
 }
@@ -237,7 +234,7 @@ async fn my_fake_the_deadline_kills_the_statement_and_gives_query_timeout() {
 }
 
 #[tokio::test]
-async fn my_fake_the_probe_reads_m1_m2_and_the_advice() {
+async fn my01_the_fake_probe_reads_m1_m2_and_the_advice() {
     let fake = FakeMySql::start(Script::mysql(PASSWORD)).await;
     let s = source(&fake);
     let p = s.probe().await;
@@ -281,7 +278,7 @@ async fn my_fake_the_probe_reads_m1_m2_and_the_advice() {
 }
 
 #[tokio::test]
-async fn my_fake_a_wrong_password_is_misconfigured_and_a_closed_port_is_down() {
+async fn my09_a_wrong_password_is_misconfigured_and_a_closed_port_is_down() {
     let fake = FakeMySql::start(Script::mysql("another-password")).await;
     let s = source(&fake);
     let p = s.probe().await;
@@ -320,4 +317,42 @@ async fn my_fake_a_lost_connection_at_execute_gives_source_unavailable() {
     let e = run(&s, SQL, limits(30, 10)).await.expect_err("lost");
     assert_eq!(e.code(), "source_unavailable");
     assert_eq!(s.idle_connections(), 0);
+}
+
+#[tokio::test]
+async fn my13_a_request_for_a_local_file_closes_the_connection_and_sends_no_file() {
+    let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::LocalInfile)).await;
+    let s = source(&fake);
+    let e = run(&s, SQL, limits(30, 10)).await.expect_err("infile");
+    assert_eq!(e.code(), "source_bad_response");
+    assert_eq!(s.idle_connections(), 0);
+    let seen = fake.seen();
+    let ids = logins(&seen);
+    let at = seen.iter().position(|x| *x == Seen::Execute(ids[1])).expect("execute");
+    // After the 0xFB answer, the client sent no packet on that connection (no file, no empty packet).
+    assert!(
+        seen[at + 1..].iter().all(|x| !matches!(x, Seen::Close(c) | Seen::Query(c, _) | Seen::Quit(c) if *c == ids[1])),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn my16_the_fake_server_versions_decide_the_state() {
+    for (version, state) in [
+        ("5.7.44", SourceState::Misconfigured),
+        ("8.0.40", SourceState::Misconfigured),
+        ("10.11.9-MariaDB", SourceState::Misconfigured),
+        ("5.5.5-10.6.20-MariaDB", SourceState::Misconfigured),
+        ("8.0.11-TiDB-v7.5.0", SourceState::Misconfigured),
+        ("8.4.13", SourceState::Up),
+        ("9.7.4", SourceState::Up),
+        ("26.10.0", SourceState::Up),
+        ("11.4.14-MariaDB-ubu2404", SourceState::Up),
+    ] {
+        let mut script = if version.contains("MariaDB") { Script::mariadb(PASSWORD) } else { Script::mysql(PASSWORD) };
+        script.version = version.to_owned();
+        let fake = FakeMySql::start(script).await;
+        let p = source(&fake).probe().await;
+        assert_eq!(p.state, state, "{version}: {:?}", p.detail);
+    }
 }

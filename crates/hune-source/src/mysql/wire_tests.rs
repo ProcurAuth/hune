@@ -162,7 +162,7 @@ fn a_server_without_a_required_flag_is_not_accepted_by_the_flag_check() {
 }
 
 #[test]
-fn the_flags_of_the_two_login_packets_are_equal_and_never_hold_a_refused_flag() {
+fn my13_the_flags_of_the_two_login_packets_are_equal_and_never_hold_a_refused_flag() {
     for tls in [false, true] {
         let flags = cap::client_flags(tls);
         assert_eq!(flags & cap::REFUSED, 0);
@@ -219,7 +219,7 @@ fn the_response_holds_the_fields_in_order() {
 }
 
 #[test]
-fn the_list_of_commands_is_closed() {
+fn my13_the_list_of_commands_is_closed() {
     assert_eq!(COMMANDS, [0x01, 0x03, 0x16, 0x17, 0x19, 0x1f]);
     assert_eq!(com_text(com::QUERY, "SELECT 1")[0], 0x03);
     assert_eq!(com_text(com::STMT_PREPARE, "x")[0], 0x16);
