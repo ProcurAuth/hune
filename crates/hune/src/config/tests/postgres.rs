@@ -491,13 +491,13 @@ fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all() {
     // 65 in all is a contradiction; 65 of one kind is an error of the engine.
     assert_eq!(
         fx.one(&many(32, 33)),
-        "clickhouse, postgres, mongodb, kafka: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"` or `kafka \"<label>\"` in all, found 65"
+        "clickhouse, postgres, mongodb, kafka, prometheus: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"` or `prometheus \"<label>\"` in all, found 65"
     );
     assert_eq!(fx.one(&many(0, 65)), "postgres: expected 0 to 64 blocks `postgres \"<label>\"`, found 65");
     assert_eq!(fx.one(&many(65, 0)), "clickhouse: expected 0 to 64 blocks `clickhouse \"<label>\"`, found 65");
     assert_eq!(
         fx.one(&many(0, 0)),
-        "clickhouse, postgres, mongodb, kafka: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"` or `kafka \"<label>\"` in all, found 0"
+        "clickhouse, postgres, mongodb, kafka, prometheus: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"` or `prometheus \"<label>\"` in all, found 0"
     );
 }
 

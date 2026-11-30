@@ -99,6 +99,51 @@ pub fn parse_http_url(text: &str, allow_path: bool) -> Option<(HttpUrl, String)>
     Some((HttpUrl { https, host, port, text: text.to_string() }, path.to_string()))
 }
 
+/// The rule text of `prometheus "<id>".url`, for the error `expected <rule>, found <value>` (13.13).
+pub const PROM_URL_RULE: &str = "an absolute URL in canonical form with the scheme http or https, a host, an optional port and an optional path prefix, and with no query, fragment or user info";
+
+/// The rule text of the path prefix of `prometheus "<id>".url` (13.13).
+pub const PROM_PREFIX_RULE: &str = "a path prefix of 1 to 8 segments of [A-Za-z0-9._~-]";
+
+/// True for a path prefix of 13.13: 1 to 8 segments, each `/` and 1 to 64 bytes of `[A-Za-z0-9._~-]`, not `.` or
+/// `..`, and no `/` at the end.
+pub fn valid_path_prefix(prefix: &str) -> bool {
+    let Some(inner) = prefix.strip_prefix('/') else { return false };
+    let mut count = 0usize;
+    for segment in inner.split('/') {
+        count += 1;
+        let valid = (1..=64).contains(&segment.len())
+            && segment != "."
+            && segment != ".."
+            && segment.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-'));
+        if !valid {
+            return false;
+        }
+    }
+    count <= 8
+}
+
+/// Parse the URL of a `prometheus` block (13.13): the URL of an `http` or `https` server with an optional path
+/// prefix. The result is the URL and its prefix (empty, or `/a/b` with no `/` at the end). The error is the
+/// message of 13.14, with the form `expected <rule>, found <value>`.
+pub fn parse_prom_url(text: &str) -> Result<(HttpUrl, String), String> {
+    let quote = hclconf::value::json_string;
+    let general = || format!("expected {PROM_URL_RULE}, found {}", quote(text));
+    if !text.bytes().all(|b| (0x21..=0x7e).contains(&b)) || text.contains(['?', '#', '@', '\\']) {
+        return Err(general());
+    }
+    let after_scheme = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")).ok_or_else(general)?;
+    let (base, prefix) = match after_scheme.find('/') {
+        Some(i) => (&text[..text.len() - after_scheme.len() + i], &after_scheme[i..]),
+        None => (text, ""),
+    };
+    let (url, _) = parse_http_url(base, false).ok_or_else(general)?;
+    if !prefix.is_empty() && !valid_path_prefix(prefix) {
+        return Err(format!("expected {PROM_PREFIX_RULE}, found {}", quote(prefix)));
+    }
+    Ok((HttpUrl { text: text.to_string(), ..url }, prefix.to_string()))
+}
+
 fn path_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@/%".contains(&b)
 }
@@ -176,6 +221,40 @@ mod tests {
             "https://a.example\\x",
         ] {
             assert!(parse_http_url(bad, true).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn prometheus_url_with_a_path_prefix() {
+        let (u, prefix) = parse_prom_url("https://mimir:8080/prometheus").unwrap();
+        assert_eq!((u.https, u.host.as_str(), u.port, prefix.as_str()), (true, "mimir", 8080, "/prometheus"));
+        assert_eq!(u.text, "https://mimir:8080/prometheus");
+        assert_eq!(parse_prom_url("http://127.0.0.1:9090").unwrap().1, "");
+        assert_eq!(parse_prom_url("https://a.example/a/b.c/_d~e-f").unwrap().1, "/a/b.c/_d~e-f");
+        assert!(parse_prom_url(&format!("https://a.example{}", "/s".repeat(8))).is_ok());
+        assert_eq!(
+            parse_prom_url("https://a.example/a//b").unwrap_err(),
+            "expected a path prefix of 1 to 8 segments of [A-Za-z0-9._~-], found \"/a//b\""
+        );
+        for bad in ["/", "/a/", "/./a", "/a/..", "/a b", "/a%20b", "/é"] {
+            let text = format!("https://a.example{bad}");
+            assert!(parse_prom_url(&text).is_err(), "{text}");
+        }
+        assert!(parse_prom_url(&format!("https://a.example{}", "/s".repeat(9))).is_err());
+        assert!(parse_prom_url(&format!("https://a.example/{}", "a".repeat(65))).is_err());
+        assert!(parse_prom_url(&format!("https://a.example/{}", "a".repeat(64))).is_ok());
+        for bad in [
+            "ftp://a.example",
+            "https://user@a.example",
+            "https://a.example/a?x=1",
+            "https://a.example/a#f",
+            "https://a.example?x",
+            "https://A.example/a",
+            "https://a.example:0/a",
+            "https://a.example\\a",
+        ] {
+            let message = parse_prom_url(bad).unwrap_err();
+            assert!(message.starts_with("expected an absolute URL in canonical form"), "{bad}: {message}");
         }
     }
 

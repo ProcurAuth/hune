@@ -63,7 +63,7 @@ pub struct Config {
     /// source id has no entry, because that mode does not check the labels.
     pub postgres_sources: Vec<hune_source::PostgresSourceConfig>,
     /// The blocks `mongodb "<id>"` (13.12b), in file order. The labels share one space with the
-    /// blocks `clickhouse`, `postgres` and `kafka` (C15). A build without the driver refuses a `mongodb` block
+    /// blocks `clickhouse`, `postgres`, `kafka` and `prometheus` (C15). A build without the driver refuses a `mongodb` block
     /// at stage 2, so the list is empty there. With a partial read mode, a block whose label is not a
     /// valid source id has no entry, because that mode does not check the labels.
     pub mongo_sources: Vec<hune_source::MongoSourceConfig>,
@@ -72,6 +72,10 @@ pub struct Config {
     /// read mode, a block whose label is not a valid source id has no entry, because that mode does not
     /// check the labels.
     pub kafka_sources: Vec<hune_source::KafkaSourceConfig>,
+    /// The blocks `prometheus "<id>"` (13.12p), in file order. The labels share one space with the other kinds of
+    /// source (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a block
+    /// whose label is not a valid source id, or whose URL stage 2 did not parse, has no entry.
+    pub prom_sources: Vec<hune_source::PromSourceConfig>,
     /// The block `geomap` (13.12c), or `None` when the file has none: then the page contacts no tile host. With a partial
     /// read mode that does not check the block, it is `None` too.
     pub geomap: Option<GeomapConfig>,
@@ -466,7 +470,7 @@ impl ReadMode {
             }
     }
 
-    /// True when stage 2 checks the labels of the `clickhouse`, `postgres`, `mongodb` and `kafka` blocks.
+    /// True when stage 2 checks the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka` and `prometheus` blocks.
     fn checks_labels(self) -> bool {
         self != ReadMode::StoreCommands
     }

@@ -227,3 +227,44 @@ fn a_source_map_to_a_kafka_block_gives_exit_code_2_with_its_own_message() {
     assert!(out.stderr.contains("--source-map mongo=bus"), "{}", out.stderr);
     assert!(out.stderr.contains("the block kafka \"bus\" is not a target of the import"), "{}", out.stderr);
 }
+
+const PROMETHEUS_BLOCK: &str = r#"
+prometheus "metrics" {
+  label                      = "Metrics"
+  url                        = "http://127.0.0.1:9090"
+  auth                       = "none"
+  scrape_interval            = "15s"
+  flags_check                = "required"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_series                 = 2000
+  max_query_size             = 16384
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+}
+"#;
+
+#[test]
+fn a_configuration_with_a_prometheus_block_does_not_break_the_import() {
+    let fx = Fx::new();
+    let mut text = fs::read_to_string(&fx.config).unwrap();
+    text.push_str(PROMETHEUS_BLOCK);
+    fs::write(&fx.config, text).unwrap();
+    let out = fx.run(&MAP, true, &[]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.is_empty(), "{}", out.stderr);
+}
+
+#[test]
+fn a_source_map_to_a_prometheus_block_gives_exit_code_2_with_its_own_message() {
+    let fx = Fx::new();
+    let mut text = fs::read_to_string(&fx.config).unwrap();
+    text.push_str(PROMETHEUS_BLOCK);
+    fs::write(&fx.config, text).unwrap();
+    let out = fx.run(&["mongo=metrics", "clickhouse=prod"], true, &[]);
+    assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.contains("--source-map mongo=metrics"), "{}", out.stderr);
+    assert!(out.stderr.contains("the block prometheus \"metrics\" is not a target of the import"), "{}", out.stderr);
+}
