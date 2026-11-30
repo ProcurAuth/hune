@@ -25,8 +25,13 @@ pub const MAX_LIMIT: u64 = 1_000_000_000;
 pub const MAX_SLOWLOG_COUNT: u8 = 128;
 /// The most commands of one pipeline (8f.5).
 pub const MAX_PIPELINE: usize = 64;
-/// The largest reply of AUTH, INFO, DBSIZE, SLOWLOG GET, TYPE, PTTL and ACL GETUSER (8f.7).
+/// The largest reply of AUTH, INFO, DBSIZE, SLOWLOG GET and ACL GETUSER (8f.7).
 pub const MAX_CONTROL_REPLY_BYTES: usize = 4 * 1024 * 1024;
+/// The largest reply of TYPE and of PTTL (8f.7).
+pub const MAX_SMALL_REPLY_BYTES: usize = 128;
+/// The bytes that the decoder counts for each item of a reply, above its bytes on the wire (8f.7). A decoded
+/// item takes about this memory, so a cap bounds the memory of a reply and not only its bytes.
+pub const REPLY_ITEM_BYTES: usize = 48;
 /// The margin of a reply of a query above `max_result_bytes` (8f.7).
 pub const REPLY_MARGIN_BYTES: usize = 65_536;
 /// The longest line of a simple string, an error or an integer of RESP (8f.7).
@@ -65,6 +70,8 @@ mod tests {
         assert_eq!(MAX_KEY_BYTES, 1_024);
         assert_eq!(MAX_PIPELINE, 64);
         assert_eq!(MAX_CONTROL_REPLY_BYTES, 4_194_304);
+        assert_eq!(MAX_SMALL_REPLY_BYTES, 128);
+        assert_eq!(REPLY_ITEM_BYTES, 48);
         assert_eq!(MAX_RESP_LINE_BYTES, 4_096);
         assert_eq!(MAX_RESP_DEPTH, 4);
         assert_eq!(MAX_SLOWLOG_COUNT, 128);

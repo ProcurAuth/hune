@@ -581,6 +581,28 @@ async fn rd12_the_fake_server_cases_on_a_real_stream() {
     assert_eq!(outcomes[2], Outcome::Unavailable);
 }
 
+/// The replies of one pipeline share one cap: `max_result_bytes` plus 65,536 bytes (8f.7, L2-02). 64 bulk strings
+/// of 1 MiB under the caps `data(1 MiB, 1 MiB)` stop at the second one, on a real stream.
+#[tokio::test]
+async fn the_replies_of_one_pipeline_share_the_cap_of_max_result_bytes() {
+    let big = replies::bulk(&vec![b'v'; 1 << 20]);
+    let server = FakeServer::start(login_server_handler("p", handler(move |_| Action::Reply(big.clone())))).await;
+    let c = client(options(server.port(), "p")).await;
+    let mut conn = c.acquire().await.unwrap();
+    let commands: Vec<RedisCommand> =
+        (0..64).map(|_| RedisCommand::GetRange { key: key("k:a"), end: 1 << 20 }).collect();
+    let caps = ReplyCaps::data(1 << 20, 1 << 20);
+    let e = c.run(&mut conn, &commands, caps).await.unwrap_err();
+    assert_eq!((e.class, e.limit), (RedisErrorClass::Limit, Some(RedisLimit::MaxResultBytes)));
+    assert_eq!(map_error(&e, &caps), Outcome::Limit { name: "max_result_bytes", value: 1 << 20 });
+    c.release(conn);
+    assert_eq!(c.idle(), 0, "the connection of a pipeline above its cap is closed");
+    // One reply of 1 MiB in a pipeline of its own passes.
+    let mut conn = c.acquire().await.unwrap();
+    let r = c.run(&mut conn, &commands[..1], caps).await.unwrap();
+    assert_eq!(r[0].as_bytes().map(<[u8]>::len), Some(1 << 20));
+}
+
 #[tokio::test]
 async fn a_slow_reply_is_cut_by_the_deadline_and_the_server_sees_the_close() {
     let server = FakeServer::start(login_server_handler(

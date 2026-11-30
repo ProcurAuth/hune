@@ -27,9 +27,10 @@
 //!
 //! # Caps (8f.7)
 //!
-//! The replies of INFO, DBSIZE, SLOWLOG GET, TYPE and PTTL have the control caps: 4 MiB. The replies of SCAN,
-//! HSCAN, SSCAN, HMGET, LRANGE, ZRANGE and GETRANGE have the caps of a query: `max_result_bytes` plus 65,536
-//! bytes for a reply, and `max_value_bytes` for each bulk string. The plan checks the length of each value
+//! The replies of INFO, DBSIZE and SLOWLOG GET have the control caps: 4 MiB. The replies of TYPE and PTTL have
+//! 128 bytes each at most. The replies of SCAN, HSCAN, SSCAN, HMGET, LRANGE, ZRANGE and GETRANGE have the caps
+//! of a query: `max_result_bytes` plus 65,536 bytes for the sum of the replies of one pipeline, and
+//! `max_value_bytes` for each bulk string. The plan checks the length of each value
 //! again, so a client that does not apply the caps gives the same errors. A range asks `min(N, R + 1, B + 1)`
 //! items, with `R` the effective `max_result_rows` and `B` = `max_result_bytes` / 64, the least bytes of a row.
 //!
@@ -473,7 +474,7 @@ impl<C: RedisClient> Exec<'_, '_, C> {
                         commands.push(RedisCommand::Pttl { key: key.clone() });
                     }
                 }
-                let mut replies = self.send(&commands, ReplyCaps::control()).await?.into_iter();
+                let mut replies = self.send(&commands, ReplyCaps::small()).await?.into_iter();
                 for m in &mut meta {
                     if with_type {
                         match replies.next() {

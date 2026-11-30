@@ -6,6 +6,7 @@ use super::*;
 use crate::redis::command::Secret;
 use crate::redis::fake_server::parse_commands;
 use crate::redis::iface::{RedisErrorClass, RedisLimit};
+use hune_core::redis::limits::REPLY_ITEM_BYTES;
 use hune_core::redis::{InfoSection, Key, KeyLists, KeyPattern, KeyType, PatternUse};
 
 fn lists() -> KeyLists {
@@ -426,16 +427,30 @@ fn the_byte_cap_of_a_reply_has_a_margin_of_65536_bytes() {
         }
         v
     };
-    // 1,000 bytes and the header of 7 and the CR LF of 2: 1,009 bytes for each item; the array header is 6.
-    assert!(decode_chunked(&build(64), usize::MAX, &caps).error.is_none(), "64 items are 64,582 bytes");
-    let e = fault(&build(65), &caps);
-    assert_eq!(e.class, RedisErrorClass::Limit);
+    // 1,000 bytes and the header of 7 and the CR LF of 2: 1,009 bytes for each item, and 48 for the item
+    // (REPLY_ITEM_BYTES): 1,057. The array header is 5, and 48 for the item: 53.
+    assert!(decode_chunked(&build(61), usize::MAX, &caps).error.is_none(), "61 items count 64,530 bytes");
+    let e = fault(&build(62), &caps);
+    assert_eq!(e.class, RedisErrorClass::Limit, "62 items count 65,587 bytes");
     assert_eq!(e.limit, Some(RedisLimit::MaxResultBytes));
-    // The cap counts each reply from 0: two replies of 64 items pass.
-    let two = [build(64), build(64)].concat();
+    // The cap holds for the sum of the replies of one pipeline: two replies of 61 items fail, and each one
+    // alone in a pipeline of its own passes.
+    let two = [build(61), build(61)].concat();
     let run = decode_chunked(&two, 4096, &caps);
-    assert!(run.error.is_none());
-    assert_eq!(run.replies.len(), 2);
+    assert_eq!(run.replies.len(), 1);
+    assert_eq!(run.error.map(|e| e.limit), Some(Some(RedisLimit::MaxResultBytes)));
+    let mut reader = ReplyReader::new();
+    let mut stream = &two[..];
+    for _ in 0..2 {
+        reader.begin_run();
+        let mut fut = Box::pin(reader.read_reply(&mut stream, &caps));
+        let r = loop {
+            if let Poll::Ready(r) = fut.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+                break r;
+            }
+        };
+        assert!(r.is_ok(), "{r:?}");
+    }
     // A control reply above 4 MiB is a Decode fault.
     let mut big = Vec::new();
     big.extend_from_slice(b"*5\r\n");
@@ -447,6 +462,93 @@ fn the_byte_cap_of_a_reply_has_a_margin_of_65536_bytes() {
     assert_eq!(fault(&big, &control()).class, RedisErrorClass::Decode);
 }
 
+/// The decoder counts each item at its bytes on the wire plus `REPLY_ITEM_BYTES` (8f.7, L2-03). Before the fix,
+/// 1,048,572 integers of 4 bytes fit a control reply of 4 MiB and took about 40 MiB of decoded items.
+#[test]
+fn each_item_counts_its_memory_and_not_only_its_bytes() {
+    assert!(std::mem::size_of::<Reply>() <= REPLY_ITEM_BYTES, "a decoded item takes REPLY_ITEM_BYTES at most");
+    let mut wire = b"*1048572\r\n".to_vec();
+    for _ in 0..1_048_572 {
+        wire.extend_from_slice(b":0\r\n");
+    }
+    assert!(wire.len() <= ReplyCaps::control().reply_bytes(), "the bytes on the wire fit 4 MiB");
+    let run = decode_chunked(&wire, usize::MAX, &control());
+    assert_eq!(run.error.map(|e| e.class), Some(RedisErrorClass::Decode));
+    assert!(run.replies.is_empty());
+    // The same with the caps of a query: the limit max_result_bytes.
+    let e = fault(&wire, &ReplyCaps::data(4 << 20, 100));
+    assert_eq!(e.limit, Some(RedisLimit::MaxResultBytes));
+    // An array whose count passes the first check still stops at the cap, item by item: 70,000 short strings
+    // are 70,000 x 51 bytes, above 3 MiB + 65,536.
+    let mut wire = b"*70000\r\n".to_vec();
+    for _ in 0..70_000 {
+        wire.extend_from_slice(b"+\r\n");
+    }
+    let e = fault(&wire, &ReplyCaps::data(3 << 20, 100));
+    assert_eq!(e.limit, Some(RedisLimit::MaxResultBytes));
+}
+
+/// One cap for the sum of the replies of a pipeline (8f.7, L2-02): 64 bulk strings of 1 MiB under the caps
+/// `data(1 MiB, 1 MiB)` stop at the second one. Before the fix each reply had its own cap, and the pipeline held
+/// 64 MiB.
+#[test]
+fn the_replies_of_one_pipeline_share_one_cap() {
+    let caps = ReplyCaps::data(1 << 20, 1 << 20);
+    let one = {
+        let mut v = format!("${}\r\n", 1 << 20).into_bytes();
+        v.resize(v.len() + (1 << 20), b'v');
+        v.extend_from_slice(b"\r\n");
+        v
+    };
+    let wire = one.repeat(64);
+    let run = decode_chunked(&wire, 1 << 16, &caps);
+    assert_eq!(run.replies.len(), 1, "the first reply fits, the second one breaks the cap of the pipeline");
+    assert_eq!(run.error.map(|e| (e.class, e.limit)), Some((RedisErrorClass::Limit, Some(RedisLimit::MaxResultBytes))));
+    // The control caps: the sum of a pipeline is 4 MiB at most too.
+    let info = {
+        let mut v = format!("${}\r\n", 1_500_000).into_bytes();
+        v.resize(v.len() + 1_500_000, b'i');
+        v.extend_from_slice(b"\r\n");
+        v
+    };
+    let run = decode_chunked(&info.repeat(3), usize::MAX, &control());
+    assert_eq!(run.replies.len(), 2);
+    assert_eq!(run.error.map(|e| e.class), Some(RedisErrorClass::Decode));
+}
+
+/// TYPE and PTTL have 128 bytes at most for each reply (8f.7, `MAX_SMALL_REPLY_BYTES`).
+#[test]
+fn the_small_caps_of_type_and_pttl_are_128_bytes() {
+    let small = ReplyCaps::small();
+    assert_eq!((small.reply_bytes(), small.value_bytes(), small.is_data()), (128, 128, false));
+    assert_eq!(small.run_bytes(), ReplyCaps::control().run_bytes());
+    for ok in [&b"+string\r\n"[..], b":-2\r\n", b"$4\r\nhash\r\n"] {
+        assert!(decode_chunked(ok, usize::MAX, &small).error.is_none(), "{:?}", String::from_utf8_lossy(ok));
+    }
+    // A simple string of 77 bytes counts 77 + 3 + 48 = 128: the cap. One byte more is a fault.
+    let line = |n: usize| [b"+".as_slice(), &vec![b'a'; n], b"\r\n"].concat();
+    assert!(decode_chunked(&line(77), usize::MAX, &small).error.is_none());
+    assert_eq!(fault(&line(78), &small).class, RedisErrorClass::Decode);
+    assert_eq!(fault(b"$129\r\n", &small).class, RedisErrorClass::Decode);
+}
+
+/// The body of a bulk string has one allocation of its length. A stream that gives one byte at a time costs one
+/// byte for each read (L2-07). Before the fix each read filled 64 KiB with zeros: 2^20 reads of one byte filled
+/// 64 GiB.
+#[test]
+fn a_bulk_string_read_one_byte_at_a_time_costs_its_length() {
+    let mut wire = format!("${}\r\n", 1 << 20).into_bytes();
+    wire.resize(wire.len() + (1 << 20), b'b');
+    wire.extend_from_slice(b"\r\n");
+    let started = std::time::Instant::now();
+    let run = decode_chunked(&wire, 1, &ReplyCaps::data(2 << 20, 1 << 20));
+    let took = started.elapsed();
+    assert!(run.error.is_none(), "{:?}", run.error);
+    assert_eq!(run.replies[0].as_bytes().map(<[u8]>::len), Some(1 << 20));
+    // The bound is wide: a debug build reads 2^20 bytes one at a time in well under a second.
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
 #[test]
 fn a_huge_count_reserves_no_memory() {
     // A count that the byte cap cannot hold is refused at once.
@@ -456,8 +558,12 @@ fn a_huge_count_reserves_no_memory() {
     assert_eq!(e.class, RedisErrorClass::Limit);
     let e = fault(b"*999999999999999999\r\n", &control());
     assert_eq!(e.class, RedisErrorClass::Decode);
-    // A count that the cap can hold gets a reserve of 1,024 items, and then the input ends: a fault of the link.
+    // Each item counts 51 bytes at least (3 on the wire and REPLY_ITEM_BYTES): a count of 1,000,000 is above
+    // 4 MiB, and it is refused at once.
     let e = fault(b"*1000000\r\n:1\r\n", &control());
+    assert_eq!(e.class, RedisErrorClass::Decode);
+    // A count that the cap can hold gets a reserve of 1,024 items, and then the input ends: a fault of the link.
+    let e = fault(b"*80000\r\n:1\r\n", &control());
     assert_eq!(e.class, RedisErrorClass::Network);
 }
 

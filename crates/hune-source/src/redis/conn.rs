@@ -233,7 +233,8 @@ impl Conn {
         Conn { io, reader: ReplyReader::new() }
     }
 
-    /// Sends the pipeline bytes `wire` and reads `replies` replies, each with `caps`.
+    /// Sends the pipeline bytes `wire` and reads `replies` replies, each with `caps`. The sum of the replies has
+    /// the cap `run_bytes` of `caps` (8f.7).
     ///
     /// After the last reply, the reader MUST hold no byte. A fault leaves the connection in an unknown state:
     /// the caller closes it.
@@ -253,6 +254,7 @@ impl Conn {
         }
         self.io.flush().await.map_err(|_| link(true))?;
         let mut out = Vec::with_capacity(replies);
+        self.reader.begin_run();
         for _ in 0..replies {
             let reply =
                 self.reader.read_reply(&mut self.io, caps).await.map_err(|error| Failure { error, sent: true })?;

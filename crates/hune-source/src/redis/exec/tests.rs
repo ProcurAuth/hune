@@ -131,6 +131,22 @@ async fn rd04_get_gives_each_column_with_type_and_pttl_first_and_then_getrange()
     assert_eq!((fake.acquired(), fake.released(), fake.closed()), (1, 1, 0));
 }
 
+/// TYPE and PTTL get the small caps of 8f.7 (128 bytes for a reply), GETRANGE the caps of a query.
+#[tokio::test]
+async fn type_and_pttl_have_the_small_caps_and_getrange_the_caps_of_a_query() {
+    let fake = model().fake();
+    exec(&fake, r#"{"get":{"keys":["app:str","app:ttl"],"columns":["key","type","ttl_ms","value"],"value":"text"}}"#)
+        .await
+        .unwrap();
+    let pairs: Vec<(Vec<&str>, ReplyCaps)> =
+        fake.seen().iter().map(|p| p.iter().map(RedisCommand::name).collect()).zip(fake.caps_seen()).collect();
+    assert_eq!(pairs.len(), 2);
+    assert_eq!(pairs[0].0, ["TYPE", "PTTL", "TYPE", "PTTL"]);
+    assert_eq!(pairs[0].1, ReplyCaps::small());
+    assert_eq!(pairs[1].0, ["GETRANGE", "GETRANGE"]);
+    assert_eq!(pairs[1].1, ReplyCaps::data(1 << 20, config().max_value_bytes));
+}
+
 #[tokio::test]
 async fn rd04_a_redacted_key_never_gets_a_read_of_its_value() {
     for q in [

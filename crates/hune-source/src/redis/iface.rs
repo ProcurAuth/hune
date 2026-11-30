@@ -19,7 +19,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use bytes::Bytes;
-use hune_core::redis::limits::{MAX_CONTROL_REPLY_BYTES, REPLY_MARGIN_BYTES};
+use hune_core::redis::limits::{MAX_CONTROL_REPLY_BYTES, MAX_SMALL_REPLY_BYTES, REPLY_MARGIN_BYTES};
 
 use crate::config::{RedisSourceConfig, RedisTlsMode};
 use crate::redis::command::{RedisCommand, Secret};
@@ -137,7 +137,7 @@ pub enum RedisErrorClass {
 /// The cap of 8f.7 that stopped a reply in the client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RedisLimit {
-    /// `max_result_bytes`: a reply of a query is above `max_result_bytes` plus 65,536 bytes.
+    /// `max_result_bytes`: the replies of one pipeline of a query are above `max_result_bytes` plus 65,536 bytes.
     MaxResultBytes,
     /// `max_value_bytes`: a bulk string is longer than `max_value_bytes`.
     MaxValueBytes,
@@ -219,13 +219,17 @@ impl fmt::Display for RedisError {
 
 impl std::error::Error for RedisError {}
 
-/// The caps of one call of [`RedisClient::run`] (8f.7). A cap applies to each reply of the pipeline.
+/// The caps of one call of [`RedisClient::run`] (8f.7): a cap for each reply, a cap for the sum of the replies
+/// of the pipeline, and a cap for each bulk string. The decoder counts each item of a reply at its bytes on the
+/// wire plus `REPLY_ITEM_BYTES`.
 ///
 /// A reply with the caps of a query ([`ReplyCaps::data`]) that is above a cap gives the class `Limit`. A reply
-/// with the caps of a control command ([`ReplyCaps::control`]) that is above a cap gives the class `Decode`.
+/// with the caps of a control command ([`ReplyCaps::control`], [`ReplyCaps::small`]) that is above a cap gives
+/// the class `Decode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplyCaps {
     reply_bytes: usize,
+    run_bytes: usize,
     value_bytes: usize,
     data: bool,
     max_result_bytes: u64,
@@ -233,11 +237,12 @@ pub struct ReplyCaps {
 }
 
 impl ReplyCaps {
-    /// The caps of AUTH, INFO, DBSIZE, SLOWLOG GET, TYPE, PTTL and ACL GETUSER: 4 MiB for a reply, and for
-    /// each bulk string in it.
+    /// The caps of AUTH, INFO, DBSIZE, SLOWLOG GET and ACL GETUSER: 4 MiB for a reply, for the sum of the
+    /// replies of a pipeline, and for each bulk string.
     pub fn control() -> ReplyCaps {
         ReplyCaps {
             reply_bytes: MAX_CONTROL_REPLY_BYTES,
+            run_bytes: MAX_CONTROL_REPLY_BYTES,
             value_bytes: MAX_CONTROL_REPLY_BYTES,
             data: false,
             max_result_bytes: 0,
@@ -245,12 +250,21 @@ impl ReplyCaps {
         }
     }
 
-    /// The caps of a reply of a query: `max_result_bytes` plus 65,536 bytes for a reply, and `max_value_bytes`
-    /// for each bulk string. A value above `usize::MAX` on a small platform counts as `usize::MAX`.
+    /// The caps of TYPE and PTTL: 128 bytes for a reply and for a bulk string (`MAX_SMALL_REPLY_BYTES`), and
+    /// 4 MiB for the sum of the replies of a pipeline.
+    pub fn small() -> ReplyCaps {
+        ReplyCaps { reply_bytes: MAX_SMALL_REPLY_BYTES, value_bytes: MAX_SMALL_REPLY_BYTES, ..ReplyCaps::control() }
+    }
+
+    /// The caps of the replies of a query: `max_result_bytes` plus 65,536 bytes for the sum of the replies of a
+    /// pipeline (and thus for each reply), and `max_value_bytes` for each bulk string. A value above
+    /// `usize::MAX` on a small platform counts as `usize::MAX`.
     pub fn data(max_result_bytes: u64, max_value_bytes: u64) -> ReplyCaps {
         let to_usize = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+        let run = to_usize(max_result_bytes).saturating_add(REPLY_MARGIN_BYTES);
         ReplyCaps {
-            reply_bytes: to_usize(max_result_bytes).saturating_add(REPLY_MARGIN_BYTES),
+            reply_bytes: run,
+            run_bytes: run,
             value_bytes: to_usize(max_value_bytes),
             data: true,
             max_result_bytes,
@@ -258,9 +272,14 @@ impl ReplyCaps {
         }
     }
 
-    /// The most bytes of one reply, on the wire.
+    /// The most bytes of one reply: its bytes on the wire plus `REPLY_ITEM_BYTES` for each item.
     pub fn reply_bytes(&self) -> usize {
         self.reply_bytes
+    }
+
+    /// The most bytes of the sum of the replies of one pipeline, counted as for [`ReplyCaps::reply_bytes`].
+    pub fn run_bytes(&self) -> usize {
+        self.run_bytes
     }
 
     /// The most bytes of one bulk string.
@@ -285,6 +304,8 @@ impl ReplyCaps {
     pub(crate) fn reply_overflow(&self) -> RedisError {
         if self.data {
             RedisError::limit(RedisLimit::MaxResultBytes)
+        } else if self.reply_bytes == MAX_SMALL_REPLY_BYTES {
+            RedisError::decode("A reply of TYPE or PTTL is larger than 128 bytes.")
         } else {
             RedisError::decode("A reply of the Redis server is larger than 4 MiB.")
         }
@@ -294,6 +315,8 @@ impl ReplyCaps {
     pub(crate) fn value_overflow(&self) -> RedisError {
         if self.data {
             RedisError::limit(RedisLimit::MaxValueBytes)
+        } else if self.value_bytes == MAX_SMALL_REPLY_BYTES {
+            RedisError::decode("A value of TYPE is larger than 128 bytes.")
         } else {
             RedisError::decode("A value of the Redis server is larger than 4 MiB.")
         }
