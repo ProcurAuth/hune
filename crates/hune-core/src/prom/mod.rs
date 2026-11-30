@@ -8,10 +8,12 @@
 //! | [`answer`] | 7.57, 7.58, 8d.6, 8d.11 | The decoder of an answer, the frame builder and the checks of the probe. |
 //! | [`expand`] | 7.51 to 7.56 | The step, the macros, the placeholders, the escapes, the property PP and the plan. |
 //! | [`check`] | 7.59 | The checks at save PR1 to PR6 and the warnings. |
+//! | [`lexer`] | 7.52 | The PromQL lexer and the places of the strings. |
 
 pub mod answer;
 pub mod check;
 pub mod expand;
+pub mod lexer;
 pub mod plan;
 
 pub use answer::{AnswerFault, FrameCaps, ProbeFault, check_buildinfo, check_flags, check_vector_one, decode_frame};
