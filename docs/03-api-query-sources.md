@@ -5078,7 +5078,8 @@ The read-only rule holds on four sides. The account cannot write. The session is
 - An `AuthSwitchRequest` to the plugin of the key gets the answer of that plugin. A switch to any other plugin stops the login with `502 source_misconfigured`. Examples of refused plugins: `mysql_clear_password`, `sha256_password`, `dialog`, `client_ed25519`, `parsec`, `authentication_ldap_sasl_client`.
 - The connection setup, TLS, the login and the session of 8e.5 must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on, and the Nagle delay is off.
-- Each packet starts with its length and a sequence id. Hune reads the header first. A sequence id other than the next one stops the connection with `502 source_bad_response`. An ERR packet with the sequence id 0 is the exception: MySQL sends the error 4031 by itself when it closes an idle connection. Hune reads it as a lost connection (8e.6, step 4). A length above the cap of the step (8e.7) stops the connection before Hune reads the body.
+- Each packet starts with its length and a sequence id. Hune reads the header first. A sequence id other than the next one stops the connection with `502 source_bad_response`.
+- An ERR packet with the sequence id 0 is an exception: MySQL sends the error 4031 by itself when it closes an idle connection. Hune reads it as a lost connection (8e.6, step 4). A length above the cap of the step (8e.7) stops the connection before Hune reads the body.
 
 ### 8e.5 The session
 
