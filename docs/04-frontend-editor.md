@@ -119,8 +119,9 @@ web/
     annotations.js           the annotations of a dashboard: which one applies to a panel, the check of an answer, the marks, the cap and the hit test: pure functions (4.5b, 9.19d)
     repeat.js                the values, the copies, the keys and the layout of a repeat: pure functions (4.13a, 9.8c)
     queries.js               the queries of a panel, the join of frames, the display prefix and the state of a panel: pure functions (4.15a, 9.8d, 9.22a)
-    sqlscan.js               placeholders of a SQL text or a JSON text, with app_sql_lex.js, sql_lex_pg.js and a JSON reader: only the editor imports it (9.10, 7.19)
+    sqlscan.js               placeholders of a SQL text or a JSON text, with app_sql_lex.js, sql_lex_pg.js, sql_lex_my.js and a JSON reader: only the editor imports it (9.10, 7.19)
     sql_lex_pg.js            lexer of the dialect `postgres` (7.20), only for sqlscan.js
+    sql_lex_my.js            lexer of the dialect `mysql` (7.61), only for sqlscan.js and the tree of the editor
     grid.js                  sections and grid (9.8)
     panel_frame.js           panel header, menu, states, View data (9.11)
     panel_wait.js            the wait of a panel: first load and reload, the test of the same data: pure functions (9.11)
@@ -175,7 +176,7 @@ web/
                              display, the shared rows of the legend and the tooltip) and index.js (the registry). A table imports rows.js only.
       sql_editor.js          the SQL text area (10.3); sql_fold_view.js: the folded view, the markers, the band and the pair marks (10.3e, 10.3f)
       ast/                   the minimal syntax tree of the query text, pure modules with no DOM access (10.3c):
-                             nodes.js  tokens_ch.js  tokens_pg.js  sql_tree.js  json_tree.js  format.js  structure.js
+                             nodes.js  tokens_ch.js  tokens_pg.js  tokens_my.js  sql_tree.js  json_tree.js  format.js  structure.js
     vendor/chdash/           copied modules, shim modules, LICENSE, chdash.lock.json (9.24)
 ```
 
@@ -3090,7 +3091,7 @@ The page draws the marks of the annotations (4.5b) on each panel of the type `ti
 16. The note. The title bar of a panel with a problem shows a note (hook `panel-<id>-annot-note`). Its text is the text of rule 5, or "Annotations: <k> failed". The tooltip of the note lists the name of each failed annotation and its message.
     - A failed annotation draws no mark, and the other annotations draw. The state of the panel stays `ready`. The next trigger tries again, and the frame has no "Retry" for it.
 17. The messages. The text of an error comes from `ApiError` (6.7). The page shows the code and the message, never a cell. An aborted request makes no note.
-    - An annotation runs on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source. The page sends the same request and reads the same answer for the four kinds. The route refuses a kind that a later version adds with `400 bad_request` (6.21a). The page shows this refusal as the note of rule 16, with its message.
+    - An annotation runs on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a MySQL source. The page sends the same request and reads the same answer for the five kinds. The route refuses a kind that a later version adds with `400 bad_request` (6.21a). The page shows this refusal as the note of rule 16, with its message.
 18. Where it draws. A `timeseries` panel with `data.reuse` and each copy of a `repeat` draw the marks that apply to their own id. A panel of another type shows nothing and has no note. The `state_timeline` and the `status_history` of Grafana draw annotations, but Hune does not draw them in this version.
 19. The viewPanel shows the picture, the card and the keys at full size.
 20. Print shows the lines, the regions and the triangles. It hides the card and the keys.
@@ -5518,7 +5519,7 @@ The chip of a hidden query is muted. The button "Add query" (`query-add`) ends t
 |---|---|---|
 | Name | `query.ref`, `extra_queries[i].ref` | A text (`query-ref`) of the grammar of 4.3. The error is "A name starts with a letter, then letters, digits or _, 16 characters at most.". A name that another query of the panel uses gives "Another query has this name.". `A` for the first query writes no member. |
 | Data | `data` | "Query" or "Reuse a panel". The choice is in the popover "Query options" (rules of the row below). |
-| Source | `query.source` or `extra_queries[i].source` | A select of the items of `GET api/sources` (6.22). An item shows the label, the kind and the state: `Label (MongoDB, <state>)` for a source of the kind `mongodb`, and `Label (Kafka, <state>)` for a source of the kind `kafka`. The kind names are `ClickHouse`, `PostgreSQL`, `MongoDB` and `Kafka`. An unknown kind shows as the API gives it. A source that the list does not hold shows as `<id> (not available to you)`. |
+| Source | `query.source` or `extra_queries[i].source` | A select of the items of `GET api/sources` (6.22). An item shows the label, the kind and the state: `Label (MongoDB, <state>)` for a source of the kind `mongodb`, `Label (Kafka, <state>)` for a source of the kind `kafka`, and `Label (MySQL, <state>)` for a source of the kind `mysql`. The kind names are `ClickHouse`, `PostgreSQL`, `MongoDB`, `Kafka` and `MySQL`. An unknown kind shows as the API gives it. A source that the list does not hold shows as `<id> (not available to you)`. |
 | Format | `query.format` or `extra_queries[i].format` | `table` or `time_series`. A panel of the type `logs` also has `logs` (4.33f). A panel of the type `treemap` or `service_graph` has `table` only (4.33j, 4.33k). |
 | Minimum interval | `query.min_interval` | Empty, or a duration of 4.4 from `1ms` to `1d` (4.15). The visible label is "Min interval". |
 | Max data points | `query.max_data_points` | Empty, or 1 to 10,000. The visible label is "Max points". |
@@ -5581,8 +5582,8 @@ The SQL text area:
 - A scroll that comes within 30 rows of the border of the drawn rows draws them again. A key draws them again at once, with the scroll position of the last scroll event.
 - The spans of the whole text give the state of a string or of a comment at the first drawn row. A comment that starts above the window keeps its colour. The editor does not change the highlighter of the engine. It gives the highlighter only the plain text between two spans.
 - One difference from a draw of the whole text is known. A name in backticks that holds a pair of keywords, such as `order by`, can show another colour at the border of a window.
-- The colours follow the lexer of the dialect `clickhouse` for each source. For a `postgres` source, a `#` shows as a comment, and an `E` string is not coloured as such. This is a known limit. It changes no request. A `mongodb` source and a `kafka` source have a JSON text as the query. The editor shows it with no SQL colours.
-- The structure of the text follows the lexer of the dialect of the source (10.3c). The structure is the format, the folds, the bracket pair and the current block. For a `postgres` source, it reads `#` as an operator and reads an `E` string as the server does. The colours keep the known limit above. Where the two differ, the structure is the correct one.
+- The colours follow the lexer of the dialect `clickhouse` for each source. For a `postgres` source, a `#` shows as a comment, and an `E` string is not coloured as such. For a `mysql` source, a `"..."` string shows as a name. These known limits change no request. A `mongodb` source and a `kafka` source have a JSON text as the query. The editor shows it with no SQL colours.
+- The structure of the text follows the lexer of the dialect of the source (10.3c). The structure is the format, the folds, the bracket pair and the current block. For a `postgres` source, it reads `#` as an operator and reads an `E` string as the server does. For a `mysql` source, it reads `"..."` as a string and `1--1` as code, as the server does. The colours keep the known limit above. Where the two differ, the structure is the correct one.
 - An error with a line and a column (6.8 `sql_invalid`, or an item of `invalid_document`) marks its place. The page
   converts a byte column to UTF-16 units with the rule of `utf16_offset` of ClickHouse Dash.
 - An item of `invalid_document` can have the pointer of a SQL line and a message that starts with "column C: " (7.18). The error box then shows "line L, column C" as the place, and the message without this start.
@@ -5863,7 +5864,7 @@ Tab "Variables" (`variables`, 0 to 64 items; hook `settings-variables`):
 Tab "Annotations" (`annotations`, 0 to 8 items; hook `settings-annotations`):
 
 - A row shows the name, the source and the colour of an annotation. A click opens its form. The button "Add annotation" is not active at 8 items, and its tooltip says "A dashboard has 8 annotations at most.".
-- The form has these controls: `name` (1 to 256 characters, unique: the error is "This name exists.") and `source`. The select `source` lists the sources of `GET api/sources` of the kinds `clickhouse`, `postgres`, `mongodb` and `kafka`. Its hint is "A ClickHouse, PostgreSQL, MongoDB or Kafka source.".
+- The form has these controls: `name` (1 to 256 characters, unique: the error is "This name exists.") and `source`. The select `source` lists the sources of `GET api/sources` of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `mysql`. Its hint is "A ClickHouse, PostgreSQL, MongoDB, Kafka or MySQL source.".
 - The form also has `sql` (the text area of 10.3, with no "Run") and `color` (the colour control of 10.3a). The syntax tree of `sql` has the dialect of the kind of the source (10.3c). The form has the switch `enabled` and the group "Panels".
 - The group "Panels" has the choice "All time series" (no `panels` member) and the choice "Some panels". The second choice shows the list of the panels of the draft with the type `timeseries` and a check box for each one. It needs 1 panel or more: the last check box stays on, with the message "Choose one panel at least.".
 - A new annotation has the colour `red`, `enabled` equal to `true` and the choice "All time series". Its source is the first ClickHouse source of the list, else the first source of the list. Its SQL template is ClickHouse SQL.
@@ -5881,8 +5882,8 @@ The SQL area builds a minimal syntax tree of its text. The tree gives structure 
 Rules:
 
 1. The tree is never a security check. The server is the only authority on the validity of a query (7, 11). A fault of the tree never stops a save, a run, a preview or a change of the draft. The tree adds no member to the document and sends no request.
-2. The tree is built from the lexers that exist. The colours, the selection (case B57) and the tree then agree on comments, strings and names. The module `ast/tokens_ch.js` reads the spans of `app_sql_lex.js` and the code between them. The module `ast/tokens_pg.js` reads `lexPg` of `sql_lex_pg.js`. The module `ast/json_tree.js` has its own strict JSON reader with positions.
-3. The dialect follows the kind of the source of the query. The kind `clickhouse` gives the ClickHouse rules. The kind `postgres` gives the PostgreSQL rules. The kind `mongodb` or `kafka` gives the JSON rules. A query with no source (a new panel) has the ClickHouse rules. A change of the source builds the tree again, because the page gives the editor a function that reads the kind of the source now.
+2. The tree is built from the lexers that exist. The colours, the selection (case B57) and the tree then agree on comments, strings and names. The module `ast/tokens_ch.js` reads the spans of `app_sql_lex.js` and the code between them. The module `ast/tokens_pg.js` reads `lexPg` of `sql_lex_pg.js`, and `ast/tokens_my.js` reads `lexMy` of `sql_lex_my.js`. The module `ast/json_tree.js` has its own strict JSON reader with positions.
+3. The dialect follows the kind of the source of the query. The kind `clickhouse` gives the ClickHouse rules. The kind `postgres` gives the PostgreSQL rules, and the kind `mysql` gives the MySQL rules. The kind `mongodb` or `kafka` gives the JSON rules. A query with no source (a new panel) has the ClickHouse rules. A change of the source builds the tree again, because the page gives the editor a function that reads the kind of the source now.
 4. A macro (`$__name` and `$__name(...)`) and a variable (`$name`, `${name}`, `${name:format}`, with the forms of 7.6) are opaque. The tree never splits them, and the format never writes them again. A literal, a name and a comment keep their bytes.
 5. A position is a UTF-16 offset in the text, as `selectionStart` gives it. An `end` is not in its node.
 6. The tree is tolerant. A text that is not complete or not correct gives a partial tree with nodes of the type `error`. It never gives an exception. A text that no dialect reads gives a tree that has one statement and errors.
@@ -5890,7 +5891,7 @@ Rules:
 
 The tokens cover the text with no gap and no overlap. A token has `kind`, `start`, `end` and `closed`. The kinds are `blank`, `comment`, `string`, `name`, `word`, `number`, `punct`, `operator`, `macro`, `variable`, `param` and `other`. A `closed` value of `false` marks a string, a name or a comment that the text ends before it closes. A line comment ends before its line end. The next blank token holds the line end.
 
-A PostgreSQL dollar quote (`$$` or `$tag$`), an `E` string and a prefixed string have the kind `string`.
+A PostgreSQL dollar quote (`$$` or `$tag$`), an `E` string and a prefixed string have the kind `string`. A MySQL `"..."` string and a prefixed string (`X'...'`, `B'...'`, `N'...'`) have the kind `string`, and a refused comment of 7.61 has the kind `other`.
 
 The tree has these node types:
 
@@ -5908,7 +5909,7 @@ The tree has these node types:
 - A node that has `open` and `close` on two lines or more has `foldable` equal to `true`. This holds for a subquery, a paren, a call, an array, an object and a JSON array.
 - A node has `close` only when the text holds the bracket that ends it. If not, it has `error` equal to `unclosed`.
 - Each bracket that is code belongs to exactly one node with `open` or `close`, or to an `error` node with `error` equal to `unmatched`. A bracket in a string, a name or a comment is not code.
-- The clause names are listed for each dialect in the tables of `sql_tree.js`. Both dialects have `SELECT`, `FROM`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `OFFSET`, `WINDOW`, `UNION` with `ALL` or `DISTINCT`, `EXCEPT`, `INTERSECT`, `VALUES` and each kind of `JOIN`. ClickHouse also has `PREWHERE`, `QUALIFY`, `ARRAY JOIN`, `LEFT ARRAY JOIN`, `SETTINGS` and `FORMAT`. PostgreSQL also has `RETURNING`.
+- The clause names are listed for each dialect in the tables of `sql_tree.js`. Both dialects have `SELECT`, `FROM`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `OFFSET`, `WINDOW`, `UNION` with `ALL` or `DISTINCT`, `EXCEPT`, `INTERSECT`, `VALUES` and each kind of `JOIN`. ClickHouse also has `PREWHERE`, `QUALIFY`, `ARRAY JOIN`, `LEFT ARRAY JOIN`, `SETTINGS` and `FORMAT`. PostgreSQL also has `RETURNING`. MySQL has the clauses of PostgreSQL except `RETURNING`, with `TABLE` as a first word.
 - A `WITH` that is not at the start of a query, as in `WITH FILL` or `WITH TOTALS`, is part of its clause. `RECURSIVE` after `WITH` is part of the `with` node.
 - A lambda `x -> e` (ClickHouse), a cast `::` and a JSON operator (PostgreSQL) have no node of their own. They stay tokens of an expression.
 
@@ -5973,7 +5974,7 @@ Properties. The tests check them (16.10a):
 - The format of an empty text, or of a text of blanks, gives "Nothing to format."
 - The time is 300 ms or less for 262,144 bytes on the reference machine. The format is linear in the number of tokens.
 
-The style of the SQL formats (the kinds `clickhouse` and `postgres`). A line has 80 columns at most, where a break point exists. A column is a UTF-16 unit. An indent step is 2 spaces and never a TAB.
+The style of the SQL formats (the kinds `clickhouse`, `postgres` and `mysql`). A line has 80 columns at most, where a break point exists. A column is a UTF-16 unit. An indent step is 2 spaces and never a TAB.
 
 1. A statement starts in column 0, and its `;` touches the last token. Each statement starts on a new line. A run of blank lines between two statements becomes one blank line. The format adds no blank line. The text has no blank line at its start. It ends with one line end only when the input ended with a line end.
 2. Each clause keyword starts a line, at the indent of its query. The words of one keyword (`GROUP BY`, `LEFT JOIN`, `ARRAY JOIN`, `UNION ALL`) have one space between them.
@@ -5992,6 +5993,8 @@ The style of the SQL formats (the kinds `clickhouse` and `postgres`). A line has
 ClickHouse. The clause keywords are the keywords of 10.3c. A `SETTINGS` clause is a list clause. A `{name:Type}` query parameter and a lambda follow rule 9. A `FORMAT` name stays on its line.
 
 PostgreSQL. A dollar quote is one token. It can break the fit of its clause, because it has line ends. A `::` cast and a JSON operator (`->`, `->>`, `#>`, `@>`) follow rule 9. `WITH RECURSIVE`, `RETURNING` and `LATERAL JOIN` follow rules 5 and 10.
+
+MySQL. A `#` comment and a `-- ` comment follow rule 12. A JSON operator (`->`, `->>`) and `:=` follow rule 9. `WITH RECURSIVE` and `LATERAL` follow rules 5, 10 and 11.
 
 The style of the JSON format (the kind `mongodb` or `kafka`):
 
