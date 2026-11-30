@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The macros and the built-in variables: names, forms and the parse of a call.
 //!
-//! The dialect `clickhouse` has [`Macro`] (7.10). The dialect `postgres` has [`PgMacro`] (7.22).
+//! The dialect `clickhouse` has [`Macro`] (7.10). The dialect `postgres` has [`PgMacro`] (7.22). The dialect
+//! `mysql` has [`MyMacro`] (7.63).
 
 use super::dialect::Dialect;
 use super::interval::{Interval, TimeRange};
@@ -387,6 +388,122 @@ impl PgMacro {
     }
 }
 
+/// One of the macros of the dialect `mysql` (7.63). Each name starts with `$__`.
+///
+/// The set has the names, the numbers of arguments and the forms of [`PgMacro`] (7.22): 7.63 restates the macros
+/// of the core data source `mysql` of Grafana, and it applies the rules of 7.10 and 7.22. Only the texts of the
+/// expansion differ. The type is apart from [`PgMacro`] on purpose, so a `match` on the macro of one dialect can
+/// never reach a macro of another dialect. [`lookup`] chooses the set from the [`Dialect`]. [`MyMacro::shape`]
+/// gives the macro of 7.22 with the same name, for the code that reads the form of a call and not its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MyMacro(PgMacro);
+
+impl MyMacro {
+    /// All macros, in the order of the table of 7.63.
+    pub fn all() -> impl Iterator<Item = MyMacro> {
+        PgMacro::ALL.into_iter().map(MyMacro)
+    }
+
+    /// Finds the macro of a name. The name starts with `__` and has no `$`. The match is exact: the case of each
+    /// letter counts. A name of the dialect `clickhouse` that 7.63 does not list gives `None`.
+    pub fn from_name(name: &str) -> Option<MyMacro> {
+        PgMacro::from_name(name).map(MyMacro)
+    }
+
+    /// Gives the macro of 7.22 that has the same name, number of arguments and form. The checks of a call use it.
+    pub fn shape(self) -> PgMacro {
+        self.0
+    }
+
+    /// Gives the name of the macro with the `$` and with the `__`.
+    pub fn name(self) -> &'static str {
+        self.0.name()
+    }
+
+    /// The number of arguments: 0 for a name that stands for a value, 1 or 2 for a call.
+    pub fn arity(self) -> usize {
+        self.0.arity()
+    }
+
+    /// Tells if the macro takes at least one argument.
+    pub fn takes_argument(self) -> bool {
+        self.0.takes_argument()
+    }
+
+    /// Tells if a macro with no argument can also be written with empty parentheses (7.22, 7.63).
+    pub fn accepts_parentheses(self) -> bool {
+        self.0.accepts_parentheses()
+    }
+
+    /// Tells if the macro is a group macro: its second argument is the interval of 7.23.
+    pub fn is_group(self) -> bool {
+        self.0.is_group()
+    }
+
+    /// Tells if the macro needs the interval of 7.4 by its name alone. A variable query has no interval.
+    pub fn needs_interval(self) -> bool {
+        self.0.needs_interval()
+    }
+
+    /// The expansion of a macro with no argument (7.63). `interval` is `None` in a variable query. A macro that
+    /// takes an argument, or a macro that needs the interval when there is none, gives `None`.
+    pub fn expand_value(self, range: &TimeRange, interval: Option<Interval>) -> Option<String> {
+        Some(match self.0 {
+            PgMacro::TimeFrom => my_time_from_text(range),
+            PgMacro::TimeTo => my_time_to_text(range),
+            // The values on epoch seconds and nanoseconds, the interval and the range are the texts of 7.22.
+            other => return other.expand_value(range, interval),
+        })
+    }
+
+    /// The expansion of a call (7.63). `expr` is the text of the first argument after its own expansion. `group` is
+    /// the text `G` of 7.23 and is the only thing that a group macro reads of its second argument. A macro with no
+    /// argument, a group macro without `group`, and `$__conditionalAll` give `None`: the caller handles the last one.
+    pub fn expand_call(self, range: &TimeRange, expr: &str, group: Option<&str>) -> Option<String> {
+        Some(match self.0 {
+            PgMacro::Time | PgMacro::TimeEpoch => my_time_text(expr),
+            PgMacro::TimeFilter => my_time_filter_text(range, expr),
+            PgMacro::TimeGroup => my_time_group_text(expr, group?),
+            PgMacro::TimeGroupAlias => format!("{} AS \"time\"", my_time_group_text(expr, group?)),
+            PgMacro::UnixEpochGroup => my_unix_epoch_group_text(expr, group?),
+            PgMacro::UnixEpochGroupAlias => format!("{} AS \"time\"", my_unix_epoch_group_text(expr, group?)),
+            // The filters on epoch values are the same texts as in 7.22.
+            other => return other.expand_call(range, expr, group),
+        })
+    }
+}
+
+/// The expansion of `$__time(expr)` and of `$__timeEpoch(expr)`: `UNIX_TIMESTAMP(expr) as time_sec`.
+pub fn my_time_text(expr: &str) -> String {
+    format!("UNIX_TIMESTAMP({expr}) as time_sec")
+}
+
+/// The expansion of `$__timeFilter(expr)`: `expr BETWEEN FROM_UNIXTIME(F) AND FROM_UNIXTIME(T)`.
+pub fn my_time_filter_text(range: &TimeRange, expr: &str) -> String {
+    format!("{expr} BETWEEN {} AND {}", my_time_from_text(range), my_time_to_text(range))
+}
+
+/// The expansion of `$__timeFrom`: `FROM_UNIXTIME(F)`.
+pub fn my_time_from_text(range: &TimeRange) -> String {
+    format!("FROM_UNIXTIME({})", range.from_seconds())
+}
+
+/// The expansion of `$__timeTo`: `FROM_UNIXTIME(T)`.
+pub fn my_time_to_text(range: &TimeRange) -> String {
+    format!("FROM_UNIXTIME({})", range.to_seconds())
+}
+
+/// The expansion of `$__timeGroup(expr, interval)`: `UNIX_TIMESTAMP(expr) DIV G * G`. `group` is `G` of 7.23.
+pub fn my_time_group_text(expr: &str, group: &str) -> String {
+    format!("UNIX_TIMESTAMP({expr}) DIV {group} * {group}")
+}
+
+/// The expansion of `$__unixEpochGroup(expr, interval)`: `expr DIV G * G`. The text is the text of Grafana: the
+/// argument has no parentheses around it.
+pub fn my_unix_epoch_group_text(expr: &str, group: &str) -> String {
+    format!("{expr} DIV {group} * {group}")
+}
+
 /// A macro of one dialect, as [`lookup`] finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AnyMacro {
@@ -394,6 +511,8 @@ pub enum AnyMacro {
     ClickHouse(Macro),
     /// A macro of the dialect `postgres` (7.22).
     Postgres(PgMacro),
+    /// A macro of the dialect `mysql` (7.63).
+    MySql(MyMacro),
 }
 
 /// Finds the macro of a name in the macro set of a dialect. The name starts with `__` and has no `$`.
@@ -401,6 +520,7 @@ pub fn lookup(dialect: Dialect, name: &str) -> Option<AnyMacro> {
     match dialect {
         Dialect::ClickHouse => Macro::from_name(name).map(AnyMacro::ClickHouse),
         Dialect::Postgres => PgMacro::from_name(name).map(AnyMacro::Postgres),
+        Dialect::MySql => MyMacro::from_name(name).map(AnyMacro::MySql),
     }
 }
 

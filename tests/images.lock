@@ -17,6 +17,8 @@ kubeconform ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc
 sql-lex-vectors tests/fixtures/sql-lex-vectors.json@sha256:886336189f3b113b7c0f03b2e37c9c5748b0cbf9289b2e56dd1462e3d49c32be clickhouse-dash:e970694e5e0b17b07cf187f3128af93fa1a82b76
 # Lexer vectors of the dialect postgres (7.20): written for Hune from scan.l of PostgreSQL 15 to 18, not copied.
 sql-lex-vectors-pg tests/fixtures/sql-lex-vectors-pg.json@sha256:b28c50b1f123faf2a1ccebd344fc879107f346dd0fcc66c27e3216a171524f12 hune:own
+# Lexer vectors of the dialect mysql (7.61): written for Hune from the measure of 2026-11-30 on MySQL 8.4.13, 9.7.4 and 26.10.0 and on MariaDB 11.4.14 to 13.1.2, not copied.
+sql-lex-vectors-my tests/fixtures/sql-lex-vectors-my.json@sha256:f20dcbce1f11ecfc181de906812477cbb4fa33b143595529ccab224e64924575 hune:own
 # Grafana of the expansion vectors and of the parity capture (16.13). The plugin line holds the download URL of the
 # linux/amd64 archive (grafana.com refuses a download with no os and arch) and its SHA-256: the service plugin-fetch
 # refuses an archive without it. The job `import` runs on amd64 only.

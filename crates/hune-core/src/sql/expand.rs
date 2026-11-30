@@ -7,13 +7,14 @@ use std::fmt;
 use super::adhoc::{self, AdhocRun};
 use super::dialect::Dialect;
 use super::escape::{
-    escape_name_content, escape_pg_estring_content, escape_pg_name_content, escape_pg_string_content,
-    escape_string_content, quote_pg_string, quote_sqlstring, quote_string,
+    escape_my_name_content, escape_my_string_content, escape_name_content, escape_pg_estring_content,
+    escape_pg_name_content, escape_pg_string_content, escape_string_content, quote_my_string, quote_pg_string,
+    quote_sqlstring, quote_string,
 };
 use super::formats::{self, Subject};
 use super::interval::{GroupIntervalFault, Interval, TimeRange, group_seconds};
 use super::lexer::{Position, Token, TokenKind, heredoc_tag_length, lex_for};
-use super::macros::{self, AnyMacro, Macro, PgMacro, parse_call, parse_pg_call};
+use super::macros::{self, AnyMacro, Macro, MyMacro, PgMacro, parse_call, parse_pg_call};
 use super::params::{self, BindError, ParamType, QueryParams};
 use super::placeholders::{self, Format, Found};
 use super::rules::{Place, context_fault, interval_argument_shape};
@@ -356,7 +357,7 @@ impl Expander<'_> {
                 Found::Placeholder(ph) => ph,
             };
             p = ph.end;
-            if ph.name.starts_with("__") && self.dialect == Dialect::Postgres {
+            if ph.name.starts_with("__") && self.dialect != Dialect::ClickHouse {
                 match self.pg_macro(&ph, hi, out, depth, interval_argument)? {
                     Some(next) => return Ok(next),
                     None => continue,
@@ -573,8 +574,8 @@ impl Expander<'_> {
         Ok(())
     }
 
-    /// Expands the macro of a placeholder that starts with `__` in the dialect `postgres` (7.22, 7.23).
-    /// It gives the index of the token where the caller continues after a call. `None` means that the
+    /// Expands the macro of a placeholder that starts with `__` in the dialect `postgres` (7.22, 7.23) or `mysql`
+    /// (7.63, 7.23). The two dialects have the same names and forms. It gives the index of the token where the caller continues after a call. `None` means that the
     /// caller continues after the name.
     fn pg_macro(
         &self,
@@ -601,8 +602,19 @@ impl Expander<'_> {
             let msg = "$__adhocFilters is permitted only on a clickhouse source (7.10a)".to_owned();
             return Err(fault(SqlInvalidKind::Macro, msg));
         }
-        let Some(AnyMacro::Postgres(m)) = macros::lookup(self.dialect, ph.name) else {
-            return Err(fault(SqlInvalidKind::Macro, format!("${} is not a macro of Hune", ph.name)));
+        let (m, mine): (PgMacro, Option<MyMacro>) = match macros::lookup(self.dialect, ph.name) {
+            Some(AnyMacro::Postgres(m)) => (m, None),
+            Some(AnyMacro::MySql(my)) => (my.shape(), Some(my)),
+            _ => return Err(fault(SqlInvalidKind::Macro, format!("${} is not a macro of Hune", ph.name))),
+        };
+        // The text of a macro comes from the set of the dialect. `m` gives the form of the call.
+        let value_text = |range: &TimeRange, interval: Option<Interval>| match mine {
+            Some(my) => my.expand_value(range, interval),
+            None => m.expand_value(range, interval),
+        };
+        let call_text = |range: &TimeRange, expr: &str, group: Option<&str>| match mine {
+            Some(my) => my.expand_call(range, expr, group),
+            None => m.expand_call(range, expr, group),
         };
         if ph.format.is_some() {
             return Err(fault(SqlInvalidKind::Macro, format!("{} takes no format", m.name())));
@@ -615,15 +627,13 @@ impl Expander<'_> {
             .map_err(|f| fault(SqlInvalidKind::Macro, f.message_for(m.name(), m.arity())))?;
         let range = &self.req.range;
         let Some(c) = call else {
-            let text = m
-                .expand_value(range, self.req.interval)
+            let text = value_text(range, self.req.interval)
                 .ok_or_else(|| fault(SqlInvalidKind::Macro, format!("{} needs an argument", m.name())))?;
             self.push(out, &text)?;
             return Ok(None);
         };
         if !m.takes_argument() {
-            let text = m
-                .expand_value(range, self.req.interval)
+            let text = value_text(range, self.req.interval)
                 .ok_or_else(|| fault(SqlInvalidKind::Macro, format!("{} needs an argument", m.name())))?;
             self.push(out, &text)?;
             return Ok(Some(c.close + 1));
@@ -656,8 +666,7 @@ impl Expander<'_> {
         // The macro writes its first argument where the marker is. A marker is a control byte that no
         // template of a macro holds, so the text splits at it without a doubt.
         const MARK: &str = "\u{1}";
-        let template = m
-            .expand_call(range, MARK, group.as_deref())
+        let template = call_text(range, MARK, group.as_deref())
             .ok_or_else(|| fault(SqlInvalidKind::Macro, format!("{} needs an argument", m.name())))?;
         let arg = arg_of(c.arg_start, c.arg_end)?;
         let mut parts = template.split(MARK);
@@ -788,10 +797,12 @@ fn render_code(
     };
     let literal = |values: &[String], sql_string: bool, free: bool| {
         // The dialect `postgres` writes `singlequote` and `sqlstring` the same way: `'` doubled, a backslash kept (7.21).
+        // The dialect `mysql` writes them the same way too: the escape of a string `'...'` (7.62).
         let quoted: Vec<String> = values
             .iter()
             .map(|v| match (dialect, sql_string) {
                 (Dialect::Postgres, _) => quote_pg_string(v),
+                (Dialect::MySql, _) => quote_my_string(v),
                 (_, true) => quote_sqlstring(v),
                 (_, false) => quote_string(v),
             })
@@ -865,6 +876,8 @@ fn render_literal(
             (Dialect::Postgres, Place::QuotedName) => escape_pg_name_content(s, &mut out),
             (Dialect::Postgres, Place::EString) => escape_pg_estring_content(s, &mut out),
             (Dialect::Postgres, _) => escape_pg_string_content(s, &mut out),
+            (Dialect::MySql, Place::QuotedName) => escape_my_name_content(s, &mut out),
+            (Dialect::MySql, _) => escape_my_string_content(s, quote, &mut out),
             (_, Place::QuotedName) => escape_name_content(s, quote, &mut out),
             _ => escape_string_content(s, &mut out),
         }
@@ -893,7 +906,7 @@ fn render_literal(
 /// Checks the property P for one inserted range on the tokens of the output.
 fn property_holds(dialect: Dialect, tokens: &[Token], text: &str, ins: &Insertion) -> bool {
     let is_minus = |t: &Token| match dialect {
-        Dialect::ClickHouse => t.kind == TokenKind::Punct && text.as_bytes()[t.start] == b'-',
+        Dialect::ClickHouse | Dialect::MySql => t.kind == TokenKind::Punct && text.as_bytes()[t.start] == b'-',
         // The sign is an operator token whose text is exactly `-` (7.24).
         Dialect::Postgres => t.kind == TokenKind::Operator && t.end == t.start + 1 && text.as_bytes()[t.start] == b'-',
     };
@@ -1019,11 +1032,11 @@ pub fn expand_prepared_adhoc(
     let mut out = Frag::default();
     ex.expand_tokens(0, tokens.len(), &mut out, 0)?;
     let final_tokens = lex_for(dialect, &out.text).map_err(|e| {
-        // In the dialect `postgres`, a final text that does not lex, while the stored text lexes, comes from a
-        // free value that joins or opens a token (7.24, `E$name` with `\`). The value is refused. The error can
+        // In the dialects `postgres` and `mysql`, a final text that does not lex, while the stored text lexes, comes
+        // from a free value that joins or opens a token (7.24, `E$name` with `\`; 7.64). The value is refused. The error can
         // be after the range of the value: a value that opens a token leaves it open at a later offset. Then the value
         // that the error follows most closely is the one that the message names (finding I2).
-        if dialect == Dialect::Postgres
+        if dialect != Dialect::ClickHouse
             && let Some(ins) = out
                 .ins
                 .iter()
