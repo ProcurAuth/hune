@@ -3286,10 +3286,11 @@ The engine checks the statement at save, on the stored text, and at run time, on
 6. A `:` punctuation token directly followed by a `=` punctuation token is refused. This closes the assignment `:=`.
 7. A `?` punctuation token in code is refused. It is a parameter of a prepared statement, and Hune sends no parameter.
 8. A `\` punctuation token in code is refused. It has no use in a read.
-9. An introducer is `_` and the name of a character set of the table below, and then a string or a prefixed string. Blanks and comments can come before the string. An introducer other than `_utf8mb4` and `_binary` is refused. A multibyte character set such as `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard.
+9. An introducer is a word that starts with `_`, and then a string or a prefixed string. Blanks and comments can come before the string. An introducer other than `_utf8mb4` and `_binary` is refused, also with a name that the table below does not list. MariaDB accepts `_filename`, which is in no list of character sets. A multibyte character set such as `gbk`, `big5` or `sjis` has a trail byte 0x5C, so its literals are a hazard.
 10. A call of a refused function is refused. A call is a word, or a quoted name, followed by `(` after blanks and comments. A quoted name matches a refused function in all letter cases. The list is below.
 11. The words `NEXT` and `PREVIOUS` followed by `VALUE` are refused at any depth. They read the sequences of MariaDB, and `NEXT VALUE FOR` writes the sequence.
 12. A token that does not close is refused.
+13. The name `PROCESSLIST` is refused as a word and as a quoted name, in any letter case. The table `information_schema.PROCESSLIST` shows the SQL text of each session of the account, thus the values and the subjects of the other viewers. A character from U+0080 matches each letter of the name. MySQL 8.4 reads `PROCESSLıST` and `PROCEſSLIST` as `PROCESSLIST`, and MariaDB 11.4 reads `PROCESSLİST` in the same way.
 
 The list of refused functions is closed. It is a defence in depth: the account of 8e.14 and the read-only transaction of 8e.6 are the boundary. A refused name stops the query before it runs, and the message names the function.
 
@@ -3333,7 +3334,9 @@ A failure gives `422 sql_invalid` at run time and `422 invalid_document` at save
 | `SELECT @a := 1`, `SELECT @@hostname` | Refused: `@`. |
 | `SELECT ?` | Refused: a parameter. |
 | `SELECT SLEEP(10)`, ``SELECT `sleep` (10)`` | Refused: `SLEEP`. |
-| `SELECT _latin1'a'` | Refused: an introducer. |
+| `SELECT _latin1'a'`, `SELECT _filename'a'` | Refused: an introducer. |
+| `SELECT INFO FROM information_schema.PROCESSLIST` | Refused: the name `PROCESSLIST`. |
+| `SELECT id FROM t WHERE id = 1.0for share` | Refused: a locking read. The number ends before `for` (7.61). |
 | `SELECT 1 /*! , SLEEP(10) */` | Refused: a lexer error (7.61). |
 | `-- only a comment` | Refused: no first word. |
 
