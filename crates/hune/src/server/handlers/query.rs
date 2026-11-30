@@ -23,6 +23,7 @@ use hune_core::frame::{Frame, FrameValue, Kind};
 use hune_core::ids::Uid;
 use hune_core::kafka::{KafkaExpandError, KafkaExpandRequest};
 use hune_core::mongo::{MongoExpandError, MongoExpandRequest};
+use hune_core::redis::{RedisExpandError, RedisExpandRequest};
 use hune_core::sql::adhoc::{AdhocError, AdhocRun, RequestFilter};
 use hune_core::sql::{
     Dialect, ExpandError, ExpandRequest, Interval, Prepared, QueryParams, RequestValues, ResolvedValues, TextValueType,
@@ -275,7 +276,8 @@ fn code_of(name: &str) -> Code {
 /// Maps the error of a source to the API error of 6.8. `action` is the PDP action of a
 /// `ceiling_exceeded` error (11.24). A `query_error` of a PostgreSQL source has the member `sqlstate`,
 /// a `query_error` of a MongoDB source has the member `mongo_code`, a `query_error` of a Kafka source has the
-/// member `kafka_code` and a `query_error` of a ClickHouse source has the member `clickhouse_code`: the error of the source gives its own members.
+/// member `kafka_code`, a `query_error` of a Redis source has the member `redis_code` and a `query_error` of a
+/// ClickHouse source has the member `clickhouse_code`: the error of the source gives its own members.
 pub fn source_error(e: &SourceError, action: &'static str) -> ApiError {
     // A fault of Hune (for example a refusal of the wire guard, 8b.5) has the fixed text of
     // `internal_error`: the message of the source is for the log and never goes to the client.
@@ -432,12 +434,14 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
     })
 }
 
-/// The query after the expansion (7.2, steps 8 to 12, 7.35 for a `mongodb` source, or 7.46 for a `kafka` source).
+/// The query after the expansion (7.2, steps 8 to 12, 7.35 for a `mongodb` source, 7.46 for a `kafka` source, or 7.87
+/// for a `redis` source).
 pub struct Expanded {
     /// The query that the source runs.
     pub query: PreparedQuery,
     /// The text of the expanded query: the SQL, the compact Extended JSON of the expanded tree
-    /// (7.35, step 7), or the compact JSON of T1 for a `kafka` source (7.46). It is the text of the member `sql` (6.20) and the input of `sql_sha256` (14.7).
+    /// (7.35, step 7), or the compact JSON of T1 for a `kafka` source (7.46) and a `redis` source (7.87, step 7). It is
+    /// the text of the member `sql` (6.20) and the input of `sql_sha256` (14.7, 8f.12).
     /// It never goes to a log, a span or a metric.
     pub text: String,
 }
@@ -496,10 +500,30 @@ pub fn kafka_expand_error(e: &KafkaExpandError) -> ApiError {
     }
 }
 
+/// Maps the error of the expansion of a Redis query to the API error of 6.8 (7.87). A `sql_invalid` error has the
+/// position of the fault in the stored text when the fault has one. The message of a fault of the expanded tree
+/// names a JSON pointer and no value: a value that breaks a rule gives `variable_value_refused` with a fixed reason.
+pub fn redis_expand_error(e: &RedisExpandError) -> ApiError {
+    match e {
+        RedisExpandError::Invalid(i) => {
+            let mut err = ApiError::new(Code::SqlInvalid, i.to_string());
+            if let (Some(line), Some(column)) = (i.line, i.column) {
+                err = err.with("line", line).with("column", column);
+            }
+            err
+        }
+        RedisExpandError::MissingVariable(_) => ApiError::bad_request(e.to_string()),
+        RedisExpandError::ValueRefused(r) => ApiError::new(Code::VariableValueRefused, r.to_string())
+            .with("variable", r.variable.clone())
+            .with("reason", r.reason.clone()),
+    }
+}
+
 /// Expands the query lines of a panel or a variable for the kind of the source (7.2, steps 8 to 12).
 /// A `clickhouse` or `postgres` source follows 7.5 to 7.13 with its dialect. A `mongodb` source
 /// follows 7.35: the parse, the grammar, the typed insertion of the values and the check of the size. A `kafka`
-/// source follows 7.46: the parse, the grammar, the lists `topics` and `groups`, and the typed insertion.
+/// source follows 7.46: the parse, the grammar, the lists `topics` and `groups`, and the typed insertion. A `redis`
+/// source follows 7.87: the parse, the grammar, the lists `keys` and `redact`, the typed insertion and the property PR.
 pub fn expand_query(
     cfg: &SourceBlock<'_>,
     lines: &[String],
@@ -532,9 +556,12 @@ pub fn expand_query_adhoc(
         return Ok(Expanded { query: PreparedQuery::KafkaQuery { plan }, text });
     }
     if cfg.kind == SourceKind::Redis {
-        // The server builds no block of the kind `redis` yet: a later lot connects 7.87 and 8f to the server. A block
-        // of this kind never reaches this point, and the guard gives a clear error.
-        return Err(ApiError::new(Code::InternalError, "This server does not run queries of the kind redis yet."));
+        let lists = cfg.redis.ok_or_else(ApiError::internal)?;
+        let prepared = hune_core::redis::prepare(lines, &RedisExpandRequest { values }, lists)
+            .map_err(|e| redis_expand_error(&e))?;
+        // The text of the member `sql` and of `sql_sha256` is the compact JSON of T1 (6.20, 8f.12).
+        let text = prepared.t1_json.clone();
+        return Ok(Expanded { query: PreparedQuery::redis(prepared), text });
     }
     let lists = cfg.mongo.ok_or_else(ApiError::internal)?;
     let request = MongoExpandRequest {
@@ -784,8 +811,8 @@ fn write_run_line(
     queue: Option<std::time::Duration>,
     outcome: Outcome<'_>,
 ) {
-    let (status, name, code, ch_code, sqlstate, mongo_code, kafka_code, rows, bytes) = match outcome {
-        Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, None, Some(rows), Some(bytes)),
+    let (status, name, code, ch_code, sqlstate, mongo_code, kafka_code, redis_code, rows, bytes) = match outcome {
+        Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, None, None, Some(rows), Some(bytes)),
         Outcome::Failed { error, outcome } => (
             error.http_status(),
             outcome,
@@ -797,6 +824,8 @@ fn write_run_line(
             error.mongo_code().flatten(),
             // `kafka_code` is `null` for a source of another kind, and for an error of Hune.
             error.kafka_code().flatten(),
+            // `redis_code` is `null` for a source of another kind, and for an error of Hune (8f.9).
+            error.redis_code().flatten(),
             None,
             None,
         ),
@@ -827,6 +856,7 @@ fn write_run_line(
         .opt_str("sqlstate", sqlstate)
         .field("mongo_code", mongo_code.map_or(Value::Null, Value::from))
         .field("kafka_code", kafka_code.map_or(Value::Null, Value::from))
+        .opt_str("redis_code", redis_code)
         .field("max_result_rows", limits.max_result_rows)
         .field("max_execution_time_s", limits.max_execution_time.as_secs())
         .field("ceiling", limits.rows_from_ceiling || limits.time_from_ceiling)

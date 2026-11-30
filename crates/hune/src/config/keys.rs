@@ -76,7 +76,7 @@ static BLOCKS: [BlockDesc; 22] = [
     BlockDesc::new(
         "postgres",
         "postgres",
-        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the four kinds of source.",
+        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "metrics"),
     BlockDesc::new("postgres.tls", "postgres.tls", "The TLS link to one PostgreSQL source (12.14).")
@@ -84,7 +84,7 @@ static BLOCKS: [BlockDesc; 22] = [
     BlockDesc::new(
         "mongodb",
         "mongodb",
-        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the four kinds of source.",
+        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "events"),
     BlockDesc::new("mongodb.tls", "mongodb.tls", "The TLS link to one MongoDB source (12.14).")
@@ -92,7 +92,7 @@ static BLOCKS: [BlockDesc; 22] = [
     BlockDesc::new(
         "kafka",
         "kafka",
-        "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the four kinds of source.",
+        "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "events"),
     BlockDesc::new("kafka.tls", "kafka.tls", "The TLS link to one Kafka source (12.14).")

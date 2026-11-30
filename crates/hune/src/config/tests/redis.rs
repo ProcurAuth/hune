@@ -551,7 +551,21 @@ fn k26_the_host_is_a_dns_name_or_an_ip_address_with_no_socket_url_login_or_port(
     let base = open_file(&fx);
     let long = format!("{0}.{0}.{0}.{1}", "a".repeat(63), "a".repeat(61));
     assert_eq!(long.len(), 253);
-    for ok in ["keydb", "KeyDB", "10.0.0.5", "127.0.0.1", "localhost", "a-b.c.example.org", "0", &long] {
+    // An IPv6 address has no brackets (13.13): it holds `:`, and it is the only text with `:` that passes.
+    for ok in [
+        "keydb",
+        "KeyDB",
+        "10.0.0.5",
+        "127.0.0.1",
+        "localhost",
+        "a-b.c.example.org",
+        "0",
+        &long,
+        "::1",
+        "2001:db8::1",
+        "fe80::1",
+        "::ffff:10.0.0.5",
+    ] {
         assert_eq!(fx.errors(&set(&base, "redis.host", &quoted(ok))), Vec::<String>::new(), "{ok}");
     }
     for bad in [
@@ -580,25 +594,25 @@ fn k26_the_host_is_a_dns_name_or_an_ip_address_with_no_socket_url_login_or_port(
         assert!(e.starts_with("redis \"cache\".host: expected "), "{bad}: {e}");
         assert!(e.contains(&format!("found {}", quoted(bad))) || bad.is_empty(), "{bad}: {e}");
     }
-    // A text with `:` that is a valid IP address passes the engine and stops at stage 2: the host has no port.
-    for bad in ["::1", "2001:db8::1", "[::1]"] {
+    // An IPv6 address in brackets, with a port or with a zone, and an IPv4 address with a port, are refused: the host
+    // has no port and no brackets.
+    for bad in ["[::1]", "[::1]:6379", "10.0.0.5:6379", "fe80::1%eth0", "::1 ", "localhost:6379"] {
         let text = set(&base, "redis.host", &quoted(bad));
         let e = fx.one(&text);
         assert!(e.starts_with("redis \"cache\".host: expected "), "{bad}: {e}");
     }
-    let text = set(&base, "redis.host", "\"::1\"");
+    // The engine refuses such a text first. The check of stage 2 is a second guard, with its own text.
     assert_eq!(
-        fx.one(&text),
-        format!(
-            "redis \"cache\".host: expected a DNS name or an IP address that does not start with \"/\" and holds none of \"://\", \"@\", \"?\", \":\" and a blank, found \"::1\" (line {})",
-            attr_line(&text, "host")
+        crate::config::stage2::check_redis_host("10.0.0.5:6379").as_deref(),
+        Some(
+            "expected a DNS name or an IP address that does not start with \"/\" and holds none of \"://\", \"@\", \"?\" and a blank, and a \":\" only in an IPv6 address with no brackets, found \"10.0.0.5:6379\""
         )
     );
     // The check of stage 2 alone, for each refusal of 13.13.
-    for bad in ["/x", "a://b", "a@b", "a?b", "a:b", "a b", "a\tb"] {
+    for bad in ["/x", "a://b", "a@b", "a?b", "a:b", "a b", "a\tb", "[::1]", "::1:x", ":::1", "1.2.3.4:5"] {
         assert!(crate::config::stage2::check_redis_host(bad).is_some(), "{bad}");
     }
-    for ok in ["keydb", "10.0.0.5", "a.b"] {
+    for ok in ["keydb", "10.0.0.5", "a.b", "::1", "2001:db8::1", "::", "::ffff:127.0.0.1"] {
         assert!(crate::config::stage2::check_redis_host(ok).is_none(), "{ok}");
     }
 }
@@ -1070,12 +1084,14 @@ fn k26_w19_tls_mode_disable_for_a_host_that_is_not_a_loopback_address() {
         "redis \"cache\".tls_mode is disable for a host that is not a loopback address: the password and the values cross the network in clear text."
     );
     assert_eq!(loaded.warnings.last().unwrap().key, "redis \"cache\".tls_mode");
-    for host in ["127.0.0.1", "127.9.9.9", "localhost", "LocalHost"] {
+    // The IPv6 loopback address `::1` is a loopback address too (13.13 accepts an IPv6 address with no brackets).
+    for host in ["127.0.0.1", "127.9.9.9", "localhost", "LocalHost", "::1", "0:0:0:0:0:0:0:1"] {
         let loaded = fx.load(&set(&base, "redis.host", &quoted(host))).unwrap();
         assert!(redis_warnings(&loaded).is_empty(), "{host}");
     }
-    // A host that is not a loopback address, also an IP address.
-    for host in ["10.0.0.5", "128.0.0.1", "localhost.example.org", "keydb"] {
+    // A host that is not a loopback address, also an IP address. An IPv4 address in the IPv6 form is not a loopback
+    // address of IPv6: the warning is the safe side.
+    for host in ["10.0.0.5", "128.0.0.1", "localhost.example.org", "keydb", "2001:db8::1", "::", "::ffff:127.0.0.1"] {
         let loaded = fx.load(&set(&base, "redis.host", &quoted(host))).unwrap();
         assert_eq!(redis_warnings(&loaded).len(), 1, "{host}");
     }
