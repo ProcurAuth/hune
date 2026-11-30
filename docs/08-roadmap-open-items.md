@@ -44,6 +44,7 @@ The column "State" gives the state at version 0.1.1. The file `implementation-st
 | MPG | PostgreSQL data source | Dialect, client, role checks, block, importer rows and tests (18.10a) | `pgsource` job and the cases of 18.10a green | Done |
 | MMG | MongoDB data source | Query language, client behind a narrow interface, user checks, block, importer rows and tests (18.10b) | `mongosource` job and the cases of 18.10b green | Done |
 | MKF | Kafka data source | Query language, client on the wire protocol, ACL checks, block and tests, for Apache Kafka and Redpanda (18.10c) | `kafkasource` job and the cases of 18.10c green | Done |
+| MRD | Redis data source | Query language, client on RESP2, ACL checks, block and tests, for Redis, KeyDB and Valkey (18.10r) | `redissource` job and the cases of 18.10r green | Done |
 
 ### 18.3 M0: Measure
 
@@ -425,8 +426,8 @@ It is not after M7, because M5 to M7 give such an installation nothing that it u
 These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 
 - alerts, alert rules and contact points;
-- data sources other than ClickHouse, PostgreSQL, MongoDB and Kafka (milestones MPG, MMG and MKF);
-- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source are in scope (4.5b);
+- data sources other than ClickHouse, PostgreSQL, MongoDB, Kafka and Redis (milestones MPG, MMG, MKF and MRD);
+- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Redis source are in scope (4.5b);
 - library panels, playlists, snapshots, correlations and Explore;
 - ad hoc filters with an operator other than `=` and `!=`;
 - organisations, teams, users, roles and a login page inside Hune (identity comes from the edge or from ProcurAuth);
@@ -520,6 +521,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.34 | The query model of the MongoDB plugin and the MongoDB version | Open question |
 | 19.35 | The card view of the list page, the threshold of its filters and the new look | Decision to read again |
 | 19.41 | The security choices of the Kafka source | Open question |
+| 19.41r | The security choices of the Redis source | Open question |
 
 ### 19.2 Unused
 
@@ -833,7 +835,7 @@ The facts of Grafana:
 
 The differences:
 
-- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
+- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Redis source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
 - Hune reads each number in a time column as epoch milliseconds, for each kind of source (7.37, rule 4). A query that gives Unix seconds gives marks in January 1970 in Hune. The result of Grafana for such a number is not measured for the PostgreSQL and MongoDB plugins.
 - Hune reads the roles `time`, `timeend`, `title`, `text` and `tags` and ignores the others. It has no role `id`, no `mappings` and no `color` column. It has no fallback to the first time field when a column is named `time`. It has no fallback of `text` to the first text column.
 - A `NULL` or 0 in `timeEnd` gives a point, also in a Nullable column. Grafana loses the region of such a column. An end below the time gives an error in Hune. Grafana draws a region.
@@ -1449,6 +1451,7 @@ Open question: do these defaults fit the real use of the servers? Default today:
 
 | Term | Meaning in this specification |
 |---|---|
+| ACL user | The user of a Redis, KeyDB or Valkey server that Hune logs in as. It has read commands only (8f.14). |
 | action document | The JSON document at `/.well-known/procurauth/actions` that lists the resource types, the actions and the limits of a service (protocol section 5). |
 | AuthZEN | The authorization API of the OpenID Foundation. ProcurAuth is a profile of it. |
 | `authzen` (mode) | The access mode in which Hune is a PEP of ProcurAuth (section 11). |
@@ -1477,6 +1480,7 @@ Open question: do these defaults fit the real use of the servers? Default today:
 | history version | A stored version of a document. Each save adds one. |
 | identity token | The signed JWT that the edge sends to Hune (protocol section 9). |
 | interval | The time step of `$__timeInterval` and `$__interval_s` (section 7). |
+| Key pattern | A key of a Redis source, or a prefix with a final `*`. The keys `keys` and `redact` hold them (7.83). |
 | Lag | The end offset of a partition minus the committed offset of a group (7.43). |
 | lexer | The code that reads SQL into tokens: literals, identifiers, comments and code. |
 | literal | A string literal of SQL, between single quotes. |
@@ -1495,11 +1499,13 @@ Open question: do these defaults fit the real use of the servers? Default today:
 | PEP | Policy enforcement point: the service that asks the PDP before each operation. |
 | readiness | The state of `/readyz`. It fails only until the catalog has loaded one time (section 14). |
 | Record batch | The unit that a Kafka broker stores and sends: a header and one or more records (8c.6). |
+| Redaction | The rule that Hune never reads the value of a key that matches a pattern of `redact` (7.83). |
+| RESP | The wire protocol of Redis, KeyDB and Valkey. Hune uses RESP2 (8f.1). |
 | reuse | A panel that shows the result of another panel, the Grafana "-- Dashboard --" source. |
 | `save_id` | The UUID of one save attempt, sent as `Idempotency-Key`. |
 | section | A row of a dashboard: an optional title and its panels. |
 | series U | The conformance cases of ProcurAuth for a PEP. |
-| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"` or `kafka "<id>"` block. |
+| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` or `redis "<id>"` block. |
 | SQLSTATE | The five-character error code of PostgreSQL. Hune maps it to a code of section 6 (8a.8). |
 | store | The place of the documents, behind the `Store` trait (section 5). |
 | subject | The person or key of a request. In mode `open`, the subject is `-`. |
@@ -1544,6 +1550,11 @@ Open question: do these defaults fit the real use of the servers? Default today:
 | KIP-430 | Return authorized operations in the Describe responses: the checks K2 to K4 (8c.13) | `cwiki.apache.org`, Kafka Improvement Proposals |
 | KIP-896 | Remove the old protocol API versions in Kafka 4.0: the version range of 8c.15 | `cwiki.apache.org`, Kafka Improvement Proposals |
 | REDPANDA-DOCS | Redpanda documentation: the Kafka API compatibility, the ACLs, the SASL mechanisms, `rpk` | `docs.redpanda.com` |
+| RESP-SPEC | The Redis serialization protocol: the types of RESP2, the request as an array of bulk strings, the limit of a bulk string (8f.1, 8f.7) | `redis.io/docs/latest/develop/reference/protocol-spec/` |
+| REDIS-ACL | The ACL rules of Redis: the key patterns, the command rules and the selectors, and the reply of ACL GETUSER (8f.13, 8f.14) | `redis.io/docs/latest/operate/oss_and_stack/management/security/acl/`, `redis.io/docs/latest/commands/acl-getuser/` |
+| REDIS-SCAN | The command SCAN: the cursor, `COUNT`, `MATCH`, `TYPE` and the repeated keys (7.85, 8f.6) | `redis.io/docs/latest/commands/scan/` |
+| REDIS-ERRORS | The error prefixes of Redis and `WRONGPASS` (8f.9) | `redis.io/docs/latest/develop/reference/errors/all/redis/` |
+| REDIS-SLOWLOG | The command SLOWLOG GET: the fields of an entry (7.84) | `redis.io/docs/latest/commands/slowlog-get/` |
 
 ### 20.3 Measured use of one Grafana instance
 
