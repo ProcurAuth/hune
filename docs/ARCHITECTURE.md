@@ -4,12 +4,12 @@ This document tells how Hune works inside. Part 1 of the [specification](SPECIFI
 
 ## One binary
 
-Hune is one static binary, `hune`. It is built with musl for Linux. The binary holds the HTTP server, the page, the query engine, the two stores, the four source clients and the command line tools. It needs no other file at run time.
+Hune is one static binary, `hune`. It is built with musl for Linux. The binary holds the HTTP server, the page, the query engine, the two stores, the source clients and the command line tools. It needs no other file at run time.
 
 The server has two listeners. The main listener serves the page, the static files, the API and the ProcurAuth routes. The ops listener serves `/livez`, `/readyz` and `/metrics` only. The ops listener needs no token and must not be reachable through the edge (3.8).
 
 <p align="center">
-  <img src="assets/architecture.svg" alt="Architecture of Hune: the browser, the edge, the single binary with the HTTP server, the access guard, the query engine and the store, the four data sources, and the PDP" width="100%">
+  <img src="assets/architecture.svg" alt="Architecture of Hune: the browser, the edge, the single binary with the HTTP server, the access guard, the query engine and the store, the data sources, and the PDP" width="100%">
 </p>
 
 | Part | What it does |
@@ -19,7 +19,7 @@ The server has two listeners. The main listener serves the page, the static file
 | Catalog | Keeps the documents of the store in memory: canonical bytes, parsed document, etag, version and folder. The catalog holds no query result. |
 | Query engine | Expands the macros and the variables of the saved SQL, checks the text, applies the limits and asks the source. |
 | Store | A volume (a folder) or PostgreSQL. It keeps the documents and their history. |
-| Source clients | One client for each kind of source: ClickHouse, PostgreSQL, MongoDB and Kafka. Each one has a pool, limits and a cancel. |
+| Source clients | One client for each kind of source: ClickHouse, PostgreSQL, MongoDB, Kafka and Redis. Each one has a pool, limits and a cancel. |
 
 ## The document and the stores
 
@@ -53,7 +53,7 @@ A viewer never sends SQL. The browser sends the dashboard etag, the variable val
 3. The server checks the time range, `max_data_points` and the variable values (section 7).
 4. The expander puts the macros and the values in the stored SQL. It escapes each value by its place in the text. The lexer of the source finds that place.
 5. The server checks the statement and the size of the final SQL. It takes a permit of the source, or it waits at most `queue_wait`.
-6. The source client sends the text. ClickHouse gets it in the body of an HTTP request. PostgreSQL gets it in one Parse message inside a read-only transaction. MongoDB gets a typed command. Kafka gets fetch requests of a consumer with no group, and Hune filters the records itself.
+6. The source client sends the text. ClickHouse gets it in the body of an HTTP request. PostgreSQL gets it in one Parse message inside a read-only transaction. MongoDB gets a typed command. Kafka gets fetch requests of a consumer with no group, and Hune filters the records itself. Redis gets read commands in RESP2, and Hune sends each key as one bulk string.
 7. The server reads the rows as a stream and builds a columnar frame. The browser draws the panel and computes the transforms.
 
 When the browser aborts a request, the server drops it. The connection closes and the source cancels the query. Hune never cuts a result. A result above a limit is an error with a code.
@@ -66,6 +66,7 @@ When the browser aborts a request, the server drops it. The connection closes an
 | PostgreSQL | `postgres "<id>"` | The wire protocol, one Parse message, a read-only transaction | The role of the source (8a.13). |
 | MongoDB | `mongodb "<id>"` | The driver, a closed list of commands and stages | The user of the source (8b.13). |
 | Kafka | `kafka "<id>"` | The Kafka wire protocol, nine read requests at fixed versions, with no consumer group | The ACLs of the account of the source (8c.14). |
+| Redis, KeyDB and Valkey | `redis "<id>"` | RESP2, a closed list of read commands | The ACL user of the source (8f.14). |
 
 Each source has limits in the file. They cover the time, the rows, the bytes, the size of a query and the number of queries at the same time. A probe checks the account and the settings at start. These checks are not the security boundary. The account of the source is the boundary.
 
@@ -88,9 +89,9 @@ Each queue, pool and cache has a bound. When a bound is reached, Hune answers at
 | Crate | Role |
 | --- | --- |
 | `hune` | The binary: server, access, command line, telemetry. |
-| `hune-core` | The format, the validation, the SQL lexers, the JSON query languages of MongoDB and Kafka, the expander and the checks. |
+| `hune-core` | The format, the validation, the SQL lexers, the JSON query languages of MongoDB, Kafka and Redis, the expander and the checks. |
 | `hune-store` | The `Store` trait, the volume and the PostgreSQL backend. |
-| `hune-source` | The four source clients. |
+| `hune-source` | The source clients. |
 | `hune-grafana` | The importer of Grafana dashboards. |
 | `hclconf` | The strict HCL reader and the table of keys. |
 
