@@ -752,6 +752,7 @@ permission lets run (P 7.4, P 5.5a):
   `result_overflow_mode = 'throw'` (section 8). The client deadline of section 8 uses the effective
   `max_execution_time`.
 - For a PostgreSQL source, Hune enforces the effective values in its own client (8a.6, 8a.7, 11.33).
+- For a Redis source, Hune enforces the effective values in its own client (8f.7, 8f.8, 11.36r).
 - The ceilings change no other limit. `max_result_bytes`, `max_query_size` and the concurrency limits stay the values of
   the source.
 
@@ -1185,7 +1186,7 @@ A `mongodb` block is a node `source:<id>` of the tree of 11.15, as a `clickhouse
 
 - The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a MongoDB source. `dashboard.read` covers a panel query and an options query.
 - The PDP never gets the kind of a source, the database, the collection or the query. A rule of the PDP names the source id only. The page gets the kind from `GET /api/sources` (6.22).
-- The action document (11.18) holds one resource for each source block of the four kinds. Its description of the type `source` does not name a kind.
+- The action document (11.18) holds one resource for each source block of each kind. Its description of the type `source` does not name a kind.
 - The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8b.6 and 8b.7. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends the query.
 - A grant of `source.query` gives each read that the user of the source permits (8b.13), on the databases and the collections of the block. It gives no write: the user cannot write, and the connection sends only read commands.
 - The query text, the collection and the database are not facts of a question. A rule of the PDP cannot permit one collection and refuse another. The operator uses one source block for each set of collections that needs another rule.
@@ -1197,7 +1198,7 @@ A `kafka` block is a node `source:<id>` of the tree of 11.15, as the blocks of t
 
 - The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a Kafka source. `dashboard.read` covers a panel query and an options query.
 - The PDP never gets the kind of a source, the topic, the group or the query. A rule of the PDP names the source id only. The page gets the kind from `GET /api/sources` (6.22).
-- The action document (11.18) holds one resource for each source block of the four kinds. Its description of the type `source` does not name a kind.
+- The action document (11.18) holds one resource for each source block of each kind. Its description of the type `source` does not name a kind.
 - The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8c.7 and 8c.8. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a request.
 - A grant of `source.query` gives each read that the account of the source permits (8c.14), on the topics and the groups of the block. It gives no write: the account cannot write, and the connection sends only read requests.
 - The content of a record can be personal or secret data. A grant of `source.query` on a Kafka source gives the content of each listed topic. The operator uses one source block for each set of topics that needs another rule, because the topic is not a fact of a question.
