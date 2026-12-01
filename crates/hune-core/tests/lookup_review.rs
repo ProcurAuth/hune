@@ -6,9 +6,10 @@
 
 mod mongo_common;
 
-use hune_core::frame::{Frame, FrameBuilder, FrameStats, FrameValue};
+use hune_core::frame::{Frame, FrameBuilder, FrameStats, FrameValue, Kind};
 use hune_core::lookup::{
-    LookupFault, LookupSpec, Part, Reason, extract_keys, join, output_size, output_size_without_b, without_b,
+    BadKey, LookupFault, LookupSpec, Part, Reason, canonical_key, extract_keys, join, output_size,
+    output_size_without_b, without_b,
 };
 use hune_core::mongo::{MongoExpandError, MongoExpandRequest, MongoValue, QueryBody, prepare};
 use hune_core::sql::{RequestValues, check_time_range, compute_interval, resolve_values};
@@ -225,4 +226,42 @@ fn lj04_a_fraction_key_needs_a_known_64_bit_float_type() {
     let mut b = frame(&[("user_id", "Float64"), ("email", "String")], &[json!([value, "other@example.test"])]);
     b.columns[0].type_text = "score".to_owned();
     assert_eq!(join(a, &keys, &b, &spec(&f), u64::MAX), Err(invalid(Part::Lookup, Reason::BadKey, Some(1))));
+}
+
+// ---- V3: the bound of a `number` key is 2^53 - 1 ----------------------------------------------------------------------
+
+// LJ04 (7.94): the id 2^53 + 1 rounds to the Double 2^53 (ties to even). A Double key of 2^53 can thus name two users,
+// so the largest `number` key is 2^53 - 1 in absolute value. A `number_text` keeps its digits at any size.
+#[test]
+fn lj04_a_double_key_of_2_pow_53_is_a_bad_key() {
+    let f = fields(&["email"]);
+    let double = 9_007_199_254_740_993u64 as f64;
+    assert_eq!(double, 9_007_199_254_740_992f64, "2^53 + 1 rounds to 2^53");
+    let a = frame(&[("user_id", "Float64"), ("n", "Int32")], &[json!([double, 1])]);
+    assert_eq!(extract_keys(&a, &spec(&f), 100), Err(invalid(Part::Query, Reason::BadKey, Some(1))));
+    for text in ["9007199254740992", "-9007199254740992", "9007199254740992.0", "9.007199254740992e15"] {
+        assert_eq!(canonical_key(Kind::Number, FrameValue::Number(text)), Err(BadKey), "{text}");
+    }
+    for (text, key) in [
+        ("9007199254740991", "9007199254740991"),
+        ("-9007199254740991", "-9007199254740991"),
+        ("9007199254740991.0", "9007199254740991"),
+    ] {
+        let got = canonical_key(Kind::Number, FrameValue::Number(text)).expect(text).expect("a key");
+        assert_eq!(got.as_ref(), key);
+    }
+    // The match value of B: the Double 2^53 is a bad key at its row.
+    let a = frame(&[("user_id", "UInt64")], &[json!(["9007199254740992"]), json!(["9007199254740993"])]);
+    let keys = extract_keys(&a, &spec(&f), 100).expect("two keys");
+    let b = frame(&[("user_id", "Float64"), ("email", "String")], &[json!([double, "x@example.test"])]);
+    assert_eq!(join(a, &keys, &b, &spec(&f), u64::MAX), Err(invalid(Part::Lookup, Reason::BadKey, Some(1))));
+    // The fixed messages of `bad_key` (7.97).
+    assert_eq!(
+        Reason::BadKey.message(Part::Query),
+        "A key of the query is not a text, an integer text or an integer below 2^53."
+    );
+    assert_eq!(
+        Reason::BadKey.message(Part::Lookup),
+        "A match value of the lookup is not a text, an integer text or an integer below 2^53."
+    );
 }

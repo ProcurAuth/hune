@@ -3271,7 +3271,7 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 |---|---|
 | `text` | The text as it is: no trim, no case fold and no Unicode normalisation. It has 1 to 1,024 bytes and no control character (U+0000 to U+001F, U+007F). Else `bad_key`. |
 | `number_text` | An integer only: the text as it is when it matches `^-?(0\|[1-9][0-9]*)$`. Another text, for example the decimal `12.50`, gives `bad_key`. |
-| `number` | The value MUST be an integer with an absolute value of 2^53 (9007199254740992) or less. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
+| `number` | The value MUST be an integer with an absolute value below 2^53: 9007199254740991 at most. The integer 2^53 + 1 rounds to the Double 2^53, so a Double of 2^53 can be the value of two ids. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
 | A value of a column of the type `Float32` or `BFloat16` (ClickHouse) or `float4` (PostgreSQL), after the wrappers of 7.16 | `bad_key`. Above 2^24, the shortest text of a 32-bit float is not its value, so two values can give one text. A `Float64`, `float8` or Double column keeps the rule of `number`. |
 | A `number` value whose text has `.`, `e` or `E` | A key only in a column of the type `Float64` (ClickHouse), `float8` (PostgreSQL) or `double` (MongoDB, Kafka), after the wrappers of 7.16. Such a column keeps the rule of `number`. Each other type gives `bad_key`. The list is closed: a PostgreSQL domain keeps its own name, so a domain over `real` gives `bad_key`. |
 | `time`, `bool` | `bad_key`. |
@@ -3292,7 +3292,8 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `"123"` of a `UInt64`, `int8` or Int64 column | `number_text` | `123` |
 | `123` of an `Int32` column | `number` | `123` |
 | `123.0` of a Double | `number` | `123` |
-| `9007199254740992` of a Double (2^53) | `number` | `9007199254740992` |
+| `9007199254740991` of a Double (2^53 - 1) | `number` | `9007199254740991` |
+| `9007199254740992` of a Double (2^53) | `number` | `bad_key`: not below 2^53 |
 | `9007199254740994` of a Double | `number` | `bad_key`: above 2^53 |
 | `123456790.0` of a `Float32`, `BFloat16` or `float4` column | `number` | `bad_key`: a 32-bit float |
 | `123456790.0` of a column of the PostgreSQL domain `score` over `real` | `number` | `bad_key`: not a type of a 64-bit float |
@@ -3416,7 +3417,7 @@ The error `lookup_invalid` (6.8) has the status 422 and is not retryable. Its me
 | `duplicate_column` | A name of `fields` is the name of a column of A. | `null` | "A field of the lookup has the name of a column of the query." |
 | `no_match_column` | `match` names no column of B, or two. | `null` | "The match of the lookup is not exactly one column of the lookup result." |
 | `no_column` | A name of `fields` names no column of a `clickhouse` or `postgres` B, or two. | `null` | "A field of the lookup is not exactly one column of the lookup result." |
-| `bad_key` | A key of A or a match value of B breaks 7.94. | The row of A for a key, or the row of B for a match value | "A key of the query is not a text, an integer text or an integer of 2^53 or less." For a match value, the sentence starts with "A match value of the lookup". |
+| `bad_key` | A key of A or a match value of B breaks 7.94. | The row of A for a key, or the row of B for a match value | "A key of the query is not a text, an integer text or an integer below 2^53." For a match value, the sentence starts with "A match value of the lookup". |
 | `duplicate_match` | Two rows of B have one match value. | The second row of B | "Two rows of the lookup have the same match value." |
 | `unknown_match` | A row of B has a null match value, or a match value that is not a key of A. | The row of B | "A row of the lookup has a match value that is not a key of the query." |
 
@@ -3506,7 +3507,7 @@ What a lookup does not do:
 
 - The page never runs a lookup and never joins one. `join_by_field` has no `left` mode, and the join of the page stays as 9.21a says.
 - A variable and an annotation have no lookup. A chain has one step, and a key has one column.
-- A key of the kind `time` or `bool`, a decimal and a number above 2^53 are refused (7.94). The format `json_uuid` does not exist, and `$__keys` has no place in a string.
+- A key of the kind `time` or `bool`, a decimal and a number of 2^53 or more are refused (7.94). The format `json_uuid` does not exist, and `$__keys` has no place in a string.
 - No member places the columns of `fields` elsewhere or removes the key column. The transform `organize` does it on the screen.
 - Alerts are not part of this feature. A query with a lookup is one query that gives one frame, so a later alert rule can name it with no new concept.
 - The importer of Grafana never makes a lookup (15.6). Grafana has no query that takes its keys from another query. A panel with the source `-- Mixed --` and `joinByField` stays several queries and the transform `join_by_field`.

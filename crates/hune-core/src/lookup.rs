@@ -13,7 +13,7 @@
 //! |---|---|
 //! | `text` | The text as it is: 1 to 1,024 bytes, no control character. |
 //! | `number_text` | The text, when it is an integer: `^-?(0\|[1-9][0-9]*)$`. |
-//! | `number` | The integer value, when its absolute value is at most 2^53. |
+//! | `number` | The integer value, when its absolute value is below 2^53: 2^53 - 1 at most. |
 //! | `number` of a 32-bit float type (`Float32`, `BFloat16`, `float4`) | A bad key. |
 //! | `number` with `.`, `e` or `E`, of a type that is not `Float64`, `float8` or `double` | A bad key. |
 //! | `time`, `bool` | A bad key. |
@@ -37,8 +37,9 @@ use std::collections::HashMap;
 /// The longest key text, in bytes (7.94). It is the cap of a free text (7.7).
 pub const MAX_KEY_BYTES: usize = 1024;
 
-/// The largest integer that a `number` key holds: 2^53 (7.94).
-const MAX_NUMBER_KEY: u64 = 1 << 53;
+/// The largest integer that a `number` key holds: 2^53 - 1 (7.94). The id 2^53 + 1 rounds to the double 2^53 (ties to
+/// even), so a double of 2^53 can be the value of two ids.
+const MAX_NUMBER_KEY: u64 = (1 << 53) - 1;
 
 /// The count of digits of `MAX_NUMBER_KEY`.
 const MAX_NUMBER_DIGITS: usize = 16;
@@ -113,10 +114,10 @@ impl Reason {
             (Reason::NoMatchColumn, _) => "The match of the lookup is not exactly one column of the lookup result.",
             (Reason::NoColumn, _) => "A field of the lookup is not exactly one column of the lookup result.",
             (Reason::BadKey, Part::Query) => {
-                "A key of the query is not a text, an integer text or an integer of 2^53 or less."
+                "A key of the query is not a text, an integer text or an integer below 2^53."
             }
             (Reason::BadKey, Part::Lookup) => {
-                "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less."
+                "A match value of the lookup is not a text, an integer text or an integer below 2^53."
             }
             (Reason::DuplicateMatch, _) => "Two rows of the lookup have the same match value.",
             (Reason::UnknownMatch, _) => "A row of the lookup has a match value that is not a key of the query.",
@@ -188,7 +189,7 @@ fn invalid(part: Part, reason: Reason, row: Option<u64>) -> LookupFault {
 ///
 /// # Errors
 /// The cell is a `time`, a `bool`, a text of more than 1,024 bytes or a text with a control character.
-/// A `number_text` is not an integer, or a `number` is not an integer of at most 2^53 in absolute value.
+/// A `number_text` is not an integer, or a `number` is not an integer below 2^53 in absolute value.
 pub fn canonical_key(kind: Kind, value: FrameValue<'_>) -> Result<Option<Cow<'_, str>>, BadKey> {
     let text = match value {
         FrameValue::Null => return Ok(None),
@@ -273,10 +274,10 @@ fn integer_text_key(text: &str) -> Result<&str, BadKey> {
     if text.len() <= MAX_KEY_BYTES && is_plain_integer(text) { Ok(text) } else { Err(BadKey) }
 }
 
-/// The rule of `number`: parse the value, not the text. The result is an integer of at most 2^53 in absolute value.
+/// The rule of `number`: parse the value, not the text. The result is an integer below 2^53 in absolute value.
 ///
 /// The parse is exact and uses no `f64`. Thus `123.0` and `1e3` give `123` and `1000`, a fraction gives a bad key,
-/// and a text such as `9007199254740993.0` gives a bad key because its value is above 2^53.
+/// and a text such as `9007199254740992.0` gives a bad key because its value is not below 2^53.
 fn number_key(text: &str) -> Result<Cow<'_, str>, BadKey> {
     // The fast path: a plain integer of at most 16 digits.
     if is_plain_integer(text) {
