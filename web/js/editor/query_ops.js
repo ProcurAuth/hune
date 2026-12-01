@@ -217,10 +217,21 @@ export function checkLookupText(lookup, member, text) {
   return { value: text };
 }
 
+/** The note under a read-only "Fields" (9.22b, rule 7): its text cannot give back the names of the draft. */
+export const FIELDS_JSON_NOTE = 'A name that holds a "," or a blank at an end needs the tab "JSON".';
+
+/**
+ * True when the text of "Fields" gives back each name of `fields` (9.22b, rule 7): no name holds a `,`, and no name has a blank at an end.
+ * Else the control is read-only, it shows FIELDS_JSON_NOTE, and it never writes `fields`: only the tab "JSON" changes these names.
+ */
+export const fieldsEditable = (fields) => fields.every((name) => !name.includes(",") && name === name.trim());
+
 /**
  * The check of the three texts of the row "Lookup" together (9.22b, rule 7). `texts` is { key, match, fields }, the texts of the controls now.
  * It gives { patch, errors }: `patch` holds the members that change the draft, and `errors` holds the text of the error of each control, or "".
  * A text with an error does not go in `patch`. A valid Match that a name of Fields has stays out of `patch` too, and the error shows on "Fields".
+ * `fields` goes in `patch` only when the text of "Fields" is not the text of the names of the draft, and only when `fieldsEditable` is true.
+ * Thus an edit of Key or Match never writes the names of the draft again.
  */
 export function lookupTexts(lookup, texts) {
   const errors = { key: "", match: "", fields: "" };
@@ -230,10 +241,12 @@ export function lookupTexts(lookup, texts) {
   else patch.key = key.value;
   const match = isName(texts.match) ? texts.match : null;
   if (match === null) errors.match = NAME_ERROR;
-  // The names of Fields are checked against the Match that the draft has after the change.
-  const fields = parseFields(texts.fields, match === null ? lookup.match : match);
-  if (fields.error) errors.fields = fields.error;
-  else patch.fields = fields.fields;
+  if (fieldsEditable(lookup.fields) && texts.fields !== fieldsText(lookup.fields)) {
+    // The names of Fields are checked against the Match that the draft has after the change.
+    const fields = parseFields(texts.fields, match === null ? lookup.match : match);
+    if (fields.error) errors.fields = fields.error;
+    else patch.fields = fields.fields;
+  }
   if (match !== null) {
     if ((patch.fields || lookup.fields).includes(match)) errors.fields = FIELDS_ERROR;
     else patch.match = match;

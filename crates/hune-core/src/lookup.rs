@@ -3,7 +3,8 @@
 //!
 //! A panel query can have a lookup. The server runs query A and calls [`extract_keys`] on the frame of A.
 //! The call gives the distinct keys of A. The server sends them to the lookup query B. Then the server
-//! calls [`join`] with the frame of A and the frame of B. The result is one frame (7.16).
+//! calls [`join_owned`] with the frame of A, the keys and the frame of B. The result is one frame (7.16).
+//! [`join_owned`] drops the frame of B and the keys before the server builds the text of the answer (7.96).
 //!
 //! The key rule (7.94). A key and a match value each get a canonical key text ([`canonical_key`]). Two
 //! values join when their texts are equal byte for byte.
@@ -12,8 +13,9 @@
 //! |---|---|
 //! | `text` | The text as it is: 1 to 1,024 bytes, no control character. |
 //! | `number_text` | The text, when it is an integer: `^-?(0\|[1-9][0-9]*)$`. |
-//! | `number` | The integer value, when its absolute value is at most 2^53. |
+//! | `number` | The integer value, when its absolute value is below 2^53: 2^53 - 1 at most. |
 //! | `number` of a 32-bit float type (`Float32`, `BFloat16`, `float4`) | A bad key. |
+//! | `number` with `.`, `e` or `E`, of a type that is not `Float64`, `float8` or `double` | A bad key. |
 //! | `time`, `bool` | A bad key. |
 //! | a null cell | Not a key. |
 //!
@@ -28,15 +30,16 @@
 //! random source. Its cost is linear: one hash set over the keys of A, one pass over the rows of B and
 //! one pass over the cells of the output.
 
-use crate::frame::{Column, Frame, FrameValue, Kind, strip_wrappers};
+use crate::frame::{Column, Frame, FrameStats, FrameValue, Kind, strip_wrappers};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The longest key text, in bytes (7.94). It is the cap of a free text (7.7).
 pub const MAX_KEY_BYTES: usize = 1024;
 
-/// The largest integer that a `number` key holds: 2^53 (7.94).
-const MAX_NUMBER_KEY: u64 = 1 << 53;
+/// The largest integer that a `number` key holds: 2^53 - 1 (7.94). The id 2^53 + 1 rounds to the double 2^53 (ties to
+/// even), so a double of 2^53 can be the value of two ids.
+const MAX_NUMBER_KEY: u64 = (1 << 53) - 1;
 
 /// The count of digits of `MAX_NUMBER_KEY`.
 const MAX_NUMBER_DIGITS: usize = 16;
@@ -111,10 +114,10 @@ impl Reason {
             (Reason::NoMatchColumn, _) => "The match of the lookup is not exactly one column of the lookup result.",
             (Reason::NoColumn, _) => "A field of the lookup is not exactly one column of the lookup result.",
             (Reason::BadKey, Part::Query) => {
-                "A key of the query is not a text, an integer text or an integer of 2^53 or less."
+                "A key of the query is not a text, an integer text or an integer below 2^53."
             }
             (Reason::BadKey, Part::Lookup) => {
-                "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less."
+                "A match value of the lookup is not a text, an integer text or an integer below 2^53."
             }
             (Reason::DuplicateMatch, _) => "Two rows of the lookup have the same match value.",
             (Reason::UnknownMatch, _) => "A row of the lookup has a match value that is not a key of the query.",
@@ -186,7 +189,7 @@ fn invalid(part: Part, reason: Reason, row: Option<u64>) -> LookupFault {
 ///
 /// # Errors
 /// The cell is a `time`, a `bool`, a text of more than 1,024 bytes or a text with a control character.
-/// A `number_text` is not an integer, or a `number` is not an integer of at most 2^53 in absolute value.
+/// A `number_text` is not an integer, or a `number` is not an integer below 2^53 in absolute value.
 pub fn canonical_key(kind: Kind, value: FrameValue<'_>) -> Result<Option<Cow<'_, str>>, BadKey> {
     let text = match value {
         FrameValue::Null => return Ok(None),
@@ -212,14 +215,25 @@ fn is_32_bit_float(type_text: &str) -> bool {
     matches!(strip_wrappers(type_text), "Float32" | "BFloat16" | "float4")
 }
 
+/// Tells if a column type is a known 64-bit float (7.94): `Float64` of ClickHouse, `float8` of PostgreSQL, and
+/// `double` of MongoDB and Kafka. The rule reads the type text after the wrappers of 7.16.
+///
+/// The list is closed. A type that it does not name, for example a PostgreSQL domain over `real`, which keeps the name
+/// of the domain, is not a 64-bit float.
+fn is_64_bit_float(type_text: &str) -> bool {
+    matches!(strip_wrappers(type_text), "Float64" | "float8" | "double")
+}
+
 /// Gives the canonical key text of one cell of a column with the type text `type_text` (7.94).
 ///
 /// A null cell gives `Ok(None)`: it is not a key. A cell that is not null in a column of a 32-bit float type
-/// (`Float32`, `BFloat16`, `float4`) gives `Err(BadKey)`. Each other cell gets the rule of [`canonical_key`]. A
-/// `Float64` or `float8` column keeps the rule of `number`: an integer of at most 2^53.
+/// (`Float32`, `BFloat16`, `float4`) gives `Err(BadKey)`. A `number` cell whose text is not a plain integer (it has
+/// `.`, `e` or `E`) is a key only in a column of a known 64-bit float type (`Float64`, `float8`, `double`): else
+/// `Err(BadKey)`. Each other cell gets the rule of [`canonical_key`], so a 64-bit float keeps the rule of `number`.
 ///
 /// # Errors
-/// The cell is a value of a 32-bit float type, or [`canonical_key`] refuses it.
+/// The cell is a value of a 32-bit float type, a fraction or an exponent of another type than a known 64-bit float,
+/// or [`canonical_key`] refuses it.
 pub fn canonical_cell_key<'v>(
     type_text: &str,
     kind: Kind,
@@ -228,6 +242,11 @@ pub fn canonical_cell_key<'v>(
     match value {
         FrameValue::Null => Ok(None),
         _ if is_32_bit_float(type_text) => Err(BadKey),
+        FrameValue::Text(t) | FrameValue::Number(t)
+            if kind == Kind::Number && !is_plain_integer(t) && !is_64_bit_float(type_text) =>
+        {
+            Err(BadKey)
+        }
         _ => canonical_key(kind, value),
     }
 }
@@ -255,10 +274,10 @@ fn integer_text_key(text: &str) -> Result<&str, BadKey> {
     if text.len() <= MAX_KEY_BYTES && is_plain_integer(text) { Ok(text) } else { Err(BadKey) }
 }
 
-/// The rule of `number`: parse the value, not the text. The result is an integer of at most 2^53 in absolute value.
+/// The rule of `number`: parse the value, not the text. The result is an integer below 2^53 in absolute value.
 ///
 /// The parse is exact and uses no `f64`. Thus `123.0` and `1e3` give `123` and `1000`, a fraction gives a bad key,
-/// and a text such as `9007199254740993.0` gives a bad key because its value is above 2^53.
+/// and a text such as `9007199254740992.0` gives a bad key because its value is not below 2^53.
 fn number_key(text: &str) -> Result<Cow<'_, str>, BadKey> {
     // The fast path: a plain integer of at most 16 digits.
     if is_plain_integer(text) {
@@ -640,4 +659,37 @@ pub fn join(
         }
     }
     Ok(Frame { etag, query_id, interval_ms, columns: out, rows, stats })
+}
+
+/// What the answer keeps of the frame of B after the join: the members of the member `lookup` (7.95).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookupSummary {
+    /// The query id of B (8.10).
+    pub query_id: String,
+    /// The count of the rows of B: the keys that matched.
+    pub rows: usize,
+    /// The stats of B (7.16).
+    pub stats: FrameStats,
+}
+
+/// Step 8 of 7.93: [`join`], with the keys and the frame of B by value (7.96).
+///
+/// The function drops the frame of B and the keys before it returns, also after a fault. The frame of B can hold
+/// columns that `fields` does not name, so it can be near `max_result_bytes` of S(B). The server then builds the text
+/// of the answer with no frame of B in memory: the output and the text fit in the reservation of the lookup.
+///
+/// # Errors
+/// The [`LookupFault`] of [`join`].
+pub fn join_owned(
+    a: Frame,
+    keys: Keys,
+    b: Frame,
+    spec: &LookupSpec<'_>,
+    max_output_bytes: u64,
+) -> Result<(Frame, LookupSummary), LookupFault> {
+    let out = join(a, &keys, &b, spec, max_output_bytes);
+    drop(keys);
+    let Frame { query_id, rows, stats, columns, .. } = b;
+    drop(columns);
+    out.map(|frame| (frame, LookupSummary { query_id, rows, stats }))
 }

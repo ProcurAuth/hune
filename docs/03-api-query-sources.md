@@ -3247,16 +3247,16 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, B does not run, and the server does the steps of zero keys below.
 6. The text of B. The engine expands the text of B with the keys (7.91, 7.92) and checks the property P, PG or PM. Then it checks the statement and the size of the final text (7.12, 7.13, 7.25, 7.35).
 7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold, `2 × max_result_bytes` of S(B) and the room of the text of 7.96 in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. B releases its permits when its frame is complete, and the request keeps the reservation.
-8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95 and the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation before it writes the answer, so a client that reads slowly holds no byte of the budget.
+8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95, drops the frame of B and the keys, and builds the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation before it writes the answer, so a client that reads slowly holds no byte of the budget.
 
-Zero keys (step 5). The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text in one reservation (7.96). This wait is at most `queue_wait` of S(A). Then the server builds the answer of 7.95 and releases the reservation before it writes the answer.
+Zero keys (step 5). The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text in one reservation, with no wait (7.96). A budget with no room for it gives `503 source_busy` at once, with `source` = S(A) and `part` = `lookup`. Else the server builds the answer of 7.95. It releases the reservation before it writes the answer.
 
 The rules of the steps:
 
 - A failure at a step gives the error of that step, and the next steps do not occur. Nothing reaches S(B) before step 7.
 - No permit waits for another permit. The request holds no permit of A while B waits for its admission. Thus A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` complete.
 - The request never holds budget bytes while it waits for a permit or for more budget bytes. Its waits are the waits of a plain query, in the order of 8.8.
-- The only waits are the two admissions, and the wait of the reservation when A gives zero keys (step 5). `queue_wait` bounds each of them.
+- The only waits are the two admissions, and `queue_wait` bounds each of them. The reservation of zero keys (step 5) never waits.
 - `max_rows` applies to A alone and to B alone.
 - The request future holds the future of the source query that runs, so 8.9 applies to A and to B. A client that closes the connection during A stops the request, and B is never sent. A close during B cancels B as the kind of S(B) says (8.9, 8a.7, 8b.7): a ClickHouse B leaves `system.processes` within 2 s.
 - A request for a hidden query gives `400 bad_request` (6.20), and neither A nor B runs.
@@ -3271,8 +3271,9 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 |---|---|
 | `text` | The text as it is: no trim, no case fold and no Unicode normalisation. It has 1 to 1,024 bytes and no control character (U+0000 to U+001F, U+007F). Else `bad_key`. |
 | `number_text` | An integer only: the text as it is when it matches `^-?(0\|[1-9][0-9]*)$`. Another text, for example the decimal `12.50`, gives `bad_key`. |
-| `number` | The value MUST be an integer with an absolute value of 2^53 (9007199254740992) or less. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
+| `number` | The value MUST be an integer with an absolute value below 2^53: 9007199254740991 at most. The integer 2^53 + 1 rounds to the Double 2^53, so a Double of 2^53 can be the value of two ids. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
 | A value of a column of the type `Float32` or `BFloat16` (ClickHouse) or `float4` (PostgreSQL), after the wrappers of 7.16 | `bad_key`. Above 2^24, the shortest text of a 32-bit float is not its value, so two values can give one text. A `Float64`, `float8` or Double column keeps the rule of `number`. |
+| A `number` value whose text has `.`, `e` or `E` | A key only in a column of the type `Float64` (ClickHouse), `float8` (PostgreSQL) or `double` (MongoDB, Kafka), after the wrappers of 7.16. Such a column keeps the rule of `number`. Each other type gives `bad_key`. The list is closed: a PostgreSQL domain keeps its own name, so a domain over `real` gives `bad_key`. |
 | `time`, `bool` | `bad_key`. |
 | `null`, and a null cell of each kind | Not a key. In A, the row stays, its cells of `fields` are null, and no key goes to B. In B, it gives `unknown_match`. |
 
@@ -3291,9 +3292,12 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `"123"` of a `UInt64`, `int8` or Int64 column | `number_text` | `123` |
 | `123` of an `Int32` column | `number` | `123` |
 | `123.0` of a Double | `number` | `123` |
-| `9007199254740992` of a Double (2^53) | `number` | `9007199254740992` |
+| `9007199254740991` of a Double (2^53 - 1) | `number` | `9007199254740991` |
+| `9007199254740992` of a Double (2^53) | `number` | `bad_key`: not below 2^53 |
 | `9007199254740994` of a Double | `number` | `bad_key`: above 2^53 |
 | `123456790.0` of a `Float32`, `BFloat16` or `float4` column | `number` | `bad_key`: a 32-bit float |
+| `123456790.0` of a column of the PostgreSQL domain `score` over `real` | `number` | `bad_key`: not a type of a 64-bit float |
+| `123` of a column of a PostgreSQL domain over `int4` | `number` | `123` |
 | `"18446744073709551615"` of a `UInt64` column | `number_text` | `18446744073709551615` |
 | `"0123"` | `text` | `0123`, which does not join `123` |
 | `" a1"` | `text` | ` a1`, with its blank |
@@ -3322,7 +3326,8 @@ The frame of the answer:
 - The columns of `fields` come directly after the key column, in the order of `fields`. Each one takes the name, the `type` and the `kind` of the column of B with that name. Its value in a row is the value of B for the key of the row, or `null`.
 - The key column stays. To show a field in place of the key, add the transform `organize` with `hide` (4.25a). It hides the column on the screen only (12.18).
 - `query_id`, `interval_ms`, `rows` and `stats` are the members of A.
-- When B ran, the member `lookup` comes after `stats`. It is an object with the members `query_id`, `keys`, `rows` and `stats`. `query_id` and `stats` are those of B (7.16). `keys` is the count of the distinct keys that went to B. `rows` is the count of the rows of B, which is the count of the keys that matched.
+- When B ran, the member `lookup` comes after `stats`. It is an object with the members `query_id`, `keys`, `rows` and `stats`. `query_id` is the query id of B. `keys` is the count of the distinct keys that went to B. `rows` is the count of the rows of B, which is the count of the keys that matched.
+- `stats` of the member `lookup` has the shape of 7.16. `elapsed_ms` is the time of B, and `read_rows`, `read_bytes` and `result_bytes` are always `null`. The counts of B include the columns that `fields` does not name, so they could tell the size of a hidden value. The line `query.run` of B keeps them for the operator (14.7).
 - The order of A decides the order of the frame. Write a full order in A, for example `ORDER BY orders DESC, user_id`, for a stable top 10.
 
 Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c).
@@ -3356,7 +3361,7 @@ Example. The lookup of 4.25b, with three rows of A and the keys `17`, `42` and `
     "query_id": "019a6b3c-7a10-7c3e-8d4f-2a3b4c5d6e7f",
     "keys": 3,
     "rows": 2,
-    "stats": { "elapsed_ms": 12, "read_rows": null, "read_bytes": null, "result_bytes": 96 }
+    "stats": { "elapsed_ms": 12, "read_rows": null, "read_bytes": null, "result_bytes": null }
   }
 }
 ```
@@ -3386,13 +3391,15 @@ The memory:
 - The request never holds budget bytes while it waits for a permit or for more budget bytes. Thus a query that holds a permit and waits for memory never waits for a lookup that waits for that permit.
 - The admission of B waits at most `queue_wait` of S(B). Past it, the answer is `503 source_busy` with `source` = S(B) and `part` = `lookup`. A reservation above the whole budget gives this answer at once.
 - A budget of 2 × `max_result_bytes`, the minimum of C11, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
-- With zero keys, B does not run. The server reserves the hold, the size of the output and the room of the text in one reservation, after the size check. The request holds no other reservation then. The wait is at most `queue_wait` of S(A), and the error has `source` = S(A).
+- With zero keys, B does not run. The server reserves the hold, the size of the output and the room of the text in one reservation, after the size check. This reservation has no wait. A budget with no room for it gives `503 source_busy` at once, with `source` = S(A) and `part` = `lookup`. Thus a request waits for budget bytes only in the admission of 8.8, and the cap of 256 queries that wait applies to each wait.
 - The request keeps the reservation of B after B, until it builds the text of the answer. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
+- The join drops the frame of B and the keys before the server builds the text of the answer. The frame of B can hold columns that `fields` does not name, so it can be near `max_result_bytes` of S(B). Thus the frame of B and the text are never in memory together.
 - The server writes the text of the answer in one buffer, so the buffer never grows. Its room is the size of the output plus the room of the text. The room of the text is the sum of these parts:
   - for each column, the JSON text of its name and of its type text, plus 48 bytes;
   - the JSON text of the etag, of the two query ids, of `ref` and of the texts of Inspect;
   - 1,024 bytes for the fixed parts.
 - The reservation counts the room of the text. The admission of B counts 64 bytes for the type text of each field, because B did not run yet. When the type texts of B need more, the server reserves the rest with no wait. A full budget then gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`.
+- Each `503 source_busy` of the budget in this section counts in `hune_source_refused_total` with the reason `memory`, as a refusal of the admission does (8.8, 14.8).
 - A gap exists: between the end of A and the admission of B, the budget does not count the frame of A. `queue_wait` of S(B) bounds the gap. Each frame has the same gap while the server writes it, and the gap holds no source call.
 
 The time:
@@ -3412,7 +3419,7 @@ The error `lookup_invalid` (6.8) has the status 422 and is not retryable. Its me
 | `duplicate_column` | A name of `fields` is the name of a column of A. | `null` | "A field of the lookup has the name of a column of the query." |
 | `no_match_column` | `match` names no column of B, or two. | `null` | "The match of the lookup is not exactly one column of the lookup result." |
 | `no_column` | A name of `fields` names no column of a `clickhouse` or `postgres` B, or two. | `null` | "A field of the lookup is not exactly one column of the lookup result." |
-| `bad_key` | A key of A or a match value of B breaks 7.94. | The row of A for a key, or the row of B for a match value | "A key of the query is not a text, an integer text or an integer of 2^53 or less." For a match value, the sentence starts with "A match value of the lookup". |
+| `bad_key` | A key of A or a match value of B breaks 7.94. | The row of A for a key, or the row of B for a match value | "A key of the query is not a text, an integer text or an integer below 2^53." For a match value, the sentence starts with "A match value of the lookup". |
 | `duplicate_match` | Two rows of B have one match value. | The second row of B | "Two rows of the lookup have the same match value." |
 | `unknown_match` | A row of B has a null match value, or a match value that is not a key of A. | The row of B | "A row of the lookup has a match value that is not a key of the query." |
 
@@ -3502,7 +3509,7 @@ What a lookup does not do:
 
 - The page never runs a lookup and never joins one. `join_by_field` has no `left` mode, and the join of the page stays as 9.21a says.
 - A variable and an annotation have no lookup. A chain has one step, and a key has one column.
-- A key of the kind `time` or `bool`, a decimal and a number above 2^53 are refused (7.94). The format `json_uuid` does not exist, and `$__keys` has no place in a string.
+- A key of the kind `time` or `bool`, a decimal and a number of 2^53 or more are refused (7.94). The format `json_uuid` does not exist, and `$__keys` has no place in a string.
 - No member places the columns of `fields` elsewhere or removes the key column. The transform `organize` does it on the screen.
 - Alerts are not part of this feature. A query with a lookup is one query that gives one frame, so a later alert rule can name it with no new concept.
 - The importer of Grafana never makes a lookup (15.6). Grafana has no query that takes its keys from another query. A panel with the source `-- Mixed --` and `joinByField` stays several queries and the transform `join_by_field`.
@@ -3771,6 +3778,8 @@ Each request has its own wait of `queue_wait`. A query that waits longer gives `
 An annotation query (6.21a) is a query like a panel query. It takes its permits, its reservation and its place in the queue. The page bounds the number of annotation queries. It sends one for each annotation at each trigger, and `MAX_ANNOTATIONS` (8) at most, whatever the number of panels (9.19d). The page puts them after the panel queries in its queue, so no panel waits for an annotation.
 
 A request for a query with a lookup (4.25b) passes two admissions, one after the other (7.93). The query passes the admission of its source and releases its permits and its reservation when its frame is complete. Then the lookup passes the admission of its source. At step 3, the lookup reserves `2 × max_result_bytes` of its source and the hold of 7.96 in one reservation. The request never holds a permit or budget bytes while it waits for another permit or for more budget bytes. It keeps the reservation of the lookup until it builds the text of the answer.
+
+When the query gives zero keys, the lookup does not run. The answer then takes its reservation with no wait (7.96).
 
 ### 8.9 Cancellation and deadlines
 

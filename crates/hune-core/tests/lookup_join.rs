@@ -1017,8 +1017,8 @@ fn lj27_a_fault_never_holds_a_cell_value() {
 
 #[test]
 fn lj27_the_messages_are_the_sentences_of_the_table_of_7_97() {
-    let key_a = "A key of the query is not a text, an integer text or an integer of 2^53 or less.";
-    let key_b = "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less.";
+    let key_a = "A key of the query is not a text, an integer text or an integer below 2^53.";
+    let key_b = "A match value of the lookup is not a text, an integer text or an integer below 2^53.";
     // (reason, text of the member `reason`, the sentence for a fault of A, the sentence for a fault of B)
     let table = [
         (Reason::NoKeyColumn, "no_key_column", "The key of the lookup is not exactly one column of the query."),

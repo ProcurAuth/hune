@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { changeType, panelRepeatRefusal, sectionRepeatRefusal } from "../../web/js/editor/draft.js";
-import { addLookup, addQuery, addRefusal, changesLookup, checkLookupText, countedQueries, deleteLookup, deleteQuery, hideQuery, inLookupArea, lookupAt, lookupRefusal, lookupShapeOk, lookupSources, lookupSourcesOf, lookupSqlPath, lookupSqlPointer, lookupTexts, namedLines, parseFields, previewPanel, setLookup, setQueryAt, sourcesOfQuery } from "../../web/js/editor/query_ops.js";
+import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, checkLookupText, countedQueries, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hideQuery, inLookupArea, lookupAt, lookupRefusal, lookupShapeOk, lookupSources, lookupSourcesOf, lookupSqlPath, lookupSqlPointer, lookupTexts, namedLines, parseFields, previewPanel, setLookup, setQueryAt, sourcesOfQuery } from "../../web/js/editor/query_ops.js";
 import { stalePanels } from "../../web/js/editor/forms/model.js";
 import { previewBody } from "../../web/js/editor/preview_body.js";
 import { queriesOf } from "../../web/js/queries.js";
@@ -279,4 +279,27 @@ test("FE-160 only a lookup with the members of 4.25b and their types shows in th
   for (const bad of [null, 5, "x", [], { ...good, sql: "SELECT 1" }, { ...good, sql: [1] }, { ...good, fields: "name" }, { ...good, fields: [null] }, { ...good, key: 1 }, { ...good, match: null }, { ...good, source: undefined }]) {
     assert.equal(lookupShapeOk(bad), false, JSON.stringify(bad));
   }
+});
+
+test("FE-160 an edit of Key writes no fields: Fields writes `fields` only when its text changed (9.22b, rule 7)", () => {
+  // The tab "JSON" wrote names that the text of "Fields" cannot give back: a `,` in a name and a blank at an end.
+  const odd = { source: "ch", sql: ["x"], key: "id", match: "id", fields: ["a, b", " email"] };
+  const shown = fieldsText(odd.fields);
+  const keyEdit = lookupTexts(odd, { key: "user_id", match: "id", fields: shown });
+  assert.deepEqual(keyEdit, { patch: { key: "user_id", match: "id" }, errors: { key: "", match: "", fields: "" } });
+  assert.equal(changesLookup(odd, keyEdit.patch), true);
+  assert.deepEqual(setLookup(setQueryAt(one(), 0, { lookup: odd }), 0, keyEdit.patch).data.query.lookup.fields, ["a, b", " email"]);
+  // Such names make "Fields" read-only with the note of 9.22b, and its text never writes `fields`.
+  assert.equal(fieldsEditable(odd.fields), false);
+  assert.equal(FIELDS_JSON_NOTE, 'A name that holds a "," or a blank at an end needs the tab "JSON".');
+  assert.equal("fields" in lookupTexts(odd, { key: "id", match: "id", fields: "x" }).patch, false);
+  for (const names of [["a,b"], ["x "], ["\tx"], ["ok", "a\u00a0"]]) assert.equal(fieldsEditable(names), false, JSON.stringify(names));
+  for (const names of [["name"], ["name", "e mail"], []]) assert.equal(fieldsEditable(names), true, JSON.stringify(names));
+  // A normal lookup: an edit of Key writes no fields, and an edit of Fields still writes them.
+  const plain = { source: "ch", sql: ["x"], key: "id", match: "id", fields: ["name", "email"] };
+  assert.equal("fields" in lookupTexts(plain, { key: "user_id", match: "id", fields: fieldsText(plain.fields) }).patch, false);
+  assert.deepEqual(lookupTexts(plain, { key: "id", match: "id", fields: "name, email, phone" }).patch.fields, ["name", "email", "phone"]);
+  assert.deepEqual(lookupTexts(plain, { key: "id", match: "id", fields: " phone " }).patch.fields, ["phone"]);
+  // A new Match that a stored name has is still an error of Fields when Fields did not change.
+  assert.deepEqual(lookupTexts(plain, { key: "id", match: "email", fields: fieldsText(plain.fields) }).errors.fields, "Give 1 to 16 names, each name one time, and not the name of Match.");
 });

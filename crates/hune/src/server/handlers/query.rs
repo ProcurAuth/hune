@@ -993,26 +993,24 @@ pub struct LookupMember<'a> {
     pub keys: usize,
     /// The count of the rows of B: the keys that matched.
     pub rows: usize,
-    /// The stats of B (7.16).
-    pub stats: hune_core::frame::FrameStats,
+    /// `elapsed_ms` of the stats of B (7.16). The member has no other count of B: see [`LookupMember::write_json`].
+    pub elapsed_ms: u64,
     /// The final text of B, for Inspect, when the subject may see it (7.97). It is the last member of the object.
     pub sql: Option<&'a str>,
 }
 
 impl LookupMember<'_> {
     /// Writes the compact JSON object of the member at the end of `out`.
+    ///
+    /// `stats` has the shape of 7.16, with `null` for `read_rows`, `read_bytes` and `result_bytes` (7.95). These counts
+    /// of B include the columns that `fields` does not name, so a viewer could learn the size of a hidden value. The line
+    /// `query.run` of B keeps them for the operator (14.7).
     fn write_json(&self, out: &mut String) {
         out.push_str("{\"query_id\":");
         hune_core::frame::write_json_string(out, self.query_id);
         out.push_str(&format!(",\"keys\":{},\"rows\":{}", self.keys, self.rows));
-        out.push_str(&format!(",\"stats\":{{\"elapsed_ms\":{}", self.stats.elapsed_ms));
-        for (name, v) in [
-            ("read_rows", self.stats.read_rows),
-            ("read_bytes", self.stats.read_bytes),
-            ("result_bytes", self.stats.result_bytes),
-        ] {
-            out.push_str(&format!(",\"{name}\":{}", v.map_or_else(|| "null".to_owned(), |n| n.to_string())));
-        }
+        out.push_str(&format!(",\"stats\":{{\"elapsed_ms\":{}", self.elapsed_ms));
+        out.push_str(",\"read_rows\":null,\"read_bytes\":null,\"result_bytes\":null");
         out.push('}');
         if let Some(sql) = self.sql {
             out.push_str(",\"sql\":");

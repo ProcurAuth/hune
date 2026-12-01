@@ -283,7 +283,8 @@ async fn lj30_the_chain_gives_one_frame_with_the_member_lookup() {
     assert_eq!(j["query_id"], q[0].query_id().as_str());
     assert_eq!(j["lookup"]["query_id"], q[1].query_id().as_str());
     assert_eq!((j["lookup"]["keys"].as_u64(), j["lookup"]["rows"].as_u64()), (Some(3), Some(2)));
-    assert_eq!(j["lookup"]["stats"]["read_rows"], 10);
+    // The stats of B keep `elapsed_ms` only: its counts would tell the size of the columns that `fields` does not name.
+    assert!(j["lookup"]["stats"]["elapsed_ms"].is_u64() && j["lookup"]["stats"]["read_rows"].is_null());
     assert!(j["lookup"].get("sql").is_none(), "Inspect is off");
     // The member `lookup` comes after `stats` and is the last member here (7.95).
     let text = r.text();
@@ -354,6 +355,56 @@ async fn lj31_zero_keys_with_a_large_output_give_query_limit() {
     assert_eq!((err["limit"].as_str(), err["value"].as_u64()), (Some("max_result_bytes"), Some(1_000_000)));
     assert_eq!(a_requests(&fake).len(), 1);
     assert!(b_requests(&fake).is_empty(), "the fake gets no request for B");
+    wait_budget_free(&h).await;
+}
+
+// V4 (7.93, 7.96, 8.8): the reservation of the answer of zero keys never waits. A waiter that wants the whole budget
+// takes the bytes of A when A ends, so the budget has no room for the answer: `503 source_busy` at once, with
+// `source` = S(A), `part` = `lookup` and `Retry-After: 1`. The refusal counts in `hune_source_refused_total` with the
+// reason `memory`, as each refusal of 8.8 does. `queue_wait` of S(A) is 3 s, so a wait would show.
+#[tokio::test]
+async fn lj31_zero_keys_with_no_room_give_source_busy_at_once() {
+    let a = |rec: &Rec| {
+        let mut steps = vec![Step::Sleep(Duration::from_millis(300))];
+        steps.extend(ok(rec, &ch(&["user_id", "orders"], &["Nullable(UInt64)", "UInt64"], &[json!([null, "3"])])));
+        steps
+    };
+    let fake = Fake::start(ab(a, answer(b2()))).await;
+    let h = start(&fake, vec![doc("zero", vec![owner_panel(1, "_nulls")], json!([]))], |c| {
+        for block in &mut c.clickhouse {
+            block.max_result_bytes = 1_000_000;
+            block.queue_wait = Duration::from_secs(3);
+        }
+        c.server.max_result_memory_bytes = 3_100_000;
+    })
+    .await;
+    let e = etag(&h, "zero").await;
+    let budget = h.state().budget.clone();
+    let (addr, b) = (h.addr, body(&e, json!({})));
+    let request = tokio::spawn(async move {
+        let r = call(addr, "POST", "/api/dashboards/zero/panels/1/query", &[JSON], &b).await;
+        (r, Instant::now())
+    });
+    // A holds 2 × max_result_bytes while it runs. The waiter takes the rest of the budget now and the bytes of A when
+    // A ends.
+    wait_for("A reaches the fake", || a_requests(&fake).len() == 1).await;
+    let other = budget.clone();
+    let taker = tokio::spawn(async move {
+        let held = other.reserve_until(3_100_000, tokio::time::Instant::now() + Duration::from_secs(20)).await;
+        (held, Instant::now())
+    });
+    let (r, answered) = request.await.unwrap();
+    let (held, a_ended) = taker.await.unwrap();
+    let held = held.expect("the waiter got the budget");
+    assert_eq!(code_and_part(&r), (503, "source_busy".to_owned(), json!("lookup")), "{}", r.text());
+    assert_eq!(r.json()["error"]["source"], "prod");
+    assert_eq!(r.header("retry-after"), Some("1"));
+    let waited = answered.saturating_duration_since(a_ended);
+    assert!(waited < Duration::from_millis(200), "the answer of zero keys waited {waited:?}");
+    assert!(b_requests(&fake).is_empty(), "B does not run");
+    let m = get(h.ops, "/metrics").await.text();
+    assert!(m.contains("hune_source_refused_total{source=\"prod\",reason=\"memory\"} 1"), "{m}");
+    drop(held);
     wait_budget_free(&h).await;
 }
 
@@ -730,12 +781,12 @@ async fn lj37_each_reason_of_lookup_invalid_with_its_row_and_no_value() {
         (2, "duplicate_column", Value::Null, "A field of the lookup has the name of a column of the query."),
         (3, "no_match_column", Value::Null, "The match of the lookup is not exactly one column of the lookup result."),
         (4, "no_column", Value::Null, "A field of the lookup is not exactly one column of the lookup result."),
-        (5, "bad_key", json!(2), "A key of the query is not a text, an integer text or an integer of 2^53 or less."),
+        (5, "bad_key", json!(2), "A key of the query is not a text, an integer text or an integer below 2^53."),
         (
             6,
             "bad_key",
             json!(1),
-            "A match value of the lookup is not a text, an integer text or an integer of 2^53 or less.",
+            "A match value of the lookup is not a text, an integer text or an integer below 2^53.",
         ),
         (7, "duplicate_match", json!(2), "Two rows of the lookup have the same match value."),
         (8, "unknown_match", json!(2), "A row of the lookup has a match value that is not a key of the query."),
@@ -850,6 +901,40 @@ async fn lj39_two_query_run_lines_and_no_key_in_a_log_or_a_metric() {
     let metrics = get(h.ops, "/metrics").await.text();
     assert!(!metrics.contains(MARKER));
     assert!(metrics.contains("hune_query_duration_seconds_count{source=\"conf\",status=\"ok\"} 1"), "{metrics}");
+    wait_budget_free(&h).await;
+}
+
+// V6 (7.95): the counts of B include the columns that `fields` does not name, so they could tell the size of a hidden
+// value for a key. The member `lookup` keeps `elapsed_ms` and gives `null` for `read_rows`, `read_bytes` and
+// `result_bytes`. The line `query.run` of B keeps its counts: the log is for the operator.
+#[tokio::test]
+async fn lj39_the_stats_of_the_lookup_give_no_count_of_b() {
+    let secret = "s".repeat(4096);
+    let b_body = ch(
+        &["user_id", "email", "secret"],
+        &["UInt64", "String", "String"],
+        &[json!(["17", "ann@example.org", secret])],
+    );
+    let fake = Fake::start(ab(answer(a3()), answer(b_body))).await;
+    let h = start(&fake, vec![shop()], |_| {}).await;
+    let e = etag(&h, "shop").await;
+    let r = post(&h, "shop", 1, &body(&e, json!({}))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let j = r.json();
+    assert_eq!(names(&j), ["user_id", "email", "orders"], "the column `secret` is not in the answer");
+    let stats = &j["lookup"]["stats"];
+    assert!(stats["elapsed_ms"].is_u64(), "{stats}");
+    for name in ["read_rows", "read_bytes", "result_bytes"] {
+        assert!(stats[name].is_null(), "{name}: {stats}");
+    }
+    // The shape of 7.16, in its order.
+    let text = r.text();
+    let member = &text[text.find("\"lookup\":").expect("the member lookup")..];
+    assert!(member.contains(",\"read_rows\":null,\"read_bytes\":null,\"result_bytes\":null}"), "{member}");
+    // The stats of A stay the stats of 7.16, and the line of B keeps the count of its bytes.
+    assert_eq!((j["stats"]["read_rows"].as_u64(), j["stats"]["result_bytes"].as_u64()), (Some(10), Some(50)));
+    let lines = runs(&h);
+    assert_eq!((lines[1]["lookup"].as_bool(), lines[1]["bytes"].as_u64()), (Some(true), Some(50)), "{}", lines[1]);
     wait_budget_free(&h).await;
 }
 
