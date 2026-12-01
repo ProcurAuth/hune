@@ -9,17 +9,19 @@ use hclconf::{Checked, ConfigError, ResolvedKey, Secret, Value};
 use hune_core::ids::SourceId;
 use hune_core::limits::{MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPEAT_PER_SECTION};
 use hune_core::mongo::ReadPreference;
+use hune_core::redis::{KeyLists, KeyPattern, PatternUse};
 use hune_source::{
     KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode, MongoHost, MongoSourceConfig,
     MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader,
-    PromSourceConfig, SourceTls,
+    PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceTls,
 };
 
 use super::stage2::Stage2;
 use super::url::parse_http_url;
 use super::*;
 
-/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus` block.
+/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis`
+/// block.
 struct Reader<'a> {
     checked: &'a Checked,
     label: Option<&'a str>,
@@ -602,6 +604,75 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         });
     }
 
+    let mut redis_sources = Vec::new();
+    for label in checked.labels("redis") {
+        let r = Reader { checked, label: Some(label), partial };
+        let shown = format!("redis {}", quote(label));
+        let id = match SourceId::parse(label) {
+            Ok(id) => id,
+            // A partial read mode does not check the labels (13.18), and the server never starts from it.
+            Err(_) if partial => continue,
+            Err(_) => return Err(internal(&shown, "a checked label is not a source id")),
+        };
+        let tls_mode = match r.text("redis.tls_mode")?.as_str() {
+            "verify-full" => RedisTlsMode::VerifyFull,
+            "disable" => RedisTlsMode::Disable,
+            _ => return Err(internal("redis.tls_mode", "a tls mode was expected")),
+        };
+        // C80 gives the block `tls` exactly when the mode is `verify-full`. A partial read mode that did not read
+        // the file gives no bytes.
+        let tls_ca_pem = match r.checked.block_in(label, "redis.tls") {
+            Some(_) => Some(r.ca_pem("redis.tls.ca_file", stage)?.unwrap_or_default()),
+            None => None,
+        };
+        let account_check = match r.text("redis.account_check")?.as_str() {
+            "acl" => RedisAccountCheck::Acl,
+            "none" => RedisAccountCheck::None,
+            _ => return Err(internal("redis.account_check", "an account check was expected")),
+        };
+        // A partial read mode does not check the items of a list (13.18).
+        let pattern_list = |path: &str, usage: PatternUse| -> Result<Vec<KeyPattern>, ConfigError> {
+            let mut patterns = Vec::new();
+            for item in r.text_list(path)? {
+                match KeyPattern::parse(&item, usage) {
+                    Ok(pattern) => patterns.push(pattern),
+                    Err(_) if partial => {}
+                    Err(_) => return Err(internal(path, "a checked item is not a key pattern")),
+                }
+            }
+            Ok(patterns)
+        };
+        let key_lists = KeyLists::new(
+            pattern_list("redis.keys", PatternUse::Keys)?,
+            pattern_list("redis.redact", PatternUse::Redact)?,
+        );
+        redis_sources.push(RedisSourceConfig {
+            id,
+            label: r.text("redis.label")?,
+            host: r.text("redis.host")?,
+            port: r.int16("redis.port")?,
+            tls_mode,
+            tls_ca_pem,
+            user: r.text("redis.user")?,
+            password: r.secret("redis.password")?.expose().to_owned(),
+            account_check,
+            key_lists,
+            connect_timeout: r.duration("redis.connect_timeout")?,
+            max_execution_time: r.duration("redis.max_execution_time")?,
+            max_result_rows: r.int("redis.max_result_rows")?,
+            max_result_bytes: r.int("redis.max_result_bytes")?,
+            max_value_bytes: r.int("redis.max_value_bytes")?,
+            max_scan_steps: r.int32("redis.max_scan_steps")?,
+            scan_count: r.int32("redis.scan_count")?,
+            max_concurrent: r.int32("redis.max_concurrent")?,
+            queue_wait: r.duration("redis.queue_wait")?,
+            max_concurrent_per_subject: r
+                .opt("redis.max_concurrent_per_subject")
+                .map(|_| r.int32("redis.max_concurrent_per_subject"))
+                .transpose()?,
+        });
+    }
+
     // The block `geomap` (13.12c): the parts that stage 2 parsed one time. A partial read mode that did not check the
     // block gives no block, and the server never starts from it.
     let geomap = match (checked.has_block("geomap"), stage.geomap_tile.clone()) {
@@ -626,6 +697,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         mongo_sources,
         kafka_sources,
         prom_sources,
+        redis_sources,
         geomap,
     })
 }

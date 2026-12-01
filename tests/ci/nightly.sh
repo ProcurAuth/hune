@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `nightly` (16.17, 16.4, 16.16). The workflow nightly.yaml runs it. A maintainer can run it by hand:
 # tests/ci/all.sh does not run it.
-# 1,000 random seeds, the fuzz targets, the `source`, `pgsource`, `mongosource`, `kafkasource` and `promsource` jobs again.
+# 1,000 random seeds, the fuzz targets, the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource` and `redissource` jobs again.
 # Use: tests/ci/nightly.sh [--local]
 #   (default) runs cargo in the builder image. It runs no fuzz target (step 2).
 #   --local   runs the same commands on the host.
@@ -17,6 +17,7 @@
 # 5. The `mongosource` job on MongoDB 7.0 and 8.0: tests/ci/mongosource.sh (it needs Docker).
 # 6. The `kafkasource` job on Apache Kafka 4 and Redpanda: tests/ci/kafkasource.sh (it needs Docker).
 # 7. The `promsource` job on Prometheus 3.x and VictoriaMetrics: tests/ci/promsource.sh (it needs Docker).
+# 8. The `redissource` job on Redis, Valkey and KeyDB: tests/ci/redissource.sh (it needs Docker).
 set -eu
 . "$(dirname "$0")/ci-lib.sh"
 ci_init "$@"
@@ -75,5 +76,10 @@ if [ -x tests/ci/promsource.sh ]; then
     tests/ci/promsource.sh
 else
     echo "nightly: tests/ci/promsource.sh is absent"
+fi
+if [ -x tests/ci/redissource.sh ]; then
+    tests/ci/redissource.sh
+else
+    echo "nightly: tests/ci/redissource.sh is absent"
 fi
 echo "nightly: ok"

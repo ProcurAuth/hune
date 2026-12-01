@@ -154,6 +154,39 @@ fn the_json_reader_reads_the_placeholders_of_a_kafka_query() {
     assert_eq!(n.panels[0].1[0], vec!["service".to_owned()]);
 }
 
+#[test]
+fn the_json_reader_reads_the_placeholders_of_a_redis_query() {
+    // The text of a Redis query (7.87): a whole-leaf placeholder, an embedded one, a list in `keys`, and a
+    // placeholder that the grammar refuses. The reader needs no knowledge of the kind of the source.
+    let text = r#"{"get": {"keys": ["rpc:ban:${upstream}", "${one:text}", "x$y"], "columns": ["key", "ttl_ms"]}}"#;
+    assert_eq!(distinct(referenced_names(text)), ["upstream", "one", "y"]);
+    let text = r#"{"get": {"keys": "${keys:json}", "columns": ["key"]}}"#;
+    assert_eq!(distinct(referenced_names(text)), ["keys"]);
+    let text = r#"{"hash": {"key": "cfg:${name}", "fields": [{"field": "a${f}", "type": "number"}]}}"#;
+    assert_eq!(distinct(referenced_names(text)), ["name", "f"]);
+    // The text `$__name` is a fault of the grammar, and the scan finds its name as it does for each text.
+    assert_eq!(distinct(referenced_names(r#"{"get": {"keys": ["a$__from"]}}"#)), ["__from"]);
+    // A placeholder in a member name, in a number place and behind an escape: the scan finds each one.
+    assert_eq!(distinct(referenced_names(r#"{"scan": {"pattern": "a*", "limit": "${n}", "a${m}": 1}}"#)), ["n", "m"]);
+    assert_eq!(distinct(referenced_names(r#"{"get": {"keys": ["\u0024esc"]}}"#)), ["esc"]);
+    // The dependency scan never finds fewer names than the name scan.
+    let text = r#"{"get": {"keys": ["rpc:${a}", "${b:text}"], "columns": ["key"]}}"#;
+    let loose = dependency_names(text);
+    for name in referenced_names(text) {
+        assert!(loose.contains(&name), "{name:?} is lost");
+    }
+    // The names of the lists of a document: a panel with a Redis query on a source of its own.
+    let mut doc: Value = serde_json::from_slice(QUERIES).unwrap();
+    doc["variables"] = json!([
+        { "kind": "text", "name": "upstream", "label": null, "hide": "none", "value_type": "text", "default": "" },
+        { "kind": "text", "name": "zone", "label": null, "hide": "none", "value_type": "text", "default": "" }
+    ]);
+    doc["sections"][0]["panels"][0]["data"]["query"]["sql"] =
+        json!([r#"{"get": {"keys": ["rpc:ban:${upstream}"], "columns": ["key", "ttl_ms"]}}"#, r#" "#]);
+    let n = names(&doc);
+    assert_eq!(n.panels[0].1[0], vec!["upstream".to_owned()]);
+}
+
 // ---- the cost of the name scan (finding 1 and 2 of the review of 2026-11-14) ----
 
 /// A hidden query and comment lines that hold `n` unclosed `$tag$` openers. The save checks of `clickhouse` pass,

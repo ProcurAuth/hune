@@ -46,7 +46,7 @@ const KEYS_TEXT = "Keys: Ctrl+Shift+F formats the text (Cmd+Shift+F on macOS). C
 let counter = 0;
 
 // options: { lines, label, onChange(lines) (300 ms after the last key), onRun() (optional: the SQL of a variable has no "Run"),
-//   dialect: "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus", or a function that gives it (10.3c; read at each parse, so a change of the source works),
+//   dialect: "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus" | "redis", or a function that gives it (10.3c; read at each parse, so a change of the source works),
 //   variables: the names of the variables of the document, or a function that gives them (the JSON reader needs them),
 //   tools: nodes (buttons) that the tool row shows after "Unfold all" (10.3g) }
 export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect = "clickhouse", variables = [], tools = [] }) {
@@ -132,11 +132,11 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
 
   // --- the dialect -------------------------------------------------------------------------------------------------
 
-  // The kinds `mongodb` and `kafka` both have a JSON text (7.34, 7.38): they share the dialect `json` and one code path.
+  // The kinds `mongodb`, `kafka` and `redis` each have a JSON text (7.34, 7.38, 7.81): they share the dialect `json` and one code path.
   // The kind `prometheus` has the dialect `promql` (10.3c). A kind that this page does not know reads as ClickHouse, as before.
   function currentDialect() {
     const d = typeof dialect === "function" ? dialect() : dialect;
-    if (d === "mongodb" || d === "kafka") return "json";
+    if (d === "mongodb" || d === "kafka" || d === "redis") return "json";
     if (d === "prometheus") return "promql";
     return d === "postgres" ? d : "clickhouse";
   }

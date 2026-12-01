@@ -768,6 +768,15 @@ fn the_span_of_a_mongodb_query_has_the_keys_of_a_query_span() {
 }
 
 #[test]
+fn the_span_of_a_redis_query_has_the_keys_of_a_clickhouse_query() {
+    use super::span::SpanType;
+    assert_eq!(SpanType::RedisQuery.allowed_keys(), SpanType::ClickhouseQuery.allowed_keys());
+    assert_eq!(SpanType::RedisQuery.kind(), SpanKind::Client);
+    let t = Telemetry::disabled();
+    assert!(!t.span_client(ClientSpan::RedisQuery, None).is_recording());
+}
+
+#[test]
 fn the_span_of_a_kafka_query_has_its_own_keys_and_no_address() {
     use super::span::SpanType;
     assert_eq!(

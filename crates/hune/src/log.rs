@@ -424,7 +424,7 @@ impl Logger {
     }
 
     /// Writes `source.down` (14.7). Call it one time for each change of state. `kind` is
-    /// `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus`.
+    /// `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis`.
     pub fn source_down(&self, source: &str, kind: &str, error: &str) {
         self.event(LogLevel::Warn, "source.down")
             .field("source", source)
@@ -443,9 +443,11 @@ impl Logger {
     }
 
     /// Writes `source.misconfigured` (14.7). `clickhouse_code` is `null` for a PostgreSQL source, a
-    /// MongoDB source, a Kafka source and a Prometheus source. `sqlstate` is `null` for a ClickHouse source, a MongoDB source, a Kafka
-    /// source, a Prometheus source, and a PostgreSQL source that gave none. `mongo_code`, `kafka_code` and
-    /// `prometheus_error_type` are `null`: the probe of such a source gives no code.
+    /// MongoDB source, a Kafka source, a Prometheus source and a Redis source. `sqlstate` is `null` for a ClickHouse
+    /// source, a MongoDB source, a Kafka source, a Prometheus source, a Redis source, and a PostgreSQL source that gave
+    /// none. `mongo_code`, `kafka_code`, `prometheus_error_type` and `redis_code` are `null`: the probe of such a source
+    /// gives no code. For a Redis source, `reason` is the check and its first rule (8f.13). It never holds a key, a
+    /// value or the hash of a password.
     pub fn source_misconfigured(&self, source: &str, kind: &str, reason: &str, sqlstate: Option<&str>) {
         self.event(LogLevel::Error, "source.misconfigured")
             .field("source", source)
@@ -456,10 +458,11 @@ impl Logger {
             .field("mongo_code", Value::Null)
             .field("kafka_code", Value::Null)
             .field("prometheus_error_type", Value::Null)
+            .field("redis_code", Value::Null)
             .emit();
     }
 
-    /// Writes `source.advice` (14.7): one advice check of 8a.12 or 8b.12 has changed
+    /// Writes `source.advice` (14.7): one advice check of 8a.12, 8b.12, 8c.13 or 8f.13 has changed
     /// to a failure. `names` are the first names of the check (5 at most). The line holds no SQL text
     /// and no value of a query.
     pub fn source_advice(&self, source: &str, check: &str, names: &[String]) {
@@ -536,6 +539,17 @@ mod tests {
         assert_eq!((advice["source"].as_str(), advice["check"].as_str()), (Some("metrics"), Some("A3")));
         assert_eq!(advice["names"].as_array().map(Vec::len), Some(5));
         assert!(advice.get("source_kind").is_none());
+    }
+
+    #[test]
+    fn a156_the_line_source_misconfigured_has_the_five_code_fields_and_only_nulls_for_redis() {
+        let log = Logger::memory(LogLevel::Info);
+        log.source_misconfigured("cache", "redis", "R1: +@all", None);
+        let v: Value = serde_json::from_str(&log.memory_lines()[0]).unwrap();
+        assert_eq!((v["source_kind"].as_str(), v["reason"].as_str()), (Some("redis"), Some("R1: +@all")));
+        for field in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "redis_code"] {
+            assert!(v.get(field).is_some_and(Value::is_null), "{field}: {v}");
+        }
     }
 
     #[test]

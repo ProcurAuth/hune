@@ -967,6 +967,44 @@ def seed_promql_lex():
         put("promql_lex", "hand-%02d" % index, bytes([flags]) + text.encode("utf-8"))
 
 
+def seed_redis_resp_decode():
+    """Seeds of the target redis_resp_decode: replies of the five types of RESP2, the nulls, nested arrays, the
+    types of RESP3, the caps, and the replies of a real server (SCAN, INFO, ACL GETUSER, SLOWLOG GET)."""
+    replies = {
+        "simple": b"+OK\r\n",
+        "error": b"-WRONGTYPE Operation against a key holding the wrong kind of value\r\n",
+        "error-lower": b"-err lower\r\n",
+        "integer": b":-2\r\n",
+        "bulk": b"$5\r\nhello\r\n",
+        "bulk-crlf": b"$8\r\na\r\nb$1\r\n\r\n",
+        "null-bulk": b"$-1\r\n",
+        "null-array": b"*-1\r\n",
+        "empty-array": b"*0\r\n",
+        "scan": b"*2\r\n$2\r\n17\r\n*2\r\n$3\r\nk:1\r\n$3\r\nk:2\r\n",
+        "scan-end": b"*2\r\n$1\r\n0\r\n*0\r\n",
+        "zrange": b"*4\r\n$1\r\na\r\n$1\r\n1\r\n$1\r\nb\r\n$22\r\n0.10000000000000001\r\n",
+        "slowlog": b"*1\r\n*6\r\n:14\r\n:1309448221\r\n:15\r\n*2\r\n$4\r\nPING\r\n$1\r\nx\r\n$9\r\n127.0.0.1\r\n$0\r\n\r\n",
+        "acl-getuser": b"*8\r\n$5\r\nflags\r\n*2\r\n$2\r\non\r\n$16\r\nsanitize-payload\r\n$8\r\ncommands\r\n$5\r\n-@all\r\n$4\r\nkeys\r\n$6\r\n~app:*\r\n$9\r\nselectors\r\n*0\r\n",
+        "depth4": b"*1\r\n*1\r\n*1\r\n*1\r\n:1\r\n",
+        "depth5": b"*1\r\n*1\r\n*1\r\n*1\r\n*1\r\n:1\r\n",
+        "resp3-null": b"_\r\n",
+        "resp3-map": b"%1\r\n+a\r\n:1\r\n",
+        "resp3-double": b",1.5\r\n",
+        "huge-count": b"*4611686018427387904\r\n",
+        "huge-length": b"$999999999999999999\r\n",
+        "leading-zero": b"$03\r\nabc\r\n",
+        "two": b"+A\r\n:1\r\n",
+        "cut": b"*2\r\n$3\r\nab",
+    }
+    for mode in range(3):
+        for name, data in replies.items():
+            put("redis_resp_decode", "%s-%d" % (name, mode), bytes([mode]) + data)
+    # Mode 3: the encoder gets a key with RESP bytes, and the fields of a hash read.
+    put("redis_resp_decode", "encode-plain", b"\x03abc")
+    put("redis_resp_decode", "encode-resp-bytes", b"\x03a\r\n*3\r\n$4\x00\xff")
+    put("redis_resp_decode", "encode-fields", b"\x03key" + b"x" * 997 + b"f1f2\x00\r\n\xff" * 5)
+
+
 if __name__ == "__main__":
     seed_lexer()
     seed_lexer_pg()
@@ -982,3 +1020,4 @@ if __name__ == "__main__":
     seed_kafka_query_parse()
     seed_prom_answer_decode()
     seed_promql_lex()
+    seed_redis_resp_decode()

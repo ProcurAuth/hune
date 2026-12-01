@@ -268,3 +268,52 @@ fn a_source_map_to_a_prometheus_block_gives_exit_code_2_with_its_own_message() {
     assert!(out.stderr.contains("--source-map mongo=metrics"), "{}", out.stderr);
     assert!(out.stderr.contains("the block prometheus \"metrics\" is not a target of the import"), "{}", out.stderr);
 }
+
+const REDIS_BLOCK: &str = r#"
+redis "cache" {
+  label              = "Cache"
+  host               = "127.0.0.1"
+  port               = 6379
+  tls_mode           = "disable"
+  user               = "hune_ro"
+  password_file      = "@PW@"
+  account_check      = "acl"
+  keys               = ["app:*"]
+  redact             = []
+  connect_timeout    = "5s"
+  max_execution_time = "30s"
+  max_result_rows    = 10000
+  max_result_bytes   = 16777216
+  max_value_bytes    = 1048576
+  max_scan_steps     = 10000
+  scan_count         = 100
+  max_concurrent     = 4
+  queue_wait         = "5s"
+}
+"#;
+
+fn with_redis_block(fx: &Fx) {
+    let mut text = fs::read_to_string(&fx.config).unwrap();
+    let pw = fx.config.parent().unwrap().join("pw");
+    text.push_str(&REDIS_BLOCK.replace("@PW@", &s(&pw)));
+    fs::write(&fx.config, text).unwrap();
+}
+
+#[test]
+fn a_configuration_with_a_redis_block_does_not_break_the_import() {
+    let fx = Fx::new();
+    with_redis_block(&fx);
+    let out = fx.run(&MAP, true, &[]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.is_empty(), "{}", out.stderr);
+}
+
+#[test]
+fn a_source_map_to_a_redis_block_gives_exit_code_2_with_its_own_message() {
+    let fx = Fx::new();
+    with_redis_block(&fx);
+    let out = fx.run(&["mongo=cache", "clickhouse=prod"], true, &[]);
+    assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.contains("--source-map mongo=cache"), "{}", out.stderr);
+    assert!(out.stderr.contains("the block redis \"cache\" is not a target of the import"), "{}", out.stderr);
+}

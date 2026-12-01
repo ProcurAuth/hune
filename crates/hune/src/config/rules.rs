@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45 and C60 to C66
-//! (stage 3 of 13.19) and the warnings W1 to W14 (13.15).
+//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45, C60 to C66
+//! and C80 to C84 (stage 3 of 13.19) and the warnings W1 to W14, W18 and W19 (13.15).
 //!
-//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42 and C66 as mode errors in stage 1.
+//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C66 and C83 as mode errors in stage 1.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -230,26 +230,27 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     mongodb_limits(c, memory, &mut errors);
     kafka_limits(c, memory, &mut errors);
     prometheus_limits(c, memory, &mut errors);
+    redis_limits(c, memory, &mut errors);
     errors
 }
 
 /// The kinds of source block, in the order of the key table (C14, C15).
-const SOURCE_KINDS: [&str; 5] = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus"];
+const SOURCE_KINDS: [&str; 6] = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus", "redis"];
 
-/// C14, C15, C16, C22, C26, C27, C39, C43, C44, C45 and C60 to C63: the count of source blocks, the shared label
-/// space, the block `tls` of a `postgres` block and the rules of a `mongodb`, `kafka` and `prometheus` block.
+/// C14, C15, C16, C22, C26, C27, C39, C43, C44, C45, C60 to C63 and C80: the count of source blocks, the shared label
+/// space, the block `tls` of a `postgres` block and the rules of a `mongodb`, `kafka`, `prometheus` and `redis` block.
 fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
-    // C14: 1 to 64 source blocks of the five kinds.
+    // C14: 1 to 64 source blocks of the six kinds.
     let total: usize = SOURCE_KINDS.iter().map(|kind| c.labels(kind).len()).sum();
     if !(1..=64).contains(&total) {
         errors.push(contradiction(
-            "clickhouse, postgres, mongodb, kafka, prometheus",
+            "clickhouse, postgres, mongodb, kafka, prometheus, redis",
             format!(
-                "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"` or `prometheus \"<label>\"` in all, found {total}"
+                "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"` or `redis \"<label>\"` in all, found {total}"
             ),
         ));
     }
-    // C15: a label is unique across the five kinds. The first block in the file owns the label.
+    // C15: a label is unique across the six kinds. The first block in the file owns the label.
     let mut blocks: Vec<_> =
         c.blocks().iter().filter(|b| SOURCE_KINDS.contains(&b.path) && b.label.is_some()).collect();
     blocks.sort_by_key(|b| b.line);
@@ -290,6 +291,7 @@ fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) 
     mongodb_structure(c, errors);
     kafka_structure(c, errors);
     prometheus_structure(c, stage, errors);
+    redis_structure(c, errors);
 }
 
 /// The keys that exist only in one topology of a `mongodb` block (C26): the topology, then the keys.
@@ -640,6 +642,77 @@ fn prometheus_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigEr
                     "`{}` ({per}) is more than `{}` ({all})",
                     name("max_concurrent_per_subject"),
                     name("max_concurrent")
+                ),
+            ));
+        }
+    }
+}
+
+/// C80 for each `redis` block, in file order: the block `tls` exists only with `verify-full`.
+fn redis_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
+    for block in c.blocks().iter().filter(|b| b.path == "redis") {
+        let Some(label) = block.label.as_deref() else { continue };
+        let name = |key: &str| format!("redis {}.{key}", quote(label));
+        let Some(mode) = text_in(c, label, "redis.tls_mode") else { continue };
+        let mode_key = name("tls_mode");
+        let tls_key = name("tls");
+        match (mode, c.block_in(label, "redis.tls")) {
+            ("verify-full", None) => errors.push(ConfigError::at(
+                tls_key,
+                format!("missing block; expected when `{mode_key}` is \"verify-full\""),
+                block.line,
+            )),
+            ("disable", Some(tls)) => errors.push(ConfigError::at(
+                tls_key,
+                format!(
+                    "not permitted when `{mode_key}` is \"disable\"; the key is only for `{mode_key}` = \"verify-full\""
+                ),
+                tls.line,
+            )),
+            _ => {}
+        }
+    }
+}
+
+/// C81, C82 and C84: the limits of each `redis` block. C83 is a mode error of the engine.
+fn redis_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
+    for label in c.labels("redis") {
+        let name = |key: &str| format!("redis {}.{key}", quote(label));
+        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "redis.max_result_bytes"))
+            && memory < bytes.saturating_mul(2)
+        {
+            errors.push(contradiction(
+                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
+                format!(
+                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
+                    name("max_result_bytes")
+                ),
+            ));
+        }
+        if let (Some(per), Some(all)) =
+            (int_in(c, label, "redis.max_concurrent_per_subject"), int_in(c, label, "redis.max_concurrent"))
+            && per > all
+        {
+            errors.push(contradiction(
+                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
+                format!(
+                    "`{}` ({per}) is more than `{}` ({all})",
+                    name("max_concurrent_per_subject"),
+                    name("max_concurrent")
+                ),
+            ));
+        }
+        // C84: one value fits in the bytes of one result.
+        if let (Some(value), Some(result)) =
+            (int_in(c, label, "redis.max_value_bytes"), int_in(c, label, "redis.max_result_bytes"))
+            && value > result
+        {
+            errors.push(contradiction(
+                &format!("{}, {}", name("max_value_bytes"), name("max_result_bytes")),
+                format!(
+                    "`{}` ({value}) is more than `{}` ({result})",
+                    name("max_value_bytes"),
+                    name("max_result_bytes")
                 ),
             ));
         }
@@ -1121,6 +1194,27 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             out.push(warning(
                 &key,
                 format!("{key} is none for a host that is not a loopback address: the server sees no credential."),
+            ));
+        }
+    }
+    // W18 and W19: a `redis` block that skips the check of the account, or that has no TLS to a host that is not a
+    // loopback address. A host name is compared without case.
+    for label in c.labels("redis") {
+        if text_in(c, label, "redis.account_check") == Some("none") {
+            let key = format!("redis {}.account_check", quote(label));
+            out.push(warning(&key, format!("{key} is none: the probe does not check that the account only reads.")));
+        }
+    }
+    for label in c.labels("redis") {
+        if text_in(c, label, "redis.tls_mode") == Some("disable")
+            && text_in(c, label, "redis.host").is_some_and(|h| !is_loopback_host(&h.to_ascii_lowercase()))
+        {
+            let key = format!("redis {}.tls_mode", quote(label));
+            out.push(warning(
+                &key,
+                format!(
+                    "{key} is disable for a host that is not a loopback address: the password and the values cross the network in clear text."
+                ),
             ));
         }
     }

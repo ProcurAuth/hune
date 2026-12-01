@@ -1,0 +1,25 @@
+# Server
+redis_version:6.3.4
+redis_git_sha1:7e7e5e57
+redis_git_dirty:1
+redis_build_id:bb8fc59400781b64
+redis_mode:standalone
+os:Linux 6.12.115+deb13.1-amd64 x86_64
+arch_bits:64
+multiplexing_api:epoll
+atomicvar_api:atomic-builtin
+gcc_version:9.4.0
+process_id:1
+process_supervised:no
+run_id:3323fddd42b0339752ac2f79d786d9c9c855b538
+tcp_port:6379
+server_time_usec:1796004382771406
+uptime_in_seconds:12
+uptime_in_days:0
+hz:10
+configured_hz:10
+lru_clock:842270
+executable:/data/keydb-server
+config_file:
+availability_zone:
+features:cluster_mget

@@ -33,6 +33,10 @@ pub enum LimitName {
     MaxPartitions,
     /// The series of a Prometheus answer (8d.6).
     MaxSeries,
+    /// One value, field, item or member of the reply of a Redis server (8f.7).
+    MaxValueBytes,
+    /// The calls of SCAN, HSCAN or SSCAN of one Redis query (8f.7).
+    MaxScanSteps,
 }
 
 impl LimitName {
@@ -49,6 +53,8 @@ impl LimitName {
             LimitName::MaxBatchBytes => "max_batch_bytes",
             LimitName::MaxPartitions => "max_partitions",
             LimitName::MaxSeries => "max_series",
+            LimitName::MaxValueBytes => "max_value_bytes",
+            LimitName::MaxScanSteps => "max_scan_steps",
         }
     }
 }
@@ -226,6 +232,19 @@ pub enum SourceError {
         /// The first line of the message of the server, or the English message of Hune.
         message: String,
     },
+    /// `422 query_error` of a Redis source (8f.9). The member `redis_code` takes the place of `clickhouse_code`,
+    /// `sqlstate`, `mongo_code` and `kafka_code`. It is the error prefix of the server, for example `WRONGTYPE`,
+    /// or `None` (JSON `null`) when the error comes from Hune: a decode fault or a field of another type (7.88).
+    QueryRedisError {
+        /// The source id.
+        source: SourceId,
+        /// The error prefix of the server: `^[A-Z][A-Z_]{0,31}$`.
+        redis_code: Option<String>,
+        /// The query id.
+        query_id: Uuid,
+        /// The English message of Hune. It never holds a byte of a value and no text of the server.
+        message: String,
+    },
     /// `422 query_error` of a ClickHouse source with `clickhouse_code` = `null` (8.5): a proxy in front of
     /// ClickHouse answered the HTTP status 414 or 431 with no ClickHouse code. The state of the source does not
     /// change, so long values cannot mark a source down (7.6a).
@@ -268,6 +287,7 @@ impl SourceError {
             | SourceError::QueryMongoError { .. }
             | SourceError::QueryKafkaError { .. }
             | SourceError::QueryPromError { .. }
+            | SourceError::QueryRedisError { .. }
             | SourceError::ProxyRefused { .. } => "query_error",
             SourceError::Internal { .. } => "internal_error",
             SourceError::Cancelled => "cancelled",
@@ -286,6 +306,7 @@ impl SourceError {
             | SourceError::QueryMongoError { .. }
             | SourceError::QueryKafkaError { .. }
             | SourceError::QueryPromError { .. }
+            | SourceError::QueryRedisError { .. }
             | SourceError::ProxyRefused { .. } => 422,
             SourceError::SourceAccessDenied { .. }
             | SourceError::SourceMisconfigured { .. }
@@ -323,6 +344,7 @@ impl SourceError {
             | SourceError::QueryMongoError { message, .. }
             | SourceError::QueryKafkaError { message, .. }
             | SourceError::QueryPromError { message, .. }
+            | SourceError::QueryRedisError { message, .. }
             | SourceError::ProxyRefused { message, .. }
             | SourceError::Internal { message } => message,
             SourceError::Cancelled => "",
@@ -343,6 +365,7 @@ impl SourceError {
             | SourceError::QueryMongoError { source, .. }
             | SourceError::QueryKafkaError { source, .. }
             | SourceError::QueryPromError { source, .. }
+            | SourceError::QueryRedisError { source, .. }
             | SourceError::ProxyRefused { source, .. } => Some(source),
             _ => None,
         }
@@ -359,6 +382,7 @@ impl SourceError {
             | SourceError::QueryMongoError { query_id, .. }
             | SourceError::QueryKafkaError { query_id, .. }
             | SourceError::QueryPromError { query_id, .. }
+            | SourceError::QueryRedisError { query_id, .. }
             | SourceError::ProxyRefused { query_id, .. } => Some(*query_id),
             _ => None,
         }
@@ -404,6 +428,15 @@ impl SourceError {
     pub fn prometheus_error_type(&self) -> Option<Option<&str>> {
         match self {
             SourceError::QueryPromError { prometheus_error_type, .. } => Some(prometheus_error_type.as_deref()),
+            _ => None,
+        }
+    }
+
+    /// Gives the member `redis_code` of the `query_error` of a Redis source. The outer `Option` tells if the
+    /// error has the member. The inner `Option` is the value: `None` is JSON `null`.
+    pub fn redis_code(&self) -> Option<Option<&str>> {
+        match self {
+            SourceError::QueryRedisError { redis_code, .. } => Some(redis_code.as_deref()),
             _ => None,
         }
     }
@@ -464,6 +497,9 @@ impl SourceError {
         }
         if let Some(t) = self.prometheus_error_type() {
             out.push(("prometheus_error_type", t.map_or(Member::Null, |t| Member::Text(t.to_owned()))));
+        }
+        if let Some(code) = self.redis_code() {
+            out.push(("redis_code", code.map_or(Member::Null, |c| Member::Text(c.to_owned()))));
         }
         if let Some(q) = self.query_id() {
             out.push(("query_id", Member::Text(q.to_string())));
@@ -795,6 +831,39 @@ mod tests {
         assert_eq!(e.members(), vec![("limit", Member::Text("max_result".into())), ("value", Member::Null)]);
         let e = map(396, true, false);
         assert_eq!(e.members(), vec![("ceiling", Member::Text("max_rows".into())), ("limit", Member::Uint(1000))]);
+    }
+
+    /// A `query_error` of a Redis source has the member `redis_code`, and no member of another kind (8f.9).
+    #[test]
+    fn a_redis_query_error_has_the_member_redis_code() {
+        let q = Uuid::parse("019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d").unwrap();
+        let e = SourceError::QueryRedisError {
+            source: SourceId::parse("cache").unwrap(),
+            redis_code: Some("WRONGTYPE".into()),
+            query_id: q,
+            message: "m".into(),
+        };
+        assert_eq!((e.code(), e.http_status(), e.retryable()), ("query_error", 422, false));
+        assert_eq!(e.redis_code(), Some(Some("WRONGTYPE")));
+        assert_eq!((e.clickhouse_code(), e.sqlstate(), e.mongo_code(), e.kafka_code()), (None, None, None, None));
+        assert_eq!(
+            e.members(),
+            vec![
+                ("source", Member::Text("cache".into())),
+                ("redis_code", Member::Text("WRONGTYPE".into())),
+                ("query_id", Member::Text(q.to_string())),
+            ]
+        );
+        let e = SourceError::QueryRedisError {
+            source: SourceId::parse("cache").unwrap(),
+            redis_code: None,
+            query_id: q,
+            message: "m".into(),
+        };
+        assert_eq!(e.members()[1], ("redis_code", Member::Null));
+        assert_eq!(map(62, false, false).redis_code(), None);
+        assert_eq!(LimitName::MaxValueBytes.as_str(), "max_value_bytes");
+        assert_eq!(LimitName::MaxScanSteps.as_str(), "max_scan_steps");
     }
 
     #[test]

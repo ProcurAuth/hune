@@ -652,6 +652,172 @@ export async function startPrometheus(tag = "") {
   throw new Error("Prometheus did not become ready\n" + logs);
 }
 
+export const RD_ID = "cache";
+/** The key patterns of the block and of the account `hune_ro` (8f.14), with the same texts. No key has the prefix `void:`. */
+export const RD_KEYS = ["ban:*", "board:daily", "cfg:*", "tok:*", "void:*"];
+/** The patterns of the key `redact`: Hune never reads the value of a key of `tok:*` (7.83). */
+export const RD_REDACT = ["tok:*"];
+/** The keys of `ban:*` and their time to live in seconds; `null` is a key with no expiry. */
+export const RD_BANS = [
+  ["ban:10.0.0.1", 3600],
+  ["ban:10.0.0.2", 86400],
+  ["ban:10.0.0.3", null],
+];
+/** The members of the sorted set `board:daily` and their scores. */
+export const RD_BOARD = [
+  ["alice", 42],
+  ["bob", 17],
+  ["carol", 99.5],
+  ["dave", 5],
+];
+/** The value of the string `cfg:motd`, and the value of the redacted key `tok:alpha`, which never leaves the server. */
+export const RD_MOTD = "hello from the cache";
+export const RD_SECRET = "SECRET-TOKEN-0001";
+/** The commands of a full account with `acl|getuser` (8f.14). */
+const RD_COMMANDS = "+info +dbsize +slowlog|get +scan +type +pttl +getrange +hmget +hscan +lrange +sscan +zrange +acl|getuser";
+
+/** The block `redis "cache"` of the user `hune_ro` (8f.14, 13.12r). `caFile` is null with `tls_mode = "disable"`. */
+export function redisBlockText({ port, passwordFile, caFile = null, user = "hune_ro" }) {
+  return [
+    `redis "${RD_ID}" {`,
+    '  label              = "Cache"',
+    '  host               = "localhost"',
+    `  port               = ${port}`,
+    `  tls_mode           = "${caFile ? "verify-full" : "disable"}"`,
+    `  user               = ${JSON.stringify(user)}`,
+    `  password_file      = ${JSON.stringify(passwordFile)}`,
+    '  account_check      = "acl"',
+    `  keys               = ${JSON.stringify(RD_KEYS)}`,
+    `  redact             = ${JSON.stringify(RD_REDACT)}`,
+    '  connect_timeout    = "5s"',
+    '  max_execution_time = "30s"',
+    "  max_result_rows    = 10000",
+    "  max_result_bytes   = 16777216",
+    "  max_value_bytes    = 1048576",
+    "  max_scan_steps     = 10000",
+    "  scan_count         = 100",
+    "  max_concurrent     = 4",
+    '  queue_wait         = "5s"',
+    ...(caFile ? ["", "  tls {", `    ca_file = ${JSON.stringify(caFile)}`, "  }"] : []),
+    "}",
+  ].join("\n");
+}
+
+/** The reason to skip the cases of a Redis source, or null: Docker does not answer, or the image of the line `redis-8` is not in the local cache. */
+export function redisSkipReason() {
+  const v = sh(DOCKER, ["version", "--format", "{{.Server.Version}}"]);
+  if (v.error || v.status !== 0) return `Docker is absent (${DOCKER} version failed)`;
+  let image;
+  try {
+    image = lockedImage("redis-8");
+  } catch (e) {
+    return e.message;
+  }
+  if (sh(DOCKER, ["image", "inspect", image]).status !== 0) return `the image ${image} (line redis-8 of tests/images.lock) is not in the local cache`;
+  return null;
+}
+
+/**
+ * Start a disposable Redis 8 container on 127.0.0.1, the way `tests/ci/redissource.sh` starts it, with a smaller fixture for
+ * the cases B550 and B551. The image is the line `redis-8` of tests/images.lock. `openssl` makes a CA and a certificate for the
+ * name `localhost`. The server has a port with TLS (the only port that the container publishes) and a port with no TLS inside
+ * the container, for the fixture. It saves nothing to disk. The user `default` has a random password in an ACL file.
+ *
+ * The fixture. The user `hune_ro` is the account of 8f.14: the commands of a full account with `acl|getuser`, the key patterns
+ * `RD_KEYS` and no other pattern. The keys: the string `cfg:motd`, the keys of `RD_BANS` (two with a time to live), the sorted
+ * set `board:daily` (`RD_BOARD`), the redacted string `tok:alpha`, and the string `outside:1`, which no pattern of the block holds.
+ *
+ * The passwords are random and live under target/browser/redis/ only. They go to the container in the environment of the
+ * process and to the client on its standard input, never in an argument. The container name is `hune-redis-b-<pid>`, with
+ * `-<tag>` when `tag` is not empty. `stop()` removes the container with `docker rm -f -v`. `block` is the block of `hune_ro`.
+ * `admin(input)` gives the replies of the commands of `input`, one on each line, as the user `default`.
+ */
+export async function startRedis(tag = "") {
+  if (!/^[a-z0-9]*$/.test(tag)) throw new Error(`startRedis: the tag must match [a-z0-9]*, got ${JSON.stringify(tag)}`);
+  const tlsPort = await freePort();
+  const name = `hune-redis-b-${process.pid}${tag ? `-${tag}` : ""}`;
+  const dir = join(WORK, tag ? `redis-${tag}` : "redis");
+  rmSync(dir, { recursive: true, force: true });
+  const tls = join(dir, "tls");
+  mkdirSync(tls, { recursive: true });
+  const run = (cmd, args) => {
+    const r = sh(cmd, args);
+    if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed: ${(r.stderr || "").slice(0, 300)}`);
+  };
+  run("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tls, "ca.key"), "-out", join(tls, "ca.pem"), "-days", "2", "-subj", "/CN=hune-test-ca"]);
+  run("openssl", ["req", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tls, "server.key"), "-out", join(tls, "server.csr"), "-subj", "/CN=localhost"]);
+  writeFileSync(join(tls, "server.ext"), "subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth,clientAuth\n");
+  run("openssl", ["x509", "-req", "-in", join(tls, "server.csr"), "-CA", join(tls, "ca.pem"), "-CAkey", join(tls, "ca.key"), "-CAcreateserial", "-out", join(tls, "server.crt"), "-days", "2", "-extfile", join(tls, "server.ext")]);
+  // The container reads the files as another user. They hold test keys only.
+  chmodSync(dir, 0o755);
+  chmodSync(tls, 0o755);
+  for (const f of ["ca.pem", "server.crt", "server.key"]) chmodSync(join(tls, f), 0o644);
+  const pw = () => randomBytes(16).toString("hex");
+  const admin = pw();
+  const ro = pw();
+  const passwordFile = join(dir, "hune_ro.password");
+  writeFileSync(passwordFile, ro + "\n", { mode: 0o600 });
+  chmodSync(passwordFile, 0o600);
+  sh(DOCKER, ["rm", "-f", "-v", name]);
+  // The values go to the container and to its client in the environment of the process, never in an argument that `ps` shows.
+  const env = { ...process.env, RDB_ADMIN_PASSWORD: admin, REDISCLI_AUTH: admin };
+  // The start command of the job `redissource`: the user `default` in an ACL file, TLS on 6380, no TLS on 6379 (not published).
+  const script =
+    "printf 'user default on #%s ~* &* +@all\\n' \"$(printf %s \"$RDB_ADMIN_PASSWORD\" | sha256sum | cut -d' ' -f1)\" >/tmp/users.acl; " +
+    "exec redis-server --aclfile /tmp/users.acl --port 6379 --tls-port 6380 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key " +
+    "--tls-ca-cert-file /tls/ca.pem --tls-auth-clients no --protected-mode no --save '' --appendonly no";
+  const r = sh(
+    DOCKER,
+    ["run", "-d", "--name", name, "-p", `127.0.0.1:${tlsPort}:6380`, "-e", "RDB_ADMIN_PASSWORD", "-v", `${tls}:/tls:ro`, "--entrypoint", "sh", lockedImage("redis-8"), "-c", script],
+    { env },
+  );
+  if (r.status !== 0) throw new Error("docker run (redis) failed: " + r.stderr);
+  const rd = {
+    name,
+    tlsPort,
+    passwordFile,
+    caFile: join(tls, "ca.pem"),
+    block: redisBlockText({ port: tlsPort, passwordFile, caFile: join(tls, "ca.pem") }),
+    stop() {
+      sh(DOCKER, ["rm", "-f", "-v", name]);
+    },
+  };
+  // The client of the image as the user `default`, on the port with no TLS inside the container. One command on each line of `input`.
+  const cli = (input) => sh(DOCKER, ["exec", "-i", "-e", "REDISCLI_AUTH", name, "redis-cli", "--no-auth-warning"], { env, input });
+  /** The replies of the commands of `input` as the user `default`, for the checks of a case. */
+  rd.admin = (input) => {
+    const q = cli(input);
+    if (q.status !== 0) throw new Error(`redis-cli failed: ${(q.stderr || "").slice(0, 300)}`);
+    return q.stdout;
+  };
+  const fail = (what, detail) => {
+    const logs = ((sh(DOCKER, ["logs", "--tail", "30", name]).stdout || "") + "").slice(-800);
+    rd.stop();
+    throw new Error(`Redis fixture: ${what}: ${String(detail).slice(0, 400)}\n${logs}`);
+  };
+  let ready = false;
+  for (let i = 0; i < 100 && !ready; i++) {
+    ready = /^PONG$/m.test(cli("PING\n").stdout || "");
+    if (!ready) await sleep(300);
+  }
+  if (!ready) fail("the server does not answer PING", "");
+
+  // The account of 8f.14 and the keys. Each command gives one reply line: OK, or an integer.
+  const commands = [
+    `ACL SETUSER hune_ro reset on >${ro} ${RD_KEYS.map((k) => "~" + k).join(" ")} resetchannels -@all ${RD_COMMANDS}`,
+    `SET cfg:motd "${RD_MOTD}"`,
+    ...RD_BANS.map(([key, ttl]) => (ttl === null ? `SET ${key} 1` : `SET ${key} 1 EX ${ttl}`)),
+    `ZADD board:daily ${RD_BOARD.map(([m, s]) => `${s} ${m}`).join(" ")}`,
+    `SET tok:alpha ${RD_SECRET}`,
+    "SET outside:1 outside-value",
+  ];
+  const want = commands.map((c) => (c.startsWith("ZADD") ? String(RD_BOARD.length) : "OK"));
+  const out = cli(commands.join("\n") + "\n");
+  const got = (out.stdout || "").trim().split("\n");
+  if (out.status !== 0 || JSON.stringify(got) !== JSON.stringify(want)) fail("the setup gave other replies", `want ${JSON.stringify(want)}, got ${JSON.stringify(got)} ${out.stderr || ""}`);
+  return rd;
+}
+
 /** The dashboard of the fixture with its SQL on the seed table (as `seed_dashboard()` in real_ch.rs). */
 export function seedDashboardText() {
   return readFileSync(join(ROOT, "tests/fixtures/dashboards/nodes.json"), "utf8")
@@ -704,7 +870,7 @@ export function addRootDashboard(dir, uid, title, tags = []) {
 }
 
 /** Build the configuration text from `print-reference` with the values of this run. */
-export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, basePath = "/", accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, promBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [] }) {
+export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, basePath = "/", accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, promBlock = null, redisBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [] }) {
   const ref = sh(BINARY, ["print-reference", "--format", "hcl", "--profile", "local"]);
   if (ref.status !== 0) throw new Error("print-reference failed: " + ref.stderr);
   let t = ref.stdout;
@@ -791,6 +957,8 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   if (kafkaBlock) t = t.trimEnd() + "\n\n" + kafkaBlock.trimEnd() + "\n";
   // A Prometheus source (B510 to B515): the block is added after the other sources.
   if (promBlock) t = t.trimEnd() + "\n\n" + promBlock.trimEnd() + "\n";
+  // A Redis source (B550, B551): the block is added after the other sources.
+  if (redisBlock) t = t.trimEnd() + "\n\n" + redisBlock.trimEnd() + "\n";
   // A block `geomap` (B227, 13.12c): it goes at the end of the file.
   if (geomapBlock) t = t.trimEnd() + "\n\n" + geomapBlock.trimEnd() + "\n";
   // With `server.history = false` the primary store keeps no earlier version and has no `history_keep` (C31).
@@ -838,6 +1006,7 @@ export async function startServer(name, ch, opts = {}) {
     mongoBlock: opts.mongodb ? opts.mongodb.block : null,
     kafkaBlock: opts.kafka ? opts.kafka.block : null,
     promBlock: opts.prometheus ? opts.prometheus.block : null,
+    redisBlock: opts.redis ? opts.redis.block : null,
     geomapBlock: opts.geomapBlock ?? null,
     queryInspect: opts.queryInspect ?? null,
     serverLines: opts.serverLines || [],

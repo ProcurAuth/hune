@@ -20,6 +20,10 @@
 //! The Prometheus source (section 8d) lives in the module `prometheus`: the closed enum of the six requests,
 //! the narrow client trait `PromClient`, the real client on the connections of 8.7, a fake client for the
 //! tests, the error map, the probe and the logic of the source.
+//! The Redis source (section 8f) lives in the module `redis`: Hune's own client on RESP2 (the closed enum of
+//! commands, the incremental decoder, the connections with TLS and the login, the pool), the error map, the
+//! probe checks R0, R1 and A1, the execution of the plans, the type [`RedisSource`], a fake client and a fake
+//! server for the tests. The module has no Redis crate.
 //!
 //! Cancellation. A caller that drops the future of [`AnySource::query`] closes the connection
 //! to ClickHouse at once. ClickHouse then stops the query. The crate never sends `KILL QUERY`.
@@ -37,6 +41,7 @@ mod kafka;
 mod mongo;
 mod postgres;
 mod prometheus;
+pub mod redis;
 mod request;
 mod source;
 mod types;
@@ -47,7 +52,7 @@ pub use clickhouse::{ClickHouseSource, OLDEST_SUPPORTED_VERSION, PROBE_INTERVAL,
 pub use config::{
     ClickHouseSourceConfig, KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode,
     MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, PromAuth,
-    PromFlagsCheck, PromHeader, PromSourceConfig, SourceTls,
+    PromFlagsCheck, PromHeader, PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceTls,
 };
 pub use error::{Ceiling, ErrorCtx, LimitName, MESSAGE_MAX_BYTES, Member, SourceError, SourceSetupError, first_line};
 // The modules of the Kafka wire client that the fuzz target and the tests of the binary read.
@@ -78,6 +83,7 @@ pub use prometheus::{
     PromAnswer, PromClient, PromError, PromErrorClass, PromKind, PromRequest, PromRequestDef, PromSource,
     TimeText as PromTimeText,
 };
+pub use redis::RedisSource;
 pub use source::{AnySource, DataSource};
 pub use types::{
     EffectiveLimits, LOG_COMMENT_MAX_BYTES, LOG_COMMENT_SUBJECT_MAX_BYTES, LogComment, LogKind, PreparedQuery, Probe,

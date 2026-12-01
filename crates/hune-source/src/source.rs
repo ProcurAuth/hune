@@ -12,6 +12,7 @@ use crate::kafka::KafkaSource;
 use crate::mongo::MongoSource;
 use crate::postgres::{AdviceChange, PostgresSource};
 use crate::prometheus::PromSource;
+use crate::redis::RedisSource;
 use crate::types::{EffectiveLimits, PreparedQuery, Probe, QueryCtx, SourceKind, SourceState};
 
 /// One data source of the configuration.
@@ -75,6 +76,8 @@ pub enum AnySource {
     Kafka(KafkaSource),
     /// Prometheus, or a server that copies its HTTP API (8d).
     Prometheus(PromSource),
+    /// A standalone server of Redis, KeyDB or Valkey (8f).
+    Redis(RedisSource),
 }
 
 impl AnySource {
@@ -86,6 +89,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.id(),
             AnySource::Kafka(s) => s.id(),
             AnySource::Prometheus(s) => s.id(),
+            AnySource::Redis(s) => s.id(),
         }
     }
 
@@ -97,6 +101,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.label(),
             AnySource::Kafka(s) => s.label(),
             AnySource::Prometheus(s) => s.label(),
+            AnySource::Redis(s) => s.label(),
         }
     }
 
@@ -108,6 +113,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.kind(),
             AnySource::Kafka(s) => s.kind(),
             AnySource::Prometheus(s) => s.kind(),
+            AnySource::Redis(s) => s.kind(),
         }
     }
 
@@ -119,6 +125,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.state(),
             AnySource::Kafka(s) => s.state(),
             AnySource::Prometheus(s) => s.state(),
+            AnySource::Redis(s) => s.state(),
         }
     }
 
@@ -130,6 +137,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.watch_state(),
             AnySource::Kafka(s) => s.watch_state(),
             AnySource::Prometheus(s) => s.watch_state(),
+            AnySource::Redis(s) => s.watch_state(),
         }
     }
 
@@ -141,6 +149,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.last_probe(),
             AnySource::Kafka(s) => s.last_probe(),
             AnySource::Prometheus(s) => s.last_probe(),
+            AnySource::Redis(s) => s.last_probe(),
         }
     }
 
@@ -152,6 +161,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.admission_stats(),
             AnySource::Kafka(s) => s.admission_stats(),
             AnySource::Prometheus(s) => s.admission_stats(),
+            AnySource::Redis(s) => s.admission_stats(),
         }
     }
 
@@ -164,6 +174,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.take_advice_changes(),
             AnySource::Kafka(s) => s.take_advice_changes(),
             AnySource::Prometheus(s) => s.take_advice_changes(),
+            AnySource::Redis(s) => s.take_advice_changes(),
         }
     }
 
@@ -177,6 +188,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.take_version_unsupported(),
             AnySource::Kafka(s) => s.take_version_unsupported(),
             AnySource::Prometheus(s) => s.take_version_unsupported(),
+            AnySource::Redis(s) => s.take_version_unsupported(),
         }
     }
 
@@ -194,6 +206,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.query(query, limits, ctx).await,
             AnySource::Kafka(s) => s.query(query, limits, ctx).await,
             AnySource::Prometheus(s) => s.query(query, limits, ctx).await,
+            AnySource::Redis(s) => s.query(query, limits, ctx).await,
         }
     }
 
@@ -205,6 +218,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.probe().await,
             AnySource::Kafka(s) => s.probe().await,
             AnySource::Prometheus(s) => s.probe().await,
+            AnySource::Redis(s) => s.probe().await,
         }
     }
 }
@@ -251,6 +265,12 @@ impl From<KafkaSource> for AnySource {
 impl From<PromSource> for AnySource {
     fn from(s: PromSource) -> AnySource {
         AnySource::Prometheus(s)
+    }
+}
+
+impl From<RedisSource> for AnySource {
+    fn from(s: RedisSource) -> AnySource {
+        AnySource::Redis(s)
     }
 }
 

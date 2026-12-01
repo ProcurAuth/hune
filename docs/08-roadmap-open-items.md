@@ -45,6 +45,7 @@ The column "State" gives the state at version 0.1.1. The file `implementation-st
 | MMG | MongoDB data source | Query language, client behind a narrow interface, user checks, block, importer rows and tests (18.10b) | `mongosource` job and the cases of 18.10b green | Done |
 | MKF | Kafka data source | Query language, client on the wire protocol, ACL checks, block and tests, for Apache Kafka and Redpanda (18.10c) | `kafkasource` job and the cases of 18.10c green | Done |
 | MPQ | Prometheus data source | PromQL lexer and escape rules, client on the HTTP API, probe of the start flags, block and tests, for Prometheus and the servers that copy its API (18.10p) | `promsource` job and the cases of 18.10p green | In progress |
+| MRD | Redis data source | Query language, client on RESP2, ACL checks, block and tests, for Redis, KeyDB and Valkey (18.10r) | `redissource` job and the cases of 18.10r green | Done |
 
 ### 18.3 M0: Measure
 
@@ -384,6 +385,27 @@ Exit criteria:
 - The `promsource` job passes: PQ01 to PQ16 on the newest Prometheus 3.x release and on the newest VictoriaMetrics release. The cases A152 to A156, K25p and B510 to B515 pass.
 - The security choices of 19.41p are settled, or their defaults apply.
 
+### 18.10r MRD: Redis data source
+
+State: Done. The client is code of Hune on RESP2, with no new crate.
+
+MRD comes after MKF. It is outside the milestones M0 to M7. It needs the generic parts of MPG, MMG and MKF: the source type, the admission, the probe loop, the access rules and the JSON editor. It does not need M7.
+
+It follows the rule of 18.14 and the steps of 8.14. The query fits the member `sql` (4.15), so item 7 of 18.14 needs no new `format_version`. The owner asked for the source and approved it. The importer maps no Grafana query to it.
+
+Content:
+
+- The query language, the key patterns and the frame types (7.80 to 7.89) in `hune-core`.
+- The client of `hune-source` (section 8f): the RESP codec, the login, the connections, the limits, the cancellation, the probe and the ACL checks.
+- The block and its keys (13.12r, 13.14), and the access rules (11.36r). Also the logs and the spans (section 14), and the JSON mode of the editor for the kind (10).
+- The tests of 16.9r, the random tests R12, the fuzz targets `redis_query_parse` and `redis_resp_decode`, and the cases A152 to A156, K26, B550 and B551.
+
+Exit criteria:
+
+- The unit tests, the vectors and the random tests R12 pass.
+- The `redissource` job passes: RD01 to RD18 on the newest Redis, Valkey and KeyDB releases. The cases A152 to A156, K26, B550 and B551 pass.
+- The security choices of 19.41r are settled, or their defaults apply.
+
 ### 18.11 Assumptions of the roadmap
 
 This paragraph gives the assumptions of the roadmap. It gives no effort and no schedule.
@@ -426,8 +448,8 @@ It is not after M7, because M5 to M7 give such an installation nothing that it u
 These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 
 - alerts, alert rules and contact points;
-- data sources other than ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus (milestones MPG, MMG, MKF and MPQ);
-- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB or a Kafka source are in scope (4.5b);
+- data sources other than ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus and Redis (milestones MPG, MMG, MKF, MPQ and MRD);
+- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Redis source are in scope (4.5b);
 - library panels, playlists, snapshots, correlations and Explore;
 - ad hoc filters with an operator other than `=` and `!=`;
 - organisations, teams, users, roles and a login page inside Hune (identity comes from the edge or from ProcurAuth);
@@ -522,6 +544,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.35 | The card view of the list page, the threshold of its filters and the new look | Decision to read again |
 | 19.41 | The security choices of the Kafka source | Open question |
 | 19.41p | The security choices of the Prometheus source | Open question |
+| 19.41r | The security choices of the Redis source | Open question |
 
 ### 19.2 Unused
 
@@ -835,7 +858,7 @@ The facts of Grafana:
 
 The differences:
 
-- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Prometheus source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
+- Hune runs the saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka, a Prometheus or a Redis source. Grafana runs it with the plugin of the data source. The query is in the document and not in a data source setting.
 - Hune reads each number in a time column as epoch milliseconds, for each kind of source (7.37, rule 4). A query that gives Unix seconds gives marks in January 1970 in Hune. The result of Grafana for such a number is not measured for the PostgreSQL and MongoDB plugins.
 - Hune reads the roles `time`, `timeend`, `title`, `text` and `tags` and ignores the others. It has no role `id`, no `mappings` and no `color` column. It has no fallback to the first time field when a column is named `time`. It has no fallback of `text` to the first text column.
 - A `NULL` or 0 in `timeEnd` gives a point, also in a Nullable column. Grafana loses the region of such a column. An end below the time gives an error in Hune. Grafana draws a region.
@@ -1442,6 +1465,27 @@ The design of section 8d and of 7.50 to 7.59 has choices that no review of real 
 | The variable queries | `label_names()` and the two forms of `label_values`. No `metrics()` and no `query_result()`. | 7.56 |
 | The importer | No Grafana Prometheus target maps to a `prometheus` block yet. A later change can map `expr`, `instant` and `legendFormat`. | 15.6 |
 
+### 19.41r The security choices of the Redis source
+
+The design of section 8f and of 7.80 to 7.89 has choices that no review of real use has validated. Each choice has a default, and the code follows the default. Each one is an open question, and a review can change a default.
+
+| Choice | Default | Where |
+|---|---|---|
+| One kind for three products | The kind `redis` serves Redis, KeyDB and Valkey. Dragonfly is outside the scope. | 8f.1, 8f.15 |
+| The client | Code of Hune on RESP2, with no crate and no RESP3. It adds 49,152 bytes to a static build. The crate `redis` 1.8.3 adds 655,392 bytes and 37 crates, one of them under BSL-1.0, and reads `SSL_CERT_FILE`. | 8f.1, 8f.4 |
+| The read-only rule | Three sides: the ACL rules of the account, the closed list of commands, and the closed grammar. | 8f.3 |
+| The account rules | The explicit list of commands of 8f.14. A category fails check R1, `@read` too, because KeyDB puts MEMORY and RREPLAY in it. | 8f.13, 8f.14 |
+| The account check | A necessary key with no default. `acl` reads the rules of the own user with ACL GETUSER, and needs the grant `acl|getuser`, which shows the password hashes of the other users. `none` gives W18. | 8f.13, 8f.14 |
+| The keys | A closed list of key patterns: one key or one prefix, with no other glob. No placeholder in a pattern. | 7.83, 13.12r |
+| The values | A list `redact` with no default. Hune never reads a redacted value. Key names are never redacted. | 7.83 |
+| TLS | A necessary key. `disable` is valid, with W19 for a host that is not a loopback address, because AUTH sends the password in clear text. | 8f.4, 13.15 |
+| The variables | A key, or a part of a key, only. No placeholder in a pattern, a field or a number. | 7.87 |
+| The walks | SCAN, HSCAN and SSCAN with `scan_count` of 10 to 1,000 and the step cap `max_scan_steps`. No pause between two steps: a step of `COUNT 1000` cost less than 0.5 ms of server time. | 7.85, 8f.7 |
+| The values on the server | GETRANGE stops at `max_value_bytes`. An item of a hash, a list, a set or a sorted set has no bound on the server. | 8f.7, 8f.16 |
+| The slow log | The id, the time, the duration and the command name. Never an argument or the client. | 7.84 |
+| The query types | `info`, `dbsize`, `slowlog`, `get`, `scan`, `count`, `hash`, `list`, `set` and `zset`. No stream, no module, no client list and no memory query. | 7.82 |
+| The server | One standalone server and the database 0. No cluster, no Sentinel and no SELECT. | 8f.4 |
+
 Open question: do these defaults fit the real use of the servers? Default today: the table as written.
 
 ## 20. Glossary and references
@@ -1450,6 +1494,7 @@ Open question: do these defaults fit the real use of the servers? Default today:
 
 | Term | Meaning in this specification |
 |---|---|
+| ACL user | The user of a Redis, KeyDB or Valkey server that Hune logs in as. It has read commands only (8f.14). |
 | action document | The JSON document at `/.well-known/procurauth/actions` that lists the resource types, the actions and the limits of a service (protocol section 5). |
 | AuthZEN | The authorization API of the OpenID Foundation. ProcurAuth is a profile of it. |
 | `authzen` (mode) | The access mode in which Hune is a PEP of ProcurAuth (section 11). |
@@ -1478,6 +1523,7 @@ Open question: do these defaults fit the real use of the servers? Default today:
 | history version | A stored version of a document. Each save adds one. |
 | identity token | The signed JWT that the edge sends to Hune (protocol section 9). |
 | interval | The time step of `$__timeInterval` and `$__interval_s` (section 7). |
+| Key pattern | A key of a Redis source, or a prefix with a final `*`. The keys `keys` and `redact` hold them (7.83). |
 | Lag | The end offset of a partition minus the committed offset of a group (7.43). |
 | lexer | The code that reads SQL into tokens: literals, identifiers, comments and code. |
 | literal | A string literal of SQL, between single quotes. |
@@ -1496,11 +1542,13 @@ Open question: do these defaults fit the real use of the servers? Default today:
 | PEP | Policy enforcement point: the service that asks the PDP before each operation. |
 | readiness | The state of `/readyz`. It fails only until the catalog has loaded one time (section 14). |
 | Record batch | The unit that a Kafka broker stores and sends: a header and one or more records (8c.6). |
+| Redaction | The rule that Hune never reads the value of a key that matches a pattern of `redact` (7.83). |
+| RESP | The wire protocol of Redis, KeyDB and Valkey. Hune uses RESP2 (8f.1). |
 | reuse | A panel that shows the result of another panel, the Grafana "-- Dashboard --" source. |
 | `save_id` | The UUID of one save attempt, sent as `Idempotency-Key`. |
 | section | A row of a dashboard: an optional title and its panels. |
 | series U | The conformance cases of ProcurAuth for a PEP. |
-| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` or `prometheus "<id>"` block. |
+| source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"` or `redis "<id>"` block. |
 | SQLSTATE | The five-character error code of PostgreSQL. Hune maps it to a code of section 6 (8a.8). |
 | store | The place of the documents, behind the `Store` trait (section 5). |
 | subject | The person or key of a request. In mode `open`, the subject is `-`. |
@@ -1548,6 +1596,11 @@ Open question: do these defaults fit the real use of the servers? Default today:
 | PROMQL-LEXER | `promql/parser/lex.go` of Prometheus 3.16.0: the strings, the escapes and the comments (7.52) | `github.com/prometheus/prometheus` |
 | GRAFANA-PROMLIB | The Prometheus data source of Grafana 13.3.0: the macros, the step, the escape of a value, the variable queries, the annotations (7.51 to 7.58) | `github.com/grafana/grafana-prometheus-datasource` |
 | REDPANDA-DOCS | Redpanda documentation: the Kafka API compatibility, the ACLs, the SASL mechanisms, `rpk` | `docs.redpanda.com` |
+| RESP-SPEC | The Redis serialization protocol: the types of RESP2, the request as an array of bulk strings, the limit of a bulk string (8f.1, 8f.7) | `redis.io/docs/latest/develop/reference/protocol-spec/` |
+| REDIS-ACL | The ACL rules of Redis: the key patterns, the command rules and the selectors, and the reply of ACL GETUSER (8f.13, 8f.14) | `redis.io/docs/latest/operate/oss_and_stack/management/security/acl/`, `redis.io/docs/latest/commands/acl-getuser/` |
+| REDIS-SCAN | The command SCAN: the cursor, `COUNT`, `MATCH`, `TYPE` and the repeated keys (7.85, 8f.6) | `redis.io/docs/latest/commands/scan/` |
+| REDIS-ERRORS | The error prefixes of Redis and `WRONGPASS` (8f.9) | `redis.io/docs/latest/develop/reference/errors/all/redis/` |
+| REDIS-SLOWLOG | The command SLOWLOG GET: the fields of an entry (7.84) | `redis.io/docs/latest/commands/slowlog-get/` |
 
 ### 20.3 Measured use of one Grafana instance
 

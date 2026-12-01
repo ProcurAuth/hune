@@ -188,6 +188,8 @@ const JS = [
     '[{"$match":{"aaaaaaaaaaaaaaaaaaaa":1,"bbbbbbbbbbbbbbbbbbbbbbbbbb":2,"cccccccccccccccccccccc":3,"ddddddddddddddd":4}}]',
     '[\n  {\n    "$match": {\n      "aaaaaaaaaaaaaaaaaaaa": 1,\n      "bbbbbbbbbbbbbbbbbbbbbbbbbb": 2,\n      "cccccccccccccccccccccc": 3,\n      "ddddddddddddddd": 4\n    }\n  }\n]',
   ],
+  ['{"scan":{"pattern":"rpc:ban:*","limit":100,"columns":["key","ttl_ms"]}}', '{"scan": {"pattern": "rpc:ban:*", "limit": 100, "columns": ["key", "ttl_ms"]}}'],
+  ['{"get":{"keys":"${keys:json}","columns":["key","value"]}}', '{"get": {"keys": "${keys:json}", "columns": ["key", "value"]}}'],
   ['{"t":"$__timeFrom","u":"${host}","v":"a${x}b"}', '{"t": "$__timeFrom", "u": "${host}", "v": "a${x}b"}'],
   ['{"a":{"b":{"c":{}}},"d":[[],[{}]]}', '{"a": {"b": {"c": {}}}, "d": [[], [{}]]}'],
   ['{"a":-1.5e+3,"b":"\\u00e9\\n","c":0}', '{"a": -1.5e+3, "b": "\\u00e9\\n", "c": 0}'],

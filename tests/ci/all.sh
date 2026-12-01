@@ -10,7 +10,7 @@
 #   --from JOB    runs JOB and the jobs after it in the order of --list. Use it to run again the end of a run.
 #   --max-jobs N  starts at most N tasks at the same time (default: no limit). Use it on a small host.
 #   --only and --from do not record the gate (see below).
-# Jobs, in the order of --list: policy, rust, store, pgsource, mongosource, kafkasource, promsource, api, source, frontend, browser,
+# Jobs, in the order of --list: policy, rust, store, pgsource, mongosource, kafkasource, promsource, redissource, api, source, frontend, browser,
 #   import, image (then the case I14 when both importer outputs exist), procurauth, failover.
 #   The job `failover` is a stub until milestone M5: tests/failover/run.sh does not exist, so the job
 #   prints a note and passes. Run the nightly job by hand: tests/ci/nightly.sh.
@@ -19,8 +19,8 @@
 #   The task `build-debug` builds the debug test artifacts of the workspace one time (`cargo test --workspace
 #   --no-run`). The jobs policy and rust wait for it. The job frontend waits for build-debug and build-binary, and
 #   for the other jobs except image and the ones that do not run: its timing tests need a quiet host.
-#   The jobs pgsource, mongosource, kafkasource, promsource and source run cargo on the host. The host builds do not share artifacts with
-#   the builder builds, because the paths of the registry differ. These three jobs build in the folder target/host.
+#   The jobs pgsource, mongosource, kafkasource, promsource, redissource and source run cargo on the host. The host builds do not share
+#   artifacts with the builder builds, because the paths of the registry differ. These jobs build in the folder target/host.
 #   The task `build-binary` fetches the sources one time and builds the release musl binary one time. The jobs
 #   that use the binary (store, image, procurauth) wait for it. The jobs api and browser wait for it when their
 #   compose files exist.
@@ -40,7 +40,7 @@ set -eu
 . "$(dirname "$0")/ci-lib.sh"
 ci_init
 
-JOBS="policy rust store pgsource mongosource kafkasource promsource api source frontend browser import image procurauth failover"
+JOBS="policy rust store pgsource mongosource kafkasource promsource redissource api source frontend browser import image procurauth failover"
 ONLY=
 FROM=
 MAXJOBS=0
@@ -131,18 +131,18 @@ needs_of() {
 # result, and their failure does not stop it. The timing tests of the front end run when only the light tasks remain.
 after_of() {
     case $1 in
-    frontend) echo policy rust pgsource mongosource kafkasource promsource source import store procurauth ;;
+    frontend) echo policy rust pgsource mongosource kafkasource promsource redissource source import store procurauth ;;
     esac
 }
 
 # target_dir_of TASK : print the cargo target folder of a task (relative to the root), or nothing for the folder
 # `target`. The tasks that build different artifacts get different folders, so they do not wait for the build lock
-# of one another. The jobs that run cargo on the host (pgsource, mongosource, kafkasource, promsource, source) share one folder: the host
+# of one another. The jobs that run cargo on the host (pgsource, mongosource, kafkasource, promsource, redissource, source) share one folder: the host
 # builds do not share artifacts with the builder builds, because the paths of the registry differ.
 target_dir_of() {
     case $1 in
     policy) echo target/policy ;;
-    pgsource | mongosource | kafkasource | promsource | source) echo target/host ;;
+    pgsource | mongosource | kafkasource | promsource | redissource | source) echo target/host ;;
     import) echo target/import ;;
     esac
 }
@@ -152,7 +152,7 @@ target_dir_of() {
 # gets the CPU first on a host that is full.
 is_low() {
     case $1 in
-    build-debug | policy | pgsource | mongosource | kafkasource | promsource | source) return 0 ;;
+    build-debug | policy | pgsource | mongosource | kafkasource | promsource | redissource | source) return 0 ;;
     *) return 1 ;;
     esac
 }
@@ -224,6 +224,7 @@ run_task() {
     mongosource) tests/ci/mongosource.sh ;;
     kafkasource) tests/ci/kafkasource.sh ;;
     promsource) tests/ci/promsource.sh ;;
+    redissource) tests/ci/redissource.sh ;;
     api) tests/ci/api.sh ;;
     source) tests/ci/source.sh ;;
     frontend) tests/ci/frontend.sh ;;

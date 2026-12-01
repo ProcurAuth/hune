@@ -614,3 +614,74 @@ async fn a_kafka_query_has_the_span_kafka_query_with_the_system_and_no_address_a
         }
     }
 }
+
+#[tokio::test]
+async fn a_redis_query_has_the_span_redis_query_with_the_error_prefix_and_no_text() {
+    use super::redis_source::{healthy, redis_block};
+    use hune_source::redis::{Reply, Step};
+    let collector = Collector::start().await;
+    let fake = healthy();
+    crate::server::sources::test_connectors::put_redis("cache14", fake.clone());
+    let h = Harness::start_with(crate::server::limits::Timing { probe_sources: true, ..test_timing() }, fill, |c| {
+        enabled(c, &collector, Duration::from_millis(100));
+        c.redis_sources.push(redis_block("cache14", "Cache"));
+    })
+    .await;
+    for _ in 0..200 {
+        if get(h.ops, "/readyz").await.json()["sources"]["cache14"] == "up" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let text = r#"{"get":{"keys":["app:s1"],"columns":["key","value"],"value":"text"}}"#;
+    let doc = super::pg_source::doc_on("rdspan", "cache14", "table", &[text]);
+    let r = call(h.addr, "POST", "/api/dashboards", &[JSON, ("Idempotency-Key", &key())], &post_body("transit", &doc))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let e = super::api::etag_of(&r);
+    // One good query, one with the error prefix WRONGTYPE, and one with a value that is not UTF-8 (no prefix).
+    for step in 0..3 {
+        match step {
+            0 => {}
+            1 => {
+                // TYPE goes first, then GETRANGE.
+                fake.push(Step::replies(vec![Reply::simple("string")]));
+                fake.push(Step::replies(vec![Reply::error("WRONGTYPE")]));
+            }
+            _ => {
+                // TYPE goes first, then GETRANGE.
+                fake.push(Step::replies(vec![Reply::simple("string")]));
+                fake.push(Step::replies(vec![Reply::bulk(&[0xFF, 0xFE])]));
+            }
+        }
+        let want = if step == 0 { 200 } else { 422 };
+        let body = super::query::panel_body(&e, json!({"variables": {}}));
+        let r = call(h.addr, "POST", "/api/dashboards/rdspan/panels/1/query", &[JSON], &body).await;
+        assert_eq!(r.status, want, "{step}: {}", r.text());
+    }
+    wait_for("the spans", || named(&collector.spans(), "redis.query").len() == 3).await;
+    let spans = collector.spans();
+    let queries = named(&spans, "redis.query");
+    let good = queries[0];
+    assert_eq!(good["kind"], 3);
+    assert_eq!(attr(good, "db.system.name"), Some(json!("redis")));
+    assert_eq!(attr(good, "server.address"), Some(json!("redis-host-marker")));
+    assert_eq!(attr(good, "server.port"), Some(json!(6379)));
+    assert_eq!(attr(good, "hune.source"), Some(json!("cache14")));
+    assert!(attr(good, "hune.query_id").is_some());
+    assert_eq!(attr(good, "hune.rows"), Some(json!(1)));
+    assert_eq!(status_code(good), 0);
+    // The error prefix of the server, or the code of Hune when the error has no prefix, is the `error.type`.
+    assert_eq!((status_code(queries[1]), attr(queries[1], "error.type")), (2, Some(json!("WRONGTYPE"))));
+    assert_eq!((status_code(queries[2]), attr(queries[2], "error.type")), (2, Some(json!("query_error"))));
+    let all = serde_json::to_string(&spans).unwrap();
+    for forbidden in ["app:s1", "hello", "\"get\"", "redis-user-marker", "pw-"] {
+        assert!(!all.contains(forbidden), "{forbidden} in the spans");
+    }
+    for s in &spans {
+        for a in s["attributes"].as_array().unwrap() {
+            let k = a["key"].as_str().unwrap();
+            assert!(ALLOWED_KEYS.contains(&k), "the key {k} is not in 14.10");
+        }
+    }
+}

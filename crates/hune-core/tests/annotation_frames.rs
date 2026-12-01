@@ -224,3 +224,112 @@ fn the_tag_forms_keep_their_answers_with_the_one_pass_reader() {
     let bad_tail = format!("[{}, 1]", (0..9).map(|i| format!("\"t{i}\"")).collect::<Vec<_>>().join(","));
     assert_eq!(tags("String", json!(bad_tail)), Err(AnnotationReason::TooLong));
 }
+
+// ---- the frames of the kind `redis` (7.37, table of the roles; 7.88) ----
+
+mod redis_frames {
+    use super::*;
+    use hune_core::redis::plan::{HashField, HashFieldType, InfoField, InfoFieldType, InfoPlan, InfoSection};
+    use hune_core::redis::{FrameCaps, KeyLists, SlowlogEntry, hash_fields_frame, info_frame, slowlog_frame};
+
+    fn caps() -> FrameCaps {
+        FrameCaps { max_rows: 1_000, max_result_bytes: 1 << 20, rows_from_ceiling: false }
+    }
+
+    /// The frame of a query `slowlog` has the column `time` of the kind `time`: each entry is a mark. The other
+    /// columns have no role. The marks come in the order of the time, with the order of the rows kept.
+    #[test]
+    fn the_slowlog_frame_gives_a_mark_for_each_entry() {
+        let entries = [
+            SlowlogEntry::from_reply(3, 1_794_211_300, 20_000, Some(b"hgetall")).unwrap(),
+            SlowlogEntry::from_reply(2, 1_794_211_200, 11_000, Some(b"keys")).unwrap(),
+            SlowlogEntry::from_reply(1, 1_794_211_200, 10_500, Some(b"get")).unwrap(),
+        ];
+        let f = slowlog_frame(&entries, caps(), "q".into(), FrameStats::default()).unwrap();
+        let marks = annotations_from_frame(&f).unwrap();
+        assert_eq!(
+            marks_json(&marks),
+            json!([
+                [1_794_211_200_000i64, null, "", "", []],
+                [1_794_211_200_000i64, null, "", "", []],
+                [1_794_211_300_000i64, null, "", "", []]
+            ])
+        );
+        // A frame with no entry has the columns and no row: no mark, no fault.
+        let f = slowlog_frame(&[], caps(), "q".into(), FrameStats::default()).unwrap();
+        assert!(annotations_from_frame(&f).unwrap().is_empty());
+    }
+
+    /// The columns of a query `info` or `hash` with `fields` have the names of the fields: a field named `time`,
+    /// `title` or `text` has a role. The type `time_s` and `time_ms` is the kind `time`.
+    #[test]
+    fn the_fields_of_info_and_hash_have_the_roles_of_their_names() {
+        let info = InfoPlan {
+            section: InfoSection::Persistence,
+            fields: Some(vec![
+                InfoField { field: "time".into(), field_type: InfoFieldType::TimeS },
+                InfoField { field: "title".into(), field_type: InfoFieldType::Text },
+                InfoField { field: "n".into(), field_type: InfoFieldType::Number },
+            ]),
+        };
+        let reply = b"# Persistence\r\ntime:1794211200\r\ntitle:last save\r\nn:5\r\n";
+        let f = info_frame(&info, reply, caps(), "q".into(), FrameStats::default()).unwrap();
+        let marks = annotations_from_frame(&f).unwrap();
+        assert_eq!(marks_json(&marks), json!([[1_794_211_200_000i64, null, "last save", "", []]]));
+        // A hash with the types time_ms (the end) and text (the tags).
+        let key = KeyLists::new(
+            vec![hune_core::redis::KeyPattern::parse("h:*", hune_core::redis::PatternUse::Keys).unwrap()],
+            vec![],
+        )
+        .check(b"h:1", true)
+        .unwrap();
+        let fields = [
+            HashField { field: "time".into(), field_type: HashFieldType::TimeMs },
+            HashField { field: "timeEnd".into(), field_type: HashFieldType::TimeS },
+            HashField { field: "tags".into(), field_type: HashFieldType::Text },
+        ];
+        let f = hash_fields_frame(
+            &key,
+            &fields,
+            &[Some(b"1794211200125"), Some(b"1794211500"), Some(b"a, b")],
+            caps(),
+            "q".into(),
+            FrameStats::default(),
+        )
+        .unwrap();
+        let marks = annotations_from_frame(&f).unwrap();
+        assert_eq!(marks_json(&marks), json!([[1_794_211_200_125i64, 1_794_211_500_000i64, "", "", ["a", "b"]]]));
+        // The type `number` is whole epoch milliseconds; a `base64` text is a text; a value of another kind is refused.
+        let fields = [
+            HashField { field: "time".into(), field_type: HashFieldType::Number },
+            HashField { field: "title".into(), field_type: HashFieldType::Base64 },
+        ];
+        let f = hash_fields_frame(
+            &key,
+            &fields,
+            &[Some(b"1794211200000"), Some(b"hi")],
+            caps(),
+            "q".into(),
+            FrameStats::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            marks_json(&annotations_from_frame(&f).unwrap()),
+            json!([[1_794_211_200_000i64, null, "aGk=", "", []]])
+        );
+        let fields = [
+            HashField { field: "time".into(), field_type: HashFieldType::TimeS },
+            HashField { field: "title".into(), field_type: HashFieldType::Number },
+        ];
+        let f = hash_fields_frame(
+            &key,
+            &fields,
+            &[Some(b"1794211200"), Some(b"5")],
+            caps(),
+            "q".into(),
+            FrameStats::default(),
+        )
+        .unwrap();
+        assert_eq!(annotations_from_frame(&f).unwrap_err().reason, AnnotationReason::BadText);
+    }
+}

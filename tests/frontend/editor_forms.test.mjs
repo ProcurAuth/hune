@@ -386,6 +386,11 @@ test("the editor offers the ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheu
   assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "b", "c", "d", "g", "e"]);
 });
 
+test("the editor offers a Redis source for an annotation, with the kinds of 7.37 and no other (7.37)", () => {
+  const list = [{ id: "a", kind: "clickhouse" }, { id: "r", kind: "redis" }, { id: "k", kind: "kafka" }, { id: "p", kind: "prometheus" }, { id: "q", kind: "mysql" }];
+  assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "r", "k"]);
+});
+
 test("the member annotations goes after variables, and an empty array leaves it out (4.38)", () => {
   const doc = { format_version: 3, title: "T", variables: [], sections: [] };
   assert.deepEqual(keys(withAnnotations(doc, [{ name: "A" }])), ["format_version", "title", "variables", "annotations", "sections"]);

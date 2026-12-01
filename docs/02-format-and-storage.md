@@ -43,7 +43,7 @@ Format 2 has the panel member `transparent` (4.13). Format 3 has six features th
 |---|---|---|
 | `uid` of a dashboard | `^[a-z0-9][a-z0-9-]{0,39}$` | The store (all folders) |
 | Folder id | `^[a-z0-9][a-z0-9-]{0,39}$` | The store |
-| Source id (each member `source`) | `^[a-z0-9][a-z0-9-]{0,39}$` | The configuration (a block `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"` or `prometheus "<id>"`, section 13) |
+| Source id (each member `source`) | `^[a-z0-9][a-z0-9-]{0,39}$` | The configuration (a block `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"` or `redis "<id>"`, section 13) |
 | Panel `id` | Integer 1 to 2147483647 | The document |
 | Variable `name` | `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, and not `__` as the first two characters | The document |
 | `ref` of a query (4.15a) | `^[A-Za-z][A-Za-z0-9_]{0,15}$`. Absent in `data.query`: `A`. | The panel |
@@ -145,21 +145,20 @@ Kind `dashboards`: a link to each dashboard that has all the tags.
 
 ### 4.5b Annotations
 
-An annotation is a saved query that gives time marks for the time series panels (9.19d). It is the Grafana "annotation query". The page never sends its SQL: it names the annotation by its index (6.21a). The source of an annotation can be a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Prometheus source.
+An annotation is a saved query that gives time marks for the time series panels (9.19d). It is the Grafana "annotation query". The page never sends its SQL: it names the annotation by its index (6.21a). The source of an annotation can be a ClickHouse, a PostgreSQL, a MongoDB, a Kafka, a Prometheus or a Redis source.
 
 | Member | Type | Rule |
 |---|---|---|
 | `name` | text | 1 to 256 characters. It MUST be unique in the document. It is the label of the annotation in the editor and in the notes of the page. |
-| `source` | text | A source id (4.3). The source MUST have the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus` (8.2). The query uses the language of the kind of its source (rule 3). |
-| `sql` | array of text | The lines of the query (4.16): SQL for a `clickhouse` or a `postgres` source, the query text of 7.28 for a `mongodb` source, the query text of 7.39 for a `kafka` source, PromQL for a `prometheus` source. |
+| `source` | text | A source id (4.3). The source MUST have the kind `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis` (8.2). The query uses the language of the kind of its source (rule 3). |
+| `sql` | array of text | The lines of the query (4.16): SQL for a `clickhouse` or a `postgres` source, the query text of 7.28 for a `mongodb` source, the query text of 7.39 for a `kafka` source, PromQL for a `prometheus` source, the query text of 7.81 for a `redis` source. |
 | `color` | text | A colour of 4.19: a token, a hex colour or an `rgb` colour. The marks of the annotation use it. |
 | `enabled` | boolean | `false`: the page runs no query for the annotation. Optional. Default `true`. The canonical form leaves out `true`. |
 | `panels` | array of integers | Optional. 1 to 200 (`MAX_ANNOTATION_PANELS`) panel ids. The annotation draws on these panels only. Absent: it draws on each time series panel. |
 
 1. The members come in the order of the table (4.38). `name`, `source`, `sql` and `color` are necessary. A member that the table does not list gives `unknown_member`.
 2. The query has no `format`, no `min_interval`, no `max_data_points` and no time override. The frame always has the format `table`, and the range is the range of the dashboard (9.19d).
-3. The query can use the placeholders and the macros of its language as the query of a `query` variable does. The rules of each kind are in section 7: `clickhouse` 7.5 to 7.13, `postgres` 7.19 to 7.26, `mongodb` 7.27 to 7.36, `kafka` 7.38 to 7.47, `prometheus` 7.50 to 7.59. The macros that need the interval give `not_permitted` at save (7.18 item 5, 7.26, 7.36 item L9). The language of `kafka` has no such macro, so its text gives `bad_format` (7.47 item KQ5). An annotation is not a panel, so no interval exists for it.
-   - The language of `prometheus` is the exception: 7.58 gives the interval of its annotation.
+3. The query can use the placeholders and the macros of its language as the query of a `query` variable does. The rules of each kind are in section 7: `clickhouse` 7.5 to 7.13, `postgres` 7.19 to 7.26, `mongodb` 7.27 to 7.36, `kafka` 7.38 to 7.47, `prometheus` 7.50 to 7.59, `redis` 7.80 to 7.89. The macros that need the interval give `not_permitted` at save (7.18 item 5, 7.26, 7.36 item L9). The languages of `kafka` and `redis` have no such macro, so their text gives `bad_format` (7.47 item KQ5, 7.89 item RQ5). An annotation is not a panel, so no interval exists for it.
 4. `panels` holds each id at most one time (`not_unique` at the second item). Each id MUST name a panel of the document (`bad_reference` at `/annotations/<i>/panels/<k>`). A panel that is not a `timeseries` is valid in the list and gets no mark. The array keeps the order that the author wrote.
 5. A panel `reuse` and each copy of a `repeat` use the id of their panel. A new panel made by "Duplicate" has a new id, so a list `panels` does not name it.
 6. An annotation has no field `id` and no link. The text of its marks is data from the source. It is never markup (9.19d).
@@ -335,7 +334,7 @@ An option has these members:
 | `text` | text | 1 to 256 characters: the text that the control shows |
 | `value` | text | 1 to 1024 bytes: the value that the SQL gets. No two options have the same value. |
 
-A closed `custom` variable has options that are author text: they come from the document, as the SQL does. The server refuses each value that is not one of these options (7.7). This refusal is a security boundary, because an option can stand in a quoted name, and in MongoDB it can start with `$`. A Kafka query refuses a placeholder in each place of a name (7.45).
+A closed `custom` variable has options that are author text: they come from the document, as the SQL does. The server refuses each value that is not one of these options (7.7). This refusal is a security boundary, because an option can stand in a quoted name, and in MongoDB it can start with `$`. A Kafka query refuses a placeholder in each place of a name (7.45). A Redis query refuses it too (7.87).
 
 An open `custom` variable has a different contract. Each value of it is free text for the server, also a value that is an option. The server treats it as a `query` variable at save and at run (7.7, 7.8). The SQL cannot name it in a quoted name. In code, a value of it can be a number only.
 
@@ -631,12 +630,12 @@ A panel on a `mongodb` source uses the same member `query`, and the same member 
 
 A panel on a `kafka` source uses the same member `query`, and the same member `sql`. The lines of `sql` hold one JSON text: the query object of 7.40. The query names a topic and a range of offsets, and it fits the array of lines of 4.16. Thus the format has no new member, and `format_version` does not change (7.38).
 
-A panel on a `prometheus` source uses the same member `query`. The lines of `sql` hold PromQL text (7.50). The optional member `instant` gives the type of the query: a range query, or an instant query (7.51). It joins format 3 with no new version, as `hide` does (4.42, rule 8). The canonical form leaves out `false`.
+A panel on a `prometheus` source uses the same member `query`. The lines of `sql` hold PromQL text (7.50). The optional member `instant` gives the type of the query: a range query, or an instant query (7.51). It joins format 3 with no new version, as `hide` does (4.42, rule 8). The canonical form leaves out `false`. A panel on a `redis` source uses the same member `query`, and the same member `sql`. The lines of `sql` hold one JSON text: the query object of 7.82. The query names a query type and its keys, and it fits the array of lines of 4.16. Thus the format has no new member, and `format_version` does not change (7.80).
 
 - The change needs no new member and no new `format_version`.
 - The member `format` has the same two values.
-- The collection and the database are in the JSON text, not in the document. For a `kafka` source, the topic and the range are in the JSON text.
-- A variable of the kind `query` on a `mongodb` or a `kafka` source also uses `sql` (7.14).
+- The collection and the database are in the JSON text, not in the document. For a `kafka` source, the topic and the range are in the JSON text. For a `redis` source, the keys and the limits are in the JSON text.
+- A variable of the kind `query` on a `mongodb`, a `kafka` or a `redis` source also uses `sql` (7.14).
 
 ### 4.15a Several queries in one panel
 
@@ -649,7 +648,7 @@ An item of `extra_queries` has these members:
 | `ref` | text | Necessary. The name of the query (rule 2). |
 | `source` | text | A source id (4.3). Each query has its own source, so one panel can read from several sources. |
 | `format` | enum | `table` or `time_series`, as in 4.15. The value `logs` gives `not_permitted`, because a panel with `extra_queries` is never a logs panel (rule 7, 4.33f). |
-| `sql` | array of text | SQL lines (4.16). For a `mongodb` or a `kafka` source, one JSON text (4.15). For a `prometheus` source, PromQL text. |
+| `sql` | array of text | SQL lines (4.16). For a `mongodb`, a `kafka` or a `redis` source, one JSON text (4.15). For a `prometheus` source, PromQL text. |
 | `hide` | boolean, optional | `true`: the query does not run (rule 3). Default `false`. |
 | `instant` | boolean, optional | As in 4.15: an instant query of a `prometheus` source. Default `false`. |
 
@@ -719,7 +718,7 @@ An SQL text is an array of lines, so that a git diff of one changed line shows o
 2. A line is a string. It MUST NOT contain U+000A (line feed) or U+000D (carriage return). It MAY contain U+0009 (tab). It MUST NOT contain another control character.
 3. The SQL text is the lines joined with one U+000A between two lines. No line end follows the last line.
 4. The joined text MUST have at most 262,144 bytes (`MAX_SQL_BYTES`). The validation adds the lengths of the lines before it checks a line. A text above the limit gives one error `too_large` at the member `sql`, and its lines get no other check.
-5. The format checks rules 1 to 4 and the rule of 4.34 on cycles of variables only. Section 7 gives the check of the statement at save, at import and at run. For a `mongodb` source, the joined text is a JSON text, and 7.28 to 7.36 give its checks. For a `kafka` source, the joined text is a JSON text too, and 7.39 to 7.47 give its checks. For a `prometheus` source, the joined text is PromQL, and 7.50 to 7.59 give its checks.
+5. The format checks rules 1 to 4 and the rule of 4.34 on cycles of variables only. Section 7 gives the check of the statement at save, at import and at run. For a `mongodb` source, the joined text is a JSON text, and 7.28 to 7.36 give its checks. For a `kafka` source, the joined text is a JSON text too, and 7.39 to 7.47 give its checks. For a `prometheus` source, the joined text is PromQL, and 7.50 to 7.59 give its checks. The same holds for a `redis` source, with the checks of 7.81 to 7.89.
 
 Example: the lines `["SELECT 1", "FROM t"]` give the SQL text `SELECT 1` U+000A `FROM t` (15 bytes).
 
@@ -2130,7 +2129,7 @@ The validation checks these rules after the member checks. Each rule gives its e
 | Annotation names are unique | `not_unique` | `name` of the second annotation |
 | An item of `panels` of an annotation is unique and names a panel of the document. The array has 1 item or more. | `not_unique`, `bad_reference` or `out_of_range` | the item, or `panels` for the empty array |
 | An annotation names a source that the configuration declares (7.18, item 9) | `bad_reference` | `source` of the annotation |
-| The source of an annotation has the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus` (7.18) | `not_permitted` | `source` of the annotation |
+| The source of an annotation has the kind `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis` (7.18) | `not_permitted` | `source` of the annotation |
 | The document has at most 200 panels | `too_large` | `/sections` |
 | Only the first section has `title: null`; `collapsed` is `false` with `title: null` | `not_permitted` | the member |
 | `x + w` is 24 or less | `out_of_range` | `grid/w`, or `placement/w` of a variable |

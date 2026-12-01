@@ -11,9 +11,9 @@ import { ANNOTATION_ADD_LIMIT, LIMITS, annotationFaults, newAnnotation, uniqueAn
 import { checkChars } from "./rules.js";
 
 /** The kinds of source that an annotation can use (4.5b). A kind that a later version adds is not listed. */
-const ANNOTATION_KINDS = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus"];
+const ANNOTATION_KINDS = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus", "redis"];
 
-/** The sources that an annotation can use: the sources of the five kinds of `ANNOTATION_KINDS`. */
+/** The sources that an annotation can use: the sources of the kinds of `ANNOTATION_KINDS`. */
 export const annotationSources = (sources) => sources.filter((s) => ANNOTATION_KINDS.includes(s.kind));
 
 /**
@@ -99,7 +99,7 @@ export function createAnnotations(E, scope) {
     }).node);
     const options = choices().map((s) => [s.id, s.label || s.id]);
     if (!options.some(([id]) => id === a.source)) options.unshift([a.source, `${a.source} (not available to you)`]);
-    parts.push(selectField({ label: "Source", options, value: a.source, apply: (x) => update({ source: x }), testid: t("source"), hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus source." }).node);
+    parts.push(selectField({ label: "Source", options, value: a.source, apply: (x) => update({ source: x }), testid: t("source"), hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus or Redis source." }).node);
     sqlEditor = createSqlEditor({
       lines: a.sql,
       label: "Annotation SQL",

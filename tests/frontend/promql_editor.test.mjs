@@ -80,7 +80,7 @@ test("FE-132: the panel editor shows the box for the kind, names the kind Promet
   assert.match(editor, /setQueryInstant\(x, state\.qi, checked\)/);
   const annotations = read("web/js/editor/forms/annotations.js");
   assert.match(annotations, /ANNOTATION_KINDS = \["clickhouse", "postgres", "mongodb", "kafka", "prometheus"\]/);
-  assert.match(annotations, /hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus source\."/);
+  assert.match(annotations, /hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus or Redis source\."/);
   assert.deepEqual(annotationSources([{ id: "p", kind: "prometheus" }, { id: "x", kind: "future" }]).map((s) => s.id), ["p"]);
 });
 

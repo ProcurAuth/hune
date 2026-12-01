@@ -27,3 +27,8 @@ redpanda redpandadata/redpanda:v26.3.1@sha256:260532f70fd840bf2159106bd4ef900f19
 # The servers of the job promsource (16.9p): the newest Prometheus 3.x and VictoriaMetrics at the time of the spike (2026-11-30). The digests are the multi-architecture index digests.
 prometheus prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
 victoria-metrics victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
+# Images of the Redis source (16.9r). Digests measured on 2026-11-30 with `docker buildx imagetools inspect <tag>`.
+# The KeyDB tag `latest` is the release 6.3.4 of 2023, the newest release (the amd64 manifest is the tag `x86_64_v6.3.4`).
+redis-8 redis:8.12.0-trixie@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+valkey-9 valkey/valkey:9.2.1-trixie@sha256:169567d6288e5f08aa141847c0c3e0864a32e727682ca6f052a20567c7103ef8
+keydb-6 eqalpha/keydb:latest@sha256:6537505c42355ca1f571276bddf83f5b750f760f07b2a185a676481791e388ac

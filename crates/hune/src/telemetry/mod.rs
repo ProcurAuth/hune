@@ -208,6 +208,8 @@ pub enum ClientSpan<'a> {
     KafkaQuery,
     /// A query to Prometheus. The name is `prometheus.query`.
     PrometheusQuery,
+    /// A query to Redis, KeyDB or Valkey. The name is `redis.query`.
+    RedisQuery,
     /// An operation of the store. The name is `store.<op>`.
     StoreOperation(&'a str),
     /// A request to the PDP. The name is `pdp.evaluate`.
@@ -272,6 +274,7 @@ impl Telemetry {
             ClientSpan::MongoQuery => self.make(SpanType::MongoQuery, "mongodb.query", parent),
             ClientSpan::KafkaQuery => self.make(SpanType::KafkaQuery, "kafka.query", parent),
             ClientSpan::PrometheusQuery => self.make(SpanType::PrometheusQuery, "prometheus.query", parent),
+            ClientSpan::RedisQuery => self.make(SpanType::RedisQuery, "redis.query", parent),
             ClientSpan::StoreOperation(op) => {
                 self.make(SpanType::StoreOperation, &format!("store.{}", span::clip(op)), parent)
             }

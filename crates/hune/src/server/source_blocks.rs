@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The source blocks of the configuration, seen without their kind (8a.2, 11.33).
 //!
-//! A `clickhouse` block, a `postgres` block, a `mongodb` block, a `kafka` block and a `prometheus` block share the label space (C15). The
+//! A `clickhouse` block, a `postgres` block, a `mongodb` block, a `kafka` block, a `prometheus` block and a `redis`
+//! block share the label space (C15). The
 //! server needs the same facts about each of them: the id, the label, the kind and the limits. This module gives them in one
 //! list, so no handler reads `config.clickhouse` alone. It gives no host, no user and no secret to
 //! a caller that does not need them.
 
 use crate::config::Config;
+use hune_core::redis::KeyLists;
 use hune_core::sql::Dialect;
 use hune_source::{
-    KafkaSourceConfig, MongoSourceConfig, MongoTopology, PostgresSourceConfig, PromSourceConfig, SourceKind,
+    KafkaSourceConfig, MongoSourceConfig, MongoTopology, PostgresSourceConfig, PromSourceConfig, RedisSourceConfig,
+    SourceKind,
 };
 use std::time::Duration;
 
@@ -32,12 +35,15 @@ pub struct SourceBlock<'a> {
     pub max_result_rows: u64,
     /// The byte limit of a result.
     pub max_result_bytes: u64,
-    /// The size limit of the expanded SQL, or of the expanded MongoDB command in BSON bytes. It is 0 for a `kafka` block, which has no such key.
+    /// The size limit of the expanded SQL, or of the expanded MongoDB command in BSON bytes. It is 0 for a `kafka` block
+    /// and a `redis` block, which have no such key.
     pub max_query_size: u64,
     /// The lists `databases` and `collections` of a `mongodb` block (7.33). `None` for the other kinds.
     pub mongo: Option<MongoLists<'a>>,
     /// The lists `topics` and `groups` of a `kafka` block (7.44). `None` for the other kinds.
     pub kafka: Option<KafkaLists<'a>>,
+    /// The lists `keys` and `redact` of a `redis` block (7.83). `None` for the other kinds.
+    pub redis: Option<&'a KeyLists>,
     /// The key `adhoc_columns` of a `clickhouse` block (4.10c, 13.12). `None` for the other kinds and when the key is
     /// absent: then no ad hoc filter applies on the source.
     pub adhoc_columns: Option<&'a [String]>,
@@ -64,7 +70,7 @@ pub struct KafkaLists<'a> {
 }
 
 impl<'a> SourceBlock<'a> {
-    /// Makes a block of a test with the default limits of 13.12. It has no list of a `mongodb` or `kafka` block.
+    /// Makes a block of a test with the default limits of 13.12. It has no list of a `mongodb`, `kafka` or `redis` block.
     #[cfg(test)]
     pub(crate) fn stub(id: &'a str, kind: SourceKind) -> SourceBlock<'a> {
         SourceBlock {
@@ -79,6 +85,7 @@ impl<'a> SourceBlock<'a> {
             max_query_size: 1_048_576,
             mongo: None,
             kafka: None,
+            redis: None,
             adhoc_columns: None,
             scrape_interval_ms: 0,
         }
@@ -93,12 +100,13 @@ impl SourceBlock<'_> {
     }
 }
 
-/// Gives the dialect of the SQL of a source kind (7.19). The kinds `mongodb` and `kafka` have none (7.27, 7.38).
+/// Gives the dialect of the SQL of a source kind (7.19). The kinds `mongodb`, `kafka` and `redis` have none (7.27,
+/// 7.38, 7.80).
 pub fn dialect_of(kind: SourceKind) -> Option<Dialect> {
     match kind {
         SourceKind::ClickHouse => Some(Dialect::ClickHouse),
         SourceKind::Postgres => Some(Dialect::Postgres),
-        SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Prometheus => None,
+        SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Prometheus | SourceKind::Redis => None,
     }
 }
 
@@ -115,6 +123,11 @@ pub(super) fn kafka_blocks(config: &Config) -> &[KafkaSourceConfig] {
 /// The blocks `prometheus`, in file order.
 pub(super) fn prom_blocks(config: &Config) -> &[PromSourceConfig] {
     &config.prom_sources
+}
+
+/// The blocks `redis`, in file order.
+pub(super) fn redis_blocks(config: &Config) -> &[RedisSourceConfig] {
+    &config.redis_sources
 }
 
 /// The host and the port of a `kafka` block for the span of a query: the first broker of the block.
@@ -135,8 +148,8 @@ pub(super) fn postgres_blocks(config: &Config) -> &[PostgresSourceConfig] {
     &config.postgres_sources
 }
 
-/// Lists the blocks of the five kinds: the `clickhouse` blocks, then the `postgres` blocks, then the
-/// `mongodb` blocks, then the `kafka` blocks, then the `prometheus` blocks, each in the order of the file.
+/// Lists the blocks of each kind: the `clickhouse` blocks, then the `postgres` blocks, then the `mongodb` blocks, then
+/// the `kafka` blocks, then the `prometheus` blocks, then the `redis` blocks, each in the order of the file.
 pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
     let clickhouse = config.clickhouse.iter().map(|c| SourceBlock {
         id: &c.id,
@@ -150,6 +163,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         max_query_size: c.max_query_size,
         mongo: None,
         kafka: None,
+        redis: None,
         adhoc_columns: c.adhoc_columns.as_deref(),
         scrape_interval_ms: 0,
     });
@@ -165,6 +179,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         max_query_size: p.max_query_size,
         mongo: None,
         kafka: None,
+        redis: None,
         adhoc_columns: None,
         scrape_interval_ms: 0,
     });
@@ -182,6 +197,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
             max_query_size: m.max_query_size,
             mongo: Some(MongoLists { databases: &m.databases, collections: &m.collections }),
             kafka: None,
+            redis: None,
             adhoc_columns: None,
             scrape_interval_ms: 0,
         }
@@ -201,6 +217,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
             max_query_size: 0,
             mongo: None,
             kafka: Some(KafkaLists { topics: &k.topics, groups: k.groups.as_deref() }),
+            redis: None,
             adhoc_columns: None,
             scrape_interval_ms: 0,
         }
@@ -217,10 +234,28 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         max_query_size: p.max_query_size,
         mongo: None,
         kafka: None,
+        redis: None,
         adhoc_columns: None,
         scrape_interval_ms: u64::try_from(p.scrape_interval.as_millis()).unwrap_or(u64::MAX),
     });
-    clickhouse.chain(postgres).chain(mongodb).chain(kafka).chain(prometheus).collect()
+    let redis = redis_blocks(config).iter().map(|r| SourceBlock {
+        id: r.id.as_str(),
+        label: &r.label,
+        kind: SourceKind::Redis,
+        host: &r.host,
+        port: r.port,
+        max_execution_time: r.max_execution_time,
+        max_result_rows: r.max_result_rows,
+        max_result_bytes: r.max_result_bytes,
+        // A `redis` block has no key `max_query_size`: the limits of 7.81 bound the query text.
+        max_query_size: 0,
+        mongo: None,
+        kafka: None,
+        redis: Some(&r.key_lists),
+        adhoc_columns: None,
+        scrape_interval_ms: 0,
+    });
+    clickhouse.chain(postgres).chain(mongodb).chain(kafka).chain(prometheus).chain(redis).collect()
 }
 
 /// Finds one block by its id.

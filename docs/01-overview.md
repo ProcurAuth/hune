@@ -30,11 +30,11 @@ Rules of this document:
 
 ### 1.1 What Hune is
 
-Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels, record panels and metric panels over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus sources. It imports Grafana dashboards.
+Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels, record panels and metric panels over ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus and Redis sources. It imports Grafana dashboards.
 
 Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, the copy of a store, export, import and restore.
 
-The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). Kafka is the fourth data source, for Apache Kafka and Redpanda (section 8c, milestone MKF). Prometheus is the fifth data source, for Prometheus and the servers that copy its HTTP API (section 8d, milestone MPQ). ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
+The first data source is ClickHouse. PostgreSQL is the second data source (section 8a, milestone MPG). MongoDB is the third data source (section 8b, milestone MMG). Kafka is the fourth data source, for Apache Kafka and Redpanda (section 8c, milestone MKF). Prometheus is the fifth data source, for Prometheus and the servers that copy its HTTP API (section 8d, milestone MPQ). Redis is a data source for Redis, KeyDB and Valkey (section 8f, milestone MRD). ProcurAuth is optional: with `access.mode = "authzen"`, Hune is a ProcurAuth PEP.
 
 ### 1.2 The two use cases
 
@@ -99,8 +99,9 @@ The rule is: "minimise the work to the measured use of 1.3". A feature that the 
 | MongoDB as a data source | In (milestone MMG; in the release 0.1.0) | 2 queries (1 percent); the importer maps them from MMG (15.6) | 8b, 15 |
 | Kafka as a data source (Apache Kafka and Redpanda) | In (milestone MKF) | Read-only panels of records, offsets and consumer lag; no store of past lag | 8c |
 | Prometheus as a data source (and the servers that copy its HTTP API) | In (milestone MPQ) | Read-only PromQL panels, variables and annotations; the most used Grafana source | 8d |
+| Redis as a data source (Redis, KeyDB and Valkey) | In (milestone MRD) | Read-only panels of server information, keys and values; no store of past values | 8f |
 | PostgreSQL as a data source | In (milestone MPG; in the release 0.1.0) | Second SQL source of the query engine | 8a |
-| Annotations from a query on a time series (saved query on a ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus source, read only, with caps). The built-in annotations and the alerts of Grafana stay out. | In | Common Grafana feature | 4.5b, 9.19d, 15 |
+| Annotations from a query on a time series (saved query on a ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus or Redis source, read only, with caps). The built-in annotations and the alerts of Grafana stay out. | In | Common Grafana feature | 4.5b, 9.19d, 15 |
 | Library panels, playlists, snapshots | Out | 0 uses | none |
 | Organisations, teams, users and roles in the product | Out | One identity; ProcurAuth gives the subjects | 11 |
 | API keys, service accounts, correlations | Out | 0 uses | none |
@@ -275,6 +276,15 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D138 | A warning of the server is an error, because it can mean a partial result. A count of series or rows above a cap is an error, never a cut. | 8d.6, 8d.8 |
 | D139 | A Prometheus annotation runs a range query with a step of 60 s at least, and it merges the active samples of each series into regions with the rule of Grafana. | 7.58 |
 | D119 | The cap of an `xyzchart` stays at 20,000 points. The draw of 20,000 points takes 88 ms to 204 ms in the software canvas of the test host, and the budget of B505 is 250 ms. | 4.35, 9.19o |
+| D150 | Redis is a data source from the milestone MRD: the block `redis "<id>"`, the query language of 7.80 to 7.89 and the client of section 8f. One kind serves Redis, KeyDB and Valkey. The security choices are open questions, with the defaults of 19.41r. | 7.80, 8f, 13.12r, 19.41r |
+| D151 | A Redis source only reads. It never writes a key, runs a script, selects a database or changes the configuration. The client sends only the commands of 8f.5, and the encoder holds no other command name. | 8f.3, 8f.5, 16.18 |
+| D152 | The Redis client is code of Hune on RESP2, with no crate. The connection never asks for RESP3. TLS uses `rustls` as each other link. | 8f.1, 8f.4 |
+| D153 | A query reads only the keys of the patterns of `keys`, a list with no default. Hune never reads the value of a key of a pattern of `redact`, a list with no default. A pattern is one key or one prefix. | 7.83, 13.12r |
+| D154 | The Redis account is an ACL user with read commands only. With `account_check = "acl"`, the probe reads the rules of its own user with ACL GETUSER. The key has no default, and `none` gives the warning W18. | 8f.13, 8f.14 |
+| D155 | A value of a variable becomes a key, or a part of a key, and nothing else. The key matches a pattern of `keys`, and the client sends it as one bulk string. | 7.87 |
+| D156 | Each Redis command has a bounded cost: a walk has a step cap, GETRANGE has a byte cap, a range has a count cap. KEYS, HGETALL, SMEMBERS and SORT do not exist in the code. | 7.85, 7.86, 8f.7 |
+| D157 | A query `slowlog` gives the id, the time, the duration and the command name of an entry, and never an argument or the client. | 7.84 |
+| D158 | A Redis source reads the database 0 of one standalone server: no cluster, no Sentinel, no SELECT. | 7.83, 8f.4 |
 
 ## 3. Architecture
 
@@ -309,7 +319,7 @@ The repository is one Cargo workspace with six crates. The ProcurAuth crates are
 | `hune-core` | library | Document format 3: types, closed parse, validation, canonical JSON, etag, limits, id rules. ClickHouse lexer, macros, variables, escaping, interval rule, frame types. No I/O. | `serde`, `serde_json`, `sha2`, `ryu`, `regex` |
 | `hclconf` | library | Strict HCL engine with a key table, written in Hune from section 13, with a `PROVENANCE` file. It is an own engine and not a copy of another HCL engine. The crate is pinned to `edition = "2021"`, and `PROVENANCE` records it: in edition 2024, `std::env::remove_var` is an `unsafe` function, and R5 forbids `unsafe`. | none |
 | `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom` |
-| `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the Prometheus client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
+| `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the Prometheus client, the Redis client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
 | `hune-grafana` | library | Grafana v1 and v2 JSON to format 3 and the loss report, as pure functions | `hune-core`, `serde`, `serde_json` |
 | `hune` | binary | Configuration types on `hclconf`, the HTTP server and its router, the access glue (PEP and `PdpTransport`), the embedded `web/` files, telemetry, the command line | the five crates above, `tokio`, `hyper`, `hyper-util`, `rustls`, `procurauth-pep`, `procurauth-core` |
 
@@ -346,9 +356,9 @@ These rules apply to all code of the workspace. The `policy` job of section 17 c
 | R3 No process spawn | No code uses `std::process::Command` or an `exec` function. |
 | R4 One writer of files | Only `hune-store/src/volume/` creates, writes, renames or removes files and directories. The one exception is the report file of `import-grafana --report`, written by one function in `hune/src/cli/`. |
 | R5 No unsafe code | Each crate of the workspace sets `unsafe_code = "forbid"`. |
-| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, PDP, OTLP) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
+| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, Redis, PDP, OTLP) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
 | R7 No crate that reads variables | No `reqwest` (it reads proxy variables) and no OpenTelemetry SDK (it reads `OTEL_*`). |
-| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo`, `Kafka` and `Prometheus` (8a.2, 8b.2, 8c.2, 8d.2). No `dyn` trait object for these five. |
+| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo`, `Kafka`, `Prometheus` and `Redis` (8a.2, 8b.2, 8c.2, 8d.2, 8f.2). No `dyn` trait object for these five. |
 
 ### 3.5 Start of `serve`
 
@@ -411,7 +421,7 @@ The table gives every cache of the server. No cache holds query results.
 | Catalog | uid; folder id | The current document: canonical bytes, parsed document, lexed SQL of each panel and variable, etag, version, folder. The title of each folder. The errors of each invalid document. | 10,000 dashboards and 1,000 folders (5.7) | Own writes update it at once. The poller applies outside changes (5.8). |
 | PDP answers (inside `procurauth-pep`) | subject, action, resource with its chain, match mode, usage side | The decision | `cache_max_entries` of the PEP configuration (section 11) | An answer expires after `access.pdp.cache_ttl` |
 | Static files | path under `/static/{build-hash}/` | The bytes, the media type, the SHA-256 | Fixed at build | Never: a new build gives a new hash |
-| Connection pools | one pool for each source (ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus; a Kafka source has one pool for each broker); one pool for the PostgreSQL store | Idle connections | Section 8; `storage.postgres.max_connections` | Idle timeout; a broken connection leaves the pool |
+| Connection pools | one pool for each source (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus or Redis; a Kafka source has one pool for each broker); one pool for the PostgreSQL store | Idle connections | Section 8; `storage.postgres.max_connections` | Idle timeout; a broken connection leaves the pool |
 
 ### 3.10 Flow: open a dashboard
 
@@ -435,7 +445,7 @@ The table gives every cache of the server. No cache holds query results.
 6. The server checks the time range, `max_data_points` and the variable values (section 7).
 7. `hune-core` expands the stored SQL with the macros and the variable values. It escapes each value as section 7 specifies. The server checks the statement and the size of the final SQL.
 8. The server takes a permit of the source and of the subject, or waits at most `queue_wait` (section 8).
-9. `hune-source` sends the SQL to ClickHouse in the body of an HTTP POST. The request has the settings, `query_id` and `log_comment` of section 8. For a PostgreSQL source it sends the SQL in one Parse message, in a read-only transaction (section 8a). For a MongoDB source it sends a typed read command (section 8b). For a Kafka source it sends Fetch requests of a consumer with no group, and it filters the records itself (section 8c). For a Prometheus source it sends the PromQL text in the form body of an HTTP POST (section 8d).
+9. `hune-source` sends the SQL to ClickHouse in the body of an HTTP POST. The request has the settings, `query_id` and `log_comment` of section 8. For a PostgreSQL source it sends the SQL in one Parse message, in a read-only transaction (section 8a). For a MongoDB source it sends a typed read command (section 8b). For a Kafka source it sends Fetch requests of a consumer with no group, and it filters the records itself (section 8c). For a Prometheus source it sends the PromQL text in the form body of an HTTP POST (section 8d). For a Redis source it sends the read commands of 8f.5 on one connection of RESP2 (section 8f).
 10. The server reads the rows as a stream, builds the columnar frame of section 7 and sends it.
 11. The browser draws the panel. It then computes each panel that reuses this frame, with its transforms (section 9).
 

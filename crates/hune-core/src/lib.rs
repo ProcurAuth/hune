@@ -17,6 +17,7 @@ pub mod kafka;
 pub mod limits;
 pub mod mongo;
 pub mod prom;
+pub mod redis;
 pub mod report;
 pub mod sql;
 pub mod time;

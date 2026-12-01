@@ -928,8 +928,8 @@ fn k25p_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_five_kind
         }
         text
     };
-    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"` or `prometheus \"<label>\"` in all";
-    let names = "clickhouse, postgres, mongodb, kafka, prometheus";
+    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"` or `redis \"<label>\"` in all";
+    let names = "clickhouse, postgres, mongodb, kafka, prometheus, redis";
     // 64 in all, of the five kinds (the labels c0, p0, m0, k0 and p0 of prometheus differ from the postgres labels).
     let text = many([13, 13, 13, 13, 12]).replace("prometheus \"p", "prometheus \"q");
     let loaded = fx.load(&text).unwrap();

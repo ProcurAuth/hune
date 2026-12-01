@@ -116,6 +116,23 @@ fn a_prometheus_source_is_a_resource_of_the_document_and_names_no_kind() {
 }
 
 #[test]
+fn a156_a_redis_source_is_a_resource_of_the_document_and_names_no_kind() {
+    // 11.36r: a `redis` block is a node `source:<id>`, and the PDP never gets the kind.
+    let mut rd = source("cache", "Cache", 10_000, 30);
+    rd.kind = SourceKind::Redis;
+    let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), rd]);
+    let doc = i.build_document().unwrap().to_value();
+    let paths: Vec<&str> = doc["resources"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["source:cache", "source:prod"]);
+    assert!(!doc.to_string().contains("redis"));
+    let mut bad = source("cache:x/y", "Cache", 20_000, 90);
+    bad.kind = SourceKind::Redis;
+    let errors = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), bad]).check();
+    let keys: Vec<&str> = errors.iter().map(|(k, _)| k.as_str()).collect();
+    assert!(keys.contains(&"redis \"cache:x/y\".label"), "{errors:?}");
+}
+
+#[test]
 fn the_key_of_a_fault_of_a_source_names_its_kind() {
     // An id that the grammar of a path refuses gives a finding at the resource of the source.
     let mut pg = source("metrics:x/y", "Metrics", 20_000, 90);
