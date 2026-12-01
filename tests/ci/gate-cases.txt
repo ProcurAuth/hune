@@ -53,10 +53,10 @@ MPQ api A152..A156
 # are the cases of 16.9d that need a server. MY21 to MY25 have no server and run in the job rust.
 MMY gate mysqlsource
 MMY mysqlsource MY01..MY20
-# The milestone MRD (the Redis source) comes after MMY: the job redissource joins the gate, and the cases A152 to A156 join
+# The milestone MRD (the Redis source) comes after MMY: the job redissource joins the gate, and the cases A157 to A161 join
 # the cases of api. The cases RD01 to RD18 are the cases of 16.9r. The case K26 is a configuration test of the job rust, so
 # the job rust has no gate list: the case K26 is not listed here. The cases B550 and B551 are browser cases: the gate file
 # lists no browser case.
 MRD gate redissource
 MRD redissource RD01..RD18
-MRD api A152..A156
+MRD api A157..A161

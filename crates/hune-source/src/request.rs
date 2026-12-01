@@ -218,6 +218,7 @@ mod tests {
         let prepared = expand_prepared(
             hune_core::sql::Dialect::ClickHouse,
             &ExpandRequest {
+                keys: None,
                 sql,
                 values: &values,
                 range: check_time_range(0, 1000).unwrap(),

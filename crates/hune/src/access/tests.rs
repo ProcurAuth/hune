@@ -116,7 +116,7 @@ fn a_prometheus_source_is_a_resource_of_the_document_and_names_no_kind() {
 }
 
 #[test]
-fn a156_a_redis_source_is_a_resource_of_the_document_and_names_no_kind() {
+fn a161_a_redis_source_is_a_resource_of_the_document_and_names_no_kind() {
     // 11.36r: a `redis` block is a node `source:<id>`, and the PDP never gets the kind.
     let mut rd = source("cache", "Cache", 10_000, 30);
     rd.kind = SourceKind::Redis;

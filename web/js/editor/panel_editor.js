@@ -13,8 +13,8 @@ import { anchorPopup, button, clear, el, icon, notify, openDialog, toggle, uniqu
 import { PANEL_TYPES, REDUCE_TYPES, TIMELINE_TYPES, allPanels, canBeReuseSource, changeType, locatePanel, defaultThresholds, panelRepeatRefusal, repeatableVariables, reuseFits, setPanelRepeat, updatePanel } from "./draft.js";
 import { MAX_IN_FLIGHT } from "../runtime.js";
 import { hasQuery } from "../panel_kind.js";
-import { queriesOf, visibleQueries } from "../queries.js";
-import { addQuery, addRefusal, deleteQuery, hasInstant, hideQuery, matchersOf, refError, renameQuery, setQueryAt, setQueryInstant, setQuerySource } from "./query_ops.js";
+import { partOf, queriesOf, visibleQueries } from "../queries.js";
+import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hasInstant, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, refError, renameQuery, setLookup, setQueryAt, setQueryInstant, setQuerySource, sourcesOfQuery } from "./query_ops.js";
 import { createJsonArea } from "./json_area.js";
 import { TYPE_INFO, debounced, errorLink, field, glyph, optionGroup, segmentedField, selectOf, stubFrame, typeList } from "./form.js";
 import { colorModeEditor, thresholdsEditor } from "./forms/colors_form.js";
@@ -44,6 +44,9 @@ const own = (member, ...children) => el("div", { class: "orow", dataset: { optio
 
 const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka", prometheus: "Prometheus", mysql: "MySQL", redis: "Redis" };
 
+// The item of a source in a select of sources (6.22, 10.3): "Label (PostgreSQL, up)". An unknown kind shows as the API gives it.
+const sourceText = (s) => `${s.label || s.id} (${[SOURCE_KINDS[s.kind] || s.kind, s.state].filter(Boolean).join(", ")})`;
+
 const UNITS = ["none", "short", "percent", "percentunit", "ms", "s", "bytes", "decbytes", "suffix:", "prefix:"];
 const DURATION = /^([1-9][0-9]{0,8})(ms|s|m|h|d)$/;
 const DURATION_MS = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
@@ -51,7 +54,8 @@ const DURATION_MS = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
 const clock = (ms) => new Date(ms).toTimeString().slice(0, 8);
 
 export function createPanelEditor(E, id) {
-  const state = { tab: E.panelTab || "query", errors: [], running: false, ran: null, qi: 0 };
+  // `answers`: the frame of the last preview of each query with a lookup, by ref, for the line of the keys (9.22b, rule 10); null before the first preview.
+  const state = { tab: E.panelTab || "query", errors: [], running: false, ran: null, qi: 0, answers: null };
   const controller = new AbortController();
   // The debounce scope of the forms (10.3a): a change of a text field applies 300 ms after the last key, or at once on a structural change.
   const scope = createScope();
@@ -60,6 +64,9 @@ export function createPanelEditor(E, id) {
   let topFrame = null;
   let ended = false; // true after `destroy()`: the preview stays as it is
   let sqlEditor = null;
+  let lookupEditor = null; // the SQL area of the lookup of the selected query (9.22b, rule 8), or null
+  let lookupMatched = null; // the line of the keys under it (9.22b, rule 10), or null
+  let lookupNode = null; // the part of the lookup under the SQL area of the query: a change of the lookup draws it again in its place
   let popovers = []; // the close functions of the popovers "Query options" of the tab
   let optForm = null; // the option form of the type (10.3h), or null
   let runButton = null;
@@ -132,12 +139,17 @@ export function createPanelEditor(E, id) {
     paintStatus();
     if (errorsBox.hidden) {
       if (sqlEditor) sqlEditor.markLines([]);
+      if (lookupEditor) lookupEditor.markLines([]);
       return;
     }
     const ul = el("ul", { class: "error-list" });
     const many = queriesOf(panel()).length > 1;
     for (let e of list) {
-      const m = sqlPointer(e.pointer);
+      // The pointer of a line of a query, or of a line of the text of its lookup (9.22b, rule 11).
+      const lm = lookupSqlPointer(e.pointer);
+      const m = sqlPointer(e.pointer) || lm;
+      // An error of the lookup marks the SQL area of the lookup, and the link goes there (9.22b, rule 11).
+      const inLookup = inLookupArea(e);
       // The query that gave the error: a preview names it (`queryIndex`), a pointer of the draft names it by its place (10.3).
       const index = e.queryIndex !== undefined ? e.queryIndex : m ? m.index : null;
       // A check at save or preview gives an item with the pointer of the SQL line and a message "column C: ..." (7.18):
@@ -153,14 +165,20 @@ export function createPanelEditor(E, id) {
           state.qi = index;
           renderTab();
         }
-        if (sqlAt && sqlEditor) sqlEditor.focusAt(e.line, e.column || 1);
-        else if (m && sqlEditor) sqlEditor.focusAt(m.line + 1, 1);
-        else if (sqlEditor) sqlEditor.focusAt(1, 1);
+        // The area is read after the redraw of the tab: a new chip gives new areas.
+        const area = inLookup ? lookupEditor : sqlEditor;
+        if (sqlAt && area) area.focusAt(e.line, e.column || 1);
+        else if (m && area) area.focusAt(m.line + 1, 1);
+        else if (area) area.focusAt(1, 1);
       };
       const named = many && index !== null ? `Query ${queriesOf(panel())[index]?.ref ?? index}: ` : "";
-      const place = sqlAt ? `${named}line ${e.line}, column ${e.column ?? 1}` : e.pointer || "(panel)";
-      const rest = `${e.code && !sqlAt ? `[${e.code}] ` : ""}${e.message}`;
-      ul.append(el("li", {}, !sqlAt && !e.pointer ? el("span", { class: "error-line", text: `${named}${rest}` }) : errorLink(place, rest, go)));
+      // An error of the SQL area of the lookup with no pointer and no line has the pointer of the text of the lookup as its place.
+      const pointer = e.pointer || (inLookup && !sqlAt && index !== null ? lookupSqlPath(index) : "");
+      const place = sqlAt ? `${named}line ${e.line}, column ${e.column ?? 1}` : pointer || "(panel)";
+      // The message of an error of the lookup starts with "Lookup: " (9.22b, rule 3).
+      const message = partOf(e) === "lookup" || lm ? `Lookup: ${e.message}` : e.message;
+      const rest = `${e.code && !sqlAt ? `[${e.code}] ` : ""}${message}`;
+      ul.append(el("li", {}, !sqlAt && !pointer ? el("span", { class: "error-line", text: `${named}${rest}` }) : errorLink(place, rest, go)));
     }
     errorsBox.append(el("h3", { class: "errors__title", text: "Errors" }), ul);
     if (saved.other) {
@@ -168,31 +186,29 @@ export function createPanelEditor(E, id) {
       errorsBox.append(el("p", {}, `${saved.other} more error${saved.other === 1 ? "" : "s"} in other parts of the document. `, link));
     }
     const lines = [];
+    const lookupLines = [];
     for (const e of list) {
-      const m = sqlPointer(e.pointer);
+      const m = sqlPointer(e.pointer) || lookupSqlPointer(e.pointer);
       // Only the lines of the selected query show in the text area.
       if ((e.queryIndex !== undefined ? e.queryIndex : m ? m.index : 0) !== state.qi) continue;
-      if (e.code === "sql_invalid" && e.line) lines.push(e.line);
-      if (m) lines.push(m.line + 1);
+      // A line of the lookup shows in the SQL area of the lookup (9.22b, rule 11).
+      const into = inLookupArea(e) ? lookupLines : lines;
+      if (e.code === "sql_invalid" && e.line) into.push(e.line);
+      if (m) into.push(m.line + 1);
     }
     if (sqlEditor) sqlEditor.markLines(lines);
+    if (lookupEditor) lookupEditor.markLines(lookupLines);
   }
 
   // --- run -----------------------------------------------------------------------------------------------------
 
-  // The draft panel of the preview of one query: the query as `data.query`, with the members of the panel (6.22, 10.3). It has no `ref`, no `hide`
-  // and no extra query, because a preview runs one query.
-  function previewPanel(p, q) {
-    const { ref, hide, source, format, sql, ...members } = p.data.query;
-    return { ...p, data: { query: { source: q.source, format: q.format, sql: q.sql, ...members } } };
-  }
-
   // "Run" and Ctrl+Enter: one preview for each visible query, in the order of the queries, 6 at the same time at most (10.3). The editor combines
-  // the answers as the page does, and an error of one query shows as a partial result (9.8d).
+  // the answers as the page does, and an error of one query shows as a partial result (9.8d). The draft panel of a preview is the query as
+  // `data.query` with its lookup (`previewPanel`, 9.22b, rule 9): a lookup runs with its query and has no preview of its own.
   async function run() {
     const p = panel();
     const queries = p && p.data && p.data.query ? visibleQueries(p) : [];
-    if (!queries.length || state.running || queries.some((q) => !E.sources.some((s) => s.id === q.source))) return;
+    if (state.running || !canRun(p)) return;
     state.running = true;
     state.errors = [];
     state.ran = null;
@@ -226,7 +242,8 @@ export function createPanelEditor(E, id) {
               state.errors.push({ ...e, queryIndex, pointer: rel.pointer, message: rel.inVariables ? `${e.message} (see the dashboard JSON)` : e.message });
             }
           } else {
-            state.errors.push({ pointer: "", queryIndex, code: error.code, message: error.message, line: error.extra && error.extra.line, column: error.extra && error.extra.column });
+            // The member `part` of the error (7.97) tells the box which SQL area the error marks (9.22b, rules 3 and 11).
+            state.errors.push({ pointer: "", queryIndex, code: error.code, message: error.message, line: error.extra && error.extra.line, column: error.extra && error.extra.column, part: partOf(error) });
           }
         }
       };
@@ -254,16 +271,28 @@ export function createPanelEditor(E, id) {
         // A panel with one query keeps the result of one preview. A panel with extra queries keeps one result for each query.
         if (slots.length === 1 && !p.data.extra_queries) E.draftRt.setPreview(id, slots[0].frame ? { frame: slots[0].frame } : { error: slots[0].error });
         else E.draftRt.setPreview(id, { slots });
+        // The line of the keys reads the frame of a query that had a lookup when it ran. A failed query has no frame (9.22b, rule 10).
+        state.answers = new Map(queries.map((q, k) => [q.ref, q.lookup ? slots[k].frame : null]));
       }
       paintRun();
+      paintMatched();
       showErrors();
     }
   }
 
-  // True when the panel has a visible query and the person can use the source of each one (10.3, 10.14).
+  // True when the panel has a visible query and the person can use the source of each one, and the source of its lookup (10.3, 10.14, 7.99).
   function canRun(p) {
     const queries = p && p.data && p.data.query ? visibleQueries(p) : [];
-    return queries.length > 0 && queries.every((q) => E.sources.some((s) => s.id === q.source));
+    return queries.length > 0 && queries.every((q) => sourcesOfQuery(q).every((source) => E.sources.some((s) => s.id === source)));
+  }
+
+  // The line of the keys of the selected query (9.22b, rule 10): empty before the first preview, after an error, and while the line has no text.
+  function paintMatched() {
+    if (!lookupMatched) return;
+    const q = queriesOf(panel())[state.qi];
+    const text = state.answers && q ? lookupLine(state.answers.get(q.ref) || null) : "";
+    lookupMatched.textContent = text;
+    lookupMatched.hidden = text === "";
   }
 
   function paintRun() {
@@ -518,7 +547,7 @@ export function createPanelEditor(E, id) {
     // The members of the panel (4.15a, rule 4) live in the first query and show once, for all the queries.
     const panelQuery = p.data.query;
     // The item shows the kind of the source (6.22): "Label (PostgreSQL, up)". An unknown kind shows as the API gives it.
-    const options = E.sources.map((s) => [s.id, `${s.label || s.id} (${[SOURCE_KINDS[s.kind] || s.kind, s.state].filter(Boolean).join(", ")})`]);
+    const options = E.sources.map((s) => [s.id, sourceText(s)]);
     if (!E.sources.some((s) => s.id === q.source)) options.unshift([q.source, `${q.source} (not available to you)`]);
     const source = field("Source", selectOf(options, q.source));
     // The row has no room for a visible label here: the label stays for the screen reader, and the title says the name.
@@ -630,8 +659,136 @@ export function createPanelEditor(E, id) {
         el("div", { class: "qbar__item qbar__item--end" }, runButton)),
       reuseError,
       sqlEditor.el,
+      (lookupNode = lookupPart(p, q)),
       statusLine);
     return box;
+  }
+
+  // --- the lookup of the selected query (4.25b, 9.22b) ------------------------------------------------------------------------
+
+  // The query `ref` and its lookup in the draft now: { index, lookup }, or null. A write that waits finds its query by the ref, so it goes to
+  // the query of its own area also after a delete or a move of another query.
+  function lookupOf(ref) {
+    const live = panel();
+    const index = live ? queriesOf(live).findIndex((x) => x.ref === ref) : -1;
+    const lookup = index < 0 ? null : lookupAt(live, index);
+    return lookup ? { index, lookup } : null;
+  }
+
+  // Writes the members of `patch` in the lookup of the query `ref`. A patch with the values of the draft makes no change.
+  function writeLookup(ref, patch) {
+    const at = lookupOf(ref);
+    if (at && changesLookup(at.lookup, patch)) apply((x) => setLookup(x, at.index, patch));
+  }
+
+  // "Add lookup" and "Delete lookup" (9.22b, rules 5 and 7): the change, then the part of the lookup in its place. The chips ("Add query" counts
+  // the lookups) and the options pane ("Repeat options", rule 12) follow. The focus goes to the first control of the new part.
+  function changeLookup(fn, focus) {
+    scope.flush();
+    const at = state.qi;
+    apply((x) => fn(x, at));
+    const p = panel();
+    if (!p || !lookupNode) return;
+    if (state.answers) state.answers.delete(queriesOf(p)[at].ref);
+    if (lookupEditor) lookupEditor.destroy();
+    lookupEditor = null;
+    lookupMatched = null;
+    const fresh = lookupPart(p, queriesOf(p)[at]);
+    lookupNode.replaceWith(fresh);
+    lookupNode = fresh;
+    const chips = chipStrip(p);
+    chipsNode.replaceWith(chips);
+    chipsNode = chips;
+    renderOptions();
+    showErrors();
+    const target = fresh.querySelector(`[data-testid="${focus}"]`);
+    if (target) target.focus();
+  }
+
+  // The part of the lookup under the SQL area of the selected query (9.22b, rules 5 to 10). A query with no lookup has the button "Add lookup".
+  // A query with a lookup has the row "Lookup", the SQL area of the lookup and the line of the keys. The controls copy the row "Query settings".
+  function lookupPart(p, q) {
+    const ref = q.ref;
+    const node = el("div", { class: "stack" });
+    if (!q.lookup) {
+      // The look of "Add query": a small button with the icon `plus`. An inactive button keeps its place and says why (rule 5).
+      const refusal = lookupRefusal(p, state.qi, repeats(), E.sources);
+      const add = button("Add lookup", { dataset: { testid: "query-lookup-add" }, "aria-disabled": refusal ? "true" : "false", ...(refusal ? { title: refusal, "data-tooltip": refusal } : {}), on: { click: () => {
+        if (refusal) return;
+        changeLookup((x, at) => addLookup(x, at, repeats(), E.sources), "query-lookup-source");
+      } } }, "plus", { size: "sm" });
+      if (refusal) add.classList.add("is-disabled");
+      node.append(el("div", { class: "row" }, add));
+      return node;
+    }
+    const lookup = q.lookup;
+    // A lookup that the tab "JSON" wrote with other types has a note and no control: the controls could not show it.
+    if (!lookupShapeOk(lookup)) {
+      node.append(el("p", { class: "qhint", dataset: { testid: "query-lookup-invalid" }, text: "The lookup of this query is not valid. Correct the JSON of the panel." }));
+      return node;
+    }
+    // "Source": the sources of a kind that a lookup can use, as "Source" of the row "Query settings" (rule 7).
+    const kinds = lookupSources(E.sources);
+    const options = kinds.map((s) => [s.id, sourceText(s)]);
+    if (!kinds.some((s) => s.id === lookup.source)) options.unshift([lookup.source, `${lookup.source} (not available to you)`]);
+    const source = field("Source", selectOf(options, lookup.source));
+    source.node.querySelector(".field__label").classList.add("visually-hidden");
+    source.control.title = "Source";
+    source.control.dataset.testid = "query-lookup-source";
+    source.control.addEventListener("change", () => {
+      // A change of the source keeps the text (rule 6). The SQL area takes the dialect of the new source (rule 8).
+      writeLookup(ref, { source: source.control.value });
+      if (lookupEditor) lookupEditor.refresh();
+    });
+    // "Key", "Match" and "Fields": a label chip at the left, as "Name" (rule 7).
+    const text = (label, testid, value) => field(label, el("input", { class: "input input--mono", type: "text", value, spellcheck: "false", autocomplete: "off", dataset: { testid } }));
+    const key = text("Key", "query-lookup-key", lookup.key);
+    const match = text("Match", "query-lookup-match", lookup.match);
+    const fields = text("Fields", "query-lookup-fields", fieldsText(lookup.fields));
+    // A name with a `,` or a blank at an end does not come back from the text: "Fields" is read-only, with a note, and never writes `fields`.
+    const fieldsNote = fieldsEditable(lookup.fields) ? null : el("p", { class: "qhint", id: uniqueId("note"), dataset: { testid: "query-lookup-fields-note" }, text: FIELDS_JSON_NOTE });
+    if (fieldsNote) {
+      fields.control.readOnly = true;
+      fields.control.setAttribute("aria-describedby", `${fields.control.getAttribute("aria-describedby")} ${fieldsNote.id}`);
+    }
+    // The three texts apply together 300 ms after the last key. Each control shows its own error, and a text with an error does not change the draft.
+    const onText = scope.debounce(() => {
+      const at = lookupOf(ref);
+      if (!at) return;
+      const checked = lookupTexts(at.lookup, { key: key.control.value, match: match.control.value, fields: fields.control.value });
+      key.error(checked.errors.key);
+      match.error(checked.errors.match);
+      fields.error(checked.errors.fields);
+      writeLookup(ref, checked.patch);
+    }, 300);
+    for (const f of [key, match, fields]) f.control.addEventListener("input", onText);
+    const remove = button("Delete lookup", { dataset: { testid: "query-lookup-delete" }, on: { click: () => changeLookup((x, at) => deleteLookup(x, at), "query-lookup-add") } }, "close", { iconOnly: true, variant: "ghost" });
+    // The SQL area of the lookup (rule 8): the component of the SQL area of the query, with the dialect of the source of the lookup.
+    lookupEditor = createSqlEditor({
+      lines: lookup.sql,
+      label: "Lookup SQL",
+      dialect: () => {
+        const at = lookupOf(ref);
+        return ((at && E.sources.find((s) => s.id === at.lookup.source)) || {}).kind || "clickhouse";
+      },
+      variables: () => (E.doc.variables || []).map((v) => v.name),
+      onChange: (lines) => writeLookup(ref, { sql: lines }),
+      onRun: run,
+    });
+    lookupEditor.el.dataset.testid = "query-lookup-sql";
+    lookupMatched = el("p", { class: "qhint", role: "status", dataset: { testid: "query-lookup-matched" } });
+    node.append(
+      el("div", { class: "qbar", role: "group", "aria-label": "Lookup", dataset: { testid: "query-lookup-row" } },
+        el("div", { class: "qbar__item qbar__item--source" }, source.node),
+        el("div", { class: "qbar__item qbar__item--word" }, key.node),
+        el("div", { class: "qbar__item qbar__item--word" }, match.node),
+        el("div", { class: "qbar__item qbar__item--grow" }, fields.node),
+        el("div", { class: "qbar__item" }, remove)),
+      ...(fieldsNote ? [fieldsNote] : []),
+      lookupEditor.el,
+      lookupMatched);
+    paintMatched();
+    return node;
   }
 
   // --- the group "Repeat options" (4.13a, 10.3) ------------------------------------------------------------------------------
@@ -1145,6 +1302,14 @@ export function createPanelEditor(E, id) {
   // The tab "Panel" has no lower area: the preview is large and the options pane stays on the right.
   function renderTab() {
     releasePopovers();
+    // The text of the SQL area of the lookup that waits goes to its own query first (it finds the query by its ref), then the area stops.
+    if (lookupEditor) {
+      lookupEditor.flush();
+      lookupEditor.destroy();
+    }
+    lookupEditor = null;
+    lookupMatched = null;
+    lookupNode = null;
     sqlEditor = null;
     runButton = null;
     statusLine = null;
@@ -1203,6 +1368,7 @@ export function createPanelEditor(E, id) {
       // An error of the flush does not stop the end of the editor.
       try {
         if (sqlEditor) sqlEditor.flush();
+        if (lookupEditor) lookupEditor.flush();
       } finally {
         ended = true;
         E.api.undockToolbar();
@@ -1218,6 +1384,9 @@ export function createPanelEditor(E, id) {
     onDiscard() {
       // A change that waits for its 300 ms must not write again over the saved document.
       scope.cancel();
+      // The same for the text of the SQL area of the lookup: the area stops with no write.
+      if (lookupEditor) lookupEditor.destroy();
+      lookupEditor = null;
       if (!panel()) {
         // A new panel is gone: this is the event `discard` of a new panel, with the rules of `leave` (10.2a).
         E.api.dispatch("discard", null, { newPanel: true });
@@ -1229,12 +1398,15 @@ export function createPanelEditor(E, id) {
     // After a failed save: the errors of the last save show here.
     refreshErrors: showErrors,
     focusPointer(pointer) {
-      const m = sqlPointer(pointer);
+      // A line of the text of a lookup goes to the SQL area of the lookup (9.22b, rule 11).
+      const lm = lookupSqlPointer(pointer);
+      const m = sqlPointer(pointer) || lm;
       if (m && m.index !== state.qi && m.index < queriesOf(panel()).length) {
         state.qi = m.index;
         renderTab();
       }
-      if (m && sqlEditor) sqlEditor.focusAt(m.line + 1, 1);
+      const area = lm ? lookupEditor : sqlEditor;
+      if (m && area) area.focusAt(m.line + 1, 1);
     },
   };
 }

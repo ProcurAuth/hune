@@ -152,6 +152,7 @@ pub fn ctx_for(subject: &str) -> QueryCtx {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-5f2c".to_owned()),
             subject: Some(subject.to_owned()),
@@ -159,6 +160,7 @@ pub fn ctx_for(subject: &str) -> QueryCtx {
         subject: SubjectId::new(subject),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 
@@ -196,6 +198,7 @@ pub fn try_prepared(text: &str, from_ms: i64, to_ms: i64) -> Result<MongoQuery, 
     prepare_query(
         &[text],
         &MongoExpandRequest {
+            keys: None,
             values: &values,
             range,
             interval: Some(interval),
@@ -218,6 +221,7 @@ pub fn prepare_with(
     prepare_query(
         &[text],
         &MongoExpandRequest {
+            keys: None,
             values,
             range,
             interval: Some(interval),

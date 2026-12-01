@@ -35,7 +35,10 @@ impl Case {
         })?;
         let range = check_time_range(FROM, TO).unwrap();
         let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-        expand_for(Dialect::MySql, &ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 262_144 })
+        expand_for(
+            Dialect::MySql,
+            &ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 262_144 },
+        )
     }
 
     fn ok(&self, sql: &str) -> String {
@@ -432,7 +435,8 @@ fn a_value_cannot_make_an_introducer_pass_p() {
 fn the_size_limit_applies() {
     let range = check_time_range(FROM, TO).unwrap();
     let resolved = resolve_values(&[], &RequestValues::new()).unwrap();
-    let req = ExpandRequest { sql: "SELECT 1", values: &resolved, range, interval: None, max_query_size: 5 };
+    let req =
+        ExpandRequest { keys: None, sql: "SELECT 1", values: &resolved, range, interval: None, max_query_size: 5 };
     assert!(matches!(
         expand_for(Dialect::MySql, &req),
         Err(ExpandError::TooLarge { .. }) | Err(ExpandError::Invalid(_))
@@ -451,8 +455,18 @@ fn the_other_dialects_read_the_same_text_in_their_own_way() {
     let range = check_time_range(FROM, TO).unwrap();
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
     let run = |d| {
-        expand_for(d, &ExpandRequest { sql: "SELECT 1--$t", values: &resolved, range, interval, max_query_size: 1000 })
-            .unwrap()
+        expand_for(
+            d,
+            &ExpandRequest {
+                keys: None,
+                sql: "SELECT 1--$t",
+                values: &resolved,
+                range,
+                interval,
+                max_query_size: 1000,
+            },
+        )
+        .unwrap()
     };
     assert_eq!(run(Dialect::MySql), "SELECT 1--5");
     assert_eq!(run(Dialect::ClickHouse), "SELECT 1--$t");

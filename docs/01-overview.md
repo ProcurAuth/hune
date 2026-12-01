@@ -126,6 +126,7 @@ The rule is: "minimise the work to the measured use of 1.3". A feature that the 
 | Option forms in the panel editor for each type of panel with data, with a live preview and an audit of the effect of each control | In | Authors set the options without a JSON edit | 10.3h |
 | Heatmap and histogram panels, with bucket maths in the page, a colour scale, a legend, a tooltip and caps on the buckets | In | Common Grafana panel types | 4.33c, 4.33d, 9.19e, 9.19f |
 | Panel and row repeat, by a variable, with limits of 24, 12 and 120 copies (default values of `server.repeat_max_per_*`) | In | Common Grafana feature | 4.13a, 9.8c |
+| A lookup join: a query takes some columns from a second query on a ClickHouse, PostgreSQL or MongoDB source, joined by one key in the server | In | Written requirement (D160): the e-mail address from MongoDB next to each of the top users of a ClickHouse table | 4.25b, 7.90 to 7.99, 9.22b |
 | Nested folders | Out | 2 folders, 3 dashboards at the root | none |
 | A result cache shared between users | Out | Small load (3.17) | none |
 | Internationalisation | Out | English only | 9 |
@@ -271,7 +272,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D111 | The frame state `data-limit` shows the message of a cap of `status`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. The other limit states keep their names, and the clock has no such state. | 9.11 |
 | D112 | A `clock` has no preview. The types `status`, `treemap`, `service_graph` and `xyzchart` share the family `box`, which draws the plot box only, and `calendar_heatmap` has its own family. | 9.11, 9.19n |
 | D113 | Each of the six types loads its style sheet on first use, with its module, through one helper. The first draw waits for both, and a sheet that fails gives the state `error` with "Retry". | 9.2, 9.11 |
-| D114 | The measure of the page budget counts every module that `import()` can load. A dashboard that has none of the six types downloads none of their bytes. A test limits the static closure of `main.js` and `dashboard.js` to 803 KB. | 9.30 |
+| D114 | The measure of the page budget counts every module that `import()` can load. A dashboard that has none of the six types downloads none of their bytes. A test limits the static closure of `main.js` and `dashboard.js` to 806 KB. | 9.30 |
 | D115 | A member that a plugin ignores is `dropped` and never mapped. A panel whose shape changes is `changed`, and Hune keeps its own closed rule and never copies a fault of a plugin. | 15.5, 15.6 |
 | D116 | The modules of the six types have no `innerHTML`, `eval`, `new Function`, `setInterval` and no regular expression built from data. Each cap counts before the work, a composite key is a nested map, and a leak case for each type checks that nothing stays after a dashboard change. | 9.19j to 9.19o, 16.10a |
 | D117 | The scope list of 18.13, the ranges of sections in 4.26 and 15.6, the one-frame lists of 4.15 and 4.34 and the default range of 9.14 name every panel type that exists. | 4.15, 4.26, 4.34, 9.14, 15.6, 18.13 |
@@ -306,6 +307,16 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D156 | Each Redis command has a bounded cost: a walk has a step cap, GETRANGE has a byte cap, a range has a count cap. KEYS, HGETALL, SMEMBERS and SORT do not exist in the code. | 7.85, 7.86, 8f.7 |
 | D157 | A query `slowlog` gives the id, the time, the duration and the command name of an entry, and never an argument or the client. | 7.84 |
 | D158 | A Redis source reads the database 0 of one standalone server: no cluster, no Sentinel, no SELECT. | 7.83, 8f.4 |
+| D160 | A query can have a lookup. The server runs the query, then the lookup with the keys of its frame, and answers one joined frame in one request. The keys never come from the request, and the page never joins a lookup. | 4.25b, 7.90, 7.93 |
+| D161 | The optional closed member `lookup` (`source`, `sql`, `key`, `match`, `fields`) of a query joins format 3 with no new version. A lookup counts as one query, a repeated panel has none, and a variable or an annotation has none. | 4.25b, 4.38, 4.42 |
+| D162 | The reserved placeholder `$__keys` is valid only in the text of a lookup: in code for ClickHouse and PostgreSQL, and as a whole leaf with a `json` format for MongoDB. The keys are free text under P, PG and PM, and `$__adhocFilters` is refused with a lookup. | 7.91, 7.92, 7.98 |
+| D163 | Two values join when their canonical key texts are equal byte for byte: a text, an integer text, or an integer below 2^53. Another value gives `bad_key`, a repeated match value gives `duplicate_match`, and the rule exists in Rust only. | 7.94 |
+| D164 | The frame has the rows and the columns of the query in their order, with the columns of `fields` after the key column. A key with no match gets null cells, and the frame member `lookup` gives the keys, the rows and the time of the lookup. | 7.16, 7.95 |
+| D165 | The distinct keys stop at `server.lookup_max_keys` (1 to 10,000, default 1,000), and the rows of the lookup stop at the count of the keys. The size of the output is checked against the lower `max_result_bytes` before the server builds a cell. | 7.96, 13.8 |
+| D166 | The query and its lookup pass their admissions one after the other and never hold a permit or budget bytes while they wait. The admission of the lookup takes one reservation for 2 × the bytes of the first frame and for its own result, and the server releases it before it writes the answer. The lookup gets the rest of `max_duration`. | 7.93, 7.96, 8.8 |
+| D167 | The error `lookup_invalid` has a closed list of seven reasons, and each error of a query with a lookup has the member `part`. Each part writes its own `query.run` line, and Inspect shows the text of the lookup only with `source.query` on the two sources. | 6.8, 7.97, 14.7 |
+| D168 | No PDP action is new: a run asks `dashboard.read` once, and a save asks `source.query` on the source of each lookup. A preview asks it as one more other permission and takes the lower value of each ceiling. | 7.99, 11.21, 12.18 |
+| D169 | The query side has the kinds `clickhouse`, `postgres`, `mongodb` and `kafka`, and the lookup side has `clickhouse`, `postgres` and `mongodb`. The kinds `prometheus`, `mysql` and `redis`, and each later kind, are refused on both sides until their sections give a rule of `$__keys`. The importer never makes a lookup. | 7.99, 15.6 |
 
 ## 3. Architecture
 

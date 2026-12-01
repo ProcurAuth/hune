@@ -99,6 +99,7 @@ pub(crate) fn ctx() -> QueryCtx {
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 

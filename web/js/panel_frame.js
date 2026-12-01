@@ -115,6 +115,15 @@ export function inspectModel(frame) {
   };
 }
 
+/**
+ * The final text of the lookup in the answer of a query (7.97, 9.22b, rule 4), or `null`. The server gives `lookup.sql` only to a subject that
+ * also has `source.query` on the source of the lookup. Any value that is not a text counts as absent.
+ */
+export function inspectLookupSql(frame) {
+  const lookup = frame && typeof frame === "object" ? frame.lookup : null;
+  return lookup && typeof lookup === "object" && typeof lookup.sql === "string" ? lookup.sql : null;
+}
+
 /** The name of the file: the title, `-data-`, the UTC time and `.csv`. A character outside `A-Za-z0-9 _.-` becomes `_`. */
 export function csvFileName(title, now = new Date()) {
   const safe = Array.from(title).map((c) => (/[A-Za-z0-9 _.-]/.test(c) ? c : "_")).join("");
@@ -668,13 +677,26 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
     if (csvButton) csvButton.dataset.testid = "view-data-csv";
   }
 
+  // The block "Lookup" of "Inspect" (9.22b, rule 4): the final text of the lookup after the text of its query, with its own "Copy SQL". It is
+  // absent when the answer has no text of a lookup. `ref` is null in the dialog of a panel with one query. The text goes in with textContent only.
+  function lookupBlock(frame, ref) {
+    const sql = inspectLookupSql(frame);
+    if (sql === null) return [];
+    const end = ref === null ? "" : `-${ref}`;
+    return [el("section", { class: "inspect__block inspect__lookup", "aria-label": ref === null ? "Lookup" : `Lookup of query ${ref}` },
+      el("h4", { class: "inspect__ref", text: "Lookup" }),
+      el("pre", { class: "inspect__sql", tabIndex: 0, role: "region", "aria-label": ref === null ? "Expanded SQL of the lookup" : `Expanded SQL of the lookup of query ${ref}`, dataset: { testid: `inspect-${key}-lookup${end}` }, text: sql }),
+      button("Copy SQL", { dataset: { testid: `inspect-copy-lookup${end}` }, on: { click: async () => notify({ level: "info", text: (await copyText(sql)) ? "The SQL is in the clipboard." : "The browser did not copy the SQL." }) } }, "copy", { size: "sm" }))];
+  }
+
   // "Inspect" (9.11): the expanded SQL of the last answer. The text goes in with textContent only. The server gives the
   // member `sql` only to a subject that may see it, so a missing member gets a plain text.
   function inspectQuery() {
     const info = resolve();
     // A panel with several visible queries shows one block for each query that has an answer (9.11).
     if (info.slots.length > 1) return inspectBlocks(info.slots.filter((slot) => slot.frame));
-    const model = inspectModel(info.items.length ? info.items[0].frame : null);
+    const frame = info.items.length ? info.items[0].frame : null;
+    const model = inspectModel(frame);
     if (!model) {
       notify({ level: "info", text: "The panel has no data yet." });
       return;
@@ -690,6 +712,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         bodyEl.append(el("p", { class: "inspect__meta", dataset: { testid: `inspect-${key}-meta` }, text: facts.length ? `${facts.join(", ")}.` : "The expanded SQL that Hune sent to the source." }));
         if (model.sql === null) bodyEl.append(el("p", { class: "inspect__none", dataset: { testid: `inspect-${key}-none` }, text: "The server does not give the SQL of this query to you." }));
         else bodyEl.append(el("pre", { class: "inspect__sql", tabIndex: 0, role: "region", "aria-label": `Expanded SQL of ${panelName}`, dataset: { testid: `inspect-${key}-sql` }, text: model.sql }));
+        bodyEl.append(...lookupBlock(frame, null));
       },
     });
     const copyButton = dialog.querySelector(".dialog__footer .btn");
@@ -719,6 +742,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
             block.append(el("pre", { class: "inspect__sql", tabIndex: 0, role: "region", "aria-label": `Expanded SQL of query ${ref}`, dataset: { testid: `inspect-${key}-sql-${ref}` }, text: model.sql }));
             block.append(button("Copy SQL", { dataset: { testid: `inspect-copy-${ref}` }, on: { click: async () => notify({ level: "info", text: (await copyText(model.sql)) ? "The SQL is in the clipboard." : "The browser did not copy the SQL." }) } }, "copy", { size: "sm" }));
           }
+          block.append(...lookupBlock(frame, ref));
           bodyEl.append(block);
         }
       },

@@ -125,6 +125,7 @@ pub async fn annotation_query(ctx: Ctx, req: Request) -> Result<Response, ApiErr
         None,
         None,
         Some(hune_core::prom::PromUse::Annotation),
+        None,
     )?;
     let info = RunInfo {
         kind: QueryKind::Annotation,
@@ -139,6 +140,7 @@ pub async fn annotation_query(ctx: Ctx, req: Request) -> Result<Response, ApiErr
         // format `table` (4.5b, rule 2): a number in its `time` column is epoch milliseconds (7.37, rule 4).
         time_series: false,
         action: "dashboard.read",
+        lookup: false,
     };
     let limits = effective_limits_capped(&cfg, Some(MAX_ANNOTATION_ROWS as u64), &grant.ceilings);
     let frame = match run_query(&ctx, source, &info, expanded, limits).await {

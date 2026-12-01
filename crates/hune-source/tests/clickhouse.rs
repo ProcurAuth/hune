@@ -86,6 +86,7 @@ fn ctx() -> QueryCtx {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-5f2c".into()),
             subject: Some("-".into()),
@@ -93,6 +94,7 @@ fn ctx() -> QueryCtx {
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 
@@ -729,7 +731,7 @@ mod f27 {
             ValuesError::BadRequest(m) => panic!("bad request: {m}"),
         })?;
         let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-        expand(&ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 1 << 20 })
+        expand(&ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 1 << 20 })
     }
 
     /// The first value of the column `n` of a frame, as the JSON of the frame gives it.
@@ -1036,6 +1038,7 @@ mod f39 {
         }
         let values = resolve_values(defs, &req).expect("the values of 7.7");
         let request = ExpandRequest {
+            keys: None,
             sql,
             values: &values,
             range: check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap(),
@@ -1201,6 +1204,7 @@ mod f39 {
         req.insert("k", false, &["a${t:Identifier}"]);
         let values = resolve_values(&defs, &req).unwrap();
         let request = ExpandRequest {
+            keys: None,
             sql: "SELECT 7 AS a$, {t:String} AS s, $k",
             values: &values,
             range: check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap(),

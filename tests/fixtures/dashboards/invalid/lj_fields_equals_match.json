@@ -1,0 +1,546 @@
+{
+  "format_version": 3,
+  "uid": "lookup",
+  "title": "Lookup",
+  "description": "Panels with a lookup query.",
+  "tags": [],
+  "time": {
+    "from": "now-6h",
+    "to": "now",
+    "timezone": "utc",
+    "refresh": null
+  },
+  "cursor_sync": "off",
+  "links": [],
+  "variables": [],
+  "sections": [
+    {
+      "title": null,
+      "collapsed": false,
+      "panels": [
+        {
+          "id": 1,
+          "type": "table",
+          "title": "Top buyers",
+          "description": "All table members.",
+          "transparent": false,
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "data": {
+            "query": {
+              "source": "events",
+              "format": "table",
+              "sql": [
+                "SELECT user_id, count() AS orders FROM shop.orders",
+                "WHERE $__timeFilter(ts) GROUP BY user_id ORDER BY orders DESC, user_id LIMIT 10"
+              ],
+              "min_interval": null,
+              "max_data_points": null,
+              "lookup": {
+                "source": "accounts",
+                "sql": [
+                  "{\"collection\":\"users\",\"find\":{\"filter\":{\"user_id\":{\"$in\":\"${__keys:json_number}\"}},\"projection\":{\"_id\":0,\"user_id\":1,\"email\":1}}}"
+                ],
+                "key": "user_id",
+                "match": "user_id",
+                "fields": [
+                  "email",
+                  "user_id"
+                ]
+              }
+            }
+          },
+          "transforms": [
+            {
+              "kind": "organize",
+              "hide": [
+                "user_id"
+              ],
+              "order": [],
+              "rename": []
+            }
+          ],
+          "fields": {
+            "defaults": {
+              "unit": "prefix:$",
+              "decimals": 3,
+              "min": 0,
+              "max": 1000,
+              "color": {
+                "mode": "palette",
+                "fixed": null
+              },
+              "thresholds": {
+                "mode": "percentage",
+                "steps": [
+                  {
+                    "value": null,
+                    "color": "super-light-red"
+                  },
+                  {
+                    "value": 1e-07,
+                    "color": "light-orange"
+                  },
+                  {
+                    "value": 1e-06,
+                    "color": "yellow"
+                  },
+                  {
+                    "value": 1.5,
+                    "color": "semi-dark-green"
+                  },
+                  {
+                    "value": 1000,
+                    "color": "dark-blue"
+                  },
+                  {
+                    "value": 1e+21,
+                    "color": "purple"
+                  },
+                  {
+                    "value": 1.2345678901234568e+29,
+                    "color": "text"
+                  }
+                ]
+              },
+              "mappings": [
+                {
+                  "kind": "value",
+                  "value": "1",
+                  "text": "One",
+                  "color": null
+                },
+                {
+                  "kind": "range",
+                  "from": null,
+                  "to": 5,
+                  "text": null,
+                  "color": "transparent"
+                },
+                {
+                  "kind": "range",
+                  "from": 1,
+                  "to": null,
+                  "text": "big",
+                  "color": "#aabbccdd"
+                },
+                {
+                  "kind": "regex",
+                  "pattern": "/^(a)b/i",
+                  "text": "$1",
+                  "color": "rgb(1, 2, 3)"
+                },
+                {
+                  "kind": "special",
+                  "match": "null_nan",
+                  "text": "n/a",
+                  "color": "rgba(1, 2, 3, 0.5)"
+                }
+              ],
+              "links": [
+                {
+                  "title": "Data",
+                  "url": "/d/other?x=${__value.raw}",
+                  "target_blank": false
+                }
+              ],
+              "display_name": "Name",
+              "no_value": "-",
+              "width": 100,
+              "align": "right",
+              "cell": {
+                "type": "color_text",
+                "mode": null
+              },
+              "filterable": true,
+              "hidden": false
+            },
+            "overrides": [
+              {
+                "match": {
+                  "by": "regex",
+                  "value": "/^a/"
+                },
+                "set": {
+                  "color": {
+                    "mode": "fixed",
+                    "fixed": "#ABC"
+                  },
+                  "cell": {
+                    "type": "color_background",
+                    "mode": "gradient"
+                  }
+                }
+              },
+              {
+                "match": {
+                  "by": "name",
+                  "value": "b"
+                },
+                "set": {
+                  "unit": "percentunit",
+                  "min": 0,
+                  "max": 1,
+                  "hidden": true
+                }
+              }
+            ]
+          },
+          "options": {
+            "show_header": true,
+            "sort": []
+          },
+          "links": [
+            {
+              "title": "Docs",
+              "url": "https://example.org/${__url_time_range}",
+              "target_blank": true
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "barchart",
+          "title": "Orders by region",
+          "description": "",
+          "transparent": false,
+          "grid": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "data": {
+            "query": {
+              "source": "events",
+              "format": "table",
+              "sql": [
+                "SELECT region_id, count() AS orders FROM shop.orders",
+                "WHERE $__timeFilter(ts) GROUP BY region_id ORDER BY region_id"
+              ],
+              "min_interval": null,
+              "max_data_points": null,
+              "lookup": {
+                "source": "refdata",
+                "sql": [
+                  "SELECT region_id, region_name, country FROM ref.regions",
+                  "WHERE region_id IN ($__keys)"
+                ],
+                "key": "region_id",
+                "match": "region_id",
+                "fields": [
+                  "region_name",
+                  "country"
+                ]
+              }
+            }
+          },
+          "transforms": [],
+          "fields": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "x_field": "region_name",
+            "stacking": "normal",
+            "show_values": "always",
+            "bar_width": 10,
+            "group_width": 100,
+            "x_tick_rotation": -90,
+            "legend": {
+              "show": false,
+              "placement": "bottom",
+              "mode": "list",
+              "values": []
+            },
+            "tooltip": {
+              "mode": "single"
+            }
+          },
+          "links": []
+        },
+        {
+          "id": 3,
+          "type": "table",
+          "title": "Orders and stock",
+          "description": "All table members.",
+          "transparent": false,
+          "grid": {
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 8
+          },
+          "data": {
+            "query": {
+              "source": "events",
+              "format": "table",
+              "sql": [
+                "SELECT sku, count() AS orders FROM shop.orders GROUP BY sku"
+              ],
+              "min_interval": null,
+              "max_data_points": null
+            },
+            "extra_queries": [
+              {
+                "ref": "B",
+                "source": "events",
+                "format": "table",
+                "sql": [
+                  "SELECT sku, sum(qty) AS stock FROM shop.stock GROUP BY sku"
+                ],
+                "lookup": {
+                  "source": "refdata",
+                  "sql": [
+                    "SELECT sku, label FROM ref.skus WHERE sku IN ${__keys:csv}"
+                  ],
+                  "key": "sku",
+                  "match": "sku",
+                  "fields": [
+                    "label"
+                  ]
+                }
+              }
+            ]
+          },
+          "transforms": [
+            {
+              "kind": "filter_by_value",
+              "mode": "include",
+              "match": "all",
+              "filters": [
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "equal",
+                    "value": 1.5
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "equal",
+                    "value": "text"
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "not_equal",
+                    "value": 1000
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "greater",
+                    "value": 0
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "greater_or_equal",
+                    "value": 2
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "lower",
+                    "value": 3
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "lower_or_equal",
+                    "value": 4
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "range",
+                    "from": 1,
+                    "to": 25
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "regex",
+                    "pattern": "^a|b$"
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "is_null"
+                  }
+                },
+                {
+                  "field": "a",
+                  "matcher": {
+                    "kind": "is_not_null"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "grouping_to_matrix",
+              "column_field": "c",
+              "row_field": "r",
+              "value_field": "v",
+              "empty_value": "false"
+            }
+          ],
+          "fields": {
+            "defaults": {
+              "unit": "prefix:$",
+              "decimals": 3,
+              "min": 0,
+              "max": 1000,
+              "color": {
+                "mode": "palette",
+                "fixed": null
+              },
+              "thresholds": {
+                "mode": "percentage",
+                "steps": [
+                  {
+                    "value": null,
+                    "color": "super-light-red"
+                  },
+                  {
+                    "value": 1e-07,
+                    "color": "light-orange"
+                  },
+                  {
+                    "value": 1e-06,
+                    "color": "yellow"
+                  },
+                  {
+                    "value": 1.5,
+                    "color": "semi-dark-green"
+                  },
+                  {
+                    "value": 1000,
+                    "color": "dark-blue"
+                  },
+                  {
+                    "value": 1e+21,
+                    "color": "purple"
+                  },
+                  {
+                    "value": 1.2345678901234568e+29,
+                    "color": "text"
+                  }
+                ]
+              },
+              "mappings": [
+                {
+                  "kind": "value",
+                  "value": "1",
+                  "text": "One",
+                  "color": null
+                },
+                {
+                  "kind": "range",
+                  "from": null,
+                  "to": 5,
+                  "text": null,
+                  "color": "transparent"
+                },
+                {
+                  "kind": "range",
+                  "from": 1,
+                  "to": null,
+                  "text": "big",
+                  "color": "#aabbccdd"
+                },
+                {
+                  "kind": "regex",
+                  "pattern": "/^(a)b/i",
+                  "text": "$1",
+                  "color": "rgb(1, 2, 3)"
+                },
+                {
+                  "kind": "special",
+                  "match": "null_nan",
+                  "text": "n/a",
+                  "color": "rgba(1, 2, 3, 0.5)"
+                }
+              ],
+              "links": [
+                {
+                  "title": "Data",
+                  "url": "/d/other?x=${__value.raw}",
+                  "target_blank": false
+                }
+              ],
+              "display_name": "Name",
+              "no_value": "-",
+              "width": 100,
+              "align": "right",
+              "cell": {
+                "type": "color_text",
+                "mode": null
+              },
+              "filterable": true,
+              "hidden": false
+            },
+            "overrides": [
+              {
+                "match": {
+                  "by": "regex",
+                  "value": "/^a/"
+                },
+                "set": {
+                  "color": {
+                    "mode": "fixed",
+                    "fixed": "#ABC"
+                  },
+                  "cell": {
+                    "type": "color_background",
+                    "mode": "gradient"
+                  }
+                }
+              },
+              {
+                "match": {
+                  "by": "name",
+                  "value": "b"
+                },
+                "set": {
+                  "unit": "percentunit",
+                  "min": 0,
+                  "max": 1,
+                  "hidden": true
+                }
+              }
+            ]
+          },
+          "options": {
+            "show_header": true,
+            "sort": []
+          },
+          "links": [
+            {
+              "title": "Docs",
+              "url": "https://example.org/${__url_time_range}",
+              "target_blank": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

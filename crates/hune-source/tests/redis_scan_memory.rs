@@ -128,6 +128,7 @@ async fn v_scan_peak_memory_bare() {
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     };
     let before = peak_kib();
     let frame = s.query(query, limits, ctx).await.unwrap();

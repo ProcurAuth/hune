@@ -544,12 +544,20 @@ mod tests {
     }
 
     #[test]
-    fn a156_the_line_source_misconfigured_has_the_five_code_fields_and_only_nulls_for_redis() {
+    fn a161_the_line_source_misconfigured_has_each_code_field_and_only_nulls_for_redis() {
         let log = Logger::memory(LogLevel::Info);
         log.source_misconfigured("cache", "redis", "R1: +@all", None);
         let v: Value = serde_json::from_str(&log.memory_lines()[0]).unwrap();
         assert_eq!((v["source_kind"].as_str(), v["reason"].as_str()), (Some("redis"), Some("R1: +@all")));
-        for field in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "redis_code"] {
+        for field in [
+            "clickhouse_code",
+            "sqlstate",
+            "mongo_code",
+            "kafka_code",
+            "prometheus_error_type",
+            "mysql_code",
+            "redis_code",
+        ] {
             assert!(v.get(field).is_some_and(Value::is_null), "{field}: {v}");
         }
     }

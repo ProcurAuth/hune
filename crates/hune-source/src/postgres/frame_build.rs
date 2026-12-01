@@ -675,4 +675,33 @@ mod tests {
         b.push_row(&[Some(&1i32.to_be_bytes()), Some(&text_array(&items))]).unwrap();
         assert_eq!(marks_of(&b.finish("q".into(), 0)), Err(("too_long", Some(1))));
     }
+
+    // LJ04 (7.94): a domain over `real` keeps the name of the domain and the kind `number` of `float4`. The f32
+    // `123456792` prints as `123456790.0`. A `number` text with `.` or an exponent is a key only in a column of a known
+    // 64-bit float (`Float64`, `float8`, `double`), so the key of this frame is `bad_key` at row 1. A domain over `int4`
+    // keeps its plain integers as keys.
+    #[test]
+    fn lj04_a_key_of_a_domain_over_real_is_a_bad_key() {
+        use hune_core::lookup::{LookupFault, LookupSpec, Part, Reason, extract_keys};
+        let fields = vec!["email".to_owned()];
+        let spec = LookupSpec { key: "user_id", match_field: "user_id", fields: &fields, sparse_b: false };
+        let score = Type::new("score".into(), 30_001, PgKind::Domain(Type::FLOAT4), "public".into());
+        let mut b = builder(&[("user_id", score), ("n", Type::INT4)], caps(10, 10_000));
+        b.push_row(&[Some(&123_456_792f32.to_be_bytes()), Some(&1i32.to_be_bytes())]).unwrap();
+        let f = b.finish("q".into(), 0);
+        assert_eq!((f.columns[0].type_text.as_str(), f.columns[0].kind), ("score", Kind::Number));
+        assert_eq!(f.columns[0].value(0), Some(FrameValue::Number("123456790.0")));
+        assert_eq!(
+            extract_keys(&f, &spec, 100),
+            Err(LookupFault::Invalid { part: Part::Query, reason: Reason::BadKey, row: Some(1) })
+        );
+        let rank = Type::new("rank".into(), 30_002, PgKind::Domain(Type::INT4), "public".into());
+        let mut b = builder(&[("user_id", rank)], caps(10, 10_000));
+        b.push_row(&[Some(&123i32.to_be_bytes())]).unwrap();
+        assert_eq!(extract_keys(&b.finish("q".into(), 0), &spec, 100).expect("keys").texts(), ["123"]);
+        // `float8` keeps the rule of the value: `123.0` gives `123`.
+        let mut b = builder(&[("user_id", Type::FLOAT8)], caps(10, 10_000));
+        b.push_row(&[Some(&123f64.to_be_bytes())]).unwrap();
+        assert_eq!(extract_keys(&b.finish("q".into(), 0), &spec, 100).expect("keys").texts(), ["123"]);
+    }
 }

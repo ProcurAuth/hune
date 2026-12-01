@@ -97,7 +97,8 @@ fn run(v: &Value) -> Result<String, Failure> {
         ValuesError::BadRequest(m) => panic!("bad request: {m}"),
     })?;
     let sql = v["template"].as_str().unwrap();
-    let req = ExpandRequest { sql, values: &resolved, range, interval: Some(interval), max_query_size: 262_144 };
+    let req =
+        ExpandRequest { keys: None, sql, values: &resolved, range, interval: Some(interval), max_query_size: 262_144 };
     expand_for(Dialect::Postgres, &req).map_err(|e| failure(&e))
 }
 
@@ -192,7 +193,7 @@ impl Case {
         let interval = with_interval.then(|| compute_interval(&range, 1200, 1).unwrap());
         expand_for(
             Dialect::Postgres,
-            &ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 262_144 },
+            &ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 262_144 },
         )
     }
 
@@ -531,6 +532,7 @@ fn the_builtin_interval_is_range_checked() {
     interval.ms = 366 * 86_400_000;
     interval.seconds = interval.ms / 1000;
     let req = ExpandRequest {
+        keys: None,
         sql: "SELECT $__timeGroup(ts, $__interval)",
         values: &resolved,
         range,
@@ -576,7 +578,8 @@ fn macros_stay_text_outside_code() {
 fn size_limit_applies() {
     let range = check_time_range(FROM, TO).unwrap();
     let resolved = resolve_values(&[], &RequestValues::new()).unwrap();
-    let req = ExpandRequest { sql: "SELECT 1", values: &resolved, range, interval: None, max_query_size: 5 };
+    let req =
+        ExpandRequest { keys: None, sql: "SELECT 1", values: &resolved, range, interval: None, max_query_size: 5 };
     assert!(matches!(
         expand_for(Dialect::Postgres, &req),
         Err(ExpandError::TooLarge { .. }) | Err(ExpandError::Invalid(_))

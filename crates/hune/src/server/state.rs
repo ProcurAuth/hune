@@ -7,7 +7,7 @@ use crate::config::{AccessConfig, Config, PrimaryRef};
 use crate::log::Logger;
 use crate::metrics::Metrics;
 use crate::telemetry::Telemetry;
-use hune_source::AnySource;
+use hune_source::{AnySource, ResultMemoryBudget};
 use hune_store::{Catalog, Stores};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -171,6 +171,9 @@ pub struct AppState {
     pub csp: http::HeaderValue,
     /// The data sources, one for each `clickhouse` block, in the order of the file (14.12 step 4).
     pub sources: Vec<AnySource>,
+    /// The budget `server.max_result_memory_bytes` that the sources share (12.16). The handler of a query with a lookup
+    /// holds bytes in it between the two parts and until it writes the answer (7.93, 7.96).
+    pub budget: ResultMemoryBudget,
     /// The access layer of the mode `authzen`. It is `None` in the mode `open`.
     pub access: Option<Arc<Access>>,
     /// The telemetry handle (14.9). A disabled handle makes no span.
@@ -210,7 +213,7 @@ impl AppState {
         logger: Arc<Logger>,
         metrics: Arc<Metrics>,
         shells: crate::web_assets::Shells,
-        sources: Vec<AnySource>,
+        (sources, budget): (Vec<AnySource>, ResultMemoryBudget),
         access: Option<Arc<Access>>,
         telemetry: Telemetry,
         timing: super::limits::Timing,
@@ -226,6 +229,7 @@ impl AppState {
             shells,
             csp,
             sources,
+            budget,
             access,
             telemetry,
             health: Health::new(source_ids),

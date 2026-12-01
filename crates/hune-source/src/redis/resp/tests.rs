@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tests of the RESP2 codec: the encoder vectors, the round trip of the property R12, the decoder vectors and
+//! Tests of the RESP2 codec: the encoder vectors, the round trip of the property R13, the decoder vectors and
 //! each cap of 8f.7.
 
 use super::*;
@@ -102,7 +102,7 @@ fn a_key_with_resp_bytes_stays_one_bulk_string() {
 }
 
 #[test]
-fn r12_the_written_request_reads_back_with_the_same_arguments() {
+fn r13_the_written_request_reads_back_with_the_same_arguments() {
     let hostile: &[&[u8]] =
         &[b"k:", b"k:\r\n", b"k:*", b"k:$-1", b"k:\0\0", b"k:\xf0\x9f\x92\xa9", b"k:'\"\\", b"k:\n"];
     for raw in hostile {

@@ -945,6 +945,38 @@ pub struct QueryData {
     /// The other queries of the panel (4.15a): 0 to `MAX_QUERIES_PER_PANEL` minus 1 items. The canonical form
     /// leaves out an empty list.
     pub extra_queries: Vec<ExtraQuery>,
+    /// The lookup of the query (4.25b). `None`: the query has no lookup. The box keeps `PanelData` small.
+    pub lookup: Option<Box<Lookup>>,
+}
+
+/// The longest `key`, `match` or `fields` name of a lookup, in bytes (4.25b).
+pub const MAX_LOOKUP_NAME_BYTES: usize = 1_024;
+
+/// The most names in the member `fields` of a lookup (4.25b).
+pub const MAX_LOOKUP_FIELDS: usize = 16;
+
+/// The member `lookup` of a query (4.25b): a second query on its own source. The server runs it with the keys
+/// of the first query and joins its rows to the rows of the first query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    /// The data source of the lookup query. Its kind is checked at save and at run, not by the format.
+    pub source: SourceId,
+    /// The SQL lines of the lookup query (4.16). The text MUST name `$__keys` (4.25b).
+    pub sql: Vec<String>,
+    /// The name of the key column in the frame of the first query: 1 to `MAX_LOOKUP_NAME_BYTES` bytes.
+    pub key: String,
+    /// The name of the column of the lookup frame that holds the key (JSON member `match`).
+    pub match_field: String,
+    /// The columns of the lookup frame that join: 1 to `MAX_LOOKUP_FIELDS` names, all different, none equal to
+    /// `match_field`.
+    pub fields: Vec<String>,
+}
+
+impl Lookup {
+    /// Gives the SQL text: the lines joined with one U+000A between two lines (4.16).
+    pub fn sql_text(&self) -> String {
+        self.sql.join("\n")
+    }
 }
 
 /// The ref of the first query of a panel when the document has no `ref` (4.3, 4.15a).
@@ -965,6 +997,8 @@ pub struct ExtraQuery {
     pub hide: bool,
     /// `true`: an instant query of a `prometheus` source (4.15a). Default `false`.
     pub instant: bool,
+    /// The lookup of the query (4.25b). `None`: the query has no lookup.
+    pub lookup: Option<Box<Lookup>>,
 }
 
 /// One query of a panel, as `data.query` or as an item of `data.extra_queries` (4.15a).
@@ -984,6 +1018,8 @@ pub struct QueryView<'a> {
     pub hide: bool,
     /// `true`: an instant query of a `prometheus` source (7.51).
     pub instant: bool,
+    /// The lookup of the query (4.25b), when it has one.
+    pub lookup: Option<&'a Lookup>,
 }
 
 impl QueryView<'_> {
@@ -1004,6 +1040,7 @@ impl QueryData {
             sql: &self.sql,
             hide: self.hide,
             instant: self.instant,
+            lookup: self.lookup.as_deref(),
         };
         let rest = self.extra_queries.iter().enumerate().map(|(i, q)| QueryView {
             position: i + 1,
@@ -1013,6 +1050,7 @@ impl QueryData {
             sql: &q.sql,
             hide: q.hide,
             instant: q.instant,
+            lookup: q.lookup.as_deref(),
         });
         std::iter::once(first).chain(rest).collect()
     }
@@ -2053,6 +2091,7 @@ impl Document {
                     source,
                     lines: sql,
                     instant: false,
+                    with_lookup: false,
                 });
             }
         }
@@ -2063,33 +2102,53 @@ impl Document {
                 source: &a.source,
                 lines: &a.sql,
                 instant: false,
+                with_lookup: false,
             });
         }
         for (si, section) in self.sections.iter().enumerate() {
             for (pi, p) in section.panels.iter().enumerate() {
                 if let PanelData::Query(q) = &p.data {
+                    let base = format!("/sections/{si}/panels/{pi}/data");
                     out.push(SqlText {
-                        pointer: format!("/sections/{si}/panels/{pi}/data/query/sql"),
+                        pointer: format!("{base}/query/sql"),
                         owner: SqlOwner::Panel { id: p.id },
                         source: &q.source,
                         lines: &q.sql,
                         instant: q.instant,
+                        with_lookup: q.lookup.is_some(),
                     });
+                    push_lookup(&mut out, &format!("{base}/query"), p.id, 0, q.lookup.as_deref());
                     // The queries of 4.15a: hidden queries too, because a save of SQL is the power to run it.
                     for (qi, e) in q.extra_queries.iter().enumerate() {
+                        let item = format!("{base}/extra_queries/{qi}");
                         out.push(SqlText {
-                            pointer: format!("/sections/{si}/panels/{pi}/data/extra_queries/{qi}/sql"),
+                            pointer: format!("{item}/sql"),
                             owner: SqlOwner::Panel { id: p.id },
                             source: &e.source,
                             lines: &e.sql,
                             instant: e.instant,
+                            with_lookup: e.lookup.is_some(),
                         });
+                        push_lookup(&mut out, &item, p.id, qi + 1, e.lookup.as_deref());
                     }
                 }
             }
         }
         out
     }
+}
+
+/// Adds the text of the lookup of one query, directly after the text of the query (4.25b, 7.98).
+fn push_lookup<'a>(out: &mut Vec<SqlText<'a>>, query_pointer: &str, id: u32, query: usize, lookup: Option<&'a Lookup>) {
+    let Some(l) = lookup else { return };
+    out.push(SqlText {
+        pointer: format!("{query_pointer}/lookup/sql"),
+        owner: SqlOwner::Lookup { id, query },
+        source: &l.source,
+        lines: &l.sql,
+        instant: false,
+        with_lookup: false,
+    });
 }
 
 /// The owner of one SQL text.
@@ -2110,6 +2169,14 @@ pub enum SqlOwner<'a> {
         /// The position of the annotation in the array `annotations`, from 0.
         index: usize,
     },
+    /// The lookup of a query of a panel (4.25b).
+    Lookup {
+        /// The id of the panel.
+        id: u32,
+        /// The place of the query that has the lookup: 0 for `data.query`, then 1 for the first item of
+        /// `extra_queries`.
+        query: usize,
+    },
 }
 
 /// One SQL text of a document, with its place.
@@ -2125,6 +2192,9 @@ pub struct SqlText<'a> {
     pub lines: &'a [String],
     /// The member `instant` of the query (4.15). It is `false` for a variable and an annotation, which have none.
     pub instant: bool,
+    /// `true`: the text is the text of a query that has a lookup (4.25b, 7.10a). It is `false` for every other
+    /// text, the text of a lookup included.
+    pub with_lookup: bool,
 }
 
 impl SqlText<'_> {

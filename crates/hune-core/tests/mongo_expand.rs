@@ -353,6 +353,7 @@ fn size_and_count_limits() {
     let (c, d) = (collections(), databases());
     let text = r#"{"collection":"node_load","aggregate":[{"$match":{"a":"0123456789"}}]}"#;
     let req = |max| hune_core::mongo::MongoExpandRequest {
+        keys: None,
         values: &values,
         range,
         interval: None,
@@ -448,6 +449,7 @@ fn expand_on_a_stored_query_gives_the_same_tree_as_prepare() {
     let via = hune_core::mongo::expand(
         &stored,
         &hune_core::mongo::MongoExpandRequest {
+            keys: None,
             values: &values,
             range,
             interval,

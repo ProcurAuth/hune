@@ -317,7 +317,8 @@ impl MySqlSource {
             ctx.queue_wait.set(arrival.elapsed());
             return Err(SourceError::SourceUnavailable { source: id.clone(), message: NOT_VERIFIED.to_owned() });
         }
-        let permits = self.inner.admission.acquire(ctx.subject.as_str(), deadline).await;
+        let permits =
+            self.inner.admission.acquire_keeping(ctx.subject.as_str(), deadline, ctx.keep_memory.as_ref()).await;
         ctx.queue_wait.set(arrival.elapsed());
         let permits = permits.map_err(|why| self.busy(why))?;
         let log_comment = ctx.log_comment;

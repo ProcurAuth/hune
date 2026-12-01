@@ -4,6 +4,10 @@
 //! A query takes three things in this order. It takes a permit of its subject, when the source
 //! has a per-subject limit. It takes a permit of its source. It reserves memory in the budget.
 //! The three waits share one deadline. At most 256 queries wait for one source.
+//!
+//! A lookup B (7.93) adds the hold of the frame of A to its memory: one reservation, in the same order. The
+//! reservation goes to a [`KeptMemory`] cell and stays after B, so the request never holds budget bytes while it
+//! waits for a permit or for more budget bytes.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,7 +17,7 @@ use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 use tokio::time::{Instant, timeout_at};
 
-use crate::budget::{MemoryReservation, ResultMemoryBudget};
+use crate::budget::{KeptMemory, MemoryReservation, ResultMemoryBudget};
 
 /// The most queries that wait for one source (8.8, rule 5).
 pub(crate) const MAX_WAITING: usize = 256;
@@ -100,10 +104,11 @@ impl Drop for WaitGuard<'_> {
     }
 }
 
-/// The permits of one query. The drop gives all of them back.
+/// The permits of one query. The drop gives all of them back. The memory of a lookup B is not here: it is in its
+/// [`KeptMemory`] cell.
 #[derive(Debug)]
 pub(crate) struct Permits {
-    _memory: MemoryReservation,
+    _memory: Option<MemoryReservation>,
     _source: OwnedSemaphorePermit,
     _subject: Option<(OwnedSemaphorePermit, SubjectLease)>,
 }
@@ -195,8 +200,24 @@ impl Admission {
     /// Takes the permits of the steps 1 to 3 of 8.8 before `deadline`.
     ///
     /// The future is safe to drop: a permit that it holds goes back.
+    #[cfg(test)]
     pub(crate) async fn acquire(&self, subject: &str, deadline: Instant) -> Result<Permits, Busy> {
-        if !self.budget.can_hold(self.reserve_bytes) {
+        self.acquire_keeping(subject, deadline, None).await
+    }
+
+    /// Takes the permits of the steps 1 to 3 of 8.8 before `deadline`. With `keep` (a lookup B, 7.93), step 3
+    /// reserves `2 × max_result_bytes` plus `keep.extra()` in one reservation and puts it in the cell of `keep`.
+    ///
+    /// A reservation above the whole budget gives `BudgetTooSmall` at once, before any wait. The future is safe to
+    /// drop: a permit that it holds goes back.
+    pub(crate) async fn acquire_keeping(
+        &self,
+        subject: &str,
+        deadline: Instant,
+        keep: Option<&KeptMemory>,
+    ) -> Result<Permits, Busy> {
+        let bytes = self.reserve_bytes.saturating_add(keep.map_or(0, KeptMemory::extra));
+        if !self.budget.can_hold(bytes) {
             return Err(Busy::BudgetTooSmall);
         }
         let mut guard = None;
@@ -209,16 +230,23 @@ impl Admission {
             None => None,
         };
         let source = self.take(&self.source, deadline, &mut guard).await?;
-        let memory = match self.budget.try_reserve(self.reserve_bytes) {
+        let memory = match self.budget.try_reserve(bytes) {
             Some(m) => m,
             None => {
                 self.enter_wait(&mut guard)?;
-                match timeout_at(deadline, self.budget.reserve(self.reserve_bytes)).await {
+                match timeout_at(deadline, self.budget.reserve(bytes)).await {
                     Ok(Some(m)) => m,
                     Ok(None) => return Err(Busy::BudgetTooSmall),
                     Err(_) => return Err(Busy::Timeout),
                 }
             }
+        };
+        let memory = match keep {
+            Some(cell) => {
+                cell.put(memory);
+                None
+            }
+            None => Some(memory),
         };
         Ok(Permits { _memory: memory, _source: source, _subject: subject_part })
     }
@@ -314,6 +342,68 @@ mod tests {
         let t = std::time::Instant::now();
         assert_eq!(a.acquire("-", a.deadline()).await.unwrap_err(), Busy::BudgetTooSmall);
         assert!(t.elapsed() < Duration::from_millis(500));
+    }
+
+    // 7.93, 8.8: a lookup B reserves `2 × max_result_bytes` and its extra bytes in one reservation, after its permits.
+    // The reservation goes to the cell and stays when the permits go back.
+    #[tokio::test]
+    async fn a_lookup_keeps_one_reservation_after_its_permits() {
+        let a = admission(1, None, 5000, 100, 40);
+        let keep = KeptMemory::new(30);
+        let p = a.acquire_keeping("-", a.deadline(), Some(&keep)).await.unwrap();
+        assert_eq!((a.stats().in_flight, a.stats().memory_in_use), (1, 70));
+        drop(p);
+        assert_eq!((a.stats().in_flight, a.stats().memory_in_use), (0, 70), "the permits go back, the memory stays");
+        let held = keep.take().expect("the cell holds the reservation");
+        assert_eq!(held.bytes(), 70);
+        assert!(keep.take().is_none());
+        drop(held);
+        assert_eq!(a.stats().memory_in_use, 0);
+        // The drop of the last clone of the cell gives the bytes back.
+        let keep = KeptMemory::new(10);
+        drop(a.acquire_keeping("-", a.deadline(), Some(&keep)).await.unwrap());
+        assert_eq!(a.stats().memory_in_use, 50);
+        drop(keep);
+        assert_eq!(a.stats().memory_in_use, 0);
+    }
+
+    // 7.93, 8.8: a reservation above the whole budget fails at once. A lookup that waits has no reservation in its
+    // cell, and the end of its wait gives each byte back.
+    #[tokio::test]
+    async fn a_lookup_above_the_budget_fails_at_once_and_a_waiting_lookup_keeps_nothing() {
+        let a = admission(4, None, 5000, 100, 40);
+        let t = std::time::Instant::now();
+        let keep = KeptMemory::new(61);
+        assert_eq!(a.acquire_keeping("-", a.deadline(), Some(&keep)).await.unwrap_err(), Busy::BudgetTooSmall);
+        assert!(t.elapsed() < Duration::from_millis(500));
+        assert!(keep.take().is_none());
+        assert_eq!(a.stats().memory_in_use, 0);
+        // Another query holds 40 bytes: the lookup of 70 bytes waits with no reservation, then gives `Timeout`.
+        let other = a.acquire("-", a.deadline()).await.unwrap();
+        let short = admission(4, None, 50, 100, 40);
+        let shared = Admission { budget: a.budget.clone(), ..short };
+        let keep = KeptMemory::new(30);
+        let wait = shared.acquire_keeping("-", shared.deadline(), Some(&keep));
+        tokio::pin!(wait);
+        assert!(futures_poll_once(wait.as_mut()).await.is_none(), "the lookup waits");
+        assert!(keep.take().is_none(), "a waiting lookup has no reservation");
+        assert_eq!(wait.await.unwrap_err(), Busy::Timeout);
+        assert!(keep.take().is_none());
+        assert_eq!(a.stats().memory_in_use, 40, "the end of the wait gives each byte back");
+        drop(other);
+        assert_eq!(a.stats().memory_in_use, 0);
+    }
+
+    /// Polls a future one time. Gives its output when it is ready.
+    async fn futures_poll_once<F: std::future::Future + Unpin>(f: F) -> Option<F::Output> {
+        let mut f = f;
+        std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(match std::pin::Pin::new(&mut f).poll(cx) {
+                std::task::Poll::Ready(v) => Some(v),
+                std::task::Poll::Pending => None,
+            })
+        })
+        .await
     }
 
     #[tokio::test]

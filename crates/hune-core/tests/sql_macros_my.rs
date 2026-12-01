@@ -37,7 +37,10 @@ impl Case {
         })?;
         let range = check_time_range(FROM, TO).unwrap();
         let interval = with_interval.then(|| compute_interval(&range, max_points, 1).unwrap());
-        expand_for(Dialect::MySql, &ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 262_144 })
+        expand_for(
+            Dialect::MySql,
+            &ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 262_144 },
+        )
     }
 
     fn ok(&self, sql: &str) -> String {
@@ -461,6 +464,7 @@ fn the_builtin_interval_is_range_checked() {
     interval.ms = 366 * 86_400_000;
     interval.seconds = interval.ms / 1000;
     let req = ExpandRequest {
+        keys: None,
         sql: "SELECT $__timeGroup(ts, $__interval)",
         values: &resolved,
         range,

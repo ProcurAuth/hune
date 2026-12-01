@@ -172,6 +172,8 @@ The importer maps no Grafana target to a `kafka` block or to a `redis` block. Th
 
 The importer maps no Grafana target to a `prometheus` block either. A Grafana Prometheus target stays `unsupported` (15.5). A later change can map `expr`, `instant` and `legendFormat` (19.41p).
 
+The importer never writes the member `lookup` of a query (4.25b). Grafana has no query that takes its keys from another query. A panel with the data source `-- Mixed --` and the transform `joinByField` stays several queries and the kind `join_by_field` (rows below).
+
 The column "Hune" names the member of the document format of section 4. The column "v2" gives the path below the v2
 resource. The column "v1" gives the path in a v1 dashboard. In the v2 form, `E` is `spec.elements.<key>.spec` (one panel),
 and `Q` is one query of the panel (`E.data.spec.queries[i].spec`).
@@ -1465,7 +1467,7 @@ The annotations (F25) add these tests to the groups of the table:
 - `hune-grafana`: one test for each new row of 15.6, in the form v1 and in a synthetic form v2. A test covers the 8 items and the 9th, the filter with `exclude` equal to `true`, and an `iconColor` that is not a colour. Other tests cover each unsupported case. The converter `tools/parity/to_grafana.py` writes the member, and the importer reads the output back to the same members.
 - `hune` (the server): 16 tests in `crates/hune/src/server/tests/annotation_query.rs` (k01 to k16). They cover the answer of 6.21a, an index that is not valid, a disabled annotation and a body with `max_data_points`. They cover a stale etag (`409`) and a variable value that breaks the property P.
   - They cover 1,000 and 1,001 rows, a ceiling `max_rows` of 10 (`403 ceiling_exceeded`) and `annotation_invalid` for each reason. They cover a viewer with `dashboard.read` only. A test checks that the log line holds no title, no text and no tag. A test checks that the route is in the table of 11.21.
-  - The save tests: a save with an annotation asks `source.query` for its source (11.21). A save with an interval macro in the SQL gives `invalid_document` with `not_permitted`. The four kinds of 8.2 are valid for an annotation. A unit test checks the closed list of `annotation_kind`, which the save and the route use.
+  - The save tests: a save with an annotation asks `source.query` for its source (11.21). A save with an interval macro in the SQL gives `invalid_document` with `not_permitted`. The seven kinds of 8.2 are valid for an annotation. A unit test checks the closed list of `annotation_kind`, which the save and the route use.
 
 The annotations from PostgreSQL, MongoDB, Kafka, Prometheus and Redis sources add these tests:
 
@@ -1689,6 +1691,42 @@ The ad hoc filters (F36) add these tests to the groups of the table:
 - Front end: FE-80 in `tests/frontend/adhoc.test.mjs` (16.10a).
 - Browser: the cases B218 and B219.
 
+The lookup join (D160 to D169, 4.25b, 7.90 to 7.99) adds the unit tests LJ01 to LJ29. They run in the job `rust` (16.17). The name of each test starts with `ljNN_`, where NN is the number of its case. The tests of the server are in the crate `hune`, and LJ22 and LJ23 name their files. The cases LJ30 to LJ49 are in 16.8, and the front tests and the browser cases are in 16.10 and 16.10a.
+
+The tests of `hune-core` are in `crates/hune-core/tests/`, and their vectors are in `tests/golden/lookup/`. `document_lookup.rs` has LJ01 to LJ03, LJ17, LJ18 and LJ20. `lookup_join.rs` has LJ04 to LJ11 and the messages of LJ27, and `lookup_size_memory.rs` and `lookup_drop_memory.rs` have the memory checks of LJ09. `lookup_keys_sql.rs` and `lookup_keys_mongo.rs` have LJ12, LJ13 and LJ15. `sql_random.rs` has LJ14, and `mongo_random.rs` has LJ16. `lookup_review.rs` has more cases of LJ04, LJ07, LJ11 and LJ15.
+
+| Case | Check |
+|---|---|
+| LJ01 | The format (4.25b). The valid fixture `tests/fixtures/dashboards/lookup.json` has a lookup on `data.query` and on an item of `extra_queries`, in a `table` and in a `barchart`. Its golden canonical form has `lookup` last, after `hide`, with the members in the order of 4.25b. The bounds are valid: 1 and 16 fields, and names of 1 and 1,024 bytes. A document with no lookup keeps its bytes, and the golden files of 4.40 do not change. |
+| LJ02 | The refusals of the format. Each file `tests/fixtures/dashboards/invalid/lj_*.json` has one error, with its code and its pointer of 4.34. The files cover an absent member, the unknown members `ref`, `hide` and `lookup` in a lookup, a wrong type, names of 0 and 1,025 bytes and a control character. They cover 0 and 17 fields, a repeated field and a field equal to `match`. They cover a lookup in a variable and in an annotation (`unknown_member`), and a lookup in a panel with `repeat` and in a section with `repeat` (`not_permitted`). |
+| LJ03 | The count (4.25b, rule 4). `data.query` and 6 items, with one lookup, are valid. `data.query` and 7 items with one lookup give `out_of_range` at the pointer of the lookup, because the count takes the lookups after the queries. A hidden lookup counts. A document of 399 queries with 2 lookups gives `too_large` at `/sections`. |
+| LJ04 | The key rule (7.94) on the vectors `tests/golden/lookup/keys.json`: each row of the two tables of 7.94. The vectors hold texts of 1,024 and 1,025 bytes, each control character, a blank at each end, two cases of one text and `0123`. They hold integers at 2^53 - 1, at 2^53, at -2^53 and above, `123.0`, `1.5`, `nan`, `inf`, `-inf`, a `time`, a `bool` and null cells. A fraction or an exponent of a type that is not `Float64`, `float8` or `double` gives `bad_key`, for example in a column of a PostgreSQL domain over `real`. |
+| LJ05 | The extraction of the keys and the cap (7.94, 7.96). Repeated keys give one key, in the order of their first row, and null keys give no key. With the cap 1,000, 1,000 distinct keys pass, and the next distinct key gives `query_limit` with `limit` = `lookup_max_keys`. The scan stops at that row, so a `bad_key` after it gives no error. Zero keys give the answer of 7.95 with no expansion. |
+| LJ06 | The join (7.95). The rows keep the order of A. The columns of `fields` come after the key column in the order of `fields`, with the type and the kind of B. Two rows of A with one key get the same values. A key with no row of B, and a null key, get null cells. |
+| LJ07 | The match values (7.94). Two rows of B with one match value give `duplicate_match` at the second row. A null match value, a value that is not a key, and an ObjectId key in upper case give `unknown_match` at the row of B. A match value of the kind `time` gives `bad_key` at the row of B, and a bad key of A gives `bad_key` at the row of A. |
+| LJ08 | The columns (7.95). No key column and two key columns give `no_key_column`. A field with the name of a column of A gives `duplicate_column`. No match column and two match columns give `no_match_column`, except for a `mongodb` B with no document. A field that a `clickhouse` B does not give, or gives two times, gives `no_column`. A field that a `mongodb` B does not give is a column of the type `null`. |
+| LJ09 | The size check (7.96). An output at the lower `max_result_bytes` passes, and one byte above gives `query_limit` with `limit` = `max_result_bytes`. A frame of 1,000 rows of A and one row of B of 32 MiB is refused. The peak resident memory (`VmHWM`) grows by less than 4 MiB during the check, so the check built no cell of the output. The join drops the frame of B and the keys before the text of the answer: the resident memory (`VmRSS`) falls by a column of 48 MiB of B that `fields` does not name. A test cannot install a counting allocator, because the workspace forbids unsafe code. |
+| LJ10 | The shapes of `fields`. The tests cover 1 and 16 fields and a field of each kind of 7.16. A `number_text` field above 2^53 keeps its text, and a sparse MongoDB field gives `null` cells. |
+| LJ11 | Zero keys and the format (7.95). A with no row, and A with null keys only, give the columns of `fields` with the type `null` and no member `lookup`. A frame of A with no column stays as it is. The size of an answer with zero keys follows 7.96. No unit test covers 7.16b on a `postgres` A before the join, because the tests of the server have no fake PostgreSQL source. |
+| LJ12 | The checks at save (7.98). The items 1 to 10 each give their code and their pointer. The texts are in a visible query, in a hidden query and in an item of `extra_queries`. The checks of the kind of S(B) give the pointer `.../lookup/sql/<line>`. |
+| LJ13 | `$__keys` in SQL (7.91) on the vectors `tests/golden/lookup/expand_sql.json`. The vectors hold each form for `clickhouse` and `postgres`, one key and 1,000 keys, and the examples of 7.91. `${__keys:csv}` with a key that is not a number gives `variable_value_refused` with `variable` = `__keys`. |
+| LJ14 | The seeded hostile keys for P and PG (16.4). The generator of 16.4 makes keys, and the expansion puts them in `$__keys` and in `${__keys:csv}` for each dialect. For each case, the expansion gives an error, or the output holds one string literal for each key and the literal decodes to the key. The job `rust` runs the seeds 1 to 64. |
+| LJ15 | `$__keys` in MongoDB (7.92) on the vectors `tests/golden/lookup/expand_mongo.json`. The vectors hold the three formats, Int32 and Int64 keys, the bounds of an Int64 and one above, a fraction, and 23 and 25 hexadecimal digits. They hold the example of 7.92. The forms of the items 7 and 8 of 7.98 give L7 and L6. |
+| LJ16 | The seeded hostile keys for PM (16.4). The keys of the generator for MongoDB, such as `$`, `$$ROOT`, `$secret` and `{"$out": "x"}`, go through the three formats. A key that starts with `$` gives `variable_value_refused` (PM2). Each other accepted key is one leaf, and T1 has the keys and the operators of T0 (R10). |
+| LJ17 | The names (6.14). The array of a query with a lookup holds the names of A, then the other names of B. A variable that only B names is in it, and `__keys` is not. A hidden query with a lookup has its array too. |
+| LJ18 | `Document::sql_texts()` gives the text of each lookup after the text of its query, with the variant `SqlOwner::Lookup` and the pointer `.../lookup/sql`. |
+| LJ19 | The kinds (7.99). The function of the kinds accepts `clickhouse`, `postgres`, `mongodb` and `kafka` for A, and `clickhouse`, `postgres` and `mongodb` for B. It refuses `kafka` for B, and `prometheus`, `mysql` and `redis` on both sides. |
+| LJ20 | A property test builds 1,000 random documents with 0 to 8 lookups. A second parse of the canonical bytes gives the same bytes. |
+| LJ21 | The corpus test of the sources (7.99), in `crates/hune/src/server/tests/lookup_corpus.rs`. It walks the JSON of each valid fixture of `tests/fixtures/dashboards/` with no typed model. It collects the `source` of each object with a member `sql`, at any depth, and the `source` of each `adhoc` variable. The set equals the list of the pre-pass and the list of `gate::document_sources`. The corpus holds a lookup in an extra query and in a hidden query. |
+| LJ22 | The pre-pass, in the tests of `crates/hune/src/server/handlers/prepass.rs`. It reads `lookup.source` in `data.query` and in each item of `extra_queries`, in the order of the document. An undeclared source id is not in its list. |
+| LJ23 | The key `server.lookup_max_keys` (13.8), in `crates/hune/src/config/tests/lookup.rs`. An absent key is 1000 with the source `default`. The values 1 and 10000 are valid. The values 0, 10001, `"1000"` and `1000.0` stop the start with the key, the range and the value. `lookup_max_keys_env` and `lookup_max_keys_file` stop the start. `print-config` has its line after `server.list_filters_min_dashboards`, and the reference has its row. |
+| LJ24 | The attribution, in `hune-source`. The `log_comment` of a ClickHouse B, the comment of a PostgreSQL B and the `comment` of a MongoDB B have `"lookup": true` after `ref`, or after `panel`. The comment of A has no such member. |
+| LJ25 | The time of B (7.96). The remainder of `max_duration` is rounded down to whole seconds. A remainder of 0 or less gives `ceiling_exceeded`. Without a ceiling, B keeps its source key. `time_from_ceiling` is true when the remainder is the effective value. |
+| LJ26 | The rows of B (7.96). The effective `max_result_rows` is the lowest of the source key, the ceiling and the count of the keys. `rows_from_ceiling` is true only when the ceiling is at or below the two other bounds. |
+| LJ27 | The messages (7.97). Each reason has its fixed sentence, and `bad_key` has one sentence for a key and one for a match value. A marker text in each key and in each cell is in no message. |
+| LJ28 | The member `part` (7.97). One function gives the `part` of each error of 6.20: `query`, `lookup` or none, with the list of 7.97. A `variable_value_refused` of 7.7 has no `part`, and one of an expansion has the `part` of its text. |
+| LJ29 | The memory (7.96). The hold is 2 × `Frame::approx_bytes` of the frame of A. The reservation of zero keys never waits: a reservation above the whole budget, or a budget with no room, gives `source_busy` at once and counts in `hune_source_refused_total`. After the answer, the budget holds no byte of the request. |
+
 ### 16.4 Seeded random tests of the lexer and the substitution
 
 The generator is a dev-dependency only. It uses a seeded pseudo-random generator, so a seed gives the same cases on each
@@ -1739,7 +1777,13 @@ The kind `kafka` has its own generator and the property R11 in place of R1 to R9
 - A placeholder in a member name or in a name place always gives an error.
 - An operand of T1 and an `in` of T1 stay within the limits of 7.39.
 
-The kind `redis` has its own generator and the property R12 in place of R1 to R9. The generator makes query trees of the ten query types of 7.82. It puts whole-leaf and embedded placeholders in the keys, in member names and in the name places of 7.87. The values are hostile: `$`, `$__x`, `*`, `?`, `[`, `\`, CR LF texts that 7.7 refuses, quote marks, U+2028, long texts and lists of 0 to 65 items. The property R12 has three parts:
+The kind `prometheus` has its own generator and the property R12. The generator makes PromQL texts with selectors, matchers of the four operators, the three string forms, comments, functions, brackets and macros. It puts placeholders of each format of 7.53 in matcher values, in other strings and in code. The values are hostile: quote marks of the three kinds, backslashes, `#`, `{`, `}`, `$`, `$__interval`, a backtick, U+2028 and long texts. The property R12 has three parts:
+
+- The expansion gives an error, or a final text whose tokens keep the kinds of the stored tokens (the property PP of 7.55).
+- A placeholder outside a matcher value always gives an error.
+- The lexer gives the same tokens for the same text, and the tokens joined in order give the text again.
+
+The kind `redis` has its own generator and the property R13 in place of R1 to R9. The generator makes query trees of the ten query types of 7.82. It puts whole-leaf and embedded placeholders in the keys, in member names and in the name places of 7.87. The values are hostile: `$`, `$__x`, `*`, `?`, `[`, `\`, CR LF texts that 7.7 refuses, quote marks, U+2028, long texts and lists of 0 to 65 items. The property R13 has three parts:
 
 - The expansion gives an error. Else it gives a tree T1 with the member names and the structure of T0 (the property PR of 7.87). Each key of T1 matches a pattern of the list of the test.
 - A placeholder in a member name or in a name place always gives an error.
@@ -1757,12 +1801,6 @@ command below runs one seed again:
 docker run --rm -v "$PWD:/src" -w /src -e HUNE_TEST_SEED=4242 hune-builder \
   cargo test -p hune-core --locked random_
 ```
-
-The kind `prometheus` has its own generator and the property R12. The generator makes PromQL texts with selectors, matchers of the four operators, the three string forms, comments, functions, brackets and macros. It puts placeholders of each format of 7.53 in matcher values, in other strings and in code. The values are hostile: quote marks of the three kinds, backslashes, `#`, `{`, `}`, `$`, `$__interval`, a backtick, U+2028 and long texts. The property R12 has three parts:
-
-- The expansion gives an error, or a final text whose tokens keep the kinds of the stored tokens (the property PP of 7.55).
-- A placeholder outside a matcher value always gives an error.
-- The lexer gives the same tokens for the same text, and the tokens joined in order give the text again.
 
 The ClickHouse case C03 (16.9) adds a check against the real ClickHouse lexer: ClickHouse returns each value of a
 sample, unchanged. The Prometheus case PQ05 (16.9p) adds a check against the real server.
@@ -1947,14 +1985,39 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A154 | A save, a restore and a preview with a PromQL text that breaks 7.52 to 7.59 are refused, with the pointer of the line. The set holds a lexer error, an unknown macro, a placeholder in code, in a label name and in a function argument, a refused format, a bad variable query, and `instant` on a ClickHouse query. |
 | A155 | Mode `authzen`: the ceilings `max_rows` and `max_duration` lower the limits of a Prometheus query. A result above the ceiling gives `403 ceiling_exceeded`, and the member `timeout` of the request is the lower time. |
 | A156 | The log holds no PromQL text, no label, no sample, no value and no error text of the server. `query.run` has `source_kind` `prometheus` and the field `prometheus_error_type`. The action document holds the `prometheus` source in `resources`. |
-| A152 | The milestone MRD. A panel query on a `redis` source gives a frame with the expected columns and kinds (7.88), for each query type of 7.82. A dashboard with one panel on each kind of source works. |
-| A153 | `GET /api/sources` lists the `redis` source with the kind `redis` and its state. A query on a `misconfigured` source gives `502 source_misconfigured` at once, and the server gets no command. |
-| A154 | A save, a restore and a preview on a `redis` source run the checks RQ1 to RQ8. A literal key outside `keys` gives `422 invalid_document` with `bad_reference`. A key of a value outside `keys` gives `422 variable_value_refused`, and the server gets no command. |
-| A155 | Mode `authzen`: the ceilings `max_rows` and `max_duration` apply to a `redis` source. A ceiling of 0 sends no command. A source with no grant of `source.query` gets 403, and an unknown source id never goes to the PDP. |
-| A156 | The log holds no query text, no key and no value of a Redis query. `query.run` has `source_kind` `redis` and the field `redis_code`. The action document holds the `redis` source in `resources`. |
+| A157 | The milestone MRD. A panel query on a `redis` source gives a frame with the expected columns and kinds (7.88), for each query type of 7.82. A dashboard with one panel on each kind of source works. |
+| A158 | `GET /api/sources` lists the `redis` source with the kind `redis` and its state. A query on a `misconfigured` source gives `502 source_misconfigured` at once, and the server gets no command. |
+| A159 | A save, a restore and a preview on a `redis` source run the checks RQ1 to RQ8. A literal key outside `keys` gives `422 invalid_document` with `bad_reference`. A key of a value outside `keys` gives `422 variable_value_refused`, and the server gets no command. |
+| A160 | Mode `authzen`: the ceilings `max_rows` and `max_duration` apply to a `redis` source. A ceiling of 0 sends no command. A source with no grant of `source.query` gets 403, and an unknown source id never goes to the PDP. |
+| A161 | The log holds no query text, no key and no value of a Redis query. `query.run` has `source_kind` `redis` and the field `redis_code`. The action document holds the `redis` source in `resources`. |
 | A100 | A document with one transform of each of the eleven kinds is saved and read back with the same canonical bytes (4.38). The etag is the same for the same bytes. |
 | A101 | Each of 20 invalid transforms of 4.25a gives `422 invalid_document` with the code and the pointer of 4.37 (`unknown_member`, `missing_member`, `wrong_type`, `out_of_range`, `too_large`, `not_unique`, `bad_format`, `not_permitted`). No other error stops the list. |
 | A102 | The import of a Grafana dashboard with the 11 ids gives the rows of 15.6: the classes, the fallbacks and the report. The saved document has the new kinds and the same bytes again after a second save. |
+
+The lookup join adds the cases LJ30 to LJ49 (7.90 to 7.99). They are tests of `crates/hune/src/server/tests/lookup.rs` with the fake ClickHouse of `fake_ch.rs`, which serves S(A) and S(B). The fake records each request, so a test can check that a refusal sends nothing to a source. The cases with a MongoDB B use the fake client of 8b.16. They run in the job `rust` (16.17).
+
+| Case | Check |
+|---|---|
+| LJ30 | The chain (7.93). A panel query with a lookup on two fake sources gives one frame of 7.95. The fake gets A, then B. The final text of B holds the keys of A in the order of their first row. The answer has the member `lookup` with `keys` and `rows`. |
+| LJ31 | Zero keys. A with no row, and A with null keys only, give the frame with the null columns of `fields` and no member `lookup`. The fake gets no request for B. 50,000 null keys and 16 fields with `max_result_bytes` = 1,000,000 give `422 query_limit` with `part` = `lookup`, and no request for B. When a waiter takes the budget at the end of A, the answer of zero keys is `503 source_busy` with `source` = S(A) within 200 ms, and the metric counts it with the reason `memory`. |
+| LJ32 | The cap. With `server.lookup_max_keys = 3`, 3 distinct keys run B. 4 distinct keys give `422 query_limit` with `limit` = `lookup_max_keys`, `value` = 3 and `part` = `lookup`, and the fake gets no request for B. |
+| LJ33 | The time. In the mode `authzen`, `fake-pdp` gives `max_duration` = 3. The fake answers A in 1.2 s, and B gets `max_execution_time` = 1. When the fake answers A in 2.2 s, the request gives `403 ceiling_exceeded` with `ceiling` = `max_duration` and `part` = `lookup`, and the fake gets no request for B. |
+| LJ34 | One source. A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` give `200`. 10 such requests at the same time each end with `200` or `503 source_busy` within the bound of their waits. |
+| LJ35 | The budget. After a success, after each error and after a close of the client during A and during B, the budget `server.max_result_memory_bytes` holds no byte of the request. A small budget makes the admission of B wait, and the request gives `503 source_busy` with `source` = S(B) and `part` = `lookup` after `queue_wait`. A budget of 2 × `max_result_bytes` (C11) refuses a lookup with a key at once, and a plain query that comes 100 ms later gets its frame at once. With 3 × `max_result_bytes`, the lookup runs. |
+| LJ36 | The member `part`. A `sql_invalid` at run time in the text of A gives `part` = `query`, and in the text of B gives `part` = `lookup`. A `404`, a `409`, a `400` and a `variable_value_refused` of 7.7 have no `part`. A key that breaks P gives `part` = `lookup`. An error of a query with no lookup has no `part`. |
+| LJ37 | `422 lookup_invalid`. The answers of the fake give each reason of 7.97, with its `row`. No message holds the marker text of a key or of a cell. |
+| LJ38 | Inspect. With `server.query_inspect = true`, `sql` is the text of A, and `lookup.sql` is the final text of B. `fake-pdp` refuses `source.query` on S(B), and only `lookup.sql` leaves the answer. The PDP gets one evaluations request. The members of the answer come in the order of 7.97. |
+| LJ39 | The logs. A request writes two `query.run` lines with two `query_id` values, and the field `lookup` is `false`, then `true`. The `log_comment` of B has `"lookup": true` after `ref`. A marker key is in no log line and in no label of a metric. `stats` of the member `lookup` has `null` counts when B has a column that `fields` does not name, and the line of B keeps its count of bytes. |
+| LJ40 | The save. In the mode `authzen`, a save of a panel whose lookup names `conf` asks `source.query` on `conf`, also for a hidden query. A subject without this right gets `403 forbidden`. A create and a restore ask the same question. |
+| LJ41 | The preview. A draft with a lookup runs A and B. The other permission on S(B) goes to the PDP, and the ceilings are the lower value of each ceiling over the two answers. A draft with a lookup and `extra_queries` still gives `400 bad_request`. |
+| LJ42 | A request with a member `__keys` gives `400 bad_request`, and the fake gets no request. |
+| LJ43 | A hidden query with a lookup gives `400 bad_request`, with and without `ref`, and the fake gets no request. |
+| LJ44 | The close of the client. After a close during A, the fake never gets B. After a close during B, the fake sees the close of the connection of B. |
+| LJ45 | The size of the output. A of 1,000 rows and one row of B of 32 MiB give `422 query_limit` with `limit` = `max_result_bytes` and `part` = `lookup`. The budget never holds the size of that output. |
+| LJ46 | The rows of B. The fake gets `max_result_rows` equal to the count of the keys. A B that gives one more row gives `422 query_limit` with `part` = `lookup`. |
+| LJ47 | The checks at save through the API. `PUT ...?validate_only=true` gives `422 invalid_document` with the pointers of 7.98. The faults are a B with no `$__keys`, a `$__adhocFilters` in A, a `kafka` B, an undeclared B and a ninth counted query. |
+| LJ48 | A MongoDB B with the fake client of 8b.16. The command has `$in` with Int32 and Int64 values for `json_number`. A key `$secret` with `json` gives `422 variable_value_refused`, and no command goes to the source. |
+| LJ49 | The names (6.14). `GET /api/dashboards/{uid}` gives the names of A and of B in the array of the query. A panel query with no member for a variable that only B names gives `400 bad_request`. |
 
 ### 16.9 ClickHouse integration cases
 
@@ -2685,6 +2748,9 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B515 | The errors of a Prometheus source in a panel: a parse error of the server shows its message, a placeholder in a label name shows the save error at its line, and a stopped server shows `source_unavailable`. |
 | B550 | A dashboard with a stat of a query `info` with `fields`, a table of a query `scan` with the column `ttl_ms`, and a bar chart of a query `zset`, on a `redis` source of a disposable Redis with TLS and an ACL user. `GET /api/sources` gives the kind, and the picker shows `Label (Redis, <state>)`. The editor shows the query as JSON, formats it and keeps the text. |
 | B551 | A row of `get` for a redacted key shows an empty value cell and `true` in `redacted`. A query on a key outside `keys` shows the error of `422 sql_invalid` in the panel. The document is in the volume before the start, because a save refuses the key (7.89). A query `scan` that finds no key shows the state `empty` with its columns. |
+| B570 | The lookup in a dashboard (4.25b, 9.22b). The query of a table reads the top 10 `user_id` of a real ClickHouse, with `ORDER BY orders DESC, user_id`. Its lookup reads the `email` of these users in a disposable MongoDB 8 with `${__keys:json_number}`. The table shows 10 rows in the order of the query, with the address in place of the id through `organize`. A build with no MongoDB driver reports the case as `skip`, as B47. |
+| B571 | The editor (9.22b). "Add lookup" on the selected query adds the row "Lookup" and the second SQL area with the template of the kind. "Run" shows the frame and the line "Lookup: matched 9 of 10 keys.". A lexer error in the text of the lookup marks the SQL area of the lookup, and the error starts with "Lookup: ". A save writes `lookup` as the last member of `data.query`, and a new load shows the lookup again. The tooltips of the inactive button at 8 counted queries and on a repeated panel are the texts of 9.22b. |
+| B572 | A bar chart with a lookup (4.25b, rule 5). The keys `9007199254740992` and `9007199254740993` of a ClickHouse `UInt64` column join a MongoDB Int64 field, and each key gets its own value. A table with the same query shows an empty cell for a key with no match. |
 
 A build made with `--no-default-features` has no MongoDB driver and refuses the `mongodb` block at start (8b.2). The runner then reports B47 and B48 as `skip`, with the reason "no MongoDB driver in this build". It detects this case from the exit status and the message of `hune check-config`. A build with the driver (the default build) runs both cases against a disposable MongoDB 8.0 with `openssl` and `docker`.
 
@@ -3000,6 +3066,9 @@ The pure functions of the browser have their own layer: the functions of 9.9, of
 - The regular expressions of the fixtures run in two engines: the check of `hune-core` (Rust) and the `RegExp` of the
   page (Node). Each pattern gives the same accept or refuse result and the same matches in both (19.30).
 - The vectors of a Grafana rule come from Grafana itself, through the capture of 16.13, where Grafana can give them.
+- The lookup (4.25b, 9.22b).
+  - `FE-160`: the model of the editor for a lookup, in `tests/frontend/lookup_editor.test.mjs`. The vectors give the panel after "Add lookup" for each kind of source, with the template and the members of 9.22b. They give the panel after "Delete lookup", after the delete of a query with a lookup, and the count of the queries with the lookups. They give the refusal of "Add lookup" at 8 counted queries, on a repeated panel and with no source for a lookup. They give the names of "Fields" for the texts `a`, ` a , b `, `a,a`, a name equal to Match, an empty text and 17 names. An edit of "Key" keeps the names of the draft, also names with a `,` that make "Fields" read-only.
+  - `FE-161`: the text of an error with `part`, in `tests/frontend/lookup_errors.test.mjs`. The vectors give the message for `part` = `lookup` in a panel with one query and in a panel with extra queries ("Query B: Lookup: "). They give the message for `part` = `query` and for no `part`, and the line of the badge. They give the line of the keys for a frame with the member `lookup` and for a frame without it.
 
 ### 16.11 PostgreSQL failover test
 
@@ -3269,7 +3338,7 @@ a job can only pass when its code exists:
 | MKF | also `kafkasource` | `api`: also A147 to A151 |
 | MPQ | also `promsource` | `api`: also A152 to A156 |
 | MMY | also `mysqlsource` | no change: MY21 to MY25 run in `rust` (16.9d) |
-| MRD | also `redissource` | `api`: also A152 to A156 |
+| MRD | also `redissource` | `api`: also A157 to A161 |
 
 The file `tests/ci/gate-cases.txt` holds this table as data: one line `<milestone> <job> <case ids>` for each cell. The
 file `tests/ci/milestone` holds the last milestone that passed, for example `M2`. The jobs `store` and `api` run every

@@ -19,7 +19,7 @@ fn run(defs: &[VariableDef], values: &RequestValues, sql: &str) -> Result<String
     let resolved = resolve_values(defs, values).expect("values");
     let range = check_time_range(FROM, TO).unwrap();
     let interval = Some(compute_interval(&range, 1200, 1).unwrap());
-    expand(&ExpandRequest { sql, values: &resolved, range, interval, max_query_size: 262_144 })
+    expand(&ExpandRequest { keys: None, sql, values: &resolved, range, interval, max_query_size: 262_144 })
 }
 
 /// The variables of the tests. The name `v` is the name that the formats `distributed` and `queryparam` print.

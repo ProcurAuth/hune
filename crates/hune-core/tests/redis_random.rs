@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Seeded random tests of the expansion for the kind `redis` (16.4, property R12).
+//! Seeded random tests of the expansion for the kind `redis` (16.4, property R13).
 //!
 //! The generator makes queries from the members of 7.82 to 7.86. It puts whole-leaf and embedded placeholders
 //! in the key places, and placeholders in member names and in name places. The values of a request are
@@ -11,7 +11,7 @@
 //! `HUNE_TEST_SEEDS` (the number of seeds, from 1) and `HUNE_TEST_CASES` (the cases of each seed) set a longer
 //! run for a nightly job. The default is the seeds 1 to 64 with 3,000 cases each.
 //!
-//! R12 (the property PR of 7.87) has these parts, which this test checks. The encode part, where a real
+//! R13 (the property PR of 7.87) has these parts, which this test checks. The encode part, where a real
 //! encoder writes each key as one bulk string, is the test of lot B with the RESP writer.
 //!
 //! - PR1. The expansion gives an error, or a tree T1 with the member names and the structure of T0. A key
@@ -498,7 +498,7 @@ fn env_number(name: &str) -> Option<u64> {
 }
 
 #[test]
-fn random_redis_r12_seeds() {
+fn random_redis_r13_seeds() {
     let cases = env_number("HUNE_TEST_CASES").unwrap_or(3000) as usize;
     let seeds: Vec<u64> = match env_number("HUNE_TEST_SEED") {
         Some(s) => vec![s],
@@ -512,7 +512,7 @@ fn random_redis_r12_seeds() {
         }
     });
     eprintln!(
-        "random R12: {} cases, {} expanded, {} refused, {} invalid, {} bad_request, {} lists in `keys`",
+        "random R13: {} cases, {} expanded, {} refused, {} invalid, {} bad_request, {} lists in `keys`",
         stats.cases, stats.ok, stats.refused, stats.invalid, stats.bad_request, stats.json_lists
     );
     assert!(stats.ok * 100 >= stats.cases * 15, "too few expansions: {} of {}", stats.ok, stats.cases);

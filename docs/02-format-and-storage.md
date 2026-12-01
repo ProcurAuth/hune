@@ -585,6 +585,7 @@ The object `data` has one of two forms. The first form has the member `query` an
 | `ref` | text, optional | The name of the query in the panel (4.15a, rule 2). Absent: `A`. |
 | `hide` | boolean, optional | `true`: the query does not run (4.15a, rule 3). Default `false`. |
 | `instant` | boolean, optional | `true`: an instant query of a `prometheus` source (7.51). Default `false`: a range query. The value `true` is valid only for a `prometheus` source (7.59, item PR7). |
+| `lookup` | object, optional | The lookup of the query: a second query on a source, with the keys of this query (4.25b). Absent: the query has no lookup. |
 
 The three optional members are the time override of the panel. The grammar of the two texts is:
 
@@ -652,6 +653,7 @@ An item of `extra_queries` has these members:
 | `sql` | array of text | SQL lines (4.16). For a `mongodb`, a `kafka` or a `redis` source, one JSON text (4.15). For a `prometheus` source, PromQL text. |
 | `hide` | boolean, optional | `true`: the query does not run (rule 3). Default `false`. |
 | `instant` | boolean, optional | As in 4.15: an instant query of a `prometheus` source. Default `false`. |
+| `lookup` | object, optional | The lookup of the query (4.25b). Absent: the query has no lookup. |
 
 An item has no other member. The members `min_interval`, `max_data_points`, `time_from`, `time_shift` and `hide_time_override` stay in `data.query` and apply to all the queries (rule 4). An item with one of them gives `unknown_member`.
 
@@ -662,8 +664,8 @@ An item has no other member. The members `min_interval`, `max_data_points`, `tim
    - The legend and the matcher `query` (4.17) use the ref as a name.
 3. The member `hide`. A hidden query is saved and checked as the other queries. It does not run. The page sends no request for it. The server refuses a request for it (6.20). A panel with all queries hidden shows "No data" (9.8d).
 4. The panel members. The interval rule (7.4), `max_data_points`, the time override (4.15, 9.8b) and `hide_time_override` come from `data.query` for each query of the panel. This is the rule of Grafana: it applies the interval, the maximum of points and the time shift to all the targets of a panel. The `format` and the `source` are the members of each query.
-5. The cap on one panel. A panel has 8 queries at most: `data.query` and 7 items (`MAX_QUERIES_PER_PANEL`, 4.35). Rule 1 checks it.
-6. The cap on a document. A document has 400 queries at most in all its panels (`MAX_QUERIES`, 4.35). A hidden query counts. The check gives `too_large` at `/sections`, as the cap of 200 panels does.
+5. The cap on one panel. A panel has 8 queries at most: `data.query` and 7 items (`MAX_QUERIES_PER_PANEL`, 4.35). Rule 1 checks it. A lookup counts as one query, and rule 4 of 4.25b checks the count with the lookups.
+6. The cap on a document. A document has 400 queries at most in all its panels (`MAX_QUERIES`, 4.35). A hidden query counts. A lookup counts as one query too (4.25b). The check gives `too_large` at `/sections`, as the cap of 200 panels does.
 7. The types. A panel of the type `table`, `timeseries`, `stat`, `status`, `bargauge`, `gauge`, `piechart`, `state_timeline`, `status_history`, `heatmap` or `histogram` can have `extra_queries`. A panel of the type `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` MUST NOT have them (`not_permitted` at `data/extra_queries`). Each of these eight types draws one frame. A panel of the type `text` or `clock` has no `data`.
    - A `data` that has `reuse` and `extra_queries` gives `not_permitted` at `data/extra_queries`.
    - The page applies a different rule to each type that can have them (9.22a). A `heatmap` joins the frames on time, as a time series does. A `histogram` collects the fields of the frames one after the other, as a bar gauge does.
@@ -673,6 +675,7 @@ An item has no other member. The members `min_interval`, `max_data_points`, `tim
     - Each query has the checks of a panel query of today.
     - These are the property P (7.11), the rules PG (7.24) and PM (7.35), and the statement check of its source kind.
     - They also include the admission of 8.8 and the question of the PDP.
+    - A query with a lookup is the one exception. Its request runs two source queries: the query, then its lookup (4.25b, 7.93).
 11. The save. The checks of 7.18 apply to each query, and the sources of all queries need `source.query` at save (11.21). A hidden query counts, because a save of SQL is the power to run it.
 12. The format. `extra_queries`, `ref`, `hide` and `instant` are optional members. They join format 3 with no new version and no reader step. 4.42 gives the effects on an older binary.
 
@@ -1176,6 +1179,58 @@ Kind `convert_field_type` (Grafana `convertFieldType`):
 | `conversions` | array of objects | 1 to 16 items. Each item has `field` (text) and `to` (`number`, `text`, `time` or `boolean`). No two items have the same `field`. |
 
 The members that Grafana has and that these kinds leave out are in 15.6. Section 9 gives the rules of each kind (9.21a). The fixtures `tests/fixtures/dashboards/transforms_more.json` (one transform of each kind) and `tests/fixtures/dashboards/invalid/f28_*.json` (one error each) are in 16.3.
+
+### 4.25b The lookup of a query
+
+A query can take some columns from a second query on a source. The second query is the lookup of the first query. In this section and in 7.90 to 7.99, A is the query and B is its lookup. The server runs A, then runs B with the keys of the frame of A, and joins the two frames into one frame. The member `lookup` of `data.query` (4.15), or of an item of `extra_queries` (4.15a), holds B.
+
+| Member | Type | Rule |
+|---|---|---|
+| `source` | text | A source id (4.3): the source of B. It can be the source of A or another source. Its kind MUST be `clickhouse`, `postgres` or `mongodb` (7.98). |
+| `sql` | array of text | The lines of the text of B (4.16), with the same limits. For a `mongodb` source, one JSON text (7.28). The text MUST name `$__keys` (7.91, 7.92). |
+| `key` | text | 1 to 1,024 bytes, no control character: the name of the key column in the frame of A. |
+| `match` | text | 1 to 1,024 bytes, no control character: the name of the column of the frame of B that holds the key. |
+| `fields` | array of text | 1 to 16 names, each of 1 to 1,024 bytes with no control character: the columns of B that join the frame of A. |
+
+1. The members. Each member is necessary. A lookup has no other member: `lookup`, `ref`, `hide`, `format`, `min_interval` and each other name give `unknown_member`. Thus a lookup has no lookup, and a chain has one step only.
+2. The names. A name of `key`, `match` or `fields` outside its range gives `out_of_range`. A control character (U+0000 to U+001F, U+007F) in a name gives `bad_format`. The lines of `sql` follow 4.16.
+3. The array `fields`. An empty array gives `out_of_range`, and 17 items or more give `too_large`. A second equal name gives `not_unique` at the second item. A name equal to `match` gives `not_permitted` at the item, because the key column of A already holds these values.
+4. The count. A lookup counts as one query in `MAX_QUERIES_PER_PANEL` (8) and in `MAX_QUERIES` (400) (4.15a, rules 5 and 6). The count of a panel takes its queries first, then the lookups in the order of their queries. A lookup above the cap of its panel gives `out_of_range` at its pointer, for example `/sections/0/panels/2/data/query/lookup`, and a document above 400 gives `too_large` at `/sections`. Thus a panel with `data.query` and 7 items of `extra_queries` has no room for a lookup. A lookup sends no request, so the bound of 519 requests of 9.8d does not change.
+5. Not an extra query. A lookup is not an item of `extra_queries`, and the page never gets its frame alone. Thus each panel type with `data.query` accepts a lookup. This includes the types that draw one frame (4.15a, rule 7): `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. A `reuse` panel has no query, so it has no lookup.
+6. The repeat. A panel with `repeat`, or a panel of a section with `repeat`, MUST NOT have a lookup. The member gives `not_permitted` at its pointer. This follows 4.15a, rule 8: a copy of a repeat runs one source query.
+7. The member `hide`. A hidden query keeps its lookup, and neither of them runs. The lookup is a part of its query. A hidden lookup counts in rule 4, and its text gets the checks of 7.98.
+8. Other places. A variable, an annotation and an `adhoc` variable have no member `lookup`. The member gives `unknown_member` there.
+9. The canonical form. The member `lookup` is the last member of `data.query` and of an item of `extra_queries`, after `hide`. Its members come in the order of the table (4.38).
+10. The format. The member joins format 3 with no new version and no reader step (4.42). The importer of Grafana never makes a lookup (15.6).
+
+Example. The panel shows the 10 users with the most orders from a ClickHouse source. It also shows the e-mail address of each user, from a MongoDB source:
+
+```json
+"data": {
+  "query": {
+    "source": "events",
+    "format": "table",
+    "sql": [
+      "SELECT user_id, count() AS orders FROM shop.orders",
+      "WHERE $__timeFilter(ts) GROUP BY user_id ORDER BY orders DESC, user_id LIMIT 10"
+    ],
+    "min_interval": null,
+    "max_data_points": null,
+    "lookup": {
+      "source": "accounts",
+      "sql": ["{\"collection\":\"users\",\"find\":{\"filter\":{\"user_id\":{\"$in\":\"${__keys:json_number}\"}},\"projection\":{\"_id\":0,\"user_id\":1,\"email\":1}}}"],
+      "key": "user_id",
+      "match": "user_id",
+      "fields": ["email"]
+    }
+  }
+},
+"transforms": [ { "kind": "organize", "hide": ["user_id"], "order": [], "rename": [] } ]
+```
+
+The query A gives the columns `user_id` (`UInt64`) and `orders`, with 10 rows at most. The lookup B reads the collection `users` of the source `accounts` with the keys of A (7.92). The text of B is a `find` of 7.29: a filter with `$in`, and a projection that keeps `user_id` and `email`. The frame has the columns `user_id`, `email` and `orders`, in the order of the rows of A (7.95). The transform `organize` hides `user_id`, so the table shows the address in place of the id. The transform hides the column on the screen only (12.18).
+
+The steps of a request, the placeholder `$__keys`, the key rule, the join, the caps, the errors and the access are in 7.90 to 7.99. The page and the editor are in 9.22b.
 
 ### 4.26 Panel options: shared objects
 
@@ -2198,6 +2253,8 @@ The validation checks these rules after the member checks. Each rule gives its e
 | The query of a `service_graph` has the format `table` (4.33k) | `not_permitted` | `data/query/format` |
 | The query of a `treemap` has the format `table` (4.33j) | `not_permitted` | `data/query/format` |
 | The names `x_field`, `y_field` and `z_field` of an `xyzchart` differ when set (4.33m) | `not_unique` | the later member: `options/y_field` or `options/z_field` |
+| The queries and the lookups of a panel are 8 at most, and those of a document 400 at most (4.25b, rule 4) | `out_of_range` or `too_large` | the `lookup` above the cap of its panel, or `/sections` |
+| A `lookup` is in a panel with no `repeat` and not in a section with `repeat` (4.25b, rule 6) | `not_permitted` | `data/query/lookup` or `data/extra_queries/<i>/lookup` |
 
 ### 4.35 Limits
 
@@ -2218,8 +2275,8 @@ The limits are constants of format 3 in `hune-core` (`limits.rs`). They are not 
 | `MAX_REPEAT_PER_PANEL` | 24 | Default of the copies of one panel: the values of its repeat variable (4.13a). |
 | `MAX_REPEAT_PER_SECTION` | 12 | Default of the copies of one section. Each copy repeats all the panels of the section. |
 | `MAX_REPEAT_PER_DASHBOARD` | 120 | Default of the copies of panels that repeat in one dashboard. A panel in a copy of a repeated section counts for each copy of the section. The panels with no repeat do not count. |
-| `MAX_QUERIES_PER_PANEL` | 8 | Queries of one panel: `data.query` and at most 7 items of `extra_queries` (4.15a). Grafana has no limit. |
-| `MAX_QUERIES` | 400 | Queries in one document, hidden queries included (4.15a). It is twice `MAX_PANELS`. |
+| `MAX_QUERIES_PER_PANEL` | 8 | Queries of one panel: `data.query` and at most 7 items of `extra_queries` (4.15a). A lookup counts as one query (4.25b). Grafana has no limit. |
+| `MAX_QUERIES` | 400 | Queries in one document, hidden queries and lookups included (4.15a, 4.25b). It is twice `MAX_PANELS`. |
 | `MAX_SECTIONS` | 50 | Sections in one document |
 | `MAX_VARIABLES` | 64 | Variables in one document |
 | `MAX_INTERVALS` | 50 | Items of `intervals` in one `interval` variable. Grafana has no limit; its default list has 10 items. |
@@ -2317,7 +2374,9 @@ The 3-D chart has the cap of the table below (9.19o). It is a constant of `web/j
 |---|---|---|
 | `MAX_XYZ_POINTS` | 20,000 | Rows of the frame of one 3-D chart. Above it the panel draws nothing and shows a message. |
 
-`MAX_TRANSFORM_CELLS` is not a constant. The key `server.transform_max_cells` sets it, and the page gets the value in force from `GET /api/session` (6.10). The page keeps no copy of the number: a test refuses the number 10,000,000 in the code of `web/js/`. Without a valid value in the session, each step that makes cells fails (9.21a, rule 13). One cell takes 9 bytes or more, so the fixed bound of 100,000,000 cells takes 900 MB or more (13.8). `limits.rs` does not hold `MAX_TRANSFORM_CELLS`, because the server never builds a frame.
+`MAX_TRANSFORM_CELLS` is not a constant. The key `server.transform_max_cells` sets it, and the page gets the value in force from `GET /api/session` (6.10). The page keeps no copy of the number: a test refuses the number 10,000,000 in the code of `web/js/`. Without a valid value in the session, each step that makes cells fails (9.21a, rule 13). One cell takes 9 bytes or more, so the fixed bound of 100,000,000 cells takes 900 MB or more (13.8). `limits.rs` does not hold `MAX_TRANSFORM_CELLS`, because only the page builds the frames that it counts.
+
+The server builds one frame from two frames for a query with a lookup (7.95). The cap of its keys is the key `server.lookup_max_keys` (13.8), not a constant of this table. The key bounds the work of one request, not the stored document, so the validation does not read it. The other caps of a lookup are the caps of its sources (7.96).
 
 The limits of an annotation are constants of the code, not keys. The server enforces the three limits of the rows and the texts, and the page enforces `MAX_ANNOTATIONS_PER_PANEL`. A document that has an annotation query with a longer result is valid, and the query gives an error at run time (7.37). A test compares the rows above with `limits.rs`, with the constants of `hune-core` and with `web/js/annotations.js` (16.10a).
 
@@ -2425,9 +2484,11 @@ The member `repeat` is the last member of a panel, after `links`, and the last m
 
 The member `annotations` comes after `variables` and before `sections`. The writer leaves it out when the array is empty. The members of an annotation come in the order of 4.5b. The writer leaves out `enabled` when it is `true` and `panels` when it is absent. The array `panels` keeps its order. Each line of `sql` is one element of the array on its own line (rule 3).
 
-The member `extra_queries` comes after `query` in `data`. The members `ref` and `hide` are the last members of `data.query`, in this order. The writer leaves out `ref` when its value is `A`. It leaves out `hide` when its value is `false`.
+The member `extra_queries` comes after `query` in `data`. The members `ref` and `hide` are the last members of `data.query`, in this order, except `lookup` (next paragraph). The writer leaves out `ref` when its value is `A`. It leaves out `hide` when its value is `false`.
 
 The members of an item of `extra_queries` come in the order `ref`, `source`, `format`, `sql`, `hide`. The writer always writes `ref` in an item, and it leaves out `hide` when it is `false`. The array keeps its order. Each line of `sql` is one element of the array on its own line (rule 3).
+
+The member `lookup` (4.25b) comes after `hide`: it is the last member of `data.query` and of an item of `extra_queries`. The writer leaves it out when it is absent. Its members come in the order `source`, `sql`, `key`, `match`, `fields`, and the writer always writes each of them. Each line of `sql` and each name of `fields` is one element of its array on its own line (rule 3).
 
 A panel of the type `text` has the members `id`, `type`, `title`, `description`, `transparent`, `grid`, `options` and `links`, in this order. The members `data`, `transforms` and `fields` are not in it. Its `options` have `mode`, then `content`. Each line of `content` is one element of the array on its own line (rule 3). An empty `content` is `[]`.
 
@@ -3003,6 +3064,15 @@ The optional member `allow_custom_value` of a `query` and of a `custom` variable
 - A binary that does not know the member refuses a document that has it. It gives `unknown_member` at `/variables/<i>/allow_custom_value`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
 - The import of Grafana makes the member for the cases of 15.6. A document that the import makes for a closed variable has the same bytes as before.
 - The server of this version reads and writes the member. For a `custom` variable it changes the check of 7.7. For a `query` variable it changes nothing on the server.
+
+The optional member `lookup` of `data.query` and of an item of `extra_queries` (4.25b) joins format 3 with no new version and no reader step. No object gets a necessary member, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
+
+- A document with no lookup keeps its bytes. The reader chain changes nothing for it.
+- A binary that does not know the member refuses a document that has it. It gives `unknown_member` at `.../data/query/lookup` or at `.../data/extra_queries/<i>/lookup`. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
+- The members of a lookup are necessary in the new object only. No older object gets a necessary member.
+- During a progressive update (5.28), a pod of the previous release lists such a document as not valid until that pod leaves (rule 9). Add a lookup after the last old pod leaves.
+- The import of Grafana never makes a lookup (15.6). A document that the import makes has the same bytes as before.
+- The server of this version reads and writes the member. It runs a query and its lookup in one request (7.93).
 
 ## 5. Storage
 

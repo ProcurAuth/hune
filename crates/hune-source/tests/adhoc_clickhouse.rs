@@ -76,6 +76,7 @@ fn ctx() -> QueryCtx {
             folder: None,
             panel: Some(1),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-adhoc".into()),
             subject: Some("-".into()),
@@ -83,6 +84,7 @@ fn ctx() -> QueryCtx {
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 
@@ -121,6 +123,7 @@ async fn count(src: &ClickHouseSource, key: &str, op: &str, value: &str) -> Resu
     let range = check_time_range(0, 1000).unwrap();
     let sql = "SELECT count() AS rows_kept FROM analytics.adhoc_types WHERE $__adhocFilters";
     let req = ExpandRequest {
+        keys: None,
         sql,
         values: &resolved,
         range,

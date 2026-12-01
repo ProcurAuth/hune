@@ -40,7 +40,7 @@ fn expand_one(sql: &str, defs: &[VariableDef], name: &str, value: &str) -> Resul
     let mut req = RequestValues::new();
     req.insert(name, false, &[value]);
     let values = resolve_values_at(defs, &req, &range).unwrap();
-    let r = ExpandRequest { sql, values: &values, range, interval: None, max_query_size: 262_144 };
+    let r = ExpandRequest { keys: None, sql, values: &values, range, interval: None, max_query_size: 262_144 };
     expand_prepared(Dialect::ClickHouse, &r).map(|p| p.sql)
 }
 
@@ -102,7 +102,7 @@ fn an_adhoc_value_stays_out_of_the_sql() {
     let ad = bind("f", &cols, &cols, &f).unwrap();
     let range = check_time_range(1_794_211_200_000, 1_794_232_800_000).unwrap();
     let values = resolve_values_at(&none, &RequestValues::new(), &range).unwrap();
-    let r = ExpandRequest { sql: ADHOC, values: &values, range, interval: None, max_query_size: 262_144 };
+    let r = ExpandRequest { keys: None, sql: ADHOC, values: &values, range, interval: None, max_query_size: 262_144 };
     // The macro is inside the string that ClickHouse reads, so its text stays (7.10a, rule 3): no value is in the SQL.
     let sql = expand_prepared_adhoc(Dialect::ClickHouse, &r, Some(&ad)).unwrap().sql;
     assert_eq!(sql, ADHOC);

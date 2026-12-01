@@ -74,6 +74,7 @@ async fn a_text_above_the_byte_cap_never_takes_the_memory_of_its_json_text() {
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     };
     // The value 5 resets the peak to the current resident memory.
     std::fs::write("/proc/self/clear_refs", "5").expect("reset the peak");

@@ -196,6 +196,7 @@ pub fn ctx() -> QueryCtx {
             folder: None,
             panel: Some(1),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-kfs".to_owned()),
             subject: Some("user:alice".to_owned()),
@@ -203,6 +204,7 @@ pub fn ctx() -> QueryCtx {
         subject: SubjectId::new("user:alice"),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 

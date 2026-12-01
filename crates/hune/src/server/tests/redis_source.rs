@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The Redis source in the API: the cases A152 to A156 of 16.9r, the dispatch by the kind of the source,
+//! The Redis source in the API: the cases A157 to A161 of 16.9r, the dispatch by the kind of the source,
 //! the errors of 6.8, the probe lines and the log line of a query.
 //!
 //! The tests use the fake client of `hune-source` through `test_connectors`: they need no server. A small model
@@ -363,7 +363,7 @@ fn cols(list: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
 type Case = (&'static str, Vec<(&'static str, &'static str, &'static str)>, Value);
 
 #[tokio::test]
-async fn a152_a_panel_query_of_each_query_type_gives_its_frame_and_its_kinds() {
+async fn a157_a_panel_query_of_each_query_type_gives_its_frame_and_its_kinds() {
     let (h, fake) = start_redis("cache152", |_| {}).await;
     let cases: Vec<Case> = vec![
         (
@@ -467,7 +467,7 @@ async fn a152_a_panel_query_of_each_query_type_gives_its_frame_and_its_kinds() {
 }
 
 #[tokio::test]
-async fn a152_a_dashboard_with_a_panel_on_each_kind_of_source_is_saved_and_read_back() {
+async fn a157_a_dashboard_with_a_panel_on_each_kind_of_source_is_saved_and_read_back() {
     let (h, _fake) = start_redis("cache152k", |c| {
         c.postgres_sources.push(super::pg_source::pg_block("metrics", "Metrics"));
         c.mongo_sources.push(super::mongo_source::mongo_block("docs152", "Docs"));
@@ -515,7 +515,7 @@ async fn a152_a_dashboard_with_a_panel_on_each_kind_of_source_is_saved_and_read_
 }
 
 #[tokio::test]
-async fn a153_the_sources_list_has_the_kind_redis_and_no_host_user_key_or_secret() {
+async fn a158_the_sources_list_has_the_kind_redis_and_no_host_user_key_or_secret() {
     let (h, _fake) = start_redis("cache153", |_| {}).await;
     let r = get(h.addr, "/api/sources").await;
     assert_eq!(r.status, 200);
@@ -531,7 +531,7 @@ async fn a153_the_sources_list_has_the_kind_redis_and_no_host_user_key_or_secret
 }
 
 #[tokio::test]
-async fn a153_a_query_on_a_misconfigured_source_fails_at_once_and_the_server_gets_no_command() {
+async fn a158_a_query_on_a_misconfigured_source_fails_at_once_and_the_server_gets_no_command() {
     // The account can run every command: R1 fails and the source is `misconfigured` (8f.13).
     let mut model = Model::new();
     model.commands = "+@all".to_owned();
@@ -609,7 +609,7 @@ fn refused_set() -> Vec<(&'static str, &'static str, &'static str)> {
 }
 
 #[tokio::test]
-async fn a154_save_create_and_preview_refuse_the_queries_that_break_7_82_to_7_87() {
+async fn a159_save_create_and_preview_refuse_the_queries_that_break_7_82_to_7_87() {
     let (h, fake) = start_redis("cache154", |_| {}).await;
     let before = fake.seen().len();
     let e0 = etag_of(&get(h.addr, "/api/dashboards/nodes").await);
@@ -649,7 +649,7 @@ async fn a154_save_create_and_preview_refuse_the_queries_that_break_7_82_to_7_87
 }
 
 #[tokio::test]
-async fn a154_a_restore_refuses_a_version_that_breaks_7_82_to_7_87() {
+async fn a159_a_restore_refuses_a_version_that_breaks_7_82_to_7_87() {
     let bad = doc_on("restored", "cache154r", "table", &[r#"{"get":{"keys":["other:x"],"columns":["key"]}}"#]);
     let (h, _fake) = start_redis_with(
         "cache154r",
@@ -676,7 +676,7 @@ async fn a154_a_restore_refuses_a_version_that_breaks_7_82_to_7_87() {
 }
 
 #[tokio::test]
-async fn a154_a_stored_text_with_a_key_outside_keys_gives_sql_invalid_at_run_time_and_no_command() {
+async fn a159_a_stored_text_with_a_key_outside_keys_gives_sql_invalid_at_run_time_and_no_command() {
     let stored = doc_on("stored", "cache154s", "table", &[r#"{"get":{"keys":["other:x"],"columns":["key"]}}"#]);
     let (h, fake) = start_redis_with(
         "cache154s",
@@ -696,7 +696,7 @@ async fn a154_a_stored_text_with_a_key_outside_keys_gives_sql_invalid_at_run_tim
 }
 
 #[tokio::test]
-async fn a154_a_value_that_makes_a_key_outside_keys_gives_variable_value_refused_and_no_command() {
+async fn a159_a_value_that_makes_a_key_outside_keys_gives_variable_value_refused_and_no_command() {
     let (h, fake) = start_redis("cache154v", |_| {}).await;
     let doc = doc_with_name(
         "rdvar",
@@ -727,7 +727,7 @@ async fn a154_a_value_that_makes_a_key_outside_keys_gives_variable_value_refused
 }
 
 #[tokio::test]
-async fn a154_a_value_that_makes_a_redacted_key_of_hash_is_refused_with_no_command() {
+async fn a159_a_value_that_makes_a_redacted_key_of_hash_is_refused_with_no_command() {
     let (h, fake) = start_redis("cache154h", |_| {}).await;
     let doc = doc_with_name("rdhash", "cache154h", r#"{"hash":{"key":"app:${name}","limit":5,"value":"text"}}"#);
     let r = call(h.addr, "POST", "/api/dashboards", &[JSON, ("Idempotency-Key", &key())], &post_body("transit", &doc))
@@ -941,7 +941,7 @@ async fn authed(h: &Harness, method: &str, path: &str, body: &[u8]) -> Resp {
 }
 
 #[tokio::test]
-async fn a155_the_ceilings_lower_the_limits_of_a_redis_query() {
+async fn a160_the_ceilings_lower_the_limits_of_a_redis_query() {
     let (_pdp, h, fake) = start_authzen(
         |q| {
             if q.action == "dashboard.read" && q.short().ends_with("dashboard:rddash") {
@@ -979,7 +979,7 @@ async fn a155_the_ceilings_lower_the_limits_of_a_redis_query() {
 }
 
 #[tokio::test]
-async fn a155_a_ceiling_of_0_stops_the_query_before_a_command() {
+async fn a160_a_ceiling_of_0_stops_the_query_before_a_command() {
     let (pdp, h, fake) = start_authzen(|_| Ans::yes(), "cache155z").await;
     let e = etag_of(&authed(&h, "GET", "/api/dashboards/rddash", b"").await);
     let body = panel_body(&e, json!({"variables": {}}));
@@ -1021,6 +1021,7 @@ async fn a155_a_ceiling_of_0_stops_the_query_before_a_command() {
             subject: hune_source::SubjectId::open(),
             traceparent: None,
             queue_wait: hune_source::QueueWait::new(),
+            keep_memory: None,
         };
         let e = source.query(hune_source::PreparedQuery::redis(prepared), limits, ctx).await.unwrap_err();
         assert_eq!((e.code(), e.http_status()), ("ceiling_exceeded", 403), "{rows} {seconds}");
@@ -1029,7 +1030,7 @@ async fn a155_a_ceiling_of_0_stops_the_query_before_a_command() {
 }
 
 #[tokio::test]
-async fn a155_a_source_with_no_grant_gets_403_and_an_unknown_source_never_goes_to_the_pdp() {
+async fn a160_a_source_with_no_grant_gets_403_and_an_unknown_source_never_goes_to_the_pdp() {
     // 11.20 and 11.21 give the answers: a source with no grant of `source.query` gets `403 forbidden`. An unknown
     // source id never goes to the PDP: the preview gets `404` and the save gets `422 bad_reference`.
     let (pdp, h, fake) =
@@ -1079,7 +1080,7 @@ async fn a155_a_source_with_no_grant_gets_403_and_an_unknown_source_never_goes_t
 }
 
 #[tokio::test]
-async fn a156_the_log_holds_no_query_text_no_key_and_no_value_and_the_action_document_holds_the_redis_source() {
+async fn a161_the_log_holds_no_query_text_no_key_and_no_value_and_the_action_document_holds_the_redis_source() {
     let (_pdp, h, fake) = start_authzen(|_| Ans::yes(), "cache156").await;
     let e = etag_of(&authed(&h, "GET", "/api/dashboards/rddash", b"").await);
     let body = panel_body(&e, json!({"variables": {}}));

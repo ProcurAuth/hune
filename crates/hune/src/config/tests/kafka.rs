@@ -840,7 +840,7 @@ fn k25_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_four_kinds
         text
     };
     let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    // 64 in all, of the four kinds.
+    // 64 in all, of the four kinds of this test.
     let loaded = fx.load(&many(16, 16, 16, 16)).unwrap();
     assert_eq!((loaded.config.clickhouse.len(), loaded.config.kafka_sources.len()), (16, 16));
     // Only kafka blocks: one is enough, and 64 are enough.

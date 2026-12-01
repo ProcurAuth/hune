@@ -195,8 +195,14 @@ export const MG_IMAGE = "mongo:8.0";
 export const MG_FROM = 1767225600000;
 export const MG_TO = 1767227600000;
 
-/** The block `mongodb "mongo"` of the role `hune_ro` (8b.13). `caFile` is null with `tls_mode = "disable"`. */
-export function mongoBlockText({ port, passwordFile, caFile = null }) {
+/** The collections that the block `mongodb "mongo"` lists by default (7.33). */
+export const MG_COLLECTIONS = ["node_load", "node_events", "types"];
+
+/**
+ * The block `mongodb "mongo"` of the role `hune_ro` (8b.13). `caFile` is null with `tls_mode = "disable"`.
+ * `collections` is the list of the key `collections` (7.33). A case that reads a collection of its own adds it here (B570 to B572).
+ */
+export function mongoBlockText({ port, passwordFile, caFile = null, collections = MG_COLLECTIONS }) {
   return [
     `mongodb "${MG_ID}" {`,
     '  label              = "Events"',
@@ -207,7 +213,7 @@ export function mongoBlockText({ port, passwordFile, caFile = null }) {
     `  password_file      = ${JSON.stringify(passwordFile)}`,
     '  auth_database      = "admin"',
     '  databases          = ["analytics"]',
-    '  collections        = ["node_load", "node_events", "types"]',
+    `  collections        = [${collections.map((c) => JSON.stringify(c)).join(", ")}]`,
     '  read_preference    = "primary"',
     `  tls_mode           = "${caFile ? "verify-full" : "disable"}"`,
     '  connect_timeout    = "5s"',
@@ -262,7 +268,7 @@ export function probeMongoDriver() {
  * `block` is the configuration block of the role `hune_ro`.
  *
  * The container name and the folder come from `tag`, as for `startPostgres`: two callers in one run MUST give two
- * different tags (B47 and B48 use no tag, B217 uses `an217`).
+ * different tags (B47 and B48 use no tag, B217 uses `an217`, B570 to B572 use `lj`).
  */
 export async function startMongo(tag = "") {
   if (!/^[a-z0-9]*$/.test(tag)) throw new Error(`startMongo: the tag must match [a-z0-9]*, got ${JSON.stringify(tag)}`);
@@ -324,6 +330,19 @@ export async function startMongo(tag = "") {
     block: mongoBlockText({ port, passwordFile, caFile: join(tls, "ca.pem") }),
     stop() {
       sh(DOCKER, ["rm", "-f", "-v", name]);
+    },
+    /**
+     * Run a mongosh script as the user `root` inside the container, and give its output (B570 to B572 write their data with it).
+     * The shell of the container reads the password from its own environment, so no argument on the host holds it.
+     */
+    root(script) {
+      const q = sh(DOCKER, [
+        "exec", name, "sh", "-c",
+        'exec mongosh --quiet --norc --host localhost --port "$MGS_PORT" --tls --tlsCAFile /tls/ca.pem --authenticationDatabase admin -u root -p "$MGS_ADMIN_PASSWORD" --eval "$1"',
+        "sh", script,
+      ]);
+      if (q.status !== 0) throw new Error("mongosh as root: " + ((q.stderr || "") + (q.stdout || "")).slice(0, 400));
+      return q.stdout.trim();
     },
   };
   // The temporary server of the first start has no TLS: wait for the marker collection on the final one.

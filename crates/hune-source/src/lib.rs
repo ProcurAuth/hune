@@ -51,7 +51,7 @@ mod source;
 mod types;
 
 pub use admission::AdmissionStats;
-pub use budget::{MemoryReservation, ResultMemoryBudget};
+pub use budget::{KeptMemory, MemoryReservation, ResultMemoryBudget};
 pub use clickhouse::{ClickHouseSource, OLDEST_SUPPORTED_VERSION, PROBE_INTERVAL, parse_version};
 pub use config::{
     ClickHouseSourceConfig, KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode,

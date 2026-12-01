@@ -152,3 +152,10 @@ path = "fuzz_targets/redis_resp_decode.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "lookup_join"
+path = "fuzz_targets/lookup_join.rs"
+test = false
+doc = false
+bench = false

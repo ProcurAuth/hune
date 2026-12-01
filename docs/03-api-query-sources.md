@@ -126,7 +126,7 @@ Each error answer has this body:
 - `message` is English text for a person, 1,000 bytes at most. It never holds a secret, a token, a password or a row of
   data. For the codes of a refusal of a source, it holds the first line of the ClickHouse message (8.5) or of the PostgreSQL message (8a.8). For a Kafka source, it holds a fixed text of Hune and never a message of the broker (8c.9). For a Redis source, it holds a fixed text of Hune and never a message of the server (8f.9).
 - `retryable` is the value of the table. `true` tells that the same request can succeed later with no change.
-- The other members are the extra members of the table, for this code only. No other member is present.
+- The other members are the extra members of the table, for this code only. No other member is present, except the member `part` of 6.8.
 
 An error that `HEAD` gets has the same status and no body. A `304` has no body.
 
@@ -167,6 +167,7 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `sql_too_large` | 422 | false | The expanded SQL is larger than `max_query_size` (7.13), or the command of a `mongodb` source is (7.35, step 7). | `size`, `limit` |
 | `query_limit` | 422 | false | The query stopped at a row, byte or read limit of the source (8.5, 8a.8, 8c.7, 8f.7). | `limit`, `value` |
 | `annotation_invalid` | 422 | false | The result of an annotation query breaks a rule of 7.37: a column, a value, a character, a size or a form of text. The answer holds no value of the result. | `reason` (a text of the closed list of 7.37), `row` (the row, from 1, or `null`) |
+| `lookup_invalid` | 422 | false | The frames of a query and of its lookup break a rule of 7.94 or 7.95: a column, a key or a match value. The answer holds no key and no value of a result. | `reason` (a text of the closed list of 7.97), `row` (the row, from 1, or `null`) |
 | `query_memory_limit` | 422 | false | The source stopped the query at its memory limit: ClickHouse code 241, PostgreSQL SQLSTATE 53200 or 53400, or MongoDB code 146 or 292 (8.5, 8a.8, 8b.8). A Kafka source and a Redis source never give this code (8c.9, 8f.9). | none |
 | `query_error` | 422 | false | The source refused the query for another reason (8.5, 8a.8, 8b.8, 8c.9, 8d.8, 8e.9, 8f.9). | `source`, `query_id`, and `clickhouse_code` for a ClickHouse source, `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source, `kafka_code` for a Kafka source, `prometheus_error_type` for a Prometheus source, `mysql_code` for a MySQL source or `redis_code` for a Redis source |
 | `precondition_required` | 428 | false | A write without `If-Match` or without `Idempotency-Key`. | `header` |
@@ -197,6 +198,10 @@ holds at most `MAX_ERRORS` items (4.35). When the validation stops there, the la
 The members of `query_error` are `source`, `query_id` and one of `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `mysql_code` and `redis_code`, by the kind of the source. Two of these members never appear together. The member `sqlstate`, `mongo_code`, `kafka_code`, `mysql_code` or `redis_code` is `null` when the error comes from Hune and not from the server (8a.8, 8b.8, 8c.9, 8e.9, 8f.9). The member `clickhouse_code` is `null` when a proxy in front of ClickHouse refuses the request with the status 414 or 431 (8.5).
 
 The member `reason` of `annotation_invalid` has one of seven values, a closed list: `no_time`, `bad_time`, `bad_end`, `bad_text`, `bad_chars`, `too_long` and `duplicate_column`. 7.37 gives each one. The member `row` is the row of the first fault, counted from 1. It is `null` for a fault of a column. The answer never holds the text of a cell.
+
+The member `reason` of `lookup_invalid` has one of seven values, a closed list: `no_key_column`, `duplicate_column`, `no_match_column`, `no_column`, `bad_key`, `duplicate_match` and `unknown_match`. 7.97 gives each one. The member `row` is the row of the fault, counted from 1, in the frame that holds the key or the match value. It is `null` for a fault of a column. The answer never holds a key or the text of a cell.
+
+Each error of a request for a query with a lookup (4.25b) has the member `part`. The errors of the request that 7.97 lists are the exception. Its value is `query` (the query) or `lookup` (the lookup, its keys and the join). It comes after the extra members of the code. An error of a query with no lookup has no `part`.
 
 The member `action` of `forbidden` is the action of the use of the route (11.21, 11.30): `dashboard.read`,
 `dashboard.write` or `source.query`. It does not name the question that the PDP refused. The rule of 11.23 gives the
@@ -469,6 +474,9 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 read_onl
 - Each value of `names.panels` is an array with one array of names for each query of the panel. The order is the order
   of 4.15a: `data.query` first, then each item of `data.extra_queries`. The array has 1 to 8 items. A query with
   `hide` equal to `true` has its array too.
+- The array of a query with a lookup (4.25b) holds the names of its text and of the text of its lookup. The names of
+  the query come first, then the other names of the lookup. Thus a change of a variable that only the lookup names marks the
+  slot of the query (9.8d, rule 5). The name `__keys` is not a variable, so no array holds it.
 - `names.variables` is an object. Each key is the name of a variable of the kind `query`. Each value is the array of
   names of its SQL. A variable of the kind `custom` or `text` has no key.
 - `names.annotations` is an array with one array of names for each annotation, in the order of the document. An
@@ -713,6 +721,12 @@ The answer has one more optional last member, `sql` (text). The rules of this me
 - For a source of the kind `redis`, the value is the compact JSON text of the expanded tree T1 (7.87, step 7).
 - Hune never writes `sql` to a log, a span or a metric.
 
+A query with a lookup (4.25b) runs with the steps of 7.93. The request does not change, and the page sends no key. This is the one exception to the rule of one query for each request: the request runs the query and its lookup.
+
+- The answer is one frame (7.95). It has the member `lookup` when the lookup ran. The members come in this order: the members of the frame, `lookup`, `ref`, then `sql`.
+- Inspect: the member `sql` stays the text of the query. The member `lookup` holds `sql`, the final text of the lookup, when the subject has `source.query` on its source too (7.97, 11.21).
+- Each error of the query has the member `part` (6.8, 7.97). The errors of the query also include `422 lookup_invalid`, and `422 query_limit` with `limit` = `lookup_max_keys`.
+
 Errors of the request: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_site_request`,
 `404 not_found`, `409 dashboard_changed`, `413 payload_too_large`, `415 unsupported_media_type`,
 `422 invalid_time_range`, `422 variable_value_refused`, `422 stored_document_invalid`, `503 pdp_unavailable`,
@@ -832,6 +846,8 @@ The example cuts the variable and the panel: a real body holds each member of 4.
 - A draft of a dashboard or of a folder of a read-only store gives `403 read_only_store`.
 - A draft panel of the type `text` has no query. The request gives `400 bad_request`. The message is "This panel has no query." The editor never sends this request (10.3).
 - A draft panel with the member `data.extra_queries` gives `400 bad_request` with the message "A preview runs one query.". The editor sends the selected query as `data.query` of the draft panel, with the members of the panel (10.3). The route does not change, and the body keeps its limit of 512 KiB (6.27).
+- A draft panel whose `data.query` has a `lookup` (4.25b) is valid, because a lookup is not an extra query. The preview runs the query and its lookup with the steps of 7.93. The use stays `source.query` on S(id), the source of the query.
+- `source.query` on the source of the lookup is one more other permission (11.21). The ceilings of both parts are the lower value of each ceiling over the two answers (7.99).
 
 With `panel`, the answer is the frame of 7.16 without `etag`. It can have the member `sql`, with the rules of 6.20. For a `postgres` or a `mysql` source, the frame follows 7.16a or 7.67, and the preview applies 7.16b or 7.68 to the draft. For a source of the kind `mongodb`, `kafka` or `redis`, the frame follows 7.16c and 7.16d, 7.16f or 7.88, in this order.
 
@@ -1016,6 +1032,7 @@ For a source of the kind `kafka`, the steps 8 to 12 are the steps of 7.46. The s
 
 For a source of the kind `mysql`, the steps 8 to 12 use the rules of 7.61 to 7.65. The step 15 follows 8e.6, the frame follows 7.67, and the step 15a follows 7.68.
 For a source of the kind `prometheus`, the step 6 computes the interval of 7.51. The steps 8 to 12 are the steps of 7.55. The step 15 follows 8d.5 and 8d.6, and the frame follows 7.57. The step 15a does not exist for this kind. The errors of 7.55 are `422 sql_invalid`, `422 variable_value_refused` and `422 sql_too_large`. For a source of the kind `redis`, the steps 8 to 12 are the steps of 7.87. The step 15 follows 8f.6, and the frame follows 7.88. The step 15a does not exist for this kind (7.88). The errors of 7.87 are `422 sql_invalid` and `422 variable_value_refused`.
+A query with a lookup (4.25b) follows the steps of 7.93. They include these steps for the query, then the steps of the lookup and of the join.
 
 ### 7.3 Time model
 
@@ -1532,6 +1549,7 @@ expands them in code, as it expands a macro.
 - A macro with no argument followed directly by `(` is a document error.
 - A macro or a built-in variable with no argument can also be written `${__name}`. A format after the name, such as
   `${__from:csv}`, is a document error.
+- The one macro form with a format is `${__keys:csv}`, in the text of a lookup only (7.91).
 - Any other `$__name` in code is a document error with the text "$__name is not a macro of Hune". Examples are
   `$__range`, `$__range_s`, `$__range_ms`, `$__interval` and `$__timezone`. Grafana leaves `$__range`, `$__range_s` and
   `$__range_ms` as text, and it gives `$__interval` as a text such as `20s`. None of them is SQL.
@@ -1722,6 +1740,7 @@ boundary: the account of 8.12 and its `readonly` profile are.
 | Filters of one `adhoc` variable in a request | 16 (7.7a) | `422 variable_value_refused` |
 | Rows, bytes and time of a query | 8.3, 8a.6 | 8.5, 8a.8 |
 | Lines and characters that a logs panel draws (7.16e) | 10,000 lines, 10,000 characters of one body, 2,000,000 characters of all the bodies (9.19h) | None: the page draws the first lines and shows a note |
+| Distinct keys of a lookup (7.96) | `server.lookup_max_keys`: 1 to 10,000, default 1,000 | `422 query_limit` with `limit` = `lookup_max_keys` |
 
 Hune sends the same `max_query_size` to ClickHouse (8.3), so ClickHouse never refuses a text that Hune accepted for
 its size.
@@ -1808,6 +1827,7 @@ source.
 | `values` | One array for each column, in the order of `columns`. Each array has `rows` items. |
 | `rows` | The number of rows. |
 | `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. For a Prometheus source, they are `null` too, and `result_bytes` is the count of the frame of 8d.6. For a MySQL source, they are `null` too, and `result_bytes` is the count of 8e.7. For a Redis source, they are `null` too, and `result_bytes` is the count of 8f.7. |
+| `lookup` | Only for a query with a lookup, when the lookup ran (7.95): an object with `query_id`, `keys`, `rows` and `stats` of the lookup. Absent for each other query. |
 
 | Kind | JSON value | Value in the browser (9.12) |
 |---|---|---|
@@ -2635,6 +2655,8 @@ The macros are built-in names. A string value that is exactly one macro, as `$__
 | `$__interval_s` | The Int64 `S`. |
 
 A macro name inside a longer string stays text. Another name that starts with `$__` is an error. A macro in a key is an error (G2). A variable query (7.14) or an annotation query (7.37) that names `$__interval_ms` or `$__interval_s` is an error, as in 7.10.
+
+The one macro form with a format is the placeholder of the keys in the text of a lookup: `${__keys:json}`, `${__keys:json_number}` or `${__keys:json_oid}` (7.92).
 
 Each macro has a type, and a place accepts it only when the type fits:
 
@@ -4023,7 +4045,7 @@ A failure of PR1 or PR2 gives `422 variable_value_refused` with the reason "The 
 
 Example. The key `"rpc:ban:${upstream}"` with the value `a b*` gives the key `rpc:ban:a b*`, one argument of 12 bytes. GETRANGE reads the key with this exact name: a `*` in a key is a byte and not a pattern. The same key with the value `x` and a list `keys` that holds only `hb:*` gives `422 variable_value_refused`, and Hune sends no command.
 
-The seeded random tests of 16.4 include a generator for this language. The property R12 states PR. The case RD03 (16.9r) runs the expanded queries on a real server.
+The seeded random tests of 16.4 include a generator for this language. The property R13 states PR. The case RD03 (16.9r) runs the expanded queries on a real server.
 
 ### 7.88 Frame types for Redis
 
@@ -4094,6 +4116,382 @@ Warnings, in the member `warnings` of 6.13 and 6.15:
 3. A placeholder of 7.6 in a display text, as in warning 6 of 7.18.
 
 A warning never stops a save. The checks use the kind of the source of the panel. An unknown source id gives only item 9 of 7.18. A key with a placeholder gets the check RQ8 at run time only, when its value is known.
+### 7.90 The lookup join: scope and reason
+
+The member `lookup` of a query (4.25b) joins the results of two queries in the server. A is the query that holds the member, and B is its lookup. S(A) and S(B) are their sources, and they can be one source. A key is a value of the column `key` in the frame of A. A match value is a value of the column `match` in the frame of B.
+
+The server runs the chain in one request of 6.20 or 6.22. It runs A, takes the keys from the frame of A, runs B with these keys and joins the two frames. The answer is one frame (7.95). The keys never come from the request, and the page never joins a lookup.
+
+The design refuses three other forms (D160):
+
+- The page sends the keys. Then each holder of `dashboard.read` could send any key. A panel of the e-mail addresses of the top 10 users would give the address of any user. A viewer never gets more rights than the dashboard gives.
+- The page runs B as a second query and joins the two frames. A then runs two times, and the two results can differ. The key rule would exist in Rust and in JavaScript. The page keys a `number_text` on its double, so two `UInt64` ids above 2^53 would collide. The address of user X would then show on the row of user Y.
+- A hidden query that another query names. This changes what `hide` means, adds a new kind of reference, and needs exceptions for the types that draw one frame.
+
+| Section | Rules |
+|---|---|
+| 7.91, 7.92 | The placeholder `$__keys` in the text of B |
+| 7.93 | The steps of a request |
+| 7.94 | The key rule |
+| 7.95 | The join and the frame |
+| 7.96 | The caps, the memory and the time |
+| 7.97 | The errors, the logs and Inspect |
+| 7.98 | The checks at save |
+| 7.99 | The access, the preview, the kinds of source and the limits of the feature |
+
+### 7.91 The placeholder `$__keys` for ClickHouse and PostgreSQL
+
+The text of B names the keys with the placeholder `$__keys`. No variable can have this name, because a variable name never starts with `__` (4.3). The engine gives the keys to the text of B as the values of one list of free text (7.7). The keys come from the result of A, and each account that can write the data of S(A) can choose them.
+
+- The request has no member for the keys. A request member `__keys` names no variable of the document, so it gives `400 bad_request` (7.7).
+- The escapes of 7.8 and 7.21 apply to each key, with the property P (7.11) and the rules of 7.24. No escape rule is new.
+- The placeholder is valid only in the text of a lookup (7.98, item 9).
+- B never runs with zero keys (7.93), so the expansion never gives an empty list.
+- B can also use the other variables and macros, with the values and the range of the request.
+
+In the dialects `clickhouse` and `postgres`, the placeholder is valid in code only:
+
+| Form or place | Text |
+|---|---|
+| `$__keys`, `${__keys}` in code | Each key as a string literal with the string escapes of the dialect, joined by `,`. This is the row "Code, list, none" of 7.8. |
+| `${__keys:csv}` in code | Each key as it is, joined by `,`. Each key MUST match the number grammar of 7.7. Else the answer is `422 variable_value_refused` with `variable` = `__keys`. |
+| `${__keys:<format>}` with another format | Document error (7.98, item 5). |
+| A string, a quoted name, a heredoc, a dollar quote, a prefixed string, the argument of a macro | Document error (7.98, item 6). |
+| A comment | The placeholder stays text. |
+
+- `${__keys:csv}` is the one macro form with a format. 7.10 refuses a format after each other macro (`sql/expand.rs`).
+- The keys have no query parameter form. 7.6a refuses a name that starts with `__`, so `{__keys:Array(String)}` is a document error.
+- A string literal compares with a number column. The measure on ClickHouse 26.8.34.13: `user_id IN ('1','18446744073709551615')` matches the rows of a `UInt64` column. A key that is not a number gives the code `TYPE_MISMATCH`, thus `422 query_error`. PostgreSQL reads a literal with no type as the type of the column.
+
+Example. The stored text of a ClickHouse B is:
+
+```sql
+SELECT user_id, email FROM shop.users WHERE user_id IN ($__keys)
+```
+
+The frame of A gives the keys `17`, `42` and `18446744073709551615`. The final text is:
+
+```sql
+SELECT user_id, email FROM shop.users WHERE user_id IN ('17','42','18446744073709551615')
+```
+
+With `IN (${__keys:csv})`, the final text has `IN (17,42,18446744073709551615)`.
+
+A hostile key. A `text` column of A gives the key `x') OR 1=1 --`. With `$__keys`, a ClickHouse B gets `IN ('x\') OR 1=1 --')`, and a PostgreSQL B gets `IN ('x'') OR 1=1 --')`. Each text is one string literal, so P holds and the statement does not change. With `${__keys:csv}`, the key does not match the number grammar. The answer is then `422 variable_value_refused`, and nothing goes to S(B).
+
+A key that P refuses. The stored text `WHERE score > 0-${__keys:csv}` with the one key `-5` gives `0--5`. The lexer reads `--5` as a comment, so P fails (7.11). The answer is `422 variable_value_refused` with `part` = `lookup`, and nothing goes to S(B).
+
+### 7.92 `$__keys` for MongoDB and the property PM
+
+In the text of a `mongodb` B, the placeholder is a whole-leaf placeholder of 7.34, with one of three formats:
+
+| Form | Typed value | Rule of each key |
+|---|---|---|
+| `"${__keys:json}"` | An array of strings. | A key that starts with `$` gives `422 variable_value_refused` (PM2 of 7.35). |
+| `"${__keys:json_number}"` | An array of integers: an Int32 when the key fits in it, else an Int64 (J4 of 7.28). | The key MUST match `^-?(0\|[1-9][0-9]*)$` and fit in an Int64. Else `422 variable_value_refused`. A key never becomes a Double. |
+| `"${__keys:json_oid}"` | An array of ObjectIds. | The key MUST match `^[0-9a-f]{24}$`: 24 hexadecimal digits in lower case. Else `422 variable_value_refused` with the reason "A key is not an ObjectId of 24 lower-case hexadecimal digits.". The format `oid` of a variable also takes upper case, but the frame of B gives each ObjectId in lower case (7.94). |
+
+- The placeholder with no format, `"$__keys"`, `"${__keys}"`, a placeholder in a longer string and another format are document errors. The save gives L7 of 7.36, and the run gives `422 sql_invalid`.
+- `${__keys:json}`, `${__keys:json_number}` and `${__keys:json_oid}` are the one macro form with a format in this grammar. L5 of 7.36 refuses a format after each other macro (`mongo/grammar.rs`).
+- The placeholder is valid at a value place only. A key or a name place of 7.34 gives L6. The usual place is the operand of `$in` in a filter (Q) or in an expression (E).
+- PM1 to PM4 of 7.35 hold. The array replaces one leaf, and its length is the count of the keys.
+- The format follows the type of the field of B. Use `json_number` for an Int32, an Int64 or a Double field, `json` for a String and `json_oid` for an ObjectId. The line "matched k of n keys" of 9.22b shows a wrong choice, because a string never equals a number in MongoDB.
+
+Example. The lookup of 4.25b has this text on the source `accounts`:
+
+```json
+{"collection":"users","find":{"filter":{"user_id":{"$in":"${__keys:json_number}"}},"projection":{"_id":0,"user_id":1,"email":1}}}
+```
+
+The frame of A gives the keys `17`, `42` and `1001`. The tree T1 of 7.35 is:
+
+```json
+{"collection":"users","find":{"filter":{"user_id":{"$in":[17,42,1001]}},"projection":{"_id":0,"user_id":1,"email":1}}}
+```
+
+The three values are Int32 values. A key such as `9007199254740993` from a `UInt64` column becomes an Int64 with the same digits. The frame of B holds `user_id` and `email` for each key that the collection holds (7.16c).
+
+A hostile key. A `text` key `$where` with the format `json` gives `422 variable_value_refused` (PM2). The same key with `json_number` breaks the grammar of an integer and gives the same code. Nothing goes to S(B).
+
+The operator prepares two things for this example. The block of the source `accounts` lists `users` in `collections` (7.33), else the save gives L8 `bad_reference`. The user of the source has the right `find` on the collection (8b.13).
+
+### 7.93 The steps of a request with a lookup
+
+After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashboards/{uid}/panels/{id}/query` when the query has a lookup:
+
+1. The access. The server does the steps 1 to 3 of 7.2. It asks one question `dashboard.read` on N(uid), as for each panel query, and keeps the ceilings `max_rows` and `max_duration`.
+2. The checks before a source query. The server does the steps 4 to 13 of 7.2 for A. It also does the checks of B that need no key. S(B) MUST be declared, else `404 not_found`, and its kind MUST be one of 7.99, else `422 sql_invalid`. The lexer or the parser reads the stored text of B, and the rules of 7.98 apply to it. The check of the variable values (7.7) runs one time for the two texts.
+3. The query A. A passes the admission of 8.8 on S(A) and runs (7.2, steps 14 to 15a). A releases its permits and its reservation when its frame is complete, as each query does.
+4. The hold. The hold is 2 × the counted bytes of the frame of A (`Frame::approx_bytes`). The server reserves it at step 7, with the memory of B, in one reservation of the budget `server.max_result_memory_bytes` (7.96).
+5. The keys. The server does the checks 1 and 2 of 7.95 on the columns of A. Then it takes the keys from the frame of A (7.94, 7.96). With zero keys, B does not run, and the server does the steps of zero keys below.
+6. The text of B. The engine expands the text of B with the keys (7.91, 7.92) and checks the property P, PG or PM. Then it checks the statement and the size of the final text (7.12, 7.13, 7.25, 7.35).
+7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold, `2 × max_result_bytes` of S(B) and the room of the text of 7.96 in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. B releases its permits when its frame is complete, and the request keeps the reservation.
+8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95, drops the frame of B and the keys, and builds the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation before it writes the answer, so a client that reads slowly holds no byte of the budget.
+
+Zero keys (step 5). The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text in one reservation, with no wait (7.96). A budget with no room for it gives `503 source_busy` at once, with `source` = S(A) and `part` = `lookup`. Else the server builds the answer of 7.95. It releases the reservation before it writes the answer.
+
+The rules of the steps:
+
+- A failure at a step gives the error of that step, and the next steps do not occur. Nothing reaches S(B) before step 7.
+- No permit waits for another permit. The request holds no permit of A while B waits for its admission. Thus A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` complete.
+- The request never holds budget bytes while it waits for a permit or for more budget bytes. Its waits are the waits of a plain query, in the order of 8.8.
+- The only waits are the two admissions, and `queue_wait` bounds each of them. The reservation of zero keys (step 5) never waits.
+- `max_rows` applies to A alone and to B alone.
+- The request future holds the future of the source query that runs, so 8.9 applies to A and to B. A client that closes the connection during A stops the request, and B is never sent. A close during B cancels B as the kind of S(B) says (8.9, 8a.7, 8b.7): a ClickHouse B leaves `system.processes` within 2 s.
+- A request for a hidden query gives `400 bad_request` (6.20), and neither A nor B runs.
+- The preview of 6.22 does the same steps, with no etag check (7.17).
+- Each part writes its own log line `query.run` (7.97).
+
+### 7.94 The key rule
+
+The rule is in Rust only, in `hune-core`. The page never compares two keys. A key and a match value each get a canonical key text. Two values join when their texts are equal, byte for byte.
+
+| Kind of the cell | Canonical key text |
+|---|---|
+| `text` | The text as it is: no trim, no case fold and no Unicode normalisation. It has 1 to 1,024 bytes and no control character (U+0000 to U+001F, U+007F). Else `bad_key`. |
+| `number_text` | An integer only: the text as it is when it matches `^-?(0\|[1-9][0-9]*)$`. Another text, for example the decimal `12.50`, gives `bad_key`. |
+| `number` | The value MUST be an integer with an absolute value below 2^53: 9007199254740991 at most. The integer 2^53 + 1 rounds to the Double 2^53, so a Double of 2^53 can be the value of two ids. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
+| A value of a column of the type `Float32` or `BFloat16` (ClickHouse) or `float4` (PostgreSQL), after the wrappers of 7.16 | `bad_key`. Above 2^24, the shortest text of a 32-bit float is not its value, so two values can give one text. A `Float64`, `float8` or Double column keeps the rule of `number`. |
+| A `number` value whose text has `.`, `e` or `E` | A key only in a column of the type `Float64` (ClickHouse), `float8` (PostgreSQL) or `double` (MongoDB, Kafka), after the wrappers of 7.16. Such a column keeps the rule of `number`. Each other type gives `bad_key`. The list is closed: a PostgreSQL domain keeps its own name, so a domain over `real` gives `bad_key`. |
+| `time`, `bool` | `bad_key`. |
+| `null`, and a null cell of each kind | Not a key. In A, the row stays, its cells of `fields` are null, and no key goes to B. In B, it gives `unknown_match`. |
+
+- Thus the `number_text` `"123"`, the `number` `123`, the `number` `123.0` and the `text` `"123"` have one key text. The texts `0123` and `123` differ.
+- A canonical text has 1,024 bytes at most, the cap of a free value of 7.7. A longer text gives `bad_key`.
+- Two rows of A can have one key. The distinct keys go to B in the order of their first row in A. Thus the same frame of A gives the same final text of B and the same hash. Each row of A gets the values of B for its key.
+- Two rows of B with one match value give `duplicate_match`. The server never keeps the first row in silence.
+- A row of B whose match value is null, or is not a key of A, gives `unknown_match`. The answer is then an error and not a silent miss.
+- An ObjectId key in upper case never goes to B with the format `json_oid`. The expansion refuses it with `422 variable_value_refused` (7.92). The frame of B gives each ObjectId in lower case (7.16c), so such a key could never match its row.
+- A key with no row of B gets null cells in the columns of `fields`. This is what a left join does.
+- A message of Hune never holds a key or the value of a cell (7.97). The message of a source is different. The message of a `422 query_error` of B is the first line of the message of S(B) (8.5, 8a.8, 8b.8). This line can quote a key. An example is the ClickHouse code `TYPE_MISMATCH` for a key that is not a number (7.91).
+
+| Cell | Kind | Canonical key text |
+|---|---|---|
+| `"123"` | `text` | `123` |
+| `"123"` of a `UInt64`, `int8` or Int64 column | `number_text` | `123` |
+| `123` of an `Int32` column | `number` | `123` |
+| `123.0` of a Double | `number` | `123` |
+| `9007199254740991` of a Double (2^53 - 1) | `number` | `9007199254740991` |
+| `9007199254740992` of a Double (2^53) | `number` | `bad_key`: not below 2^53 |
+| `9007199254740994` of a Double | `number` | `bad_key`: above 2^53 |
+| `123456790.0` of a `Float32`, `BFloat16` or `float4` column | `number` | `bad_key`: a 32-bit float |
+| `123456790.0` of a column of the PostgreSQL domain `score` over `real` | `number` | `bad_key`: not a type of a 64-bit float |
+| `123` of a column of a PostgreSQL domain over `int4` | `number` | `123` |
+| `"18446744073709551615"` of a `UInt64` column | `number_text` | `18446744073709551615` |
+| `"0123"` | `text` | `0123`, which does not join `123` |
+| `" a1"` | `text` | ` a1`, with its blank |
+| `"A1"` and `"a1"` | `text` | Two different keys |
+| `"12.50"` of a `Decimal` column | `number_text` | `bad_key` |
+| `1.5`, `"nan"`, `"inf"` | `number` | `bad_key` |
+| `1794211200` | `time` | `bad_key` |
+| `true` | `bool` | `bad_key` |
+| `null` | each kind | Not a key |
+| `"507f1f77bcf86cd799439011"` of an ObjectId | `text` | The same 24 digits |
+
+### 7.95 The join and the frame
+
+The checks of the columns give `422 lookup_invalid` with the reason of 7.97:
+
+1. `key` MUST name exactly one column of A. No column, or two columns, give `no_key_column`.
+2. A name of `fields` MUST NOT be the name of a column of A. Else `duplicate_column`.
+3. `match` MUST name exactly one column of B. Else `no_match_column`. A `mongodb` B with no document gives no column, so this check does not apply then.
+4. For a `clickhouse` or `postgres` B, each name of `fields` MUST name exactly one column of B. Else `no_column`. For a `mongodb` B, a name that B does not give makes a column of the type `null` and the kind `null`. A sparse field is valid in MongoDB (7.16c).
+
+The checks 1 and 2 come at step 5 of 7.93, before B runs. The checks 3 and 4 come at step 8, before the match values.
+
+The frame of the answer:
+
+- The rows are the rows of A, in the order of A. The columns of A keep their order, their names, their types and their kinds.
+- The columns of `fields` come directly after the key column, in the order of `fields`. Each one takes the name, the `type` and the `kind` of the column of B with that name. Its value in a row is the value of B for the key of the row, or `null`.
+- The key column stays. To show a field in place of the key, add the transform `organize` with `hide` (4.25a). It hides the column on the screen only (12.18).
+- `query_id`, `interval_ms`, `rows` and `stats` are the members of A.
+- When B ran, the member `lookup` comes after `stats`. It is an object with the members `query_id`, `keys`, `rows` and `stats`. `query_id` is the query id of B. `keys` is the count of the distinct keys that went to B. `rows` is the count of the rows of B, which is the count of the keys that matched.
+- `stats` of the member `lookup` has the shape of 7.16. `elapsed_ms` is the time of B, and `read_rows`, `read_bytes` and `result_bytes` are always `null`. The counts of B include the columns that `fields` does not name, so they could tell the size of a hidden value. The line `query.run` of B keeps them for the operator (14.7).
+- The order of A decides the order of the frame. Write a full order in A, for example `ORDER BY orders DESC, user_id`, for a stable top 10.
+
+Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c).
+
+The size of the answer of zero keys has the cap of 7.96. Thus 16 fields of null cells on many rows of A never give a large answer.
+
+The format. B has no format, and its frame stays as the source gives it. For a `postgres` A with the format `time_series`, 7.16b applies to the frame of A before the join (7.2, step 15a). The page then makes the long-to-wide of 9.22, and a `text` field of B becomes a label.
+
+The page join does not change: `join_by_field` has no `left` mode (9.21a).
+
+Example. The lookup of 4.25b, with three rows of A and the keys `17`, `42` and `1001`. The collection `users` has no document for `42`:
+
+```json
+{
+  "etag": "1b4f0e9870cf6b5e3a5b8c2d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f",
+  "query_id": "019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d",
+  "interval_ms": 20000,
+  "columns": [
+    { "name": "user_id", "type": "UInt64", "kind": "number_text" },
+    { "name": "email", "type": "string", "kind": "text" },
+    { "name": "orders", "type": "UInt64", "kind": "number_text" }
+  ],
+  "values": [
+    ["17", "42", "1001"],
+    ["ann@example.org", null, "bob@example.org"],
+    ["310", "290", "288"]
+  ],
+  "rows": 3,
+  "stats": { "elapsed_ms": 81, "read_rows": 120000, "read_bytes": 9000000, "result_bytes": 512 },
+  "lookup": {
+    "query_id": "019a6b3c-7a10-7c3e-8d4f-2a3b4c5d6e7f",
+    "keys": 3,
+    "rows": 2,
+    "stats": { "elapsed_ms": 12, "read_rows": null, "read_bytes": null, "result_bytes": null }
+  }
+}
+```
+
+### 7.96 The caps, the memory and the time
+
+| Cap | Value | Error |
+|---|---|---|
+| Distinct keys | The key `server.lookup_max_keys` (13.8): 1 to 10,000, default 1,000. The server stops at the first distinct key above the cap. | `422 query_limit` with `limit` = `lookup_max_keys` and `value` = the cap. B never runs. |
+| Bytes of one key text | 1,024, the cap of a free value of 7.7 | `422 lookup_invalid` with the reason `bad_key` |
+| Rows of B | The effective `max_result_rows` of B: the lowest of the source key, the ceiling `max_rows` and the count of the distinct keys | The code of 8.5, 8a.8 or 8b.8: `422 query_limit`, or `403 ceiling_exceeded` when the ceiling is the effective value |
+| Final text of B | `max_query_size` of S(B) (7.13, 7.35, step 7) | `422 sql_too_large` |
+| Size of the output | The sum over the cells of the output of the bytes of the JSON text of the value plus 8. The sum MUST be at most the lower `max_result_bytes` of S(A) and S(B). The cap also applies to the answer of zero keys (7.95): a null cell counts 4 + 8. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = that lower value |
+| Count of queries | A lookup counts as one query of the 8 of a panel and of the 400 of a document (4.25b, rule 4) | `out_of_range` or `too_large` at save |
+| Repeat | Refused (4.25b, rule 6) | `not_permitted` at save |
+
+Each error of this table at run time has `part` = `lookup` (7.97).
+
+- The count of the keys is one more bound of 8.1 for `rows_from_ceiling`. The ceiling `max_rows` is the cause of a stop when it is at or below the source key and the count of the keys.
+- The server does the size check before it builds a cell. The check stops a frame of 1,000 rows of A with one row of B of 32 MiB. The JSON text of a `text` cell has its quote marks and its escapes.
+- The cost before each cap is linear. The extraction of the keys reads each row of A one time, and the keys are 10,000 at most of 1,024 bytes at most. The expansion is linear in the bytes of the keys. The index of B and the size check read each row of A and each cell of B one time.
+- The server builds the frame only after the size check. It never cuts a frame.
+
+The memory:
+
+- The hold of step 4 of 7.93 is 2 × `Frame::approx_bytes` of the frame of A. The admission of B reserves the hold and `2 × max_result_bytes` of S(B) in one reservation of `server.max_result_memory_bytes`, after the permits of B (8.8).
+- The request never holds budget bytes while it waits for a permit or for more budget bytes. Thus a query that holds a permit and waits for memory never waits for a lookup that waits for that permit.
+- The admission of B waits at most `queue_wait` of S(B). Past it, the answer is `503 source_busy` with `source` = S(B) and `part` = `lookup`. A reservation above the whole budget gives this answer at once.
+- A budget of 2 × `max_result_bytes`, the minimum of C11, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
+- With zero keys, B does not run. The server reserves the hold, the size of the output and the room of the text in one reservation, after the size check. This reservation has no wait. A budget with no room for it gives `503 source_busy` at once, with `source` = S(A) and `part` = `lookup`. Thus a request waits for budget bytes only in the admission of 8.8, and the cap of 256 queries that wait applies to each wait.
+- The request keeps the reservation of B after B, until it builds the text of the answer. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
+- The join drops the frame of B and the keys before the server builds the text of the answer. The frame of B can hold columns that `fields` does not name, so it can be near `max_result_bytes` of S(B). Thus the frame of B and the text are never in memory together.
+- The server writes the text of the answer in one buffer, so the buffer never grows. Its room is the size of the output plus the room of the text. The room of the text is the sum of these parts:
+  - for each column, the JSON text of its name and of its type text, plus 48 bytes;
+  - the JSON text of the etag, of the two query ids, of `ref` and of the texts of Inspect;
+  - 1,024 bytes for the fixed parts.
+- The reservation counts the room of the text. The admission of B counts 64 bytes for the type text of each field, because B did not run yet. When the type texts of B need more, the server reserves the rest with no wait. A full budget then gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`.
+- Each `503 source_busy` of the budget in this section counts in `hune_source_refused_total` with the reason `memory`, as a refusal of the admission does (8.8, 14.8).
+- A gap exists: between the end of A and the admission of B, the budget does not count the frame of A. `queue_wait` of S(B) bounds the gap. Each frame has the same gap while the server writes it, and the gap holds no source call.
+
+The time:
+
+- `T` is the time from the start of the admission of A to the start of the admission of B. With the ceiling `max_duration`, the remainder `R` is `max_duration - T`, rounded down to whole seconds.
+- The effective `max_execution_time` of B is the lower of its source key and `R`. `time_from_ceiling` of B is true when `R` is the effective value, so a timeout of B then gives `403 ceiling_exceeded` with `limit` = `R`.
+- `R` of 0 or less gives `403 ceiling_exceeded` with `ceiling` = `max_duration` and `part` = `lookup`. Nothing goes to S(B). Each kind of source refuses a time of 0 in this way (8.5).
+- Without the ceiling, B keeps the `max_execution_time` of its source key.
+
+### 7.97 Errors, logs and Inspect
+
+The error `lookup_invalid` (6.8) has the status 422 and is not retryable. Its members are `reason` and `row`. The reason is one of seven texts, a closed list. The message is one fixed English sentence for each reason, with no key and no cell value, as for `annotation_invalid` (7.37, rule 11).
+
+| Reason | Cause | `row` | Message |
+|---|---|---|---|
+| `no_key_column` | `key` names no column of A, or two. | `null` | "The key of the lookup is not exactly one column of the query." |
+| `duplicate_column` | A name of `fields` is the name of a column of A. | `null` | "A field of the lookup has the name of a column of the query." |
+| `no_match_column` | `match` names no column of B, or two. | `null` | "The match of the lookup is not exactly one column of the lookup result." |
+| `no_column` | A name of `fields` names no column of a `clickhouse` or `postgres` B, or two. | `null` | "A field of the lookup is not exactly one column of the lookup result." |
+| `bad_key` | A key of A or a match value of B breaks 7.94. | The row of A for a key, or the row of B for a match value | "A key of the query is not a text, an integer text or an integer below 2^53." For a match value, the sentence starts with "A match value of the lookup". |
+| `duplicate_match` | Two rows of B have one match value. | The second row of B | "Two rows of the lookup have the same match value." |
+| `unknown_match` | A row of B has a null match value, or a match value that is not a key of A. | The row of B | "A row of the lookup has a match value that is not a key of the query." |
+
+The member `row` counts from 1.
+
+The messages of this table and of the caps of 7.96 are texts of Hune, with no key and no cell value. The message of an error of the source of B, for example `query_error`, is the first line of the message of S(B). It can quote a key (7.94).
+
+The member `part`:
+
+- Each error of a request for a query with a lookup has the member `part`, except the errors of the next item. Its value is `query` for A, and `lookup` for B, the keys, the hold and the join.
+- These errors have no `part`: `400`, `401`, `403 forbidden`, `403 cross_site_request`, `404`, `409`, `413`, `415`, `422 invalid_time_range`, `422 stored_document_invalid`, `503 pdp_unavailable` and `503 storage_unavailable`. A `422 variable_value_refused` of the check of 7.7 has no `part` either, because the check covers both texts.
+- A `422 variable_value_refused` of an expansion has the `part` of its text. This covers P, PG, PM and the number rule of 7.8.
+- An error of a query with no lookup never has the member `part`.
+- The page puts "Lookup: " before the message of an error with `part` = `lookup` (9.22b).
+
+The logs:
+
+- Each part writes its own line `query.run`, with its own `query_id` (14.7). The line of B has the field `lookup` = `true`, and the line of A has `lookup` = `false`.
+- The `log_comment` of B keeps the `kind` of the request: `panel` or `preview`. It adds the member `"lookup": true` after `ref`, or after `panel` when `ref` is absent (8.10).
+- The attribution comment of a `postgres` B and the `comment` of a `mongodb` B get the same member at the same place (8a.11, 8b.11). In 8a.11, `query_id` comes after it.
+- No key goes to a log line, a span or a metric. The `sql_sha256` of B is a fingerprint of the keys, as T103 says for the values of the ad hoc filters. Keep the log of Hune with the rules of `system.query_log` (12.15).
+
+Inspect (6.20, `server.query_inspect`):
+
+- The member `sql` of the answer stays the text of A. Hune asks `source.query` on S(A) and `dashboard.write` on N(uid) for it, as 6.20 says.
+- The member `lookup` gets the member `sql`, the final text of B, only when the subject also has `source.query` on S(B). Hune asks the questions in one Access Evaluations request. A `false` answer for S(B) removes only this text.
+- In the mode `open`, with `server.query_inspect` = `true`, both texts are in the answer.
+- The members of the answer come in this order: the members of the frame, `lookup`, `ref`, then `sql`. In the object `lookup`, `sql` is the last member.
+
+### 7.98 Checks at save
+
+The checks of the kind of S(B) run on the text of each lookup: 7.18 for `clickhouse`, 7.26 for `postgres` and 7.36 for `mongodb`. The pointer of a fault names the line of the text, for example `/sections/0/panels/2/data/query/lookup/sql/3`. A hidden query counts. The items of the table below come in addition, at save, at restore, at import and at `validate_only`.
+
+In the table, `.../` is the pointer of the query: `/sections/<i>/panels/<j>/data/query/` or `/sections/<i>/panels/<j>/data/extra_queries/<k>/`.
+
+| Item | Fault | Code of 4.37 | Pointer |
+|---|---|---|---|
+| 1 | `lookup.source` names a source that the configuration does not declare. No other check runs on the text of B. | `bad_reference` | `.../lookup/source` |
+| 2 | S(B) has a kind other than `clickhouse`, `postgres` and `mongodb`, for example `kafka`. No other check runs on the text of B. | `not_permitted` | `.../lookup/source` |
+| 3 | S(A) has a kind that 7.99 does not list for A: a kind that a later version adds to 8.2. | `not_permitted` | `.../lookup` |
+| 4 | The text of B has no `$__keys` at a place where it expands: in code for SQL, as a whole leaf for MongoDB. The message is "A lookup query must use $__keys.". | `bad_format` | `.../lookup/sql/0` |
+| 5 | SQL: a `$__keys` with a format other than none and `csv`. | `bad_format` | The line |
+| 6 | SQL: a `$__keys` in a string, a quoted name, a heredoc, a dollar quote, a prefixed string or the argument of a macro. | `not_permitted` | The line |
+| 7 | MongoDB: a `$__keys` with no format, with another format, or in a longer string (L7). | `bad_format` | The line |
+| 8 | MongoDB: a `$__keys` in a key or in a name place (L6). | `not_permitted` | The line |
+| 9 | A `$__keys` in the text of a query, a variable or an annotation, outside the text of a lookup. A SQL comment keeps it as text. | `not_permitted` | The line |
+| 10 | `$__adhocFilters` in the text of a query that has a lookup, or in the text of a lookup. | `not_permitted` | The line |
+| 11 | A lookup above the cap of 8 queries of its panel (4.25b, rule 4). | `out_of_range` | `.../lookup` |
+| 12 | A document with more than 400 queries and lookups (4.25b, rule 4). | `too_large` | `/sections` |
+| 13 | A lookup in a panel with `repeat`, or in a section with `repeat` (4.25b, rule 6). | `not_permitted` | `.../lookup` |
+
+- The items 11 to 13 are rules of the format (4.34). The validation of 4.36 gives them, also at load.
+- For the name `__keys`, the items 5 to 9 apply in place of item 3 of 7.18, item 3 of 7.26 and L5 of 7.36.
+- The reason of item 10: with `!=` filters a viewer could remove the top ids one by one. The viewer could then see each next id of the order and read its field (7.10a, rule 4).
+- A load does not run the items 1 to 10, as 7.18 says. At run time, a fault of item 1 gives `404 not_found`. A fault of the items 2 to 10 gives `422 sql_invalid` with the `part` of its text.
+- The checks of one text stay linear in its length.
+
+### 7.99 Access, the preview, the kinds of source and the limits of the feature
+
+The access (D168):
+
+- No action is new. A run asks one question `dashboard.read` for each request, as before. The PDP sees no key and no part.
+- A create, a save and a restore ask `source.query` on S(B) too. The sources that a document names include `lookup.source` (11.21), because a save of a text is the power to run it.
+- Inspect asks `source.query` on S(A) and on S(B) (7.97).
+- The check after the validation (`access.prepass_mismatch`, 11.21) stays the net at run time.
+
+Three guards close the risk of a source that a check does not see:
+
+1. `Document::sql_texts()` gives the text of each lookup, with the variant `SqlOwner::Lookup`. Each match on this enum names each variant, with no `_` arm. `gate::document_sources`, the checks of 7.18 and the scan of the names use this function.
+2. The pre-pass (`prepass.rs`, `SourceOf`) reads `lookup.source` in `data.query` and in each item of `extra_queries`.
+3. A corpus test walks the JSON of each valid fixture with no typed model. It collects the `source` of each object that has a member `sql`, at any depth, and the `source` of each `adhoc` variable. The set MUST equal the list of the pre-pass and the list of `document_sources` (16.3, LJ21).
+
+The preview (6.22):
+
+- A draft panel whose `data.query` has a `lookup` is valid, because a lookup is not an extra query. The use stays `source.query` on S(id), the source of A.
+- `source.query` on S(B) is one more other permission. Hune removes it when it equals the use (11.21).
+- The ceilings of both parts are the lower value of each ceiling over the two answers (`Allowed::ceilings_for` of `procurauth-pep`). A permit answer with no ceilings for S(B) gives `500 internal_error`, and no part runs.
+- The preview runs A and B with the steps of 7.93.
+
+The kinds of source (D169):
+
+- A can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`. B can have the kind `clickhouse`, `postgres` or `mongodb`. A Kafka query reads a range of offsets and has no place for `$__keys`, so a Kafka source is never B.
+- Hune refuses each other kind on both sides (7.98, items 2 and 3): `prometheus`, `mysql`, `redis` and a kind that a later version adds to 8.2. The refusal stays until the section of that kind gives its rule of `$__keys`.
+- The code matches the kind of a source with no `_` arm. Thus a new kind does not compile until its section decides.
+
+What a lookup does not do:
+
+- The page never runs a lookup and never joins one. `join_by_field` has no `left` mode, and the join of the page stays as 9.21a says.
+- A variable and an annotation have no lookup. A chain has one step, and a key has one column.
+- A key of the kind `time` or `bool`, a decimal and a number of 2^53 or more are refused (7.94). The format `json_uuid` does not exist, and `$__keys` has no place in a string.
+- No member places the columns of `fields` elsewhere or removes the key column. The transform `organize` does it on the screen.
+- Alerts are not part of this feature. A query with a lookup is one query that gives one frame, so a later alert rule can name it with no new concept.
+- The importer of Grafana never makes a lookup (15.6). Grafana has no query that takes its keys from another query. A panel with the source `-- Mixed --` and `joinByField` stays several queries and the transform `join_by_field`.
 
 ## 8. Data sources
 
@@ -4291,8 +4689,9 @@ Hune maps an error by the ClickHouse code, never by the message.
 | The HTTP status 414 or 431 with no header `X-ClickHouse-Exception-Code`: a proxy in front of ClickHouse refuses a long request line or long headers | `422 query_error` | `source`, `clickhouse_code` = `null`, `query_id` |
 | Any other code, for example 62 `SYNTAX_ERROR`, 60 `UNKNOWN_TABLE`, 164 `READONLY`, 452 `SETTING_CONSTRAINT_VIOLATION` | `422 query_error` | `source`, `clickhouse_code`, `query_id` |
 
-- The member `limit` of `query_limit` has one of five values, a closed list: `max_result`, `max_result_rows`,
-  `max_result_bytes`, `max_rows_to_read` and `max_bytes_to_read`.
+- The member `limit` of `query_limit` has one of six values, a closed list: `max_result`, `max_result_rows`,
+  `max_result_bytes`, `max_rows_to_read`, `max_bytes_to_read` and `lookup_max_keys`. Only a lookup gives the last
+  value (7.96).
 - The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8, 11.24).
 - When the ceiling equals the key of the source, the ceiling is the cause (11.24).
 - When the ceiling lowered `max_result_rows`, a code 396 counts as the ceiling, also when the cause was the byte limit.
@@ -4357,6 +4756,10 @@ Each request has its own wait of `queue_wait`. A query that waits longer gives `
 
 An annotation query (6.21a) is a query like a panel query. It takes its permits, its reservation and its place in the queue. The page bounds the number of annotation queries. It sends one for each annotation at each trigger, and `MAX_ANNOTATIONS` (8) at most, whatever the number of panels (9.19d). The page puts them after the panel queries in its queue, so no panel waits for an annotation.
 
+A request for a query with a lookup (4.25b) passes two admissions, one after the other (7.93). The query passes the admission of its source and releases its permits and its reservation when its frame is complete. Then the lookup passes the admission of its source. At step 3, the lookup reserves `2 × max_result_bytes` of its source and the hold of 7.96 in one reservation. The request never holds a permit or budget bytes while it waits for another permit or for more budget bytes. It keeps the reservation of the lookup until it builds the text of the answer.
+
+When the query gives zero keys, the lookup does not run. The answer then takes its reservation with no wait (7.96).
+
 ### 8.9 Cancellation and deadlines
 
 - The browser aborts a query when the time range, a variable or the page changes (9.8). The proxy then closes its
@@ -4392,6 +4795,7 @@ An annotation query (6.21a) is a query like a panel query. It takes its permits,
 | `folder` | Only for the preview of a new dashboard: the `folder` of the body (6.22). It comes in place of `uid`. |
 | `panel` | The panel id, for `panel` and for a preview of a panel. |
 | `ref` | The ref of the query, for `panel`, when the request has a `ref` (6.20). Else the member is absent. It comes after `panel`. |
+| `lookup` | `true`, only for the query of a lookup (7.97), with the kind `panel` or `preview`. Else the member is absent. It comes after `ref`, or after `panel` when `ref` is absent. |
 | `variable` | The variable name, for `options` and for a preview of a variable. It comes in place of `panel`. |
 | `annotation` | The index of the annotation, for `annotation`. It comes in place of `panel`. |
 | `request_id` | The request id of 6.3. Absent for `probe`. |

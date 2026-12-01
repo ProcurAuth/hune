@@ -333,7 +333,14 @@ fn the_expansion_and_the_checks_agree() {
         "SELECT '$qm'",
         "SELECT \"$qm\"",
     ] {
-        let req = ExpandRequest { sql, values: &resolved, range, interval: Some(interval), max_query_size: 10_000 };
+        let req = ExpandRequest {
+            keys: None,
+            sql,
+            values: &resolved,
+            range,
+            interval: Some(interval),
+            max_query_size: 10_000,
+        };
         match expand_for(Dialect::MySql, &req) {
             Err(ExpandError::Invalid(i)) if i.kind != SqlInvalidKind::Statement && i.kind != SqlInvalidKind::Lexer => {
                 assert!(!check(sql).faults.is_empty(), "{sql}");
@@ -343,7 +350,14 @@ fn the_expansion_and_the_checks_agree() {
     }
     // The faults of the lexer and of the statement check agree too.
     for sql in ["SELECT 'a", "SELECT 1 /*! x */", "SELECT SLEEP(1)", "SHOW TABLES", "SELECT 1\0"] {
-        let req = ExpandRequest { sql, values: &resolved, range, interval: Some(interval), max_query_size: 10_000 };
+        let req = ExpandRequest {
+            keys: None,
+            sql,
+            values: &resolved,
+            range,
+            interval: Some(interval),
+            max_query_size: 10_000,
+        };
         assert!(matches!(expand_for(Dialect::MySql, &req), Err(ExpandError::Invalid(_))), "{sql:?}");
         assert!(!check(sql).faults.is_empty(), "{sql:?}");
     }

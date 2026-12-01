@@ -41,7 +41,7 @@ The annotations of a dashboard (4.5b) add no key. Their limits are constants of 
 | 4. Typed once | `hclconf` checks the file against the key table, and Hune builds one typed structure from it. | Code review; the unit tests of the extraction. |
 | 5. Single source | The environment is captured and cleared at start. No crate reads `RUST_LOG`, `OTEL_*`, a proxy variable or a CA store variable (13.23). The dependencies obey too: the crate `mongodb` is a local copy with no read, the crates of the Kafka decompressors have no read, the Redis client is code of Hune with no read, and the other reads are inert (13.23). | The environment test (13.24). The job `policy` and the test `mongosource_hello` (16.9b, 16.18). |
 | 6. `_env` and `_file` | Exactly one form of each key. A secret accepts only `_env` and `_file`. The tables of 13.8 to 13.12d give the forms of each key (13.5). | Unit: two forms, no form, secret in clear text, absent variable, empty file. |
-| 7. Documented defaults | Seven keys have a default value: `server.query_inspect` (default `false`), `server.repeat_max_per_panel` (default 24), `server.repeat_max_per_section` (default 12), `server.repeat_max_per_dashboard` (default 120), `server.compress_static` (default `true`), `server.transform_max_cells` (default 10000000) and `server.list_filters_min_dashboards` (default 6). The file can omit these keys. No other key has a default value. The key `clickhouse "<id>".adhoc_columns` is optional with no default: absent, no ad hoc filter applies (4.10c). The file gives each other key that applies. A key that does not apply must not be in the file. `hune print-reference` writes complete files and the reference document from the key table (13.21). | The job `policy` compares `docs/configuration-reference.md` with the output. |
+| 7. Documented defaults | Eight keys have a default value: `server.query_inspect` (default `false`), `server.repeat_max_per_panel` (default 24), `server.repeat_max_per_section` (default 12), `server.repeat_max_per_dashboard` (default 120), `server.compress_static` (default `true`), `server.transform_max_cells` (default 10000000), `server.list_filters_min_dashboards` (default 6) and `server.lookup_max_keys` (default 1000). The file can omit these keys. No other key has a default value. The key `clickhouse "<id>".adhoc_columns` is optional with no default: absent, no ad hoc filter applies (4.10c). The file gives each other key that applies. A key that does not apply must not be in the file. `hune print-reference` writes complete files and the reference document from the key table (13.21). | The job `policy` compares `docs/configuration-reference.md` with the output. |
 | 8. Effective configuration | `hune print-config` prints the value and the source of each key, with the secrets hidden. `serve` writes the same values in its start log (13.20, 13.22). | Unit: the output for the two example files. |
 | 9. Contradictions | Two keys that contradict each other stop the start (13.14). | Unit: one case for each check. |
 
@@ -172,7 +172,7 @@ Each other key accepts only the form V.
 
 The tables of 13.8 to 13.12e, 13.12p and 13.12r are the complete key table. These rules apply to each row:
 
-- Seven keys have a default value: `server.query_inspect`, the three keys `server.repeat_max_per_*`, `server.compress_static`, `server.transform_max_cells` and `server.list_filters_min_dashboards`. The key `clickhouse "<id>".adhoc_columns` is optional with no default (13.12). Each other key that applies is necessary. A key that does not apply is forbidden.
+- Eight keys have a default value: `server.query_inspect`, the three keys `server.repeat_max_per_*`, `server.compress_static`, `server.transform_max_cells`, `server.list_filters_min_dashboards` and `server.lookup_max_keys`. The key `clickhouse "<id>".adhoc_columns` is optional with no default (13.12). Each other key that applies is necessary. A key that does not apply is forbidden.
 - "Forms" uses V, E and F of 13.5.
 - "Necessary when" and "Forbidden when" give the mode. A row with "always" has no mode. The keys of a block with a mode
   follow the mode of the block.
@@ -194,6 +194,7 @@ The tables of 13.8 to 13.12e, 13.12p and 13.12r are the complete key table. Thes
 | `server.compress_static` | Boolean. The value `true` sends the gzip copy of a static file of a text type to a request that accepts gzip (9.3). Hune makes the copies one time at start (14.12). An API answer, the shell and an error are never compressed (12.8a). | no | V | optional, default `true` | never | `true` |
 | `server.transform_max_cells` | Integer, 1 to 100000000. The most cells (fields times rows) of the frame that one step of a transform makes in the page (4.35, 9.21a, rule 13). Above it, the panel shows an error and no frame. The session gives the value to the page (6.10), and the page keeps no copy of it. The upper bound is fixed. One cell takes 9 bytes or more: a double and a null flag. Thus 100000000 cells take 900 MB or more, near the memory of one browser tab. | no | V | optional, default `10000000` | never | `10000000` |
 | `server.list_filters_min_dashboards` | Integer, 0 to 1000. The list page shows the sort control and the tag filter only when the user sees more dashboards than this number (9.7). With this number or fewer, the page hides them. The value 0 shows them for any list that is not empty. The session gives the value to the page (6.10), and the page keeps no copy of it. The upper bound is fixed at 1000. | no | V | optional, default `6` | never | `6` |
+| `server.lookup_max_keys` | Integer, 1 to 10000. The most distinct keys that a query with a lookup sends to its lookup (4.25b, 7.96). Above it, the request gives `422 query_limit` with `limit` = `lookup_max_keys`, and the lookup does not run. The upper bound is fixed: 10000 keys of 1,024 bytes at most stay below 11 MB in a final text. | no | V | optional, default `1000` | never | `1000` |
 | `server.max_connections` | Integer, 16 to 65536. The most open connections on `server.listen`. | no | V | always | never | `1024` |
 | `server.idle_timeout` | Duration, 1s to 10m. Hune closes a kept connection that is idle for this time. | no | V | always | never | `"75s"` |
 | `server.shutdown_grace` | Duration, 5s to 10m. The longest graceful stop (14.13). | no | V | always | never | `"30s"` |
@@ -334,7 +335,7 @@ The block `postgres "<id>"` declares one PostgreSQL server for panel queries (se
 | `postgres "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `postgres "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 
-Only the seven keys of 13.2, rule 7, have a default value. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `postgres` block, so `print-reference` writes none. The keys `user` and `password` name a read-only role (8a.13). Contradiction C20 stops a source that uses the role of the store on the same server.
+Only the eight keys of 13.2, rule 7, have a default value. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `postgres` block, so `print-reference` writes none. The keys `user` and `password` name a read-only role (8a.13). Contradiction C20 stops a source that uses the role of the store on the same server.
 
 An example block, with the keys in the order of the table:
 
@@ -395,7 +396,7 @@ The block `mongodb "<id>"` declares one MongoDB server or one replica set for pa
 | `mongodb "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `mongodb "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 
-Only the seven keys of 13.2, rule 7, have a default value. The keys `read_preference`, `collections` and `topology` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `mongodb` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
+Only the eight keys of 13.2, rule 7, have a default value. The keys `read_preference`, `collections` and `topology` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `mongodb` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
 
 An example block, with the keys in the order of the table:
 
@@ -498,7 +499,7 @@ The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8
 | `kafka "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `kafka "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 
-Only the seven keys of 13.2, rule 7, have a default value. The keys `sasl_mechanism`, `isolation`, `client_id`, `topics` and `tls_mode` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `kafka` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
+Only the eight keys of 13.2, rule 7, have a default value. The keys `sasl_mechanism`, `isolation`, `client_id`, `topics` and `tls_mode` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `kafka` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
 
 An example block, with the keys in the order of the table:
 
@@ -915,7 +916,7 @@ telemetry. The file of 17.6 starts from this file and sets `server.base_path = "
 
 ```hcl
 # Hune configuration, profile local: volume storage, access mode open, no telemetry.
-# Each key that applies is in the file, except the seven keys that have a default: `server.query_inspect`, `server.repeat_max_per_panel`, `server.repeat_max_per_section`, `server.repeat_max_per_dashboard`, `server.compress_static`, `server.transform_max_cells` and `server.list_filters_min_dashboards`.
+# Each key that applies is in the file, except the eight keys that have a default: `server.query_inspect`, `server.repeat_max_per_panel`, `server.repeat_max_per_section`, `server.repeat_max_per_dashboard`, `server.compress_static`, `server.transform_max_cells`, `server.list_filters_min_dashboards` and `server.lookup_max_keys`.
 
 server {
   listen                  = "0.0.0.0:8080"
@@ -981,7 +982,7 @@ This is the output of `hune print-reference --format hcl --profile distributed`:
 
 ```hcl
 # Hune configuration, profile distributed: PostgreSQL storage, access mode authzen, no telemetry.
-# Each key that applies is in the file, except the seven keys that have a default: `server.query_inspect`, `server.repeat_max_per_panel`, `server.repeat_max_per_section`, `server.repeat_max_per_dashboard`, `server.compress_static`, `server.transform_max_cells` and `server.list_filters_min_dashboards`.
+# Each key that applies is in the file, except the eight keys that have a default: `server.query_inspect`, `server.repeat_max_per_panel`, `server.repeat_max_per_section`, `server.repeat_max_per_dashboard`, `server.compress_static`, `server.transform_max_cells`, `server.list_filters_min_dashboards` and `server.lookup_max_keys`.
 
 server {
   listen                  = "0.0.0.0:8080"
@@ -1172,6 +1173,7 @@ server.repeat_max_per_dashboard = 120  # default
 server.compress_static = true  # default
 server.transform_max_cells = 10000000  # default
 server.list_filters_min_dashboards = 6  # default
+server.lookup_max_keys = 1000  # default
 server.max_connections = 1024  # file
 server.idle_timeout = "75s"  # file
 server.shutdown_grace = "30s"  # file
@@ -1373,7 +1375,7 @@ After the checks pass, `serve` writes these lines, in this order, before any oth
 An example of the second line, for the file of 13.16:
 
 ```json
-{"ts":"2026-11-09T10:15:30.123Z","level":"info","event":"server.config.sources","sources":{"server.query_inspect":"default","server.repeat_max_per_panel":"default","server.repeat_max_per_section":"default","server.repeat_max_per_dashboard":"default","server.compress_static":"default","server.transform_max_cells":"default","server.list_filters_min_dashboards":"default","clickhouse \"prod\".password":"file:/run/secrets/clickhouse/password"}}
+{"ts":"2026-11-09T10:15:30.123Z","level":"info","event":"server.config.sources","sources":{"server.query_inspect":"default","server.repeat_max_per_panel":"default","server.repeat_max_per_section":"default","server.repeat_max_per_dashboard":"default","server.compress_static":"default","server.transform_max_cells":"default","server.list_filters_min_dashboards":"default","server.lookup_max_keys":"default","clickhouse \"prod\".password":"file:/run/secrets/clickhouse/password"}}
 ```
 
 Before the checks pass, the log configuration is not known. `serve` then writes each error on the standard error in the
@@ -1637,7 +1639,7 @@ the fields of this table.
 | `server.shutdown_timeout` | error | The grace ends with requests in flight (14.13). | `in_flight` |
 | `server.signal_again` | error | A second signal during a stop. | `signal` |
 | `http.request` | info | Each answer of `server.listen`. | `request_id`, `method`, `route`, `status`, `code`, `duration_ms`, `request_bytes`, `response_bytes`, `subject`, `client` |
-| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `prometheus_error_type`, `mysql_code`, `redis_code`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
+| `query.run` | info | The end of each query to a source. | `request_id`, `kind` (`panel`, `options`, `annotation`, `preview`), `subject`, `uid`, `panel`, `ref`, `lookup`, `variable`, `annotation`, `source`, `source_kind`, `query_id`, `sql_sha256`, `queue_ms`, `duration_ms`, `rows`, `bytes`, `status`, `outcome`, `code`, `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `prometheus_error_type`, `mysql_code`, `redis_code`, `max_result_rows`, `max_execution_time_s`, `ceiling` |
 | `query.adhoc` | info | A panel query with the filters of an `adhoc` variable (7.7a), before the query runs. | `request_id`, `uid`, `panel`, `ref`, `source`, `variable`, `count`, `keys` |
 | `source.down` | warn | The ping of a source changes to a failure (section 8, 8a, 8b, 8c, 8d, 8e, 8f). | `source`, `source_kind`, `error` |
 | `source.up` | info | The ping of a source changes to a success. | `source`, `source_kind`, `down_seconds` |
@@ -1678,6 +1680,7 @@ The field `keys` of `query.adhoc` is the list of the configured columns of the f
 The field `sql_sha256` of `query.run` is the SHA-256 of the expanded SQL. This SQL holds the values of the text form of 7.6 and the values of the ad hoc filters. Thus the hash is a fingerprint of these values. A person with the log and the stored SQL can test a guessed value offline. Keep the log of Hune with the access control and the retention of `system.query_log` (12.15).
 
 - `ref` in `query.run` is the ref of the query, when the request of a panel has a `ref` (6.20). It is `null` for another request, as 14.6 says. The line never holds a value of a variable or the SQL.
+- `lookup` in `query.run` is `true` for the query of a lookup (4.25b, 7.97), and `false` for each other query. A request for a query with a lookup writes two lines, one for each part, each with its own `query_id`. The line never holds a key.
 
 Rules for the fields:
 

@@ -35,6 +35,12 @@ pub const LIST_FILTERS_MIN_DEFAULT: u32 = 6;
 /// filters hidden, so the bound only stops a typing error.
 pub const LIST_FILTERS_MIN_BOUND: u32 = 1000;
 
+/// The default of `server.lookup_max_keys` (4.25b, 7.96).
+pub const LOOKUP_MAX_KEYS_DEFAULT: u32 = 1000;
+/// The fixed upper bound of `server.lookup_max_keys`. 10000 keys of 1,024 bytes at most stay below 11 MB in the final text
+/// of a lookup (7.96).
+pub const LOOKUP_MAX_KEYS_BOUND: u32 = 10_000;
+
 /// The most `storage.volume` blocks of a file (13.10).
 pub const MAX_VOLUMES: usize = 16;
 
@@ -174,7 +180,7 @@ const REDIS_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
 const REDIS_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 203] = [
+static KEYS: [KeyDesc; 204] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -255,6 +261,13 @@ static KEYS: [KeyDesc; 203] = [
     )
     .manual("never (the key is optional)", "never")
     .doc_ref(Ref::Int(LIST_FILTERS_MIN_DEFAULT as u64)),
+    KeyDesc::new(
+        "server.lookup_max_keys",
+        Kind::Integer { min: 1, max: LOOKUP_MAX_KEYS_BOUND as u64 },
+        "The most distinct keys that a query with a lookup sends to its lookup (4.25b, 7.96). Above it, the request gives `422 query_limit` with `limit` = `lookup_max_keys`, and the lookup does not run. The key is optional. The default is 1000. The upper bound is fixed: 10000 keys of 1,024 bytes at most stay below 11 MB in a final text.",
+    )
+    .manual("never (the key is optional)", "never")
+    .doc_ref(Ref::Int(LOOKUP_MAX_KEYS_DEFAULT as u64)),
     KeyDesc::new(
         "server.max_connections",
         Kind::Integer { min: 16, max: 65536 },
@@ -1193,7 +1206,7 @@ static KEYS: [KeyDesc; 203] = [
     .when(AUTHZEN)
     .doc_ref(Ref::Int(6)),
     // 13.12r: redis. The reference files hold no `redis` block, so each reference value is a value of the
-    // reference document only (`doc_ref`). Each key has no default, except the seven keys of 13.2, rule 7.
+    // reference document only (`doc_ref`). Each key has no default, except the eight keys of 13.2, rule 7.
     KeyDesc::new(
         "redis.label",
         text(1, 240, TextRule::NoControl),

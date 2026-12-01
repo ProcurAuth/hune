@@ -60,18 +60,38 @@ export const failedSlots = (slots) => slots.filter((s) => s.state === "error" &&
 /** The refs of the failed slots, for the attribute `data-failed` (9.8d). */
 export const failedRefs = (slots) => failedSlots(slots).map((s) => s.ref).join(",");
 
-/** The text of the badge: "Error:" and one line for each failed query, "Query <ref>: <code>: <message>" (9.8d). */
+/**
+ * The part of an error of a query that has a lookup (6.20, 7.97): `query`, `lookup`, or null for an error with no part.
+ * The member `part` is in the extra members of an error of the API client. Any other value counts as no part.
+ */
+export function partOf(error) {
+  const part = error && (error.part !== undefined ? error.part : error.extra && error.extra.part);
+  return part === "query" || part === "lookup" ? part : null;
+}
+
+/** The message of an error of a query: "Lookup: " comes before the message of an error with `part` = `lookup` (9.22b, rule 3). */
+export const partMessage = (error) => (partOf(error) === "lookup" ? `Lookup: ${error.message}` : error.message);
+
+/**
+ * The text of the badge: "Error:" and one line for each failed query, "Query <ref>: <code>: <message>" (9.8d).
+ * The message of an error with `part` = `lookup` starts with "Lookup: " (9.22b, rule 3).
+ */
 export function badgeText(slots) {
-  const lines = failedSlots(slots).map((s) => `Query ${s.ref}: ${[s.error.code, s.error.message].filter(Boolean).join(": ")}`);
+  const lines = failedSlots(slots).map((s) => `Query ${s.ref}: ${[s.error.code, partMessage(s.error)].filter(Boolean).join(": ")}`);
   return ["Error:", ...lines].join("\n");
 }
 
-/** The message of the state `error`: the error of the first failed slot, with "Query <ref>: " for a panel that has `extra_queries` (9.8d). */
+/**
+ * The message of the state `error`: the error of the first failed slot, with "Query <ref>: " for a panel that has `extra_queries` (9.8d),
+ * and "Lookup: " before the message of an error with `part` = `lookup` (9.22b, rule 3). "Query B: Lookup: <message>" has both.
+ */
 export function firstError(slots, many) {
   const slot = failedSlots(slots)[0];
   if (!slot) return null;
-  if (!many) return slot.error;
-  return Object.assign(new Error(`Query ${slot.ref}: ${slot.error.message}`), { code: slot.error.code, status: slot.error.status });
+  const message = partMessage(slot.error);
+  if (!many && message === slot.error.message) return slot.error;
+  const { code, status, extra, retryable, requestId } = slot.error;
+  return Object.assign(new Error(many ? `Query ${slot.ref}: ${message}` : message), { code, status, extra, retryable, requestId });
 }
 
 /** True for an error of the request that no query causes alone: the same error goes to all the slots of the panel (9.8d). */

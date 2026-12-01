@@ -55,7 +55,7 @@ fn run(case: &Value) -> Result<String, (String, String)> {
         Err(ValuesError::BadRequest(m)) => return Err(("bad_request".into(), m)),
     };
     let max_query_size = get("max_query_size", 262_144) as usize;
-    match expand(&ExpandRequest { sql: &sql, values: &resolved, range, interval, max_query_size }) {
+    match expand(&ExpandRequest { keys: None, sql: &sql, values: &resolved, range, interval, max_query_size }) {
         Ok(s) => Ok(s),
         Err(e) => {
             let part = match &e {

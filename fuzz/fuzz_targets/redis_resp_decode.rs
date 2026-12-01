@@ -6,7 +6,7 @@
 //! - Modes 0 to 2: the decoder of RESP2 replies. The caps are the control caps (4 MiB), the caps of a query
 //!   with small limits, and the caps with `max_result_bytes` 0 and `max_value_bytes` 16.
 //! - Mode 3: the encoder. The rest of the input gives a key, the fields of a hash read and the cursor of a walk.
-//!   The test writes each command, reads the written request again, and compares the arguments (property R12).
+//!   The test writes each command, reads the written request again, and compares the arguments (property R13).
 //!
 //! Property of the decoder: no input makes it panic. Reads of any size (one byte at a time, or the whole input)
 //! give the same replies and the same fault. An array has 4 levels at most, a bulk string has at most

@@ -41,7 +41,9 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
 /// Builds one source for each `clickhouse` block, then one for each `postgres` block, then one for
 /// each `mongodb` block, then one for each `kafka` block, then one for each `prometheus` block, then one for each
 /// `mysql` block, then one for each `redis` block, with one shared memory
-/// budget. It sends nothing on the network (14.12 step 4). The order is the order of the file in each kind.
+/// budget. It sends nothing on the network (14.12 step 4). The order is the order of the file in each kind. The budget
+/// `server.max_result_memory_bytes` goes back with the sources: the handler of a lookup holds bytes in the same budget
+/// (7.93, 7.96).
 ///
 /// A build with the cargo feature `mongo-driver` (the default) gives each `mongodb` source the
 /// client of the driver module (8b.2). A build without it gives a source with no client, which stays
@@ -59,7 +61,7 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
 /// A `redis` source has the RESP client of Hune in every build (8f.1). The client makes its first connection at the
 /// first probe or at the first query. A unit-test build can give a fake client for an id with
 /// `test_connectors::put_redis`.
-pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
+pub fn build_sources(config: &Config) -> Result<(Vec<AnySource>, ResultMemoryBudget), StartError> {
     let budget = ResultMemoryBudget::new(config.server.max_result_memory_bytes);
     let postgres = postgres_blocks(config);
     let mongo = mongo_blocks(config);
@@ -118,7 +120,7 @@ pub fn build_sources(config: &Config) -> Result<Vec<AnySource>, StartError> {
             redis_source(cfg, &budget).map_err(|e| StartError::new("sources", format!("redis \"{id}\": {e}")))?;
         out.push(AnySource::Redis(source));
     }
-    Ok(out)
+    Ok((out, budget))
 }
 
 /// Builds the source of one `prometheus` block with the real client. It opens no connection (14.12 step 4). A unit-test
@@ -340,8 +342,9 @@ mod tests {
         assert_eq!((cfg.host.as_str(), cfg.port, cfg.https), ("127.0.0.1", 8123, false));
         assert_eq!(cfg.password, "secret-password");
         assert!(!format!("{cfg:?}").contains("secret-password"));
-        let sources = build_sources(&config).unwrap();
+        let (sources, budget) = build_sources(&config).unwrap();
         assert_eq!(sources.len(), 1);
+        assert_eq!((budget.total(), budget.in_use()), (config.server.max_result_memory_bytes, 0));
         assert_eq!(sources[0].state(), SourceState::Unknown);
     }
 
@@ -375,7 +378,7 @@ mod tests {
         let mut config = test_config(dir.path());
         config.mysql_sources.push(mysql_block("shop"));
         config.mysql_sources.push(mysql_block("other"));
-        let sources = build_sources(&config).unwrap();
+        let (sources, _budget) = build_sources(&config).unwrap();
         let got: Vec<(&str, SourceKind, SourceState)> =
             sources.iter().map(|s| (s.id().as_str(), s.kind(), s.state())).collect();
         assert_eq!(

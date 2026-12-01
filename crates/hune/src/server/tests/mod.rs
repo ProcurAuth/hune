@@ -18,6 +18,8 @@ pub(crate) mod harness;
 mod inspect;
 mod kafka_real;
 mod kafka_source;
+mod lookup;
+mod lookup_corpus;
 #[cfg(feature = "mongo-driver")]
 mod mongo_real;
 mod mongo_source;

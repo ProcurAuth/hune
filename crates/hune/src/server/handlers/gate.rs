@@ -292,15 +292,44 @@ pub async fn already_exists(ctx: &Ctx, folder: &str, uid: &str) -> Result<ApiErr
 
 /// The preview: `source.query` on `S(source)` as the use, and `dashboard.write` on the dashboard or on
 /// the folder of a draft that is not saved as the other permission (11.21).
-pub async fn preview(ctx: &Ctx, source: &str, draft: Draft<'_>) -> Result<Grant, ApiError> {
+///
+/// `lookup` is the source of the lookup of the draft panel (4.25b, 7.99). `source.query` on it is one more other
+/// permission, and Hune removes it when it equals the use. The ceilings of the answer are then the lower value of
+/// each ceiling over the answer of the use and the answer of the lookup source: they apply to A and to B. An allowed
+/// answer with no ceilings for the lookup source gives `500 internal_error`: the preview fails closed, and never runs
+/// B with the ceilings of the use alone.
+pub async fn preview(ctx: &Ctx, source: &str, draft: Draft<'_>, lookup: Option<&str>) -> Result<Grant, ApiError> {
     let Some((access, who)) = parts(ctx)? else { return Ok(Grant::default()) };
     let other = match draft {
         Draft::Saved { folder, uid } => access.tree().dashboard(folder, uid),
         Draft::New { folder } => access.tree().folder(folder),
     };
-    let op = Operation::new(QUERY, access.tree().source(source)).also(WRITE, other);
+    let lookup = lookup.filter(|b| *b != source).map(|b| access.tree().source(b));
+    let mut op = Operation::new(QUERY, access.tree().source(source)).also(WRITE, other);
+    if let Some(node) = &lookup {
+        op = op.also(QUERY, node.clone());
+    }
     let allowed = decide(ctx, &access, &who, op).await?;
-    Ok(Grant { ceilings: allowed.ceilings().clone() })
+    let ceilings = match &lookup {
+        None => allowed.ceilings().clone(),
+        Some(node) => match allowed.ceilings_for(QUERY, node) {
+            Some(of_lookup) => lower_ceilings(allowed.ceilings(), of_lookup),
+            None => return Err(ApiError::internal()),
+        },
+    };
+    Ok(Grant { ceilings })
+}
+
+/// The lower value of each ceiling over two answers (7.99). A ceiling that only one answer gives applies as it is.
+pub fn lower_ceilings(a: &Ceilings, b: &Ceilings) -> Ceilings {
+    let mut pairs: Vec<(&str, u64)> = a.iter().collect();
+    for (name, value) in b.iter() {
+        match pairs.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, v)) => *v = (*v).min(value),
+            None => pairs.push((name, value)),
+        }
+    }
+    Ceilings::from_pairs(pairs)
 }
 
 /// The right to see the expanded SQL of a query (`server.query_inspect`). The mode
@@ -325,6 +354,39 @@ pub async fn query_inspect(ctx: &Ctx, folder: &str, uid: &str, source: &str) -> 
     }
     let op = Operation::new(QUERY, access.tree().source(source)).also(WRITE, access.tree().dashboard(folder, uid));
     access.check(&who, op).await.unwrap_or(false)
+}
+
+/// The right to see the two texts of a query with a lookup (7.97, 11.21): the final text of A and the final text of B.
+///
+/// The text of A needs `source.query` on S(A) and `dashboard.write` on N(uid), as `query_inspect` says. The text of B
+/// needs `source.query` on S(B) too. Hune asks the three questions in one operation: the other permissions
+/// `dashboard.write` on N(uid) and `source.query` on S(B) go in one Access Evaluations request, then the use. A `true`
+/// answer gives both texts. A `false` answer or an error leaves the text of B out. Then Hune asks the operation of
+/// `query_inspect` alone, with one other permission, so a refusal of S(B) removes only the text of B (7.97). When S(B)
+/// is S(A), the first operation is that of `query_inspect`, and Hune asks nothing more.
+pub async fn lookup_inspect(ctx: &Ctx, folder: &str, uid: &str, source: &str, lookup: &str) -> (bool, bool) {
+    if !ctx.state.config.server.query_inspect {
+        return (false, false);
+    }
+    let Ok(parts) = parts(ctx) else { return (false, false) };
+    let Some((access, who)) = parts else { return (true, true) };
+    let in_read_only_store = ctx
+        .state
+        .services()
+        .is_some_and(|s| hune_core::ids::Uid::parse(uid).is_ok_and(|u| s.store.uid_is_read_only(&u)));
+    if in_read_only_store {
+        return (false, false);
+    }
+    let base = Operation::new(QUERY, access.tree().source(source)).also(WRITE, access.tree().dashboard(folder, uid));
+    if lookup == source {
+        let both = access.check(&who, base).await.unwrap_or(false);
+        return (both, both);
+    }
+    let full = base.clone().also(QUERY, access.tree().source(lookup));
+    if access.check(&who, full).await.unwrap_or(false) {
+        return (true, true);
+    }
+    (access.check(&who, base).await.unwrap_or(false), false)
 }
 
 /// The dashboard of a preview.

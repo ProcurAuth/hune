@@ -2,9 +2,11 @@
 //! The pre-pass of a create and of a save (11.20, 11.21): the ids of the sources that a document names, read from
 //! the bytes of the document before the decision and before the validation of 4.36.
 //!
-//! The pre-pass reads four fixed paths and nothing else: `variables[].source`, `annotations[].source`,
-//! `sections[].panels[].data.query.source` and `sections[].panels[].data.extra_queries[].source`. A hidden query and
-//! a disabled annotation count. It skips each other value without a tree, so its work is linear in the bytes. Each
+//! The pre-pass reads six fixed paths and nothing else: `variables[].source`, `annotations[].source`,
+//! `sections[].panels[].data.query.source`, `sections[].panels[].data.query.lookup.source`,
+//! `sections[].panels[].data.extra_queries[].source` and `sections[].panels[].data.extra_queries[].lookup.source`
+//! (4.25b, 7.99). The source of a query comes before the source of its lookup. A hidden query and a disabled annotation
+//! count. It skips each other value without a tree, so its work is linear in the bytes. Each
 //! list has the budget of 4.35, so the work and the memory stay bounded. It keeps only the ids that the configuration
 //! declares, without duplicates, in the order of `gate::document_sources`: the variables, the annotations, then the
 //! panels. Thus an undeclared id never goes to the PDP.
@@ -262,7 +264,8 @@ impl<'de> Visitor<'de> for Panels<'_, '_> {
     }
 }
 
-/// One panel: the sources of `data.query` and of `data.extra_queries`, in this order.
+/// One panel: the sources of `data.query` and of `data.extra_queries`, in this order. Each query gives its source,
+/// then the source of its lookup.
 struct PanelSeed;
 
 impl<'de> DeserializeSeed<'de> for PanelSeed {
@@ -310,7 +313,7 @@ impl<'de> Visitor<'de> for DataSeed {
         let mut extra: Vec<String> = Vec::new();
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
-                "query" => first.extend(map.next_value_seed(SourceOf)?),
+                "query" => first = map.next_value_seed(QuerySourceOf)?,
                 "extra_queries" => extra = map.next_value_seed(ExtraSeed)?,
                 _ => {
                     map.next_value::<IgnoredAny>()?;
@@ -340,14 +343,47 @@ impl<'de> Visitor<'de> for ExtraSeed {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<String>, A::Error> {
         let mut out = Vec::new();
         let mut count = 0usize;
-        while let Some(source) = seq.next_element_seed(SourceOf)? {
+        while let Some(sources) = seq.next_element_seed(QuerySourceOf)? {
             count += 1;
             if count > MAX_QUERIES_PER_PANEL - 1 {
                 return Err(A::Error::custom("the list is above its budget"));
             }
-            out.extend(source);
+            out.extend(sources);
         }
         Ok(out)
+    }
+}
+
+/// One query of a panel: the value of its member `source`, then the member `source` of its member `lookup` (4.25b,
+/// 7.99), whatever the order of the members in the text. Each other member is skipped.
+struct QuerySourceOf;
+
+impl<'de> DeserializeSeed<'de> for QuerySourceOf {
+    type Value = Vec<String>;
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Vec<String>, D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for QuerySourceOf {
+    type Value = Vec<String>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a query object")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Vec<String>, A::Error> {
+        let mut source = None;
+        let mut lookup = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "source" => source = Some(map.next_value::<String>()?),
+                // The lookup is an object with its own member `source` (4.25b).
+                "lookup" => lookup = map.next_value_seed(SourceOf)?,
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(source.into_iter().chain(lookup).collect())
     }
 }
 
@@ -444,6 +480,46 @@ mod tests {
         let panels: Vec<String> = (0..=MAX_PANELS).map(|_| "{}".to_owned()).collect();
         let text = format!("{{\"sections\":[{{\"panels\":[{}]}}]}}", panels.join(","));
         assert_eq!(declared_sources(text.as_bytes(), &all), None);
+    }
+
+    // LJ22: the pre-pass reads `lookup.source` in `data.query` and in each item of `extra_queries`, in the order of
+    // the document: a query, then its lookup (4.25b, 7.99, 11.21).
+    #[test]
+    fn lj22_the_pre_pass_reads_the_source_of_each_lookup_in_document_order() {
+        // The member `lookup` comes before `source` in the text: the order of the list stays the query, then its lookup.
+        let doc = br#"{"sections":[{"panels":[
+            {"data":{"query":{"lookup":{"sql":["x"],"source":"b1"},"source":"a1"},
+                     "extra_queries":[{"source":"a2","lookup":{"source":"b2","key":"k"}},{"hide":true,"lookup":{"source":"b3"},"source":"a3"}]}},
+            {"data":{"query":{"source":"a4","lookup":{"source":"b1"}}}}]}],
+            "variables":[{"kind":"query","source":"v1"}]}"#;
+        let all = ["a1", "a2", "a3", "a4", "b1", "b2", "b3", "v1"];
+        let list = |declared: &[&str]| declared_sources(doc, declared);
+        let want: Vec<String> =
+            ["v1", "a1", "b1", "a2", "b2", "a3", "b3", "a4"].iter().map(|s| (*s).to_owned()).collect();
+        assert_eq!(list(&all), Some(want));
+        // An undeclared source id of a lookup is not in the list: it never goes to the PDP.
+        assert_eq!(
+            list(&["a1", "a2", "a3", "a4", "v1"]),
+            Some(vec!["v1".into(), "a1".into(), "a2".into(), "a3".into(), "a4".into()])
+        );
+        assert_eq!(list(&["b3", "b2"]), Some(vec!["b2".into(), "b3".into()]));
+        // A lookup that is not an object, or a source that is not a text, makes the document unreadable (11.21).
+        for bad in [
+            &br#"{"sections":[{"panels":[{"data":{"query":{"source":"a1","lookup":null}}}]}]}"#[..],
+            br#"{"sections":[{"panels":[{"data":{"query":{"source":"a1","lookup":{"source":7}}}}]}]}"#,
+            br#"{"sections":[{"panels":[{"data":{"extra_queries":[{"source":"a1","lookup":["b1"]}]}}]}]}"#,
+        ] {
+            assert_eq!(declared_sources(bad, &all), None, "{}", String::from_utf8_lossy(bad));
+        }
+        // The fixture of the corpus: its three lookups, one in a hidden item of `extra_queries`.
+        let fixture =
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/dashboards/lookup.json")).unwrap();
+        let declared = ["events", "accounts", "refdata"];
+        assert_eq!(
+            declared_sources(&fixture, &declared),
+            Some(vec!["events".to_owned(), "accounts".to_owned(), "refdata".to_owned()])
+        );
+        assert_eq!(declared_sources(&fixture, &["refdata"]), Some(vec!["refdata".to_owned()]));
     }
 
     #[test]

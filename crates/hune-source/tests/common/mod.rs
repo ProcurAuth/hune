@@ -375,6 +375,7 @@ pub fn ctx_for(subject: &str) -> QueryCtx {
             folder: None,
             panel: Some(4),
             query_ref: None,
+            lookup: false,
             variable: None,
             request_id: Some("r-5f2c".into()),
             subject: Some(subject.into()),
@@ -382,6 +383,7 @@ pub fn ctx_for(subject: &str) -> QueryCtx {
         subject: SubjectId::new(subject),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 

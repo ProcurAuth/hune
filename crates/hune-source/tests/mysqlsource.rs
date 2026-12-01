@@ -168,6 +168,7 @@ fn ctx() -> QueryCtx {
         subject: SubjectId::open(),
         traceparent: None,
         queue_wait: QueueWait::new(),
+        keep_memory: None,
     }
 }
 
@@ -565,7 +566,7 @@ fn expanded(template: &str, value: &str) -> Option<String> {
     let range = check_time_range(0, 1000).expect("range");
     expand_for(
         Dialect::MySql,
-        &ExpandRequest { sql: template, values: &resolved, range, interval: None, max_query_size: 1 << 20 },
+        &ExpandRequest { keys: None, sql: template, values: &resolved, range, interval: None, max_query_size: 1 << 20 },
     )
     .ok()
 }
@@ -644,7 +645,7 @@ fn worked_sql() -> String {
     let interval = compute_interval(&range, 1200, 0).ok();
     expand_for(
         Dialect::MySql,
-        &ExpandRequest { sql: WORKED, values: &resolved, range, interval, max_query_size: 1 << 20 },
+        &ExpandRequest { keys: None, sql: WORKED, values: &resolved, range, interval, max_query_size: 1 << 20 },
     )
     .expect("expansion")
 }

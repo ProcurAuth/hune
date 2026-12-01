@@ -420,12 +420,12 @@ Content:
 - The query language, the key patterns and the frame types (7.80 to 7.89) in `hune-core`.
 - The client of `hune-source` (section 8f): the RESP codec, the login, the connections, the limits, the cancellation, the probe and the ACL checks.
 - The block and its keys (13.12r, 13.14), and the access rules (11.36r). Also the logs and the spans (section 14), and the JSON mode of the editor for the kind (10).
-- The tests of 16.9r, the random tests R12, the fuzz targets `redis_query_parse` and `redis_resp_decode`, and the cases A152 to A156, K26, B550 and B551.
+- The tests of 16.9r, the random tests R13, the fuzz targets `redis_query_parse` and `redis_resp_decode`, and the cases A157 to A161, K26, B550 and B551.
 
 Exit criteria:
 
-- The unit tests, the vectors and the random tests R12 pass.
-- The `redissource` job passes: RD01 to RD18 on the newest Redis, Valkey and KeyDB releases. The cases A152 to A156, K26, B550 and B551 pass.
+- The unit tests, the vectors and the random tests R13 pass.
+- The `redissource` job passes: RD01 to RD18 on the newest Redis, Valkey and KeyDB releases. The cases A157 to A161, K26, B550 and B551 pass.
 - The security choices of 19.41r are settled, or their defaults apply.
 
 ### 18.11 Assumptions of the roadmap

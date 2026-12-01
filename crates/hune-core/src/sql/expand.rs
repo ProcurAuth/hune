@@ -21,6 +21,15 @@ use super::rules::{Place, context_fault, interval_argument_shape};
 use super::statement::check_statement_for;
 use super::values::{Resolved, ResolvedValues, Selection, ValueRefused, VariableClass, is_number_text};
 
+/// The message of a `$__keys` in a place other than code, or in the argument of a macro, in a lookup text (7.98 item 6).
+const KEYS_CODE_ONLY: &str = "$__keys is permitted only in code, outside the argument of a macro (4.25b).";
+
+/// The message of a `$__keys` outside the text of a lookup (7.98 item 9).
+const KEYS_NOT_PERMITTED: &str = "$__keys is permitted only in the text of a lookup (4.25b).";
+
+/// The message of the text of a lookup that has no `$__keys` that expands (7.98 item 4).
+const KEYS_MISSING: &str = "A lookup query must use $__keys.";
+
 /// The most levels of macros inside the argument of a macro.
 const MAX_MACRO_DEPTH: usize = 16;
 
@@ -38,6 +47,10 @@ pub struct ExpandRequest<'a> {
     pub interval: Option<Interval>,
     /// `max_query_size` of the source, in bytes (7.13).
     pub max_query_size: usize,
+    /// The keys of a lookup query (4.25b, 7.91): the distinct key texts that the server took from the frame of the
+    /// query that has the lookup. `Some` only for the text of a lookup. They never come from a request. With
+    /// `Some`, `$__keys` is a free multi-value list in code. With `None`, `$__keys` is not a macro (7.10).
+    pub keys: Option<&'a [String]>,
 }
 
 /// The cause of a `sql_invalid` error.
@@ -219,6 +232,8 @@ struct Expander<'a> {
     adhoc: Option<&'a AdhocRun<'a>>,
     /// The permitted places of `$__adhocFilters` in the stored text, read one time when the first macro needs them.
     adhoc_places: std::cell::OnceCell<adhoc::AdhocPlaces>,
+    /// True when one `$__keys` of the text expanded (4.25b, 7.98 item 4).
+    keys_used: std::cell::Cell<bool>,
 }
 
 fn invalid(kind: SqlInvalidKind, message: String, stage: Stage, at: Option<Position>) -> ExpandError {
@@ -357,6 +372,12 @@ impl Expander<'_> {
                 Found::Placeholder(ph) => ph,
             };
             p = ph.end;
+            if ph.name == placeholders::KEYS_NAME
+                && let Some(keys) = self.req.keys
+            {
+                self.keys_list(&ph, keys, depth, out)?;
+                continue;
+            }
             if ph.name.starts_with("__") && self.dialect != Dialect::ClickHouse {
                 match self.pg_macro(&ph, hi, out, depth, interval_argument)? {
                     Some(next) => return Ok(next),
@@ -482,6 +503,56 @@ impl Expander<'_> {
         }
     }
 
+    /// Expands `$__keys` in the code of a lookup query (4.25b, 7.91). The keys are free text, so they are one free
+    /// multi-value list. This is the one case where a `__` name is not a macro and takes a format (7.10).
+    ///
+    /// With no format, each key is a string literal of the dialect, joined by `,` (7.8 row "Code, list, none", 7.21).
+    /// With the format `csv`, each key MUST be a number (7.7) and the keys are joined by `,`. The code is the code of
+    /// every free list ([`render_code`]): the property P checks one range for the whole list, and so one string
+    /// token or one number for each key. Another format is an error.
+    fn keys_list(
+        &self,
+        ph: &placeholders::Placeholder<'_>,
+        keys: &[String],
+        depth: usize,
+        out: &mut Frag,
+    ) -> Result<(), ExpandError> {
+        let fault = |m: String| self.stored(SqlInvalidKind::Macro, m, ph.start);
+        // The argument of a macro is at a depth above 0, also the interval argument of a group macro (7.98 item 6).
+        if depth > 0 {
+            return Err(fault(KEYS_CODE_ONLY.to_owned()));
+        }
+        if let Some(f) = ph.format
+            && f != Format::Csv
+        {
+            return Err(fault(format!(
+                "the format {} of ${} is not permitted: use no format or csv (4.25b)",
+                f.name(),
+                placeholders::KEYS_NAME
+            )));
+        }
+        // The server never runs a lookup with zero keys (D166). An empty list gives the result of 7.8 as any free list.
+        debug_assert!(!keys.is_empty(), "a lookup query has at least one key");
+        // The keys are the values of one free list (`author` = false), with no copy of the list. The format is none
+        // or `csv`, so no format of a string reaches the code.
+        let (text, shape) = render_list(self.dialect, placeholders::KEYS_NAME, keys, false, ph.format)?;
+        let start = out.text.len();
+        self.push(out, &text)?;
+        if let Some(shape) = shape {
+            out.ins.push(Insertion { start, end: out.text.len(), shape, variable: placeholders::KEYS_NAME.to_owned() });
+        }
+        self.keys_used.set(true);
+        Ok(())
+    }
+
+    /// The error of a `$__keys` in a string, a quoted name, a heredoc, a dollar quote or a prefixed string (7.98
+    /// items 6 and 9). In the text of a lookup the keys are valid in code only. Elsewhere the name is valid nowhere
+    /// but in a comment.
+    fn keys_place_error(&self, ph: &placeholders::Placeholder<'_>) -> ExpandError {
+        let message = if self.req.keys.is_some() { KEYS_CODE_ONLY } else { KEYS_NOT_PERMITTED };
+        self.stored(SqlInvalidKind::Context, message.to_owned(), ph.start)
+    }
+
     /// Expands `$__adhocFilters` (7.10a). The macro needs the filters of an `adhoc` variable on the source of the query,
     /// a place outside another macro, and a place of [`adhoc::AdhocPlaces`] (one term of the top-level conjunction of
     /// a `WHERE` or `PREWHERE` clause). The text is `1=1` or the filters in parentheses. Each value literal is a free
@@ -541,6 +612,9 @@ impl Expander<'_> {
                 }
                 Found::Placeholder(ph) => ph,
             };
+            if ph.name == placeholders::KEYS_NAME {
+                return Err(self.keys_place_error(&ph));
+            }
             if ph.name.starts_with("__") || !self.req.values.is_declared(ph.name) {
                 self.push(out, self.slice(ph.start, ph.end))?;
                 continue;
@@ -768,6 +842,11 @@ impl Expander<'_> {
         while p < hi {
             let Some(found) = placeholders::next_for(self.dialect, src, p, hi) else { break };
             p = found.end();
+            if let Found::Placeholder(ph) = &found
+                && ph.name == placeholders::KEYS_NAME
+            {
+                return Err(self.keys_place_error(ph));
+            }
             if let Found::Placeholder(ph) = found
                 && !ph.name.starts_with("__")
                 && self.req.values.is_declared(ph.name)
@@ -789,27 +868,6 @@ fn render_code(
     r: &Resolved,
     format: Option<Format>,
 ) -> Result<(String, Option<Shape>), ExpandError> {
-    let not_number = || {
-        ExpandError::ValueRefused(ValueRefused {
-            variable: name.to_owned(),
-            reason: "Outside a string, only a number is permitted.".to_owned(),
-        })
-    };
-    let literal = |values: &[String], sql_string: bool, free: bool| {
-        // The dialect `postgres` writes `singlequote` and `sqlstring` the same way: `'` doubled, a backslash kept (7.21).
-        // The dialect `mysql` writes them the same way too: the escape of a string `'...'` (7.62).
-        let quoted: Vec<String> = values
-            .iter()
-            .map(|v| match (dialect, sql_string) {
-                (Dialect::Postgres, _) => quote_pg_string(v),
-                (Dialect::MySql, _) => quote_my_string(v),
-                (_, true) => quote_sqlstring(v),
-                (_, false) => quote_string(v),
-            })
-            .collect();
-        let text = if quoted.is_empty() { "''".to_owned() } else { quoted.join(",") };
-        (text, free.then_some(Shape::Strings))
-    };
     // Defence in depth: the context check refuses these formats before this point. A free text never reaches code.
     if format.is_some_and(Format::literal_only) {
         return Err(ExpandError::ValueRefused(ValueRefused {
@@ -825,35 +883,75 @@ fn render_code(
             if matches!(format, Some(Format::Raw | Format::Csv)) {
                 Ok((String::new(), Some(Shape::Junction)))
             } else {
-                Ok(literal(&[], sql_string, true))
+                Ok(quoted_list(dialect, &[], sql_string, true))
             }
         }
         Selection::Single { value, author } => {
             if quoted_format {
-                Ok(literal(std::slice::from_ref(value), sql_string, !author))
+                Ok(quoted_list(dialect, std::slice::from_ref(value), sql_string, !author))
             } else if *author {
                 Ok((value.clone(), None))
             } else if is_number_text(value) {
                 Ok((value.clone(), Some(Shape::Numbers)))
             } else {
-                Err(not_number())
+                Err(not_a_number(name))
             }
         }
-        Selection::List { values, author } => match format {
-            None | Some(Format::SingleQuote | Format::SqlString) => Ok(literal(values, sql_string, !author)),
-            Some(_) => {
-                if !author && values.iter().any(|v| !is_number_text(v)) {
-                    return Err(not_number());
-                }
-                // An empty list comes from the choice of the viewer, also for author text: it must join no tokens.
-                let shape = match (values.is_empty(), author) {
-                    (true, _) => Some(Shape::Junction),
-                    (false, false) => Some(Shape::Numbers),
-                    (false, true) => None,
-                };
-                Ok((values.join(","), shape))
+        Selection::List { values, author } => render_list(dialect, name, values, *author, format),
+    }
+}
+
+/// The error of a free value in code that is not a number (7.8).
+fn not_a_number(name: &str) -> ExpandError {
+    ExpandError::ValueRefused(ValueRefused {
+        variable: name.to_owned(),
+        reason: "Outside a string, only a number is permitted.".to_owned(),
+    })
+}
+
+/// Writes each value as a string literal of the dialect, joined by `,`. An empty list gives `''`. With `free`, the
+/// text has the shape of a list of strings.
+fn quoted_list(dialect: Dialect, values: &[String], sql_string: bool, free: bool) -> (String, Option<Shape>) {
+    // The dialect `postgres` writes `singlequote` and `sqlstring` the same way: `'` doubled, a backslash kept (7.21).
+    // The dialect `mysql` writes them the same way too: the escape of a string `'...'` (7.62).
+    let quoted: Vec<String> = values
+        .iter()
+        .map(|v| match (dialect, sql_string) {
+            (Dialect::Postgres, _) => quote_pg_string(v),
+            (Dialect::MySql, _) => quote_my_string(v),
+            (_, true) => quote_sqlstring(v),
+            (_, false) => quote_string(v),
+        })
+        .collect();
+    let text = if quoted.is_empty() { "''".to_owned() } else { quoted.join(",") };
+    (text, free.then_some(Shape::Strings))
+}
+
+/// Renders a list of values in code (7.8): the list arm of [`render_code`]. The keys of a lookup use it with no copy
+/// of the list (7.91). The caller has refused the formats that are valid only inside a string.
+fn render_list(
+    dialect: Dialect,
+    name: &str,
+    values: &[String],
+    author: bool,
+    format: Option<Format>,
+) -> Result<(String, Option<Shape>), ExpandError> {
+    match format {
+        None | Some(Format::SingleQuote | Format::SqlString) => {
+            Ok(quoted_list(dialect, values, format == Some(Format::SqlString), !author))
+        }
+        Some(_) => {
+            if !author && values.iter().any(|v| !is_number_text(v)) {
+                return Err(not_a_number(name));
             }
-        },
+            // An empty list comes from the choice of the viewer, also for author text: it must join no tokens.
+            let shape = match (values.is_empty(), author) {
+                (true, _) => Some(Shape::Junction),
+                (false, false) => Some(Shape::Numbers),
+                (false, true) => None,
+            };
+            Ok((values.join(","), shape))
+        }
     }
 }
 
@@ -1028,9 +1126,20 @@ pub fn expand_prepared_adhoc(
     let tokens = lex_for(dialect, req.sql)
         .map_err(|e| invalid(SqlInvalidKind::Lexer, e.to_string(), Stage::Stored, Some(e.position)))?;
     let stored = stored_params(dialect, req, &tokens)?;
-    let ex = Expander { dialect, req, tokens: &tokens, adhoc, adhoc_places: std::cell::OnceCell::new() };
+    let ex = Expander {
+        dialect,
+        req,
+        tokens: &tokens,
+        adhoc,
+        adhoc_places: std::cell::OnceCell::new(),
+        keys_used: std::cell::Cell::new(false),
+    };
     let mut out = Frag::default();
     ex.expand_tokens(0, tokens.len(), &mut out, 0)?;
+    // The text of a lookup MUST have one `$__keys` that expands. The save refuses it too (7.98 item 4).
+    if req.keys.is_some() && !ex.keys_used.get() {
+        return Err(ex.stored(SqlInvalidKind::Placeholder, KEYS_MISSING.to_owned(), 0));
+    }
     let final_tokens = lex_for(dialect, &out.text).map_err(|e| {
         // In the dialects `postgres` and `mysql`, a final text that does not lex, while the stored text lexes, comes
         // from a free value that joins or opens a token (7.24, `E$name` with `\`; 7.64). The value is refused. The error can

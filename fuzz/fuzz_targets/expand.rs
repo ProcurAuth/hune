@@ -195,7 +195,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let run = |sql: &str, resolved: &_| {
-        expand_for(dialect, &ExpandRequest { sql, values: resolved, range, interval, max_query_size })
+        expand_for(dialect, &ExpandRequest { keys: None, sql, values: resolved, range, interval, max_query_size })
     };
     let result = run(&sql, &resolved);
     if flags & 32 != 0 {

@@ -526,7 +526,8 @@ fn expand(pieces: &[Piece], template: &str, values: &[String]) -> Result<String,
         Err(e) => panic!("{e}"),
     };
     let range = check_time_range(0, 1000).unwrap();
-    let req = ExpandRequest { sql: template, values: &resolved, range, interval: None, max_query_size: 1 << 20 };
+    let req =
+        ExpandRequest { keys: None, sql: template, values: &resolved, range, interval: None, max_query_size: 1 << 20 };
     expand_for(Dialect::MySql, &req)
 }
 
