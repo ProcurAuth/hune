@@ -3273,6 +3273,7 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `number_text` | An integer only: the text as it is when it matches `^-?(0\|[1-9][0-9]*)$`. Another text, for example the decimal `12.50`, gives `bad_key`. |
 | `number` | The value MUST be an integer with an absolute value of 2^53 (9007199254740992) or less. The text is its decimal digits, with `-` for a negative value and no sign for 0. It has no `+`, no zero before the first digit, no fraction and no exponent. A fraction, `nan`, `inf`, `-inf` and a larger value give `bad_key`. The rule reads the value, not its text: a stored Double `123.0` gives `123`. |
 | A value of a column of the type `Float32` or `BFloat16` (ClickHouse) or `float4` (PostgreSQL), after the wrappers of 7.16 | `bad_key`. Above 2^24, the shortest text of a 32-bit float is not its value, so two values can give one text. A `Float64`, `float8` or Double column keeps the rule of `number`. |
+| A `number` value whose text has `.`, `e` or `E` | A key only in a column of the type `Float64` (ClickHouse), `float8` (PostgreSQL) or `double` (MongoDB, Kafka), after the wrappers of 7.16. Such a column keeps the rule of `number`. Each other type gives `bad_key`. The list is closed: a PostgreSQL domain keeps its own name, so a domain over `real` gives `bad_key`. |
 | `time`, `bool` | `bad_key`. |
 | `null`, and a null cell of each kind | Not a key. In A, the row stays, its cells of `fields` are null, and no key goes to B. In B, it gives `unknown_match`. |
 
@@ -3294,6 +3295,8 @@ The rule is in Rust only, in `hune-core`. The page never compares two keys. A ke
 | `9007199254740992` of a Double (2^53) | `number` | `9007199254740992` |
 | `9007199254740994` of a Double | `number` | `bad_key`: above 2^53 |
 | `123456790.0` of a `Float32`, `BFloat16` or `float4` column | `number` | `bad_key`: a 32-bit float |
+| `123456790.0` of a column of the PostgreSQL domain `score` over `real` | `number` | `bad_key`: not a type of a 64-bit float |
+| `123` of a column of a PostgreSQL domain over `int4` | `number` | `123` |
 | `"18446744073709551615"` of a `UInt64` column | `number_text` | `18446744073709551615` |
 | `"0123"` | `text` | `0123`, which does not join `123` |
 | `" a1"` | `text` | ` a1`, with its blank |

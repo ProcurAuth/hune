@@ -15,6 +15,7 @@
 //! | `number_text` | The text, when it is an integer: `^-?(0\|[1-9][0-9]*)$`. |
 //! | `number` | The integer value, when its absolute value is at most 2^53. |
 //! | `number` of a 32-bit float type (`Float32`, `BFloat16`, `float4`) | A bad key. |
+//! | `number` with `.`, `e` or `E`, of a type that is not `Float64`, `float8` or `double` | A bad key. |
 //! | `time`, `bool` | A bad key. |
 //! | a null cell | Not a key. |
 //!
@@ -213,14 +214,25 @@ fn is_32_bit_float(type_text: &str) -> bool {
     matches!(strip_wrappers(type_text), "Float32" | "BFloat16" | "float4")
 }
 
+/// Tells if a column type is a known 64-bit float (7.94): `Float64` of ClickHouse, `float8` of PostgreSQL, and
+/// `double` of MongoDB and Kafka. The rule reads the type text after the wrappers of 7.16.
+///
+/// The list is closed. A type that it does not name, for example a PostgreSQL domain over `real`, which keeps the name
+/// of the domain, is not a 64-bit float.
+fn is_64_bit_float(type_text: &str) -> bool {
+    matches!(strip_wrappers(type_text), "Float64" | "float8" | "double")
+}
+
 /// Gives the canonical key text of one cell of a column with the type text `type_text` (7.94).
 ///
 /// A null cell gives `Ok(None)`: it is not a key. A cell that is not null in a column of a 32-bit float type
-/// (`Float32`, `BFloat16`, `float4`) gives `Err(BadKey)`. Each other cell gets the rule of [`canonical_key`]. A
-/// `Float64` or `float8` column keeps the rule of `number`: an integer of at most 2^53.
+/// (`Float32`, `BFloat16`, `float4`) gives `Err(BadKey)`. A `number` cell whose text is not a plain integer (it has
+/// `.`, `e` or `E`) is a key only in a column of a known 64-bit float type (`Float64`, `float8`, `double`): else
+/// `Err(BadKey)`. Each other cell gets the rule of [`canonical_key`], so a 64-bit float keeps the rule of `number`.
 ///
 /// # Errors
-/// The cell is a value of a 32-bit float type, or [`canonical_key`] refuses it.
+/// The cell is a value of a 32-bit float type, a fraction or an exponent of another type than a known 64-bit float,
+/// or [`canonical_key`] refuses it.
 pub fn canonical_cell_key<'v>(
     type_text: &str,
     kind: Kind,
@@ -229,6 +241,11 @@ pub fn canonical_cell_key<'v>(
     match value {
         FrameValue::Null => Ok(None),
         _ if is_32_bit_float(type_text) => Err(BadKey),
+        FrameValue::Text(t) | FrameValue::Number(t)
+            if kind == Kind::Number && !is_plain_integer(t) && !is_64_bit_float(type_text) =>
+        {
+            Err(BadKey)
+        }
         _ => canonical_key(kind, value),
     }
 }

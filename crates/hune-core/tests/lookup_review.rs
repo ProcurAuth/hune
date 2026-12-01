@@ -192,3 +192,37 @@ fn lj11_the_size_of_the_answer_of_zero_keys_counts_the_null_fields() {
     };
     assert_eq!(output_size_without_b(&empty, &spec(&f)), 0);
 }
+
+// ---- V2: a fraction or an exponent of a type that is not a known 64-bit float ---------------------------------------
+
+// LJ04 (7.94): a PostgreSQL domain over `real` keeps the name of the domain, with the kind `number` of `float4`. The f32
+// `123456792` prints as `123456790.0`, the text of the int8 user `123456790`. The rule is closed: a `number` text with
+// `.`, `e` or `E` is a key only in a column of `Float64`, `float8` or `double`. Each other type gives `bad_key`.
+#[test]
+fn lj04_a_fraction_key_needs_a_known_64_bit_float_type() {
+    let f = fields(&["email"]);
+    let printed = serde_json::to_string(&123_456_792f32).expect("f32");
+    assert_eq!(printed, "123456790.0");
+    let value: Value = printed.parse().expect("a number");
+    for (name, text) in [("score", value.clone()), ("score", json!(1e3)), ("Nullable(score)", json!(123.0))] {
+        let mut a = frame(&[("user_id", "Float64"), ("n", "Int32")], &[json!([text, 1])]);
+        a.columns[0].type_text = name.to_owned();
+        assert_eq!(extract_keys(&a, &spec(&f), 100), Err(invalid(Part::Query, Reason::BadKey, Some(1))), "{name}");
+    }
+    // A plain integer text keeps the rule of `number`, whatever the type: a domain over `int4`.
+    let mut a = frame(&[("user_id", "Int32")], &[json!([123])]);
+    a.columns[0].type_text = "score".to_owned();
+    assert_eq!(extract_keys(&a, &spec(&f), 100).expect("keys").texts(), ["123"]);
+    // The known 64-bit floats keep the rule of the value.
+    for name in ["Float64", "Nullable(Float64)", "LowCardinality(Float64)", "float8", "double"] {
+        let mut a = frame(&[("user_id", "Float64")], &[json!([123.0]), json!([1e3])]);
+        a.columns[0].type_text = name.to_owned();
+        assert_eq!(extract_keys(&a, &spec(&f), 100).expect("keys").texts(), ["123", "1000"], "{name}");
+    }
+    // The same rule on the match column of B.
+    let a = frame(&[("user_id", "UInt64")], &[json!(["123456790"])]);
+    let keys = extract_keys(&a, &spec(&f), 100).expect("keys");
+    let mut b = frame(&[("user_id", "Float64"), ("email", "String")], &[json!([value, "other@example.test"])]);
+    b.columns[0].type_text = "score".to_owned();
+    assert_eq!(join(a, &keys, &b, &spec(&f), u64::MAX), Err(invalid(Part::Lookup, Reason::BadKey, Some(1))));
+}
