@@ -125,6 +125,10 @@ A release holds binaries and sources. It holds no container image, and no script
 
 The Markdown files are the source of the website. After a change to a file in `docs/`, run `python3 -I scripts/build-site.py`. The page `docs/configuration-reference.md` comes from the code: run `hune print-reference --format markdown > docs/configuration-reference.md`. Write in ASD-STE100: `python3 -I tools/ste_lint.py <file>` checks the rules that a tool can check.
 
+The social preview picture `docs/assets/og.png` comes from `docs/assets/og.svg`. After a change to `og.svg`, run `node scripts/make-og-png.mjs`. The script needs Node 22, Google Chrome and Python 3 with Pillow. It uses no network and adds no dependency to the product. Chrome shows the SVG at 1200 by 630 pixels with the font of `tools/font/`, and Pillow reduces the picture to 256 colours.
+
+The picture holds the SHA-256 of `og.svg` in a text chunk. `python3 -I scripts/check-docs.py` stops when the picture and `og.svg` do not agree, or when the size of the picture is not the size of the tags `og:image`. `node scripts/make-og-png.mjs --check` makes the picture again and compares the bytes. The same Chrome and the same Pillow give the same bytes.
+
 ## The font files
 
 The page serves the font Inter as two files in `web/fonts/inter/`, split by unicode range. The script `tools/split_font.py` makes them from `tools/font/InterVariable-source.woff2`, the unchanged font. The script needs Python 3, `fontTools` and `brotli`, and no network.

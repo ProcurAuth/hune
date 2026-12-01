@@ -57,6 +57,7 @@ This release adds three data sources and a lookup across two sources. The new so
 - The importer maps no Grafana target to a `prometheus`, `mysql` or `redis` block, and it never makes a lookup. A source id of `--source-map` that names such a block gives the exit code 2.
 - Step 5 of the stop (14.13) also waits for the kills of a MySQL source, within its 1 s.
 - The page budget of 9.30 is 1,481 KB (1,516,544 bytes), for a measure of 1,511,902 bytes. The static closure of the dashboard page is 820,985 bytes, and a test keeps it under 806 KiB.
+- Docs: the script `scripts/make-og-png.mjs` makes the social preview picture `docs/assets/og.png` from `docs/assets/og.svg` with Chrome and Pillow. `scripts/check-docs.py` checks that the picture comes from the `og.svg` of the tree.
 
 ## 0.5.0 - 2026-11-29
 

@@ -13,6 +13,7 @@ The exit code is 0 when no check finds a problem.
 
 from __future__ import annotations
 
+import hashlib
 import html.parser
 import re
 import subprocess
@@ -422,11 +423,52 @@ def check_site(report: Report) -> None:
     if total > 3 * 1024 * 1024:
         report.add("site", f"the pictures of docs/ have {total} bytes: the limit is 3 MB")
     report.count("picture bytes", total)
+    check_og_picture(report)
     # The pages must be the output of scripts/build-site.py.
     result = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "build-site.py"), "--check"],
                             capture_output=True, text=True)
     if result.returncode != 0:
         report.add("site", result.stdout.strip().replace("\n", " "))
+
+
+def png_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
+    """Return the chunks of a PNG file as (type, data). An empty list means that the file is not a PNG file."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return []
+    chunks, at = [], 8
+    while at + 8 <= len(data):
+        length = int.from_bytes(data[at:at + 4], "big")
+        chunks.append((data[at + 4:at + 8], data[at + 8:at + 8 + length]))
+        at += 12 + length
+    return chunks
+
+
+def check_og_picture(report: Report) -> None:
+    """Check that docs/assets/og.png is the output of scripts/make-og-png.mjs for the og.svg of the tree.
+
+    The picture has the size of the tags og:image:width and og:image:height of scripts/build-site.py. Its text
+    chunk og-svg-sha256 holds the SHA-256 of docs/assets/og.svg. The check needs no browser.
+    """
+    png_path, svg_path = DOCS / "assets" / "og.png", DOCS / "assets" / "og.svg"
+    if not png_path.exists() or not svg_path.exists():
+        return
+    build = (ROOT / "scripts" / "build-site.py").read_text(encoding="utf-8")
+    sizes = [re.search(rf'og:image:{k}" content="(\d+)"', build) for k in ("width", "height")]
+    if not all(sizes):
+        report.add("site", "scripts/build-site.py has no og:image:width or og:image:height")
+        return
+    want = tuple(int(m.group(1)) for m in sizes)
+    chunks = png_chunks(png_path.read_bytes())
+    if not chunks or chunks[0][0] != b"IHDR":
+        report.add("site", "docs/assets/og.png is not a PNG file")
+        return
+    got = (int.from_bytes(chunks[0][1][0:4], "big"), int.from_bytes(chunks[0][1][4:8], "big"))
+    if got != want:
+        report.add("site", f"docs/assets/og.png is {got[0]} by {got[1]} pixels, not {want[0]} by {want[1]} (og:image)")
+    texts = dict(c[1].split(b"\0", 1) for c in chunks if c[0] == b"tEXt" and b"\0" in c[1])
+    sha = hashlib.sha256(svg_path.read_bytes()).hexdigest()
+    if texts.get(b"og-svg-sha256", b"").decode("latin-1") != sha:
+        report.add("site", "docs/assets/og.png is not made from docs/assets/og.svg. Run: node scripts/make-og-png.mjs")
 
 
 # ------------------------------------------------------------------- STE

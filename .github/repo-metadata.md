@@ -6,7 +6,7 @@ This file lists the settings that a maintainer applies on GitHub with `gh`. The 
 
 - Description (147 characters): `Dashboard server for ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis. One static binary, one HCL file, SQL stays on the server.`
 - Website: `https://procurauth.github.io/hune/`
-- Social preview image: upload `docs/assets/og.png` (1200 by 630 pixels).
+- Social preview image: upload `docs/assets/og.png` (1200 by 630 pixels). `node scripts/make-og-png.mjs` makes it from `docs/assets/og.svg`.
 
 ## Topics
 
