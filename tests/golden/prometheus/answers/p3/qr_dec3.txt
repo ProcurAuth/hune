@@ -1,0 +1,9 @@
+# POST /api/v1/query_range query=spike_bf start=1794211200.125 end=1794211260.125 step=15
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:28 GMT
+Content-Length: 620
+
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"spike_bf","grp":"bf","series":"s0"},"values":[[1794211200.125,"0"],[1794211215.125,"1"],[1794211230.125,"2"],[1794211245.125,"3"],[1794211260.125,"4"]]},{"metric":{"__name__":"spike_bf","grp":"bf","series":"s1"},"values":[[1794211200.125,"1000"],[1794211215.125,"1001"],[1794211230.125,"1002"],[1794211245.125,"1003"],[1794211260.125,"1004"]]},{"metric":{"__name__":"spike_bf","grp":"bf","series":"s2"},"values":[[1794211200.125,"2000"],[1794211215.125,"2001"],[1794211230.125,"2002"],[1794211245.125,"2003"],[1794211260.125,"2004"]]}]}}

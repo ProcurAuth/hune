@@ -39,7 +39,7 @@ pub const LIST_FILTERS_MIN_BOUND: u32 = 1000;
 pub const MAX_VOLUMES: usize = 16;
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 20] = [
+static BLOCKS: [BlockDesc; 22] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -76,7 +76,7 @@ static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new(
         "postgres",
         "postgres",
-        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the four kinds of source.",
+        "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the five kinds of source.",
     )
     .labelled(0, 64, "metrics"),
     BlockDesc::new("postgres.tls", "postgres.tls", "The TLS link to one PostgreSQL source (12.14).")
@@ -84,7 +84,7 @@ static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new(
         "mongodb",
         "mongodb",
-        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the four kinds of source.",
+        "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the five kinds of source.",
     )
     .labelled(0, 64, "events"),
     BlockDesc::new("mongodb.tls", "mongodb.tls", "The TLS link to one MongoDB source (12.14).")
@@ -92,11 +92,19 @@ static BLOCKS: [BlockDesc; 20] = [
     BlockDesc::new(
         "kafka",
         "kafka",
-        "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the four kinds of source.",
+        "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the five kinds of source.",
     )
     .labelled(0, 64, "events"),
     BlockDesc::new("kafka.tls", "kafka.tls", "The TLS link to one Kafka source (12.14).")
         .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
+    BlockDesc::new(
+        "prometheus",
+        "prometheus",
+        "One server of the Prometheus HTTP API for panel queries (section 8d): Prometheus, VictoriaMetrics, Mimir or Thanos. The label is the source id and it is unique across the five kinds of source.",
+    )
+    .labelled(0, 64, "metrics"),
+    BlockDesc::new("prometheus.tls", "prometheus.tls", "The TLS link to one Prometheus source (12.14).")
+        .manual("the `url` of the block has the scheme `https`", "the `url` of the block has the scheme `http`"),
     BlockDesc::new(
         "geomap",
         "geomap",
@@ -127,8 +135,22 @@ const KAFKA_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 const KAFKA_SASL_NECESSARY: &str = "`sasl_mechanism` is not `\"none\"`";
 const KAFKA_SASL_FORBIDDEN: &str = "`sasl_mechanism = \"none\"`";
 
+/// The text of the column "Necessary when" of a key of `prometheus "<id>".tls` (C60).
+const PROM_TLS_NECESSARY: &str = "an `https` URL";
+/// The text of the column "Forbidden when" of a key of `prometheus "<id>".tls` (C60).
+const PROM_TLS_FORBIDDEN: &str = "an `http` URL";
+/// The texts of the columns of the key `user` and `password` of a `prometheus` block (C61).
+const PROM_BASIC_NECESSARY: &str = "`auth = \"basic\"`";
+const PROM_BASIC_FORBIDDEN: &str = "`auth` is not `\"basic\"`";
+/// The texts of the columns of the key `token` of a `prometheus` block (C61).
+const PROM_BEARER_NECESSARY: &str = "`auth = \"bearer\"`";
+const PROM_BEARER_FORBIDDEN: &str = "`auth` is not `\"bearer\"`";
+/// The texts of the columns of the pair `header_name` and `header_value` (C63).
+const PROM_HEADER_NAME_NECESSARY: &str = "`header_value` exists";
+const PROM_HEADER_VALUE_NECESSARY: &str = "`header_name` exists";
+
 /// The keys, in table order.
-static KEYS: [KeyDesc; 145] = [
+static KEYS: [KeyDesc; 166] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -925,6 +947,137 @@ static KEYS: [KeyDesc; 145] = [
     )
     .when(AUTHZEN)
     .doc_ref(Ref::Int(6)),
+    // 13.12p: prometheus. The reference files hold no `prometheus` block, so each reference value is a value of the
+    // reference document only (`doc_ref`). The keys `user`, `password` and `token` depend on `auth`, and the pair
+    // `header_name` and `header_value` depends on itself: they are `manual`, and C61 and C63 decide.
+    KeyDesc::new(
+        "prometheus.label",
+        text(1, 240, TextRule::NoControl),
+        "The label in the page and in the action document: 1 to 60 characters.",
+    )
+    .doc_ref(Ref::Str("Metrics")),
+    KeyDesc::new(
+        "prometheus.url",
+        text(1, 2048, TextRule::NoControl),
+        "The HTTP API of the server: a URL with the scheme `http` or `https`, a host, an optional port and an optional path prefix (13.13). It has no query, fragment or user info.",
+    )
+    .doc_ref(Ref::Str("https://prometheus:9090")),
+    KeyDesc::new("prometheus.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .necessary(PROM_TLS_NECESSARY)
+        .forbidden(PROM_TLS_FORBIDDEN)
+        .doc_ref(Ref::Str("/run/secrets/prometheus-ca/ca.crt")),
+    KeyDesc::new(
+        "prometheus.tls.server_name",
+        text(1, 253, TextRule::DnsName),
+        "The name that the certificate must hold.",
+    )
+    .necessary(PROM_TLS_NECESSARY)
+    .forbidden(PROM_TLS_FORBIDDEN)
+    .doc_ref(Ref::Str("prometheus")),
+    KeyDesc::new(
+        "prometheus.auth",
+        Kind::Enum(&["none", "basic", "bearer"]),
+        "The credential of each request (8d.4). The value `none` sends no credential.",
+    )
+    .doc_ref(Ref::Str("basic")),
+    KeyDesc::new(
+        "prometheus.user",
+        text(1, 255, TextRule::NoControl),
+        "The user of `basic`. It holds no `:`.",
+    )
+    .forms(Forms::Vef)
+    .manual(PROM_BASIC_NECESSARY, PROM_BASIC_FORBIDDEN)
+    .doc_ref(Ref::File("/run/secrets/prometheus/username")),
+    KeyDesc::new("prometheus.password", text(1, 1024, TextRule::Any), "The password of `basic`.")
+        .secret()
+        .manual(PROM_BASIC_NECESSARY, PROM_BASIC_FORBIDDEN)
+        .doc_ref(Ref::File("/run/secrets/prometheus/password")),
+    KeyDesc::new(
+        "prometheus.token",
+        text(1, 4096, TextRule::Any),
+        "The token of `bearer`: 1 to 4096 bytes of the characters of RFC 6750 (13.13).",
+    )
+    .secret()
+    .manual(PROM_BEARER_NECESSARY, PROM_BEARER_FORBIDDEN)
+    .doc_ref(Ref::File("/run/secrets/prometheus/token")),
+    KeyDesc::new(
+        "prometheus.header_name",
+        text(1, 64, TextRule::NoControlNoSpace),
+        "One more header of each request, for example a tenant header (13.13). The key is optional, with no default: absent, Hune sends no such header.",
+    )
+    .manual(PROM_HEADER_NAME_NECESSARY, "never")
+    .doc_ref(Ref::Str("X-Scope-OrgID")),
+    KeyDesc::new(
+        "prometheus.header_value",
+        text(1, 1024, TextRule::Any),
+        "The value of the header: visible ASCII characters and spaces, with no space at either end.",
+    )
+    .secret()
+    .manual(PROM_HEADER_VALUE_NECESSARY, "never")
+    .doc_ref(Ref::File("/run/secrets/prometheus/tenant")),
+    KeyDesc::new(
+        "prometheus.scrape_interval",
+        seconds(1, 3600),
+        "The scrape interval of the server. It is the floor of the interval and the base of `$__rate_interval` (7.51, 7.54).",
+    )
+    .doc_ref(Ref::Str("15s")),
+    KeyDesc::new(
+        "prometheus.flags_check",
+        Kind::Enum(&["required", "none"]),
+        "The value `required`: the probe reads the start flags and refuses a write route (8d.11). The value `none`: the server shows no flags, and the start gives the warning W13.",
+    )
+    .doc_ref(Ref::Str("required")),
+    KeyDesc::new(
+        "prometheus.connect_timeout",
+        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
+        "The longest time for the connection and the TLS handshake.",
+    )
+    .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "prometheus.max_execution_time",
+        seconds(1, 3600),
+        "The member `timeout` of each query (11.24, section 8d). A whole number of seconds.",
+    )
+    .doc_ref(Ref::Str("1m")),
+    KeyDesc::new(
+        "prometheus.max_result_rows",
+        Kind::Integer { min: 1, max: 1_000_000_000 },
+        "The most samples of a range query, series of an instant query, or names of a variable query.",
+    )
+    .doc_ref(Ref::Int(100_000)),
+    KeyDesc::new(
+        "prometheus.max_result_bytes",
+        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
+        "The most bytes of an answer, of the decoded answer and of a frame (8d.6).",
+    )
+    .doc_ref(Ref::Int(33_554_432)),
+    KeyDesc::new(
+        "prometheus.max_series",
+        Kind::Integer { min: 1, max: 100_000 },
+        "The most series of an answer (8d.6).",
+    )
+    .doc_ref(Ref::Int(2000)),
+    KeyDesc::new(
+        "prometheus.max_query_size",
+        Kind::Size { min: 1024, max: 65_536 },
+        "The largest final PromQL text (7.55). The upper bound is 64 KiB: some servers need a time that grows with the square of the text (8d.14).",
+    )
+    .doc_ref(Ref::Int(16_384)),
+    KeyDesc::new(
+        "prometheus.max_concurrent",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time on this source (8d.9).",
+    )
+    .doc_ref(Ref::Int(16)),
+    KeyDesc::new("prometheus.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
+        .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "prometheus.max_concurrent_per_subject",
+        Kind::Integer { min: 1, max: 256 },
+        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
+    )
+    .when(AUTHZEN)
+    .doc_ref(Ref::Int(6)),
     // 13.12c: geomap. The block is optional. In the block each key is necessary, and each key accepts
     // the value form only: the values are public. The reference files hold no block `geomap` (`doc_ref` only).
     KeyDesc::new(
@@ -982,7 +1135,10 @@ mod tests {
                 "clickhouse.password",
                 "postgres.password",
                 "mongodb.password",
-                "kafka.password"
+                "kafka.password",
+                "prometheus.password",
+                "prometheus.token",
+                "prometheus.header_value"
             ]
         );
     }
@@ -1009,6 +1165,10 @@ mod tests {
                 "mongodb.password",
                 "kafka.user",
                 "kafka.password",
+                "prometheus.user",
+                "prometheus.password",
+                "prometheus.token",
+                "prometheus.header_value",
             ]
         );
     }

@@ -1,0 +1,12 @@
+# Configuration of the first Prometheus of the job `promsource` (16.9p). It scrapes itself and the fake exporter every
+# 5 s. The exporter is an nginx container with the network of the Prometheus container (nginx-exporter.conf).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+  - job_name: fake
+    static_configs:
+      - targets: ["localhost:18081"]

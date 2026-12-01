@@ -35,6 +35,8 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `mongodb "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `kafka "<id>"` | 0 to 64 | always | never |
 | `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
+| `prometheus "<id>"` | 0 to 64 | always | never |
+| `prometheus "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 
 ## Block `server`
@@ -210,7 +212,7 @@ The TLS link to one ClickHouse server (12.14).
 
 ## Block `postgres "<id>"`
 
-One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the four kinds of source.
+One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the five kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
@@ -242,7 +244,7 @@ The TLS link to one PostgreSQL source (12.14).
 
 ## Block `mongodb "<id>"`
 
-One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the four kinds of source.
+One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the five kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
@@ -278,7 +280,7 @@ The TLS link to one MongoDB source (12.14).
 
 ## Block `kafka "<id>"`
 
-One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the four kinds of source.
+One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the five kinds of source.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
@@ -311,6 +313,41 @@ The TLS link to one Kafka source (12.14).
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
 | `kafka "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/kafka-events-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
+
+## Block `prometheus "<id>"`
+
+One server of the Prometheus HTTP API for panel queries (section 8d): Prometheus, VictoriaMetrics, Mimir or Thanos. The label is the source id and it is unique across the five kinds of source.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `prometheus "<id>".label` | a text of 1 to 240 bytes with no control character | no | V | always | never | `"Metrics"` | The label in the page and in the action document: 1 to 60 characters. |
+| `prometheus "<id>".url` | a text of 1 to 2048 bytes with no control character | no | V | always | never | `"https://prometheus:9090"` | The HTTP API of the server: a URL with the scheme `http` or `https`, a host, an optional port and an optional path prefix (13.13). It has no query, fragment or user info. |
+| `prometheus "<id>".auth` | "none", "basic" or "bearer" | no | V | always | never | `"basic"` | The credential of each request (8d.4). The value `none` sends no credential. |
+| `prometheus "<id>".user` | a text of 1 to 255 bytes with no control character | no | V, E, F | `auth = "basic"` | `auth` is not `"basic"` | `user_file = "/run/secrets/prometheus/username"` | The user of `basic`. It holds no `:`. |
+| `prometheus "<id>".password` | a text of 1 to 1024 bytes | yes | E, F | `auth = "basic"` | `auth` is not `"basic"` | `password_file = "/run/secrets/prometheus/password"` | The password of `basic`. |
+| `prometheus "<id>".token` | a text of 1 to 4096 bytes | yes | E, F | `auth = "bearer"` | `auth` is not `"bearer"` | `token_file = "/run/secrets/prometheus/token"` | The token of `bearer`: 1 to 4096 bytes of the characters of RFC 6750 (13.13). |
+| `prometheus "<id>".header_name` | a text of 1 to 64 bytes with no space and no control character | no | V | `header_value` exists | never | `"X-Scope-OrgID"` | One more header of each request, for example a tenant header (13.13). The key is optional, with no default: absent, Hune sends no such header. |
+| `prometheus "<id>".header_value` | a text of 1 to 1024 bytes | yes | E, F | `header_name` exists | never | `header_value_file = "/run/secrets/prometheus/tenant"` | The value of the header: visible ASCII characters and spaces, with no space at either end. |
+| `prometheus "<id>".scrape_interval` | a duration from 1s to 1h | no | V | always | never | `"15s"` | The scrape interval of the server. It is the floor of the interval and the base of `$__rate_interval` (7.51, 7.54). |
+| `prometheus "<id>".flags_check` | "required" or "none" | no | V | always | never | `"required"` | The value `required`: the probe reads the start flags and refuses a write route (8d.11). The value `none`: the server shows no flags, and the start gives the warning W13. |
+| `prometheus "<id>".connect_timeout` | a duration from 100ms to 1m | no | V | always | never | `"5s"` | The longest time for the connection and the TLS handshake. |
+| `prometheus "<id>".max_execution_time` | a duration from 1s to 1h | no | V | always | never | `"1m"` | The member `timeout` of each query (11.24, section 8d). A whole number of seconds. |
+| `prometheus "<id>".max_result_rows` | an integer from 1 to 1000000000 | no | V | always | never | `100000` | The most samples of a range query, series of an instant query, or names of a variable query. |
+| `prometheus "<id>".max_result_bytes` | a size in bytes from 1048576 to 1073741824 | no | V | always | never | `33554432` | The most bytes of an answer, of the decoded answer and of a frame (8d.6). |
+| `prometheus "<id>".max_series` | an integer from 1 to 100000 | no | V | always | never | `2000` | The most series of an answer (8d.6). |
+| `prometheus "<id>".max_query_size` | a size in bytes from 1024 to 65536 | no | V | always | never | `16384` | The largest final PromQL text (7.55). The upper bound is 64 KiB: some servers need a time that grows with the square of the text (8d.14). |
+| `prometheus "<id>".max_concurrent` | an integer from 1 to 256 | no | V | always | never | `16` | The most queries at one time on this source (8d.9). |
+| `prometheus "<id>".queue_wait` | a duration from 0s to 1m | no | V | always | never | `"5s"` | The longest wait for a place (12.16). |
+| `prometheus "<id>".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` | The most queries at one time for one subject on this source. It is at most `max_concurrent`. |
+
+## Block `prometheus "<id>".tls`
+
+The TLS link to one Prometheus source (12.14).
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `prometheus "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | an `https` URL | an `http` URL | `"/run/secrets/prometheus-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
+| `prometheus "<id>".tls.server_name` | a DNS name of 1 to 253 bytes | no | V | an `https` URL | an `http` URL | `"prometheus"` | The name that the certificate must hold. |
 
 ## Block `geomap`
 

@@ -195,7 +195,8 @@ export function longToWide(fields) {
   for (const [key, labels] of ordered) {
     for (const vf of valueFields) {
       const f = blankField(vf, times.length, { name: vf.name });
-      f.labels = {};
+      // An object with no prototype: a label named __proto__ or constructor is an own label like the others.
+      f.labels = Object.create(null);
       labelFields.forEach((lf, j) => {
         f.labels[lf.name] = labels[j];
       });

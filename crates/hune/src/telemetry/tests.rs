@@ -778,3 +778,15 @@ fn the_span_of_a_kafka_query_has_its_own_keys_and_no_address() {
     let t = Telemetry::disabled();
     assert!(!t.span_client(ClientSpan::KafkaQuery, None).is_recording());
 }
+
+#[test]
+fn the_span_of_a_prometheus_query_has_db_system_and_an_address() {
+    use super::span::SpanType;
+    assert_eq!(
+        SpanType::PrometheusQuery.allowed_keys(),
+        ["db.system", "server.address", "server.port", "hune.source", "hune.query_id", "hune.rows", "error.type"]
+    );
+    assert_eq!(SpanType::PrometheusQuery.kind(), SpanKind::Client);
+    let t = Telemetry::disabled();
+    assert!(!t.span_client(ClientSpan::PrometheusQuery, None).is_recording());
+}

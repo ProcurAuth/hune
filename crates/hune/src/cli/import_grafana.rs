@@ -971,7 +971,8 @@ pub fn run(cmd: ImportCommand, env: &CapturedEnvironment, out: &mut dyn Write, e
     // 15.9: each source id of the map names a block of the configuration. The kind of the block is
     // the kind of the source. The importer compares it with the type of the Grafana data source
     // after the conversion. The lists of a `mongodb` block serve the checks of 7.33. A `kafka` block is a known
-    // source that no Grafana data source maps to (18.10c): a source map that names it gets its own message.
+    // source that no Grafana data source maps to (18.10c): a source map that names it gets its own message. A
+    // `prometheus` block is the same case (15.9).
     let mut source_kinds: BTreeMap<String, SourceKind> = BTreeMap::new();
     let mut mongo_lists: BTreeMap<String, MongoLists> = BTreeMap::new();
     // The list `adhoc_columns` of each `clickhouse` block gives the keys of an `adhoc` variable (4.10c, 15.6).
@@ -994,7 +995,16 @@ pub fn run(cmd: ImportCommand, env: &CapturedEnvironment, out: &mut dyn Write, e
             );
         }
         let kafka_ids: Vec<&str> = l.config.kafka_sources.iter().map(|k| k.id.as_str()).collect();
+        let prom_ids: Vec<&str> = l.config.prom_sources.iter().map(|p| p.id.as_str()).collect();
         for (grafana, source) in &cmd.source_map {
+            if prom_ids.contains(&source.as_str()) {
+                return fail(
+                    err,
+                    format!(
+                        "--source-map {grafana}={source}: the block prometheus \"{source}\" is not a target of the import, because the importer maps no Grafana target to a Prometheus query (15.9)"
+                    ),
+                );
+            }
             if kafka_ids.contains(&source.as_str()) {
                 return fail(
                     err,

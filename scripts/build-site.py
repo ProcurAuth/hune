@@ -41,7 +41,7 @@ VERSION = version()
 # name of the page, title, short title (navigation), source files (relative to the root), eyebrow, lede, in the navigation
 PAGES = [
     ("index.html", "Hune", "Overview", None,
-     "Dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka", "", True),
+     "Dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus", "", True),
     ("getting-started.html", "Getting started", "Getting started", "docs/GETTING-STARTED.md",
      "A test in five minutes",
      "Run a local ClickHouse, load the demo data, and open the demo dashboards in Hune.", True),
@@ -389,13 +389,13 @@ THEME_ICON = (
     '<path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>'
 )
 DEFAULT_DESCRIPTION = (
-    "Hune is a dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka. It is one static binary with one HCL file, "
+    "Hune is a dashboard server for ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus. It is one static binary with one HCL file, "
     "and a viewer never sends SQL."
 )
 
 
 def head(name: str, title: str, description: str) -> str:
-    page_title = "Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka" if name == "index.html" else f"{title} | Hune"
+    page_title = "Hune: dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus" if name == "index.html" else f"{title} | Hune"
     canonical = SITE_URL if name == "index.html" else SITE_URL + name
     e = html.escape
     return f"""<!doctype html>
@@ -413,12 +413,12 @@ def head(name: str, title: str, description: str) -> str:
 <meta property="og:image" content="{SITE_URL}assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka. One static binary.">
+<meta property="og:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus. One static binary.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{e(page_title)}">
 <meta name="twitter:description" content="{e(description)}">
 <meta name="twitter:image" content="{SITE_URL}assets/og.png">
-<meta name="twitter:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka.">
+<meta name="twitter:image:alt" content="Hune: dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus.">
 <link rel="canonical" href="{canonical}">
 <title>{e(page_title)}</title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -578,7 +578,7 @@ def overview() -> str:
         for path, title, text, href in cards
     )
     features = [
-        ("Data sources", "ClickHouse, PostgreSQL, MongoDB and Kafka. Each kind has a closed check of the query text, limits, a cancel and a probe."),
+        ("Data sources", "ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus. Each kind has a closed check of the query text, limits, a cancel and a probe."),
         ("Panels", "Table, time series, stat, bar chart, pie chart, XY chart, bar gauge, gauge, text, state timeline, status history, heatmap, histogram, logs and map."),
         ("Variables", "Query, custom, text box, interval, constant and ad hoc filters. A variable can repeat a panel or a row."),
         ("Editor", "Forms for each panel type, a query editor with a syntax tree, a history of versions, a conflict screen and restore."),
@@ -614,7 +614,7 @@ def overview() -> str:
         + f"""<section class="hero" aria-labelledby="hero-title">
   <div class="wrap hero-grid">
     <div>
-      <p class="eyebrow"><span class="badge">Version {VERSION}</span> Dashboards over ClickHouse, PostgreSQL, MongoDB and Kafka</p>
+      <p class="eyebrow"><span class="badge">Version {VERSION}</span> Dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus</p>
       <h1 id="hero-title">Hune</h1>
       <p class="promise">Dashboards as JSON, one static binary and one HCL file.</p>
       <p class="sub">The server builds every query from the saved document, so a viewer never sends SQL. It is for teams that keep their data in SQL and want a small, strict dashboard server.</p>
@@ -796,7 +796,7 @@ def small_files() -> dict[str, str]:
     manifest = """{
   "name": "Hune",
   "short_name": "Hune",
-  "description": "A dashboard server for ClickHouse, PostgreSQL, MongoDB and Kafka.",
+  "description": "A dashboard server for ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus.",
   "start_url": "index.html",
   "scope": "./",
   "display": "browser",

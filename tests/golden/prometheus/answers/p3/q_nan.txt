@@ -1,0 +1,9 @@
+# POST /api/v1/query query=vector(0)/0 timeout=10s
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:28 GMT
+Content-Length: 107
+
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1796005528.311,"NaN"]}]}}

@@ -939,6 +939,9 @@ pub struct QueryData {
     pub query_ref: String,
     /// `true`: the query does not run (4.15a, rule 3). Default `false`.
     pub hide: bool,
+    /// `true`: an instant query of a `prometheus` source (4.15, 7.51). Default `false`: a range query. The canonical
+    /// form leaves out `false`.
+    pub instant: bool,
     /// The other queries of the panel (4.15a): 0 to `MAX_QUERIES_PER_PANEL` minus 1 items. The canonical form
     /// leaves out an empty list.
     pub extra_queries: Vec<ExtraQuery>,
@@ -960,6 +963,8 @@ pub struct ExtraQuery {
     pub sql: Vec<String>,
     /// `true`: the query does not run. Default `false`.
     pub hide: bool,
+    /// `true`: an instant query of a `prometheus` source (4.15a). Default `false`.
+    pub instant: bool,
 }
 
 /// One query of a panel, as `data.query` or as an item of `data.extra_queries` (4.15a).
@@ -977,6 +982,8 @@ pub struct QueryView<'a> {
     pub sql: &'a [String],
     /// `true`: the query does not run.
     pub hide: bool,
+    /// `true`: an instant query of a `prometheus` source (7.51).
+    pub instant: bool,
 }
 
 impl QueryView<'_> {
@@ -996,6 +1003,7 @@ impl QueryData {
             format: self.format,
             sql: &self.sql,
             hide: self.hide,
+            instant: self.instant,
         };
         let rest = self.extra_queries.iter().enumerate().map(|(i, q)| QueryView {
             position: i + 1,
@@ -1004,6 +1012,7 @@ impl QueryData {
             format: q.format,
             sql: &q.sql,
             hide: q.hide,
+            instant: q.instant,
         });
         std::iter::once(first).chain(rest).collect()
     }
@@ -2043,6 +2052,7 @@ impl Document {
                     owner: SqlOwner::Variable { name: &v.name },
                     source,
                     lines: sql,
+                    instant: false,
                 });
             }
         }
@@ -2052,6 +2062,7 @@ impl Document {
                 owner: SqlOwner::Annotation { index: i },
                 source: &a.source,
                 lines: &a.sql,
+                instant: false,
             });
         }
         for (si, section) in self.sections.iter().enumerate() {
@@ -2062,6 +2073,7 @@ impl Document {
                         owner: SqlOwner::Panel { id: p.id },
                         source: &q.source,
                         lines: &q.sql,
+                        instant: q.instant,
                     });
                     // The queries of 4.15a: hidden queries too, because a save of SQL is the power to run it.
                     for (qi, e) in q.extra_queries.iter().enumerate() {
@@ -2070,6 +2082,7 @@ impl Document {
                             owner: SqlOwner::Panel { id: p.id },
                             source: &e.source,
                             lines: &e.sql,
+                            instant: e.instant,
                         });
                     }
                 }
@@ -2110,9 +2123,19 @@ pub struct SqlText<'a> {
     pub source: &'a SourceId,
     /// The SQL lines.
     pub lines: &'a [String],
+    /// The member `instant` of the query (4.15). It is `false` for a variable and an annotation, which have none.
+    pub instant: bool,
 }
 
 impl SqlText<'_> {
+    /// Gives the JSON pointer of the member `instant` of the query, for example
+    /// `/sections/0/panels/2/data/query/instant`. A variable and an annotation have no such member: the pointer is only
+    /// meaningful for a panel query.
+    pub fn instant_pointer(&self) -> String {
+        let base = self.pointer.strip_suffix("/sql").unwrap_or(&self.pointer);
+        format!("{base}/instant")
+    }
+
     /// Gives the SQL text: the lines joined with one U+000A between two lines (4.16).
     pub fn text(&self) -> String {
         self.lines.join("\n")

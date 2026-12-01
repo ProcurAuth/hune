@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41 and C43 to C45 (stage 3 of
-//! 13.19) and the warnings W1 to W11 (13.15).
+//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45 and C60 to C66
+//! (stage 3 of 13.19) and the warnings W1 to W14 (13.15).
 //!
-//! The engine finds C1, C3, C4, C6, C13, C19, C25 and C42 as mode errors in stage 1.
+//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42 and C66 as mode errors in stage 1.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -87,7 +87,7 @@ fn hosts_overlap(a: &SocketAddr, b: &SocketAddr) -> bool {
 /// Run the contradiction checks. They run only when stages 1 and 2 have no error.
 pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     let mut errors = Vec::new();
-    source_structure(c, &mut errors);
+    source_structure(c, stage, &mut errors);
 
     // C5: access.pdp.plain_http and the scheme of access.pdp.url.
     if let (Some(plain), Some((url, _))) = (boolean(c, "access.pdp.plain_http"), stage.urls.get("access.pdp.url")) {
@@ -229,29 +229,29 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     postgres_limits(c, memory, &mut errors);
     mongodb_limits(c, memory, &mut errors);
     kafka_limits(c, memory, &mut errors);
+    prometheus_limits(c, memory, &mut errors);
     errors
 }
 
-/// C14, C15, C16, C22, C26, C27, C39, C43 and C44: the count of source blocks, the shared label space, the block
-/// `tls` of a `postgres` block and the rules of a `mongodb` block and of a `kafka` block.
-fn source_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
-    // C14: 1 to 64 source blocks of the four kinds.
-    let total =
-        c.labels("clickhouse").len() + c.labels("postgres").len() + c.labels("mongodb").len() + c.labels("kafka").len();
+/// The kinds of source block, in the order of the key table (C14, C15).
+const SOURCE_KINDS: [&str; 5] = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus"];
+
+/// C14, C15, C16, C22, C26, C27, C39, C43, C44, C45 and C60 to C63: the count of source blocks, the shared label
+/// space, the block `tls` of a `postgres` block and the rules of a `mongodb`, `kafka` and `prometheus` block.
+fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
+    // C14: 1 to 64 source blocks of the five kinds.
+    let total: usize = SOURCE_KINDS.iter().map(|kind| c.labels(kind).len()).sum();
     if !(1..=64).contains(&total) {
         errors.push(contradiction(
-            "clickhouse, postgres, mongodb, kafka",
+            "clickhouse, postgres, mongodb, kafka, prometheus",
             format!(
-                "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"` or `kafka \"<label>\"` in all, found {total}"
+                "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"` or `prometheus \"<label>\"` in all, found {total}"
             ),
         ));
     }
-    // C15: a label is unique across the four kinds. The first block in the file owns the label.
-    let mut blocks: Vec<_> = c
-        .blocks()
-        .iter()
-        .filter(|b| matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka") && b.label.is_some())
-        .collect();
+    // C15: a label is unique across the five kinds. The first block in the file owns the label.
+    let mut blocks: Vec<_> =
+        c.blocks().iter().filter(|b| SOURCE_KINDS.contains(&b.path) && b.label.is_some()).collect();
     blocks.sort_by_key(|b| b.line);
     for (i, block) in blocks.iter().enumerate() {
         if let Some(first) = blocks[..i].iter().find(|f| f.label == block.label) {
@@ -289,6 +289,7 @@ fn source_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     }
     mongodb_structure(c, errors);
     kafka_structure(c, errors);
+    prometheus_structure(c, stage, errors);
 }
 
 /// The keys that exist only in one topology of a `mongodb` block (C26): the topology, then the keys.
@@ -500,6 +501,137 @@ fn kafka_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>)
         }
         if let (Some(per), Some(all)) =
             (int_in(c, label, "kafka.max_concurrent_per_subject"), int_in(c, label, "kafka.max_concurrent"))
+            && per > all
+        {
+            errors.push(contradiction(
+                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
+                format!(
+                    "`{}` ({per}) is more than `{}` ({all})",
+                    name("max_concurrent_per_subject"),
+                    name("max_concurrent")
+                ),
+            ));
+        }
+    }
+}
+
+/// C60 to C63 for each `prometheus` block, in file order.
+fn prometheus_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
+    for block in c.blocks().iter().filter(|b| b.path == "prometheus") {
+        let Some(label) = block.label.as_deref() else { continue };
+        let name = |key: &str| format!("prometheus {}.{key}", quote(label));
+        let url = stage.urls.get(&name("url")).map(|(url, _)| url);
+        // C60: an `https` URL needs the block tls, and an `http` URL forbids it.
+        if let Some(url) = url {
+            let url_key = name("url");
+            let has_tls = c.block_in(label, "prometheus.tls").is_some();
+            let keys = format!("{url_key}, {}", name("tls"));
+            if url.https && !has_tls {
+                errors.push(contradiction(&keys, format!("`{url_key}` ({}) needs the block tls", quote(&url.text))));
+            } else if !url.https && has_tls {
+                errors.push(contradiction(
+                    &keys,
+                    format!("`{url_key}` ({}) has the scheme http and forbids the block tls", quote(&url.text)),
+                ));
+            }
+        }
+        // C61: `user` and `password` exist exactly with `basic`, and `token` exactly with `bearer`.
+        let auth = text_in(c, label, "prometheus.auth");
+        if let Some(auth) = auth {
+            let auth_key = name("auth");
+            for (path, needs, only) in [
+                ("prometheus.user", "basic", "basic"),
+                ("prometheus.password", "basic", "basic"),
+                ("prometheus.token", "bearer", "bearer"),
+            ] {
+                let attr = path.strip_prefix("prometheus.").unwrap_or(path);
+                match (auth == needs, c.get_in(label, path)) {
+                    (false, Some(key)) => errors.push(ConfigError::at(
+                        key.display.clone(),
+                        format!(
+                            "not permitted when `{auth_key}` is {}; the key is only for `{auth_key}` = {}",
+                            quote(auth),
+                            quote(only)
+                        ),
+                        key.line,
+                    )),
+                    (true, None) => {
+                        let message = if path == "prometheus.user" {
+                            let expected = SCHEMA.key(path).map(|k| k.kind.expected()).unwrap_or_default();
+                            format!("missing attribute; give `{attr}`, `{attr}_env` or `{attr}_file` ({expected})")
+                        } else {
+                            format!("missing secret; give `{attr}_env` or `{attr}_file`")
+                        };
+                        errors.push(ConfigError::at(name(attr), message, block.line));
+                    }
+                    _ => {}
+                }
+            }
+            // C62: `basic` and `bearer` send a secret in each request, so they need an `https` URL.
+            if auth != "none"
+                && let Some(url) = url
+                && !url.https
+            {
+                errors.push(contradiction(
+                    &format!("{auth_key}, {}", name("url")),
+                    format!(
+                        "`{auth_key}` ({}) sends a secret in each request, and `{}` has the scheme \"http\"; give an https URL or auth = \"none\"",
+                        quote(auth),
+                        name("url")
+                    ),
+                ));
+            }
+        }
+        // C62: the value of the custom header is a secret of each request, so it needs an `https` URL too.
+        let has_value = c.get_in(label, "prometheus.header_value");
+        if has_value.is_some()
+            && let Some(url) = url
+            && !url.https
+        {
+            errors.push(contradiction(
+                &format!("{}, {}", name("header_value"), name("url")),
+                format!(
+                    "`{}` is a secret of each request, and `{}` has the scheme \"http\"; give an https URL or remove the header",
+                    name("header_value"),
+                    name("url")
+                ),
+            ));
+        }
+        // C63: the header name and the header value exist together or not at all.
+        let has_name = c.get_in(label, "prometheus.header_name");
+        match (has_name, has_value) {
+            (Some(_), None) => errors.push(ConfigError::at(
+                name("header_value"),
+                "missing secret; give `header_value_env` or `header_value_file`",
+                block.line,
+            )),
+            (None, Some(_)) => errors.push(ConfigError::at(
+                name("header_name"),
+                "missing attribute; expected a header name of 1 to 64 bytes",
+                block.line,
+            )),
+            _ => {}
+        }
+    }
+}
+
+/// C64 and C65: the limits of each `prometheus` block.
+fn prometheus_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
+    for label in c.labels("prometheus") {
+        let name = |key: &str| format!("prometheus {}.{key}", quote(label));
+        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "prometheus.max_result_bytes"))
+            && memory < bytes.saturating_mul(2)
+        {
+            errors.push(contradiction(
+                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
+                format!(
+                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
+                    name("max_result_bytes")
+                ),
+            ));
+        }
+        if let (Some(per), Some(all)) =
+            (int_in(c, label, "prometheus.max_concurrent_per_subject"), int_in(c, label, "prometheus.max_concurrent"))
             && per > all
         {
             errors.push(contradiction(
@@ -955,6 +1087,40 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             out.push(warning(
                 &key,
                 format!("{key} is none for a host that is not a loopback address: the broker sees no user."),
+            ));
+        }
+    }
+    // W12 to W14: a `prometheus` block without TLS, without a flags check, or without a credential. W12 and W14
+    // apply to a host that is not a loopback address. Each warning has its own pass, in the order of 13.15.
+    let remote_url = |label: &str| {
+        stage
+            .urls
+            .get(&format!("prometheus {}.url", quote(label)))
+            .map(|(url, _)| (url.https, !is_loopback_host(&url.host)))
+    };
+    for label in c.labels("prometheus") {
+        if let Some((false, true)) = remote_url(label) {
+            let key = format!("prometheus {}.url", quote(label));
+            out.push(warning(&key, format!("{key} has no TLS to a host that is not a loopback address.")));
+        }
+    }
+    for label in c.labels("prometheus") {
+        if text_in(c, label, "prometheus.flags_check") == Some("none") {
+            let key = format!("prometheus {}.flags_check", quote(label));
+            out.push(warning(
+                &key,
+                format!(
+                    "{key} is none: the probe does not check the write routes of the server; the network must guard them (8d.12)."
+                ),
+            ));
+        }
+    }
+    for label in c.labels("prometheus") {
+        if text_in(c, label, "prometheus.auth") == Some("none") && remote_url(label).is_some_and(|(_, remote)| remote) {
+            let key = format!("prometheus {}.auth", quote(label));
+            out.push(warning(
+                &key,
+                format!("{key} is none for a host that is not a loopback address: the server sees no credential."),
             ));
         }
     }

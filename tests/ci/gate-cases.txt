@@ -44,3 +44,8 @@ MMG api A52..A56
 MKF gate kafkasource
 MKF kafkasource KF01..KF20
 MKF api A147..A151
+# The milestone MPQ (the Prometheus source) comes after MKF: the job promsource joins the gate, and the cases A152 to A156
+# join the cases of api. The cases PQ01 to PQ16 are the cases of 16.9p.
+MPQ gate promsource
+MPQ promsource PQ01..PQ16
+MPQ api A152..A156

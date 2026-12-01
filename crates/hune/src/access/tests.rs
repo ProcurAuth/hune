@@ -100,6 +100,22 @@ fn a_kafka_source_is_a_resource_of_the_document_and_names_no_kind() {
 }
 
 #[test]
+fn a_prometheus_source_is_a_resource_of_the_document_and_names_no_kind() {
+    let mut pr = source("metrics", "Metrics", 10_000, 30);
+    pr.kind = SourceKind::Prometheus;
+    let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), pr]);
+    let doc = i.build_document().unwrap().to_value();
+    let paths: Vec<&str> = doc["resources"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["source:metrics", "source:prod"]);
+    assert!(!doc.to_string().contains("prometheus"));
+    let mut bad = source("metrics:x/y", "Metrics", 20_000, 90);
+    bad.kind = SourceKind::Prometheus;
+    let errors = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), bad]).check();
+    let keys: Vec<&str> = errors.iter().map(|(k, _)| k.as_str()).collect();
+    assert!(keys.contains(&"prometheus \"metrics:x/y\".label"), "{errors:?}");
+}
+
+#[test]
 fn the_key_of_a_fault_of_a_source_names_its_kind() {
     // An id that the grammar of a path refuses gives a finding at the resource of the source.
     let mut pg = source("metrics:x/y", "Metrics", 20_000, 90);

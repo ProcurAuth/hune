@@ -11,14 +11,15 @@ use hune_core::limits::{MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPE
 use hune_core::mongo::ReadPreference;
 use hune_source::{
     KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode, MongoHost, MongoSourceConfig,
-    MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, SourceTls,
+    MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader,
+    PromSourceConfig, SourceTls,
 };
 
 use super::stage2::Stage2;
 use super::url::parse_http_url;
 use super::*;
 
-/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres`, `mongodb` or `kafka` block.
+/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus` block.
 struct Reader<'a> {
     checked: &'a Checked,
     label: Option<&'a str>,
@@ -526,6 +527,81 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         });
     }
 
+    let mut prom_sources = Vec::new();
+    for label in checked.labels("prometheus") {
+        let p = Reader { checked, label: Some(label), partial };
+        let shown = format!("prometheus {}", quote(label));
+        let id = match SourceId::parse(label) {
+            Ok(id) => id,
+            // A partial read mode does not check the labels (13.18), and the server never starts from it.
+            Err(_) if partial => continue,
+            Err(_) => return Err(internal(&shown, "a checked label is not a source id")),
+        };
+        // Stage 2 parsed the URL one time. A partial read mode that does not parse a URL gives no entry.
+        let url_key = p.key("prometheus.url")?;
+        let (url, path_prefix) = match stage.urls.get(&url_key.display) {
+            Some((url, prefix)) => (url.clone(), prefix.clone()),
+            None if partial => continue,
+            None => return Err(internal("prometheus.url", "a checked URL was not parsed")),
+        };
+        // C60 gives the block `tls` exactly when the URL has the scheme `https`.
+        let tls = match p.checked.block_in(label, "prometheus.tls") {
+            Some(_) => Some(SourceTls {
+                ca_pem: p.ca_pem("prometheus.tls.ca_file", stage)?.unwrap_or_default(),
+                server_name: p.text("prometheus.tls.server_name")?,
+            }),
+            None => None,
+        };
+        // C61 gives `user` and `password` exactly with `basic`, and `token` exactly with `bearer`.
+        let auth = match p.text("prometheus.auth")?.as_str() {
+            "none" => PromAuth::None,
+            "basic" => PromAuth::Basic {
+                user: p.text("prometheus.user")?,
+                password: p.secret("prometheus.password")?.expose().to_owned(),
+            },
+            "bearer" => PromAuth::Bearer { token: p.secret("prometheus.token")?.expose().to_owned() },
+            _ => return Err(internal("prometheus.auth", "an auth mode was expected")),
+        };
+        // C63 gives the two keys of the header together or not at all.
+        let header = match p.opt("prometheus.header_name") {
+            Some(_) => Some(PromHeader {
+                name: p.text("prometheus.header_name")?,
+                value: p.secret("prometheus.header_value")?.expose().to_owned(),
+            }),
+            None => None,
+        };
+        let flags_check = match p.text("prometheus.flags_check")?.as_str() {
+            "required" => PromFlagsCheck::Required,
+            "none" => PromFlagsCheck::None,
+            _ => return Err(internal("prometheus.flags_check", "a flags check was expected")),
+        };
+        prom_sources.push(PromSourceConfig {
+            id,
+            label: p.text("prometheus.label")?,
+            https: url.https,
+            host: url.host,
+            port: url.port,
+            path_prefix,
+            tls,
+            auth,
+            header,
+            scrape_interval: p.duration("prometheus.scrape_interval")?,
+            flags_check,
+            connect_timeout: p.duration("prometheus.connect_timeout")?,
+            max_execution_time: p.duration("prometheus.max_execution_time")?,
+            max_result_rows: p.int("prometheus.max_result_rows")?,
+            max_result_bytes: p.int("prometheus.max_result_bytes")?,
+            max_series: p.int32("prometheus.max_series")?,
+            max_query_size: p.int("prometheus.max_query_size")?,
+            max_concurrent: p.int32("prometheus.max_concurrent")?,
+            queue_wait: p.duration("prometheus.queue_wait")?,
+            max_concurrent_per_subject: p
+                .opt("prometheus.max_concurrent_per_subject")
+                .map(|_| p.int32("prometheus.max_concurrent_per_subject"))
+                .transpose()?,
+        });
+    }
+
     // The block `geomap` (13.12c): the parts that stage 2 parsed one time. A partial read mode that did not check the
     // block gives no block, and the server never starts from it.
     let geomap = match (checked.has_block("geomap"), stage.geomap_tile.clone()) {
@@ -549,6 +625,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         postgres_sources,
         mongo_sources,
         kafka_sources,
+        prom_sources,
         geomap,
     })
 }

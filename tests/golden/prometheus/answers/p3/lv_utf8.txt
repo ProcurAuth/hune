@@ -1,0 +1,9 @@
+# GET /api/v1/label/path/values start=1796005228 end=1796005528
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:25:29 GMT
+Content-Length: 42
+
+{"status":"success","data":["a\"b\\c é"]}

@@ -477,3 +477,130 @@ impl fmt::Debug for KafkaSourceConfig {
             .finish()
     }
 }
+
+/// The credential of a `prometheus` source (8d.4, 13.12p). The secrets never show in `Debug` or in an error.
+#[derive(Clone, PartialEq, Eq)]
+pub enum PromAuth {
+    /// `auth = "none"`: no header `Authorization`.
+    None,
+    /// `auth = "basic"`: RFC 7617, UTF-8.
+    Basic {
+        /// The user. It holds no `:` (13.12p).
+        user: String,
+        /// The password.
+        password: String,
+    },
+    /// `auth = "bearer"`: RFC 6750.
+    Bearer {
+        /// The token, of the characters of RFC 6750 (13.13).
+        token: String,
+    },
+}
+
+impl fmt::Debug for PromAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PromAuth::None => f.write_str("None"),
+            PromAuth::Basic { user, .. } => {
+                f.debug_struct("Basic").field("user", user).field("password", &"(hidden)").finish()
+            }
+            PromAuth::Bearer { .. } => f.debug_struct("Bearer").field("token", &"(hidden)").finish(),
+        }
+    }
+}
+
+/// The key `flags_check` of a `prometheus` block (8d.11, 13.12p).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromFlagsCheck {
+    /// `required`: the probe reads the request `flags` of 8d.5 and refuses a write route (check P2).
+    Required,
+    /// `none`: the probe does not read the flags (warning W13).
+    None,
+}
+
+/// The one optional custom header of a `prometheus` block (8d.4, 13.12p). The value is a secret.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PromHeader {
+    /// The header name, a token of RFC 9110 that 13.13 accepts.
+    pub name: String,
+    /// The header value: visible ASCII and spaces, no space at either end.
+    pub value: String,
+}
+
+impl fmt::Debug for PromHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PromHeader").field("name", &self.name).field("value", &"(hidden)").finish()
+    }
+}
+
+/// The settings of one `prometheus "<id>"` block (8d.2, 13.12p).
+#[derive(Clone)]
+pub struct PromSourceConfig {
+    /// The id of the block.
+    pub id: SourceId,
+    /// The label for the page.
+    pub label: String,
+    /// True for the scheme `https`.
+    pub https: bool,
+    /// The host of the URL.
+    pub host: String,
+    /// The port of the URL: the port of the text, or 80 or 443.
+    pub port: u16,
+    /// The path prefix of the URL: empty, or `/seg1/seg2` with no `/` at the end (13.13).
+    pub path_prefix: String,
+    /// The TLS settings. They are necessary for `https` and forbidden for `http` (C60).
+    pub tls: Option<SourceTls>,
+    /// The credential of each request.
+    pub auth: PromAuth,
+    /// The one optional custom header.
+    pub header: Option<PromHeader>,
+    /// The key `scrape_interval` (7.51, 7.54).
+    pub scrape_interval: Duration,
+    /// The key `flags_check` (8d.11).
+    pub flags_check: PromFlagsCheck,
+    /// The time to connect and to do the TLS handshake.
+    pub connect_timeout: Duration,
+    /// The time limit of a query, in whole seconds (8d.7).
+    pub max_execution_time: Duration,
+    /// The row limit of a result (8d.6).
+    pub max_result_rows: u64,
+    /// The byte limit of an answer and of a frame (8d.6).
+    pub max_result_bytes: u64,
+    /// The series limit of an answer (8d.6).
+    pub max_series: u32,
+    /// The size limit of the final PromQL text (7.55).
+    pub max_query_size: u64,
+    /// The most queries at one time on the source.
+    pub max_concurrent: u32,
+    /// The longest wait for a place (8.8).
+    pub queue_wait: Duration,
+    /// The most queries at one time for one subject. `None` in mode `open`.
+    pub max_concurrent_per_subject: Option<u32>,
+}
+
+impl fmt::Debug for PromSourceConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PromSourceConfig")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("https", &self.https)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("path_prefix", &self.path_prefix)
+            .field("tls", &self.tls)
+            .field("auth", &self.auth)
+            .field("header", &self.header)
+            .field("scrape_interval", &self.scrape_interval)
+            .field("flags_check", &self.flags_check)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("max_execution_time", &self.max_execution_time)
+            .field("max_result_rows", &self.max_result_rows)
+            .field("max_result_bytes", &self.max_result_bytes)
+            .field("max_series", &self.max_series)
+            .field("max_query_size", &self.max_query_size)
+            .field("max_concurrent", &self.max_concurrent)
+            .field("queue_wait", &self.queue_wait)
+            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
+            .finish()
+    }
+}

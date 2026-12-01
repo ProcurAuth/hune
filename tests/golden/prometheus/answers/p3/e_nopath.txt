@@ -1,0 +1,9 @@
+# GET /api/v1/nope 
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+X-Content-Type-Options: nosniff
+Date: Mon, 30 Nov 2026 02:25:30 GMT
+Content-Length: 19
+
+404 page not found
+

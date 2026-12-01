@@ -18,6 +18,7 @@ body:
         - PostgreSQL
         - MongoDB
         - Kafka
+        - Prometheus
         - Not related to a data source
     validations:
       required: true

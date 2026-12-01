@@ -9,8 +9,8 @@
 
 use super::dashboards::path_uid;
 use super::query::{
-    RunInfo, block, checked_document, effective_limits_capped, etag_faults, expand_query, failure, read_etag,
-    read_grant, read_range, read_values, run_query, variable_defs,
+    RunInfo, block, checked_document, effective_limits_capped, etag_faults, failure, read_etag, read_grant, read_range,
+    read_values, run_query, variable_defs,
 };
 use crate::server::ctx::{Ctx, Request};
 use crate::server::error::{ApiError, Code};
@@ -53,7 +53,11 @@ fn not_found() -> ApiError {
 /// (8.14). The save (7.18) and the route (6.21a) use this function.
 pub(crate) fn annotation_kind(kind: SourceKind) -> bool {
     match kind {
-        SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MongoDb | SourceKind::Kafka => true,
+        SourceKind::ClickHouse
+        | SourceKind::Postgres
+        | SourceKind::MongoDb
+        | SourceKind::Kafka
+        | SourceKind::Prometheus => true,
     }
 }
 
@@ -110,7 +114,15 @@ pub async fn annotation_query(ctx: Ctx, req: Request) -> Result<Response, ApiErr
     let (plain, _) = super::query::adhoc_split(&body.value, doc.document(), &ctx.state)?;
     let values = read_values(&plain, &variable_defs(doc.document()), &range)?;
     // No panel and no interval (7.37): the macros that need the interval are refused at the expansion.
-    let expanded = expand_query(&cfg, &annotation.sql, &values, range, None)?;
+    let expanded = super::query::expand_query_with(
+        &cfg,
+        &annotation.sql,
+        &values,
+        range,
+        None,
+        None,
+        Some(hune_core::prom::PromUse::Annotation),
+    )?;
     let info = RunInfo {
         kind: QueryKind::Annotation,
         uid: Some(uid.as_str()),

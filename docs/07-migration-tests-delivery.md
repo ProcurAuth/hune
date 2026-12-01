@@ -39,7 +39,7 @@ hune import-grafana --in <dir>
 | Option | Value | Rule |
 |---|---|---|
 | `--in` | directory | Necessary. The export directory of 15.4. The importer reads only the names of 15.4. |
-| `--source-map` | `<grafana-key>=<source-id>` | Necessary, 1 to 64 times. Maps a Grafana data source to a `clickhouse "<id>"`, `postgres "<id>"` or `mongodb "<id>"` block (15.9). No Grafana data source maps to a `kafka` block. The key is a data source uid or name, the name of a data source variable, or the name of an item of `__inputs`. |
+| `--source-map` | `<grafana-key>=<source-id>` | Necessary, 1 to 64 times. Maps a Grafana data source to a `clickhouse "<id>"`, `postgres "<id>"` or `mongodb "<id>"` block (15.9). No Grafana data source maps to a `kafka` or a `prometheus` block. The key is a data source uid or name, the name of a data source variable, or the name of an item of `__inputs`. |
 | `--folders` | JSON file | Optional. The folder map of 15.7. |
 | `--link-prefix` | `<old>=<new>` | Optional, at most one time. Both parts start and end with `/`. Example: `/grafana/=/dashboards/`. |
 | `--accept` | text file | Optional. The list of accepted losses (15.10). |
@@ -169,6 +169,8 @@ and `wideLayout` = `false` of a `stat`. A `barchart` maps `custom.axisGridShow`,
 ### 15.6 The mapping table
 
 The importer maps no Grafana target to a `kafka` block. The table has no row for a Kafka query, because no Grafana dashboard of 1.3 reads Kafka (18.10c). A Grafana data source that is not in the table is `unsupported` (15.5).
+
+The importer maps no Grafana target to a `prometheus` block either. A Grafana Prometheus target stays `unsupported` (15.5). A later change can map `expr`, `instant` and `legendFormat` (19.41p).
 
 The column "Hune" names the member of the document format of section 4. The column "v2" gives the path below the v2
 resource. The column "v1" gives the path in a v1 dashboard. In the v2 form, `E` is `spec.elements.<key>.spec` (one panel),
@@ -867,7 +869,7 @@ kind, else exit code 2. Without `-c`, the importer takes the dialect of 7.19 fro
 
 The importer checks the kind of the block after the conversion. This check runs for each source id that a panel or a variable uses with a typed data source. A block of another kind stops the command with exit code 2, before any write. A reference with no type, such as an old data source name, takes the kind of the block. Without `-c`, such a reference has the dialect `clickhouse`. With `-c`, each source id of the map MUST name a block of the kind `clickhouse`, `postgres` or `mongodb`, else exit code 2.
 
-A source id that names a `kafka` block gives exit code 2 too, because no Grafana data source type gives the kind `kafka`. A `kafka` block in the configuration has no other effect on the importer.
+A source id that names a `kafka` block gives exit code 2 too, because no Grafana data source type gives the kind `kafka`. A `kafka` block in the configuration has no other effect on the importer. The same rules apply to a `prometheus` block. The message is `--source-map X=Y: the block prometheus "Y" is not a target of the import, because the importer maps no Grafana target to a Prometheus query (15.9)`.
 
 ### 15.10 The acceptance file
 
@@ -1425,6 +1427,7 @@ that names a production database or a host of a real deployment.
 | PostgreSQL source integration | The client, the grammar, the limits, the cancellation, the types, the role (16.9a). | `tests/compose/pgsource.yaml` | `pgsource` |
 | MongoDB source integration | The client, the grammar, the limits, the cancellation, the types, the user (16.9b). The cases with no server run in `rust`. | `tests/compose/mongosource.yaml` | `mongosource` |
 | Kafka source integration | The client, the grammar, the filter, the limits, the cancellation, the types, the account, on Apache Kafka and Redpanda (16.9c). The cases with no broker run in `rust`. | `tests/compose/kafkasource.yaml` | `kafkasource` |
+| Prometheus source integration | The client, the lexer, the expansion, the limits, the cancellation, the frames, the probe of the flags, on Prometheus and VictoriaMetrics (16.9p). The cases with no server run in `rust`. | `docker run` on the default bridge, no compose project | `promsource` |
 | Front-end units | The pure functions of the browser, with golden vectors (16.10a). | the browser test image, with Node | `frontend` |
 | Browser | The front end and the editor (16.10). | `tests/compose/browser.yaml` | `browser` |
 | PostgreSQL failover | Patroni with three nodes (16.11). | `tests/failover/compose.yaml` | `failover` |
@@ -1462,7 +1465,7 @@ The annotations (F25) add these tests to the groups of the table:
   - They cover 1,000 and 1,001 rows, a ceiling `max_rows` of 10 (`403 ceiling_exceeded`) and `annotation_invalid` for each reason. They cover a viewer with `dashboard.read` only. A test checks that the log line holds no title, no text and no tag. A test checks that the route is in the table of 11.21.
   - The save tests: a save with an annotation asks `source.query` for its source (11.21). A save with an interval macro in the SQL gives `invalid_document` with `not_permitted`. The four kinds of 8.2 are valid for an annotation. A unit test checks the closed list of `annotation_kind`, which the save and the route use.
 
-The annotations from PostgreSQL, MongoDB and Kafka sources add these tests:
+The annotations from PostgreSQL, MongoDB, Kafka and Prometheus sources add these tests:
 
 - `hune-core`: rule 13 of 7.37 (a frame with no column and no row gives no mark). The frames of the client of 8b give marks.
   - The documents hold a Date, an absent field, an array of strings and a string with commas.
@@ -1484,6 +1487,7 @@ The annotations from PostgreSQL, MongoDB and Kafka sources add these tests:
   - The route refuses a value that breaks PM2 or the options of a closed variable before the source. A hostile text gives no cell value.
   - The route asks one `dashboard.read` question and takes the ceiling `max_rows` (`403 ceiling_exceeded`). The save runs the checks L3, L8 and L9 of 7.36.
 - A `kafka` source: the frame of a query `messages` gives marks by the roles of 7.37. The time is the column `time` or a field `time_ms` or `time_s`. The text types are `text`, `json`, `base64` and `headers`. A frame with columns and no row gives no mark. The route runs with the fake client of 8c.17 and gives the log line of 8c.12.
+- A `prometheus` source: the vectors of the regions of 7.58, and the roles of the labels `title`, `text` and `tags`. The route runs with the fake client of 8d.15.
 - Container suites: the cases PS17 (16.17) on PostgreSQL 15 and 18, MS20 (16.9b) on MongoDB 7.0 and 8.0, and KF19 (16.9c). The browser case B217.
 - Fuzz: the seed corpus of `document_parse` holds the fixture `annotations.json` and the invalid files `f25_*.json`. A new target `annotation_frame` feeds `annotations_from_frame` with frames made from random bytes. It checks that the function never panics and that an accepted frame gives marks that obey 7.37. The seed corpus of `annotation_frame` holds the 66 vectors.
 
@@ -1745,8 +1749,14 @@ docker run --rm -v "$PWD:/src" -w /src -e HUNE_TEST_SEED=4242 hune-builder \
   cargo test -p hune-core --locked random_
 ```
 
+The kind `prometheus` has its own generator and the property R12. The generator makes PromQL texts with selectors, matchers of the four operators, the three string forms, comments, functions, brackets and macros. It puts placeholders of each format of 7.53 in matcher values, in other strings and in code. The values are hostile: quote marks of the three kinds, backslashes, `#`, `{`, `}`, `$`, `$__interval`, a backtick, U+2028 and long texts. The property R12 has three parts:
+
+- The expansion gives an error, or a final text whose tokens keep the kinds of the stored tokens (the property PP of 7.55).
+- A placeholder outside a matcher value always gives an error.
+- The lexer gives the same tokens for the same text, and the tokens joined in order give the text again.
+
 The ClickHouse case C03 (16.9) adds a check against the real ClickHouse lexer: ClickHouse returns each value of a
-sample, unchanged.
+sample, unchanged. The Prometheus case PQ05 (16.9p) adds a check against the real server.
 
 ### 16.5 Configuration tests
 
@@ -1777,6 +1787,7 @@ sample, unchanged.
 | K23 | The stores of 13.10: 17 tests in `crates/hune/src/config/tests/stores.rs`. One test for each of C2, C10 and C30 to C36, the labels, the limit of 16 volumes, the removed keys (`unknown attribute`), a file with no primary store (the exact message of C10), a file with two primary stores, and a read-only PostgreSQL store next to a primary volume. |
 | K24 | The keys `server.history` and `server.export` (13.8): 7 tests in `crates/hune/src/config/tests/rights.rs`. An absent key stops the start, with the key, the type and the value. A value that is not a Boolean stops the start. `true` and `false` give their value with the source `file`. The effective configuration shows both keys. The keys also apply in the mode `open`. |
 | K25 | The block `kafka "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `sasl_mechanism` and of `tls_mode`, with the keys that the mode forbids; a topic that starts with `__`; a broker with `://`, `@` or a blank; the contradictions C14, C15 and C39 to C45; the warnings W10 and W11; the output of `print-config` for the example of 13.12d; the tables of 13.12d in the reference document. |
+| K25p | The block `prometheus "<id>"`: each key at its minimum and its maximum; each form of 13.5 for `user`, `password`, `token` and `header_value`; a secret in clear text; each value of `auth` and of `flags_check`, with the keys that the value forbids; a URL with a bad path prefix; each refused header name; the contradictions C14, C15 and C60 to C66; the warnings W12 to W14; the output of `print-config` for the example of 13.12p; the tables of 13.12p in the reference document. |
 
 ### 16.6 Store conformance suite
 
@@ -1920,6 +1931,11 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A149 | A save, a restore and a preview with a query for a `kafka` source that breaks 7.39 to 7.44 are refused, with the pointer of the line (7.47). The set holds an unknown query type, an unknown member, a topic and a group that the source does not list, a placeholder in each name place, a macro in a text place, and a `lag` on a source with no key `groups`. |
 | A150 | Mode `authzen`: the ceilings `max_rows` and `max_duration` lower the limits of a Kafka query. A result above the ceiling gives `403 ceiling_exceeded`. |
 | A151 | The log holds no query text, no record and no value of a Kafka query. `query.run` has `source_kind` `kafka` and the field `kafka_code`. The action document holds the `kafka` source in `resources`. |
+| A152 | The milestone MPQ. A range panel query and an instant panel query on a `prometheus` source give a frame with the columns and the kinds of 7.57. A dashboard with one panel on each of the five kinds of source works. |
+| A153 | `GET /api/sources` lists the `prometheus` source with `kind` `prometheus` and its state, and no URL, user, token, header or secret. |
+| A154 | A save, a restore and a preview with a PromQL text that breaks 7.52 to 7.59 are refused, with the pointer of the line. The set holds a lexer error, an unknown macro, a placeholder in code, in a label name and in a function argument, a refused format, a bad variable query, and `instant` on a ClickHouse query. |
+| A155 | Mode `authzen`: the ceilings `max_rows` and `max_duration` lower the limits of a Prometheus query. A result above the ceiling gives `403 ceiling_exceeded`, and the member `timeout` of the request is the lower time. |
+| A156 | The log holds no PromQL text, no label, no sample, no value and no error text of the server. `query.run` has `source_kind` `prometheus` and the field `prometheus_error_type`. The action document holds the `prometheus` source in `resources`. |
 | A100 | A document with one transform of each of the eleven kinds is saved and read back with the same canonical bytes (4.38). The etag is the same for the same bytes. |
 | A101 | Each of 20 invalid transforms of 4.25a gives `422 invalid_document` with the code and the pointer of 4.37 (`unknown_member`, `missing_member`, `wrong_type`, `out_of_range`, `too_large`, `not_unique`, `bad_format`, `not_permitted`). No other error stops the list. |
 | A102 | The import of a Grafana dashboard with the 11 ids gives the rows of 15.6: the classes, the fallbacks and the report. The saved document has the new kinds and the same bytes again after a second save. |
@@ -2122,6 +2138,46 @@ The cases of the first part need no broker. They run with the fake client of 8c.
 | KF18 | The closed list of brokers. A block whose `brokers` holds `127.0.0.1:<port>`, while the broker announces `localhost:<port>`, gives `misconfigured` with the check K1. Hune opens no connection to the announced address. |
 | KF19 | The server path, with the real client in the server of the tests. An options query, a preview, an annotation query and a panel query run on a `kafka` source. With `server.query_inspect = true`, the inspect text is the compact JSON of T1. The line `query.run` has `source_kind` `kafka`, the field `kafka_code` and the SHA-256 of T1. |
 | KF20 | The closed list of requests. The proxy records the API key of each request for a run of the cases KF02, KF06, KF16 and KF17. Each key is one of the nine keys of 8c.5. No Fetch holds a group, and each Metadata request has `allow_auto_topic_creation` = `false`. No API key of a write exists in the code (16.18). |
+
+### 16.9p Prometheus source integration cases
+
+The `promsource` job runs these cases on the newest Prometheus 3.x release and on the newest VictoriaMetrics release. Each image has a tag and a digest in `tests/images.lock`. Each server runs in a disposable container of the default bridge of Docker, with its port published on `127.0.0.1` only. The job makes no Docker network and uses no compose project. Each port is a free port of `127.0.0.1`, taken at the start of the job (16.17a). A `trap` removes each container of the job, also after a failure.
+
+The fixture is in `tests/fixtures/prometheus-source/`, with synthetic data only:
+
+- a backfill file in the OpenMetrics format. `promtool tsdb create-blocks-from openmetrics`, in the image of the server, writes it to the data folder before the start. It holds fixed samples at fixed past times, so the golden frames of `tests/golden/prometheus/` stay the same on each run. The retention of the server is 10 years, so it keeps these samples;
+- the series of the fixture: counters and gauges with 1 to 3 labels, and a label value with `"`, `\` and UTF-8. The values hold `NaN`, `+Inf` and `-Inf`. One series has no sample in a part of the range, and one has the values of 7.58 for the marks;
+- the label `hostile`, whose values are the hostile texts of the property R12 (16.4), for PQ05. Each text has fewer than 1,024 bytes, because VictoriaMetrics drops a series with a longer label value;
+- a static file `/metrics` of a fake exporter that an `nginx` container serves, with the network of the server container (`--network container:<name>`). The server scrapes it and itself every 5 s;
+- a web configuration of the server with TLS (the certificate holds the name `localhost` only) and basic authentication, for PQ09. The job makes the key and the certificate at run time. The password is random at run time and goes to the tests in a variable;
+- a second Prometheus with the four flags of 8d.11 on, for PQ01 and PQ13.
+
+VictoriaMetrics gets the same samples with `POST /api/v1/import/prometheus` before the cases.
+
+The cases use three clients. The first is the binary of the build, or the server of the crate `hune` in the process of the test. The second is the client of the crate `hune-source`, called directly. The third is a plain HTTP client with no option of Hune.
+
+The name of each test starts with its case id in lower case, for example `pq06_row_limit_is_exact`. The script `tests/ci/promsource.sh` reports each case PQ01 to PQ16 as PASS, FAIL or SKIP. It gives the addresses and the password to the tests in variables with the prefix `HUNE_TEST_PQS_`. The program of Hune reads none of them. A run with no network sets `HUNE_PQS_NO_PULL=1`.
+
+The cases of the first part need no server. They run with the fake client of 8d.15: PQ01, PQ05, PQ06, PQ07, PQ09, PQ11 and PQ14, each for its part with no server. They are in the job `rust`. Each case that names a real server has its second part in the job `promsource`.
+
+| Case | Check |
+|---|---|
+| PQ01 | The probe. Prometheus with `flags_check = "required"` gives `up`. VictoriaMetrics with `flags_check = "none"` gives `up`. The second Prometheus gives `misconfigured`, and the log line `source.misconfigured` names P2 and the first flag. A wrong path prefix gives `misconfigured` with P0. The part with no server runs P0 to P2 on scripted answers, with each flag and the older names of `enable-feature`. |
+| PQ02 | A range query and an instant query on the backfill give the frames of their golden files: the times, the label columns in byte order, the sorted series, `NaN`, `+Inf` and `-Inf`. A scalar and a string give their frames on Prometheus. The format `time_series` gives one series for each label set in the page (B511). |
+| PQ03 | The step. The requests of the rows of the table of 7.51 have the step, the start and the end of the table. A range of 1 year with `max_data_points` 10,000 runs with no error of the server. A range of 34,990,000 ms with the step 3,181 ms gives 11,001 points of each series. |
+| PQ04 | The macros. `count_over_time(x[$__range])`, `rate(x[$__rate_interval])`, `x offset $__interval` and `$__range_s` give the values that the test computes from the samples of the fixture. A range of 1,793 s checks the rounding of `$__range` with half up. |
+| PQ05 | Values. For 2,000 random values of each run (16.4, R12), a matcher `=` and a matcher `=~` with the value find exactly the series whose label `hostile` holds the value, on both servers. A placeholder in each place that 7.53 refuses is refused at save and at run. A value with a backslash or a backtick in a raw string gives `422 variable_value_refused`. The part with no server runs the vectors of 7.53 and 7.55. |
+| PQ06 | Limits. A result of exactly `max_result_rows` rows passes, and one more gives `422 query_limit`. `max_series` series pass, and one more gives `422 query_limit` with `max_series`, on Prometheus with `limit` and on VictoriaMetrics without it. An answer above `max_result_bytes` and a frame above it give their codes. A query with a warning of the server, for example `quantile(2, up)`, gives `422 query_error` with `prometheus_error_type` `warnings`. A text above `max_query_size` gives `422 sql_too_large`, and the server gets no request. |
+| PQ07 | Time. A heavy query with `max_execution_time` of 1 s gives `504 query_timeout`, from the member `timeout` or, on a loaded host, from the deadline of the client. A fake server that does not answer gives `504 query_timeout` at the deadline of 8d.7. |
+| PQ08 | Cancellation. A slow query, then a close of the client connection: Hune closes its connection to the server within 2 s, and the metric `prometheus_engine_queries` of the server is 0 within 15 s. |
+| PQ09 | The link. The test CA and the right password succeed. A CA that did not sign the certificate gives `misconfigured`. A `server_name` that the certificate does not hold gives `misconfigured`. A wrong password gives `502 source_misconfigured` and the state `misconfigured`. The part with no server checks `bearer`, the custom header and the absence of a header that 13.13 refuses. The environment variables of 13.24 change nothing. |
+| PQ10 | Variables. `label_names()`, `label_values(job)` and `label_values(up{job=~"$job"}, instance)` give the options of their golden files, on both servers. A result of `R + 1` names gives `422 query_limit`. |
+| PQ11 | Errors. A parse error gives `422 query_error` with `prometheus_error_type` `bad_data` and the first line of the error of the server. A many-to-many match gives `execution`. A stopped server gives `503 source_unavailable` and the state `down`, then `up` after the restart. A redirect of a fake server gives `502 source_misconfigured`, and Hune sends no request to the target of the redirect. |
+| PQ12 | The closed list of requests. The access log of the `nginx` proxy in front of the server records each request of a run of PQ02 to PQ11. Each request is a method and a path of 8d.5. |
+| PQ13 | The contract alone. A plain client with the credential of Hune tries each write call of 8d.12 on the first Prometheus, and each call fails. On the second Prometheus, the probe gives `misconfigured`, and no request of Hune reaches a write route. |
+| PQ14 | Annotations. An annotation query on the backfill gives the marks of its golden file: the regions and the points of 7.58, and the roles `title`, `text` and `tags` from labels. The part with no server runs the vectors of the rule of the regions. |
+| PQ15 | The server path, with the real client in the server of the tests. An options query, a preview, an annotation query and a panel query run on a `prometheus` source. With `server.query_inspect = true`, the inspect text is the final PromQL text. The line `query.run` has `source_kind` `prometheus`, the field `prometheus_error_type` and the SHA-256 of the final text. |
+| PQ16 | VictoriaMetrics. PQ02, PQ04 and PQ10 give the expected frames and values for VictoriaMetrics, with the differences of 8d.13: a scalar and a string, and a dropped `NaN`. |
 
 ### 16.10 Browser tests
 
@@ -2514,6 +2570,12 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B507 | The form of the type (10.3h). The groups and labels follow the table. Each control writes the member with a valid value. The values 0 and 21 for the scale, and a name that equals the name of another select, show the error and write nothing. |
 | B508 | The view mode and the text alternative (9.19o, sections 8 and 10). The mode `viewPanel` keeps the view, also after a refresh. "View data" shows every row and every field, also the skipped row. The menu has "View" and "View data". |
 | B509 | The preview of a panel that waits for data (9.11). The preview shows the plot box of the shared family, hidden from assistive technology. Its box is the box of the loaded panel (B320 counts the type). |
+| B510 | The editor of a panel on a `prometheus` source of a disposable Prometheus. The picker shows `Label (Prometheus, <state>)`. The SQL area colours a PromQL text with strings, comments, numbers, words, macros and placeholders. The page loads `promql_lex.js` only after it shows the first PromQL text. |
+| B511 | A time series panel of a range query with the format `time_series` draws one series for each label set. The property `display_name` with `${__field.labels.<key>}` (the key `code` of the fixture) gives the legend. The check box "Instant" writes `instant: true`, and the frame of the instant query has one row for each series. A change of the source to a ClickHouse source removes the member. |
+| B512 | A `query` variable with `label_values(up, job)` shows the jobs of the server. A change of a variable with `label_values(fx_load, host)` runs the panels again with the new matcher value. |
+| B513 | The structure of a PromQL text: the folds of `(`, `[` and `{` on two lines, the bracket pair, and the format that shows "The format has no rules for PromQL." and changes nothing. |
+| B514 | An annotation on a `prometheus` source draws the regions and the points of 7.58 on a time series panel. |
+| B515 | The errors of a Prometheus source in a panel: a parse error of the server shows its message, a placeholder in a label name shows the save error at its line, and a stopped server shows `source_unavailable`. |
 
 A build made with `--no-default-features` has no MongoDB driver and refuses the `mongodb` block at start (8b.2). The runner then reports B47 and B48 as `skip`, with the reason "no MongoDB driver in this build". It detects this case from the exit status and the message of `hune check-config`. A build with the driver (the default build) runs both cases against a disposable MongoDB 8.0 with `openssl` and `docker`.
 
@@ -2744,6 +2806,9 @@ The pure functions of the browser have their own layer: the functions of 9.9, of
   - `FE-127`: the view (9.19o, sections 4 and 6). The vectors give the effect of each key, button, drag and wheel step. They give the stops of the elevation and of the distance, the wrap of the azimuth and the pointer states with `pointercancel`. A wheel step with `deltaY` of 0 changes nothing.
   - `FE-128`: the frame of the chart in `tests/frontend/xyzchart_frame.test.mjs`. The test drives the real panel frame through refreshes and the end of the dashboard. It counts the listeners, the frames and the captured pointers, and it makes sure that a chart at rest asks for no frame.
   - `FE-129`: the static rules over `xyz_model.js` and `panels/xyzchart.js`. The modules have no `innerHTML`, `eval`, `new Function` or `setInterval`. Each text goes in by `textContent` or `fillText`. Each `addEventListener` has a `removeEventListener` in `destroy`.
+  - `FE-130`: the lexer of PromQL. The test `tests/frontend/promql_lex.test.mjs` runs each vector of `tests/fixtures/promql-lex-vectors.json` on `promql_lex.js`, and the tokens are the tokens of the Rust lexer of 7.52. The tokens joined in order give the text again for each vector and for 1,000 random texts.
+  - `FE-131`: the tree of a PromQL text (10.3c). The test checks the node types `paren`, `call`, `array` and `selector`, the folds and the bracket pair. It also checks an open bracket, an unmatched bracket, and the time of a text of 262,144 bytes.
+  - `FE-132`: the editor of a PromQL text. The check box "Instant" appears only for a `prometheus` source, and the format refuses the text with its notice. `sqlscan.js` finds the placeholders of a PromQL text.
   - The static rules and the leaks of the six types (D116). The test `tests/frontend/panels_native_rules.test.mjs` reads the modules of 9.19j to 9.19o. A file of its list that does not exist fails the test.
     - The list has the files `panels/<type>.js`, their model modules and `treemap_layout.js`, and the option forms `editor/forms/options/<type>.js`.
     - The list also has `editor/forms/clock_parse.js`, `preview/box.js`, `preview/calendar_heatmap.js`, `panel_sheet.js` and `panel_kind.js`.
@@ -3010,10 +3075,12 @@ Fuzz tests run from M7. `tests/images.lock` has no image with a nightly toolchai
 `rust:nightly-trixie` does not exist (2026-11-22). Thus the `nightly` job prints a note and runs no fuzz target. A person
 runs the targets with `tests/ci/fuzz.sh` or `tests/ci/nightly.sh --local`, on a host with the nightly toolchain.
 
-The targets of `fuzz/` are `lexer`, `lexer_pg`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse` and `kafka_wire_decode`. Each target
+The targets of `fuzz/` are `lexer`, `lexer_pg`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse`, `kafka_wire_decode`, `promql_lex` and `prom_answer_decode`. Each target
 runs 10 minutes, with a corpus from the fixtures. A crash fails the job, and its input becomes a regression test.
 
 The target `kafka_query_parse` gives random texts to the parser, the grammar and the save checks of the Kafka query language (7.39 to 7.47). The target `kafka_wire_decode` gives random bytes to the decoders of the answers of 8c.5 and to the record batch decoder of 8c.6, with the codecs. Neither target may panic, allocate above the caps of 8c.7, or loop.
+
+The target `promql_lex` gives random texts and values to the lexer, the expansion, the property PP and the save checks of PromQL (7.52 to 7.59). The target `prom_answer_decode` gives random bytes to the decoder of the answers of 8d.6 and to the frame builder of 7.57 and 7.58. Neither target may panic, allocate above the caps of 8d.6, or loop.
 
 The target `lexer_pg` reads the lexer and the statement check of the dialect `postgres` (7.20, 7.25). Bit 3 of the flags
 byte of `expand` selects the dialect `postgres`. With bit 3 clear, the dialect is `clickhouse`.
@@ -3042,7 +3109,7 @@ The scripts `tests/ci/all.sh` and `tests/ci/release.sh` are the release path of 
 with no GitHub Actions and no GitHub billing. The workflows in `.github/workflows` are an option. They run the same jobs on GitHub.
 
 The script `tests/ci/all.sh` runs the jobs of the merge gate at the same time: `policy`, `rust`, `store`, `pgsource`,
-`mongosource`, `kafkasource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
+`mongosource`, `kafkasource`, `promsource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
 long as its longest chain of jobs, and not the sum of the jobs. 16.17a gives the order, the options and the isolation of the jobs.
 
 The script runs `procurauth` and `failover` on each full run, with no path filter. The job `failover` is a stub until M5.
@@ -3061,13 +3128,14 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `pgsource` | push | `tests/ci/pgsource.sh` | The cases of 16.9a on PostgreSQL 15 and 18, with the compose project `tests/compose/pgsource.yaml`. The job also runs the ignored tests `pg_real` of the binary `hune`, which hold the cases A47, A50 and A51. |
 | `mongosource` | push | `tests/ci/mongosource.sh` | The cases of 16.9b on MongoDB 7.0 and 8.x, with the compose project `tests/compose/mongosource.yaml`. A build with no `mongo-driver` feature runs only the cases of the first part. |
 | `kafkasource` | push | `tests/ci/kafkasource.sh` | The cases of 16.9c on Apache Kafka 4.x and Redpanda, with the compose project `tests/compose/kafkasource.yaml`. The two brokers run at the same time. The job takes about one minute. |
+| `promsource` | push | `tests/ci/promsource.sh` | The cases of 16.9p on Prometheus 3.x and VictoriaMetrics, with `docker run` on the default bridge and no new network. The servers start at the same time, while the tests build. The job takes about one minute. |
 | `frontend` | push | `tests/ci/frontend.sh` | Build the browser test image; `node --test tests/frontend/` in it (16.10a). |
 | `browser` | push | `tests/ci/browser.sh` | Build the test image; `npx playwright test` in it. |
 | `import` | push | `tests/ci/import.sh` | `cargo test -p hune-grafana --locked`; the CLI cases of 16.13 on the release binary; the expansion vectors from `tests/compose/grafana.yaml`. The job runs the service `import-tests` with `docker compose run` (`ci_compose_exec`), because the service `plugin-fetch` ends early with the code 0. A time limit of 25 minutes ends the run. |
 | `image` | push | `tests/ci/image.sh` | The musl builds of 17.2 on an amd64 and an arm64 runner; the cases of 16.15; the case I14. |
 | `procurauth` | pull request that changes `crates/hune/src/access/`, the configuration code (`crates/hune/src/config/`, `crates/hclconf/`), `tests/conformance/` or the ProcurAuth commit (11.32); nightly; release | `tests/conformance/run.sh` | 16.12. |
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
-| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource` and `kafkasource` jobs on both versions again. The job `pgsource` runs after the job `source`. |
+| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource` and `promsource` jobs on both versions again. The job `pgsource` runs after the job `source`. |
 | `load` | manual | `tests/load/run.sh` | 16.16. |
 
 A pull request merges only when the jobs of the merge gate pass. The gate grows with the milestones of section 18, because
@@ -3086,6 +3154,7 @@ a job can only pass when its code exists:
 | MPG | also `pgsource` | `api`: also A47 to A51 |
 | MMG | also `mongosource` | `api`: also A52 to A56 |
 | MKF | also `kafkasource` | `api`: also A147 to A151 |
+| MPQ | also `promsource` | `api`: also A152 to A156 |
 
 The file `tests/ci/gate-cases.txt` holds this table as data: one line `<milestone> <job> <case ids>` for each cell. The
 file `tests/ci/milestone` holds the last milestone that passed, for example `M2`. The jobs `store` and `api` run every
@@ -3149,6 +3218,7 @@ are split with `''` where they would match the policy script itself.
 | No SRV lookup (8b.4) | `grep -rnE 'mongodb\+srv\|dns-resolver\|srv_service_name\|hickory' Cargo.toml crates/*/Cargo.toml deps.lock.txt` prints nothing |
 | No simple protocol for the SQL of a caller (8a.5) | `grep -rnE --include='*.rs' 'simple_query\|batch_execute\|copy_in\|copy_out' crates \| grep -vE '^crates/hune-store/\|^crates/hune-source/src/postgres/fixed\.rs:\|/tests/'` prints nothing |
 | Closed list of Kafka requests (8c.5) | The constant `API_KEYS` of `crates/hune-source/src/kafka/wire.rs` holds exactly the keys 18, 17, 36, 3, 2, 1, 10, 9 and 15. No other file of `crates/` outside the tests defines an API key: `grep -rnE --include='*.rs' 'api_key *[:=] *[0-9]+' crates/hune-source/src/kafka` prints only the lines of `API_KEYS`. The names `Produce`, `OffsetCommit`, `JoinGroup`, `SyncGroup`, `Heartbeat`, `CreateTopics`, `DeleteTopics`, `DeleteRecords`, `InitProducerId`, `AlterConfigs` and `CreateAcls` do not appear in `crates/*/src/kafka/` outside the comments and the tests. |
+| Closed list of Prometheus requests (8d.5) | The constant `REQUESTS` of `crates/hune-source/src/prometheus/request.rs` holds exactly the six pairs of a method and a path of 8d.5. No other file of `crates/` outside the tests holds a text `/api/v1/` or `/-/`: `grep -rnE --include='*.rs' '"/(api/v1\|-)/' crates \| grep -vE '^crates/hune-source/src/prometheus/request\.rs:\|/tests/\|/tests\.rs:'` prints nothing. The texts `admin/tsdb`, `/-/reload`, `/-/quit`, `api/v1/write` and `otlp/v1` do not appear in `crates/*/src/prometheus/` outside the comments and the tests. |
 | No decompressor crate outside its module (8c.2) | `grep -rnE --include='*.rs' '(^\|[^[:alnum:]_:])(miniz_oxide\|snap\|lz4_flex\|ruzstd)::' crates \| grep -vE '^crates/hune-source/src/kafka/codecs\.rs:\|/tests/'` prints nothing |
 | No unsafe code | each crate root holds `#![forbid(unsafe_code)]`: `grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs` prints nothing |
 | No remote load in the front end | `grep -rnE "(src\|href)=[\"']?https?:\|import[^;]*[\"']https?:\|url\([\"']?https?:" web` |
@@ -3203,10 +3273,12 @@ hune/
   crates/
     hune-core/              format, limits, ids, canonical JSON, etag, lexer, macros, variables, frames; no I/O;
                              src/mongo/ and src/kafka/ hold the JSON query languages of the two kinds
+                             src/prom/ holds the PromQL lexer, the expansion and the frames of the kind prometheus
     hclconf/                 HCL engine of Hune, with PROVENANCE; edition = "2021" (below)
     hune-store/             Store trait, volume, PostgreSQL, conformance suite (feature "conformance")
     hune-source/            DataSource trait, ClickHouse HTTP client, frames, limits; src/postgres/, src/mongo/ and
-                             src/kafka/ hold the clients of the other kinds (src/kafka/codecs.rs names the decompressors)
+                             src/kafka/ hold the clients of the other kinds (src/kafka/codecs.rs names the decompressors);
+                             src/prometheus/ holds the client of the kind prometheus
     hune-grafana/           the importer (pure functions)
     hune/                   the binary: build.rs, src/main.rs, src/config/ (key table), src/cli/ (output.rs),
                              src/server/, src/access/, tests/ (api, failover)
@@ -3223,7 +3295,7 @@ hune/
     images.lock              every test image and archive, with its digest
     ci/                      one script for each CI job, `all.sh` (the merge gate) and `release.sh` (16.17, 17.3)
     compose/                 the compose projects of the test layers; kafkasource.yaml is the project of the Kafka brokers
-    fixtures/                synthetic data: grafana/, dashboards/, clickhouse/, kafka-source/, sql-lex-vectors.json
+    fixtures/                synthetic data: grafana/, dashboards/, clickhouse/, kafka-source/, prometheus-source/, sql-lex-vectors.json, promql-lex-vectors.json
     golden/                  expansion vectors, reports, documents
     browser/  conformance/  failover/  load/
   tools/
@@ -4085,6 +4157,8 @@ The Kafka source uses four crates from crates.io for the decompressors of the re
 - `ruzstd` =0.9.1 (MIT), the decoder of zstd. It needs the crate `twox-hash` too.
 
 Each licence expression holds a licence of the `allow` list, so `deny.toml` needs no new exception. A search of the sources of the six crates found no read of an environment variable (13.23). Only `crates/hune-source/src/kafka/codecs.rs` names them (16.18). The file `deps.lock.txt` gives the versions of `adler2` and `twox-hash`.
+
+The Prometheus source uses no new crate. Its client is the HTTP client of the ClickHouse source (8d.1).
 
 `deny.toml`:
 

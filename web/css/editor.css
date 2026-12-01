@@ -82,6 +82,7 @@
 .qbar__item--grow { flex: 1 1 240px; max-width: none; }
 .qbar__item--end { flex: 0 0 auto; margin-left: auto; }
 .qbar__item--check { flex: 0 0 auto; display: flex; align-items: center; min-height: var(--control-h); }
+.qbar__item--check[hidden] { display: none; }
 /* A field of the row is a label chip with its control, as the variables of the bar (components.css): no label above, so the row has one height. */
 .qbar__item .field { position: relative; flex-direction: row; align-items: stretch; gap: 0; min-width: 0; }
 .qbar__item .field > .field__label:not(.visually-hidden) { display: flex; flex: none; align-items: center; height: var(--control-h); padding: 0 var(--space-6); border: 1px solid var(--control-border); border-right: 0; border-radius: var(--r-md) 0 0 var(--r-md); background: var(--surface-raised); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; }
@@ -325,6 +326,8 @@ fieldset.position { margin: 0; padding: 0; border: 0; }
 .sql__hl, .sql__input { position: absolute; inset: 0; box-sizing: border-box; margin: 0; padding: var(--space-8) var(--space-10); border: 0; font: inherit; line-height: inherit; letter-spacing: 0; word-spacing: 0; text-indent: 0; text-transform: none; text-align: left; direction: ltr; unicode-bidi: normal; text-rendering: auto; font-kerning: none; font-variant-ligatures: none; font-feature-settings: normal; font-variation-settings: normal; font-synthesis: none; -webkit-text-size-adjust: 100%; tab-size: 2; white-space: pre; word-break: normal; overflow-wrap: normal; hyphens: none; }
 .sql__hl { overflow: hidden; padding-right: calc(var(--space-10) + var(--sql-scrollbar)); padding-bottom: calc(var(--space-8) + var(--sql-scrollbar)); pointer-events: none; color: var(--text); }
 .sql__hl code { font: inherit; letter-spacing: inherit; }
+/* A macro and a placeholder of a PromQL text (10.3): the colour of a type. It sets no other property, so the two layers keep the same glyph metrics. */
+.sql__hl .tok-var, .sql__folded .tok-var { color: var(--sql-type); }
 .sql__input { overflow: auto; resize: none; background: transparent; color: transparent; caret-color: var(--text); outline: none; }
 .sql__input::selection { background: var(--selected-bg); }
 /* F42 (10.3e, 10.3f). The folded view is a layer over the colour layer. It has the classes sql__hl and sql__folded, so it has the same metrics (the rule above). It is after the text area

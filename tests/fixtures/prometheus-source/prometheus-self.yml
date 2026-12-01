@@ -1,0 +1,9 @@
+# Configuration of the second Prometheus (the four flags on) and of the Prometheus that PQ11 stops and starts. Each one
+# scrapes itself only. It has no backfill and no exporter.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

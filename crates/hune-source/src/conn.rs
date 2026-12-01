@@ -19,7 +19,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_rustls::TlsConnector;
 
-use crate::config::{ClickHouseSourceConfig, SourceTls};
+use crate::config::{ClickHouseSourceConfig, PromSourceConfig, SourceTls};
 use crate::error::SourceSetupError;
 
 /// The time that Hune keeps an idle connection (8.7).
@@ -133,9 +133,45 @@ pub(crate) fn tls_client_config(tls: &SourceTls) -> Result<rustls::ClientConfig,
     Ok(config)
 }
 
+/// What a connector needs to reach one HTTP server: the host, the port, the TLS settings and the connect time.
+/// Each HTTP source makes it from its configuration.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Endpoint<'a> {
+    pub host: &'a str,
+    pub port: u16,
+    pub https: bool,
+    pub tls: Option<&'a SourceTls>,
+    pub connect_timeout: Duration,
+}
+
+impl<'a> From<&'a ClickHouseSourceConfig> for Endpoint<'a> {
+    fn from(cfg: &'a ClickHouseSourceConfig) -> Self {
+        Endpoint {
+            host: &cfg.host,
+            port: cfg.port,
+            https: cfg.https,
+            tls: cfg.tls.as_ref(),
+            connect_timeout: cfg.connect_timeout,
+        }
+    }
+}
+
+impl<'a> From<&'a PromSourceConfig> for Endpoint<'a> {
+    fn from(cfg: &'a PromSourceConfig) -> Self {
+        Endpoint {
+            host: &cfg.host,
+            port: cfg.port,
+            https: cfg.https,
+            tls: cfg.tls.as_ref(),
+            connect_timeout: cfg.connect_timeout,
+        }
+    }
+}
+
 impl Connector {
-    pub(crate) fn new(cfg: &ClickHouseSourceConfig) -> Result<Connector, SourceSetupError> {
-        let tls = match (&cfg.tls, cfg.https) {
+    pub(crate) fn new<'a>(endpoint: impl Into<Endpoint<'a>>) -> Result<Connector, SourceSetupError> {
+        let ep: Endpoint<'a> = endpoint.into();
+        let tls = match (ep.tls, ep.https) {
             (Some(t), true) => {
                 let name = ServerName::try_from(t.server_name.clone()).map_err(|_| {
                     SourceSetupError::new("tls.server_name: the value is not a DNS name or an IP address")
@@ -150,7 +186,7 @@ impl Connector {
             }
             (None, false) => None,
         };
-        Ok(Connector { host: cfg.host.clone(), port: cfg.port, tls, connect_timeout: cfg.connect_timeout })
+        Ok(Connector { host: ep.host.to_owned(), port: ep.port, tls, connect_timeout: ep.connect_timeout })
     }
 
     /// Opens a connection within `connect_timeout`: TCP connect and TLS handshake.
@@ -276,6 +312,11 @@ impl Pool {
             }
         }
         None
+    }
+
+    /// Closes all idle connections. The source calls it when its state changes to `misconfigured` (8d.11).
+    pub(crate) fn clear(&self) {
+        self.inner.state.lock().unwrap_or_else(PoisonError::into_inner).idle.clear();
     }
 
     /// Gives a connection back. The pool keeps at most `max_idle` of them.

@@ -2,7 +2,7 @@
 
 Part 3 of the Hune specification (see `01-overview.md`).
 
-This part holds section 6 (HTTP API and error model), section 7 (query engine), section 8 (data sources) and section 8a (the PostgreSQL data source). Section 11 gives the access question of each route. Section 13 gives the configuration keys. Section 4 gives
+This part holds section 6 (HTTP API and error model), section 7 (query engine) and section 8 (data sources). The sections 8a to 8d give the PostgreSQL, MongoDB, Kafka and Prometheus data sources. Section 11 gives the access question of each route. Section 13 gives the configuration keys. Section 4 gives
 the document format and its constants. Section 5 gives the store.
 
 ## 6. HTTP API and error model
@@ -709,6 +709,7 @@ The answer has one more optional last member, `sql` (text). The rules of this me
 - A subject with only `dashboard.read` gets the frame without `sql`, with the status `200`.
 - For a source of the kind `mongodb`, the value is the compact Extended JSON text of the expanded tree (7.35, step 7). It holds no member that Hune adds to the command.
 - For a source of the kind `kafka`, the value is the compact JSON text of the expanded tree T1 (7.46, step 7).
+- For a source of the kind `prometheus`, the value is the final PromQL text of 7.55.
 - Hune never writes `sql` to a log, a span or a metric.
 
 Errors of the request: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_site_request`,
@@ -776,7 +777,7 @@ The members follow 6.21: `etag`, `from_ms`, `to_ms` and `variables` are necessar
 
 - An index that is not a whole number from 0 to 7 gives `404 not_found` with the message "No such annotation.". An index that no annotation has gives the same answer.
 - An annotation with `enabled` equal to `false` gives `400 bad_request` with the message "This annotation is disabled.". The server runs no query for it.
-- The source of an annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`. The route, the frame shape, the caps and the access question are the same for the four kinds (7.37). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
+- The source of an annotation can have the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus`. The route, the frame shape, the caps and the access question are the same for the five kinds (7.37). Until the specification adds it, a kind that a later version adds to 8.2 gives `400 bad_request`. The message is "An annotation cannot run on a source of this kind.". The server runs no query for it.
 - A source that the configuration does not declare gives `404 not_found`.
 - The answer has no member `sql`. The route has no inspect view.
 - Hune never writes the title, the text or a tag to a log, a span or a metric (14.7).
@@ -790,7 +791,7 @@ The members follow 6.21: `etag`, `from_ms`, `to_ms` and `variables` are necessar
 { "items": [ { "id": "prod", "label": "Production", "kind": "clickhouse", "state": "up" } ] }
 ```
 
-`kind` is `clickhouse`, `postgres`, `mongodb` or `kafka`. `state` is `unknown`, `up`, `down` or `misconfigured` (8.11, 8a.12, 8b.12, 8c.13). In mode `authzen`, the list holds only the sources that
+`kind` is `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus`. `state` is `unknown`, `up`, `down` or `misconfigured` (8.11, 8a.12, 8b.12, 8c.13, 8d.11). In mode `authzen`, the list holds only the sources that
 the display filter keeps for `source.query` (11.25). In mode `open`, it holds every source.
 
 `POST /api/sources/{id}/preview` runs a draft panel or the options query of a draft variable. The editor uses it for
@@ -831,7 +832,9 @@ The example cuts the variable and the panel: a real body holds each member of 4.
 - A draft panel of the type `text` has no query. The request gives `400 bad_request`. The message is "This panel has no query." The editor never sends this request (10.3).
 - A draft panel with the member `data.extra_queries` gives `400 bad_request` with the message "A preview runs one query.". The editor sends the selected query as `data.query` of the draft panel, with the members of the panel (10.3). The route does not change, and the body keeps its limit of 512 KiB (6.27).
 
-With `panel`, the answer is the frame of 7.16 without `etag`. It can have the member `sql`, with the rules of 6.20. For a source of the kind `postgres`, the frame follows 7.16a, and the preview applies 7.16b to the format of the draft panel. For a source of the kind `mongodb` or `kafka`, the frame follows 7.16c and 7.16d, or 7.16f. With `variable`, it is the answer of 6.21 without `etag`.
+With `panel`, the answer is the frame of 7.16 without `etag`. It can have the member `sql`, with the rules of 6.20. For a source of the kind `postgres`, the frame follows 7.16a, and the preview applies 7.16b to the format of the draft panel. For a source of the kind `mongodb` or `kafka`, the frame follows 7.16c and 7.16d, or 7.16f.
+
+For a source of the kind `prometheus`, the frame follows 7.57. With `variable`, it is the answer of 6.21 without `etag`.
 Errors: the errors of 6.20 without `409 dashboard_changed`, and `403 read_only_store`, `422 invalid_document`.
 
 ### 6.23 ProcurAuth routes
@@ -978,6 +981,8 @@ A source of the kind `mongodb` has no SQL. It has its own query language, a JSON
 
 A source of the kind `kafka` has no SQL either. It has its own query language, a JSON tree with a closed grammar (7.38 to 7.47), and its own account (8c.14). A value of a variable becomes a typed operand of a filter, and nothing else (7.45).
 
+A source of the kind `prometheus` has PromQL text (7.50 to 7.59) and a read-only contract of its routes (8d.12). A value of a variable becomes the text of a label matcher, and nothing else (7.53).
+
 ### 7.2 Pipeline for one panel query
 
 After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashboards/{uid}/panels/{id}/query`:
@@ -1007,6 +1012,8 @@ step 15.
 For a source of the kind `mongodb`, the steps 8 to 12 are the steps of 7.35. The step 15 follows 8b.5, and the frame follows 7.16c. The step 15a does not exist for this kind (7.16d). The errors of 7.35 are `422 sql_invalid`, `422 variable_value_refused` and `422 sql_too_large`.
 
 For a source of the kind `kafka`, the steps 8 to 12 are the steps of 7.46. The step 15 follows 8c.6, and the frame follows 7.16f. The step 15a does not exist for this kind (7.16f). The errors of 7.46 are `422 sql_invalid` and `422 variable_value_refused`.
+
+For a source of the kind `prometheus`, the step 6 computes the interval of 7.51. The steps 8 to 12 are the steps of 7.55. The step 15 follows 8d.5 and 8d.6, and the frame follows 7.57. The step 15a does not exist for this kind. The errors of 7.55 are `422 sql_invalid`, `422 variable_value_refused` and `422 sql_too_large`.
 
 ### 7.3 Time model
 
@@ -1741,9 +1748,11 @@ For a source of the kind `mongodb`, the first column is the first field of the f
 
 For a source of the kind `kafka`, the first column is the first column of the frame of 7.16f. For a query `messages`, the author names it with the member `columns`, for example `["key"]`. The effective `max_result_rows` is the same lowest value.
 
+For a source of the kind `prometheus`, the query is a form of 7.56, and the frame has one column. The effective `max_result_rows` is the same lowest value. Hune sends it, plus 1, as `limit` (8d.6).
+
 The page applies the variable `regex`, removes duplicate values and sorts the options (9.10).
 
-The member `allow_custom_value` changes no rule of this section. The caps of the options query stay: 10,000 rows, the deadline, the read-only account, `dashboard.read` and the rights on the source. They are the same for ClickHouse, PostgreSQL, MongoDB and Kafka.
+The member `allow_custom_value` changes no rule of this section. The caps of the options query stay: 10,000 rows, the deadline, the read-only account, `dashboard.read` and the rights on the source. They are the same for ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus.
 
 ### 7.15 Stale etag and 409
 
@@ -1796,7 +1805,7 @@ source.
 | `columns` | One item for each column, in the order of the SQL. `name` is the column name, exactly. Two columns can have the same name. `type` is the type text of the source: the ClickHouse type text of the answer, exactly, or the type name of 7.16a. `kind` is the kind of the table below. |
 | `values` | One array for each column, in the order of `columns`. Each array has `rows` items. |
 | `rows` | The number of rows. |
-| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. |
+| `stats` | `elapsed_ms`: the time from the send of the request to the end of the answer, that Hune measures. `read_rows`, `read_bytes` and `result_bytes`: the values of `X-ClickHouse-Summary` (8.4), or `null` when the header does not give them. For a PostgreSQL source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8a.6. For a MongoDB source, they are `null` too, and `result_bytes` is the count of 8b.6. For a Kafka source, `read_rows` and `read_bytes` are `null`, and `result_bytes` is the count of 8c.7. For a Prometheus source, they are `null` too, and `result_bytes` is the count of the frame of 8d.6. |
 
 | Kind | JSON value | Value in the browser (9.12) |
 |---|---|---|
@@ -2076,7 +2085,7 @@ The items 10 to 16 use the same function as the run time (7.6a), so the save and
 
 The items 19 and 20 use the rules of the run time (7.10a), so the save and the run agree. A load of a stored document does not run them: a fault gives `422 sql_invalid` when the panel runs.
 
-For an annotation, the pointer names the line of the member `sql` of the annotation, for example `/annotations/0/sql/2`. Item 5 applies to the SQL of an annotation as it applies to the SQL of a variable: `$__timeInterval`, `$__timeInterval_ms`, `$__interval_s` and `$__interval_ms` give `not_permitted`. The text of an annotation gets the checks of the kind of its source: 7.18 for `clickhouse`, 7.26 for `postgres`, 7.36 for `mongodb` and 7.47 for `kafka`. A kind that a later version adds to 8.2 gives `not_permitted` at `/annotations/<i>/source`, and no other check runs on the text of that annotation.
+For an annotation, the pointer names the line of the member `sql` of the annotation, for example `/annotations/0/sql/2`. Item 5 applies to the SQL of an annotation as it applies to the SQL of a variable: `$__timeInterval`, `$__timeInterval_ms`, `$__interval_s` and `$__interval_ms` give `not_permitted`. The text of an annotation gets the checks of the kind of its source: 7.18 for `clickhouse`, 7.26 for `postgres`, 7.36 for `mongodb`, 7.47 for `kafka` and 7.59 for `prometheus`. A kind that a later version adds to 8.2 gives `not_permitted` at `/annotations/<i>/source`, and no other check runs on the text of that annotation.
 
 The load of a document (5.8) does not run these checks, because the configuration can change and the format does not
 hold them. A fault of a loaded document gives `422 sql_invalid` or `404 not_found` when its panel runs (7.2).
@@ -2130,7 +2139,9 @@ The engine selects the dialect from the kind of the source of the query. At save
 
 The name scan. The format check of 4.34 and the answer of 6.14 find the variables that a query text names before they know a dialect. They use the name scan. A variable is named when the lexer of `clickhouse`, the lexer of `postgres` or the JSON reader finds its placeholder (7.6) in the text. The server is the only program that runs the name scan for a page of the viewer. The member `names` of 6.14 gives the result.
 
-The name scan reads the text with the three readers and keeps the union of the answers. The first two readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28) and of a `kafka` query (7.39). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
+The name scan reads the text with the three readers and the lexer of PromQL (7.52), and it keeps the union of the answers.
+
+The PromQL reader gives the names in the strings only. A placeholder in PromQL code never runs, and a reader of code would make a name of an SQL comment a false edge of 4.34. The first two readers read tokens. A `$name` in a string, or a `$tag$` inside a word, thus gives the same names as the run of a query. The JSON reader is for the text of a `mongodb` query (7.28) and of a `kafka` query (7.39). It reads each string of the text, keys included, and it decodes the escapes of the string before it looks for a placeholder.
 
 The JSON reader accepts the formats of 7.34. A text that has no valid JSON string gives the same names as the two lexers give. The scan of the server does not check the format of a placeholder: it names `${x:unknown}` as `x`. The page scan of earlier versions did not read such a placeholder. This is an extra name, and an extra name is permitted.
 
@@ -2144,7 +2155,7 @@ A golden test keeps the rule "never fewer". It holds the names that the page sca
 
 The union of the readers can find more names than one dialect needs. It never finds fewer. An extra name adds an edge to the graph of 4.34 and one more run of a panel. It changes no query. The check of 7.34 and 7.36 decides if a placeholder is valid for its place, for example a placeholder in a key.
 
-The kind `mongodb` has no SQL dialect. Its query language is in 7.27 to 7.36, and it needs no column in the table above. The kind `kafka` has none either, and its query language is in 7.38 to 7.47. A JSON escape that a SQL lexer reads in another way cannot hide a name, because the JSON reader decodes the escape.
+The kind `mongodb` has no SQL dialect. Its query language is in 7.27 to 7.36, and it needs no column in the table above. The kind `kafka` has none either, and its query language is in 7.38 to 7.47. The kind `prometheus` has PromQL, and 7.50 to 7.59 give its lexer, its escape rules and its macros. A JSON escape that a SQL lexer reads in another way cannot hide a name, because the JSON reader decodes the escape.
 
 ### 7.20 PostgreSQL lexer
 
@@ -2726,8 +2737,8 @@ A warning never stops a save. The checks use the kind of the source of the panel
 The route of 6.21a runs the SQL of an annotation (4.5b). The pipeline is the pipeline of 7.2 with these changes.
 
 - There is no panel and no `max_data_points`. The macros that need only the time range use the range of the request (7.14). Placeholders work as in the SQL of a panel (7.6 to 7.11), and the property P applies.
-- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`.
-- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and the property PM for `mongodb`, and 7.46 and the property PK for `kafka`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
+- Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb`, `kafka` or `prometheus`.
+- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and the property PM for `mongodb`, 7.46 and the property PK for `kafka`, and 7.55 and the property PP for `prometheus`. 7.58 gives the step and the marks of `prometheus`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
 - The effective `max_result_rows` is the lowest of the source key, the ceiling `max_rows` and `MAX_ANNOTATION_ROWS` (1,000). A result with more rows gives `422 query_limit`, or `403 ceiling_exceeded` when the ceiling lowered the limit (8.5). The page never gets a cut result.
 - The query takes its permits, its reservation and its place in the queue like a panel query (8.8). The log line has `kind` = `annotation` (14.7).
 
@@ -2762,7 +2773,7 @@ The server checks the kind of each column before the first row, and it checks th
 | `too_long` | A title, a text, a tag or the count of tags is above its limit. |
 | `duplicate_column` | Two columns have the same role. |
 
-The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for the four kinds. The table gives the types that each role accepts, from 7.16, 7.16a, 7.16c and 7.16f.
+The roles for each kind of source. The rules read the kinds of 7.16 and not the types of the source. Thus the rules are the same for each kind. The table gives the types that each role accepts, from 7.16, 7.16a, 7.16c and 7.16f. For `prometheus`, the frame of 7.58 has the columns `Time` and `TimeEnd` of the kind `time` and the labels of the kind `text`.
 
 | Role | `clickhouse` | `postgres` | `mongodb` | `kafka` |
 |---|---|---|---|---|
@@ -3114,6 +3125,306 @@ Warnings, in the member `warnings` of 6.13 and 6.15:
 
 A warning never stops a save. The checks use the kind of the source of the panel. An unknown source id gives only item 9 of 7.18.
 
+### 7.50 The PromQL query language: scope and status
+
+The kind `prometheus` is the fifth kind of data source. One kind serves Prometheus and the servers that copy its HTTP API (8d.1, 8d.13). It follows the steps of 8.14. This section and 7.51 to 7.59 give its query language. Section 8d gives its client, its limits, its probe and its read-only contract. Section 13 gives its keys (13.12p).
+
+- The query is PromQL text. The server of the source parses it and runs it. Hune never parses PromQL. It reads the text with a lexer (7.52). It proves that each value of a viewer stays inside one string of a label matcher (7.55).
+- A value of a variable enters a query only as the value of a label matcher, inside its quote marks (7.53). It never becomes a metric name, a label name, a function, a duration, a number or an operator.
+- The document format gets one optional member: `instant` of a query (4.15, 7.51). There is no new `format_version`. The member `sql` of a panel query holds the lines of the PromQL text.
+- The query of a `query` variable is one of three closed forms, not PromQL (7.56).
+- PromQL has no statement that writes. The read-only rule has three parts. They are the closed requests of the client (8d.5), the probe of the start flags (8d.11) and the network of the operator (8d.12).
+- This section is the design for the milestone MPQ (18.10p). Its security choices are open questions (19.41p). Each open question has the default that this section states.
+
+### 7.51 The query types and the step
+
+The query text is the lines of `sql`, joined with one LF between two lines (7.2, step 8). A panel query, an extra query (4.15a) and an annotation (7.58) hold PromQL text. The member `instant` of the query (4.15) gives its type:
+
+| `instant` | Type | Request (8d.5) | Times |
+|---|---|---|---|
+| absent or `false` | Range query | `query_range` | `start`, `end` and `step` of this section |
+| `true` | Instant query | `query` | `time` = `to_ms` of the request (7.3), with no alignment |
+
+The member `instant` is valid only on a query whose source has the kind `prometheus`. The value `true` on a query of another kind gives `not_permitted` at save (7.59, item PR7) and `422 sql_invalid` at run time. An annotation is always a range query (7.58). The query of a variable is not PromQL (7.56).
+
+The interval `I` of a query of this kind is `max(I0, G)`, in milliseconds:
+
+- `I0` is the interval of 7.4, with one change: `L` is the panel member `min_interval` when it is not `null`, else the key `scrape_interval` of the source (13.12p). Grafana takes the same floor from the "scrape interval" of its data source.
+- `G` is `ceil((to_ms - from_ms) / 11000)`, the smallest interval that keeps a range query at 11,000 points or fewer for each series (8d.6).
+- `I` is the step of a range query, the macro `$__interval` (7.54) and the member `interval_ms` of the frame (7.16). An instant query has no step, but its macros use the same `I`.
+
+The times of a range query. `start` is the largest multiple of `I` at or below `from_ms`. `end` is the largest multiple of `I` at or below `to_ms`. The multiples count from the Unix epoch in UTC.
+
+Thus two requests of the same range and the same step ask the same times, and the server can reuse its cache. The server checks the integer quotient of `end - start` by the step, and this quotient is never above 11,000 (8d.6). In the third row, `I0` alone gives 17,495 steps.
+
+The request gives each time and the step in seconds, with 3 decimals at most and no zero at the end. Examples: `1794211200`, `1794211200.125` and a step of `0.2`.
+
+| Range | `max_data_points` | `L` | `I0` (ms) | `G` (ms) | `I` (ms) | `start` | `end` |
+|---|---|---|---|---|---|---|---|
+| 6 h, from 1794211200000 | 1,200 | 15 s | 20,000 | 1,964 | 20,000 | 1794211200 | 1794232800 |
+| 30 d | 10,000 | 15 s | 300,000 | 235,637 | 300,000 | `from_ms` down to 5 min | `to_ms` down to 5 min |
+| 34,990,000 ms, from 1794211200000 | 10,000 | 1 s (`min_interval`) | 2,000 | 3,181 | 3,181 | 1794211198.647 | 1794246189.647 |
+| 2 h, from 1794211200125 | 1,000 | 1 s (`min_interval`) | 5,000 | 655 | 5,000 | 1794211200 | 1794218400 |
+
+Grafana rounds the safe interval with its table of intervals, so its step can give more than 11,000 points for some ranges. Hune computes `G` with no table, so it never asks more points than the server accepts. Grafana also rounds the times with the offset of the time zone of the dashboard. Hune uses UTC, because the server never reads the time zone of the browser (7.3).
+
+### 7.52 The PromQL lexer
+
+The engine reads the query text with one lexer in `hune-core`. The lexer follows `promql/parser/lex.go` of Prometheus 3.16.0 for the boundaries of strings and comments. It reads the other code more loosely, because the server parses the text and refuses each fault. A position is a byte offset.
+
+| Token | Rule |
+|---|---|
+| Blank | A run of space, TAB, LF and CR. No other byte is a blank: a Unicode space is unknown. |
+| Comment | Starts with `#`. Ends before the next LF or CR, or at the end of the text. |
+| String | `"..."` or `'...'`. A backslash and the next character are one escape, also a LF. The quote mark of the string ends it. A LF that is not part of an escape gives an open string. |
+| Raw string | `` `...` ``. No escape exists. The next backtick ends it. A LF is part of it. |
+| Number | Starts with a digit, or with `.` and a digit. Continues with ASCII letters, digits, `_` and `.`. A `+` or `-` directly after an `e` or `E` is part of it, when the number does not start with `0x` or `0X`. A duration such as `5m` or `1h30m` is a number token. |
+| Word | Starts with an ASCII letter or `_`. Continues with ASCII letters, digits, `_` and `:`. |
+| Operator | One of `==`, `!=`, `=~`, `!~`, `<=`, `>=`, and the single bytes `=`, `<`, `>`, `+`, `-`, `*`, `/`, `%`, `^` and `@`. The lexer takes the longest operator. |
+| Punctuation | One of the single bytes `(`, `)`, `{`, `}`, `[`, `]`, `,` and `:`. |
+| Macro | In code: `$__` and the longest run of `[A-Za-z0-9_]`, or `${__name}` with an optional `:format`. 7.59 checks the name and the format. |
+| Placeholder | In code: another form of 7.6 (`$name`, `${name}`, `${name:format}`). A name of digits, as in `$1`, is a placeholder too. |
+| Unknown | Any other byte in code, for example `;`, `\`, `?`, a `!` with no `=` or `~` after it, a `$` that starts no form of 7.6, and each byte from 0x80. A `${` that does not match 7.6 gives one unknown token up to the place where the grammar of 7.6 fails, and the rest follows the table. A character from 0x80 is one unknown token of its UTF-8 bytes. |
+
+An unknown token is a lexer error. An open string or an open raw string is a lexer error too. At run time a lexer error gives `422 sql_invalid`. At save it gives `422 invalid_document` (7.59, item PR1).
+
+The lexer of Prometheus reads strings and comments in three states. They are the statements, the text inside `{` and `}`, and the text inside `[` and `]`. The first two states read the three string forms and the comments with the rules of the table.
+
+The state inside `[` and `]` refuses a quote mark or a `#` directly after the `[`. After the first token, it reads a `#` comment with the rule of the table, and it refuses a string. For example, Prometheus 3.16.0 accepts `up[5m # c` LF `]`. Hune reads comments and strings there as in the other states.
+
+Thus Hune and the server find the same ends of the comments there, and the server refuses each string there. Hune never runs a text that the two lexers read in two ways.
+
+The places of a string. The engine counts the punctuation tokens `(`, `[` and `{` that are code, and their pairs. A closer `)`, `]` or `}` closes the last open bracket, whatever its kind. A closer with no open bracket changes nothing.
+
+A string is in braces when the last bracket that is open before it is a `{`. A string in braces is a matcher value when the code token before it is the operator `=`, `!=`, `=~` or `!~`. Blanks and comments between them do not count. This operator is the operator of the matcher.
+
+Each other string is not a matcher value. Examples are a quoted name in braces, a quoted metric name and an argument of `label_replace`.
+
+The vectors of this lexer are in `tests/fixtures/promql-lex-vectors.json`, in the letter notation of 7.5. The letters are `_` blank, `L` comment, `S` and `s` closed and open string, and `R` and `r` closed and open raw string. The other letters are `N` number, `W` word, `O` operator, `P` punctuation, `V` placeholder, `M` macro and `U` unknown.
+
+| Text | Tokens | | Text | Tokens |
+|---|---|---|---|---|
+| `up{job="api"}` | `WPWOSP` | | `rate(x[5m])` | `WPWPNPP` |
+| `a # c` LF `b` | `W_L_W` | | `"a\"b"` | `S` |
+| `'it\'s'` | `S` | | `` `a\` `` | `R` |
+| `"a` LF `"` | `s_s` | | `x{a=~"$v"}` | `WPWOSP` |
+| `$v` | `V` | | `[$__interval]` | `PMP` |
+| `a:b:c` | `W` | | `[5m:1m]` | `PNPNP` |
+| `1e-3` | `N` | | `0x1e-3` | `NON` |
+| `a != b` | `W_O_W` | | `a !b` | `W_UW` |
+| `a ;` | `W_U` | | `x` U+00A0 | `WU` |
+
+The tokens joined in order give the text again, with no gap. The browser copy `promql_lex.js` (10.3) follows the same rules. The page uses it only to colour the text and to build the tree of 10.3c. It never makes a query.
+
+### 7.53 Placeholders, matcher values and escape rules
+
+A placeholder of 7.6 can name a variable of the document in one place only. This place is the content of a string or of a raw string that is a matcher value (7.52). The table gives each place of a placeholder.
+
+| Place | Placeholder of a variable of the document | Other `$name` |
+|---|---|---|
+| A matcher value | Expanded with the rules below. | Stays text. Warning 1 of 7.59. |
+| A string that is not a matcher value | Document error (7.59, item PR3). | Stays text. Warning 1 of 7.59, except a `$` with digits only: a group of `label_replace`. |
+| Code | Document error (item PR3). | Document error (item PR2): PromQL has no `$`. |
+| Comment | Not read. The text stays. | Not read. |
+
+The rule holds for each kind of variable, also for author text. Thus a value can never be a metric name, a label name, a function, a duration, a number or an operator. A duration comes from the macros of 7.54 only.
+
+The selection of 7.8 is a single value, a list, or the `all_value`. The text of a matcher value comes from the operator of its matcher:
+
+| Operator | Selection | Format (7.9) | Text before the escape |
+|---|---|---|---|
+| `=`, `!=` | single value or `all_value` | none, `raw` | The value. |
+| `=`, `!=` | list | none, `raw` | Document error (item PR4). |
+| `=`, `!=` | any | another format of 7.9, for example `csv`, `pipe`, `json` or `glob` | The text of 7.9. |
+| `=~`, `!~` | any | none, `regex` | The text of the format `regex` of 7.9: one value escaped, a list as `(a\|b)`, and the `all_value` as it is. |
+| `=~`, `!~` | any | `pipe` | The values joined by `\|`, with no escape of the regular expression. |
+| `=~`, `!~` | single value or `all_value` | `raw` | The value, read by the server as a regular expression. |
+| `=~`, `!~` | list | `raw` | Document error (item PR4). |
+| `=~`, `!~` | any | another format of 7.9 | The text of 7.9. |
+| any | any | `singlequote`, `sqlstring` | Document error (item PR4): these formats write SQL quote marks. |
+
+The kinds `interval` and `constant` use the rows of a single value. The check at save reads the variable, not a selection. A variable can give a list when it is `multi`, or when it has `include_all` and no `all_value` (7.8). The format `text` gives `All` for the `all_value`, as 7.9 says.
+
+The escape of the string comes last, on the whole text, as in 7.8. It follows the quote mark of the token:
+
+| String | Escape of the text |
+|---|---|
+| `"..."` | `\` becomes `\\`, and `"` becomes `\"`. |
+| `'...'` | `\` becomes `\\`, and `'` becomes `\'`. |
+| `` `...` `` | No escape exists. A value with a backslash or a backtick gives `422 variable_value_refused` with the reason "The value holds a backslash or a backtick, and a raw string cannot hold it.". |
+
+A value has no control character (7.7), so no other escape applies. The server refuses `\'` in a `"` string. Thus the escape of a quote mark applies only to its own kind of string.
+
+The rule of the raw string reads each value of the selection before the format. A value can be a free value, an option, the `all_value` or the value of a `constant`. VictoriaMetrics reads a backslash before a backtick in a raw string as an escape. Thus a value that ends with a backslash would move the end of the string for this server, and the next value could become code.
+
+A format puts a backslash only before a byte of the value, so it never puts one before a backtick. The text of the format `regex` thus stays valid in a raw string. A text of a format with a backtick gives the same error.
+
+The format `regex` of 7.9 puts a `\` before each of `\ ^ $ * + ? . ( ) | [ ] { } /`. The server reads regular expressions with the syntax RE2, which accepts a `\` before each punctuation byte. RE2 anchors each matcher at both ends. The escape of the string then doubles each `\`. Example: the values `a.b` and `c"d` of a `multi` variable in `job=~"${job}"` give `job=~"(a\\.b|c\"d)"`.
+
+Without a format, a regex matcher escapes the value. Grafana does not escape a single value of a variable that is not `multi`, so its `.` matches each character. Hune matches the value as it is written. The format `raw` gives the Grafana result. The `all_value` stays as it is: with the common `all_value` `.*`, the matcher `job=~"$job"` gives `job=~".*"` for "All".
+
+The property PP of 7.55 proves that the text stays inside its string. It puts no limit on what a regular expression matches. In a regex matcher, each format other than none and `regex` gives a single free value with no regex escape. Thus the value acts as a regular expression. For one value, `raw`, `csv`, `pipe`, `json`, `glob`, `distributed` and `text` give the value as it is. The other formats of 7.9 change some bytes, and the server reads their text as a regular expression too.
+
+Thus a free value `.*` with one of these formats matches each value of the label. This is the same limit as a `LIKE` pattern in SQL (12.9).
+
+### 7.54 Macros
+
+The macros are built-in names. A macro expands only in code. In a string or a comment, its text stays, and the save gives warning 3 of 7.59. A macro with no argument can also be written `${__name}`. A format after the name, as `${__interval:csv}`, is a document error.
+
+`I` is the interval of 7.51 in milliseconds. `C` is the key `scrape_interval` of the source in milliseconds. `W` is `to_ms - from_ms`.
+
+| Macro | Token | Text |
+|---|---|---|
+| `$__interval` | duration | The duration text of `I`. |
+| `$__interval_ms` | number | `I`, an integer. |
+| `$__rate_interval` | duration | The duration text of `max(I + C, 4 × C)`. |
+| `$__rate_interval_ms` | number | `max(I + C, 4 × C)`, an integer. |
+| `$__range` | duration | The integer `round(W / 1000)`, with half up, and `s`. |
+| `$__range_s` | number | The integer `round(W / 1000)`, with half up. |
+| `$__range_ms` | number | `W`, an integer. |
+
+The duration text of a number of milliseconds `n` is `<n / 1000>s` when 1,000 divides `n`, else `<n>ms`. Examples: 20,000 gives `20s`, 90,000 gives `90s`, 3,600,000 gives `3600s`, and 200 gives `200ms`. The text never has a fraction, and PromQL reads each of them.
+
+- Grafana writes `$__interval` with one unit and cuts the rest: 90,000 ms gives `1m`. Hune keeps the exact value. Grafana writes `$__rate_interval` as a Go duration, such as `1m15s`. Hune writes `75s`, the same value.
+- `$__range`, `$__range_s` and `$__range_ms` are the texts of Grafana.
+- Any other `$__name` in code is a document error with the text "$__name is not a macro of Hune". Examples: `$__from`, `$__to`, `$__timeFilter` and `$__auto`.
+- A `(` directly after a macro is a document error. A macro takes no argument.
+- The query of a variable (7.56) refuses each macro. An annotation (7.58) accepts them, with the `I` of 7.58.
+
+Worked example. The stored text is:
+
+```promql
+sum by (instance) (
+  rate(http_requests_total{job=~"$job", code!="500"}[$__rate_interval])
+)
+```
+
+The request has a range of 6 hours and `max_data_points = 1200`. The key `scrape_interval` is `15s`, so `I` = 20,000 and the rate window is `max(35,000, 60,000)` = 60,000 ms. The `multi` variable `job` has the values `api` and `web.v2`. The final text is:
+
+```promql
+sum by (instance) (
+  rate(http_requests_total{job=~"(api|web\\.v2)", code!="500"}[60s])
+)
+```
+
+The request is `query_range` with `step=20` and the times of 7.51.
+
+### 7.55 The expansion and the property PP
+
+For a source of the kind `prometheus`, the steps 8 to 12 of 7.2 are these steps:
+
+1. The server joins the lines of the query (7.51).
+2. It reads the text with the lexer of 7.52. A lexer error gives `422 sql_invalid`. This is the token list T0.
+3. It runs the checks of 7.59 that apply to one text. A fault gives `422 sql_invalid`.
+4. It copies each token to the output. It replaces each macro of code (7.54). In each matcher value, it replaces each placeholder of the content with the text of 7.53. It keeps the quote marks. It never reads an inserted text again, so a value that holds `$x` or `$__interval` stays text.
+5. It records, for each inserted free value, the byte range of its text in the output (7.11).
+6. It checks the size: a final text above the key `max_query_size` of the source gives `422 sql_too_large`.
+7. It reads the output with the lexer. A lexer error gives `422 variable_value_refused` when a free value ends at or after the start of the token that fails, else `422 sql_invalid`. This is the token list T1.
+8. It checks the property PP.
+
+The property PP: each free value stays inside its matcher value.
+
+- PP1. T1 has as many tokens as T0. Each token of T1 has the kind of the token of T0 at the same index. The one change: a macro of T0 is a number of T1.
+- PP2. A token of T1 has the text of its token of T0, except a string with a placeholder of T0 and a macro of T0.
+- PP3. Each range of a free value is inside the content of one string or raw string of T1, between its quote marks. The token of T0 at the same index is a matcher value.
+- PP4. The matcher value of T1 has the quote mark of its token of T0.
+
+PP applies to each text, also to author text and to the text of a macro, because PP1 compares each token. Take the first token of T1 that breaks PP. When a free value has a byte in it, the error is `422 variable_value_refused` with the reason "The value changes the structure of the query.". Else the error is `422 sql_invalid`. Example: the author text `5$__interval` gives one number `520s` in place of two tokens, so PP1 fails with `sql_invalid`.
+
+Example. The text `up{job="$job"}` with the free value `a"} or vector(1) #` gives `up{job="a\"} or vector(1) #"}`. The lexer reads one string, so PP holds and the server compares the label with the whole value. Without the escape, the output would hold the operator `or` in code, and PP1 would fail.
+
+The seeded random tests of 16.4 include a generator for this language. The property R12 states PP. Its values hold quote marks of the three kinds, backslashes, `#`, `{`, `}`, `$`, `$__interval`, Unicode text and the text of a matcher. The case PQ05 (16.9p) sends the expanded queries to a real Prometheus.
+
+### 7.56 The query of a variable
+
+The query of a `query` variable (4.8) on a `prometheus` source is one of three forms. The forms restate the variable queries of the Grafana Prometheus data source. Blanks and comments can stand between the tokens.
+
+| Form | Request (8d.5) | Options |
+|---|---|---|
+| `label_names()` | `labels` | The label names of the series of the range. |
+| `label_values(<label>)` | `label_values` | The values of the label `<label>` in the range. |
+| `label_values(<selector>, <label>)` | `label_values` with `match[]` = `<selector>` | The values of `<label>` in the series that the selector finds. |
+
+- `<label>` is a word token that matches `^[A-Za-z_][A-Za-z0-9_]{0,1023}$`. It goes into the path of the request as it is. A placeholder or a macro in its place is a document error (7.59, item PR5).
+- `<selector>` is a series selector: an optional metric name (a word token), and then an optional block `{ ... }`. It has one of them at least. The block holds 1 to 32 matchers, separated by `,`, with an optional `,` at the end. A matcher is a word or a string, a matcher operator, and a string or a raw string.
+- The matcher values of the selector take placeholders with the rules of 7.53. The expansion and PP follow 7.55.
+- Another text is a document error (item PR5). Grafana also has `metrics(<regex>)` and `query_result(<query>)`. Hune has neither. `label_values({__name__=~"<regex>"}, __name__)` gives the names of `metrics(<regex>)`.
+- The time range of the request gives `start` and `end` (7.3). The query sends no step and no interval.
+
+The frame has one column of the kind `text` and the type `string`. It has one row for each name or value, in the order of the answer. The column of `label_names()` is `label`, and the column of `label_values` is `value`. The options follow 7.14.
+
+Example. The variable `instance` with the query `label_values(up{job=~"$job"}, instance)` and the selection `api` of `job` sends `GET /api/v1/label/instance/values` with `match[]=up{job=~"api"}`.
+
+### 7.57 Frame types for Prometheus
+
+The source decodes the answer of 8d.6 and gives a frame of 7.16. The frame has the long form: one row for each sample. The page makes one series for each label set with the long-to-wide of 9.22 when the format of the query is `time_series`.
+
+| Column | Type | Kind | Value |
+|---|---|---|---|
+| `Time` | `timestamp` | `time` | The time of the sample: Unix seconds with 3 decimals at most and no trailing zero. |
+| One column for each label name | `label` | `text` | The value of the label, or `null` for a series without this label. |
+| `Value` | `float` | `number` | The value of the sample: the shortest JSON number that reads back as the same double, for example `1.0` or `0.25`. `NaN`, `+Inf` and `-Inf` give `"nan"`, `"inf"` and `"-inf"`. |
+
+- The label columns hold each label name of the series of the answer, `__name__` included, in byte order of the names. They come between `Time` and `Value`.
+- The series come in the order of their label sets. Two label sets compare by their pairs, sorted by name, one pair after the other: the name first, then the value, in byte order. A shorter set that is the start of a longer one comes first. The server gives a `vector` in an order that changes from one run to the next, so Hune sorts it.
+- A `matrix` gives one row for each sample of each series. The samples of a series keep their order.
+- A `vector` gives one row for each series. `Time` is the time of the sample.
+- A `scalar` gives one row with `Time` and `Value` and no label column.
+- A `string` gives one row with `Time` and `Value`. Its `Value` has the type `string` and the kind `text`.
+- An answer with no series gives the columns `Time` and `Value` and no row.
+- An instant query can give a `matrix`, for example `up[5m]`. The frame then follows the `matrix` rule.
+
+A label column can have the name `Time` or `Value`. The frame then has two columns with one name, as 7.16 permits. The display names of 9.13 count them.
+
+The frame has at most 256 label columns, the number of `MAX_FRAME_COLUMNS` of 7.16c. An answer whose series hold more than 256 distinct label names in all gives `422 query_error`, with the member `prometheus_error_type` set to `null`. The message is "The answer holds more than 256 label names; aggregate the series, for example with sum by (...).". The decoder stops at the label name number 257 (8d.6).
+
+The display names. The value column is `Value`, so the rule of 9.13 adds no name part for it.
+
+The long-to-wide gives each series its labels, and 9.13 makes the name from them. The label set `{__name__="up", job="api"}` gives `{__name__="up", job="api"}`. The one label `{instance="a:9100"}` gives `a:9100`. Grafana writes `up{job="api"}` and `{instance="a:9100"}`. The property `display_name` with `${__field.labels.<key>}` gives each form of the legend of Grafana: the legend `{{instance}}` is `${__field.labels.instance}`.
+
+A sample of a native histogram is the member `histogram` or `histograms` of 8d.6. It gives `422 query_error`, with the member `prometheus_error_type` set to `null`. The message is "The answer holds native histogram samples; use a function such as histogram_quantile() to get numbers.". The panels of Hune draw no native histogram.
+
+The member `stats` of the frame has `read_rows` and `read_bytes` set to `null`. `result_bytes` is the count of bytes of the frame of 8d.6.
+
+The value column. A rule of an alert can read the scalar of a frame of one row (7.16f). The value column of this kind is `Value`.
+
+### 7.58 Annotation queries for Prometheus
+
+An annotation on a `prometheus` source runs a range query. It follows 7.37 with these changes:
+
+1. `I` is `max(60000, C, G)` in milliseconds. `C` is the key `scrape_interval` of the source, and `G` is the safe interval of 7.51. It is the step, the value of `$__interval` and the base of `$__rate_interval`. 60 s is the step of Grafana for an annotation that sets none.
+2. The times follow 7.51.
+3. The source decodes the `matrix` of the answer as in 7.57. A range query gives a `matrix` only (8d.6).
+4. The engine makes the marks of each series with the rule of Grafana. A sample is active when its value is above 0. `NaN` is not active, and `+Inf` is active. The first active sample opens a region. The next active sample extends the region when its time is at most `I` after the end of the region. Else the region closes, and the sample opens a new region.
+5. The frame of the marks has the columns `Time` and `TimeEnd` of the kind `time`, then the label columns of 7.57. It has one row for each region, in the order of the series and then of the time. A region of one sample has `TimeEnd` equal to `Time`, so it is a point (7.37, rule 5).
+6. The rules of 7.37 then run on this frame. A label named `title`, `text` or `tags` gives the role of its name. A label query such as `label_replace(ALERTS, "text", "$1", "alertname", "(.*)")` gives a text to each mark.
+7. The effective `max_result_rows` of 7.37 applies to the marks. The samples of the answer have the caps of a panel query (8d.6).
+
+Example: a series has the values 0, 1, 1, 0 and 1 at the times 0, 60, 120, 180 and 240 s. `I` is 60 s. It gives two marks: the region from 60 to 120 s, and the point at 240 s.
+
+### 7.59 Checks at save for Prometheus
+
+The checks of 7.18 run for a source of the kind `prometheus` with the items of this table. They come after the validation of 4.36. Each fault is one item of `invalid_document`, with the pointer of the SQL line of the fault. Item 9 of 7.18 stays as it is. The other items of 7.18 do not apply.
+
+| Item | Fault | Code of 4.37 |
+|---|---|---|
+| PR1 | A lexer error of 7.52. | `bad_format` |
+| PR2 | In code: a `$__name` that is not a macro of 7.54, a macro with a format, a macro followed directly by `(`, or a placeholder whose name is not a variable of the document. | `bad_format` |
+| PR3 | A placeholder of a variable of the document in code, or in a string that is not a matcher value (7.53). | `not_permitted` |
+| PR4 | In a matcher value: a format that 7.53 refuses for the operator and for a variable that can give a list, or a format that 7.9 does not list with the name of a variable of the document. In any place: a placeholder of an `adhoc` variable (4.10c). | `not_permitted` |
+| PR5 | The query of a variable that is not one of the forms of 7.56, a placeholder in its `<label>`, or a macro in it. | `bad_format` |
+| PR6 | A raw string with a placeholder whose author text holds a backslash or a backtick: an option of a closed `custom` variable, an `all_value`, or the value of a `constant` (7.53). | `bad_format` |
+| PR7 | The member `instant` with the value `true` on a query whose source has another kind. This check runs for each kind of source. | `not_permitted` |
+
+Warnings, in the member `warnings` of 6.13 and 6.15:
+
+1. A `$name` or `${name}` in a string whose name is not a variable of the document. A `$` with digits only gives no warning.
+2. A `[[name]]` whose name is a variable of the document.
+3. A macro name of 7.54 in a string or in a comment. The text stays as it is.
+4. A placeholder of 7.6 in a display text, as in warning 6 of 7.18.
+
+A warning never stops a save. The caps of the lists of 7.18 apply. In one text, the items that stay are the items of the lowest positions. The checks of one text are linear in its length. An unknown source id gives only item 9 of 7.18.
+
 ## 8. Data sources
 
 ### 8.1 The DataSource trait
@@ -3122,11 +3433,11 @@ The crate `hune-source` holds the trait `DataSource`, the enum `AnySource` and t
 are normative. The code can change a signature when the behaviour stays the same.
 
 ```rust
-/// One data source of the configuration. Four kinds: ClickHouse (8), PostgreSQL (8a), MongoDB (8b) and Kafka (8c).
+/// One data source of the configuration. Five kinds: ClickHouse (8), PostgreSQL (8a), MongoDB (8b), Kafka (8c) and Prometheus (8d).
 pub trait DataSource: Send + Sync {
     /// The id of the block, for example "prod" for `clickhouse "prod" { ... }`.
     fn id(&self) -> &SourceId;
-    /// The kind of the source: SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb or SourceKind::Kafka.
+    /// The kind of the source: SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb, SourceKind::Kafka or SourceKind::Prometheus.
     fn kind(&self) -> SourceKind;
     /// The state of 8.11.
     fn state(&self) -> SourceState;
@@ -3138,11 +3449,11 @@ pub trait DataSource: Send + Sync {
 }
 
 /// Enum dispatch: no `dyn`. A new kind adds a variant (8.14).
-pub enum AnySource { ClickHouse(ClickHouseSource), Postgres(PostgresSource), Mongo(MongoSource), Kafka(KafkaSource) }
+pub enum AnySource { ClickHouse(ClickHouseSource), Postgres(PostgresSource), Mongo(MongoSource), Kafka(KafkaSource), Prometheus(PromSource) }
 
 /// The final text from the query engine (7.11). A new kind adds a variant. `params` holds the
 /// values of the query parameters of 7.6a: the names in byte order and the escaped texts.
-pub enum PreparedQuery { ClickHouseSql { sql: String, params: QueryParams }, PostgresSql { sql: String }, MongoQuery { command: MongoCommand }, KafkaQuery { plan: KafkaPlan } }
+pub enum PreparedQuery { ClickHouseSql { sql: String, params: QueryParams }, PostgresSql { sql: String }, MongoQuery { command: MongoCommand }, KafkaQuery { plan: KafkaPlan }, PromQuery { plan: PromPlan } }
 
 pub struct EffectiveLimits {
     pub max_execution_time: Duration, // whole seconds
@@ -3164,7 +3475,7 @@ pub struct QueryCtx {
 
 - The types `Frame` and `Kind` are in `hune-core` (7.16). The ClickHouse lexer, the escape rules and the macros are
   in `hune-core` as the dialect of ClickHouse (7). The dialect of PostgreSQL is in `hune-core` too (7.19 to 7.26).
-- `SourceError` has one variant for each Hune code of 8.5, 8a.8, 8b.8 and 8c.9.
+- `SourceError` has one variant for each Hune code of 8.5, 8a.8, 8b.8, 8c.9 and 8d.8.
 - A ceiling is the effective value when it is at or below each other bound of its limit. These bounds are the source
   key and the cap of 10,000 rows of an options query (7.14). Example: an options query with the ceiling `max_rows = 50000` and the cap of
   10,000 has `rows_from_ceiling = false`, so a large result gives `422 query_limit`.
@@ -3173,7 +3484,7 @@ pub struct QueryCtx {
 ### 8.2 Declaration of the sources
 
 Each ClickHouse source is a labelled block `clickhouse "<id>" { ... }` of the configuration (13). A PostgreSQL source
-is a block `postgres "<id>"` (8a.2). A MongoDB source is a block `mongodb "<id>"` (8b.2), and a Kafka source a block `kafka "<id>"` (8c.2). The file has 1 to 64 source blocks in all. An id is unique across all kinds of
+is a block `postgres "<id>"` (8a.2). A MongoDB source is a block `mongodb "<id>"` (8b.2), a Kafka source a block `kafka "<id>"` (8c.2), and a Prometheus source a block `prometheus "<id>"` (8d.2). The file has 1 to 64 source blocks in all. An id is unique across all kinds of
 source, now and later. The id is the value of the member `source` in a
 document (4.3, 4.15) and the ProcurAuth node `source:<id>` (11).
 
@@ -3568,6 +3879,8 @@ A new kind of source (for example PostgreSQL or MongoDB) needs these changes, in
 The kind `postgres` is the first kind that follows this list. Section 8a, 7.19 to 7.26 and 13.12a give its items. The kind `mongodb` is the second one. Section 8b, 7.16c, 7.27 to 7.36 and 13.12b give its items. Its query is not SQL text, but it fits the member `sql` of 4.15, so item 6 needs no new `format_version`.
 
 The kind `kafka` is the third one. Section 8c, 7.16f, 7.38 to 7.47 and 13.12d give its items. Its query is a JSON text in the member `sql` too.
+
+The kind `prometheus` is the fourth one. Section 8d, 7.50 to 7.59 and 13.12p give its items. Its query is PromQL text in the member `sql`. Item 6 adds one optional member, `instant` (4.15), with no new `format_version`.
 
 The ProcurAuth type `source` already covers each kind (11).
 
@@ -4734,3 +5047,296 @@ pub trait KafkaClient: Send + Sync {
 - The interface is the whole surface that the real client has to give. The code of 8c.6 to 8c.13 has no other call to the network.
 - The probe of 8c.13 reads `ApiVersionsAnswer`, `MetadataAnswer` and the group answers, plain structures. The checks K0 to K4 are pure functions of these structures, so a unit test covers them with no broker.
 - The codec of 8c.5 and the decoder of 8c.6 are pure functions from bytes to these structures. The fuzz target `kafka_wire_decode` (16.16) gives them random bytes.
+
+## 8d. Prometheus data source
+
+### 8d.1 Scope and status
+
+The kind `prometheus` is the fifth kind of data source. It follows the steps of 8.14. This section gives the client, the limits, the probe and the read-only contract of the kind. Section 7 gives its query language (7.50 to 7.59) and its frame types (7.57). Section 13 gives its keys (13.12p).
+
+- One kind serves Prometheus and each server that copies its HTTP API: VictoriaMetrics, Grafana Mimir, Thanos Query and Cortex. 8d.13 says which servers the tests run. The page shows the kind as "Prometheus".
+- A Prometheus source reads. Each request of the client is a read of the HTTP API of 8d.5. PromQL has no statement that writes.
+- Prometheus has no accounts and no roles: a credential that it accepts can use each route of its port. Thus the read-only contract is a contract of the routes, the start flags and the network, not of an account (8d.12).
+- The client is code of Hune on the HTTP client of 8.3: `hyper`, `rustls` and the provider `ring`. It uses no Prometheus crate and no new crate.
+- This section is the design for the milestone MPQ (18.10p). The security choices of this section are open questions (19.41p). Each open question has the default that this section states.
+
+### 8d.2 Declaration and code
+
+Each source is a labelled block `prometheus "<id>" { ... }` of the configuration (13.12p). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `prometheus`. An id is unique across the five kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+
+The code follows the rules of 8.1 and 8.14:
+
+- The crate `hune-source` gets the variant `AnySource::Prometheus(PromSource)`, the variant `PreparedQuery::PromQuery { plan }` and the value `SourceKind::Prometheus`. The enum stays an enum, with no `dyn` (R8).
+- The crate `hune-core` gets the module `prom`. It holds the lexer, the expansion, the property PP, the queries of the variables and the checks at save. It also holds the plan of a request, the decoder of the answer, the frames of 7.57 and the marks of 7.58. These parts are pure: they do no I/O and they read no clock.
+- The crate `hune-source` gets the module `prometheus`. It holds the requests of 8d.5 and the client on the connections of 8.7. It also holds the error map, the probe, the admission and the deadline. It has the interface `PromClient` (8d.15) and a fake client for the unit tests.
+- The decoder of the answer is a pure function from bytes to a frame, with a fuzz target (16.16).
+- The trait `DataSource` has no method that writes data. The interface takes no path, no method and no body of a caller. Each request is a value of a closed enum (8d.5).
+
+### 8d.3 The security model
+
+The read-only rule holds on three sides. The client sends only the requests of a closed list. The probe checks that the server has no write route on. The network of the operator lets only the read routes reach the server. The table gives the ten rules. Each rule has a test in 16.9p.
+
+| # | Rule | Where |
+|---|---|---|
+| 1 | The configuration is closed and strict. A secret comes only from `_env` or `_file`. No environment variable has an effect. | 13.2, 13.5, 13.12p |
+| 2 | The client sends only the six requests of 8d.5, with their method and their path. The encoder takes a value of a closed enum, and the code holds no other path. | 8d.5, 8d.15, 16.18 |
+| 3 | The probe reads the start flags of the server. A server with the admin API, the lifecycle API, the remote write receiver or the OTLP receiver on is refused (P2 of 8d.11). | 8d.11 |
+| 4 | The query is PromQL text that the server parses. PromQL has no statement that writes. | 7.50 |
+| 5 | A value of a variable enters a query only as a matcher value, inside its quote marks. The property PP proves it on the final text. | 7.53, 7.55 |
+| 6 | Each cost has a cap that Hune checks or sends: the step of 7.51, the `limit` of the series, the bytes of the answer, the rows and the bytes of the frame, the `timeout` of the server and the deadline of the client. | 7.51, 8d.6, 8d.7 |
+| 7 | Hune connects only to the host and the port of `url`. It follows no redirect, and it takes no address from an answer. | 8d.4 |
+| 8 | The link uses TLS with the configured CA file and a name check. A password, a token or the custom header goes only over TLS (C62). No key skips a check. | 8d.4 |
+| 9 | No query text, value, label, sample, header value or secret goes to a log, a metric or a span. A log line holds the error type of the server and the SHA-256 of the final text only. | 12.15 |
+| 10 | The operator puts the server where only Hune, or a proxy that allows only the read routes of 8d.5, reaches its port. | 8d.12 |
+
+### 8d.4 Connection, TLS and authentication
+
+- Hune reads no environment variable and no proxy setting. It builds the link from the keys of the block only (13.24).
+- The key `url` gives the scheme, the host, the port and an optional path prefix. The path of each request is the prefix and then the path of 8d.5. Example: `https://mimir:8080/prometheus` gives `/prometheus/api/v1/query_range`.
+- The connections, the pool, the TCP keepalive and the one send again of a reused idle connection follow 8.7. A connection whose request Hune dropped closes.
+- TLS follows 8.6: TLS 1.2 or 1.3 by `rustls` with the provider `ring`, and the trust roots of `tls.ca_file` only. The name `tls.server_name` is the name of the check and of SNI. No key turns the check off.
+- The key `auth` gives the authentication. `none` sends no credential. `basic` sends `Authorization: Basic` with the keys `user` and `password` (RFC 7617, UTF-8). `bearer` sends `Authorization: Bearer` with the key `token` (RFC 6750). A password or a token needs an `https` URL (C62).
+- The optional keys `header_name` and `header_value` add one header to each request, for example the tenant header `X-Scope-OrgID` of Mimir or `THANOS-TENANT` of Thanos. The value is a secret, so it comes from `_env` or `_file` only, and it needs an `https` URL (C62). 13.13 gives the names that the key refuses.
+- Hune follows no redirect. A status 3xx gives `502 source_misconfigured` (8d.8).
+- The connection and TLS must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
+
+### 8d.5 The requests
+
+Hune sends the requests of this closed table only. No other request exists in the code. The CI job reads each request that a test server receives and checks it (PQ12).
+
+| Request | Method | Path | Members | Use |
+|---|---|---|---|---|
+| `query` | POST | `/api/v1/query` | `query`, `time`, `timeout`, `limit` | An instant query (7.51) and the probe (8d.11). |
+| `query_range` | POST | `/api/v1/query_range` | `query`, `start`, `end`, `step`, `timeout`, `limit` | A range query (7.51) and an annotation (7.58). |
+| `labels` | POST | `/api/v1/labels` | `start`, `end`, `limit` | `label_names()` (7.56). |
+| `label_values` | GET | `/api/v1/label/<label>/values` | `start`, `end`, `limit`, and `match[]` with a selector | `label_values` (7.56). |
+| `buildinfo` | GET | `/api/v1/status/buildinfo` | none | The probe (8d.11). |
+| `flags` | GET | `/api/v1/status/flags` | none | The probe, with `flags_check = "required"` (8d.11). |
+
+The members:
+
+- A POST sends the members as a body of the type `application/x-www-form-urlencoded`. A GET sends them in the query of the URL, where the name `match[]` is `match%5B%5D`. Each value is percent-encoded: each byte outside `A-Z`, `a-z`, `0-9`, `-`, `.`, `_` and `~` becomes `%XX`. The server of Prometheus takes `label_values` with GET only.
+- `query` is the final text of 7.55. `time`, `start`, `end` and `step` follow 7.51. `timeout` is the effective `max_execution_time` in whole seconds, for example `60s`. The server applies it and caps it with its own flag `query.timeout`.
+- `limit` is the largest number of series or names that Hune accepts, plus 1 (8d.6). A server of a version below 3.2 ignores `limit` on `query` and `query_range`. Then the byte cap of 8d.6 bounds the answer.
+- `<label>` is the label of 7.56. Its grammar keeps it a path segment with no percent sign.
+- The value of `match[]` of a `label_values` request has 16,384 bytes at most after the percent escapes (`MAX_PROM_URL_QUERY_BYTES`). A longer value gives `422 sql_too_large` before Hune sends it. The other members of the query of the URL take less than 200 bytes.
+
+The headers are `Host`, `User-Agent` with `hune/<version>` and `Accept` with `application/json`. A POST also has `Content-Type` and `Content-Length`. The key `auth` adds `Authorization`, and `header_name` adds its header. Hune sends no `Accept-Encoding`, so the server sends no compressed body.
+
+Some paths do not exist in the code. Examples are each route under `/api/v1/admin/`, `/-/reload`, `/-/quit`, `/api/v1/write`, `/api/v1/read` and `/api/v1/otlp/v1/metrics`. Others are `/api/v1/series`, `/api/v1/metadata` and each route of the user interface. The list of the paths of the encoder is one constant, and a policy check reads it (16.18).
+
+- A request never gets a second send after Hune wrote it to a connection, except the case of 8.7.
+- The text of an author is never a header, a path or a member, except the final text of 7.55 and the label of 7.56.
+
+### 8d.6 The answer and the limits
+
+An answer with the status `200` holds one JSON object: `status`, `data`, and the optional `warnings` and `infos`. The decoder of `hune-core` reads it with these rules:
+
+- `status` MUST be `success`. `data` MUST have the shape of its request. `query` and `query_range` give `resultType` and `result`. `labels` and `label_values` give an array of texts. `buildinfo` gives an object, and `flags` gives an object of texts.
+- `query_range` MUST give `resultType` = `matrix`. `query` gives `matrix`, `vector`, `scalar` or `string` (7.57).
+- A series has `metric`, an object of texts, and `values` or `value`, `histograms` or `histogram`. A sample is an array of two items: a time and a text. A time is a JSON number from 0 to 4294967295.999 with 3 decimals at most (7.3). A text of a value is a decimal number, `NaN`, `+Inf` or `-Inf`.
+- A label name that comes twice in one `metric`, a sample of another shape, and an unknown `resultType` give `502 source_bad_response`. The decoder finds a label name twice when the name comes the second time.
+- The answer MUST have a `Content-Type` that starts with `application/json`, and no `Content-Encoding` other than `identity`. A body that is not valid UTF-8 gives `422 query_error` with `prometheus_error_type` = `null`. The decoder ignores the members that this section does not name, for example the member `stats` of VictoriaMetrics.
+- The decoder reads the text of each value into a double at once, so a sample takes 16 bytes in memory.
+- The decoder keeps each label name of the answer one time, in a table of at most 256 names. A label of a series holds the place of its name in this table and its value.
+- A non-empty array `warnings` gives `422 query_error` with `prometheus_error_type` = `warnings` and the first warning as the message (8d.8). A warning of the server can mean a partial result, for example a store of Thanos that did not answer. `infos` holds hints only, and Hune ignores it.
+
+The caps, in the order of the checks:
+
+| Limit | Rule | Result |
+|---|---|---|
+| Bytes of the answer | The key `max_result_bytes`. Hune counts the bytes of the body as they arrive and stops at the cap. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Series | The key `max_series`. Hune sends `limit` = `min(max_series, R) + 1`, with `R` the effective `max_result_rows`. An answer with more than `max_series` series is the overflow. The decoder keeps `max_series` series at most, and it checks each later series before it drops it. | `422 query_limit` with `limit` = `max_series` and `value` = the key. |
+| Series or names above `R` | An answer with more than `R` series, or more than `R` names of `labels` or `label_values`, is the overflow of the rows. Hune checks it before the warnings, because a cut answer has the warning of `limit`. | The row error below. |
+| Rows | The effective `max_result_rows` (7.2, step 13), named `R`: the samples of a `matrix`, the series of a `vector`, the names of `labels` and of `label_values`. A row that would be number `R + 1` is the overflow. The decoder counts the samples of all the series and the names, and it stops at the sample or the name number `R + 1`. | `422 query_limit` with `limit` = `max_result_rows` and `value` = the effective rows. With `rows_from_ceiling`, `403 ceiling_exceeded` (8d.8). |
+| Label names | The series of the answer hold at most 256 distinct label names in all (7.57). The decoder stops at the name number 257. | `422 query_error` with `prometheus_error_type` = `null` and the message of 7.57. |
+| Bytes of the decoded answer | The key `max_result_bytes`. A meter counts the bytes that the decoder keeps, before each allocation. A count above the key stops the decoder before the allocation. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Bytes of the frame | The key `max_result_bytes`. Hune counts for each column name and for each value of the frame the length in bytes of its JSON text, plus 1, before it makes the text. | `422 query_limit` with `limit` = `max_result_bytes` and `value` = the key. |
+| Points of a series | The step of 7.51 keeps each series at 11,000 points or fewer. The server refuses more with `bad_data`. | 8d.8. |
+| Time | 8d.7. | 8d.8. |
+
+Hune checks the series before the warnings. Thus a cut answer with the warning `results truncated due to limit` gives `query_limit` first. After the warnings, Hune checks the native histograms (7.57), and then the rows and the bytes of the frame. Hune never cuts a result. A result above a cap is an error, and the browser gets no row of it.
+
+The decoder stops at once at the row number `R + 1`, at the label name number 257, and when its meter passes `max_result_bytes`. It does not read the rest of the answer. Thus these three errors come before the checks of the series, of the warnings and of the native histograms. They also come before a fault of the shape later in the answer.
+
+One query keeps at most `max_result_bytes` of answer text and `max_result_bytes` of decoded answer in memory. The meter of the decoder counts each kept text with its length, each sample with 16 bytes, and each list with its capacity. A list grows to twice its capacity, and the meter counts the new capacity before the list grows. The JSON parser copies a string with an escape into its own buffer, and two parsers can be alive. Thus the meter also counts four times the longest string with an escape, before the parse.
+
+Hune drops the text of the answer before it makes the frame, and the frame has at most `max_result_bytes` counted bytes. Thus the admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes`, as for the other kinds (8.8, C64).
+
+### 8d.7 Time limits and cancellation
+
+- The deadline of the client starts when Hune sends the request. It is the effective `max_execution_time` plus 5 s, as in 8.9. At the deadline, Hune closes the connection and answers `504 query_timeout`, or `403 ceiling_exceeded` when `time_from_ceiling` is true (8d.8).
+- The member `timeout` asks the server to stop the query at the effective `max_execution_time`. The server then answers `timeout`, before the deadline of the client.
+- The browser aborts a query when the time range, a variable or the page changes (9.8). Hune MUST find the close of the client connection while it waits for the server. It MUST then close the connection to the server at once. The server of Prometheus cancels the context of the request at the close, and its engine stops at its next check of the context.
+- A connection that carried a cancelled, dropped or failed request never goes back to the pool.
+- At a stop, the queries in flight continue for the time of 14.13. Then Hune closes their connections, and the requests get `503 server_stopping`.
+- The log line of a query that the client left has the outcome `cancelled` and the status 499 (14.7).
+
+### 8d.8 Error mapping
+
+Hune maps an error by the HTTP status and the member `errorType` of the answer. The message of a `query_error` is the first line of the member `error` of the answer. Hune cuts it at 1,000 bytes at a character boundary, as in 8.4. A log line never holds it.
+
+| Status, `errorType` or event | Hune code | Members |
+|---|---|---|
+| The deadline of 8d.7; the status 503 with `timeout` | `504 query_timeout` | `source`, `query_id` |
+| The same, when `time_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_duration`, `limit` = the effective seconds |
+| The row check of 8d.6 | `422 query_limit` | `limit` = `max_result_rows`, `value` = the effective rows |
+| The row check, when `rows_from_ceiling` is true | `403 ceiling_exceeded` | `ceiling` = `max_rows`, `limit` = the effective rows |
+| The other checks of 8d.6 | `422 query_limit` | `limit` = the name of the key, `value` as 8d.6 gives |
+| The status 400, 406 or 422 with a JSON body, for example `bad_data`, `execution`, `cost_limit` or `not_acceptable`; a non-empty `warnings` | `422 query_error` | `source`, `prometheus_error_type`, `query_id` |
+| The status 413, 414 or 431: a proxy refuses a long request | `422 query_error` | `source`, `prometheus_error_type` = `null`, `query_id` |
+| A native histogram sample, more than 256 label names, a text that is not valid UTF-8 (7.57) | `422 query_error` | `source`, `prometheus_error_type` = `null`, `query_id` |
+| The status 401; a status 3xx; the status 404 on a path of 8d.5; a failed certificate check; a failed check of the probe | `502 source_misconfigured` | `source` |
+| The status 403 | `502 source_access_denied` | `source`, `query_id` |
+| The status 499 with `canceled` | no answer: the client left (8d.7) | none |
+| The status 500, 502, 503 or 504 with another `errorType` or with no JSON body; `internal`, `unavailable`; a refused, reset or timed-out connection; a TLS fault other than the certificate check | `503 source_unavailable` | `source` |
+| The status 429 | `503 source_unavailable` | `source` |
+| An answer that breaks 8d.6; another status | `502 source_bad_response` | `source`, `query_id` |
+
+- `prometheus_error_type` is the member `errorType` of the answer when it matches `^[a-z0-9_]{1,32}$`, else `null`. It is `warnings` for a non-empty `warnings`. VictoriaMetrics writes the status as `errorType`, for example `422`.
+- VictoriaMetrics answers a query past its `timeout` with the status 422, so Hune gives `422 query_error` for it and not `504 query_timeout`.
+- The member `limit` of `query_limit` has these values for this kind: `max_result_rows`, `max_result_bytes` and `max_series`. A Prometheus source gives no `query_memory_limit`.
+- A query never gets a retry after a send (8d.5).
+- The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8, 11.36). A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a request, as in 8.5.
+- A `query_error` of a source of this kind has the member `prometheus_error_type` and no member `clickhouse_code`, `sqlstate`, `mongo_code` or `kafka_code`.
+- `source_misconfigured` and `source_unavailable` change the state of the source (8d.11). The statuses 413, 414, 429 and 431 change no state, so a viewer with long values cannot mark a source down.
+
+### 8d.9 Connections and admission
+
+- Each source has one pool of HTTP/1.1 connections with the rules of 8.7. The pool keeps at most `max_concurrent` idle connections and closes an idle connection after 5 s. Prometheus keeps an idle connection for 5 minutes or more, so Hune closes it first.
+- The admission of 8.8 applies to each panel query, options query, annotation query and preview of a Prometheus source. It uses the keys `max_concurrent`, `queue_wait` and `max_concurrent_per_subject` of the block. The probe takes no permit.
+
+### 8d.10 Attribution
+
+- `query_id` is a UUID version 7 for each query, as in 8.10. The frame, the error members and the log line `query.run` give it.
+- The HTTP API of Prometheus has no member for a comment or a query id. The server can log the address of Hune and the header `User-Agent`. The log of Hune never holds the query text, only its SHA-256 (12.15). The hash covers the final text of 7.55, or the request of 7.56 in the form `label_values(<selector>, <label>)` after the expansion.
+
+### 8d.11 Probe and state of a source
+
+At start, and then every 30 s, Hune runs a probe on each source. The start does not wait for it, and the readiness does not depend on it (14.4). The deadline of the whole probe is `connect_timeout` plus 5 s. A probe writes no `query.run` line. Each answer of the probe has 1 MiB at most, whatever the keys of the block: the answer of `flags` has about 6 KiB.
+
+The probe runs these checks in this order. The first failure gives the state and the reason, and the later checks do not run.
+
+| Check | Request | It passes when |
+|---|---|---|
+| P0 | `buildinfo` | The status is 200 and `data.version` is a text of 1 to 64 bytes. |
+| P1 | `query` with `query=vector(1)` and no `time`, so the server takes its own time | The answer is a `vector` with one series, no label and the value `1`. |
+| P2 | `flags`, only with `flags_check = "required"` | The object `data` holds the four flags of the table below, each with the text `false`. The flag `enable-feature` is absent, or it holds none of the names of the table. |
+
+| Flag | It turns on |
+|---|---|
+| `web.enable-admin-api` | The routes under `/api/v1/admin/`: delete of series, snapshot, clean of tombstones. |
+| `web.enable-lifecycle` | `/-/reload` and `/-/quit`. |
+| `web.enable-remote-write-receiver` | `/api/v1/write`: a write of samples. |
+| `web.enable-otlp-receiver` | `/api/v1/otlp/v1/metrics`: a write of samples. |
+| `enable-feature` with `remote-write-receiver` or `otlp-write-receiver` | The same receivers, in the older form of version 2. |
+
+| State | When |
+|---|---|
+| `unknown` | Before the first result of the probe. |
+| `up` | Each check passed. |
+| `misconfigured` | A check failed with an answer of the server: P2, a status 3xx, a status 4xx other than 408 and 429, an answer that breaks the shape of a check, or a failed certificate check. |
+| `down` | The probe failed for another reason, or a query got `source_unavailable` after the last good probe. |
+
+- A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
+- A query on a `misconfigured` source fails at once with `502 source_misconfigured`. Hune sends nothing to the server until a probe succeeds. The pool closes its idle connections at the change.
+- A later probe that fails for another reason, for example a timeout or the status 503, sets `down`. It does not succeed, so the queries still fail with `502 source_misconfigured`.
+- A query on a source that has passed no probe since the start sends nothing to the server. It gets `503 source_unavailable`. This is the case of a source whose first probe met a fault.
+- A query checks the state again when it gets its permits of 8.8, because the wait can last `queue_wait`.
+- A query on a `down` source that has passed a probe still goes to the server. A success sets the state `up` only when the last probe passed. A query never moves a `misconfigured` source to another state: only a probe that passes does.
+- A change of state writes the log line `source.up`, `source.down` or `source.misconfigured` and sets the metric `hune_source_up` (14.7, 14.8). The line `source.misconfigured` has the check, for example `P2`, and the name of the first flag that fails in the field `reason`.
+- The versions of the compatible servers are not comparable, so a Prometheus source never writes `source.version_unsupported`. The check P1 is the check of the API.
+
+What the check P2 proves, and what it cannot prove. The answer of `flags` is the set of the flags of the process that answered, at the time of the probe. When P2 passes, that process has no write route and no admin route on. A request to such a route gets an error, also with the credential of Hune. P2 cannot prove these points:
+
+- A load balancer can send each request to another process. The probe sees one of them each time.
+- A restart can change the flags between two probes, for 30 s at most.
+- A proxy in front of the server can serve other routes, for example a remote write path of its own.
+- The credential of Hune can be valid on another server or another port.
+- VictoriaMetrics has no `flags` route, and Grafana Mimir answers an empty object. Thanos Query has other flags. For these servers, the block sets `flags_check = "none"`, the start gives the warning W13, and the contract of 8d.12 is the only guard.
+
+Hune never calls a write route to test it, because a call of a write route is a write.
+
+### 8d.12 The read-only contract of the server
+
+The server of a Prometheus source has no read-only account, so this paragraph is the contract of its routes. Section 12.21p refers to it. The operator MUST make these points true:
+
+- The process has no write route on. For Prometheus, the four flags of 8d.11 are off, and the block sets `flags_check = "required"`.
+- Only Hune, or a proxy that lets through only the requests of 8d.5, reaches the port of the server from the network of Hune.
+- The credential of Hune, if any, is its own, and no other application uses it.
+- A server with tenants gives Hune a tenant that holds only the data of the dashboards.
+
+The flags of Prometheus are off by default. A start command with none of the four flags meets the first point. Example of a proxy rule for nginx in front of a server with the write routes on:
+
+```nginx
+location ~ ^/api/v1/(query|query_range|labels|status/buildinfo|status/flags)$ { proxy_pass http://prometheus:9090; }
+location ~ ^/api/v1/label/[A-Za-z_][A-Za-z0-9_]*/values$ { limit_except GET { deny all; } proxy_pass http://prometheus:9090; }
+location / { return 403; }
+```
+
+The table gives each hazard, what the client does, and what closes it on the server. The client column is a defence in depth. The last column is the boundary.
+
+| Hazard | The client | The server and the network |
+|---|---|---|
+| A write of samples | The closed list of requests (8d.5) | No remote write and no OTLP receiver (P2); the proxy |
+| A delete of series, a snapshot | The closed list | No admin API (P2); the proxy |
+| A stop or a reload of the server | The closed list | No lifecycle API (P2); the proxy |
+| Another host | The host of `url`; no redirect | The network of the operator |
+| Cost on the server | The step of 7.51, `limit`, `timeout`, the deadline, the admission | The flags `query.timeout`, `query.max-samples` and `query.max-concurrency` of the server |
+| Content of the series | `source.query` (11.36p) | A server or a tenant that holds only the data of the dashboards |
+
+The test of 16.9p checks the contract on a real Prometheus. A plain client with the credential of Hune tries each write call, and each one fails. The calls are a POST to `/api/v1/admin/tsdb/snapshot`, `/api/v1/admin/tsdb/delete_series`, `/-/reload`, `/-/quit`, `/api/v1/write` and `/api/v1/otlp/v1/metrics`. Then a second server with the four flags on gives the state `misconfigured` with the check P2.
+
+### 8d.13 Supported versions: Prometheus and the compatible servers
+
+- Hune supports each Prometheus 3.x release that the Prometheus project still supports at the date of a Hune release. At the date of this document, these are 3.13 and the newer releases. Prometheus 2.53 is at its end of life. Prometheus 3.2 and newer take the member `limit` of `query` and `query_range`.
+- The CI tests the newest Prometheus 3.x release and the newest VictoriaMetrics release (16.9p). Each image has a tag and a digest in `tests/images.lock`.
+- VictoriaMetrics takes the requests of 8d.5, except `flags`. It needs `flags_check = "none"`. Its language MetricsQL reads more forms than PromQL. Hune sends the PromQL text, and the server reads it.
+- VictoriaMetrics 1.157.0 differs on these points, measured for this section. It ignores `limit` on `query` and `query_range`, so the byte cap bounds the answer.
+  - It ends a comment at LF only, where Prometheus ends it at LF or CR. A text of Hune holds no CR (4.16, 7.7), so the two servers read the same comments.
+  - It gives a `vector` for a scalar, and an empty `vector` for a string. It drops a `NaN` sample, also at the import. It answers `/api/v1/status/flags` with the status 400. Its points cap is 30,000 for each series. Its `buildinfo` gives the fixed version `2.24.0`. It serves an admin snapshot and `/-/reload` with no flag, so only the network guards them (8d.12).
+- Grafana Mimir, Thanos Query and Cortex copy the HTTP API. The CI does not test them. Mimir needs the prefix `/prometheus` in `url` and the tenant header `X-Scope-OrgID`. Thanos Query takes the tenant header `THANOS-TENANT`. Both need `flags_check = "none"`.
+
+### 8d.14 Known limits
+
+- Prometheus has no account and no role. The read-only rule rests on the routes and on the network (8d.12).
+- Hune sets one credential for all viewers. It filters no series by subject (12.18). The access is `source.query` on the source (11.36p).
+- A value of a variable enters a matcher value only. A variable cannot give a duration, a metric name, a function or a number. A panel that needs one uses a fixed text, or one panel for each case. The macros of 7.54 give the durations of the range.
+- The page draws no native histogram (7.57).
+- A frame has at most 256 label columns (7.57). An answer whose series hold more label names is an error, and the author aggregates the series first.
+- The legend of Grafana is the property `display_name` of the field (7.57). The display names of Hune put the metric name in the label list.
+- A warning of the server is an error (8d.6). A query that gets a warning on each run shows an error on each run.
+- Hune does not send compressed bodies and does not ask for them.
+- A query that ends at the same time as a failed probe can set the state `up` until the next probe, 30 s at most. It never undoes a `misconfigured` verdict, and the gate of 8d.11 still refuses the queries of a source that passed no probe.
+- Some texts take a time that grows with the square of their length on the server of Prometheus 3.16.0. An example is a sum of 20,000 terms. During that work it stops neither at `timeout` nor at a close of the connection. The key `max_query_size` is thus 64 KiB at most (13.12p). A text of 16 KiB, the reference value, takes about 1 s at most.
+- The time zone of the dashboard does not move the times of a range query (7.51).
+
+### 8d.15 The client interface
+
+The interface is the only way from the logic of the source to the server. It has one operation that sends one request of the closed enum. It has no operation that takes a path or a method of a caller. The logic of the source is generic over the interface. The real client implements it with the connections of 8.7. The unit tests implement it with a fake client that returns scripted answers, errors and delays.
+
+```rust
+/// One request that Hune can send (8d.5). The enum is closed: no other request exists.
+pub enum PromRequest {
+    Query { query: String, time: Option<TimeText>, timeout_s: u32, limit: u32 },
+    QueryRange { query: String, start: TimeText, end: TimeText, step: TimeText, timeout_s: u32, limit: u32 },
+    Labels { start: TimeText, end: TimeText, limit: u32 },
+    LabelValues { label: LabelName, selector: Option<String>, start: TimeText, end: TimeText, limit: u32 },
+    BuildInfo,
+    Flags,
+}
+
+/// The narrow client of a Prometheus source. No method writes data.
+pub trait PromClient: Send + Sync {
+    /// Sends one request and reads the body, with at most `max_body` bytes and the deadline of 8d.7.
+    fn send(&self, request: &PromRequest, max_body: u64, deadline: Instant)
+        -> impl Future<Output = Result<PromAnswer, PromError>> + Send;
+}
+
+/// The status and the body of one answer, before the decoder of `hune-core`.
+pub struct PromAnswer { pub status: u16, pub content_type: Option<String>, pub body: Vec<u8> }
+```
+
+- `PromError` has a class: `Network`, `Tls`, `Certificate`, `Timeout`, `TooLarge`, `Redirect` (with the status), `Encoding`, `Request` or `Closed`. The error map of 8d.8 reads the class, the status and the decoded body.
+- The method and the path of each variant are one constant table of the module. The policy check of 16.18 reads it.
+- The decoder of the answer and the frame builder are pure functions of `hune-core` (8d.2). The fuzz target `prom_answer_decode` (16.16) gives them random bytes.

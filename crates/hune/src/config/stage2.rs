@@ -11,7 +11,7 @@ use hclconf::{Checked, ConfigError, ResolvedKey, Value};
 use super::ReadMode;
 use super::ca::read_ca_file;
 use super::pubkeys::{ParsedKey, PublicKeyInfo, parse_public_key_set};
-use super::url::{HttpUrl, parse_http_url, rule_text};
+use super::url::{HttpUrl, parse_http_url, parse_prom_url, rule_text};
 use crate::access::{PepInputs, SourceInfo};
 
 /// What stage 2 reads and keeps for the typed configuration.
@@ -292,6 +292,51 @@ pub fn valid_header_token(text: &str) -> bool {
         && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
+/// The names that `prometheus "<id>".header_name` cannot take, in lower case (13.13): a name that Hune sets or that the
+/// transport owns. Each name that starts with `proxy-` or `x-forwarded-` is refused too.
+const PROM_FORBIDDEN_HEADERS: [&str; 17] = [
+    "host",
+    "authorization",
+    "proxy-authorization",
+    "content-type",
+    "content-length",
+    "transfer-encoding",
+    "te",
+    "trailer",
+    "connection",
+    "keep-alive",
+    "upgrade",
+    "expect",
+    "accept",
+    "accept-encoding",
+    "user-agent",
+    "cookie",
+    "forwarded",
+];
+
+/// True when Hune sets the header, or the transport owns it, so `header_name` cannot name it (13.13). The comparison
+/// ignores the case.
+pub fn is_forbidden_prom_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    PROM_FORBIDDEN_HEADERS.contains(&lower.as_str()) || lower.starts_with("proxy-") || lower.starts_with("x-forwarded-")
+}
+
+/// A token of RFC 6750 (13.13): `[A-Za-z0-9._~+/-]`, then 0 or more `=`. The length is a matter of the key table.
+pub fn valid_bearer_token(text: &str) -> bool {
+    let body = text.trim_end_matches('=');
+    !body.is_empty()
+        && body.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'+' | b'/' | b'-'))
+}
+
+/// The value of `prometheus "<id>".header_value` (13.12p): visible ASCII characters and spaces, with no space at
+/// either end.
+pub fn valid_header_value(text: &str) -> bool {
+    !text.is_empty()
+        && text.bytes().all(|b| (0x20..=0x7e).contains(&b))
+        && !text.starts_with(' ')
+        && !text.ends_with(' ')
+}
+
 fn canonical_path(path: &str) -> bool {
     path == "/"
         || (path.starts_with('/')
@@ -312,6 +357,12 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             if key.is_read()
                 && matches!(key.path, "telemetry.otlp_endpoint" | "clickhouse.url" | "access.pdp.url")
                 && let Some(parsed) = parse_http_url(text_of(key), key.path == "access.pdp.url")
+            {
+                stage.urls.insert(key.display.clone(), parsed);
+            }
+            if key.is_read()
+                && key.path == "prometheus.url"
+                && let Ok(parsed) = parse_prom_url(text_of(key))
             {
                 stage.urls.insert(key.display.clone(), parsed);
             }
@@ -362,7 +413,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "clickhouse.max_execution_time"
             | "postgres.max_execution_time"
             | "mongodb.max_execution_time"
-            | "kafka.max_execution_time" => {
+            | "kafka.max_execution_time"
+            | "prometheus.max_execution_time" => {
                 if let Value::DurationMs(ms) = key.value
                     && ms % 1000 != 0
                 {
@@ -381,7 +433,47 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     None => fail(format!("expected {}, found {}", rule_text(allow_path), quote(text))),
                 }
             }
-            "clickhouse.label" | "postgres.label" | "mongodb.label" | "kafka.label" => {
+            "prometheus.url" => match parse_prom_url(text) {
+                Ok(parsed) => {
+                    stage.urls.insert(key.display.clone(), parsed);
+                }
+                Err(message) => fail(message),
+            },
+            "prometheus.user" => {
+                if text.contains(':') {
+                    fail(format!(
+                        "expected a text of 1 to 255 bytes with no control character and no \":\", found {}",
+                        quote(text)
+                    ));
+                }
+            }
+            "prometheus.token" => {
+                if !valid_bearer_token(text) {
+                    fail(
+                        "expected 1 to 4096 bytes of the characters of the token of RFC 6750 ([A-Za-z0-9._~+/-], then 0 or more \"=\"), found (value hidden)"
+                            .to_string(),
+                    );
+                }
+            }
+            "prometheus.header_name" => {
+                if !valid_header_token(text) {
+                    fail(format!(
+                        "expected a header name of 1 to 64 bytes of the token characters of RFC 9110, found {}",
+                        quote(text)
+                    ));
+                } else if is_forbidden_prom_header(text) {
+                    fail(format!("expected a header name that Hune does not set, found {}", quote(text)));
+                }
+            }
+            "prometheus.header_value" => {
+                if !valid_header_value(text) {
+                    fail(
+                        "expected 1 to 1024 bytes of visible ASCII characters and spaces, with no space at either end, found (value hidden)"
+                            .to_string(),
+                    );
+                }
+            }
+            "clickhouse.label" | "postgres.label" | "mongodb.label" | "kafka.label" | "prometheus.label" => {
                 let chars = text.chars().count();
                 if !(1..=60).contains(&chars) {
                     fail(format!(
@@ -456,7 +548,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "clickhouse.tls.ca_file"
             | "postgres.tls.ca_file"
             | "mongodb.tls.ca_file"
-            | "kafka.tls.ca_file" => match read_ca_file(text) {
+            | "kafka.tls.ca_file"
+            | "prometheus.tls.ca_file" => match read_ca_file(text) {
                 Ok(bytes) => {
                     stage.ca.insert(key.display.clone(), bytes);
                 }
@@ -478,7 +571,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
     // The label of a volume is the id of a store: every mode checks it (13.10).
     let label_blocks = checked.blocks().iter().filter(|b| {
         b.path == "storage.volume"
-            || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka") && mode.checks_labels())
+            || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus")
+                && mode.checks_labels())
     });
     for block in label_blocks {
         if let Some(label) = &block.label
@@ -613,6 +707,27 @@ fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs> {
             max_seconds: seconds,
         });
     }
+    for label in checked.labels("prometheus") {
+        let get_int = |p: &str| match checked.get_in(label, p)?.value {
+            Value::Int(n) => Some(n),
+            _ => None,
+        };
+        let seconds = match checked.get_in(label, "prometheus.max_execution_time")?.value {
+            Value::DurationMs(ms) => ms / 1000,
+            _ => return None,
+        };
+        let id_label = match &checked.get_in(label, "prometheus.label")?.value {
+            Value::Str(s) => s.clone(),
+            _ => return None,
+        };
+        sources.push(SourceInfo {
+            kind: hune_source::SourceKind::Prometheus,
+            id: label.to_string(),
+            label: id_label,
+            max_rows: get_int("prometheus.max_result_rows")?,
+            max_seconds: seconds,
+        });
+    }
     Some(PepInputs {
         audience: text_key(checked, "access.identity.audience")?,
         header: text_key(checked, "access.identity.header")?,
@@ -641,6 +756,7 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     ids.extend(checked.labels("postgres"));
     ids.extend(checked.labels("mongodb"));
     ids.extend(checked.labels("kafka"));
+    ids.extend(checked.labels("prometheus"));
     if (1..ids.len()).any(|i| ids[..i].contains(&ids[i])) {
         return Vec::new();
     }
@@ -650,7 +766,7 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         .into_iter()
         .map(|(key, message)| {
             // The key of a source error is `<kind> "<id>".label`: find the line of that key.
-            let source_key = ["clickhouse", "postgres", "mongodb", "kafka"].iter().find_map(|kind| {
+            let source_key = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus"].iter().find_map(|kind| {
                 let label = key.strip_prefix(&format!("{kind} \""))?.split_once('"')?.0;
                 checked.get_in(label, &format!("{kind}.label"))
             });
@@ -714,6 +830,50 @@ mod tests {
         assert!(!valid_header_token("X Identity"));
         assert!(!valid_header_token("X:Identity"));
         assert!(!valid_header_token(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn prometheus_header_and_token_rules() {
+        for name in [
+            "Host",
+            "authorization",
+            "PROXY-AUTHORIZATION",
+            "Content-Type",
+            "content-length",
+            "Transfer-Encoding",
+            "te",
+            "Trailer",
+            "Connection",
+            "Keep-Alive",
+            "Upgrade",
+            "Expect",
+            "Accept",
+            "Accept-Encoding",
+            "User-Agent",
+            "Cookie",
+            "Forwarded",
+            "Proxy-Foo",
+            "proxy-",
+            "X-Forwarded-For",
+            "x-forwarded-host",
+        ] {
+            assert!(is_forbidden_prom_header(name), "{name}");
+        }
+        for name in ["X-Scope-OrgID", "X-Tenant", "Accept-Language", "Tex", "X-Forwarded", "Proxy"] {
+            assert!(!is_forbidden_prom_header(name), "{name}");
+        }
+        for ok in ["a", "Abc-123._~+/", "abc==", "a=", &"a".repeat(4096)] {
+            assert!(valid_bearer_token(ok), "{ok}");
+        }
+        for bad in ["", "=", "==", "a=b", "a b", "a,b", "a:b", "é", "a\"b"] {
+            assert!(!valid_bearer_token(bad), "{bad}");
+        }
+        for ok in ["a", "a b", "x:y;z", "~"] {
+            assert!(valid_header_value(ok), "{ok}");
+        }
+        for bad in ["", " a", "a ", "a\tb", "a\nb", "é", "a\x7f"] {
+            assert!(!valid_header_value(bad), "{bad:?}");
+        }
     }
 
     #[test]

@@ -69,5 +69,6 @@ test("the panel editor names the kind kafka in the source picker, and the annota
   const panel = readFileSync(new URL("../../web/js/editor/panel_editor.js", import.meta.url), "utf8");
   assert.match(panel, /SOURCE_KINDS = \{[^}]*kafka: "Kafka"[^}]*\}/);
   const annotations = readFileSync(new URL("../../web/js/editor/forms/annotations.js", import.meta.url), "utf8");
-  assert.match(annotations, /hint: "A ClickHouse, PostgreSQL, MongoDB or Kafka source\."/);
+  // The hint lists the five kinds since the Prometheus source (10.3b).
+  assert.match(annotations, /hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka or Prometheus source\."/);
 });

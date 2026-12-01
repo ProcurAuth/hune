@@ -23,6 +23,7 @@ use hune_core::frame::{Frame, FrameValue, Kind};
 use hune_core::ids::Uid;
 use hune_core::kafka::{KafkaExpandError, KafkaExpandRequest};
 use hune_core::mongo::{MongoExpandError, MongoExpandRequest};
+use hune_core::prom::{PromExpandError, PromExpandRequest, PromPlan, PromUse};
 use hune_core::sql::adhoc::{AdhocError, AdhocRun, RequestFilter};
 use hune_core::sql::{
     Dialect, ExpandError, ExpandRequest, Interval, Prepared, QueryParams, RequestValues, ResolvedValues, TextValueType,
@@ -420,6 +421,7 @@ fn outcome_of(e: &SourceError) -> Option<&'static str> {
         | SourceError::QuerySqlError { .. }
         | SourceError::QueryMongoError { .. }
         | SourceError::QueryKafkaError { .. }
+        | SourceError::QueryPromError { .. }
         | SourceError::ProxyRefused { .. }
         | SourceError::SourceAccessDenied { .. } => "sql_error",
         SourceError::SourceUnavailable { .. }
@@ -439,6 +441,9 @@ pub struct Expanded {
     /// (7.35, step 7), or the compact JSON of T1 for a `kafka` source (7.46). It is the text of the member `sql` (6.20) and the input of `sql_sha256` (14.7).
     /// It never goes to a log, a span or a metric.
     pub text: String,
+    /// The interval of the plan of a `prometheus` query (7.51): the member `interval_ms` of the frame. `None` for the
+    /// other kinds, which give the interval of 7.4.
+    pub interval_ms: Option<u64>,
 }
 
 /// Makes the prepared query of the kind of the source from the expanded SQL. The text of the member `sql`
@@ -450,11 +455,11 @@ fn prepared(kind: SourceKind, sql: String, params: QueryParams) -> Expanded {
         SourceKind::Postgres => PreparedQuery::PostgresSql { sql },
         // A `mongodb` or `kafka` source never gets SQL: `expand_query` makes its query. The arm keeps the
         // match closed and gives the ClickHouse form, which the source refuses as a wrong kind.
-        SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka => {
+        SourceKind::ClickHouse | SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Prometheus => {
             PreparedQuery::ClickHouseSql { sql, params }
         }
     };
-    Expanded { query, text }
+    Expanded { query, text, interval_ms: None }
 }
 
 /// Maps the error of the expansion of a MongoDB query to the API error of 6.8 (7.35).
@@ -495,10 +500,79 @@ pub fn kafka_expand_error(e: &KafkaExpandError) -> ApiError {
     }
 }
 
+/// Maps the error of the expansion of a PromQL text to the API error of 6.8 (7.55). A `sql_invalid` error has the
+/// position of the fault in the stored text, or in the final text, when the fault has one.
+pub fn prom_expand_error(e: &PromExpandError) -> ApiError {
+    match e {
+        PromExpandError::Invalid(i) => {
+            let mut err = ApiError::new(Code::SqlInvalid, i.message.clone());
+            if let (Some(line), Some(column)) = (i.line, i.column) {
+                err = err.with("line", line).with("column", column);
+            }
+            err
+        }
+        PromExpandError::MissingVariable(_) => ApiError::bad_request(e.to_string()),
+        PromExpandError::ValueRefused(r) => ApiError::new(Code::VariableValueRefused, r.to_string())
+            .with("variable", r.variable.clone())
+            .with("reason", r.reason.clone()),
+        PromExpandError::TooLarge { size, limit } => {
+            ApiError::new(Code::SqlTooLarge, e.to_string()).with("size", *size).with("limit", *limit)
+        }
+    }
+}
+
+/// The use of a PromQL text for a panel query or a draft panel: the member `instant` of the query, the request member
+/// `max_data_points` (already checked by `read_interval`) and the panel member `min_interval` (7.51).
+pub fn prom_panel_use(body: &Value, instant: bool, min_interval_ms: Option<u64>) -> PromUse {
+    let raw = body["max_data_points"].as_i64().unwrap_or(0);
+    PromUse::Panel { instant, max_data_points: u32::try_from(raw).unwrap_or(1), min_interval_ms }
+}
+
+/// The run-time check of 7.51: the member `instant` with the value `true` on a query whose source has another kind
+/// than `prometheus` gives `422 sql_invalid`. The save refuses it already (7.59, PR7), but a stored document can come
+/// from a configuration that changed the kind of the source.
+pub fn refuse_instant(cfg: &SourceBlock<'_>, instant: bool) -> Result<(), ApiError> {
+    if instant && cfg.kind != SourceKind::Prometheus {
+        return Err(ApiError::new(
+            Code::SqlInvalid,
+            "The member instant is valid only on a query of a prometheus source (7.51).",
+        ));
+    }
+    Ok(())
+}
+
+/// Expands a PromQL text with the steps of 7.55 (7.56 for a variable, 7.58 for an annotation) and gives the plan of
+/// the request (7.51). Every check of the values comes here, before any byte to the source.
+pub fn expand_prom_plan(
+    cfg: &SourceBlock<'_>,
+    lines: &[String],
+    values: &ResolvedValues,
+    range: TimeRange,
+    usage: PromUse,
+) -> Result<PromPlan, ApiError> {
+    let request = PromExpandRequest {
+        values,
+        range,
+        usage,
+        scrape_interval_ms: cfg.scrape_interval_ms,
+        max_query_size: cfg.max_query_size,
+    };
+    hune_core::prom::prepare(lines, &request).map_err(|e| prom_expand_error(&e))
+}
+
+/// Makes the prepared query of a `prometheus` source from its plan (7.2, step 12). The text of the member `sql` (6.20)
+/// and the input of `sql_sha256` is the text of the plan (8d.10).
+fn prom_prepared(plan: PromPlan) -> Expanded {
+    let (text, interval_ms) = (plan.text(), plan.interval_ms());
+    Expanded { query: PreparedQuery::PromQuery { plan }, text, interval_ms }
+}
+
 /// Expands the query lines of a panel or a variable for the kind of the source (7.2, steps 8 to 12).
 /// A `clickhouse` or `postgres` source follows 7.5 to 7.13 with its dialect. A `mongodb` source
 /// follows 7.35: the parse, the grammar, the typed insertion of the values and the check of the size. A `kafka`
-/// source follows 7.46: the parse, the grammar, the lists `topics` and `groups`, and the typed insertion.
+/// source follows 7.46: the parse, the grammar, the lists `topics` and `groups`, and the typed insertion. A
+/// `prometheus` source follows 7.55: `expand_query_with` gives it the use of the text. This function reads an options
+/// query (7.56): the use is `PromUse::Variable`.
 pub fn expand_query(
     cfg: &SourceBlock<'_>,
     lines: &[String],
@@ -506,10 +580,11 @@ pub fn expand_query(
     range: TimeRange,
     interval: Option<Interval>,
 ) -> Result<Expanded, ApiError> {
-    expand_query_adhoc(cfg, lines, values, range, interval, None)
+    expand_query_with(cfg, lines, values, range, interval, None, Some(PromUse::Variable))
 }
 
-/// Like `expand_query`, with the filters of the `adhoc` variable of the source of a panel query (7.10a).
+/// Like `expand_query`, with the filters of the `adhoc` variable of the source of a panel query (7.10a). A
+/// `prometheus` source needs the use of `expand_query_with`: this function gives `internal_error` for it.
 pub fn expand_query_adhoc(
     cfg: &SourceBlock<'_>,
     lines: &[String],
@@ -518,6 +593,23 @@ pub fn expand_query_adhoc(
     interval: Option<Interval>,
     adhoc: Option<&AdhocRun<'_>>,
 ) -> Result<Expanded, ApiError> {
+    expand_query_with(cfg, lines, values, range, interval, adhoc, None)
+}
+
+/// Like `expand_query_adhoc`, with the use of a PromQL text (7.51, 7.56, 7.58). Only a `prometheus` source reads `usage`.
+pub fn expand_query_with(
+    cfg: &SourceBlock<'_>,
+    lines: &[String],
+    values: &ResolvedValues,
+    range: TimeRange,
+    interval: Option<Interval>,
+    adhoc: Option<&AdhocRun<'_>>,
+    usage: Option<PromUse>,
+) -> Result<Expanded, ApiError> {
+    if cfg.kind == SourceKind::Prometheus {
+        let usage = usage.ok_or_else(ApiError::internal)?;
+        return Ok(prom_prepared(expand_prom_plan(cfg, lines, values, range, usage)?));
+    }
     if let Some(dialect) = cfg.dialect() {
         let Prepared { sql, params } =
             expand_sql_adhoc(dialect, &lines.join("\n"), values, range, interval, cfg.max_query_size, adhoc)?;
@@ -528,7 +620,7 @@ pub fn expand_query_adhoc(
         let request = KafkaExpandRequest { values, range, topics: lists.topics, groups: lists.groups };
         let plan = hune_core::kafka::prepare(lines, &request).map_err(|e| kafka_expand_error(&e))?;
         let text = plan.t1_json.clone();
-        return Ok(Expanded { query: PreparedQuery::KafkaQuery { plan }, text });
+        return Ok(Expanded { query: PreparedQuery::KafkaQuery { plan }, text, interval_ms: None });
     }
     let lists = cfg.mongo.ok_or_else(ApiError::internal)?;
     let request = MongoExpandRequest {
@@ -541,7 +633,7 @@ pub fn expand_query_adhoc(
     };
     let command = hune_core::mongo::prepare(lines, &request).map_err(|e| mongo_expand_error(&e))?;
     let text = hune_core::mongo::to_query_json(&command.to_value());
-    Ok(Expanded { query: PreparedQuery::MongoQuery { command }, text })
+    Ok(Expanded { query: PreparedQuery::MongoQuery { command }, text, interval_ms: None })
 }
 
 /// Sends one query to a source and records it in the log and the metrics (7.2, steps 14 to 16).
@@ -688,13 +780,15 @@ fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span
         SourceKind::Postgres => (ClientSpan::PostgresQuery, "postgresql"),
         SourceKind::MongoDb => (ClientSpan::MongoQuery, "mongodb"),
         SourceKind::Kafka => (ClientSpan::KafkaQuery, "kafka"),
+        SourceKind::Prometheus => (ClientSpan::PrometheusQuery, "prometheus"),
     };
     let mut span = ctx.trace.client(which);
     if kind == SourceKind::Kafka {
         // A Kafka source has several brokers: the span has no address and no port (14.10).
         span.set_str("messaging.system", system);
     } else {
-        span.set_str("db.system.name", system);
+        // The span of a Prometheus query has the key `db.system` (14.10).
+        span.set_str(if kind == SourceKind::Prometheus { "db.system" } else { "db.system.name" }, system);
         if let Some(cfg) = block(&ctx.state, source) {
             span.set_str("server.address", cfg.host);
             span.set_int("server.port", i64::from(cfg.port));
@@ -720,6 +814,9 @@ fn end_query_span(span: Option<Span>, kind: SourceKind, outcome: Result<i64, Opt
                     (SourceKind::Postgres, _, Some(state), _) => span.set_str("error.type", state),
                     (SourceKind::ClickHouse, Some(code), _, _) => span.set_str("error.type", &code.to_string()),
                     (SourceKind::MongoDb, _, _, Some(code)) => span.set_str("error.type", &code.to_string()),
+                    (SourceKind::Prometheus, ..) if e.prometheus_error_type().flatten().is_some() => {
+                        span.set_str("error.type", e.prometheus_error_type().flatten().unwrap_or_default());
+                    }
                     (SourceKind::Kafka, ..) if e.kafka_code().flatten().is_some() => {
                         span.set_str("error.type", &e.kafka_code().flatten().unwrap_or_default().to_string());
                     }
@@ -772,6 +869,12 @@ fn write_run_line(
     queue: Option<std::time::Duration>,
     outcome: Outcome<'_>,
 ) {
+    // `prometheus_error_type` is `null` for a source of another kind, for an error of Hune and for an answer that has no
+    // valid `errorType` (8d.8).
+    let prom_type = match &outcome {
+        Outcome::Failed { error, .. } => error.prometheus_error_type().flatten().map(str::to_owned),
+        Outcome::Ok { .. } => None,
+    };
     let (status, name, code, ch_code, sqlstate, mongo_code, kafka_code, rows, bytes) = match outcome {
         Outcome::Ok { rows, bytes } => (200u16, "ok", None, None, None, None, None, Some(rows), Some(bytes)),
         Outcome::Failed { error, outcome } => (
@@ -815,6 +918,7 @@ fn write_run_line(
         .opt_str("sqlstate", sqlstate)
         .field("mongo_code", mongo_code.map_or(Value::Null, Value::from))
         .field("kafka_code", kafka_code.map_or(Value::Null, Value::from))
+        .field("prometheus_error_type", prom_type.map_or(Value::Null, Value::from))
         .field("max_result_rows", limits.max_result_rows)
         .field("max_execution_time_s", limits.max_execution_time.as_secs())
         .field("ceiling", limits.rows_from_ceiling || limits.time_from_ceiling)
@@ -1003,12 +1107,17 @@ pub async fn panel_query(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let range = read_range(&body.value)?;
     // The members of the panel come from `data.query` for each query (4.15a, rule 4).
     let interval = read_interval(&body.value, &range, panel_data.min_interval_ms())?;
+    // The member `instant` is valid only on a `prometheus` source (7.51).
+    refuse_instant(&cfg, query.instant)?;
     // The filters of the `adhoc` variables (7.7a): checked here, before any source query, and given to the macro of
     // the query when the document has an `adhoc` variable on its source (7.10a).
     let (plain, adhoc_input) = adhoc_split(&body.value, doc.document(), &ctx.state)?;
     let values = read_values(&plain, &variable_defs(doc.document()), &range)?;
     let adhoc = adhoc_run(doc.document(), &ctx.state, query.source.as_str(), &adhoc_input)?;
-    let expanded = expand_query_adhoc(&cfg, query.sql, &values, range, Some(interval), adhoc.as_ref())?;
+    let usage = prom_panel_use(&body.value, query.instant, panel_data.min_interval_ms());
+    let expanded = expand_query_with(&cfg, query.sql, &values, range, Some(interval), adhoc.as_ref(), Some(usage))?;
+    // The interval of a `prometheus` plan is the step of 7.51: the frame and the answer give it (7.16).
+    let interval_ms = expanded.interval_ms.unwrap_or(interval.ms);
     if let Some(run) = adhoc.as_ref().filter(|r| !r.is_empty()) {
         log_adhoc(&ctx, uid.as_str(), panel.id, query_ref, query.source.as_str(), run);
     }
@@ -1039,7 +1148,7 @@ pub async fn panel_query(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     };
     match run_query(&ctx, source, &info, expanded, effective_limits(&cfg, false, &grant.ceilings)).await {
         Ok(frame) => {
-            Ok(frame_response_for_query(frame, Some(etag.to_hex()), Some(interval.ms), shown.as_deref(), query_ref))
+            Ok(frame_response_for_query(frame, Some(etag.to_hex()), Some(interval_ms), shown.as_deref(), query_ref))
         }
         Err(f) => failure(f),
     }
@@ -1150,6 +1259,93 @@ pub async fn variable_options(ctx: Ctx, req: Request) -> Result<Response, ApiErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn prom_stub() -> SourceBlock<'static> {
+        let mut b = SourceBlock::stub("metrics", SourceKind::Prometheus);
+        b.max_query_size = 16_384;
+        b.scrape_interval_ms = 15_000;
+        b
+    }
+
+    const FROM_MS: i64 = 1_794_211_200_000;
+
+    fn prom_plan(lines: &[&str], usage: PromUse) -> Result<PromPlan, ApiError> {
+        let lines: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+        let range = check_time_range(FROM_MS, FROM_MS + 6 * 3_600_000).unwrap();
+        expand_prom_plan(&prom_stub(), &lines, &ResolvedValues::default(), range, usage)
+    }
+
+    fn panel(instant: bool) -> PromUse {
+        PromUse::Panel { instant, max_data_points: 1200, min_interval_ms: None }
+    }
+
+    #[test]
+    fn a_prometheus_text_expands_to_a_range_plan_or_an_instant_plan() {
+        let plan = prom_plan(&["rate(up[$__rate_interval])"], panel(false)).unwrap();
+        let PromPlan::Range(r) = &plan else { panic!("{plan:?}") };
+        // 7.51: `I0` of 6 h at 1,200 points with the floor of 15 s is 20 s.
+        assert_eq!((r.step_ms, r.start_ms, r.end_ms, r.marks), (20_000, FROM_MS, FROM_MS + 6 * 3_600_000, false));
+        assert_eq!(plan.interval_ms(), Some(20_000));
+        assert_eq!(plan.text(), r.query);
+        let plan = prom_plan(&["up"], panel(true)).unwrap();
+        let PromPlan::Instant(i) = &plan else { panic!("{plan:?}") };
+        assert_eq!((i.time_ms, i.interval_ms), (FROM_MS + 6 * 3_600_000, 20_000));
+        // An annotation is a range query with marks, and a variable query has no interval (7.56, 7.58).
+        let plan = prom_plan(&["changes(up[5m]) > 0"], PromUse::Annotation).unwrap();
+        assert!(matches!(&plan, PromPlan::Range(r) if r.marks));
+        let plan = prom_plan(&["label_names()"], PromUse::Variable).unwrap();
+        assert_eq!((plan.interval_ms(), plan.text().as_str()), (None, "label_names()"));
+    }
+
+    #[test]
+    fn the_errors_of_the_expansion_map_to_the_api_errors_of_7_55() {
+        // 422 sql_invalid with the line and the column of the fault in the stored text.
+        let e = prom_plan(&["up", "{job=\"x"], panel(false)).unwrap_err();
+        assert_eq!(e.code, Code::SqlInvalid);
+        let members: Vec<(&str, Value)> = e.extras.iter().map(|(k, v)| (*k, v.clone())).collect();
+        assert_eq!(members[0].0, "line");
+        assert_eq!(members[0].1, Value::from(2u32));
+        assert_eq!(members[1].0, "column");
+        // 422 sql_too_large above `max_query_size`.
+        let long = format!("up{{job=\"{}\"}}", "a".repeat(20_000));
+        let e = prom_plan(&[long.as_str()], panel(false)).unwrap_err();
+        assert_eq!(e.code, Code::SqlTooLarge);
+        assert!(e.extras.iter().any(|(k, v)| *k == "limit" && *v == 16_384u64));
+        // 400 bad_request for a variable that the request does not hold is the error of the values (7.7), not of the text.
+        let e = prom_expand_error(&PromExpandError::MissingVariable("env".into()));
+        assert_eq!(e.code, Code::BadRequest);
+        let refused = hune_core::sql::values::ValueRefused { variable: "env".into(), reason: "No.".into() };
+        let e = prom_expand_error(&PromExpandError::ValueRefused(refused));
+        assert_eq!(e.code, Code::VariableValueRefused);
+        assert!(e.extras.iter().any(|(k, v)| *k == "variable" && v == "env"));
+    }
+
+    #[test]
+    fn instant_true_on_another_kind_gives_sql_invalid_at_run_time() {
+        for kind in [SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb, SourceKind::Kafka] {
+            let block = SourceBlock::stub("x", kind);
+            let e = refuse_instant(&block, true).unwrap_err();
+            assert_eq!(e.code, Code::SqlInvalid, "{kind:?}");
+            assert!(refuse_instant(&block, false).is_ok());
+        }
+        assert!(refuse_instant(&prom_stub(), true).is_ok());
+        assert!(refuse_instant(&prom_stub(), false).is_ok());
+    }
+
+    #[test]
+    fn a_prometheus_source_needs_the_use_and_the_other_kinds_ignore_it() {
+        let values = ResolvedValues::default();
+        let range = check_time_range(FROM_MS, FROM_MS + 3_600_000).unwrap();
+        let lines = vec!["up".to_owned()];
+        // The function with no use gives `internal_error` for this kind.
+        let e = expand_query_adhoc(&prom_stub(), &lines, &values, range, None, None).err().unwrap();
+        assert_eq!(e.code, Code::InternalError);
+        // A ClickHouse source reads no use.
+        let ch = SourceBlock::stub("prod", SourceKind::ClickHouse);
+        let sql = vec!["SELECT 1".to_owned()];
+        let ok = expand_query_with(&ch, &sql, &values, range, None, None, Some(panel(true))).unwrap();
+        assert_eq!(ok.interval_ms, None);
+    }
 
     #[test]
     fn the_sql_member_is_added_as_the_last_member_and_escaped() {

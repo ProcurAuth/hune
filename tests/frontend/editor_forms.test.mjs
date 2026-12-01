@@ -381,9 +381,9 @@ test("a new annotation has the colour red, is enabled and draws on all the time 
   assert.equal(LIMITS.annotations, 8);
 });
 
-test("the editor offers the ClickHouse, PostgreSQL, MongoDB and Kafka sources, and no other kind (7.37)", () => {
-  const list = [{ id: "a", kind: "clickhouse" }, { id: "b", kind: "postgres" }, { id: "c", kind: "mongodb" }, { id: "d", kind: "clickhouse" }, { id: "g", kind: "kafka" }, { id: "e", kind: "prometheus" }, { id: "f" }];
-  assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "b", "c", "d", "g"]);
+test("the editor offers the ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus sources, and no other kind (7.37, 7.58)", () => {
+  const list = [{ id: "a", kind: "clickhouse" }, { id: "b", kind: "postgres" }, { id: "c", kind: "mongodb" }, { id: "d", kind: "clickhouse" }, { id: "g", kind: "kafka" }, { id: "e", kind: "prometheus" }, { id: "f" }, { id: "h", kind: "redis" }];
+  assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "b", "c", "d", "g", "e"]);
 });
 
 test("the member annotations goes after variables, and an empty array leaves it out (4.38)", () => {

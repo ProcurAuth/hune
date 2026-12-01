@@ -195,8 +195,18 @@ pub async fn preview(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         let (plain, adhoc_input) = super::query::adhoc_split(v, doc.document(), &ctx.state)?;
         let values = read_values(&plain, &defs, &range)?;
         let adhoc = super::query::adhoc_run(doc.document(), &ctx.state, &source_id, &adhoc_input)?;
-        let expanded =
-            super::query::expand_query_adhoc(&cfg, &query.sql, &values, range, Some(interval), adhoc.as_ref())?;
+        super::query::refuse_instant(&cfg, query.instant)?;
+        let usage = super::query::prom_panel_use(v, query.instant, query.min_interval_ms());
+        let expanded = super::query::expand_query_with(
+            &cfg,
+            &query.sql,
+            &values,
+            range,
+            Some(interval),
+            adhoc.as_ref(),
+            Some(usage),
+        )?;
+        let interval_ms = expanded.interval_ms.unwrap_or(interval.ms);
         let info = RunInfo {
             kind: QueryKind::Preview,
             uid: uid.as_deref(),
@@ -212,7 +222,7 @@ pub async fn preview(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         let shown = ctx.state.config.server.query_inspect.then(|| expanded.text.clone());
         return match run_query(&ctx, source, &info, expanded, effective_limits(&cfg, false, &grant.ceilings)).await {
             // The preview already needs `source.query` and `dashboard.write`: the SQL needs only the key.
-            Ok(frame) => Ok(frame_response_with_sql(frame, None, Some(interval.ms), shown.as_deref())),
+            Ok(frame) => Ok(frame_response_with_sql(frame, None, Some(interval_ms), shown.as_deref())),
             Err(f) => failure(f),
         };
     }

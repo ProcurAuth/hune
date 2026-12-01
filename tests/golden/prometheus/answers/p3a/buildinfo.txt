@@ -1,0 +1,9 @@
+# GET /api/v1/status/buildinfo 
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+Vary: Origin
+Date: Mon, 30 Nov 2026 02:08:42 GMT
+Content-Length: 205
+
+{"status":"success","data":{"version":"3.16.0","revision":"e2e28adeee2c5883d000fc82aca6008cfbf7e96d","branch":"HEAD","buildUser":"root@880187fc0808","buildDate":"20261105-15:13:16","goVersion":"go1.27.3"}}

@@ -25,6 +25,8 @@ mod pg_env;
 mod pg_real;
 mod pg_serve;
 mod pg_source;
+mod prom_real;
+mod prom_source;
 mod queries;
 mod query;
 mod query_params;

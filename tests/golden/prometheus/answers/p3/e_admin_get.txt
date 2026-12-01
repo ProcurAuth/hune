@@ -1,0 +1,10 @@
+# GET /api/v1/admin/tsdb/snapshot 
+HTTP/1.1 405 Method Not Allowed
+Allow: OPTIONS, POST, PUT
+Content-Type: text/plain; charset=utf-8
+X-Content-Type-Options: nosniff
+Date: Mon, 30 Nov 2026 02:25:30 GMT
+Content-Length: 19
+
+Method Not Allowed
+

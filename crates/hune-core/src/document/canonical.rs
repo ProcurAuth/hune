@@ -500,12 +500,15 @@ fn data(d: &PanelData) -> Out {
             if q.hide_time_override {
                 m.push(("hide_time_override", Out::Bool(true)));
             }
-            // `ref` and `hide` are the last members of `data.query`, after `hide_time_override` (4.38).
+            // `ref`, `hide` and `instant` are the last members of `data.query`, after `hide_time_override` (4.38).
             if q.query_ref != DEFAULT_QUERY_REF {
                 m.push(("ref", s(&q.query_ref)));
             }
             if q.hide {
                 m.push(("hide", Out::Bool(true)));
+            }
+            if q.instant {
+                m.push(("instant", Out::Bool(true)));
             }
             let mut members = vec![("query", Out::Obj(m))];
             if !q.extra_queries.is_empty() {
@@ -530,7 +533,7 @@ fn field_override(o: &Override) -> Out {
     Out::Obj(vec![("match", matcher(&o.matcher)), ("set", property_set(&o.set))])
 }
 
-/// The members of an item of `extra_queries` come in the order `ref`, `source`, `format`, `sql`, `hide` (4.38).
+/// The members of an item of `extra_queries` come in the order `ref`, `source`, `format`, `sql`, `hide`, `instant` (4.38).
 fn extra_query(q: &ExtraQuery) -> Out {
     let mut m = vec![
         ("ref", s(&q.query_ref)),
@@ -540,6 +543,9 @@ fn extra_query(q: &ExtraQuery) -> Out {
     ];
     if q.hide {
         m.push(("hide", Out::Bool(true)));
+    }
+    if q.instant {
+        m.push(("instant", Out::Bool(true)));
     }
     Out::Obj(m)
 }
