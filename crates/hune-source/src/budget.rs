@@ -114,8 +114,9 @@ impl ResultMemoryBudget {
         Some(MemoryReservation { _permit: permit, bytes })
     }
 
-    /// Waits for a reservation until `deadline`: the hold and the output reservation of a lookup (7.93 steps 4 and 8,
-    /// 7.96). The wait is fair, as for `reserve`, and the future is safe to drop.
+    /// Waits for a reservation until `deadline`. The server does not call it: a request waits for budget bytes only in
+    /// the admission of 8.8 (7.93, 7.96). The tests of the server use it to fill the budget. The wait is fair, as for
+    /// `reserve`, and the future is safe to drop.
     ///
     /// The result is `None` when the deadline comes first. It is `None` at once when the budget can never hold
     /// `bytes`. The drop of the reservation gives the bytes back.

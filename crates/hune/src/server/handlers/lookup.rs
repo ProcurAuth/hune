@@ -20,6 +20,7 @@ use super::query::{
     expand_query_with, frame_json_in, run_query, run_query_keeping,
 };
 use super::support::lookup_text_fault;
+use crate::metrics::Metrics;
 use crate::server::ctx::Ctx;
 use crate::server::error::{ApiError, Code};
 use crate::server::response::{Response, bytes_response};
@@ -165,18 +166,21 @@ pub(crate) fn hold_size(a: &Frame) -> u64 {
     u64::try_from(a.approx_bytes()).unwrap_or(u64::MAX).saturating_mul(2)
 }
 
-/// Holds `bytes` in the budget, with a wait of at most `queue_wait` of S(A) (7.96). Call it only when the request
-/// holds no other reservation. A hold above the whole budget, or no bytes before the deadline, gives
-/// `503 source_busy` with `source` = S(A).
-pub(crate) async fn hold(
+/// Reserves `bytes` for the answer of zero keys, with no wait (7.93, 7.96). A budget with no room now, or a reservation
+/// above the whole budget, gives `503 source_busy` with `source` = S(A) at once.
+///
+/// The request waits for budget bytes only in the admission of 8.8. Thus the cap of 256 waiters and the metrics of the
+/// admission stay true. The refusal counts in `hune_source_refused_total` with the reason `memory` (14.8).
+pub(crate) fn reserve_now(
     budget: &ResultMemoryBudget,
+    metrics: &Metrics,
     bytes: u64,
-    a: &SourceBlock<'_>,
+    source: &str,
 ) -> Result<MemoryReservation, ApiError> {
-    let deadline = tokio::time::Instant::now() + a.queue_wait;
-    budget.reserve_until(bytes, deadline).await.ok_or_else(|| {
-        ApiError::new(Code::SourceBusy, "The memory budget cannot hold the frames of the lookup now.")
-            .with("source", a.id)
+    budget.try_reserve(bytes).ok_or_else(|| {
+        metrics.source_refused(source, "memory");
+        ApiError::new(Code::SourceBusy, "The memory budget cannot hold the answer of the lookup now.")
+            .with("source", source)
     })
 }
 
@@ -221,12 +225,19 @@ fn text_estimate(a: &Frame, spec: &LookupSpec<'_>, texts: &[Option<&str>]) -> u6
 }
 
 /// Reserves `bytes` more with no wait (7.96). The request already holds a reservation, so it never waits for more
-/// budget bytes (7.93): a full budget gives `503 source_busy` with `source` = S(B) at once. 0 bytes give `None`.
-fn raise(budget: &ResultMemoryBudget, bytes: u64, source: &str) -> Result<Option<MemoryReservation>, ApiError> {
+/// budget bytes (7.93): a full budget gives `503 source_busy` with `source` = S(B) at once. 0 bytes give `None`. The
+/// refusal counts in `hune_source_refused_total` with the reason `memory` (8.8, 14.8).
+fn raise(
+    budget: &ResultMemoryBudget,
+    metrics: &Metrics,
+    bytes: u64,
+    source: &str,
+) -> Result<Option<MemoryReservation>, ApiError> {
     if bytes == 0 {
         return Ok(None);
     }
     budget.try_reserve(bytes).map(Some).ok_or_else(|| {
+        metrics.source_refused(source, "memory");
         ApiError::new(Code::SourceBusy, "The memory budget cannot hold the text of the answer now.")
             .with("source", source)
     })
@@ -407,8 +418,8 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
     let max_output = a_cfg.max_result_bytes.min(b_cfg.max_result_bytes);
     if keys.is_empty() {
         // Zero keys (7.95): B does not run, and the answer has no member `lookup`. The output has the cap of 7.96 too:
-        // 16 null fields can make it much larger than A. The request holds no reservation now, so the reservation of
-        // the hold and of the output can wait `queue_wait` of S(A).
+        // 16 null fields can make it much larger than A. The reservation of the hold, of the output and of the text
+        // never waits: a budget with no room gives `503 source_busy` at once (7.93, 7.96).
         let size = output_size_without_b(&a_frame, &spec);
         if size > max_output {
             return Err(fault(LookupFault::TooLarge { size, limit: max_output }));
@@ -425,7 +436,7 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
         };
         let overhead = parts.overhead();
         let bytes = held_bytes.saturating_add(size).saturating_add(overhead);
-        let held = hold(&state.budget, bytes, &a_cfg).await.map_err(tag(Stage::Lookup))?;
+        let held = reserve_now(&state.budget, &state.metrics, bytes, a_id).map_err(tag(Stage::Lookup))?;
         return Ok(answer(parts.write(overhead), held, None));
     }
     // Step 6: the text of B with the keys (7.91, 7.92).
@@ -480,7 +491,8 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
     // The reservation counts `counted` bytes of the text above the size. Long type texts of B can need more: the
     // request takes the rest with no wait (7.96).
     let overhead = parts.overhead();
-    let raised = raise(&state.budget, overhead.saturating_sub(counted), b_id).map_err(tag(Stage::Lookup))?;
+    let raised =
+        raise(&state.budget, &state.metrics, overhead.saturating_sub(counted), b_id).map_err(tag(Stage::Lookup))?;
     Ok(answer(parts.write(overhead), held, raised))
 }
 
@@ -680,6 +692,7 @@ mod tests {
         let a_id = Some(a.query_id.as_str());
         let texts = [Some(etag.as_str()), a_id, Some("A"), Some(sql_a.as_str()), a_id, Some(sql_b.as_str())];
         let counted = text_estimate(&a, &spec, &texts);
+        let metrics = Metrics::new("test", "test", 0);
         for (email_type, budget_bytes, raises) in [("String", 1 << 30, false), (enum_type.as_str(), 1 << 30, true)] {
             let b = ch_frame(
                 &[("user_id", "UInt64"), ("email", email_type)],
@@ -701,7 +714,7 @@ mod tests {
                 query_ref: Some("A"),
             };
             let overhead = parts.overhead();
-            let raised = raise(&budget, overhead.saturating_sub(counted), "b").unwrap();
+            let raised = raise(&budget, &metrics, overhead.saturating_sub(counted), "b").unwrap();
             assert_eq!(raised.is_some(), raises, "{email_type}");
             let reserved = held.bytes() + raised.as_ref().map_or(0, MemoryReservation::bytes);
             let json = parts.write(overhead);
@@ -716,34 +729,36 @@ mod tests {
         // A full budget: the rest of the room of the text gives `503 source_busy` at once.
         let budget = ResultMemoryBudget::new(100);
         let _all = budget.try_reserve(100).unwrap();
-        let e = raise(&budget, 10, "b").unwrap_err();
+        let e = raise(&budget, &metrics, 10, "b").unwrap_err();
         assert_eq!((e.code, e.body()["error"]["source"].as_str()), (Code::SourceBusy, Some("b")));
-        assert!(raise(&budget, 0, "b").unwrap().is_none());
+        assert!(raise(&budget, &metrics, 0, "b").unwrap().is_none());
+        // The refusal counts as a refusal of the admission for the memory (8.8, 14.8).
+        let m = metrics.render();
+        assert!(m.contains("hune_source_refused_total{source=\"b\",reason=\"memory\"} 1"), "{m}");
     }
 
-    // LJ29: the hold is 2 × `Frame::approx_bytes`, a hold above the whole budget gives `source_busy` at once, and the
-    // budget gets each byte back.
-    #[tokio::test]
-    async fn lj29_the_hold_of_the_lookup() {
+    // LJ29: the hold is 2 × `Frame::approx_bytes`. The reservation of zero keys never waits: a reservation above the
+    // whole budget, or a budget with no room, gives `source_busy` at once and counts in the metrics of 8.8. The budget
+    // gets each byte back.
+    #[test]
+    fn lj29_the_hold_of_the_lookup() {
         let a = hune_core::frame::FrameBuilder::new(vec!["user_id".into()], vec!["String".into()]).unwrap();
         let mut a = a;
         a.push_row("[\"abcdef\"]").unwrap();
         let a = a.finish("q".into(), hune_core::frame::FrameStats::default());
         assert_eq!(hold_size(&a), 2 * a.approx_bytes() as u64);
         assert!(hold_size(&a) > 0);
-        let mut cfg = block(SourceKind::ClickHouse);
-        cfg.queue_wait = Duration::from_secs(30);
+        let metrics = Metrics::new("test", "test", 0);
         let budget = ResultMemoryBudget::new(100);
-        let started = std::time::Instant::now();
-        let e = hold(&budget, 101, &cfg).await.unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(5), "a hold above the budget waits for nothing");
-        assert_eq!((e.code, e.body()["error"]["source"].as_str()), (Code::SourceBusy, Some("b")));
+        let e = reserve_now(&budget, &metrics, 101, "a").unwrap_err();
+        assert_eq!((e.code, e.body()["error"]["source"].as_str()), (Code::SourceBusy, Some("a")));
         assert_eq!(e.code.retry_after(), Some(1));
-        let held = hold(&budget, 60, &cfg).await.unwrap();
+        let held = reserve_now(&budget, &metrics, 60, "a").unwrap();
         assert_eq!(budget.in_use(), 60);
-        // A full budget makes the hold wait `queue_wait`, then gives `source_busy`.
-        cfg.queue_wait = Duration::from_millis(50);
-        assert_eq!(hold(&budget, 50, &cfg).await.unwrap_err().code, Code::SourceBusy);
+        // A budget with no room gives `source_busy` at once (7.93, 7.96): the function has no wait.
+        assert_eq!(reserve_now(&budget, &metrics, 50, "a").unwrap_err().code, Code::SourceBusy);
+        let m = metrics.render();
+        assert!(m.contains("hune_source_refused_total{source=\"a\",reason=\"memory\"} 2"), "{m}");
         // The answer releases the hold before the server writes it (7.93, step 8).
         let response = answer("{}".to_owned(), held, None);
         assert_eq!(budget.in_use(), 0);

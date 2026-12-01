@@ -357,6 +357,56 @@ async fn lj31_zero_keys_with_a_large_output_give_query_limit() {
     wait_budget_free(&h).await;
 }
 
+// V4 (7.93, 7.96, 8.8): the reservation of the answer of zero keys never waits. A waiter that wants the whole budget
+// takes the bytes of A when A ends, so the budget has no room for the answer: `503 source_busy` at once, with
+// `source` = S(A), `part` = `lookup` and `Retry-After: 1`. The refusal counts in `hune_source_refused_total` with the
+// reason `memory`, as each refusal of 8.8 does. `queue_wait` of S(A) is 3 s, so a wait would show.
+#[tokio::test]
+async fn lj31_zero_keys_with_no_room_give_source_busy_at_once() {
+    let a = |rec: &Rec| {
+        let mut steps = vec![Step::Sleep(Duration::from_millis(300))];
+        steps.extend(ok(rec, &ch(&["user_id", "orders"], &["Nullable(UInt64)", "UInt64"], &[json!([null, "3"])])));
+        steps
+    };
+    let fake = Fake::start(ab(a, answer(b2()))).await;
+    let h = start(&fake, vec![doc("zero", vec![owner_panel(1, "_nulls")], json!([]))], |c| {
+        for block in &mut c.clickhouse {
+            block.max_result_bytes = 1_000_000;
+            block.queue_wait = Duration::from_secs(3);
+        }
+        c.server.max_result_memory_bytes = 3_100_000;
+    })
+    .await;
+    let e = etag(&h, "zero").await;
+    let budget = h.state().budget.clone();
+    let (addr, b) = (h.addr, body(&e, json!({})));
+    let request = tokio::spawn(async move {
+        let r = call(addr, "POST", "/api/dashboards/zero/panels/1/query", &[JSON], &b).await;
+        (r, Instant::now())
+    });
+    // A holds 2 × max_result_bytes while it runs. The waiter takes the rest of the budget now and the bytes of A when
+    // A ends.
+    wait_for("A reaches the fake", || a_requests(&fake).len() == 1).await;
+    let other = budget.clone();
+    let taker = tokio::spawn(async move {
+        let held = other.reserve_until(3_100_000, tokio::time::Instant::now() + Duration::from_secs(20)).await;
+        (held, Instant::now())
+    });
+    let (r, answered) = request.await.unwrap();
+    let (held, a_ended) = taker.await.unwrap();
+    let held = held.expect("the waiter got the budget");
+    assert_eq!(code_and_part(&r), (503, "source_busy".to_owned(), json!("lookup")), "{}", r.text());
+    assert_eq!(r.json()["error"]["source"], "prod");
+    assert_eq!(r.header("retry-after"), Some("1"));
+    let waited = answered.saturating_duration_since(a_ended);
+    assert!(waited < Duration::from_millis(200), "the answer of zero keys waited {waited:?}");
+    assert!(b_requests(&fake).is_empty(), "B does not run");
+    let m = get(h.ops, "/metrics").await.text();
+    assert!(m.contains("hune_source_refused_total{source=\"prod\",reason=\"memory\"} 1"), "{m}");
+    drop(held);
+    wait_budget_free(&h).await;
+}
+
 // ---- LJ32: the cap of the keys --------------------------------------------------------------------------------
 
 #[tokio::test]

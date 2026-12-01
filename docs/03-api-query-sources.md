@@ -3249,14 +3249,14 @@ After the steps 1 to 7 of 6.28, the server does these steps for `POST /api/dashb
 7. The query B. B passes the admission of 8.8 on S(B) and runs with the limits of 7.96. Step 3 of the admission reserves the hold, `2 × max_result_bytes` of S(B) and the room of the text of 7.96 in one reservation. A sum above the whole budget gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`. B releases its permits when its frame is complete, and the request keeps the reservation.
 8. The join. The server reads the frame of B into an index and checks the columns and the match values (7.94, 7.95). It checks the size of the output (7.96). Then it builds the frame of 7.95, drops the frame of B and the keys, and builds the text of the answer. The output fits in the reservation of step 7, so this step has no wait. The server releases the reservation before it writes the answer, so a client that reads slowly holds no byte of the budget.
 
-Zero keys (step 5). The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text in one reservation (7.96). This wait is at most `queue_wait` of S(A). Then the server builds the answer of 7.95 and releases the reservation before it writes the answer.
+Zero keys (step 5). The server checks the size of the output (7.96). Then it reserves the hold, the size of the output and the room of the text in one reservation, with no wait (7.96). A budget with no room for it gives `503 source_busy` at once, with `source` = S(A) and `part` = `lookup`. Else the server builds the answer of 7.95. It releases the reservation before it writes the answer.
 
 The rules of the steps:
 
 - A failure at a step gives the error of that step, and the next steps do not occur. Nothing reaches S(B) before step 7.
 - No permit waits for another permit. The request holds no permit of A while B waits for its admission. Thus A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` complete.
 - The request never holds budget bytes while it waits for a permit or for more budget bytes. Its waits are the waits of a plain query, in the order of 8.8.
-- The only waits are the two admissions, and the wait of the reservation when A gives zero keys (step 5). `queue_wait` bounds each of them.
+- The only waits are the two admissions, and `queue_wait` bounds each of them. The reservation of zero keys (step 5) never waits.
 - `max_rows` applies to A alone and to B alone.
 - The request future holds the future of the source query that runs, so 8.9 applies to A and to B. A client that closes the connection during A stops the request, and B is never sent. A close during B cancels B as the kind of S(B) says (8.9, 8a.7, 8b.7): a ClickHouse B leaves `system.processes` within 2 s.
 - A request for a hidden query gives `400 bad_request` (6.20), and neither A nor B runs.
@@ -3390,7 +3390,7 @@ The memory:
 - The request never holds budget bytes while it waits for a permit or for more budget bytes. Thus a query that holds a permit and waits for memory never waits for a lookup that waits for that permit.
 - The admission of B waits at most `queue_wait` of S(B). Past it, the answer is `503 source_busy` with `source` = S(B) and `part` = `lookup`. A reservation above the whole budget gives this answer at once.
 - A budget of 2 × `max_result_bytes`, the minimum of C11, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
-- With zero keys, B does not run. The server reserves the hold, the size of the output and the room of the text in one reservation, after the size check. The request holds no other reservation then. The wait is at most `queue_wait` of S(A), and the error has `source` = S(A).
+- With zero keys, B does not run. The server reserves the hold, the size of the output and the room of the text in one reservation, after the size check. This reservation has no wait. A budget with no room for it gives `503 source_busy` at once, with `source` = S(A) and `part` = `lookup`. Thus a request waits for budget bytes only in the admission of 8.8, and the cap of 256 queries that wait applies to each wait.
 - The request keeps the reservation of B after B, until it builds the text of the answer. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
 - The join drops the frame of B and the keys before the server builds the text of the answer. The frame of B can hold columns that `fields` does not name, so it can be near `max_result_bytes` of S(B). Thus the frame of B and the text are never in memory together.
 - The server writes the text of the answer in one buffer, so the buffer never grows. Its room is the size of the output plus the room of the text. The room of the text is the sum of these parts:
@@ -3398,6 +3398,7 @@ The memory:
   - the JSON text of the etag, of the two query ids, of `ref` and of the texts of Inspect;
   - 1,024 bytes for the fixed parts.
 - The reservation counts the room of the text. The admission of B counts 64 bytes for the type text of each field, because B did not run yet. When the type texts of B need more, the server reserves the rest with no wait. A full budget then gives `503 source_busy` at once, with `source` = S(B) and `part` = `lookup`.
+- Each `503 source_busy` of the budget in this section counts in `hune_source_refused_total` with the reason `memory`, as a refusal of the admission does (8.8, 14.8).
 - A gap exists: between the end of A and the admission of B, the budget does not count the frame of A. `queue_wait` of S(B) bounds the gap. Each frame has the same gap while the server writes it, and the gap holds no source call.
 
 The time:
@@ -3776,6 +3777,8 @@ Each request has its own wait of `queue_wait`. A query that waits longer gives `
 An annotation query (6.21a) is a query like a panel query. It takes its permits, its reservation and its place in the queue. The page bounds the number of annotation queries. It sends one for each annotation at each trigger, and `MAX_ANNOTATIONS` (8) at most, whatever the number of panels (9.19d). The page puts them after the panel queries in its queue, so no panel waits for an annotation.
 
 A request for a query with a lookup (4.25b) passes two admissions, one after the other (7.93). The query passes the admission of its source and releases its permits and its reservation when its frame is complete. Then the lookup passes the admission of its source. At step 3, the lookup reserves `2 × max_result_bytes` of its source and the hold of 7.96 in one reservation. The request never holds a permit or budget bytes while it waits for another permit or for more budget bytes. It keeps the reservation of the lookup until it builds the text of the answer.
+
+When the query gives zero keys, the lookup does not run. The answer then takes its reservation with no wait (7.96).
 
 ### 8.9 Cancellation and deadlines
 
