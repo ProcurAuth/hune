@@ -239,40 +239,51 @@ function barOf(variable, options, selection) {
 }
 
 const stateOf = (at, name) => {
-  const rows = at(`variable-${name}-button`).parent.querySelectorAll("li");
-  const all = at(`variable-${name}-selected`);
+  const popup = at(`variable-${name}-search`).parent;
   return {
-    selected: rows.filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.dataset.value),
-    count: all.querySelector(".select__all-text").textContent,
-    pressed: all.getAttribute("aria-pressed"),
-    label: all.getAttribute("aria-label"),
+    selected: at(`variable-${name}-button`).parent.querySelectorAll("li").filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.dataset.value),
+    // The popup holds the search field and the list only: no row "Selected (n)" and no other button that selects every option (9.10).
+    parts: popup.children.map((c) => c.className),
+    selectAll: popup.querySelectorAll("button").length,
   };
 };
 
-test("P4: the popup marks the same rows as before, after clicks on rows and on the row Selected (n)", () => {
+test("P4: the popup marks the same rows as before after clicks on rows, and it has no row that selects every option", () => {
   const options = ["a", "b", "c", "d"].map((v) => ({ value: v, text: v.toUpperCase() }));
   const variable = { kind: "query", name: "h", label: null, hide: "none", multi: true, include_all: false, allow_custom_value: false };
   const { at } = barOf(variable, options, { all: false, values: ["b", "d"] });
   assert.equal(at("variable-h-button").textContent, "B + D");
   at("variable-h-button").dispatch("click");
-  assert.deepEqual(stateOf(at, "h"), { selected: ["b", "d"], count: "Selected (2)", pressed: "false", label: "Selected (2). Select all options" });
+  assert.deepEqual(stateOf(at, "h"), { selected: ["b", "d"], parts: ["input select__search", "listbox"], selectAll: 0 });
+  assert.equal(at("variable-h-selected"), null, "no row Selected (n)");
   const row = (v) => at("variable-h-button").parent.querySelectorAll("li").find((r) => r.dataset.value === v);
+  // The list has the options only: with no `include_all`, no row takes every value at once.
+  assert.deepEqual(at("variable-h-button").parent.querySelectorAll("li").map((r) => r.dataset.value), ["a", "b", "c", "d"]);
   row("a").dispatch("click");
   assert.deepEqual(stateOf(at, "h").selected, ["a", "b", "d"]);
   row("b").dispatch("click");
   assert.deepEqual(stateOf(at, "h").selected, ["a", "d"]);
-  at("variable-h-selected").dispatch("click");
-  assert.deepEqual(stateOf(at, "h"), { selected: ["a", "b", "c", "d"], count: "Selected (4)", pressed: "true", label: "Selected (4). Keep the first option only" });
-  at("variable-h-selected").dispatch("click");
-  assert.deepEqual(stateOf(at, "h"), { selected: ["a"], count: "Selected (1)", pressed: "false", label: "Selected (1). Select all options" });
+  row("c").dispatch("click");
+  row("b").dispatch("click");
+  assert.deepEqual(stateOf(at, "h").selected, ["a", "b", "c", "d"], "each value is checked one by one");
 });
 
-test("P4: the popup with `include_all` marks the row All, and no other row", () => {
+test("P4: with `include_all`, the row All is the first row and the only way to take every value", () => {
   const options = ["a", "b"].map((v) => ({ value: v, text: v }));
   const variable = { kind: "query", name: "k", label: null, hide: "none", multi: true, include_all: true, allow_custom_value: false };
-  const { at } = barOf(variable, options, { all: true, values: [] });
+  const { at, applied } = barOf(variable, options, { all: true, values: [] });
   at("variable-k-button").dispatch("click");
-  assert.deepEqual(stateOf(at, "k"), { selected: ["$__all"], count: "Selected (1)", pressed: "false", label: "Selected (1). Keep the first option only" });
+  assert.deepEqual(stateOf(at, "k"), { selected: ["$__all"], parts: ["input select__search", "listbox"], selectAll: 0 });
+  const rows = () => at("variable-k-button").parent.querySelectorAll("li");
+  assert.deepEqual(rows().map((r) => r.dataset.value), ["$__all", "a", "b"], "All is the first row");
+  const row = (v) => rows().find((r) => r.dataset.value === v);
+  row("a").dispatch("click");
+  assert.deepEqual(stateOf(at, "k").selected, ["a"], "a value replaces All");
+  row("$__all").dispatch("click");
+  assert.deepEqual(stateOf(at, "k").selected, ["$__all"], "All takes every value again");
+  row("b").dispatch("click");
+  at("variable-k-search").dispatch("keydown", { key: "Enter", preventDefault() {} });
+  assert.deepEqual(applied.at(-1), ["k", { all: false, values: ["b"] }]);
 });
 
 test("P4: the popup with 10,000 selected values of 1,005 characters: a key in the search field takes 100 ms or less", () => {
@@ -280,8 +291,7 @@ test("P4: the popup with 10,000 selected values of 1,005 characters: a key in th
   const { at } = barOf(variable, longOptions, { all: false, values: copies() });
   at("variable-big-button").dispatch("click");
   const search = at("variable-big-search");
-  assert.equal(stateOf(at, "big").count, `Selected (${N})`);
-  assert.equal(stateOf(at, "big").pressed, "true");
+  assert.equal(stateOf(at, "big").selectAll, 0);
   search.value = "p";
   const ms = best(() => search.dispatch("input"));
   assert.ok(ms <= 100, `${ms.toFixed(1)} ms`);

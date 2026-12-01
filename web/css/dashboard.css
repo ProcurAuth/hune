@@ -106,15 +106,12 @@
 /* The field takes the width of the list (inline-size 0 with a minimum), so its own width does not widen the popup. */
 .vars-bar .select__search { box-sizing: border-box; inline-size: 0; min-inline-size: calc(100% - var(--space-16)); display: block; margin: var(--space-8) var(--space-8) var(--space-4); }
 .vars-bar .listbox { max-height: min(320px, calc(var(--popup-avail, 70vh) - 96px)); }
-.vars-bar .listbox__item, .vars-bar .select__all {
+.vars-bar .listbox__item {
   display: flex; align-items: center; gap: var(--space-16); width: 100%; min-height: 38px; padding: var(--space-8); border: 0; border-radius: var(--r-md);
   background: none; color: var(--text); font: inherit; font-weight: var(--fw-medium); text-align: left; cursor: pointer;
 }
-.vars-bar .listbox__item:hover, .vars-bar .listbox__item:focus-visible, .vars-bar .select__all:hover, .vars-bar .select__all:focus-visible { background: var(--menu-item-hover); }
-.vars-bar .select__all:focus-visible { outline-offset: -2px; }
+.vars-bar .listbox__item:hover, .vars-bar .listbox__item:focus-visible { background: var(--menu-item-hover); }
 .vars-bar .listbox__mark { width: 16px; height: 16px; border-radius: 4px; }
-.vars-bar .select__all .listbox__mark { flex: none; border: 1px solid var(--control-border); background: var(--surface-inset); }
-.vars-bar .select__all[aria-pressed="true"] .listbox__mark { border-color: var(--accent-fill); background: var(--accent-fill) var(--check-mark) center / 12px no-repeat; }
 .vars-bar .listbox:not([aria-multiselectable="true"]) .listbox__item[aria-selected="true"] { background: var(--selected-bg); box-shadow: inset 0 0 0 1px var(--selected-edge); }
 .vars-bar .listbox__empty { padding: var(--space-8); }
 

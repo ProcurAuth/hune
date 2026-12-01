@@ -1198,10 +1198,9 @@ Refresh:
 - The select of one value shows its text. The select of a `multi` variable shows chips (below). Its name for assistive technology has the selected texts joined by " + ", the first three only, then " + <n> more". Its popup has a list
   with `role="listbox"` and a search field. The search keeps the texts that hold it, with letters folded to lower case.
 - The cost of a large selection. The select finds the texts of the three values that it shows only, in one pass over the options. The popup keeps the selected values in a set. Thus a paint of the select and a key in the search field take a time that is linear in the count of options. With 10,000 selected values of 1,005 characters and 10,000 options, each one takes 100 ms or less (`page_security_v3_low`).
-- The popup of a `multi` variable that has options has a row "Selected (n)" before the list. The number n is the count of
-  the selected values, and "All" counts as 1. A click on the row selects all options: this is "All" when the variable has
-  `include_all`, else every option. When all options are already selected, a click keeps the first option only.
-  The row is a button with `aria-pressed`. It is not an item of the listbox.
+- The popup has the search field and the list only. It has no row that selects every option. With `include_all`, the
+  option "All" is the first row of the list, and it is the only way to take every value at once. A `multi` variable
+  without `include_all` has no such row: the person checks each value.
 - The rows of the popup are 38 px high, with 8 px of padding and a checkbox of 16 px. The popup is at least 170 px wide.
 - Keys of the popup: the arrows move, and `Space` toggles a value of a `multi` variable. `Enter` selects or applies,
   and `Escape` closes with no change. A change of a `multi` variable applies when the popup closes. A Tab out of the popup closes it, and a `multi` selection applies. These keys are the keys of a closed variable. An open variable has the keys of the combobox (below).
@@ -1266,14 +1265,14 @@ No options:
 
 Free entry:
 
-- The popup of an open variable has the parts of the popup of a closed variable. They are the field, the row "Selected (n)" of a `multi` variable, and the list. The field is a combobox with the placeholder "Search or type a value".
+- The popup of an open variable has the parts of the popup of a closed variable. They are the field and the list. The field is a combobox with the placeholder "Search or type a value".
 - The field has `role="combobox"`, `aria-expanded="true"`, `aria-controls` (the list), `aria-autocomplete="list"` and `aria-activedescendant`.
 - The text in the field filters the options, as the search of a closed variable does. When the text is a typed value, the list ends with the row `Use "<text>"` (hook `variable-<name>-use`). The text of the row is cut at 40 characters. The row is absent when the text is the `value` or the `text` of a row, and when the text is not a typed value.
 - A typed value is a text of 1 to 1,024 bytes with no control character, and it is not `$__all`. For another text, the field shows an error below it. The error has `role="alert"` and the field has `aria-describedby` to it. The text is "A value has 1 to 1024 bytes.", "A value has no control character." or "This value is reserved.". The row `Use` is absent. An empty field shows no error.
 - A typed value that the selection holds is a row of the list, before the options. It has `aria-selected="true"`. A `multi` variable shows each typed value as a checked row, in the order of the selection. A click on a checked row removes the value, and the row leaves the list. The control shows the same value as a chip (below).
 - The DOM focus stays in the field. The arrow keys move the active row (`aria-activedescendant`) through the visible rows, with the row `Use` last. `Enter` chooses the active row. With no active row, it adds the typed text, or chooses the row whose `value` or `text` equals the text.
 - A variable that is not `multi` applies the choice and closes the popup. A `multi` variable keeps the popup open, empties the field and toggles the value. `Enter` in an empty field closes the popup and applies the selection. `Enter` on a text that is not a typed value does nothing.
-- `Space` types a space. `Escape` closes the popup with no change. `Tab` and a click outside close the popup, and a `multi` selection applies, as for a closed variable. `Home` and `End` move the cursor in the field. The row "Selected (n)" is not in the Tab order of an open variable.
+- `Space` types a space. `Escape` closes the popup with no change. `Tab` and a click outside close the popup, and a `multi` selection applies, as for a closed variable. `Home` and `End` move the cursor in the field.
 - The value is in the URL as `var-<name>`, one for each value, in the order of the selection. It is in the selection of the page and in the selection of the editor draft (10.2). It shows in the select as the text of the value.
 - A repeat by an open variable makes one copy for each selected option. A typed value makes no copy, as a value that is not an option never does (4.13a).
 - The request holds the typed value as a free value (7.7). For a `custom` variable, the server accepts it only when the variable is open.
@@ -5156,7 +5155,7 @@ listeners (16).
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,481 KB at most (1,516,544 bytes), before compression. The measure is 1,511,902 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
+- The JavaScript of the dashboard page in view mode is 1,480 KB at most (1,515,520 bytes), before compression. The measure is 1,510,516 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -5277,7 +5276,7 @@ listeners (16).
 | `panel_kind.js` | 352 | The test of a type that has a query |
 
 - The total is 191,469 bytes: 90,567 bytes of panel modules, 92,929 bytes of model modules and layout, 5,541 bytes of previews, and 2,432 bytes of helpers.
-- The static closure of `main.js` and `dashboard.js` has 820,985 bytes in 67 files, with the six types, the Prometheus source and the lookup join (below). The limit is that measure plus 4,096 bytes, rounded up to a whole KiB: 806 KB (825,344 bytes).
+- The static closure of `main.js` and `dashboard.js` has 819,599 bytes in 67 files, with the six types, the Prometheus source and the lookup join (below). The limit is that measure plus 4,096 bytes, rounded up to a whole KiB: 805 KB (824,320 bytes).
   The test `static_rules.test.mjs` checks the limit. It also checks that no module of the table above is in the closure (D114). A static import of a panel module fails the test.
 - The six types add 7,359 bytes to the static closure of 810,460 bytes. The parts are in the table below. The panel modules and the model modules are not in the closure.
 
@@ -5306,7 +5305,8 @@ listeners (16).
 - The Prometheus source (8d) adds 353 bytes to the page and to the static closure: 226 bytes in `names.js` and 127 bytes in `transform.js`. Its lexer `promql_lex.js` loads with the editor only.
 - The MySQL source (8e) and the Redis source (8f) add no byte to the page. The lexer of MySQL loads with the editor only (10.3).
 - With the three sources and the lookup join, the measure goes from 1,508,736 to 1,511,902 bytes, in 122 files.
-- Each feature is complete, so each limit is the measure plus 4,096 bytes, rounded up to a whole KiB. The limit of the page is 1,481 KB, and the limit of the static closure is 806 KB.
+- The popup of a variable has no row "Selected (n)" any more (9.10). This takes 1,386 bytes from the page and from the static closure, all in `vars.js`. The measure goes to 1,510,516 bytes, in 122 files, and the static closure goes to 819,599 bytes.
+- Each feature is complete, so each limit is the measure plus 4,096 bytes, rounded up to a whole KiB. The limit of the page is 1,480 KB, and the limit of the static closure is 805 KB.
 
 ## 10. Editor, history and conflicts
 

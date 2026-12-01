@@ -73,7 +73,7 @@ export const cases = [
       await openPopup(p, "bucket");
       const rows = await rowsOf(p, "bucket");
       t.eq(rows.map((r) => [r.v, r.text]), [["$__auto", "Auto"], ["1m", "1m"], ["10m", "10m"], ["1h", "1h"], ["1d", "1d"]], "Auto first, then the items in the order of the document");
-      t.eq(await p.count(`${sel("bucket")} .select__all`), 0, "no All row and no list of selected values");
+      t.eq(await p.count(`${sel("bucket")} .select__popup button`), 0, "no row that selects every value");
       await p.click(`${sel("bucket")} .listbox li[data-value="1h"]`);
       await p.waitFor(`document.querySelector('${sel("bucket")} .select__popup') === null`, { what: "the popup closes after one choice" });
       await p.waitFor(`new URLSearchParams(location.search).getAll("var-bucket").join() === "1h"`, { what: "the URL" });

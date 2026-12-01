@@ -212,7 +212,9 @@ export const cases = [
       rows = await rowsOf(p, "hosts");
       t.eq(rows.filter((r) => r.sel === "true").map((r) => r.v), ["t1", "t2", "v0"], "two typed values and an option are three checked rows");
       t.eq(rows.slice(0, 2).map((r) => r.v), ["t1", "t2"], "the typed rows come first, in the order of the selection");
-      t.eq(await p.text(`${sel("hosts")} .select__all-text`), "Selected (3)", "the count");
+      // The popup has the field and the list only: no row "Selected (n)" and no button that selects every option (9.10).
+      t.eq(await p.eval(`[...document.querySelector('${sel("hosts")} .select__popup').children].map((e) => e.className)`), ["input select__search", "field-error select__typed-error", "listbox"], "the parts of the popup");
+      t.eq(await p.count(`${sel("hosts")} .select__popup button`), 0, "no row that selects every option");
       // A click on a checked typed row removes it, and the row leaves the list.
       await p.click(`${sel("hosts")} .listbox [data-value="t1"]`);
       rows = await rowsOf(p, "hosts");
@@ -644,7 +646,7 @@ export const cases = [
           const m = await p.eval(`(() => {${CONTRAST}
             const popup = document.querySelector('${sel("o1")} .select__popup'); const r = popup.getBoundingClientRect();
             const low = [];
-            for (const e of popup.querySelectorAll('.listbox__item:not([hidden]), .select__all, .select__search')) {
+            for (const e of popup.querySelectorAll('.listbox__item:not([hidden]), .select__search')) {
               const bg = backdrop(e); const fg = over(parse(getComputedStyle(e).color), bg); const c = ratio(fg, bg);
               if (c < 4.5) low.push((e.dataset.testid || e.dataset.value || e.className) + " " + c.toFixed(2));
             }

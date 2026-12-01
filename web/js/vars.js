@@ -279,13 +279,7 @@ function listControl(variable, rt, apply) {
       return value === ALL ? draft.all : !draft.all && picked().has(value);
     }
 
-    // The row "Selected (n)" of a multi list (9.10): it selects every option, or keeps the first option only when every option is
-    // already selected. A selection is never empty. It is a button before the list, so the list keeps only options.
-    const concrete = all.filter((o) => o.value !== ALL);
-    const everything = () => draft.all || (concrete.length > 0 && concrete.every((o) => picked().has(o.value)));
-    const allRow = variable.multi && concrete.length > 0
-      ? el("button", { type: "button", class: "select__all", tabIndex: free ? -1 : null, dataset: { testid: `variable-${variable.name}-selected` }, on: { click: toggleAll } }, el("span", { class: "listbox__mark", "aria-hidden": "true" }), el("span", { class: "select__all-text" }))
-      : null;
+    // The popup has no row that selects every option (9.10): "All" of a variable with `include_all` is the only way to take every value.
     const rows = () => [...typed.values(), ...items];
 
     // The typed values of the draft are rows before the options, in the order of the selection, checked: the chip of the design.
@@ -327,20 +321,6 @@ function listControl(variable, rt, apply) {
         if (active && (active.hidden || !active.isConnected)) setActive(null);
         if (empty) empty.hidden = typed.size > 0;
       }
-      if (allRow) {
-        const count = draft.all ? 1 : draft.values.length;
-        const full = everything() && !draft.all;
-        allRow.querySelector(".select__all-text").textContent = `Selected (${count})`;
-        allRow.setAttribute("aria-pressed", String(full));
-        allRow.setAttribute("aria-label", everything() ? `Selected (${count}). Keep the first option only` : `Selected (${count}). Select all options`);
-      }
-    }
-
-    function toggleAll() {
-      if (everything()) draft = { all: false, values: [concrete[0].value] };
-      else draft = variable.include_all ? { all: true, values: [] } : { all: false, values: concrete.map((o) => o.value) };
-      refreshItems();
-      if (free) search.focus();
     }
 
     function toggle(option) {
@@ -467,7 +447,7 @@ function listControl(variable, rt, apply) {
     const failure = failurePanel();
     const onlyFailure = !!failure && !free && all.length === 0;
     popup = el("div", { class: "select__popup", on: { focusout: onFocusOut, keydown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false); } } } },
-      ...(failure ? [failure.node] : []), ...(onlyFailure ? [] : [search, ...(free ? [typedError] : []), ...(allRow ? [allRow] : []), list]));
+      ...(failure ? [failure.node] : []), ...(onlyFailure ? [] : [search, ...(free ? [typedError] : []), list]));
     wrapper.append(popup);
     follow = anchorPopup(popup, button, { align: "start", gap: -1 });
     button.setAttribute("aria-expanded", "true");
