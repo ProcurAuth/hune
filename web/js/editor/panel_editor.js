@@ -14,7 +14,7 @@ import { PANEL_TYPES, REDUCE_TYPES, TIMELINE_TYPES, allPanels, canBeReuseSource,
 import { MAX_IN_FLIGHT } from "../runtime.js";
 import { hasQuery } from "../panel_kind.js";
 import { partOf, queriesOf, visibleQueries } from "../queries.js";
-import { addLookup, addQuery, addRefusal, changesLookup, deleteLookup, deleteQuery, fieldsText, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, refError, renameQuery, setLookup, setQueryAt, sourcesOfQuery } from "./query_ops.js";
+import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, refError, renameQuery, setLookup, setQueryAt, sourcesOfQuery } from "./query_ops.js";
 import { createJsonArea } from "./json_area.js";
 import { TYPE_INFO, debounced, errorLink, field, glyph, optionGroup, segmentedField, selectOf, stubFrame, typeList } from "./form.js";
 import { colorModeEditor, thresholdsEditor } from "./forms/colors_form.js";
@@ -726,6 +726,12 @@ export function createPanelEditor(E, id) {
     const key = text("Key", "query-lookup-key", lookup.key);
     const match = text("Match", "query-lookup-match", lookup.match);
     const fields = text("Fields", "query-lookup-fields", fieldsText(lookup.fields));
+    // A name with a `,` or a blank at an end does not come back from the text: "Fields" is read-only, with a note, and never writes `fields`.
+    const fieldsNote = fieldsEditable(lookup.fields) ? null : el("p", { class: "qhint", id: uniqueId("note"), dataset: { testid: "query-lookup-fields-note" }, text: FIELDS_JSON_NOTE });
+    if (fieldsNote) {
+      fields.control.readOnly = true;
+      fields.control.setAttribute("aria-describedby", `${fields.control.getAttribute("aria-describedby")} ${fieldsNote.id}`);
+    }
     // The three texts apply together 300 ms after the last key. Each control shows its own error, and a text with an error does not change the draft.
     const onText = scope.debounce(() => {
       const at = lookupOf(ref);
@@ -759,6 +765,7 @@ export function createPanelEditor(E, id) {
         el("div", { class: "qbar__item qbar__item--word" }, match.node),
         el("div", { class: "qbar__item qbar__item--grow" }, fields.node),
         el("div", { class: "qbar__item" }, remove)),
+      ...(fieldsNote ? [fieldsNote] : []),
       lookupEditor.el,
       lookupMatched);
     paintMatched();
