@@ -37,9 +37,10 @@
     <rect x="872" y="170" width="188" height="140" rx="12" fill="#0ea5e9" fill-opacity="0.28" stroke="#38bdf8" stroke-width="2"/>
     <text x="966" y="200" font-size="16" font-weight="700" fill="#e0f2fe" text-anchor="middle">5. Data source</text>
     <text x="966" y="222" font-size="12" fill="#bae6fd" text-anchor="middle" font-style="italic">runs a read</text>
-    <text x="966" y="252" font-size="13" fill="#bae6fd" text-anchor="middle">ClickHouse,</text>
-    <text x="966" y="272" font-size="13" fill="#bae6fd" text-anchor="middle">PostgreSQL, MongoDB,</text>
-    <text x="966" y="292" font-size="13" fill="#bae6fd" text-anchor="middle">Kafka or Prometheus</text>
+    <text x="966" y="246" font-size="13" fill="#bae6fd" text-anchor="middle">ClickHouse, PostgreSQL,</text>
+    <text x="966" y="264" font-size="13" fill="#bae6fd" text-anchor="middle">MongoDB, Kafka,</text>
+    <text x="966" y="282" font-size="13" fill="#bae6fd" text-anchor="middle">Prometheus, MySQL</text>
+    <text x="966" y="300" font-size="13" fill="#bae6fd" text-anchor="middle">or Redis</text>
     <path d="M230 240H246" stroke="#a5b4fc" stroke-width="2" fill="none" marker-end="url(#ar)"/>
     <path d="M438 240H454" stroke="#a5b4fc" stroke-width="2" fill="none" marker-end="url(#ar)"/>
     <path d="M646 240H662" stroke="#a5b4fc" stroke-width="2" fill="none" marker-end="url(#ar)"/>

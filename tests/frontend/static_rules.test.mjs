@@ -94,14 +94,14 @@ test("relative imports resolve to files, and the dashboard page stays under 1481
   };
   for (const entry of ["main.js", "dashboard.js", "list.js", ...readdirSync(join(WEB, "js/panels")).map((n) => `panels/${n}`)]) visit(join(WEB, "js", entry));
   const total = [...seen.values()].reduce((a, b) => a + b, 0);
-  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,511,549 bytes
+  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,511,902 bytes
   // (122 files), so the limit is 1,481 KB (1,516,544 bytes). A new feature raises the limit in a reviewed change.
   assert.ok(total < 1481 * 1024, `${total} bytes`);
   assert.ok(![...seen.keys()].some((f) => f.includes("/editor/")), "the editor must load on demand only");
 });
 
 test("the static closure of main.js and dashboard.js stays under 806 KB, and it holds no module of a panel type that loads with import() (9.30, D114)", () => {
-  // Only the static imports count (`from` and a bare `import`). The closure is 820,632 bytes (67 files). The limit is that measure plus 4 KiB, rounded up to a whole
+  // Only the static imports count (`from` and a bare `import`). The closure is 820,985 bytes (67 files). The limit is that measure plus 4 KiB, rounded up to a whole
   // KiB: 806 KB (825,344 bytes). A static import of a panel module goes over the limit, because each panel module is larger than the room.
   const seen = new Map();
   const visit = (file) => {

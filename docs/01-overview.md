@@ -477,7 +477,14 @@ The table gives every cache of the server. No cache holds query results.
 6. The server checks the time range, `max_data_points` and the variable values (section 7).
 7. `hune-core` expands the stored SQL with the macros and the variable values. It escapes each value as section 7 specifies. The server checks the statement and the size of the final SQL.
 8. The server takes a permit of the source and of the subject, or waits at most `queue_wait` (section 8).
-9. `hune-source` sends the SQL to ClickHouse in the body of an HTTP POST. The request has the settings, `query_id` and `log_comment` of section 8. For a PostgreSQL source it sends the SQL in one Parse message, in a read-only transaction (section 8a). For a MongoDB source it sends a typed read command (section 8b). For a Kafka source it sends Fetch requests of a consumer with no group, and it filters the records itself (section 8c). For a Prometheus source it sends the PromQL text in the form body of an HTTP POST (section 8d). For a MySQL source it sends the SQL in one `COM_STMT_PREPARE`, in a read-only transaction (section 8e). For a Redis source it sends the read commands of 8f.5 on one connection of RESP2 (section 8f).
+9. `hune-source` sends the query to the source:
+   - To ClickHouse, the SQL in the body of an HTTP POST, with the settings, `query_id` and `log_comment` of section 8.
+   - To PostgreSQL, the SQL in one Parse message, in a read-only transaction (section 8a).
+   - To MongoDB, a typed read command (section 8b).
+   - To Kafka, Fetch requests of a consumer with no group. Hune filters the records itself (section 8c).
+   - To Prometheus, the PromQL text in the form body of an HTTP POST (section 8d).
+   - To MySQL, the SQL in one `COM_STMT_PREPARE`, in a read-only transaction (section 8e).
+   - To Redis, the read commands of 8f.5 on one connection of RESP2 (section 8f).
 10. The server reads the rows as a stream, builds the columnar frame of section 7 and sends it.
 11. The browser draws the panel. It then computes each panel that reuses this frame, with its transforms (section 9).
 

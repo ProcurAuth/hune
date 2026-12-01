@@ -35,7 +35,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 ## What the project covers
 
 - **The access policy.** A bypass of the check of the identity token is a vulnerability. So is a route that skips the question to the PDP, or a decision that Hune applies in the wrong way.
-- **The query engine.** A way to make a data source run a statement that is not one read statement is a vulnerability. So is a value of a variable that escapes its place in the SQL, in the MongoDB command, in the Kafka query or in a Redis query. So is a value that escapes its matcher value in a PromQL text. A Kafka request that is not one of the nine read requests of section 8c.5 is a vulnerability. So is a Prometheus request that is not one of the six read requests of section 8d.5. So is a MySQL command outside the list of section 8e.17, or a file that Hune sends to a MySQL server. So is a Redis command that is not one of the read commands of section 8f.5.
+- **The query engine.** A way to make a data source run a statement that is not one read statement is a vulnerability. So is a value of a variable that escapes its place in the text of a query, or its matcher value in a PromQL text. So is a request or a command outside the closed list of its source. These lists are in sections 8c.5 (Kafka), 8d.5 (Prometheus), 8e.17 (MySQL) and 8f.5 (Redis). So is a file that Hune sends to a MySQL server.
 - **The browser.** A script that runs from a dashboard, a result or a link is a vulnerability. So is a way to load a resource from another origin, or a write route that a page of another site can use.
 - **The stores.** A read or a write outside the folder of a volume is a vulnerability. So is a path traversal.
 - **The configuration.** A secret that appears in the output of `print-config`, in the log, in a metric or in an answer is a vulnerability.
@@ -50,7 +50,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 
 ## Known limits
 
-The limits of the protections are in [What Hune does not protect](docs/SECURITY-MODEL.md#what-hune-does-not-protect) and in [section 12.18](docs/05-access-security.md#1218-what-hune-does-not-protect) of the specification. These limits are not vulnerabilities. Six more limits come from a dependency, from the PostgreSQL protocol, from the Kafka protocol, from Prometheus, from the MySQL protocol and from the Redis servers.
+The limits of the protections are in [What Hune does not protect](docs/SECURITY-MODEL.md#what-hune-does-not-protect) and in [section 12.18](docs/05-access-security.md#1218-what-hune-does-not-protect) of the specification. These limits are not vulnerabilities. Six more limits come from a dependency, from three protocols (PostgreSQL, Kafka and MySQL), from Prometheus and from the Redis servers.
 
 **RUSTSEC-2026-0387.** The crate `procurauth-core` uses `p256` 0.13 on `crypto-bigint` 0.5. The advisory [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) applies to `crypto-bigint` 0.5. Some of its operations on secret values do not run in constant time. Hune uses `p256` only to check ES256 signatures with public keys, and it never signs. The advisory does not apply to a check. `deny.toml` ignores the advisory for this reason, until `procurauth-core` moves to `p256` 0.14.
 
@@ -81,4 +81,4 @@ The repository holds fixed keys, certificates and passwords for the tests. They 
 
 The table names the main test values. Other unit tests hold short placeholder values, for example `secret-password`, `p4ss-secret` or `pg-password-marker`. These values also protect nothing.
 
-The scripts `tests/ci/pgsource.sh`, `tests/ci/mongosource.sh`, `tests/ci/kafkasource.sh`, `tests/ci/promsource.sh`, `tests/ci/mysqlsource.sh` and `tests/ci/redissource.sh` make the passwords and the certificates of the PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis test services at each run. The conformance test (`tests/conformance/run.sh`) copies the test private keys of the ProcurAuth specification at run time. The repository does not hold them.
+The scripts `tests/ci/pgsource.sh`, `tests/ci/mongosource.sh` and `tests/ci/kafkasource.sh` make the passwords and the certificates of their test services at each run. So do `tests/ci/promsource.sh`, `tests/ci/mysqlsource.sh` and `tests/ci/redissource.sh`. The conformance test (`tests/conformance/run.sh`) copies the test private keys of the ProcurAuth specification at run time. The repository does not hold them.

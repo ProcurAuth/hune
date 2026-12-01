@@ -901,7 +901,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 ```json
 {
   "report_version": 1,
-  "hune_version": "0.5.0",
+  "hune_version": "0.6.0",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
   "input": {
@@ -3702,7 +3702,7 @@ install -d -m 0750 -o 65532 -g 65532 dashboards
 install -d -m 0700 secrets
 install -m 0400 -o 65532 -g 65532 /path/to/clickhouse_password secrets/clickhouse_password
 install -m 0444 /path/to/clickhouse_ca.pem secrets/clickhouse_ca.pem
-docker build -t hune:0.5.0 /path/to/hune_0.5.0_linux_amd64
+docker build -t hune:0.6.0 /path/to/hune_0.6.0_linux_amd64
 ```
 
 `deploy/compose/volume/compose.yaml`:
@@ -3713,7 +3713,7 @@ docker build -t hune:0.5.0 /path/to/hune_0.5.0_linux_amd64
 name: hune-volume
 services:
   hune:
-    image: hune:0.5.0
+    image: hune:0.6.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -3872,7 +3872,7 @@ services:
     restart: unless-stopped
 
   hune-a: &hune
-    image: hune:0.5.0
+    image: hune:0.6.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -4023,8 +4023,8 @@ The image never comes from a registry. The operator builds it from the release a
 Deployment uses `imagePullPolicy: Never`:
 
 ```sh
-docker build -t hune:0.5.0 /path/to/hune_0.5.0_linux_amd64
-docker save hune:0.5.0 | sudo k3s ctr images import -
+docker build -t hune:0.6.0 /path/to/hune_0.6.0_linux_amd64
+docker save hune:0.6.0 | sudo k3s ctr images import -
 ```
 
 The secrets never enter a file of the repository. The operator makes them once:
@@ -4249,7 +4249,7 @@ spec:
               app.kubernetes.io/name: hune
       containers:
         - name: hune
-          image: hune:0.5.0
+          image: hune:0.6.0
           imagePullPolicy: Never
           args: ["serve", "-c", "/etc/hune/config.hcl"]
           ports:
@@ -4352,6 +4352,7 @@ The Kafka source uses four crates from crates.io for the decompressors of the re
 Each licence expression holds a licence of the `allow` list, so `deny.toml` needs no new exception. A search of the sources of the six crates found no read of an environment variable (13.23). Only `crates/hune-source/src/kafka/codecs.rs` names them (16.18). The file `deps.lock.txt` gives the versions of `adler2` and `twox-hash`.
 
 The Prometheus source uses no new crate. Its client is the HTTP client of the ClickHouse source (8d.1).
+
 The MySQL source uses no crate of its own (8e.17). It uses `tokio`, `rustls`, `tokio-rustls` and `sha2` of the workspace, and `ring` for the SHA-1 of `mysql_native_password`. `ring` is the provider of `rustls`, so it is already a line of `deps.lock.txt`. The crate `hune-source` names it as a direct dependency with an exact pin. The measure of 8e.17 refused the crate `mysql_async`: it reads three environment variables, it brings 44 crates and `webpki-roots`, and it always sends `CLIENT_LOCAL_FILES`.
 
 `deny.toml`:

@@ -2,7 +2,7 @@
 
 This suite runs the browser cases B01 to B515, B550, B551 and B570 to B572 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The suite has 393 cases.
 
-Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. The numbers B450 to B515 are all in use, and B516 to B549 have no case. Some cases also use a real PostgreSQL, MongoDB, Redpanda, Prometheus or Redis, or the ProcurAuth tools (see "What you need").
+Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, and B178 and B179. The numbers B450 to B515 are all in use, and B516 to B549 and B552 to B569 have no case. Some cases also use a real PostgreSQL, MongoDB, Redpanda, Prometheus or Redis, or the ProcurAuth tools (see "What you need").
 
 ## What you need
 

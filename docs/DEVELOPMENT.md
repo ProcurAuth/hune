@@ -14,7 +14,7 @@ cargo build --release --locked -p hune
 
 The Git dependencies `procurauth-core` and `procurauth-pep` come from `https://github.com/ProcurAuth/procurauth` at a fixed commit. `Cargo.lock` fixes every version. The directory `vendor/mongodb/` is a patched copy of the crate `mongodb` that reads no environment variable (see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)). `tools/check-vendor-lock.sh` checks the copies against their lock files.
 
-The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The second one turns on the decompressors of the Kafka record batches (gzip, snappy, lz4 and zstd). The Kafka client itself is code of Hune, with no Kafka crate. The MySQL client is also code of Hune, with no MySQL crate and no feature. The Redis client is code of Hune too, with no crate and no feature. A build with `--no-default-features` has neither feature.
+The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The second one turns on the decompressors of the Kafka record batches (gzip, snappy, lz4 and zstd). The clients of Kafka, MySQL and Redis are code of Hune, with no crate of their product. The MySQL and Redis clients have no feature. A build with `--no-default-features` has neither feature.
 
 ## Checks
 

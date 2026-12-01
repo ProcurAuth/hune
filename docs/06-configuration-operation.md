@@ -312,7 +312,7 @@ node `source:<id>` (11.15). In this table, `<id>` stands for the label.
 
 ### 13.12a Key table: postgres
 
-The block `postgres "<id>"` declares one PostgreSQL server for panel queries (section 8a). It is not the storage backend of 13.10. The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across both kinds of source (C15). In this table, `<id>` stands for the label.
+The block `postgres "<id>"` declares one PostgreSQL server for panel queries (section 8a). It is not the storage backend of 13.10. The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -561,7 +561,7 @@ No key sets a connection string, an option file, a Unix socket, a character set,
 | `mysql "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `mysql "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 
-Only the seven keys of 13.2, rule 7, have a default value. The keys `auth_plugin`, `tls_mode` and `database` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `mysql` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
+Only the eight keys of 13.2, rule 7, have a default value. The keys `auth_plugin`, `tls_mode` and `database` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `mysql` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
 
 An example block, with the keys in the order of the table:
 
@@ -594,7 +594,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12p Key table: prometheus
 
-The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for panel queries (section 8d). The server is Prometheus or a server that copies its API: one kind serves them (8d.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the five kinds of source (C15). In this table, `<id>` stands for the label.
+The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for panel queries (section 8d). The server is Prometheus or a server that copies its API: one kind serves them (8d.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -620,7 +620,7 @@ The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for
 | `prometheus "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `prometheus "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 
-Only the seven keys of 13.2, rule 7, have a default value. The keys `auth`, `scrape_interval` and `flags_check` have no default. A wrong default would hide a credential, change the rate of each panel, or skip a check of the server. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `prometheus` block, so `print-reference` writes none.
+Only the eight keys of 13.2, rule 7, have a default value. The keys `auth`, `scrape_interval` and `flags_check` have no default. A wrong default would hide a credential, change the rate of each panel, or skip a check of the server. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `prometheus` block, so `print-reference` writes none.
 
 The key `max_query_size` has the upper bound 64 KiB. The server of Prometheus 3.16.0 needs a time that grows with the square of the length of some texts. During that work, it stops neither at `timeout` nor at a close of the connection (8d.14). A text of 80 KB took 23 s of CPU, and a text of 600 KB took more than 4 minutes.
 
@@ -688,7 +688,7 @@ The block `redis "<id>"` declares one standalone server of Redis, KeyDB or Valke
 | `redis "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `redis "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `2` |
 
-Only the seven keys of 13.2, rule 7, have a default value. The keys `account_check`, `keys`, `redact` and `tls_mode` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `redis` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
+Only the eight keys of 13.2, rule 7, have a default value. The keys `account_check`, `keys`, `redact` and `tls_mode` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `redis` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
 
 An example block, with the keys in the order of the table:
 
@@ -1133,7 +1133,7 @@ hune print-config --config <path>
 it writes the effective configuration on the standard output and exits with 0.
 
 The output has one line for each key that has a value, in the order of the key table. The labelled blocks come in the
-order of the key table. The `clickhouse` blocks come first, then the `postgres` blocks, then the `mongodb` blocks, then the `kafka` blocks, then the `prometheus` blocks, then the `mysql` blocks, then the `redis` blocks. Each kind keeps the order of the file. Each line has this form:
+order of the key table. The kinds come in this order: `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` and `redis`. Each kind keeps the order of the file. Each line has this form:
 
 ```text
 <key path> = <value>  # <source>
@@ -1691,7 +1691,8 @@ Rules for the fields:
 - `client` is the address of the TCP peer. Hune does not read `X-Forwarded-For`.
 - `resource` is the text form of a chain (11.16), for example `service:dashboards/folder:transit/dashboard:score`.
 - `ceiling` in `query.run` is `true` when a ceiling lowered a limit of the query.
-- `source_kind` is `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis`. Of the fields `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `prometheus_error_type`, `mysql_code` and `redis_code`, only the one of the kind of the source can be other than `null`. For a Prometheus source, `reason` of `source.misconfigured` is the check of 8d.11 and its first name, for example `P2: web.enable-admin-api`. For a MySQL source, `reason` of `source.misconfigured` is the check of 8e.13 and its detail, for example `M1: line 2`. It never holds the text of a grant. For a Redis source, `reason` of `source.misconfigured` is the check of 8f.13 and its first rule, for example `R1: +@all`. For a Kafka source, `reason` of `source.misconfigured` is the check of 8c.13 and its first names, for example `K2: orders`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
+- `source_kind` is `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis`. Of the fields `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `prometheus_error_type`, `mysql_code` and `redis_code`, only the one of the kind of the source can be other than `null`.
+- For a Prometheus source, `reason` of `source.misconfigured` is the check of 8d.11 and its first name, for example `P2: web.enable-admin-api`. For a MySQL source, `reason` of `source.misconfigured` is the check of 8e.13 and its detail, for example `M1: line 2`. It never holds the text of a grant. For a Redis source, `reason` of `source.misconfigured` is the check of 8f.13 and its first rule, for example `R1: +@all`. For a Kafka source, `reason` of `source.misconfigured` is the check of 8c.13 and its first names, for example `K2: orders`. For a PostgreSQL source, `reason` of `source.misconfigured` is the check of 8a.12 and its first names, for example `R4: metrics.node_load`.
 - `status` in `query.run` is the HTTP status of the answer, or 499 when the client closed the connection before the
   answer (8.9). `outcome` is `ok`, `timeout`, `limit`, `ceiling`, `sql_error`, `unavailable` or `cancelled`: the
   values of the label `status` of `hune_query_duration_seconds` (14.8).
@@ -1993,7 +1994,7 @@ is `server.shutdown_grace`. `SHUTDOWN_DRAIN` is a constant of 5 s.
 3. Stop the accept on `server.listen`. Close the idle connections. A request that comes on an open connection gets
    `503 server_stopping` with `Connection: close`.
 4. Let the requests in flight continue, for G minus 3 s at most.
-5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8). A PostgreSQL source gets a cancel request first (8a.7), a MySQL source gets `KILL QUERY` first (8e.8), and a Kafka source and a Redis source get a close of their connections (8c.8, 8f.8). Their requests
+5. Close the connections of the queries still in flight. ClickHouse cancels them (section 8), and a PostgreSQL source gets a cancel request first (8a.7). A MySQL source gets `KILL QUERY` first (8e.8), and a Kafka or Redis source gets a close of its connections (8c.8, 8f.8). Their requests
    get `503 server_stopping`. A write to the store continues: a PostgreSQL transaction commits or rolls back, and a
    write to the volume ends. This step waits 1 s at most, also for the kills of a MySQL source on their way.
 6. Stop the tasks of step 9 of 14.12. Close the pools. Export the OTLP queue, for 2 s at most.
@@ -2210,6 +2211,7 @@ A MySQL password:
 3. Restart each instance at once.
 
 Between step 2 and step 3, a new connection fails the login. The source gets the state `misconfigured` at the next probe (8e.13). MySQL can keep two passwords for an account (`RETAIN CURRENT PASSWORD`), which removes this window: run step 3 before you discard the old password.
+
 A Redis password:
 
 1. Write the new password to the file of `password_file` of the block.
@@ -2233,7 +2235,7 @@ A rotation changes the password of the same roles. It never changes the name of 
 `storage.postgres.user` removes the rights of the old name at the first new start, because the rights are an exact list
 (5.25). The old pods then lose their access during a progressive update. In that case, stop the old pods first.
 
-A CA certificate of ClickHouse, PostgreSQL, MongoDB, Kafka, MySQL, Redis, the PDP or the collector:
+A CA certificate of ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL, Redis, the PDP or the collector:
 
 1. Add the new CA certificate to the CA file, next to the old one. Restart each instance.
 2. Change the certificate of the server.

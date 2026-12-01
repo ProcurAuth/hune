@@ -195,7 +195,7 @@ holds at most `MAX_ERRORS` items (4.35). When the validation stops there, the la
 | `invalid_document` of a preview, and `bad_request` | The request body, for example `/panel/title`. |
 | `stored_document_invalid` | The stored document or version. |
 
-The members of `query_error` are `source`, `query_id` and one of `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `mysql_code` and `redis_code`, by the kind of the source. Two of these members never appear together. The member `sqlstate`, `mongo_code`, `kafka_code`, `mysql_code` or `redis_code` is `null` when the error comes from Hune and not from the server (8a.8, 8b.8, 8c.9, 8e.9, 8f.9). The member `clickhouse_code` is `null` when a proxy in front of ClickHouse refuses the request with the status 414 or 431 (8.5).
+The members of `query_error` are `source`, `query_id` and one code member, by the kind of the source: `clickhouse_code`, `sqlstate`, `mongo_code`, `kafka_code`, `prometheus_error_type`, `mysql_code` or `redis_code`. Two of these members never appear together. A code member other than `clickhouse_code` is `null` when the error comes from Hune and not from the server (8a.8, 8b.8, 8c.9, 8d.8, 8e.9, 8f.9). The member `clickhouse_code` is `null` when a proxy in front of ClickHouse refuses the request with the status 414 or 431 (8.5).
 
 The member `reason` of `annotation_invalid` has one of seven values, a closed list: `no_time`, `bad_time`, `bad_end`, `bad_text`, `bad_chars`, `too_long` and `duplicate_column`. 7.37 gives each one. The member `row` is the row of the first fault, counted from 1. It is `null` for a fault of a column. The answer never holds the text of a cell.
 
@@ -287,7 +287,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "transform_max_cells": 10000000,
   "list_filters_min_dashboards": 6,
   "geomap": null,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -1031,7 +1031,11 @@ For a source of the kind `mongodb`, the steps 8 to 12 are the steps of 7.35. The
 For a source of the kind `kafka`, the steps 8 to 12 are the steps of 7.46. The step 15 follows 8c.6, and the frame follows 7.16f. The step 15a does not exist for this kind (7.16f). The errors of 7.46 are `422 sql_invalid` and `422 variable_value_refused`.
 
 For a source of the kind `mysql`, the steps 8 to 12 use the rules of 7.61 to 7.65. The step 15 follows 8e.6, the frame follows 7.67, and the step 15a follows 7.68.
-For a source of the kind `prometheus`, the step 6 computes the interval of 7.51. The steps 8 to 12 are the steps of 7.55. The step 15 follows 8d.5 and 8d.6, and the frame follows 7.57. The step 15a does not exist for this kind. The errors of 7.55 are `422 sql_invalid`, `422 variable_value_refused` and `422 sql_too_large`. For a source of the kind `redis`, the steps 8 to 12 are the steps of 7.87. The step 15 follows 8f.6, and the frame follows 7.88. The step 15a does not exist for this kind (7.88). The errors of 7.87 are `422 sql_invalid` and `422 variable_value_refused`.
+
+For a source of the kind `prometheus`, the step 6 computes the interval of 7.51. The steps 8 to 12 are the steps of 7.55. The step 15 follows 8d.5 and 8d.6, and the frame follows 7.57. The step 15a does not exist for this kind. The errors of 7.55 are `422 sql_invalid`, `422 variable_value_refused` and `422 sql_too_large`.
+
+For a source of the kind `redis`, the steps 8 to 12 are the steps of 7.87. The step 15 follows 8f.6, and the frame follows 7.88. The step 15a does not exist for this kind (7.88). The errors of 7.87 are `422 sql_invalid` and `422 variable_value_refused`.
+
 A query with a lookup (4.25b) follows the steps of 7.93. They include these steps for the query, then the steps of the lookup and of the join.
 
 ### 7.3 Time model
@@ -1608,7 +1612,7 @@ ORDER BY t
 The macro `$__adhocFilters` puts the filters of the `adhoc` variable of the source in the SQL of a panel. The SQL can also write it `${__adhocFilters}`. It takes no argument and no format.
 
 1. It is permitted in the SQL of a panel and of an extra query (4.15a) of a `clickhouse` source. The document MUST have an `adhoc` variable whose `source` is the source of the query.
-2. It is refused in the SQL of a variable and of an annotation, and inside the argument of another macro. It is refused on a `postgres`, a `mongodb`, a `kafka`, a `mysql` or a `redis` source.
+2. It is refused in the SQL of a variable and of an annotation, and inside the argument of another macro. It is refused on a `postgres`, a `mongodb`, a `kafka`, a `prometheus`, a `mysql` or a `redis` source.
 3. It expands only in code. In a string, a quoted name or a comment, its text stays (7.10).
 4. It MUST be one term of the top-level `AND` of the `WHERE` or `PREWHERE` clause of the outer statement. So a filter never adds a row that the rest of the clause refuses. These six conditions apply to the code tokens of the stored text. Blanks and comments can be between the tokens, and the words match in any case.
    1. The `$` is at depth 0: the count of `(` and `[` before it equals the count of `)` and `]`. Thus a subquery, a CTE, a function argument or a parenthesis cannot hold the macro.
@@ -1773,7 +1777,7 @@ For a source of the kind `prometheus`, the query is a form of 7.56, and the fram
 
 The page applies the variable `regex`, removes duplicate values and sorts the options (9.10).
 
-The member `allow_custom_value` changes no rule of this section. The caps of the options query stay: 10,000 rows, the deadline, the read-only account, `dashboard.read` and the rights on the source. They are the same for ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus and Redis.
+The member `allow_custom_value` changes no rule of this section. The caps of the options query stay: 10,000 rows, the deadline, the read-only account, `dashboard.read` and the rights on the source. They are the same for each kind of source.
 
 ### 7.15 Stale etag and 409
 
@@ -2762,7 +2766,7 @@ The route of 6.21a runs the SQL of an annotation (4.5b). The pipeline is the pip
 
 - There is no panel and no `max_data_points`. The macros that need only the time range use the range of the request (7.14). Placeholders work as in the SQL of a panel (7.6 to 7.11), and the property P applies.
 - Step 4 of 7.2 finds the annotation by its index. The source of the annotation can have the kind `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis`.
-- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and PM for `mongodb`, 7.46 and PK for `kafka`, 7.55 and PP for `prometheus`, 7.62 to 7.64 for `mysql`, and 7.87 and PR for `redis`. 7.58 gives the step and the marks of `prometheus`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44, 7.65, 7.82 to 7.86). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
+- The expansion follows the kind. It uses 7.5 to 7.13 and the property P for `clickhouse`, and 7.21 to 7.24 and the property P for `postgres`. It uses 7.35 and PM for `mongodb`, and 7.46 and PK for `kafka`. It uses 7.55 and PP for `prometheus` (7.58 gives its step and its marks), 7.62 to 7.64 for `mysql`, and 7.87 and PR for `redis`. The statement check of the kind applies (7.12, 7.25, 7.30 to 7.32, 7.40 to 7.44, 7.65, 7.82 to 7.86). The route refuses a kind that a later version adds to 8.2 with `400 bad_request`.
 - The effective `max_result_rows` is the lowest of the source key, the ceiling `max_rows` and `MAX_ANNOTATION_ROWS` (1,000). A result with more rows gives `422 query_limit`, or `403 ceiling_exceeded` when the ceiling lowered the limit (8.5). The page never gets a cut result.
 - The query takes its permits, its reservation and its place in the queue like a panel query (8.8). The log line has `kind` = `annotation` (14.7).
 
@@ -4501,11 +4505,11 @@ The crate `hune-source` holds the trait `DataSource`, the enum `AnySource` and t
 are normative. The code can change a signature when the behaviour stays the same.
 
 ```rust
-/// One data source of the configuration. Six kinds: ClickHouse (8), PostgreSQL (8a), MongoDB (8b), Kafka (8c), Prometheus (8d) and Redis (8f).
+/// One data source of the configuration. Seven kinds: ClickHouse (8), PostgreSQL (8a), MongoDB (8b), Kafka (8c), Prometheus (8d), MySQL (8e) and Redis (8f).
 pub trait DataSource: Send + Sync {
     /// The id of the block, for example "prod" for `clickhouse "prod" { ... }`.
     fn id(&self) -> &SourceId;
-    /// The kind of the source: SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb, SourceKind::Kafka, SourceKind::Prometheus or SourceKind::Redis.
+    /// The kind of the source: SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb, SourceKind::Kafka, SourceKind::Prometheus, SourceKind::MySql or SourceKind::Redis.
     fn kind(&self) -> SourceKind;
     /// The state of 8.11.
     fn state(&self) -> SourceState;
@@ -4517,11 +4521,11 @@ pub trait DataSource: Send + Sync {
 }
 
 /// Enum dispatch: no `dyn`. A new kind adds a variant (8.14).
-pub enum AnySource { ClickHouse(ClickHouseSource), Postgres(PostgresSource), Mongo(MongoSource), Kafka(KafkaSource), Prometheus(PromSource), Redis(RedisSource) }
+pub enum AnySource { ClickHouse(ClickHouseSource), Postgres(PostgresSource), Mongo(MongoSource), Kafka(KafkaSource), Prometheus(PromSource), MySql(MySqlSource), Redis(RedisSource) }
 
 /// The final text from the query engine (7.11). A new kind adds a variant. `params` holds the
 /// values of the query parameters of 7.6a: the names in byte order and the escaped texts.
-pub enum PreparedQuery { ClickHouseSql { sql: String, params: QueryParams }, PostgresSql { sql: String }, MongoQuery { command: MongoCommand }, KafkaQuery { plan: KafkaPlan }, PromQuery { plan: PromPlan }, RedisQuery { plan: RedisPlan } }
+pub enum PreparedQuery { ClickHouseSql { sql: String, params: QueryParams }, PostgresSql { sql: String }, MongoQuery { command: MongoCommand }, KafkaQuery { plan: KafkaPlan }, PromQuery { plan: PromPlan }, MySqlSql { sql: String }, RedisQuery { plan: RedisPlan } }
 
 pub struct EffectiveLimits {
     pub max_execution_time: Duration, // whole seconds
@@ -4551,8 +4555,8 @@ pub struct QueryCtx {
 
 ### 8.2 Declaration of the sources
 
-Each ClickHouse source is a labelled block `clickhouse "<id>" { ... }` of the configuration (13). A PostgreSQL source
-is a block `postgres "<id>"` (8a.2). A MongoDB source is a block `mongodb "<id>"` (8b.2), a Kafka source a block `kafka "<id>"` (8c.2), a Prometheus source a block `prometheus "<id>"` (8d.2), and a Redis source a block `redis "<id>"` (8f.2). The file has 1 to 64 source blocks in all. An id is unique across all kinds of
+Each ClickHouse source is a labelled block `clickhouse "<id>" { ... }` of the configuration (13). A source of another kind
+is a block of its kind: `postgres "<id>"` (8a.2), `mongodb "<id>"` (8b.2), `kafka "<id>"` (8c.2), `prometheus "<id>"` (8d.2), `mysql "<id>"` (8e.2) and `redis "<id>"` (8f.2). The file has 1 to 64 source blocks in all. An id is unique across all kinds of
 source, now and later. The id is the value of the member `source` in a
 document (4.3, 4.15) and the ProcurAuth node `source:<id>` (11).
 
@@ -4582,7 +4586,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.5.0
+User-Agent: hune/0.6.0
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4954,8 +4958,11 @@ The kind `postgres` is the first kind that follows this list. Section 8a, 7.19 t
 
 The kind `kafka` is the third one. Section 8c, 7.16f, 7.38 to 7.47 and 13.12d give its items. Its query is a JSON text in the member `sql` too.
 
-The kind `mysql` is the fourth one. Section 8e, 7.60 to 7.68 and 13.12e give its items. Its query is SQL text, as for `postgres`.
-The kind `prometheus` is the fourth one. Section 8d, 7.50 to 7.59 and 13.12p give its items. Its query is PromQL text in the member `sql`. Item 6 adds one optional member, `instant` (4.15), with no new `format_version`. The kind `redis` follows the same list. Section 8f, 7.80 to 7.89 and 13.12r give its items. Its query is a JSON text in the member `sql` too.
+The kind `prometheus` is the fourth one. Section 8d, 7.50 to 7.59 and 13.12p give its items. Its query is PromQL text in the member `sql`. Item 6 adds one optional member, `instant` (4.15), with no new `format_version`.
+
+The kind `mysql` is the fifth one. Section 8e, 7.60 to 7.68 and 13.12e give its items. Its query is SQL text, as for `postgres`.
+
+The kind `redis` is the sixth one. Section 8f, 7.80 to 7.89 and 13.12r give its items. Its query is a JSON text in the member `sql` too.
 
 The ProcurAuth type `source` already covers each kind (11).
 
@@ -4972,7 +4979,7 @@ The kind `postgres` is the second kind of data source. It follows the steps of 8
 
 ### 8a.2 Declaration and code
 
-Each source is a labelled block `postgres "<id>" { ... }` of the configuration (13.12a). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `redis`. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `postgres "<id>" { ... }` of the configuration (13.12a). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -5341,7 +5348,7 @@ The kind `mongodb` is the third kind of data source. It follows the steps of 8.1
 
 ### 8b.2 Declaration and code
 
-Each source is a labelled block `mongodb "<id>" { ... }` of the configuration (13.12b). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `redis`. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `mongodb "<id>" { ... }` of the configuration (13.12b). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -5732,7 +5739,7 @@ The kind `kafka` is the fourth kind of data source. It follows the steps of 8.14
 
 ### 8c.2 Declaration and code
 
-Each source is a labelled block `kafka "<id>" { ... }` of the configuration (13.12d). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `redis`. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `kafka "<id>" { ... }` of the configuration (13.12d). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -6137,7 +6144,7 @@ The kind `prometheus` is the fifth kind of data source. It follows the steps of 
 
 ### 8d.2 Declaration and code
 
-Each source is a labelled block `prometheus "<id>" { ... }` of the configuration (13.12p). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `prometheus`. An id is unique across the five kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `prometheus "<id>" { ... }` of the configuration (13.12p). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -6273,7 +6280,7 @@ Hune maps an error by the HTTP status and the member `errorType` of the answer. 
 - The member `limit` of `query_limit` has these values for this kind: `max_result_rows`, `max_result_bytes` and `max_series`. A Prometheus source gives no `query_memory_limit`.
 - A query never gets a retry after a send (8d.5).
 - The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8, 11.36). A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a request, as in 8.5.
-- A `query_error` of a source of this kind has the member `prometheus_error_type` and no member `clickhouse_code`, `sqlstate`, `mongo_code` or `kafka_code`.
+- A `query_error` of a source of this kind has the member `prometheus_error_type` and no other code member of 6.8.
 - `source_misconfigured` and `source_unavailable` change the state of the source (8d.11). The statuses 413, 414, 429 and 431 change no state, so a viewer with long values cannot mark a source down.
 
 ### 8d.9 Connections and admission
@@ -6430,7 +6437,7 @@ The kind `mysql` is the fifth kind of data source. It follows the steps of 8.14.
 
 ### 8e.2 Declaration and code
 
-Each source is a labelled block `mysql "<id>" { ... }` of the configuration (13.12e). The file has 1 to 64 source blocks in all, of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka` and `mysql`. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `mysql "<id>" { ... }` of the configuration (13.12e). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -6580,7 +6587,7 @@ Hune maps an error by the error number of the ERR packet, never by the message. 
 - The message of `source_access_denied` is a fixed English text with the error number. The text of the server names the account and the address of Hune.
 - The member `limit` of `query_limit` has two values for this kind: `max_result_rows` and `max_result_bytes`.
 - The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8). A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends the query, as in 8.5.
-- A `query_error` of a source of this kind has the member `mysql_code` and no member `clickhouse_code`, `sqlstate`, `mongo_code` or `kafka_code`.
+- A `query_error` of a source of this kind has the member `mysql_code` and no other code member of 6.8.
 - The code 1792 shows that a text tried to write. It means that the checks of 7.65 let it pass, or that a stored function that a view calls tried to write. The log line `query.run` has the outcome `sql_error` and the field `mysql_code`.
 - `source_misconfigured` and `source_unavailable` change the state of the source (8e.13). An error of a statement of a query never changes the state.
 
@@ -6978,7 +6985,7 @@ An error reply of RESP is one line. Hune maps it by its error prefix, never by i
 - A Redis source gives no `query_memory_limit`. The member `limit` of `query_limit` has these values for this kind: `max_result_rows`, `max_result_bytes`, `max_value_bytes` and `max_scan_steps`.
 - A query never gets a retry after a send (8f.5). The next refresh of the page runs the query again.
 - The members of `ceiling_exceeded` are `action`, `ceiling` and `limit` (6.8, 11.36r). A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends a command, as in 8.5.
-- A `query_error` of a source of this kind has the member `redis_code` and no member `clickhouse_code`, `sqlstate`, `mongo_code` or `kafka_code`.
+- A `query_error` of a source of this kind has the member `redis_code` and no other code member of 6.8.
 - `source_misconfigured` and `source_unavailable` change the state of the source (8f.13).
 
 ### 8f.10 Connections

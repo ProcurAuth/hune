@@ -471,7 +471,7 @@ These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 
 - alerts, alert rules and contact points;
 - data sources other than ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis (milestones MPG, MMG, MKF, MPQ, MMY and MRD);
-- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a ClickHouse, a PostgreSQL, a MongoDB, a Kafka or a Redis source are in scope (4.5b);
+- the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a source of each kind of 8.2 are in scope (4.5b);
 - library panels, playlists, snapshots, correlations and Explore;
 - ad hoc filters with an operator other than `=` and `!=`;
 - organisations, teams, users, roles and a login page inside Hune (identity comes from the edge or from ProcurAuth);

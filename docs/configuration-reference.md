@@ -8,7 +8,7 @@ The column Forms uses three letters. V is a value in the file. E is `<name>_env`
 
 A duration is a text with one whole number and one unit: `ms`, `s`, `m` or `h`. A size is a whole number of bytes. An integer is a whole number with no sign and no zero at the start. A text is in double quotes. A list is texts in brackets with commas.
 
-The reference value is the value that the reference files use. It is not a default, except for the eight keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold no `postgres` block, no `mongodb` block, no `kafka` block, no `prometheus` block, no `mysql` block, no `redis` block and no `geomap` block. A reference value in a block `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql`, `redis` or `geomap` is a value for the example block of section 13.
+The reference value is the value that the reference files use. It is not a default, except for the eight keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold a `clickhouse` block and no block of another source kind, and no `geomap` block. A reference value in a block of another source kind or in a `geomap` block is a value for the example block of section 13.
 
 Section 13 of the specification gives the checks after the key table, the contradictions and the warnings.
 

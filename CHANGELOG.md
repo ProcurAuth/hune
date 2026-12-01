@@ -4,6 +4,60 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.6.0 - 2026-12-01
+
+This release adds three data sources and a lookup across two sources. The new sources are Prometheus, MySQL and MariaDB, and Redis, KeyDB and Valkey. The update from 0.5.x needs no change of the configuration file. A server of version 0.5.x refuses a document that has a member `lookup` or a member `instant`, with `unknown_member`. Use these members only after the last pod of 0.5.x stops.
+
+### Added
+
+- A data source of the kind `prometheus` (section 8d). It runs PromQL on Prometheus 3 and on the servers that copy its HTTP API, such as VictoriaMetrics, Grafana Mimir and Thanos. The CI tests Prometheus 3.16.0 and VictoriaMetrics 1.157.0.
+- The block `prometheus "<id>"` (13.12p) with the keys `label`, `url`, `tls.ca_file`, `tls.server_name`, `auth`, `user`, `password`, `token`, `header_name`, `header_value`, `scrape_interval` and `flags_check`. The limits are `connect_timeout`, `max_execution_time`, `max_result_rows`, `max_result_bytes`, `max_series`, `max_query_size`, `max_concurrent`, `queue_wait` and `max_concurrent_per_subject`. The contradictions C60 to C66 and the warnings W12 to W14 apply to the block.
+- The optional member `instant` of a query (4.15). With `true`, a Prometheus query is an instant query. The member needs no new format version.
+- A value of a variable enters PromQL only as the value of a label matcher, inside its quote marks. The property PP checks each final text (7.53, 7.55).
+- The macros `$__interval`, `$__interval_ms`, `$__rate_interval`, `$__rate_interval_ms`, `$__range`, `$__range_s` and `$__range_ms` for PromQL (7.54).
+- The variable queries `label_names()`, `label_values(<label>)` and `label_values(<selector>, <label>)` (7.56).
+- Annotations from a Prometheus range query, with the regions of Grafana (7.58).
+- The probe of a Prometheus source reads the start flags of the server. It refuses a server with a write route or an admin route on (8d.11).
+- The PromQL colours and the PromQL tree in the editor, and the check box "Instant" (10.3).
+- The member `prometheus_error_type` of `query_error` and of the log line `query.run`, and the span `prometheus.query`.
+- The CI job `promsource` with the cases PQ01 to PQ16, the fuzz targets `promql_lex` and `prom_answer_decode`, and the browser cases B510 to B515.
+- A data source of the kind `mysql` for MySQL and MariaDB (section 8e). One kind serves both products. Hune supports MySQL 8.4 LTS and newer releases, and MariaDB 11.4 and newer releases. The tests run on MySQL 8.4 and 26.10 and on MariaDB 11.4 and 12.3.
+- The block `mysql "<id>"` (13.12e) with the keys `label`, `host`, `port`, `database`, `user`, `password_env` or `password_file`, `auth_plugin`, `tls_mode` and `tls.ca_file`. The limits are `connect_timeout`, `max_execution_time`, `max_result_rows`, `max_result_bytes`, `max_query_size`, `max_concurrent`, `queue_wait` and `max_concurrent_per_subject`. The contradictions C70 to C74 and the warning W15 apply to the block.
+- The SQL dialect `mysql` (7.60 to 7.66). It has the lexer of the two products, the escapes of a free value and the macros of Grafana 12.4.2. It also has the property P, the statement check and the checks at save. The lexer refuses the executable comments, the hints and each form that the two products read in different ways.
+- The MySQL client is code of Hune on the MySQL client protocol, with no MySQL crate. The login has `caching_sha2_password` and `mysql_native_password`, and the full login of `caching_sha2_password` needs TLS. The SQL of a query goes in one prepared statement, in a read-only transaction, in a session with the fixed values of 8e.5.
+- The MySQL client sends six commands only. It never sends `CLIENT_LOCAL_FILES` or `CLIENT_MULTI_STATEMENTS`, and it closes the connection when a server asks for a file.
+- The probe of a MySQL source checks the product, the version and the session values (M0). It also checks the grants of the account (M1) and its roles (M2). An account that can write, read `mysql.user` or use a role gives the state `misconfigured`. The advice A1 and A2 tell about the time limit of the server and `local_infile`.
+- At a cap, at the deadline and when the client leaves, Hune sends `KILL QUERY` to the MySQL server of the query. Each source has one kill connection. After a kill that the server does not confirm, the query keeps its permits until the server limit ends.
+- The member `mysql_code` of `query_error` and of the log lines `query.run` and `source.misconfigured`, and the span `mysql.query` with `db.system.name` `mysql` or `mariadb`.
+- The editor reads a MySQL query with the dialect `mysql`: the tokens, the tree, the folds and the format. An annotation can come from a MySQL source.
+- The CI job `mysqlsource` with the cases MY01 to MY25, on `docker run` with no compose project and no Docker network. The fuzz targets `lexer_my` and `mysql_wire_decode`, and the dialect `mysql` in the fuzz target `expand`.
+- A data source of the kind `redis` for Redis, KeyDB and Valkey (section 8f). One kind serves the three products. The tests run on Redis 8.12.0, Valkey 9.2.1 and KeyDB 6.3.4.
+- The block `redis "<id>"` (13.12r) with the keys `label`, `host`, `port`, `tls_mode`, `tls.ca_file`, `user`, `password_env` or `password_file`, `account_check`, `keys` and `redact`. The limits are `connect_timeout`, `max_execution_time`, `max_result_rows`, `max_result_bytes`, `max_value_bytes`, `max_scan_steps`, `scan_count`, `max_concurrent`, `queue_wait` and `max_concurrent_per_subject`. The contradictions C80 to C84 and the warnings W18 and W19 apply to the block.
+- A JSON query language for Redis with ten query types (7.80 to 7.89): `info`, `dbsize`, `slowlog`, `get`, `scan`, `count`, `hash`, `list`, `set` and `zset`. A query reads only the keys of the patterns of `keys`. Hune never reads the value of a key that a pattern of `redact` names.
+- The Redis client is code of Hune on RESP2, with no Redis crate and no new crate. It sends 14 read commands only, and the code holds no other command name.
+- The probe of a Redis source checks the server (R0) and the rules of the ACL user (R1, A1). An account that can do more than read gives the state `misconfigured`.
+- The member `redis_code` of `query_error` and of the log line `query.run`, and the span `redis.query`. An annotation can come from the query `slowlog` of a Redis source.
+- The CI job `redissource` with the cases RD01 to RD18, the fuzz targets `redis_query_parse` and `redis_resp_decode`, and the browser cases B550 and B551.
+- A lookup in a panel query: the optional member `lookup` (`source`, `sql`, `key`, `match`, `fields`) of `data.query` or of an item of `extra_queries` (4.25b). The member joins format 3 with no new version.
+- The server runs the query and takes the distinct keys of its column `key`. Then it runs the lookup on its own source with the keys in the placeholder `$__keys`. It joins the rows in the order of the query and answers one frame (7.90 to 7.99). The request holds no key, so a viewer cannot choose the keys.
+- `$__keys` gives string literals or numbers (`${__keys:csv}`) on ClickHouse and PostgreSQL, and a typed array (`json`, `json_number`, `json_oid`) on MongoDB. The keys are free text, so the properties P, PG and PM apply.
+- The query of a lookup can have the kind `clickhouse`, `postgres`, `mongodb` or `kafka`. The lookup can have the kind `clickhouse`, `postgres` or `mongodb`. The kinds `prometheus`, `mysql` and `redis` are refused on both sides until their sections give a rule of `$__keys` (D169).
+- The key rule compares exact texts in Rust. A key is a text, an integer text or an integer below 2^53. A duplicate match, a match that is not a key and a bad key give `422 lookup_invalid`.
+- The frame of a query with a lookup has the member `lookup` (`query_id`, `keys`, `rows`, `stats`). An error of such a query has the member `part` (`query` or `lookup`). The log line `query.run` has the field `lookup`.
+- The key `server.lookup_max_keys` (1 to 10,000, default 1,000). More distinct keys give `422 query_limit`, and the lookup does not run.
+- The panel editor has "Add lookup" and the row "Lookup". It has a second SQL area with the dialect of the lookup source. "Run" shows "Lookup: matched k of n keys.".
+- The tests LJ01 to LJ49, FE-160 and FE-161, and the fuzz target `lookup_join`. The browser cases B570 to B572 run on a real ClickHouse and a real MongoDB.
+
+### Changed
+
+- The configuration accepts 1 to 64 source blocks of the seven kinds `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` and `redis` (C14). A label is unique across the kinds (C15).
+- The crate `ring` becomes a direct dependency of `hune-source`, for the SHA-1 of the MySQL login. It was already in the build as the provider of `rustls`, so the build gets no new crate.
+- A lookup takes one memory reservation for the frame of the query and for its own result, in the order of 8.8. The server refuses an answer above the lower `max_result_bytes` of the two sources before it builds it.
+- The save, the restore and the preview ask `source.query` on the source of a lookup too. No PDP action is new. Inspect shows the text of a lookup only with `source.query` on both sources.
+- The importer maps no Grafana target to a `prometheus`, `mysql` or `redis` block, and it never makes a lookup. A source id of `--source-map` that names such a block gives the exit code 2.
+- Step 5 of the stop (14.13) also waits for the kills of a MySQL source, within its 1 s.
+- The page budget of 9.30 is 1,481 KB (1,516,544 bytes), for a measure of 1,511,902 bytes. The static closure of the dashboard page is 820,985 bytes, and a test keeps it under 806 KiB.
+
 ## 0.5.0 - 2026-11-29
 
 This release adds a data source for Apache Kafka and Redpanda and six panel types. The update from 0.4.x needs no change of the configuration file. A server of version 0.4.x refuses a document that uses one of the new panel types. Use the new types only after the last pod of 0.4.x stops.

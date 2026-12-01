@@ -43,7 +43,7 @@ Format 2 has the panel member `transparent` (4.13). Format 3 has six features th
 |---|---|---|
 | `uid` of a dashboard | `^[a-z0-9][a-z0-9-]{0,39}$` | The store (all folders) |
 | Folder id | `^[a-z0-9][a-z0-9-]{0,39}$` | The store |
-| Source id (each member `source`) | `^[a-z0-9][a-z0-9-]{0,39}$` | The configuration (a block `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"` or `redis "<id>"`, section 13) |
+| Source id (each member `source`) | `^[a-z0-9][a-z0-9-]{0,39}$` | The configuration (a block `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"`, `mysql "<id>"` or `redis "<id>"`, section 13) |
 | Panel `id` | Integer 1 to 2147483647 | The document |
 | Variable `name` | `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, and not `__` as the first two characters | The document |
 | `ref` of a query (4.15a) | `^[A-Za-z][A-Za-z0-9_]{0,15}$`. Absent in `data.query`: `A`. | The panel |
@@ -145,20 +145,20 @@ Kind `dashboards`: a link to each dashboard that has all the tags.
 
 ### 4.5b Annotations
 
-An annotation is a saved query that gives time marks for the time series panels (9.19d). It is the Grafana "annotation query". The page never sends its SQL: it names the annotation by its index (6.21a). The source of an annotation can be a ClickHouse, a PostgreSQL, a MongoDB, a Kafka, a Prometheus or a Redis source.
+An annotation is a saved query that gives time marks for the time series panels (9.19d). It is the Grafana "annotation query". The page never sends its SQL: it names the annotation by its index (6.21a). The source of an annotation can be a ClickHouse, a PostgreSQL, a MongoDB, a Kafka, a Prometheus, a MySQL or a Redis source.
 
 | Member | Type | Rule |
 |---|---|---|
 | `name` | text | 1 to 256 characters. It MUST be unique in the document. It is the label of the annotation in the editor and in the notes of the page. |
-| `source` | text | A source id (4.3). The source MUST have the kind `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis` (8.2). The query uses the language of the kind of its source (rule 3). |
-| `sql` | array of text | The lines of the query (4.16): SQL for a `clickhouse` or a `postgres` source, the query text of 7.28 for a `mongodb` source, the query text of 7.39 for a `kafka` source, PromQL for a `prometheus` source, the query text of 7.81 for a `redis` source. |
+| `source` | text | A source id (4.3). The source MUST have the kind `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis` (8.2). The query uses the language of the kind of its source (rule 3). |
+| `sql` | array of text | The lines of the query (4.16): SQL for a `clickhouse`, a `postgres` or a `mysql` source, the query text of 7.28 for a `mongodb` source, the query text of 7.39 for a `kafka` source, PromQL for a `prometheus` source, the query text of 7.81 for a `redis` source. |
 | `color` | text | A colour of 4.19: a token, a hex colour or an `rgb` colour. The marks of the annotation use it. |
 | `enabled` | boolean | `false`: the page runs no query for the annotation. Optional. Default `true`. The canonical form leaves out `true`. |
 | `panels` | array of integers | Optional. 1 to 200 (`MAX_ANNOTATION_PANELS`) panel ids. The annotation draws on these panels only. Absent: it draws on each time series panel. |
 
 1. The members come in the order of the table (4.38). `name`, `source`, `sql` and `color` are necessary. A member that the table does not list gives `unknown_member`.
 2. The query has no `format`, no `min_interval`, no `max_data_points` and no time override. The frame always has the format `table`, and the range is the range of the dashboard (9.19d).
-3. The query can use the placeholders and the macros of its language as the query of a `query` variable does. The rules of each kind are in section 7: `clickhouse` 7.5 to 7.13, `postgres` 7.19 to 7.26, `mongodb` 7.27 to 7.36, `kafka` 7.38 to 7.47, `prometheus` 7.50 to 7.59, `mysql` 7.60 to 7.69, `redis` 7.80 to 7.89. The macros that need the interval give `not_permitted` at save (7.18 item 5, 7.26, 7.36 item L9). The languages of `kafka` and `redis` have no such macro, so their text gives `bad_format` (7.47 item KQ5, 7.89 item RQ5). An annotation is not a panel, so no interval exists for it.
+3. The query can use the placeholders and the macros of its language as the query of a `query` variable does. Section 7 gives the rules of each kind, from 7.5 to 7.89. The macros that need the interval give `not_permitted` at save (7.18 item 5, 7.26, 7.36 item L9). The languages of `kafka` and `redis` have no such macro, so their text gives `bad_format` (7.47 item KQ5, 7.89 item RQ5). An annotation is not a panel, so no interval exists for it.
    - The language of `prometheus` is the exception: 7.58 gives the interval of its annotation.
 4. `panels` holds each id at most one time (`not_unique` at the second item). Each id MUST name a panel of the document (`bad_reference` at `/annotations/<i>/panels/<k>`). A panel that is not a `timeseries` is valid in the list and gets no mark. The array keeps the order that the author wrote.
 5. A panel `reuse` and each copy of a `repeat` use the id of their panel. A new panel made by "Duplicate" has a new id, so a list `panels` does not name it.
@@ -632,7 +632,9 @@ A panel on a `mongodb` source uses the same member `query`, and the same member 
 
 A panel on a `kafka` source uses the same member `query`, and the same member `sql`. The lines of `sql` hold one JSON text: the query object of 7.40. The query names a topic and a range of offsets, and it fits the array of lines of 4.16. Thus the format has no new member, and `format_version` does not change (7.38).
 
-A panel on a `prometheus` source uses the same member `query`. The lines of `sql` hold PromQL text (7.50). The optional member `instant` gives the type of the query: a range query, or an instant query (7.51). It joins format 3 with no new version, as `hide` does (4.42, rule 8). The canonical form leaves out `false`. A panel on a `redis` source uses the same member `query`, and the same member `sql`. The lines of `sql` hold one JSON text: the query object of 7.82. The query names a query type and its keys, and it fits the array of lines of 4.16. Thus the format has no new member, and `format_version` does not change (7.80).
+A panel on a `prometheus` source uses the same member `query`. The lines of `sql` hold PromQL text (7.50). The optional member `instant` gives the type of the query: a range query, or an instant query (7.51). It joins format 3 with no new version, as `hide` does (4.42, rule 8). The canonical form leaves out `false`.
+
+A panel on a `redis` source uses the same member `query`, and the same member `sql`. The lines of `sql` hold one JSON text: the query object of 7.82. The query names a query type and its keys, and it fits the array of lines of 4.16. Thus the format has no new member, and `format_version` does not change (7.80).
 
 - The change needs no new member and no new `format_version`.
 - The member `format` has the same two values.
@@ -1200,7 +1202,7 @@ A query can take some columns from a second query on a source. The second query 
 6. The repeat. A panel with `repeat`, or a panel of a section with `repeat`, MUST NOT have a lookup. The member gives `not_permitted` at its pointer. This follows 4.15a, rule 8: a copy of a repeat runs one source query.
 7. The member `hide`. A hidden query keeps its lookup, and neither of them runs. The lookup is a part of its query. A hidden lookup counts in rule 4, and its text gets the checks of 7.98.
 8. Other places. A variable, an annotation and an `adhoc` variable have no member `lookup`. The member gives `unknown_member` there.
-9. The canonical form. The member `lookup` is the last member of `data.query` and of an item of `extra_queries`, after `hide`. Its members come in the order of the table (4.38).
+9. The canonical form. The member `lookup` is the last member of `data.query` and of an item of `extra_queries`, after `hide` and `instant`. Its members come in the order of the table (4.38).
 10. The format. The member joins format 3 with no new version and no reader step (4.42). The importer of Grafana never makes a lookup (15.6).
 
 Example. The panel shows the 10 users with the most orders from a ClickHouse source. It also shows the e-mail address of each user, from a MongoDB source:
@@ -2185,7 +2187,7 @@ The validation checks these rules after the member checks. Each rule gives its e
 | Annotation names are unique | `not_unique` | `name` of the second annotation |
 | An item of `panels` of an annotation is unique and names a panel of the document. The array has 1 item or more. | `not_unique`, `bad_reference` or `out_of_range` | the item, or `panels` for the empty array |
 | An annotation names a source that the configuration declares (7.18, item 9) | `bad_reference` | `source` of the annotation |
-| The source of an annotation has the kind `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis` (7.18) | `not_permitted` | `source` of the annotation |
+| The source of an annotation has the kind `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis` (7.18) | `not_permitted` | `source` of the annotation |
 | The document has at most 200 panels | `too_large` | `/sections` |
 | Only the first section has `title: null`; `collapsed` is `false` with `title: null` | `not_permitted` | the member |
 | `x + w` is 24 or less | `out_of_range` | `grid/w`, or `placement/w` of a variable |
@@ -2484,11 +2486,11 @@ The member `repeat` is the last member of a panel, after `links`, and the last m
 
 The member `annotations` comes after `variables` and before `sections`. The writer leaves it out when the array is empty. The members of an annotation come in the order of 4.5b. The writer leaves out `enabled` when it is `true` and `panels` when it is absent. The array `panels` keeps its order. Each line of `sql` is one element of the array on its own line (rule 3).
 
-The member `extra_queries` comes after `query` in `data`. The members `ref` and `hide` are the last members of `data.query`, in this order, except `lookup` (next paragraph). The writer leaves out `ref` when its value is `A`. It leaves out `hide` when its value is `false`.
+The member `extra_queries` comes after `query` in `data`. The members `ref`, `hide` and `instant` are the last members of `data.query`, in this order, except `lookup` (next paragraph). The writer leaves out `ref` when its value is `A`. It leaves out `hide` and `instant` when their value is `false`.
 
-The members of an item of `extra_queries` come in the order `ref`, `source`, `format`, `sql`, `hide`. The writer always writes `ref` in an item, and it leaves out `hide` when it is `false`. The array keeps its order. Each line of `sql` is one element of the array on its own line (rule 3).
+The members of an item of `extra_queries` come in the order `ref`, `source`, `format`, `sql`, `hide`, `instant`. The writer always writes `ref` in an item, and it leaves out `hide` and `instant` when they are `false`. The array keeps its order. Each line of `sql` is one element of the array on its own line (rule 3).
 
-The member `lookup` (4.25b) comes after `hide`: it is the last member of `data.query` and of an item of `extra_queries`. The writer leaves it out when it is absent. Its members come in the order `source`, `sql`, `key`, `match`, `fields`, and the writer always writes each of them. Each line of `sql` and each name of `fields` is one element of its array on its own line (rule 3).
+The member `lookup` (4.25b) comes after `hide` and `instant`: it is the last member of `data.query` and of an item of `extra_queries`. The writer leaves it out when it is absent. Its members come in the order `source`, `sql`, `key`, `match`, `fields`, and the writer always writes each of them. Each line of `sql` and each name of `fields` is one element of its array on its own line (rule 3).
 
 A panel of the type `text` has the members `id`, `type`, `title`, `description`, `transparent`, `grid`, `options` and `links`, in this order. The members `data`, `transforms` and `fields` are not in it. Its `options` have `mode`, then `content`. Each line of `content` is one element of the array on its own line (rule 3). An empty `content` is `[]`.
 

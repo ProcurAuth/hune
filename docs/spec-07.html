@@ -43,7 +43,7 @@
   </div>
 </header>
 <main id="main">
-<div class="page-head"><div class="wrap"><p class="eyebrow"><span class="badge">Version 0.5.0</span> Part 7 of the specification</p><h1>Specification, part 7: Migration, tests and delivery</h1><p class="lede">The import from Grafana, the tests and the delivery.</p></div></div><div class="wrap doc-layout"><nav class="toc" aria-label="On this page"><details class="toc-details" open><summary>On this page</summary><ol><li><a href="#15-import-and-migration-from-grafana">15. Import and migration from Grafana</a></li><li><a href="#16-tests">16. Tests</a></li><li><a href="#17-delivery">17. Delivery</a></li></ol></details></nav><article class="doc"><p class="src">This page comes from <a href="https://github.com/ProcurAuth/hune/blob/main/docs/07-migration-tests-delivery.md"><code>docs/07-migration-tests-delivery.md</code></a> in the repository.</p><p>Part 7 of the Hune specification (see <code>01-overview.md</code>).</p>
+<div class="page-head"><div class="wrap"><p class="eyebrow"><span class="badge">Version 0.6.0</span> Part 7 of the specification</p><h1>Specification, part 7: Migration, tests and delivery</h1><p class="lede">The import from Grafana, the tests and the delivery.</p></div></div><div class="wrap doc-layout"><nav class="toc" aria-label="On this page"><details class="toc-details" open><summary>On this page</summary><ol><li><a href="#15-import-and-migration-from-grafana">15. Import and migration from Grafana</a></li><li><a href="#16-tests">16. Tests</a></li><li><a href="#17-delivery">17. Delivery</a></li></ol></details></nav><article class="doc"><p class="src">This page comes from <a href="https://github.com/ProcurAuth/hune/blob/main/docs/07-migration-tests-delivery.md"><code>docs/07-migration-tests-delivery.md</code></a> in the repository.</p><p>Part 7 of the Hune specification (see <code>01-overview.md</code>).</p>
 <p>This part has three sections. Section 15 gives the import from Grafana and a runbook for the move from Grafana to Hune. Section 16 gives the tests. Section 17 gives the build, the release and the deployment files.</p>
 <h2 id="15-import-and-migration-from-grafana"><a class="self" href="#15-import-and-migration-from-grafana">15. Import and migration from Grafana</a></h2>
 <h3 id="151-scope-and-principles">15.1 Scope and principles</h3>
@@ -178,7 +178,7 @@ k9x2mm:/panels/3/targets/1                                                 # sec
 <p><code>--report &lt;path&gt;</code> writes <code>&lt;path&gt;.json</code> for programs and <code>&lt;path&gt;.md</code> for the operator. The two files hold the same facts. Dashboards are in the order of their Grafana uid, and items in the order of their JSON pointer.</p>
 <div class="code-wrap"><span class="label">json</span><pre data-copy tabindex="0" aria-label="Code example: json"><code>{
   "report_version": 1,
-  "hune_version": "0.5.0",
+  "hune_version": "0.6.0",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
   "input": {
@@ -759,14 +759,14 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
 install -d -m 0700 secrets
 install -m 0400 -o 65532 -g 65532 /path/to/clickhouse_password secrets/clickhouse_password
 install -m 0444 /path/to/clickhouse_ca.pem secrets/clickhouse_ca.pem
-docker build -t hune:0.5.0 /path/to/hune_0.5.0_linux_amd64</code></pre></div>
+docker build -t hune:0.6.0 /path/to/hune_0.6.0_linux_amd64</code></pre></div>
 <p><code>deploy/compose/volume/compose.yaml</code>:</p>
 <div class="code-wrap"><span class="label">yaml</span><pre data-copy tabindex="0" aria-label="Code example: yaml"><code># Hune with a mounted folder of dashboards: one instance, mode open.
 # The image comes from a local build of the release archive. It is never pulled or pushed.
 name: hune-volume
 services:
   hune:
-    image: hune:0.5.0
+    image: hune:0.6.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -886,7 +886,7 @@ services:
     restart: unless-stopped
 
   hune-a: &amp;hune
-    image: hune:0.5.0
+    image: hune:0.6.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -1009,8 +1009,8 @@ volumes:
 <div class="tablewrap"><table><thead><tr><th scope="col">File</th><th scope="col">Content</th></tr></thead><tbody><tr><th scope="row"><code>10-config.yaml</code></th><td data-label="Content">The ConfigMap <code>hune-config-0-4-0</code> with one complete file, <code>config.hcl</code>. It names the application role and, in the block <code>storage.postgres.owner</code>, the owner role (5.25). Its name holds the version.</td></tr><tr><th scope="row"><code>30-deployment.yaml</code></th><td data-label="Content">The Deployment (2 replicas) and the Service <code>hune</code> (ports 8080 and 9090).</td></tr><tr><th scope="row"><code>cnpg/database.yaml</code></th><td data-label="Content">The CloudNativePG <code>Database</code> resource, in the namespace <code>data</code>.</td></tr></tbody></table></div>
 <p>Each version has its own ConfigMap, because a new version can add, remove or rename keys (13.26). The Deployment of a version names the ConfigMap of the same version. So a rollback to the old Deployment also reads the old file.</p>
 <p>The image never comes from a registry. The operator builds it from the release archive and imports it on each node. The Deployment uses <code>imagePullPolicy: Never</code>:</p>
-<div class="code-wrap"><span class="label">sh</span><pre data-copy tabindex="0" aria-label="Code example: sh"><code>docker build -t hune:0.5.0 /path/to/hune_0.5.0_linux_amd64
-docker save hune:0.5.0 | sudo k3s ctr images import -</code></pre></div>
+<div class="code-wrap"><span class="label">sh</span><pre data-copy tabindex="0" aria-label="Code example: sh"><code>docker build -t hune:0.6.0 /path/to/hune_0.6.0_linux_amd64
+docker save hune:0.6.0 | sudo k3s ctr images import -</code></pre></div>
 <p>The secrets never enter a file of the repository. The operator makes them once:</p>
 <div class="code-wrap"><span class="label">sh</span><pre data-copy tabindex="0" aria-label="Code example: sh"><code>kubectl create namespace hune
 for role in owner app; do
@@ -1208,7 +1208,7 @@ spec:
               app.kubernetes.io/name: hune
       containers:
         - name: hune
-          image: hune:0.5.0
+          image: hune:0.6.0
           imagePullPolicy: Never
           args: ["serve", "-c", "/etc/hune/config.hcl"]
           ports:
@@ -1276,7 +1276,8 @@ spec:
 <p>The Kafka source uses four crates from crates.io for the decompressors of the record batches (8c.2). They are dependencies of <code>crates/hune-source</code> behind the cargo feature <code>kafka-codecs</code>. Each has an exact pin and no default features:</p>
 <ul><li><code>miniz_oxide</code> =0.9.1 (MIT OR Zlib OR Apache-2.0), the inflater of gzip. It needs the crate <code>adler2</code> (0BSD OR MIT OR Apache-2.0).</li><li><code>snap</code> =1.1.2 (BSD-3-Clause), the decoder of Snappy.</li><li><code>lz4_flex</code> =0.14.2 (MIT), the decoder of the LZ4 frame format. It needs the crate <code>twox-hash</code> (MIT).</li><li><code>ruzstd</code> =0.9.1 (MIT), the decoder of zstd. It needs the crate <code>twox-hash</code> too.</li></ul>
 <p>Each licence expression holds a licence of the <code>allow</code> list, so <code>deny.toml</code> needs no new exception. A search of the sources of the six crates found no read of an environment variable (13.23). Only <code>crates/hune-source/src/kafka/codecs.rs</code> names them (16.18). The file <code>deps.lock.txt</code> gives the versions of <code>adler2</code> and <code>twox-hash</code>.</p>
-<p>The Prometheus source uses no new crate. Its client is the HTTP client of the ClickHouse source (8d.1). The MySQL source uses no crate of its own (8e.17). It uses <code>tokio</code>, <code>rustls</code>, <code>tokio-rustls</code> and <code>sha2</code> of the workspace, and <code>ring</code> for the SHA-1 of <code>mysql_native_password</code>. <code>ring</code> is the provider of <code>rustls</code>, so it is already a line of <code>deps.lock.txt</code>. The crate <code>hune-source</code> names it as a direct dependency with an exact pin. The measure of 8e.17 refused the crate <code>mysql_async</code>: it reads three environment variables, it brings 44 crates and <code>webpki-roots</code>, and it always sends <code>CLIENT_LOCAL_FILES</code>.</p>
+<p>The Prometheus source uses no new crate. Its client is the HTTP client of the ClickHouse source (8d.1).</p>
+<p>The MySQL source uses no crate of its own (8e.17). It uses <code>tokio</code>, <code>rustls</code>, <code>tokio-rustls</code> and <code>sha2</code> of the workspace, and <code>ring</code> for the SHA-1 of <code>mysql_native_password</code>. <code>ring</code> is the provider of <code>rustls</code>, so it is already a line of <code>deps.lock.txt</code>. The crate <code>hune-source</code> names it as a direct dependency with an exact pin. The measure of 8e.17 refused the crate <code>mysql_async</code>: it reads three environment variables, it brings 44 crates and <code>webpki-roots</code>, and it always sends <code>CLIENT_LOCAL_FILES</code>.</p>
 <p><code>deny.toml</code>:</p>
 <div class="code-wrap"><span class="label">toml</span><pre data-copy tabindex="0" aria-label="Code example: toml"><code>[graph]
 targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
@@ -1388,7 +1389,7 @@ done | LC_ALL=C sort -u</code></pre></div>
       </div>
     </div>
     <div class="foot-legal">
-      <p>Hune, version 0.5.0. Part of <a href="https://procurauth.github.io/">ProcurAuth</a>.</p>
+      <p>Hune, version 0.6.0. Part of <a href="https://procurauth.github.io/">ProcurAuth</a>.</p>
       <p>Licence: <a href="https://github.com/ProcurAuth/hune/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/ProcurAuth/hune/blob/main/LICENSE-APACHE">Apache-2.0</a>.</p>
       <p><a href="https://github.com/ProcurAuth/hune/blob/main/SECURITY.md">Security policy</a></p>
     </div>
