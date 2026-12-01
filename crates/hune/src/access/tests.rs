@@ -58,27 +58,55 @@ fn metrics() -> Arc<Metrics> {
 // ---- The action document ------------------------------------------------------------------------
 
 #[test]
-fn the_document_has_one_resource_for_each_source_of_the_three_kinds_and_names_no_kind() {
-    let mut pg = source("metrics", "Metrics", 20_000, 90);
-    pg.kind = SourceKind::Postgres;
-    let mut mg = source("events", "Events", 30_000, 120);
-    mg.kind = SourceKind::MongoDb;
-    let i = inputs("dashboards", vec![source("prod", "Production", 100_000, 60), pg, mg]);
+fn the_document_has_one_resource_for_each_source_of_the_seven_kinds_and_names_no_kind() {
+    let mut sources = vec![source("prod", "Production", 100_000, 60)];
+    for (id, label, rows, seconds, kind) in [
+        ("metrics", "Metrics", 20_000, 90, SourceKind::Postgres),
+        ("events", "Events", 30_000, 120, SourceKind::MongoDb),
+        ("bus", "Bus", 10_000, 30, SourceKind::Kafka),
+        ("series", "Series", 10_000, 30, SourceKind::Prometheus),
+        ("shop", "Shop", 10_000, 30, SourceKind::MySql),
+        ("cache", "Cache", 10_000, 30, SourceKind::Redis),
+    ] {
+        let mut s = source(id, label, rows, seconds);
+        s.kind = kind;
+        sources.push(s);
+    }
+    let i = inputs("dashboards", sources);
     let doc = i.build_document().unwrap().to_value();
     assert_eq!(
         doc["resources"],
         json!([
+            {"path": "source:bus", "label": "Bus"},
+            {"path": "source:cache", "label": "Cache"},
             {"path": "source:events", "label": "Events"},
             {"path": "source:metrics", "label": "Metrics"},
-            {"path": "source:prod", "label": "Production"}
+            {"path": "source:prod", "label": "Production"},
+            {"path": "source:series", "label": "Series"},
+            {"path": "source:shop", "label": "Shop"}
         ])
     );
     // The description of the type `source` names no kind (11.33), and no resource holds a kind.
     let text = doc.to_string();
-    for kind in ["ClickHouse", "PostgreSQL", "postgres", "MongoDB", "mongodb"] {
+    for kind in [
+        "ClickHouse",
+        "PostgreSQL",
+        "postgres",
+        "MongoDB",
+        "mongodb",
+        "Kafka",
+        "kafka",
+        "Prometheus",
+        "prometheus",
+        "MySQL",
+        "mysql",
+        "MariaDB",
+        "Redis",
+        "redis",
+    ] {
         assert!(!text.contains(kind), "{kind}");
     }
-    // The ceilings take the highest limit of the sources of the three kinds.
+    // The ceilings take the highest limit of the sources of the seven kinds.
     let limits = doc["limits"].as_array().unwrap();
     assert_eq!((limits[0]["max"].as_u64(), limits[1]["max"].as_u64()), (Some(100_000), Some(120)));
 }

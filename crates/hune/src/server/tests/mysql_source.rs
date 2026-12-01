@@ -190,9 +190,9 @@ fn sha256(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The fields of the five source codes of a line: only `mysql_code` can be other than `null` (14.7).
+/// The fields of the seven source codes of a line: only `mysql_code` can be other than `null` (14.7).
 fn assert_only_mysql_code(line: &Value) {
-    for other in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code"] {
+    for other in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "prometheus_error_type", "redis_code"] {
         assert!(line[other].is_null(), "{other}: {line}");
     }
     assert!(line.get("mysql_code").is_some(), "{line}");
@@ -317,6 +317,8 @@ async fn my21_a_dashboard_with_one_panel_on_each_kind_of_source_runs_each_panel(
         c.mongo_sources.push(mongo_block);
         c.kafka_sources.push(super::kafka_source::kafka_block("events21", "Events"));
         c.mysql_sources.push(my_block);
+        // A prometheus block and a redis block that no server serves.
+        super::seven_kinds::add_other_kinds(c, "21");
     })
     .await;
     for id in ["prod", "docs21", "events21", "shop21k"] {
@@ -331,6 +333,8 @@ async fn my21_a_dashboard_with_one_panel_on_each_kind_of_source_runs_each_panel(
         ("docs21", mongo_text),
         ("events21", kafka_text),
         ("shop21k", "SELECT created_at AS time, v, host, n, d FROM orders"),
+        ("pm21", super::seven_kinds::text_of("prometheus")),
+        ("rd21", super::seven_kinds::text_of("redis")),
     ];
     let mut doc: Value = serde_json::from_str(&doc_on("mykinds", "prod", "table", &["SELECT 1 AS n"])).unwrap();
     doc["sections"][0]["panels"] = json!([]);
@@ -354,8 +358,16 @@ async fn my21_a_dashboard_with_one_panel_on_each_kind_of_source_runs_each_panel(
     mongo.push_read(FakeMongoReply::docs(&[r#"{"host":"node-a","load":1.5}"#]));
     super::kafka_source::offsets_answer_for_spans(&kafka);
     super::kafka_source::push_fetch_for_spans(&kafka, b"alpha".to_vec());
-    // The PostgreSQL block has no server: its panel reaches the source and gets `503 source_unavailable`.
-    let want = [(200, "clickhouse"), (503, "postgres"), (200, "mongodb"), (200, "kafka"), (200, "mysql")];
+    // The PostgreSQL, Prometheus and Redis blocks have no server: each panel reaches its source and gets `503 source_unavailable`.
+    let want = [
+        (200, "clickhouse"),
+        (503, "postgres"),
+        (200, "mongodb"),
+        (200, "kafka"),
+        (200, "mysql"),
+        (503, "prometheus"),
+        (503, "redis"),
+    ];
     for (id, (status, kind)) in (90_u32..).zip(want) {
         let url = format!("/api/dashboards/mykinds/panels/{id}/query");
         let r = call(h.addr, "POST", &url, &[JSON], &panel_body(&etag, json!({"variables": {}}))).await;
@@ -410,7 +422,8 @@ async fn my21_the_errors_of_the_server_map_to_the_codes_of_8e_9_with_mysql_code(
         let r = run_panel(&h, &uid, &etag).await;
         assert_eq!((r.status, r.code().as_str()), (status, code), "{table}: {}", r.text());
         let err = r.json()["error"].clone();
-        for other in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code"] {
+        for other in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "prometheus_error_type", "redis_code"]
+        {
             assert!(err.get(other).is_none(), "{table}: {other}");
         }
         assert_eq!(err.get("mysql_code").cloned(), mysql_code, "{table}");

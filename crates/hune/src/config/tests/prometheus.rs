@@ -285,22 +285,12 @@ fn k25p_the_forms_env_and_file_show_their_source_and_the_secrets_stay_hidden() {
 }
 
 #[test]
-fn k25p_the_blocks_of_the_five_kinds_come_in_the_order_of_the_table() {
+fn k25p_the_blocks_of_the_seven_kinds_come_in_the_order_of_the_table() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let pr = |id: &str| fx.substitute(&block(false)).replace("prometheus \"metrics\"", &format!("prometheus \"{id}\""));
-    let kf = fx.substitute(&kafka::block(false));
-    // The file order is prometheus, kafka, clickhouse: the output order is clickhouse, kafka, prometheus.
-    let text = format!("{head}\n{}\n{}\n{kf}\nclickhouse \"prod\" {{{ch}", pr("zeta"), pr("alpha"));
-    let loaded = fx.load(&text).unwrap();
+    // The file has the seven kinds in the reverse order, and the blocks prometheus "zeta" and "alpha" in that order.
+    let loaded = check_table_order(&fx, "prometheus");
     let ids: Vec<String> = loaded.config.prom_sources.iter().map(|p| p.id.to_string()).collect();
     assert_eq!(ids, ["zeta", "alpha"]);
-    let out = render_print_config(&loaded);
-    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("{needle}"));
-    assert!(at("clickhouse \"prod\".label") < at("kafka \"events\".label"));
-    assert!(at("kafka \"events\".label") < at("prometheus \"zeta\".label"));
-    assert!(at("prometheus \"zeta\".label") < at("prometheus \"alpha\".label"));
 }
 
 #[test]
@@ -902,53 +892,28 @@ fn k25p_the_block_tls_checks_the_ca_file_and_the_server_name() {
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k25p_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_five_kinds() {
+fn k25p_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let body = |text: String, marker: &str| text.split_once(marker).unwrap().1.to_string();
-    let pg_body = body(fx.substitute(&postgres::block(false)), "postgres \"metrics\" {");
-    let mg_body = body(fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {");
-    let kf_body = body(fx.substitute(&kafka::block(false)), "kafka \"events\" {");
-    let pr_body = body(fx.substitute(&block(false)), "prometheus \"metrics\" {");
-    let many = |counts: [usize; 5]| {
-        let mut text = head.to_string();
-        for i in 0..counts[0] {
-            text.push_str(&format!("\nclickhouse \"c{i}\" {{{ch}"));
-        }
-        for (kind, bodies, n) in [
-            ("postgres", &pg_body, counts[1]),
-            ("mongodb", &mg_body, counts[2]),
-            ("kafka", &kf_body, counts[3]),
-            ("prometheus", &pr_body, counts[4]),
-        ] {
-            for i in 0..n {
-                text.push_str(&format!("\n{kind} \"{}{i}\" {{{bodies}", &kind[..1]));
-            }
-        }
-        text
-    };
+    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
     let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
     let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
-    // 64 in all, of the five kinds (the labels c0, p0, m0, k0 and p0 of prometheus differ from the postgres labels).
-    let text = many([13, 13, 13, 13, 12]).replace("prometheus \"p", "prometheus \"q");
-    let loaded = fx.load(&text).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.prom_sources.len()), (13, 12));
+    // 64 in all, of the seven kinds.
+    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
+    assert_eq!((loaded.config.clickhouse.len(), loaded.config.prom_sources.len()), (10, 9));
     // Only prometheus blocks: one is enough, and 64 are enough.
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 1])).unwrap().config.prom_sources.len(), 1);
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 64])).unwrap().config.prom_sources.len(), 64);
+    assert_eq!(fx.load(&many([0, 0, 0, 0, 1, 0, 0])).unwrap().config.prom_sources.len(), 1);
+    assert_eq!(fx.load(&many([0, 0, 0, 0, 64, 0, 0])).unwrap().config.prom_sources.len(), 64);
     // 65 in all is a contradiction; 65 of one kind is an error of the engine.
-    let text = many([13, 13, 13, 13, 13]).replace("prometheus \"p", "prometheus \"q");
-    assert_eq!(fx.one(&text), format!("{names}: {all}, found 65"));
+    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
     assert_eq!(
-        fx.one(&many([0, 0, 0, 0, 65])),
+        fx.one(&many([0, 0, 0, 0, 65, 0, 0])),
         "prometheus: expected 0 to 64 blocks `prometheus \"<label>\"`, found 65"
     );
-    assert_eq!(fx.one(&many([0, 0, 0, 0, 0])), format!("{names}: {all}, found 0"));
+    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
 }
 
 #[test]
-fn k25p_c15_a_label_is_unique_across_the_five_kinds() {
+fn k25p_c15_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -961,11 +926,13 @@ fn k25p_c15_a_label_is_unique_across_the_five_kinds() {
             "prometheus \"prod\": duplicate label; the first block with this label is `clickhouse \"prod\"` at line {first} (line {second})"
         )
     );
-    // Later than a kafka block, a mongodb block, and a postgres block.
+    // The other kinds, later than a prometheus block.
     for (other, kind_block, old) in [
         ("kafka", fx.substitute(&kafka::block(false)), "kafka \"events\" {"),
         ("mongodb", fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {"),
         ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
+        ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),
+        ("redis", fx.substitute(&redis::block(false)), "redis \"cache\" {"),
     ] {
         let text = replace_once(&append(&base, &kind_block), old, &format!("{other} \"metrics\" {{"));
         let first = line_of(&text, "prometheus \"metrics\" {");

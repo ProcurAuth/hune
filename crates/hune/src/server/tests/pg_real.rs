@@ -93,7 +93,7 @@ async fn a47_a_panel_query_on_a_postgres_source_gives_the_frame_of_7_16a() {
     assert_eq!(r.status, 200, "{}", r.text());
     assert_ne!(r.json()["columns"][0]["kind"], "time");
 
-    // A dashboard with a panel on each kind of source is saved and read back.
+    // A dashboard with a panel on the clickhouse source and a panel on the postgres source is saved and read back.
     let mut doc: Value = serde_json::from_str(NODES).unwrap();
     doc["uid"] = json!("both");
     doc["title"] = json!("Both kinds");

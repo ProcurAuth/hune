@@ -236,22 +236,12 @@ fn k26_the_forms_env_and_file_show_their_source_and_the_password_stays_hidden() 
 }
 
 #[test]
-fn k26_the_blocks_of_the_five_kinds_come_in_the_order_of_the_table() {
+fn k26_the_blocks_of_the_seven_kinds_come_in_the_order_of_the_table() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let rd = |id: &str| fx.substitute(&block(false)).replace("redis \"cache\"", &format!("redis \"{id}\""));
-    let kf = fx.substitute(&kafka::block(false));
-    // The file order is redis, kafka, clickhouse: the output order is clickhouse, kafka, redis.
-    let text = format!("{head}\n{}\n{}\n{kf}\nclickhouse \"prod\" {{{ch}", rd("zeta"), rd("alpha"));
-    let loaded = fx.load(&text).unwrap();
+    // The file has the seven kinds in the reverse order, and the blocks redis "zeta" and "alpha" in that order.
+    let loaded = check_table_order(&fx, "redis");
     let ids: Vec<String> = loaded.config.redis_sources.iter().map(|r| r.id.to_string()).collect();
     assert_eq!(ids, ["zeta", "alpha"]);
-    let out = render_print_config(&loaded);
-    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("{needle}"));
-    assert!(at("clickhouse \"prod\".label") < at("kafka \"events\".label"));
-    assert!(at("kafka \"events\".label") < at("redis \"zeta\".label"));
-    assert!(at("redis \"zeta\".label") < at("redis \"alpha\".label"));
 }
 
 #[test]
@@ -835,51 +825,21 @@ fn k26_each_account_check_value_loads() {
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k26_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_five_kinds() {
+fn k26_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let body = |text: String, opening: &str| text.split_once(opening).unwrap().1.to_string();
-    let pg_body = body(fx.substitute(&postgres::block(false)), "postgres \"metrics\" {");
-    let mg_body = body(fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {");
-    let kf_body = body(fx.substitute(&kafka::block(false)), "kafka \"events\" {");
-    let rd_body = body(fx.substitute(&block(false)), "redis \"cache\" {");
-    let many = |counts: [usize; 5]| {
-        let mut text = head.to_string();
-        for i in 0..counts[0] {
-            text.push_str(&format!("\nclickhouse \"c{i}\" {{{ch}"));
-        }
-        for i in 0..counts[1] {
-            text.push_str(&format!("\npostgres \"p{i}\" {{{pg_body}"));
-        }
-        for i in 0..counts[2] {
-            text.push_str(&format!("\nmongodb \"m{i}\" {{{mg_body}"));
-        }
-        for i in 0..counts[3] {
-            text.push_str(&format!("\nkafka \"k{i}\" {{{kf_body}"));
-        }
-        for i in 0..counts[4] {
-            text.push_str(&format!("\nredis \"r{i}\" {{{rd_body}"));
-        }
-        text
-    };
+    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
     let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    // 64 in all, of the five kinds.
-    let loaded = fx.load(&many([13, 13, 13, 13, 12])).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.redis_sources.len()), (13, 12));
+    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
+    // 64 in all, of the seven kinds.
+    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
+    assert_eq!((loaded.config.clickhouse.len(), loaded.config.redis_sources.len()), (10, 9));
     // Only redis blocks: one is enough, and 64 are enough.
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 1])).unwrap().config.redis_sources.len(), 1);
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 64])).unwrap().config.redis_sources.len(), 64);
+    assert_eq!(fx.load(&many([0, 0, 0, 0, 0, 0, 1])).unwrap().config.redis_sources.len(), 1);
+    assert_eq!(fx.load(&many([0, 0, 0, 0, 0, 0, 64])).unwrap().config.redis_sources.len(), 64);
     // 65 in all is a contradiction; 65 of one kind is an error of the engine.
-    assert_eq!(
-        fx.one(&many([13, 13, 13, 13, 13])),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 65")
-    );
-    assert_eq!(fx.one(&many([0, 0, 0, 0, 65])), "redis: expected 0 to 64 blocks `redis \"<label>\"`, found 65");
-    assert_eq!(
-        fx.one(&many([0, 0, 0, 0, 0])),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 0")
-    );
+    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
+    assert_eq!(fx.one(&many([0, 0, 0, 0, 0, 0, 65])), "redis: expected 0 to 64 blocks `redis \"<label>\"`, found 65");
+    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
 }
 
 #[test]
@@ -920,7 +880,7 @@ fn k26_c15_the_action_document_never_sees_two_sources_with_one_label() {
 }
 
 #[test]
-fn k26_c15_a_label_is_unique_across_the_five_kinds() {
+fn k26_c15_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -933,11 +893,13 @@ fn k26_c15_a_label_is_unique_across_the_five_kinds() {
             "redis \"prod\": duplicate label; the first block with this label is `clickhouse \"prod\"` at line {first} (line {second})"
         )
     );
-    // Later than a mongodb, a postgres and a kafka block.
+    // The other kinds, later than a redis block.
     for (other, kind_block, old) in [
         ("mongodb", fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {"),
         ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
         ("kafka", fx.substitute(&kafka::block(false)), "kafka \"events\" {"),
+        ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
+        ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),
     ] {
         let text = append(&base, &kind_block);
         let text = replace_once(&text, old, &format!("{other} \"cache\" {{"));

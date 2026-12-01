@@ -149,7 +149,7 @@ async fn my20_the_four_routes_run_on_a_real_mysql_source_with_the_inspect_text_a
     assert_eq!(panel_line["sql_sha256"], want);
     assert_eq!(panel_line["rows"], 1081);
     assert!(panel_line.get("mysql_code").is_some_and(Value::is_null), "{panel_line}");
-    for other in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code"] {
+    for other in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "prometheus_error_type", "redis_code"] {
         assert!(panel_line[other].is_null(), "{other}");
     }
 

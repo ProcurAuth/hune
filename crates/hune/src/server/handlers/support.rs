@@ -587,7 +587,7 @@ fn adhoc_save_checks(doc: &Document, declared: &[SourceBlock<'_>], report: &mut 
     }
 }
 
-/// The blocks of the sources that the configuration declares, of the three kinds.
+/// The blocks of the sources that the configuration declares, of the seven kinds.
 pub fn declared_sources(state: &AppState) -> Vec<SourceBlock<'_>> {
     crate::server::source_blocks::blocks(&state.config)
 }

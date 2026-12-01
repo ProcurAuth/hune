@@ -209,26 +209,12 @@ fn my_the_forms_env_and_file_show_their_source_and_the_password_stays_hidden() {
 }
 
 #[test]
-fn my_the_blocks_of_the_five_kinds_come_in_the_order_of_the_table() {
+fn my_the_blocks_of_the_seven_kinds_come_in_the_order_of_the_table() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let my = |id: &str| fx.substitute(&block(false)).replace("mysql \"shop\"", &format!("mysql \"{id}\""));
-    let kf = fx.substitute(&kafka::block(false)).replace("kafka \"events\"", "kafka \"bus\"");
-    let mg = fx.substitute(&mongodb::block(false, false));
-    let pg = fx.substitute(&postgres::block(false));
-    // The file order is mysql, kafka, mongodb, postgres, clickhouse: the output order is the reverse.
-    let text = format!("{head}\n{}\n{}\n{kf}\n{mg}\n{pg}\nclickhouse \"prod\" {{{ch}", my("zeta"), my("alpha"));
-    let loaded = fx.load(&text).unwrap();
+    // The file has the seven kinds in the reverse order, and the blocks mysql "zeta" and "alpha" in that order.
+    let loaded = check_table_order(&fx, "mysql");
     let ids: Vec<String> = loaded.config.mysql_sources.iter().map(|m| m.id.to_string()).collect();
     assert_eq!(ids, ["zeta", "alpha"]);
-    let out = render_print_config(&loaded);
-    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("{needle}"));
-    assert!(at("clickhouse \"prod\".label") < at("postgres \"metrics\".label"));
-    assert!(at("postgres \"metrics\".label") < at("mongodb \"events\".label"));
-    assert!(at("mongodb \"events\".label") < at("kafka \"bus\".label"));
-    assert!(at("kafka \"bus\".label") < at("mysql \"zeta\".label"));
-    assert!(at("mysql \"zeta\".label") < at("mysql \"alpha\".label"));
 }
 
 #[test]
@@ -627,48 +613,25 @@ fn my_each_tls_mode_has_the_keys_that_it_needs_and_none_that_it_forbids() {
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn my_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_five_kinds() {
+fn my_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let body = |text: String, open: &str| text.split_once(open).unwrap().1.to_string();
-    let pg_body = body(fx.substitute(&postgres::block(false)), "postgres \"metrics\" {");
-    let mg_body = body(fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {");
-    let kf_body = body(fx.substitute(&kafka::block(false)), "kafka \"events\" {");
-    let my_body = body(fx.substitute(&block(false)), "mysql \"shop\" {");
-    let many = |counts: [usize; 5]| {
-        let mut text = head.to_string();
-        for i in 0..counts[0] {
-            text.push_str(&format!("\nclickhouse \"c{i}\" {{{ch}"));
-        }
-        for (kind, prefix, n, body) in [
-            ("postgres", "pg", counts[1], &pg_body),
-            ("mongodb", "mg", counts[2], &mg_body),
-            ("kafka", "kf", counts[3], &kf_body),
-            ("mysql", "my", counts[4], &my_body),
-        ] {
-            for i in 0..n {
-                text.push_str(&format!("\n{kind} \"{prefix}{i}\" {{{body}"));
-            }
-        }
-        text
-    };
+    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
     let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    let kinds = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
-    // 64 in all, of the five kinds.
-    let loaded = fx.load(&many([13, 13, 13, 13, 12])).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.mysql_sources.len()), (13, 12));
+    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
+    // 64 in all, of the seven kinds.
+    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
+    assert_eq!((loaded.config.clickhouse.len(), loaded.config.mysql_sources.len()), (10, 9));
     // Only mysql blocks: one is enough, and 64 are enough.
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 1])).unwrap().config.mysql_sources.len(), 1);
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 64])).unwrap().config.mysql_sources.len(), 64);
+    assert_eq!(fx.load(&many([0, 0, 0, 0, 0, 1, 0])).unwrap().config.mysql_sources.len(), 1);
+    assert_eq!(fx.load(&many([0, 0, 0, 0, 0, 64, 0])).unwrap().config.mysql_sources.len(), 64);
     // 65 in all is a contradiction; 65 of one kind is an error of the engine.
-    assert_eq!(fx.one(&many([13, 13, 13, 13, 13])), format!("{kinds}: {all}, found 65"));
-    assert_eq!(fx.one(&many([0, 0, 0, 0, 65])), "mysql: expected 0 to 64 blocks `mysql \"<label>\"`, found 65");
-    assert_eq!(fx.one(&many([0, 0, 0, 0, 0])), format!("{kinds}: {all}, found 0"));
+    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
+    assert_eq!(fx.one(&many([0, 0, 0, 0, 0, 65, 0])), "mysql: expected 0 to 64 blocks `mysql \"<label>\"`, found 65");
+    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
 }
 
 #[test]
-fn my_c15_a_label_is_unique_across_the_five_kinds() {
+fn my_c15_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -686,6 +649,8 @@ fn my_c15_a_label_is_unique_across_the_five_kinds() {
         ("mongodb", fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {"),
         ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
         ("kafka", fx.substitute(&kafka::block(false)), "kafka \"events\" {"),
+        ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
+        ("redis", fx.substitute(&redis::block(false)), "redis \"cache\" {"),
     ] {
         let text = append(&base, &kind_block);
         let text = replace_once(&text, old, &format!("{other} \"shop\" {{"));

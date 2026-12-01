@@ -42,6 +42,7 @@ mod restore_once;
 mod root_dashboards;
 mod same_cost;
 mod same_refusal;
+mod seven_kinds;
 mod static_gzip;
 mod stored_formats;
 mod stores;

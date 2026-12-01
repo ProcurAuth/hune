@@ -5,7 +5,8 @@
 //! catalog, expands it with the engine of 7.2, checks the property P and takes the admission and the limits of
 //! section 8. It turns the frame into marks with `annotations_from_frame` and refuses what it cannot draw.
 //! A `postgres` source uses its dialect and the property P of 7.24, and a `mongodb` source uses the pipeline
-//! grammar and the property PM of 7.35. The frame rules of 7.37 are the same for the three kinds.
+//! grammar and the property PM of 7.35. Each other kind uses the checks of its section. The frame rules of 7.37 are the
+//! same for the seven kinds.
 
 use super::dashboards::path_uid;
 use super::query::{

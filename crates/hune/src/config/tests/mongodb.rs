@@ -208,20 +208,12 @@ fn the_forms_env_and_file_show_their_source_and_the_password_stays_hidden() {
 }
 
 #[test]
-fn the_blocks_keep_the_file_order_and_the_three_kinds_come_in_the_order_of_the_table() {
+fn the_blocks_keep_the_file_order_and_the_seven_kinds_come_in_the_order_of_the_table() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let mg = |id: &str| fx.substitute(&block(false, false)).replace("mongodb \"events\"", &format!("mongodb \"{id}\""));
-    let pg = fx.substitute(&postgres::block(false));
-    // The file order is mongodb, postgres, clickhouse: the output order is clickhouse, postgres, mongodb.
-    let text = format!("{head}\n{}\n{}\n{pg}\nclickhouse \"prod\" {{{ch}", mg("zeta"), mg("alpha"));
-    let loaded = fx.load(&text).unwrap();
-    let out = render_print_config(&loaded);
-    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("{needle}"));
-    assert!(at("clickhouse \"prod\".label") < at("postgres \"metrics\".label"));
-    assert!(at("postgres \"metrics\".label") < at("mongodb \"zeta\".label"));
-    assert!(at("mongodb \"zeta\".label") < at("mongodb \"alpha\".label"));
+    // The file has the seven kinds in the reverse order, and the blocks mongodb "zeta" and "alpha" in that order.
+    let loaded = check_table_order(&fx, "mongodb");
+    let ids: Vec<String> = loaded.config.mongo_sources.iter().map(|m| m.id.to_string()).collect();
+    assert_eq!(ids, ["zeta", "alpha"]);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -688,48 +680,28 @@ fn an_unknown_key_and_a_duplicate_key_stop_the_start() {
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_three_kinds() {
+fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let pg = fx.substitute(&postgres::block(false));
-    let pg_body = pg.split_once("postgres \"metrics\" {").unwrap().1.to_string();
-    let mg = fx.substitute(&block(false, false));
-    let mg_body = mg.split_once("mongodb \"events\" {").unwrap().1.to_string();
-    let many = |clickhouse: usize, postgres: usize, mongodb: usize| {
-        let mut text = head.to_string();
-        for i in 0..clickhouse {
-            text.push_str(&format!("\nclickhouse \"c{i}\" {{{ch}"));
-        }
-        for i in 0..postgres {
-            text.push_str(&format!("\npostgres \"p{i}\" {{{pg_body}"));
-        }
-        for i in 0..mongodb {
-            text.push_str(&format!("\nmongodb \"m{i}\" {{{mg_body}"));
-        }
-        text
-    };
+    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
     let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    // 64 in all, of the three kinds.
-    let loaded = fx.load(&many(22, 21, 21)).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.postgres_sources.len()), (22, 21));
+    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
+    // 64 in all, of the seven kinds.
+    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
+    assert_eq!((loaded.config.clickhouse.len(), loaded.config.mongo_sources.len()), (10, 9));
     // Only mongodb blocks: one is enough, and 64 are enough.
-    assert!(fx.load(&many(0, 0, 1)).is_ok());
-    assert!(fx.load(&many(0, 0, 64)).is_ok());
+    assert_eq!(fx.load(&many([0, 0, 1, 0, 0, 0, 0])).unwrap().config.mongo_sources.len(), 1);
+    assert_eq!(fx.load(&many([0, 0, 64, 0, 0, 0, 0])).unwrap().config.mongo_sources.len(), 64);
     // 65 in all is a contradiction; 65 of one kind is an error of the engine.
+    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
     assert_eq!(
-        fx.one(&many(22, 22, 21)),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 65")
+        fx.one(&many([0, 0, 65, 0, 0, 0, 0])),
+        "mongodb: expected 0 to 64 blocks `mongodb \"<label>\"`, found 65"
     );
-    assert_eq!(fx.one(&many(0, 0, 65)), "mongodb: expected 0 to 64 blocks `mongodb \"<label>\"`, found 65");
-    assert_eq!(
-        fx.one(&many(0, 0, 0)),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 0")
-    );
+    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
 }
 
 #[test]
-fn c15_a_label_is_unique_across_the_three_kinds() {
+fn c15_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -742,17 +714,25 @@ fn c15_a_label_is_unique_across_the_three_kinds() {
             "mongodb \"prod\": duplicate label; the first block with this label is `clickhouse \"prod\"` at line {first} (line {second})"
         )
     );
-    // Later than a postgres block.
-    let text = append(&base, &fx.substitute(&postgres::block(false)));
-    let text = replace_once(&text, "postgres \"metrics\" {", "postgres \"events\" {");
-    let first = line_of(&text, "mongodb \"events\" {");
-    let second = line_of(&text, "postgres \"events\" {");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "postgres \"events\": duplicate label; the first block with this label is `mongodb \"events\"` at line {first} (line {second})"
-        )
-    );
+    // The other kinds, later than a mongodb block.
+    for (other, kind_block, old) in [
+        ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
+        ("kafka", fx.substitute(&kafka::block(false)), "kafka \"events\" {"),
+        ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
+        ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),
+        ("redis", fx.substitute(&redis::block(false)), "redis \"cache\" {"),
+    ] {
+        let text = append(&base, &kind_block);
+        let text = replace_once(&text, old, &format!("{other} \"events\" {{"));
+        let first = line_of(&text, "mongodb \"events\" {");
+        let second = line_of(&text, &format!("{other} \"events\" {{"));
+        assert_eq!(
+            fx.one(&text),
+            format!(
+                "{other} \"events\": duplicate label; the first block with this label is `mongodb \"events\"` at line {first} (line {second})"
+            )
+        );
+    }
     // The first block in the file owns the label, also when it is a mongodb block.
     let local = fx.local();
     let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();

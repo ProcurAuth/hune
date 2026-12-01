@@ -224,6 +224,71 @@ fn append(text: &str, block: &str) -> String {
     format!("{text}\n{block}\n")
 }
 
+/// The six kinds of source after `clickhouse`, in the order of the table (8.2): the kind, its example block and the
+/// opening line of that block.
+fn kind_examples(fx: &Fx) -> [(&'static str, String, &'static str); 6] {
+    [
+        ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
+        ("mongodb", fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {"),
+        ("kafka", fx.substitute(&kafka::block(false)), "kafka \"events\" {"),
+        ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
+        ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),
+        ("redis", fx.substitute(&redis::block(false)), "redis \"cache\" {"),
+    ]
+}
+
+/// The head of LOCAL, then `counts[0]` blocks `clickhouse` and `counts[i]` blocks of the kind i of `kind_examples`, in the
+/// order of the table (C14). Each label is the first two letters of its kind and a number, so no two blocks share a label.
+fn seven_kinds_file(fx: &Fx, counts: [usize; 7]) -> String {
+    let local = fx.local();
+    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
+    let mut text = head.to_string();
+    for i in 0..counts[0] {
+        text.push_str(&format!("\nclickhouse \"ch{i}\" {{{ch}"));
+    }
+    for ((kind, block, opening), n) in kind_examples(fx).into_iter().zip(&counts[1..]) {
+        let body = block.split_once(opening).unwrap().1;
+        for i in 0..*n {
+            text.push_str(&format!("\n{kind} \"{}{i}\" {{{body}", &kind[..2]));
+        }
+    }
+    text
+}
+
+/// A file with one block of each of the seven kinds in the reverse order of the table, and two blocks `zeta` and `alpha` of
+/// the kind `own` in place of its one block. It gives the file and the blocks (`<kind> "<label>"`) in the order of the table.
+fn seven_kinds_reversed(fx: &Fx, own: &str) -> (String, Vec<String>) {
+    let local = fx.local();
+    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
+    let mut groups = Vec::new();
+    let mut order = vec!["clickhouse \"prod\"".to_owned()];
+    for (kind, block, opening) in kind_examples(fx) {
+        let body = block.split_once(opening).unwrap().1.to_owned();
+        let labels = if kind == own { vec!["zeta", "alpha"] } else { vec![&kind[..2]] };
+        let mut group = String::new();
+        for label in labels {
+            group.push_str(&format!("\n{kind} \"{label}\" {{{body}"));
+            order.push(format!("{kind} \"{label}\""));
+        }
+        groups.push(group);
+    }
+    groups.reverse();
+    (format!("{head}{}\nclickhouse \"prod\" {{{ch}", groups.concat()), order)
+}
+
+/// Load the file of `seven_kinds_reversed`, and check that `print-config` gives the blocks in the order of the table and,
+/// inside the kind `own`, in the order of the file. It gives the loaded file.
+fn check_table_order(fx: &Fx, own: &str) -> LoadedConfig {
+    let (text, order) = seven_kinds_reversed(fx, own);
+    let loaded = fx.load(&text).unwrap();
+    let out = render_print_config(&loaded);
+    let at = |block: &str| out.find(&format!("{block}.label")).unwrap_or_else(|| panic!("{block}"));
+    for pair in order.windows(2) {
+        assert!(at(&pair[0]) < at(&pair[1]), "{} before {}", pair[0], pair[1]);
+    }
+    loaded
+}
+
 fn remove_tls_block_of_clickhouse(text: &str) -> String {
     remove_block(text, "  tls {")
 }

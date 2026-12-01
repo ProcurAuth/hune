@@ -5,7 +5,7 @@
 //! The tests use the fake client of `hune-source` through `test_connectors`: they need no broker. The
 //! tests with the real client are the ignored cases KF19 of `tests/ci/kafkasource.sh`.
 
-use super::api::{JSON, NODES, etag_of, fill, key, post_body, put};
+use super::api::{JSON, etag_of, fill, key, post_body, put};
 use super::authzen_pdp::*;
 use super::harness::*;
 use super::pg_source::doc_on;
@@ -304,43 +304,9 @@ async fn a147_a_panel_query_offsets_and_a_panel_query_lag_give_their_frames() {
 }
 
 #[tokio::test]
-async fn a147_a_dashboard_with_a_panel_on_each_of_the_four_kinds_is_saved_and_read_back() {
-    let (h, _fake) = start_kafka("events147k", |c| {
-        c.postgres_sources.push(super::pg_source::pg_block("metrics", "Metrics"));
-        c.mongo_sources.push(super::mongo_source::mongo_block("docs147", "Docs"));
-    })
-    .await;
-    let mut doc: Value = serde_json::from_str(NODES).unwrap();
-    doc["uid"] = json!("fourkinds");
-    doc["title"] = json!("Four kinds");
-    let mongo = r#"{"collection":"orders","aggregate":[{"$match":{"ts":{"$gte":"$__timeFrom","$lte":"$__timeTo"}}}]}"#;
-    let panels = [("metrics", "SELECT 1 AS n"), ("docs147", mongo), ("events147k", MESSAGES)];
-    for (next_id, (source, sql)) in (90..).zip(panels) {
-        let raw: Value = serde_json::from_str(&doc_on("x", source, "table", &[sql])).unwrap();
-        let mut panel = raw["sections"][0]["panels"][0].clone();
-        panel["id"] = json!(next_id);
-        panel["grid"]["y"] = json!(next_id * 10);
-        doc["sections"][0]["panels"].as_array_mut().unwrap().push(panel);
-    }
-    let r = call(
-        h.addr,
-        "POST",
-        "/api/dashboards",
-        &[JSON, ("Idempotency-Key", &key())],
-        &post_body("transit", &serde_json::to_string(&doc).unwrap()),
-    )
-    .await;
-    assert_eq!(r.status, 201, "{}", r.text());
-    let got = get(h.addr, "/api/dashboards/fourkinds").await.json();
-    let sources: Vec<&str> = got["document"]["sections"][0]["panels"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|p| p["data"]["query"]["source"].as_str())
-        .collect();
-    for want in ["prod", "metrics", "docs147", "events147k"] {
-        assert!(sources.contains(&want), "{want}: {sources:?}");
-    }
+async fn a147_a_dashboard_with_a_panel_on_each_of_the_seven_kinds_is_saved_and_read_back() {
+    let (h, _fake) = start_kafka("events147k", |c| super::seven_kinds::add_other_kinds(c, "147")).await;
+    super::seven_kinds::save_seven_kinds(&h, "sevenkinds").await;
 }
 
 #[tokio::test]

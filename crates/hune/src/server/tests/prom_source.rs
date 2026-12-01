@@ -333,46 +333,9 @@ async fn a153_the_sources_list_has_the_kind_prometheus_and_no_host_credential_or
 }
 
 #[tokio::test]
-async fn a154_a_dashboard_with_a_panel_on_each_of_the_five_kinds_is_saved_and_read_back() {
-    let (h, _fake) = start_fake("prom154", |c| {
-        c.postgres_sources.push(super::pg_source::pg_block("metrics", "Metrics"));
-        c.mongo_sources.push(super::mongo_source::mongo_block("docs154", "Docs"));
-        c.kafka_sources.push(super::kafka_source::kafka_block("events154", "Events"));
-    })
-    .await;
-    let mut doc: Value = serde_json::from_str(super::api::NODES).unwrap();
-    doc["uid"] = json!("fivekinds");
-    doc["title"] = json!("Five kinds");
-    let mongo = r#"{"collection":"orders","aggregate":[{"$match":{"ts":{"$gte":"$__timeFrom","$lte":"$__timeTo"}}}]}"#;
-    let kafka =
-        r#"{"messages":{"topic":"orders","partitions":[0],"from":"earliest","until":"end","limit":10,"value":"text"}}"#;
-    let panels = [("metrics", "SELECT 1 AS n"), ("docs154", mongo), ("events154", kafka), ("prom154", "up")];
-    for (next_id, (source, sql)) in (90..).zip(panels) {
-        let raw: Value = serde_json::from_str(&doc_on("x", source, "table", &[sql])).unwrap();
-        let mut panel = raw["sections"][0]["panels"][0].clone();
-        panel["id"] = json!(next_id);
-        panel["grid"]["y"] = json!(next_id * 10);
-        doc["sections"][0]["panels"].as_array_mut().unwrap().push(panel);
-    }
-    let r = call(
-        h.addr,
-        "POST",
-        "/api/dashboards",
-        &[JSON, ("Idempotency-Key", &key())],
-        &post_body("transit", &serde_json::to_string(&doc).unwrap()),
-    )
-    .await;
-    assert_eq!(r.status, 201, "{}", r.text());
-    let got = get(h.addr, "/api/dashboards/fivekinds").await.json();
-    let sources: Vec<&str> = got["document"]["sections"][0]["panels"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|p| p["data"]["query"]["source"].as_str())
-        .collect();
-    for want in ["prod", "metrics", "docs154", "events154", "prom154"] {
-        assert!(sources.contains(&want), "{want}: {sources:?}");
-    }
+async fn a154_a_dashboard_with_a_panel_on_each_of_the_seven_kinds_is_saved_and_read_back() {
+    let (h, _fake) = start_fake("prom154", |c| super::seven_kinds::add_other_kinds(c, "154")).await;
+    super::seven_kinds::save_seven_kinds(&h, "sevenkinds").await;
 }
 
 #[tokio::test]
@@ -538,7 +501,7 @@ async fn a_query_error_has_the_member_prometheus_error_type_and_the_log_has_it()
     assert_eq!((r.status, r.code().as_str()), (422, "query_error"), "{}", r.text());
     let err = r.json()["error"].clone();
     assert_eq!((err["prometheus_error_type"].as_str(), err["source"].as_str()), (Some("bad_data"), Some("prom156e")));
-    for absent in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code"] {
+    for absent in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "mysql_code", "redis_code"] {
         assert!(err.get(absent).is_none(), "{absent}");
     }
     assert!(err["query_id"].is_string());

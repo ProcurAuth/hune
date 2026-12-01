@@ -6,7 +6,7 @@
 //! (8b.2) and they need no MongoDB server. The tests with a real server are in the ignored cases
 //! of `tests/ci/mongosource.sh`.
 
-use super::api::{JSON, NODES, etag_of, fill, key, post_body, put};
+use super::api::{JSON, etag_of, fill, key, post_body, put};
 use super::authzen_pdp::*;
 use super::harness::*;
 use super::pg_source::doc_on;
@@ -157,40 +157,9 @@ async fn a52_a_panel_query_on_a_mongodb_source_gives_the_frame_of_7_16c() {
 }
 
 #[tokio::test]
-async fn a52_a_dashboard_with_a_panel_on_each_of_the_three_kinds_is_saved_and_read_back() {
-    let (h, _fake) = start_mongo("events52b", |c| {
-        c.postgres_sources.push(super::pg_source::pg_block("metrics", "Metrics"));
-    })
-    .await;
-    let mut doc: Value = serde_json::from_str(NODES).unwrap();
-    doc["uid"] = json!("threekinds");
-    doc["title"] = json!("Three kinds");
-    for (next_id, (source, sql)) in (90..).zip([("metrics", "SELECT 1 AS n"), ("events52b", ORDERS)]) {
-        let raw: Value = serde_json::from_str(&doc_on("x", source, "table", &[sql])).unwrap();
-        let mut panel = raw["sections"][0]["panels"][0].clone();
-        panel["id"] = json!(next_id);
-        panel["grid"]["y"] = json!(next_id * 10);
-        doc["sections"][0]["panels"].as_array_mut().unwrap().push(panel);
-    }
-    let r = call(
-        h.addr,
-        "POST",
-        "/api/dashboards",
-        &[JSON, ("Idempotency-Key", &key())],
-        &post_body("transit", &serde_json::to_string(&doc).unwrap()),
-    )
-    .await;
-    assert_eq!(r.status, 201, "{}", r.text());
-    let got = get(h.addr, "/api/dashboards/threekinds").await.json();
-    let sources: Vec<&str> = got["document"]["sections"][0]["panels"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|p| p["data"]["query"]["source"].as_str())
-        .collect();
-    for want in ["prod", "metrics", "events52b"] {
-        assert!(sources.contains(&want), "{want}: {sources:?}");
-    }
+async fn a52_a_dashboard_with_a_panel_on_each_of_the_seven_kinds_is_saved_and_read_back() {
+    let (h, _fake) = start_mongo("events52b", |c| super::seven_kinds::add_other_kinds(c, "52")).await;
+    super::seven_kinds::save_seven_kinds(&h, "sevenkinds").await;
 }
 
 #[tokio::test]

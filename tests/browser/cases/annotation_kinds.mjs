@@ -3,8 +3,9 @@
 // source and a MongoDB source. A dashboard has a time series on the ClickHouse source of the run and one annotation on each
 // other kind. The page sends one annotation request for each annotation, and the test hook `data-annotations` of the panel
 // holds the marks of both with the colour of each annotation. The hover card shows the texts of each kind. The tab
-// "Annotations" of the settings offers the sources of the three kinds, and the SQL area of each annotation has the dialect
-// of its source: the MongoDB text formats as JSON, the PostgreSQL text formats as SQL.
+// "Annotations" of the settings offers the sources of the three kinds of the run (ClickHouse, PostgreSQL and MongoDB),
+// and the SQL area of each annotation has the dialect of its source: the MongoDB text formats as JSON, the PostgreSQL
+// text formats as SQL.
 //
 // The case needs a disposable PostgreSQL 18 and a disposable MongoDB 8.0 (`startPostgres` and `startMongo` of lib/env.mjs,
 // with the tag `an217`, so that B44, B45, B47 and B48 keep their own containers). The module starts them at load, but only
@@ -106,7 +107,7 @@ const formatArea = async (p) => {
 export const cases = [
   {
     id: "B217",
-    name: "annotations from a PostgreSQL source and a MongoDB source: one request each, the marks of both in the hook with their colours, the card texts, the sources of the three kinds in the tab Annotations, the dialect of each SQL area (9.19d, 10.3c)",
+    name: "annotations from a PostgreSQL source and a MongoDB source: one request each, the marks of both in the hook with their colours, the card texts, the sources of the three kinds of the run in the tab Annotations, the dialect of each SQL area (9.19d, 10.3c)",
     skip: probe && probe.driver === false ? NO_DRIVER : undefined,
     async run(t) {
       const { pg, mg } = await servers();
@@ -160,7 +161,7 @@ export const cases = [
       c = await cardState(p, 1);
       t.eq([c.hidden, c.head, c.body, c.tags], [false, "2026-01-01 00:02:00 - 2026-01-01 00:03:00", "node-04\nsynthetic event 4", ["t1", "t4"]], "the card of a MongoDB region");
 
-      // The tab "Annotations": the select offers the sources of the three kinds (4.5b, 10.3b).
+      // The tab "Annotations": the select offers the sources of the three kinds of the run (4.5b, 10.3b).
       await enterEdit(p);
       await moreItem(p, "dash-settings");
       await p.click(p.tid("settings-tab-annotations"));

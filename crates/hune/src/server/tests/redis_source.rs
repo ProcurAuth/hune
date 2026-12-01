@@ -6,7 +6,7 @@
 //! answers the commands of 8f.5 as a server does. The tests with the real client are the ignored cases RD16 of
 //! `tests/ci/redissource.sh`.
 
-use super::api::{JSON, NODES, etag_of, fill, key, post_body, put};
+use super::api::{JSON, etag_of, fill, key, post_body, put};
 use super::authzen_pdp::*;
 use super::harness::*;
 use super::pg_source::doc_on;
@@ -459,7 +459,15 @@ async fn a157_a_panel_query_of_each_query_type_gives_its_frame_and_its_kinds() {
     assert_eq!(lines.len(), cases.len());
     for line in &lines {
         assert_eq!((line["source_kind"].as_str(), line["outcome"].as_str()), (Some("redis"), Some("ok")), "{line}");
-        for field in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "redis_code"] {
+        for field in [
+            "clickhouse_code",
+            "sqlstate",
+            "mongo_code",
+            "kafka_code",
+            "prometheus_error_type",
+            "mysql_code",
+            "redis_code",
+        ] {
             assert!(line.get(field).is_some_and(Value::is_null), "{field}: {line}");
         }
         assert_eq!(line["sql_sha256"].as_str().map(str::len), Some(64));
@@ -467,48 +475,12 @@ async fn a157_a_panel_query_of_each_query_type_gives_its_frame_and_its_kinds() {
 }
 
 #[tokio::test]
-async fn a157_a_dashboard_with_a_panel_on_each_kind_of_source_is_saved_and_read_back() {
-    let (h, _fake) = start_redis("cache152k", |c| {
-        c.postgres_sources.push(super::pg_source::pg_block("metrics", "Metrics"));
-        c.mongo_sources.push(super::mongo_source::mongo_block("docs152", "Docs"));
-        c.kafka_sources.push(super::kafka_source::kafka_block("events152", "Events"));
-    })
-    .await;
-    let mut doc: Value = serde_json::from_str(NODES).unwrap();
-    doc["uid"] = json!("fivekinds");
-    doc["title"] = json!("Five kinds");
-    let mongo = r#"{"collection":"orders","aggregate":[{"$match":{"ts":{"$gte":"$__timeFrom","$lte":"$__timeTo"}}}]}"#;
-    let kafka = r#"{"offsets":{"topic":"orders","partitions":[0]}}"#;
-    let panels = [("metrics", "SELECT 1 AS n"), ("docs152", mongo), ("events152", kafka), ("cache152k", DBSIZE)];
-    for (next_id, (source, sql)) in (90..).zip(panels) {
-        let raw: Value = serde_json::from_str(&doc_on("x", source, "table", &[sql])).unwrap();
-        let mut panel = raw["sections"][0]["panels"][0].clone();
-        panel["id"] = json!(next_id);
-        panel["grid"]["y"] = json!(next_id * 10);
-        doc["sections"][0]["panels"].as_array_mut().unwrap().push(panel);
-    }
-    let r = call(
-        h.addr,
-        "POST",
-        "/api/dashboards",
-        &[JSON, ("Idempotency-Key", &key())],
-        &post_body("transit", &serde_json::to_string(&doc).unwrap()),
-    )
-    .await;
-    assert_eq!(r.status, 201, "{}", r.text());
-    let etag = etag_of(&r);
-    let got = get(h.addr, "/api/dashboards/fivekinds").await.json();
-    let sources: Vec<&str> = got["document"]["sections"][0]["panels"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|p| p["data"]["query"]["source"].as_str())
-        .collect();
-    for want in ["prod", "metrics", "docs152", "events152", "cache152k"] {
-        assert!(sources.contains(&want), "{want}: {sources:?}");
-    }
-    // The panel on the Redis source runs.
-    let url = "/api/dashboards/fivekinds/panels/93/query";
+async fn a157_a_dashboard_with_a_panel_on_each_of_the_seven_kinds_is_saved_and_read_back() {
+    let (h, _fake) = start_redis("cache152k", |c| super::seven_kinds::add_other_kinds(c, "157")).await;
+    let (etag, ids) = super::seven_kinds::save_seven_kinds(&h, "sevenkinds").await;
+    assert_eq!(ids[6], "cache152k");
+    // The panel on the Redis source (the seventh panel, id 96) runs.
+    let url = "/api/dashboards/sevenkinds/panels/96/query";
     let r = call(h.addr, "POST", url, &[JSON], &panel_body(&etag, json!({"variables": {}}))).await;
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(r.json()["values"], json!([[8]]));
@@ -543,7 +515,9 @@ async fn a158_a_query_on_a_misconfigured_source_fails_at_once_and_the_server_get
     let line = log(&h).into_iter().find(|v| v["event"] == "source.misconfigured").expect("a misconfigured line");
     assert_eq!((line["source_kind"].as_str(), line["source"].as_str()), (Some("redis"), Some("cache153m")));
     assert!(line["reason"].as_str().unwrap().starts_with("R1: "), "{line}");
-    for field in ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "redis_code"] {
+    for field in
+        ["clickhouse_code", "sqlstate", "mongo_code", "kafka_code", "prometheus_error_type", "mysql_code", "redis_code"]
+    {
         assert!(line.get(field).is_some_and(Value::is_null), "{field}: {line}");
     }
     let probe = fake.seen().len();

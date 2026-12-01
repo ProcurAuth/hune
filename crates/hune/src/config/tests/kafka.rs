@@ -248,22 +248,12 @@ fn k25_the_forms_env_and_file_show_their_source_and_the_password_stays_hidden() 
 }
 
 #[test]
-fn k25_the_blocks_of_the_four_kinds_come_in_the_order_of_the_table() {
+fn k25_the_blocks_of_the_seven_kinds_come_in_the_order_of_the_table() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let kf = |id: &str| fx.substitute(&block(false)).replace("kafka \"events\"", &format!("kafka \"{id}\""));
-    let mg = fx.substitute(&mongodb::block(false, false));
-    // The file order is kafka, mongodb, clickhouse: the output order is clickhouse, mongodb, kafka.
-    let text = format!("{head}\n{}\n{}\n{mg}\nclickhouse \"prod\" {{{ch}", kf("zeta"), kf("alpha"));
-    let loaded = fx.load(&text).unwrap();
+    // The file has the seven kinds in the reverse order, and the blocks kafka "zeta" and "alpha" in that order.
+    let loaded = check_table_order(&fx, "kafka");
     let ids: Vec<String> = loaded.config.kafka_sources.iter().map(|k| k.id.to_string()).collect();
     assert_eq!(ids, ["zeta", "alpha"]);
-    let out = render_print_config(&loaded);
-    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("{needle}"));
-    assert!(at("clickhouse \"prod\".label") < at("mongodb \"events\".label"));
-    assert!(at("mongodb \"events\".label") < at("kafka \"zeta\".label"));
-    assert!(at("kafka \"zeta\".label") < at("kafka \"alpha\".label"));
 }
 
 #[test]
@@ -813,53 +803,25 @@ fn k25_each_sasl_mechanism_has_the_keys_that_it_needs_and_none_that_it_forbids()
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k25_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_four_kinds() {
+fn k25_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
     let fx = Fx::new();
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let pg = fx.substitute(&postgres::block(false));
-    let pg_body = pg.split_once("postgres \"metrics\" {").unwrap().1.to_string();
-    let mg = fx.substitute(&mongodb::block(false, false));
-    let mg_body = mg.split_once("mongodb \"events\" {").unwrap().1.to_string();
-    let kf = fx.substitute(&block(false));
-    let kf_body = kf.split_once("kafka \"events\" {").unwrap().1.to_string();
-    let many = |clickhouse: usize, postgres: usize, mongodb: usize, kafka: usize| {
-        let mut text = head.to_string();
-        for i in 0..clickhouse {
-            text.push_str(&format!("\nclickhouse \"c{i}\" {{{ch}"));
-        }
-        for i in 0..postgres {
-            text.push_str(&format!("\npostgres \"p{i}\" {{{pg_body}"));
-        }
-        for i in 0..mongodb {
-            text.push_str(&format!("\nmongodb \"m{i}\" {{{mg_body}"));
-        }
-        for i in 0..kafka {
-            text.push_str(&format!("\nkafka \"k{i}\" {{{kf_body}"));
-        }
-        text
-    };
+    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
     let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    // 64 in all, of the four kinds of this test.
-    let loaded = fx.load(&many(16, 16, 16, 16)).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.kafka_sources.len()), (16, 16));
+    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
+    // 64 in all, of the seven kinds.
+    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
+    assert_eq!((loaded.config.clickhouse.len(), loaded.config.kafka_sources.len()), (10, 9));
     // Only kafka blocks: one is enough, and 64 are enough.
-    assert_eq!(fx.load(&many(0, 0, 0, 1)).unwrap().config.kafka_sources.len(), 1);
-    assert_eq!(fx.load(&many(0, 0, 0, 64)).unwrap().config.kafka_sources.len(), 64);
+    assert_eq!(fx.load(&many([0, 0, 0, 1, 0, 0, 0])).unwrap().config.kafka_sources.len(), 1);
+    assert_eq!(fx.load(&many([0, 0, 0, 64, 0, 0, 0])).unwrap().config.kafka_sources.len(), 64);
     // 65 in all is a contradiction; 65 of one kind is an error of the engine.
-    assert_eq!(
-        fx.one(&many(16, 16, 16, 17)),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 65")
-    );
-    assert_eq!(fx.one(&many(0, 0, 0, 65)), "kafka: expected 0 to 64 blocks `kafka \"<label>\"`, found 65");
-    assert_eq!(
-        fx.one(&many(0, 0, 0, 0)),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 0")
-    );
+    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
+    assert_eq!(fx.one(&many([0, 0, 0, 65, 0, 0, 0])), "kafka: expected 0 to 64 blocks `kafka \"<label>\"`, found 65");
+    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
 }
 
 #[test]
-fn k25_c15_a_label_is_unique_across_the_four_kinds() {
+fn k25_c15_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -872,13 +834,15 @@ fn k25_c15_a_label_is_unique_across_the_four_kinds() {
             "kafka \"prod\": duplicate label; the first block with this label is `clickhouse \"prod\"` at line {first} (line {second})"
         )
     );
-    // Later than a mongodb block, and than a postgres block.
-    for (other, kind_block) in [
-        ("mongodb", fx.substitute(&mongodb::block(false, false))),
-        ("postgres", fx.substitute(&postgres::block(false))),
+    // The other kinds, later than a kafka block.
+    for (other, kind_block, old) in [
+        ("mongodb", fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {"),
+        ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
+        ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
+        ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),
+        ("redis", fx.substitute(&redis::block(false)), "redis \"cache\" {"),
     ] {
         let text = append(&base, &kind_block);
-        let old = if other == "mongodb" { "mongodb \"events\" {" } else { "postgres \"metrics\" {" };
         let text = replace_once(&text, old, &format!("{other} \"events\" {{"));
         let first = line_of(&text, "kafka \"events\" {");
         let second = line_of(&text, &format!("{other} \"events\" {{"));
