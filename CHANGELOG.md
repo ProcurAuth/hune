@@ -4,6 +4,12 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.6.1 - 2026-12-01
+
+### Changed
+
+- The list of a variable that takes several values has no row "Selected (n)" any more. The option "All" of a variable with `include_all` stays the first row of the list. It is the only way to select every value at once. A `multi` variable without `include_all` has no row that selects every value.
+
 ## 0.6.0 - 2026-12-01
 
 This release adds three data sources and a lookup across two sources. The new sources are Prometheus, MySQL and MariaDB, and Redis, KeyDB and Valkey. The update from 0.5.x needs no change of the configuration file. A server of version 0.5.x refuses a document that has a member `lookup` or a member `instant`, with `unknown_member`. Use these members only after the last pod of 0.5.x stops.
