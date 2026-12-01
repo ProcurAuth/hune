@@ -124,6 +124,9 @@ export function dropExtra(panel) {
 /** The kinds of source that a lookup can use (4.25b, 7.98). */
 export const LOOKUP_KINDS = ["clickhouse", "postgres", "mongodb"];
 
+/** The kinds of the source of a query that can have a lookup (D169, 7.98). The server refuses a lookup on a query of another kind. */
+export const LOOKUP_QUERY_KINDS = ["clickhouse", "postgres", "mongodb", "kafka"];
+
 /** The members of a lookup, in the canonical order of 4.25b. */
 export const LOOKUP_MEMBERS = ["source", "sql", "key", "match", "fields"];
 
@@ -161,6 +164,16 @@ export const lookupSources = (sources) => sources.filter((s) => LOOKUP_KINDS.inc
 export const lookupTemplate = (kind) => (Object.hasOwn(TEMPLATES, kind) ? [...TEMPLATES[kind]] : null);
 
 /**
+ * True when the query at `index` shows the button "Add lookup" (9.22b, rule 5): the kind of its source is in LOOKUP_QUERY_KINDS. A source that
+ * `sources` does not hold has no known kind: the button shows, and the server checks the kind at save.
+ */
+export function lookupShows(panel, index, sources) {
+  const id = queriesOf(panel)[index]?.source;
+  const source = sources.find((s) => s.id === id);
+  return !source || LOOKUP_QUERY_KINDS.includes(source.kind);
+}
+
+/**
  * The text that says why "Add lookup" is off for the query at `index`, or "" (9.22b, rule 5). `repeats` is as for `addRefusal`.
  * `sources` is the list of `GET api/sources`. The order of the checks is the order of the rule: the count, the repeat, the sources.
  */
@@ -177,10 +190,11 @@ const withLookup = (panel, index, lookup) => setQueryAt(panel, index, { lookup }
 
 /**
  * The panel with the default lookup in the query at `index` (9.22b, rule 6): the first source of a kind in LOOKUP_KINDS, `key` and `match`
- * `id`, `fields` `["name"]`, and the template of the kind. A refused change (`lookupRefusal`) gives the same panel.
+ * `id`, `fields` `["name"]`, and the template of the kind. A query with no button (`lookupShows`) and a refused change (`lookupRefusal`) give the
+ * same panel.
  */
 export function addLookup(panel, index, repeats, sources) {
-  if (lookupRefusal(panel, index, repeats, sources)) return panel;
+  if (!lookupShows(panel, index, sources) || lookupRefusal(panel, index, repeats, sources)) return panel;
   const source = lookupSources(sources)[0];
   return withLookup(panel, index, { source: source.id, sql: lookupTemplate(source.kind), key: "id", match: "id", fields: ["name"] });
 }

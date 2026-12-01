@@ -45,7 +45,7 @@ This release adds three data sources and a lookup across two sources. The new so
 - The key rule compares exact texts in Rust. A key is a text, an integer text or an integer below 2^53. A duplicate match, a match that is not a key and a bad key give `422 lookup_invalid`.
 - The frame of a query with a lookup has the member `lookup` (`query_id`, `keys`, `rows`, `stats`). An error of such a query has the member `part` (`query` or `lookup`). The log line `query.run` has the field `lookup`.
 - The key `server.lookup_max_keys` (1 to 10,000, default 1,000). More distinct keys give `422 query_limit`, and the lookup does not run.
-- The panel editor has "Add lookup" and the row "Lookup". It has a second SQL area with the dialect of the lookup source. "Run" shows "Lookup: matched k of n keys.".
+- The panel editor has "Add lookup" and the row "Lookup". It has a second SQL area with the dialect of the lookup source. "Run" shows "Lookup: matched k of n keys.". The button "Add lookup" shows only for a query of the kind `clickhouse`, `postgres`, `mongodb` or `kafka`.
 - The tests LJ01 to LJ49, FE-160 and FE-161, and the fuzz target `lookup_join`. The browser cases B570 to B572 run on a real ClickHouse and a real MongoDB.
 
 ### Changed

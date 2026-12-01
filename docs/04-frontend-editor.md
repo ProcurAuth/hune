@@ -4621,6 +4621,7 @@ The page:
 The editor (10.3):
 
 5. "Add lookup". The tab "Query" shows the button "Add lookup" (`query-lookup-add`) under the SQL area of the selected query. It has the look of "Add query": a small button with the icon `plus`. A click adds the member `lookup` to the selected query, and the lookup row and its SQL area show. A query has one lookup at most, so the button shows only for a query with no lookup.
+   - The button shows only for a query of a source of the kind `clickhouse`, `postgres`, `mongodb` or `kafka` (D169). A query of another kind, for example `prometheus`, `mysql` or `redis`, has no button. A change of the source shows or removes the button. A source that `GET api/sources` does not give has no known kind: the button shows, and the save checks the kind (7.98).
    - The button is not active at 8 counted queries (4.25b, rule 4). Its tooltip says "A panel has 8 queries at most. A lookup counts as one query.".
    - It is not active for a panel that has `repeat` or is in a repeated section. Its tooltip says "A panel with a repeat has no lookup.".
    - It is not active when `GET api/sources` has no source of the kind `clickhouse`, `postgres` or `mongodb`. Its tooltip says "No source for a lookup is available to you.".

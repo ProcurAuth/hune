@@ -2,7 +2,7 @@
 // Browser cases B510 to B515 (16.10): the Prometheus source in the page, on a real Prometheus.
 // B510 the editor: the picker text, the colours of a PromQL text, and the load of `promql_lex.js` only after the first PromQL text.
 // B511 a time series of a range query (one series for each label set, the legend of `display_name`), the check box "Instant"
-// and its frame, and a change of the source that removes the member `instant`.
+// and its frame, a change of the source that removes the member `instant`, and no button "Add lookup" for a Prometheus query.
 // B512 a `query` variable `label_values(...)`: the values of the server, and a change that runs the panels again.
 // B513 the structure of a PromQL text: the folds of `(`, `[` and `{`, the bracket pair, and the format that changes nothing.
 // B514 an annotation on the Prometheus source: the regions and the points of 7.58.
@@ -291,6 +291,9 @@ async function runB511(t) {
   await p.waitSel(tid("query-instant"));
   const box = () => p.eval(`(() => { const i = document.querySelector('[data-testid="query-instant"]'); return { checked: i.checked, shown: !i.closest(".qbar__item").hidden && i.getBoundingClientRect().height > 0 }; })()`);
   t.eq(await box(), { checked: false, shown: true }, "the check box shows, clear");
+  // A query of a Prometheus source has no button "Add lookup" (9.22b, rule 5, D169).
+  const addLookup = () => p.eval(`!!document.querySelector('[data-testid="query-lookup-add"]')`);
+  t.eq(await addLookup(), false, "no button Add lookup for a Prometheus query");
   p.clearRequests();
   await p.click(tid("query-instant"));
   t.eq((await box()).checked, true, "the click checks the box");
@@ -310,10 +313,12 @@ async function runB511(t) {
   const changed = await untilQuery(p, "pr511", 1, (q) => q.source === "prod", "the source prod");
   t.assert(!("instant" in draftPanel(changed, 1).data.query), "the change of the source removes instant: " + JSON.stringify(draftPanel(changed, 1).data.query));
   t.eq((await box()).shown, false, "no check box for a ClickHouse source");
+  t.eq(await addLookup(), true, "the button Add lookup shows for the ClickHouse source");
   // Back to the Prometheus source: the check box shows again, clear. The draft then equals the saved document, so the page drops it.
   await p.select(source, PROM_ID);
   await p.waitFor(`(() => { const d = JSON.parse(localStorage.getItem("hune.draft.v1.pr511") || "null"); return d === null || d.document.sections[0].panels[0].data.query.source === ${JSON.stringify(PROM_ID)}; })()`, { what: "the source prom in the draft, or no draft" });
   t.eq(await box(), { checked: false, shown: true }, "the check box is clear again");
+  t.eq(await addLookup(), false, "the button Add lookup goes with the Prometheus source");
   const back = await draftOf(p, "pr511");
   t.assert(back === null || !("instant" in draftPanel(back, 1).data.query), "the query has no member instant: " + JSON.stringify(back && draftPanel(back, 1).data.query));
 }
@@ -598,7 +603,7 @@ async function runB515(t) {
 
 export const cases = [
   { id: "B510", name: "prometheus source: the picker text Label (Prometheus, up), the colours of a PromQL text (comment, keyword, function, strings, placeholder, macro, number), promql_lex.js loads only with the first PromQL text", timeout: 180000, run: runB510 },
-  { id: "B511", name: "prometheus source: a range query in a time series draws one series for each label set, display_name with ${__field.labels.code} gives the legend, the check box Instant writes instant: true and its frame has one row for each series, a change to a ClickHouse source removes the member", timeout: 180000, run: runB511 },
+  { id: "B511", name: "prometheus source: a range query in a time series draws one series for each label set, display_name with ${__field.labels.code} gives the legend, the check box Instant writes instant: true and its frame has one row for each series, a change to a ClickHouse source removes the member, and a Prometheus query has no button Add lookup", timeout: 180000, run: runB511 },
   { id: "B512", name: "prometheus source: a query variable label_values(up, job) lists the jobs of the server, and a change of a variable label_values(fx_load, host) runs the panels again with the new matcher value", timeout: 180000, run: runB512 },
   { id: "B513", name: "prometheus source: the folds of (, [ and { on two lines, the bracket pair, and the format that says The format has no rules for PromQL. and changes nothing", timeout: 180000, run: runB513 },
   { id: "B514", name: "prometheus source: an annotation draws the regions and the points of 7.58 from the series fx_marks, and the labels title, text and tags fill the card", timeout: 180000, run: runB514 },

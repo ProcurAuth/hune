@@ -14,7 +14,7 @@ import { PANEL_TYPES, REDUCE_TYPES, TIMELINE_TYPES, allPanels, canBeReuseSource,
 import { MAX_IN_FLIGHT } from "../runtime.js";
 import { hasQuery } from "../panel_kind.js";
 import { partOf, queriesOf, visibleQueries } from "../queries.js";
-import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hasInstant, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, refError, renameQuery, setLookup, setQueryAt, setQueryInstant, setQuerySource, sourcesOfQuery } from "./query_ops.js";
+import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hasInstant, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupShows, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, refError, renameQuery, setLookup, setQueryAt, setQueryInstant, setQuerySource, sourcesOfQuery } from "./query_ops.js";
 import { createJsonArea } from "./json_area.js";
 import { TYPE_INFO, debounced, errorLink, field, glyph, optionGroup, segmentedField, selectOf, stubFrame, typeList } from "./form.js";
 import { colorModeEditor, thresholdsEditor } from "./forms/colors_form.js";
@@ -571,6 +571,8 @@ export function createPanelEditor(E, id) {
       apply((x) => setQuerySource(x, state.qi, source.control.value, kind));
       instantItem.hidden = !hasInstant(kind);
       if (!hasInstant(kind)) instant.input.checked = false;
+      // "Add lookup" shows or goes with the kind of the new source (9.22b, rule 5).
+      showAddLookup();
       // The colours and the tree of the text follow the kind of the source now (10.3c).
       if (sqlEditor) sqlEditor.refresh();
       paintRun();
@@ -705,12 +707,28 @@ export function createPanelEditor(E, id) {
     if (target) target.focus();
   }
 
+  // The part of the lookup of the selected query again, after a change of its source. Only a query with no lookup changes: its button
+  // "Add lookup" shows or goes (9.22b, rule 5). A query with a lookup keeps its part, and the save refuses a lookup of a refused kind (D169).
+  function showAddLookup() {
+    const p = panel();
+    const q = p ? queriesOf(p)[state.qi] : null;
+    if (!q || q.lookup || !lookupNode) return;
+    const fresh = lookupPart(p, q);
+    lookupNode.replaceWith(fresh);
+    lookupNode = fresh;
+  }
+
   // The part of the lookup under the SQL area of the selected query (9.22b, rules 5 to 10). A query with no lookup has the button "Add lookup".
   // A query with a lookup has the row "Lookup", the SQL area of the lookup and the line of the keys. The controls copy the row "Query settings".
   function lookupPart(p, q) {
     const ref = q.ref;
     const node = el("div", { class: "stack" });
     if (!q.lookup) {
+      // A query of a kind that cannot have a lookup has no button (D169): the part stays empty and takes no place.
+      if (!lookupShows(p, state.qi, E.sources)) {
+        node.hidden = true;
+        return node;
+      }
       // The look of "Add query": a small button with the icon `plus`. An inactive button keeps its place and says why (rule 5).
       const refusal = lookupRefusal(p, state.qi, repeats(), E.sources);
       const add = button("Add lookup", { dataset: { testid: "query-lookup-add" }, "aria-disabled": refusal ? "true" : "false", ...(refusal ? { title: refusal, "data-tooltip": refusal } : {}), on: { click: () => {

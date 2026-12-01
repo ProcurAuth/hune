@@ -123,7 +123,7 @@ The module `cases/kafka.mjs` gets a disposable container from `startRedpanda`. T
 The cases B510 to B515 test the Prometheus source in the page. They run against a real Prometheus. The data is synthetic.
 
 - B510: the editor. The source picker shows `Metrics (Prometheus, up)`. The SQL area colours a comment, a keyword, a function, the strings, a placeholder, a macro and a number. The page requests `promql_lex.js` only when the editor shows the first PromQL text.
-- B511: a time series of a range query has one series for each label set. `display_name` with `${__field.labels.code}` gives the legend. The check box "Instant" writes `instant: true`, and the instant frame has one row for each series. A change of the source to the ClickHouse source removes the member.
+- B511: a time series of a range query has one series for each label set. `display_name` with `${__field.labels.code}` gives the legend. The check box "Instant" writes `instant: true`, and the instant frame has one row for each series. A change of the source to the ClickHouse source removes the member. The Prometheus query has no button "Add lookup", and the ClickHouse query has it.
 - B512: a `query` variable with `label_values(up, job)` lists the jobs of the server. The server scrapes itself only, so it has one job. A second variable with `label_values(fx_load, host)` has two values, and a change of its value runs the panels again.
 - B513: the folds of `(`, `[` and `{` on two lines, the bracket pair, and the format that changes nothing.
 - B514: an annotation on the series `fx_marks` gives the region and the points of 7.58, and the labels `title`, `text` and `tags` fill the card.

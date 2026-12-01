@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { changeType, panelRepeatRefusal, sectionRepeatRefusal } from "../../web/js/editor/draft.js";
-import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, checkLookupText, countedQueries, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hideQuery, inLookupArea, lookupAt, lookupRefusal, lookupShapeOk, lookupSources, lookupSourcesOf, lookupSqlPath, lookupSqlPointer, lookupTexts, namedLines, parseFields, previewPanel, setLookup, setQueryAt, sourcesOfQuery } from "../../web/js/editor/query_ops.js";
+import { FIELDS_JSON_NOTE, LOOKUP_KINDS, LOOKUP_QUERY_KINDS, addLookup, addQuery, addRefusal, changesLookup, checkLookupText, countedQueries, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hideQuery, inLookupArea, lookupAt, lookupRefusal, lookupShapeOk, lookupShows, lookupSources, lookupSourcesOf, lookupSqlPath, lookupSqlPointer, lookupTexts, namedLines, parseFields, previewPanel, setLookup, setQueryAt, setQuerySource, sourcesOfQuery } from "../../web/js/editor/query_ops.js";
 import { stalePanels } from "../../web/js/editor/forms/model.js";
 import { previewBody } from "../../web/js/editor/preview_body.js";
 import { queriesOf } from "../../web/js/queries.js";
@@ -121,6 +121,29 @@ test("FE-160 Add lookup is refused for a repeat, with no source for a lookup, an
   for (let i = 0; i < 7; i++) full = addQuery(full, 0);
   assert.match(lookupRefusal(full, 0, true, []), /^A panel has 8 queries at most/);
   assert.equal(lookupRefusal(one(), 0, true, []), "A panel with a repeat has no lookup.");
+});
+
+test("FE-160 a query of the kind prometheus, mysql or redis has no button Add lookup, and Add lookup gives the same panel (D169)", () => {
+  assert.deepEqual(LOOKUP_QUERY_KINDS, ["clickhouse", "postgres", "mongodb", "kafka"], "the query side of D169");
+  for (const kind of LOOKUP_QUERY_KINDS) {
+    const sources = [{ id: "prod", kind }, ...SOURCES];
+    assert.equal(lookupShows(one(), 0, sources), true, `a query of a ${kind} source shows the button`);
+    assert.equal(addLookup(one(), 0, false, sources).data.query.lookup.source, LOOKUP_KINDS.includes(kind) ? "prod" : "ch", `a ${kind} query takes a lookup`);
+  }
+  for (const kind of ["prometheus", "mysql", "redis"]) {
+    const sources = [{ id: "prod", kind }, ...SOURCES];
+    const p = one();
+    assert.equal(lookupShows(p, 0, sources), false, `a query of a ${kind} source has no button`);
+    assert.equal(addLookup(p, 0, false, sources), p, `Add lookup on a ${kind} query gives the same panel`);
+  }
+  // A source that the list does not hold has no known kind: the button shows, and the server checks the kind at save.
+  assert.equal(lookupShows(one(), 0, SOURCES), true);
+  // The source of the query at the index decides: a second query on a Prometheus source has no button, the first one keeps it.
+  const sources = [{ id: "pm", kind: "prometheus" }, ...SOURCES];
+  const two = setQuerySource(addQuery(one(), 0), 1, "pm", "prometheus");
+  assert.deepEqual([lookupShows(two, 0, sources), lookupShows(two, 1, sources)], [true, false]);
+  assert.equal(addLookup(two, 1, false, sources), two);
+  assert.equal(lookupAt(addLookup(two, 0, false, sources), 0).source, "ch");
 });
 
 test("FE-160 the repeat of a panel or of a section is refused when a lookup exists (9.22b, rule 12)", () => {
