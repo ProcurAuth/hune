@@ -88,7 +88,8 @@ export const cases = [
       t.eq(row.list.map((c) => c.name), ["Source", "Table in Format", "Time series in Format", "Name", "Min interval", "Max points", "Query options", "Run"], "the controls of the row, in this order: " + JSON.stringify(row.list.map((c) => c.name)));
       const spread = Math.max(...row.list.map((c) => c.top)) - Math.min(...row.list.map((c) => c.top));
       // The two segments of Format are 3 px lower than the other controls inside their group (the group has a 2 px padding and a 1 px edge): compare the groups.
-      const groups = await p.eval(`[...document.querySelectorAll('.qarea > .qbar > .qbar__item, .qarea > .qbar > .qopt')].map((e) => Math.round(e.getBoundingClientRect().top * 10) / 10)`);
+      // A hidden item has no box: the check "Instant" shows only for a `prometheus` source (10.3), so it is not in the row here.
+      const groups = await p.eval(`[...document.querySelectorAll('.qarea > .qbar > .qbar__item, .qarea > .qbar > .qopt')].filter((e) => e.getClientRects().length > 0).map((e) => Math.round(e.getBoundingClientRect().top * 10) / 10)`);
       t.assert(Math.max(...groups) - Math.min(...groups) <= 2, "the items of the row have the same top (2 px): " + JSON.stringify(groups));
       t.assert(spread <= 4, "the controls have the same top (the segments sit 3 px lower in their group): " + spread);
       t.assert(row.bar.height <= 40, "the row is one line high: " + row.bar.height);

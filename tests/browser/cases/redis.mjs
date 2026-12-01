@@ -153,6 +153,9 @@ export const cases = [
     timeout: 240000,
     async run(t) {
       const rd = await redis();
+      // The container starts with the run, so a long run eats the time to live of the keys: set it again here.
+      const expire = RD_BANS.filter(([, ttl]) => ttl !== null).map(([key, ttl]) => `EXPIRE ${key} ${ttl}`);
+      t.eq(rd.admin(expire.join("\n") + "\n").trim().split("\n"), expire.map(() => "1"), "the time to live of the keys of ban:* is set again");
       const server = await t.ownServer("rd550", { redis: rd });
       const url = (path) => server.url + path;
       const d = doc("redis-source", "Redis source", [
