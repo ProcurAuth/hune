@@ -283,7 +283,8 @@ async fn lj30_the_chain_gives_one_frame_with_the_member_lookup() {
     assert_eq!(j["query_id"], q[0].query_id().as_str());
     assert_eq!(j["lookup"]["query_id"], q[1].query_id().as_str());
     assert_eq!((j["lookup"]["keys"].as_u64(), j["lookup"]["rows"].as_u64()), (Some(3), Some(2)));
-    assert_eq!(j["lookup"]["stats"]["read_rows"], 10);
+    // The stats of B keep `elapsed_ms` only: its counts would tell the size of the columns that `fields` does not name.
+    assert!(j["lookup"]["stats"]["elapsed_ms"].is_u64() && j["lookup"]["stats"]["read_rows"].is_null());
     assert!(j["lookup"].get("sql").is_none(), "Inspect is off");
     // The member `lookup` comes after `stats` and is the last member here (7.95).
     let text = r.text();
@@ -900,6 +901,40 @@ async fn lj39_two_query_run_lines_and_no_key_in_a_log_or_a_metric() {
     let metrics = get(h.ops, "/metrics").await.text();
     assert!(!metrics.contains(MARKER));
     assert!(metrics.contains("hune_query_duration_seconds_count{source=\"conf\",status=\"ok\"} 1"), "{metrics}");
+    wait_budget_free(&h).await;
+}
+
+// V6 (7.95): the counts of B include the columns that `fields` does not name, so they could tell the size of a hidden
+// value for a key. The member `lookup` keeps `elapsed_ms` and gives `null` for `read_rows`, `read_bytes` and
+// `result_bytes`. The line `query.run` of B keeps its counts: the log is for the operator.
+#[tokio::test]
+async fn lj39_the_stats_of_the_lookup_give_no_count_of_b() {
+    let secret = "s".repeat(4096);
+    let b_body = ch(
+        &["user_id", "email", "secret"],
+        &["UInt64", "String", "String"],
+        &[json!(["17", "ann@example.org", secret])],
+    );
+    let fake = Fake::start(ab(answer(a3()), answer(b_body))).await;
+    let h = start(&fake, vec![shop()], |_| {}).await;
+    let e = etag(&h, "shop").await;
+    let r = post(&h, "shop", 1, &body(&e, json!({}))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let j = r.json();
+    assert_eq!(names(&j), ["user_id", "email", "orders"], "the column `secret` is not in the answer");
+    let stats = &j["lookup"]["stats"];
+    assert!(stats["elapsed_ms"].is_u64(), "{stats}");
+    for name in ["read_rows", "read_bytes", "result_bytes"] {
+        assert!(stats[name].is_null(), "{name}: {stats}");
+    }
+    // The shape of 7.16, in its order.
+    let text = r.text();
+    let member = &text[text.find("\"lookup\":").expect("the member lookup")..];
+    assert!(member.contains(",\"read_rows\":null,\"read_bytes\":null,\"result_bytes\":null}"), "{member}");
+    // The stats of A stay the stats of 7.16, and the line of B keeps the count of its bytes.
+    assert_eq!((j["stats"]["read_rows"].as_u64(), j["stats"]["result_bytes"].as_u64()), (Some(10), Some(50)));
+    let lines = runs(&h);
+    assert_eq!((lines[1]["lookup"].as_bool(), lines[1]["bytes"].as_u64()), (Some(true), Some(50)), "{}", lines[1]);
     wait_budget_free(&h).await;
 }
 

@@ -3326,7 +3326,8 @@ The frame of the answer:
 - The columns of `fields` come directly after the key column, in the order of `fields`. Each one takes the name, the `type` and the `kind` of the column of B with that name. Its value in a row is the value of B for the key of the row, or `null`.
 - The key column stays. To show a field in place of the key, add the transform `organize` with `hide` (4.25a). It hides the column on the screen only (12.18).
 - `query_id`, `interval_ms`, `rows` and `stats` are the members of A.
-- When B ran, the member `lookup` comes after `stats`. It is an object with the members `query_id`, `keys`, `rows` and `stats`. `query_id` and `stats` are those of B (7.16). `keys` is the count of the distinct keys that went to B. `rows` is the count of the rows of B, which is the count of the keys that matched.
+- When B ran, the member `lookup` comes after `stats`. It is an object with the members `query_id`, `keys`, `rows` and `stats`. `query_id` is the query id of B. `keys` is the count of the distinct keys that went to B. `rows` is the count of the rows of B, which is the count of the keys that matched.
+- `stats` of the member `lookup` has the shape of 7.16. `elapsed_ms` is the time of B, and `read_rows`, `read_bytes` and `result_bytes` are always `null`. The counts of B include the columns that `fields` does not name, so they could tell the size of a hidden value. The line `query.run` of B keeps them for the operator (14.7).
 - The order of A decides the order of the frame. Write a full order in A, for example `ORDER BY orders DESC, user_id`, for a stable top 10.
 
 Zero keys. When A has no row, or no key that is not null, B does not run. The answer is the frame of A with the columns of `fields` after the key column. These columns have the type `null`, the kind `null` and null cells, and the frame has no member `lookup`. A frame of A with no column, from a `mongodb` A with no document, stays as it is (7.16c).
@@ -3360,7 +3361,7 @@ Example. The lookup of 4.25b, with three rows of A and the keys `17`, `42` and `
     "query_id": "019a6b3c-7a10-7c3e-8d4f-2a3b4c5d6e7f",
     "keys": 3,
     "rows": 2,
-    "stats": { "elapsed_ms": 12, "read_rows": null, "read_bytes": null, "result_bytes": 96 }
+    "stats": { "elapsed_ms": 12, "read_rows": null, "read_bytes": null, "result_bytes": null }
   }
 }
 ```

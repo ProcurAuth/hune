@@ -476,7 +476,7 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
         query_id: &b_summary.query_id,
         keys: key_count,
         rows: b_summary.rows,
-        stats: b_summary.stats,
+        elapsed_ms: b_summary.stats.elapsed_ms,
         sql: b_text.as_deref(),
     };
     let parts = Parts {
@@ -703,7 +703,13 @@ mod tests {
             // The reservation of the admission of B: the hold, 2 × max_result_bytes and the estimate of the text.
             let held = budget.try_reserve(hold_size(&a) + 2 * MRB + counted).unwrap();
             let frame = join(a.clone(), &keys, &b, &spec, u64::MAX).unwrap();
-            let member = LookupMember { query_id: &b.query_id, keys: 3, rows: 2, stats: b.stats, sql: Some(&sql_b) };
+            let member = LookupMember {
+                query_id: &b.query_id,
+                keys: 3,
+                rows: 2,
+                elapsed_ms: b.stats.elapsed_ms,
+                sql: Some(&sql_b),
+            };
             let parts = Parts {
                 frame,
                 size,
