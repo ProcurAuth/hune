@@ -9,7 +9,7 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 25] = [
+const FILES: [(&str, &str, &str); 28] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -32,6 +32,9 @@ const FILES: [(&str, &str, &str); 25] = [
     ("/run/secrets/prometheus/username", "prm-user", "hune_ro\n"),
     ("/run/secrets/prometheus/password", "prm-pw", "prmpass-cli\n"),
     ("/run/secrets/prometheus-ca/ca.crt", "prm-ca.crt", "@ca-a.pem"),
+    ("/run/secrets/mysql-shop/username", "mys-user", "hune_ro\n"),
+    ("/run/secrets/mysql-shop/password", "mys-pw", "myspass-cli\n"),
+    ("/run/secrets/mysql-shop-ca/ca.crt", "mys-ca.crt", "@ca-a.pem"),
     ("/run/secrets/redis-cache/username", "rdc-user", "hune_ro\n"),
     ("/run/secrets/redis-cache/password", "rdc-pw", "rdcpass-cli\n"),
     ("/run/secrets/redis-cache-ca/ca.crt", "rdc-ca.crt", "@ca-a.pem"),
@@ -171,6 +174,31 @@ prometheus "metrics" {
   tls {
     ca_file     = "/run/secrets/prometheus-ca/ca.crt"
     server_name = "prometheus"
+  }
+}
+"#;
+
+/// The example block of 13.12e, for the mode `open`.
+const MYSQL_BLOCK: &str = r#"
+mysql "shop" {
+  label                      = "Shop"
+  host                       = "hune-mysql-ro"
+  port                       = 3306
+  database                   = "shop"
+  user_file                  = "/run/secrets/mysql-shop/username"
+  password_file              = "/run/secrets/mysql-shop/password"
+  auth_plugin                = "caching_sha2_password"
+  tls_mode                   = "verify-full"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_query_size             = 1048576
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+
+  tls {
+    ca_file = "/run/secrets/mysql-shop-ca/ca.crt"
   }
 }
 "#;
@@ -828,6 +856,116 @@ fn k26_a_bad_redis_block_stops_check_config_and_a_warning_shows_on_the_standard_
     let err = text(&out.stderr);
     assert!(err.contains("warning: redis \"cache\".account_check: redis \"cache\".account_check is none: the probe does not check that the account only reads."), "{err}");
     assert!(err.contains("warning: redis \"cache\".tls_mode: redis \"cache\".tls_mode is disable for a host that is not a loopback address: the password and the values cross the network in clear text."), "{err}");
+}
+
+/// The kind `mysql` has no driver feature: each build accepts the example block of 13.12e. `check-config` and
+/// `print-config` show every key with its source and hide the password.
+#[test]
+fn my_a_mysql_block_passes_check_config_and_print_config_and_hides_the_password() {
+    let s = Setup::new();
+    let text = format!("{}{}", s.config_text("local.hcl"), s.back_paths(MYSQL_BLOCK));
+    let config = s.write("mysql.hcl", &text);
+    let check = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(check.status.code(), Some(0), "{}", text_of(&check.stderr));
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    let stdout = s.back(&text_of(&out.stdout));
+    let lines: Vec<&str> = stdout.lines().filter(|l| l.starts_with("mysql \"shop\".")).collect();
+    assert_eq!(
+        lines,
+        [
+            "mysql \"shop\".label = \"Shop\"  # file",
+            "mysql \"shop\".host = \"hune-mysql-ro\"  # file",
+            "mysql \"shop\".port = 3306  # file",
+            "mysql \"shop\".database = \"shop\"  # file",
+            "mysql \"shop\".user = \"hune_ro\"  # file:/run/secrets/mysql-shop/username",
+            "mysql \"shop\".password = <hidden>  # file:/run/secrets/mysql-shop/password",
+            "mysql \"shop\".auth_plugin = \"caching_sha2_password\"  # file",
+            "mysql \"shop\".tls_mode = \"verify-full\"  # file",
+            "mysql \"shop\".tls.ca_file = \"/run/secrets/mysql-shop-ca/ca.crt\"  # file",
+            "mysql \"shop\".connect_timeout = \"5s\"  # file",
+            "mysql \"shop\".max_execution_time = \"1m\"  # file",
+            "mysql \"shop\".max_result_rows = 100000  # file",
+            "mysql \"shop\".max_result_bytes = 33554432  # file",
+            "mysql \"shop\".max_query_size = 1048576  # file",
+            "mysql \"shop\".max_concurrent = 16  # file",
+            "mysql \"shop\".queue_wait = \"5s\"  # file",
+        ]
+    );
+    // The `mysql` lines come after the `clickhouse` lines.
+    assert!(stdout.find("clickhouse \"prod\".label").unwrap() < stdout.find("mysql \"shop\".label").unwrap());
+    assert!(!text_of(&out.stdout).contains("myspass-cli") && !text_of(&out.stderr).contains("myspass-cli"));
+    // The password comes from a variable: the source shows the name and never the value.
+    let env_text = text.replace(
+        &format!("password_file              = \"{}\"", s.path("mys-pw")),
+        "password_env               = \"MYS_CLI_PASSWORD\"",
+    );
+    let config = s.write("mysql-env.hcl", &env_text);
+    let args = ["print-config", "-c", config.to_str().unwrap()];
+    let out = hune(&args, &[("MYS_CLI_PASSWORD", "from-env")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    assert!(text_of(&out.stdout).contains("mysql \"shop\".password = <hidden>  # env:MYS_CLI_PASSWORD\n"));
+    assert!(!text_of(&out.stdout).contains("from-env"));
+    let out = hune(&args, &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text_of(&out.stderr).contains("mysql \"shop\".password: the environment variable MYS_CLI_PASSWORD is not set")
+    );
+}
+
+/// A mistake in a `mysql` block stops `check-config` and `print-config` with the line of the key, and a warning shows.
+#[test]
+fn my_a_bad_mysql_block_stops_check_config_and_a_warning_shows_on_the_standard_error() {
+    let s = Setup::new();
+    let source = format!("{}{}", s.config_text("local.hcl"), s.back_paths(MYSQL_BLOCK));
+    let line = |body: &str, needle: &str| body.lines().position(|l| l.contains(needle)).unwrap() + 1;
+    for (from, to, expected) in [
+        (
+            "host                       = \"hune-mysql-ro\"",
+            "host                       = \"/var/run/mysqld/mysqld.sock\"",
+            "mysql \"shop\".host: expected a DNS name of 1 to 253 bytes, or an IP address, found \"/var/run/mysqld/mysqld.sock\"",
+        ),
+        (
+            "database                   = \"shop\"",
+            "database                   = \"shop-db\"",
+            "mysql \"shop\".database: expected a text that matches ^[A-Za-z0-9_]{1,64}$, found \"shop-db\"",
+        ),
+        (
+            "max_concurrent             = 16",
+            "max_concurrent             = 0",
+            "mysql \"shop\".max_concurrent: expected an integer from 1 to 256, found 0",
+        ),
+    ] {
+        let bad = source.replace(from, to);
+        assert_ne!(bad, source);
+        let config = s.write("bad.hcl", &bad);
+        for command in ["check-config", "print-config"] {
+            let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
+            assert_eq!(out.status.code(), Some(1), "{command}");
+            assert_eq!(text(&out.stdout), "");
+            let at = line(&bad, to);
+            assert!(text(&out.stderr).contains(expected), "{}", text(&out.stderr));
+            assert!(text(&out.stderr).contains(&format!("(line {at})")), "{}", text(&out.stderr));
+        }
+    }
+    // C74 stops the start: the plugin `caching_sha2_password` needs TLS.
+    let no_tls = source
+        .replace("tls_mode                   = \"verify-full\"", "tls_mode                   = \"disable\"")
+        .replace(&format!("\n  tls {{\n    ca_file = \"{}\"\n  }}\n", s.path("mys-ca.crt")), "");
+    let config = s.write("c74.hcl", &no_tls);
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("mysql \"shop\".auth_plugin, mysql \"shop\".tls_mode: `mysql \"shop\".auth_plugin` (\"caching_sha2_password\") sends the password in clear text on its full login"), "{}", text(&out.stderr));
+    // W15 is a warning: the exit code is 0 and the line is on the standard error.
+    let warn = no_tls.replace(
+        "auth_plugin                = \"caching_sha2_password\"",
+        "auth_plugin                = \"mysql_native_password\"",
+    );
+    let config = s.write("warn.hcl", &warn);
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let err = text(&out.stderr);
+    assert!(err.contains("warning: mysql \"shop\".tls_mode: mysql \"shop\".tls_mode is disable for a host that is not a loopback address."), "{err}");
 }
 
 #[test]

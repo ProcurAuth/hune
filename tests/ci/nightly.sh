@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `nightly` (16.17, 16.4, 16.16). The workflow nightly.yaml runs it. A maintainer can run it by hand:
 # tests/ci/all.sh does not run it.
-# 1,000 random seeds, the fuzz targets, the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource` and `redissource` jobs again.
+# 1,000 random seeds, the fuzz targets, the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs again.
 # Use: tests/ci/nightly.sh [--local]
 #   (default) runs cargo in the builder image. It runs no fuzz target (step 2).
 #   --local   runs the same commands on the host.
@@ -17,7 +17,8 @@
 # 5. The `mongosource` job on MongoDB 7.0 and 8.0: tests/ci/mongosource.sh (it needs Docker).
 # 6. The `kafkasource` job on Apache Kafka 4 and Redpanda: tests/ci/kafkasource.sh (it needs Docker).
 # 7. The `promsource` job on Prometheus 3.x and VictoriaMetrics: tests/ci/promsource.sh (it needs Docker).
-# 8. The `redissource` job on Redis, Valkey and KeyDB: tests/ci/redissource.sh (it needs Docker).
+# 8. The `mysqlsource` job on MySQL 8.4 and 26.10 and on MariaDB 11.4 and 12.3: tests/ci/mysqlsource.sh (it needs Docker).
+# 9. The `redissource` job on Redis, Valkey and KeyDB: tests/ci/redissource.sh (it needs Docker).
 set -eu
 . "$(dirname "$0")/ci-lib.sh"
 ci_init "$@"
@@ -40,7 +41,7 @@ in_builder sh -c '
 '
 
 if [ -f fuzz/Cargo.toml ]; then
-    targets="lexer lexer_pg expand document_parse hcl_config grafana_import frame_decode"
+    targets="lexer lexer_pg lexer_my expand document_parse hcl_config grafana_import frame_decode mysql_wire_decode"
     if [ "$LOCAL" -eq 1 ]; then
         for t in $targets; do
             cargo +nightly fuzz run "$t" -- -max_total_time=600
@@ -76,6 +77,11 @@ if [ -x tests/ci/promsource.sh ]; then
     tests/ci/promsource.sh
 else
     echo "nightly: tests/ci/promsource.sh is absent"
+fi
+if [ -x tests/ci/mysqlsource.sh ]; then
+    tests/ci/mysqlsource.sh
+else
+    echo "nightly: tests/ci/mysqlsource.sh is absent"
 fi
 if [ -x tests/ci/redissource.sh ]; then
     tests/ci/redissource.sh

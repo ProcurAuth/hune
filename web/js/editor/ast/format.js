@@ -1,4 +1,4 @@
-// The formatter of the query editor (F42): `formatSql` for ClickHouse and PostgreSQL, `formatJson` for the pipeline of MongoDB and the query of Kafka or of Redis.
+// The formatter of the query editor (F42): `formatSql` for ClickHouse, PostgreSQL and MySQL, `formatJson` for the pipeline of MongoDB and the query of Kafka or of Redis.
 // Pure module: no DOM access, no event. The write into the text area is the job of the editor.
 // The tree is never a security check. The server stays the only authority on the validity of a query, and a fault of the
 // formatter never stops a save or a run. The editor loads this module on demand, so it is not in the page measure of 9.30.
@@ -35,6 +35,7 @@ import { parseJson } from "./json_tree.js";
 import { parseSql } from "./sql_tree.js";
 import { tokensClickHouse } from "./tokens_ch.js";
 import { tokensPostgres } from "./tokens_pg.js";
+import { tokensMySql } from "./tokens_my.js";
 
 /** The default options of the formatter: the width of one level, the width of a line, and no range. */
 export const FORMAT_DEFAULTS = Object.freeze({ indent: 2, width: 80, range: null });
@@ -964,7 +965,7 @@ function annotateJson(part, startTok, fill) {
 }
 
 /**
- * Formats a SQL text. `dialect` is "clickhouse" or "postgres" (another value reads as "clickhouse"). `opts` has `indent` (2),
+ * Formats a SQL text. `dialect` is "clickhouse", "postgres" or "mysql" (another value reads as "clickhouse"). `opts` has `indent` (2),
  * `width` (80) and `range` (null, or `[start, end]`: only the statements that the range covers are formatted, and the
  * result holds the whole text).
  *
@@ -982,7 +983,7 @@ function annotateJson(part, startTok, fill) {
 export function formatSql(text, dialect = "clickhouse", opts = null) {
   const src = typeof text === "string" ? text : String(text ?? "");
   try {
-    return formatSqlInner(src, dialect === "postgres" ? "postgres" : "clickhouse", readOptions(opts));
+    return formatSqlInner(src, dialect === "postgres" || dialect === "mysql" ? dialect : "clickhouse", readOptions(opts));
   } catch {
     return refusal(src, "self_check");
   }
@@ -1096,7 +1097,7 @@ function annotateStatement(stmt, startTok, flag, aux, bases) {
 
 /** The body of `formatSql`. */
 function formatSqlInner(src, dialect, o) {
-  const tokenize = dialect === "postgres" ? tokensPostgres : tokensClickHouse;
+  const tokenize = dialect === "postgres" ? tokensPostgres : dialect === "mysql" ? tokensMySql : tokensClickHouse;
   const tokens = tokenize(src);
   const n = tokens.length;
   let nonBlank = false;

@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The escape rules of 7.8 (ClickHouse) and 7.21 (PostgreSQL).
+//! The escape rules of 7.8 (ClickHouse), 7.21 (PostgreSQL) and 7.62 (MySQL).
+//!
+//! The functions with `my` in their name follow 7.62. A string `'...'` or `"..."` writes `\` as `\\` and doubles its
+//! own quote mark. A quoted name doubles the backtick, and a backslash is an ordinary byte. The result has the same
+//! value with and without the session mode `NO_BACKSLASH_ESCAPES`, except that a backslash becomes two backslashes.
+//! Hune never writes `\'`.
 //!
 //! The functions with `pg` in their name follow 7.21. A standard string doubles `'` and keeps a
 //! backslash. An `E` string doubles `'` and writes `\` as `\\`. A quoted name doubles `"`. The session has
@@ -112,6 +117,48 @@ pub fn quote_pg_name(value: &str) -> String {
     out
 }
 
+/// Writes `value` with the escape of a MySQL string (7.62), with no quote marks: `\` becomes `\\`, and the quote
+/// mark `quote` of the string (`'` or `"`) is doubled.
+pub fn escape_my_string_content(value: &str, quote: char, out: &mut String) {
+    for c in value.chars() {
+        if c == '\\' {
+            out.push('\\');
+        } else if c == quote {
+            out.push(quote);
+        }
+        out.push(c);
+    }
+}
+
+/// Writes `value` with the escape of a MySQL quoted name (7.62), with no backticks: a backtick is doubled. A
+/// backslash is an ordinary byte, so it stays.
+pub fn escape_my_name_content(value: &str, out: &mut String) {
+    for c in value.chars() {
+        if c == '`' {
+            out.push('`');
+        }
+        out.push(c);
+    }
+}
+
+/// Gives `value` as a MySQL string literal `'...'` (7.62).
+pub fn quote_my_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('\'');
+    escape_my_string_content(value, '\'', &mut out);
+    out.push('\'');
+    out
+}
+
+/// Gives `value` as a MySQL quoted name (7.62).
+pub fn quote_my_name(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('`');
+    escape_my_name_content(value, &mut out);
+    out.push('`');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +218,59 @@ mod tests {
         let mut e = String::new();
         escape_pg_estring_content("a\\'b", &mut e);
         assert_eq!(e, "a\\\\''b");
+    }
+
+    #[test]
+    fn my_escapes() {
+        assert_eq!(quote_my_string("abc"), "'abc'");
+        assert_eq!(quote_my_string(""), "''");
+        assert_eq!(quote_my_string("o'rei\\lly"), "'o''rei\\\\lly'");
+        assert_eq!(quote_my_string("' OR 1=1 --"), "''' OR 1=1 --'");
+        assert_eq!(quote_my_string("abc\\"), "'abc\\\\'");
+        assert_eq!(quote_my_string("a\"b"), "'a\"b'");
+        assert_eq!(quote_my_name("a`b"), "`a``b`");
+        assert_eq!(quote_my_name("a\\b"), "`a\\b`");
+        assert_eq!(quote_my_name("a\"b'c"), "`a\"b'c`");
+        let mut d = String::new();
+        escape_my_string_content("a\"b'c\\", '"', &mut d);
+        assert_eq!(d, "a\"\"b'c\\\\");
+    }
+
+    #[test]
+    fn my_one_token_whatever_the_text_holds() {
+        let texts = [
+            "a'b",
+            "\\",
+            "\\'",
+            "x\\\\'y",
+            "--",
+            "/*",
+            "`",
+            "\"",
+            "'",
+            "''",
+            "\\\\\\",
+            "$$",
+            "\u{a0}",
+            "\\'' OR 1=1 --",
+            "\\\"",
+            "*/",
+            "#",
+            "/*!",
+        ];
+        for text in texts {
+            let q = quote_my_string(text);
+            let t = lex_all_for(Dialect::MySql, &q);
+            assert!(t.len() == 1 && t[0].kind == TokenKind::String && t[0].closed, "{q:?}");
+            let mut inner = String::new();
+            escape_my_string_content(text, '"', &mut inner);
+            let d = format!("\"{inner}\"");
+            let t = lex_all_for(Dialect::MySql, &d);
+            assert!(t.len() == 1 && t[0].kind == TokenKind::String && t[0].closed, "{d:?}");
+            let n = quote_my_name(text);
+            let t = lex_all_for(Dialect::MySql, &n);
+            assert!(t.len() == 1 && t[0].kind == TokenKind::QuotedName && t[0].closed, "{n:?}");
+        }
     }
 
     #[test]

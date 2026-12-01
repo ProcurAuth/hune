@@ -285,6 +285,8 @@ pub enum SourceKind {
     Postgres,
     /// A `mongodb` block.
     MongoDb,
+    /// A `mysql` block. The importer has no Grafana type for it yet, so no import gives this kind.
+    MySql,
 }
 
 impl SourceKind {
@@ -294,6 +296,7 @@ impl SourceKind {
             SourceKind::ClickHouse => Dialect::ClickHouse.as_str(),
             SourceKind::Postgres => Dialect::Postgres.as_str(),
             SourceKind::MongoDb => "mongodb",
+            SourceKind::MySql => Dialect::MySql.as_str(),
         }
     }
 
@@ -303,6 +306,7 @@ impl SourceKind {
             SourceKind::ClickHouse => Some(Dialect::ClickHouse),
             SourceKind::Postgres => Some(Dialect::Postgres),
             SourceKind::MongoDb => None,
+            SourceKind::MySql => Some(Dialect::MySql),
         }
     }
 }
@@ -312,6 +316,7 @@ impl From<Dialect> for SourceKind {
         match d {
             Dialect::ClickHouse => SourceKind::ClickHouse,
             Dialect::Postgres => SourceKind::Postgres,
+            Dialect::MySql => SourceKind::MySql,
         }
     }
 }

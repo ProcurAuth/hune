@@ -14,7 +14,7 @@ cargo build --release --locked -p hune
 
 The Git dependencies `procurauth-core` and `procurauth-pep` come from `https://github.com/ProcurAuth/procurauth` at a fixed commit. `Cargo.lock` fixes every version. The directory `vendor/mongodb/` is a patched copy of the crate `mongodb` that reads no environment variable (see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)). `tools/check-vendor-lock.sh` checks the copies against their lock files.
 
-The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The second one turns on the decompressors of the Kafka record batches (gzip, snappy, lz4 and zstd). The Kafka client itself is code of Hune, with no Kafka crate. The Redis client is code of Hune too, with no crate and no feature. A build with `--no-default-features` has neither feature.
+The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The second one turns on the decompressors of the Kafka record batches (gzip, snappy, lz4 and zstd). The Kafka client itself is code of Hune, with no Kafka crate. The MySQL client is also code of Hune, with no MySQL crate and no feature. The Redis client is code of Hune too, with no crate and no feature. A build with `--no-default-features` has neither feature.
 
 ## Checks
 
@@ -32,7 +32,7 @@ The Rust tests that need a database or a server are ignored by default. The scri
 
 ## The merge gate
 
-The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
+The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
 
 The option `--only JOB[,JOB]` runs some jobs, `--from JOB` runs the jobs from `JOB` on, and `--max-jobs N` limits the number of tasks at the same time. The jobs are heavy: run only the one that covers your change. When all jobs pass on a clean tree, the script records the commit in `target/ci-all.ok`.
 
@@ -73,6 +73,23 @@ tests/ci/promsource.sh --down target/promsource-dev
 ```
 
 The name of a test starts with its case id in lower case. The test runs in the crate `hune-source` or in the crate `hune`. The option `--dev` starts the servers, loads the fixture and writes `env.sh` with the variables `HUNE_TEST_PQS_*`. The folder holds a password, so keep it under `target/`. The program of Hune reads none of these variables. The option `--down` removes the containers.
+
+## The MySQL source tests
+
+The job `mysqlsource` runs the container tests of the MySQL source (cases MY01 to MY25 of the specification, section 16.9d). It uses MySQL 8.4 LTS, MySQL 26.10, MariaDB 11.4 and MariaDB 12.3. Each image is pinned by its digest in `tests/images.lock`. The four servers run at the same time on `127.0.0.1`, with synthetic data. The script makes the passwords and the certificates at each run.
+
+Run `tests/ci/mysqlsource.sh` to run all the cases on the four servers. The option `--versions "8.4 11.4"` selects some servers. The versions 9.7 and 11.8 are for a manual run. The variable `HUNE_MYS_NO_PULL=1` makes the script use the images of the local cache. The cases MY21 to MY25 need no server: they run in the job `rust`, with a fake server in the same process.
+
+To run one test, start one server and keep it:
+
+```sh
+tests/ci/mysqlsource.sh --dev target/mysqlsource-dev
+. target/mysqlsource-dev/env.sh
+cargo test -p hune-source --locked --offline -- --include-ignored my06
+tests/ci/mysqlsource.sh --down target/mysqlsource-dev
+```
+
+The option `--dev` starts the first version of the list, applies the fixture and writes `env.sh` with the variables `HUNE_TEST_MYS_*`. Add `--versions 11.4` to start MariaDB 11.4. The folder holds passwords, so keep it under `target/`. The program of Hune reads none of these variables. The option `--down` removes the container.
 
 ## The Redis source tests
 

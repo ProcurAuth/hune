@@ -521,6 +521,11 @@ fn source_of(
     // The match has no default arm: a kind that a later version adds needs its own row of 15.6.
     let kind = match kind_of(ctx, cx.opts, ds, &grafana_uid, &source) {
         k @ (SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MongoDb) => k,
+        SourceKind::MySql => {
+            let message = "the importer has no mapping for a MySQL data source in an annotation";
+            ctx.unsupported(&at.ptr, Some(at.v), message, removed());
+            return None;
+        }
     };
     ctx.ok();
     Some((source, kind))

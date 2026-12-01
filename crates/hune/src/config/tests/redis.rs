@@ -863,7 +863,7 @@ fn k26_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_five_kinds
         }
         text
     };
-    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"` or `redis \"<label>\"` in all";
+    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
     // 64 in all, of the five kinds.
     let loaded = fx.load(&many([13, 13, 13, 13, 12])).unwrap();
     assert_eq!((loaded.config.clickhouse.len(), loaded.config.redis_sources.len()), (13, 12));
@@ -873,12 +873,12 @@ fn k26_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_five_kinds
     // 65 in all is a contradiction; 65 of one kind is an error of the engine.
     assert_eq!(
         fx.one(&many([13, 13, 13, 13, 13])),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, redis: {all}, found 65")
+        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 65")
     );
     assert_eq!(fx.one(&many([0, 0, 0, 0, 65])), "redis: expected 0 to 64 blocks `redis \"<label>\"`, found 65");
     assert_eq!(
         fx.one(&many([0, 0, 0, 0, 0])),
-        format!("clickhouse, postgres, mongodb, kafka, prometheus, redis: {all}, found 0")
+        format!("clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: {all}, found 0")
     );
 }
 

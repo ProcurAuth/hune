@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The source blocks of the configuration, seen without their kind (8a.2, 11.33).
 //!
-//! A `clickhouse` block, a `postgres` block, a `mongodb` block, a `kafka` block, a `prometheus` block and a `redis`
-//! block share the label space (C15). The
+//! A `clickhouse` block, a `postgres` block, a `mongodb` block, a `kafka` block, a `prometheus` block, a `mysql` block
+//! and a `redis` block share the label space (C15). The
 //! server needs the same facts about each of them: the id, the label, the kind and the limits. This module gives them in one
 //! list, so no handler reads `config.clickhouse` alone. It gives no host, no user and no secret to
 //! a caller that does not need them.
@@ -11,8 +11,8 @@ use crate::config::Config;
 use hune_core::redis::KeyLists;
 use hune_core::sql::Dialect;
 use hune_source::{
-    KafkaSourceConfig, MongoSourceConfig, MongoTopology, PostgresSourceConfig, PromSourceConfig, RedisSourceConfig,
-    SourceKind,
+    KafkaSourceConfig, MongoSourceConfig, MongoTopology, MySqlSourceConfig, PostgresSourceConfig, PromSourceConfig,
+    RedisSourceConfig, SourceKind,
 };
 use std::time::Duration;
 
@@ -94,7 +94,8 @@ impl<'a> SourceBlock<'a> {
 
 impl SourceBlock<'_> {
     /// Gives the dialect of the SQL of this source (7.19). A `mongodb` source has no SQL dialect (7.27):
-    /// it gives `None`, and its query follows 7.28 to 7.35. A `kafka` source gives `None` too (7.38).
+    /// it gives `None`, and its query follows 7.28 to 7.35. A `kafka` source gives `None` too (7.38). A `mysql`
+    /// source has the dialect `mysql` (7.60).
     pub fn dialect(&self) -> Option<Dialect> {
         dialect_of(self.kind)
     }
@@ -106,6 +107,7 @@ pub fn dialect_of(kind: SourceKind) -> Option<Dialect> {
     match kind {
         SourceKind::ClickHouse => Some(Dialect::ClickHouse),
         SourceKind::Postgres => Some(Dialect::Postgres),
+        SourceKind::MySql => Some(Dialect::MySql),
         SourceKind::MongoDb | SourceKind::Kafka | SourceKind::Prometheus | SourceKind::Redis => None,
     }
 }
@@ -143,13 +145,19 @@ fn mongo_address(topology: &MongoTopology) -> (&str, u16) {
     }
 }
 
+/// The blocks `mysql`, in file order.
+pub(super) fn mysql_blocks(config: &Config) -> &[MySqlSourceConfig] {
+    &config.mysql_sources
+}
+
 /// The blocks `postgres`, in file order.
 pub(super) fn postgres_blocks(config: &Config) -> &[PostgresSourceConfig] {
     &config.postgres_sources
 }
 
 /// Lists the blocks of each kind: the `clickhouse` blocks, then the `postgres` blocks, then the `mongodb` blocks, then
-/// the `kafka` blocks, then the `prometheus` blocks, then the `redis` blocks, each in the order of the file.
+/// the `kafka` blocks, then the `prometheus` blocks, then the `mysql` blocks, then the `redis` blocks, each in the order
+/// of the file.
 pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
     let clickhouse = config.clickhouse.iter().map(|c| SourceBlock {
         id: &c.id,
@@ -238,6 +246,22 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         adhoc_columns: None,
         scrape_interval_ms: u64::try_from(p.scrape_interval.as_millis()).unwrap_or(u64::MAX),
     });
+    let mysql = mysql_blocks(config).iter().map(|m| SourceBlock {
+        id: m.id.as_str(),
+        label: &m.label,
+        kind: SourceKind::MySql,
+        host: &m.host,
+        port: m.port,
+        max_execution_time: m.max_execution_time,
+        max_result_rows: m.max_result_rows,
+        max_result_bytes: m.max_result_bytes,
+        max_query_size: m.max_query_size,
+        mongo: None,
+        kafka: None,
+        redis: None,
+        adhoc_columns: None,
+        scrape_interval_ms: 0,
+    });
     let redis = redis_blocks(config).iter().map(|r| SourceBlock {
         id: r.id.as_str(),
         label: &r.label,
@@ -255,7 +279,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         adhoc_columns: None,
         scrape_interval_ms: 0,
     });
-    clickhouse.chain(postgres).chain(mongodb).chain(kafka).chain(prometheus).chain(redis).collect()
+    clickhouse.chain(postgres).chain(mongodb).chain(kafka).chain(prometheus).chain(mysql).chain(redis).collect()
 }
 
 /// Finds one block by its id.

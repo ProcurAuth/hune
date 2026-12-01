@@ -1,0 +1,2 @@
+SELECT a, `b` FROM t WHERE c = 'x' AND d > 1 # note
+ORDER BY 1

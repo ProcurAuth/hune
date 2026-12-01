@@ -229,14 +229,15 @@ impl Code {
     /// The extra members of the code for the kind of the source that caused the error (6.8). Only
     /// `query_error` depends on the kind: it has `clickhouse_code` for a ClickHouse source and
     /// `sqlstate` for a PostgreSQL source, `mongo_code` for a MongoDB source, `kafka_code` for a Kafka
-    /// source, `prometheus_error_type` for a Prometheus source and `redis_code` for a Redis source. The six members
-    /// never appear together.
+    /// source, `prometheus_error_type` for a Prometheus source, `mysql_code` for a MySQL source and `redis_code` for a
+    /// Redis source. The seven members never appear together.
     pub fn extra_members_for(self, kind: SourceKind) -> &'static [&'static str] {
         match self {
             Code::QueryError if kind == SourceKind::Postgres => &["source", "sqlstate", "query_id"],
             Code::QueryError if kind == SourceKind::MongoDb => &["source", "mongo_code", "query_id"],
             Code::QueryError if kind == SourceKind::Kafka => &["source", "kafka_code", "query_id"],
             Code::QueryError if kind == SourceKind::Prometheus => &["source", "prometheus_error_type", "query_id"],
+            Code::QueryError if kind == SourceKind::MySql => &["source", "mysql_code", "query_id"],
             Code::QueryError if kind == SourceKind::Redis => &["source", "redis_code", "query_id"],
             Code::BadRequest => &["errors"],
             Code::Forbidden => &["action"],
@@ -326,6 +327,7 @@ impl ApiError {
                 || self.code.extra_members_for(SourceKind::MongoDb).contains(&key)
                 || self.code.extra_members_for(SourceKind::Kafka).contains(&key)
                 || self.code.extra_members_for(SourceKind::Prometheus).contains(&key)
+                || self.code.extra_members_for(SourceKind::MySql).contains(&key)
                 || self.code.extra_members_for(SourceKind::Redis).contains(&key),
             "{key} is not a member of {}",
             self.code.as_str()
@@ -528,6 +530,7 @@ mod tests {
             Code::QueryError.extra_members_for(SourceKind::Prometheus),
             ["source", "prometheus_error_type", "query_id"]
         );
+        assert_eq!(Code::QueryError.extra_members_for(SourceKind::MySql), ["source", "mysql_code", "query_id"]);
         assert_eq!(Code::QueryError.extra_members_for(SourceKind::Redis), ["source", "redis_code", "query_id"]);
         for code in Code::ALL.into_iter().filter(|c| *c != Code::QueryError) {
             assert_eq!(code.extra_members_for(SourceKind::Redis), code.extra_members(), "{}", code.as_str());
@@ -535,6 +538,7 @@ mod tests {
             assert_eq!(code.extra_members_for(SourceKind::MongoDb), code.extra_members(), "{}", code.as_str());
             assert_eq!(code.extra_members_for(SourceKind::Kafka), code.extra_members(), "{}", code.as_str());
             assert_eq!(code.extra_members_for(SourceKind::Prometheus), code.extra_members(), "{}", code.as_str());
+            assert_eq!(code.extra_members_for(SourceKind::MySql), code.extra_members(), "{}", code.as_str());
         }
         let e =
             ApiError::new(Code::QueryError, "m").with("source", "m").with("sqlstate", "42P01").with("query_id", "q");

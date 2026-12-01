@@ -408,7 +408,7 @@ Hune gives each operation a node of this tree:
 service        access.identity.audience
 ├── folder     the id of a folder
 │   └── dashboard   the uid of a dashboard
-└── source     the id of a clickhouse, postgres, mongodb, kafka, prometheus or redis block
+└── source     the id of a clickhouse, postgres, mongodb, kafka, prometheus, mysql or redis block
 ```
 
 The type `folder` has the depth 1, the type `dashboard` has the depth 2, and the type `source` has the depth 1. P 4.1
@@ -465,7 +465,7 @@ Both backends give the same tree, because the tree comes from the catalog above 
 |---|---|---|
 | `folder:<f>` | The directory `<path of the volume>/<f>/` | The row of the table of folders with the id `<f>` |
 | `dashboard:<u>` | The file `<path of the volume>/<f>/<u>.json`, whose member `uid` is `<u>` | The row of the table of dashboards with the uid `<u>` and the folder id `<f>` |
-| `source:<s>` | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"`, `prometheus "<s>"` or `redis "<s>"` of the configuration | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"`, `prometheus "<s>"` or `redis "<s>"` of the configuration |
+| `source:<s>` | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"`, `prometheus "<s>"`, `mysql "<s>"` or `redis "<s>"` of the configuration | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"`, `prometheus "<s>"`, `mysql "<s>"` or `redis "<s>"` of the configuration |
 
 A move changes the chain of a dashboard. The grants on the old folder no longer apply to it, and the grants
 on the new folder apply at once.
@@ -1224,6 +1224,18 @@ A `redis` block is a node `source:<id>` of the tree of 11.15, as the blocks of t
 - A grant of `source.query` gives each read that the account of the source permits (8f.14), on the keys of the patterns of `keys`. It gives no write: the account cannot write, and the connection sends only read commands.
 - A value can be personal or secret data. A grant of `source.query` on a Redis source gives the value of each key of `keys` that no pattern of `redact` names. The operator uses `redact`, or one source block for each set of keys with another rule. A key is not a fact of a question.
 
+### 11.37 The MySQL source in the access layer
+
+A `mysql` block is a node `source:<id>` of the tree of 11.15, as the blocks of the other kinds are. The access layer does not tell the kinds apart. The rules of 11.33 apply, with these changes:
+
+- The questions of 11.21 are the same. `source.query` on S(s) covers a save, a draft run and a preview on a MySQL source. `dashboard.read` covers a panel query and an options query.
+- The PDP never gets the kind of a source, the product (MySQL or MariaDB), the database or the query. A rule of the PDP names the source id only. The page gets the kind from `GET /api/sources` (6.22).
+- The action document (11.18) holds one resource for each source block of each kind. Its description of the type `source` does not name a kind.
+- The ceilings `max_rows` and `max_duration` apply as 11.24 says. Hune enforces them in its own client, with the checks of 8e.7 and 8e.8. A ceiling of 0 gives `403 ceiling_exceeded` before Hune sends the query.
+- A grant of `source.query` gives each read that the account of the source permits (8e.14). It gives no write: the account cannot write, the session and the transaction are read-only, and the grammar is closed.
+- The account can read the databases and the tables of its grants, and a query can name any of them. The database of the key `database` is only the default. The operator uses one source block, with its own account, for each set of tables that needs another rule.
+- The series U (11.32) needs no change. Its fixtures use ClickHouse.
+
 ### 11.35 A write into a read-only store
 
 A configuration can have a primary store. Each other store is read-only (5.42). Hune never writes into a read-only store, whatever the PDP says.
@@ -1260,12 +1272,13 @@ The names of the tests in this section are the layers of section 16:
 
 | Asset | Place | Why it matters |
 |---|---|---|
-| The data that the dashboards show | ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus and Redis sources | The business data of the operator. A leak is the main risk. |
+| The data that the dashboards show | ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis sources | The business data of the operator. A leak is the main risk. |
 | The ClickHouse credentials | `password_env` or `password_file` of each `clickhouse` block | They give each read that the account permits. |
 | The PostgreSQL source credentials | `password_env` or `password_file` of each `postgres` block | They give each read that the role permits. |
 | The MongoDB source credentials | `password_env` or `password_file` of each `mongodb` block | They give each read that the user permits. |
 | The Kafka source credentials | `password_env` or `password_file` of each `kafka` block | They give each read that the account permits, on the listed topics. |
 | The Prometheus source credentials | `password`, `token` and `header_value` of each `prometheus` block, from `_env` or `_file` | Prometheus has no roles: the credential gives each route of the port of the server (8d.12). |
+| The MySQL source credentials | `password_env` or `password_file` of each `mysql` block | They give each read that the account permits, on the tables of its grants. |
 | The Redis source credentials | `password_env` or `password_file` of each `redis` block | They give each read that the ACL user permits, on the keys of the account. |
 | The dashboards and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
 | The PostgreSQL credentials | `storage.postgres.password_env` or `password_file` | They give write access to each dashboard. |
@@ -1278,6 +1291,7 @@ The names of the tests in this section are the layers of section 16:
 | The capacity of a MongoDB source | The MongoDB server | A heavy pipeline slows the other users of the server. |
 | The capacity of a Kafka source | The brokers | A wide scan or many connections slow the producers and the consumers. |
 | The capacity of a Prometheus source | The server | A query over many series or many points slows the server for its rules and its scrapes. |
+| The capacity of a MySQL source | The server | A heavy query or many connections slow the application that owns the database. |
 | The capacity of a Redis source | The Redis, KeyDB or Valkey server | One command blocks all clients of the server. A long walk or many connections slow them. |
 
 ### 12.3 Trust boundaries
@@ -1307,6 +1321,7 @@ The names of the tests in this section are the layers of section 16:
 | Hune to a MongoDB source | A query tree, credentials, read preference. The server returns documents. | The server applies the roles of the user and the limits of the command. | TLS (12.14), a read-only user (8b.13), a closed list of commands (8b.5), a closed grammar (7.28 to 7.33), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a Kafka source | Requests of the closed list of 8c.5, credentials. The brokers return record batches. | The brokers apply the ACLs of the account and their own quotas. | TLS (12.14), a read-only account (8c.14), a closed list of requests (8c.5), a closed list of brokers (8c.4), a closed grammar (7.39 to 7.43), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a Prometheus source | Requests of the closed list of 8d.5, a credential. The server returns JSON series. | The server checks the credential and applies its flags of queries. | TLS (12.14), a closed list of requests (8d.5), the probe of the start flags (8d.11), the network of the operator (8d.12), the property PP (7.55), limits and ceilings (11.24). The page renders each value as text (12.8). |
+| Hune to a MySQL source | SQL text in one `COM_STMT_PREPARE`, the constant statements of 8e.6, credentials. The server returns binary rows. | The server applies the grants of the account and its own limits. | TLS (12.14), a read-only account (8e.14), a pinned read-only session and a read-only transaction (8e.5, 8e.6), a closed grammar (7.61, 7.65), a closed list of commands (8e.17), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a Redis source | The commands of the closed list of 8f.5, credentials. The server returns replies of RESP2. | The server applies the ACL of the user and its own limits. | TLS (12.14), a read-only account (8f.14), a closed list of commands (8f.5), one host (8f.4), a closed grammar (7.81 to 7.86), the caps of 8f.7, limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to PostgreSQL | Documents and history. The owner role also sends the DDL of the schema work at start. | PostgreSQL keeps the bytes. | TLS (12.14), a pool role with DML only (12.13), the schema work on one owner session (5.28), closed parse of each document at load (section 4). |
 | Hune to the volume | Documents and history. | Nothing: people and git also write the files. | Closed parse, id rule, size limits, no symbolic link, one writer (section 5). |
@@ -1349,7 +1364,7 @@ The names of the tests in this section are the layers of section 16:
 | T28a | Availability | Many large request bodies at the same time fill the memory. | `MAX_INFLIGHT_DOC_BODIES` and `MAX_INFLIGHT_SMALL_BODIES` (12.16). | API suite: a create while 8 large bodies are in flight gets `503 server_busy` (section 16). |
 | T29 | All | A malicious or unexpected crate. | `cargo deny`, `deps.lock.txt`, exact pins, one git source (12.17). | Policy job. |
 | T30 | All | A changed release archive. | `SHA256SUMS`; the same sources give the same bytes (section 17). | Release workflow check. |
-| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, Redis, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. Kafka suite: KF10. Prometheus suite: PQ09. Redis suite: RD10. |
+| T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL, Redis, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. Kafka suite: KF10. Prometheus suite: PQ09. MySQL suite: MY10. Redis suite: RD10. |
 | T32 | Data | A probe or `/metrics` shows data to the users. | Second listener; labels with no uid, subject or SQL (14.2, 14.8). | Unit: the label set of each metric. |
 | T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | The role of the pool has DML grants only and cannot change the schema. The schema work uses the owner role on one session that closes before the pool opens (12.13, 5.28). The pod holds the owner secret for its life, so a person who runs code in the pod can read it and change the schema. The operator accepts this risk. | Store suite: DDL with the application role fails (SP-42). |
 | T34 | Data | Authored SQL writes or changes data on a PostgreSQL source. | Four layers: the role (R1 to R6 of 8a.12), `default_transaction_read_only` on the session, `BEGIN READ ONLY`, and the closed grammar (7.25). | PostgreSQL suite: PS07 and PS08; the unit tests of 7.25. |
@@ -1634,6 +1649,12 @@ For a `prometheus` source, the query is PromQL text. The lexer of 7.52 reads it,
 - The broker gets no query text. It gets only the closed requests of 8c.5, and Hune filters the records itself.
 - The account of 8c.14 and the closed list of requests of 8c.5 are the boundary (12.21).
 
+For a `mysql` source, the query is SQL text with the dialect `mysql` (7.60).
+
+- The lexer refuses the executable comments and the hints, and it reads `--` and the numbers as the servers do (7.61).
+- A free value stays in its literal, and the property P holds (7.62, 7.64). The session pins the modes that change the lexer (8e.5).
+- The statement check refuses each write, each lock, each variable and a closed list of functions (7.65).
+- The SQL goes in one `COM_STMT_PREPARE`, in a read-only transaction. The account of 8e.14 is the boundary (12.22).
 For a `redis` source, the query is a JSON tree and not text of commands. The parser reads it with the profile of 7.81.
 
 - The grammar is a closed allowlist of query types and members (7.82 to 7.86).
@@ -1643,7 +1664,7 @@ For a `redis` source, the query is a JSON tree and not text of commands. The par
 
 ### 12.10 Secrets
 
-The secrets are the passwords of the ClickHouse, `postgres`, `mongodb`, `kafka` and `redis` sources. They are also the PostgreSQL passwords of the store and of the owner role. The password, the token and the header value of a `prometheus` source are secrets too. The PDP token is a secret too.
+The secrets are the passwords of the sources of each kind. They are also the PostgreSQL passwords of the store and of the owner role. The password, the token and the header value of a `prometheus` source are secrets too. The PDP token is a secret too.
 
 - A secret accepts only `_env` and `_file` (13.5). A secret in clear text in the file stops the start.
 - Hune reads each secret one time, at start. A change of a secret needs a restart (14.21).
@@ -1655,6 +1676,7 @@ The secrets are the passwords of the ClickHouse, `postgres`, `mongodb`, `kafka` 
 - The password of a `mongodb` source goes in the SCRAM-SHA-256 exchange of the driver. Hune offers no other mechanism, so a server cannot make it send the password in clear text (8b.4). Hune sets the options of the driver in code, never in a connection string.
 - The password of a `kafka` source goes in the SASL exchange of the key `sasl_mechanism`: SCRAM-SHA-256 or SCRAM-SHA-512, or PLAIN over TLS only (C44, 8c.4). Hune offers no other mechanism. The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12d). Hune reads no property file and no JAAS file.
 - The password or the token of a `prometheus` source goes in the header `Authorization` of each request, over TLS only (C62, 8d.4). The value of `header_name` is a secret too, because a proxy can use it as a key. It also goes over TLS only (C62).
+- The password of a `mysql` source goes in the login of the key `auth_plugin` (8e.4). With `caching_sha2_password`, the full login sends the password inside TLS only, and C74 refuses this plugin with no TLS. With `mysql_native_password`, the password never crosses the link. Hune never asks for the RSA key of the server and never answers another plugin. Hune reads no option file and no login path file.
 - The password of a `redis` source goes only in the command `AUTH <user> <password>`, the first command of each connection (8f.4). With `tls_mode = "verify-full"`, it goes after the TLS handshake and the certificate check. With `tls_mode = "disable"`, it crosses the network in clear text (W19). The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12r).
 - The PDP token goes in `Authorization: Bearer` on the link to the PDP (11.12).
 - The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`,
@@ -1779,6 +1801,7 @@ each check of 8.12, with the database `analytics`.
 | MongoDB source | the driver `mongodb` with `rustls` (8b.2) | `tls.ca_file` of the block | The host name of each address that the driver connects to | `tls_mode = "disable"`; warning when a host is not a loopback address |
 | Kafka source | `rustls` in the own client of 8c.4 | `tls.ca_file` of the block | The host of each address that Hune connects to, also in SNI | `tls_mode = "disable"`; warning when a host is not a loopback address (W10) |
 | Prometheus source | `rustls` in the client of 8.3 | `tls.ca_file` of the block | `tls.server_name`, also in SNI | An `http` URL; warning when the host is not a loopback address (W12) |
+| MySQL source | `rustls` in the own client of 8e.4, after `SSLRequest` | `tls.ca_file` of the block | The `host` of the block, also in SNI | `tls_mode = "disable"`; warning when the host is not a loopback address (W15) |
 | Redis source | `rustls` in the own client of 8f.4 | `tls.ca_file` of the block | The key `host` of the block, also in SNI | `tls_mode = "disable"`; warning when the host is not a loopback address (W19) |
 | PostgreSQL store (pool and owner connection) | `tokio-postgres-rustls` | `storage.postgres.tls.ca_file` | `storage.postgres.tls.server_name` | `sslmode = "disable"`; warning when the host is not a loopback address |
 | PDP | the own `PdpTransport` with `rustls` (11.12) | `access.pdp.ca_file` | the host of `access.pdp.url` | `plain_http = true`; warning always |
@@ -1813,6 +1836,7 @@ Hune never writes these values to a log line, a metric label or a span attribute
 - The query tree of a Kafka source, stored or expanded. A log line can hold the SHA-256 of the compact JSON text of the expanded query (8c.12).
 - The content of a Kafka record: its key, its value and its headers (8c.3, rule 10).
 - The PromQL text of a Prometheus source, stored or final, the labels and the samples of an answer, and the member `error` of an answer. A log line holds the SHA-256 of the final text and the `errorType` only (8d.10).
+- The text of a MySQL error, and each line of `SHOW GRANTS`: a line of MariaDB can hold the hash of the password (8e.13). A log line holds the error number and the number of a grant line only.
 - The text of a Redis error message. A log line holds the error prefix of the server only (8f.9).
 - The query tree of a Redis source, stored or expanded. A log line can hold the SHA-256 of the compact JSON text of the expanded query (8f.12).
 - A key, a value, a field or a member of a Redis reply (8f.3, rule 10).
@@ -1869,6 +1893,8 @@ Hune does not use a keyed hash. The hash must equal the SHA-256 of the member `s
 | Work of one Kafka query | `max_scan_offsets` before the first fetch, and `max_fetch_bytes`, `max_batch_bytes` and `max_partitions` (8c.7) | `422 query_limit`, or `ceiling_exceeded` for the rows |
 | Connections of one Kafka source | `(max_concurrent + 1) × n` for `n` brokers (8c.10) | The queue of `queue_wait`, then `503 source_busy` |
 | Work of one Prometheus query | The step of 7.51, `max_series`, `max_result_rows`, `max_result_bytes`, `max_query_size` and `timeout` (8d.6) | `422 query_limit` or `422 sql_too_large`, or `ceiling_exceeded` for the rows |
+| Connections of one MySQL source | `max_concurrent + 2`: the pool, the probe and one kill (8e.10) | The queue of `queue_wait`, then `503 source_busy` |
+| One packet of a MySQL server | `max_result_bytes` plus 1 MiB for a row, 1 MiB for another packet (8e.7) | `422 query_limit` or `502 source_bad_response` |
 | Size, depth and nodes of a Redis query | The constants of 7.81 | `422 sql_invalid`, or `422 invalid_document` at save |
 | Work of one Redis query | `max_scan_steps`, `scan_count` and `max_value_bytes` (8f.7) | `422 query_limit`, or `ceiling_exceeded` for the rows |
 | Connections of one Redis source | `max_concurrent + 1` (8f.10) | The queue of `queue_wait`, then `503 source_busy` |
@@ -1919,6 +1945,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
   diff.
 - `unsafe_code = "forbid"` applies to each crate of the workspace.
 - The decompressors of the Kafka batches (gzip, snappy, lz4 and zstd) are crates behind the feature `kafka-codecs`. Only `crates/hune-source/src/kafka/codecs.rs` names them (8c.2, 16.18). They read no environment variable (13.23).
+- The MySQL client is code of Hune (8e.17). It adds no crate: the SHA-1 of `mysql_native_password` comes from `ring`, the provider of `rustls`.
 - The code has no `std::process::Command`. The job `policy` checks it with a search of the sources.
 - The job `policy` searches the sources for the pattern `std::env::(var|var_os|vars|vars_os|set_var|remove_var)\b`.
   It permits a match only in `crates/hclconf/src/env.rs`, in the tests and in each `build.rs`.
@@ -1949,6 +1976,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - A grant of `source.query` gives the content of each record of the listed topics of a Kafka source (11.36). Hune filters no record by subject. The account limits the data, and the closed grammar does not.
 - The client of a Kafka source has the limits of 8c.16. One answer and one batch are outside the memory budget. A scan reads each record of its range. The probe cannot see a right on a topic that is not on the list.
 - A grant of `source.query` gives each series of a Prometheus source (11.36p). Prometheus has no roles, so the read-only rule rests on the routes, the start flags and the network (8d.12). The probe cannot see a proxy, a second process or a route of another port (8d.11).
+- A grant of `source.query` on a MySQL source gives each row of each table of the grants of its account (11.37). Hune filters no row by subject. The client of a MySQL source has the limits of 8e.16. For example, a stored function that a view calls runs with the rights of its definer.
 - A grant of `source.query` gives the value of each key of the patterns of `keys` that no pattern of `redact` names (11.36r). Hune filters no key by subject. The account limits the data, and the closed grammar does not.
 - The client of a Redis source has the limits of 8f.16. SCAN, DBSIZE and INFO ignore the key patterns of the account, so it can see the name of each key. A close of the connection does not stop a command that the server runs.
 - The grant `acl|getuser` shows the password hashes of each user to the account (8f.14). The slow log keeps the arguments of the commands of each client, and the account can read them with `slowlog|get`.
@@ -2029,3 +2057,14 @@ The account of a `redis` source is the real boundary of its queries. 8f.14 gives
 - A server with ACLs: Redis 6.2 or later, KeyDB 6.3 or Valkey 7.2 or later. The settings of 8f.14, as advice: the user `default` off, and TLS.
 
 With `account_check = "acl"`, the probe of 8f.13 reads the rules of the user with ACL GETUSER, and gives the state `misconfigured` when one fails. The test of 16.9r creates the user and logs in as this user. It checks each attempt of 8f.14 with the client of the image of the server.
+
+### 12.22 The MySQL source account
+
+The account of a `mysql` source is the real boundary of its SQL. 8e.14 gives the contract of this account, and it is the only contract. This paragraph is a summary, and 8e.14 wins over it. The contract has these items:
+
+- A dedicated user, which is not `root`. The plugin of the key `auth_plugin`.
+- `SELECT` grants only, on named databases or tables, and `USAGE`. No grant on `*.*` other than `USAGE`, and no grant on `mysql`, `sys`, `performance_schema` and `information_schema`.
+- No role, no `WITH GRANT OPTION`, no `PROXY` grant, no dynamic privilege, no `EXECUTE` and no `FILE`.
+- The settings of 8e.14, as advice: `MAX_USER_CONNECTIONS`, a time limit of the server, and a replica with `read_only` when the data permits it.
+
+The probe of 8e.13 checks the mandatory items with `SHOW GRANTS FOR CURRENT_USER()` and the roles, and gives the state `misconfigured` when one fails. The test of 16.9d creates the account with the SQL of 8e.14 and logs in as this account. It checks each write attempt of 8e.14 with the command line client of the image.

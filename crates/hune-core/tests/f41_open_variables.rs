@@ -117,7 +117,7 @@ fn kinds(open: bool) -> [VariableDef; 3] {
 #[test]
 fn a_query_variable_has_the_same_expansion_with_the_member_true_and_false_and_as_a_text_variable() {
     let mut compared = 0;
-    for dialect in [Dialect::ClickHouse, Dialect::Postgres] {
+    for dialect in [Dialect::ClickHouse, Dialect::Postgres, Dialect::MySql] {
         for template in SINGLE_TEMPLATES {
             for value in HOSTILE {
                 let req = values(&[("v", false, &[value])]);
@@ -206,7 +206,7 @@ fn a_closed_custom_variable_refuses_each_value_that_is_not_an_option_before_any_
 #[test]
 fn an_open_custom_variable_never_gives_raw_text_for_a_hostile_value() {
     let def = |multi: bool| VariableDef::custom("v", &["a", "b"], multi, true, None).with_open(true);
-    for dialect in [Dialect::ClickHouse, Dialect::Postgres] {
+    for dialect in [Dialect::ClickHouse, Dialect::Postgres, Dialect::MySql] {
         for value in HOSTILE.iter().filter(|v| !v.is_empty() && **v != "$__all") {
             // In a string and with a quoted format: one literal, whatever the value.
             for template in [
@@ -243,10 +243,12 @@ fn an_open_custom_variable_never_gives_raw_text_for_a_hostile_value() {
 
 #[test]
 fn an_open_custom_variable_in_a_quoted_name_is_refused_at_save_and_at_run() {
-    for dialect in [Dialect::ClickHouse, Dialect::Postgres] {
+    for dialect in [Dialect::ClickHouse, Dialect::Postgres, Dialect::MySql] {
         let templates: &[&str] = match dialect {
             Dialect::ClickHouse => &["SELECT * FROM `$v`", "SELECT * FROM \"${v}\"", "SELECT * FROM \"${v:csv}\""],
             Dialect::Postgres => &["SELECT * FROM \"$v\"", "SELECT * FROM \"${v}\"", "SELECT * FROM \"${v:csv}\""],
+            // A double quote mark starts a string in this dialect: only a backtick name is a quoted name.
+            Dialect::MySql => &["SELECT * FROM `$v`", "SELECT * FROM `${v}`", "SELECT * FROM `${v:csv}`"],
         };
         for template in templates {
             let open = [VariableDef::custom("v", &["a"], false, false, None).with_open(true)];

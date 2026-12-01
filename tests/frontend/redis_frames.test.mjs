@@ -50,7 +50,7 @@ test("the panel editor names the kind redis in the source picker, and the annota
   assert.match(panel, /SOURCE_KINDS = \{[^}]*redis: "Redis"[^}]*\}/);
   const annotations = readFileSync(new URL("../../web/js/editor/forms/annotations.js", import.meta.url), "utf8");
   assert.match(annotations, /ANNOTATION_KINDS = \[[^\]]*"redis"[^\]]*\]/);
-  assert.match(annotations, /hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus or Redis source\."/);
+  assert.match(annotations, /hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL or Redis source\."/);
   const sql = readFileSync(new URL("../../web/js/editor/sql_editor.js", import.meta.url), "utf8");
   assert.match(sql, /d === "redis"\) return "json"/);
 });

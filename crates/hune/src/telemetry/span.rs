@@ -87,6 +87,8 @@ pub enum SpanType {
     KafkaQuery,
     /// A query to Prometheus. It has `db.system` (14.10), with the server address and the port.
     PrometheusQuery,
+    /// A query to MySQL or MariaDB. It has the same attribute keys as a query to ClickHouse (14.10).
+    MySqlQuery,
     /// A query to Redis, KeyDB or Valkey. It has the same attribute keys as a query to ClickHouse (14.10).
     RedisQuery,
     /// An operation of the store.
@@ -118,9 +120,11 @@ impl SpanType {
     pub fn allowed_keys(self) -> &'static [&'static str] {
         match self {
             SpanType::Request => REQUEST_KEYS,
-            SpanType::ClickhouseQuery | SpanType::PostgresQuery | SpanType::MongoQuery | SpanType::RedisQuery => {
-                CLICKHOUSE_KEYS
-            }
+            SpanType::ClickhouseQuery
+            | SpanType::PostgresQuery
+            | SpanType::MongoQuery
+            | SpanType::MySqlQuery
+            | SpanType::RedisQuery => CLICKHOUSE_KEYS,
             SpanType::KafkaQuery => KAFKA_KEYS,
             SpanType::PrometheusQuery => PROMETHEUS_KEYS,
             SpanType::StoreOperation => STORE_KEYS,

@@ -20,13 +20,16 @@
 //! The Prometheus source (section 8d) lives in the module `prometheus`: the closed enum of the six requests,
 //! the narrow client trait `PromClient`, the real client on the connections of 8.7, a fake client for the
 //! tests, the error map, the probe and the logic of the source.
+//! The MySQL and MariaDB source (section 8e) lives in the module `mysql`: Hune's own client on the MySQL
+//! client protocol, the session pins, the grants check, the frame and the probe. The module has no MySQL crate.
 //! The Redis source (section 8f) lives in the module `redis`: Hune's own client on RESP2 (the closed enum of
 //! commands, the incremental decoder, the connections with TLS and the login, the pool), the error map, the
 //! probe checks R0, R1 and A1, the execution of the plans, the type [`RedisSource`], a fake client and a fake
 //! server for the tests. The module has no Redis crate.
 //!
 //! Cancellation. A caller that drops the future of [`AnySource::query`] closes the connection
-//! to ClickHouse at once. ClickHouse then stops the query. The crate never sends `KILL QUERY`.
+//! to ClickHouse at once. ClickHouse then stops the query. For a MySQL source, the crate also sends
+//! `KILL QUERY` on a short connection (8e.8). The crate sends `KILL QUERY` to no other kind of server.
 #![forbid(unsafe_code)]
 
 mod admission;
@@ -39,6 +42,7 @@ mod error;
 mod grants;
 mod kafka;
 mod mongo;
+mod mysql;
 mod postgres;
 mod prometheus;
 pub mod redis;
@@ -51,8 +55,9 @@ pub use budget::{MemoryReservation, ResultMemoryBudget};
 pub use clickhouse::{ClickHouseSource, OLDEST_SUPPORTED_VERSION, PROBE_INTERVAL, parse_version};
 pub use config::{
     ClickHouseSourceConfig, KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode,
-    MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, PromAuth,
-    PromFlagsCheck, PromHeader, PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceTls,
+    MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode,
+    PostgresSourceConfig, PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader, PromSourceConfig, RedisAccountCheck,
+    RedisSourceConfig, RedisTlsMode, SourceTls,
 };
 pub use error::{Ceiling, ErrorCtx, LimitName, MESSAGE_MAX_BYTES, Member, SourceError, SourceSetupError, first_line};
 // The modules of the Kafka wire client that the fuzz target and the tests of the binary read.
@@ -77,6 +82,11 @@ pub use mongo::{
 };
 #[cfg(feature = "mongo-driver")]
 pub use mongo::{MongoDriver, decode_document as decode_mongo_document};
+pub use mysql::{
+    FakeAnswer as FakeMySqlAnswer, FakeColumn as FakeMySqlColumn, FakeMySql, FakeRule as FakeMySqlRule,
+    FakeScript as FakeMySqlScript, FakeSeen as FakeMySqlSeen, FakeValue as FakeMySqlValue, MySqlSource,
+    apply_time_series_rule as apply_mysql_time_series_rule, wire as mysql_wire,
+};
 pub use postgres::{AdviceChange, PostgresSource, apply_time_series_rule};
 pub use prometheus::{
     FakeProm, FakePromReply, FakePromSeen, HttpClient as PromHttpClient, LabelName as PromLabelName, PROM_REQUESTS,

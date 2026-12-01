@@ -10,6 +10,7 @@
 //!   Bit 5 opens the `query` variables `l`, `q` and `t`: the expansion MUST be the same as with bit 5 clear.
 //!   Bit 3 selects the dialect `postgres` (7.20 to 7.25): the lexer, the escape rules and the macros of
 //!   PostgreSQL, and the templates of `TEMPLATES_PG`. With bit 3 clear the dialect is `clickhouse`.
+//!   Bit 6 selects the dialect `mysql` (7.61 to 7.64) and the templates of `TEMPLATES_MY`. Bit 6 wins over bit 3.
 //! - Bytes 2 and 3: `max_data_points`, big endian, with no change.
 //! - Bytes 4 to 7: the start of the range in seconds. Bytes 8 and 9: the length in seconds minus 1.
 //! - Bytes 10 and 11: `min_interval` in milliseconds.
@@ -75,6 +76,23 @@ const TEMPLATES_PG: [&str; 14] = [
     "SELECT 1 WHERE x = $__unixEpochGroup(1, '5m') AND y = '$q'::text AND z = $n$s",
 ];
 
+/// The templates of template mode for the dialect `mysql`: the places of 7.61 to 7.63 (double-quoted strings,
+/// backtick names, `#` and `-- ` comments, a backslash escape, a number with an exponent).
+const TEMPLATES_MY: [&str; 12] = [
+    "SELECT 1 WHERE a = '$s'",
+    "SELECT \"$s\" AS x, `col` FROM t WHERE y = '${s:csv}' /* $s */",
+    "SELECT 1 FROM t WHERE c IN ($l)",
+    "SELECT 1 FROM t WHERE c IN (${l:sqlstring}) AND d = ${q:singlequote}",
+    "SELECT 1 FROM t WHERE a > 0 - $n AND b = 'k'",
+    "SELECT 1 FROM t WHERE a > 0-$n # $s\nAND b = 'k'",
+    "SELECT 1 FROM t WHERE $__timeFilter(f(${s:singlequote}))",
+    "SELECT 1 FROM t WHERE x IN (${l:csv}) AND z = ${n:raw}",
+    "SELECT $__timeGroup(ts, '$__interval'), '$s' FROM t GROUP BY 1",
+    "SELECT 1 FROM t WHERE a = $s AND b = \"${l:csv}\"",
+    "SELECT 1 FROM t WHERE a IN ($l) -- $s\nAND b = '$q'",
+    "SELECT 1 FROM t WHERE a = ${s:sqlstring} OR b = 'a\\'$q' AND c = 1e$n",
+];
+
 /// The names of the variables, in the order of the sections.
 const NAMES: [&str; 7] = ["s", "n", "l", "q", "c", "a", "t"];
 
@@ -135,7 +153,13 @@ fuzz_target!(|data: &[u8]| {
     }
     let template = data[0] as usize;
     let flags = data[1];
-    let dialect = if flags & 8 != 0 { Dialect::Postgres } else { Dialect::ClickHouse };
+    let dialect = if flags & 64 != 0 {
+        Dialect::MySql
+    } else if flags & 8 != 0 {
+        Dialect::Postgres
+    } else {
+        Dialect::ClickHouse
+    };
     let max_data_points = u32::from(u16::from_be_bytes([data[2], data[3]]));
     let from_s = i64::from(u32::from_be_bytes([data[4], data[5], data[6], data[7]]));
     let length_s = i64::from(u16::from_be_bytes([data[8], data[9]])) + 1;
@@ -160,6 +184,7 @@ fuzz_target!(|data: &[u8]| {
         let text = match dialect {
             Dialect::ClickHouse => TEMPLATES[template % TEMPLATES.len()],
             Dialect::Postgres => TEMPLATES_PG[template % TEMPLATES_PG.len()],
+            Dialect::MySql => TEMPLATES_MY[template % TEMPLATES_MY.len()],
         };
         (text.to_owned(), &sections[..])
     };

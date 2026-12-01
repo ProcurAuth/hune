@@ -487,6 +487,31 @@ test("the dialect follows the source when it changes from ClickHouse to Kafka, a
   editor.destroy();
 });
 
+test("FE-145: the kind mysql gives the MySQL rules: `1--1` is code and a double-quoted text is a string (10.3c rule 3)", () => {
+  let kind = "mysql";
+  const { editor, input, press, settle } = setup({ lines: ['select (1--1), "a(" from t'], dialect: () => kind });
+  settle(200);
+  input.focus();
+  press(FORMAT_KEY);
+  assert.equal(status(editor), "Formatted.");
+  assert.equal(input.value, 'select (1--1), "a("\nfrom t');
+  // The same text on a ClickHouse source: `--1), ...` is a comment, so the bracket has no match.
+  kind = "clickhouse";
+  editor.setLines(['select (1--1), "a(" from t']);
+  editor.refresh();
+  settle(200);
+  press(FORMAT_KEY);
+  assert.match(status(editor), /a bracket has no match/);
+  // A refused comment of 7.61 keeps its bytes on a MySQL source.
+  kind = "mysql";
+  editor.setLines(["select 1 /*! , 2 */ from t"]);
+  editor.refresh();
+  settle(200);
+  press(FORMAT_KEY);
+  assert.equal(input.value, "select 1 /*! , 2 */\nfrom t");
+  editor.destroy();
+});
+
 test("a selection formats the statements that it touches and the dialect follows the function of the source", () => {
   let kind = "clickhouse";
   const { editor, input, press } = setup({ lines: ["select 1 from a where x=1;", "select 2 from b where y=2"], dialect: () => kind });

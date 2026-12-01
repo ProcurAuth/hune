@@ -35,7 +35,7 @@ fn stores_read_only_postgres(text: &str) -> String {
 }
 
 /// The secret files that the example files name, and the test files that replace them.
-const FILES: [(&str, &str, &str); 27] = [
+const FILES: [(&str, &str, &str); 30] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", CA_A),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -60,6 +60,9 @@ const FILES: [(&str, &str, &str); 27] = [
     ("/run/secrets/prometheus/token", "prm-token", "prmtoken.A-b_c~d+e/f==\n"),
     ("/run/secrets/prometheus/tenant", "prm-tenant", "tenant a\n"),
     ("/run/secrets/prometheus-ca/ca.crt", "prm-ca.crt", CA_A),
+    ("/run/secrets/mysql-shop/username", "mys-user", "hune_ro\n"),
+    ("/run/secrets/mysql-shop/password", "mys-pw", "myspass\n"),
+    ("/run/secrets/mysql-shop-ca/ca.crt", "mys-ca.crt", CA_A),
     ("/run/secrets/redis-cache/username", "rdc-user", "hune_ro\n"),
     ("/run/secrets/redis-cache/password", "rdc-pw", "rdcpass\n"),
     ("/run/secrets/redis-cache-ca/ca.crt", "rdc-ca.crt", CA_A),
@@ -290,6 +293,8 @@ fn the_reference_document_has_a_row_for_each_key() {
             key.path.replacen("kafka", "kafka \"<id>\"", 1)
         } else if key.path.starts_with("prometheus.") {
             key.path.replacen("prometheus", "prometheus \"<id>\"", 1)
+        } else if key.path.starts_with("mysql.") {
+            key.path.replacen("mysql", "mysql \"<id>\"", 1)
         } else if key.path.starts_with("redis.") {
             key.path.replacen("redis", "redis \"<id>\"", 1)
         } else {
@@ -470,6 +475,7 @@ fn base_text_for(fx: &Fx, path: &str) -> String {
         || path == "mongodb.max_concurrent_per_subject"
         || path == "kafka.max_concurrent_per_subject"
         || path == "prometheus.max_concurrent_per_subject"
+        || path == "mysql.max_concurrent_per_subject"
         || path == "redis.max_concurrent_per_subject";
     let mut text = if distributed { fx.distributed() } else { fx.local() };
     // A title is only in a read-only store: the reference files have none.
@@ -507,6 +513,10 @@ fn base_text_for(fx: &Fx, path: &str) -> String {
             prometheus::block(authzen)
         };
         text = append(&if authzen { fx.distributed() } else { fx.local() }, &fx.substitute(&block));
+    }
+    if path.starts_with("mysql.") {
+        let authzen = path == "mysql.max_concurrent_per_subject";
+        text = append(&if authzen { fx.distributed() } else { fx.local() }, &fx.substitute(&mysql::block(authzen)));
     }
     if path.starts_with("redis.") {
         let authzen = path == "redis.max_concurrent_per_subject";
@@ -604,6 +614,8 @@ fn k01_each_numeric_key_accepts_its_minimum_and_maximum_and_refuses_the_values_o
                 key.path.replacen("kafka", "kafka \"events\"", 1)
             } else if key.path.starts_with("prometheus.") {
                 key.path.replacen("prometheus", "prometheus \"metrics\"", 1)
+            } else if key.path.starts_with("mysql.") {
+                key.path.replacen("mysql", "mysql \"shop\"", 1)
             } else if key.path.starts_with("redis.") {
                 key.path.replacen("redis", "redis \"cache\"", 1)
             } else {
@@ -1376,7 +1388,7 @@ fn the_limit_of_clickhouse_blocks_is_one_to_sixty_four() {
     // C14: no source block of any kind.
     assert_eq!(
         fx.one(&head),
-        "clickhouse, postgres, mongodb, kafka, prometheus, redis: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"` or `redis \"<label>\"` in all, found 0"
+        "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all, found 0"
     );
 }
 
@@ -1839,6 +1851,7 @@ mod kafka;
 mod list_filters;
 mod modes;
 mod mongodb;
+mod mysql;
 mod owner;
 mod pep;
 mod postgres;

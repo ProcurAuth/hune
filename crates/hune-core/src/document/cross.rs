@@ -386,15 +386,17 @@ fn shared_row(
 /// parameter `{name:Type}` of ClickHouse in code (7.6a).
 ///
 /// This is the name scan of 7.19. The document does not know the dialect of the query here, so the
-/// scan reads the text with three readers: the lexer rules of `clickhouse`, the lexer rules of
-/// `postgres`, the JSON reader of `mongodb` (7.34) and the lexer of PromQL (7.52). It gives the union of the answers, in the
-/// order of the text. A name that only one reader finds is an extra name, and an extra name is
+/// scan reads the text with five readers: the lexer rules of `clickhouse`, the lexer rules of
+/// `postgres`, the lexer rules of `mysql` (7.61), the JSON reader of `mongodb` (7.34) and the lexer of PromQL (7.52). It
+/// gives the union of the answers, in the order of the text. A name that only one reader finds is an extra name, and an
+/// extra name is
 /// allowed. The scan never finds one name less than the run of the query. A comment, a heredoc and
 /// a dollar quote hold no reference (7.6). A string and a quoted name do. The scan applies no
 /// format check: the check of 7.9 and 7.34 is a rule of the run, not of the scan.
 pub fn referenced_names(sql: &str) -> Vec<String> {
     let mut found = scan_clickhouse(sql);
     found.extend(scan_postgres(sql));
+    found.extend(scan_mysql(sql));
     found.extend(scan_json(sql));
     found.extend(crate::prom::lexer::placeholder_names(sql));
     found.sort_by_key(|(at, _)| *at);
@@ -412,6 +414,7 @@ pub fn referenced_names(sql: &str) -> Vec<String> {
 pub fn dependency_names(sql: &str) -> Vec<String> {
     let mut found = scan_clickhouse(sql);
     found.extend(scan_postgres(sql));
+    found.extend(scan_mysql(sql));
     found.extend(scan_json(sql));
     found.extend(crate::prom::lexer::placeholder_names(sql));
     found.extend(scan_loose(sql));
@@ -815,6 +818,163 @@ fn pg_string(sql: &str, open: usize, escapes: bool, read: bool, out: &mut Vec<(u
     i.min(b.len())
 }
 
+// ---- the name scan with the rules of the lexer of `mysql` (7.61) ----
+
+/// The name scan with the rules of the lexer of `mysql` (7.61). It gives the offset of each `$`.
+///
+/// The scan reads a string `'...'`, a string `"..."` and a quoted name for placeholders. It skips the prefixed
+/// strings (`X'..'`, `B'..'`, `N'..'`) and the comments: a placeholder there is a document error or no
+/// reference. A `$` in a word or in a number starts a placeholder, as in the engine. A NUL byte ends each token
+/// of the lexer, so the scan reads the text between two NUL bytes alone.
+fn scan_mysql(sql: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut base = 0;
+    for part in sql.split('\0') {
+        let mut found = Vec::new();
+        scan_mysql_part(part, &mut found);
+        out.extend(found.into_iter().map(|(at, name)| (base + at, name)));
+        base += part.len() + 1;
+    }
+    out
+}
+
+fn scan_mysql_part(sql: &str, out: &mut Vec<(usize, String)>) {
+    let b = sql.as_bytes();
+    let mut i = 0;
+    while let Some(&c) = b.get(i) {
+        match c {
+            b'#' => i = skip_line_lf(b, i),
+            // `--` starts a comment before a control byte from 0x01 to 0x1F, a space, 0x7F, or the end of the text.
+            b'-' if b.get(i + 1) == Some(&b'-') && matches!(b.get(i + 2), None | Some(0x01..=0x1F | b' ' | 0x7F)) => {
+                i = skip_line_lf(b, i);
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => i = skip_block_flat(b, i),
+            b'\'' | b'"' => i = my_string(sql, i, true, out),
+            b'`' => i = my_name(sql, i, out),
+            b'X' | b'x' | b'B' | b'b' | b'N' | b'n' if b.get(i + 1) == Some(&b'\'') => {
+                i = my_string(sql, i + 1, false, out);
+            }
+            b'0'..=b'9' => i = my_number(sql, i, out),
+            b'.' if b.get(i + 1).is_some_and(u8::is_ascii_digit) => i = my_number(sql, i, out),
+            c if c == b'$' || c.is_ascii_alphabetic() || c == b'_' || c >= 0x80 => i = word(sql, i, false, out),
+            _ => i += 1,
+        }
+    }
+}
+
+/// Skips a block comment of `mysql`. It does not nest: the first `*/` after the opening mark ends it. An open
+/// comment ends at the end of the text.
+fn skip_block_flat(b: &[u8], i: usize) -> usize {
+    b.get(i + 2..).and_then(|rest| rest.windows(2).position(|w| w == b"*/")).map_or(b.len(), |found| i + 2 + found + 2)
+}
+
+/// Reads a number of `mysql` from `i` with the rules of 7.61, and gives its end. The placeholders that start at a `$`
+/// in it go to `out`.
+///
+/// - `0x` and hex digits, or `0b` and binary digits, ends after the digits when a digit follows the prefix and no name
+///   byte (an ASCII letter, a digit, `_` or `$`) follows the digits. Otherwise it is a name: the run of name bytes.
+/// - Digits and an `e` or an `E`, an optional sign and a digit, ends after the digits of the exponent.
+/// - Digits and a `.`, or a `.` and a digit, is a decimal: digits, and then an optional exponent. An `e` with no digit
+///   after it, and no sign and digit after it, is a refused form. It ends after the `e` and the sign, and MySQL reads
+///   the next byte as code. The scan reads it as code too, so `1.5e-- $x` names `x`.
+/// - Digits and another name byte is a name: the run of name bytes. Thus `1e-- $x` is a name and a comment.
+fn my_number(sql: &str, i: usize, out: &mut Vec<(usize, String)>) -> usize {
+    let b = sql.as_bytes();
+    let digits = |mut k: usize| {
+        while b.get(k).is_some_and(u8::is_ascii_digit) {
+            k += 1;
+        }
+        k
+    };
+    let name_byte = |k: usize| b.get(k).is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'$');
+    // A name reads to the end of the name bytes. A `$` in it starts a placeholder.
+    let name = |mut k: usize, out: &mut Vec<(usize, String)>| {
+        while name_byte(k) {
+            k = if b[k] == b'$' { placeholder(sql, k, out) } else { k + 1 };
+        }
+        k
+    };
+    // The exponent at `k` (an `e` or an `E`): its end, or `None` when no digit follows the `e` or the sign.
+    let exponent = |k: usize| {
+        let sign = usize::from(matches!(b.get(k + 1), Some(b'+' | b'-')));
+        b.get(k + 1 + sign).is_some_and(u8::is_ascii_digit).then(|| digits(k + 1 + sign))
+    };
+    let decimal = |dot: usize| {
+        let k = digits(dot + 1);
+        if !matches!(b.get(k), Some(b'e' | b'E')) {
+            return k;
+        }
+        exponent(k).unwrap_or_else(|| k + 1 + usize::from(matches!(b.get(k + 1), Some(b'+' | b'-'))))
+    };
+    if b[i] == b'.' {
+        return decimal(i);
+    }
+    let radix: Option<fn(&u8) -> bool> = match (b[i], b.get(i + 1)) {
+        (b'0', Some(b'x')) => Some(u8::is_ascii_hexdigit),
+        (b'0', Some(b'b')) => Some(|c: &u8| matches!(c, b'0' | b'1')),
+        _ => None,
+    };
+    if let Some(is_digit) = radix {
+        let mut k = i + 2;
+        while b.get(k).is_some_and(is_digit) {
+            k += 1;
+        }
+        return if k > i + 2 && !name_byte(k) { k } else { name(k, out) };
+    }
+    let k = digits(i);
+    match b.get(k) {
+        Some(b'.') => decimal(k),
+        Some(b'e' | b'E') => exponent(k).unwrap_or_else(|| name(k, out)),
+        _ => name(k, out),
+    }
+}
+
+/// Reads a string of `mysql` from its opening quote. A backslash hides the next byte from the lexer, but not a `$`
+/// from the placeholder grammar. A doubled quote mark is one quote mark. With `read`, the placeholders in it go to
+/// `out`. Gives the end.
+fn my_string(sql: &str, open: usize, read: bool, out: &mut Vec<(usize, String)>) -> usize {
+    let b = sql.as_bytes();
+    let quote = b[open];
+    let mut i = open + 1;
+    while let Some(&c) = b.get(i) {
+        if c == b'\\' {
+            i += if b.get(i + 1) == Some(&b'$') { 1 } else { 2 };
+        } else if c == quote {
+            if b.get(i + 1) == Some(&quote) {
+                i += 2;
+            } else {
+                return i + 1;
+            }
+        } else if c == b'$' && read {
+            i = placeholder(sql, i, out);
+        } else {
+            i += 1;
+        }
+    }
+    i.min(b.len())
+}
+
+/// Reads a quoted name of `mysql` from its opening backtick. A doubled backtick is one backtick, and a backslash is
+/// an ordinary byte. The placeholders in it go to `out`. Gives the end.
+fn my_name(sql: &str, open: usize, out: &mut Vec<(usize, String)>) -> usize {
+    let b = sql.as_bytes();
+    let mut i = open + 1;
+    while let Some(&c) = b.get(i) {
+        if c == b'`' {
+            if b.get(i + 1) == Some(&b'`') {
+                i += 2;
+            } else {
+                return i + 1;
+            }
+        } else if c == b'$' {
+            i = placeholder(sql, i, out);
+        } else {
+            i += 1;
+        }
+    }
+    i
+}
+
 // ---- the name scan with the rules of the JSON reader of `mongodb` (7.19, 7.34) ----
 
 /// Gives the end of the string-like run that starts at the quote `open`: any bytes except a quote and
@@ -964,7 +1124,7 @@ fn variable_cycles(cx: &mut Ctx) {
 
 #[cfg(test)]
 mod tests {
-    use super::{referenced_names, scan_clickhouse, scan_postgres};
+    use super::{referenced_names, scan_clickhouse, scan_mysql, scan_postgres};
     use crate::sql::Dialect;
     use crate::sql::lexer::{TokenKind, lex_all_for};
     use crate::sql::placeholders::{self, Found};
@@ -978,11 +1138,79 @@ mod tests {
     #[test]
     fn comments_and_heredocs_hold_no_reference() {
         let sql = "SELECT 1 -- $a\n/* $b /* $c */ $d */ , $$ $e $$, $tag$ $f $tag$, # $g\n, $h";
-        // The `#` line is a comment for `clickhouse` and code for `postgres`: the union names `g` too.
-        assert_eq!(referenced_names(sql), ["g", "h"]);
+        // The `#` line is a comment for `clickhouse` and `mysql`, and code for `postgres`: the union names `g` too.
+        // A block comment does not nest for `mysql`, so the text after `$c */` is code: the union names `d`, `e`, `f`
+        // and the tag (a word of `mysql` holds a placeholder).
+        assert_eq!(referenced_names(sql), ["d", "e", "tag", "f", "tag", "g", "h"]);
         assert_eq!(scan_clickhouse(sql).len(), 1);
-        let sql = "SELECT 1 -- $a\n/* $b /* $c */ $d */ , $$ $e $$, $tag$ $f $tag$, $h";
+        assert_eq!(
+            scan_mysql(sql).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(),
+            ["d", "e", "tag", "f", "tag", "h"]
+        );
+        // The readers of `clickhouse` and `postgres` hide a closed heredoc and a closed dollar quote. `mysql` has none.
+        let heredoc = "select $a$ $x $a$, $b$ $y, $z";
+        assert_eq!(scan_clickhouse(heredoc).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["b", "y", "z"]);
+        assert_eq!(scan_postgres(heredoc).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["b", "y", "z"]);
+        assert_eq!(
+            scan_mysql(heredoc).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(),
+            ["a", "x", "a", "b", "y", "z"]
+        );
+        // Without the nested comment, a block comment and a heredoc hide the placeholders of both readers.
+        let sql = "SELECT 1 -- $a\n/* $b */ , $$ $e $$, $tag$ $f $tag$, $h";
+        assert_eq!(referenced_names(sql), ["e", "tag", "f", "tag", "h"]);
+        let sql = "SELECT 1 -- $a\n/* $b */ , $h";
         assert_eq!(referenced_names(sql), ["h"]);
+    }
+
+    #[test]
+    fn mysql_rules_of_the_name_scan() {
+        let names = |sql: &str| scan_mysql(sql).into_iter().map(|x| x.1).collect::<Vec<_>>();
+        // `--` and a non-blank is no comment: the placeholder is code. For ClickHouse and PostgreSQL it is a comment.
+        assert_eq!(names("1--$x"), ["x"]);
+        assert!(scan_clickhouse("1--$x").is_empty() && scan_postgres("1--$x").is_empty());
+        assert_eq!(referenced_names("1--$x"), ["x"]);
+        // `--` and a blank, a control byte or the end of the text is a comment.
+        for c in ["-- $x", "--\t$x", "--\x01$x", "--\x7f$x"] {
+            assert!(names(c).is_empty(), "{c:?}");
+        }
+        assert!(names("--").is_empty());
+        // A hash is a comment, with or without a blank after it.
+        assert!(names("# $x\n").is_empty() && names("#$x").is_empty());
+        // The sign of a number needs a digit: `1e--` and a blank is a comment, and the next line is code.
+        assert!(names("1e-- $x").is_empty());
+        assert_eq!(names("1e-- $x\n$y"), ["y"]);
+        assert_eq!(names("1e-- '\n$y\n'"), ["y"]);
+        // A decimal with an `e` and no digit is a refused form: MySQL drops the number and reads the second
+        // `-` as code. The scan reads the code too.
+        for sql in ["1.5e-- $x", ".5e-- $x", "1.e-- $x", "1.5E--\t$x"] {
+            assert_eq!(names(sql), ["x"], "{sql:?}");
+        }
+        // The refused token holds the sign, so `--` after `e+` starts a comment, as MySQL reads it.
+        assert!(names("1.5e+-- $x").is_empty());
+        // A number ends after a decimal part or a complete exponent, and the bytes after it start a new token.
+        assert_eq!(names("1.0# $x\n$y"), ["y"]);
+        assert_eq!(names("1e5'$x'"), ["x"]);
+        assert_eq!(names("0x1F$x 0b1$y 1.0$z"), ["x", "y", "z"]);
+        // A string, a double-quoted string and a quoted name hold placeholders. A prefixed string holds none.
+        assert_eq!(names("select 'it''s $a', \"q\"\"$b\", `n``$c`"), ["a", "b", "c"]);
+        assert!(names("select B'$a', X'$b', N'$c', x'$d'").is_empty());
+        // A backslash escapes the quote mark in a string, but not in a quoted name. It does not hide a `$`.
+        assert_eq!(names(r"select '\' $a '\'"), ["a"]);
+        assert_eq!(names(r"select 'a\' $b"), ["b"]);
+        assert_eq!(names(r"select '\$a', `\$b`"), ["a", "b"]);
+        assert_eq!(names(r"select `a\` $b"), ["b"]);
+        // A block comment does not nest.
+        assert_eq!(names("/* $a /* $b */ $c */"), ["c"]);
+        assert_eq!(names("/*! $a */ $b"), ["b"]);
+        // A `$` in a word or a number starts a placeholder. A prefix is read only at the start of a token.
+        assert_eq!(names("a$b 1$c 1e$d"), ["b", "c", "d"]);
+        assert_eq!(names("ax'$a'"), ["a"]);
+        // A NUL byte ends each token: the text after it is read alone.
+        assert_eq!(names("# $a\0 $b"), ["b"]);
+        assert_eq!(names("'$a\0$b"), ["a", "b"]);
+        assert_eq!(names("/* $a\0 */ $b"), ["b"]);
+        // The offsets are the offsets of the text.
+        assert_eq!(scan_mysql("\0\0 $a").iter().map(|x| x.0).collect::<Vec<_>>(), [3]);
     }
 
     #[test]
@@ -1056,6 +1284,9 @@ mod tests {
         "B", "X", "N", "U", "U&", "1", "0x", "1e", "E'", "b'", "U&'", "U&\"", "x", "_",
         // The forms of the measure of ClickHouse 26.8.34.13 (7.5): `//`, `#!`, a digit-led tag, a FF in a comment.
         "//", "#!", "$1$", "\x0c",
+        // The forms of the lexer of `mysql` (7.61): `--` before a control byte, the sign of a number, an executable
+        // comment, a prefixed string, an introducer, a backtick and a NUL byte.
+        "-- ", "--\t", "e-", "e+", "1e-", "0x1e", "/*!", "/*+", "X'", "n'", "_utf8mb4", "`", "``", "@", "\0", "$e",
     ];
 
     /// The content of a string, an `E` string or a quoted name that has no `U&` prefix (7.20).
@@ -1140,13 +1371,13 @@ mod tests {
     #[test]
     fn the_scan_never_names_less_than_the_lexers() {
         let cases: usize = 100_000;
-        let mut checked = [0usize; 2];
+        let mut checked = [0usize; 3];
         let mut rng = Rng(0xA11CE);
         for _ in 0..cases {
             let n = 1 + rng.below(20);
             let sql: String = (0..n).map(|_| SOUP[rng.below(SOUP.len())]).collect();
             let scan: Vec<String> = referenced_names(&sql);
-            for (k, dialect) in [Dialect::ClickHouse, Dialect::Postgres].into_iter().enumerate() {
+            for (k, dialect) in [Dialect::ClickHouse, Dialect::Postgres, Dialect::MySql].into_iter().enumerate() {
                 let Some(names) = names_by_lexer(dialect, &sql) else { continue };
                 checked[k] += 1;
                 for name in &names {
@@ -1154,6 +1385,6 @@ mod tests {
                 }
             }
         }
-        assert!(checked[0] > cases / 20 && checked[1] > cases / 20, "{checked:?}");
+        assert!(checked.iter().all(|&n| n > cases / 20), "{checked:?}");
     }
 }

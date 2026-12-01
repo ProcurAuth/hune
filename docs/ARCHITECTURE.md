@@ -19,7 +19,7 @@ The server has two listeners. The main listener serves the page, the static file
 | Catalog | Keeps the documents of the store in memory: canonical bytes, parsed document, etag, version and folder. The catalog holds no query result. |
 | Query engine | Expands the macros and the variables of the saved SQL, checks the text, applies the limits and asks the source. |
 | Store | A volume (a folder) or PostgreSQL. It keeps the documents and their history. |
-| Source clients | One client for each kind of source: ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus and Redis. Each one has a pool, limits and a cancel. |
+| Source clients | One client for each kind of source: ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis. Each one has a pool, limits and a cancel. |
 
 ## The document and the stores
 
@@ -74,6 +74,7 @@ When the browser aborts a request, the server drops it. The connection closes an
 | MongoDB | `mongodb "<id>"` | The driver, a closed list of commands and stages | The user of the source (8b.13). |
 | Kafka | `kafka "<id>"` | The Kafka wire protocol, nine read requests at fixed versions, with no consumer group | The ACLs of the account of the source (8c.14). |
 | Prometheus | `prometheus "<id>"` | HTTP, six read requests of a closed list, with the member `timeout` | The routes, the start flags and the network of the server (8d.12). |
+| MySQL and MariaDB | `mysql "<id>"` | The MySQL client protocol, one `COM_STMT_PREPARE` in a read-only transaction, on a read-only session | The `SELECT` grants of the account of the source (8e.14). |
 | Redis, KeyDB and Valkey | `redis "<id>"` | RESP2, a closed list of read commands | The ACL user of the source (8f.14). |
 
 Each source has limits in the file. They cover the time, the rows, the bytes, the size of a query and the number of queries at the same time. A probe checks the account and the settings at start. These checks are not the security boundary. The account of the source is the boundary.

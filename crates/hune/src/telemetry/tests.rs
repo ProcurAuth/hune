@@ -799,3 +799,15 @@ fn the_span_of_a_prometheus_query_has_db_system_and_an_address() {
     let t = Telemetry::disabled();
     assert!(!t.span_client(ClientSpan::PrometheusQuery, None).is_recording());
 }
+
+#[test]
+fn the_span_of_a_mysql_query_has_the_keys_of_a_query_span() {
+    use super::span::SpanType;
+    assert_eq!(
+        SpanType::MySqlQuery.allowed_keys(),
+        ["db.system.name", "server.address", "server.port", "hune.source", "hune.query_id", "hune.rows", "error.type"]
+    );
+    assert_eq!(SpanType::MySqlQuery.kind(), SpanKind::Client);
+    let t = Telemetry::disabled();
+    assert!(!t.span_client(ClientSpan::MySqlQuery, None).is_recording());
+}

@@ -10,6 +10,7 @@ use crate::clickhouse::ClickHouseSource;
 use crate::error::SourceError;
 use crate::kafka::KafkaSource;
 use crate::mongo::MongoSource;
+use crate::mysql::MySqlSource;
 use crate::postgres::{AdviceChange, PostgresSource};
 use crate::prometheus::PromSource;
 use crate::redis::RedisSource;
@@ -76,6 +77,8 @@ pub enum AnySource {
     Kafka(KafkaSource),
     /// Prometheus, or a server that copies its HTTP API (8d).
     Prometheus(PromSource),
+    /// A MySQL or MariaDB server (8e).
+    MySql(MySqlSource),
     /// A standalone server of Redis, KeyDB or Valkey (8f).
     Redis(RedisSource),
 }
@@ -89,6 +92,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.id(),
             AnySource::Kafka(s) => s.id(),
             AnySource::Prometheus(s) => s.id(),
+            AnySource::MySql(s) => s.id(),
             AnySource::Redis(s) => s.id(),
         }
     }
@@ -101,6 +105,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.label(),
             AnySource::Kafka(s) => s.label(),
             AnySource::Prometheus(s) => s.label(),
+            AnySource::MySql(s) => s.label(),
             AnySource::Redis(s) => s.label(),
         }
     }
@@ -113,6 +118,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.kind(),
             AnySource::Kafka(s) => s.kind(),
             AnySource::Prometheus(s) => s.kind(),
+            AnySource::MySql(s) => s.kind(),
             AnySource::Redis(s) => s.kind(),
         }
     }
@@ -125,6 +131,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.state(),
             AnySource::Kafka(s) => s.state(),
             AnySource::Prometheus(s) => s.state(),
+            AnySource::MySql(s) => s.state(),
             AnySource::Redis(s) => s.state(),
         }
     }
@@ -137,6 +144,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.watch_state(),
             AnySource::Kafka(s) => s.watch_state(),
             AnySource::Prometheus(s) => s.watch_state(),
+            AnySource::MySql(s) => s.watch_state(),
             AnySource::Redis(s) => s.watch_state(),
         }
     }
@@ -149,6 +157,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.last_probe(),
             AnySource::Kafka(s) => s.last_probe(),
             AnySource::Prometheus(s) => s.last_probe(),
+            AnySource::MySql(s) => s.last_probe(),
             AnySource::Redis(s) => s.last_probe(),
         }
     }
@@ -161,6 +170,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.admission_stats(),
             AnySource::Kafka(s) => s.admission_stats(),
             AnySource::Prometheus(s) => s.admission_stats(),
+            AnySource::MySql(s) => s.admission_stats(),
             AnySource::Redis(s) => s.admission_stats(),
         }
     }
@@ -174,6 +184,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.take_advice_changes(),
             AnySource::Kafka(s) => s.take_advice_changes(),
             AnySource::Prometheus(s) => s.take_advice_changes(),
+            AnySource::MySql(s) => s.take_advice_changes(),
             AnySource::Redis(s) => s.take_advice_changes(),
         }
     }
@@ -188,6 +199,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.take_version_unsupported(),
             AnySource::Kafka(s) => s.take_version_unsupported(),
             AnySource::Prometheus(s) => s.take_version_unsupported(),
+            AnySource::MySql(s) => s.take_version_unsupported(),
             AnySource::Redis(s) => s.take_version_unsupported(),
         }
     }
@@ -207,6 +219,16 @@ impl AnySource {
             AnySource::Kafka(s) => s.query(query, limits, ctx).await,
             AnySource::Prometheus(s) => s.query(query, limits, ctx).await,
             AnySource::Redis(s) => s.query(query, limits, ctx).await,
+            AnySource::MySql(s) => s.query(query, limits, ctx).await,
+        }
+    }
+
+    /// Waits until the kills of the source that are on their way end, for `within` at most (14.13, step 5). Gives
+    /// true when none is left. Only a MySQL source sends its kills from a task (8e.8): the other kinds give true.
+    pub async fn settle_kills(&self, within: std::time::Duration) -> bool {
+        match self {
+            AnySource::MySql(s) => s.settle_kills(within).await,
+            _ => true,
         }
     }
 
@@ -218,6 +240,7 @@ impl AnySource {
             AnySource::Mongo(s) => s.probe().await,
             AnySource::Kafka(s) => s.probe().await,
             AnySource::Prometheus(s) => s.probe().await,
+            AnySource::MySql(s) => s.probe().await,
             AnySource::Redis(s) => s.probe().await,
         }
     }
@@ -283,5 +306,11 @@ impl From<MongoSource> for AnySource {
 impl From<PostgresSource> for AnySource {
     fn from(s: PostgresSource) -> AnySource {
         AnySource::Postgres(s)
+    }
+}
+
+impl From<MySqlSource> for AnySource {
+    fn from(s: MySqlSource) -> AnySource {
+        AnySource::MySql(s)
     }
 }

@@ -825,6 +825,11 @@ fn build_target<'a>(
             match dialect {
                 Dialect::ClickHouse => clickhouse_members(ctx, &q),
                 Dialect::Postgres => postgres_members(ctx, &q)?,
+                Dialect::MySql => {
+                    let message = "the importer has no mapping for a MySQL data source";
+                    ctx.unsupported(&q.node.ptr, Some(q.node.v), message, Fallback::PanelRemoved);
+                    return None;
+                }
             }
             let Some(raw) = q.raw_sql.as_ref() else {
                 ctx.unsupported(&q.node.ptr, Some(q.node.v), "the query has no rawSql", Fallback::PanelRemoved);
@@ -839,6 +844,7 @@ fn build_target<'a>(
                 (Some(f), _) => f,
                 (None, Dialect::ClickHouse) => format_of(ctx, &q, qc.logs)?,
                 (None, Dialect::Postgres) => format_of_pg(ctx, &q)?,
+                (None, Dialect::MySql) => return None,
             };
             Some(Built { source: source_id, format, sql, hide, raw: q })
         }

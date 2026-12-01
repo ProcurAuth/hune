@@ -90,6 +90,12 @@ pub fn valid_search_path(text: &str) -> bool {
     names.iter().all(valid) && names.iter().enumerate().all(|(i, n)| !names[..i].contains(n))
 }
 
+/// The name of the default database of a `mysql` block: `^[A-Za-z0-9_]{1,64}$` (13.12e).
+pub fn valid_mysql_database(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    !bytes.is_empty() && bytes.len() <= 64 && bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
 /// The name of a MongoDB database in `auth_database` and `databases`: `^[A-Za-z0-9_-]{1,63}$` (13.12b).
 pub fn valid_mongo_database(text: &str) -> bool {
     let bytes = text.as_bytes();
@@ -467,6 +473,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "mongodb.max_execution_time"
             | "kafka.max_execution_time"
             | "prometheus.max_execution_time"
+            | "mysql.max_execution_time"
             | "redis.max_execution_time" => {
                 if let Value::DurationMs(ms) = key.value
                     && ms % 1000 != 0
@@ -527,7 +534,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                 }
             }
             "clickhouse.label" | "postgres.label" | "mongodb.label" | "kafka.label" | "prometheus.label"
-            | "redis.label" => {
+            | "mysql.label" | "redis.label" => {
                 let chars = text.chars().count();
                 if !(1..=60).contains(&chars) {
                     fail(format!(
@@ -575,6 +582,11 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     fail(message);
                 }
             }
+            "mysql.database" => {
+                if !valid_mysql_database(text) {
+                    fail(format!("expected a text that matches ^[A-Za-z0-9_]{{1,64}}$, found {}", quote(text)));
+                }
+            }
             "kafka.client_id" => {
                 if !valid_kafka_client_id(text) {
                     fail(format!("expected a text that matches ^[A-Za-z0-9._-]{{1,64}}$, found {}", quote(text)));
@@ -619,6 +631,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "mongodb.tls.ca_file"
             | "kafka.tls.ca_file"
             | "prometheus.tls.ca_file"
+            | "mysql.tls.ca_file"
             | "redis.tls.ca_file" => match read_ca_file(text) {
                 Ok(bytes) => {
                     stage.ca.insert(key.display.clone(), bytes);
@@ -641,7 +654,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
     // The label of a volume is the id of a store: every mode checks it (13.10).
     let label_blocks = checked.blocks().iter().filter(|b| {
         b.path == "storage.volume"
-            || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus" | "redis")
+            || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus" | "mysql" | "redis")
                 && mode.checks_labels())
     });
     for block in label_blocks {
@@ -798,6 +811,27 @@ pub(super) fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs>
             max_seconds: seconds,
         });
     }
+    for label in checked.labels("mysql") {
+        let get_int = |p: &str| match checked.get_in(label, p)?.value {
+            Value::Int(n) => Some(n),
+            _ => None,
+        };
+        let seconds = match checked.get_in(label, "mysql.max_execution_time")?.value {
+            Value::DurationMs(ms) => ms / 1000,
+            _ => return None,
+        };
+        let id_label = match &checked.get_in(label, "mysql.label")?.value {
+            Value::Str(s) => s.clone(),
+            _ => return None,
+        };
+        sources.push(SourceInfo {
+            kind: hune_source::SourceKind::MySql,
+            id: label.to_string(),
+            label: id_label,
+            max_rows: get_int("mysql.max_result_rows")?,
+            max_seconds: seconds,
+        });
+    }
     // A `redis` block is a node `source:<id>` as the other kinds are (11.36r).
     for label in checked.labels("redis") {
         let get_int = |p: &str| match checked.get_in(label, p)?.value {
@@ -849,6 +883,7 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     ids.extend(checked.labels("mongodb"));
     ids.extend(checked.labels("kafka"));
     ids.extend(checked.labels("prometheus"));
+    ids.extend(checked.labels("mysql"));
     ids.extend(checked.labels("redis"));
     if (1..ids.len()).any(|i| ids[..i].contains(&ids[i])) {
         return Vec::new();
@@ -859,8 +894,9 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         .into_iter()
         .map(|(key, message)| {
             // The key of a source error is `<kind> "<id>".label`: find the line of that key.
-            let source_key =
-                ["clickhouse", "postgres", "mongodb", "kafka", "prometheus", "redis"].iter().find_map(|kind| {
+            let source_key = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus", "mysql", "redis"]
+                .iter()
+                .find_map(|kind| {
                     let label = key.strip_prefix(&format!("{kind} \""))?.split_once('"')?.0;
                     checked.get_in(label, &format!("{kind}.label"))
                 });

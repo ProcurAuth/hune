@@ -19,6 +19,7 @@ body:
         - MongoDB
         - Kafka
         - Prometheus
+        - MySQL or MariaDB
         - Redis, KeyDB or Valkey
         - Not related to a data source
     validations:

@@ -1,0 +1,1 @@
+select @x, @@sql_mode, a := 1, ?

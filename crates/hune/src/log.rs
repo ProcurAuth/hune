@@ -424,7 +424,7 @@ impl Logger {
     }
 
     /// Writes `source.down` (14.7). Call it one time for each change of state. `kind` is
-    /// `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis`.
+    /// `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis`.
     pub fn source_down(&self, source: &str, kind: &str, error: &str) {
         self.event(LogLevel::Warn, "source.down")
             .field("source", source)
@@ -443,11 +443,12 @@ impl Logger {
     }
 
     /// Writes `source.misconfigured` (14.7). `clickhouse_code` is `null` for a PostgreSQL source, a
-    /// MongoDB source, a Kafka source, a Prometheus source and a Redis source. `sqlstate` is `null` for a ClickHouse
-    /// source, a MongoDB source, a Kafka source, a Prometheus source, a Redis source, and a PostgreSQL source that gave
-    /// none. `mongo_code`, `kafka_code`, `prometheus_error_type` and `redis_code` are `null`: the probe of such a source
-    /// gives no code. For a Redis source, `reason` is the check and its first rule (8f.13). It never holds a key, a
-    /// value or the hash of a password.
+    /// MongoDB source, a Kafka source, a Prometheus source, a MySQL source and a Redis source. `sqlstate` is `null` for a
+    /// ClickHouse source, a MongoDB source, a Kafka source, a Prometheus source, a MySQL source, a Redis source, and a
+    /// PostgreSQL source that gave none. `mongo_code`, `kafka_code`, `prometheus_error_type`, `mysql_code` and
+    /// `redis_code` are `null`: the probe of such a source gives no code. The `reason` of a MySQL source names the
+    /// check, for example `M1: line 2`, and holds no text of the server (8e.13). For a Redis source, `reason` is the
+    /// check and its first rule (8f.13). It never holds a key, a value or the hash of a password.
     pub fn source_misconfigured(&self, source: &str, kind: &str, reason: &str, sqlstate: Option<&str>) {
         self.event(LogLevel::Error, "source.misconfigured")
             .field("source", source)
@@ -458,11 +459,12 @@ impl Logger {
             .field("mongo_code", Value::Null)
             .field("kafka_code", Value::Null)
             .field("prometheus_error_type", Value::Null)
+            .field("mysql_code", Value::Null)
             .field("redis_code", Value::Null)
             .emit();
     }
 
-    /// Writes `source.advice` (14.7): one advice check of 8a.12, 8b.12, 8c.13 or 8f.13 has changed
+    /// Writes `source.advice` (14.7): one advice check of 8a.12, 8b.12, 8c.13, 8e.13 or 8f.13 has changed
     /// to a failure. `names` are the first names of the check (5 at most). The line holds no SQL text
     /// and no value of a query.
     pub fn source_advice(&self, source: &str, check: &str, names: &[String]) {

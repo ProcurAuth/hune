@@ -91,10 +91,10 @@ Hune gives each operation a node of this tree. The service id is `access.identit
 service
 ├── folder     the id of a folder
 │   └── dashboard   the uid of a dashboard
-└── source     the id of a clickhouse, postgres, mongodb, kafka, redis block or a prometheus block
+└── source     the id of a clickhouse, postgres, mongodb, kafka, prometheus, mysql or redis block
 ```
 
-Each block of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` and `redis` is a node `source`. The access layer does not tell the kinds apart. The PDP never gets the kind of a source. A rule of the PDP names the source id. The page gets the kind from `GET /api/sources`.
+Each block of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` and `redis` is a node `source`. The access layer does not tell the kinds apart. The PDP never gets the kind of a source. A rule of the PDP names the source id. The page gets the kind from `GET /api/sources`.
 
 A grant on a folder covers each dashboard of the folder, now and later. A grant on the service covers each node. A move changes the chain of a dashboard, so the grants of the new folder apply at once.
 
@@ -137,6 +137,9 @@ Two facts need care.
 - For a `prometheus` source, `source.query` gives each read that the server of the source permits (section 11.36p of the specification). Prometheus has no roles, so the routes, the start flags and the network limit the access (section 8d.12). The grammar of the query has no member that writes.
 - A grant of `source.query` gives no write on a `prometheus` source when the operator follows section 8d.12. Hune sends only the six read requests of section 8d.5.
 - A grant of `source.query` on a `prometheus` source gives each series of the server, or of the tenant of the block. Hune filters no series by person. Use one `prometheus` block for each server or tenant that needs another rule.
+- For a `mysql` source, `source.query` gives each read that the account of the source permits (section 8e.14 of the specification). The account has `SELECT` grants only and no role.
+- A grant of `source.query` gives no write on a `mysql` source. The account cannot write, the session and the transaction are read-only, and the grammar is closed.
+- A grant of `source.query` on a `mysql` source gives each database and each table that the grants of the account cover. The key `database` is only the default. Each set of tables that needs another rule needs its own `mysql` block, with its own account (section 11.37 of the specification).
 - For a `redis` source, `source.query` gives each read that the ACL user of the source permits (section 8f.14 of the specification). The user has read commands only, on the key patterns of the block. The grammar of the query has no member that writes.
 - A grant of `source.query` gives no write on a `redis` source. The user cannot write, and Hune sends only the commands of section 8f.5.
 - A grant of `source.query` on a `redis` source gives the value of each listed key that the list `redact` does not name. Hune filters no key by person. Use `redact`, or one `redis` block for each set of keys that needs another rule (section 11.36r of the specification).
@@ -184,6 +187,7 @@ A `true` answer can carry `max_rows` and `max_duration`. Hune applies the lower 
 - For a `mongodb` source, Hune enforces the values in its own client. It counts the rows and the bytes. It sends the time limit as `maxTimeMS` (sections 8b.6 and 8b.7 of the specification).
 - For a `kafka` source, Hune enforces the values in its own client. It counts the rows and the bytes. The limit of time is the deadline of the whole query: Hune closes the connections to the brokers at the deadline (sections 8c.7 and 8c.8 of the specification).
 - For a `prometheus` source, Hune enforces the values with its own checks of the rows, the series and the bytes. It sends the lower time as the member `timeout`. It closes the connection at the deadline (sections 8d.6 and 8d.7 of the specification).
+- For a `mysql` source, Hune enforces the values in its own client. It counts the rows and the bytes. It sends the time limit as `max_execution_time` on MySQL or `max_statement_time` on MariaDB. At the deadline, it sends `KILL QUERY` (sections 8e.7 and 8e.8 of the specification).
 - For a `redis` source, Hune enforces the values in its own client. It counts the rows and the bytes. The limit of time is the deadline of the whole query: Hune closes the connection of the query at the deadline (sections 8f.7 and 8f.8 of the specification).
 
 Hune never cuts a result. A result above a ceiling gives `403 ceiling_exceeded`. The body names the action, the ceiling and the limit. A ceiling of 0 gives the same answer before Hune sends the query. When a ceiling equals the key of the source, the ceiling is the cause.
@@ -201,7 +205,7 @@ The page shows each person the items that the person can use. The server checks 
 - The list of folders keeps the folders with `true` for `dashboard.read`. The member `root` of this list has `access.write`: the display answer for `dashboard.write` on the node `_root`. The node `_root` is not an item of the list.
 - The list of dashboards keeps the dashboards of a visible folder when the folder grant covers them. Else Hune asks one question for each dashboard.
 - Each folder and each dashboard carries the flag `access.write`. The list of folders carries `access.create`.
-- `GET /api/sources` lists the sources with `true` for `source.query`. Each item has the member `kind`: `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis`. It holds no host, no URL, no broker, no user, no topic, no group, no tenant, no key pattern and no secret.
+- `GET /api/sources` lists the sources with `true` for `source.query`. Each item has the member `kind`: `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis`. It holds no host, no URL, no broker, no user, no topic, no group, no tenant, no key pattern and no secret.
 
 One page of dashboards asks 200 questions at most. A page can hold fewer items than `limit`. Only `next: null` marks the end.
 

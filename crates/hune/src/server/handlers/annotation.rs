@@ -58,6 +58,7 @@ pub(crate) fn annotation_kind(kind: SourceKind) -> bool {
         | SourceKind::MongoDb
         | SourceKind::Kafka
         | SourceKind::Prometheus
+        | SourceKind::MySql
         | SourceKind::Redis => true,
     }
 }
@@ -101,8 +102,9 @@ pub async fn annotation_query(ctx: Ctx, req: Request) -> Result<Response, ApiErr
     let source_id = annotation.source.as_str();
     let cfg = block(&ctx.state, source_id)
         .ok_or_else(|| ApiError::not_found("The source of the annotation is not in the configuration."))?;
-    // The five kinds of 8.2 run annotations (7.37). The expansion and the source follow the kind: 7.5 to 7.13,
-    // 7.24 and 8a for `postgres`, 7.35 and 8b for `mongodb`, 7.46 and 8c for `kafka`, 7.87 and 8f for `redis`.
+    // The seven kinds of 8.2 run annotations (7.37). The expansion and the source follow the kind: 7.5 to 7.13,
+    // 7.24 and 8a for `postgres`, 7.35 and 8b for `mongodb`, 7.46 and 8c for `kafka`, 7.55 and 8d for `prometheus`,
+    // 7.62 to 7.65 and 8e for `mysql` (7.69), 7.87 and 8f for `redis`.
     if !annotation_kind(cfg.kind) {
         return Err(ApiError::bad_request("An annotation cannot run on a source of this kind."));
     }
@@ -162,10 +164,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_five_kinds_of_source_run_annotations() {
-        for kind in
-            [SourceKind::ClickHouse, SourceKind::Postgres, SourceKind::MongoDb, SourceKind::Kafka, SourceKind::Redis]
-        {
+    fn the_seven_kinds_of_source_run_annotations() {
+        for kind in [
+            SourceKind::ClickHouse,
+            SourceKind::Postgres,
+            SourceKind::MongoDb,
+            SourceKind::Kafka,
+            SourceKind::Prometheus,
+            SourceKind::MySql,
+            SourceKind::Redis,
+        ] {
             assert!(annotation_kind(kind), "{kind:?}");
         }
     }

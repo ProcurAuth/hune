@@ -121,6 +121,16 @@ jobs:
           persist-credentials: false
       - run: tests/ci/promsource.sh
 
+  mysqlsource:
+    # The cases MY01 to MY20 of 16.9d on MySQL 8.4 and 26.10 and on MariaDB 11.4 and 12.3, in disposable containers on 127.0.0.1.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: tests/ci/mysqlsource.sh
+
   redissource:
     # The cases RD01 to RD18 of 16.9r on Redis, Valkey and KeyDB, in disposable containers on 127.0.0.1.
     runs-on: ubuntu-24.04

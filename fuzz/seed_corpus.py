@@ -204,6 +204,85 @@ def seed_expand_pg():
             put("expand", "pg-template-%02d-%02d" % (template, index), expand_seed(template, "", sections, flags=pg))
 
 
+def seed_lexer_my():
+    """Seeds of the target lexer_my: the vectors of 7.61 and hand texts."""
+    vectors = json.loads((ROOT / "tests" / "fixtures" / "sql-lex-vectors-my.json").read_text())
+    for index, vector in enumerate(vectors):
+        put("lexer_my", "vector-%03d" % index, vector["sql"])
+    hand = [
+        "select \"a\\\"b\", 'it''s', `b``c`, _utf8mb4'x', N'y', X'1F', B'101', 0x1F, 0b101",
+        "select 1 # comment\n-- comment\n--1 /* c */ 1e-- x",
+        "select /*! 1 */ /*+ hint */ /*M! 2 */",
+        "select @x, @@sql_mode, a := 1, ?",
+        "select 'unclosed",
+        "select \"unclosed",
+        "select `unclosed",
+        "/* unclosed",
+        "select 'é中\U0001F600', `名`",
+    ]
+    for index, text in enumerate(hand):
+        put("lexer_my", "hand-%02d" % index, text)
+
+
+def seed_expand_my():
+    """Seeds of the target expand with the flag bit 6 (the dialect mysql): the templates with hostile values."""
+    my = 64
+    hostile = [
+        ["x"],
+        ["1"],
+        ["-5"],
+        ["\\"],
+        ["a' OR 1=1 -- "],
+        ["a\" OR 1=1 # "],
+        ["\\' ; DROP TABLE t; -- "],
+        ["*/ 1 /*", "/*! 1 */"],
+        ["`x`", "@x", "\\N"],
+        ["--", "#"],
+        [""],
+        ["1", "-2", "3.5"],
+        ["a", "b'c", "d\\e"],
+    ]
+    for template in range(1, 13):
+        for index, values in enumerate(hostile):
+            sections = [values, values, values, values, [], [], []]
+            put("expand", "my-template-%02d-%02d" % (template, index), expand_seed(template, "", sections, flags=my))
+
+
+def mysql_packet_seeds():
+    """Packets of the MySQL client protocol (8e.17), each with the mode byte of mysql_wire_decode."""
+    def lenenc(b):
+        return bytes([len(b)]) + b
+    hello = (b"\x0a" + b"8.4.13\x00" + struct.pack("<I", 42) + b"abcdefgh\x00" + struct.pack("<H", 0xF7FF) + b"\x2d"
+             + struct.pack("<H", 2) + struct.pack("<H", 0x81BF) + b"\x15" + b"\x00" * 10 + b"ijklmnopqrst\x00"
+             + b"caching_sha2_password\x00")
+    column = (lenenc(b"def") + lenenc(b"shop") + lenenc(b"t") + lenenc(b"t") + lenenc(b"c") + lenenc(b"c") + b"\x0c"
+              + struct.pack("<HIBHB", 45, 40, 253, 0, 0) + b"\x00\x00")
+    return [
+        ("hello", b"\x00" + hello),
+        ("hello-err", b"\x00" + b"\xff" + struct.pack("<H", 1040) + b"Too many connections"),
+        ("ok", b"\x01" + b"\x00\x00\x00\x02\x00\x00\x00"),
+        ("end", b"\x01" + b"\xfe\x00\x00\x02\x00\x00\x00"),
+        ("err", b"\x02" + b"\xff" + struct.pack("<H", 1146) + b"#42S02Table 'shop.x' doesn't exist"),
+        ("column", b"\x03" + column),
+        ("head-count", b"\x04" + b"\x03"),
+        ("head-infile", b"\x04" + b"\xfbdata.csv"),
+        ("prepare-ok", b"\x05" + b"\x00" + struct.pack("<IHHBH", 1, 2, 0, 0, 0)),
+        ("auth-more", b"\x06" + b"\x01\x03"),
+        ("auth-switch", b"\x06" + b"\xfemysql_native_password\x00abcdefghijklmnopqrst\x00"),
+        ("text-row", b"\x07" + b"\x02" + lenenc(b"8.4.13") + b"\xfb"),
+        ("binary-row", b"\x08" + b"\x03" + bytes([8, 253, 12]) + b"\x00" + b"\x00\x00"
+         + struct.pack("<q", -5) + lenenc(b"abc") + b"\x0b" + struct.pack("<HBBBBBI", 2026, 11, 30, 8, 0, 0, 125000)),
+        ("binary-row-null", b"\x08" + b"\x02" + bytes([3, 5]) + b"\x01" + b"\x00\x0c"),
+        ("packets", b"\x09" + b"\x01\x00\x00\x00\x00" + b"\x02\x00\x00\x01ab" + b"\xff\xff\xff\x02"),
+    ]
+
+
+def seed_mysql_wire():
+    """Seeds of the target mysql_wire_decode."""
+    for name, data in mysql_packet_seeds():
+        put("mysql_wire_decode", name, data)
+
+
 def seed_document():
     folder = ROOT / "tests" / "fixtures" / "dashboards"
     for path in sorted(folder.rglob("*.json")):
@@ -1008,8 +1087,10 @@ def seed_redis_resp_decode():
 if __name__ == "__main__":
     seed_lexer()
     seed_lexer_pg()
+    seed_lexer_my()
     seed_expand()
     seed_expand_pg()
+    seed_expand_my()
     seed_expand_open()
     seed_document()
     seed_config()
@@ -1020,4 +1101,5 @@ if __name__ == "__main__":
     seed_kafka_query_parse()
     seed_prom_answer_decode()
     seed_promql_lex()
+    seed_mysql_wire()
     seed_redis_resp_decode()

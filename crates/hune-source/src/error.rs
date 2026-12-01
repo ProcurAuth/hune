@@ -245,6 +245,19 @@ pub enum SourceError {
         /// The English message of Hune. It never holds a byte of a value and no text of the server.
         message: String,
     },
+    /// `422 query_error` of a MySQL or MariaDB source (8e.9). The member `mysql_code` takes the place of the
+    /// codes of the other kinds. It is `None` (JSON `null`) when the error comes from Hune and not from the
+    /// server: a column of a type that 7.67 refuses, a parameter, a text above `max_query_size`.
+    QueryMySqlError {
+        /// The source id.
+        source: SourceId,
+        /// The error number of the ERR packet.
+        mysql_code: Option<i64>,
+        /// The query id.
+        query_id: Uuid,
+        /// The first line of the server message, or the English message of Hune.
+        message: String,
+    },
     /// `422 query_error` of a ClickHouse source with `clickhouse_code` = `null` (8.5): a proxy in front of
     /// ClickHouse answered the HTTP status 414 or 431 with no ClickHouse code. The state of the source does not
     /// change, so long values cannot mark a source down (7.6a).
@@ -287,6 +300,7 @@ impl SourceError {
             | SourceError::QueryMongoError { .. }
             | SourceError::QueryKafkaError { .. }
             | SourceError::QueryPromError { .. }
+            | SourceError::QueryMySqlError { .. }
             | SourceError::QueryRedisError { .. }
             | SourceError::ProxyRefused { .. } => "query_error",
             SourceError::Internal { .. } => "internal_error",
@@ -306,6 +320,7 @@ impl SourceError {
             | SourceError::QueryMongoError { .. }
             | SourceError::QueryKafkaError { .. }
             | SourceError::QueryPromError { .. }
+            | SourceError::QueryMySqlError { .. }
             | SourceError::QueryRedisError { .. }
             | SourceError::ProxyRefused { .. } => 422,
             SourceError::SourceAccessDenied { .. }
@@ -344,6 +359,7 @@ impl SourceError {
             | SourceError::QueryMongoError { message, .. }
             | SourceError::QueryKafkaError { message, .. }
             | SourceError::QueryPromError { message, .. }
+            | SourceError::QueryMySqlError { message, .. }
             | SourceError::QueryRedisError { message, .. }
             | SourceError::ProxyRefused { message, .. }
             | SourceError::Internal { message } => message,
@@ -365,6 +381,7 @@ impl SourceError {
             | SourceError::QueryMongoError { source, .. }
             | SourceError::QueryKafkaError { source, .. }
             | SourceError::QueryPromError { source, .. }
+            | SourceError::QueryMySqlError { source, .. }
             | SourceError::QueryRedisError { source, .. }
             | SourceError::ProxyRefused { source, .. } => Some(source),
             _ => None,
@@ -382,6 +399,7 @@ impl SourceError {
             | SourceError::QueryMongoError { query_id, .. }
             | SourceError::QueryKafkaError { query_id, .. }
             | SourceError::QueryPromError { query_id, .. }
+            | SourceError::QueryMySqlError { query_id, .. }
             | SourceError::QueryRedisError { query_id, .. }
             | SourceError::ProxyRefused { query_id, .. } => Some(*query_id),
             _ => None,
@@ -437,6 +455,15 @@ impl SourceError {
     pub fn redis_code(&self) -> Option<Option<&str>> {
         match self {
             SourceError::QueryRedisError { redis_code, .. } => Some(redis_code.as_deref()),
+            _ => None,
+        }
+    }
+
+    /// Gives the member `mysql_code` of the `query_error` of a MySQL source. The outer `Option` tells if the
+    /// error has the member. The inner `Option` is the value: `None` is JSON `null`.
+    pub fn mysql_code(&self) -> Option<Option<i64>> {
+        match self {
+            SourceError::QueryMySqlError { mysql_code, .. } => Some(*mysql_code),
             _ => None,
         }
     }
@@ -500,6 +527,9 @@ impl SourceError {
         }
         if let Some(code) = self.redis_code() {
             out.push(("redis_code", code.map_or(Member::Null, |c| Member::Text(c.to_owned()))));
+        }
+        if let Some(code) = self.mysql_code() {
+            out.push(("mysql_code", code.map_or(Member::Null, Member::Int)));
         }
         if let Some(q) = self.query_id() {
             out.push(("query_id", Member::Text(q.to_string())));

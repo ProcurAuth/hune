@@ -381,14 +381,14 @@ test("a new annotation has the colour red, is enabled and draws on all the time 
   assert.equal(LIMITS.annotations, 8);
 });
 
-test("the editor offers the ClickHouse, PostgreSQL, MongoDB, Kafka and Prometheus sources, and no other kind (7.37, 7.58)", () => {
-  const list = [{ id: "a", kind: "clickhouse" }, { id: "b", kind: "postgres" }, { id: "c", kind: "mongodb" }, { id: "d", kind: "clickhouse" }, { id: "g", kind: "kafka" }, { id: "e", kind: "prometheus" }, { id: "f" }, { id: "h", kind: "redis" }];
-  assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "b", "c", "d", "g", "e"]);
+test("the editor offers the sources of the seven kinds, and no other kind (7.37, 7.58, 7.69)", () => {
+  const list = [{ id: "a", kind: "clickhouse" }, { id: "b", kind: "postgres" }, { id: "c", kind: "mongodb" }, { id: "d", kind: "clickhouse" }, { id: "g", kind: "kafka" }, { id: "e", kind: "prometheus" }, { id: "f" }, { id: "h", kind: "redis" }, { id: "m", kind: "mysql" }, { id: "x", kind: "future" }];
+  assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "b", "c", "d", "g", "e", "h", "m"]);
 });
 
 test("the editor offers a Redis source for an annotation, with the kinds of 7.37 and no other (7.37)", () => {
-  const list = [{ id: "a", kind: "clickhouse" }, { id: "r", kind: "redis" }, { id: "k", kind: "kafka" }, { id: "p", kind: "prometheus" }, { id: "q", kind: "mysql" }];
-  assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "r", "k"]);
+  const list = [{ id: "a", kind: "clickhouse" }, { id: "r", kind: "redis" }, { id: "k", kind: "kafka" }, { id: "p", kind: "prometheus" }, { id: "q", kind: "mysql" }, { id: "x", kind: "future" }];
+  assert.deepEqual(annotationSources(list).map((s) => s.id), ["a", "r", "k", "p", "q"]);
 });
 
 test("the member annotations goes after variables, and an empty array leaves it out (4.38)", () => {

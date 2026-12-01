@@ -68,6 +68,8 @@ http = { version = "=1.5.0", default-features = false, features = ["std"] }
 bytes = { version = "=1.12.1", default-features = false, features = ["std"] }
 # The one TLS stack, with the ring provider (R6).
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+# The SHA-1 of the login `mysql_native_password` of the MySQL source (8e.4). Already the provider of rustls.
+ring = { version = "=0.17.14", default-features = false }
 # Tokio glue for rustls.
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 # PEM parse of the CA files (13.13).

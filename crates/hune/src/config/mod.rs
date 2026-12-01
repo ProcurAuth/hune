@@ -63,7 +63,7 @@ pub struct Config {
     /// source id has no entry, because that mode does not check the labels.
     pub postgres_sources: Vec<hune_source::PostgresSourceConfig>,
     /// The blocks `mongodb "<id>"` (13.12b), in file order. The labels share one space with the
-    /// blocks `clickhouse`, `postgres`, `kafka` and `prometheus` (C15). A build without the driver refuses a `mongodb` block
+    /// blocks `clickhouse`, `postgres`, `kafka`, `prometheus`, `mysql` and `redis` (C15). A build without the driver refuses a `mongodb` block
     /// at stage 2, so the list is empty there. With a partial read mode, a block whose label is not a
     /// valid source id has no entry, because that mode does not check the labels.
     pub mongo_sources: Vec<hune_source::MongoSourceConfig>,
@@ -76,10 +76,13 @@ pub struct Config {
     /// source (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a block
     /// whose label is not a valid source id, or whose URL stage 2 did not parse, has no entry.
     pub prom_sources: Vec<hune_source::PromSourceConfig>,
+    /// The blocks `mysql "<id>"` (13.12e), in file order. The labels share one space with the other kinds of
+    /// source (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a
+    /// block whose label is not a valid source id has no entry, because that mode does not check the labels.
+    pub mysql_sources: Vec<hune_source::MySqlSourceConfig>,
     /// The blocks `redis "<id>"` (13.12r), in file order. The labels share one space with the other kinds of source
     /// (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a block whose
-    /// label is not a valid source id has no entry, because that mode does not check the labels. The server does
-    /// not start a source from this list yet.
+    /// label is not a valid source id has no entry, because that mode does not check the labels.
     pub redis_sources: Vec<hune_source::RedisSourceConfig>,
     /// The block `geomap` (13.12c), or `None` when the file has none: then the page contacts no tile host. With a partial
     /// read mode that does not check the block, it is `None` too.
@@ -475,8 +478,8 @@ impl ReadMode {
             }
     }
 
-    /// True when stage 2 checks the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` and
-    /// `redis` blocks.
+    /// True when stage 2 checks the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql`
+    /// and `redis` blocks.
     fn checks_labels(self) -> bool {
         self != ReadMode::StoreCommands
     }

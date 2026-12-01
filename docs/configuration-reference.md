@@ -8,7 +8,7 @@ The column Forms uses three letters. V is a value in the file. E is `<name>_env`
 
 A duration is a text with one whole number and one unit: `ms`, `s`, `m` or `h`. A size is a whole number of bytes. An integer is a whole number with no sign and no zero at the start. A text is in double quotes. A list is texts in brackets with commas.
 
-The reference value is the value that the reference files use. It is not a default, except for the seven keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold no `postgres` block, no `mongodb` block, no `kafka` block, no `redis` block and no `geomap` block. A reference value in a block `postgres`, `mongodb`, `kafka`, `redis` or `geomap` is a value for the example block of section 13.
+The reference value is the value that the reference files use. It is not a default, except for the seven keys that have a default value. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file. These two files hold no `postgres` block, no `mongodb` block, no `kafka` block, no `prometheus` block, no `mysql` block, no `redis` block and no `geomap` block. A reference value in a block `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql`, `redis` or `geomap` is a value for the example block of section 13.
 
 Section 13 of the specification gives the checks after the key table, the contradictions and the warnings.
 
@@ -37,6 +37,8 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `prometheus "<id>"` | 0 to 64 | always | never |
 | `prometheus "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
+| `mysql "<id>"` | 0 to 64 | always | never |
+| `mysql "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `redis "<id>"` | 0 to 64 | always | never |
 | `redis "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
@@ -350,6 +352,37 @@ The TLS link to one Prometheus source (12.14).
 |---|---|---|---|---|---|---|---|
 | `prometheus "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | an `https` URL | an `http` URL | `"/run/secrets/prometheus-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
 | `prometheus "<id>".tls.server_name` | a DNS name of 1 to 253 bytes | no | V | an `https` URL | an `http` URL | `"prometheus"` | The name that the certificate must hold. |
+
+## Block `mysql "<id>"`
+
+One MySQL or MariaDB server for panel queries (section 8e). The label is the source id and it is unique across the kinds of source.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `mysql "<id>".label` | a text of 1 to 240 bytes with no control character | no | V | always | never | `"Shop"` | The label in the page and in the action document: 1 to 60 characters. |
+| `mysql "<id>".host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | always | never | `"hune-mysql-ro"` | The one host that Hune connects to (8e.4): a DNS name or an IP address. A Unix socket path and a connection string are not valid. The certificate of the server MUST hold this name. |
+| `mysql "<id>".port` | an integer from 1 to 65535 | no | V | always | never | `3306` | The port of the host. |
+| `mysql "<id>".database` | a text of 1 to 64 bytes with no control character | no | V | always | never | `"shop"` | The default database of the connection (8e.4). It matches `^[A-Za-z0-9_]{1,64}$`. A query can name another database that the account can read. |
+| `mysql "<id>".user` | a text of 1 to 80 bytes with no control character | no | V, E, F | always | never | `user_file = "/run/secrets/mysql-shop/username"` | The name of the read-only account (8e.14). |
+| `mysql "<id>".password` | a text of 1 to 1024 bytes | yes | E, F | always | never | `password_file = "/run/secrets/mysql-shop/password"` | The password of the read-only account. |
+| `mysql "<id>".auth_plugin` | "caching_sha2_password" or "mysql_native_password" | no | V | always | never | `"caching_sha2_password"` | The only plugin of the login (8e.4). The plugin `caching_sha2_password` needs `tls_mode = "verify-full"` (C74). |
+| `mysql "<id>".tls_mode` | "verify-full" or "disable" | no | V | always | never | `"verify-full"` | The value `verify-full` checks the certificate and the host name (12.14). |
+| `mysql "<id>".connect_timeout` | a duration from 100ms to 1m | no | V | always | never | `"5s"` | The longest time for the connection, the TLS handshake, the login and the session setup (8e.4, 8e.5). |
+| `mysql "<id>".max_execution_time` | a duration from 1s to 1h | no | V | always | never | `"1m"` | The longest run of a query (11.24, section 8e). A whole number of seconds. It sets the time limit of the session and the base of the deadline (8e.8). |
+| `mysql "<id>".max_result_rows` | an integer from 1 to 1000000000 | no | V | always | never | `100000` | The most rows of a result. |
+| `mysql "<id>".max_result_bytes` | a size in bytes from 1048576 to 1073741824 | no | V | always | never | `33554432` | The most bytes of a result. |
+| `mysql "<id>".max_query_size` | a size in bytes from 262144 to 16777216 | no | V | always | never | `1048576` | The largest expanded SQL (section 7). Hune checks it itself. |
+| `mysql "<id>".max_concurrent` | an integer from 1 to 256 | no | V | always | never | `16` | The most queries at one time on this source, and the size of its pool (8e.10). |
+| `mysql "<id>".queue_wait` | a duration from 0s to 1m | no | V | always | never | `"5s"` | The longest wait for a place (12.16). |
+| `mysql "<id>".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` | The most queries at one time for one subject on this source. It is at most `max_concurrent`. |
+
+## Block `mysql "<id>".tls`
+
+The TLS link to one MySQL source (12.14).
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `mysql "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/mysql-shop-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
 
 ## Block `redis "<id>"`
 

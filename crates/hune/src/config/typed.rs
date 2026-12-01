@@ -12,16 +12,17 @@ use hune_core::mongo::ReadPreference;
 use hune_core::redis::{KeyLists, KeyPattern, PatternUse};
 use hune_source::{
     KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode, MongoHost, MongoSourceConfig,
-    MongoTlsMode, MongoTopology, PostgresSourceConfig, PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader,
-    PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceTls,
+    MongoTlsMode, MongoTopology, MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode, PostgresSourceConfig,
+    PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader, PromSourceConfig, RedisAccountCheck, RedisSourceConfig,
+    RedisTlsMode, SourceTls,
 };
 
 use super::stage2::Stage2;
 use super::url::parse_http_url;
 use super::*;
 
-/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis`
-/// block.
+/// Reads the keys of one scope: the top, or one `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or
+/// `redis` block.
 struct Reader<'a> {
     checked: &'a Checked,
     label: Option<&'a str>,
@@ -604,6 +605,19 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         });
     }
 
+    let mut mysql_sources = Vec::new();
+    for label in checked.labels("mysql") {
+        let m = Reader { checked, label: Some(label), partial };
+        let shown = format!("mysql {}", quote(label));
+        let id = match SourceId::parse(label) {
+            Ok(id) => id,
+            // A partial read mode does not check the labels (13.18), and the server never starts from it.
+            Err(_) if partial => continue,
+            Err(_) => return Err(internal(&shown, "a checked label is not a source id")),
+        };
+        mysql_sources.push(mysql_source_config(&m, id, stage)?);
+    }
+
     let mut redis_sources = Vec::new();
     for label in checked.labels("redis") {
         let r = Reader { checked, label: Some(label), partial };
@@ -697,7 +711,52 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         mongo_sources,
         kafka_sources,
         prom_sources,
+        mysql_sources,
         redis_sources,
         geomap,
+    })
+}
+
+/// Build the settings of one `mysql "<id>"` block (13.12e). The reader is on the block, and `id` is its label.
+fn mysql_source_config(m: &Reader<'_>, id: SourceId, stage: &Stage2) -> Result<MySqlSourceConfig, ConfigError> {
+    let auth_plugin = match m.text("mysql.auth_plugin")?.as_str() {
+        "caching_sha2_password" => MySqlAuthPlugin::CachingSha2Password,
+        "mysql_native_password" => MySqlAuthPlugin::MysqlNativePassword,
+        _ => return Err(internal("mysql.auth_plugin", "an authentication plugin was expected")),
+    };
+    let tls_mode = match m.text("mysql.tls_mode")?.as_str() {
+        "verify-full" => MySqlTlsMode::VerifyFull,
+        "disable" => MySqlTlsMode::Disable,
+        _ => return Err(internal("mysql.tls_mode", "a tls mode was expected")),
+    };
+    // C70 gives the block `tls` exactly when the mode is `verify-full`. A partial read mode that did not read
+    // the file gives no bytes.
+    let label = m.label.unwrap_or_default();
+    let tls_ca_pem = match m.checked.block_in(label, "mysql.tls") {
+        Some(_) => Some(m.ca_pem("mysql.tls.ca_file", stage)?.unwrap_or_default()),
+        None => None,
+    };
+    Ok(MySqlSourceConfig {
+        id,
+        label: m.text("mysql.label")?,
+        host: m.text("mysql.host")?,
+        port: m.int16("mysql.port")?,
+        database: m.text("mysql.database")?,
+        user: m.text("mysql.user")?,
+        password: m.secret("mysql.password")?.expose().to_owned(),
+        auth_plugin,
+        tls_mode,
+        tls_ca_pem,
+        connect_timeout: m.duration("mysql.connect_timeout")?,
+        max_execution_time: m.duration("mysql.max_execution_time")?,
+        max_result_rows: m.int("mysql.max_result_rows")?,
+        max_result_bytes: m.int("mysql.max_result_bytes")?,
+        max_query_size: m.int("mysql.max_query_size")?,
+        max_concurrent: m.int32("mysql.max_concurrent")?,
+        queue_wait: m.duration("mysql.queue_wait")?,
+        max_concurrent_per_subject: m
+            .opt("mysql.max_concurrent_per_subject")
+            .map(|_| m.int32("mysql.max_concurrent_per_subject"))
+            .transpose()?,
     })
 }

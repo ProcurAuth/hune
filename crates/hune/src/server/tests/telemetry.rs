@@ -685,3 +685,102 @@ async fn a_redis_query_has_the_span_redis_query_with_the_error_prefix_and_no_tex
         }
     }
 }
+
+#[tokio::test]
+async fn a_mysql_query_has_the_span_mysql_query_with_the_product_the_address_and_the_error_number() {
+    use super::mysql_source::{PASSWORD, five_types, mysql_block};
+    use hune_source::{FakeMySql, FakeMySqlAnswer as Answer, FakeMySqlColumn as Column, FakeMySqlScript as Script};
+    let collector = Collector::start().await;
+    let script = |s: Script| {
+        s.rule("FROM orders", five_types())
+            .rule(
+                "FROM missing",
+                Answer::PrepareError(1146, "Table 'shop.secret_table_marker' doesn't exist".to_owned()),
+            )
+            .rule("FROM blobs", Answer::Rows { columns: vec![Column::blob("b")], rows: vec![] })
+    };
+    let my = FakeMySql::start(script(Script::mysql(PASSWORD))).await;
+    let ma = FakeMySql::start(script(Script::mariadb(PASSWORD))).await;
+    let (my_port, ma_port) = (my.port(), ma.port());
+    let h = Harness::start_with(crate::server::limits::Timing { probe_sources: true, ..test_timing() }, fill, |c| {
+        enabled(c, &collector, Duration::from_millis(100));
+        c.mysql_sources.push(mysql_block("shop14m", "Shop", my_port));
+        c.mysql_sources.push(mysql_block("shop14a", "Shop", ma_port));
+    })
+    .await;
+    for id in ["shop14m", "shop14a"] {
+        for _ in 0..200 {
+            if get(h.ops, "/readyz").await.json()["sources"][id] == "up" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+    // One good query, one with the error 1146, and one with a refused type (no error number) on each source.
+    let mut want = 0;
+    for source in ["shop14m", "shop14a"] {
+        for (table, status) in [("orders", 200), ("missing", 422), ("blobs", 422)] {
+            let uid = format!("{source}{table}");
+            let sql = format!("SELECT * FROM {table} WHERE note = 'secret_value_marker'");
+            let doc = super::pg_source::doc_on(&uid, source, "table", &[sql.as_str()]);
+            let r = call(
+                h.addr,
+                "POST",
+                "/api/dashboards",
+                &[JSON, ("Idempotency-Key", &key())],
+                &post_body("transit", &doc),
+            )
+            .await;
+            assert_eq!(r.status, 201, "{}", r.text());
+            let e = super::api::etag_of(&r);
+            let body = super::query::panel_body(&e, json!({"variables": {}}));
+            let r = call(h.addr, "POST", &format!("/api/dashboards/{uid}/panels/1/query"), &[JSON], &body).await;
+            assert_eq!(r.status, status, "{uid}: {}", r.text());
+            want += 1;
+        }
+    }
+    wait_for("the spans", || named(&collector.spans(), "mysql.query").len() == want).await;
+    let spans = collector.spans();
+    let queries = named(&spans, "mysql.query");
+    for (q, source) in queries.iter().zip(["shop14m", "shop14m", "shop14m", "shop14a", "shop14a", "shop14a"]) {
+        assert_eq!(q["kind"], 3);
+        assert_eq!(attr(q, "hune.source"), Some(json!(source)));
+        let (system, port) = if source == "shop14m" { ("mysql", my_port) } else { ("mariadb", ma_port) };
+        assert_eq!(attr(q, "db.system.name"), Some(json!(system)), "{source}");
+        assert_eq!(attr(q, "server.address"), Some(json!("127.0.0.1")));
+        assert_eq!(attr(q, "server.port"), Some(json!(i64::from(port))));
+        assert!(attr(q, "hune.query_id").is_some());
+        assert_eq!(attr(q, "messaging.system"), None);
+    }
+    for offset in [0, 3] {
+        assert_eq!(attr(queries[offset], "hune.rows"), Some(json!(2)));
+        assert_eq!(status_code(queries[offset]), 0);
+        // The error number of the server, or the code of Hune when the error has no number, is the `error.type`.
+        assert_eq!(
+            (status_code(queries[offset + 1]), attr(queries[offset + 1], "error.type")),
+            (2, Some(json!("1146")))
+        );
+        assert_eq!(
+            (status_code(queries[offset + 2]), attr(queries[offset + 2], "error.type")),
+            (2, Some(json!("query_error")))
+        );
+    }
+    let all = serde_json::to_string(&spans).unwrap();
+    for forbidden in [
+        "secret_value_marker",
+        "secret_table_marker",
+        "FROM orders",
+        "node-a",
+        "my-password-marker",
+        "my-user-marker",
+        "my_database_marker",
+    ] {
+        assert!(!all.contains(forbidden), "{forbidden} in the spans");
+    }
+    for s in &spans {
+        for a in s["attributes"].as_array().unwrap() {
+            let k = a["key"].as_str().unwrap();
+            assert!(ALLOWED_KEYS.contains(&k), "the key {k} is not in 14.10");
+        }
+    }
+}

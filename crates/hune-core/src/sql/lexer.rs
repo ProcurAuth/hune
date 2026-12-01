@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The lexers of the two dialects: ClickHouse (7.5) and PostgreSQL (7.20).
+//! The lexers of the three dialects: ClickHouse (7.5), PostgreSQL (7.20) and MySQL (7.61).
 //!
 //! The rules of ClickHouse are the rules of `src/sql_lexer.hpp` of ClickHouse Dash at the commit
 //! `e970694e5e0b17b07cf187f3128af93fa1a82b76`, with three changes that follow the measure of
 //! ClickHouse 26.8.34.13 (7.5): `//` starts a line comment, a line comment ends at LF only, and a
 //! heredoc tag can start with a digit. [`lex_all`] and [`lex`] read this dialect. The rules of
-//! PostgreSQL follow `scan.l` of PostgreSQL 15 to 18. [`lex_all_for`] and [`lex_for`] pick the
-//! dialect. A position is a byte offset. A lexer never panics. The tokens cover the text with no
+//! PostgreSQL follow `scan.l` of PostgreSQL 15 to 18. The rules of MySQL follow the measure of MySQL 8.4 to
+//! 9.7 and of MariaDB 11.4 to 13.1 (7.61). [`lex_all_for`] and [`lex_for`] pick the dialect. A position is a byte offset. A lexer never panics. The tokens cover the text with no
 //! gap, so the token texts joined in order give the text again.
 
 use super::dialect::Dialect;
@@ -49,6 +49,17 @@ pub enum TokenKind {
     /// A parameter `$` and digits of the dialect `postgres` (7.20). The `clickhouse` lexer never
     /// makes this token.
     Parameter,
+    /// A block comment of the dialect `mysql` that starts with `/*!`, `/*M!`, `/*m!` or `/*+` (7.61). A server
+    /// runs its content, so the token is always a lexer error. It runs to the first `*/`, or to the end of
+    /// the text. The other lexers never make this token.
+    ExecutableComment,
+    /// A NUL byte of the dialect `mysql` (7.61). It is always a lexer error, and it ends each token that
+    /// holds it. The other lexers never make this token.
+    NulByte,
+    /// A number of the dialect `mysql` with a `.`, and then an `e` or an `E` that no digit follows, and no sign and
+    /// digit follow (7.61). Examples: `1.e`, `.5e+`, `1.5e-- x`. The token ends after the `e` and the sign. MySQL and
+    /// MariaDB read this form in two ways, so the token is always a lexer error. The other lexers never make it.
+    IncompleteExponent,
 }
 
 impl TokenKind {
@@ -69,7 +80,7 @@ impl TokenKind {
 
     /// Tells if the token is a comment.
     pub fn is_comment(self) -> bool {
-        matches!(self, TokenKind::LineComment | TokenKind::BlockComment)
+        matches!(self, TokenKind::LineComment | TokenKind::BlockComment | TokenKind::ExecutableComment)
     }
 
     /// Tells if the token is a blank or a comment.
@@ -215,6 +226,12 @@ pub enum LexErrorKind {
     UnclosedQuotedName,
     /// A heredoc that the text ends before it closes.
     UnclosedHeredoc,
+    /// A block comment of `mysql` that starts with `/*!`, `/*M!`, `/*m!` or `/*+` (7.61).
+    ExecutableComment,
+    /// A NUL byte in a text of `mysql` (7.61).
+    NulByte,
+    /// A number of `mysql` with a `.` and an exponent with no digit, for example `1.5e` (7.61).
+    IncompleteExponent,
 }
 
 impl LexErrorKind {
@@ -226,6 +243,11 @@ impl LexErrorKind {
             LexErrorKind::UnclosedString => "a string is not closed",
             LexErrorKind::UnclosedQuotedName => "a quoted name is not closed",
             LexErrorKind::UnclosedHeredoc => "a heredoc is not closed",
+            LexErrorKind::ExecutableComment => "a comment that starts with /*!, /*M!, /*m! or /*+ is not permitted",
+            LexErrorKind::NulByte => "a NUL byte is not permitted",
+            LexErrorKind::IncompleteExponent => {
+                "a number with a decimal point and an exponent with no digit is not permitted"
+            }
         }
     }
 }
@@ -257,6 +279,9 @@ pub fn token_fault(token: &Token) -> Option<LexErrorKind> {
         }
         TokenKind::QuotedName if !token.closed => Some(LexErrorKind::UnclosedQuotedName),
         TokenKind::Heredoc if !token.closed => Some(LexErrorKind::UnclosedHeredoc),
+        TokenKind::ExecutableComment => Some(LexErrorKind::ExecutableComment),
+        TokenKind::NulByte => Some(LexErrorKind::NulByte),
+        TokenKind::IncompleteExponent => Some(LexErrorKind::IncompleteExponent),
         _ => None,
     }
 }
@@ -273,8 +298,10 @@ pub fn lex_all(src: &str) -> Vec<Token> {
 /// The tokens cover the text with no gap. Use [`lex_for`] to refuse an unknown or unclosed token.
 pub fn lex_all_for(dialect: Dialect, src: &str) -> Vec<Token> {
     let b = src.as_bytes();
-    if dialect == Dialect::Postgres {
-        return lex_all_pg(b);
+    match dialect {
+        Dialect::Postgres => return lex_all_pg(b),
+        Dialect::MySql => return lex_all_my(b),
+        Dialect::ClickHouse => {}
     }
     let mut out = Vec::new();
     let mut pos = 0;
@@ -786,6 +813,208 @@ fn next_token_pg(b: &[u8], pos: usize) -> Token {
     Token { kind, start: pos, end: end.min(b.len()), closed }
 }
 
+// ---- the dialect `mysql` (7.61) ----
+
+/// Tells if a line comment of `mysql` starts at `pos` (7.61): `#`, or `--` followed by a control byte from 0x01 to
+/// 0x1F, a space, 0x7F, or the end of the text. A NUL byte is not a control byte of this rule: the text is cut
+/// before it, so `--` and a NUL byte read as `--` at the end of the text, and the NUL byte is a lexer error.
+fn starts_line_comment_my(b: &[u8], pos: usize) -> bool {
+    match b.get(pos) {
+        Some(b'#') => true,
+        Some(b'-') if b.get(pos + 1) == Some(&b'-') => {
+            matches!(b.get(pos + 2), None | Some(0x01..=0x1F | b' ' | 0x7F))
+        }
+        _ => false,
+    }
+}
+
+/// Tells if a block comment that starts at `pos` is a refused one (7.61): `/*!`, `/*M!`, `/*m!` or `/*+`.
+fn is_executable_comment(b: &[u8], pos: usize) -> bool {
+    matches!((b.get(pos + 2), b.get(pos + 3)), (Some(b'!' | b'+'), _) | (Some(b'M' | b'm'), Some(b'!')))
+}
+
+/// Gives the end of a block comment of `mysql` that starts at `pos`. It does not nest: the first `*/` after the
+/// `/*` ends it. The `*` of the opening mark is not part of the closing mark, so `/*/` is open.
+fn block_comment_end_my(b: &[u8], pos: usize) -> (usize, bool) {
+    match find_from(b, b"*/", pos + 2) {
+        Some(found) => (found + 2, true),
+        None => (b.len(), false),
+    }
+}
+
+/// Gives the end of a quoted name of `mysql` that starts at `open` (7.61): a doubled backtick is one backtick, and a
+/// backslash is an ordinary byte.
+fn my_quoted_name_end(b: &[u8], open: usize) -> (usize, bool) {
+    let mut p = open + 1;
+    while p < b.len() {
+        if b[p] == b'`' {
+            if b.get(p + 1) == Some(&b'`') {
+                p += 2;
+            } else {
+                return (p + 1, true);
+            }
+        } else {
+            p += 1;
+        }
+    }
+    (b.len(), false)
+}
+
+/// Tells if a byte continues a name that starts with a digit in the dialect `mysql` (7.61): an ASCII letter, a digit,
+/// `_` or `$`. A byte from 0x80 ends the number token, and a word token follows it.
+fn is_my_number_name_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_' || c == b'$'
+}
+
+fn my_digits_end(b: &[u8], mut pos: usize) -> usize {
+    while b.get(pos).is_some_and(u8::is_ascii_digit) {
+        pos += 1;
+    }
+    pos
+}
+
+/// Gives the end of a complete exponent of `mysql` that starts at `at`, the offset of an `e` or an `E`: an optional
+/// sign and at least one digit. Gives `None` when no digit follows the `e` or the sign.
+fn my_exponent_end(b: &[u8], at: usize) -> Option<usize> {
+    let mut i = at + 1;
+    if matches!(b.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    b.get(i).is_some_and(u8::is_ascii_digit).then(|| my_digits_end(b, i))
+}
+
+/// Gives the end of a decimal of `mysql` from its `.` at `dot`, and tells if the form is refused (7.61). The decimal
+/// has digits after the `.`, and then an optional complete exponent. It ends after its last digit. An `e` or an `E`
+/// that no digit follows, and no sign and digit follow, is a refused form. The token then ends after the `e` and
+/// the sign: MySQL drops the whole number and reads the next byte alone, and MariaDB refuses the text.
+fn my_decimal_end(b: &[u8], dot: usize) -> (usize, bool) {
+    let i = my_digits_end(b, dot + 1);
+    if !matches!(b.get(i), Some(b'e' | b'E')) {
+        return (i, false);
+    }
+    match my_exponent_end(b, i) {
+        Some(end) => (end, false),
+        None => (if matches!(b.get(i + 1), Some(b'+' | b'-')) { i + 2 } else { i + 1 }, true),
+    }
+}
+
+/// Gives the end of a number of `mysql` that starts at `pos`, and tells if the form is refused (7.61). The rules
+/// follow MySQL and MariaDB:
+///
+/// - `0x` and hex digits, or `0b` and binary digits, is a number when a digit follows the prefix and no name byte
+///   follows the digits. Otherwise the token is a name: the run of name bytes. Thus `0x1g` and `0x` are names.
+/// - Digits and a complete exponent (`e` or `E`, an optional sign, digits) is a number. It ends after its last digit,
+///   so `1e5x` is the number `1e5` and the word `x`.
+/// - Digits and a `.`, or a `.` and a digit, is a decimal (see [`my_decimal_end`]). Thus `1.0for` is the number `1.0`
+///   and the word `for`, and `1.5.5` is two numbers.
+/// - Digits and another name byte is a name: the run of name bytes. Thus `1e`, `1abc` and `1e-- x` hold a name.
+///
+/// The token of a name is a `Number` token too.
+fn my_number_end(b: &[u8], pos: usize) -> (usize, bool) {
+    let name_end = |mut i: usize| {
+        while b.get(i).is_some_and(|&c| is_my_number_name_byte(c)) {
+            i += 1;
+        }
+        i
+    };
+    if b[pos] == b'.' {
+        return my_decimal_end(b, pos);
+    }
+    let radix_digit: Option<fn(&u8) -> bool> = match (b[pos], b.get(pos + 1)) {
+        (b'0', Some(b'x')) => Some(u8::is_ascii_hexdigit),
+        (b'0', Some(b'b')) => Some(|c: &u8| matches!(c, b'0' | b'1')),
+        _ => None,
+    };
+    if let Some(is_digit) = radix_digit {
+        let mut i = pos + 2;
+        while b.get(i).is_some_and(is_digit) {
+            i += 1;
+        }
+        let literal = i > pos + 2 && !b.get(i).is_some_and(|&c| is_my_number_name_byte(c));
+        return (if literal { i } else { name_end(i) }, false);
+    }
+    let i = my_digits_end(b, pos);
+    match b.get(i) {
+        Some(b'.') => my_decimal_end(b, i),
+        Some(b'e' | b'E') => (my_exponent_end(b, i).unwrap_or_else(|| name_end(i)), false),
+        Some(&c) if is_my_number_name_byte(c) => (name_end(i), false),
+        _ => (i, false),
+    }
+}
+
+fn my_word_end(b: &[u8], mut pos: usize) -> usize {
+    while pos < b.len() && is_word_char(b[pos]) {
+        pos += 1;
+    }
+    pos
+}
+
+/// Reads the text with the lexer of `mysql` (7.61). A NUL byte is a token of its own, and it ends each token that
+/// holds it: the lexer reads the text between two NUL bytes alone, so no token holds a NUL byte. A string that a
+/// NUL byte cuts is open, and the NUL byte is a lexer error too.
+fn lex_all_my(b: &[u8]) -> Vec<Token> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    // The offset of the first NUL byte at or after `pos`, or the end of the text.
+    let mut limit = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    while pos < b.len() {
+        if b[pos] == 0 {
+            out.push(Token { kind: TokenKind::NulByte, start: pos, end: pos + 1, closed: true });
+            pos += 1;
+            continue;
+        }
+        if pos > limit {
+            limit = b[pos..].iter().position(|&c| c == 0).map_or(b.len(), |p| pos + p);
+        }
+        let t = next_token_my(&b[..limit], pos);
+        pos = t.end;
+        out.push(t);
+    }
+    out
+}
+
+fn next_token_my(b: &[u8], pos: usize) -> Token {
+    let c = b[pos];
+    let mut closed = true;
+    let (kind, mut end) = if is_pg_blank(c) {
+        let mut i = pos + 1;
+        while i < b.len() && is_pg_blank(b[i]) {
+            i += 1;
+        }
+        (TokenKind::Blank, i)
+    } else if starts_line_comment_my(b, pos) {
+        (TokenKind::LineComment, line_comment_end(b, pos))
+    } else if starts_block_comment(b, pos) {
+        let (e, cl) = block_comment_end_my(b, pos);
+        closed = cl;
+        let kind = if is_executable_comment(b, pos) { TokenKind::ExecutableComment } else { TokenKind::BlockComment };
+        (kind, e)
+    } else if c == b'\'' || c == b'"' {
+        let (e, cl) = quoted_end(b, pos);
+        closed = cl;
+        (TokenKind::String, e)
+    } else if matches!(c, b'X' | b'x' | b'B' | b'b' | b'N' | b'n') && b.get(pos + 1) == Some(&b'\'') {
+        let (e, cl) = quoted_end(b, pos + 1);
+        closed = cl;
+        (TokenKind::PrefixedString, e)
+    } else if c == b'`' {
+        let (e, cl) = my_quoted_name_end(b, pos);
+        closed = cl;
+        (TokenKind::QuotedName, e)
+    } else if c.is_ascii_digit() || (c == b'.' && b.get(pos + 1).is_some_and(u8::is_ascii_digit)) {
+        let (e, refused) = my_number_end(b, pos);
+        (if refused { TokenKind::IncompleteExponent } else { TokenKind::Number }, e)
+    } else if is_word_start(c) || c == b'$' {
+        (TokenKind::Word, my_word_end(b, pos))
+    } else {
+        (TokenKind::Punct, pos + 1)
+    };
+    if end <= pos {
+        end = pos + 1;
+    }
+    Token { kind, start: pos, end: end.min(b.len()), closed }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -862,6 +1091,8 @@ mod tests {
                 }
                 TokenKind::Operator => 'O',
                 TokenKind::Parameter => 'R',
+                // The kinds of the dialect `mysql` (7.61): the `clickhouse` lexer never makes them.
+                TokenKind::ExecutableComment | TokenKind::NulByte | TokenKind::IncompleteExponent => '!',
             })
             .collect()
     }

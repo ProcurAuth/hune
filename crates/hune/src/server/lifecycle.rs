@@ -217,12 +217,18 @@ impl Running {
         if wait_idle(&in_flight, step4, again, &log).await {
             return self.abort_now();
         }
-        // Step 5: cancel the work of the sources, for 1 s at most.
+        // Step 5: cancel the work of the sources, for 1 s at most. The kills of a MySQL source go out from a task
+        // (8e.8): the step also waits for them, within the same second.
+        let step5 = tokio::time::Instant::now() + Duration::from_secs(1);
         if in_flight() > 0 {
             state.set_stop_stage(StopStage::Cancelling);
             if wait_idle(&in_flight, Duration::from_secs(1), again, &log).await {
                 return self.abort_now();
             }
+        }
+        for source in &state.sources {
+            let left = step5.saturating_duration_since(tokio::time::Instant::now());
+            source.settle_kills(left).await;
         }
         let remaining = in_flight();
         // Step 6: stop the tasks, then export the OTLP queue one last time, for 2 s at most.

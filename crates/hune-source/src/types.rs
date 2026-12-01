@@ -108,6 +108,8 @@ pub enum SourceKind {
     Kafka,
     /// Prometheus, or a server that copies its HTTP API (8d).
     Prometheus,
+    /// A MySQL or MariaDB server (8e).
+    MySql,
     /// A standalone server of Redis, KeyDB or Valkey (8f).
     Redis,
 }
@@ -121,6 +123,7 @@ impl SourceKind {
             SourceKind::MongoDb => "mongodb",
             SourceKind::Kafka => "kafka",
             SourceKind::Prometheus => "prometheus",
+            SourceKind::MySql => "mysql",
             SourceKind::Redis => "redis",
         }
     }
@@ -296,6 +299,11 @@ pub enum PreparedQuery {
     PromQuery {
         /// The plan of the expanded query.
         plan: hune_core::prom::PromPlan,
+    },
+    /// One MySQL or MariaDB SQL statement (8e.2, 8e.6). It has no parameter: the text is final.
+    MySqlSql {
+        /// The final SQL text, without the attribution comment of 8e.12.
+        sql: String,
     },
     /// One Redis query (7.80 to 7.87, 8f.6). The plan is the expanded query: each key is a checked key of the
     /// lists `keys` and `redact`, and the plan holds no text of a command. The source runs the steps of 8f.6.

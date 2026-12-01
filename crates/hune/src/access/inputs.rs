@@ -26,8 +26,8 @@ pub const MAX_RESPONSE_BYTES: u64 = 262_144;
 /// The idle time of a connection to the PDP (11.10, 11.12).
 pub const IDLE_CLOSE_AFTER: Duration = Duration::from_secs(5);
 
-/// One `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` or `redis` block, as far as the PEP needs it. The PDP
-/// never gets the kind (11.33, 11.36r): the kind only names the key of a configuration error.
+/// One `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis` block, as far as the PEP needs it.
+/// The PDP never gets the kind (11.33, 11.36r): the kind only names the key of a configuration error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceInfo {
     /// The kind of the block.
@@ -42,8 +42,8 @@ pub struct SourceInfo {
     pub max_seconds: u64,
 }
 
-/// The values of the blocks `access`, `server`, `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus` and `redis`
-/// that the PEP needs.
+/// The values of the blocks `access`, `server`, `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` and
+/// `redis` that the PEP needs.
 #[derive(Debug, Clone)]
 pub struct PepInputs {
     /// `access.identity.audience`: the service id.
@@ -77,8 +77,8 @@ pub struct PepInputs {
     /// True when a store is the primary store. The actions `dashboard.write` and `source.query` are published
     /// only then: with `storage.read_only = true` no store accepts a write and the editor is off.
     pub writable: bool,
-    /// The `clickhouse` blocks, the `postgres` blocks, the `mongodb` blocks, the `kafka` blocks, the `prometheus` blocks
-    /// and then the `redis` blocks, each in the order of the file.
+    /// The `clickhouse` blocks, the `postgres` blocks, the `mongodb` blocks, the `kafka` blocks, the `prometheus` blocks,
+    /// the `mysql` blocks and then the `redis` blocks, each in the order of the file.
     pub sources: Vec<SourceInfo>,
 }
 
