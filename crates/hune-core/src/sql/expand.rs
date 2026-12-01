@@ -532,13 +532,9 @@ impl Expander<'_> {
         }
         // The server never runs a lookup with zero keys (D166). An empty list gives the result of 7.8 as any free list.
         debug_assert!(!keys.is_empty(), "a lookup query has at least one key");
-        let resolved = Resolved {
-            class: VariableClass::Query,
-            open: false,
-            all: false,
-            selection: Selection::List { values: keys.to_vec(), author: false },
-        };
-        let (text, shape) = render_code(self.dialect, placeholders::KEYS_NAME, &resolved, ph.format)?;
+        // The keys are the values of one free list (`author` = false), with no copy of the list. The format is none
+        // or `csv`, so no format of a string reaches the code.
+        let (text, shape) = render_list(self.dialect, placeholders::KEYS_NAME, keys, false, ph.format)?;
         let start = out.text.len();
         self.push(out, &text)?;
         if let Some(shape) = shape {
@@ -863,25 +859,6 @@ fn render_code(
     r: &Resolved,
     format: Option<Format>,
 ) -> Result<(String, Option<Shape>), ExpandError> {
-    let not_number = || {
-        ExpandError::ValueRefused(ValueRefused {
-            variable: name.to_owned(),
-            reason: "Outside a string, only a number is permitted.".to_owned(),
-        })
-    };
-    let literal = |values: &[String], sql_string: bool, free: bool| {
-        // The dialect `postgres` writes `singlequote` and `sqlstring` the same way: `'` doubled, a backslash kept (7.21).
-        let quoted: Vec<String> = values
-            .iter()
-            .map(|v| match (dialect, sql_string) {
-                (Dialect::Postgres, _) => quote_pg_string(v),
-                (_, true) => quote_sqlstring(v),
-                (_, false) => quote_string(v),
-            })
-            .collect();
-        let text = if quoted.is_empty() { "''".to_owned() } else { quoted.join(",") };
-        (text, free.then_some(Shape::Strings))
-    };
     // Defence in depth: the context check refuses these formats before this point. A free text never reaches code.
     if format.is_some_and(Format::literal_only) {
         return Err(ExpandError::ValueRefused(ValueRefused {
@@ -897,35 +874,73 @@ fn render_code(
             if matches!(format, Some(Format::Raw | Format::Csv)) {
                 Ok((String::new(), Some(Shape::Junction)))
             } else {
-                Ok(literal(&[], sql_string, true))
+                Ok(quoted_list(dialect, &[], sql_string, true))
             }
         }
         Selection::Single { value, author } => {
             if quoted_format {
-                Ok(literal(std::slice::from_ref(value), sql_string, !author))
+                Ok(quoted_list(dialect, std::slice::from_ref(value), sql_string, !author))
             } else if *author {
                 Ok((value.clone(), None))
             } else if is_number_text(value) {
                 Ok((value.clone(), Some(Shape::Numbers)))
             } else {
-                Err(not_number())
+                Err(not_a_number(name))
             }
         }
-        Selection::List { values, author } => match format {
-            None | Some(Format::SingleQuote | Format::SqlString) => Ok(literal(values, sql_string, !author)),
-            Some(_) => {
-                if !author && values.iter().any(|v| !is_number_text(v)) {
-                    return Err(not_number());
-                }
-                // An empty list comes from the choice of the viewer, also for author text: it must join no tokens.
-                let shape = match (values.is_empty(), author) {
-                    (true, _) => Some(Shape::Junction),
-                    (false, false) => Some(Shape::Numbers),
-                    (false, true) => None,
-                };
-                Ok((values.join(","), shape))
+        Selection::List { values, author } => render_list(dialect, name, values, *author, format),
+    }
+}
+
+/// The error of a free value in code that is not a number (7.8).
+fn not_a_number(name: &str) -> ExpandError {
+    ExpandError::ValueRefused(ValueRefused {
+        variable: name.to_owned(),
+        reason: "Outside a string, only a number is permitted.".to_owned(),
+    })
+}
+
+/// Writes each value as a string literal of the dialect, joined by `,`. An empty list gives `''`. With `free`, the
+/// text has the shape of a list of strings.
+fn quoted_list(dialect: Dialect, values: &[String], sql_string: bool, free: bool) -> (String, Option<Shape>) {
+    // The dialect `postgres` writes `singlequote` and `sqlstring` the same way: `'` doubled, a backslash kept (7.21).
+    let quoted: Vec<String> = values
+        .iter()
+        .map(|v| match (dialect, sql_string) {
+            (Dialect::Postgres, _) => quote_pg_string(v),
+            (_, true) => quote_sqlstring(v),
+            (_, false) => quote_string(v),
+        })
+        .collect();
+    let text = if quoted.is_empty() { "''".to_owned() } else { quoted.join(",") };
+    (text, free.then_some(Shape::Strings))
+}
+
+/// Renders a list of values in code (7.8): the list arm of [`render_code`]. The keys of a lookup use it with no copy
+/// of the list (7.91). The caller has refused the formats that are valid only inside a string.
+fn render_list(
+    dialect: Dialect,
+    name: &str,
+    values: &[String],
+    author: bool,
+    format: Option<Format>,
+) -> Result<(String, Option<Shape>), ExpandError> {
+    match format {
+        None | Some(Format::SingleQuote | Format::SqlString) => {
+            Ok(quoted_list(dialect, values, format == Some(Format::SqlString), !author))
+        }
+        Some(_) => {
+            if !author && values.iter().any(|v| !is_number_text(v)) {
+                return Err(not_a_number(name));
             }
-        },
+            // An empty list comes from the choice of the viewer, also for author text: it must join no tokens.
+            let shape = match (values.is_empty(), author) {
+                (true, _) => Some(Shape::Junction),
+                (false, false) => Some(Shape::Numbers),
+                (false, true) => None,
+            };
+            Ok((values.join(","), shape))
+        }
     }
 }
 

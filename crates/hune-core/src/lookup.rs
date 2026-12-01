@@ -3,7 +3,8 @@
 //!
 //! A panel query can have a lookup. The server runs query A and calls [`extract_keys`] on the frame of A.
 //! The call gives the distinct keys of A. The server sends them to the lookup query B. Then the server
-//! calls [`join`] with the frame of A and the frame of B. The result is one frame (7.16).
+//! calls [`join_owned`] with the frame of A, the keys and the frame of B. The result is one frame (7.16).
+//! [`join_owned`] drops the frame of B and the keys before the server builds the text of the answer (7.96).
 //!
 //! The key rule (7.94). A key and a match value each get a canonical key text ([`canonical_key`]). Two
 //! values join when their texts are equal byte for byte.
@@ -28,7 +29,7 @@
 //! random source. Its cost is linear: one hash set over the keys of A, one pass over the rows of B and
 //! one pass over the cells of the output.
 
-use crate::frame::{Column, Frame, FrameValue, Kind, strip_wrappers};
+use crate::frame::{Column, Frame, FrameStats, FrameValue, Kind, strip_wrappers};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -640,4 +641,37 @@ pub fn join(
         }
     }
     Ok(Frame { etag, query_id, interval_ms, columns: out, rows, stats })
+}
+
+/// What the answer keeps of the frame of B after the join: the members of the member `lookup` (7.95).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookupSummary {
+    /// The query id of B (8.10).
+    pub query_id: String,
+    /// The count of the rows of B: the keys that matched.
+    pub rows: usize,
+    /// The stats of B (7.16).
+    pub stats: FrameStats,
+}
+
+/// Step 8 of 7.93: [`join`], with the keys and the frame of B by value (7.96).
+///
+/// The function drops the frame of B and the keys before it returns, also after a fault. The frame of B can hold
+/// columns that `fields` does not name, so it can be near `max_result_bytes` of S(B). The server then builds the text
+/// of the answer with no frame of B in memory: the output and the text fit in the reservation of the lookup.
+///
+/// # Errors
+/// The [`LookupFault`] of [`join`].
+pub fn join_owned(
+    a: Frame,
+    keys: Keys,
+    b: Frame,
+    spec: &LookupSpec<'_>,
+    max_output_bytes: u64,
+) -> Result<(Frame, LookupSummary), LookupFault> {
+    let out = join(a, &keys, &b, spec, max_output_bytes);
+    drop(keys);
+    let Frame { query_id, rows, stats, columns, .. } = b;
+    drop(columns);
+    out.map(|frame| (frame, LookupSummary { query_id, rows, stats }))
 }

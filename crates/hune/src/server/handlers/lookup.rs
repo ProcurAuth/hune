@@ -8,8 +8,9 @@
 //! The memory (7.96). The hold is 2 × `Frame::approx_bytes` of the frame of A. The admission of B reserves the hold
 //! and `2 × max_result_bytes` of S(B) in one reservation of `server.max_result_memory_bytes`, after the permits of B,
 //! as each query does (8.8). Thus the request never holds budget bytes while it waits. After B, the request keeps
-//! this reservation: the output is at most the lower `max_result_bytes`, so the build waits for nothing. It releases
-//! the reservation when the text of the answer exists, before the server writes it.
+//! this reservation: the output is at most the lower `max_result_bytes`, so the build waits for nothing. The join
+//! drops the frame of B and the keys before the server builds the text of the answer. The request releases the
+//! reservation when the text of the answer exists, before the server writes it.
 //!
 //! The errors (7.97). [`part_of`] gives the member `part` of each error. A message never holds a key or a cell value.
 
@@ -27,7 +28,9 @@ use bytes::Bytes;
 use http::StatusCode;
 use hune_core::document::{CanonicalDocument, Lookup, QueryFormat, QueryView};
 use hune_core::frame::{Frame, json_string_len};
-use hune_core::lookup::{LookupFault, LookupSpec, extract_keys, join, output_size, output_size_without_b, without_b};
+use hune_core::lookup::{
+    LookupFault, LookupSpec, extract_keys, join_owned, output_size, output_size_without_b, without_b,
+};
 use hune_core::sql::{Interval, ResolvedValues, TimeRange};
 use hune_source::{EffectiveLimits, KeptMemory, MemoryReservation, QueryKind, ResultMemoryBudget, SourceKind};
 use procurauth_pep::ceilings::Ceilings;
@@ -453,14 +456,18 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
     if size > max_output {
         return Err(fault(LookupFault::TooLarge { size, limit: max_output }));
     }
+    // The join takes the frame of B and the keys, and drops them before the text exists (7.96). The frame of B can be
+    // near `max_result_bytes` of S(B) with columns that `fields` does not name: the reservation has no room for it
+    // and for the text together.
+    let key_count = keys.len();
+    let (frame, b_summary) = join_owned(a_frame, keys, b_frame, &spec, max_output).map_err(fault)?;
     let member = LookupMember {
-        query_id: &b_frame.query_id,
-        keys: keys.len(),
-        rows: b_frame.rows,
-        stats: b_frame.stats,
+        query_id: &b_summary.query_id,
+        keys: key_count,
+        rows: b_summary.rows,
+        stats: b_summary.stats,
         sql: b_text.as_deref(),
     };
-    let frame = join(a_frame, &keys, &b_frame, &spec, max_output).map_err(fault)?;
     let parts = Parts {
         frame,
         size,
@@ -480,6 +487,7 @@ pub(super) async fn run(c: Chain<'_>) -> Result<Response, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hune_core::lookup::join;
 
     fn block(kind: SourceKind) -> SourceBlock<'static> {
         SourceBlock::stub("b", kind)
