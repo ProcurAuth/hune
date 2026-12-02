@@ -158,8 +158,8 @@ fn shown(text: &str) -> String {
 /// Parses the URI of a block with the parser of the driver and gives its facts (8b.4, 13.13). This is the check of the
 /// start: the parser of [`MongoDriver::connect`] reads the same text and gives the same options.
 ///
-/// The checks run in this order: the scheme, the parser of the driver, the options that Hune refuses, the mechanism,
-/// the login, and the absolute paths. The check of a secret in the file (13.13, check 1) is the work of the caller,
+/// The checks run in this order: the scheme, an `@` after the first `?` ([`uri::user_info_differs`]), the parser of
+/// the driver, the options that Hune refuses, the mechanism, the login, and the absolute paths. The check of a secret in the file (13.13, check 1) is the work of the caller,
 /// because only the caller knows the form of the key. Each message shows the URI with its secret parts hidden.
 ///
 /// # Errors
@@ -169,6 +169,14 @@ pub fn parse_uri(text: &str) -> Result<MongoUri, String> {
     if text.split_once("://").is_some_and(|(scheme, _)| scheme == SRV_SCHEME) {
         return Err(format!(
             "expected the scheme mongodb, found the scheme mongodb+srv in {}: this build has no resolver of DNS SRV records (8b.4)",
+            shown(text)
+        ));
+    }
+    // The driver ends the user information at the first `?`. It would read a part of a password with an unencoded
+    // `?` as a host, and quote it in its message. Hune cannot tell such an `@` from an `@` in an option value.
+    if uri::user_info_differs(text) {
+        return Err(format!(
+            "expected a URI with no `@` after the first `?`, found {}: the driver ends the user information at the first `?`; write %3F for a `?` and %40 for an `@` (8b.4)",
             shown(text)
         ));
     }
@@ -965,6 +973,37 @@ mod tests {
             assert!(e.contains(part), "{text}: {e}");
             assert!(!e.contains("pw-marker"), "{text}: {e}");
         }
+    }
+
+    #[test]
+    fn an_at_sign_after_the_first_question_mark_stops_the_start_and_shows_no_part_of_the_password() {
+        // C-2 of the security review C. The driver ends the user information at the first `?`: it reads `hune_ro:pa`
+        // as a host and quotes `pa` in its message. Hune refuses the text before the driver, and hides the text up to
+        // the last `@`.
+        for (text, shown) in [
+            ("mongodb://hune_ro:pa?ss@db-1:27017/?tls=true", "mongodb://<hidden>@db-1:27017/?tls=true"),
+            ("mongodb://u:a?b/c@h/?tls=true", "mongodb://<hidden>@h/?tls=true"),
+            ("mongodb://h:27017/?tlsCAFile=/run/a@b.pem", "mongodb://<hidden>@b.pem"),
+        ] {
+            // The whole message is known, so it holds no part of the password.
+            assert_eq!(
+                refused(text),
+                format!(
+                    "expected a URI with no `@` after the first `?`, found \"{shown}\": the driver ends the user information at the first `?`; write %3F for a `?` and %40 for an `@` (8b.4)"
+                ),
+                "{text}"
+            );
+        }
+        // With the `@` of the option value encoded, the driver reads the text.
+        assert!(parse_uri("mongodb://u:p@h:27017/?tlsCAFile=/run/a%40b.pem").is_ok());
+    }
+
+    #[test]
+    fn a_secret_option_with_a_kelvin_sign_is_hidden_in_the_message_of_the_driver() {
+        // C-2: the driver lowercases `tlsCertificate\u{212A}eyFilePassword` to the name of a refused option.
+        let e = refused("mongodb://hune_ro@h/?tlsCertificate\u{212A}eyFilePassword=pw-kelvin&tls=true");
+        assert!(e.starts_with("expected a MongoDB connection string that the driver accepts"), "{e}");
+        assert!(!e.contains("pw-kelvin"), "{e}");
     }
 
     #[test]
