@@ -265,7 +265,7 @@ impl ClickHouseSource {
             SourceState::Up | SourceState::Down => {}
         }
         let permits =
-            self.inner.admission.acquire_keeping(ctx.subject.as_str(), deadline, ctx.keep_memory.as_ref()).await;
+            self.inner.admission.acquire_keeping(ctx.admission_subject(), deadline, ctx.keep_memory.as_ref()).await;
         ctx.queue_wait.set(arrival.elapsed());
         let _permits = permits.map_err(|why| self.busy(why))?;
         let request_deadline = Duration::from_secs(exec_seconds(&limits)) + DEADLINE_MARGIN;

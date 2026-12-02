@@ -206,6 +206,8 @@ pub enum QueryKind {
     Annotation,
     /// The preview of a draft.
     Preview,
+    /// A query of the run of an alert (24.4). A run has no request and no subject: Hune runs it as the service.
+    Alert,
 }
 
 impl QueryKind {
@@ -216,6 +218,7 @@ impl QueryKind {
             QueryKind::Options => "options",
             QueryKind::Annotation => "annotation",
             QueryKind::Preview => "preview",
+            QueryKind::Alert => "alert",
         }
     }
 }
@@ -354,6 +357,8 @@ pub enum LogKind {
     Preview,
     /// A probe of the source.
     Probe,
+    /// A query of the run of an alert (24.4).
+    Alert,
 }
 
 impl LogKind {
@@ -364,6 +369,7 @@ impl LogKind {
             LogKind::Annotation => "annotation",
             LogKind::Preview => "preview",
             LogKind::Probe => "probe",
+            LogKind::Alert => "alert",
         }
     }
 }
@@ -375,6 +381,7 @@ impl From<QueryKind> for LogKind {
             QueryKind::Options => LogKind::Options,
             QueryKind::Annotation => LogKind::Annotation,
             QueryKind::Preview => LogKind::Preview,
+            QueryKind::Alert => LogKind::Alert,
         }
     }
 }
@@ -553,6 +560,14 @@ pub struct QueryCtx {
     pub keep_memory: Option<crate::budget::KeptMemory>,
 }
 
+impl QueryCtx {
+    /// The key of the permit of the subject (8.8, step 1). A query of a run has none: its identity is the service, so
+    /// step 1 does not exist for it (24.3 rule 5).
+    pub fn admission_subject(&self) -> Option<&str> {
+        if self.kind == QueryKind::Alert { None } else { Some(self.subject.as_str()) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,6 +651,21 @@ mod tests {
             r#"{"app":"hune","kind":"preview","folder":"transit","variable":"node","request_id":"r-1","subject":"-"}"#
         );
         assert_eq!(LogKind::from(QueryKind::Options), LogKind::Options);
+        assert_eq!(LogKind::from(QueryKind::Alert), LogKind::Alert);
+        assert_eq!(QueryKind::Alert.as_str(), "alert");
+        // 24.4: a run has no request and no subject, so the comment has `uid` and `ref` only.
+        let a = LogComment {
+            kind: LogKind::Alert,
+            uid: Some("replication-delay".into()),
+            folder: None,
+            panel: None,
+            query_ref: Some("A".into()),
+            lookup: false,
+            variable: None,
+            request_id: None,
+            subject: None,
+        };
+        assert_eq!(a.to_json(), r#"{"app":"hune","kind":"alert","uid":"replication-delay","ref":"A"}"#);
         // The ref of a query of a panel with several queries comes after `panel` (8.10).
         let mut r = c.clone();
         r.query_ref = Some("B".into());
