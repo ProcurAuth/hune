@@ -125,10 +125,9 @@ where
 }
 
 /// A transaction that failed with an error of the class `22` or `23`: the metric of 26.20 counts it, and the
-/// leadership stays.
-fn data_failure(shared: &Shared, e: &StateError) {
+/// leadership stays. 26.19 has no event for it, as for a run (26.12 rule 5).
+fn data_failure(shared: &Shared, _e: &StateError) {
     shared.state.metrics.alert.state_write_failures.inc();
-    shared.state.logger.event(LogLevel::Warn, "alert.dispatch.failed").opt_str("sqlstate", e.sqlstate()).emit();
 }
 
 /// The alert of a row at the render (28.3 rule 16): the current document, or the newest version that holds a valid
