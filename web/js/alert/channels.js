@@ -74,7 +74,7 @@ function warnings(S) {
 
 function warningList(list) {
   const ul = el("ul", { class: "chw" });
-  for (const w of list) ul.append(el("li", { class: `callout${w.level === "info" ? "" : ` callout--${w.level}`} chw__i` }, icon(w.level === "info" ? "info" : w.level === "error" ? "error" : "warning", 16), el("span", { class: "callout__text", text: w.text })));
+  for (const w of list) ul.append(el("li", { class: `callout${w.level === "error" ? " acall--error" : w.level === "warning" ? " callout--warning" : ""} chw__i` }, icon(w.level === "info" ? "info" : w.level === "error" ? "error" : "warning", 16), el("span", { class: "callout__text", text: w.text })));
   return ul;
 }
 
@@ -94,11 +94,11 @@ function coverageLine(S) {
   }
   if (bad.size) {
     const lines = [...bad.entries()].map(([g, items]) => `${g}: ${items.map((i) => i.title).join(", ")} ${plural(items.length, "notifies", "notify")} only ${[...new Set(items.flatMap(channelsOf))].join(", ")}.`);
-    return el("div", { class: "callout callout--error ch-cov", role: "status" }, icon("error", 16), el("div", { class: "callout__text" },
+    return el("div", { class: "callout acall--error ch-cov", role: "status" }, icon("error", 16), el("div", { class: "callout__text" },
       el("p", { text: `${bad.size} ${plural(bad.size, "group has", "groups have")} critical alerts that reach no channel that can post.` }), ...lines.map((t) => el("p", { class: "muted-note", text: t }))));
   }
   if (unchecked) return el("div", { class: "callout ch-cov", role: "status" }, icon("info", 16), el("span", { class: "callout__text", text: `${unchecked} critical ${plural(unchecked, "alert reaches", "alerts reach")} only channels that are not checked yet.` }));
-  return el("div", { class: "callout callout--success ch-cov", role: "status" }, icon("success", 16), el("span", { class: "callout__text", text: "Each critical alert reaches at least one channel that can post." }));
+  return el("div", { class: "callout acall--ok ch-cov", role: "status" }, icon("success", 16), el("span", { class: "callout__text", text: "Each critical alert reaches at least one channel that can post." }));
 }
 
 /** The groups that use a channel, with their counts. */

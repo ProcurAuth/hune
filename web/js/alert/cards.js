@@ -335,7 +335,7 @@ function openListbox(anchor, dim, S, onChange) {
     clear(popup);
     for (const v of filterValues(dim, S.list.items, S.groups(), S.view)) {
       const dot = dim === "state" ? el("span", { class: "fdot", style: { background: STATE_DOTS[v.value] } }) : null;
-      const opt = el("div", { class: `menu__item${v.off ? " is-off" : ""}`, role: "option", tabIndex: -1, "aria-selected": String(v.checked), dataset: { value: v.value } },
+      const opt = el("div", { class: `menu__item${v.off ? " fmenu__off" : ""}`, role: "option", tabIndex: -1, "aria-selected": String(v.checked), dataset: { value: v.value } },
         el("span", { class: "listbox__mark", "aria-hidden": "true" }), el("span", { class: "menu__text" }, dot, dim === "channel" ? el("code", { text: v.label }) : el("span", { text: v.label })),
         v.count === null ? null : el("span", { class: "menu__meta", text: String(v.count) }));
       opt.addEventListener("click", () => toggle(v.value));

@@ -80,10 +80,13 @@ test("only the editor loader imports with a template string (the 9.30 measure fo
   assert.deepEqual(offenders.map((f) => relative(WEB, f)), []);
 });
 
-test("relative imports resolve to files, and the dashboard page stays under 1494 KB (9.30)", () => {
+test("relative imports resolve to files, and the dashboard page stays under 1495 KB (9.30)", () => {
   const seen = new Map();
+  // The alert pages have their own budget (9.30, 30a.20): main.js loads alert/page.js with import() on the route `alerts` only, and the test
+  // below measures them. The dashboard page measure stops at the folder alert/.
+  const ALERT = join(WEB, "js/alert/");
   const visit = (file) => {
-    if (seen.has(file)) return;
+    if (seen.has(file) || file.startsWith(ALERT)) return;
     const src = text(file);
     seen.set(file, Buffer.byteLength(src));
     for (const m of src.matchAll(/(?:from|import\()\s*["'](\.[^"']+)["']/g)) {
@@ -94,15 +97,17 @@ test("relative imports resolve to files, and the dashboard page stays under 1494
   };
   for (const entry of ["main.js", "dashboard.js", "list.js", ...readdirSync(join(WEB, "js/panels")).map((n) => `panels/${n}`)]) visit(join(WEB, "js", entry));
   const total = [...seen.values()].reduce((a, b) => a + b, 0);
-  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,525,287 bytes
-  // (122 files), so the limit is 1,494 KB (1,529,856 bytes). A new feature raises the limit in a reviewed change.
-  assert.ok(total < 1494 * 1024, `${total} bytes`);
+  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,526,477 bytes
+  // (122 files), so the limit is 1,495 KB (1,530,880 bytes). A new feature raises the limit in a reviewed change. The alert pages raised it
+  // by 1,190 bytes: the root row "Alerts" of the selector, the route `alerts` of main.js, `Retry-After` in api.js and the option
+  // `regions` of panels/timeseries.js (30a.20).
+  assert.ok(total < 1495 * 1024, `${total} bytes`);
   assert.ok(![...seen.keys()].some((f) => f.includes("/editor/")), "the editor must load on demand only");
 });
 
-test("the static closure of main.js and dashboard.js stays under 807 KB, and it holds no module of a panel type that loads with import() (9.30, D114)", () => {
-  // Only the static imports count (`from` and a bare `import`). The closure is 821,894 bytes (67 files). The limit is that measure plus 4 KiB, rounded up to a whole
-  // KiB: 807 KB (826,368 bytes). A static import of a panel module goes over the limit, because each panel module is larger than the room.
+test("the static closure of main.js and dashboard.js stays under 808 KB, and it holds no module of a panel type that loads with import() (9.30, D114)", () => {
+  // Only the static imports count (`from` and a bare `import`). The closure is 822,939 bytes (67 files). The limit is that measure plus 4 KiB, rounded up to a whole
+  // KiB: 808 KB (827,392 bytes). A static import of a panel module goes over the limit, because each panel module is larger than the room.
   const seen = new Map();
   const visit = (file) => {
     if (seen.has(file)) return;
@@ -112,12 +117,44 @@ test("the static closure of main.js and dashboard.js stays under 807 KB, and it 
   };
   for (const entry of ["main.js", "dashboard.js"]) visit(join(WEB, "js", entry));
   const total = [...seen.values()].reduce((a, b) => a + b, 0);
-  assert.ok(total < 807 * 1024, `${total} bytes`);
+  assert.ok(total < 808 * 1024, `${total} bytes`);
   const loaded = [...seen.keys()].map((f) => relative(join(WEB, "js"), f));
   for (const lazy of ["status", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart"]) assert.ok(!loaded.includes(`panels/${lazy}.js`), `panels/${lazy}.js is in the static closure`);
   for (const lazy of ["status_model", "clock_model", "treemap_model", "treemap_layout", "graph_model", "calendar_model", "xyz_model", "preview/box", "preview/calendar_heatmap"]) {
     assert.ok(!loaded.includes(`${lazy}.js`), `${lazy}.js is in the static closure`);
   }
+});
+
+test("no module of the dashboard page imports a module of alert/: main.js loads alert/page.js with import() only (30a.1 rule 4, 32.15 rule 2)", () => {
+  for (const f of own.filter((x) => x.endsWith(".js") && !relative(WEB, x).startsWith("js/alert/"))) {
+    const src = text(f).replace(/\/\/.*$/gm, "");
+    const found = [...src.matchAll(/(?:from|import\(?)\s*["']([^"']*alert\/[^"']*)["']/g)].map((m) => m[0].replace(/\s+/g, " "));
+    if (relative(WEB, f) === "js/main.js") assert.deepEqual(found, ['import("./alert/page.js"']);
+    else assert.deepEqual(found, [], relative(WEB, f));
+  }
+});
+
+test("the alert pages: alert/page.js and its static closure, with the chart engine, stay under 1,000 KB, and the editor modules load with import() only (30a.20, 32.15 rules 2 and 3)", () => {
+  // Only the static imports count, as in the test of main.js and dashboard.js. The closure is 592,402 bytes (38 files), the chart engine
+  // included. The limit of 30a.20 holds until the feature is complete; the limit is then the measure plus 4 KiB.
+  const seen = new Map();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    assert.ok(files.includes(file), `missing file ${relative(WEB, file)}`);
+    const src = text(file);
+    seen.set(file, Buffer.byteLength(src));
+    for (const m of src.matchAll(/(?:from|import)\s*["'](\.[^"']+)["']/g)) visit(normalize(join(dirname(file), m[1])));
+  };
+  visit(join(WEB, "js/alert/page.js"));
+  const total = [...seen.values()].reduce((a, b) => a + b, 0);
+  assert.ok(total < 1000 * 1024, `${total} bytes`);
+  const loaded = [...seen.keys()].map((f) => relative(join(WEB, "js"), f));
+  for (const engine of ["panels/timeseries.js", "vendor/chdash/app_chart_core.js"]) assert.ok(loaded.includes(engine), `${engine} is not in the closure`);
+  assert.ok(!loaded.some((f) => f.startsWith("editor/")), "an editor module is in the static closure of the alert pages");
+  for (const builder of ["alert/builder.js", "alert/expressions.js", "alert/options.js", "alert/dry_run.js"]) assert.ok(!loaded.includes(builder), `${builder} is in the static closure`);
+  // The import() calls of the page modules: the builder of lot L11 (30a.9) and the save_id of the editor (6.6).
+  const lazy = loaded.filter((f) => f.startsWith("alert/")).flatMap((f) => [...text(join(WEB, "js", f)).matchAll(/import\(\s*["']([^"']+)["']/g)].map((m) => `${f} ${m[1]}`));
+  assert.deepEqual(lazy.sort(), ["alert/api.js ../editor/draft.js", "alert/workspace.js ./builder.js"]);
 });
 
 test("the routes that only the editor calls stay in editor/api_editor.js: no other file calls or imports them (9.30)", () => {

@@ -2,6 +2,7 @@
 // 32.15 rule 1: each exported function of alert/model.js has one vector file of FE-203 to FE-209.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as model from "../../web/js/alert/model.js";
 import { readVectors } from "./alert_vectors.mjs";
 
@@ -21,4 +22,12 @@ test("each exported function of alert/model.js has cases in one vector file, and
   assert.ok(functions.length > 30);
   for (const fn of functions) assert.ok(owner.has(fn), `${fn} has no vector file`);
   for (const fn of owner.keys()) assert.ok(functions.includes(fn), `the vectors name ${fn}, which model.js does not export`);
+});
+
+test("alert/model.js is pure: it imports units.js only and touches no DOM (30a.1 rule 5)", () => {
+  const src = readFileSync(new URL("../../web/js/alert/model.js", import.meta.url), "utf8");
+  assert.deepEqual([...src.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]), ["../units.js"]);
+  // The texts and the patterns of the Required words name members such as `window`: they are not code.
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/`(?:[^`\\]|\\.)*`/g, "``").replace(/\/\^[^\n]*?\$\//g, "/x/");
+  assert.ok(!/(?<![.\w])document\.|\b(window|navigator|localStorage|sessionStorage|HTMLElement|fetch)\b/.test(code));
 });

@@ -38,8 +38,9 @@ test("FE-145: the editor reads the dialect mysql for the kind mysql, and an unkn
 // template string, so the walk does not enter js/editor/ from the page.
 function closure(entries) {
   const seen = new Set();
+  // The alert pages are a route of their own: main.js loads alert/page.js with import() on the route `alerts` only (30a.1 rule 4, 9.30).
   const visit = (file) => {
-    if (seen.has(file)) return;
+    if (seen.has(file) || file.startsWith(join(JS, "alert/"))) return;
     seen.add(file);
     for (const m of readFileSync(file, "utf8").matchAll(/(?:from|import\(?)\s*["'](\.[^"']+)["']/g)) visit(normalize(join(dirname(file), m[1])));
   };

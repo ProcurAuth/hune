@@ -65,7 +65,7 @@
 .hmore__dot { position: absolute; top: var(--space-4); right: var(--space-4); width: var(--space-8); height: var(--space-8); border: var(--space-2) solid var(--header-bg); border-radius: 50%; background: var(--danger); box-sizing: content-box; }
 
 /* One page: the groups, then the sections. A section opens and closes as a section of a dashboard (dashboard.css). */
-.alerts-stack { display: flex; flex-direction: column; gap: var(--space-16); width: 100%; max-width: var(--page-max); min-width: 0; margin: 0 auto; }
+.alerts-stack { display: flex; flex-direction: column; gap: var(--space-16); width: 100%; min-width: 0; margin: 0 auto; }
 .alerts-section { margin: 0; }
 .section__body { position: relative; margin-left: var(--space-24); }
 .section__body:not([hidden])::before { content: ""; position: absolute; top: calc(-1 * var(--grid-gap)); bottom: 0; left: calc(-1 * var(--space-16)); width: 1px; background: var(--border); pointer-events: none; }
@@ -185,7 +185,7 @@
    Rename makes the name an input in place. */
 .gcard__acts { display: inline-flex; align-items: center; gap: var(--space-4); margin-left: auto; }
 .gcard__del:hover { color: var(--danger); }
-.gcard__rename { flex: 0 1 var(--field-w); min-width: 0; min-height: var(--control-h-sm); height: var(--control-h-sm); }
+.gcard__rename { flex: 0 1 calc(var(--space-80) * 3); min-width: 0; min-height: var(--control-h-sm); height: var(--control-h-sm); }
 
 /* The bars under a chart: the state of each alert over the period, on the axis of the plot (data-plot of the engine). Hune has no part for
    them. Every colour is opaque: a mix of a state token with the surface of a panel, so a segment never shows what is under it, and the bars
@@ -255,11 +255,11 @@
 .sil-strip__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); }
 .sil-strip__head .icon { color: var(--info); }
 .sil-strip__fields { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-12); }
-.sil-strip__f { flex: 1 1 var(--menu-min-w); }
-.sil-strip__note { flex: 3 1 var(--field-w); }
+.sil-strip__f { flex: 1 1 calc(var(--space-80) * 2); }
+.sil-strip__note { flex: 3 1 calc(var(--space-80) * 3); }
 .sil-strip__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .sil-strip__btns { display: flex; gap: var(--space-8); margin-left: auto; }
-.sil-strip__prev { flex: 1 1 var(--field-w); min-width: 0; font-size: var(--fs-sm); }
+.sil-strip__prev { flex: 1 1 calc(var(--space-80) * 3); min-width: 0; font-size: var(--fs-sm); }
 
 /* ---------- The accepted proposals of the gallery (alerting-proposals.html), with the workspace model. The figures' rules lose their prefix. ---------- */
 
@@ -298,7 +298,7 @@
 .fmenu .menu__item { padding-right: var(--space-12); }
 .fmenu .menu__item code { font-family: var(--font-mono); font-size: var(--fs-sm); }
 .fmenu .menu__text { display: flex; flex-direction: row; align-items: center; gap: var(--space-6); }
-.fmenu .menu__item.is-off, .fmenu .menu__item.is-off code { color: var(--muted); }
+.fmenu .menu__item.fmenu__off, .fmenu .menu__item.fmenu__off code { color: var(--muted); }
 .fmenu [aria-checked="true"] .listbox__mark { border-color: var(--accent-fill); background: var(--accent-fill) var(--check-mark) center / calc(var(--icon-sm) - var(--space-2)) no-repeat; }
 
 /* The open incidents (proposal 1): one row for each incident, above the groups; one quiet line when none is open. */
@@ -318,7 +318,7 @@
 .inc-link:hover { color: inherit; text-decoration: none; }
 .inc-link:focus-visible { outline: none; }
 .inc-row:has(.inc-link:focus-visible) { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
-.inc-row .arow__chans { position: relative; z-index: 1; }
+.inc-row .arow__chans { position: relative; z-index: var(--z-raised); }
 .inc-sev { display: inline-flex; align-items: center; gap: var(--space-6); color: var(--muted); font-size: var(--fs-sm); }
 .inc-sev::before { content: ""; flex: none; width: var(--space-8); height: var(--space-8); border-radius: 50%; background: var(--sev); }
 .inc-name { display: flex; align-items: baseline; gap: var(--space-8); min-width: 0; font-size: var(--fs-sm); }
@@ -566,7 +566,7 @@
 .qbar__item--grow .bx__math { width: 100%; }
 /* The radio of the condition: a check of Hune with a radio; one that cannot be the condition is not active and says why in its tooltip. */
 .bcond { min-height: var(--space-24); font-size: var(--fs-sm); white-space: nowrap; }
-.bcond.is-off { color: var(--muted); cursor: not-allowed; }
+.bcond--off { color: var(--muted); cursor: not-allowed; }
 .bcond input:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 /* The problems of a card: one line each, under its row (the words, the code and the pointer). */
 .bdiag { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
@@ -636,7 +636,7 @@
 .ed-code .jarea__gutter { min-width: calc(var(--space-64) + var(--space-8)); }
 .ed-code .jarea__nums { padding-left: var(--space-24); }
 .ed-gut, .ed-under, .ed-over { position: absolute; top: 0; left: 0; right: 0; height: 0; pointer-events: none; will-change: transform; }
-.ed-gut { z-index: 1; }
+.ed-gut { z-index: var(--z-raised); }
 .ed-over { font: inherit; }
 .ed-gm { position: absolute; top: calc(var(--space-8) + var(--r, 0) * var(--json-row)); left: var(--space-4); display: grid; place-items: center; width: var(--space-16); height: var(--json-row); color: var(--muted); }
 .ed-gm .icon { width: var(--space-12); height: var(--space-12); }
@@ -753,11 +753,11 @@
 .alerts-banners:empty { display: none; }
 .alerts-groups { display: flex; flex-direction: column; gap: var(--space-16); }
 .alerts-stack > .page-name + .callout { margin: 0; }
-/* The callouts of a state: an error and a success (the info and warning callouts are in components.css). */
-.callout--error { border-left-color: var(--danger); background: var(--danger-bg); }
-.callout--error .icon { color: var(--danger); }
-.callout--success { border-left-color: var(--success); background: var(--success-bg); }
-.callout--success .icon { color: var(--success); }
+/* The callouts of a state of the module: an error (a banner, a coverage that fails) and a success (a coverage that holds). */
+.acall--error { border-left-color: var(--danger); background: var(--danger-bg); }
+.acall--error .icon { color: var(--danger); }
+.acall--ok { border-left-color: var(--success); background: var(--success-bg); }
+.acall--ok .icon { color: var(--success); }
 /* A state dot: in a selector value, in a row of the selector of the header, and the green dot of a group with no badge. */
 .fdot { display: inline-block; flex: none; width: var(--space-8); height: var(--space-8); border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); }
 .sw-row { display: inline-flex; align-items: center; gap: var(--space-8); min-width: 0; }
