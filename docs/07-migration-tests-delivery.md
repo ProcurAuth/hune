@@ -202,7 +202,7 @@ Dashboard members:
 | link item, `type` = `dashboards` | same | mapped | kind `dashboards` | `title`, `tags`, `asDropdown`, `targetBlank`, `includeVars` and `keepTime` give `title`, `tags`, `as_dropdown`, `target_blank`, `include_vars` and `keep_time`. An empty title with `asDropdown` = `true` is `changed` to `Dashboards`. More than 8 tags, or a tag that breaks 4.5a, is `unsupported`; fallback: item removed. Two equal tags are `changed` to one tag. |
 | link item, `tooltip` and `icon` | same | dropped | none | Metadata when the text is empty or the default icon (`external link` for `link`, `dashboard` for `dashboards`). Else it is listed. |
 | link item, another `type` or another member | same | unsupported | none | Fallback: item removed. |
-| `spec.annotations`, the built-in item | `annotations.list` item with `builtIn` = 1 | dropped | none | Metadata. Hune has no alert and no stored annotation. The item shows the events that Grafana keeps in its own database, and they are not in the dashboard file. |
+| `spec.annotations`, the built-in item | `annotations.list` item with `builtIn` = 1 | dropped | none | Metadata. Hune has no stored annotation, and the alerts of Part 9 are not annotations. The item shows the events that Grafana keeps in its own database, and they are not in the dashboard file. |
 | `spec.annotations[]` with a ClickHouse or a PostgreSQL data source of the source map and a query | `annotations.list` item, `target.rawSql` | mapped | one item of `annotations` (4.5b) | `name`, the source (the source map, as for a panel query), `sql` (`target.rawSql` as lines, checked with the dialect of the kind: 7.18 or 7.26), `color` (`iconColor`), `enabled` (`enable`) and `panels` (`filter`). More than 8 items: each item after the 8th is `unsupported`; fallback: item removed. A `name` that repeats is `changed` to a new name (`<name> 2`). |
 | item, `iconColor` | `iconColor` | mapped | `color` | A token or a colour of 4.19 maps. An absent, empty or other value is `changed` to `#808080`, the colour that Grafana draws for a missing value. |
 | item, `enable` | `enable` | mapped | `enabled` | `false` gives `enabled` = `false`. |
@@ -800,7 +800,7 @@ Folders and objects outside the dashboards:
 | version history (138 versions measured) | not imported | none | Not in the export. The report header says so. |
 | public dashboard (1 measured) | not imported | none | Public dashboards are removed in v1 (section 18). |
 | short links (7 measured) | not imported | none | The nginx map of 15.17 redirects them. |
-| permissions, stars, playlists, snapshots, alert rules | not imported | none | Not in the export, and out of scope. |
+| permissions, stars, playlists, snapshots, alert rules | not imported | none | Not in the export, and out of scope. The alerts of Hune are documents of their own (Part 9), and the importer makes no alert (21.4). |
 
 ### 15.7 The folder map
 
@@ -1441,6 +1441,8 @@ that names a production database or a host of a real deployment.
 | Fuzz | The lexer, the expander and the parsers (16.16). | `fuzz/` | `nightly` |
 | Load | 52 viewers on the largest dashboard (16.16). | `tests/load/compose.yaml` | `load` |
 
+Section 32 gives the tests of the alert module: their groups, their layers and their CI jobs.
+
 ### 16.3 Unit tests
 
 `cargo test --workspace --locked` runs the unit tests of each crate. They hold at least these groups:
@@ -1809,12 +1811,12 @@ sample, unchanged. The Prometheus case PQ05 (16.9p) adds a check against the rea
 
 | Case | Check |
 |---|---|
-| K01 | For each key of the table of section 13: the minimum and the maximum are accepted. A value below or above stops the start. The error names the key, the expected type or range, and the value. |
+| K01 | For each key of the table of section 13 and of 29.4 and 29.5: the minimum and the maximum are accepted. A value below or above stops the start. The error names the key, the expected type or range, and the value. |
 | K02 | A wrong type stops the start, with no coercion: `"8080"` for an integer, `1.0` for an integer, `"true"` for a boolean. |
 | K03 | An unknown block, an unknown attribute, a duplicate attribute and a duplicate block label each stop the start. |
 | K04 | `<name>`, `<name>_env` and `<name>_file`: exactly one form is accepted. Two forms stop the start. A variable that does not exist, an empty value, or a file that the program cannot read stop the start, and the error names the attribute and the variable or the path. A `_file` value loses its last line end only. |
 | K05 | A secret in clear text in the file stops the start. `print-config` and the start log hide each secret. |
-| K06 | Each contradiction of section 13 stops the start. The error names both keys and both values. |
+| K06 | Each contradiction of section 13 and of 29.8 stops the start. The error names both keys and both values. |
 | K07 | A key of the mode `authzen` with the mode `open` stops the start. A necessary key that is absent stops the start. |
 | K08 | An expression, a function call, an interpolation `"${x}"` and a heredoc each stop the start. |
 | K09 | A duration with a fraction, a sign, two units or no unit stops the start. |
@@ -2790,6 +2792,7 @@ The pure functions of the browser have their own layer: the functions of 9.9, of
   - the data-link tokens (9.18), the transformations and the long-to-wide (9.21, 9.22), and the panel reuse (9.23);
   - the line diff (10.15).
 - The vector sets FE-06 and FE-14 hold the plural time words of 9.15 and the series order of 9.22. The tests read the vector files as they are. They keep no list of deviations.
+- The Rust tests of `hune-core` also read FE-06, FE-14, FE-200 and FE-202 as they are (23.12, 28.11). A change of one of these files thus tests both copies. The front tests also run FE-200, FE-202 and FE-203 to FE-209 (9.1, 30a.1).
 - These cases are in the sets that exist:
   - FE-06: the 21 new units. Each one has a small, a large, a negative and a zero value, and a case with `decimals`.
   - FE-06, the 30 units of 4.20: the file `FE-06-units-h.json` and the test `fe06_units_h.test.mjs`. The file holds the texts of Grafana 12.4.2 for the 30 new units of 4.20. It has 30 values and the decimals absent, 0 and 2, from the measure of 2026-11-22.
@@ -3309,7 +3312,7 @@ The scripts `tests/ci/all.sh` and `tests/ci/release.sh` are the release path of 
 with no GitHub Actions and no GitHub billing. The workflows in `.github/workflows` are an option. They run the same jobs on GitHub.
 
 The script `tests/ci/all.sh` runs the jobs of the merge gate at the same time: `policy`, `rust`, `store`, `pgsource`,
-`mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. A full run takes about as
+`mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth`, `failover` and `alerting` (32.18). A full run takes about as
 long as its longest chain of jobs, and not the sum of the jobs. 16.17a gives the order, the options and the isolation of the jobs.
 
 The script runs `procurauth` and `failover` on each full run, with no path filter. The job `failover` is a stub until M5.
@@ -3337,6 +3340,7 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `image` | push | `tests/ci/image.sh` | The musl builds of 17.2 on an amd64 and an arm64 runner; the cases of 16.15; the case I14. |
 | `procurauth` | pull request that changes `crates/hune/src/access/`, the configuration code (`crates/hune/src/config/`, `crates/hclconf/`), `tests/conformance/` or the ProcurAuth commit (11.32); nightly; release | `tests/conformance/run.sh` | 16.12. |
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
+| `alerting` | push | `tests/ci/alerting.sh` | The compose project `tests/compose/alerting.yaml`, then the cases AL-P and AL-C of the job `alerting` (32.18). |
 | `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs on all versions again. The job `pgsource` runs after the job `source`. |
 | `load` | manual | `tests/load/run.sh` | 16.16. |
 
@@ -3366,6 +3370,8 @@ case on each push. They fail only when a case of the gate list of that milestone
 case that the gate does not run yet gives a result for information only.
 A person can run the whole gate with `tests/ci/all.sh`.
 
+The merge gate runs the job `alerting` and the alert cases of the other jobs from the milestone of the alert module (32.18, 33.10).
+
 ### 16.17a The parallel run of the gate
 
 The script `tests/ci/all.sh` starts the jobs as background processes. It does not stop at the first failure. Each job runs to its end, so one run shows each failure. The exit code is 1 when a job fails.
@@ -3383,7 +3389,7 @@ Some jobs wait for a build task. Each task runs one time, and its result serves 
 |---|---|---|
 | `setup` | Build the builder image of 17.2 when it does not exist. | `build-debug`, `build-binary`, `import` |
 | `build-debug` | `cargo test --workspace --locked --no-run` in the builder: the debug artifacts of the test profile. | `policy`, `rust`, `frontend` |
-| `build-binary` | Fetch the sources of `Cargo.lock` one time, then build the release musl binary one time (17.2). | `store`, `image`, `procurauth`, `frontend`; `api` and `browser` when their compose files exist |
+| `build-binary` | Fetch the sources of `Cargo.lock` one time, then build the release musl binary one time (17.2). | `store`, `image`, `procurauth`, `frontend`, `alerting`; `api` and `browser` when their compose files exist |
 
 The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource` and `source` run `cargo` on the host and wait for no task. 
 The jobs `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` build their tests in the background while their containers start. They also run their versions (for `kafkasource`, the two brokers; for `redissource`, the three servers) at the same time. Each version has its own ports and output.
@@ -3446,6 +3452,7 @@ are split with `''` where they would match the policy script itself.
 | Synthetic fixtures | No file under `tests/` or `deploy/` holds a word of the forbidden word list as a whole word. An extra check searches each file outside `target/`, `.git/` and `private/`. The list is outside the repository: the CI secret `HUNE_POLICY_WORDS`, or the untracked file `private/policy-words.txt`. With no list, both checks fail. |
 | Addresses in tests | each IPv4 literal under `tests/` and `deploy/` is in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or the documentation ranges `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` (`tools/check-addresses.sh`) |
 | Documentation language | `python3 -I tools/ste_lint.py docs/*.md README.md CHANGELOG.md` reports no error |
+| The checks of the alert module | The vector ids, the keys in a fixture and the panic strategy of 32.18 |
 
 The exemption `/tests/` also covers the files named `tests.rs`. This applies to the three checks for the MongoDB driver:
 the command document, the MongoDB crate and the write call. The first pattern is a method call, because `run_command` is also the name
@@ -3484,7 +3491,8 @@ hune/
   deps.lock.txt              the resolved crate list (17.9)
   CHANGELOG.md  README.md  LICENSE-MIT  LICENSE-APACHE  LICENSE-THIRD-PARTY
   crates/
-    hune-core/              format, limits, ids, canonical JSON, etag, lexer, macros, variables, frames; no I/O;
+    hune-core/              format, limits, ids, canonical JSON, etag, lexer, macros, variables, frames; the alert
+                             document, the Math parser and the Rust copies of 9.15 and 9.22; no I/O;
                              src/mongo/, src/kafka/ and src/redis/ hold the JSON query languages of the three kinds
                              src/prom/ holds the PromQL lexer, the expansion and the frames of the kind prometheus
     hclconf/                 HCL engine of Hune, with PROVENANCE; edition = "2021" (below)
@@ -3508,7 +3516,7 @@ hune/
     images.lock              every test image and archive, with its digest
     ci/                      one script for each CI job, `all.sh` (the merge gate) and `release.sh` (16.17, 17.3)
     compose/                 the compose projects of the test layers; kafkasource.yaml is the project of the Kafka brokers
-    fixtures/                synthetic data: grafana/, dashboards/, clickhouse/, kafka-source/, prometheus-source/, mysql-source/, redis-source/, sql-lex-vectors.json, promql-lex-vectors.json
+    fixtures/                synthetic data: grafana/, dashboards/, alerts/ (22.8), clickhouse/, kafka-source/, prometheus-source/, mysql-source/, redis-source/, sql-lex-vectors.json, promql-lex-vectors.json
     golden/                  expansion vectors, reports, documents
     browser/  conformance/  failover/  load/
   tools/
@@ -3766,7 +3774,7 @@ secrets:
 ```
 
 `deploy/compose/volume/config.hcl` starts from the file of 13.16. It changes the secret paths, the ClickHouse host,
-`shutdown_grace`, `max_request_bytes` and `queue_wait`. It has each key of 13.8 to 13.12a that applies, and no other key
+`shutdown_grace`, `max_request_bytes` and `queue_wait`. It has the block `alerting { enabled = false }` of 13.16, each key of 13.8 to 13.12a that applies, and no other key
 (G09):
 
 ```hcl
@@ -3822,6 +3830,10 @@ clickhouse "prod" {
     ca_file     = "/run/secrets/clickhouse_ca.pem"
     server_name = "clickhouse.example.internal"
   }
+}
+
+alerting {
+  enabled = false
 }
 ```
 
@@ -4108,7 +4120,7 @@ The Deployment mounts the secret `hune-pg-owner` in each pod, for the life of th
 and change the schema. The runtime role of the pool still cannot change the schema (12.13).
 
 `10-config.yaml` holds the mode `authzen` behind the ProcurAuth edge. Its key `config.hcl` starts from the file of 13.17,
-with the telemetry off. It names the application role and the owner role. The key `config.hcl`:
+with the telemetry off and the alert module off (`alerting { enabled = false }`). It names the application role and the owner role. The key `config.hcl`:
 
 ```yaml
 apiVersion: v1
@@ -4216,6 +4228,10 @@ data:
         ca_file     = "/etc/hune/secrets/clickhouse/ca.crt"
         server_name = "clickhouse.example.internal"
       }
+    }
+
+    alerting {
+      enabled = false
     }
 ```
 
