@@ -41,6 +41,21 @@ pub struct Keys {
     pub max_series: u64,
 }
 
+/// A check of 25.14 rule 2 that failed (26.11 rules 10 to 12).
+#[derive(Debug, Clone, Copy)]
+pub struct Check<'a> {
+    /// The stored version that the check read (25.5 rule 3).
+    pub alert: &'a Alert,
+    /// The etag of that version.
+    pub etag: &'a Etag,
+    /// `wall()` at the start of the transaction (26.11 rule 12).
+    pub t: UtcMillis,
+    /// The first fault of the check.
+    pub fault: &'a CheckFault,
+    /// The id of the pod (26.10 rule 15).
+    pub instance: RowId,
+}
+
 /// One run of an alert, with the facts that the leader measures (24.1, 24.10).
 #[derive(Debug, Clone, Copy)]
 pub struct Run<'a> {
@@ -1026,16 +1041,8 @@ pub fn apply_failed_write(state: &AlertState, run: &Run<'_>, keys: &Keys, ids: &
 /// incident opens when none is open. The run record gets the class `not_run`.
 ///
 /// A run record of the class `not_run` with the same etag and the same code gives no write (26.11 rule 12).
-pub fn apply_check_fault(
-    state: &AlertState,
-    alert: &Alert,
-    etag: &Etag,
-    t: UtcMillis,
-    fault: &CheckFault,
-    instance: RowId,
-    keys: &Keys,
-    ids: &mut dyn FnMut() -> RowId,
-) -> Vec<Write> {
+pub fn apply_check_fault(state: &AlertState, check: &Check<'_>, keys: &Keys, ids: &mut dyn FnMut() -> RowId) -> Vec<Write> {
+    let Check { alert, etag, t, fault, instance } = *check;
     if let Some(prev) = &state.run
         && prev.class == RunClass::NotRun
         && prev.etag == *etag

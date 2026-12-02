@@ -20,7 +20,7 @@ pub mod reason;
 pub mod render;
 
 pub use machine::{
-    Keys, Run, apply_check_fault, apply_failed_write, apply_removal, apply_run, distance, worst_series,
+    Check, Keys, Run, apply_check_fault, apply_failed_write, apply_removal, apply_run, distance, worst_series,
 };
 pub use reason::{CheckFault, RefPlace, line_text, reason_text};
 pub use render::{
