@@ -66,7 +66,8 @@ test("a lag that is null (no committed offset) and a negative lag read as a valu
 });
 
 test("the panel editor names the kind kafka in the source picker, and the annotation form says Kafka in its hint", () => {
-  const panel = readFileSync(new URL("../../web/js/editor/panel_editor.js", import.meta.url), "utf8");
+  // The source picker of the panel editor is in the query area (30a.1 rule 2).
+  const panel = readFileSync(new URL("../../web/js/editor/query_area.js", import.meta.url), "utf8");
   assert.match(panel, /SOURCE_KINDS = \{[^}]*kafka: "Kafka"[^}]*\}/);
   const annotations = readFileSync(new URL("../../web/js/editor/forms/annotations.js", import.meta.url), "utf8");
   // The hint lists each kind that an annotation can use (10.3b).

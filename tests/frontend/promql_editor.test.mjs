@@ -71,13 +71,15 @@ test("FE-132: a change of the source to another kind removes the member, and to 
 });
 
 test("FE-132: the panel editor shows the box for the kind, names the kind Prometheus, and the annotation form lists the kind", () => {
-  const editor = read("web/js/editor/panel_editor.js");
+  // The row of the panel editor is in the query area (30a.1 rule 2). The query on view is `host.at()`, and each change is a function of a list.
+  const editor = read("web/js/editor/query_area.js");
   assert.match(editor, /SOURCE_KINDS = \{[^}]*prometheus: "Prometheus"[^}]*\}/);
   assert.match(editor, /testid: "query-instant"/);
   assert.match(editor, /label: "Instant"/);
   assert.match(editor, /hidden: !hasInstant\(kindOfSource\(q\.source\)\)/);
-  assert.match(editor, /setQuerySource\(x, state\.qi, source\.control\.value, kind\)/);
-  assert.match(editor, /setQueryInstant\(x, state\.qi, checked\)/);
+  assert.match(editor, /setSourceAt\(x, host\.at\(\), source\.control\.value, kind\)/);
+  assert.match(editor, /setInstantAt\(x, host\.at\(\), checked\)/);
+  assert.match(read("web/js/editor/panel_editor.js"), /createQueryArea\(\{\s*layout: "strip",/);
   const annotations = read("web/js/editor/forms/annotations.js");
   assert.match(annotations, /ANNOTATION_KINDS = \["clickhouse", "postgres", "mongodb", "kafka", "prometheus", "mysql", "redis"\]/);
   assert.match(annotations, /hint: "A ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL or Redis source\."/);
