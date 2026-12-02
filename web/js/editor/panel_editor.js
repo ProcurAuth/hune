@@ -8,7 +8,7 @@ import * as busy from "../busy.js";
 import { createPanelFrame } from "../panel_frame.js";
 import { DEFAULT_MAX_PER_ROW, mentionsVariable } from "../repeat.js";
 import { variableNamesOfLines } from "../sqlscan.js";
-import { isUnitValid } from "./validators.js";
+import { UNIT_CHOICES as UNITS, isUnitValid } from "./validators.js";
 import { anchorPopup, button, clear, el, icon, notify, openDialog, toggle, uniqueId } from "../ui.js";
 import { PANEL_TYPES, REDUCE_TYPES, TIMELINE_TYPES, allPanels, canBeReuseSource, changeType, locatePanel, defaultThresholds, panelRepeatRefusal, repeatableVariables, reuseFits, setPanelRepeat, updatePanel } from "./draft.js";
 import { MAX_IN_FLIGHT } from "../runtime.js";
@@ -43,7 +43,6 @@ function sqlPointer(pointer) {
 // The root of one control of the options pane: `data-option` has the member that the control writes (9.29, 10.3h rule 12).
 const own = (member, ...children) => el("div", { class: "orow", dataset: { option: member } }, ...children);
 
-const UNITS = ["none", "short", "percent", "percentunit", "ms", "s", "bytes", "decbytes", "suffix:", "prefix:"];
 const DURATION = /^([1-9][0-9]{0,8})(ms|s|m|h|d)$/;
 const DURATION_MS = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
 

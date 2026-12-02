@@ -1116,6 +1116,8 @@ fn al_k07_print_config_of_the_distributed_file_gives_the_lines_of_29_10() {
         "alerting.value_retention = \"720h\"  # file",
         "channel \"ops-telegram\".bot_token = <hidden>  # file:/run/secrets/telegram/token",
         "channel \"ops-telegram\".chat_id = \"-1001234567890\"  # file",
+        "channel \"portal-oncall\".plain_http = false  # file",
+        "channel \"billing-webhook\".plain_http = false  # file",
     ] {
         assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
     }

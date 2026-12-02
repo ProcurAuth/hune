@@ -195,7 +195,6 @@ The tables of 13.8 to 13.12e, 13.12p, 13.12r, 29.4, 29.4a and 29.5 are the compl
 |---|---|---|---|---|---|---|
 | `server.listen` | IP address and port, canonical form, such as `"0.0.0.0:8080"`. The main listener (14.2). | no | V | always | never | `"0.0.0.0:8080"` |
 | `server.ops_listen` | IP address and port, canonical form. The listener of the probes and the metrics (14.2). | no | V | always | never | `"0.0.0.0:9090"` |
-| `server.base_path` | Text of 1 to 128 bytes: `/`, or a path that starts and ends with `/`, with segments of 1 to 64 characters from `A-Z a-z 0-9 . _ ~ -`, not `.` or `..`. The prefix of the routes of `server.listen` (section 6). | no | V | always | never | `"/"` |
 | `server.history` | Boolean. The value `true` gives the history of a dashboard of the primary store: the list of versions, one version, the diff of two versions and the restore (6.17, 6.18). The value `false` refuses these routes with `403 history_disabled`, and the page shows no History entry. The key has no default: the file always says it. In the mode `authzen`, the value `true` is the ceiling: the PDP can only restrict it with the action `dashboard.history` (11.18). A dashboard of a store that is not the primary store has no history, whatever the value (5.18). | no | V | always | never | `true` |
 | `server.export` | Boolean. The value `true` gives the file of the current document of a dashboard: `download=true` on the read of a dashboard (6.14). The value `false` refuses these requests with `403 export_disabled`, and the page shows no Export or Download entry. The key has no default: the file always says it. In the mode `authzen`, the value `true` is the ceiling: the PDP can only restrict it with the action `dashboard.export` (11.18). The download of one version of the history is part of the history (6.17), and the commands of the command line are not concerned. | no | V | always | never | `true` |
 | `server.query_inspect` | Boolean. The value `true` adds the expanded SQL to the answer of a panel query. The page shows the menu item Inspect. In the mode `authzen`, only a subject with `source.query` and `dashboard.write` gets the SQL (11.21). Make sure that you accept this exposure: the SQL holds the values of the variables. | no | V | optional, default `false` | never | `false` |
@@ -761,7 +760,6 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `redis "<id>".user` | The effective value, also from `user_env` or `user_file`, has 1 to 128 bytes from `!` to `~` and is not `default`. The value `default` gives `expected an ACL user other than "default", found "default"`. Each client that sends no login is this user (8f.14). Another byte gives `expected an ACL user of 1 to 128 bytes from "!" to "~", found "x"`. |
 | `clickhouse "<id>".adhoc_columns` | Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`: a plain column name, with no dot and no map access. No item is repeated, and the comparison is exact and case-sensitive. A bad item gives `expected an item that matches ^[A-Za-z_][A-Za-z0-9_]{0,63}$, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. |
 | A build without the cargo feature `mongo-driver` | Stage 2 refuses each `mongodb` block with the error `mongodb "<id>": this build has no MongoDB driver`. The error has the line of the block. The modes of the store commands and of `import-grafana` do not make this check (13.18). |
-| `server.base_path` | The rule of 13.8. |
 | A URL | `url`, `access.pdp.url` and `telemetry.otlp_endpoint` parse as absolute URLs in canonical form, with the parts that their row permits. |
 | A whole number of seconds | `access.identity.max_age`, `access.identity.clock_skew` and `max_execution_time` of each source block (13.4). |
 | The PEP configuration and the action document | In the mode `authzen`, Hune builds the `PepConfig` of 11.10 and calls `PepConfig::check`. It builds the action document of 11.18 with `ActionDocumentBuilder::build`. Neither call uses the network. |
@@ -770,7 +768,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `alerting.ca_file` | The check of a CA file of 13.13: a regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. |
 | `alerting.public_url` | An absolute URL in canonical form: the scheme `https` or `http` in lower case, a host (a DNS name or an IP address), an optional port, and a path of 0 to 8 segments. A segment is `/` and 1 to 64 characters of `A-Z a-z 0-9 . _ ~ -`, not `.` or `..`. No `/` at the end, no query, no fragment and no user info. The error is `expected an absolute URL with the scheme https or http, a host, an optional port and a path with no "/" at its end, found "<value>"`. |
 | The label of a `channel` block | `^[a-z0-9][a-z0-9-]{0,39}$`. The error is `expected a label that matches ^[a-z0-9][a-z0-9-]{0,39}$, found "<value>"`. |
-| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme `https` and the parts that its row permits. The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). |
+| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook` (C104 checks it against `plain_http`). The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). |
 | `channel "<name>".chat_id` | The two patterns of its row. |
 | The effective `channel "<name>".api_key` | Starts with `api_`, the prefix of the keys of the senders of the Inbox. |
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
@@ -891,16 +889,16 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C93 | `alerting.transition_retention`, `alerting.incident_retention` | The transitions stay at most as long as the incidents. | ``alerting.transition_retention, alerting.incident_retention: `alerting.transition_retention` ("2160h") is more than `alerting.incident_retention` ("720h"): a transition has no meaning without its incident`` |
 | C94 | `alerting.quick_silence`, `alerting.max_silence` | The silence of a card is at most the longest silence. | ``alerting.quick_silence, alerting.max_silence: `alerting.quick_silence` ("336h") is more than `alerting.max_silence` ("168h"): the Silence button of a card would make a silence that the route refuses`` |
 | C95 | `alerting.max_series`, `alerting.max_cells` | A series or an item holds one cell at least, so the series are at most the cells. | ``alerting.max_series, alerting.max_cells: `alerting.max_series` (5000) is more than `alerting.max_cells` (1000): a series holds one cell at least`` |
-| C96 | `alerting.public_url`, `server.base_path` | The path of the URL, followed by `/`, equals `server.base_path`. Thus the link of a message reaches the page of the alerts. | ``alerting.public_url, server.base_path: the path of `alerting.public_url` ("https://hune.example.org") followed by "/" is "/", but `server.base_path` is "/dashboards/"; give the URL "https://hune.example.org/dashboards"`` |
 | C97 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
-| C100 | `alerting.ca_file`, the `channel` blocks | With `alerting.enabled = true`, the key exists when the file has a `channel` block, and only then. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` `` and ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` |
+| C100 | `alerting.ca_file`, the `channel` blocks and their key `plain_http` | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C6 and C8 do. The count of the first message is the number of channels with TLS. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it`` |
 | C101 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` exists when the file has no block `storage.postgres`, and only then. A file names one Hune database (26.1a). | ``alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` `` and ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
 | C102 | `alerting.postgres.owner.user`, `alerting.postgres.user` | The owner role is not the role of `serve`, as C37. The check compares the effective values of the two users. | ``alerting.postgres.owner.user, alerting.postgres.user: `alerting.postgres.owner.user` ("app") equals `alerting.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
+| C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
 
-The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C103 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
+The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C95 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
 
 A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
 
@@ -948,13 +946,14 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W33 | `alerting.enabled = true` and the file has no `channel` block | `alerting.enabled` | `alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message.` |
 | W34 | `alerting.postgres.sslmode = "disable"` and a host that is not a loopback address | `alerting.postgres.sslmode` | `alerting.postgres.sslmode is disable for a host that is not a loopback address.` |
 | W35 | `alerting.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `alerting.postgres.owner.host` | `alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address.` |
+| W36 | `channel "<name>".plain_http = true` and the host of the URL of the channel is not a loopback address | `channel "<name>".plain_http` | `channel "<name>".plain_http is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text.` |
 
 A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. W30 comes after W1 in the log (29.9).
 
 ### 13.16 Example file LOCAL
 
 This is the output of `hune print-reference --format hcl --profile local`: the volume backend, the mode `open` and no
-telemetry. The file of 17.6 starts from this file and sets `server.base_path = "/dashboards/"`.
+telemetry. The file of 17.6 starts from this file.
 
 ```hcl
 # Hune configuration, profile local: volume storage, access mode open, no telemetry.
@@ -963,7 +962,6 @@ telemetry. The file of 17.6 starts from this file and sets `server.base_path = "
 server {
   listen                  = "0.0.0.0:8080"
   ops_listen              = "0.0.0.0:9090"
-  base_path               = "/"
   history                 = true
   export                  = true
   max_connections         = 1024
@@ -1033,7 +1031,6 @@ This is the output of `hune print-reference --format hcl --profile distributed`:
 server {
   listen                  = "0.0.0.0:8080"
   ops_listen              = "0.0.0.0:9090"
-  base_path               = "/"
   history                 = true
   export                  = true
   max_connections         = 1024
@@ -1159,6 +1156,7 @@ channel "portal-oncall" {
   label        = "Portal on-call"
   timeout      = "10s"
   base_url     = "https://portal.example.org"
+  plain_http   = false
   api_key_file = "/run/secrets/portal-oncall/api-key"
   group        = "oncall"
 }
@@ -1168,6 +1166,7 @@ channel "billing-webhook" {
   label             = "Billing webhook"
   timeout           = "10s"
   url               = "https://hooks.example.org/v1/alerts"
+  plain_http        = false
   header_name       = "X-Api-Key"
   header_value_file = "/run/secrets/billing-webhook/api-key"
 }
@@ -1182,6 +1181,7 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 |---|---|---|---|
 | `serve` | yes | all | Start checks of the store and of the listeners, and the role check of 12.13 (14.12). |
 | `check-config` | yes | all | None (13.19). |
+| `check-files` | no; each such value is `<not read>` | all, except the checks of the values that it does not read and the check of each CA file | Reads each volume read-only and runs the start checks of its files (13.19a). |
 | `print-config` | yes | all | Prints the effective configuration (13.20). |
 | `health` | no; each such value is `<not read>` | all, except the checks of the values that it does not read | `GET /livez` on `server.ops_listen` (14.5). |
 | `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
@@ -1192,6 +1192,8 @@ These subcommands skip each check of 13.13 for the blocks that they do not use, 
 `clickhouse` block. Thus a store command needs only the files of the block `storage`, the owner files included. No subcommand of this table
 contacts a network before its checks of section 13 pass. `check-config` and `print-config`
 never contact a network, never bind a port and never open the volume. 29.12 applies these rules to the blocks `alerting`, `alerting.postgres` and `channel`.
+
+`check-files` never contacts a network and never binds a port. It opens each volume read-only and writes nothing in it (13.19a).
 
 ### 13.19 check-config
 
@@ -1214,6 +1216,41 @@ runs only when the stage before it has no error.
 | 0 | The file is valid. Warnings can be on the standard error. |
 | 1 | The file has one or more errors. |
 | 2 | The command line is not valid, for example no `--config`. |
+
+### 13.19a check-files
+
+```text
+hune check-files --config <path>
+```
+
+The command checks the files of each volume of the configuration before a deploy. It uses the readers and the checks that `serve` uses at start (5.43, 22.12). Thus each fault that it finds also stops the start of `serve`. `check-config` does not change, and it never opens a volume (13.18).
+
+1. It reads and checks the configuration with the mode of 13.18 for `check-files`. It reads no `_env` value, no `_file` value and no CA file. A configuration error stops the command with the errors of 13.14, before it opens a volume.
+2. A file with no block `storage.volume` stops the command. The error is ``storage: the file has no block `storage.volume`, so check-files has no file to check``.
+3. It opens each block `storage.volume` as a read-only volume (5.19), the primary volume too. It takes no lock, makes no directory, writes no file and removes no file. Thus it can run next to a `serve` that uses the same volume.
+4. It reads each volume with the scan of 5.10 and 5.17. With `alerting.enabled = true`, the scan also reads the alert files and `.history-alert` (22.10). With `alerting.enabled = false`, the scan ignores them, as `serve` does.
+5. It runs the checks of the start for the volumes: the items 1 to 4 of 5.21, and the items 2 to 6 of 5.43. A dashboard file gets the checks of 4.36, a folder file the checks of 4.41, and an alert file the class S checks of 22.5. It runs no class C check (22.5), because a class C fault does not stop the start.
+6. It opens no connection to PostgreSQL, to a source, to a channel or to the PDP, and it binds no port. A check of 5.43 that needs the content of the PostgreSQL store does not run.
+7. It writes nothing on the standard output. It writes each fault on the standard error, one line for each fault. It does not stop at the first fault, as `serve` does: it writes all the faults of all the volumes.
+8. It writes each warning of 13.15 on the standard error, in the form of 13.15. Each entry that the scan ignores with `store.entry_ignored` (5.10, 22.10) gives one more warning: ``warning: storage.volume "<id>": the entry <root>/<path> is ignored: <reason>``. For example, an alert file gives this warning when `alerting.enabled` is `false`.
+
+The volumes come in the order of the file. In one volume, the faults of 5.21 come first. The faults of the files follow, in the byte order of their paths relative to the root, and then item 3 of 5.43. The faults across volumes come last (5.43 items 4 to 6).
+
+Each line has the form of the message of the start for the same fault. It gives the store, then the file or the ids, then the reason. A file with several errors gives one line for each error of its list (4.37, 22.6). An example:
+
+```text
+storage.volume "lab": the file /var/lib/hune/dashboards/otel/node-disk-free.alert.json is not valid: /fire_after bad_format: <message>
+```
+
+The part ` (line <l>, column <c>)` follows the message when the error has a line and a column (4.37).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The configuration is valid, and each volume and each file passes the checks. Warnings can be on the standard error. |
+| 1 | The configuration has one or more errors, the file has no block `storage.volume`, or a volume or a file has one or more faults. |
+| 2 | The command line is not valid, for example no `--config`. |
+
+The command needs the configuration file and the volume only: no secret, no certificate and no network. Thus it runs in CI on the files of a commit. It reads each volume at the `path` of its block, so mount the copy of the files at this path, for example with `docker run -v`.
 
 ### 13.20 print-config
 
@@ -1260,7 +1297,6 @@ The complete output for the file of 13.16:
 ```text
 server.listen = "0.0.0.0:8080"  # file
 server.ops_listen = "0.0.0.0:9090"  # file
-server.base_path = "/"  # file
 server.query_inspect = false  # default
 server.repeat_max_per_panel = 24  # default
 server.repeat_max_per_section = 12  # default
@@ -1502,7 +1538,7 @@ Hune reads no environment variable that the file does not name. These are the ru
   `adler2`, `snap`, `lz4_flex`, `twox-hash` and `ruzstd`. The only read is the build script of `snap`, which reads `OUT_DIR` at build time.
 - The MySQL client is code of Hune. It reads no environment variable, no option file (`my.cnf`, `.my.cnf`) and no login path file (`.mylogin.cnf`) (8e.4). It adds no crate.
 - The Redis client is code of Hune, with no crate. It reads no environment variable, no URL of a client and no file of a client (8f.4). It reads no `REDIS_URL`, no `REDISCLI_AUTH` and no `REDISCLI_HISTFILE`.
-- The clients of the alert channels (section 28) read no environment variable and use no proxy. They trust only the CA file `alerting.ca_file` (12.14, 28.2).
+- The clients of the alert channels (section 28) read no environment variable and use no proxy. A channel with TLS trusts only the CA file `alerting.ca_file` (12.14, 28.2).
 
 The audit of the dependency tree of the binary found reads in other crates. Hune does not change these crates. Each
 read sees an empty environment, because `main` clears the environment first. The result is short:
@@ -1602,7 +1638,7 @@ current file (14.18).
 
 | Property | `server.listen` | `server.ops_listen` |
 |---|---|---|
-| Routes | The pages, the static files, the API and the ProcurAuth routes of section 6, below `server.base_path`. | `GET` and `HEAD` of `/livez`, `/readyz` and `/metrics`. No base path. |
+| Routes | The pages, the static files, the API and the ProcurAuth routes of section 6, from the root `/`. A proxy can publish them under one or more path prefixes (12.6a). | `GET` and `HEAD` of `/livez`, `/readyz` and `/metrics`. No path prefix. |
 | Token in the mode `authzen` | On each route except the action document (11.29). | None. |
 | Clients | The proxy or the edge. | The container platform and the monitoring. |
 | Limits | 12.16. | 64 connections, 10 s to read the headers, no body. |
@@ -2155,15 +2191,15 @@ In each case, except the last one, `/readyz` stays 200 after the first load (14.
 
 1. Copy the directory `deploy/compose/volume/` of the release to the host. It holds `compose.yaml` and `config.hcl`
    (17.6).
-2. Edit `config.hcl`: the source, the user, the database and `server.base_path`. Keep its secret paths.
+2. Edit `config.hcl`: the source, the user and the database. Keep its secret paths.
 3. Create the ClickHouse account of 8.12.
 4. Make the directories `dashboards` and `secrets` and the two secret files with the commands of 17.6.
 5. Make sure that only the user 65532 of the host can read each secret file (12.10).
 6. Run `docker compose run --rm hune check-config -c /etc/hune/config.hcl`. Correct each error.
 7. Start the container: `docker compose up -d`.
 8. Find the log line `server.ready`. The container health check must show "healthy".
-9. Add the nginx location of 12.6, then reload nginx.
-10. Open the base path in a browser.
+9. Add the nginx location of 12.6, then reload nginx. The location removes the prefix, for example `/hune/` (12.6a).
+10. Open the address of the prefix in a browser, for example `https://<host>/hune/`.
 
 To bring the Grafana dashboards, follow section 15.
 

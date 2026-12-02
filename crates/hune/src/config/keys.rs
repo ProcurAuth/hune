@@ -78,6 +78,7 @@ static CHANNEL_REFERENCES: [RefBlock; 3] = [
             ("label", Ref::Str("Portal on-call")),
             ("timeout", Ref::Str("10s")),
             ("base_url", Ref::Str("https://portal.example.org")),
+            ("plain_http", Ref::Bool(false)),
             ("api_key", Ref::File("/run/secrets/portal-oncall/api-key")),
             ("group", Ref::Str("oncall")),
         ],
@@ -90,6 +91,7 @@ static CHANNEL_REFERENCES: [RefBlock; 3] = [
             ("label", Ref::Str("Billing webhook")),
             ("timeout", Ref::Str("10s")),
             ("url", Ref::Str("https://hooks.example.org/v1/alerts")),
+            ("plain_http", Ref::Bool(false)),
             ("header_name", Ref::Str("X-Api-Key")),
             ("header_value", Ref::File("/run/secrets/billing-webhook/api-key")),
         ],
@@ -276,7 +278,7 @@ const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
 const CHANNEL_OTHER_TYPE: &str = "the type is another";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 258] = [
+static KEYS: [KeyDesc; 260] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -1544,10 +1546,10 @@ static KEYS: [KeyDesc; 258] = [
     KeyDesc::new(
         "alerting.ca_file",
         Kind::Path,
-        "A PEM file of CA certificates (13.13): the trust roots of the TLS link of each channel (28.2). Hune uses no system store (12.14), so the file holds the root of each host of a channel, a public host too.",
+        "A PEM file of CA certificates (13.13): the trust roots of the TLS link of each channel with TLS (28.2 rule 2). Hune uses no system store (12.14), so the file holds the root of each host of such a channel, a public host too.",
     )
-    .when_optional(ALERTING_ON, "`alerting.enabled = true` and the file has a `channel` block")
-    .forbidden("`alerting.enabled = false`, or the file has no `channel` block (C100)")
+    .when_optional(ALERTING_ON, "`alerting.enabled = true` and the file has a channel with TLS")
+    .forbidden("`alerting.enabled = false`, or the file has no channel with TLS (C100)")
     .refs(Ref::Absent, Ref::Str("/run/secrets/alerting-ca/ca.pem")),
     // 29.4a: alerting.postgres. The connection keys of `storage.postgres` (13.10), with the same kinds, forms and checks,
     // and no key of a store. No reference file holds the block, so each value is a value of the reference document only.
@@ -1653,7 +1655,7 @@ static KEYS: [KeyDesc; 258] = [
     .necessary(STATE_NECESSARY)
     .doc_ref(Ref::Str("120s")),
     // 29.5: channel. The key `type` is the local mode key: the keys of a type exist only with that type (C98). The keys
-    // `base_url` and `user` have one variant for each type that uses them. The reference values of the types
+    // `base_url`, `plain_http` and `user` have one variant for each type that uses them. The reference values of the types
     // `telegram`, `portal` and `webhook` come from the reference blocks (`CHANNEL_REFERENCES`). Each other value is a
     // value of the reference document only (`doc_ref`).
     KeyDesc::new(
@@ -1709,7 +1711,15 @@ static KEYS: [KeyDesc; 258] = [
     KeyDesc::new(
         "channel.base_url",
         text(1, 2048, TextRule::NoControl),
-        "The portal of the Inbox (28.4): a URL with the scheme `https`, a host and an optional port. No path, query, fragment or user info (29.7).",
+        "The portal of the Inbox (28.4): a URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host and an optional port. No path, query, fragment or user info (29.7).",
+    )
+    .when(CHANNEL_PORTAL)
+    .necessary(CHANNEL_PORTAL_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.plain_http",
+        Kind::Bool,
+        "The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `base_url` (C104).",
     )
     .when(CHANNEL_PORTAL)
     .necessary(CHANNEL_PORTAL_NECESSARY)
@@ -1740,7 +1750,15 @@ static KEYS: [KeyDesc; 258] = [
     KeyDesc::new(
         "channel.url",
         text(1, 2048, TextRule::NoControl),
-        "A URL with the scheme `https`, a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5).",
+        "A URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5).",
+    )
+    .when(CHANNEL_WEBHOOK)
+    .necessary(CHANNEL_WEBHOOK_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.plain_http",
+        Kind::Bool,
+        "The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `url` (C104).",
     )
     .when(CHANNEL_WEBHOOK)
     .necessary(CHANNEL_WEBHOOK_NECESSARY)

@@ -19,11 +19,59 @@ Section 14.12 of the specification has the details.
 
 Before the first start, run `hune check-config -c <file>`. It finds each error that `serve` finds. Then run `hune print-config -c <file>`. It shows the value and the source of each key, and it hides secrets.
 
+With a volume, also run `hune check-files -c <file>`. It reads the files of each volume with the checks of the start, and it writes each fault with its file. It reads no secret, writes nothing and uses no network, so a CI job can run it on the files of a commit. Mount the files at the `path` of each volume block. The exit code is 0 when each file is valid, and 1 for a fault.
+
 ## Network
 
 Hune has two listeners. `server.listen` serves the page and the API. `server.ops_listen` serves `/livez`, `/readyz` and `/metrics` and needs no token. Keep the ops port on a private network. Both listeners speak plain HTTP, so a proxy ends TLS.
 
-In the mode `open`, a reverse proxy must authenticate each request. Put it in front of the whole base path. The link from the proxy to Hune must stay on a private network. `server.base_path` sets the prefix. The proxy must keep the full path.
+In the mode `open`, a reverse proxy must authenticate each request. Put it in front of each path prefix of Hune. The link from the proxy to Hune must stay on a private network.
+
+## Path prefixes
+
+Hune serves each route from the root `/`, and the configuration has no prefix. The proxy publishes Hune under a path prefix and removes the prefix of each request. Two or more prefixes can lead to the same Hune at the same time. Section 12.6a of the specification has the rules.
+
+- End each prefix with `/`, and end the URL of `proxy_pass` with `/`. Then nginx removes the prefix. It also sends the address with no final `/` to the address with it.
+- Give each prefix the same access lines.
+- Keep the header `Host`, or set `X-Forwarded-Host`. The write guard compares the host of `Origin` with it.
+- Do not send `X-Forwarded-Prefix`. Hune does not read it.
+- Hune sets no cookie and sends no redirect. The login and its cookie belong to the proxy or to the edge.
+- `alerting.public_url` is the one address with a prefix. It is the link of the messages of the alerts.
+
+The same Hune under `/hune/` and under `/grafana/`:
+
+```nginx
+upstream hune {
+    server hune:8080;
+    keepalive 16;
+}
+
+location /hune/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+
+location /grafana/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+```
+
+The address `/hune/d/nodes` and the address `/grafana/d/nodes` show the same dashboard. Each page stays under the prefix of its address. A location that keeps the prefix is an error: the page shows "This address does not exist." and does not load its files.
+
+The two prefixes share the storage of the browser, so a draft shows under both. Two different instances of Hune on one host name share it too. To keep their drafts apart, give each instance its own host name.
+
+In the mode `authzen`, the edge maps `/.well-known/procurauth/` of the origin to the same path of Hune, with no prefix.
+
+After the import from Grafana, `/grafana/` can lead to Hune for 6 months. The nginx maps of `hune import-grafana --nginx-map` then send a changed uid and a short link of Grafana to their new address (section 15.17).
 
 ## Health
 
@@ -257,6 +305,8 @@ The alert module needs the PostgreSQL store as the primary store, or `storage.re
 - The host of the state database MUST reach the primary server directly: `storage.postgres.host`, or `alerting.postgres.host`. A pooler between Hune and the server is not valid, because the lock needs one session.
 - With `alerting.postgres`, each start of `serve` makes or upgrades the schema of that database with its owner role. The work never delays `/readyz`: the dashboards serve while it waits. No Job does this work.
 - With `storage.read_only = true`, the alerts are files of a volume. To change an alert, change its file and deploy it. The leader applies the change after one `rescan_interval`. Hune keeps no version of these files: keep them in `git`.
+- Before a deploy of alert files, run `hune check-files -c <file>` on them. A file that is not valid stops the start of each pod, and the command finds it first.
+- A `portal` or `webhook` channel can reach a service of the same cluster in plain HTTP. Give `plain_http = true` and an `http` URL. Hune then sends the key and the messages with no TLS. The start writes a warning for a host that is not a loopback address. A file whose channels all use plain HTTP has no `alerting.ca_file`. Let only the pods of Hune reach the port of the service, for example with a NetworkPolicy.
 - Watch two metrics from a system outside Hune. The sum of `hune_alert_leader` over the instances is 1. The newest `hune_alert_last_tick_timestamp_seconds` is less than 60 s old.
 - When PostgreSQL is away, the module pauses: no run and no message. The event `alerting.paused` gives the reason, and `alerting.resumed` follows. Each alert that is overdue then runs one time.
 - Section 31.8 gives the procedures for a flood of messages, a stuck leader, a leaked channel key and an author who loses a grant.
@@ -281,6 +331,7 @@ The command `hune export --to <dir>` writes a store as a volume layout, with the
 | Symptom | Check |
 | --- | --- |
 | The process stops at start | The message names the key, the expected type or range, and the value. Run `check-config`. |
+| The process stops at start: a file of a volume `is not valid` | Run `check-files`. It writes each fault of each file, with the pointer and the code. |
 | `409 dashboard_changed` | The document changed under the page. Reload the dashboard. |
 | `503 source_busy` | The source reached `max_concurrent` or the memory bound. Look at `hune_source_in_flight`. |
 | `502 source_misconfigured` on a Kafka source | Read the log line `source.misconfigured`. Its field `reason` names the check (K0 to K4) and the first names. Fix the account, the list `brokers` or the certificate. |

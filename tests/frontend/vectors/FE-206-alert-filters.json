@@ -1,0 +1,1222 @@
+{
+ "id": "FE-206",
+ "paragraph": "30a.5 (match, OR and AND, counts, empty state), 30a.2 (query names and hash)",
+ "items": {
+  "a1": {
+   "uid": "disk-free",
+   "title": "Disk free under 15%",
+   "folder": "infra",
+   "status": {
+    "state": "firing"
+   },
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    },
+    {
+     "after": "10m",
+     "channels": [
+      "portal-oncall"
+     ]
+    }
+   ]
+  },
+  "a2": {
+   "uid": "api-errors",
+   "title": "API error rate",
+   "folder": "api",
+   "status": {
+    "state": "ok"
+   },
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ]
+  },
+  "a3": {
+   "uid": "lag",
+   "title": "Kafka LAG",
+   "folder": "ingest",
+   "status": {
+    "state": "error"
+   },
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "team-discord"
+     ]
+    }
+   ]
+  },
+  "a4": {
+   "uid": "mem",
+   "title": "Memory pressure",
+   "folder": "infra",
+   "status": {
+    "state": "disabled"
+   },
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "billing-webhook"
+     ]
+    }
+   ]
+  },
+  "all": [
+   {
+    "uid": "disk-free",
+    "title": "Disk free under 15%",
+    "folder": "infra",
+    "status": {
+     "state": "firing"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "ops-telegram"
+      ]
+     },
+     {
+      "after": "10m",
+      "channels": [
+       "portal-oncall"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "api-errors",
+    "title": "API error rate",
+    "folder": "api",
+    "status": {
+     "state": "ok"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "ops-telegram"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "lag",
+    "title": "Kafka LAG",
+    "folder": "ingest",
+    "status": {
+     "state": "error"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "team-discord"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "mem",
+    "title": "Memory pressure",
+    "folder": "infra",
+    "status": {
+     "state": "disabled"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "billing-webhook"
+      ]
+     }
+    ]
+   }
+  ],
+  "withUnknown": [
+   {
+    "uid": "disk-free",
+    "title": "Disk free under 15%",
+    "folder": "infra",
+    "status": {
+     "state": "firing"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "ops-telegram"
+      ]
+     },
+     {
+      "after": "10m",
+      "channels": [
+       "portal-oncall"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "api-errors",
+    "title": "API error rate",
+    "folder": "api",
+    "status": {
+     "state": "ok"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "ops-telegram"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "lag",
+    "title": "Kafka LAG",
+    "folder": "ingest",
+    "status": {
+     "state": "error"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "team-discord"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "mem",
+    "title": "Memory pressure",
+    "folder": "infra",
+    "status": {
+     "state": "disabled"
+    },
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "billing-webhook"
+      ]
+     }
+    ]
+   },
+   {
+    "uid": "pg-away",
+    "title": "Replication",
+    "folder": "infra",
+    "status": null,
+    "notify": [
+     {
+      "after": "0m",
+      "channels": [
+       "ops-telegram"
+      ]
+     }
+    ]
+   }
+  ],
+  "folders": [
+   {
+    "id": "api",
+    "title": "API"
+   },
+   {
+    "id": "infra",
+    "title": "Infrastructure"
+   },
+   {
+    "id": "ingest",
+    "title": "Ingestion"
+   },
+   {
+    "id": "reports",
+    "title": "Reports"
+   }
+  ],
+  "labels": {
+   "api": "API",
+   "infra": "Infrastructure",
+   "ingest": "Ingestion",
+   "reports": "Reports"
+  }
+ },
+ "cases": [
+  {
+   "id": "FE-206-01",
+   "fn": "foldText",
+   "args": [
+    "Disk FREE Ü"
+   ],
+   "expect": "disk free Ü",
+   "note": "ASCII letters only"
+  },
+  {
+   "id": "FE-206-02",
+   "fn": "noFilters",
+   "args": [],
+   "expect": {
+    "q": "",
+    "state": [],
+    "group": [],
+    "channel": []
+   }
+  },
+  {
+   "id": "FE-206-03",
+   "fn": "matches",
+   "args": [
+    "$a1",
+    {
+     "q": "DISK",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": true,
+   "note": "the ASCII fold"
+  },
+  {
+   "id": "FE-206-04",
+   "fn": "matches",
+   "args": [
+    "$a1",
+    {
+     "q": "disk-f",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": true,
+   "note": "the uid"
+  },
+  {
+   "id": "FE-206-05",
+   "fn": "matches",
+   "args": [
+    "$a3",
+    {
+     "q": "lag",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": true
+  },
+  {
+   "id": "FE-206-06",
+   "fn": "matches",
+   "args": [
+    "$a2",
+    {
+     "q": "disk",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": false
+  },
+  {
+   "id": "FE-206-07",
+   "fn": "matches",
+   "args": [
+    "$a1",
+    {
+     "q": "",
+     "state": [
+      "firing",
+      "error"
+     ],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": true,
+   "note": "OR in one selector"
+  },
+  {
+   "id": "FE-206-08",
+   "fn": "matches",
+   "args": [
+    "$a2",
+    {
+     "q": "",
+     "state": [
+      "firing",
+      "error"
+     ],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": false
+  },
+  {
+   "id": "FE-206-09",
+   "fn": "matches",
+   "args": [
+    "$a1",
+    {
+     "q": "",
+     "state": [
+      "firing"
+     ],
+     "group": [
+      "api"
+     ],
+     "channel": []
+    }
+   ],
+   "expect": false,
+   "note": "AND across the selectors"
+  },
+  {
+   "id": "FE-206-10",
+   "fn": "matches",
+   "args": [
+    "$a1",
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": [
+      "portal-oncall"
+     ]
+    }
+   ],
+   "expect": true,
+   "note": "a channel of step 2"
+  },
+  {
+   "id": "FE-206-11",
+   "fn": "matches",
+   "args": [
+    "$a2",
+    {
+     "q": "",
+     "state": [
+      "firing"
+     ],
+     "group": [],
+     "channel": []
+    },
+    "state"
+   ],
+   "expect": true,
+   "note": "skip a filter"
+  },
+  {
+   "id": "FE-206-12",
+   "fn": "filterValues",
+   "args": [
+    "state",
+    "$all",
+    "$folders",
+    {
+     "q": "",
+     "state": [
+      "firing"
+     ],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": [
+    {
+     "value": "firing",
+     "label": "Firing",
+     "count": 1,
+     "off": false,
+     "checked": true
+    },
+    {
+     "value": "error",
+     "label": "Error",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "ok",
+     "label": "OK",
+     "count": null,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "disabled",
+     "label": "Disabled",
+     "count": 1,
+     "off": false,
+     "checked": false
+    }
+   ],
+   "note": "OK has no count"
+  },
+  {
+   "id": "FE-206-13",
+   "fn": "filterValues",
+   "args": [
+    "state",
+    "$all",
+    "$folders",
+    {
+     "q": "disk",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": [
+    {
+     "value": "firing",
+     "label": "Firing",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "error",
+     "label": "Error",
+     "count": 0,
+     "off": true,
+     "checked": false
+    },
+    {
+     "value": "ok",
+     "label": "OK",
+     "count": null,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "disabled",
+     "label": "Disabled",
+     "count": 0,
+     "off": true,
+     "checked": false
+    }
+   ],
+   "note": "the counts under the other filters; 0 is muted"
+  },
+  {
+   "id": "FE-206-14",
+   "fn": "filterValues",
+   "args": [
+    "state",
+    "$withUnknown",
+    "$folders",
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": [
+    {
+     "value": "firing",
+     "label": "Firing",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "error",
+     "label": "Error",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "ok",
+     "label": "OK",
+     "count": null,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "disabled",
+     "label": "Disabled",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "unknown",
+     "label": "Unknown",
+     "count": 1,
+     "off": false,
+     "checked": false
+    }
+   ],
+   "note": "Unknown while PostgreSQL does not answer"
+  },
+  {
+   "id": "FE-206-15",
+   "fn": "filterValues",
+   "args": [
+    "group",
+    "$all",
+    "$folders",
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": [
+    {
+     "value": "api",
+     "label": "API",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "infra",
+     "label": "Infrastructure",
+     "count": 2,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "ingest",
+     "label": "Ingestion",
+     "count": 1,
+     "off": false,
+     "checked": false
+    }
+   ],
+   "note": "a folder with no alert is not a group"
+  },
+  {
+   "id": "FE-206-16",
+   "fn": "filterValues",
+   "args": [
+    "channel",
+    "$all",
+    "$folders",
+    {
+     "q": "",
+     "state": [],
+     "group": [
+      "infra"
+     ],
+     "channel": []
+    }
+   ],
+   "expect": [
+    {
+     "value": "billing-webhook",
+     "label": "billing-webhook",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "ops-telegram",
+     "label": "ops-telegram",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "portal-oncall",
+     "label": "portal-oncall",
+     "count": 1,
+     "off": false,
+     "checked": false
+    },
+    {
+     "value": "team-discord",
+     "label": "team-discord",
+     "count": 0,
+     "off": true,
+     "checked": false
+    }
+   ],
+   "note": "byte order"
+  },
+  {
+   "id": "FE-206-17",
+   "fn": "selectorText",
+   "args": [
+    "state",
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": "State"
+  },
+  {
+   "id": "FE-206-18",
+   "fn": "selectorText",
+   "args": [
+    "state",
+    {
+     "q": "",
+     "state": [
+      "firing"
+     ],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": "Firing"
+  },
+  {
+   "id": "FE-206-19",
+   "fn": "selectorText",
+   "args": [
+    "group",
+    {
+     "q": "",
+     "state": [],
+     "group": [
+      "infra"
+     ],
+     "channel": []
+    },
+    "$labels"
+   ],
+   "expect": "Infrastructure"
+  },
+  {
+   "id": "FE-206-20",
+   "fn": "selectorText",
+   "args": [
+    "channel",
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "expect": "Channel: 2"
+  },
+  {
+   "id": "FE-206-21",
+   "fn": "filterChips",
+   "args": [
+    {
+     "q": "disk",
+     "state": [
+      "firing"
+     ],
+     "group": [
+      "infra"
+     ],
+     "channel": []
+    },
+    "$labels"
+   ],
+   "expect": [
+    {
+     "dim": "q",
+     "value": "disk",
+     "text": "Text = disk"
+    },
+    {
+     "dim": "state",
+     "value": "firing",
+     "text": "State = Firing"
+    },
+    {
+     "dim": "group",
+     "value": "infra",
+     "text": "Group = Infrastructure"
+    }
+   ]
+  },
+  {
+   "id": "FE-206-22",
+   "fn": "withoutChip",
+   "args": [
+    {
+     "q": "disk",
+     "state": [
+      "firing",
+      "error"
+     ],
+     "group": [],
+     "channel": []
+    },
+    {
+     "dim": "state",
+     "value": "firing"
+    }
+   ],
+   "expect": {
+    "q": "disk",
+    "state": [
+     "error"
+    ],
+    "group": [],
+    "channel": []
+   }
+  },
+  {
+   "id": "FE-206-23",
+   "fn": "withoutChip",
+   "args": [
+    {
+     "q": "disk",
+     "state": [
+      "firing"
+     ],
+     "group": [],
+     "channel": []
+    },
+    {
+     "dim": "q",
+     "value": "disk"
+    }
+   ],
+   "expect": {
+    "q": "",
+    "state": [
+     "firing"
+    ],
+    "group": [],
+    "channel": []
+   }
+  },
+  {
+   "id": "FE-206-24",
+   "fn": "totalText",
+   "args": [
+    "$all",
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": []
+    },
+    "open"
+   ],
+   "expect": "4 alerts"
+  },
+  {
+   "id": "FE-206-25",
+   "fn": "totalText",
+   "args": [
+    "$all",
+    {
+     "q": "",
+     "state": [
+      "firing"
+     ],
+     "group": [],
+     "channel": []
+    },
+    "open"
+   ],
+   "expect": "1 of 4 alerts"
+  },
+  {
+   "id": "FE-206-26",
+   "fn": "totalText",
+   "args": [
+    [],
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": []
+    },
+    "open"
+   ],
+   "expect": "No alert yet."
+  },
+  {
+   "id": "FE-206-27",
+   "fn": "totalText",
+   "args": [
+    [],
+    {
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": []
+    },
+    "authzen"
+   ],
+   "expect": "No alert is visible to you."
+  },
+  {
+   "id": "FE-206-28",
+   "fn": "emptyHint",
+   "args": [
+    "$all",
+    {
+     "q": "",
+     "state": [
+      "firing"
+     ],
+     "group": [
+      "api"
+     ],
+     "channel": []
+    },
+    "$labels"
+   ],
+   "expect": {
+    "title": "No alert matches these 2 filters",
+    "hint": "Without State = Firing, 1 alert matches: API error rate, which is OK.",
+    "chip": {
+     "dim": "state",
+     "value": "firing",
+     "text": "State = Firing"
+    }
+   },
+   "note": "a tie keeps the first chip"
+  },
+  {
+   "id": "FE-206-29",
+   "fn": "emptyHint",
+   "args": [
+    "$all",
+    {
+     "q": "",
+     "state": [
+      "error"
+     ],
+     "group": [
+      "ingest"
+     ],
+     "channel": [
+      "ops-telegram"
+     ]
+    },
+    "$labels"
+   ],
+   "expect": {
+    "title": "No alert matches these 3 filters",
+    "hint": "Without Channel = ops-telegram, 1 alert matches: Kafka LAG, which is Error.",
+    "chip": {
+     "dim": "channel",
+     "value": "ops-telegram",
+     "text": "Channel = ops-telegram"
+    }
+   }
+  },
+  {
+   "id": "FE-206-30",
+   "fn": "emptyHint",
+   "args": [
+    "$all",
+    {
+     "q": "zzz",
+     "state": [],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": {
+    "title": "No alert matches this filter",
+    "hint": "Without Text = zzz, 4 alerts match.",
+    "chip": {
+     "dim": "q",
+     "value": "zzz",
+     "text": "Text = zzz"
+    }
+   }
+  },
+  {
+   "id": "FE-206-31",
+   "fn": "emptyHint",
+   "args": [
+    "$all",
+    {
+     "q": "zzz",
+     "state": [
+      "ok"
+     ],
+     "group": [],
+     "channel": []
+    }
+   ],
+   "expect": {
+    "title": "No alert matches these 2 filters",
+    "hint": "Without Text = zzz, 1 alert matches: API error rate, which is OK.",
+    "chip": {
+     "dim": "q",
+     "value": "zzz",
+     "text": "Text = zzz"
+    }
+   },
+   "note": "the removal of the state chip gives 0 matches"
+  },
+  {
+   "id": "FE-206-32",
+   "fn": "parseView",
+   "args": [
+    "?from=now-6h&q=Disk&state=firing&state=bogus&state=firing&group=infra&open=all&viewer=1&channel=Bad%20Name"
+   ],
+   "expect": {
+    "from": "now-6h",
+    "to": "now",
+    "refresh": "off",
+    "q": "Disk",
+    "state": [
+     "firing"
+    ],
+    "group": [
+     "infra"
+    ],
+    "channel": [],
+    "open": "all"
+   },
+   "note": "unknown names and bad values are ignored (30a.2 rule 5)"
+  },
+  {
+   "id": "FE-206-33",
+   "fn": "parseView",
+   "args": [
+    ""
+   ],
+   "expect": {
+    "from": "now-24h",
+    "to": "now",
+    "refresh": "off",
+    "q": "",
+    "state": [],
+    "group": [],
+    "channel": [],
+    "open": null
+   },
+   "note": "the defaults"
+  },
+  {
+   "id": "FE-206-34",
+   "fn": "parseView",
+   "args": [
+    "?q=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "expect": {
+    "from": "now-24h",
+    "to": "now",
+    "refresh": "off",
+    "q": "",
+    "state": [],
+    "group": [],
+    "channel": [],
+    "open": null
+   },
+   "note": "q of more than 100 bytes"
+  },
+  {
+   "id": "FE-206-35",
+   "fn": "viewSearch",
+   "args": [
+    {
+     "from": "now-24h",
+     "to": "now",
+     "refresh": "off",
+     "q": "disk",
+     "state": [
+      "firing",
+      "error"
+     ],
+     "group": [],
+     "channel": [
+      "ops-telegram"
+     ],
+     "open": "all"
+    }
+   ],
+   "expect": "?q=disk&state=firing&state=error&channel=ops-telegram",
+   "note": "the order of the table; open is never written"
+  },
+  {
+   "id": "FE-206-36",
+   "fn": "viewSearch",
+   "args": [
+    {
+     "from": "now-6h",
+     "to": "now",
+     "refresh": "1m",
+     "q": "",
+     "state": [],
+     "group": [
+      "infra"
+     ],
+     "channel": [],
+     "open": null
+    }
+   ],
+   "expect": "?from=now-6h&refresh=1m&group=infra"
+  },
+  {
+   "id": "FE-206-37",
+   "fn": "viewSearch",
+   "args": [
+    {
+     "from": "now-24h",
+     "to": "now",
+     "refresh": "off",
+     "q": "",
+     "state": [],
+     "group": [],
+     "channel": [],
+     "open": null
+    }
+   ],
+   "expect": ""
+  },
+  {
+   "id": "FE-206-38",
+   "fn": "parseHash",
+   "args": [
+    "#alert=disk-free"
+   ],
+   "expect": {
+    "view": "alert",
+    "uid": "disk-free",
+    "tab": "builder",
+    "folder": null,
+    "channel": null
+   }
+  },
+  {
+   "id": "FE-206-39",
+   "fn": "parseHash",
+   "args": [
+    "#alert=disk-free&tab=history"
+   ],
+   "expect": {
+    "view": "alert",
+    "uid": "disk-free",
+    "tab": "history",
+    "folder": null,
+    "channel": null
+   }
+  },
+  {
+   "id": "FE-206-40",
+   "fn": "parseHash",
+   "args": [
+    "#new"
+   ],
+   "expect": {
+    "view": "new",
+    "uid": null,
+    "tab": "builder",
+    "folder": null,
+    "channel": null
+   }
+  },
+  {
+   "id": "FE-206-41",
+   "fn": "parseHash",
+   "args": [
+    "#new=infra"
+   ],
+   "expect": {
+    "view": "new",
+    "uid": null,
+    "tab": "builder",
+    "folder": "infra",
+    "channel": null
+   }
+  },
+  {
+   "id": "FE-206-42",
+   "fn": "parseHash",
+   "args": [
+    "#channels"
+   ],
+   "expect": {
+    "view": "channels",
+    "uid": null,
+    "tab": null,
+    "folder": null,
+    "channel": null
+   }
+  },
+  {
+   "id": "FE-206-43",
+   "fn": "parseHash",
+   "args": [
+    "#channel=ops-telegram"
+   ],
+   "expect": {
+    "view": "channel",
+    "uid": null,
+    "tab": null,
+    "folder": null,
+    "channel": "ops-telegram"
+   }
+  },
+  {
+   "id": "FE-206-44",
+   "fn": "parseHash",
+   "args": [
+    "#alert=Bad"
+   ],
+   "expect": {
+    "view": "list",
+    "uid": null,
+    "tab": null,
+    "folder": null,
+    "channel": null
+   }
+  },
+  {
+   "id": "FE-206-45",
+   "fn": "parseHash",
+   "args": [
+    "#viewer"
+   ],
+   "expect": {
+    "view": "list",
+    "uid": null,
+    "tab": null,
+    "folder": null,
+    "channel": null
+   },
+   "note": "a demo switch of the mockup is not a product name"
+  },
+  {
+   "id": "FE-206-46",
+   "fn": "parseHash",
+   "args": [
+    ""
+   ],
+   "expect": {
+    "view": "list",
+    "uid": null,
+    "tab": null,
+    "folder": null,
+    "channel": null
+   }
+  }
+ ]
+}

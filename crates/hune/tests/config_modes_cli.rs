@@ -321,9 +321,9 @@ fn al_k15_no_subcommand_other_than_serve_connects_to_the_state_database() {
         assert_eq!(out.code, 1, "{command}");
         assert!(out.stderr.contains("alerting.postgres.password: cannot read the file"), "{command}: {}", out.stderr);
     }
-    // `health`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block and not its CA
-    // file: the file with no such file passes their checks. Each command then stops for its own reason: no process
-    // listens on the ops port, and the file has no primary store.
+    // `health`, `check-files`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block
+    // and not its CA file: the file with no such file passes their checks. Each command then stops for its own reason:
+    // no process listens on the ops port, the read-only volume is empty, and the file has no primary store.
     let export = root.join("export");
     copy_dir(&repo("tests/fixtures/grafana/export"), &export);
     let folders = root.join("folders.map.json");
@@ -332,6 +332,7 @@ fn al_k15_no_subcommand_other_than_serve_connects_to_the_state_database() {
     let from = s(&root.join("volume"));
     let commands: Vec<Vec<String>> = vec![
         vec!["health".into(), "-c".into(), s(&missing)],
+        vec!["check-files".into(), "-c".into(), s(&missing)],
         vec!["export".into(), "-c".into(), s(&missing), "--to".into(), to],
         vec!["import".into(), "-c".into(), s(&missing), "--from".into(), from],
         vec!["copy-store".into(), "--from".into(), s(&missing), "--to".into(), s(&missing)],
@@ -352,7 +353,11 @@ fn al_k15_no_subcommand_other_than_serve_connects_to_the_state_database() {
         let out = hune(args);
         assert!(!out.stderr.contains("alerting.postgres"), "{args:?}: {}", out.stderr);
         assert!(!out.stderr.contains("cannot read the file"), "{args:?}: {}", out.stderr);
-        let reason = if args[0] == "health" { "cannot connect to" } else { "the file has no primary store" };
+        let reason = match args[0].as_str() {
+            "health" => "cannot connect to",
+            "check-files" => "storage.volume \"lab\" is a read-only store and has no dashboard and no alert",
+            _ => "the file has no primary store",
+        };
         assert!(out.code != 0 && out.stderr.contains(reason), "{args:?}: {}", out.stderr);
     }
     // No command connected to the fake server.

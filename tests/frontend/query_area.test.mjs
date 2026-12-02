@@ -168,7 +168,7 @@ function makeHost(extra = {}) {
 }
 
 test("the area refuses a layout that it does not have", () => {
-  for (const layout of ["cards", undefined, "STRIP"]) assert.throws(() => createQueryArea(makeHost({ layout }).host), /query area: unknown layout/);
+  for (const layout of ["grid", undefined, "STRIP", "Cards"]) assert.throws(() => createQueryArea(makeHost({ layout }).host), /query area: unknown layout/);
 });
 
 test("the strip: the chips of the items, the query on view, the eye of the host, and the nodes of the host in their places", () => {
@@ -317,4 +317,137 @@ test("mark() reads `errors` for the query on view and marks its lines in the SQL
   area.mark();
   assert.deepEqual(calls, [0, 1]);
   assert.deepEqual(area.sql.el.querySelectorAll(".sql__no--error"), []);
+});
+
+// --- the layout "cards" of the alert builder (30a.10) -------------------------------------------------------------------------------------
+
+// The ref space of an alert: two queries, then two expressions (23.2). The host keeps the list and logs the calls of its hooks.
+function makeCardsHost(extra = {}) {
+  const log = [];
+  const draft = { items: [{ ref: "A", min_interval: null }, ...queries().slice(1), { ref: "C", kind: "reduce", input: "A" }, { ref: "D", kind: "threshold", input: "C" }], hidden: new Set() };
+  const count = () => draft.items.filter((x) => !("kind" in x)).length;
+  const host = {
+    layout: "cards",
+    items: () => draft.items,
+    count,
+    apply: (fn) => {
+      draft.items = fn(draft.items);
+      log.push("apply");
+    },
+    sources: () => SOURCES,
+    errors: (index) => (index === 1 ? [1] : []),
+    eye: { hidden: (index) => draft.hidden.has(index), set: (index, hide) => (hide ? draft.hidden.add(index) : draft.hidden.delete(index)) },
+    scope: createScope(),
+    formats: ["table", "time_series"],
+    refusal: () => "",
+    add: (items) => [...items.slice(0, count()), { ref: firstFreeRef(items), min_interval: null }, ...items.slice(count())],
+    rename: (index, ref, final, done) => {
+      log.push(`rename ${index} ${ref}`);
+      draft.items = renameAt(draft.items, index, ref);
+      done(true);
+    },
+    variables: () => [],
+    onSource: (index) => log.push(`source ${index}`),
+    head: (q, index) => [el("span", { dataset: { testid: "host-head" }, text: `${q.ref} ${index}` })],
+    row: (q, index) => [el("span", { dataset: { testid: "host-row" }, text: `${q.ref} ${index}` })],
+    below: (q, index) => [el("p", { dataset: { testid: "host-below" }, text: `${q.ref} ${index}` })],
+    changed: (what, index, ref) => log.push(`changed ${what} ${index} ${ref}`),
+    readOnly: false,
+    ...extra,
+  };
+  return { host, draft, log };
+}
+
+test("cards: one card for each query of the ref space, its head, its row and the nodes of the host, then Add query (30a.10)", () => {
+  const { host } = makeCardsHost();
+  const area = createQueryArea(host);
+  assert.equal(area.el.className, "qarea qarea--cards");
+  const cards = area.el.children.filter((n) => n.tag === "section");
+  assert.deepEqual(cards.map((n) => n.dataset.testid), ["alert-query-A", "alert-query-B"], "no card for an expression");
+  assert.equal(cards[0].getAttribute("aria-label"), "Query A");
+  assert.equal(area.sqls.length, 2);
+  // A query with no source shows "Choose a source", and a query with no format has no pressed segment.
+  const select = cards[0].querySelector(".qbar select");
+  assert.equal(select.children[0].textContent, "Choose a source");
+  assert.equal(select.value, "");
+  assert.deepEqual(cards[0].querySelectorAll(".seg__item").map((n) => n.getAttribute("aria-pressed")), ["false", "false"]);
+  assert.equal(cards[0].querySelector(".seg").getAttribute("aria-label"), "Format of query A");
+  // The head: the chip with the eye, Delete with 2 queries or more, then the nodes of the host.
+  assert.equal(byId(cards[0], "query-hide-A").getAttribute("aria-label"), "Hide query A in the chart of the Dry run");
+  assert.equal(byId(cards[0], "query-hide-A").getAttribute("data-tooltip"), "Hide it from the chart");
+  assert.equal(byId(cards[0], "query-delete-A").getAttribute("aria-label"), "Delete query A");
+  assert.equal(byId(cards[1], "host-head").textContent, "B 1");
+  assert.equal(cards[1].querySelector(".qbar").getAttribute("aria-label"), "Settings of query B");
+  assert.equal(byId(cards[1], "host-row").textContent, "B 1");
+  assert.equal(byId(cards[1], "host-below").textContent, "B 1");
+  assert.equal(area.sqls[1].el.querySelector("textarea").getAttribute("aria-label"), "Query B: PromQL");
+  assert.equal(area.sqls[0].el.querySelector("textarea").getAttribute("aria-label"), "Query A: SQL");
+  assert.ok(byId(area.el, "query-add"));
+  area.mark();
+  assert.deepEqual(area.sqls[1].el.querySelectorAll(".sql__no--error").map((n) => n.textContent), ["1"], "each card marks its own lines");
+  const one = makeCardsHost();
+  one.draft.items = one.draft.items.filter((x) => x.ref !== "B");
+  assert.equal(byId(createQueryArea(one.host).el, "query-delete-A"), null, "one query: no Delete");
+});
+
+test("cards: each control writes its own query; an empty text removes `sql`; Add, Delete, the eye and a refusal call `changed`", () => {
+  const { host, draft, log } = makeCardsHost();
+  const area = createQueryArea(host);
+  const cards = area.el.children.filter((n) => n.tag === "section");
+  const select = cards[0].querySelector(".qbar select");
+  select.value = "prom";
+  select.dispatch("change");
+  assert.deepEqual(draft.items[0], { ref: "A", min_interval: null, source: "prom" });
+  assert.equal(log.at(-1), "source 0");
+  cards[0].querySelectorAll(".seg__item")[1].dispatch("click");
+  assert.equal(draft.items[0].format, "time_series");
+  area.sqls[0].el.querySelector("textarea").value = "up";
+  area.sqls[0].flush();
+  assert.deepEqual(draft.items[0].sql, ["up"]);
+  area.sqls[0].el.querySelector("textarea").value = "";
+  area.sqls[0].flush();
+  assert.ok(!Object.hasOwn(draft.items[0], "sql"), "an empty text leaves `sql` out (30a.10 rule 6)");
+  assert.deepEqual(draft.items[1], queries()[1], "the other query does not change");
+  log.splice(0);
+  click(area.el, "query-hide-B");
+  assert.ok(draft.hidden.has(1));
+  assert.deepEqual(log.splice(0), ["changed eye 1 B"]);
+  click(area.el, "query-add");
+  assert.deepEqual(draft.items.map((x) => x.ref), ["A", "B", "E", "C", "D"], "the new query goes after the last query, with the first free ref");
+  assert.deepEqual(log.splice(0), ["apply", "changed add 2 "]);
+  click(createQueryArea(host).el, "query-delete-B");
+  assert.deepEqual(draft.items.map((x) => x.ref), ["A", "E", "C", "D"]);
+  assert.deepEqual(log.splice(0), ["apply", "changed delete 1 B"]);
+  const refused = makeCardsHost({ refusal: () => "8 queries at most" });
+  const add = byId(createQueryArea(refused.host).el, "query-add");
+  assert.equal(add.getAttribute("aria-disabled"), "true");
+  assert.equal(add.getAttribute("data-tooltip"), "8 queries at most");
+  add.dispatch("click");
+  assert.deepEqual(refused.log, ["changed refused -1 "], "no change of the draft");
+});
+
+test("cards: a rename checks the whole ref space, so a query cannot take the ref of an expression (23.2)", () => {
+  const { host, draft, log } = makeCardsHost();
+  const area = createQueryArea(host);
+  const name = area.el.querySelectorAll("[data-testid=query-ref]")[1];
+  name.value = "C";
+  name.dispatch("change");
+  assert.deepEqual(log, []);
+  assert.deepEqual(area.el.querySelectorAll(".field-error").filter((n) => !n.hidden).map((n) => n.textContent), ["Another query has this name."]);
+  name.value = "Q";
+  name.dispatch("change");
+  assert.deepEqual(log, ["rename 1 Q"]);
+  assert.equal(draft.items[1].ref, "Q");
+});
+
+test("cards in read mode: no control that changes the draft is active, and the eye stays (30a.9)", () => {
+  const { host } = makeCardsHost({ readOnly: true });
+  const area = createQueryArea(host);
+  assert.equal(byId(area.el, "query-add").hidden, true);
+  assert.equal(byId(area.el, "query-delete-A"), null);
+  assert.ok(byId(area.el, "query-hide-A"));
+  assert.equal(area.el.querySelector(".qbar select").disabled, true);
+  assert.ok(area.el.querySelectorAll(".seg__item").every((n) => n.disabled === true));
+  assert.equal(area.el.querySelectorAll("[data-testid=query-ref]")[0].readOnly, true);
+  assert.equal(area.sqls[0].el.querySelector("textarea").readOnly, true);
 });

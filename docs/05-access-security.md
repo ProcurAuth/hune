@@ -159,7 +159,7 @@ Before the integration, the operator and Hune exchange the facts of P 10.0.
 | Fact | Direction | Key or value |
 |---|---|---|
 | The id of the service | Hune to the operator | The value of `access.identity.audience`. |
-| The origin of the action document | Hune to the operator | The origin of the edge in front of `server.listen`. The document is at `server.base_path` followed by `.well-known/procurauth/actions`. |
+| The origin of the action document | Hune to the operator | The origin of the edge in front of `server.listen`. Hune serves the document at `/.well-known/procurauth/actions` of `server.listen`. |
 | The name of the token header | Operator to Hune | `access.identity.header` |
 | The issuer | Operator to Hune | `access.identity.issuer` |
 | The public keys of the edge | Operator to Hune | `access.identity.public_keys`, `public_keys_env` or `public_keys_file` |
@@ -168,8 +168,10 @@ Before the integration, the operator and Hune exchange the facts of P 10.0.
 | The URL of the PDP | Operator to Hune | `access.pdp.url`, `url_env` or `url_file` |
 | The credential of Hune for the PDP | Operator to Hune | `access.pdp.token_env` or `token_file` |
 
-P 5.1 puts the action document at the root of the origin. With `server.base_path = "/"`, Hune serves it there. With
-another base path, the edge maps the path `/.well-known/procurauth/` of the service origin to that base path.
+P 5.1 puts the action document at the root of the origin. Hune serves it at the root of `server.listen`. A proxy can
+publish Hune under a path prefix (12.6a). Then the edge maps the path `/.well-known/procurauth/` of the service origin
+to the same path of Hune, with no prefix. The origin has one action document, also when two prefixes lead to the same
+Hune.
 
 ### 11.8 The identity token
 
@@ -1273,7 +1275,7 @@ The case K321 holds for a target of a read-only store. A subject with no right o
 ### 12.1 Scope
 
 This section gives the assets of Hune, its trust boundaries, its threat model and its controls. Each control has a
-test. Section 16 gives the test layers. 12.18 lists what Hune does not protect. Section 31 continues this section for the alert module, with the threats T150 to T189.
+test. Section 16 gives the test layers. 12.18 lists what Hune does not protect. Section 31 continues this section for the alert module, with the threats T150 to T199.
 
 The names of the tests in this section are the layers of section 16:
 
@@ -1344,7 +1346,7 @@ The names of the tests in this section are the layers of section 16:
 | Hune to PostgreSQL | Documents and history. The owner role also sends the DDL of the schema work at start. | PostgreSQL keeps the bytes. | TLS (12.14), a pool role with DML only (12.13), the schema work on one owner session (5.28), closed parse of each document at load (section 4). |
 | Hune to the volume | Documents and history. | Nothing: people and git also write the files. | Closed parse, id rule, size limits, no symbolic link, one writer (section 5). |
 | Hune to the PDP | Questions and the credential. The PDP returns the decisions. | The decisions of the PDP. | TLS (11.12), check of each answer, fail closed (11.28). |
-| Hune to an alert channel | A fixed message with series keys and values (28.3). | The configuration of the channel. | TLS with `alerting.ca_file` (12.14), the escape of 28.3, no redirect (28.2). |
+| Hune to an alert channel | A fixed message with series keys and values (28.3). | The configuration of the channel. | TLS with `alerting.ca_file` (12.14), or plain HTTP on a private network with `plain_http = true` (T193). The escape of 28.3, no redirect (28.2). |
 | Hune to the OTLP collector | Spans with no SQL and no row data. | Nothing. | Best effort, bounded queue (14.9). |
 | Monitoring to `server.ops_listen` | Probes and metrics. | Nothing. No token. | A private network only (12.6). No data of a dashboard in it (12.15). |
 
@@ -1480,7 +1482,7 @@ The names of the tests in this section are the layers of section 16:
 | T134 | Data | A viewer reads a field of B for a key that the stored query A does not give. The paths are a chain in the page, a member of the request body, a variable, an ad hoc filter, a hidden query and the preview. | The server runs the chain in one request, and the keys come only from the frame of A (7.90, 7.93). The request has no member for the keys: a member `__keys` gives `400 bad_request` (7.91). A request for a hidden query gives `400 bad_request`, and neither part runs (7.93). `$__adhocFilters` is refused in a query with a lookup and in its lookup (7.98, item 10). A create, a save, a restore and a preview ask `source.query` on S(B) (7.99, 11.21). A free variable in A is a choice of the author (12.18). | Unit: LJ21 and LJ22 (16.3). API suite: LJ40 to LJ43 (16.8). Browser case B570: the request of the page holds no lookup and no key. |
 | T135 | Data, integrity | A key of A gets the values of B for another key, for example a wrong e-mail address on a row. The causes are a double of 2^53 or more, a `Float32` value, a domain over `real`, two cases of one text and two rows of B with one match value. | The key rule is in Rust only, and the page never compares two keys (7.94). Two values join only when their canonical texts are equal, byte for byte, with no trim and no case fold. A fraction, a value of 2^53 or more, a `Float32` value, `nan` and `inf` give `bad_key`. A text with `.` or an exponent is a key only in a column of `Float64`, `float8` or `double`. Two rows of B with one match value give `duplicate_match`, and a match value that is not a key of A gives `unknown_match` (7.94, 7.97). | Unit: LJ04, LJ06 and LJ07 (16.3). Browser case B572: the `UInt64` keys 2^53 and 2^53 + 1 each get the value of their own document. |
 | T136 | Availability | A lookup makes Hune hold memory or do work above its caps. The causes are many keys, one large row of B on many rows of A, a client that reads the answer slowly, and a lookup that waits for the budget. | The key `server.lookup_max_keys` caps the distinct keys, and B never runs above the cap (7.96). The server checks the size of the output before it builds a cell (7.96). Thus 1,000 rows of A with one row of B of 32 MiB give `422 query_limit`. The lookup takes one memory reservation in the order of 8.8, so it holds no byte of the budget while it waits. The answer of zero keys takes its reservation with no wait. The server releases each reservation after it builds the text of the answer and before it writes it (7.93, 7.96). The cost before each cap is linear (7.96). | Unit: LJ05 and LJ09 (16.3). API suite: LJ31, LJ32, LJ34, LJ35 and LJ45 (16.8). |
-| T150 to T189 | Alerting | The threats of the alert module. | 31.5 gives each threat with its control. | 31.5 |
+| T150 to T199 | Alerting | The threats of the alert module. | 31.5 gives each threat with its control. | 31.5 |
 
 ### 12.5 The open mode warning
 
@@ -1494,8 +1496,8 @@ account of Hune. The mode `open` is thus safe only behind a proxy that authentic
 
 With `alerting.enabled = true` and a primary store, each request that reaches `server.listen` can also save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel. With `storage.read_only = true`, each request can silence each alert and send a test through each channel (27.17).
 
-The mode `open` fits a deployment where the proxy guards the whole prefix with `auth_request`. A proxy can guard the prefix
-`/grafana/` of a Grafana instance in the same way.
+The mode `open` fits a deployment where the proxy guards each prefix of Hune with `auth_request` (12.6a). A proxy can
+guard the prefix `/grafana/` of a Grafana instance in the same way.
 
 ### 12.6 Deployment rules
 
@@ -1513,12 +1515,12 @@ These rules apply to each deployment. The examples of section 17 follow them.
 9. The keep-alive timeout of the proxy to Hune is less than `server.idle_timeout`.
 10. In the mode `authzen`, the edge replaces the token header that a client sends (P 9.1).
 
-An example with `server.base_path = "/dashboards/"`. Copy the `auth_request` lines of the location that guards your Grafana instance:
+An example with the prefix `/hune/`. Copy the `auth_request` lines of the location that guards your Grafana instance:
 
 ```nginx
-location /dashboards/ {
+location /hune/ {
     auth_request       /auth/verify;
-    proxy_pass         http://hune:8080;
+    proxy_pass         http://hune:8080/;
     proxy_http_version 1.1;
     proxy_set_header   Connection "";
     proxy_set_header   Host $host;
@@ -1528,6 +1530,58 @@ location /dashboards/ {
 
 The port of `server.ops_listen` is not in a `location` of nginx. The compose file publishes it at most on the loopback
 address of the host (`127.0.0.1`).
+
+### 12.6a Path prefixes
+
+Hune has no key for a path prefix (6.1). The proxy publishes Hune under one or more prefixes and removes the prefix of
+each request. These rules apply:
+
+1. Each prefix starts and ends with `/`. The `location` of nginx ends with `/`, and the URL of `proxy_pass` ends with
+   `/`. Thus nginx replaces the prefix with `/`, and it redirects the address with no final `/` to the address with it.
+2. Each prefix of Hune has the same access rule. In the mode `open`, each `location` has the `auth_request` lines. In
+   the mode `authzen`, the edge signs the token for each prefix (P 9.4).
+3. The proxy passes the header `Host` unchanged, or sets `X-Forwarded-Host` (12.6, rule 6). The write guard compares
+   only the host and the port, so it gives the same result under each prefix (12.7).
+4. The proxy sends no `X-Forwarded-Prefix`. Hune ignores it, so the header has no effect.
+5. A `location` that keeps the prefix is an error. Hune then gets `/hune/d/nodes`, which is not a route, and answers
+   the shell with the status 404 (6.25). The page cannot load its files and does not start.
+6. The ops listener has no prefix and no `location` (12.6, rule 4).
+
+The same Hune under the two prefixes `/hune/` and `/grafana/`, for example during the cutover of 15.15:
+
+```nginx
+upstream hune {
+    server hune:8080;
+    keepalive 16;
+}
+
+location /hune/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+
+location /grafana/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+```
+
+The address `/hune/d/nodes/node-disk` and the address `/grafana/d/nodes/node-disk` show the same dashboard. Each page
+stays under the prefix of its address: its files, its API calls and its history entries (6.25, 9.5). Hune has one
+store and one state, so a change under one prefix shows under the other prefix.
+
+The prefixes share the origin, so the pages share the storage of the browser (`localStorage`, 10.8). The same Hune
+under two prefixes thus shows the same draft under each prefix. Two different instances of Hune on one origin share
+it too, and a draft of one uid can show in the other instance. To keep the drafts apart, give each instance of Hune
+its own host name.
 
 ### 12.7 The write guard
 
@@ -1833,7 +1887,7 @@ each check of 8.12, with the database `analytics`.
 | PostgreSQL store (pool and owner connection) | `tokio-postgres-rustls` | `storage.postgres.tls.ca_file` | `storage.postgres.tls.server_name` | `sslmode = "disable"`; warning when the host is not a loopback address |
 | PDP | the own `PdpTransport` with `rustls` (11.12) | `access.pdp.ca_file` | the host of `access.pdp.url` | `plain_http = true`; warning always |
 | OTLP collector | `rustls` in the own `hyper` client | `telemetry.ca_file` | the host of `telemetry.otlp_endpoint` | `http` endpoint, no `ca_file` |
-| Alert channels | `rustls` in the client of 8.3 for the HTTP types, and the SMTP client of 28.8 | `alerting.ca_file` | The host of the URL of the channel, or `smtp_host` | None: each channel type uses TLS (28.2) |
+| Alert channels | `rustls` in the client of 8.3 for the HTTP types, and the SMTP client of 28.8 | `alerting.ca_file` | The host of the URL of the channel, or `smtp_host` | `plain_http = true` for the types `portal` and `webhook` only (28.2); warning when the host is not a loopback address (W36) |
 
 Rules for all links:
 

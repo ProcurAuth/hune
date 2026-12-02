@@ -79,6 +79,7 @@ A document is JSON with a closed schema. The server writes it in one canonical f
 | Access | The mode `authzen` checks an identity token and asks a PDP. The mode `open` needs a proxy that signs users in. |
 | Configuration | One HCL file. A closed schema. A mistake stops the start. `print-config` shows each value and its source. |
 | Operation | JSON logs, Prometheus metrics, audit lines and an OTLP exporter of traces. A second port serves the probes. |
+| Path prefix | Hune serves from the root and has no prefix key. A proxy removes the prefix, so one Hune can be under `/hune/` and `/grafana/` at the same time. The page uses relative URLs only. |
 | Page | Plain JavaScript, HTML and CSS. No framework, no build step and no request to another origin. Light and dark themes. |
 
 ## Example
