@@ -1106,6 +1106,23 @@ def seed_lookup_join():
         put("lookup_join", name, bytes([flags]) + (left + "---\n" + right).encode("utf-8"))
 
 
+def seed_alert_math():
+    """Seeds of the target alert_math: the refs of each vector AL-Q (23.29), a line end, its text. The Math texts of
+    the vectors AL-G (23.28) and of the worked example (22.23) follow."""
+    golden = ROOT / "tests" / "golden" / "alert"
+    for case in json.loads((golden / "AL-Q-math.json").read_text())["cases"]:
+        put("alert_math", case["id"], " ".join(case["refs"]) + "\n" + case["text"])
+    for case in json.loads((golden / "AL-G-expressions.json").read_text())["cases"]:
+        refs = " ".join(i["ref"] for i in case["inputs"])
+        for x in case["expressions"]:
+            if x["kind"] == "math":
+                put("alert_math", case["id"], refs + "\n" + x["expression"])
+    alert = json.loads((ROOT / "tests" / "fixtures" / "alerts" / "api-errors.alert.json").read_text())
+    for x in alert["expressions"]:
+        if x["kind"] == "math":
+            put("alert_math", "worked-example", "A B C\n" + x["expression"])
+
+
 if __name__ == "__main__":
     seed_lexer()
     seed_lexer_pg()
@@ -1126,3 +1143,4 @@ if __name__ == "__main__":
     seed_mysql_wire()
     seed_redis_resp_decode()
     seed_lookup_join()
+    seed_alert_math()

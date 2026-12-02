@@ -41,7 +41,7 @@ in_builder sh -c '
 '
 
 if [ -f fuzz/Cargo.toml ]; then
-    targets="lexer lexer_pg lexer_my expand document_parse hcl_config grafana_import frame_decode mysql_wire_decode"
+    targets="lexer lexer_pg lexer_my expand document_parse hcl_config grafana_import frame_decode mysql_wire_decode alert_math"
     if [ "$LOCAL" -eq 1 ]; then
         for t in $targets; do
             cargo +nightly fuzz run "$t" -- -max_total_time=600

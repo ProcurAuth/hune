@@ -69,7 +69,7 @@ pub struct Budget {
 
 impl Budget {
     /// Checks B1, then B4, for a ref with `items` items and `cells` cells.
-    fn check(&self, items: u64, cells: u64) -> Result<(), FrameFault> {
+    pub(crate) fn check(&self, items: u64, cells: u64) -> Result<(), FrameFault> {
         if items > self.max_series {
             return Err(FrameFault::TooManySeries);
         }

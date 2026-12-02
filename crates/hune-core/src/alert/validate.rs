@@ -15,6 +15,7 @@ use super::document::{
     FailureOption, Level, LevelIs, NotifyStep, ReduceFunction, ReduceMode, Severity, StoredAlert, alert_out,
     canonical_bytes, canonical_length,
 };
+use super::expr::types::{RefType, input_type, math_type, output_type, query_type};
 use super::math::{self, MathRef};
 use crate::document::json::Json;
 use crate::document::migrate::{Chain, upgrade};
@@ -374,22 +375,6 @@ struct StepFacts {
     after_ms: Option<u64>,
     /// The channel names that matched their grammar, with their index in the array.
     channels: Vec<(usize, String)>,
-}
-
-/// The static type of a ref (23.21).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RefType {
-    Series,
-    Numbers,
-}
-
-impl RefType {
-    fn name(self) -> &'static str {
-        match self {
-            RefType::Series => "series",
-            RefType::Numbers => "numbers",
-        }
-    }
 }
 
 // ------------------------------------------------------------------ step 5: the member checks
@@ -828,13 +813,14 @@ fn ref_rules(cx: &mut Ctx, facts: &Facts<'_>) {
         }
     }
 
-    // X3: the static types (23.21), computed in ref order.
+    // X3: the static types (23.21), computed in ref order with the one table of `expr::types`.
     let mut types: Vec<Option<RefType>> = Vec::with_capacity(items.len());
     for (i, it) in items.iter().enumerate() {
         let type_of = |name: &str| earlier(name, i).and_then(|k| types[k]);
         let (needed, input) = match &it.what {
-            What::Reduce(input) | What::Resample(input) => (Some(RefType::Series), input.as_deref()),
-            What::Threshold(input, _) => (Some(RefType::Numbers), input.as_deref()),
+            What::Reduce(input) => (input_type(ExpressionKind::Reduce), input.as_deref()),
+            What::Resample(input) => (input_type(ExpressionKind::Resample), input.as_deref()),
+            What::Threshold(input, _) => (input_type(ExpressionKind::Threshold), input.as_deref()),
             _ => (None, None),
         };
         if let (Some(needed), Some(input)) = (needed, input)
@@ -853,22 +839,13 @@ fn ref_rules(cx: &mut Ctx, facts: &Facts<'_>) {
             );
         }
         let ty = match &it.what {
-            What::Query(Some(QueryFormat::TimeSeries)) => Some(RefType::Series),
-            What::Query(Some(QueryFormat::Table)) => Some(RefType::Numbers),
-            What::Query(_) | What::UnknownKind => None,
-            What::Reduce(_) | What::Threshold(..) => Some(RefType::Numbers),
-            What::Resample(_) => Some(RefType::Series),
+            What::Query(Some(format)) => query_type(*format),
+            What::Query(None) | What::UnknownKind => None,
+            What::Reduce(_) => output_type(ExpressionKind::Reduce),
+            What::Resample(_) => output_type(ExpressionKind::Resample),
+            What::Threshold(..) => output_type(ExpressionKind::Threshold),
             What::Math(None) => None,
-            What::Math(Some(refs)) => {
-                let found: Vec<Option<RefType>> = refs.iter().map(|r| type_of(&r.name)).collect();
-                if found.contains(&Some(RefType::Series)) {
-                    Some(RefType::Series)
-                } else if found.iter().all(Option::is_some) {
-                    Some(RefType::Numbers)
-                } else {
-                    None
-                }
-            }
+            What::Math(Some(refs)) => math_type(refs.iter().map(|r| type_of(&r.name))),
         };
         types.push(ty);
     }

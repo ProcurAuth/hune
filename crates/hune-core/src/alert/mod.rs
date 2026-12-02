@@ -4,8 +4,10 @@
 //! - [`document`]: the typed alert, the canonical writer and the etag (22.1, 22.2, 22.7).
 //! - [`validate`]: the checks at save of 22.4, the classes S and C (22.5) and the reader chain (22.8).
 //! - [`math`]: the text of a Math expression: its limits, its lexer and its parser (23.16).
+//! - [`expr`]: the evaluation of the expressions and the class of a run (23.13 to 23.23, 24.5).
 
 pub mod document;
+pub mod expr;
 pub mod frame;
 pub mod math;
 pub mod validate;

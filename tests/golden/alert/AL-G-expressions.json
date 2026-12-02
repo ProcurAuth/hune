@@ -1,0 +1,931 @@
+{
+  "cases": [
+    {
+      "id": "AL-G01",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, 2], [120000, 4]]}]}],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "last", "mode": "strict"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 4}]}
+    },
+    {
+      "id": "AL-G02",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, 2], [120000, 4]]}]}],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "mean", "mode": "strict"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 2.3333333333333335}]}
+    },
+    {
+      "id": "AL-G03",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, "nan"], [120000, 4]]}]}],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "total", "mode": "strict"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": "nan"}]}
+    },
+    {
+      "id": "AL-G04",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, "nan"], [120000, 4]]}]}],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "total", "mode": "drop_non_numeric"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 5}]}
+    },
+    {
+      "id": "AL-G05",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, "inf"]]}]}],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "count", "mode": "strict"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": "nan"}]}
+    },
+    {
+      "id": "AL-G06",
+      "inputs": [
+        {
+          "ref": "A",
+          "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, "nan"], [120000, "inf"]]}]
+        }
+      ],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "count", "mode": "drop_non_numeric"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 1}]}
+    },
+    {
+      "id": "AL-G07",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, "nan"], [60000, "-inf"]]}]}],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "min", "mode": "drop_non_numeric"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": null}]}
+    },
+    {
+      "id": "AL-G08",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, "nan"], [60000, "-inf"]]}]}],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "count", "mode": "drop_non_numeric"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 0}]}
+    },
+    {
+      "id": "AL-G09",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {"name": "t", "kind": "time", "values": [0, 60, 120]},
+            {"name": "host", "kind": "text", "values": ["a", "a", "a"]},
+            {"name": "v", "kind": "number", "values": [3, 5, null]}
+          ]
+        }
+      ],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "last", "mode": "strict"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 5}]}
+    },
+    {
+      "id": "AL-G10",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {"name": "t", "kind": "time", "values": [0, 0]},
+            {"name": "host", "kind": "text", "values": ["a", "b"]},
+            {"name": "v", "kind": "number", "values": [1, null]}
+          ]
+        }
+      ],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "mean", "mode": "strict"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 1}, {"labels": {"host": "b"}, "value": null}]}
+    },
+    {
+      "id": "AL-G11",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {"name": "t", "kind": "time", "values": [0, 60]},
+            {"name": "v", "kind": "number_text", "values": ["9007199254740993", "1"]}
+          ]
+        }
+      ],
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "max", "mode": "strict"}],
+      "expect": {"numbers": [{"labels": {}, "value": 9007199254740992}]}
+    },
+    {
+      "id": "AL-G12",
+      "inputs": [
+        {
+          "ref": "B",
+          "numbers": [{"labels": {"host": "a"}, "value": 1.5}, {"labels": {"host": "b"}, "value": null}]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$B * 2"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 3}, {"labels": {"host": "b"}, "value": null}]}
+    },
+    {
+      "id": "AL-G13",
+      "inputs": [
+        {
+          "ref": "A",
+          "numbers": [{"labels": {"host": "a"}, "value": 1}, {"labels": {"host": "b"}, "value": 2}]
+        },
+        {"ref": "B", "numbers": [{"labels": {}, "value": 10}]}
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A + $B"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 11}, {"labels": {"host": "b"}, "value": 12}]}
+    },
+    {
+      "id": "AL-G14",
+      "inputs": [
+        {
+          "ref": "A",
+          "numbers": [{"labels": {"host": "a"}, "value": 1}, {"labels": {"host": "b"}, "value": 2}]
+        },
+        {
+          "ref": "B",
+          "numbers": [{"labels": {"host": "b"}, "value": 20}, {"labels": {"host": "a"}, "value": 10}]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A + $B"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 11}, {"labels": {"host": "b"}, "value": 22}]}
+    },
+    {
+      "id": "AL-G15",
+      "inputs": [
+        {
+          "ref": "A",
+          "numbers": [{"labels": {"host": "a"}, "value": 1}, {"labels": {"host": "b"}, "value": 2}]
+        },
+        {
+          "ref": "B",
+          "numbers": [
+            {"labels": {"dc": "x", "host": "a"}, "value": 5},
+            {"labels": {"dc": "y", "host": "a"}, "value": 7},
+            {"labels": {"dc": "x", "host": "b"}, "value": 9}
+          ]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A * $B"}],
+      "expect": {
+        "numbers": [
+          {"labels": {"dc": "x", "host": "a"}, "value": 5},
+          {"labels": {"dc": "y", "host": "a"}, "value": 7},
+          {"labels": {"dc": "x", "host": "b"}, "value": 18}
+        ]
+      }
+    },
+    {
+      "id": "AL-G16",
+      "inputs": [
+        {"ref": "A", "numbers": [{"labels": {"host": "a"}, "value": 2}]},
+        {"ref": "B", "numbers": [{"labels": {"dc": "x"}, "value": 3}]}
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A * $B"}],
+      "expect": {"numbers": [{"labels": {}, "value": 6}]}
+    },
+    {
+      "id": "AL-G17",
+      "inputs": [
+        {
+          "ref": "A",
+          "numbers": [{"labels": {"host": "a"}, "value": 1}, {"labels": {"host": "b"}, "value": 2}]
+        },
+        {"ref": "B", "numbers": [{"labels": {"dc": "x"}, "value": 3}]}
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A * $B"}],
+      "expect": {"numbers": []}
+    },
+    {
+      "id": "AL-G18",
+      "inputs": [
+        {
+          "ref": "A",
+          "numbers": [{"labels": {"host": "a"}, "value": 1}, {"labels": {"dc": "x", "host": "b"}, "value": 2}]
+        },
+        {
+          "ref": "B",
+          "numbers": [{"labels": {"host": "a"}, "value": 3}, {"labels": {"host": "b"}, "value": 4}]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A + $B"}],
+      "expect": {"run": {"class": "error", "code": "label_join_ambiguous", "ref": "D"}}
+    },
+    {
+      "id": "AL-G19",
+      "inputs": [
+        {
+          "ref": "A",
+          "numbers": [{"labels": {"host": "a"}, "value": 1}, {"labels": {"dc": "x", "host": "b"}, "value": 2}]
+        },
+        {"ref": "B", "numbers": [{"labels": {}, "value": 10}]}
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A + $B"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": 11}, {"labels": {"dc": "x", "host": "b"}, "value": 12}]}
+    },
+    {
+      "id": "AL-G20",
+      "inputs": [
+        {"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, 2], [120000, 3]]}]},
+        {
+          "ref": "B",
+          "series": [{"labels": {"host": "a"}, "points": [[60000, 10], [120000, 20], [180000, 30]]}]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A + $B"}],
+      "expect": {"series": [{"labels": {"host": "a"}, "points": [[60000, 12], [120000, 23]]}]}
+    },
+    {
+      "id": "AL-G21",
+      "inputs": [
+        {"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [60000, 2]]}]},
+        {"ref": "C", "numbers": [{"labels": {"host": "a"}, "value": 10}]}
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A * $C"}],
+      "expect": {"series": [{"labels": {"host": "a"}, "points": [[0, 10], [60000, 20]]}]}
+    },
+    {
+      "id": "AL-G22",
+      "inputs": [
+        {"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1]]}]},
+        {"ref": "C", "numbers": [{"labels": {"host": "a"}, "value": null}]}
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$A + $C"}],
+      "expect": {"series": [{"labels": {"host": "a"}, "points": []}]}
+    },
+    {
+      "id": "AL-G23",
+      "inputs": [
+        {
+          "ref": "B",
+          "numbers": [
+            {"labels": {"host": "a"}, "value": 1},
+            {"labels": {"host": "b"}, "value": 0},
+            {"labels": {"host": "c"}, "value": -1}
+          ]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$B / 0"}],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": "inf"},
+          {"labels": {"host": "b"}, "value": "nan"},
+          {"labels": {"host": "c"}, "value": "-inf"}
+        ]
+      }
+    },
+    {
+      "id": "AL-G24",
+      "inputs": [{"ref": "B", "numbers": [{"labels": {}, "value": "nan"}]}],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "($B == $B) + 2 * ($B != $B) + 4 * !$B"}],
+      "expect": {"numbers": [{"labels": {}, "value": 2}]}
+    },
+    {
+      "id": "AL-G25",
+      "inputs": [{"ref": "B", "numbers": [{"labels": {}, "value": null}]}],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$B && 1"}],
+      "expect": {"numbers": [{"labels": {}, "value": null}]}
+    },
+    {
+      "id": "AL-G26",
+      "inputs": [
+        {
+          "ref": "B",
+          "numbers": [
+            {"labels": {"host": "a"}, "value": 2.5},
+            {"labels": {"host": "b"}, "value": -2.5},
+            {"labels": {"host": "c"}, "value": 0.49999999999999994}
+          ]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "round($B)"}],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": 3},
+          {"labels": {"host": "b"}, "value": -3},
+          {"labels": {"host": "c"}, "value": 0}
+        ]
+      }
+    },
+    {
+      "id": "AL-G27",
+      "inputs": [
+        {
+          "ref": "B",
+          "numbers": [
+            {"labels": {"host": "a"}, "value": 1},
+            {"labels": {"host": "b"}, "value": 0},
+            {"labels": {"host": "c"}, "value": -1}
+          ]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "log($B)"}],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": 0},
+          {"labels": {"host": "b"}, "value": "-inf"},
+          {"labels": {"host": "c"}, "value": "nan"}
+        ]
+      }
+    },
+    {
+      "id": "AL-G28",
+      "inputs": [
+        {
+          "ref": "B",
+          "numbers": [
+            {"labels": {"host": "a"}, "value": "nan"},
+            {"labels": {"host": "b"}, "value": "inf"},
+            {"labels": {"host": "c"}, "value": 1},
+            {"labels": {"host": "d"}, "value": null}
+          ]
+        }
+      ],
+      "expressions": [
+        {"ref": "D", "kind": "math", "expression": "is_nan($B) + 2 * is_inf($B) + 4 * is_number($B) + 8 * is_null($B)"}
+      ],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": 1},
+          {"labels": {"host": "b"}, "value": 2},
+          {"labels": {"host": "c"}, "value": 4},
+          {"labels": {"host": "d"}, "value": 8}
+        ]
+      }
+    },
+    {
+      "id": "AL-G29",
+      "inputs": [{"ref": "B", "numbers": [{"labels": {}, "value": 3}]}],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "-$B ** 2"}],
+      "expect": {"numbers": [{"labels": {}, "value": -9}]}
+    },
+    {
+      "id": "AL-G30",
+      "inputs": [{"ref": "B", "numbers": [{"labels": {}, "value": 1}]}],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$B ** (0 / 0)"}],
+      "expect": {"numbers": [{"labels": {}, "value": 1}]}
+    },
+    {
+      "id": "AL-G31",
+      "inputs": [
+        {
+          "ref": "B",
+          "numbers": [{"labels": {"host": "a"}, "value": -7}, {"labels": {"host": "b"}, "value": 7}]
+        }
+      ],
+      "expressions": [{"ref": "D", "kind": "math", "expression": "$B % 3"}],
+      "expect": {"numbers": [{"labels": {"host": "a"}, "value": -1}, {"labels": {"host": "b"}, "value": 1}]}
+    },
+    {
+      "id": "AL-G32",
+      "inputs": [
+        {
+          "ref": "A",
+          "series": [{"labels": {"host": "a"}, "points": [[0, 1], [30000, 3], [60000, 5], [200000, 7]]}]
+        }
+      ],
+      "expressions": [{"ref": "C", "kind": "resample", "input": "A", "window": "1m", "function": "mean"}],
+      "expect": {"series": [{"labels": {"host": "a"}, "points": [[0, 2], [60000, 5], [180000, 7]]}]}
+    },
+    {
+      "id": "AL-G33",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[0, 1], [30000, "nan"], [60000, 4]]}]}],
+      "expressions": [{"ref": "C", "kind": "resample", "input": "A", "window": "1m", "function": "total"}],
+      "expect": {"series": [{"labels": {"host": "a"}, "points": [[0, "nan"], [60000, 4]]}]}
+    },
+    {
+      "id": "AL-G34",
+      "inputs": [{"ref": "A", "series": [{"labels": {"host": "a"}, "points": [[299999, 1], [300000, 2]]}]}],
+      "expressions": [{"ref": "C", "kind": "resample", "input": "A", "window": "5m", "function": "last"}],
+      "expect": {"series": [{"labels": {"host": "a"}, "points": [[0, 1], [300000, 2]]}]}
+    },
+    {
+      "id": "AL-G35",
+      "inputs": [
+        {
+          "ref": "D",
+          "numbers": [
+            {"labels": {"host": "a"}, "value": 20},
+            {"labels": {"host": "b"}, "value": 20.000000000000004},
+            {"labels": {"host": "c"}, "value": 50},
+            {"labels": {"host": "d"}, "value": 51}
+          ]
+        }
+      ],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "D",
+          "steps": [
+            {"severity": "warning", "is": "above", "values": [20]},
+            {"severity": "critical", "is": "above", "values": [50]}
+          ]
+        }
+      ],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": 0, "level": null},
+          {"labels": {"host": "b"}, "value": 1, "level": "warning"},
+          {"labels": {"host": "c"}, "value": 1, "level": "warning"},
+          {"labels": {"host": "d"}, "value": 1, "level": "critical"}
+        ]
+      }
+    },
+    {
+      "id": "AL-G36",
+      "inputs": [
+        {
+          "ref": "D",
+          "numbers": [{"labels": {"host": "a"}, "value": 5}, {"labels": {"host": "b"}, "value": 4}]
+        }
+      ],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "D",
+          "steps": [
+            {"severity": "info", "is": "below", "values": [10]},
+            {"severity": "warning", "is": "below", "values": [5]}
+          ]
+        }
+      ],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": 1, "level": "info"},
+          {"labels": {"host": "b"}, "value": 1, "level": "warning"}
+        ]
+      }
+    },
+    {
+      "id": "AL-G37",
+      "inputs": [
+        {
+          "ref": "D",
+          "numbers": [
+            {"labels": {"host": "a"}, "value": 0},
+            {"labels": {"host": "b"}, "value": 40},
+            {"labels": {"host": "c"}, "value": 50},
+            {"labels": {"host": "d"}, "value": 60}
+          ]
+        }
+      ],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "D",
+          "steps": [
+            {"severity": "warning", "is": "within", "values": [0, 100]},
+            {"severity": "critical", "is": "within", "values": [40, 60]}
+          ]
+        }
+      ],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": 0, "level": null},
+          {"labels": {"host": "b"}, "value": 1, "level": "warning"},
+          {"labels": {"host": "c"}, "value": 1, "level": "critical"},
+          {"labels": {"host": "d"}, "value": 1, "level": "warning"}
+        ]
+      }
+    },
+    {
+      "id": "AL-G38",
+      "inputs": [
+        {
+          "ref": "D",
+          "numbers": [
+            {"labels": {"host": "a"}, "value": 10},
+            {"labels": {"host": "b"}, "value": 9},
+            {"labels": {"host": "c"}, "value": -1},
+            {"labels": {"host": "d"}, "value": 100},
+            {"labels": {"host": "e"}, "value": 100.5}
+          ]
+        }
+      ],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "D",
+          "steps": [
+            {"severity": "warning", "is": "outside", "values": [10, 90]},
+            {"severity": "critical", "is": "outside", "values": [0, 100]}
+          ]
+        }
+      ],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "a"}, "value": 0, "level": null},
+          {"labels": {"host": "b"}, "value": 1, "level": "warning"},
+          {"labels": {"host": "c"}, "value": 1, "level": "critical"},
+          {"labels": {"host": "d"}, "value": 1, "level": "warning"},
+          {"labels": {"host": "e"}, "value": 1, "level": "critical"}
+        ]
+      }
+    },
+    {
+      "id": "AL-G39",
+      "inputs": [
+        {
+          "ref": "D",
+          "numbers": [{"labels": {"host": "a"}, "value": 5}, {"labels": {"host": "b"}, "value": "nan"}]
+        }
+      ],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "D",
+          "steps": [{"severity": "warning", "is": "above", "values": [20]}]
+        }
+      ],
+      "expect": {"run": {"class": "error", "code": "not_finite", "ref": "E"}}
+    },
+    {
+      "id": "AL-G40",
+      "inputs": [{"ref": "D", "numbers": [{"labels": {"host": "a"}, "value": null}]}],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "D",
+          "steps": [{"severity": "warning", "is": "above", "values": [20]}]
+        }
+      ],
+      "expect": {"run": {"class": "error", "code": "not_finite", "ref": "E"}}
+    },
+    {
+      "id": "AL-G41",
+      "inputs": [
+        {
+          "ref": "B",
+          "format": "table",
+          "cols": [
+            {"name": "a", "kind": "text", "values": ["x, b=y", "x"]},
+            {"name": "b", "kind": "text", "values": [null, "y"]},
+            {"name": "v", "kind": "number", "values": [1, 2]}
+          ]
+        }
+      ],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "B",
+          "steps": [{"severity": "warning", "is": "above", "values": [0]}]
+        }
+      ],
+      "expect": {"run": {"class": "error", "code": "duplicate_series", "ref": "E"}}
+    },
+    {
+      "id": "AL-G42",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {"name": "t", "kind": "time", "values": [0, 0, 0]},
+            {"name": "host", "kind": "text", "values": ["a", "b", "c"]},
+            {"name": "v", "kind": "number", "values": [1, 2, 3]}
+          ]
+        }
+      ],
+      "keys": {"max_series": 2},
+      "expressions": [],
+      "expect": {"run": {"class": "error", "code": "too_many_series", "ref": "A"}}
+    },
+    {
+      "id": "AL-G43",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {
+              "name": "t",
+              "kind": "time",
+              "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120]
+            },
+            {
+              "name": "host",
+              "kind": "text",
+              "values": ["h001", "h002", "h003", "h004", "h005", "h006", "h007", "h008", "h009", "h010", "h011", "h012", "h013", "h014", "h015", "h016", "h017", "h018", "h019", "h020", "h021", "h022", "h023", "h024", "h025", "h026", "h027", "h028", "h029", "h030", "h031", "h032", "h033", "h034", "h035", "h036", "h037", "h038", "h039", "h040", "h041", "h042", "h043", "h044", "h045", "h046", "h047", "h048", "h049", "h050", "h051", "h052", "h053", "h054", "h055", "h056", "h057", "h058", "h059", "h060", "h061", "h062", "h063", "h064", "h065", "h066", "h067", "h068", "h069", "h070", "h071", "h072", "h073", "h074", "h075", "h076", "h077", "h078", "h079", "h080", "h081", "h082", "h083", "h084", "h085", "h086", "h087", "h088", "h089", "h090", "h091", "h092", "h093", "h094", "h095", "h096", "h097", "h098", "h099", "h100", "h101", "h102", "h103", "h104", "h105", "h106", "h107", "h108", "h109", "h110", "h111", "h112", "h113", "h114", "h115", "h116", "h117", "h118", "h119", "h120", "h121", "h122", "h123", "h124", "h125", "h126", "h127", "h128", "h129", "h130", "h131", "h132", "h133", "h134", "h135", "h136", "h137", "h138", "h139", "h140", "h141", "h142", "h143", "h144", "h145", "h146", "h147", "h148", "h149", "h150", "h151", "h152", "h153", "h154", "h155", "h156", "h157", "h158", "h159", "h160", "h161", "h162", "h163", "h164", "h165", "h166", "h167", "h168", "h169", "h170", "h171", "h172", "h173", "h174", "h175", "h176", "h177", "h178", "h179", "h180", "h181", "h182", "h183", "h184", "h185", "h186", "h187", "h188", "h189", "h190", "h191", "h192", "h193", "h194", "h195", "h196", "h197", "h198", "h199", "h200", "h001", "h002", "h003", "h004", "h005", "h006", "h007", "h008", "h009", "h010", "h011", "h012", "h013", "h014", "h015", "h016", "h017", "h018", "h019", "h020", "h021", "h022", "h023", "h024", "h025", "h026", "h027", "h028", "h029", "h030", "h031", "h032", "h033", "h034", "h035", "h036", "h037", "h038", "h039", "h040", "h041", "h042", "h043", "h044", "h045", "h046", "h047", "h048", "h049", "h050", "h051", "h052", "h053", "h054", "h055", "h056", "h057", "h058", "h059", "h060", "h061", "h062", "h063", "h064", "h065", "h066", "h067", "h068", "h069", "h070", "h071", "h072", "h073", "h074", "h075", "h076", "h077", "h078", "h079", "h080", "h081", "h082", "h083", "h084", "h085", "h086", "h087", "h088", "h089", "h090", "h091", "h092", "h093", "h094", "h095", "h096", "h097", "h098", "h099", "h100", "h101", "h102", "h103", "h104", "h105", "h106", "h107", "h108", "h109", "h110", "h111", "h112", "h113", "h114", "h115", "h116", "h117", "h118", "h119", "h120", "h121", "h122", "h123", "h124", "h125", "h126", "h127", "h128", "h129", "h130", "h131", "h132", "h133", "h134", "h135", "h136", "h137", "h138", "h139", "h140", "h141", "h142", "h143", "h144", "h145", "h146", "h147", "h148", "h149", "h150", "h151", "h152", "h153", "h154", "h155", "h156", "h157", "h158", "h159", "h160", "h161", "h162", "h163", "h164", "h165", "h166", "h167", "h168", "h169", "h170", "h171", "h172", "h173", "h174", "h175", "h176", "h177", "h178", "h179", "h180", "h181", "h182", "h183", "h184", "h185", "h186", "h187", "h188", "h189", "h190", "h191", "h192", "h193", "h194", "h195", "h196", "h197", "h198", "h199", "h200", "h001", "h002", "h003", "h004", "h005", "h006", "h007", "h008", "h009", "h010", "h011", "h012", "h013", "h014", "h015", "h016", "h017", "h018", "h019", "h020", "h021", "h022", "h023", "h024", "h025", "h026", "h027", "h028", "h029", "h030", "h031", "h032", "h033", "h034", "h035", "h036", "h037", "h038", "h039", "h040", "h041", "h042", "h043", "h044", "h045", "h046", "h047", "h048", "h049", "h050", "h051", "h052", "h053", "h054", "h055", "h056", "h057", "h058", "h059", "h060", "h061", "h062", "h063", "h064", "h065", "h066", "h067", "h068", "h069", "h070", "h071", "h072", "h073", "h074", "h075", "h076", "h077", "h078", "h079", "h080", "h081", "h082", "h083", "h084", "h085", "h086", "h087", "h088", "h089", "h090", "h091", "h092", "h093", "h094", "h095", "h096", "h097", "h098", "h099", "h100", "h101", "h102", "h103", "h104", "h105", "h106", "h107", "h108", "h109", "h110", "h111", "h112", "h113", "h114", "h115", "h116", "h117", "h118", "h119", "h120", "h121", "h122", "h123", "h124", "h125", "h126", "h127", "h128", "h129", "h130", "h131", "h132", "h133", "h134", "h135", "h136", "h137", "h138", "h139", "h140", "h141", "h142", "h143", "h144", "h145", "h146", "h147", "h148", "h149", "h150", "h151", "h152", "h153", "h154", "h155", "h156", "h157", "h158", "h159", "h160", "h161", "h162", "h163", "h164", "h165", "h166", "h167", "h168", "h169", "h170", "h171", "h172", "h173", "h174", "h175", "h176", "h177", "h178", "h179", "h180", "h181", "h182", "h183", "h184", "h185", "h186", "h187", "h188", "h189", "h190", "h191", "h192", "h193", "h194", "h195", "h196", "h197", "h198", "h199", "h200"]
+            },
+            {
+              "name": "v",
+              "kind": "number",
+              "values": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+            }
+          ]
+        }
+      ],
+      "keys": {"max_cells": 1000},
+      "expressions": [
+        {"ref": "C", "kind": "reduce", "input": "A", "function": "last", "mode": "strict"},
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "C",
+          "steps": [{"severity": "warning", "is": "above", "values": [0]}]
+        }
+      ],
+      "expect": {"run": {"class": "error", "code": "too_many_cells", "ref": "E"}}
+    },
+    {
+      "id": "AL-G44",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {"name": "t", "kind": "time", "values": [0]},
+            {"name": "host", "kind": "text", "values": ["a"]},
+            {"name": "v1", "kind": "number", "values": [1]},
+            {"name": "v2", "kind": "number", "values": [2]}
+          ]
+        }
+      ],
+      "expressions": [],
+      "expect": {"run": {"class": "error", "code": "bad_frame", "ref": "A"}}
+    },
+    {
+      "id": "AL-G45",
+      "inputs": [{"ref": "A", "format": "time_series", "cols": []}],
+      "expressions": [
+        {"ref": "C", "kind": "reduce", "input": "A", "function": "mean", "mode": "strict"},
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "C",
+          "steps": [{"severity": "warning", "is": "above", "values": [0]}]
+        }
+      ],
+      "expect": {"run": {"class": "no_data", "code": "no_data", "ref": "A"}}
+    },
+    {
+      "id": "AL-G46",
+      "inputs": [
+        {
+          "ref": "D",
+          "numbers": [
+            {
+              "labels": {"k": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "expressions": [
+        {
+          "ref": "E",
+          "kind": "threshold",
+          "input": "D",
+          "steps": [{"severity": "warning", "is": "above", "values": [0]}]
+        }
+      ],
+      "expect": {"run": {"class": "error", "code": "series_key_too_long", "ref": "E"}}
+    },
+    {
+      "id": "AL-G47",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {"name": "t", "kind": "time", "values": [0, 0]},
+            {"name": "host", "kind": "text", "values": ["a", "b"]},
+            {"name": "v", "kind": "number", "values": [1, 2]}
+          ]
+        }
+      ],
+      "keys": {"max_series": 2},
+      "expressions": [],
+      "expect": {
+        "series": [{"labels": {"host": "a"}, "points": [[0, 1]]}, {"labels": {"host": "b"}, "points": [[0, 2]]}]
+      }
+    },
+    {
+      "id": "AL-G48",
+      "inputs": [
+        {
+          "ref": "A",
+          "format": "time_series",
+          "cols": [
+            {
+              "name": "t",
+              "kind": "time",
+              "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120]
+            },
+            {
+              "name": "host",
+              "kind": "text",
+              "values": ["h001", "h002", "h003", "h004", "h005", "h006", "h007", "h008", "h009", "h010", "h011", "h012", "h013", "h014", "h015", "h016", "h017", "h018", "h019", "h020", "h021", "h022", "h023", "h024", "h025", "h026", "h027", "h028", "h029", "h030", "h031", "h032", "h033", "h034", "h035", "h036", "h037", "h038", "h039", "h040", "h041", "h042", "h043", "h044", "h045", "h046", "h047", "h048", "h049", "h050", "h051", "h052", "h053", "h054", "h055", "h056", "h057", "h058", "h059", "h060", "h061", "h062", "h063", "h064", "h065", "h066", "h067", "h068", "h069", "h070", "h071", "h072", "h073", "h074", "h075", "h076", "h077", "h078", "h079", "h080", "h081", "h082", "h083", "h084", "h085", "h086", "h087", "h088", "h089", "h090", "h091", "h092", "h093", "h094", "h095", "h096", "h097", "h098", "h099", "h100", "h101", "h102", "h103", "h104", "h105", "h106", "h107", "h108", "h109", "h110", "h111", "h112", "h113", "h114", "h115", "h116", "h117", "h118", "h119", "h120", "h121", "h122", "h123", "h124", "h125", "h126", "h127", "h128", "h129", "h130", "h131", "h132", "h133", "h134", "h135", "h136", "h137", "h138", "h139", "h140", "h141", "h142", "h143", "h144", "h145", "h146", "h147", "h148", "h149", "h150", "h151", "h152", "h153", "h154", "h155", "h156", "h157", "h158", "h159", "h160", "h161", "h162", "h163", "h164", "h165", "h166", "h167", "h168", "h169", "h170", "h171", "h172", "h173", "h174", "h175", "h176", "h177", "h178", "h179", "h180", "h181", "h182", "h183", "h184", "h185", "h186", "h187", "h188", "h189", "h190", "h191", "h192", "h193", "h194", "h195", "h196", "h197", "h198", "h199", "h200", "h001", "h002", "h003", "h004", "h005", "h006", "h007", "h008", "h009", "h010", "h011", "h012", "h013", "h014", "h015", "h016", "h017", "h018", "h019", "h020", "h021", "h022", "h023", "h024", "h025", "h026", "h027", "h028", "h029", "h030", "h031", "h032", "h033", "h034", "h035", "h036", "h037", "h038", "h039", "h040", "h041", "h042", "h043", "h044", "h045", "h046", "h047", "h048", "h049", "h050", "h051", "h052", "h053", "h054", "h055", "h056", "h057", "h058", "h059", "h060", "h061", "h062", "h063", "h064", "h065", "h066", "h067", "h068", "h069", "h070", "h071", "h072", "h073", "h074", "h075", "h076", "h077", "h078", "h079", "h080", "h081", "h082", "h083", "h084", "h085", "h086", "h087", "h088", "h089", "h090", "h091", "h092", "h093", "h094", "h095", "h096", "h097", "h098", "h099", "h100", "h101", "h102", "h103", "h104", "h105", "h106", "h107", "h108", "h109", "h110", "h111", "h112", "h113", "h114", "h115", "h116", "h117", "h118", "h119", "h120", "h121", "h122", "h123", "h124", "h125", "h126", "h127", "h128", "h129", "h130", "h131", "h132", "h133", "h134", "h135", "h136", "h137", "h138", "h139", "h140", "h141", "h142", "h143", "h144", "h145", "h146", "h147", "h148", "h149", "h150", "h151", "h152", "h153", "h154", "h155", "h156", "h157", "h158", "h159", "h160", "h161", "h162", "h163", "h164", "h165", "h166", "h167", "h168", "h169", "h170", "h171", "h172", "h173", "h174", "h175", "h176", "h177", "h178", "h179", "h180", "h181", "h182", "h183", "h184", "h185", "h186", "h187", "h188", "h189", "h190", "h191", "h192", "h193", "h194", "h195", "h196", "h197", "h198", "h199", "h200", "h001", "h002", "h003", "h004", "h005", "h006", "h007", "h008", "h009", "h010", "h011", "h012", "h013", "h014", "h015", "h016", "h017", "h018", "h019", "h020", "h021", "h022", "h023", "h024", "h025", "h026", "h027", "h028", "h029", "h030", "h031", "h032", "h033", "h034", "h035", "h036", "h037", "h038", "h039", "h040", "h041", "h042", "h043", "h044", "h045", "h046", "h047", "h048", "h049", "h050", "h051", "h052", "h053", "h054", "h055", "h056", "h057", "h058", "h059", "h060", "h061", "h062", "h063", "h064", "h065", "h066", "h067", "h068", "h069", "h070", "h071", "h072", "h073", "h074", "h075", "h076", "h077", "h078", "h079", "h080", "h081", "h082", "h083", "h084", "h085", "h086", "h087", "h088", "h089", "h090", "h091", "h092", "h093", "h094", "h095", "h096", "h097", "h098", "h099", "h100", "h101", "h102", "h103", "h104", "h105", "h106", "h107", "h108", "h109", "h110", "h111", "h112", "h113", "h114", "h115", "h116", "h117", "h118", "h119", "h120", "h121", "h122", "h123", "h124", "h125", "h126", "h127", "h128", "h129", "h130", "h131", "h132", "h133", "h134", "h135", "h136", "h137", "h138", "h139", "h140", "h141", "h142", "h143", "h144", "h145", "h146", "h147", "h148", "h149", "h150", "h151", "h152", "h153", "h154", "h155", "h156", "h157", "h158", "h159", "h160", "h161", "h162", "h163", "h164", "h165", "h166", "h167", "h168", "h169", "h170", "h171", "h172", "h173", "h174", "h175", "h176", "h177", "h178", "h179", "h180", "h181", "h182", "h183", "h184", "h185", "h186", "h187", "h188", "h189", "h190", "h191", "h192", "h193", "h194", "h195", "h196", "h197", "h198", "h199", "h200"]
+            },
+            {
+              "name": "v",
+              "kind": "number",
+              "values": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+            }
+          ]
+        }
+      ],
+      "keys": {"max_cells": 1000},
+      "expressions": [{"ref": "C", "kind": "reduce", "input": "A", "function": "last", "mode": "strict"}],
+      "expect": {
+        "numbers": [
+          {"labels": {"host": "h001"}, "value": 1},
+          {"labels": {"host": "h002"}, "value": 1},
+          {"labels": {"host": "h003"}, "value": 1},
+          {"labels": {"host": "h004"}, "value": 1},
+          {"labels": {"host": "h005"}, "value": 1},
+          {"labels": {"host": "h006"}, "value": 1},
+          {"labels": {"host": "h007"}, "value": 1},
+          {"labels": {"host": "h008"}, "value": 1},
+          {"labels": {"host": "h009"}, "value": 1},
+          {"labels": {"host": "h010"}, "value": 1},
+          {"labels": {"host": "h011"}, "value": 1},
+          {"labels": {"host": "h012"}, "value": 1},
+          {"labels": {"host": "h013"}, "value": 1},
+          {"labels": {"host": "h014"}, "value": 1},
+          {"labels": {"host": "h015"}, "value": 1},
+          {"labels": {"host": "h016"}, "value": 1},
+          {"labels": {"host": "h017"}, "value": 1},
+          {"labels": {"host": "h018"}, "value": 1},
+          {"labels": {"host": "h019"}, "value": 1},
+          {"labels": {"host": "h020"}, "value": 1},
+          {"labels": {"host": "h021"}, "value": 1},
+          {"labels": {"host": "h022"}, "value": 1},
+          {"labels": {"host": "h023"}, "value": 1},
+          {"labels": {"host": "h024"}, "value": 1},
+          {"labels": {"host": "h025"}, "value": 1},
+          {"labels": {"host": "h026"}, "value": 1},
+          {"labels": {"host": "h027"}, "value": 1},
+          {"labels": {"host": "h028"}, "value": 1},
+          {"labels": {"host": "h029"}, "value": 1},
+          {"labels": {"host": "h030"}, "value": 1},
+          {"labels": {"host": "h031"}, "value": 1},
+          {"labels": {"host": "h032"}, "value": 1},
+          {"labels": {"host": "h033"}, "value": 1},
+          {"labels": {"host": "h034"}, "value": 1},
+          {"labels": {"host": "h035"}, "value": 1},
+          {"labels": {"host": "h036"}, "value": 1},
+          {"labels": {"host": "h037"}, "value": 1},
+          {"labels": {"host": "h038"}, "value": 1},
+          {"labels": {"host": "h039"}, "value": 1},
+          {"labels": {"host": "h040"}, "value": 1},
+          {"labels": {"host": "h041"}, "value": 1},
+          {"labels": {"host": "h042"}, "value": 1},
+          {"labels": {"host": "h043"}, "value": 1},
+          {"labels": {"host": "h044"}, "value": 1},
+          {"labels": {"host": "h045"}, "value": 1},
+          {"labels": {"host": "h046"}, "value": 1},
+          {"labels": {"host": "h047"}, "value": 1},
+          {"labels": {"host": "h048"}, "value": 1},
+          {"labels": {"host": "h049"}, "value": 1},
+          {"labels": {"host": "h050"}, "value": 1},
+          {"labels": {"host": "h051"}, "value": 1},
+          {"labels": {"host": "h052"}, "value": 1},
+          {"labels": {"host": "h053"}, "value": 1},
+          {"labels": {"host": "h054"}, "value": 1},
+          {"labels": {"host": "h055"}, "value": 1},
+          {"labels": {"host": "h056"}, "value": 1},
+          {"labels": {"host": "h057"}, "value": 1},
+          {"labels": {"host": "h058"}, "value": 1},
+          {"labels": {"host": "h059"}, "value": 1},
+          {"labels": {"host": "h060"}, "value": 1},
+          {"labels": {"host": "h061"}, "value": 1},
+          {"labels": {"host": "h062"}, "value": 1},
+          {"labels": {"host": "h063"}, "value": 1},
+          {"labels": {"host": "h064"}, "value": 1},
+          {"labels": {"host": "h065"}, "value": 1},
+          {"labels": {"host": "h066"}, "value": 1},
+          {"labels": {"host": "h067"}, "value": 1},
+          {"labels": {"host": "h068"}, "value": 1},
+          {"labels": {"host": "h069"}, "value": 1},
+          {"labels": {"host": "h070"}, "value": 1},
+          {"labels": {"host": "h071"}, "value": 1},
+          {"labels": {"host": "h072"}, "value": 1},
+          {"labels": {"host": "h073"}, "value": 1},
+          {"labels": {"host": "h074"}, "value": 1},
+          {"labels": {"host": "h075"}, "value": 1},
+          {"labels": {"host": "h076"}, "value": 1},
+          {"labels": {"host": "h077"}, "value": 1},
+          {"labels": {"host": "h078"}, "value": 1},
+          {"labels": {"host": "h079"}, "value": 1},
+          {"labels": {"host": "h080"}, "value": 1},
+          {"labels": {"host": "h081"}, "value": 1},
+          {"labels": {"host": "h082"}, "value": 1},
+          {"labels": {"host": "h083"}, "value": 1},
+          {"labels": {"host": "h084"}, "value": 1},
+          {"labels": {"host": "h085"}, "value": 1},
+          {"labels": {"host": "h086"}, "value": 1},
+          {"labels": {"host": "h087"}, "value": 1},
+          {"labels": {"host": "h088"}, "value": 1},
+          {"labels": {"host": "h089"}, "value": 1},
+          {"labels": {"host": "h090"}, "value": 1},
+          {"labels": {"host": "h091"}, "value": 1},
+          {"labels": {"host": "h092"}, "value": 1},
+          {"labels": {"host": "h093"}, "value": 1},
+          {"labels": {"host": "h094"}, "value": 1},
+          {"labels": {"host": "h095"}, "value": 1},
+          {"labels": {"host": "h096"}, "value": 1},
+          {"labels": {"host": "h097"}, "value": 1},
+          {"labels": {"host": "h098"}, "value": 1},
+          {"labels": {"host": "h099"}, "value": 1},
+          {"labels": {"host": "h100"}, "value": 1},
+          {"labels": {"host": "h101"}, "value": 1},
+          {"labels": {"host": "h102"}, "value": 1},
+          {"labels": {"host": "h103"}, "value": 1},
+          {"labels": {"host": "h104"}, "value": 1},
+          {"labels": {"host": "h105"}, "value": 1},
+          {"labels": {"host": "h106"}, "value": 1},
+          {"labels": {"host": "h107"}, "value": 1},
+          {"labels": {"host": "h108"}, "value": 1},
+          {"labels": {"host": "h109"}, "value": 1},
+          {"labels": {"host": "h110"}, "value": 1},
+          {"labels": {"host": "h111"}, "value": 1},
+          {"labels": {"host": "h112"}, "value": 1},
+          {"labels": {"host": "h113"}, "value": 1},
+          {"labels": {"host": "h114"}, "value": 1},
+          {"labels": {"host": "h115"}, "value": 1},
+          {"labels": {"host": "h116"}, "value": 1},
+          {"labels": {"host": "h117"}, "value": 1},
+          {"labels": {"host": "h118"}, "value": 1},
+          {"labels": {"host": "h119"}, "value": 1},
+          {"labels": {"host": "h120"}, "value": 1},
+          {"labels": {"host": "h121"}, "value": 1},
+          {"labels": {"host": "h122"}, "value": 1},
+          {"labels": {"host": "h123"}, "value": 1},
+          {"labels": {"host": "h124"}, "value": 1},
+          {"labels": {"host": "h125"}, "value": 1},
+          {"labels": {"host": "h126"}, "value": 1},
+          {"labels": {"host": "h127"}, "value": 1},
+          {"labels": {"host": "h128"}, "value": 1},
+          {"labels": {"host": "h129"}, "value": 1},
+          {"labels": {"host": "h130"}, "value": 1},
+          {"labels": {"host": "h131"}, "value": 1},
+          {"labels": {"host": "h132"}, "value": 1},
+          {"labels": {"host": "h133"}, "value": 1},
+          {"labels": {"host": "h134"}, "value": 1},
+          {"labels": {"host": "h135"}, "value": 1},
+          {"labels": {"host": "h136"}, "value": 1},
+          {"labels": {"host": "h137"}, "value": 1},
+          {"labels": {"host": "h138"}, "value": 1},
+          {"labels": {"host": "h139"}, "value": 1},
+          {"labels": {"host": "h140"}, "value": 1},
+          {"labels": {"host": "h141"}, "value": 1},
+          {"labels": {"host": "h142"}, "value": 1},
+          {"labels": {"host": "h143"}, "value": 1},
+          {"labels": {"host": "h144"}, "value": 1},
+          {"labels": {"host": "h145"}, "value": 1},
+          {"labels": {"host": "h146"}, "value": 1},
+          {"labels": {"host": "h147"}, "value": 1},
+          {"labels": {"host": "h148"}, "value": 1},
+          {"labels": {"host": "h149"}, "value": 1},
+          {"labels": {"host": "h150"}, "value": 1},
+          {"labels": {"host": "h151"}, "value": 1},
+          {"labels": {"host": "h152"}, "value": 1},
+          {"labels": {"host": "h153"}, "value": 1},
+          {"labels": {"host": "h154"}, "value": 1},
+          {"labels": {"host": "h155"}, "value": 1},
+          {"labels": {"host": "h156"}, "value": 1},
+          {"labels": {"host": "h157"}, "value": 1},
+          {"labels": {"host": "h158"}, "value": 1},
+          {"labels": {"host": "h159"}, "value": 1},
+          {"labels": {"host": "h160"}, "value": 1},
+          {"labels": {"host": "h161"}, "value": 1},
+          {"labels": {"host": "h162"}, "value": 1},
+          {"labels": {"host": "h163"}, "value": 1},
+          {"labels": {"host": "h164"}, "value": 1},
+          {"labels": {"host": "h165"}, "value": 1},
+          {"labels": {"host": "h166"}, "value": 1},
+          {"labels": {"host": "h167"}, "value": 1},
+          {"labels": {"host": "h168"}, "value": 1},
+          {"labels": {"host": "h169"}, "value": 1},
+          {"labels": {"host": "h170"}, "value": 1},
+          {"labels": {"host": "h171"}, "value": 1},
+          {"labels": {"host": "h172"}, "value": 1},
+          {"labels": {"host": "h173"}, "value": 1},
+          {"labels": {"host": "h174"}, "value": 1},
+          {"labels": {"host": "h175"}, "value": 1},
+          {"labels": {"host": "h176"}, "value": 1},
+          {"labels": {"host": "h177"}, "value": 1},
+          {"labels": {"host": "h178"}, "value": 1},
+          {"labels": {"host": "h179"}, "value": 1},
+          {"labels": {"host": "h180"}, "value": 1},
+          {"labels": {"host": "h181"}, "value": 1},
+          {"labels": {"host": "h182"}, "value": 1},
+          {"labels": {"host": "h183"}, "value": 1},
+          {"labels": {"host": "h184"}, "value": 1},
+          {"labels": {"host": "h185"}, "value": 1},
+          {"labels": {"host": "h186"}, "value": 1},
+          {"labels": {"host": "h187"}, "value": 1},
+          {"labels": {"host": "h188"}, "value": 1},
+          {"labels": {"host": "h189"}, "value": 1},
+          {"labels": {"host": "h190"}, "value": 1},
+          {"labels": {"host": "h191"}, "value": 1},
+          {"labels": {"host": "h192"}, "value": 1},
+          {"labels": {"host": "h193"}, "value": 1},
+          {"labels": {"host": "h194"}, "value": 1},
+          {"labels": {"host": "h195"}, "value": 1},
+          {"labels": {"host": "h196"}, "value": 1},
+          {"labels": {"host": "h197"}, "value": 1},
+          {"labels": {"host": "h198"}, "value": 1},
+          {"labels": {"host": "h199"}, "value": 1},
+          {"labels": {"host": "h200"}, "value": 1}
+        ]
+      }
+    }
+  ]
+}
