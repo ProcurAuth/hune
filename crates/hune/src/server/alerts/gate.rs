@@ -544,4 +544,30 @@ mod tests {
             assert_eq!(fresh_route(spec.id), spec.write, "{}", spec.label);
         }
     }
+
+    /// AL-A22, 27.1 rule 5: each route of the router of the module has a row in the table of 30.3 and in the table of
+    /// 27.8, and each row of the table of 30.3 is a route of the router.
+    #[test]
+    fn each_route_of_30_3_has_a_row_in_27_8() {
+        let spec = include_str!("../../../../../docs/09-alerting.md");
+        let section = |from: &str, to: &str| -> &str {
+            let start = spec.find(from).unwrap();
+            let end = start + spec[start..].find(to).unwrap();
+            &spec[start..end]
+        };
+        let table_27_8 = section("### 27.8 The questions of each route", "### 27.9");
+        let table_30_3 = section("### 30.3 The route table", "### 30.4");
+        let alert_routes: Vec<&str> = ROUTES.iter().filter(|r| r.id.is_alert()).map(|r| r.label).collect();
+        assert_eq!(alert_routes.len(), 23);
+        for label in &alert_routes {
+            let (method, path) = label.split_once(' ').unwrap();
+            // A row names the route, with its parameters in some rows: `GET /api/alert-values?folder=<f>`.
+            let row = ['`', '?'].iter().any(|end| table_27_8.contains(&format!("| `{label}{end}")));
+            assert!(row, "27.8 has no row for {label}");
+            assert!(table_30_3.contains(&format!("| `{method}` | `{path}` |")), "30.3 has no row for {label}");
+            assert!(crate::access::rule_of(ROUTES.iter().find(|r| r.label == *label).unwrap().id).is_some());
+        }
+        let rows = table_30_3.lines().filter(|l| l.starts_with("| `")).count();
+        assert_eq!(rows, alert_routes.len(), "each row of 30.3 is a route");
+    }
 }
