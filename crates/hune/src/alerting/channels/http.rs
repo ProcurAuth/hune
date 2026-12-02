@@ -228,6 +228,11 @@ pub(crate) async fn post(
     }));
     let response = sender.send_request(request).await.map_err(|_| fail(Class::Protocol))?;
     let status = response.status().as_u16();
+    // The client accepts any status of three digits. A status is 100 to 599 (RFC 9110 section 15), so another answer
+    // is not HTTP (28.9 rule 1), and `last_status` keeps no such value (26.3).
+    if !(100..=599).contains(&status) {
+        return Err(fail(Class::Protocol));
+    }
     let mut incoming = response.into_body();
     let mut out: Vec<u8> = Vec::new();
     while let Some(frame) = incoming.frame().await {
