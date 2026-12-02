@@ -46,7 +46,8 @@ test("a number column with the texts nan, inf and -inf reads as NaN and the infi
 });
 
 test("the panel editor names the kind redis in the source picker, and the annotation form says Redis in its hint", () => {
-  const panel = readFileSync(new URL("../../web/js/editor/panel_editor.js", import.meta.url), "utf8");
+  // The source picker of the panel editor is in the query area (30a.1 rule 2).
+  const panel = readFileSync(new URL("../../web/js/editor/query_area.js", import.meta.url), "utf8");
   assert.match(panel, /SOURCE_KINDS = \{[^}]*redis: "Redis"[^}]*\}/);
   const annotations = readFileSync(new URL("../../web/js/editor/forms/annotations.js", import.meta.url), "utf8");
   assert.match(annotations, /ANNOTATION_KINDS = \[[^\]]*"redis"[^\]]*\]/);

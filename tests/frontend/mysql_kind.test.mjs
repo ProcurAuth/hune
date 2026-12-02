@@ -18,9 +18,10 @@ test("FE-145: the annotation form offers the sources of the kind mysql, with the
 });
 
 test("FE-145: the source select names the kind mysql `MySQL`, as `Label (MySQL, <state>)`", () => {
-  const panel = source("editor/panel_editor.js");
+  // The source select of the panel editor is in the query area (30a.1 rule 2).
+  const panel = source("editor/query_area.js");
   const table = panel.match(/const SOURCE_KINDS = (\{[^}]*\});/);
-  assert.ok(table, "panel_editor.js has the table SOURCE_KINDS");
+  assert.ok(table, "query_area.js has the table SOURCE_KINDS");
   const kinds = JSON.parse(table[1].replace(/(\w+):/g, '"$1":'));
   assert.deepEqual(kinds, { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka", prometheus: "Prometheus", mysql: "MySQL", redis: "Redis" });
   // The label of an item joins the name of the kind and the state, as the select writes it.

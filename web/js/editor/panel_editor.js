@@ -14,7 +14,8 @@ import { PANEL_TYPES, REDUCE_TYPES, TIMELINE_TYPES, allPanels, canBeReuseSource,
 import { MAX_IN_FLIGHT } from "../runtime.js";
 import { hasQuery } from "../panel_kind.js";
 import { partOf, queriesOf, visibleQueries } from "../queries.js";
-import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hasInstant, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupShows, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, refError, renameQuery, setLookup, setQueryAt, setQueryInstant, setQuerySource, sourcesOfQuery } from "./query_ops.js";
+import { FIELDS_JSON_NOTE, addItem, addLookup, addRefusal, changesLookup, deleteLookup, fieldsEditable, fieldsText, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupShows, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, renameQuery, setLookup, sourcesOfQuery, withItems } from "./query_ops.js";
+import { createQueryArea, kindOf, sourceOptions } from "./query_area.js";
 import { createJsonArea } from "./json_area.js";
 import { TYPE_INFO, debounced, errorLink, field, glyph, linkError, optionGroup, segmentedField, selectOf, stubFrame, typeList } from "./form.js";
 import { colorModeEditor, thresholdsEditor } from "./forms/colors_form.js";
@@ -42,11 +43,6 @@ function sqlPointer(pointer) {
 // The root of one control of the options pane: `data-option` has the member that the control writes (9.29, 10.3h rule 12).
 const own = (member, ...children) => el("div", { class: "orow", dataset: { option: member } }, ...children);
 
-const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka", prometheus: "Prometheus", mysql: "MySQL", redis: "Redis" };
-
-// The item of a source in a select of sources (6.22, 10.3): "Label (PostgreSQL, up)". An unknown kind shows as the API gives it.
-const sourceText = (s) => `${s.label || s.id} (${[SOURCE_KINDS[s.kind] || s.kind, s.state].filter(Boolean).join(", ")})`;
-
 const UNITS = ["none", "short", "percent", "percentunit", "ms", "s", "bytes", "decbytes", "suffix:", "prefix:"];
 const DURATION = /^([1-9][0-9]{0,8})(ms|s|m|h|d)$/;
 const DURATION_MS = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
@@ -63,7 +59,8 @@ export function createPanelEditor(E, id) {
   const open = new Map([["panel", true], ["viz", false], ["text", true], ["standard", true], ["position", true], ["repeat", true], ["timeline", true], ["legend", true], ["tooltip", true]]);
   let topFrame = null;
   let ended = false; // true after `destroy()`: the preview stays as it is
-  let sqlEditor = null;
+  let queryArea = null; // the query area of the tab "Query" (query_area.js), or null
+  let sqlEditor = null; // its SQL area
   let lookupEditor = null; // the SQL area of the lookup of the selected query (9.22b, rule 8), or null
   let lookupMatched = null; // the line of the keys under it (9.22b, rule 10), or null
   let lookupNode = null; // the part of the lookup under the SQL area of the query: a change of the lookup draws it again in its place
@@ -130,6 +127,16 @@ export function createPanelEditor(E, id) {
 
   // --- errors --------------------------------------------------------------------------------------------------
 
+  let shown = []; // the errors of the box now
+
+  // The lines (from 1) that the errors of the box mark for the query at `index`: in its SQL area, or with `lookup` in the SQL area of its
+  // lookup (9.22b, rule 11).
+  const marks = (index, lookup) => shown.flatMap((e) => {
+    const m = sqlPointer(e.pointer) || lookupSqlPointer(e.pointer);
+    if ((e.queryIndex !== undefined ? e.queryIndex : m ? m.index : 0) !== index || inLookupArea(e) !== lookup) return [];
+    return [...(e.code === "sql_invalid" && e.line ? [e.line] : []), ...(m ? [m.line + 1] : [])];
+  });
+
   function showErrors() {
     clear(errorsBox);
     const list = [...state.errors];
@@ -138,11 +145,11 @@ export function createPanelEditor(E, id) {
     for (const e of saved.own) list.push({ ...e, from: "the last save" });
     errorsBox.hidden = list.length === 0 && !saved.other;
     paintStatus();
-    if (errorsBox.hidden) {
-      if (sqlEditor) sqlEditor.markLines([]);
-      if (lookupEditor) lookupEditor.markLines([]);
-      return;
-    }
+    // Only the lines of the selected query show in the text areas.
+    shown = list;
+    if (queryArea) queryArea.mark();
+    if (lookupEditor) lookupEditor.markLines(marks(state.qi, true));
+    if (errorsBox.hidden) return;
     const ul = el("ul", { class: "error-list" });
     const many = queriesOf(panel()).length > 1;
     for (let e of list) {
@@ -186,19 +193,6 @@ export function createPanelEditor(E, id) {
       const link = el("button", { type: "button", class: "link-button", text: "Open the dashboard JSON", on: { click: () => E.dispatch("open-json") } });
       errorsBox.append(el("p", {}, `${saved.other} more error${saved.other === 1 ? "" : "s"} in other parts of the document. `, link));
     }
-    const lines = [];
-    const lookupLines = [];
-    for (const e of list) {
-      const m = sqlPointer(e.pointer) || lookupSqlPointer(e.pointer);
-      // Only the lines of the selected query show in the text area.
-      if ((e.queryIndex !== undefined ? e.queryIndex : m ? m.index : 0) !== state.qi) continue;
-      // A line of the lookup shows in the SQL area of the lookup (9.22b, rule 11).
-      const into = inLookupArea(e) ? lookupLines : lines;
-      if (e.code === "sql_invalid" && e.line) into.push(e.line);
-      if (m) into.push(m.line + 1);
-    }
-    if (sqlEditor) sqlEditor.markLines(lines);
-    if (lookupEditor) lookupEditor.markLines(lookupLines);
   }
 
   // --- run -----------------------------------------------------------------------------------------------------
@@ -351,92 +345,34 @@ export function createPanelEditor(E, id) {
     return !!at && (!!at.panel.repeat || !!E.doc.sections[at.section].repeat);
   }
 
-  let chipsNode = null; // the strip of the chips: a rename draws it again, and the text field of the name keeps the focus
-
   function selectQuery(index) {
     scope.flush();
     state.qi = index;
     renderTab();
   }
 
-  // The strip of chips above the fields of the tab "Query" (10.3): one chip for each query, with its eye and its "Delete", and "Add query".
-  function chipStrip(p) {
-    const list = queriesOf(p);
-    const strip = el("div", { class: "qchips", role: "group", "aria-label": "Queries", dataset: { testid: "query-chips" } });
-    list.forEach((q, i) => {
-      const chosen = i === state.qi;
-      const chip = el("span", { class: "qchip", dataset: { selected: String(chosen), hidden: String(q.hide) } },
-        el("button", { type: "button", class: "qchip__name", text: q.ref, "aria-pressed": String(chosen), "aria-label": `Query ${q.ref}${q.hide ? ", hidden" : ""}`, dataset: { testid: `query-chip-${q.ref}` }, on: { click: () => selectQuery(i) } }),
-        // A toggle keeps its name; aria-pressed gives the state (B08). The tooltip says what a click does.
-        el("button", { type: "button", class: "qchip__eye", "aria-pressed": String(q.hide), "aria-label": `Hide query ${q.ref}`, "data-tooltip": q.hide ? "Show the query" : "Hide the query", dataset: { testid: `query-hide-${q.ref}` }, on: { click: () => {
-          scope.flush();
-          apply((x) => hideQuery(x, i, !q.hide));
-          renderTab();
-        } } }, icon(q.hide ? "eye-off" : "eye", 14)));
-      if (list.length > 1) {
-        chip.append(el("button", { type: "button", class: "qchip__delete", "aria-label": `Delete query ${q.ref}`, "data-tooltip": "Delete", dataset: { testid: `query-delete-${q.ref}` }, on: { click: () => {
-          scope.flush();
-          apply((x) => deleteQuery(x, i));
-          // The chips after the deleted one move up, so a selection after it moves with them.
-          if (i < state.qi) state.qi -= 1;
-          state.qi = Math.min(state.qi, list.length - 2);
-          renderTab();
-        } } }, icon("close", 14)));
-      }
-      strip.append(chip);
-    });
-    const refusal = addRefusal(p, repeats());
-    const add = button("Add query", { dataset: { testid: "query-add" }, "aria-disabled": refusal ? "true" : "false", ...(refusal ? { title: refusal, "data-tooltip": refusal } : {}), on: { click: () => {
-      if (refusal) return;
-      scope.flush();
-      apply((x) => addQuery(x, state.qi));
-      state.qi = queriesOf(panel()).length - 1;
-      renderTab();
-    } } }, "plus", { size: "sm" });
-    if (refusal) add.classList.add("is-disabled");
-    strip.append(add);
-    return strip;
-  }
-
-  // The field "Name" of the selected query (10.3): a text of the grammar of 4.3. A rename changes the matchers `query` of the panel.
-  function nameField(p, q) {
-    const name = field("Name", el("input", { class: "input input--mono input--ref", type: "text", value: q.ref, maxlength: "16", spellcheck: "false", autocomplete: "off", dataset: { testid: "query-ref" } }));
-    let asking = false;
-    // The text applies 300 ms after the last key. A rename that changes matchers waits for the end of the entry (the event `change`) and asks first.
-    const rename = (final) => {
-      const ref = name.control.value.trim();
-      const live = panel();
-      if (!live) return;
-      const error = refError(live, state.qi, ref);
-      name.error(error);
-      if (error || ref === queriesOf(live)[state.qi].ref) return;
-      const old = queriesOf(live)[state.qi].ref;
-      const hit = matchersOf(live, old);
-      const done = () => {
-        apply((x) => renameQuery(x, state.qi, ref));
-        if (chipsNode) {
-          const fresh = chipStrip(panel());
-          chipsNode.replaceWith(fresh);
-          chipsNode = fresh;
-        }
-      };
-      if (!hit.length) return done();
-      // A key and a blur can both end the entry: one dialog only.
-      if (!final || asking) return;
-      asking = true;
-      const ask = openDialog({
-        title: `Rename query ${old}?`,
-        testid: "query-rename-dialog",
-        build: (b) => b.append(el("p", { text: `${hit.length === 1 ? "One override matches" : `${hit.length} overrides match`} the query ${old} by its name. ${hit.length === 1 ? "It changes" : "They change"} to ${ref}.` })),
-        buttons: [{ label: "Cancel", onClick: () => { name.control.value = old; name.error(""); } }, { label: "Rename", primary: true, onClick: done }],
-      });
-      ask.addEventListener("close", () => {
-        asking = false;
-      });
+  // The rename of the query at `index` (10.3), for the query area: the matchers `query` of the panel that name the old ref change too.
+  // A rename that changes matchers asks first, at the end of the entry only. A key and a blur can both end the entry: one dialog only.
+  let asking = false;
+  function renameAt(index, ref, final, done) {
+    const old = queriesOf(panel())[index].ref;
+    const hit = matchersOf(panel(), old);
+    const change = () => {
+      apply((x) => renameQuery(x, index, ref));
+      done(true);
     };
-    name.control.addEventListener("input", scope.debounce(() => rename(false), 300));
-    name.control.addEventListener("change", () => rename(true));
-    return name;
+    if (!hit.length) return change();
+    if (!final || asking) return;
+    asking = true;
+    const ask = openDialog({
+      title: `Rename query ${old}?`,
+      testid: "query-rename-dialog",
+      build: (b) => b.append(el("p", { text: `${hit.length === 1 ? "One override matches" : `${hit.length} overrides match`} the query ${old} by its name. ${hit.length === 1 ? "It changes" : "They change"} to ${ref}.` })),
+      buttons: [{ label: "Cancel", onClick: () => done(false) }, { label: "Rename", primary: true, onClick: change }],
+    });
+    ask.addEventListener("close", () => {
+      asking = false;
+    });
   }
 
   // The popover "Query options" (10.3): one button on the row of the tab "Query". The panel under it holds the fields that the row has no room for.
@@ -545,45 +481,9 @@ export function createPanelEditor(E, id) {
       box.append(el("div", { class: "qbar" }, el("div", { class: "qbar__item qbar__item--grow" }, src.node), el("div", { class: "qbar__item qbar__item--check" }, withT.el), reuseOptions.node), reuseError, el("p", { class: "qhint", text: "This panel shows the result of the other panel. It has no query of its own." }));
       return box;
     }
-    const list = queriesOf(p);
-    if (state.qi >= list.length) state.qi = 0;
-    const q = list[state.qi];
+    if (state.qi >= queriesOf(p).length) state.qi = 0;
     // The members of the panel (4.15a, rule 4) live in the first query and show once, for all the queries.
     const panelQuery = p.data.query;
-    // The item shows the kind of the source (6.22): "Label (PostgreSQL, up)". An unknown kind shows as the API gives it.
-    const options = E.sources.map((s) => [s.id, sourceText(s)]);
-    if (!E.sources.some((s) => s.id === q.source)) options.unshift([q.source, `${q.source} (not available to you)`]);
-    const source = field("Source", selectOf(options, q.source));
-    // The row has no room for a visible label here: the label stays for the screen reader, and the title says the name.
-    source.node.querySelector(".field__label").classList.add("visually-hidden");
-    source.control.title = "Source";
-    // The kind of the source of the query now, or "" for a source that the list does not hold.
-    const kindOfSource = (sourceId) => (E.sources.find((s) => s.id === sourceId) || {}).kind || "";
-    // The check box "Instant" (10.3, 7.51): only for a query of a `prometheus` source. It is in the row of the query, and the source decides if it shows.
-    const instant = toggle({
-      label: "Instant",
-      kind: "check",
-      checked: q.instant === true,
-      testid: "query-instant",
-      onChange: (checked) => apply((x) => setQueryInstant(x, state.qi, checked)),
-    });
-    instant.input.title = "Run an instant query: one value for each series at the end of the range.";
-    const instantItem = el("div", { class: "qbar__item qbar__item--check", hidden: !hasInstant(kindOfSource(q.source)) }, instant.el);
-    source.control.addEventListener("change", () => {
-      const kind = kindOfSource(source.control.value);
-      // A change of the source to another kind removes the member `instant` in the same draft change (10.3).
-      apply((x) => setQuerySource(x, state.qi, source.control.value, kind));
-      instantItem.hidden = !hasInstant(kind);
-      if (!hasInstant(kind)) instant.input.checked = false;
-      // "Add lookup" shows or goes with the kind of the new source (9.22b, rule 5).
-      showAddLookup();
-      // The colours and the tree of the text follow the kind of the source now (10.3c).
-      if (sqlEditor) sqlEditor.refresh();
-      paintRun();
-    });
-    const format = segmentedField("Format", [{ value: "table", label: "Table" }, ...(p.type === "service_graph" || p.type === "treemap" ? [] : [{ value: "time_series", label: "Time series" }]), ...(p.type === "logs" ? [{ value: "logs", label: "Logs" }] : [])], q.format, (value) => apply((x) => setQueryAt(x, state.qi, { format: value })));
-    // The group of the two choices has the name "Format" (aria-label), so the visible label of the field leaves the row.
-    format.node.querySelector(".field__label").remove();
     const minInterval = field("Min interval", el("input", { class: "input", type: "text", value: panelQuery.min_interval || "", placeholder: "1ms", title: "Minimum interval. Empty (1ms), or a duration from 1ms to 1d." }));
     const onMin = scope.debounce(() => {
       const text = minInterval.control.value.trim();
@@ -629,18 +529,9 @@ export function createPanelEditor(E, id) {
       if (!error) setQuery("time_shift", text === "" ? undefined : text);
     }, 300));
     const hideTime = toggle({ label: "Hide time info", kind: "check", checked: panelQuery.hide_time_override === true, testid: "query-hide-time", onChange: (checked) => setQuery("hide_time_override", checked ? true : undefined) });
-    sqlEditor = createSqlEditor({
-      lines: q.sql,
-      // The dialect of the syntax tree follows the kind of the source now (10.3c); the JSON reader needs the names of the variables.
-      dialect: () => ((E.sources.find((s) => s.id === queriesOf(panel())[state.qi]?.source) || {}).kind || "clickhouse"),
-      variables: () => (E.doc.variables || []).map((v) => v.name),
-      onChange: (lines) => apply((x) => setQueryAt(x, state.qi, { sql: lines })),
-      onRun: run,
-    });
     runButton = button("Run", { class: "btn btn--primary", dataset: { testid: "run-button" }, on: { click: run } }, "refresh");
     statusLine = el("p", { class: "qstatus", role: "status", dataset: { testid: "query-status" } });
     paintRun();
-    chipsNode = chipStrip(p);
     // The popover "Query options": the choice "Reuse a panel" and the fields of the panel that the row has no room for (10.3).
     // It has a dot when one of them is not at its default. The fields of the panel apply to all the queries (4.15a, rule 4).
     optionsDot = optionsPopover(
@@ -651,23 +542,35 @@ export function createPanelEditor(E, id) {
         return !!live && !!live.data && (!!live.data.reuse || (!!query && (!!query.time_from || !!query.time_shift || query.hide_time_override === true)));
       },
     );
-    // One row (10.3): Source, Format, Name, Minimum interval, Max data points, "Query options", then "Run" at the end.
-    box.append(
-      chipsNode,
-      el("div", { class: "qbar", role: "group", "aria-label": "Query settings" },
-        el("div", { class: "qbar__item qbar__item--source" }, source.node),
-        el("div", { class: "qbar__item qbar__item--fixed" }, format.node),
-        instantItem,
-        el("div", { class: "qbar__item qbar__item--name" }, nameField(p, q).node),
+    // The query area in the layout "strip" (30a.1). Its row has Source, Format, Instant and Name, then Minimum interval, Max data points,
+    // "Query options" and "Run" at the end (10.3). The part of the lookup and the status line are under the SQL area.
+    queryArea = createQueryArea({
+      layout: "strip",
+      items: () => queriesOf(panel()),
+      apply: (fn) => apply((x) => withItems(x, fn)),
+      sources: () => E.sources,
+      errors: (index) => marks(index, false),
+      eye: { hidden: (index) => queriesOf(panel())[index].hide, set: (index, hide) => apply((x) => hideQuery(x, index, hide)) },
+      scope,
+      at: () => state.qi,
+      select: selectQuery,
+      formats: ["table", ...(p.type === "service_graph" || p.type === "treemap" ? [] : ["time_series"]), ...(p.type === "logs" ? ["logs"] : [])],
+      refusal: () => addRefusal(panel(), repeats()),
+      add: addItem,
+      rename: renameAt,
+      variables: () => (E.doc.variables || []).map((v) => v.name),
+      run,
+      // "Add lookup" shows or goes with the kind of the new source (9.22b, rule 5).
+      onSource: showAddLookup,
+      row: () => [
         el("div", { class: "qbar__item qbar__item--num" }, minInterval.node),
         el("div", { class: "qbar__item qbar__item--num" }, maxPoints.node),
         optionsDot.node,
-        el("div", { class: "qbar__item qbar__item--end" }, runButton)),
-      reuseError,
-      sqlEditor.el,
-      (lookupNode = lookupPart(p, q)),
-      statusLine);
-    return box;
+        el("div", { class: "qbar__item qbar__item--end" }, runButton)],
+      below: (q, index, sql) => [reuseError, sql.el, (lookupNode = lookupPart(p, q)), statusLine],
+    });
+    sqlEditor = queryArea.sql;
+    return queryArea.el;
   }
 
   // --- the lookup of the selected query (4.25b, 9.22b) ------------------------------------------------------------------------
@@ -702,9 +605,7 @@ export function createPanelEditor(E, id) {
     const fresh = lookupPart(p, queriesOf(p)[at]);
     lookupNode.replaceWith(fresh);
     lookupNode = fresh;
-    const chips = chipStrip(p);
-    chipsNode.replaceWith(chips);
-    chipsNode = chips;
+    queryArea.strip();
     renderOptions();
     showErrors();
     const target = fresh.querySelector(`[data-testid="${focus}"]`);
@@ -750,10 +651,7 @@ export function createPanelEditor(E, id) {
       return node;
     }
     // "Source": the sources of a kind that a lookup can use, as "Source" of the row "Query settings" (rule 7).
-    const kinds = lookupSources(E.sources);
-    const options = kinds.map((s) => [s.id, sourceText(s)]);
-    if (!kinds.some((s) => s.id === lookup.source)) options.unshift([lookup.source, `${lookup.source} (not available to you)`]);
-    const source = field("Source", selectOf(options, lookup.source));
+    const source = field("Source", selectOf(sourceOptions(lookupSources(E.sources), lookup.source), lookup.source));
     source.node.querySelector(".field__label").classList.add("visually-hidden");
     source.control.title = "Source";
     source.control.dataset.testid = "query-lookup-source";
@@ -791,7 +689,7 @@ export function createPanelEditor(E, id) {
       label: "Lookup SQL",
       dialect: () => {
         const at = lookupOf(ref);
-        return ((at && E.sources.find((s) => s.id === at.lookup.source)) || {}).kind || "clickhouse";
+        return (at && kindOf(E.sources, at.lookup.source)) || "clickhouse";
       },
       variables: () => (E.doc.variables || []).map((v) => v.name),
       onChange: (lines) => writeLookup(ref, { sql: lines }),
@@ -1336,6 +1234,7 @@ export function createPanelEditor(E, id) {
     lookupEditor = null;
     lookupMatched = null;
     lookupNode = null;
+    queryArea = null;
     sqlEditor = null;
     runButton = null;
     statusLine = null;

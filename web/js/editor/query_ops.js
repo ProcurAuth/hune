@@ -1,5 +1,7 @@
-// The queries of a panel in the draft (4.15a, 10.3): add, delete, rename, hide, and the lookup of a query (4.25b, 9.22b). Pure module: no DOM access.
-// Each function takes a panel and gives a new panel. The first query is `data.query` and carries the members of the panel
+// The queries of a draft (4.15a, 10.3, 23.2): add, delete, rename, hide, and the lookup of a query (4.25b, 9.22b). Pure module: no DOM access.
+// A function of a list takes the items of a list and gives new items. A list is one ref space: the queries of a panel, or the queries and the
+// expressions of an alert (23.2). The query area (`query_area.js`, 30a.1) changes a draft with these functions only.
+// A function of a panel takes a panel and gives a new panel. The first query is `data.query` and carries the members of the panel
 // (`min_interval`, `max_data_points`, `time_from`, `time_shift`, `hide_time_override`); the others are the items of `data.extra_queries`.
 // A query can have the member `lookup`: it goes with its query when the query hides, moves or leaves (9.22b, rule 12).
 
@@ -32,30 +34,63 @@ function withList(panel, items) {
   return { ...panel, data };
 }
 
-/** The panel with the member `patch` ({ source, format, sql, hide, instant }) set in the query at `index`. An `instant` that is not `true` removes the member. */
-export function setQueryAt(panel, index, patch) {
-  const items = listOf(panel);
-  items[index] = { ...items[index], ...patch };
-  return withList(panel, items);
-}
-
 /** The kind of source whose queries have the member `instant` (7.51). A query of another kind never has it. */
 export const INSTANT_KIND = "prometheus";
 
 /** True when a query of a source of this kind shows the check box "Instant" (10.3). */
 export const hasInstant = (kind) => kind === INSTANT_KIND;
 
-/** The panel with `instant: true` in the query at `index` when `on` is true, else with no member `instant`. */
-export const setQueryInstant = (panel, index, on) => setQueryAt(panel, index, { instant: on === true });
+// --- the functions of a list (23.2, 30a.1) --------------------------------------------------------------------------------------------
+
+/** The first free ref of the list A to Z, then AA to AZ, over the refs of all the items, or null when there is none. */
+export const firstFreeRef = (items) => OFFERED.find((r) => !items.some((q) => q.ref === r)) || null;
+
+/** The text of the error of the new ref `ref` for the item at `index`, or "" (10.3, 23.2). Another item with this ref is an error. */
+export function refErrorIn(items, index, ref) {
+  if (!REF.test(ref)) return "A name starts with a letter, then letters, digits or _, 16 characters at most.";
+  return items.some((q, i) => i !== index && q.ref === ref) ? "Another query has this name." : "";
+}
+
+/** The items with the members of `patch` set in the item at `index`. A member of `patch` with the value `undefined` leaves the item. */
+export const setAt = (items, index, patch) => items.map((q, i) => (i === index ? Object.fromEntries(Object.entries({ ...q, ...patch }).filter(([, v]) => v !== undefined)) : q));
+
+/** The items with `instant: true` in the item at `index` when `on` is true, else with no member `instant` (7.51). */
+export const setInstantAt = (items, index, on) => setAt(items, index, { instant: on === true ? true : undefined });
 
 /**
- * The panel with the source `source` in the query at `index`. `kind` is the kind of this source. A source of another kind than
+ * The items with the source `source` in the item at `index`. `kind` is the kind of this source. A source of another kind than
  * `prometheus` removes the member `instant` in the same change (10.3). An unknown kind removes it too.
  */
-export const setQuerySource = (panel, index, source, kind) => setQueryAt(panel, index, hasInstant(kind) ? { source } : { source, instant: false });
+export const setSourceAt = (items, index, source, kind) => setAt(items, index, hasInstant(kind) ? { source } : { source, instant: undefined });
+
+/** The items with a new query at the end (10.3): the first free ref, the source and the format of the item at `index`, an empty SQL line. */
+export function addItem(items, index) {
+  const from = items[index] || items[0];
+  return [...items, { ref: firstFreeRef(items), source: from.source, format: from.format, sql: [""] }];
+}
+
+/** The items without the item at `index`. The last item stays. */
+export const deleteAt = (items, index) => (items.length < 2 ? items : items.filter((_, i) => i !== index));
+
+/** The items with the ref `ref` in the item at `index`. The names of the old ref outside the items (matchers, inputs) do not change. */
+export const renameAt = (items, index, ref) => setAt(items, index, { ref });
+
+// --- the functions of a panel -----------------------------------------------------------------------------------------------------
+
+/** The panel with its queries changed by `fn`, a function of a list (30a.1). The members of the panel stay in `data.query`. */
+export const withItems = (panel, fn) => withList(panel, fn(listOf(panel)));
+
+/** The panel with the member `patch` ({ source, format, sql, hide, instant }) set in the query at `index`. An `instant` that is not `true` removes the member. */
+export const setQueryAt = (panel, index, patch) => withItems(panel, (items) => setAt(items, index, patch));
+
+/** The panel with `instant: true` in the query at `index` when `on` is true, else with no member `instant`. */
+export const setQueryInstant = (panel, index, on) => withItems(panel, (items) => setInstantAt(items, index, on));
+
+/** The panel with the source `source` of the kind `kind` in the query at `index`, as `setSourceAt` does. */
+export const setQuerySource = (panel, index, source, kind) => withItems(panel, (items) => setSourceAt(items, index, source, kind));
 
 /** The first free ref of the list A to Z, then AA to AZ, or null when there is none. */
-export const freeRef = (panel) => OFFERED.find((r) => !queriesOf(panel).some((q) => q.ref === r)) || null;
+export const freeRef = (panel) => firstFreeRef(queriesOf(panel));
 
 /** The count of the queries of a panel as 4.25b, rule 4 counts them: `data.query`, the extra items and each lookup. */
 export const countedQueries = (panel) => queriesOf(panel).reduce((n, q) => n + (q.lookup ? 2 : 1), 0);
@@ -74,30 +109,17 @@ export function addRefusal(panel, repeats) {
   return "";
 }
 
-/** The panel with a new query at the end: the source and the format of the query at `index`, an empty SQL line, the first free ref. */
-export function addQuery(panel, index) {
-  const items = listOf(panel);
-  const from = items[index] || items[0];
-  items.push({ ref: freeRef(panel), source: from.source, format: from.format, sql: [""], hide: false, instant: false });
-  return withList(panel, items);
-}
+/** The panel with a new query at the end, as `addItem` gives it. */
+export const addQuery = (panel, index) => withItems(panel, (items) => addItem(items, index));
 
 /** The panel without the query at `index`. The last query stays. When the first one leaves, the next one takes the members of the panel. */
-export function deleteQuery(panel, index) {
-  const items = listOf(panel);
-  if (items.length < 2) return panel;
-  items.splice(index, 1);
-  return withList(panel, items);
-}
+export const deleteQuery = (panel, index) => (queriesOf(panel).length < 2 ? panel : withItems(panel, (items) => deleteAt(items, index)));
 
 /** The panel with the query at `index` hidden, or shown when `hide` is false. */
 export const hideQuery = (panel, index, hide) => setQueryAt(panel, index, { hide });
 
 /** The text of the error of a new ref for the query at `index`, or "" (10.3). */
-export function refError(panel, index, ref) {
-  if (!REF.test(ref)) return "A name starts with a letter, then letters, digits or _, 16 characters at most.";
-  return queriesOf(panel).some((q, i) => i !== index && q.ref === ref) ? "Another query has this name." : "";
-}
+export const refError = (panel, index, ref) => refErrorIn(queriesOf(panel), index, ref);
 
 /** The matchers `query` of the panel that name `ref`, as the list of the overrides that change in a rename: [{ index }]. */
 export const matchersOf = (panel, ref) => ((panel.fields && panel.fields.overrides) || []).flatMap((o, index) => (o.match && o.match.by === "query" && o.match.value === ref ? [{ index }] : []));
@@ -105,9 +127,7 @@ export const matchersOf = (panel, ref) => ((panel.fields && panel.fields.overrid
 /** The panel with the ref of the query at `index` changed, and the matchers `query` of the panel that name the old ref changed too. */
 export function renameQuery(panel, index, ref) {
   const old = queriesOf(panel)[index].ref;
-  const items = listOf(panel);
-  items[index] = { ...items[index], ref };
-  const next = withList(panel, items);
+  const next = withItems(panel, (items) => renameAt(items, index, ref));
   if (!next.fields || !next.fields.overrides) return next;
   return { ...next, fields: { ...next.fields, overrides: next.fields.overrides.map((o) => (o.match && o.match.by === "query" && o.match.value === old ? { ...o, match: { ...o.match, value: ref } } : o)) } };
 }
