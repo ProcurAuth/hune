@@ -1038,6 +1038,10 @@ struct DataFacts {
     queries: usize,
     /// The pointers of the members `lookup` of the panel, in document order (4.25b, rule on `repeat`).
     lookups: Vec<String>,
+    /// The profile "alert" only: the ref and the format of the query when they passed their checks. The rules across
+    /// the members of an alert read them (23.22), also when another member of the query failed.
+    alert_ref: Option<String>,
+    alert_format: Option<QueryFormat>,
 }
 
 impl DataFacts {
@@ -1223,9 +1227,12 @@ fn query_ref(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
     }
 }
 
-/// Reads one item of `queries` of an alert: the query object with the profile "alert" (23.3, 23.4).
-pub(crate) fn alert_query(cx: &mut Ctx, f: &Field<'_>) -> Option<QueryData> {
-    query_data(cx, f, QueryProfile::Alert, &mut String::new(), &mut DataFacts::default())
+/// Reads one item of `queries` of an alert: the query object with the profile "alert" (23.3, 23.4). Gives the query,
+/// and the ref and the format that passed their checks. The rules across members read them (23.22).
+pub(crate) fn alert_query(cx: &mut Ctx, f: &Field<'_>) -> (Option<QueryData>, Option<String>, Option<QueryFormat>) {
+    let mut facts = DataFacts::default();
+    let query = query_data(cx, f, QueryProfile::Alert, &mut String::new(), &mut facts);
+    (query, facts.alert_ref, facts.alert_format)
 }
 
 /// The members of an alert query, in the canonical order of 23.3.
@@ -1248,7 +1255,7 @@ fn query_data(
 ) -> Option<QueryData> {
     if profile == QueryProfile::Alert {
         let obj = f.object(cx, "alert query")?.missing_at_member();
-        return alert_query_members(cx, obj);
+        return alert_query_members(cx, obj, facts);
     }
     let mut obj = f.object(cx, "query")?;
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
@@ -1310,10 +1317,12 @@ fn query_data(
 
 /// The member table of an alert query, in canonical order (23.3), then the refusals of 23.4. Each member is
 /// necessary, except `instant` and `time_shift`. A missing member has the pointer of the member (23.27).
-fn alert_query_members(cx: &mut Ctx, mut obj: Obj<'_>) -> Option<QueryData> {
+fn alert_query_members(cx: &mut Ctx, mut obj: Obj<'_>, facts: &mut DataFacts) -> Option<QueryData> {
     let query_ref = obj.get(cx, "ref").and_then(|f| query_ref(cx, &f));
+    facts.alert_ref.clone_from(&query_ref);
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
     let format = obj.get(cx, "format").and_then(|f| alert_query_format(cx, &f));
+    facts.alert_format = format;
     let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
     let instant = optional(&mut obj, "instant", |f| f.boolean(cx));
     let time_from = obj.get(cx, "time_from").and_then(|f| {

@@ -45,6 +45,9 @@ macro_rules! text_enum {
     };
 }
 
+/// The alert document of section 22 reads its enums with the same macro.
+pub(crate) use text_enum;
+
 text_enum! {
     /// The member `direction` of the `repeat` of a panel (4.13a).
     pub enum RepeatDirection { H => "h", V => "v" }
