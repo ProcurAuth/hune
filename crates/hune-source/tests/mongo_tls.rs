@@ -124,6 +124,29 @@ async fn ms10_a_name_that_the_certificate_lacks_fails_the_check() {
     assert!(e.message.contains("subjectAltName"), "{e:?}");
 }
 
+/// MS10: the key file of the client is the one that the start read. A file that changed, or no bytes of the start, give
+/// a refusal before any connection, and the message names the file. The test needs no server: the check runs first.
+#[tokio::test]
+async fn ms10_a_key_file_that_changed_is_refused_before_any_connection() {
+    let key = ca_file("client.pem", b"key-of-the-start");
+    let text =
+        format!("mongodb://127.0.0.1:1/?authMechanism=MONGODB-X509&tls=true&tlsCertificateKeyFile={}", key.display());
+    let mut o = options("127.0.0.1", 1, CA, "ca5.pem");
+    o.uri = parse_mongo_uri(&text).unwrap();
+    o.tls_ca_pem = None;
+    o.tls_certificate_key_pem = Some(b"other-bytes".to_vec());
+    let e = MongoDriver::connect(o.clone()).await.map(|_| ()).unwrap_err();
+    assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)), "{e:?}");
+    assert_eq!(e.message, "The key file of the client changed after the start.");
+    o.tls_certificate_key_pem = None;
+    let e = MongoDriver::connect(o.clone()).await.map(|_| ()).unwrap_err();
+    assert_eq!(e.message, "The bytes of the key file of the client are not known.");
+    std::fs::remove_file(&key).unwrap();
+    o.tls_certificate_key_pem = Some(b"key-of-the-start".to_vec());
+    let e = MongoDriver::connect(o).await.map(|_| ()).unwrap_err();
+    assert_eq!(e.message, "The key file of the client cannot be read.");
+}
+
 /// W16, MS21: `tlsInsecure=true` turns off the check of the certificate and of the name. The handshake with a
 /// certificate of another CA and another name passes, and the error comes from the protocol after it.
 #[tokio::test]

@@ -1062,34 +1062,6 @@ mod tests {
         assert_eq!((o.hosts.len(), o.repl_set_name.as_deref(), o.direct_connection), (2, Some("rs0"), None));
     }
 
-    #[test]
-    fn a_file_of_the_uri_must_keep_the_bytes_of_the_start() {
-        let dir = std::env::temp_dir().join(format!("hune-mongo-uri-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let ca = dir.join("ca.pem");
-        std::fs::write(&ca, b"first").unwrap();
-        let text = format!("mongodb://u:p@h/?tlsCAFile={}", ca.display());
-        let mut o = options(&text);
-        let e = client_options(&o).unwrap_err();
-        assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)));
-        assert_eq!(e.message, "The bytes of the CA file are not known.");
-        o.tls_ca_pem = Some(b"first".to_vec());
-        assert!(client_options(&o).is_ok());
-        std::fs::write(&ca, b"second").unwrap();
-        assert_eq!(client_options(&o).unwrap_err().message, "The CA file changed after the start.");
-        std::fs::remove_file(&ca).unwrap();
-        assert_eq!(client_options(&o).unwrap_err().message, "The CA file cannot be read.");
-        let key = dir.join("client.pem");
-        std::fs::write(&key, b"key").unwrap();
-        let text = format!("mongodb://h/?authMechanism=MONGODB-X509&tlsCertificateKeyFile={}", key.display());
-        let mut o = options(&text);
-        o.tls_certificate_key_pem = Some(b"other".to_vec());
-        assert_eq!(client_options(&o).unwrap_err().message, "The key file of the client changed after the start.");
-        o.tls_certificate_key_pem = Some(b"key".to_vec());
-        assert!(client_options(&o).is_ok());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
     fn raw(doc: &bson::Document) -> Vec<u8> {
         bson::serialize_to_vec(doc).unwrap()
     }
