@@ -350,7 +350,7 @@ async fn al_a18_a_failed_test_gives_channel_failed() {
 
 /// The grants of a subject: `(action, node below the service)`. A `subtree` question is `true` when a grant is on the
 /// node or below it.
-fn grants(list: Vec<(&'static str, &'static str)>) -> impl Fn(&Q) -> Ans + Send + Sync + 'static {
+pub(super) fn grants(list: Vec<(&'static str, &'static str)>) -> impl Fn(&Q) -> Ans + Send + Sync + 'static {
     move |q| {
         let qp = q.short();
         for (action, g) in &list {
@@ -550,4 +550,69 @@ async fn al_x14_the_pdp_down_on_a_write_route() {
     assert_eq!((r.status, r.code()), (503, "pdp_unavailable".to_owned()));
     let r = send(&h, "GET", "/api/alerts", Some(&t), &Value::Null).await;
     assert_eq!((r.status, r.code()), (503, "pdp_unavailable".to_owned()));
+}
+
+/// SEC-A F2, 27.13, 27.18, 27.2: in a read-only deployment, a write route or a draft on a uid or a folder that does not
+/// exist gives the `403` of one that exists. Hune never asks an action that the action document does not publish, so
+/// no question gives `500 internal_error`.
+#[tokio::test]
+async fn sec_a_f2_an_unknown_item_of_a_read_only_deployment_gives_the_refusal_of_a_known_one() {
+    let pdp = Pdp::start(|_| Ans::No(None)).await;
+    let h = authzen_read_only(&pdp).await;
+    let t = token("user:eve");
+    let doc = |uid: &str| serde_json::from_str::<Value>(&alert_text(uid, "X", true)).unwrap();
+    let pairs: Vec<(&str, &str, Value, &str, Value)> = vec![
+        (
+            "PUT",
+            "/api/alerts/no-such-alert",
+            json!({"document": doc("no-such-alert")}),
+            "/api/alerts/disk-free",
+            json!({"document": doc(UID)}),
+        ),
+        (
+            "POST",
+            "/api/alerts",
+            json!({"folder": "nope", "document": doc("n1")}),
+            "/api/alerts",
+            json!({"folder": FOLDER, "document": doc("n1")}),
+        ),
+        (
+            "POST",
+            "/api/alerts/dry-run",
+            json!({"folder": "nope", "document": doc("n1")}),
+            "/api/alerts/dry-run",
+            json!({"folder": FOLDER, "document": doc("n1")}),
+        ),
+        (
+            "POST",
+            "/api/alerts/disk-free/move",
+            json!({"folder": "nope"}),
+            "/api/alerts/disk-free/move",
+            json!({"folder": FOLDER}),
+        ),
+    ];
+    for (method, unknown_path, unknown_body, known_path, known_body) in &pairs {
+        let unknown = send(&h, method, unknown_path, Some(&t), unknown_body).await;
+        let known = send(&h, method, known_path, Some(&t), known_body).await;
+        assert_eq!(
+            (unknown.status, unknown.code()),
+            (403, "forbidden".to_owned()),
+            "{method} {unknown_path}: {}",
+            unknown.text()
+        );
+        assert_eq!(unknown.json()["error"]["action"], "alert.write", "{method} {unknown_path}");
+        assert_eq!(unknown.body, known.body, "{method} {unknown_path}");
+    }
+    assert!(!h.events().iter().any(|e| e == "http.access_internal"), "{:?}", h.events());
+    // A subject that can read each alert and use each channel gets `404` for the unknown uid: the others of 27.13
+    // rule 5 keep `channel.notify`, which the document publishes.
+    pdp.set_rules(grants(vec![("alert.read", ""), ("channel.notify", "")]));
+    pdp.clear();
+    let r = send(&h, "PUT", "/api/alerts/no-such-alert", Some(&t), &json!({"document": doc("no-such-alert")})).await;
+    assert_eq!((r.status, r.code()), (404, "not_found".to_owned()), "{}", r.text());
+    let asked: Vec<(String, String)> = shorts(&pdp);
+    assert_eq!(
+        asked,
+        [("channel.notify".to_owned(), "channel:ops".to_owned()), ("alert.read".to_owned(), String::new())]
+    );
 }
