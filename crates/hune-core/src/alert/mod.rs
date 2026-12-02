@@ -20,5 +20,5 @@ pub use document::{
 };
 pub use validate::{
     AlertConfig, MAX_ALERT_TITLE_CHARS, ROUTE_WORDS, SourceChecks, ValidatedAlert, check_class_c, class_s_write,
-    create_uid_fault, finish_write, folder_gone, read_stored_alert, validate_alert,
+    create_uid_fault, finish_write, folder_gone, read_stored_alert, validate_alert, with_enabled,
 };

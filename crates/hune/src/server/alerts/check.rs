@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The checks of a draft or of a written document in `spawn_blocking` (22.4, 30.7 steps 3 to 5, 30.20 rule 3), and the
+//! check after the validation that each source and each channel of the valid document is in the questions (27.9).
+
+use super::common;
+use super::prepass::Named;
+use crate::config::LogLevel;
+use crate::server::ctx::{BodyPlace, Ctx};
+use crate::server::error::ApiError;
+use crate::server::handlers::support::{check_permit, run_check};
+use hune_core::alert::{ValidatedAlert, class_s_write, finish_write};
+use hune_core::error::ValidationError;
+use hune_core::ids::Uid;
+use serde_json::Value;
+use std::sync::Arc;
+
+/// The result of the checks of a written document.
+pub enum Checked {
+    /// The document passed the steps 2 to 9 of 22.4.
+    Valid(ValidatedAlert),
+    /// A fault of the steps 2 to 9: `422 invalid_document`.
+    Invalid(Vec<ValidationError>),
+    /// The valid document names a source or a channel that the decision did not ask (27.9): a fault of Hune.
+    Gap { uid: String, sources: Vec<String>, channels: Vec<String> },
+}
+
+/// What the check after the validation compares (27.9): the questions of the decision, or nothing in the mode `open`.
+#[derive(Clone)]
+pub enum Asked {
+    /// The mode `open`: no pre-pass and no question, so no check.
+    Open,
+    /// The ids that the decision asked. `channels` is false for a dry run, which asks no `channel.notify`.
+    Named { named: Named, channels: bool },
+}
+
+/// The gap between the valid alert and the questions: the sources and the channels that the decision did not ask.
+fn gap(alert: &hune_core::alert::Alert, asked: &Asked) -> Option<(Vec<String>, Vec<String>)> {
+    let Asked::Named { named, channels } = asked else { return None };
+    let sources: Vec<String> =
+        alert.sources().into_iter().filter(|s| !named.sources.iter().any(|n| n == s)).map(str::to_owned).collect();
+    let missing_channels: Vec<String> = if *channels {
+        alert.channels().filter(|c| !named.channels.iter().any(|n| n == c)).map(str::to_owned).collect()
+    } else {
+        Vec::new()
+    };
+    (!sources.is_empty() || !missing_channels.is_empty()).then_some((sources, missing_channels))
+}
+
+/// Runs the steps 2 to 6 of 22.4, the check of the questions (22.4 rule 5), then the steps 7 to 9, in
+/// `spawn_blocking` with a permit of `MAX_INFLIGHT_VALIDATIONS` (6.27, 30.20 rule 3). With `detach`, the work is a
+/// task of its own that keeps the place of the body until it ends, as a create and a save of a dashboard do.
+pub async fn check_write(
+    ctx: &Ctx,
+    place: Option<BodyPlace>,
+    bytes: Vec<u8>,
+    expected: Option<Uid>,
+    asked: Asked,
+    detach: bool,
+) -> Result<Checked, ApiError> {
+    let state = Arc::clone(&ctx.state);
+    let subject = ctx.subject.clone();
+    let job = async move {
+        let permit = check_permit(&state, &subject).await?;
+        let st = Arc::clone(&state);
+        run_check(&state, permit, place, move || {
+            let alert = match class_s_write(&bytes, expected.as_ref()) {
+                Ok(a) => a,
+                Err(errors) => return Checked::Invalid(errors),
+            };
+            if let Some((sources, channels)) = gap(&alert, &asked) {
+                return Checked::Gap { uid: alert.uid.as_str().to_owned(), sources, channels };
+            }
+            let crate::config::AlertingConfig::Enabled(keys) = &st.config.alerting else {
+                return Checked::Invalid(Vec::new());
+            };
+            let config = crate::alerting::ConfigChecks::new(&st.config, keys);
+            match finish_write(alert, &config) {
+                Ok(v) => Checked::Valid(v),
+                Err(errors) => Checked::Invalid(errors),
+            }
+        })
+        .await
+    };
+    if detach { tokio::spawn(job).await.map_err(|_| ApiError::internal())? } else { job.await }
+}
+
+/// The answer of a check: the valid alert, `422 invalid_document`, or `500 internal_error` with the log line
+/// `access.prepass_mismatch` for a gap of 27.9. Hune then writes nothing and runs no query.
+pub fn valid_or_error(ctx: &Ctx, checked: Checked) -> Result<ValidatedAlert, ApiError> {
+    match checked {
+        Checked::Valid(v) => Ok(v),
+        Checked::Invalid(errors) if errors.is_empty() => Err(ApiError::internal()),
+        Checked::Invalid(errors) => Err(ApiError::invalid_document(&errors)),
+        Checked::Gap { uid, sources, channels } => {
+            ctx.state
+                .logger
+                .event(LogLevel::Error, "access.prepass_mismatch")
+                .request_id(&ctx.request_id)
+                .field("route", ctx.route.label)
+                .field("uid", uid.as_str())
+                .field("missing", Value::from(sources))
+                .field("channels", Value::from(channels))
+                .emit();
+            Err(ApiError::internal())
+        }
+    }
+}
+
+/// The pre-pass of 27.9 in the mode `authzen`, and nothing in the mode `open` (27.9: "In the mode `open`, Hune runs
+/// no pre-pass and asks nothing").
+pub fn prepass(ctx: &Ctx, document: &[u8], keys: &crate::config::AlertingEnabled) -> Named {
+    if ctx.state.access.is_none() {
+        return Named::default();
+    }
+    super::prepass::prepass(document, &common::source_ids(ctx), &common::channel_names(keys))
+}
+
+/// The value of [`Asked`] for a create, a save (with channels) or a dry run (without).
+pub fn asked(ctx: &Ctx, named: &Named, channels: bool) -> Asked {
+    if ctx.state.access.is_none() { Asked::Open } else { Asked::Named { named: named.clone(), channels } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alert(sources: &[&str], channels: &[&str]) -> hune_core::alert::Alert {
+        let queries: Vec<String> = sources
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                format!(
+                    r#"{{"ref": "{}", "source": "{s}", "format": "table", "sql": ["SELECT 1 AS v"], "time_from": "now-5m", "min_interval": null, "max_data_points": 1}}"#,
+                    ["A", "B", "C"][i]
+                )
+            })
+            .collect();
+        let text = format!(
+            r#"{{"format_version": 1, "uid": "t", "title": "T", "enabled": true, "unit": "none", "every": "1m",
+ "queries": [{}], "expressions": [{{"ref": "Z", "kind": "threshold", "input": "A",
+   "steps": [{{"severity": "critical", "is": "above", "values": [1]}}]}}],
+ "condition": "Z", "fire_after": null, "keep_firing_for": null, "if_no_data": "error", "if_error": "error",
+ "notify": [{{"after": "0m", "channels": [{}]}}]}}"#,
+            queries.join(","),
+            channels.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(",")
+        );
+        class_s_write(text.as_bytes(), None).expect("valid")
+    }
+
+    #[test]
+    fn the_check_after_the_validation_finds_each_gap() {
+        let a = alert(&["prod", "logs"], &["ops", "mail"]);
+        let full = Named { sources: vec!["prod".into(), "logs".into()], channels: vec!["ops".into(), "mail".into()] };
+        assert!(gap(&a, &Asked::Named { named: full.clone(), channels: true }).is_none());
+        assert!(gap(&a, &Asked::Open).is_none());
+        let short = Named { sources: vec!["prod".into()], channels: vec!["ops".into()] };
+        let (s, c) = gap(&a, &Asked::Named { named: short.clone(), channels: true }).unwrap();
+        assert_eq!((s, c), (vec!["logs".to_owned()], vec!["mail".to_owned()]));
+        // A dry run asks no channel, so only the sources count (27.9).
+        let (s, c) = gap(&a, &Asked::Named { named: short, channels: false }).unwrap();
+        assert_eq!((s, c), (vec!["logs".to_owned()], Vec::<String>::new()));
+        let no_channel = Named { sources: full.sources, channels: Vec::new() };
+        assert!(gap(&a, &Asked::Named { named: no_channel, channels: false }).is_none());
+    }
+}

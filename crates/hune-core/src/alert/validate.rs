@@ -135,6 +135,15 @@ pub fn class_s_write(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<Alert, 
     class_s_tree(tree, expected_uid)
 }
 
+/// The control route (22.18, 30.9): the alert with the member `enabled` set to `enabled` and no other change, as
+/// canonical bytes (step 9 of 22.4). The caller then checks the result: the class S and class C checks for an enable,
+/// the class S checks for a disable.
+pub fn with_enabled(alert: &Alert, enabled: bool) -> Result<CanonicalAlert, Vec<ValidationError>> {
+    let mut changed = alert.clone();
+    changed.enabled = enabled;
+    canonical(changed)
+}
+
 /// The steps 7 to 9 of 22.4 on the alert of [`class_s_write`]: the second part of [`validate_alert`].
 pub fn finish_write(alert: Alert, config: &dyn AlertConfig) -> Result<ValidatedAlert, Vec<ValidationError>> {
     let (errors, warnings) = check_class_c(&alert, config);

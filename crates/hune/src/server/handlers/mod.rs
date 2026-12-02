@@ -9,13 +9,13 @@ pub(crate) mod gate;
 mod history;
 mod lookup;
 mod pages;
-mod paging;
+pub(crate) mod paging;
 pub(crate) mod prepass;
 mod preview;
 pub(crate) mod query;
 mod session;
 mod sources;
-mod stubs;
+pub(crate) mod stubs;
 pub(crate) mod support;
 
 use super::ctx::{Ctx, Request};
@@ -80,7 +80,7 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         | RouteId::SilenceCancel
         | RouteId::ChannelsList
         | RouteId::ChannelSends
-        | RouteId::ChannelTest => stubs::todo(ctx, req).await,
+        | RouteId::ChannelTest => crate::server::alerts::dispatch(ctx, req).await,
     }
 }
 
