@@ -26,8 +26,9 @@ use serde::Serialize;
 const NO_INCIDENT: &str = "No such incident.";
 
 /// The cursor of a page of incidents or of silences (30.13): the sort time and the id of the last visible item, and
-/// the count of the rows that the page examined and hid after it. With no visible item, the time and the id are
-/// empty. It never holds a uid, a key or a note.
+/// the count of the rows that the page examined and hid after it. A page with no visible item gives the time and the
+/// id of its last examined row and the count 0, so the count stays below `MAX_ROWS_EXAMINED` (30.21). It never holds
+/// a uid, a key or a note.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RowCursor {
     pub after: Option<(UtcMillis, String)>,
@@ -44,7 +45,8 @@ impl RowCursor {
         b64url_encode(format!("{t}\n{id}\n{}", self.skip).as_bytes())
     }
 
-    /// Reads a cursor. A text that Hune did not make gives `400 bad_request`.
+    /// Reads a cursor. A text that Hune did not make gives `400 bad_request`: also a count of `MAX_ROWS_EXAMINED` or
+    /// more, which no page gives, so no page skips more rows than one page examines (30.21).
     pub fn parse(text: &str) -> Result<RowCursor, ApiError> {
         let bad = || ApiError::bad_request("The query parameter after is not a cursor of this server.");
         if text.is_empty() || text.len() > 256 {
@@ -59,6 +61,9 @@ impl RowCursor {
             return Err(bad());
         }
         let skip: usize = skip.parse().map_err(|_| bad())?;
+        if skip >= MAX_ROWS_EXAMINED {
+            return Err(bad());
+        }
         let after = match (t, id) {
             ("", "") => None,
             (t, id) if is_uuid_text(id) => {
@@ -193,7 +198,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let next = if ended {
         None
     } else {
-        Some(next_cursor(&cursor, picked.last().map(|&i| (&rows[i], i)), examined, |r: &IncidentRow| {
+        Some(next_cursor(&cursor, &rows, picked.last().copied(), examined, |r: &IncidentRow| {
             (r.sort_time(order), r.id.clone())
         }))
     };
@@ -250,17 +255,20 @@ pub async fn pick_rows<T>(
     Ok((picked, examined, false))
 }
 
-/// The cursor of the next page: the key of the last visible row and the hidden rows after it, or, with no visible
-/// row on the page, the position of the request and the rows that the page examined (30.13).
+/// The cursor of the next page (30.13): the key of the last visible row and the count of the hidden rows after it.
+/// With no visible row on the page, the key of the last examined row and the count 0: a count that grows from page to
+/// page would make the SQL skip more rows than one page examines (30.21).
 pub fn next_cursor<T>(
     request: &RowCursor,
-    last: Option<(&T, usize)>,
+    rows: &[T],
+    last: Option<usize>,
     examined: usize,
     key: impl Fn(&T) -> (UtcMillis, String),
 ) -> String {
-    match last {
-        Some((row, i)) => RowCursor { after: Some(key(row)), skip: examined - (i + 1) }.encode(),
-        None => RowCursor { after: request.after.clone(), skip: request.skip + examined }.encode(),
+    match (last, examined.checked_sub(1).and_then(|end| rows.get(end))) {
+        (Some(i), _) => RowCursor { after: Some(key(&rows[i])), skip: examined - (i + 1) }.encode(),
+        (None, Some(end)) => RowCursor { after: Some(key(end)), skip: 0 }.encode(),
+        (None, None) => request.encode(),
     }
 }
 
@@ -507,6 +515,27 @@ mod tests {
         for bad in ["", "x", &b64url_encode(b"1\nnot-a-uuid\n0"), &b64url_encode(b"\n\n01")] {
             assert!(RowCursor::parse(bad).is_err(), "{bad}");
         }
+        // SEC-A F8: no page gives a count of `MAX_ROWS_EXAMINED` or more (30.21).
+        assert!(RowCursor::parse(&b64url_encode(b"\n\n4999")).is_ok());
+        for bad in ["5000", "999999999"] {
+            assert!(RowCursor::parse(&b64url_encode(format!("\n\n{bad}").as_bytes())).is_err(), "{bad}");
+        }
+    }
+
+    /// SEC-A F8, 30.13: the next cursor names the last visible row and the hidden rows after it, or, on a page with no
+    /// visible row, the last examined row with the count 0.
+    #[test]
+    fn the_next_cursor_keeps_its_count_below_the_bound() {
+        let id = |n: u8| format!("01a23170-b640-7b0a-9a53-7d1a2f9a8e{n:02x}");
+        let rows: Vec<(i64, String)> = (0..5).map(|n| (100 - i64::from(n), id(n))).collect();
+        let key = |r: &(i64, String)| (UtcMillis::from_millis(r.0), r.1.clone());
+        let request = RowCursor { after: Some((UtcMillis::from_millis(200), id(9))), skip: 4 };
+        let parse = |text: String| RowCursor::parse(&text).unwrap();
+        let visible = parse(next_cursor(&request, &rows, Some(1), 5, key));
+        assert_eq!(visible, RowCursor { after: Some((UtcMillis::from_millis(99), id(1))), skip: 3 });
+        let hidden = parse(next_cursor(&request, &rows, None, 5, key));
+        assert_eq!(hidden, RowCursor { after: Some((UtcMillis::from_millis(96), id(4))), skip: 0 });
+        assert_eq!(parse(next_cursor(&request, &rows, None, 0, key)), request);
     }
 
     #[test]

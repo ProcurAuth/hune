@@ -43,10 +43,15 @@ fn connection(env: &PgEnv, database: &str) -> PostgresConnection {
 
 /// A PostgreSQL primary store, and the module on: the state database is the database of the store (26.1a rule 1).
 fn primary(env: &PgEnv, database: &str) -> impl FnOnce(&mut Config) {
+    primary_polling(env, database, Duration::from_millis(200))
+}
+
+/// [`primary`] with a poll interval of the catalog (13.10): a long interval gives an instance whose catalog lags.
+fn primary_polling(env: &PgEnv, database: &str, poll_interval: Duration) -> impl FnOnce(&mut Config) {
     let pg = PostgresConfig {
         title: None,
         primary: true,
-        poll_interval: Duration::from_millis(200),
+        poll_interval,
         history_keep: Some(100),
         connection: connection(env, database),
     };
@@ -375,8 +380,12 @@ async fn al_a16_the_silences() {
             .status,
         404
     );
-    // `MAX_SILENCES_PER_HOUR`: 60 creates in one hour, with a cancel after each one, fill the bound.
-    let folder_silence = |n: i64| json!({"folder": FOLDER, "start_ms": now, "end_ms": now + 1000 + n, "note": "n"});
+    // `MAX_SILENCES_PER_HOUR`: 60 creates in one hour, with a cancel after each one, fill the bound. Each silence
+    // starts at the time of its own request and lasts one hour, so a slow host cannot end it before the request.
+    let folder_silence = |n: i64| {
+        let at = crate::server::handlers::support::now().as_millis();
+        json!({"folder": FOLDER, "start_ms": at, "end_ms": at + 3_600_000 + n, "note": "n"})
+    };
     for n in 0..60 {
         let r = write(&h, "POST", "/api/silences", None, &folder_silence(n), None).await;
         assert_eq!(r.status, 201, "{n}: {}", r.text());
@@ -749,4 +758,229 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": doc("v", "V", true)}), tok)
         .await;
     assert_eq!(pdp.requests() - before, 2);
+}
+
+/// The subject of the setup of a test: the PDP answers `true` to each of its questions.
+const ADMIN: &str = "user:admin";
+
+/// The rules of a PDP that answers `true` to [`ADMIN`] and asks `rules` for each other subject.
+fn admin_or(rules: impl Fn(&Q) -> Ans + Send + Sync + 'static) -> impl Fn(&Q) -> Ans + Send + Sync + 'static {
+    move |q| if q.sub == ADMIN { Ans::yes() } else { rules(q) }
+}
+
+/// A server in the mode `authzen` on a PostgreSQL primary store.
+async fn authzen_primary(env: &PgEnv, database: &str, pdp: &Pdp) -> Harness {
+    let edit = primary(env, database);
+    let url = pdp.url();
+    Harness::start(move |c| {
+        edit(c);
+        authzen(c, &url, Duration::ZERO);
+    })
+    .await
+}
+
+/// Creates the alert `uid` in the folder `ops` and gives its etag.
+async fn create(h: &Harness, uid: &str, document: Value, token: Option<&str>) -> String {
+    let r = write(h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": document}), token).await;
+    assert_eq!(r.status, 201, "{uid}: {}", r.text());
+    r.json()["etag"].as_str().unwrap().to_owned()
+}
+
+/// SEC-A F1, 22.18 rule 1, 30.9, 27.10: the control route builds the new version from the stored bytes, not from the
+/// catalog of its instance. An instance whose catalog lags gets a control with the `If-Match` of the newest version.
+/// The new version holds the channels of that version, and never the channels of an older version.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f1_a_control_on_a_lagging_instance_builds_on_the_stored_version() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f1");
+    // The poll of 5 minutes: the catalog of this instance sees only its own writes.
+    let lagging = Harness::start(primary_polling(&env, &db, Duration::from_secs(300))).await;
+    folder(&lagging, FOLDER, None).await;
+    let etag1 = create(&lagging, "x", doc("x", "X", true), None).await;
+    let other = Harness::start(primary(&env, &db)).await;
+    let mut v2 = doc("x", "X", true);
+    v2["notify"][0]["channels"] = json!(["mail"]);
+    let saved = write(&other, "PUT", "/api/alerts/x", Some(&etag1), &json!({"document": v2}), None).await;
+    assert_eq!(saved.status, 200, "{}", saved.text());
+    let etag2 = saved.json()["etag"].as_str().unwrap().to_owned();
+    assert_eq!(read(&lagging, "/api/alerts/x", None).await.json()["etag"], etag1.as_str(), "the catalog lags");
+    // The control with the etag of version 2 makes version 3 from version 2.
+    let key = "0f1e2d3c-4b5a-4968-8776-00000000f101";
+    let body = json!({"enabled": false});
+    let off = write_with_key(&lagging, "POST", "/api/alerts/x/control", Some(&etag2), &body, None, key).await;
+    assert_eq!(off.status, 200, "{}", off.text());
+    assert_eq!((off.json()["version"].as_u64(), off.json()["noop"].as_bool()), (Some(3), Some(false)));
+    let v3 = read(&other, "/api/alerts/x/history/3", None).await.json();
+    assert_eq!(v3["kind"], "disable");
+    assert_eq!(v3["document"]["notify"][0]["channels"], json!(["mail"]), "{v3}");
+    assert_eq!(v3["document"]["enabled"], false);
+    // A replay of the key gives the answer of the write (6.6).
+    let replay = write_with_key(&lagging, "POST", "/api/alerts/x/control", Some(&etag2), &body, None, key).await;
+    assert_eq!(replay.status, 200, "{}", replay.text());
+    assert_eq!(replay.header("idempotent-replayed"), Some("true"));
+    assert_eq!(replay.json()["version"], 3);
+    // An old `If-Match` gives `409 conflict`, also for a control that changes nothing.
+    let stale = write(&lagging, "POST", "/api/alerts/x/control", Some(&etag2), &body, None).await;
+    assert_eq!((stale.status, stale.code()), (409, "conflict".to_owned()), "{}", stale.text());
+    let stale = write(&lagging, "POST", "/api/alerts/x/control", Some(&etag1), &json!({"enabled": true}), None).await;
+    assert_eq!((stale.status, stale.code()), (409, "conflict".to_owned()), "{}", stale.text());
+    let hist = read(&other, "/api/alerts/x/history", None).await.json();
+    assert_eq!(hist["items"].as_array().unwrap().len(), 3, "{hist}");
+}
+
+/// SEC-A F3, 22.4 rule 5, 27.9: an id that the configuration does not declare is a class C fault of the author. The
+/// check after the validation does not count it, so the answer is `422 invalid_document` with `bad_reference`, and
+/// never `500` with the log line `access.prepass_mismatch`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f3_an_undeclared_source_or_channel_gives_422_and_no_prepass_mismatch() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f3");
+    let pdp = Pdp::start(|_| Ans::yes()).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let t = token("user:bob");
+    let tok = Some(t.as_str());
+    folder(&h, FOLDER, tok).await;
+    let etag = create(&h, "saved", doc("saved", "Saved", true), tok).await;
+    let mut source = doc("x", "X", true);
+    source["queries"][0]["source"] = json!("nope");
+    let mut channel = doc("x", "X", true);
+    channel["notify"][0]["channels"][0] = json!("pager");
+    let mut saved_source = doc("saved", "Saved", true);
+    saved_source["queries"][0]["source"] = json!("nope");
+    let cases: Vec<(&str, &str, Option<&str>, Value, &str)> = vec![
+        ("POST", "/api/alerts", None, json!({"folder": FOLDER, "document": source}), "/queries/0/source"),
+        ("POST", "/api/alerts", None, json!({"folder": FOLDER, "document": channel}), "/notify/0/channels/0"),
+        ("PUT", "/api/alerts/saved", Some(&etag), json!({"document": saved_source}), "/queries/0/source"),
+        ("POST", "/api/alerts/dry-run", None, json!({"folder": FOLDER, "document": source}), "/queries/0/source"),
+    ];
+    for (method, path, etag, body, pointer) in &cases {
+        let r = write(&h, method, path, *etag, body, tok).await;
+        assert_eq!((r.status, r.code()), (422, "invalid_document".to_owned()), "{method} {path}: {}", r.text());
+        let errors = r.json()["error"]["errors"].clone();
+        let found = errors.as_array().unwrap().iter().any(|e| e["pointer"] == *pointer && e["code"] == "bad_reference");
+        assert!(found, "{method} {path}: {errors}");
+    }
+    assert!(!h.events().iter().any(|e| e == "access.prepass_mismatch"), "{:?}", h.events());
+}
+
+/// SEC-A F5, 27.13, 27.14: `GET /api/silences?uid=<u>` selects the silences of the folder of u only when the subject
+/// can see u. For an alert that the subject cannot see, the answer is the answer of a uid that does not exist.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f5_the_silences_of_a_hidden_alert_tell_nothing() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f5");
+    let pdp = Pdp::start(admin_or(super::alert_api::grants(vec![("alert.read", "folder:ops/alert:y")]))).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let admin = token(ADMIN);
+    let a = Some(admin.as_str());
+    folder(&h, FOLDER, a).await;
+    create(&h, "x", doc("x", "X", false), a).await;
+    create(&h, "y", doc("y", "Y", false), a).await;
+    let now = crate::server::handlers::support::now().as_millis();
+    let body = json!({"folder": FOLDER, "start_ms": now, "end_ms": now + 3_600_000, "note": "Folder work"});
+    let r = write(&h, "POST", "/api/silences", None, &body, a).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let eve = token("user:eve");
+    let hidden = read(&h, "/api/silences?uid=x", Some(&eve)).await;
+    let unknown = read(&h, "/api/silences?uid=zz", Some(&eve)).await;
+    assert_eq!((hidden.status, unknown.status), (200, 200), "{}", hidden.text());
+    assert_eq!(hidden.json(), unknown.json());
+    assert_eq!(hidden.json()["items"], json!([]));
+    // The reader of y sees the silence of the folder that covers y (27.11).
+    let seen = read(&h, "/api/silences?uid=y", Some(&eve)).await.json();
+    assert_eq!(seen["items"].as_array().unwrap().len(), 1, "{seen}");
+    assert_eq!(seen["items"][0]["folder"], FOLDER);
+}
+
+/// SEC-A F7, 27.14, 30.13: a page of silences ends at the bound of 200 questions with a `next` value. The silences of
+/// 200 alerts that the reader cannot see come first; the reader gets the silences of its 3 alerts on a later page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f7_the_list_of_silences_ends_a_page_at_the_bound_of_200_questions() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f7");
+    let readable = vec![
+        ("alert.read", "folder:ops/alert:v1"),
+        ("alert.read", "folder:ops/alert:v2"),
+        ("alert.read", "folder:ops/alert:v3"),
+    ];
+    let pdp = Pdp::start(admin_or(super::alert_api::grants(readable))).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let admin = token(ADMIN);
+    folder(&h, FOLDER, Some(&admin)).await;
+    let now = crate::server::handlers::support::now().as_millis();
+    // The hidden alerts end later, so their silences come first (30.13).
+    let mut plan: Vec<(String, i64)> = (0..200).map(|i| (format!("h{i:03}"), now + 7_200_000 + i)).collect();
+    plan.extend((1..=3).map(|i| (format!("v{i}"), now + 3_600_000 + i)));
+    for chunk in plan.chunks(crate::server::limits::MAX_INFLIGHT_PER_SUBJECT) {
+        let mut set = tokio::task::JoinSet::new();
+        for (uid, end) in chunk {
+            let (uid, end, addr, admin) = (uid.clone(), *end, h.addr, admin.clone());
+            set.spawn(async move {
+                let headers = |key: &str| -> Vec<(String, String)> {
+                    vec![
+                        ("Content-Type".into(), "application/json".into()),
+                        ("Idempotency-Key".into(), key.to_owned()),
+                        (HEADER.into(), admin.clone()),
+                    ]
+                };
+                let alert = json!({"folder": FOLDER, "document": doc(&uid, &uid, false)}).to_string();
+                let k1 = format!("0f1e2d3c-4b5a-4968-8776-{:012x}", rand_key());
+                let h1 = headers(&k1);
+                let h1: Vec<(&str, &str)> = h1.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                let r = call(addr, "POST", "/api/alerts", &h1, alert.as_bytes()).await;
+                assert_eq!(r.status, 201, "{uid}: {}", r.text());
+                let silence = json!({"uid": uid, "start_ms": now, "end_ms": end, "note": "n"}).to_string();
+                let r = call(addr, "POST", "/api/silences", &h1, silence.as_bytes()).await;
+                assert_eq!(r.status, 201, "{uid}: {}", r.text());
+            });
+        }
+        while let Some(done) = set.join_next().await {
+            done.unwrap();
+        }
+    }
+    let eve = token("user:eve");
+    let mut uids: Vec<String> = Vec::new();
+    let mut path = "/api/silences?limit=100".to_owned();
+    for _ in 0..10 {
+        let page = read(&h, &path, Some(&eve)).await;
+        assert_eq!(page.status, 200, "{}", page.text());
+        let page = page.json();
+        uids.extend(page["items"].as_array().unwrap().iter().map(|i| i["uid"].as_str().unwrap().to_owned()));
+        match page["next"].as_str() {
+            Some(next) => path = format!("/api/silences?limit=100&after={next}"),
+            None => break,
+        }
+    }
+    uids.sort();
+    assert_eq!(uids, ["v1", "v2", "v3"]);
+}
+
+/// SEC-A I6, 27.13 rule 6: a create of a uid that the store holds asks `alert.read` on the alert in the folder of its
+/// last version. A failed read of that version gives `503 storage_unavailable`, and never `409 already_exists` with
+/// no question of `alert.read`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_i6_a_failed_read_of_the_last_version_at_a_create_gives_503() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_i6");
+    let pdp = Pdp::start(admin_or(|q| if q.action == "alert.read" { Ans::No(None) } else { Ans::yes() })).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let admin = token(ADMIN);
+    let a = Some(admin.as_str());
+    folder(&h, FOLDER, a).await;
+    let etag = create(&h, "x", doc("x", "X", false), a).await;
+    let r = write(&h, "DELETE", "/api/alerts/x", Some(&etag), &Value::Null, a).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let eve = token("user:eve");
+    let body = json!({"folder": FOLDER, "document": doc("x", "X", false)});
+    let r = write(&h, "POST", "/api/alerts", None, &body, Some(&eve)).await;
+    assert_eq!((r.status, r.json()["error"]["action"].as_str()), (403, Some("alert.write")), "{}", r.text());
+    // A row that the store cannot decode: the read of the history fails, the read of the head does not.
+    env.admin(&db, "UPDATE hune_alert_versions SET saved_by = 'bad' || chr(1) WHERE uid = 'x'");
+    let r = write(&h, "POST", "/api/alerts", None, &body, Some(&eve)).await;
+    assert_eq!((r.status, r.code()), (503, "storage_unavailable".to_owned()), "{}", r.text());
 }

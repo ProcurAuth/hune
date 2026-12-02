@@ -250,14 +250,14 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let uid = valid.alert.uid().clone();
     // 27.13 rule 6: a uid that a store holds, also a deleted alert, gives `409 already_exists` after `alert.read` on
     // the alert, in the folder of its last version.
+    // A failed read gives its error: the create must not reach `409 already_exists` with no question.
     let held = match common::entry(services, &uid) {
         Some(entry) => Some(entry.folder().clone()),
-        None => services
-            .store
-            .history(&DocKey::alert(uid.clone()), None, 1)
-            .await
-            .ok()
-            .and_then(|v| v.into_iter().next().map(|m| m.folder)),
+        None => match services.store.history(&DocKey::alert(uid.clone()), None, 1).await {
+            Ok(v) => v.into_iter().next().map(|m| m.folder),
+            Err(StoreError::NotFound) => None,
+            Err(e) => return Err(map_store_error(&e)),
+        },
     };
     if let Some(held_folder) = held {
         return Err(gate::already_exists(&ctx, held_folder.as_str(), uid.as_str()).await);
@@ -647,6 +647,12 @@ struct ControlAnswer<'a> {
     noop: bool,
 }
 
+/// An etag that no document has (32 zero bytes). A store that compares it with the current etag gives
+/// `409 conflict`, after the check of the `save_id` (6.6).
+fn no_document_etag() -> Etag {
+    Etag::from_bytes([0; 32])
+}
+
 /// `POST /api/alerts/{uid}/control` (30.9, 22.18): changes the member `enabled` and nothing else. The use is
 /// `alert.control` alone (27.10).
 pub async fn control(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
@@ -660,34 +666,29 @@ pub async fn control(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         return Err(gate::read_only_refusal(&ctx, target(&entry)).await);
     }
     gate::control(&ctx, target(&entry)).await?;
-    let CatalogEntry::Valid { current, doc } = &*entry else {
-        let CatalogEntry::Invalid { errors, .. } = &*entry else { return Err(ApiError::internal()) };
-        return Err(ApiError::stored_document_invalid(errors));
-    };
     let if_match = ctx.if_match.ok_or_else(ApiError::internal)?;
-    if doc.alert().enabled == enabled {
-        // The same value: no write (30.9).
-        let answer = ControlAnswer {
-            uid: uid.as_str(),
-            enabled,
-            etag: current.etag.to_hex(),
-            version: current.version,
-            saved_at: rfc3339(current.saved_at),
-            saved_by: current.saved_by.as_str().to_owned(),
-            noop: true,
-        };
-        let mut r = json_response(StatusCode::OK, &answer);
-        r.headers_mut().insert(ETAG, etag_header_value(&current.etag));
-        return Ok(r);
-    }
+    // 22.18 rule 1, 30.9: the route reads the current alert from the store. The catalog of this instance can lag the
+    // store, and a version made from an older document would write its queries and its channels again, with no
+    // question of 27.7 (27.10).
+    let op = StoreOp::begin(&ctx, "get");
+    let read = services.store.get(&DocKey::alert(uid.clone())).await;
+    op.end(&ctx.state, "get", &read);
+    let current = match read {
+        Ok(c) => c,
+        Err(e) => return Err(write_error(&ctx, services, &uid, e).await),
+    };
     // The checks of 22.18 in `spawn_blocking`: an enable runs the class S and the class C checks on the result, and a
-    // disable runs the class S checks as a self-check.
+    // disable runs the class S checks as a self-check. The same value changes no byte and runs no check (30.9).
     let permit = check_permit(&ctx.state, &ctx.subject).await?;
     let state = Arc::clone(&ctx.state);
-    let alert = doc.alert().clone();
+    let bytes = Arc::clone(&current.bytes);
     let expected = uid.clone();
     let checked = run_check(&ctx.state, permit, req.place.take(), move || {
-        let changed = with_enabled(&alert, enabled).map_err(|e| (true, e))?;
+        let stored = read_stored_alert(&bytes, Some(&expected)).map_err(|e| (true, e))?.alert;
+        if stored.alert().enabled == enabled {
+            return Ok(stored);
+        }
+        let changed = with_enabled(stored.alert(), enabled).map_err(|e| (true, e))?;
         if enabled {
             let crate::config::AlertingConfig::Enabled(keys) = &state.config.alerting else {
                 return Err((true, Vec::new()));
@@ -704,12 +705,16 @@ pub async fn control(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         Err((false, errors)) => return Err(ApiError::invalid_document(&errors)),
         Err((true, _)) => return Err(ApiError::internal()),
     };
-    let folder = current.folder.clone();
+    // The folder of the decision is the folder that the store compares (27.4). The bytes come from the version of
+    // `current`, so the store must compare `If-Match` with that version: a different `If-Match` gives
+    // `409 conflict`, also for the same value, and a replay of the key keeps its answer (6.6).
+    let folder = entry.folder().clone();
     let etag_before = current.etag.to_hex();
+    let precondition = if current.etag == if_match { if_match } else { no_document_etag() };
     let kind = if enabled { VersionKind::Enable } else { VersionKind::Disable };
     let meta = write_meta(&ctx, message);
     let op = StoreOp::begin(&ctx, "save");
-    let result = services.store.save(&changed, &if_match, &folder, kind, &meta).await;
+    let result = services.store.save(&changed, &precondition, &folder, kind, &meta).await;
     op.end(&ctx.state, "save", &result);
     let saved = match result {
         Ok(s) => s,

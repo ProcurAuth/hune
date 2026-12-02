@@ -8,6 +8,7 @@ use super::gate::{self, Others, Target};
 use super::incidents::{RowCursor, is_uuid_text, next_cursor, pick_rows};
 use super::limits::{MAX_ACTIVE_SILENCES, MAX_ROWS_EXAMINED, MAX_SILENCES_PER_HOUR};
 use super::session::MAX_NOTE_CHARS;
+use super::visibility::{Oracle, Seen};
 use crate::config::LogLevel;
 use crate::server::ctx::{Ctx, Request};
 use crate::server::error::{ApiError, Code};
@@ -223,11 +224,18 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         Some(_) => return Err(ApiError::bad_request("The query parameter state is pending, active or ended.")),
     };
     let services = common::services(&ctx)?;
-    let uid_folder = uid
-        .and_then(|u| Uid::parse(u).ok())
-        .and_then(|u| common::entry(services, &u))
-        .map(|e| e.folder().as_str().to_owned());
     let pool = common::state_pool(&ctx)?;
+    // `uid` selects the silences of the folder of the alert only when the alert shows (27.14). For an alert that the
+    // subject cannot see, they would tell that the alert exists and its folder (27.13): the uid then selects its own
+    // silences only, which the filter hides.
+    let uid_folder = match uid.and_then(|u| Uid::parse(u).ok()).and_then(|u| common::entry(services, &u)) {
+        Some(entry) => {
+            let id = entry.uid().as_str();
+            let mut oracle = Oracle::new(&ctx, services, &[id]).await?;
+            (oracle.seen(id, &[]).await? == Seen::Yes).then(|| entry.folder().as_str().to_owned())
+        }
+        None => None,
+    };
     let now = common::now();
     let query = SilenceQuery {
         uid: uid.map(str::to_owned),
@@ -252,13 +260,16 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         folder_ids.iter().map(|id| gate::FolderInput { id: id.clone(), read_only: false }).collect();
     let folder_seen = folder_display(&ctx, &folder_inputs).await?;
     let alert_rows: Vec<(usize, &SilenceRow)> = rows.iter().enumerate().filter(|(_, r)| r.uid.is_some()).collect();
-    let (alert_picked, _, _) =
+    let (alert_picked, alert_examined, stopped) =
         pick_rows(&ctx, services, &alert_rows, usize::MAX, |(_, r)| r.uid.as_deref().unwrap_or("")).await?;
     let alert_visible: Vec<usize> = alert_picked.iter().map(|&k| alert_rows[k].0).collect();
+    // At the bound of 200 questions, the page ends before the first row whose alert has no answer, with a `next`
+    // value (27.14, 30.13).
+    let stop_at = if stopped { alert_rows.get(alert_examined).map(|&(i, _)| i) } else { None };
     let mut picked = Vec::new();
     let mut examined = 0usize;
     for (i, r) in rows.iter().enumerate() {
-        if picked.len() >= limit {
+        if picked.len() >= limit || stop_at == Some(i) {
             break;
         }
         let seen = match &r.folder {
@@ -274,9 +285,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let next = if ended {
         None
     } else {
-        Some(next_cursor(&cursor, picked.last().map(|&i| (&rows[i], i)), examined, |r: &SilenceRow| {
-            (r.ends_at, r.id.clone())
-        }))
+        Some(next_cursor(&cursor, &rows, picked.last().copied(), examined, |r: &SilenceRow| (r.ends_at, r.id.clone())))
     };
     let items = picked.iter().map(|&i| item(&rows[i], now)).collect();
     Ok(json_response(StatusCode::OK, &Page { items, next }))

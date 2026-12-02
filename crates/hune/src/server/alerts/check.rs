@@ -33,13 +33,26 @@ pub enum Asked {
     Named { named: Named, channels: bool },
 }
 
-/// The gap between the valid alert and the questions: the sources and the channels that the decision did not ask.
-fn gap(alert: &hune_core::alert::Alert, asked: &Asked) -> Option<(Vec<String>, Vec<String>)> {
+/// The gap between the valid alert and the questions: the sources and the channels that the configuration declares
+/// and that the decision did not ask. An id that the configuration does not declare never goes to the PDP (27.9), and
+/// it cannot run: the class C checks that follow refuse it with `bad_reference` (22.5). So it is no gap.
+fn gap(
+    alert: &hune_core::alert::Alert,
+    asked: &Asked,
+    declared_sources: &[&str],
+    declared_channels: &[&str],
+) -> Option<(Vec<String>, Vec<String>)> {
     let Asked::Named { named, channels } = asked else { return None };
-    let sources: Vec<String> =
-        alert.sources().into_iter().filter(|s| !named.sources.iter().any(|n| n == s)).map(str::to_owned).collect();
+    let missing =
+        |id: &str, declared: &[&str], asked: &[String]| declared.contains(&id) && !asked.iter().any(|n| n == id);
+    let sources: Vec<String> = alert
+        .sources()
+        .into_iter()
+        .filter(|s| missing(s, declared_sources, &named.sources))
+        .map(str::to_owned)
+        .collect();
     let missing_channels: Vec<String> = if *channels {
-        alert.channels().filter(|c| !named.channels.iter().any(|n| n == c)).map(str::to_owned).collect()
+        alert.channels().filter(|c| missing(c, declared_channels, &named.channels)).map(str::to_owned).collect()
     } else {
         Vec::new()
     };
@@ -67,12 +80,14 @@ pub async fn check_write(
                 Ok(a) => a,
                 Err(errors) => return Checked::Invalid(errors),
             };
-            if let Some((sources, channels)) = gap(&alert, &asked) {
-                return Checked::Gap { uid: alert.uid.as_str().to_owned(), sources, channels };
-            }
             let crate::config::AlertingConfig::Enabled(keys) = &st.config.alerting else {
                 return Checked::Invalid(Vec::new());
             };
+            let declared_sources: Vec<&str> =
+                crate::server::source_blocks::blocks(&st.config).iter().map(|b| b.id).collect();
+            if let Some((sources, channels)) = gap(&alert, &asked, &declared_sources, &common::channel_names(keys)) {
+                return Checked::Gap { uid: alert.uid.as_str().to_owned(), sources, channels };
+            }
             let config = crate::alerting::ConfigChecks::new(&st.config, keys);
             match finish_write(alert, &config) {
                 Ok(v) => Checked::Valid(Box::new(v)),
@@ -148,19 +163,25 @@ mod tests {
         class_s_write(text.as_bytes(), None).expect("valid")
     }
 
+    const SOURCES: &[&str] = &["prod", "logs"];
+    const CHANNELS: &[&str] = &["ops", "mail"];
+
     #[test]
     fn the_check_after_the_validation_finds_each_gap() {
         let a = alert(&["prod", "logs"], &["ops", "mail"]);
         let full = Named { sources: vec!["prod".into(), "logs".into()], channels: vec!["ops".into(), "mail".into()] };
-        assert!(gap(&a, &Asked::Named { named: full.clone(), channels: true }).is_none());
-        assert!(gap(&a, &Asked::Open).is_none());
+        assert!(gap(&a, &Asked::Named { named: full.clone(), channels: true }, SOURCES, CHANNELS).is_none());
+        assert!(gap(&a, &Asked::Open, SOURCES, CHANNELS).is_none());
         let short = Named { sources: vec!["prod".into()], channels: vec!["ops".into()] };
-        let (s, c) = gap(&a, &Asked::Named { named: short.clone(), channels: true }).unwrap();
+        let (s, c) = gap(&a, &Asked::Named { named: short.clone(), channels: true }, SOURCES, CHANNELS).unwrap();
         assert_eq!((s, c), (vec!["logs".to_owned()], vec!["mail".to_owned()]));
         // A dry run asks no channel, so only the sources count (27.9).
-        let (s, c) = gap(&a, &Asked::Named { named: short, channels: false }).unwrap();
+        let (s, c) = gap(&a, &Asked::Named { named: short.clone(), channels: false }, SOURCES, CHANNELS).unwrap();
         assert_eq!((s, c), (vec!["logs".to_owned()], Vec::<String>::new()));
         let no_channel = Named { sources: full.sources, channels: Vec::new() };
-        assert!(gap(&a, &Asked::Named { named: no_channel, channels: false }).is_none());
+        assert!(gap(&a, &Asked::Named { named: no_channel, channels: false }, SOURCES, CHANNELS).is_none());
+        // SEC-A F3: an id that the configuration does not declare is not asked (27.9) and is no gap: the class C
+        // checks give `bad_reference` for it (22.5).
+        assert!(gap(&a, &Asked::Named { named: short, channels: true }, &["prod"], &["ops"]).is_none());
     }
 }

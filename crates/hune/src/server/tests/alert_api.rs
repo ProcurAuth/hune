@@ -350,7 +350,7 @@ async fn al_a18_a_failed_test_gives_channel_failed() {
 
 /// The grants of a subject: `(action, node below the service)`. A `subtree` question is `true` when a grant is on the
 /// node or below it.
-fn grants(list: Vec<(&'static str, &'static str)>) -> impl Fn(&Q) -> Ans + Send + Sync + 'static {
+pub(super) fn grants(list: Vec<(&'static str, &'static str)>) -> impl Fn(&Q) -> Ans + Send + Sync + 'static {
     move |q| {
         let qp = q.short();
         for (action, g) in &list {
@@ -550,4 +550,121 @@ async fn al_x14_the_pdp_down_on_a_write_route() {
     assert_eq!((r.status, r.code()), (503, "pdp_unavailable".to_owned()));
     let r = send(&h, "GET", "/api/alerts", Some(&t), &Value::Null).await;
     assert_eq!((r.status, r.code()), (503, "pdp_unavailable".to_owned()));
+}
+
+/// SEC-A F2, 27.13, 27.18, 27.2: in a read-only deployment, a write route or a draft on a uid or a folder that does not
+/// exist gives the `403` of one that exists. Hune never asks an action that the action document does not publish, so
+/// no question gives `500 internal_error`.
+#[tokio::test]
+async fn sec_a_f2_an_unknown_item_of_a_read_only_deployment_gives_the_refusal_of_a_known_one() {
+    let pdp = Pdp::start(|_| Ans::No(None)).await;
+    let h = authzen_read_only(&pdp).await;
+    let t = token("user:eve");
+    let doc = |uid: &str| serde_json::from_str::<Value>(&alert_text(uid, "X", true)).unwrap();
+    let pairs: Vec<(&str, &str, Value, &str, Value)> = vec![
+        (
+            "PUT",
+            "/api/alerts/no-such-alert",
+            json!({"document": doc("no-such-alert")}),
+            "/api/alerts/disk-free",
+            json!({"document": doc(UID)}),
+        ),
+        (
+            "POST",
+            "/api/alerts",
+            json!({"folder": "nope", "document": doc("n1")}),
+            "/api/alerts",
+            json!({"folder": FOLDER, "document": doc("n1")}),
+        ),
+        (
+            "POST",
+            "/api/alerts/dry-run",
+            json!({"folder": "nope", "document": doc("n1")}),
+            "/api/alerts/dry-run",
+            json!({"folder": FOLDER, "document": doc("n1")}),
+        ),
+        (
+            "POST",
+            "/api/alerts/disk-free/move",
+            json!({"folder": "nope"}),
+            "/api/alerts/disk-free/move",
+            json!({"folder": FOLDER}),
+        ),
+    ];
+    for (method, unknown_path, unknown_body, known_path, known_body) in &pairs {
+        let unknown = send(&h, method, unknown_path, Some(&t), unknown_body).await;
+        let known = send(&h, method, known_path, Some(&t), known_body).await;
+        assert_eq!(
+            (unknown.status, unknown.code()),
+            (403, "forbidden".to_owned()),
+            "{method} {unknown_path}: {}",
+            unknown.text()
+        );
+        assert_eq!(unknown.json()["error"]["action"], "alert.write", "{method} {unknown_path}");
+        assert_eq!(unknown.body, known.body, "{method} {unknown_path}");
+    }
+    assert!(!h.events().iter().any(|e| e == "http.access_internal"), "{:?}", h.events());
+    // A subject that can read each alert and use each channel gets `404` for the unknown uid: the others of 27.13
+    // rule 5 keep `channel.notify`, which the document publishes.
+    pdp.set_rules(grants(vec![("alert.read", ""), ("channel.notify", "")]));
+    pdp.clear();
+    let r = send(&h, "PUT", "/api/alerts/no-such-alert", Some(&t), &json!({"document": doc("no-such-alert")})).await;
+    assert_eq!((r.status, r.code()), (404, "not_found".to_owned()), "{}", r.text());
+    let asked: Vec<(String, String)> = shorts(&pdp);
+    assert_eq!(
+        asked,
+        [("channel.notify".to_owned(), "channel:ops".to_owned()), ("alert.read".to_owned(), String::new())]
+    );
+}
+
+/// SEC-A F4, 11.21, 27.13 rule 3: `GET /api/alerts?folder=<f>` gives the same answer for a folder that the subject
+/// cannot see and for a folder that does not exist. With the parameter, the member `folders` holds that folder only.
+#[tokio::test]
+async fn sec_a_f4_a_hidden_folder_and_an_unknown_folder_give_the_same_list() {
+    let pdp = Pdp::start(grants(vec![("alert.read", "folder:ops")])).await;
+    let fill_two = |root: &Path| {
+        fill(root);
+        let secret = root.join("secret");
+        std::fs::create_dir_all(&secret).unwrap();
+        std::fs::write(secret.join("_folder.json"), "{\n  \"format_version\": 1,\n  \"title\": \"Secret\"\n}\n")
+            .unwrap();
+        std::fs::write(secret.join("hidden-one.alert.json"), alert_text("hidden-one", "Hidden", true)).unwrap();
+    };
+    let h = Harness::start_with(test_timing(), fill_two, |c| {
+        read_only(c);
+        authzen(c, &pdp.url(), Duration::ZERO);
+    })
+    .await;
+    let t = token("user:eve");
+    let hidden = send(&h, "GET", "/api/alerts?folder=secret", Some(&t), &Value::Null).await;
+    let unknown = send(&h, "GET", "/api/alerts?folder=nope", Some(&t), &Value::Null).await;
+    assert_eq!((hidden.status, unknown.status), (200, 200), "{}", hidden.text());
+    for member in ["folders", "items", "next"] {
+        assert_eq!(hidden.json()[member], unknown.json()[member], "{member}");
+    }
+    assert_eq!(hidden.json()["folders"], json!([]));
+    let own = send(&h, "GET", "/api/alerts?folder=ops", Some(&t), &Value::Null).await.json();
+    let ids: Vec<&str> = own["folders"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [FOLDER]);
+    assert_eq!(own["items"][0]["uid"], UID);
+    // With no parameter, the member `folders` lists each visible folder.
+    let all = send(&h, "GET", "/api/alerts", Some(&t), &Value::Null).await.json();
+    assert_eq!(all["folders"].as_array().unwrap().len(), 1, "{all}");
+}
+
+/// SEC-A F8, 30.13, 30.21: a cursor whose count of hidden rows is not below `MAX_ROWS_EXAMINED` is not a cursor of
+/// Hune, so no page of the incidents or of the silences skips more rows than one page examines.
+#[tokio::test]
+async fn sec_a_f8_a_cursor_past_the_bound_gives_400() {
+    let h = Harness::start_with(test_timing(), fill, read_only).await;
+    let cursor = |text: &str| crate::server::handlers::paging::b64url_encode(text.as_bytes());
+    for skip in ["999999999", "5000"] {
+        for route in ["/api/incidents", "/api/silences"] {
+            let r = get(h.addr, &format!("{route}?after={}", cursor(&format!("\n\n{skip}")))).await;
+            assert_eq!((r.status, r.code()), (400, "bad_request".to_owned()), "{route} {skip}: {}", r.text());
+        }
+    }
+    // A cursor in the bound passes the parse; then the state database is away.
+    let r = get(h.addr, &format!("/api/incidents?after={}", cursor("\n\n4999"))).await;
+    assert_eq!(r.code(), "alerting_unavailable");
 }
