@@ -24,12 +24,13 @@ Branch `alert-leader`, from `alert-int` at 235437f (the lots L1 to L5b, L6a and 
 
 ## Tests
 
-All runs used the image `hune-builder` and one container of PostgreSQL 18.4 (`hune-test-pg-l6b-alert-leader`).
+All runs used the image `hune-builder` and one container of PostgreSQL (`hune-test-pg-l6b-alert-leader`): 18.4, then 15.
 
 | Test | Result |
 |---|---|
-| `pg_alert_state` (new, job `store`): AL-T11, AL-T12, AL-T14, AL-T18, AL-T19, the round trip of each write, the window on the lock session, the settings of the lock session | 8 pass |
-| `alerting_pg::` (new, job `pgwire`): AL-P01 with AL-P05, AL-P02 with AL-P03, AL-P06 with AL-P21, AL-P07, AL-P10, AL-P13 (2 cases), AL-P14, AL-P15 with AL-P16, AL-P18, AL-P19, AL-P22 (2 cases), AL-P23, AL-P24, the dispatcher double | 16 pass |
+| `pg_alert_state` (new, job `store`): AL-T11, AL-T12, AL-T14, AL-T18, AL-T19, the round trip of each write, the window on the lock session, the settings of the lock session | 8 pass on 15 and on 18 |
+| `alerting_pg::` (new, job `pgwire`): AL-P01 with AL-P05, AL-P02 with AL-P03, AL-P06 with AL-P21, AL-P07, AL-P10, AL-P12, AL-P13 (2 cases), AL-P14, AL-P15 with AL-P16, AL-P17, AL-P18, AL-P19, AL-P22 (2 cases), AL-P23, AL-P24, the dispatcher double | 18 pass on 15 and on 18 |
+| The suites of 0.6.x on PostgreSQL 18: `pg_suite`, `pg_transfer`, `pg_sp`, `pg_unit`, `pg_schema`, `pg_priv`, `pg_alerts`, `pg_serve::`, `pg_cli` | pass. `standby_is_refused` needs the standby container: not run. On 15: `pg_schema`, `pg_sp`, `pg_alerts` and `pg_serve::` pass |
 | Unit tests: the grid, the caps of 26.9 (4,000 and 1,200,000 batches), the map of the run codes, the texts of the block, the errors of 26.12, the metrics of 26.20, the field `block`, the admission with no subject, the comment of a run | pass |
 | `cargo test -p hune --locked` | 1,141 unit tests and each integration file pass, 0 fail |
 | `cargo clippy -p hune -p hune-store -p hune-source --all-targets -D warnings`, with `--features conformance`, `cargo fmt --check` | clean |
@@ -37,9 +38,10 @@ All runs used the image `hune-builder` and one container of PostgreSQL 18.4 (`hu
 
 ## What I did not run
 
-- The compose project `tests/compose/alerting.yaml` and the feature `test-hooks` of 32.1 rules 3 and 4 do not exist. The AL-P cases run in the process, with the hooks of `cfg(test)`. Not covered: AL-P04 (the dispatcher), AL-P08 and AL-P09 (PgBouncer and a cut without a reset), AL-P11 (100 alerts), AL-P12, AL-P17, AL-P20.
+- The compose project `tests/compose/alerting.yaml` and the feature `test-hooks` of 32.1 rules 3 and 4 do not exist. The AL-P cases run in the process, with the hooks of `cfg(test)`. Not covered: AL-P04 (the dispatcher), AL-P08 and AL-P09 (PgBouncer and a cut without a reset), AL-P11 (100 alerts), AL-P20 (a step of `wall()`).
 - AL-T13 (a crash at each point of 26.14) and AL-T15 (the dispatcher) need lot L7. The failover tests cover the crash before and after the commit of a run.
-- PostgreSQL 15, the jobs `browser`, `api`, `failover` and `load`.
+- The jobs `browser`, `api`, `failover` and `load`.
+- `pg_serve::` on 15 fails when a database or a role of an earlier run stays: the names hold the process id, which is 17 in each container. A clean of the container repairs it. This is older than the lot.
 
 ## Spec issues
 
