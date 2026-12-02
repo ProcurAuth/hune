@@ -12,8 +12,8 @@ use super::ReadMode;
 use super::ca::read_ca_file;
 use super::pubkeys::{ParsedKey, PublicKeyInfo, parse_public_key_set};
 use super::url::{
-    ChannelPath, HttpUrl, PUBLIC_URL_RULE, channel_url_rule, parse_channel_url, parse_http_url, parse_prom_url,
-    parse_public_url, rule_text,
+    ChannelPath, ChannelScheme, HttpUrl, PUBLIC_URL_RULE, channel_url_rule, parse_channel_url, parse_http_url,
+    parse_prom_url, parse_public_url, rule_text,
 };
 use crate::access::{PepInputs, SourceInfo};
 
@@ -468,14 +468,24 @@ fn check_addresses(key: &ResolvedKey) -> Option<String> {
 
 /// The checks of 29.7 for a key of the block `alerting` or of a `channel` block. The result is the problem. The CA file
 /// is not here: the read mode decides if stage 2 reads it.
-fn check_alerting_key(key: &ResolvedKey, stage: &mut Stage2) -> Option<String> {
+///
+/// `base_url` of the type `portal` and `url` of the type `webhook` accept `http` too (28.2 rule 3). Stage 2 keeps them
+/// in `Stage2::urls` for C104 and W36.
+fn check_alerting_key(key: &ResolvedKey, checked: &Checked, stage: &mut Stage2) -> Option<String> {
     let text = text_of(key);
-    let url = |path: ChannelPath| -> Option<String> {
-        if parse_channel_url(text, path).is_some() {
+    let channel_type = key.label.as_deref().and_then(|label| match &checked.get_in(label, "channel.type")?.value {
+        Value::Str(t) => Some(t.as_str()),
+        _ => None,
+    });
+    let url = |stage: &mut Stage2, path: ChannelPath, scheme: ChannelScheme| -> Option<String> {
+        if let Some(parsed) = parse_channel_url(text, path, scheme) {
+            if scheme == ChannelScheme::HttpsOrHttp {
+                stage.urls.insert(key.display.clone(), (parsed, String::new()));
+            }
             return None;
         }
         let shown = if key.secret { hclconf::secret::HIDDEN.to_string() } else { quote(text) };
-        Some(format!("expected {}, found {shown}", channel_url_rule(path)))
+        Some(format!("expected {}, found {shown}", channel_url_rule(path, scheme)))
     };
     match key.path {
         "alerting.public_url" => match parse_public_url(text) {
@@ -488,9 +498,12 @@ fn check_alerting_key(key: &ResolvedKey, stage: &mut Stage2) -> Option<String> {
         "channel.label" => (!(1..=60).contains(&text.chars().count())).then(|| {
             format!("expected a text of 1 to 60 characters with no control character, found {}", quote(text))
         }),
-        "channel.base_url" => url(ChannelPath::None),
-        "channel.url" => url(ChannelPath::Optional),
-        "channel.webhook_url" => url(ChannelPath::Necessary),
+        "channel.base_url" if channel_type == Some("portal") => {
+            url(stage, ChannelPath::None, ChannelScheme::HttpsOrHttp)
+        }
+        "channel.base_url" => url(stage, ChannelPath::None, ChannelScheme::Https),
+        "channel.url" => url(stage, ChannelPath::Optional, ChannelScheme::HttpsOrHttp),
+        "channel.webhook_url" => url(stage, ChannelPath::Necessary, ChannelScheme::Https),
         "channel.chat_id" => (!valid_chat_id(text)).then(|| {
             format!("expected a chat id that matches ^-?[0-9]{{1,20}}$ or ^@[A-Za-z0-9_]{{5,32}}$, found {}", quote(text))
         }),
@@ -762,7 +775,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                 && !path.starts_with("alerting.postgres."))
                 || path.starts_with("channel.") =>
             {
-                if let Some(message) = check_alerting_key(key, &mut stage) {
+                if let Some(message) = check_alerting_key(key, checked, &mut stage) {
                     fail(message);
                 }
             }

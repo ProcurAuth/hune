@@ -396,7 +396,7 @@ fn al_k14_c103_the_owner_statement_timeout_is_more_than_the_schema_lock_timeout(
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K04: the second message of W30, W34 and W35.
+// AL-K04: the second message of W30, W34, W35 and the order of W36.
 // ---------------------------------------------------------------------------------------
 
 #[test]
@@ -432,6 +432,27 @@ fn al_k04_w30_follows_the_stores_and_w34_w35_follow_the_hosts() {
     // `verify-full` gives no W34 and no W35.
     let tls = fx.load(&fx.read_only()).unwrap();
     assert!(tls.warnings.iter().all(|w| !w.key.starts_with("alerting.postgres.")));
+    // W36 comes after W35 (29.9). The only channel uses plain HTTP, so the file has no `alerting.ca_file` (C100).
+    let plain = remove(
+        &replace_once(
+            &text,
+            "  base_url     = \"https://portal.example.org\"\n  plain_http   = false\n",
+            "  base_url     = \"http://portal.example.svc.cluster.local:4181\"\n  plain_http   = true\n",
+        ),
+        "alerting.ca_file",
+    );
+    let loaded = fx.load(&plain).unwrap_or_else(|e| panic!("{e:#?}"));
+    let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "access.mode",
+            "alerting.enabled",
+            "alerting.postgres.sslmode",
+            "alerting.postgres.owner.host",
+            "channel \"portal-oncall\".plain_http"
+        ]
+    );
 }
 
 // ---------------------------------------------------------------------------------------

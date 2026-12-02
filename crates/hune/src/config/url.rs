@@ -177,24 +177,43 @@ pub enum ChannelPath {
     Necessary,
 }
 
+/// The schemes that a URL of a `channel` block accepts (29.7, 28.2 rule 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelScheme {
+    /// `https` only: the types `telegram` and `discord`.
+    Https,
+    /// `https` or `http`: `base_url` of the type `portal` and `url` of the type `webhook`. C104 checks the scheme
+    /// against `plain_http`.
+    HttpsOrHttp,
+}
+
 /// The rule text of a URL of a `channel` block, for the error `expected <rule>, found <value>`.
-pub fn channel_url_rule(path: ChannelPath) -> &'static str {
-    match path {
-        ChannelPath::None => {
+pub fn channel_url_rule(path: ChannelPath, scheme: ChannelScheme) -> &'static str {
+    match (path, scheme) {
+        (ChannelPath::None, ChannelScheme::Https) => {
             "an absolute URL in canonical form with the scheme https, a host and an optional port, and with no path, query, fragment or user info"
         }
-        ChannelPath::Optional => {
+        (ChannelPath::None, ChannelScheme::HttpsOrHttp) => {
+            "an absolute URL in canonical form with the scheme https or http, a host and an optional port, and with no path, query, fragment or user info"
+        }
+        (ChannelPath::Optional, ChannelScheme::Https) => {
             "an absolute URL in canonical form with the scheme https, a host, an optional port and an optional path, and with no query, fragment or user info"
         }
-        ChannelPath::Necessary => {
+        (ChannelPath::Optional, ChannelScheme::HttpsOrHttp) => {
+            "an absolute URL in canonical form with the scheme https or http, a host, an optional port and an optional path, and with no query, fragment or user info"
+        }
+        (ChannelPath::Necessary, ChannelScheme::Https) => {
             "an absolute URL in canonical form with the scheme https, a host, an optional port and a path, and with no query, fragment or user info"
+        }
+        (ChannelPath::Necessary, ChannelScheme::HttpsOrHttp) => {
+            "an absolute URL in canonical form with the scheme https or http, a host, an optional port and a path, and with no query, fragment or user info"
         }
     }
 }
 
-/// Parse a URL of a `channel` block (29.7): the scheme `https` only, a host, an optional port, and the path that `path`
-/// permits.
-pub fn parse_channel_url(text: &str, path: ChannelPath) -> Option<HttpUrl> {
+/// Parse a URL of a `channel` block (29.7): the schemes that `scheme` permits, a host, an optional port, and the path
+/// that `path` permits.
+pub fn parse_channel_url(text: &str, path: ChannelPath, scheme: ChannelScheme) -> Option<HttpUrl> {
     let (url, found) = parse_http_url(text, path != ChannelPath::None)?;
     let has_path = !found.is_empty() && found != "/";
     let path_ok = match path {
@@ -202,7 +221,8 @@ pub fn parse_channel_url(text: &str, path: ChannelPath) -> Option<HttpUrl> {
         ChannelPath::Optional => true,
         ChannelPath::Necessary => has_path,
     };
-    (url.https && path_ok).then_some(url)
+    let scheme_ok = url.https || scheme == ChannelScheme::HttpsOrHttp;
+    (scheme_ok && path_ok).then_some(url)
 }
 
 fn path_byte(b: u8) -> bool {
@@ -350,20 +370,30 @@ mod tests {
 
     #[test]
     fn channel_urls_need_https_and_the_path_of_their_key() {
-        assert!(parse_channel_url("https://api.telegram.org", ChannelPath::None).is_some());
-        assert!(parse_channel_url("https://10.0.0.1:8443", ChannelPath::None).is_some());
+        use ChannelScheme::{Https, HttpsOrHttp};
+        assert!(parse_channel_url("https://api.telegram.org", ChannelPath::None, Https).is_some());
+        assert!(parse_channel_url("https://10.0.0.1:8443", ChannelPath::None, Https).is_some());
         for bad in ["http://api.telegram.org", "https://api.telegram.org/", "https://api.telegram.org/bot"] {
-            assert!(parse_channel_url(bad, ChannelPath::None).is_none(), "{bad}");
+            assert!(parse_channel_url(bad, ChannelPath::None, Https).is_none(), "{bad}");
         }
-        assert!(parse_channel_url("https://hooks.example.org", ChannelPath::Optional).is_some());
-        assert!(parse_channel_url("https://hooks.example.org/v1/alerts", ChannelPath::Optional).is_some());
-        assert!(parse_channel_url("http://hooks.example.org/v1", ChannelPath::Optional).is_none());
-        assert!(parse_channel_url("https://hooks.example.org/v1?x=1", ChannelPath::Optional).is_none());
-        assert!(parse_channel_url("https://discord.com/api/webhooks/1/t", ChannelPath::Necessary).is_some());
+        assert!(parse_channel_url("https://hooks.example.org", ChannelPath::Optional, Https).is_some());
+        assert!(parse_channel_url("https://hooks.example.org/v1/alerts", ChannelPath::Optional, Https).is_some());
+        assert!(parse_channel_url("http://hooks.example.org/v1", ChannelPath::Optional, Https).is_none());
+        assert!(parse_channel_url("https://hooks.example.org/v1?x=1", ChannelPath::Optional, Https).is_none());
+        assert!(parse_channel_url("https://discord.com/api/webhooks/1/t", ChannelPath::Necessary, Https).is_some());
         for bad in ["https://discord.com", "https://discord.com/", "https://u@discord.com/a", "https://discord.com/a#f"]
         {
-            assert!(parse_channel_url(bad, ChannelPath::Necessary).is_none(), "{bad}");
+            assert!(parse_channel_url(bad, ChannelPath::Necessary, Https).is_none(), "{bad}");
         }
+        // 28.2 rule 3: `base_url` of `portal` and `url` of `webhook` also accept `http` (C104 checks `plain_http`).
+        let plain = parse_channel_url("http://portal.example.svc.cluster.local:4181", ChannelPath::None, HttpsOrHttp);
+        assert_eq!(plain.map(|u| (u.https, u.port)), Some((false, 4181)));
+        assert!(parse_channel_url("https://portal.example.org", ChannelPath::None, HttpsOrHttp).is_some());
+        assert!(parse_channel_url("http://hooks.example.org/v1", ChannelPath::Optional, HttpsOrHttp).is_some());
+        for bad in ["ftp://portal.example.org", "http://portal.example.org/", "http://u@portal.example.org"] {
+            assert!(parse_channel_url(bad, ChannelPath::None, HttpsOrHttp).is_none(), "{bad}");
+        }
+        assert!(parse_channel_url("http://hooks.example.org/v1?x=1", ChannelPath::Optional, HttpsOrHttp).is_none());
     }
 
     #[test]

@@ -142,7 +142,8 @@ pub struct AlertingEnabled {
     pub max_series_listed: u32,
     /// The URL of the page of Hune for the links of the messages (28.3), with no `/` at its end.
     pub public_url: String,
-    /// The CA file of the links of the channels (28.2). `Some` exactly when the file has a `channel` block (C100).
+    /// The CA file of the links of the channels with TLS (28.2 rule 2). `Some` exactly when the file has a channel with
+    /// TLS (C100): a file whose channels all have `plain_http = true` has none.
     pub ca_file: Option<PathBuf>,
     /// The bytes of the CA file, read and checked at stage 2. `None` with a partial read mode.
     pub ca_pem: Option<Vec<u8>>,
@@ -173,6 +174,8 @@ pub enum ChannelKind {
     Portal {
         /// The URL of the portal.
         base_url: String,
+        /// True sends each request with no TLS (28.2 rule 11). The scheme of `base_url` agrees with it (C104).
+        plain_http: bool,
         /// The key of a sender of the Inbox.
         api_key: Secret,
         /// The group or the user that gets the messages (C99).
@@ -182,6 +185,8 @@ pub enum ChannelKind {
     Webhook {
         /// The URL.
         url: String,
+        /// True sends each request with no TLS (28.2 rule 11). The scheme of `url` agrees with it (C104).
+        plain_http: bool,
         /// The header that carries the credential.
         header_name: String,
         /// The value of the header.
