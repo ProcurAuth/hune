@@ -24,8 +24,8 @@ pub use machine::{
 };
 pub use reason::{CheckFault, RefPlace, line_text, reason_text};
 pub use render::{
-    Listed, Message, Render, RenderInput, SendResult, Silence, StateWord, finish_attempt, message_order, render,
-    repeat_rows, retry_attempt, state_word,
+    Listed, Message, Render, RenderInput, SendResult, Silence, StateWord, finish_attempt, finish_attempt_with,
+    message_order, render, repeat_rows, retry_attempt, state_word,
 };
 
 use crate::alert::document::Severity;

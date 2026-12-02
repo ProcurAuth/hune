@@ -337,11 +337,23 @@ pub fn finish_attempt(
     now: UtcMillis,
     ids: &mut dyn FnMut() -> RowId,
 ) -> Vec<Write> {
+    finish_attempt_with(row, result, now, &NOTIFY_BACKOFF_MS, ids)
+}
+
+/// [`finish_attempt`] with the waits `backoff_ms` in place of `NOTIFY_BACKOFF`. The release uses the waits of 26.2; a
+/// test gives smaller waits, as the hooks of 32.1 rule 3 scale the constants of 26.2 (AL-C07).
+pub fn finish_attempt_with(
+    row: &OutboxRow,
+    result: &SendResult,
+    now: UtcMillis,
+    backoff_ms: &[u64; 5],
+    ids: &mut dyn FnMut() -> RowId,
+) -> Vec<Write> {
     match result {
         SendResult::Sent => end(row, RowStatus::Sent, None, false, now, ids),
         SendResult::Failed { class, retry } => {
             if *retry && row.attempts < NOTIFY_MAX_ATTEMPTS {
-                let wait = NOTIFY_BACKOFF_MS[usize::from(row.attempts.max(1) - 1).min(NOTIFY_BACKOFF_MS.len() - 1)];
+                let wait = backoff_ms[usize::from(row.attempts.max(1) - 1).min(backoff_ms.len() - 1)];
                 let due_at = UtcMillis::from_millis(now.as_millis().saturating_add(i64::try_from(wait).unwrap_or(0)));
                 vec![Write::SetDue { row: row.id, due_at }]
             } else {

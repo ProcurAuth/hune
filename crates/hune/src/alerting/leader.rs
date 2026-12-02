@@ -474,10 +474,12 @@ async fn dispatch_loop(
 ) {
     let mut every = tokio::time::interval(shared.timing.dispatch_tick);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // The sends in flight of this leadership: the abort of this task drops them (26.10 rule 13).
+    let mut sends = super::dispatch::Sends::default();
     loop {
         every.tick().await;
         if !shared.state.stopping()
-            && let Err(l) = shared.dispatch.tick(&shared, &queue).await
+            && let Err(l) = shared.dispatch.tick(&shared, &queue, &mut sends).await
         {
             report(&lost, l);
             return;

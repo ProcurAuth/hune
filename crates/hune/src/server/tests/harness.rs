@@ -120,6 +120,14 @@ pub fn test_timing() -> Timing {
             scheduler_tick: Duration::from_millis(100),
             dispatch_tick: Duration::from_millis(100),
             retention_period: Duration::from_millis(500),
+            // `NOTIFY_BACKOFF` of 26.2 divided by 100 (32.1 rule 3).
+            notify_backoff: [
+                Duration::from_millis(100),
+                Duration::from_millis(300),
+                Duration::from_millis(600),
+                Duration::from_millis(1_200),
+                Duration::from_millis(3_000),
+            ],
         },
     }
 }

@@ -18,7 +18,7 @@ use hune_store::postgres::alert_state::{StateError, id_text};
 use serde_json::Value;
 
 /// A transaction that did not commit and did not end the leadership, or the end of the leadership.
-enum Fail {
+pub(super) enum Fail {
     /// An error that the same input gives again: the SQLSTATE class `22` or `23`, or a row that is not as the leader
     /// expects (26.12 rule 4). Hune does not repeat the transaction, and the leadership stays.
     Data(StateError),
@@ -27,14 +27,14 @@ enum Fail {
 }
 
 /// Where one attempt failed.
-enum Step {
+pub(super) enum Step {
     /// A statement before `COMMIT`: the transaction rolled back.
     Statement(StateError),
     /// `COMMIT`: the outcome is unknown (26.12 rule 2).
     Commit(StateError),
 }
 
-fn is_data(e: &StateError) -> bool {
+pub(super) fn is_data(e: &StateError) -> bool {
     e.is_integrity()
         || e.sqlstate().is_some_and(|s| s.starts_with("22"))
         || matches!(e, StateError::Corrupt(_) | StateError::Unsupported(_))

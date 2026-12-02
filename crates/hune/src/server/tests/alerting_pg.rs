@@ -926,8 +926,9 @@ struct CountingDispatch {
 impl crate::alerting::Dispatch for CountingDispatch {
     fn tick<'a>(
         &'a self,
-        _shared: &'a crate::alerting::Shared,
-        queue: &'a crate::alerting::SessionQueue,
+        _shared: &'a Arc<crate::alerting::Shared>,
+        queue: &'a Arc<crate::alerting::SessionQueue>,
+        _sends: &'a mut crate::alerting::dispatch::Sends,
     ) -> crate::alerting::DispatchTick<'a> {
         Box::pin(async move {
             use crate::alerting::{Lost, LostReason};
