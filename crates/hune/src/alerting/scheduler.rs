@@ -347,7 +347,7 @@ impl Scheduler {
     async fn apply_changes(&mut self, uid: &str, before: &Applied, now: Option<&Applied>) -> Result<(), Lost> {
         let mut enabled = before.enabled;
         let mut present = true;
-        let versions = self.versions_after(uid, before.version).await;
+        let versions = self.versions_after(uid, before.version, now.map(|n| n.version)).await;
         if versions.is_empty() {
             let reason = match now {
                 None => Some(LeaveReason::Deleted),
@@ -388,16 +388,19 @@ impl Scheduler {
         Ok(())
     }
 
-    /// The versions of an alert after `after`, in version order: at most `history_keep` of them, from the primary
-    /// store (26.11 rule 2). An alert with no version, and a failed read, give none.
-    async fn versions_after(&self, uid: &str, after: u64) -> Vec<(u64, VersionKind)> {
+    /// The versions of an alert after `after` and up to `upto`, the version of the catalog, in version order: at most
+    /// `history_keep` of them, from the primary store (26.11 rule 2). A version that the store wrote after the poll of
+    /// the catalog waits for the next poll, so the leader applies each version one time, with the content that it
+    /// runs. `upto` = `None` (the alert left the catalog) keeps each later version. An alert with no version, and a
+    /// failed read, give none.
+    async fn versions_after(&self, uid: &str, after: u64, upto: Option<u64>) -> Vec<(u64, VersionKind)> {
         if after == 0 {
             return Vec::new();
         }
         let Ok(key) = hune_store::Uid::parse(uid).map(DocKey::alert) else { return Vec::new() };
         let keep = self.shared.state.config.storage.postgres.as_ref().and_then(|p| p.history_keep).unwrap_or(1);
         let Ok(mut list) = self.shared.stores.history(&key, None, keep).await else { return Vec::new() };
-        list.retain(|v| v.version > after);
+        list.retain(|v| v.version > after && upto.is_none_or(|u| v.version <= u));
         list.sort_by_key(|v| v.version);
         list.into_iter().map(|v| (v.version, v.kind)).collect()
     }
