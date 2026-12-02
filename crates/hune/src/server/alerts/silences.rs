@@ -260,13 +260,16 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         folder_ids.iter().map(|id| gate::FolderInput { id: id.clone(), read_only: false }).collect();
     let folder_seen = folder_display(&ctx, &folder_inputs).await?;
     let alert_rows: Vec<(usize, &SilenceRow)> = rows.iter().enumerate().filter(|(_, r)| r.uid.is_some()).collect();
-    let (alert_picked, _, _) =
+    let (alert_picked, alert_examined, stopped) =
         pick_rows(&ctx, services, &alert_rows, usize::MAX, |(_, r)| r.uid.as_deref().unwrap_or("")).await?;
     let alert_visible: Vec<usize> = alert_picked.iter().map(|&k| alert_rows[k].0).collect();
+    // At the bound of 200 questions, the page ends before the first row whose alert has no answer, with a `next`
+    // value (27.14, 30.13).
+    let stop_at = if stopped { alert_rows.get(alert_examined).map(|&(i, _)| i) } else { None };
     let mut picked = Vec::new();
     let mut examined = 0usize;
     for (i, r) in rows.iter().enumerate() {
-        if picked.len() >= limit {
+        if picked.len() >= limit || stop_at == Some(i) {
             break;
         }
         let seen = match &r.folder {

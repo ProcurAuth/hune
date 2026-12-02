@@ -890,3 +890,67 @@ async fn sec_a_f5_the_silences_of_a_hidden_alert_tell_nothing() {
     assert_eq!(seen["items"].as_array().unwrap().len(), 1, "{seen}");
     assert_eq!(seen["items"][0]["folder"], FOLDER);
 }
+
+/// SEC-A F7, 27.14, 30.13: a page of silences ends at the bound of 200 questions with a `next` value. The silences of
+/// 200 alerts that the reader cannot see come first; the reader gets the silences of its 3 alerts on a later page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f7_the_list_of_silences_ends_a_page_at_the_bound_of_200_questions() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f7");
+    let readable = vec![
+        ("alert.read", "folder:ops/alert:v1"),
+        ("alert.read", "folder:ops/alert:v2"),
+        ("alert.read", "folder:ops/alert:v3"),
+    ];
+    let pdp = Pdp::start(admin_or(super::alert_api::grants(readable))).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let admin = token(ADMIN);
+    folder(&h, FOLDER, Some(&admin)).await;
+    let now = crate::server::handlers::support::now().as_millis();
+    // The hidden alerts end later, so their silences come first (30.13).
+    let mut plan: Vec<(String, i64)> = (0..200).map(|i| (format!("h{i:03}"), now + 7_200_000 + i)).collect();
+    plan.extend((1..=3).map(|i| (format!("v{i}"), now + 3_600_000 + i)));
+    for chunk in plan.chunks(crate::server::limits::MAX_INFLIGHT_PER_SUBJECT) {
+        let mut set = tokio::task::JoinSet::new();
+        for (uid, end) in chunk.iter().cloned() {
+            let (addr, admin) = (h.addr, admin.clone());
+            set.spawn(async move {
+                let headers = |key: &str| -> Vec<(String, String)> {
+                    vec![
+                        ("Content-Type".into(), "application/json".into()),
+                        ("Idempotency-Key".into(), key.to_owned()),
+                        (HEADER.into(), admin.clone()),
+                    ]
+                };
+                let alert = json!({"folder": FOLDER, "document": doc(&uid, &uid, false)}).to_string();
+                let k1 = format!("0f1e2d3c-4b5a-4968-8776-{:012x}", rand_key());
+                let h1 = headers(&k1);
+                let h1: Vec<(&str, &str)> = h1.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                let r = call(addr, "POST", "/api/alerts", &h1, alert.as_bytes()).await;
+                assert_eq!(r.status, 201, "{uid}: {}", r.text());
+                let silence = json!({"uid": uid, "start_ms": now, "end_ms": end, "note": "n"}).to_string();
+                let r = call(addr, "POST", "/api/silences", &h1, silence.as_bytes()).await;
+                assert_eq!(r.status, 201, "{uid}: {}", r.text());
+            });
+        }
+        while let Some(done) = set.join_next().await {
+            done.unwrap();
+        }
+    }
+    let eve = token("user:eve");
+    let mut uids: Vec<String> = Vec::new();
+    let mut path = "/api/silences?limit=100".to_owned();
+    for _ in 0..10 {
+        let page = read(&h, &path, Some(&eve)).await;
+        assert_eq!(page.status, 200, "{}", page.text());
+        let page = page.json();
+        uids.extend(page["items"].as_array().unwrap().iter().map(|i| i["uid"].as_str().unwrap().to_owned()));
+        match page["next"].as_str() {
+            Some(next) => path = format!("/api/silences?limit=100&after={next}"),
+            None => break,
+        }
+    }
+    uids.sort();
+    assert_eq!(uids, ["v1", "v2", "v3"]);
+}
