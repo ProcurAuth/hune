@@ -76,7 +76,7 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 10.3, 10.7, 10.8, 10.9 | Shared query area; folder text; alert draft key; save texts. |
 | 11.3, 11.13, 11.15 to 11.21, 11.23 to 11.31, 11.35 | Mode table, PDP requests, tree, chain, mapping, action document, pre-pass, unknown uid, ceilings, filter, options, cache, PDP outage, errors, bounds, read-only. |
 | 12.1 to 12.5, 12.10, 12.14 to 12.18 | Scope, assets, boundary row, threats T150 to T199, open mode; channel secrets, TLS and plain HTTP, logs, limits, supply chain. |
-| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.19a, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C104, W30 to W36; example files; the command `check-files`; print-config; reference columns; environment test. |
+| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.19a, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C95 and C97 to C104, W30 to W36; example files; the command `check-files`; print-config; reference columns; environment test. |
 | 14.4, 14.7, 14.8, 14.11 to 14.15, 14.19, 14.22 | Readyz, events, metrics, the field `block` of `store.schema.*`; audit line, start, schema lock, stop, Retry-After, dependencies; update to schema 4; import counts. |
 | 15.6 | Grafana alert rules stay out; alerts are not annotations. |
 | 16.2, 16.5, 16.10a, 16.17, 16.17a, 16.18 | Pointer to section 32; K01, K06 and K27; shared vectors; job `alerting`, build task, policy checks of 32.18. |
@@ -197,7 +197,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | Test cases | `AL-` and a group letter | Section 32 |
 | Schema step | Step 4 | 26.3 |
 
-The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 (33.1). A number of this part never changes.
+The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 (33.1). A number of this part never changes. The number C96 stays unused: the check of the key `server.base_path` had it, and Hune removed this key (6.1).
 
 ## 22. The alert document and its storage
 
@@ -1912,6 +1912,7 @@ The state of a series changes only with a result. `breach_since` and `clear_sinc
 5. A member leaves for one of the reasons of the table. A leave sets `left_at` = `t` and `leave_reason`. The member row keeps its last value and its level.
 6. A leave writes the transition `leave`. It writes no row of the outbox, except the rows of a close (25.5).
 7. The incident member `run` joins and leaves with the same rules.
+8. In one run, Hune applies the joins of an incident before its leaves. Thus the incident stays open when a series joins and the last member leaves in one run. The byte order of the keys has no effect (25.5 rule 4).
 
 | Leave reason | The member leaves because |
 |---|---|
@@ -1923,7 +1924,7 @@ The state of a series changes only with a result. `breach_since` and `clear_sinc
 
 1. After each run, the level of an open `firing` incident is the highest level of its open members in the state `firing`. When no open member is in the state `firing`, because all are `clearing`, the level stays.
 2. When a `firing` incident opens, its level is the highest level of the series that join.
-3. The level of an `error` incident is the highest severity of the levels of the condition (23.19). Hune takes it from the version that the run or the check of 25.14 used. So an edit of the levels can change it at the next run.
+3. The level of an `error` incident is the highest severity of the levels of the condition (23.19). Hune takes it from the version that the run or the check of 25.14 used. So an edit of the levels can change it at the next run. A failed run with the effect `keep_state` leaves the `error` incident as it is, with its level (24.7, 25.3 rule 4).
 4. The order of the severities is `info`, then `warning`, then `critical`.
 5. A RISE is a new level above the stored level. Hune writes the transition `level_rise`, then makes the `raised` rows of 25.8 rule 8.
 6. A FALL is a new level below the stored level. Hune writes the transition `level_fall` and makes no row. The next row that renders shows the lower level.
@@ -2177,7 +2178,7 @@ Group 2: the level of an incident.
 | | 12:02 | `a=10 b=10` | a, b `clearing` | F1 open w: no member is `firing`, so the level stays | none |
 | | 12:03 | `a=61 b=10` | a `firing` c, b `clearing` | F1 open c, `level_rise` | +raised chat 1 @12:03:30 |
 
-Group 3: escalation and recovery. These vectors have `notify` = step 1 `"0m"` `chat`, step 2 `"10m"` `pager`, step 3 `"30m"` `mail`. Each run not in a table gives `a=31`.
+Group 3: escalation and recovery. These vectors have `notify` = step 1 `"0m"` `chat`, step 2 `"10m"` `pager`, step 3 `"30m"` `mail`. Each run not in a table gives `a=31`. AL-M16 is the exception: it has no run after 12:12.
 
 | Vector | Time | Event | Series after | Incidents after | Rows |
 |---|---|---|---|---|---|
@@ -4320,7 +4321,7 @@ The alert module adds no subcommand. `check-files` (13.19a) checks the alert fil
 - `check-files` reads no `_env` value, no `_file` value and no CA file. It reads the alert files of each volume when `alerting.enabled = true`, and it runs their class S checks (22.5). It runs no class C check.
 - `health` reads no `_env` and no `_file` value. The values of these forms in the `channel` blocks show as `<not read>`.
 - The store commands (`copy-store`, `export`, `import`, `restore`) and `import-grafana` read no `_env` and no `_file` value of a `channel` block. These values show as `<not read>`. They do not read the file of `alerting.ca_file`.
-- Each of these commands does the key table checks and the contradictions C90 to C104, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
+- Each of these commands does the key table checks and the contradictions of 29.8, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
 - Only `serve` opens the state database of `alerting.postgres` (26.1a rule 15). `health`, `check-files`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block: these values show as `<not read>`. They do not read the CA file of the block.
 
 `check-config`, `print-config` and `check-files` never contact a channel or the state database. A change of a key of the block `alerting` or of a `channel` block needs a restart (13.26).
@@ -5708,8 +5709,8 @@ The rules of 16.4 apply. The generator is a dev-dependency, and a seed gives the
 | AL-R02 | The round trip of a Math tree (23.16). The generator builds a tree within the limits. The test prints it two times: with parentheses around each operation, and with the fewest parentheses that the precedence table needs. Both texts parse to the tree. The printer is a part of the test, because Hune keeps the text of the author. |
 | AL-R03 | The Math values agree with a model (23.15, 23.17). For each tree and each set of `numbers` items with no labels, the evaluator gives the bits of a direct evaluation in the test: the operations of IEEE 754, `%` with the sign of the left operand, `round` half away from zero, `null` through each operator except the `is_*` functions, and 1 or 0 for a comparison. |
 | AL-R04 | Reduce and Resample agree with a model (23.14, 23.18). For each series of 0 to 300 samples with NaN, infinities and `null` cells, each function in each mode gives the value of a plain loop in the test. A Resample point starts at a multiple of `window` from the epoch, and an empty window gives no point. |
-| AL-R05 | The state machine agrees with a model (25.2 to 25.12). The generator makes 1 to 200 events for one alert: decided runs with 0 to 8 series, failed runs and runs with no data, each failure option, each value class of `fire_after` and `keep_firing_for`, silences, a disable and an edit. A model in the test applies the tables of 25.2 row by row, with no store. The series, the incidents, their levels and the outbox rows equal the model after each event. |
-| AL-R06 | The invariants of the state hold after each event of AL-R05. At most one incident of each kind is open (25.4), and a closed incident never opens again. A pair has at most one `opened` row (25.9), and the `seq` of its rows grows. A `recovered` row exists only for a pair with a `sent` row (25.10), and no silence suppresses it (D172). The series rows are at most `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series`, or the run has the code `too_many_series` (25.2 rule 9). |
+| AL-R05 | The state machine agrees with a model (25.2 to 25.12). The generator makes 1 to 200 events for one alert. One event counts as one case of the seed, and a seed takes the events of new alerts until it has its cases. The events are: decided runs with 0 to 8 series, failed runs and runs with no data, each failure option, each value class of `fire_after` and `keep_firing_for`, silences, a disable and an edit. A model in the test applies the tables of 25.2 row by row, with no store. The series, the incidents, their levels and the outbox rows equal the model after each event. |
+| AL-R06 | The invariants of the state hold after each event of AL-R05. At most one incident of each kind is open (25.4), and a closed incident never opens again. A pair has at most one `opened` row (25.9), and the `seq` of its rows grows. A `recovered` row ends `sent` only for a pair with a `sent` row, else it ends `suppressed` with `never_opened` (25.10), and no silence suppresses it (D172). The series rows are at most `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series`, or the run has the code `too_many_series` (25.2 rule 9). |
 | AL-R07 | The canonical form is a fixed point (22.7). The generator builds valid alerts within the tables of 22.2 and 23.3 to 23.19, in a random member order, with random white space and escapes. The canonical bytes parse to the same alert and give the same bytes again. The etag is the SHA-256 of these bytes, and two inputs that differ only in member order or white space give one etag. |
 | AL-R08 | The pre-pass never reads less than the validator (27.9). The generator changes valid alerts: a member two times, a `lookup` in a query, a value that is not a string, items above the parse limits. For each document that the validator accepts, each source and each channel of the alert is in the output of the pre-pass. |
 
@@ -5874,7 +5875,7 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 |---|---|
 | AL-K01 | Each key of 29.4. Its minimum and its maximum pass, and one step out stops the start with the key, the range and the value (13.14). A wrong type stops the start, with no coercion. |
 | AL-K02 | The block `alerting` (29.1). A file without it stops the start, and `alerting.enabled` is always necessary. With `false`, any other key and any `channel` block stop the start (C97). With `true`, each key of 29.4 is necessary, and `alerting.ca_file` follows C100. |
-| AL-K03 | Each contradiction C90 to C104 stops the start with the message of 29.8, byte for byte, the two messages of C99, C101 and C104 and the three messages of C100 included. |
+| AL-K03 | Each contradiction C90 to C95 and C97 to C104 stops the start with the message of 29.8, byte for byte, the two messages of C99, C101 and C104 and the three messages of C100 included. |
 | AL-K04 | Each warning W30 to W36 gives one line `config.warning`, in the order of 29.9, and W30 comes after W1. The two messages of W30 follow the stores. No warning stops the start. A loopback host gives no W32, W34, W35 or W36. |
 | AL-K05 | The blocks `channel "<name>"` (29.3, 29.5): the keys of each type, the grammar of the label, 64 blocks, and a 65th block that stops the start. A key of another type gives the mode error of C98. Each check of 29.7 gives its message. |
 | AL-K06 | The forms of 29.6. Each secret accepts `_env` and `_file` only, and a secret in clear text stops the start. Two forms, an absent variable, an empty value and a file that Hune cannot read each stop the start, with the attribute and the variable or the path. `user` of `email` accepts the three forms. |
@@ -6124,7 +6125,7 @@ Question: does Hune accept a channel key in a URL path, and plain text that Tele
 
 Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided: yes for `storage.read_only = true`, and no for a volume as the primary store (C90). The alerts of a read-only deployment are read-only files `<uid>.alert.json` of the volumes, and their folder is their group (22.10, 22.11). The state is in the database of the block `alerting.postgres`, which is not a store (26.1a). The channels are those of `hune.hcl`, for example the type `portal`. Two pods share the state, and one leader runs the alerts (26.10).
 
-The state needs the lock and the outbox of section 26, so it needs PostgreSQL. A file names one Hune database (26.1a), so a deployment operates one PostgreSQL. No measured use needs dashboards that a person edits next to alerts that nobody can edit, so a volume as the primary store is refused. C90 to C103 and 26.1a give the rules. Rejected: a second form of connection block, a key that names a source block, and a schema of the state alone (26.1a, the reasons).
+The state needs the lock and the outbox of section 26, so it needs PostgreSQL. A file names one Hune database (26.1a), so a deployment operates one PostgreSQL. No measured use needs dashboards that a person edits next to alerts that nobody can edit, so a volume as the primary store is refused. C90, C101 to C103 and 26.1a give the rules. Rejected: a second form of connection block, a key that names a source block, and a schema of the state alone (26.1a, the reasons).
 
 ### 33.5 A folder for an author with only `alert.write`
 
