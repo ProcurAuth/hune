@@ -770,7 +770,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `alerting.ca_file` | The check of a CA file of 13.13: a regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. |
 | `alerting.public_url` | An absolute URL in canonical form: the scheme `https` or `http` in lower case, a host (a DNS name or an IP address), an optional port, and a path of 0 to 8 segments. A segment is `/` and 1 to 64 characters of `A-Z a-z 0-9 . _ ~ -`, not `.` or `..`. No `/` at the end, no query, no fragment and no user info. The error is `expected an absolute URL with the scheme https or http, a host, an optional port and a path with no "/" at its end, found "<value>"`. |
 | The label of a `channel` block | `^[a-z0-9][a-z0-9-]{0,39}$`. The error is `expected a label that matches ^[a-z0-9][a-z0-9-]{0,39}$, found "<value>"`. |
-| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme `https` and the parts that its row permits. The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). |
+| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook` (C104 checks it against `plain_http`). The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). |
 | `channel "<name>".chat_id` | The two patterns of its row. |
 | The effective `channel "<name>".api_key` | Starts with `api_`, the prefix of the keys of the senders of the Inbox. |
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
@@ -895,12 +895,13 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C97 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
-| C100 | `alerting.ca_file`, the `channel` blocks | With `alerting.enabled = true`, the key exists when the file has a `channel` block, and only then. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` `` and ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` |
+| C100 | `alerting.ca_file`, the `channel` blocks and their key `plain_http` | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C6 and C8 do. The count of the first message is the number of channels with TLS. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it`` |
 | C101 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` exists when the file has no block `storage.postgres`, and only then. A file names one Hune database (26.1a). | ``alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` `` and ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
 | C102 | `alerting.postgres.owner.user`, `alerting.postgres.user` | The owner role is not the role of `serve`, as C37. The check compares the effective values of the two users. | ``alerting.postgres.owner.user, alerting.postgres.user: `alerting.postgres.owner.user` ("app") equals `alerting.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
+| C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
 
-The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C103 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
+The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
 
 A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
 
@@ -948,6 +949,7 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W33 | `alerting.enabled = true` and the file has no `channel` block | `alerting.enabled` | `alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message.` |
 | W34 | `alerting.postgres.sslmode = "disable"` and a host that is not a loopback address | `alerting.postgres.sslmode` | `alerting.postgres.sslmode is disable for a host that is not a loopback address.` |
 | W35 | `alerting.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `alerting.postgres.owner.host` | `alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address.` |
+| W36 | `channel "<name>".plain_http = true` and the host of the URL of the channel is not a loopback address | `channel "<name>".plain_http` | `channel "<name>".plain_http is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text.` |
 
 A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. W30 comes after W1 in the log (29.9).
 
@@ -1159,6 +1161,7 @@ channel "portal-oncall" {
   label        = "Portal on-call"
   timeout      = "10s"
   base_url     = "https://portal.example.org"
+  plain_http   = false
   api_key_file = "/run/secrets/portal-oncall/api-key"
   group        = "oncall"
 }
@@ -1168,6 +1171,7 @@ channel "billing-webhook" {
   label             = "Billing webhook"
   timeout           = "10s"
   url               = "https://hooks.example.org/v1/alerts"
+  plain_http        = false
   header_name       = "X-Api-Key"
   header_value_file = "/run/secrets/billing-webhook/api-key"
 }
@@ -1502,7 +1506,7 @@ Hune reads no environment variable that the file does not name. These are the ru
   `adler2`, `snap`, `lz4_flex`, `twox-hash` and `ruzstd`. The only read is the build script of `snap`, which reads `OUT_DIR` at build time.
 - The MySQL client is code of Hune. It reads no environment variable, no option file (`my.cnf`, `.my.cnf`) and no login path file (`.mylogin.cnf`) (8e.4). It adds no crate.
 - The Redis client is code of Hune, with no crate. It reads no environment variable, no URL of a client and no file of a client (8f.4). It reads no `REDIS_URL`, no `REDISCLI_AUTH` and no `REDISCLI_HISTFILE`.
-- The clients of the alert channels (section 28) read no environment variable and use no proxy. They trust only the CA file `alerting.ca_file` (12.14, 28.2).
+- The clients of the alert channels (section 28) read no environment variable and use no proxy. A channel with TLS trusts only the CA file `alerting.ca_file` (12.14, 28.2).
 
 The audit of the dependency tree of the binary found reads in other crates. Hune does not change these crates. Each
 read sees an empty environment, because `main` clears the environment first. The result is short:

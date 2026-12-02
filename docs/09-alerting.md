@@ -76,7 +76,7 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 10.3, 10.7, 10.8, 10.9 | Shared query area; folder text; alert draft key; save texts. |
 | 11.3, 11.13, 11.15 to 11.21, 11.23 to 11.31, 11.35 | Mode table, PDP requests, tree, chain, mapping, action document, pre-pass, unknown uid, ceilings, filter, options, cache, PDP outage, errors, bounds, read-only. |
 | 12.1 to 12.5, 12.10, 12.14 to 12.18 | Scope, assets, boundary row, threats T150 to T189, open mode; channel secrets, TLS, logs, limits, supply chain. |
-| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C103, W30 to W35; example files; print-config; reference columns; environment test. |
+| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C104, W30 to W36; example files; print-config; reference columns; environment test. |
 | 14.4, 14.7, 14.8, 14.11 to 14.15, 14.19, 14.22 | Readyz, events, metrics, the field `block` of `store.schema.*`; audit line, start, schema lock, stop, Retry-After, dependencies; update to schema 4; import counts. |
 | 15.6 | Grafana alert rules stay out; alerts are not annotations. |
 | 16.2, 16.5, 16.10a, 16.17, 16.17a, 16.18 | Pointer to section 32; K01 and K06; shared vectors; job `alerting`, build task, policy checks of 32.18. |
@@ -3516,15 +3516,17 @@ A unit is a UTF-16 code unit. The services count characters, and a count in UTF-
 ### 28.2 Rules for all types
 
 1. A channel is configuration of the operator. The author of an alert names it and has no other control on it. A save asks `channel.notify` on each channel of each step (27.7).
-2. TLS is always on, and Hune checks the certificate and the name. `alerting.ca_file` is the only root store. Hune reads no system store and no environment variable (12.14, 13.23).
-3. Each URL of a channel has the scheme `https`, and it has no user information, no query and no fragment (29.5). The check of the configuration refuses another URL at start.
-4. The HTTP types use the client of 8.3: `hyper` and `rustls` with the provider `ring`, HTTP/1.1, TLS 1.2 or TLS 1.3, and no proxy. Each attempt opens one connection and closes it after the answer.
+2. A channel with TLS is a channel of the type `telegram`, `discord` or `email`, or a channel of the type `portal` or `webhook` with `plain_http = false`. Hune checks the certificate and the name of each channel with TLS. `alerting.ca_file` is the only root store. Hune reads no system store and no environment variable (12.14, 13.23).
+3. Each URL of a channel has the scheme `https`, and it has no user information, no query and no fragment (29.5). The one exception is the URL of a channel of the type `portal` or `webhook` with `plain_http = true`: its scheme is `http` (C104). The check of the configuration refuses another URL at start.
+4. The HTTP types use the client of 8.3: `hyper` and `rustls` with the provider `ring`, HTTP/1.1, TLS 1.2 or TLS 1.3, and no proxy. A channel with `plain_http = true` uses the same client with no TLS layer. Each attempt opens one connection and closes it after the answer.
 5. Each channel has the key `timeout`, from 1 s to 60 s (29.5). One deadline covers the name lookup, the connection, TLS, the request and the answer. For `email`, it covers the whole SMTP dialogue. Hune measures it on `mono()` (26.2).
 6. A secret of a channel accepts only the forms `<key>_env` and `<key>_file` (29.6). The effective configuration shows the source of the secret and hides its value (13.20).
 7. Hune reads at most `CHANNEL_RESPONSE_MAX` bytes of an answer (26.2). A longer answer is a failure of the class `protocol` (28.9).
 8. Hune never follows a redirect. A status 3xx is a failure of the class `status`, and Hune does not try it again.
 9. Each HTTP request has the header `User-Agent: hune/<version>`. A header value never holds a control character.
 10. A log line, an event, a metric and a span never hold a channel URL, a token or a header value (12.15, 26.19, 26.20). They never hold the text of a message, a series key or a value. They can hold the channel name, the type, the class, the status and the counts.
+11. The key `plain_http` exists for the types `portal` and `webhook` only, and it is necessary for them (29.5). The value `true` sends the request with no TLS, as `access.pdp.plain_http` does for the PDP (13.11). Use it only on a private network, for example to reach a service of the same Kubernetes cluster. The start gives W36 when the host of the URL is not a loopback address. The credential of the channel and the text of each message then cross the network in clear text (T193).
+12. The types `telegram` and `discord` reach public services on the internet, so they have no key `plain_http`. The type `email` has no mode without TLS (28.8 rule 1).
 
 ### 28.3 The message text
 
@@ -3613,7 +3615,7 @@ This bound is below 2,000, the limit of `discord`, and the other types have high
 | Headers | `Authorization: Bearer <api_key>`, `Content-Type: application/json`, `Idempotency-Key: hune-<row id>`, `User-Agent` (28.2) |
 | Body | `{"group":"<group>","title":"<title>"}` or `{"user":"<user>","title":"<title>"}` |
 | Success | `201`, or `200` with `"duplicate": true` |
-| Keys | `base_url`, `api_key` (secret), exactly one of `group` and `user`, `label`, `timeout` (29.5) |
+| Keys | `base_url`, `plain_http`, `api_key` (secret), exactly one of `group` and `user`, `label`, `timeout` (29.5) |
 
 1. An alert of the Inbox has one target and one title. It has no body and no severity. So the portal gets the title only.
 2. The title is one line that Hune builds by design. Form A is `[<level>] <WORD> <title> (<uid>)`, the first line of 28.3, when it has 128 units or fewer. Else Hune uses form B: `[<level>] <WORD> (<uid>)`.
@@ -3635,7 +3637,7 @@ Example (vector AL-N15): `[critical] FIRING API error rate while the API answers
 | Headers | `Content-Type: application/json`, `User-Agent` (28.2), `Idempotency-Key: hune-<row id>`, and `<header_name>: <header_value>` |
 | Body | The JSON object of this paragraph |
 | Success | Any status 2xx |
-| Keys | `url`, `header_name`, `header_value` (secret), `label`, `timeout` (29.5) |
+| Keys | `url`, `plain_http`, `header_name`, `header_value` (secret), `label`, `timeout` (29.5) |
 
 1. `header_name` and `header_value` are necessary (29.5). `header_value` is a secret. It never goes in a log, an event, a message or an answer.
 2. Hune writes the body in the compact form, with no space and no line end. The members come in the order of the table below. Strings follow 4.38, rule 7, and numbers follow 4.38, rule 9. The text is UTF-8.
@@ -3956,7 +3958,7 @@ Rows added to the table of 13.7:
 
 The label `<name>` of a channel matches `^[a-z0-9][a-z0-9-]{0,39}$` (4.3). It is unique among the `channel` blocks, and it is the id of the node `channel:<name>` (27.3). The name spaces of the sources and of the channels are separate.
 
-A file with `alerting.enabled = true` and no `channel` block is valid. Hune then records the incidents and sends no message, and the start gives W33. Such a file has no key `alerting.ca_file` (C100).
+A file with `alerting.enabled = true` and no `channel` block is valid. Hune then records the incidents and sends no message, and the start gives W33. Such a file has no key `alerting.ca_file` (C100). A file whose channels all have `plain_http = true` has no channel with TLS (28.2 rule 2), so it has no key `alerting.ca_file` either.
 
 ### 29.4 Key table: alerting
 
@@ -3979,7 +3981,7 @@ Each key below, except `alerting.enabled` and `alerting.ca_file`, is necessary w
 | `alerting.group_window` | Duration, 1s to 1h. The grouping window of 25.11: Hune adds it to the due time of each message row (25.8). The value `0s` is not valid: give `1s` for the shortest wait. Above 1h, the first message of an incident comes too late. | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"30s"` |
 | `alerting.max_series_listed` | Integer, 1 to 100. The most series lines of one message, then the line `and <N> more` (28.3). A line holds a series key of 512 bytes at most, a value text of 28.11 and a level: about 1,000 bytes. So 100 lines keep the text of 28.3 under 100 KiB. 28.3 gives the rule for a type with a smaller limit. | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `20` |
 | `alerting.public_url` | Text of 1 to 512 bytes: an absolute URL with the scheme `https` or `http`, a host, an optional port and an optional path with no `/` at its end. No query, fragment or user info (29.7). The path followed by `/` is `server.base_path` (C96). Each message has the line `link: <public_url>/alerts#alert=<uid>` (28.3). The bound of 512 bytes keeps the longest text with no series line under the limit of `discord` (28.3 rule 15). | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"https://hune.example.org"` |
-| `alerting.ca_file` | Absolute path of a PEM file (13.6, 13.13). The trust roots of the TLS link of each channel (28.2). Hune uses no system store (12.14), so the file holds the root of each host of a channel, a public host too. | no | V | `alerting.enabled = true` and the file has a `channel` block | `alerting.enabled = false`, or the file has no `channel` block (C100) | `"/run/secrets/alerting-ca/ca.pem"` |
+| `alerting.ca_file` | Absolute path of a PEM file (13.6, 13.13). The trust roots of the TLS link of each channel with TLS (28.2 rule 2). Hune uses no system store (12.14), so the file holds the root of each host of such a channel, a public host too. | no | V | `alerting.enabled = true` and the file has a channel with TLS | `alerting.enabled = false`, or the file has no channel with TLS (C100) | `"/run/secrets/alerting-ca/ca.pem"` |
 
 Hune stops the start when a key is out of its range, with the message form of 13.14: `expected <type and range>, found <value>`. Three keys bound a run: 24.12 gives their run codes `evaluation_timeout`, `too_many_series` and `too_many_cells`.
 
@@ -4026,11 +4028,13 @@ A channel is a block `channel "<name>"`. The key `type` is the mode key. The key
 | `channel "<name>".bot_token` | Text of 1 to 256 bytes, no space and no control character. The token of the bot. | yes | E, F | the type is `"telegram"` | the type is another | `bot_token_file = "/run/secrets/telegram/token"` |
 | `channel "<name>".chat_id` | Text that matches `^-?[0-9]{1,20}$` or `^@[A-Za-z0-9_]{5,32}$`. The chat that gets the messages. | no | V | the type is `"telegram"` | the type is another | `"-1001234567890"` |
 | `channel "<name>".webhook_url` | URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info. The URL holds the token of the webhook, so the key is a secret. | yes | E, F | the type is `"discord"` | the type is another | `webhook_url_file = "/run/secrets/discord/webhook"` |
-| `channel "<name>".base_url` (type `portal`) | URL with the scheme `https`, a host and an optional port. No path, query, fragment or user info. The portal of the Inbox (28.4). | no | V | the type is `"portal"` | the type is another | `"https://portal.example.org"` |
+| `channel "<name>".base_url` (type `portal`) | URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host and an optional port. No path, query, fragment or user info. The portal of the Inbox (28.4). | no | V | the type is `"portal"` | the type is another | `"https://portal.example.org"` |
+| `channel "<name>".plain_http` (type `portal`) | Boolean. The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `base_url` (C104). | no | V | the type is `"portal"` | the type is another | `false` |
 | `channel "<name>".api_key` | Text of 5 to 256 bytes that starts with `api_`, with no space and no control character. The key of a sender of the Inbox. The portal limits what it can do. | yes | E, F | the type is `"portal"` | the type is another | `api_key_file = "/run/secrets/portal-oncall/api-key"` |
 | `channel "<name>".group` | Text of 1 to 64 characters of `a-z`, `0-9`, `-` and `_`. The id of an Inbox group. Exactly one of `group` and `user` (C99). | no | V | the type is `"portal"` and `user` is absent | the type is another, or `user` is present | `"oncall"` |
 | `channel "<name>".user` (type `portal`) | Text of 1 to 128 bytes, no control character. The login of an account of the portal. Exactly one of `group` and `user` (C99). | no | V | the type is `"portal"` and `group` is absent | the type is another, or `group` is present | absent (the reference value uses `group`) |
-| `channel "<name>".url` | URL with the scheme `https`, a host, an optional port and an optional path. No query, fragment or user info. Hune sends a `POST` with a JSON body (28.5). | no | V | the type is `"webhook"` | the type is another | `"https://hooks.example.org/v1/alerts"` |
+| `channel "<name>".url` | URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info. Hune sends a `POST` with a JSON body (28.5). | no | V | the type is `"webhook"` | the type is another | `"https://hooks.example.org/v1/alerts"` |
+| `channel "<name>".plain_http` (type `webhook`) | Boolean. The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `url` (C104). | no | V | the type is `"webhook"` | the type is another | `false` |
 | `channel "<name>".header_name` | A header name of 1 to 64 bytes (29.7). The header that carries the credential of the webhook. | no | V | the type is `"webhook"` | the type is another | `"X-Api-Key"` |
 | `channel "<name>".header_value` | Text of 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end. The value of the header. | yes | E, F | the type is `"webhook"` | the type is another | `header_value_file = "/run/secrets/billing-webhook/api-key"` |
 | `channel "<name>".smtp_host` | A DNS name of 1 to 253 bytes. Not an IP address, because the certificate must hold the name. | no | V | the type is `"email"` | the type is another | `"smtp.example.org"` |
@@ -4041,7 +4045,7 @@ A channel is a block `channel "<name>"`. The key `type` is the mode key. The key
 | `channel "<name>".from` | An address of 3 to 254 bytes (29.7). The sender. | no | V | the type is `"email"` | the type is another | `"alerts@example.org"` |
 | `channel "<name>".to` | List of 1 to 16 addresses (29.7), with no repeated item. The recipients. | no | V | the type is `"email"` | the type is another | `["oncall@example.org"]` |
 
-The key `user` has two rows: one for the type `portal` and one for the type `email`. The mode key `type` chooses the row, and the engine checks the value against that row only. The type `email` uses the SMTP client of Hune, because the workspace has no SMTP crate (28.8 rule 12, 33.2).
+The key `user` has two rows: one for the type `portal` and one for the type `email`. The keys `base_url` and `plain_http` also have two rows each. The mode key `type` chooses the row, and the engine checks the value against that row only. The key `plain_http` has no default: a block of the type `portal` or `webhook` always gives it (29.1 rule 1). The type `email` uses the SMTP client of Hune, because the workspace has no SMTP crate (28.8 rule 12, 33.2).
 
 ### 29.6 Keys that accept `_env` and `_file`
 
@@ -4071,7 +4075,7 @@ Rows added to the table of 13.13:
 | `alerting.ca_file` | The check of a CA file of 13.13: a regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. |
 | `alerting.public_url` | An absolute URL in canonical form: the scheme `https` or `http` in lower case, a host (a DNS name or an IP address), an optional port, and a path of 0 to 8 segments. A segment is `/` and 1 to 64 characters of `A-Z a-z 0-9 . _ ~ -`, not `.` or `..`. No `/` at the end, no query, no fragment and no user info. The error is `expected an absolute URL with the scheme https or http, a host, an optional port and a path with no "/" at its end, found "<value>"`. |
 | The label of a `channel` block | `^[a-z0-9][a-z0-9-]{0,39}$`. The error is `expected a label that matches ^[a-z0-9][a-z0-9-]{0,39}$, found "<value>"`. |
-| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme `https` and the parts that its row permits. The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). |
+| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook` (C104 checks it against `plain_http`). The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). |
 | `channel "<name>".chat_id` | The two patterns of its row. |
 | The effective `channel "<name>".api_key` | Starts with `api_`, the prefix of the keys of the senders of the Inbox. |
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
@@ -4085,7 +4089,7 @@ The values that come from E and F get the same checks after Hune reads them. The
 
 ### 29.8 Contradictions
 
-Rows added to the table of 13.14. The checks C91 to C96, C99 to C101 and C103 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. C102 compares the effective values of the two users, as C37 does. The mode errors of C97 and C98 come from the engine in stage 1.
+Rows added to the table of 13.14. The checks C91 to C96, C99 to C101, C103 and C104 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. C102 compares the effective values of the two users, as C37 does. The mode errors of C97 and C98 come from the engine in stage 1.
 
 | # | Keys | Rule | Message |
 |---|---|---|---|
@@ -4099,10 +4103,11 @@ Rows added to the table of 13.14. The checks C91 to C96, C99 to C101 and C103 us
 | C97 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
-| C100 | `alerting.ca_file`, the `channel` blocks | With `alerting.enabled = true`, the key exists when the file has a `channel` block, and only then. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` `` and ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` |
+| C100 | `alerting.ca_file`, the `channel` blocks and their key `plain_http` | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C6 and C8 do. The count of the first message is the number of channels with TLS. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it`` |
 | C101 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` exists when the file has no block `storage.postgres`, and only then. A file names one Hune database (26.1a). | ``alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` `` and ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
 | C102 | `alerting.postgres.owner.user`, `alerting.postgres.user` | The owner role is not the role of `serve`, as C37. The check compares the effective values of the two users. | ``alerting.postgres.owner.user, alerting.postgres.user: `alerting.postgres.owner.user` ("app") equals `alerting.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
+| C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
 
 No other two keys of this section can contradict. `alerting.max_series_listed` above `alerting.max_series` is valid: the list then never reaches its bound. Each retention is 1h at least and `alerting.min_interval` is 1h at most, so no retention is shorter than the interval.
 
@@ -4118,8 +4123,9 @@ Rows added to the table of 13.15. A warning never stops the start.
 | W33 | `alerting.enabled = true` and the file has no `channel` block | `alerting.enabled` | `alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message.` |
 | W34 | `alerting.postgres.sslmode = "disable"` and a host that is not a loopback address | `alerting.postgres.sslmode` | `alerting.postgres.sslmode is disable for a host that is not a loopback address.` |
 | W35 | `alerting.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `alerting.postgres.owner.host` | `alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address.` |
+| W36 | `channel "<name>".plain_http = true` and the host of the URL of the channel is not a loopback address | `channel "<name>".plain_http` | `channel "<name>".plain_http is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text.` |
 
-W30 comes after W1 in the log (27.17). The order of the other lines is the order of this table. A loopback address is an address of the list of 13.15.
+W30 comes after W1 in the log (27.17). The order of the other lines is the order of this table. W36 gives one line for each such channel, in the order of the file. A loopback address is an address of the list of 13.15.
 
 ### 29.10 print-config, print-reference and the start log
 
@@ -4190,6 +4196,7 @@ channel "portal-oncall" {
   label        = "Portal on-call"
   timeout      = "10s"
   base_url     = "https://portal.example.org"
+  plain_http   = false
   api_key_file = "/run/secrets/portal-oncall/api-key"
   group        = "oncall"
 }
@@ -4199,6 +4206,7 @@ channel "billing-webhook" {
   label             = "Billing webhook"
   timeout           = "10s"
   url               = "https://hooks.example.org/v1/alerts"
+  plain_http        = false
   header_name       = "X-Api-Key"
   header_value_file = "/run/secrets/billing-webhook/api-key"
 }
@@ -4271,6 +4279,21 @@ channel "portal-oncall" {
   label        = "Portal on-call"
   timeout      = "10s"
   base_url     = "https://portal.example.org"
+  plain_http   = false
+  api_key_file = "/run/secrets/portal-oncall/api-key"
+  group        = "oncall"
+}
+```
+
+A portal in the same Kubernetes cluster can listen in plain HTTP, with no TLS of its own. The channel can then reach the service of the portal directly, with `plain_http = true` (28.2 rule 11). When each channel of the file has `plain_http = true`, the file has no key `alerting.ca_file` (C100). The host is not a loopback address, so the start gives W36.
+
+```hcl
+channel "portal-oncall" {
+  type         = "portal"
+  label        = "Portal on-call"
+  timeout      = "10s"
+  base_url     = "http://portal.example.svc.cluster.local:4181"
+  plain_http   = true
   api_key_file = "/run/secrets/portal-oncall/api-key"
   group        = "oncall"
 }
@@ -4283,7 +4306,7 @@ The alert module adds no subcommand. The table of 13.18 gets these rules:
 - `serve`, `check-config` and `print-config` do each check of section 29.
 - `health` reads no `_env` and no `_file` value. The values of these forms in the `channel` blocks show as `<not read>`.
 - The store commands (`copy-store`, `export`, `import`, `restore`) and `import-grafana` read no `_env` and no `_file` value of a `channel` block. These values show as `<not read>`. They do not read the file of `alerting.ca_file`.
-- Each of these commands does the key table checks and the contradictions C90 to C103, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
+- Each of these commands does the key table checks and the contradictions C90 to C104, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
 - Only `serve` opens the state database of `alerting.postgres` (26.1a rule 15). `health`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block: these values show as `<not read>`. They do not read the CA file of the block.
 
 `check-config` and `print-config` never contact a channel or the state database. A change of a key of the block `alerting` or of a `channel` block needs a restart (13.26).
@@ -5833,8 +5856,8 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 |---|---|
 | AL-K01 | Each key of 29.4. Its minimum and its maximum pass, and one step out stops the start with the key, the range and the value (13.14). A wrong type stops the start, with no coercion. |
 | AL-K02 | The block `alerting` (29.1). A file without it stops the start, and `alerting.enabled` is always necessary. With `false`, any other key and any `channel` block stop the start (C97). With `true`, each key of 29.4 is necessary, and `alerting.ca_file` follows C100. |
-| AL-K03 | Each contradiction C90 to C103 stops the start with the message of 29.8, byte for byte, the two messages of C99, C100 and C101 included. |
-| AL-K04 | Each warning W30 to W35 gives one line `config.warning`, in the order of 29.9, and W30 comes after W1. The two messages of W30 follow the stores. No warning stops the start. A loopback host gives no W32, W34 or W35. |
+| AL-K03 | Each contradiction C90 to C104 stops the start with the message of 29.8, byte for byte, the two messages of C99, C101 and C104 and the three messages of C100 included. |
+| AL-K04 | Each warning W30 to W36 gives one line `config.warning`, in the order of 29.9, and W30 comes after W1. The two messages of W30 follow the stores. No warning stops the start. A loopback host gives no W32, W34, W35 or W36. |
 | AL-K05 | The blocks `channel "<name>"` (29.3, 29.5): the keys of each type, the grammar of the label, 64 blocks, and a 65th block that stops the start. A key of another type gives the mode error of C98. Each check of 29.7 gives its message. |
 | AL-K06 | The forms of 29.6. Each secret accepts `_env` and `_file` only, and a secret in clear text stops the start. Two forms, an absent variable, an empty value and a file that Hune cannot read each stop the start, with the attribute and the variable or the path. `user` of `email` accepts the three forms. |
 | AL-K07 | `print-config` for the distributed file of 29.11 gives the four lines of 29.10 byte for byte, and one line of the same form for each other key, in a container with `--network none`. A secret shows `<hidden>` with its source. The local file gives the last line `alerting.enabled = false  # file`. |
