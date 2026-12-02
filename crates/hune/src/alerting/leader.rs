@@ -407,7 +407,8 @@ async fn lead(shared: &Arc<Shared>, session: LockSession, pid: i32) -> LostReaso
     };
     // The watchdog ends the connection task, so a task can see the end of the session before this loop sees the
     // flag: the reason of the end is then `stuck`.
-    let lost = if watchdog.stuck.load(Ordering::SeqCst) { Lost { reason: LostReason::Stuck, sqlstate: None } } else { lost };
+    let lost =
+        if watchdog.stuck.load(Ordering::SeqCst) { Lost { reason: LostReason::Stuck, sqlstate: None } } else { lost };
     // 26.10 rule 13: stop the scheduler, the runs, the sends in flight and the other tasks. The drop of the scheduler
     // drops its runs.
     tasks.abort_all();

@@ -998,7 +998,10 @@ async fn al_p17_a_stored_invalid_entry_is_not_scheduled_and_keeps_its_state() {
     let open = "SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NOT NULL";
     eventually("an open incident", Duration::from_secs(10), || async { number(&env, &db, open) == 1 }).await;
     // A document that fails a class S check, written with SQL (26.11 rule 13).
-    env.admin(&db, &format!("UPDATE hune_alerts SET document = '{{\"format_version\": 1}}', etag = '{}'", "b".repeat(64)));
+    env.admin(
+        &db,
+        &format!("UPDATE hune_alerts SET document = '{{\"format_version\": 1}}', etag = '{}'", "b".repeat(64)),
+    );
     eventually("the invalid entry", Duration::from_secs(10), || async {
         get(h.ops, "/metrics").await.text().contains("hune_alert_alerts{state=\"invalid\"} 1\n")
     })
@@ -1024,12 +1027,16 @@ async fn al_p12_the_slots_bound_the_runs_and_a_long_run_never_overlaps_the_next_
     }))
     .await;
     let pg = store_config(&env, &db);
-    let h = start_with_fake(&fake, |_| {}, |c| {
-        primary_config(c, pg);
-        if let AlertingConfig::Enabled(a) = &mut c.alerting {
-            a.max_concurrent_evaluations = 3;
-        }
-    })
+    let h = start_with_fake(
+        &fake,
+        |_| {},
+        |c| {
+            primary_config(c, pg);
+            if let AlertingConfig::Enabled(a) = &mut c.alerting {
+                a.max_concurrent_evaluations = 3;
+            }
+        },
+    )
     .await;
     wait_leader(&h, Duration::from_secs(10)).await;
     for i in 0..10 {
@@ -1046,7 +1053,7 @@ async fn al_p12_the_slots_bound_the_runs_and_a_long_run_never_overlaps_the_next_
         highest = highest.max(n);
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(highest >= 1 && highest <= 3, "runs in flight: {highest}");
+    assert!((1..=3).contains(&highest), "runs in flight: {highest}");
     eventually("two runs of one alert", Duration::from_secs(20), || async {
         number(&env, &db, "SELECT count(*) FROM hune_alert_run_log WHERE uid = 'slot-0'") >= 2
     })
