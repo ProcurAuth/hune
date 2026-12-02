@@ -465,7 +465,7 @@
 .cov__c--unk b, .cov__sw.cov__c--unk { background: var(--surface-inset); color: var(--muted); }
 .cov__c--hidden b, .cov__sw.cov__c--hidden { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .cov__c--gone b, .cov__sw.cov__c--gone { background: var(--warning-bg); color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }
-.cov__c--empty { color: var(--border-strong); }
+.cov__c--empty { color: var(--text-faint); }
 .cov__crit { white-space: nowrap; }
 .cov__gap { color: var(--danger); font-weight: var(--fw-semibold); }
 .cov__fine { color: var(--success); }
