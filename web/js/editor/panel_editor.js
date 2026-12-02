@@ -129,8 +129,8 @@ export function createPanelEditor(E, id) {
 
   let shown = []; // the errors of the box now
 
-  // The lines (from 1) that the errors of the box mark for the query at `index`: in its SQL area, or with `lookup` in the SQL area of its
-  // lookup (9.22b, rule 11).
+  // The lines (from 1) that the errors of the box mark for the query at `index`. With `lookup`, the lines are in the SQL area of its lookup
+  // (9.22b, rule 11).
   const marks = (index, lookup) => shown.flatMap((e) => {
     const m = sqlPointer(e.pointer) || lookupSqlPointer(e.pointer);
     if ((e.queryIndex !== undefined ? e.queryIndex : m ? m.index : 0) !== index || inLookupArea(e) !== lookup) return [];

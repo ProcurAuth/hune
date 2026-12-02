@@ -1,4 +1,4 @@
-// The query area (10.3, 30a.1 rules 2 and 3): the queries of a draft, the row of the settings of a query and its SQL area.
+// The query area (10.3, 30a.1 rules 2 and 3): the queries of a draft, the settings of a query and its SQL area.
 // The panel editor and the alert builder use this one module. A host object gives the draft, the sources, the errors, the eye and the layout.
 // The layout "strip" is the chip strip of 10.3 with one query on view. The texts and the hooks (`data-testid`) of 10.3 stay for a panel.
 
@@ -12,7 +12,7 @@ const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb
 // The item of a source in a select of sources (6.22, 10.3): "Label (PostgreSQL, up)". An unknown kind shows as the API gives it.
 const sourceText = (s) => `${s.label || s.id} (${[SOURCE_KINDS[s.kind] || s.kind, s.state].filter(Boolean).join(", ")})`;
 
-/** The items of a select of sources: each source of `sources`, and first the source `id` with "(not available to you)" when the list does not hold it. */
+/** The items of a select of sources. The source `id` comes first with "(not available to you)" when `sources` does not hold it. */
 export function sourceOptions(sources, id) {
   const options = sources.map((s) => [s.id, sourceText(s)]);
   if (!sources.some((s) => s.id === id)) options.unshift([id, `${id} (not available to you)`]);
@@ -41,8 +41,8 @@ const FORMATS = { table: "Table", time_series: "Time series", logs: "Logs" };
  * - `variables()`: the names of the variables of the SQL area. `run()`: the run of Ctrl+Enter.
  * - `onSource(index)`: the area calls it after a change of the source of the query at `index`.
  * - `row(q, index)`: the nodes at the end of the row "Query settings". `below(q, index, sql)`: the nodes under the row, with `sql.el`.
- * The area gives { el, sql, mark, strip }: its node, the SQL area of the query on view, `mark()` that reads `errors` again, and `strip()`
- * that draws the chips again.
+ * The area gives { el, sql, mark, strip }. `el` is its node, and `sql` is the SQL area of the query on view. `mark()` reads `errors` again,
+ * and `strip()` draws the chips again.
  */
 export function createQueryArea(host) {
   if (host.layout !== "strip") throw new Error(`query area: unknown layout ${JSON.stringify(host.layout)}`);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The query area (30a.1 rules 2 and 3, 10.3): the functions of a list of `query_ops.js` (one ref space, 23.2), and the host interface of
-// `query_area.js` in the layout "strip" on a fake DOM. The browser cases of the panel editor test the page (B16, B17, B57, B151, B153, B209).
+// The query area (30a.1 rules 2 and 3, 10.3). The test checks the functions of a list of `query_ops.js` (one ref space, 23.2). It also
+// checks the host interface of `query_area.js` in the layout "strip" on a fake DOM. The browser cases of the panel editor test the page
+// (B16, B17, B57, B151, B153, B209).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { byId, click, installFakeDom } from "./fake_dom.mjs";

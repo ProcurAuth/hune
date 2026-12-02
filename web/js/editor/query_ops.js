@@ -1,6 +1,7 @@
 // The queries of a draft (4.15a, 10.3, 23.2): add, delete, rename, hide, and the lookup of a query (4.25b, 9.22b). Pure module: no DOM access.
 // A function of a list takes the items of a list and gives new items. A list is one ref space: the queries of a panel, or the queries and the
 // expressions of an alert (23.2). The query area (`query_area.js`, 30a.1) changes a draft with these functions only.
+//
 // A function of a panel takes a panel and gives a new panel. The first query is `data.query` and carries the members of the panel
 // (`min_interval`, `max_data_points`, `time_from`, `time_shift`, `hide_time_override`); the others are the items of `data.extra_queries`.
 // A query can have the member `lookup`: it goes with its query when the query hides, moves or leaves (9.22b, rule 12).
@@ -42,7 +43,7 @@ export const hasInstant = (kind) => kind === INSTANT_KIND;
 
 // --- the functions of a list (23.2, 30a.1) --------------------------------------------------------------------------------------------
 
-/** The first free ref of the list A to Z, then AA to AZ, over the refs of all the items, or null when there is none. */
+/** The first ref of the list A to Z, then AA to AZ, that no item has. It is null when there is none. */
 export const firstFreeRef = (items) => OFFERED.find((r) => !items.some((q) => q.ref === r)) || null;
 
 /** The text of the error of the new ref `ref` for the item at `index`, or "" (10.3, 23.2). Another item with this ref is an error. */
@@ -63,7 +64,7 @@ export const setInstantAt = (items, index, on) => setAt(items, index, { instant:
  */
 export const setSourceAt = (items, index, source, kind) => setAt(items, index, hasInstant(kind) ? { source } : { source, instant: undefined });
 
-/** The items with a new query at the end (10.3): the first free ref, the source and the format of the item at `index`, an empty SQL line. */
+/** The items with a new query at the end (10.3). It has the first free ref, the source and the format of the item at `index`, and an empty SQL line. */
 export function addItem(items, index) {
   const from = items[index] || items[0];
   return [...items, { ref: firstFreeRef(items), source: from.source, format: from.format, sql: [""] }];

@@ -71,7 +71,7 @@ test("FE-132: a change of the source to another kind removes the member, and to 
 });
 
 test("FE-132: the panel editor shows the box for the kind, names the kind Prometheus, and the annotation form lists the kind", () => {
-  // The row of the panel editor is in the query area (30a.1 rule 2): the query on view is `host.at()`, and the changes are functions of a list.
+  // The row of the panel editor is in the query area (30a.1 rule 2). The query on view is `host.at()`, and each change is a function of a list.
   const editor = read("web/js/editor/query_area.js");
   assert.match(editor, /SOURCE_KINDS = \{[^}]*prometheus: "Prometheus"[^}]*\}/);
   assert.match(editor, /testid: "query-instant"/);
