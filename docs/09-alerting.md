@@ -1584,7 +1584,8 @@ Rules:
 5. The range of each query starts from `t`: `to_ms` is `t`, and 23.5 gives `from_ms` from `time_from`, `time_shift` and the round of `/` in UTC. This is an exception to the rule of 7.3 that the server never reads its clock to compute a time range. The exception holds for a run and a dry run only (21.3).
 6. The interval of each query follows 7.4, or 7.51 for a source of the kind `prometheus`, with the values of 23.6: `D` is `max_data_points` of the query and `L` is its `min_interval`.
 7. Two runs of one version at one `t` give the same ranges, the same intervals and the same query texts. A test with the fake clock of 26.2 depends on this rule.
-8. The pods MUST have clocks that agree within a few seconds (26.11). A leader change can move `t` back by the difference of two clocks. Hune does not correct it: a time test of 25.2 with a negative difference is below each limit, so no series moves.
+8. The pods MUST have clocks that agree within a few seconds (26.11). A leader change can move `t` back by the difference of two clocks. Hune does not correct `t`. A time test of 25.2 with a negative difference is below each limit, so no series moves.
+9. But a write of a time `t` that is before a stored time fails a time CHECK of 26.3 with `23514`. These CHECKs are `clear_since >= breach_since`, `left_at >= joined_at`, `closed_at >= opened_at` and `first_attempt_at <= last_attempt_at`. A run then gets the second transaction of 26.12 rule 5, so the `error` incident opens with `internal_error`. A removal, a failed check and a send wait until `wall()` passes the stored time: each tick tries again (26.11 rule 16, 26.13 rule 9). 33.32 holds the open item.
 
 Example. A run starts at `t` = `2026-12-01T12:05:00.000Z` (1796126700000). The query has `time_from` = `"now-5m"`, no `time_shift`, `max_data_points` = 1 and `min_interval` = `null`. Then `to_ms` = 1796126700000, `from_ms` = 1796126400000, `R` = 300,000 ms, `I` = 300,000 ms and `S` = 300 s (7.4).
 
@@ -2871,7 +2872,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 13. An alert that fails a class S check is an invalid entry (22.5). The leader does not schedule it, and it writes no run record, no run log row and no transition for it. No incident opens. Its open incidents, their pairs and rows, and its series rows stay as they are. The metric `hune_alert_alerts` counts it with the state `invalid` (26.20). The page shows the state word `Error` with the fixed reason of 24.12 (25.16).
 14. A dry run is not a job of the scheduler (24.11).
 15. The leader keeps in memory the last version that it applied for each alert. The retention of 22.19 can remove a version before the poll: the reconcile then applies the versions that stay. With `server.history = false`, it applies the newest version alone. An alert of a volume store has no versions: the reconcile applies its current file (25.14 rules 10 to 13).
-16. A removal of rule 2 or a write of rule 11 can fail with an error of the SQLSTATE class `22` or `23`. Its transaction then writes nothing, and the leadership stays. `hune_alert_state_write_failures_total` counts it. The next tick sends the same transaction again, one time for each alert. While the removal of an alert waits, the alert does not run, so no run writes before the removal. A clock that went back is a cause (24.2 rule 8).
+16. A removal of rule 2 or a write of rule 11 can fail with an error of the SQLSTATE class `22` or `23`. Its transaction then writes nothing, and the leadership stays. `hune_alert_state_write_failures_total` counts it. The next tick sends the same transaction again, one time for each alert. While the removal of an alert waits, the alert does not run, so no run writes before the removal. A clock that went back is a cause (24.2 rule 9).
 
 ### 26.12 The write of one run
 
@@ -6240,3 +6241,9 @@ A file with no channel with TLS has no key `alerting.ca_file` (C100). Reason: a 
 Reason for the key: a portal in the cluster listens in plain HTTP on its service. A route through the HTTPS entry of the edge adds a hop, a certificate and a CA file for one call inside the cluster. `telegram` and `discord` reach public services on the internet, and `email` keeps its rule of 28.8.
 
 Rejected: a key `plain_http` on each type. Also rejected: W36 at each start for each host, as W3 does. A loopback host has no network to protect.
+
+### 33.32 A clock that goes back and the time CHECKs of step 4
+
+Question: what does the leader write when the time `t` is before a stored time? Open, for a decision. 24.2 rule 8 accepts that a leader change moves `t` back by the difference of two clocks. But four time CHECKs of 26.3 refuse such a write with `23514` (24.2 rule 9). A run then opens a false `error` incident, and a removal, a check or a send waits until the clock passes the stored time.
+
+Proposed, with no change of the DDL: the machine writes the later of `t` and the stored time in `clear_since`, `left_at`, `closed_at` and `last_attempt_at`. The CHECKs then stay true, and each transaction commits. This changes 24.2 rule 3 for these four columns. The other choice removes the four CHECKs from step 4, so a row can show a close before its open. A change of the DDL of step 4 needs a decision before the release.
