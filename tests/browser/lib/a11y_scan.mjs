@@ -177,13 +177,38 @@ export const SELF_TEST = `(() => {
 })()`;
 export const REMOVE_SELF_TEST = `document.getElementById("a11y-selftest")?.remove()`;
 
-/** Run the four checks on a page. `root` limits the targets and the focus check. The result is `{ audit, contrast, targets, focus }`. */
+/** The ring of the element that has the focus now: an outline or a box shadow on it, or on a parent that shows `:focus-within`. */
+const RING_NOW = `(() => {
+  const e = document.activeElement;
+  if (!e || e === document.body) return null;
+  const ring = (n) => { const s = getComputedStyle(n); return (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== "none"; };
+  let ok = ring(e);
+  for (let n = e.parentElement, i = 0; !ok && n && i < 3; n = n.parentElement, i++) ok = n.matches(":focus-within") && ring(n);
+  return { key: e.tagName + "." + String(e.className).split(" ")[0] + (e.dataset.testid ? "[" + e.dataset.testid + "]" : ""), ok, inRoot: !!e.closest(ROOT) };
+})()`;
+
+/** The keyboard path: Tab up to `max` times from the top of the page, and the controls of `root` whose focus shows no ring. */
+export async function focusPath(p, root = "#app-main", max = 60) {
+  await p.eval(`(() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); })()`);
+  const bad = new Set();
+  for (let i = 0; i < max; i++) {
+    await p.press("Tab");
+    const r = await p.eval(RING_NOW.replace("ROOT", JSON.stringify(root)));
+    if (r && r.inRoot && !r.ok) bad.add(r.key);
+  }
+  return [...bad];
+}
+
+/**
+ * Run the four checks on a page. `root` limits the targets and the focus check. The focus check follows the keyboard path (Tab), so the
+ * browser shows the ring of `:focus-visible`. The result is `{ audit, contrast, targets, focus }`.
+ */
 export async function scan(p, { root = "#app-main" } = {}) {
   return {
     audit: await p.eval(AUDIT),
     contrast: await p.eval(CONTRAST),
     targets: await p.eval(`${TARGETS}(${JSON.stringify(root)})`),
-    focus: await p.eval(`${FOCUS}(${JSON.stringify(root)})`),
+    focus: await focusPath(p, root),
   };
 }
 

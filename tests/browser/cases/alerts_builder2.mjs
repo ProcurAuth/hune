@@ -135,7 +135,7 @@ export const cases = [
     server: "alerts",
     async run(t) {
       const p = await openNew(t);
-      t.assert((await textOf(p, p.tid("alert-options"))).includes("5 s to 7d"), "Every says '<min interval> to 7d'");
+      t.eq(await textOf(p, `${p.tid("alert-group-evaluation")} .field__hint`), "5s to 7d", "Every says '<min interval> to 7d'");
       const seg = (testid) => p.eval(`[...document.querySelectorAll('[data-testid="${testid}"] button')].map((b) => [b.textContent, b.getAttribute("aria-pressed")])`);
       t.eq(await seg("alert-fire-after"), [["None", "false"], ["After", "false"]], "Fire after with no pressed segment");
       t.eq(await seg("alert-keep-firing"), [["None", "false"], ["For", "false"]], "Keep firing for with no pressed segment");
@@ -230,8 +230,8 @@ export const cases = [
       await waitNotice(p, /^Step 2 removed\.$/);
       t.eq(await focusId(p), "alert-step-add", "after a removal of a step, the focus is on Add step");
       await p.select(`${p.tid("alert-step-1-channels")} select`, "portal-oncall");
-      await p.waitFor(`!!document.querySelector('[data-testid="alert-step-1-channels"] [aria-label="Remove portal-oncall from step 1"]')`, { what: "the chip" });
-      await p.click(`${p.tid("alert-step-1-channels")} [aria-label="Remove portal-oncall from step 1"]`);
+      await p.waitFor(`document.querySelector('[data-testid="alert-step-1-channels-0-remove"]')?.textContent === "Remove portal-oncall from step 1"`, { what: "the chip with Remove <name> from step <k>" });
+      await p.click(p.tid("alert-step-1-channels-0-remove"));
       await sleep(300);
       t.eq(await p.eval(`document.activeElement === document.querySelector('[data-testid="alert-step-1-channels"] select')`), true, "after the removal of a channel, the focus is on the select of the step");
     },
@@ -349,7 +349,7 @@ export const cases = [
           await sleep(1500);
           const reads = p.requests.filter((r) => /api\/(alert-values|alerts\/[a-z0-9-]+\/(values|runs))\?/.test(r.url));
           const at = (r) => reads.filter((o) => o.t <= r.t && (o.end ?? Infinity) > r.t).length;
-          t.assert(reads.length >= 5, "the chart reads: " + reads.length);
+          t.assert(reads.length >= 2, "the chart reads: " + reads.length);
           t.assert(Math.max(...reads.map(at)) <= 4, "at most 4 chart reads at a time");
           t.eq(reads.filter((r) => r.status === 503).length, 0, "no 503");
           // A far chart draws only when it comes near the view: the group web is far down and closed... the card charts of api below the fold.

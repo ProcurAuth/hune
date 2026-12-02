@@ -387,7 +387,8 @@ export const cases = [
       await sleep(500);
       const rows = await queryKinds(t, since);
       t.assert(rows.some(([k]) => k === "alert"), "the runs of the scheduler are in the log, so the check sees a query of Hune: " + JSON.stringify(rows));
-      t.eq(rows.filter(([k]) => k !== "alert"), [], "no query of Hune but the runs");
+      // The runs (kind alert) and the probes of the sources (kind probe) come from the server itself, not from the page.
+      t.eq(rows.filter(([k]) => k !== "alert" && k !== "probe"), [], "no query of Hune but the runs and the probes");
     },
   },
 
@@ -638,8 +639,12 @@ export const cases = [
       t.eq(api.mode, "ratio", "data-chart mode");
       t.eq(api.levels, [{ severity: "critical", value: 1, dashed: true }], "the dashed red line 1x");
       const last = (key) => { const s = api.ratios.find((r) => r.key === key); const pts = s.points.filter((x) => x[1] !== null); return pts[pts.length - 1][1]; };
-      t.assert(Math.abs(last("api-latency") - 620 / 300) < 0.01, "above: value / limit: " + last("api-latency"));
-      t.assert(Math.abs(last("api-uptime") - 99 / 99.9) < 0.01, "below: limit / max(value, limit / 4): " + last("api-uptime"));
+      // The value of the answer of the same read: the worst value of the newest bucket.
+      const req = p.requests.find((r) => r.url.includes("api/alert-values?folder=api&"));
+      const answer = await (await fetch(req.url)).json();
+      const newest = (uid) => { const pts = answer.alerts.find((a) => a.uid === uid).points.filter((x) => x[1] !== null); return pts[pts.length - 1][1]; };
+      t.assert(Math.abs(last("api-latency") - newest("api-latency") / 300) < 0.01 && newest("api-latency") >= 620, `above: value / limit: ${last("api-latency")} for ${newest("api-latency")}`);
+      t.assert(Math.abs(last("api-uptime") - 99 / Math.max(newest("api-uptime"), 99 / 4)) < 0.01, "below: limit / max(value, limit / 4): " + last("api-uptime"));
       t.eq(api.series.map((s) => s.name).sort(), ["API 5xx burst", "API error rate", "API latency p95", "API uptime"], "one line for each alert");
       const ingest = await waitChart(p, "alert-group-ingest-chart");
       t.eq([await textOf(p, `${p.tid("alert-group-ingest")} .gcard__mode`), ingest.mode, ingest.series.map((s) => s.name)], ["Chart: Firing or Error count", "count", ["Alerts that fire or are in error"]], "the count chart of a group with a within alert");
@@ -876,14 +881,14 @@ export const cases = [
       await sleep(800);
       t.eq(count("api/alerts?limit=500"), lists + 1, "Refresh reads the list again");
       t.assert(count("api/alert-values?folder=api") > groupReads, "Refresh reads the chart in view again");
-      // The interval 5s: two ticks read the list two more times.
-      await p.goto(t.url("alerts?refresh=5s"));
+      // The interval 10s (the shortest choice of 9.9): two ticks read the list two more times.
+      await p.goto(t.url("alerts?refresh=10s"));
       await p.waitSel(p.tid("alerts-page"));
       const at = count("api/alerts?limit=500");
-      await sleep(11500);
+      await sleep(21500);
       t.assert(count("api/alerts?limit=500") >= at + 2, "each tick of the interval reads the list: " + (count("api/alerts?limit=500") - at));
       const rows = await queryKinds(t, since);
-      t.eq(rows.filter(([k]) => k !== "alert"), [], "no query of Hune but the runs");
+      t.eq(rows.filter(([k]) => k !== "alert" && k !== "probe"), [], "no query of Hune but the runs and the probes");
     },
   },
 

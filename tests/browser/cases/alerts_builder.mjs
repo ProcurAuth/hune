@@ -433,7 +433,8 @@ export const cases = [
       // A member two times: the page says it.
       await setJson(p, '{"title": "a", "title": "b"}');
       await p.waitFor(`/member title is given 2 times/.test(document.querySelector(".ab-json__status")?.textContent || "")`, { what: "member <name> is given 2 times" });
-      t.assert(await p.exists(".jarea [class*=gm], .jarea [class*=wavy], .jarea .ed-gm, .jarea__err"), "a mark of the error in the JSON area");
+      await p.waitSel(".jarea .jt-err");
+      t.assert(await p.exists(".jarea .jt-err"), "the wavy line of the error in the JSON area");
     },
   },
 
@@ -594,9 +595,11 @@ export const cases = [
     async run(t) {
       const cleanup = await scratchAlerts(t, "mova", "Move A", [fullDraft("move-a")]);
       const a = alertApi(t.server);
+      let page = null;
       t.eq((await a.createFolder("movb", "Move B")).status, 201, "folder movb");
       try {
         const p = await openAlert(t, "move-a", { width: 1500, height: 1100 });
+        page = p;
         await waitBuilder(p);
         await p.select(p.tid("alert-folder"), "movb");
         await p.fill(p.tid("alert-title"), "Moved and changed");
@@ -610,6 +613,8 @@ export const cases = [
         const g = await a.get("move-a");
         t.eq([g.json.folder, g.json.document.title], ["movb", "Moved and changed"], "the alert moved and changed");
       } finally {
+        // The page goes first: its reads of the alert end before the alert goes.
+        if (page) await page.close();
         await cleanup();
         await a.call("DELETE", "api/folders/movb");
       }
