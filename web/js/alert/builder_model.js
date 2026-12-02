@@ -1,11 +1,11 @@
 // The model of the tab Builder (30a.9 to 30a.15). Pure module: no DOM access, no storage access, no request.
 // A draft is an alert document (section 22) that the author edits. Each function gives new objects and never changes its input.
-// The page has no validator (23.25): the problems come from `POST /api/alerts/validate`. This module places them, words them and
-// orders them (FE-209), and it builds the members that the builder writes.
+// The page has no validator (23.25): the problems come from `POST /api/alerts/validate`, and the functions of FE-209 in model.js place
+// them, word them and order them (32.15 rule 1). This module builds the members that the builder writes.
 
 import { firstFreeRef } from "../editor/query_ops.js";
 import { slugify } from "../url_state.js";
-import { formatTime } from "../units.js";
+import { utcText } from "./model.js";
 
 // --- the document ------------------------------------------------------------------------------------------------------------------
 
@@ -257,10 +257,10 @@ export function durationText(ms) {
 }
 
 const isoMs = (iso) => (typeof iso === "number" ? iso : Date.parse(iso));
-/** `MM-DD HH:MM` in UTC (30a.21). */
-export const shortTime = (iso) => formatTime(isoMs(iso), "utc").slice(5, 16);
-/** `HH:MM:SS` in UTC (30a.21). */
-export const clockTime = (iso) => formatTime(isoMs(iso), "utc").slice(11, 19);
+/** `MM-DD HH:MM` in UTC (30a.21), with the function of FE-205. */
+export const shortTime = (iso) => utcText(isoMs(iso), "mdhm");
+/** `HH:MM:SS` in UTC (30a.21), with the function of FE-205. */
+export const clockTime = (iso) => utcText(isoMs(iso), "hms");
 
 // --- the draft record (10.8, 30a.15) -----------------------------------------------------------------------------------------------------
 
@@ -286,200 +286,11 @@ export function readAlertRecord(text, uid, subject) {
   return { draft: { json_text: null, save_id: null, message: "", base_version: 0, folder: null, ...record } };
 }
 
-// --- problems: places, words, order (30a.13, FE-209) -----------------------------------------------------------------------------------
-
-/** The segments of a JSON pointer (RFC 6901). */
-export function pointerParts(pointer) {
-  if (pointer === "" || typeof pointer !== "string") return [];
-  return pointer.slice(1).split("/").map((s) => s.replace(/~1/g, "/").replace(/~0/g, "~"));
-}
-
-const QUERY_FIELDS = ["source", "format", "instant", "ref", "time_from", "time_shift", "min_interval", "max_data_points", "sql"];
-const KIND_FIELDS = { reduce: ["kind", "input", "function", "mode"], math: ["kind", "expression"], resample: ["kind", "input", "window", "function"], threshold: ["kind", "input", "steps"] };
-const LEVEL_FIELDS = ["severity", "is", "values"];
-const OPTION_GROUPS = { title: "alert", uid: "alert", folder: "alert", unit: "alert", every: "evaluation", fire_after: "evaluation", keep_firing_for: "evaluation", if_no_data: "failures", if_error: "failures", enabled: "notify", notify: "notify" };
-const OPTION_FIELDS = Object.keys(OPTION_GROUPS);
-const index = (seg, list) => (/^(0|[1-9][0-9]*)$/.test(seg || "") && Number(seg) < list.length ? Number(seg) : -1);
-
-/**
- * The place of a problem: the key of the node of the page that shows it (30a.13 rule 3), or the nearest parent that has a place.
- * Keys: `document`, `queries`, `query/<i>`, `query/<i>/<member>`, `expressions`, `expression/<i>`, `expression/<i>/<member>`,
- * `expression/<i>/level/<k>`, `expression/<i>/level/<k>/<member>`, `option/<member>`, `step/<k>`, `step/<k>/after`, `step/<k>/channels`.
- * `isNew`: the field Uid exists for a new alert only. `/folder` is the place of the local problem "a folder".
- */
-export function placeOf(pointer, draft, { isNew = false } = {}) {
-  const [top, i, member, k, levelMember] = pointerParts(pointer);
-  if (top === undefined) return "document";
-  if (top === "uid") return isNew ? "option/uid" : "document";
-  if (top === "condition") return "expressions";
-  if (top === "notify") {
-    const s = index(i, arr(draft.notify));
-    if (i === undefined || s < 0) return "option/notify";
-    if (member === "after" || member === "channels") return `step/${s}/${member}`;
-    return `step/${s}`;
-  }
-  if (OPTION_FIELDS.includes(top)) return `option/${top}`;
-  if (top === "queries") {
-    const q = index(i, arr(draft.queries));
-    if (q < 0) return "queries";
-    return QUERY_FIELDS.includes(member) ? `query/${q}/${member}` : `query/${q}`;
-  }
-  if (top === "expressions") {
-    const list = arr(draft.expressions);
-    const e = index(i, list);
-    if (e < 0) return "expressions";
-    const fields = (isObject(list[e]) && KIND_FIELDS[list[e].kind]) || ["kind"];
-    if (!fields.includes(member)) return `expression/${e}`;
-    if (member !== "steps") return `expression/${e}/${member}`;
-    const l = index(k, arr(list[e].steps));
-    if (k === undefined || l < 0) return `expression/${e}/steps`;
-    return LEVEL_FIELDS.includes(levelMember) ? `expression/${e}/level/${l}/${levelMember}` : `expression/${e}/level/${l}`;
-  }
-  return "document";
-}
-
-/** The parent of a place: the place that shows a problem when the page has no node for the place itself (30a.13 rule 3). */
-export function parentPlace(place) {
-  const p = place.split("/");
-  if (place === "document") return null;
-  if (p[0] === "query") return p.length > 2 ? `query/${p[1]}` : "queries";
-  if (p[0] === "expression") {
-    if (p[2] === "level") return p.length > 4 ? `expression/${p[1]}/level/${p[3]}` : `expression/${p[1]}/steps`;
-    if (p[2] === "steps") return `expression/${p[1]}`;
-    return p.length > 2 ? `expression/${p[1]}` : "expressions";
-  }
-  if (p[0] === "step") return p.length > 2 ? `step/${p[1]}` : "option/notify";
-  return "document";
-}
-
-/** The card of a place, `query/<i>` or `expression/<i>`, or null for a place outside the cards. A card shows its problems in one list. */
-export function cardOf(place) {
-  const p = place.split("/");
-  return (p[0] === "query" || p[0] === "expression") && p.length > 1 ? `${p[0]}/${p[1]}` : null;
-}
-
-/** The group of the options pane of a place (30a.12): "alert", "evaluation", "failures", "notify", or null. */
-export function groupOf(place) {
-  const p = place.split("/");
-  if (p[0] === "step") return "notify";
-  return p[0] === "option" ? OPTION_GROUPS[p[1]] || null : null;
-}
-
-const WORDS_TOP = {
-  title: "a title", uid: "a uid", folder: "a folder", enabled: "On or Off", unit: "a unit", every: "an interval", condition: "the condition",
-  fire_after: "None or a duration", keep_firing_for: "None or a duration", if_no_data: "what no data means", if_error: "what a failed run means",
-  notify: "1 to 4 steps",
-};
-const WORDS_QUERY = { source: "a source", format: "Table or Time series", sql: "the query text", time_from: "a range", min_interval: "min interval (null for 1ms)", max_data_points: "the max points", ref: "a name" };
-const WORDS_EXPRESSION = { kind: "a type", input: "an input", function: "a function", mode: "Strict or Drop non-numeric", "window": "a window", expression: "the Math text", steps: "1 to 3 levels", ref: "a name" };
-const WORDS_LEVEL = { severity: "a severity", is: "an operator", values: "a value" };
-const WORDS_STEP = { after: "a delay (0m for step 1)", channels: "1 to 8 channels" };
-
-/** The Required word of the pointer of a `missing_member` item (30a.21): "a title", "the condition", and so on. */
-export function requiredWord(pointer) {
-  const p = pointerParts(pointer);
-  const last = p[p.length - 1];
-  let table = WORDS_TOP;
-  if (p[0] === "queries" && p.length === 3) table = WORDS_QUERY;
-  else if (p[0] === "expressions" && p.length === 3) table = WORDS_EXPRESSION;
-  else if (p[0] === "expressions" && p.length === 5 && p[2] === "steps") table = WORDS_LEVEL;
-  else if (p[0] === "notify" && p.length === 3) table = WORDS_STEP;
-  else if (p.length !== 1) table = {};
-  return Object.hasOwn(table, last) ? table[last] : `the member ${last}`;
-}
-
-/** True for a Required problem (30a.13 rule 3): the code `missing_member`. */
-export const isRequired = (item) => item.code === "missing_member";
-
-// The rank of a place in the order of the page (30a.9 and 30a.20: the query cards, the expression cards, then the options pane).
-const OPTION_RANK = { title: [0, 0], uid: [0, 1], folder: [0, 2], unit: [0, 3], every: [1, 0], fire_after: [1, 1], keep_firing_for: [1, 2], if_no_data: [2, 0], if_error: [2, 1], enabled: [3, 0], notify: [3, 1] };
-function rank(place, draft) {
-  const p = place.split("/");
-  const n = Number(p[1]);
-  if (place === "document") return [0];
-  if (place === "queries") return [1, 999];
-  if (p[0] === "query") return [1, n, p[2] ? QUERY_FIELDS.indexOf(p[2]) : 99];
-  if (place === "expressions") return [2, 999];
-  if (p[0] === "expression") {
-    const e = arr(draft.expressions)[n];
-    const fields = (isObject(e) && KIND_FIELDS[e.kind]) || ["kind"];
-    if (p[2] === "level") return [2, n, fields.indexOf("steps"), Number(p[3]), p[4] ? LEVEL_FIELDS.indexOf(p[4]) : 9];
-    if (p[2] === "steps") return [2, n, fields.indexOf("steps"), -1];
-    return [2, n, p[2] ? fields.indexOf(p[2]) : 99];
-  }
-  if (p[0] === "option") return [3, ...(OPTION_RANK[p[1]] || [9, 0])];
-  if (p[0] === "step") return [3, 3, 2 + n, p[2] === "after" ? 0 : p[2] === "channels" ? 1 : -1];
-  return [9];
-}
-function compareRanks(a, b) {
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const x = a[i] === undefined ? -2 : a[i];
-    const y = b[i] === undefined ? -2 : b[i];
-    if (x !== y) return x - y;
-  }
-  return 0;
-}
-
-/**
- * The problems in the order of the page (30a.13 rule 6): the order of F8. Each item gets its `place`. Two items of one place keep the order
- * of the answer. An item with `place` already set (a problem of the page) keeps it.
- */
-export function problemOrder(items, draft, opts = {}) {
-  return items
-    .map((item, i) => ({ item: { ...item, place: item.place || placeOf(item.pointer, draft, opts) }, i }))
-    .sort((a, b) => compareRanks(rank(a.item.place, draft), rank(b.item.place, draft)) || a.i - b.i)
-    .map((x) => x.item);
-}
-
-/** The text of the problem count (30a.21): "<n> error(s)", "<n> required", both with a comma, or "" with no problem. */
-export function problemCountText(items) {
-  const required = items.filter(isRequired).length;
-  const errors = items.length - required;
-  const parts = [];
-  if (errors) parts.push(`${errors} error${errors === 1 ? "" : "s"}`);
-  if (required) parts.push(`${required} required`);
-  return parts.join(", ");
-}
-
-/** The line of a card for its Required items (30a.13 rule 5): "Required: <words>.", or "" with none. */
-export function requiredLine(items) {
-  const words = [];
-  for (const item of items.filter(isRequired)) {
-    const w = item.word || requiredWord(item.pointer);
-    if (!words.includes(w)) words.push(w);
-  }
-  return words.length ? `Required: ${words.join(", ")}.` : "";
-}
-
-/** The line of an error item in a card (30a.21): "<message> <code> <pointer>". A field of the options pane shows "<message> <code>". */
-export const errorLine = (item, { pointer = true } = {}) => [item.message, item.code, pointer ? item.pointer : null].filter((x) => x !== null && x !== undefined && x !== "").join(" ");
+// --- problems and Save (30a.13, 30a.15) -------------------------------------------------------------------------------------------------
+// The places, the words, the order of F8 and the lines of Save are the functions of FE-209 in model.js (32.15 rule 1).
 
 /** The text of the draft state (30a.21): "Not saved yet", "Unsaved changes" or "No changes". */
 export const draftStateText = ({ isNew, changed }) => (isNew ? "Not saved yet" : changed ? "Unsaved changes" : "No changes");
-
-/**
- * The state of Save (30a.15): { active, lines }. `lines` is the tooltip. The first lines say what Save does or why it waits, with 3 problems
- * at most; the last line gives the rights of the save (27.8).
- * `json`: null, or the syntax error { line, column, message }. `needs`: { folder, sources, channels }.
- */
-export function saveState({ json = null, problems = [], changed = false, isNew = false, needs = { folder: "", sources: [], channels: [] } }) {
-  const lines = [];
-  let active = false;
-  if (json) lines.push(`Fix the JSON first: line ${json.line}:${json.column} ${json.message}`);
-  else if (problems.length) {
-    lines.push(`Fix the ${problems.length} problem${problems.length === 1 ? "" : "s"} first:`);
-    for (const p of problems.slice(0, 3)) lines.push(`${p.pointer} ${isRequired(p) ? "required" : p.message}`);
-  } else if (!changed && !isNew) lines.push("No change to save");
-  else {
-    lines.push("Save: writes a new version");
-    active = true;
-  }
-  const parts = [`alert.write on the group ${needs.folder || "of the alert"}`];
-  if (needs.sources.length) parts.push(`source.query on ${needs.sources.join(", ")}`);
-  if (needs.channels.length) parts.push(`channel.notify on ${needs.channels.join(", ")}`);
-  lines.push(`The save needs: ${parts.join(", ")}.`);
-  return { active, lines };
-}
 
 /** The sources and the channels that a save of the draft needs (27.8), in the order of the draft, each one time. */
 export function saveNeeds(draft) {
@@ -634,8 +445,8 @@ export function seriesKey(labels) {
   return Object.entries(labels || {}).map(([k, v]) => `${k}=${v}`).join(", ");
 }
 
-/** The text of a key in a table (24.6 rule 2): the empty key shows as "(no labels)". */
-export const keyText = (key) => (key === "" ? "(no labels)" : key);
+/** The text of a key in a table (24.6 rule 2): the function of FE-208. */
+export { keyText } from "./model.js";
 
 /** The rows of a ref of type `numbers` or `series` of an expression (30a.14 rule 7): [{ key, value, points }]. */
 export function itemRows(item) {

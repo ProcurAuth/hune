@@ -2,27 +2,30 @@
 // pane, the problems and the live validation, the JSON view, the Dry run, Save, the versions, the diff, the conflicts and the stored draft.
 // The workspace (alert/workspace.js) loads this module with import() only (30a.1 rule 4, 9.30).
 //
-// The interface with the workspace: `mountBuilder(host)` gives { el, destroy, hasChanges, removeDraft, applyControl, flush }.
+// The interface with the workspace (one interface, the same in both modules): `mountBuilder(host)` gives
+// { el, destroy(), hasChanges(), removeDraft(), applyControl(answer) }. The workspace puts `el` in the tab panel. `hasChanges()` is true while
+// the draft differs from its base (the leave question, 30a.15). `removeDraft()` removes the stored draft and stores no more: the workspace
+// calls it before a leave with "Discard and leave" and after a delete (10.8). `applyControl(answer)` takes the answer of the control route
+// after Disable or Enable of the title row, so a later Save sends the new etag (30.9, 30a.15).
 // The members of `host`:
 // - `alert`: the answer of `GET /api/alerts/{uid}` (30.6) of a saved alert, with `document`, `etag`, `version`, `folder`, `access`,
-//   `read_only`, `store`, `updated_at` and `updated_by`; or null for a new alert.
+//   `read_only`, `store`, `updated_at` and `updated_by`; or null for a new alert. The workspace mounts the builder after this read.
 // - `item`: the list item of the alert (30.4), for its `unknown_channels`, or null.
 // - `newFolder`: the folder of `#new=<folder id>`, or null.
 // - `session`: the answer of `GET api/session` (6.10, 30.18): `subject`, `editing` and `alerting` (`min_interval_ms`, `parse_limits`).
-// - `folders`: the member `folders` of the first page of `GET /api/alerts` (30.4).
-// - `routes`: the routes of section 30. Each one gives a promise of the answer, or throws the error of 6.7 ({ status, code, message, extra }).
-//   validate(body, signal), dryRun(body, signal), create(body, saveId), save(uid, body, etag, saveId), move(uid, body, etag, saveId),
-//   restore(uid, body, etag, saveId), control(uid, body, etag, saveId), read(uid), versions(uid, { limit, after }), version(uid, n),
-//   sources() for `GET api/sources` (6.22), channels() for `GET /api/channels` (30.17).
-// - `chart`: { draw(node, input) } draws the chart of a Dry run of a saved alert in the result card. `input` is { at, ref, hidden, frame,
-//   unit, steps }: the frame of the query that feeds the condition (30a.14 rule 9).
+// - `folders`: the member `folders` of `GET /api/alerts` (30.4).
+// - `api`: the routes of section 30 with the names of alert/api.js. Each one gives a promise of the answer, or throws the error of 6.7
+//   ({ status, code, message, extra }): validateAlert(body, signal), dryRunAlert(body, signal), createAlert(body, saveId),
+//   saveAlert(uid, body, etag, saveId), moveAlert, restoreAlert and controlAlert (uid, body, etag, saveId), alert(uid),
+//   alertVersions(uid, { limit, after }), alertVersion(uid, n), querySources() for `GET api/sources` (6.22), channels() for `GET /api/channels`.
+// - `chart`: { draw(node, input) } draws the chart of a Dry run of a saved alert in the result card (30a.14 rule 10). `input` is { at, ref,
+//   series, unit, steps }: `series` is [{ key, points: [[ms, value]] }], the frame of the query that feeds the condition after the
+//   long-to-wide of 9.22 (rule 9).
 // - `onDryRun(input)`: for a new alert, the chart of the workspace draws the Dry run, or "No values yet" for null (30a.14 rule 10).
 // - `onSaved({ created, uid, folder, etag, version, document })`: after a save, a move or a restore. After a create the workspace replaces
 //   the address with `#alert=<uid>` (30a.15).
 // - `onControl(answer)`: after the switch "Enabled" of a saved alert sent the control route (30.9).
-// - `onDirty(changed)`: the draft has changes or not (the leave question and the title row, 30a.15).
 // - `onLeave()`: "Discard changes" of a new alert: the workspace shows the alerts page.
-// The workspace calls `applyControl(answer)` after its own Disable or Enable, so a later Save sends the new etag (30a.15).
 
 import { button, copyText, el, icon, notify, uniqueId } from "../ui.js";
 import { assetUrl } from "../config.js";
@@ -40,10 +43,10 @@ import { ALERT_DRAFT_PREFIX, discardedNotice, readStored, removeStored, storedKe
 import { SaveAttempt, classifySaveError, conflictKind, draftFileName, savedText } from "../editor/save_logic.js";
 import { showDraftPanel } from "../editor/conflict.js";
 import {
-  LIMITS, canonicalOrder, cardOf, checkBody, clockTime, draftStateText, dropCondition, errorLine, groupOf, isRequired, newDraft, parentPlace,
-  pointerParts, problemCountText, problemOrder, readAlertRecord, refItems, refTypes, renameRef, requiredLine, restoreQuestion, saveNeeds,
-  saveState, shortTime, typeWords, versionFile, versionsText, withRefItems, draftUid,
+  LIMITS, canonicalOrder, checkBody, clockTime, draftStateText, dropCondition, newDraft, readAlertRecord, refItems, refTypes, renameRef,
+  restoreQuestion, saveNeeds, shortTime, typeWords, versionFile, versionsText, withRefItems, draftUid,
 } from "./builder_model.js";
+import { cardOf, errorLine, groupOf, isRequired, parentPlace, pointerParts, problemCountText, problemOrder, requiredLine, saveState } from "./model.js";
 import { optionsPane } from "./options.js";
 import { expressionsSection } from "./expressions.js";
 import { createDryRun } from "./dry_run.js";
@@ -64,7 +67,7 @@ function loadBuilderCss() {
 export function mountBuilder(host) {
   loadEditorCss();
   loadBuilderCss();
-  const { routes, session } = host;
+  const { api, session } = host;
   const scope = createScope();
   const alert = host.alert;
   const S = {
@@ -116,6 +119,7 @@ export function mountBuilder(host) {
   let derivedFns = [];
   let paintStateFn = () => {};
   let destroyed = false;
+  let dropped = false;
 
   const notice = (text, level = "info") => notify({ level, text });
   const changed = () => S.jsonText !== null || !sameJson(S.draft, S.baseDoc) || S.folder !== S.baseFolder;
@@ -277,7 +281,7 @@ export function mountBuilder(host) {
     validateController = controller;
     const document = S.draft;
     try {
-      const answer = await routes.validate(checkBody({ uid: uid(), folder: S.folder, document }), controller.signal);
+      const answer = await api.validateAlert(checkBody({ uid: uid(), folder: S.folder, document }), controller.signal);
       if (controller.signal.aborted || destroyed) return;
       S.problems = Array.isArray(answer.errors) ? answer.errors : [];
       S.canonical = answer.valid && sameJson(document, S.draft) ? answer.canonical : null;
@@ -305,7 +309,7 @@ export function mountBuilder(host) {
 
   function store() {
     clearTimeout(storeTimer);
-    if (readOnly || destroyed) return;
+    if (readOnly || destroyed || dropped) return;
     if (!changed()) {
       removeStored(storeKey(), ALERT_DRAFT_PREFIX);
       return;
@@ -371,7 +375,6 @@ export function mountBuilder(host) {
     for (const fn of derivedFns) fn();
     if (dry) dry.stale();
     paintStateFn();
-    if (host.onDirty) host.onDirty(changed());
   }
 
   /** Applies `fn` to the draft. `redraw` draws the builder again, and `focus` names the control that gets the focus (30a.20). */
@@ -596,7 +599,7 @@ export function mountBuilder(host) {
   }
 
   async function versionText(n) {
-    const v = await routes.version(S.base.uid, n);
+    const v = await api.alertVersion(S.base.uid, n);
     return prettyJson(v.document);
   }
 
@@ -619,9 +622,9 @@ export function mountBuilder(host) {
 
   async function restore(n) {
     try {
-      const answer = await routes.restore(S.base.uid, { version: n, message: "" }, S.base.etag, makeSaveId(fill));
+      const answer = await api.restoreAlert(S.base.uid, { version: n, message: "" }, S.base.etag, makeSaveId(fill));
       notice(`Version ${n} is restored as version ${answer.version}.`);
-      const fresh = await routes.read(S.base.uid);
+      const fresh = await api.alert(S.base.uid);
       removeStored(storeKey(), ALERT_DRAFT_PREFIX);
       takeBase(fresh);
       S.compare = null;
@@ -705,7 +708,7 @@ export function mountBuilder(host) {
       const load = async () => {
         more.disabled = true;
         try {
-          const page = await routes.versions(S.base.uid, { limit: 50, ...(next ? { after: next } : {}) });
+          const page = await api.alertVersions(S.base.uid, { limit: 50, ...(next ? { after: next } : {}) });
           for (const item of page.items) {
             list.append(versionRow(item, first && item.version === S.base.version));
           }
@@ -777,7 +780,6 @@ export function mountBuilder(host) {
     S.jsonText = null;
     attempt.reset();
     moveAttempt.reset();
-    if (host.onDirty) host.onDirty(false);
   }
 
   function afterSaved(answer, created) {
@@ -797,7 +799,6 @@ export function mountBuilder(host) {
     attempt.reset();
     moveAttempt.reset();
     if (host.onSaved) host.onSaved({ created, uid: S.base.uid, folder: S.base.folder, etag: S.base.etag, version: S.base.version, document });
-    if (host.onDirty) host.onDirty(false);
     if (!destroyed) draw();
   }
 
@@ -826,7 +827,7 @@ export function mountBuilder(host) {
     paintStateFn();
     try {
       if (S.isNew) {
-        const answer = await routes.create({ folder: S.folder, message: "", document: S.draft }, attempt.id());
+        const answer = await api.createAlert({ folder: S.folder, message: "", document: S.draft }, attempt.id());
         afterSaved(answer, true);
         return;
       }
@@ -834,13 +835,13 @@ export function mountBuilder(host) {
       let answer = null;
       if (S.folder !== S.baseFolder) {
         // A new folder of a saved alert is a move, then the save when the document changed too (30a.15).
-        answer = await routes.move(S.base.uid, { folder: S.folder, message: "" }, etag, moveAttempt.id());
+        answer = await api.moveAlert(S.base.uid, { folder: S.folder, message: "" }, etag, moveAttempt.id());
         etag = answer.etag;
         S.base = { ...S.base, folder: answer.folder, etag: answer.etag, version: answer.version };
         S.baseFolder = answer.folder;
         moveAttempt.reset();
       }
-      if (!sameJson(S.draft, S.baseDoc)) answer = await routes.save(S.base.uid, { message: "", document: S.draft }, etag, attempt.id());
+      if (!sameJson(S.draft, S.baseDoc)) answer = await api.saveAlert(S.base.uid, { message: "", document: S.draft }, etag, attempt.id());
       afterSaved(answer, false);
     } catch (error) {
       saveFailed(error);
@@ -892,7 +893,7 @@ export function mountBuilder(host) {
     const overwrite = async (etag) => {
       attempt.reset();
       try {
-        const answer = await routes.save(S.base.uid, { message: "", document: S.draft }, etag, attempt.id());
+        const answer = await api.saveAlert(S.base.uid, { message: "", document: S.draft }, etag, attempt.id());
         afterSaved(answer, false);
       } catch (e) {
         S.conflict = null;
@@ -914,7 +915,7 @@ export function mountBuilder(host) {
     (async () => {
       let theirs = null;
       try {
-        theirs = await routes.read(S.base.uid);
+        theirs = await api.alert(S.base.uid);
       } catch (e) {
         if (e.code !== "not_found") {
           text.replaceChildren(el("p", { text: `The request failed: ${e.code}.` }));
@@ -931,7 +932,7 @@ export function mountBuilder(host) {
       }
       let valid = true;
       try {
-        const answer = await routes.validate(checkBody({ uid: S.base.uid, document: S.draft }));
+        const answer = await api.validateAlert(checkBody({ uid: S.base.uid, document: S.draft }));
         valid = answer.valid === true;
       } catch (e) {
         valid = false;
@@ -960,7 +961,7 @@ export function mountBuilder(host) {
 
   async function control(enabled) {
     try {
-      const answer = await routes.control(S.base.uid, { enabled, message: "" }, S.base.etag, makeSaveId(fill));
+      const answer = await api.controlAlert(S.base.uid, { enabled, message: "" }, S.base.etag, makeSaveId(fill));
       applyControl(answer);
       if (host.onControl) host.onControl(answer);
       return true;
@@ -1127,7 +1128,7 @@ export function mountBuilder(host) {
       dryRunState: S.dryRunState,
       session,
       host,
-      routes,
+      api,
       canWrite,
       readOnlyFile,
       isNew: S.isNew,
@@ -1186,12 +1187,12 @@ export function mountBuilder(host) {
   draw();
   offerResume();
   Promise.all([
-    routes.sources().then((a) => {
+    api.querySources().then((a) => {
       S.sources = a.items || a.sources || [];
     }).catch(() => {
       S.sources = [];
     }),
-    routes.channels().then((a) => {
+    api.channels().then((a) => {
       S.channels = a.items || [];
     }).catch(() => {
       S.channels = [];
@@ -1208,13 +1209,12 @@ export function mountBuilder(host) {
       flushAll();
       return changed();
     },
-    /** Removes the stored draft: after a delete of the alert (10.8). */
-    removeDraft: () => removeStored(storeKey(), ALERT_DRAFT_PREFIX),
-    applyControl,
-    flush: () => {
-      flushAll();
-      store();
+    /** Removes the stored draft and stores no more: a leave with "Discard and leave", or a delete of the alert (10.8). */
+    removeDraft() {
+      dropped = true;
+      removeStored(storeKey(), ALERT_DRAFT_PREFIX);
     },
+    applyControl,
     destroy() {
       flushAll();
       store();

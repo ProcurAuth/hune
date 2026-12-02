@@ -17,25 +17,24 @@ export function valueText(v, unit) {
   return joinParts(formatNumber(v, unit || "none"));
 }
 
+/** The series of a `time_series` frame after the long-to-wide of 9.22, in its order: [{ key, points: [[ms, value]] }] (30a.14 rules 7 and 9). */
+export function frameSeries(frame) {
+  const wide = longToWide(framesToFields(frame));
+  const time = wide.find((f) => f.kind === "time");
+  return wide.filter((f) => f.kind !== "time").map((f) => {
+    const points = [];
+    for (let i = 0; i < f.values.length; i++) if (!(f.nulls && f.nulls[i])) points.push([time.values[i], f.values[i]]);
+    return { key: seriesKey(f.labels ? Object.fromEntries(Object.entries(f.labels).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : {}), points };
+  });
+}
+
 /**
  * The rows of a query ref (30a.14 rule 7). A `time_series` frame goes through the long-to-wide of 9.22: one row for each series, with its last
  * value and its points. A `table` frame gives one row for each row: the text columns are the key, and the number column is the value.
  */
 export function frameRows(frame, format) {
+  if (format === "time_series") return frameSeries(frame).map(({ key, points }) => ({ key, value: points.length ? points[points.length - 1][1] : null, points: points.length }));
   const fields = framesToFields(frame);
-  if (format === "time_series") {
-    const wide = longToWide(fields);
-    return wide.filter((f) => f.kind !== "time").map((f) => {
-      let last = null;
-      let points = 0;
-      for (let i = 0; i < f.values.length; i++) {
-        if (f.nulls && f.nulls[i]) continue;
-        points += 1;
-        last = f.values[i];
-      }
-      return { key: seriesKey(f.labels ? Object.fromEntries(Object.entries(f.labels).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : {}), value: last, points };
-    });
-  }
   const texts = fields.filter((f) => f.kind === "text");
   const number = fields.find((f) => f.kind === "number");
   const rows = [];
@@ -79,7 +78,7 @@ export function createDryRun(ctx) {
   const rights = dryRunButton({ canWrite: ctx.canWrite, readOnlyFile: ctx.readOnlyFile, editing: ctx.session.editing === true });
   const button = el("button", { type: "button", class: "btn btn--icon", "aria-label": "Dry run", "data-tooltip": rights.tip, "data-tooltip-align": "end", dataset: { testid: "alert-dry-run" } }, icon("play", 16));
   if (!rights.active) button.setAttribute("aria-disabled", "true");
-  const chip = el("button", { type: "button", class: "ab-chip", hidden: true, dataset: { testid: "alert-dry-run-chip" } });
+  const chip = el("button", { type: "button", class: "ab-chip", hidden: true, "data-tooltip-align": "start", dataset: { testid: "alert-dry-run-chip" } });
   const card = el("section", { class: "ab-dry", "aria-live": "polite", "aria-label": "Dry run", dataset: { testid: "alert-dry-run-result" } });
   const chartHost = el("div", { class: "ab-dry__chart" });
   let controller = null;
@@ -118,9 +117,10 @@ export function createDryRun(ctx) {
     const q = feedingQuery(d);
     if (!q || q.format !== "time_series") return null;
     const item = (answer.refs || []).find((x) => x.ref === q.ref);
-    if (!item || !item.frame) return null;
+    if (!item || !item.frame || ctx.hidden().has(q.ref)) return null;
     const condition = (d.expressions || []).find((x) => x && x.ref === d.condition);
-    return { at: answer.at, ref: q.ref, hidden: ctx.hidden().has(q.ref), frame: item.frame, unit: d.unit || "none", steps: condition && Array.isArray(condition.steps) ? condition.steps : [] };
+    const series = frameSeries(item.frame);
+    return series.length ? { at: answer.at, ref: q.ref, series, unit: d.unit || "none", steps: condition && Array.isArray(condition.steps) ? condition.steps : [] } : null;
   }
 
   function paintCard() {
@@ -208,7 +208,7 @@ export function createDryRun(ctx) {
     controller = new AbortController();
     button.setAttribute("aria-busy", "true");
     try {
-      const answer = await ctx.routes.dryRun(checkBody({ uid: ctx.isNew ? null : ctx.uid, folder: ctx.folder(), document: d }), controller.signal);
+      const answer = await ctx.api.dryRunAlert(checkBody({ uid: ctx.isNew ? null : ctx.uid, folder: ctx.folder(), document: d }), controller.signal);
       state.result = answer;
       state.draftAt = JSON.stringify(d);
     } catch (error) {

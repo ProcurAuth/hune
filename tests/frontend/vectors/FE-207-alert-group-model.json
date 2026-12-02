@@ -1,0 +1,755 @@
+{
+ "id": "FE-207",
+ "paragraph": "30a.6 (counts, kind of the chart, ratio), 30a.8 (the segments of a strip)",
+ "items": {
+  "mixed": [
+   {
+    "uid": "f1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "firing",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "f2",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "firing",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "e1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "error",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "d1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "disabled",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "o1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "u1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": null
+   },
+   {
+    "uid": "o2",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": [
+      {
+       "id": "s1",
+       "folder": null,
+       "series": null,
+       "end_ms": 1796130180000
+      }
+     ]
+    }
+   }
+  ],
+  "allOk": [
+   {
+    "uid": "o1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "o2",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "below",
+      "values": [
+       10
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   }
+  ],
+  "ratioItems": [
+   {
+    "uid": "a",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "b",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "below",
+      "values": [
+       10
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "c",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       30
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   }
+  ],
+  "withWithin": [
+   {
+    "uid": "a",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "w",
+    "steps": [
+     {
+      "severity": "critical",
+      "is": "within",
+      "values": [
+       10,
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   }
+  ],
+  "withInvalid": [
+   {
+    "uid": "a",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": []
+    }
+   },
+   {
+    "uid": "x",
+    "steps": null,
+    "status": {
+     "state": "error",
+     "silenced": []
+    }
+   }
+  ],
+  "byUid": {
+   "a": {
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ]
+   },
+   "b": {
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "below",
+      "values": [
+       10
+      ]
+     }
+    ]
+   }
+  },
+  "ratioAnswer": {
+   "folder": "infra",
+   "from_ms": 0,
+   "to_ms": 4000,
+   "bucket_ms": 1000,
+   "more": 0,
+   "truncated": false,
+   "read_from_ms": null,
+   "alerts": [
+    {
+     "uid": "a",
+     "points": [
+      [
+       1000,
+       30,
+       "warning"
+      ]
+     ],
+     "spans": [],
+     "spans_truncated": false
+    },
+    {
+     "uid": "b",
+     "points": [
+      [
+       2000,
+       5,
+       "warning"
+      ],
+      [
+       3000,
+       1,
+       "warning"
+      ]
+     ],
+     "spans": [],
+     "spans_truncated": false
+    }
+   ]
+  },
+  "countAnswer": {
+   "folder": "infra",
+   "from_ms": 0,
+   "to_ms": 4000,
+   "bucket_ms": 1000,
+   "more": 0,
+   "truncated": false,
+   "read_from_ms": null,
+   "alerts": [
+    {
+     "uid": "a",
+     "points": [],
+     "spans": [
+      {
+       "kind": "firing",
+       "level": "warning",
+       "from_ms": 1500,
+       "to_ms": 2500
+      }
+     ],
+     "spans_truncated": false
+    },
+    {
+     "uid": "b",
+     "points": [],
+     "spans": [
+      {
+       "kind": "error",
+       "level": "critical",
+       "from_ms": 2000,
+       "to_ms": null
+      },
+      {
+       "kind": "silenced",
+       "from_ms": 0,
+       "to_ms": 4000
+      }
+     ],
+     "spans_truncated": false
+    }
+   ]
+  },
+  "spans": [
+   {
+    "kind": "firing",
+    "level": "critical",
+    "from_ms": 10,
+    "to_ms": 30
+   },
+   {
+    "kind": "silenced",
+    "from_ms": 20,
+    "to_ms": 40
+   },
+   {
+    "kind": "no_run",
+    "from_ms": 0,
+    "to_ms": 5
+   },
+   {
+    "kind": "disabled",
+    "from_ms": 90,
+    "to_ms": null
+   },
+   {
+    "kind": "error",
+    "level": "warning",
+    "from_ms": -50,
+    "to_ms": -10
+   }
+  ]
+ },
+ "cases": [
+  {
+   "id": "FE-207-01",
+   "fn": "groupCounts",
+   "args": [
+    "$mixed"
+   ],
+   "expect": [
+    {
+     "key": "firing",
+     "n": 2,
+     "total": 7,
+     "text": "2/7 Firing",
+     "tip": "2 of 7 alerts firing"
+    },
+    {
+     "key": "error",
+     "n": 1,
+     "total": 7,
+     "text": "1/7 Error",
+     "tip": "1 of 7 alerts in error"
+    },
+    {
+     "key": "disabled",
+     "n": 1,
+     "total": 7,
+     "text": "1/7 Disabled",
+     "tip": "1 of 7 alerts disabled"
+    },
+    {
+     "key": "unknown",
+     "n": 1,
+     "total": 7,
+     "text": "1/7 Unknown",
+     "tip": "1 of 7 alerts unknown"
+    },
+    {
+     "key": "silenced",
+     "n": 1,
+     "total": 7,
+     "text": "1/7 Silenced",
+     "tip": null
+    }
+   ],
+   "note": "the order Firing, Error, Disabled, Unknown, then Silenced"
+  },
+  {
+   "id": "FE-207-02",
+   "fn": "groupCounts",
+   "args": [
+    "$allOk"
+   ],
+   "expect": [],
+   "note": "no badge: the green dot"
+  },
+  {
+   "id": "FE-207-03",
+   "fn": "isSilenced",
+   "args": [
+    {
+     "uid": "s",
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "above",
+       "values": [
+        20
+       ]
+      }
+     ],
+     "status": {
+      "state": "ok",
+      "silenced": [
+       {
+        "id": "s1",
+        "folder": null,
+        "series": null,
+        "end_ms": 1796130180000
+       }
+      ]
+     }
+    }
+   ],
+   "expect": true
+  },
+  {
+   "id": "FE-207-04",
+   "fn": "isSilenced",
+   "args": [
+    {
+     "uid": "s",
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "above",
+       "values": [
+        20
+       ]
+      }
+     ],
+     "status": {
+      "state": "ok",
+      "silenced": []
+     }
+    }
+   ],
+   "expect": false
+  },
+  {
+   "id": "FE-207-05",
+   "fn": "isSilenced",
+   "args": [
+    {
+     "uid": "s",
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "above",
+       "values": [
+        20
+       ]
+      }
+     ],
+     "status": null
+    }
+   ],
+   "expect": false
+  },
+  {
+   "id": "FE-207-06",
+   "fn": "groupChartKind",
+   "args": [
+    "$ratioItems"
+   ],
+   "expect": "ratio",
+   "note": "the lowest level of each alert has one value above or below"
+  },
+  {
+   "id": "FE-207-07",
+   "fn": "groupChartKind",
+   "args": [
+    "$withWithin"
+   ],
+   "expect": "count"
+  },
+  {
+   "id": "FE-207-08",
+   "fn": "groupChartKind",
+   "args": [
+    "$withInvalid"
+   ],
+   "expect": "count",
+   "note": "an invalid item has no steps"
+  },
+  {
+   "id": "FE-207-09",
+   "fn": "groupChartKind",
+   "args": [
+    []
+   ],
+   "expect": "count"
+  },
+  {
+   "id": "FE-207-10",
+   "fn": "ratio",
+   "args": [
+    "above",
+    20,
+    30
+   ],
+   "expect": 1.5
+  },
+  {
+   "id": "FE-207-11",
+   "fn": "ratio",
+   "args": [
+    "below",
+    10,
+    20
+   ],
+   "expect": 0.5
+  },
+  {
+   "id": "FE-207-12",
+   "fn": "ratio",
+   "args": [
+    "below",
+    10,
+    5
+   ],
+   "expect": 2
+  },
+  {
+   "id": "FE-207-13",
+   "fn": "ratio",
+   "args": [
+    "below",
+    10,
+    1
+   ],
+   "expect": 4,
+   "note": "the floor of a quarter of the limit"
+  },
+  {
+   "id": "FE-207-14",
+   "fn": "ratio",
+   "args": [
+    "below",
+    10,
+    0
+   ],
+   "expect": 4
+  },
+  {
+   "id": "FE-207-15",
+   "fn": "groupSeries",
+   "args": [
+    "$ratioAnswer",
+    "$byUid",
+    "ratio"
+   ],
+   "expect": {
+    "kind": "ratio",
+    "series": [
+     {
+      "uid": "a",
+      "points": [
+       [
+        1000,
+        1.5
+       ]
+      ]
+     },
+     {
+      "uid": "b",
+      "points": [
+       [
+        2000,
+        2
+       ],
+       [
+        3000,
+        4
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "FE-207-16",
+   "fn": "groupSeries",
+   "args": [
+    "$countAnswer",
+    "$byUid",
+    "count"
+   ],
+   "expect": {
+    "kind": "count",
+    "series": [
+     {
+      "uid": "count",
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        1000,
+        1
+       ],
+       [
+        2000,
+        2
+       ],
+       [
+        3000,
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   "note": "the spans firing and error; a silence does not count"
+  },
+  {
+   "id": "FE-207-17",
+   "fn": "stripSegments",
+   "args": [
+    "$spans",
+    0,
+    100
+   ],
+   "expect": [
+    {
+     "kind": "no_run",
+     "from": 0,
+     "to": 5
+    },
+    {
+     "kind": "ok",
+     "from": 5,
+     "to": 10
+    },
+    {
+     "kind": "firing",
+     "from": 10,
+     "to": 20
+    },
+    {
+     "kind": "silenced",
+     "from": 20,
+     "to": 40
+    },
+    {
+     "kind": "ok",
+     "from": 40,
+     "to": 90
+    },
+    {
+     "kind": "disabled",
+     "from": 90,
+     "to": 100
+    }
+   ],
+   "note": "silenced hides firing; a span outside the range is left out"
+  },
+  {
+   "id": "FE-207-18",
+   "fn": "stripSegments",
+   "args": [
+    [],
+    0,
+    100
+   ],
+   "expect": [
+    {
+     "kind": "ok",
+     "from": 0,
+     "to": 100
+    }
+   ]
+  }
+ ]
+}

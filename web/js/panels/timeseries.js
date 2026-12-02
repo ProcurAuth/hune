@@ -221,6 +221,8 @@ export function render(host, ctx) {
       : undefined,
     gridScale: plan.grid === "right" ? "y2" : plan.grid === "left" || !plan.scales.length ? "y" : "none",
     drawOrder: mixed ? "series" : undefined,
+    // The regions of the engine (9.24): only the charts of the alert pages give them (30a.8). A dashboard gives none.
+    regions: ctx.regions,
     barFillAlpha: type === "bar" ? o.fill_opacity / 100 : undefined,
     barLineWidth: type === "bar" ? o.line_width : undefined,
     barAlign: BAR_ALIGN[o.bar_alignment], // P14, E44

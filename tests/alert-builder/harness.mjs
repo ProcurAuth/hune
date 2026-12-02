@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The harness of the tab Builder: a fake workspace that mounts `web/js/alert/builder.js` with the fake routes of fake_api.mjs.
+// The harness of the tab Builder: a fake workspace that mounts `web/js/alert/builder.js` with the fake routes of fake_api.mjs. The fake
+// routes have the names of web/js/alert/api.js, the member `api` of the host (the head of builder.js gives the interface).
 // Use: node tests/alert-builder/serve.mjs, then open http://127.0.0.1:<port>/?case=<case>. Cases: new, new-folder, saved, errors, volume,
 // viewer, readonly-deploy. Options: conflict=1 (the next save gives 409), json=1 (the JSON view), dry=1 (a Dry run at the load).
 // Not shipped: the page of Hune never loads this file.
@@ -85,8 +86,8 @@ let conflictOnce = params.get("conflict") === "1";
 window.requests = [];
 const log = (name, body) => window.requests.push({ name, body, at: Date.now() });
 
-const routes = {
-  async validate(body, signal) {
+const api = {
+  async validateAlert(body, signal) {
     log("validate", body);
     await sleep(60);
     if (signal && signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
@@ -94,18 +95,18 @@ const routes = {
     const errors = fakeValidate(body.document, { channels: CHANNELS.map((c) => c.name), sources: SOURCES.map((s) => s.id) });
     return { valid: errors.length === 0, etag: errors.length ? null : "c".repeat(64), canonical: errors.length ? null : `${JSON.stringify(body.document, null, 2)}\n`, warnings: [], errors };
   },
-  async dryRun(body) {
+  async dryRunAlert(body) {
     log("dry-run", body);
     await sleep(150);
     return fakeDryRun(body.document);
   },
-  async create(body) {
+  async createAlert(body) {
     log("create", body);
     await sleep(80);
     stored = { uid: body.document.uid, folder: body.folder, etag: "a".repeat(64), version: 1, updated_at: new Date().toISOString(), updated_by: "user:alice", access: ACCESS, read_only: false, store: "postgres", document: clone(body.document), status: null };
     return { uid: stored.uid, folder: stored.folder, etag: stored.etag, version: 1, saved_at: stored.updated_at, saved_by: "user:alice", noop: false, warnings: [] };
   },
-  async save(uid, body, etag) {
+  async saveAlert(uid, body, etag) {
     log("save", { uid, etag, body });
     await sleep(80);
     if (conflictOnce) {
@@ -117,36 +118,36 @@ const routes = {
     stored = { ...stored, etag: `${stored.version + 1}`.padStart(64, "b"), version: stored.version + 1, document: clone(body.document), updated_at: new Date().toISOString(), updated_by: "user:alice" };
     return { uid, folder: stored.folder, etag: stored.etag, version: stored.version, saved_at: stored.updated_at, saved_by: "user:alice", noop: false, warnings: [] };
   },
-  async move(uid, body, etag) {
+  async moveAlert(uid, body, etag) {
     log("move", { uid, etag, body });
     stored = { ...stored, folder: body.folder, version: stored.version + 1 };
     return { uid, folder: body.folder, etag: stored.etag, version: stored.version, saved_at: new Date().toISOString(), saved_by: "user:alice", noop: false };
   },
-  async restore(uid, body, etag) {
+  async restoreAlert(uid, body, etag) {
     log("restore", { uid, etag, body });
     stored = { ...stored, etag: "r".repeat(64), version: stored.version + 1, document: oldDoc(body.version) };
     return { uid, folder: stored.folder, etag: stored.etag, version: stored.version, saved_at: new Date().toISOString(), saved_by: "user:alice", noop: false, warnings: [] };
   },
-  async control(uid, body, etag) {
+  async controlAlert(uid, body, etag) {
     log("control", { uid, etag, body });
     stored = { ...stored, etag: "k".repeat(64), version: stored.version + 1, document: { ...stored.document, enabled: body.enabled } };
     return { uid, enabled: body.enabled, etag: stored.etag, version: stored.version, saved_at: new Date().toISOString(), saved_by: "user:alice", noop: false };
   },
-  async read() {
+  async alert() {
     log("read");
     if (!stored) throw fail(404, "not_found", "no alert");
     return clone(stored);
   },
-  async versions(uid, q) {
+  async alertVersions(uid, q) {
     log("versions", q);
     await sleep(50);
     return { items: versions, next: null };
   },
-  async version(uid, n) {
+  async alertVersion(uid, n) {
     log("version", n);
     return { version: n, document: oldDoc(n) };
   },
-  async sources() {
+  async querySources() {
     return { items: kase === "nosource" ? SOURCES.slice(1) : SOURCES };
   },
   async channels() {
@@ -154,18 +155,14 @@ const routes = {
   },
 };
 
-// A small chart for the Dry run: one line for each series of the frame of the query that feeds the condition. The workspace of Hune draws it
-// with the chart engine (alert/chart.js, lot L10); this drawing only shows the place.
+// A small chart for the Dry run: one line for each series of the query that feeds the condition. The workspace of Hune draws it with the
+// chart engine (alert/workspace.js); this drawing only shows the place.
 function drawChart(node, input) {
   node.replaceChildren();
-  if (!input || input.hidden) return;
-  const [t, h, v] = input.frame.values;
-  const series = new Map();
-  t.forEach((time, i) => {
-    if (!series.has(h[i])) series.set(h[i], []);
-    series.get(h[i]).push([time, v[i]]);
-  });
-  const all = v.filter((x) => typeof x === "number");
+  if (!input) return;
+  const series = new Map(input.series.map((s) => [s.key, s.points]));
+  const t = input.series.flatMap((s) => s.points.map((p) => p[0]));
+  const all = input.series.flatMap((s) => s.points.map((p) => p[1])).filter((x) => typeof x === "number");
   const levels = input.steps.flatMap((s) => s.values || []);
   const max = Math.max(...all, ...levels) * 1.1;
   const t0 = Math.min(...t);
@@ -231,7 +228,7 @@ function mount(alert) {
     newFolder: kase === "new-folder" ? "api" : null,
     session,
     folders: FOLDERS,
-    routes,
+    api,
     chart: { draw: drawChart },
     onDryRun: (input) => {
       workspaceChart.replaceChildren();
@@ -241,11 +238,10 @@ function mount(alert) {
     onSaved: (info) => {
       if (info.created) {
         history.replaceState(null, "", `?case=saved#alert=${info.uid}`);
-        routes.read(info.uid).then(mount);
+        api.alert(info.uid).then(mount);
       }
     },
     onControl: () => {},
-    onDirty: () => {},
     onLeave: () => {
       document.getElementById("ws-title").textContent = "The alerts page";
     },

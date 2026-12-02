@@ -28,6 +28,14 @@ async function readTree() {
 // that opens its folders (its dashboards, for one folder). An entry that is not valid has no page to open: it is not in the menu. The row of the
 // current dashboard is open until the person closes it.
 export function switcherItems(data, uid, navigate) {
+  const rows = dashboardRows(data, uid, navigate);
+  // The root row "Alerts" after the rows of the dashboards, while the session has `alerting.enabled` = `true` (9.6, 30a.3, 33.21).
+  const session = data.session;
+  if (session && session.alerting && session.alerting.enabled === true) rows.push({ key: "alerts", label: "Alerts", icon: "bell", href: "alerts", testid: "switcher-alerts", onSelect: () => navigate("alerts") });
+  return rows;
+}
+
+function dashboardRows(data, uid, navigate) {
   const groups = groupDashboards(data.folders, data.items.filter((item) => item.state !== "invalid")).filter((group) => group.items.length);
   const split = groupByStore(groups, data.session || null);
   const entry = (item) => {

@@ -169,6 +169,7 @@
 .ab-dry__reason { margin: 0; font-size: var(--fs-sm); }
 .ab-dry__sub { margin: var(--space-4) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .ab-dry__chart:empty { display: none; }
+.ab-dry__chart .achart { height: calc(var(--space-80) * 2 + var(--space-40)); }
 .ab-state { font-weight: var(--fw-semibold); }
 .ab-state--firing, .ab-state--error { color: var(--danger); }
 .ab-state--ok { color: var(--success); }

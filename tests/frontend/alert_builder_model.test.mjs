@@ -13,7 +13,7 @@ test("the model is pure: no DOM, no storage and no request (the rule of static_r
   const src = raw
     .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, '""');
   assert.ok(!/(?<![.\w])document\.|\b(window|navigator|localStorage|sessionStorage|HTMLElement|fetch|XMLHttpRequest)\b/.test(src));
-  for (const m of raw.matchAll(/^import .* from "([^"]*)";$/gm)) assert.ok(["../editor/query_ops.js", "../url_state.js", "../units.js"].includes(m[1]), m[1]);
+  for (const m of raw.matchAll(/^import .* from "([^"]*)";$/gm)) assert.ok(["../editor/query_ops.js", "../url_state.js", "./model.js"].includes(m[1]), m[1]);
 });
 
 const base = () => ({

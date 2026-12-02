@@ -77,7 +77,7 @@ export function fakeValidate(doc, { channels = [], sources = [] } = {}) {
   return errors;
 }
 
-// A deterministic frame: 3 series of 60 points (time_series), or 3 rows (table).
+// A deterministic frame: 3 series of 60 points (time_series), or 3 rows (table). A frame time is in Unix seconds (7.16).
 function frameOf(q, at) {
   const t0 = Date.parse(at) - 600000;
   const hosts = ["ch-1", "ch-3", "ch-5"];
@@ -87,7 +87,7 @@ function frameOf(q, at) {
     const values = [];
     hosts.forEach((h, s) => {
       for (let i = 0; i < 60; i++) {
-        times.push(t0 + i * 10000);
+        times.push((t0 + i * 10000) / 1000);
         host.push(h);
         values.push(Math.round((4 + s * 7 + 3 * Math.sin(i / 6 + s) + (s === 2 && i > 45 ? 14 : 0)) * 100) / 100);
       }
@@ -112,7 +112,7 @@ export function fakeDryRun(doc, at = "2026-12-01T12:03:00.000Z") {
       const per = new Map();
       frame.values[1].forEach((h, i) => {
         if (!per.has(h)) per.set(h, { labels: { host: h }, times: [], values: [] });
-        per.get(h).times.push(frame.values[0][i]);
+        per.get(h).times.push(frame.values[0][i] * 1000);
         per.get(h).values.push(frame.values[2][i]);
       });
       items.set(q.ref, { type: "series", items: [...per.values()] });

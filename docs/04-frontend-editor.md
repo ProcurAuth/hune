@@ -5219,7 +5219,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,494 KB at most (1,529,856 bytes), before compression. The measure is 1,525,287 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
+- The JavaScript of the dashboard page in view mode is 1,495 KB at most (1,530,880 bytes), before compression. The measure is 1,526,477 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -5376,6 +5376,19 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 - The fixes of the audit of 0.6.1 add 5,098 bytes to the page and 2,295 bytes to the static closure. The fixes of the editor add no byte, because the editor loads on demand.
 - The measure goes to 1,525,287 bytes, in 122 files, and the static closure goes to 821,894 bytes.
 - Each feature is complete, so each limit is the measure plus 4,096 bytes, rounded up to a whole KiB. The limit of the page is 1,494 KB, and the limit of the static closure is 807 KB.
+- The alert pages (30a) add 1,190 bytes to the page and 1,045 bytes to the static closure. Their own modules are not in the measure: `main.js` loads `alert/page.js` with `import()` on the path `alerts` only, and the test stops at the folder `alert/`. The table gives the parts.
+
+| Module | Bytes added | What it holds |
+|---|---|---|
+| `switcher.js` | 491 | The root row "Alerts" of the selector (9.6, 30a.3) |
+| `main.js` | 347 | The route `alerts` and its `import()` |
+| `api.js` | 207 | The member `retry_after` of an error, from the header `Retry-After` (30a.20) |
+| `panels/timeseries.js` | 145 | The option `regions` of the engine, which only the alert pages give (30a.8) |
+
+- The measure goes to 1,526,477 bytes, in 122 files, and the static closure goes to 822,939 bytes. The limit of the page is 1,495 KB (1,530,880 bytes), and the limit of the static closure is 808 KB (827,392 bytes).
+- `alert/page.js` and its static closure, with the chart engine, have 598,565 bytes in 38 files: the limit of 30a.20 is 1,000 KB. The modules of `alert/` have 207,996 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
+- The tab Builder (30a.9 to 30a.15) adds no byte to the page and to the static closure. `alert/workspace.js` loads `alert/builder.js` with `import()` only, and the editor modules load on demand.
+- `alert/builder.js` and its static closure have 915,053 bytes in 73 files. Of these, 755,121 bytes in 58 files are not in the closure of `alert/page.js`.
 
 ## 10. Editor, history and conflicts
 
