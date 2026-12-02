@@ -344,8 +344,9 @@ mod tests {
         assert_eq!(command_line("EHLO example.org").ok(), Some("EHLO example.org\r\n".to_owned()));
         assert!(command_line("RCPT TO:<a@b>\r\nDATA").is_err());
         assert!(command_line("MAIL FROM:<a\0@b>").is_err());
-        assert!(command_line(&format!("EHLO {}", "a".repeat(505))).is_err());
-        assert!(command_line(&format!("EHLO {}", "a".repeat(505 - 1))).is_ok());
+        // 5 + 506 + 2 = 513 bytes with the CRLF: one byte above the bound.
+        assert!(command_line(&format!("EHLO {}", "a".repeat(506))).is_err());
+        assert!(command_line(&format!("EHLO {}", "a".repeat(505))).is_ok());
         assert!(command_line(&format!("AUTH PLAIN {}", "A".repeat(12_000))).is_ok());
         assert!(command_line(&format!("AUTH PLAIN {}", "A".repeat(12_277))).is_err());
     }
