@@ -9,7 +9,7 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 32] = [
+const FILES: [(&str, &str, &str); 37] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -42,6 +42,11 @@ const FILES: [(&str, &str, &str); 32] = [
     ("/run/secrets/telegram/token", "tg-token", "123456:tg-token-cli\n"),
     ("/run/secrets/portal-oncall/api-key", "portal-key", "api_portal-key-cli\n"),
     ("/run/secrets/billing-webhook/api-key", "webhook-key", "webhook key cli\n"),
+    ("/run/secrets/alerting-pg/username", "apg-user", "hune_alerting\n"),
+    ("/run/secrets/alerting-pg/password", "apg-pw", "apgpass-cli\n"),
+    ("/run/secrets/alerting-pg-owner/username", "apg-owner-user", "hune_alerting_owner\n"),
+    ("/run/secrets/alerting-pg-owner/password", "apg-owner-pw", "apgownerpass-cli\n"),
+    ("/run/secrets/alerting-pg-ca/ca.crt", "apg-ca.crt", "@ca-a.pem"),
 ];
 
 /// The example block of 13.12a, for the mode `open`.
@@ -1265,4 +1270,51 @@ fn the_owner_user_of_the_store_user_stops_check_config_with_c37_and_a_short_stat
         "{}",
         text_of(&out.stderr)
     );
+}
+
+#[test]
+fn al_k14_the_read_only_example_passes_check_config_and_print_config_shows_the_block() {
+    let s = Setup::new();
+    let config = s.config("read-only.hcl");
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "");
+    // The file gives W2 only.
+    assert!(text(&out.stderr).starts_with("warning: server.listen: "), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stderr).lines().count(), 1, "{}", text(&out.stderr));
+    // The host `hune-alerting-rw` does not exist here: the command reads the file and writes the lines, and no more.
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = s.back(&text(&out.stdout));
+    for line in [
+        "storage.read_only = true  # file".to_string(),
+        "alerting.postgres.host = \"hune-alerting-rw\"  # file".to_string(),
+        "alerting.postgres.user = \"hune_alerting\"  # file:/run/secrets/alerting-pg/username".to_string(),
+        "alerting.postgres.password = <hidden>  # file:/run/secrets/alerting-pg/password".to_string(),
+        "alerting.postgres.owner.password = <hidden>  # file:/run/secrets/alerting-pg-owner/password".to_string(),
+        format!("alerting.postgres.schema_version = {}  # derived", hune_store::SCHEMA_VERSION),
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert!(!stdout.contains("storage.postgres."), "{stdout}");
+    for secret in ["apgpass-cli", "apgownerpass-cli"] {
+        assert!(!text(&out.stdout).contains(secret) && !text(&out.stderr).contains(secret), "{secret}");
+    }
+    // C101: without the block, the two commands stop with the key.
+    let without = s.config_text("read-only.hcl");
+    let start = without.find("\n  postgres {\n").unwrap();
+    let end = start + without[start..].find("\n  }\n").unwrap() + "\n  }".len();
+    let config = s.write("no-state.hcl", &format!("{}{}", &without[..start], &without[end..]));
+    for command in ["check-config", "print-config"] {
+        let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        assert_eq!(text(&out.stdout), "", "{command}");
+        assert!(
+            text(&out.stderr).starts_with(
+                "alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` (line "
+            ),
+            "{command}: {}",
+            text(&out.stderr)
+        );
+    }
 }
