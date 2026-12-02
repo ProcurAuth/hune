@@ -14,7 +14,7 @@ The server has two listeners. The main listener serves the page, the static file
 
 | Part | What it does |
 | --- | --- |
-| HTTP server | Routes about 30 requests with `hyper`. Serves the embedded page. Applies the write guard and the security headers. |
+| HTTP server | Routes about 30 requests with `hyper`, and 23 more with alerting. Serves the embedded page. Applies the write guard and the security headers. |
 | Access guard | In the mode `authzen`, it checks the identity token and asks the PDP before each operation. In the mode `open`, it asks nothing. |
 | Catalog | Keeps the documents of the store in memory: canonical bytes, parsed document, etag, version and folder. The catalog holds no query result. |
 | Query engine | Expands the macros and the variables of the saved SQL, checks the text, applies the limits and asks the source. |
@@ -33,8 +33,8 @@ The document holds no storage data. The store keeps the folder, the version, the
 
 | Store | Key | Layout | Instances |
 | --- | --- | --- | --- |
-| Volume | A block `storage.volume "<id>"` | One file `<folder>/<uid>.json` for each dashboard. A folder `.history` keeps each version. | One writer process for the primary volume. It holds a lock on the folder. A read-only volume takes no lock. |
-| PostgreSQL | The block `storage.postgres` | The tables `hune_folders`, `hune_dashboards`, `hune_versions` and `hune_schema`. Each start makes or upgrades them (5.28). | Two or more instances. |
+| Volume | A block `storage.volume "<id>"` | One file `<folder>/<uid>.json` for each dashboard. A folder `.history` keeps each version. A file `<folder>/<uid>.alert.json` holds an alert, read only. | One writer process for the primary volume. It holds a lock on the folder. A read-only volume takes no lock. |
+| PostgreSQL | The block `storage.postgres` | The tables `hune_folders`, `hune_dashboards`, `hune_versions` and `hune_schema`, and the twelve tables of the alerts (26.3). Each start makes or upgrades them (5.28). | Two or more instances. |
 
 Both stores keep the same canonical bytes and follow the same contract and the same test suite (section 5). Each save writes a history version first, then the document. A save carries the etag of its base, so a stale save gets a conflict and no data is lost. The editor shows a conflict screen. The commands `copy-store`, `export`, `import` and `restore` move documents between stores (5.37 to 5.40).
 
@@ -93,12 +93,16 @@ The mode `open` trusts each request. A reverse proxy must authenticate the peopl
 
 Each queue, pool and cache has a bound. When a bound is reached, Hune answers at once with a code and `Retry-After`. It never keeps a request in an unbounded queue. Section 12.16 of the specification lists the bounds.
 
+## Alerts
+
+An alert is a closed JSON document of its own format, in a folder. It runs 1 to 8 queries and up to 16 expressions at an interval, and its condition gives a level for each series (Part 9). One instance at a time runs the alerts: it holds a session lock of PostgreSQL. Each run writes its result and the changes of the incidents in one transaction. A dispatcher sends the messages of an outbox table to the named channels of the file. The PDP checks a save of an alert, and a run asks it nothing.
+
 ## Code layout
 
 | Crate | Role |
 | --- | --- |
-| `hune` | The binary: server, access, command line, telemetry. |
-| `hune-core` | The format, the validation, the SQL lexers, the JSON query languages of MongoDB, Kafka and Redis, the PromQL lexer, the expander and the checks. |
+| `hune` | The binary: server, access, command line, telemetry, and the leader, the scheduler and the dispatcher of the alerts. |
+| `hune-core` | The format, the alert document, the Math parser, the validation, the SQL lexers, the JSON query languages of MongoDB, Kafka and Redis, the PromQL lexer, the expander and the checks. |
 | `hune-store` | The `Store` trait, the volume and the PostgreSQL backend. |
 | `hune-source` | The source clients. |
 | `hune-grafana` | The importer of Grafana dashboards. |
