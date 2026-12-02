@@ -18,6 +18,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const FOLDER: &str = "ops";
+/// The host and the port of the test channels: no server listens there.
+pub const CHANNEL_HOST: &str = "127.0.0.1:9";
 const UID: &str = "disk-free";
 
 /// A connection to a port with no server: the leader loop pauses, and no pool of the state opens.
@@ -44,14 +46,15 @@ pub(super) fn closed_state_database() -> PostgresConnection {
     }
 }
 
-/// The keys of the block `alerting` of the tests (32.1 rule 5), with the channels `ops` and `mail`.
+/// The keys of the block `alerting` of the tests (32.1 rule 5), with the channels `ops` and `mail`. The channels point
+/// to a closed port of `127.0.0.1`: a send of the dispatcher fails with `connect`, and no test reaches the network.
 pub fn alerting_keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
     let webhook = |name: &str| ChannelConfig {
         name: name.to_owned(),
         label: format!("Channel {name}"),
         timeout: Duration::from_secs(5),
         kind: ChannelKind::Webhook {
-            url: "https://hooks.example.org/hune".to_owned(),
+            url: format!("https://{CHANNEL_HOST}/hune"),
             plain_http: false,
             header_name: "Authorization".to_owned(),
             header_value: Secret::new("test-token-0001".to_owned()),
@@ -298,7 +301,7 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
         channels["items"][1],
         json!({"name": "ops", "type": "webhook", "label": "Channel ops", "last_send": null})
     );
-    assert!(!channels.to_string().contains("hooks.example.org"));
+    assert!(!channels.to_string().contains(CHANNEL_HOST));
     let double = Arc::new(Double(std::sync::atomic::AtomicUsize::new(0)));
     h.state().set_test_sender(double.clone());
     let r = send(&h, "POST", "/api/channels/ops/test", None, &json!({})).await;
@@ -339,7 +342,7 @@ async fn al_a18_a_failed_test_gives_channel_failed() {
     let e = &r.json()["error"];
     assert_eq!((e["channel"].as_str(), e["reason"].as_str()), (Some("mail"), Some("status")));
     assert_eq!((e["status"].as_u64(), e["remote_code"].as_str()), (Some(403), Some("forbidden_group")));
-    assert!(!r.text().contains("hooks.example.org") && !r.text().contains("test-token"));
+    assert!(!r.text().contains(CHANNEL_HOST) && !r.text().contains("test-token"));
     // A body other than the empty object is refused.
     let r = send(&h, "POST", "/api/channels/ops/test", None, &json!({"text": "x"})).await;
     assert_eq!(r.status, 400);

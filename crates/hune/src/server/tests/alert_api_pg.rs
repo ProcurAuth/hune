@@ -5,7 +5,7 @@
 //! The tests are ignored without a server: start them with `tests/ci/pgwire.sh`, which runs PostgreSQL in a
 //! container and sets the variables that `pg_env` reads.
 
-use super::alert_api::{alert_text, alerting_keys};
+use super::alert_api::{CHANNEL_HOST, alert_text, alerting_keys};
 use super::authzen_pdp::*;
 use super::fake_ch::{Fake, Rec, Step, healthy, ok};
 use super::harness::*;
@@ -551,7 +551,7 @@ async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
     let mail = channels["items"].as_array().unwrap().iter().find(|c| c["name"] == "mail").unwrap();
     assert_eq!(mail["last_send"]["result"], "failed");
     assert_eq!(mail["last_send"]["failed_in_a_row"], 1);
-    assert!(!channels.to_string().contains("hooks.example.org") && !channels.to_string().contains("test-token"));
+    assert!(!channels.to_string().contains(CHANNEL_HOST) && !channels.to_string().contains("test-token"));
     let sends = read(&h, "/api/channels/mail/sends?limit=10&result=failed", None).await.json();
     let s = &sends["items"][0];
     assert_eq!(
