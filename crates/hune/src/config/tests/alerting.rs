@@ -1466,7 +1466,7 @@ fn wh_url_checks_of_29_7_apply_to_a_value_of_env_and_file_and_hide_it() {
         let joined = e.join("\n");
         assert_eq!(e.len(), 1, "{url}: {e:#?}");
         assert!(
-            e[0].starts_with(&format!("{WEBHOOK_URL_KEY}: expected a URL"))
+            e[0].starts_with(&format!("{WEBHOOK_URL_KEY}: expected an absolute URL"))
                 && e[0].contains("found (value hidden) from env:HOOK_URL"),
             "{url}: {joined}"
         );
@@ -1495,11 +1495,11 @@ fn wh_url_of_env_gives_c104_and_w36_and_c100_as_a_value_of_the_file_does() {
     let env_text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL\"\n");
     let e = fx.load_env(&env_text, &[("HOOK_URL", "http://hooks.example.org/tok-9f8e7d6c5b4a")]).unwrap_err();
     assert_eq!(e.len(), 1, "{e:#?}");
-    assert!(e[0].contains("channel \"billing-webhook\".plain_http (false) needs the scheme https"), "{e:#?}");
+    assert!(e[0].contains("`channel \"billing-webhook\".plain_http` (false) needs the scheme https"), "{e:#?}");
     assert!(e[0].contains("has the scheme \"http\"") && !e[0].contains("tok-9f8e7d6c5b4a"), "{e:#?}");
     let plain_env = replace_once(&env_text, "  plain_http        = false\n", "  plain_http        = true\n");
     let e = fx.load_env(&plain_env, &[("HOOK_URL", "https://hooks.example.org/v1")]).unwrap_err();
-    assert!(e[0].contains("channel \"billing-webhook\".plain_http (true) needs the scheme http"), "{e:#?}");
+    assert!(e[0].contains("`channel \"billing-webhook\".plain_http` (true) needs the scheme http"), "{e:#?}");
     // W36: a plain channel to a host that is not a loopback address, and no W36 for a loopback host.
     let loaded = fx
         .load_env(&plain_env, &[("HOOK_URL", "http://10.0.0.7:8080/tok-9f8e7d6c5b4a")])

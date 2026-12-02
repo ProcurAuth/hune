@@ -1725,7 +1725,7 @@ static KEYS: [KeyDesc; 253] = [
     KeyDesc::new(
         "channel.url",
         text(1, 2048, TextRule::NoControl),
-        "A URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5). The URL can hold a token: give it with `url_env` or `url_file`. `print-config`, the start log and each error show a value of `url_env` or `url_file` as `<hidden>`, with its source.",
+        "A URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5). The URL can hold a token: give it with `url_env` or `url_file`. `print-config` and the start log show a value of `url_env` or `url_file` as `<hidden>`, with its source. Each error shows it as `(value hidden)`.",
     )
     .forms(Forms::Vef)
     .hide_value()
