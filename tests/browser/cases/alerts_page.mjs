@@ -612,12 +612,12 @@ export const cases = [
       t.eq(await p.attr(legend("api"), "role"), "table", "role table");
       t.eq(await textsOf(p, `${legend("api")} [role=columnheader]`), ["Key", "Alert", "State", "In breach", "Last run"], "the column heads, the key for the screen reader only");
       t.eq(await tipOf(p, `${legend("api")} [role=columnheader][data-tooltip]`), "Series in breach at the last run, of all series", "the tooltip of In breach");
-      const rows = (g) => p.eval(`[...document.querySelectorAll('[data-testid="alert-group-${g}-legend"] [role=row][data-uid]')].map((r) => ({ uid: r.dataset.uid, cells: [...r.querySelectorAll("[role=cell]")].slice(1).map((c) => c.textContent.replace(/\\s+/g, " ").trim()), title: r.getAttribute("title"), key: r.querySelector("[role=cell] i").style.background }))`);
+      const rows = (g) => p.eval(`[...document.querySelectorAll('[data-testid="alert-group-${g}-legend"] [role=row][data-uid]')].map((r) => ({ uid: r.dataset.uid, cells: [...r.querySelectorAll("[role=cell]")].slice(1).map((c) => c.textContent.replace(/\\s+/g, " ").trim()), title: r.getAttribute("title"), key: r.querySelector("[role=cell] i").style.background, size: (() => { const b = r.querySelector("[role=cell] i").getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })() }))`);
       const api = await rows("api");
       const lat = api.find((r) => r.uid === "api-latency");
       t.eq(lat.cells.slice(0, 3), ["API latency p95", "Firing,critical", "3/8"], "a firing row");
       t.assert(/^\d+ s ago$/.test(lat.cells[3]), "Last run: " + lat.cells[3]);
-      t.assert(api.every((r) => r.key && r.key !== "transparent"), "each row has the colour of its line (ratio chart)");
+      t.assert(api.every((r) => r.key && r.key !== "transparent" && r.size[0] > 0 && r.size[1] > 0), "each row shows the colour of its line (ratio chart): " + JSON.stringify(api.map((r) => [r.key, r.size])));
       t.assert(re(`^In breach\\. Fires in ${AGE}\\.$`).test(api.find((r) => r.uid === "api-burst").title), "the tooltip of a row is its line");
       const db = await rows("db");
       for (const uid of ["db-connections", "db-lag"]) t.eq(db.find((r) => r.uid === uid).cells.slice(2), ["-", "-"], `'-' for ${uid}`);

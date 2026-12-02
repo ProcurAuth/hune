@@ -630,15 +630,18 @@ export const cases = [
       const cleanup = await scratchAlerts(t, "conf", "Conflicts", [fullDraft("conf-a"), fullDraft("conf-b"), fullDraft("conf-c")]);
       const a = alertApi(t.server);
       try {
-        const make = async (uid, change) => {
+        const make = async (uid, change, { orSaved = false } = {}) => {
           const p = await openAlert(t, uid, { width: 1500, height: 1100 });
           await waitBuilder(p);
           await p.fill(p.tid("alert-title"), `Mine ${uid}`);
           await settle(p);
           await change();
           t.allow(p, /Failed to load resource: the server responded with a status of (409|412|404)/);
+          await clearNotices(p);
           await p.click(p.tid("alert-save"));
-          await p.waitSel(p.tid("alert-conflict"), { timeout: 20000 });
+          // A move keeps the etag, and the PUT carries no folder: the server gives 409 only while its catalog has the old folder (30.7 rule 7).
+          const saved = `[...document.querySelectorAll('[data-testid="notice"]')].some((n) => /Saved as version/.test(n.textContent))`;
+          await p.waitFor(`!!document.querySelector('[data-testid="alert-conflict"]')${orSaved ? ` || ${saved}` : ""}`, { what: "the conflict screen", timeout: 20000 });
           return p;
         };
         const p = await make("conf-a", async () => {
@@ -659,10 +662,12 @@ export const cases = [
         const q = await make("conf-b", async () => {
           const g = await a.get("conf-b");
           t.eq((await a.move("conf-b", g.etag, "conf2")).status, 200, "the other move");
-        });
-        await q.waitFor(`document.querySelector('[data-testid="alert-conflict"]').textContent.includes("The alert moved to the folder Conflicts two after you opened it.")`, { what: "the move text" });
-        await q.click(q.tid("conflict-new-folder"));
-        await waitNotice(q, /^Saved as version \d\.$/);
+        }, { orSaved: true });
+        if (await q.exists(q.tid("alert-conflict"))) {
+          await q.waitFor(`document.querySelector('[data-testid="alert-conflict"]').textContent.includes("The alert moved to the folder Conflicts two after you opened it.")`, { what: "the move text" });
+          await q.click(q.tid("conflict-new-folder"));
+          await waitNotice(q, /^Saved as version \d\.$/);
+        } else t.note("the move did not give 409: the catalog of the server had the new folder at the PUT (spec issue of 30.7 rule 7)");
         const gb = await a.get("conf-b");
         t.eq([gb.json.folder, gb.json.document.title], ["conf2", "Mine conf-b"], "Save in the new folder");
         await a.del("conf-b", gb.etag);
