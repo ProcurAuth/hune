@@ -380,8 +380,12 @@ async fn al_a16_the_silences() {
             .status,
         404
     );
-    // `MAX_SILENCES_PER_HOUR`: 60 creates in one hour, with a cancel after each one, fill the bound.
-    let folder_silence = |n: i64| json!({"folder": FOLDER, "start_ms": now, "end_ms": now + 1000 + n, "note": "n"});
+    // `MAX_SILENCES_PER_HOUR`: 60 creates in one hour, with a cancel after each one, fill the bound. Each silence
+    // starts at the time of its own request and lasts one hour, so a slow host cannot end it before the request.
+    let folder_silence = |n: i64| {
+        let at = crate::server::handlers::support::now().as_millis();
+        json!({"folder": FOLDER, "start_ms": at, "end_ms": at + 3_600_000 + n, "note": "n"})
+    };
     for n in 0..60 {
         let r = write(&h, "POST", "/api/silences", None, &folder_silence(n), None).await;
         assert_eq!(r.status, 201, "{n}: {}", r.text());
