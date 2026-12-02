@@ -178,7 +178,12 @@ pub fn config_for(user: &str, password: &str, topology: Topology, tls: bool) -> 
 /// The same block with another URI: the other settings stay.
 pub fn with_uri(config: MongoSourceConfig, parts: &UriParts) -> MongoSourceConfig {
     let fresh = config_with_uri(&parts.text());
-    MongoSourceConfig { uri: fresh.uri, tls_ca_pem: fresh.tls_ca_pem, tls_certificate_key_pem: fresh.tls_certificate_key_pem, ..config }
+    MongoSourceConfig {
+        uri: fresh.uri,
+        tls_ca_pem: fresh.tls_ca_pem,
+        tls_certificate_key_pem: fresh.tls_certificate_key_pem,
+        ..config
+    }
 }
 
 /// The parts of the URI of the user `hune_ro` on the main server.

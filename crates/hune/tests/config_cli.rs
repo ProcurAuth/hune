@@ -514,13 +514,12 @@ fn k18_a_build_without_the_driver_refuses_a_mongodb_block_in_check_config_and_pr
     assert!(text(&check.stderr).contains("mongodb \"events\".databases: expected an item that matches"));
     assert!(text(&check.stderr).contains("this build has no MongoDB driver"));
     // A mistake of the key table comes first, alone (stage 1).
-    let bad = s.write(
-        "bad1.hcl",
-        &source.replace("max_concurrent             = 16", "max_concurrent             = 0"),
-    );
+    let bad = s.write("bad1.hcl", &source.replace("max_concurrent             = 16", "max_concurrent             = 0"));
     let check = hune(&["check-config", "-c", bad.to_str().unwrap()], &[]);
     assert_eq!(check.status.code(), Some(1));
-    assert!(text(&check.stderr).contains("mongodb \"events\".max_concurrent: expected an integer from 1 to 256, found 0"));
+    assert!(
+        text(&check.stderr).contains("mongodb \"events\".max_concurrent: expected an integer from 1 to 256, found 0")
+    );
     assert!(!text(&check.stderr).contains("MongoDB driver"));
     // A file with no `mongodb` block is valid.
     let good = hune(&["check-config", "-c", s.config("local.hcl").to_str().unwrap()], &[]);
@@ -564,7 +563,11 @@ fn k18_the_uri_checks_stop_check_config_and_tls_insecure_gives_w16() {
     let clear = s.write("clear.hcl", &with_uri("mongodb://hune_ro:pw-cli-marker@db/?tls=true"));
     let check = hune(&["check-config", "-c", clear.to_str().unwrap()], &[]);
     assert_eq!(check.status.code(), Some(1));
-    assert!(text(&check.stderr).contains("found a password in the user information (value hidden)"), "{}", text(&check.stderr));
+    assert!(
+        text(&check.stderr).contains("found a password in the user information (value hidden)"),
+        "{}",
+        text(&check.stderr)
+    );
     assert!(!text(&check.stderr).contains("pw-cli-marker"));
     let x509 = |key: &str| {
         format!(

@@ -64,11 +64,11 @@ use mongodb::raw_batch_cursor::{RawBatch, RawBatchCursor};
 use crate::config::{MongoHost, MongoMechanism, MongoUri};
 use crate::mongo::attrib::APP_NAME;
 use crate::mongo::guard;
-use crate::mongo::uri;
 use crate::mongo::iface::{
     AuthInfo, AuthRole, AuthUser, Batch, CERTIFICATE_CODE_NAME, ConnectOptions, CursorHandle, MongoClient, MongoError,
     MongoErrorClass, Privilege, PrivilegeResource, ReadRequest, ServerInfo,
 };
+use crate::mongo::uri;
 
 /// The deepest nesting of a document of a reply or of a command. A deeper value gives an error: the
 /// server limit is lower, so a deeper value is not from a server.
@@ -903,7 +903,10 @@ mod tests {
             ]
         );
         assert_eq!((u.replica_set.as_deref(), u.direct_connection), (Some("rs0"), false));
-        assert_eq!((u.mechanism, u.user.as_deref(), u.auth_source.as_str()), (MongoMechanism::Negotiated, Some("hune_ro"), "admin"));
+        assert_eq!(
+            (u.mechanism, u.user.as_deref(), u.auth_source.as_str()),
+            (MongoMechanism::Negotiated, Some("hune_ro"), "admin")
+        );
         assert_eq!((u.tls, u.tls_insecure, u.tls_ca_file.as_deref()), (true, None, None));
         assert!(!format!("{u:?}").contains("pw-marker"));
         // The database of the path is the default of the database of the login (8b.4).
@@ -945,14 +948,20 @@ mod tests {
             ("mongodb://u:pw-marker@h/?authMechanism=GSSAPI", "GSSAPI"),
             ("mongodb://u:pw-marker@h/?authMechanism=MONGODB-AWS", "MONGODB-AWS"),
             ("mongodb://u:pw-marker@h/?srvMaxHosts=2", "srvMaxHosts"),
-            ("mongodb://u:pw-marker@h/?authMechanism=MONGODB-X509&tlsCertificateKeyFile=/k.pem", "A password cannot be specified"),
+            (
+                "mongodb://u:pw-marker@h/?authMechanism=MONGODB-X509&tlsCertificateKeyFile=/k.pem",
+                "A password cannot be specified",
+            ),
             ("mongodb://u@h/?authMechanism=MONGODB-X509&authSource=admin&tlsCertificateKeyFile=/k.pem", "$external"),
             ("mongodb://u:pw-marker@h:99999/", "port"),
         ] {
             // A message never quotes a password: each test URI has the same long one. A short password can match a
             // part of a word of the message, and `uri::scrub` hides it there too.
             let e = refused(text);
-            assert!(e.starts_with("expected a MongoDB connection string that the driver accepts, found \""), "{text}: {e}");
+            assert!(
+                e.starts_with("expected a MongoDB connection string that the driver accepts, found \""),
+                "{text}: {e}"
+            );
             assert!(e.contains(part), "{text}: {e}");
             assert!(!e.contains("pw-marker"), "{text}: {e}");
         }
@@ -975,7 +984,11 @@ mod tests {
             };
             let text = format!("mongodb://u:pw-marker@h/?{name}={value}");
             let e = refused(&text);
-            assert_eq!(e, format!("expected a URI with no option `{name}`, found \"{}\": {reason}", uri::hide_secrets(&text)), "{name}");
+            assert_eq!(
+                e,
+                format!("expected a URI with no option `{name}`, found \"{}\": {reason}", uri::hide_secrets(&text)),
+                "{name}"
+            );
         }
     }
 
@@ -990,12 +1003,18 @@ mod tests {
     #[test]
     fn a_uri_needs_a_login_and_x509_needs_a_key_file() {
         let e = refused("mongodb://h:27017/?tls=true");
-        assert_eq!(e, "expected a URI with a login: a user name, or authMechanism=MONGODB-X509, found \"mongodb://h:27017/?tls=true\"");
+        assert_eq!(
+            e,
+            "expected a URI with a login: a user name, or authMechanism=MONGODB-X509, found \"mongodb://h:27017/?tls=true\""
+        );
         let e = refused("mongodb://h/?authMechanism=MONGODB-X509&tls=true");
         assert!(e.starts_with("expected the option `tlsCertificateKeyFile` with the login MONGODB-X509"), "{e}");
         // A user name with MONGODB-X509: the driver sends it in a member that the server refuses (MS21).
         let e = refused("mongodb://CN=hune@h/?authMechanism=MONGODB-X509&tlsCertificateKeyFile=/k.pem");
-        assert!(e.starts_with("expected no user name with the login MONGODB-X509, found \"mongodb://CN=hune@h/"), "{e}");
+        assert!(
+            e.starts_with("expected no user name with the login MONGODB-X509, found \"mongodb://CN=hune@h/"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -1017,15 +1036,24 @@ mod tests {
         assert_eq!(o.heartbeat_freq, Some(Duration::from_secs(2)), "an option of the URI stays");
         assert_eq!(o.app_name.as_deref(), Some("hune"));
         assert_eq!((o.retry_reads, o.retry_writes, o.max_adaptive_retries), (Some(false), Some(false), Some(0)));
-        assert_eq!((o.max_pool_size, o.min_pool_size, o.max_idle_time), (Some(5), Some(0), Some(Duration::from_secs(60))));
-        assert_eq!((o.connect_timeout, o.server_selection_timeout), (Some(Duration::from_secs(3)), Some(Duration::from_secs(3))));
+        assert_eq!(
+            (o.max_pool_size, o.min_pool_size, o.max_idle_time),
+            (Some(5), Some(0), Some(Duration::from_secs(60)))
+        );
+        assert_eq!(
+            (o.connect_timeout, o.server_selection_timeout),
+            (Some(Duration::from_secs(3)), Some(Duration::from_secs(3)))
+        );
         assert_eq!(o.tls, None, "no TLS option: no TLS");
         assert_eq!(
             o.selection_criteria,
             Some(SelectionCriteria::ReadPreference(DriverReadPreference::SecondaryPreferred { options: None }))
         );
         let c = o.credential.as_ref().unwrap();
-        assert_eq!((c.mechanism.clone(), c.source.as_deref(), c.username.as_deref()), (None, Some("admin"), Some("hune_ro")));
+        assert_eq!(
+            (c.mechanism.clone(), c.source.as_deref(), c.username.as_deref()),
+            (None, Some("admin"), Some("hune_ro"))
+        );
         // The build has no compressor: the field does not exist (8b.4).
         assert!(o.srv_service_name.is_none() && o.srv_max_hosts.is_none());
         assert!(!format!("{:?}", o.credential).contains("pw-marker"), "the Debug of the credential hides the password");

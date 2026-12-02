@@ -960,7 +960,13 @@ mod tests {
             assert!(!shown.contains(secret), "{secret} in {shown}");
         }
         assert!(shown.contains("mongodb://hune_ro:<hidden>@db:27017/"), "{shown}");
-        assert_eq!(config.uri.expose(), "mongodb://hune_ro:s3cret-value@db:27017/?tls=true&tlsCertificateKeyFilePassword=k3y-pass");
-        assert_eq!(config.uri.hidden(), "mongodb://hune_ro:<hidden>@db:27017/?tls=true&tlsCertificateKeyFilePassword=<hidden>");
+        assert_eq!(
+            config.uri.expose(),
+            "mongodb://hune_ro:s3cret-value@db:27017/?tls=true&tlsCertificateKeyFilePassword=k3y-pass"
+        );
+        assert_eq!(
+            config.uri.hidden(),
+            "mongodb://hune_ro:<hidden>@db:27017/?tls=true&tlsCertificateKeyFilePassword=<hidden>"
+        );
     }
 }

@@ -234,7 +234,10 @@ mod tests {
     #[test]
     fn a_password_is_hidden_and_the_rest_stays() {
         let text = "mongodb://hune_ro:s3cr%40t@a.example:27017,b.example:27018/?authSource=admin&tls=true";
-        assert_eq!(hide_secrets(text), "mongodb://hune_ro:<hidden>@a.example:27017,b.example:27018/?authSource=admin&tls=true");
+        assert_eq!(
+            hide_secrets(text),
+            "mongodb://hune_ro:<hidden>@a.example:27017,b.example:27018/?authSource=admin&tls=true"
+        );
         assert_eq!(secret_part(text).as_deref(), Some("a password in the user information"));
         assert_eq!(raw_user(text), Some("hune_ro"));
     }

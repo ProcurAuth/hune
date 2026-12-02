@@ -19,7 +19,8 @@ use std::time::Duration;
 use hune_core::ids::SourceId;
 use hune_core::mongo::ReadPreference;
 use hune_source::{
-    CERTIFICATE_CODE_NAME, ConnectOptions, MongoClient, MongoDriver, MongoErrorClass, MongoSourceConfig, parse_mongo_uri,
+    CERTIFICATE_CODE_NAME, ConnectOptions, MongoClient, MongoDriver, MongoErrorClass, MongoSourceConfig,
+    parse_mongo_uri,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use tokio::net::TcpListener;

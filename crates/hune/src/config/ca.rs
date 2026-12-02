@@ -266,7 +266,10 @@ mod tests {
         let (cert, key) = CLIENT.split_at(CLIENT.find("-----BEGIN PRIVATE KEY-----").unwrap());
         assert_eq!(check_key_pem(cert.as_bytes()).unwrap_err(), "0 private keys; expected exactly 1");
         assert_eq!(check_key_pem(key.as_bytes()).unwrap_err(), "0 certificates; expected 1 to 64");
-        assert_eq!(check_key_pem(format!("{CLIENT}{OTHER_KEY}").as_bytes()).unwrap_err(), "2 private keys; expected exactly 1");
+        assert_eq!(
+            check_key_pem(format!("{CLIENT}{OTHER_KEY}").as_bytes()).unwrap_err(),
+            "2 private keys; expected exactly 1"
+        );
         assert_eq!(check_key_pem(b"").unwrap_err(), "0 certificates; expected 1 to 64");
     }
 
@@ -274,7 +277,10 @@ mod tests {
     fn a_key_with_a_password_or_another_block_is_refused() {
         let (cert, _) = CLIENT.split_at(CLIENT.find("-----BEGIN PRIVATE KEY-----").unwrap());
         let e = check_key_pem(format!("{cert}{ENCRYPTED_KEY}").as_bytes()).unwrap_err();
-        assert!(e.starts_with("a PEM block that is not a certificate or a private key with no password at line "), "{e}");
+        assert!(
+            e.starts_with("a PEM block that is not a certificate or a private key with no password at line "),
+            "{e}"
+        );
         let e = check_key_pem(format!("note\n{CLIENT}").as_bytes()).unwrap_err();
         assert_eq!(e, "text outside the PEM blocks at line 1");
         let e = check_key_pem(CLIENT.replace("-----END PRIVATE KEY-----", "").as_bytes()).unwrap_err();
