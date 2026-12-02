@@ -6230,4 +6230,6 @@ Question: can a channel reach a service of the same cluster in plain HTTP, as th
 
 A file with no channel with TLS has no key `alerting.ca_file` (C100). Reason: a CA file that no link reads hides a mistake. C6 and C8 already refuse such a file for the PDP and for the OTLP collector. Rejected: an optional `alerting.ca_file` when no channel uses TLS, which is a second rule for one key.
 
-Reason for the key: a portal in the cluster listens in plain HTTP on its service. A route through the HTTPS entry of the edge adds a hop, a certificate and a CA file for one call inside the cluster. `telegram` and `discord` reach public services on the internet, and `email` keeps its rule of 28.8. Rejected: a key `plain_http` on each type. Also rejected: W36 at each start for each host, as W3 does. A loopback host has no network to protect.
+Reason for the key: a portal in the cluster listens in plain HTTP on its service. A route through the HTTPS entry of the edge adds a hop, a certificate and a CA file for one call inside the cluster. `telegram` and `discord` reach public services on the internet, and `email` keeps its rule of 28.8.
+
+Rejected: a key `plain_http` on each type. Also rejected: W36 at each start for each host, as W3 does. A loopback host has no network to protect.
