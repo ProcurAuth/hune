@@ -300,6 +300,45 @@ async fn l2_a_removal_that_fails_on_a_clock_behind_the_open_applies_at_a_later_t
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn l2_a_removal_at_the_start_of_a_leader_with_a_clock_behind_applies_at_a_later_tick() {
+    let env = PgEnv::from_env();
+    let fake = fake_cpu(cell(95.0)).await;
+    let mut d = Driven::start(&env, "sec_l2s", &fake).await;
+    let x = create_alert(&d.h, &alert("cpu-x", true, "ops")).await;
+    let y = create_alert(&d.h, &alert("cpu-y", true, "ops")).await;
+    d.refresh("cpu-x").await;
+    d.refresh("cpu-y").await;
+    d.lead().await;
+    d.until("two open incidents", Duration::from_secs(15), |e, db| number(e, db, OPEN) == 2).await;
+    // While no leader runs, X gets a disable and Y a delete. The next leader has a clock 10 min behind the last one:
+    // its removals at the start fail a CHECK of 26.3 (25.14 rule 12, 24.2 rule 8).
+    d.leader = None;
+    save_alert(&d.h, &alert("cpu-x", false, "ops"), &x, VersionKind::Disable).await;
+    let folder = FolderId::parse(FOLDER).unwrap();
+    d.store().delete(&DocKey::alert(Uid::parse("cpu-y").unwrap()), &y, &folder, &meta()).await.expect("delete");
+    d.refresh("cpu-x").await;
+    d.refresh("cpu-y").await;
+    d.clock.offset_ms.store(-600_000, Ordering::SeqCst);
+    d.lead().await;
+    for _ in 0..3 {
+        d.tick().await;
+    }
+    assert_eq!(d.n(OPEN), 2, "the closes before the opens fail");
+    // The clock comes back: a later tick applies the two removals.
+    d.clock.offset_ms.store(0, Ordering::SeqCst);
+    d.until("the two closes", Duration::from_secs(10), |e, db| number(e, db, OPEN) == 0).await;
+    let reason = |uid: &str| {
+        d.q(&format!(
+            "SELECT string_agg(DISTINCT m.leave_reason, ',') FROM hune_alert_members m \
+             JOIN hune_alert_incidents i ON i.id = m.incident_id WHERE i.uid = '{uid}'"
+        ))
+    };
+    assert_eq!((reason("cpu-x"), reason("cpu-y")), ("disabled".to_owned(), "deleted".to_owned()));
+    assert_eq!(d.n("SELECT count(*) FROM hune_alert_runs"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn l2_a_check_fault_whose_write_fails_is_written_at_a_later_tick() {
     let env = PgEnv::from_env();
     let fake = fake_cpu(cell(95.0)).await;

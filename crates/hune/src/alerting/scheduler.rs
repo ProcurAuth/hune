@@ -95,13 +95,16 @@ fn applied_of(entry: &AlertEntry) -> Option<Applied> {
 
 impl Applied {
     /// The content of an alert with state whose applied content a new leader does not know: an entry that fails a
-    /// class S check at the start (26.11 rule 13). The version 0 makes the reconcile compare the contents, as for a
-    /// new leader (25.14 rule 12). `enabled` = `true` makes a later delete or disable apply its row: an alert gets
-    /// state from its runs only, and the row of a disable or a delete removes it.
-    fn unknown(entry: &AlertEntry) -> Applied {
+    /// class S check at the start (26.11 rule 13), or an alert whose removal at the start did not apply. The version 0
+    /// makes the reconcile compare the contents, as for a new leader (25.14 rule 12). `enabled` = `true` makes a later
+    /// delete or disable apply its row: an alert gets state from its runs only, and the row of a disable or a delete
+    /// removes it. A uid that the catalog does not hold gets a folder and an etag that no document has: the reconcile
+    /// reads only `version` and `enabled` of it.
+    fn unknown(entry: Option<&AlertEntry>) -> Applied {
         let (folder, etag) = match entry {
-            CatalogEntry::Valid { current, .. } => (current.folder.clone(), current.etag),
-            CatalogEntry::Invalid { folder, etag, .. } => (folder.clone(), *etag),
+            Some(CatalogEntry::Valid { current, .. }) => (current.folder.clone(), current.etag),
+            Some(CatalogEntry::Invalid { folder, etag, .. }) => (folder.clone(), *etag),
+            None => (FolderId::root(), Etag::of(b"")),
         };
         Applied { version: 0, etag, folder, enabled: true }
     }
@@ -163,6 +166,8 @@ impl Scheduler {
         }
         let catalog: BTreeMap<String, Arc<AlertEntry>> =
             s.shared.catalog.alerts().into_iter().map(|e| (e.uid().as_str().to_owned(), e)).collect();
+        // The uids whose removal did not apply: the reconcile applies it at a later tick.
+        let mut pending: BTreeSet<&str> = BTreeSet::new();
         for uid in &with_state {
             let reason = match catalog.get(uid) {
                 None => Some(LeaveReason::Deleted),
@@ -171,30 +176,39 @@ impl Scheduler {
                     _ => None,
                 },
             };
-            if let Some(reason) = reason {
-                s.remove_state(uid, reason).await?;
+            if let Some(reason) = reason
+                && !s.remove_state(uid, reason).await?
+            {
+                pending.insert(uid);
             }
         }
-        // The schedule keeps the alerts of the catalog only. A uid that the catalog does not hold has no state now.
-        s.entries.retain(|uid, _| catalog.contains_key(uid));
+        // The schedule keeps the alerts of the catalog, and the uids whose delete is still to apply.
+        s.entries.retain(|uid, _| catalog.contains_key(uid) || pending.contains(uid.as_str()));
+        for uid in pending.iter().filter(|uid| !catalog.contains_key(**uid)) {
+            s.entries.entry((*uid).to_owned()).or_default().applied = Some(Applied::unknown(None));
+        }
         let with_state: BTreeSet<&str> = with_state.iter().map(String::as_str).collect();
         for (uid, entry) in &catalog {
             // An invalid entry with state keeps it (26.11 rule 13), and a later delete or disable removes it.
-            let unknown = || with_state.contains(uid.as_str()).then(|| Applied::unknown(entry));
-            s.entries.entry(uid.clone()).or_default().applied = applied_of(entry).or_else(unknown);
+            let unknown = || with_state.contains(uid.as_str()).then(|| Applied::unknown(Some(entry)));
+            let applied = if pending.contains(uid.as_str()) { None } else { applied_of(entry) };
+            s.entries.entry(uid.clone()).or_default().applied = applied.or_else(unknown);
         }
         Ok(Started { runs: rows.len(), open_incidents, scheduler: s })
     }
 
-    /// Applies a removal of 25.14 and forgets the run row of the alert.
-    async fn remove_state(&mut self, uid: &str, reason: LeaveReason) -> Result<(), Lost> {
-        write_removal(&self.shared, &self.queue, uid, reason).await?;
+    /// Applies a removal of 25.14 and forgets the run row of the alert. It gives `false` when the removal did not
+    /// apply (an error of the class `22` or `23`): the alert keeps its state, and the caller tries again later.
+    async fn remove_state(&mut self, uid: &str, reason: LeaveReason) -> Result<bool, Lost> {
+        if !write_removal(&self.shared, &self.queue, uid, reason).await? {
+            return Ok(false);
+        }
         if let Some(e) = self.entries.get_mut(uid) {
             e.run_etag = None;
             e.next_run_at = None;
             e.fault_written = None;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// One tick of the scheduler (26.11 rule 3): the ends of the runs, the reconcile of the changes of the catalog
@@ -230,7 +244,8 @@ impl Scheduler {
             }
             counts.enabled += 1;
             let e = self.entries.entry(uid.clone()).or_default();
-            if e.running {
+            // A change of the catalog whose removal did not apply waits: the alert does not run before it.
+            if e.running || e.applied != applied_of(entry) {
                 continue;
             }
             // 26.11 rules 1, 7 and 8: no run row, another etag, or a due time that passed.
@@ -331,7 +346,10 @@ impl Scheduler {
         if e.running || e.fault_written == Some((etag, fault.code())) {
             return Ok(true);
         }
-        write_check_fault(&self.shared, &self.queue, doc.alert(), &etag, &fault).await?;
+        if !write_check_fault(&self.shared, &self.queue, doc.alert(), &etag, &fault).await? {
+            // The record is not written: the next tick writes it again.
+            return Ok(true);
+        }
         let now = self.shared.clock.wall();
         let e = self.entries.entry(uid.to_owned()).or_default();
         e.fault_written = Some((etag, fault.code()));
@@ -341,7 +359,8 @@ impl Scheduler {
     }
 
     /// The reconcile of the changes of the catalog (25.14, 26.11 rules 2 and 15), in the reconcile slot, one alert
-    /// at a time. An alert with a run in flight waits for the next tick, so a run never writes after a removal.
+    /// at a time. An alert with a run in flight waits for the next tick, so a run never writes after a removal. A
+    /// change whose removal did not apply keeps the content before it, so the next tick applies it again.
     async fn reconcile(&mut self, catalog: &BTreeMap<String, Arc<AlertEntry>>) -> Result<(), Lost> {
         let gone: Vec<String> = self
             .entries
@@ -351,8 +370,10 @@ impl Scheduler {
             .collect();
         for uid in gone {
             let applied = self.entries.get(&uid).and_then(|e| e.applied.clone());
-            if let Some(applied) = applied {
-                self.apply_changes(&uid, &applied, None).await?;
+            if let Some(applied) = applied
+                && !self.apply_changes(&uid, &applied, None).await?
+            {
+                continue;
             }
             self.entries.remove(&uid);
         }
@@ -368,8 +389,9 @@ impl Scheduler {
                 None => e.applied = Some(now),
                 Some(before) if before == now => {}
                 Some(before) => {
-                    self.apply_changes(uid, &before, Some(&now)).await?;
-                    if let Some(e) = self.entries.get_mut(uid) {
+                    if self.apply_changes(uid, &before, Some(&now)).await?
+                        && let Some(e) = self.entries.get_mut(uid)
+                    {
                         e.applied = Some(now);
                     }
                 }
@@ -380,8 +402,10 @@ impl Scheduler {
 
     /// Applies the changes from the content `before` to the content `now` (`None`: the alert left the catalog). An
     /// alert of the primary store applies its versions after `before.version`, in version order (26.11 rule 2). An
-    /// alert with no version, or whose versions are gone, compares the two contents (25.14 rules 10 and 12).
-    async fn apply_changes(&mut self, uid: &str, before: &Applied, now: Option<&Applied>) -> Result<(), Lost> {
+    /// alert with no version, or whose versions are gone, compares the two contents (25.14 rules 10 and 12). It gives
+    /// `false` when a removal did not apply: it stops there, and the next tick starts again from `before`. A removal
+    /// that applied before it changes nothing the second time, because the alert has no state then.
+    async fn apply_changes(&mut self, uid: &str, before: &Applied, now: Option<&Applied>) -> Result<bool, Lost> {
         let mut enabled = before.enabled;
         let mut present = true;
         let versions = self.versions_after(uid, before.version, now.map(|n| n.version)).await;
@@ -392,16 +416,16 @@ impl Scheduler {
                 Some(_) => None,
             };
             if let Some(reason) = reason {
-                self.remove_state(uid, reason).await?;
+                return self.remove_state(uid, reason).await;
             }
-            return Ok(());
+            return Ok(true);
         }
         let last = versions.last().map(|v| v.0);
         for (number, kind) in versions {
             let next = match kind {
                 VersionKind::Delete => {
-                    if present {
-                        self.remove_state(uid, LeaveReason::Deleted).await?;
+                    if present && !self.remove_state(uid, LeaveReason::Deleted).await? {
+                        return Ok(false);
                     }
                     present = false;
                     continue;
@@ -413,16 +437,16 @@ impl Scheduler {
                 _ if Some(number) == last && now.is_some() => now.is_some_and(|n| n.enabled),
                 _ => self.enabled_of(uid, number).await.unwrap_or(enabled),
             };
-            if present && enabled && !next {
-                self.remove_state(uid, LeaveReason::Disabled).await?;
+            if present && enabled && !next && !self.remove_state(uid, LeaveReason::Disabled).await? {
+                return Ok(false);
             }
             present = true;
             enabled = next;
         }
         if now.is_none() && present {
-            self.remove_state(uid, LeaveReason::Deleted).await?;
+            return self.remove_state(uid, LeaveReason::Deleted).await;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// The versions of an alert after `after` and up to `upto`, the version of the catalog, in version order: at most
