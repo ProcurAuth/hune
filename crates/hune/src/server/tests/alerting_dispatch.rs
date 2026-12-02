@@ -38,6 +38,7 @@ async fn pod(
         move |c| {
             c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
             let mut k = keys(None);
+            k.group_window = Duration::from_secs(1);
             k.channels = channels;
             edit(&mut k);
             c.alerting = AlertingConfig::Enabled(k);

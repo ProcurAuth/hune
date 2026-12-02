@@ -63,7 +63,9 @@ pub(super) fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
         incident_retention: Duration::from_secs(86_400),
         transition_retention: Duration::from_secs(86_400),
         repeat_interval: Duration::from_secs(60),
-        group_window: Duration::from_secs(1),
+        // The rows of these tests never come due, so the dispatcher sends nothing: the tests of the dispatcher set a
+        // window of 1 s (`alerting_dispatch`).
+        group_window: Duration::from_secs(300),
         max_series_listed: 10,
         public_url: "https://hune.example.org".to_owned(),
         ca_file: None,
