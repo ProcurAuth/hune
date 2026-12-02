@@ -147,6 +147,9 @@ fn driver_parse(text: &str) -> Result<ClientOptions, String> {
     }
 }
 
+/// The scheme of a URI that needs a lookup of DNS SRV records (8b.4): this build has no resolver for it.
+const SRV_SCHEME: &str = "mongodb+srv";
+
 /// The text of a URI in an error: its hidden form in double quotes (13.20).
 fn shown(text: &str) -> String {
     format!("\"{}\"", uri::hide_secrets(text).replace('\\', "\\\\").replace('"', "\\\""))
@@ -163,7 +166,7 @@ fn shown(text: &str) -> String {
 ///
 /// The text of the error, without the key path.
 pub fn parse_uri(text: &str) -> Result<MongoUri, String> {
-    if text.starts_with("mongodb+srv://") {
+    if text.split_once("://").is_some_and(|(scheme, _)| scheme == SRV_SCHEME) {
         return Err(format!(
             "expected the scheme mongodb, found the scheme mongodb+srv in {}: this build has no resolver of DNS SRV records (8b.4)",
             shown(text)
@@ -214,6 +217,14 @@ pub fn parse_uri(text: &str) -> Result<MongoUri, String> {
         {
             return Err(format!("expected an absolute path in the option `{name}`, found {}", shown(text)));
         }
+    }
+    // The driver 3.10.0 sends the user name of MONGODB-X509 in the member `username` of `authenticate`, and the server
+    // refuses this member: such a URI can never log in. The server takes the user from the certificate.
+    if mechanism == MongoMechanism::X509 && user.is_some() {
+        return Err(format!(
+            "expected no user name with the login MONGODB-X509, found {}: the server takes the user from the client certificate, and the driver of this build cannot send the name (8b.4)",
+            shown(text)
+        ));
     }
     if mechanism == MongoMechanism::X509 && tls_certificate_key_file.is_none() {
         return Err(format!(
@@ -982,6 +993,9 @@ mod tests {
         assert_eq!(e, "expected a URI with a login: a user name, or authMechanism=MONGODB-X509, found \"mongodb://h:27017/?tls=true\"");
         let e = refused("mongodb://h/?authMechanism=MONGODB-X509&tls=true");
         assert!(e.starts_with("expected the option `tlsCertificateKeyFile` with the login MONGODB-X509"), "{e}");
+        // A user name with MONGODB-X509: the driver sends it in a member that the server refuses (MS21).
+        let e = refused("mongodb://CN=hune@h/?authMechanism=MONGODB-X509&tlsCertificateKeyFile=/k.pem");
+        assert!(e.starts_with("expected no user name with the login MONGODB-X509, found \"mongodb://CN=hune@h/"), "{e}");
     }
 
     #[test]

@@ -9,7 +9,8 @@
 #   text of the collection `big`. The last argument `sha1` is for the
 #   server that offers SCRAM-SHA-1 only, and `plain` is for the server that offers PLAIN only.
 # Environment (mandatory for the checks of the server): MGS_EXPECT_VERSION (for example 7.0). Optional:
-#   MGS_EXPECT_NOSCRIPTING (1, the default, or 0) and MGS_EXPECT_REPLSET (a set name, default none).
+#   MGS_EXPECT_NOSCRIPTING (1, the default, or 0), MGS_EXPECT_REPLSET (a set name, default none) and MGS_X509_USER
+#   (the server of MS21 only: the user of the client certificate in $external, default none).
 # Environment (mandatory): MGS_ADMIN_PASSWORD, MGS_RO_PASSWORD, MGS_RW_PASSWORD, MGS_BAD_PASSWORD,
 #   MGS_LEGACY_PASSWORD. Environment (optional): DOCKER (default docker).
 #   The passwords go to the container as process variables. Not one of them is on a command line.
@@ -31,6 +32,7 @@ out=$("$DOCKER" exec -i \
     -e "MGS_PORT=$PORT" -e MGS_ADMIN_PASSWORD -e MGS_RO_PASSWORD -e MGS_RW_PASSWORD -e MGS_BAD_PASSWORD \
     -e MGS_LEGACY_PASSWORD -e "MGS_SHA1_ONLY=$SHA1_ONLY" -e "MGS_PLAIN_ONLY=$PLAIN_ONLY" -e "MGS_EXPECT_VERSION=$MGS_EXPECT_VERSION" \
     -e "MGS_EXPECT_NOSCRIPTING=${MGS_EXPECT_NOSCRIPTING:-1}" -e "MGS_EXPECT_REPLSET=${MGS_EXPECT_REPLSET:-}" -e "MGS_EXPECT_DOCS=$EXPECT_DOCS" -e "MGS_EXPECT_BIG=$EXPECT_BIG" \
+    -e "MGS_X509_USER=${MGS_X509_USER:-}" \
     "$CONTAINER" mongosh --quiet --norc --nodb --file /fixtures/selfcheck.js 2>&1) || {
     printf '%s\n' "$out"
     echo "FAIL    FX00 selfcheck.js did not finish"

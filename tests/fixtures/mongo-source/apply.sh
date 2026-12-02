@@ -8,7 +8,7 @@
 # Environment (mandatory): MGS_ADMIN_PASSWORD, MGS_RO_PASSWORD, MGS_RW_PASSWORD, MGS_BAD_PASSWORD,
 #   MGS_LEGACY_PASSWORD. mongosh reads them as process variables, so init.js and the command line hold no
 #   password.
-# Environment (optional): MGS_NODE_LOAD_DOCS, MGS_BIG_BYTES (see init.js).
+# Environment (optional): MGS_NODE_LOAD_DOCS, MGS_BIG_BYTES, MGS_X509_USER (see init.js).
 # The compose project tests/compose/mongosource.yaml calls this script through start.sh at the first start.
 # The demo database does not use this script: see demo.sh.
 set -eu

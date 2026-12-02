@@ -192,8 +192,8 @@ pub fn check_m0(info: &ServerInfo) -> Result<VersionNumber, Failure> {
 }
 
 /// M1: one user, in the database of the login of the URI (`auth_source`). When the URI gives a user name, the user has
-/// this name. With MONGODB-X509 and no user name, the server takes the user from the subject of the client certificate,
-/// so M1 checks the database only (8b.12).
+/// this name. With MONGODB-X509, the URI has no user name: the server takes the user from the subject of the client
+/// certificate, so M1 checks the database only (8b.12).
 ///
 /// # Errors
 ///

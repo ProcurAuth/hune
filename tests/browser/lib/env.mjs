@@ -199,23 +199,24 @@ export const MG_TO = 1767227600000;
 export const MG_COLLECTIONS = ["node_load", "node_events", "types"];
 
 /**
- * The block `mongodb "mongo"` of the role `hune_ro` (8b.13). `caFile` is null with `tls_mode = "disable"`.
- * `collections` is the list of the key `collections` (7.33). A case that reads a collection of its own adds it here (B570 to B572).
+ * The block `mongodb "mongo"` of the role `hune_ro` (8b.13). The URI holds the password, so the function writes it in
+ * the file `<passwordFile>.uri` (mode 600) and the block names this file with `uri_file` (8b.4, 13.12b). `caFile` is
+ * null for a URI with no TLS. `collections` is the list of the key `collections` (7.33). A case that reads a collection
+ * of its own adds it here (B570 to B572).
  */
 export function mongoBlockText({ port, passwordFile, caFile = null, collections = MG_COLLECTIONS }) {
+  const password = readFileSync(passwordFile, "utf8").trim();
+  const tls = caFile ? `&tls=true&tlsCAFile=${caFile}` : "";
+  const uriFile = passwordFile + ".uri";
+  writeFileSync(uriFile, `mongodb://hune_ro:${password}@localhost:${port}/?authSource=admin&directConnection=true${tls}\n`, { mode: 0o600 });
+  chmodSync(uriFile, 0o600);
   return [
     `mongodb "${MG_ID}" {`,
     '  label              = "Events"',
-    '  topology           = "direct"',
-    '  host               = "localhost"',
-    `  port               = ${port}`,
-    '  user               = "hune_ro"',
-    `  password_file      = ${JSON.stringify(passwordFile)}`,
-    '  auth_database      = "admin"',
+    `  uri_file           = ${JSON.stringify(uriFile)}`,
     '  databases          = ["analytics"]',
     `  collections        = [${collections.map((c) => JSON.stringify(c)).join(", ")}]`,
     '  read_preference    = "primary"',
-    `  tls_mode           = "${caFile ? "verify-full" : "disable"}"`,
     '  connect_timeout    = "5s"',
     '  max_execution_time = "1m"',
     "  max_result_rows    = 100000",
@@ -223,7 +224,6 @@ export function mongoBlockText({ port, passwordFile, caFile = null, collections 
     "  max_query_size     = 1048576",
     "  max_concurrent     = 16",
     '  queue_wait         = "5s"',
-    ...(caFile ? ["", "  tls {", `    ca_file = ${JSON.stringify(caFile)}`, "  }"] : []),
     "}",
   ].join("\n");
 }

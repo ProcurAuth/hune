@@ -6,7 +6,9 @@
 //
 // Variables (mandatory): MGS_ADMIN_PASSWORD, MGS_RO_PASSWORD, MGS_RW_PASSWORD, MGS_BAD_PASSWORD,
 //   MGS_LEGACY_PASSWORD.
-// Variables (optional): MGS_NODE_LOAD_DOCS (default 1000000), MGS_BIG_BYTES (default 10485760).
+// Variables (optional): MGS_NODE_LOAD_DOCS (default 1000000), MGS_BIG_BYTES (default 10485760), MGS_X509_USER (the
+//   subject of the client certificate of MS21 in the form of RFC 2253: a user of $external with the role read on
+//   analytics; no user when the variable is empty).
 //   The servers that need no volume (replica set, scripting, SHA-1) set smaller values.
 //
 // Data:
@@ -223,6 +225,10 @@ user(admin, "hune_bad_insert", badPassword, [READ_A, { role: "hune_bad_insert_ro
 user(admin, "hune_bad_anyres", badPassword, [READ_A, { role: "hune_bad_anyres_role", db: "admin" }], SHA256);
 user(admin, "hune_bad_cluster", badPassword, [READ_A, { role: "hune_bad_cluster_role", db: "admin" }], SHA256);
 user(other, "hune_bad_authdb", badPassword, [READ_A], SHA256);
+const x509User = process.env.MGS_X509_USER || "";
+if (x509User !== "") {
+  db.getSiblingDB("$external").runCommand({ createUser: x509User, roles: [READ_A] });
+}
 
 // The marker is the last write. The health check of the compose project reads it.
 analytics.fixture_marker.insertOne({ _id: 1, node_load_docs: nodeLoadDocs, big_bytes: bigBytes });

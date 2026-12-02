@@ -492,12 +492,10 @@ async fn probe_state_of(config: hune_source::MongoSourceConfig) -> hune_source::
     make_source(config).probe().await
 }
 
-/// MS10: the test CA succeeds, and a name that the certificate lacks and another CA each stop the connection. The
-/// login follows the URI: a URI that asks for SCRAM-SHA-256 fails on a server that offers SCRAM-SHA-1 only, a URI with
-/// no mechanism logs in with SCRAM-SHA-1 there, and the driver never chooses PLAIN (8b.4).
+/// MS10: the test CA succeeds, and a name that the certificate lacks and another CA each stop the connection.
 #[tokio::test]
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
-async fn ms10_the_link_checks_the_certificate_the_name_and_the_mechanism() {
+async fn ms10_the_link_checks_the_certificate_and_the_name() {
     // The test CA and the right name.
     let probe = probe_state_of(ro_config()).await;
     assert_eq!(probe.state, SourceState::Up, "{probe:?}");
@@ -512,6 +510,13 @@ async fn ms10_the_link_checks_the_certificate_the_name_and_the_mechanism() {
     // The error class of a failed certificate is the one that 8b.8 maps to `source_misconfigured`.
     let e = MongoDriver::connect(ConnectOptions::from_config(&wrong_ca)).await.map(|_| ()).unwrap_err();
     assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)), "{e:?}");
+}
+
+/// MS10: the login follows the URI on the server that offers SCRAM-SHA-1 only: a URI that asks for SCRAM-SHA-256
+/// fails, and a URI with no mechanism logs in with SCRAM-SHA-1 (8b.4).
+#[tokio::test]
+#[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
+async fn ms10_the_login_follows_the_mechanism_of_the_uri_on_a_server_with_scram_sha_1_only() {
     // A server that offers only SCRAM-SHA-1, and a URI that asks for SCRAM-SHA-256: the login fails.
     let sha1 = parts_for(
         &env("HUNE_TEST_MGS_SHA1_USER"),
@@ -525,6 +530,12 @@ async fn ms10_the_link_checks_the_certificate_the_name_and_the_mechanism() {
     // The same server and a URI with no mechanism: the driver asks the server and uses SCRAM-SHA-1.
     let probe = probe_state_of(config_with_uri(&sha1.text())).await;
     assert_eq!(probe.state, SourceState::Up, "{probe:?}");
+}
+
+/// MS10: on the server that offers PLAIN only, a URI with no mechanism fails: the driver never chooses PLAIN (8b.4).
+#[tokio::test]
+#[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
+async fn ms10_the_driver_never_chooses_plain() {
     // A server that offers only PLAIN, and a URI with no mechanism: the driver never chooses PLAIN.
     let config = config_for(
         &env("HUNE_TEST_MGS_PLAIN_USER"),

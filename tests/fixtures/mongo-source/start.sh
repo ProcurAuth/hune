@@ -15,7 +15,8 @@
 # Environment (optional): MGS_NOSCRIPTING (1 or 0, default 1), MGS_REPLSET (a set name, default none), MGS_PORT2
 #   (the port of a second member of the set, default none),
 #   MGS_MECHANISMS (the value of authenticationMechanisms, default SCRAM-SHA-256,SCRAM-SHA-1),
-#   MGS_CACHE_GB (the WiredTiger cache, default 0.5), MGS_NODE_LOAD_DOCS, MGS_BIG_BYTES.
+#   MGS_CACHE_GB (the WiredTiger cache, default 0.5), MGS_NODE_LOAD_DOCS, MGS_BIG_BYTES, MGS_SERVER_PEM (the file of
+#   the certificate and the key of the server in /tls, default server.pem), MGS_X509_USER (see init.js).
 # Files: /tls/server.pem (certificate and key), /tls/ca.pem and, for a replica set, /tls/keyfile (read only mounts).
 set -eu
 
@@ -28,7 +29,8 @@ mechanisms=${MGS_MECHANISMS:-SCRAM-SHA-256,SCRAM-SHA-1}
 cache=${MGS_CACHE_GB:-0.5}
 dbpath=/data/db
 mkdir -p "$dbpath" /var/tls
-cp /tls/server.pem /tls/ca.pem /var/tls/
+cp "/tls/${MGS_SERVER_PEM:-server.pem}" /var/tls/server.pem
+cp /tls/ca.pem /var/tls/
 chmod 600 /var/tls/server.pem
 if [ -n "$replset" ]; then
     cp /tls/keyfile /var/tls/keyfile

@@ -8,12 +8,16 @@
 //   MGS_EXPECT_VERSION (a prefix, for example 7.0), MGS_EXPECT_NOSCRIPTING (1 or 0), MGS_EXPECT_REPLSET (a name or
 //   empty), MGS_SHA1_ONLY (1 for the server that offers SCRAM-SHA-1 only: only root and hune_sha1 can log in there),
 //   MGS_PLAIN_ONLY (1 for the server that offers PLAIN only: nobody can log in there, the community server has no
-//   PLAIN credential).
+//   PLAIN credential), MGS_X509_USER (the server of MS21: the subject of the client certificate, a user of $external;
+//   its certificate has no subjectAltName, so the link of this check skips the host name).
 // Output: one line "ok      FXnn name" or "FAIL    FXnn name: detail" for each check, and a last line "failed N".
 
 const env = process.env;
 const port = env.MGS_PORT;
-const uri = "mongodb://localhost:" + port + "/?tls=true&tlsCAFile=%2Ftls%2Fca.pem&directConnection=true";
+const x509User = env.MGS_X509_USER || "";
+const uri =
+  "mongodb://localhost:" + port + "/?tls=true&tlsCAFile=%2Ftls%2Fca.pem&directConnection=true" +
+  (x509User === "" ? "" : "&tlsAllowInvalidHostnames=true");
 const sha1Only = env.MGS_SHA1_ONLY === "1";
 const plainOnly = env.MGS_PLAIN_ONLY === "1";
 let failed = 0;
@@ -207,6 +211,15 @@ if (sha1Only) {
   const w = codeOf(() => login("hune_rw", env.MGS_RW_PASSWORD, ADMIN).getDB("analytics").scratch.insertOne({ x: 1 }));
   check("FX43 hune_rw can write (so the client guard of MS09 is the only barrier)", w === null, "code " + w);
   login("root", env.MGS_ADMIN_PASSWORD, ADMIN).getDB("analytics").scratch.drop();
+}
+
+if (x509User !== "") {
+  // MS21: the user of the client certificate lives in $external with the role read on analytics (8b.13).
+  const users = login("root", env.MGS_ADMIN_PASSWORD, "admin").getDB("$external").getUsers().users || [];
+  const u = users.find((x) => x.user === x509User);
+  check("FX50 the user of the client certificate is in $external with read on analytics",
+    u !== undefined && u.roles.length === 1 && u.roles[0].role === "read" && u.roles[0].db === "analytics",
+    JSON.stringify(users.map((x) => x.user)));
 }
 
 print("failed " + failed);

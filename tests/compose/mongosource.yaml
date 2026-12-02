@@ -1,5 +1,5 @@
 # Compose project of the job `mongosource` (16.9b, 16.17): disposable MongoDB servers with synthetic data.
-# For each version (7.0 as mg70, 8.0 as mg80) there are five servers:
+# For each version (7.0 as mg70, 8.0 as mg80) there are six servers:
 #   mgNN       the main server: authorization on, TLS only, --noscripting, the full data of init.js.
 #   mgNN-js    the same without --noscripting, for the case MS18. Small data.
 #   mgNN-rs    a replica set of two members (rs0) in one container, on the ports MGS_PORT and MGS_PORT2, for the case MS12
@@ -7,12 +7,17 @@
 #   mgNN-sha1  a server that offers only SCRAM-SHA-1, for the case MS10. Small data.
 #   mgNN-plain a server that offers only PLAIN, for the case MS10. Small data. The community server has no PLAIN
 #              credential, so no user can log in there, and the health check does not log in.
+#   mgNN-x509  a replica set of one member (rsx) for the case MS21. Its certificate (nosan.pem) has the name
+#              `localhost` in its Common Name only, with no subjectAltName. It offers MONGODB-X509 too, and the user of
+#              the client certificate (MGS_X509_USER) is in $external. Small data. Its health check skips the host
+#              name, because the certificate has no subjectAltName.
 #
 # Use: tests/ci/mongosource.sh (it makes the passwords, the certificates and the key file, exports
 # IMAGE_<NAME> from tests/images.lock, and starts the services of one version with `docker compose up -d --wait`).
 # The variables below are mandatory. The script sets them: MGS_PORT_70, MGS_PORT_70_JS, MGS_PORT_70_RS,
-# MGS_PORT_70_RS2, MGS_PORT_70_SHA1, MGS_PORT_70_PLAIN, the same six for 80, MGS_TLS_DIR, MGS_ADMIN_PASSWORD, MGS_RO_PASSWORD, MGS_RW_PASSWORD,
-# MGS_BAD_PASSWORD, MGS_LEGACY_PASSWORD, IMAGE_MONGO_7_0, IMAGE_MONGO_8_0.
+# MGS_PORT_70_RS2, MGS_PORT_70_SHA1, MGS_PORT_70_PLAIN, MGS_PORT_70_X509, the same seven for 80, MGS_TLS_DIR,
+# MGS_ADMIN_PASSWORD, MGS_RO_PASSWORD, MGS_RW_PASSWORD, MGS_BAD_PASSWORD, MGS_LEGACY_PASSWORD, MGS_X509_USER,
+# IMAGE_MONGO_7_0, IMAGE_MONGO_8_0.
 #
 # Each port is bound to 127.0.0.1 only, and the server listens on the same port number in the container.
 # The data is in a tmpfs, so the container leaves nothing on the disk. At its first start, each service runs
@@ -54,6 +59,18 @@ x-health-noauth: &health-noauth
     - >-
       mongosh --quiet --norc --host localhost --port $$MGS_PORT --tls --tlsCAFile /tls/ca.pem
       --eval 'if (!db.hello().isWritablePrimary) { quit(1) }'
+  interval: 3s
+  timeout: 10s
+  retries: 200
+  start_period: 5s
+
+x-health-x509: &health-x509
+  test:
+    - CMD-SHELL
+    - >-
+      mongosh --quiet --norc --host localhost --port $$MGS_PORT --tls --tlsCAFile /tls/ca.pem
+      --tlsAllowInvalidHostnames --authenticationDatabase admin -u root -p "$$MGS_ADMIN_PASSWORD"
+      --eval 'if (db.getSiblingDB("analytics").fixture_marker.countDocuments({}) !== 1) { quit(1) }'
   interval: 3s
   timeout: 10s
   retries: 200
@@ -162,3 +179,27 @@ services:
       MGS_MECHANISMS: PLAIN
     ports: ["127.0.0.1:${MGS_PORT_80_PLAIN:?run tests/ci/mongosource.sh}:${MGS_PORT_80_PLAIN}"]
     healthcheck: *health-noauth
+  mg70-x509:
+    <<: *mg
+    image: ${IMAGE_MONGO_7_0:?run tests/ci/mongosource.sh}
+    environment:
+      <<: [*mg-env, *light]
+      MGS_PORT: ${MGS_PORT_70_X509:?run tests/ci/mongosource.sh}
+      MGS_REPLSET: rsx
+      MGS_SERVER_PEM: nosan.pem
+      MGS_MECHANISMS: SCRAM-SHA-256,SCRAM-SHA-1,MONGODB-X509
+      MGS_X509_USER: ${MGS_X509_USER:?run tests/ci/mongosource.sh}
+    ports: ["127.0.0.1:${MGS_PORT_70_X509:?run tests/ci/mongosource.sh}:${MGS_PORT_70_X509}"]
+    healthcheck: *health-x509
+  mg80-x509:
+    <<: *mg
+    image: ${IMAGE_MONGO_8_0:?run tests/ci/mongosource.sh}
+    environment:
+      <<: [*mg-env, *light]
+      MGS_PORT: ${MGS_PORT_80_X509:?run tests/ci/mongosource.sh}
+      MGS_REPLSET: rsx
+      MGS_SERVER_PEM: nosan.pem
+      MGS_MECHANISMS: SCRAM-SHA-256,SCRAM-SHA-1,MONGODB-X509
+      MGS_X509_USER: ${MGS_X509_USER:?run tests/ci/mongosource.sh}
+    ports: ["127.0.0.1:${MGS_PORT_80_X509:?run tests/ci/mongosource.sh}:${MGS_PORT_80_X509}"]
+    healthcheck: *health-x509
