@@ -5903,19 +5903,19 @@ Settled: the merge of this part checked each block of 21.7 against the specifica
 
 ### 33.2 The channel types and the SMTP client
 
-Question: are the five types of 28.1 the right set for this version, and how does Hune send email? Decided (2026-12-02): the five types, and a small SMTP client of Hune for `email` with the commands of 28.8 rule 3 only. The client uses TLS from `rustls`, and the build adds no crate (29.5, T189). The client needs a review of `STARTTLS`, `AUTH PLAIN` and the line rules. Rejected: a new SMTP crate, which adds a dependency and its reads of the environment, and no type `email`. Reason: the channels in use are an SMTP provider, an HTTP API with a header key, and Discord.
+Question: are the five types of 28.1 the right set for this version, and how does Hune send email? Decided: the five types, and a small SMTP client of Hune for `email` with the commands of 28.8 rule 3 only. The client uses TLS from `rustls`, and the build adds no crate (29.5, T189). The client needs a review of `STARTTLS`, `AUTH PLAIN` and the line rules. Rejected: a new SMTP crate, which adds a dependency and its reads of the environment, and no type `email`. Reason: the channels in use are an SMTP provider, an HTTP API with a header key, and Discord.
 
 ### 33.3 The token in a URL path, and the mentions of Telegram
 
-Question: does Hune accept a channel key in a URL path, and plain text that Telegram reads for links and mentions? Decided (2026-12-02) for the key: yes, as a secret of `_env` or `_file` that Hune never logs, with the controls of T178 (28.6, 28.7). Settled by default for the text: no parse mode, with the controls of T174. Telegram then shows an `@name` of a series key as a link and can notify that member of the chat. Rejected: no types `telegram` and `discord`, or the Telegram text in HTML with each data text in `<code>`. Reason: one fault of an HTML escape makes Telegram refuse the whole message.
+Question: does Hune accept a channel key in a URL path, and plain text that Telegram reads for links and mentions? Decided for the key: yes, as a secret of `_env` or `_file` that Hune never logs, with the controls of T178 (28.6, 28.7). Settled by default for the text: no parse mode, with the controls of T174. Telegram then shows an `@name` of a series key as a link and can notify that member of the chat. Rejected: no types `telegram` and `discord`, or the Telegram text in HTML with each data text in `<code>`. Reason: one fault of an HTML escape makes Telegram refuse the whole message.
 
 ### 33.4 Alerting with a read-only deployment
 
-Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided (2026-12-02): no, by C90 (29.8). With `alerting.enabled = false`, the routes of section 30 do not exist (30.19). Rejected: the alert files of a volume, with the state in a PostgreSQL that is not the primary store. Reason: the state needs the lock and the outbox of section 26, and a second PostgreSQL for one deployment is a second store to operate.
+Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided: no, by C90 (29.8). With `alerting.enabled = false`, the routes of section 30 do not exist (30.19). Rejected: the alert files of a volume, with the state in a PostgreSQL that is not the primary store. Reason: the state needs the lock and the outbox of section 26, and a second PostgreSQL for one deployment is a second store to operate.
 
 ### 33.5 A folder for an author with only `alert.write`
 
-Question: can an author with `alert.write` and no `dashboard.write` make a folder? Decided (2026-12-02): no. The routes of the folders keep their actions (22.16 rule 5), and an alert needs a folder (22.17). The operator makes the folders. Rejected: the action `alert.write` on the service also makes a folder. Reason: a folder holds dashboards and alerts, so one action owns it.
+Question: can an author with `alert.write` and no `dashboard.write` make a folder? Decided: no. The routes of the folders keep their actions (22.16 rule 5), and an alert needs a folder (22.17). The operator makes the folders. Rejected: the action `alert.write` on the service also makes a folder. Reason: a folder holds dashboards and alerts, so one action owns it.
 
 ### 33.6 The lock session and a pooler
 
@@ -5943,15 +5943,15 @@ Question: how does the strip know the times when an alert is off? Settled by def
 
 ### 33.12 An incident that closes inside the grouping window
 
-Question: does a channel get a message for an incident that closes before its step 1 renders? Decided (2026-12-02): no message (25.5 rule 8, 25.11 rule 3). With `keep_firing_for` = `null`, this case needs an `every` shorter than `alerting.group_window`. Rejected: a kept `opened` row that sends `FIRING`, then `RECOVERED`, so that each real breach reaches a channel. Reason: the member `fire_after` and the window exist to stop flaps, and the strip and the tab History keep the incident.
+Question: does a channel get a message for an incident that closes before its step 1 renders? Decided: no message (25.5 rule 8, 25.11 rule 3). With `keep_firing_for` = `null`, this case needs an `every` shorter than `alerting.group_window`. Rejected: a kept `opened` row that sends `FIRING`, then `RECOVERED`, so that each real breach reaches a channel. Reason: the member `fire_after` and the window exist to stop flaps, and the strip and the tab History keep the incident.
 
 ### 33.13 Kafka `offsets` and `lag` frames
 
-Question: how can an alert read a Kafka frame of the type `offsets` or `lag`? Decided (2026-12-02): it cannot in this version. These frames have 3 or 4 number columns (7.43), and the rule of one value column gives `bad_frame` (23.10). A Redis `info` query with two number fields has the same fault, but its author can list one field. A later version adds a member `columns` to these Kafka queries, for the panels and the alerts at one time (23.3). Rejected: a Kafka rule in the frame conversion, and a query member that names the value column, which is a second query format.
+Question: how can an alert read a Kafka frame of the type `offsets` or `lag`? Decided: it cannot in this version. These frames have 3 or 4 number columns (7.43), and the rule of one value column gives `bad_frame` (23.10). A Redis `info` query with two number fields has the same fault, but its author can list one field. A later version adds a member `columns` to these Kafka queries, for the panels and the alerts at one time (23.3). Rejected: a Kafka rule in the frame conversion, and a query member that names the value column, which is a second query format.
 
 ### 33.14 The bound of the series rows
 
-Question: what happens when the series keys of one alert change at each run? Decided (2026-12-02): above `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series` rows of series and of members that left, a run is the fault `too_many_series` (25.2 rule 9). A disable and an enable clear the state. Rejected: a drop of the oldest `clearing` series, which is a coercion, and no bound. Reason: no rule of Hune cuts the data, and each table keeps a bound (26.9).
+Question: what happens when the series keys of one alert change at each run? Decided: above `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series` rows of series and of members that left, a run is the fault `too_many_series` (25.2 rule 9). A disable and an enable clear the state. Rejected: a drop of the oldest `clearing` series, which is a coercion, and no bound. Reason: no rule of Hune cuts the data, and each table keeps a bound (26.9).
 
 ### 33.15 `RECOVERED` under a silence
 
@@ -5963,7 +5963,7 @@ Question: can a reader with `alert.read` and no `channel.notify` see the frozen 
 
 ### 33.17 The dry run of a read-only alert
 
-Question: can an author run a dry run of an alert of a read-only store? Decided (2026-12-02): no. A draft of a read-only store gives `403 read_only_store`, as the preview of 6.22 does (27.18 rule 2, 30.10). The author can run the same document as a new alert in a folder of the primary store. Rejected: a dry run with `alert.read` and `source.query`, which needs a new use action.
+Question: can an author run a dry run of an alert of a read-only store? Decided: no. A draft of a read-only store gives `403 read_only_store`, as the preview of 6.22 does (27.18 rule 2, 30.10). The author can run the same document as a new alert in a folder of the primary store. Rejected: a dry run with `alert.read` and `source.query`, which needs a new use action.
 
 ### 33.18 The source message in a dry run
 
@@ -5971,27 +5971,27 @@ Question: does a dry run show the message of a source for a failed query? Settle
 
 ### 33.19 The message of a save
 
-Question: does the builder ask for a message at a save? Decided (2026-12-02): no. Save, each control, each move and each restore of the page write at once with the message `""` (30a.15). The page has no field for a message. A client of the API can still send a message (22.19, 30.5). Rejected: a strip under the actions row with the field "Message", "Cancel" and "Save", which adds one click to each save.
+Question: does the builder ask for a message at a save? Decided: no. Save, each control, each move and each restore of the page write at once with the message `""` (30a.15). The page has no field for a message. A client of the API can still send a message (22.19, 30.5). Rejected: a strip under the actions row with the field "Message", "Cancel" and "Save", which adds one click to each save.
 
 ### 33.20 The channel check of the mockup
 
-Question: do the channel pages check the access of a channel at its provider? Decided (2026-12-02): no, in this version (28.10, 30a.22). The mockup has "Check access", "Find chats", the provider probes, the deliveries of the portal and a helper that writes a block of `hune.hcl`. These need routes that send the secret of a channel to its provider, and more threat rows. Rejected: a route `POST /api/channels/{name}/check` with a closed list of provider calls. Reason: the coverage works with the last real send, and `getUpdates` can stop the long poll of another program of the same bot.
+Question: do the channel pages check the access of a channel at its provider? Decided: no, in this version (28.10, 30a.22). The mockup has "Check access", "Find chats", the provider probes, the deliveries of the portal and a helper that writes a block of `hune.hcl`. These need routes that send the secret of a channel to its provider, and more threat rows. Rejected: a route `POST /api/channels/{name}/check` with a closed list of provider calls. Reason: the coverage works with the last real send, and `getUpdates` can stop the long poll of another program of the same bot.
 
 ### 33.21 The way from the dashboards to the alerts page
 
-Question: how does a person reach the alerts page from the dashboards? Decided (2026-12-02): a root row "Alerts" in the selector of the dashboards (9.6), when the session has `alerting.enabled` = `true` (30.18, 30a.3). The mockup has no such link. Rejected: an item of "More actions", and a link in the header of the list. Reason: each page has the selector in its header, so the way is the same on each page.
+Question: how does a person reach the alerts page from the dashboards? Decided: a root row "Alerts" in the selector of the dashboards (9.6), when the session has `alerting.enabled` = `true` (30.18, 30a.3). The mockup has no such link. Rejected: an item of "More actions", and a link in the header of the list. Reason: each page has the selector in its header, so the way is the same on each page.
 
 ### 33.22 The value text of a message
 
-Question: how does a message write a value with its unit? Decided (2026-12-02): a Rust copy of the value text of `web/js/units.js` in `hune-core`, which reads FE-06 and FE-202 (28.11). The units `locale`, `dateTimeAsIso` and `dateTimeFromNow` follow 28.11 rule 5. Rejected: the raw number with the unit id, and a refusal of these three units at save. Still open: below 1e-20 a browser can give another last digit, and below 1e-307 the text of 9.15 holds `NaN` (28.11 rule 7). Recommended: correct 9.15 for tiny values in both copies, with more cases in FE-06 (T164).
+Question: how does a message write a value with its unit? Decided: a Rust copy of the value text of `web/js/units.js` in `hune-core`, which reads FE-06 and FE-202 (28.11). The units `locale`, `dateTimeAsIso` and `dateTimeFromNow` follow 28.11 rule 5. Rejected: the raw number with the unit id, and a refusal of these three units at save. Still open: below 1e-20 a browser can give another last digit, and below 1e-307 the text of 9.15 holds `NaN` (28.11 rule 7). Recommended: correct 9.15 for tiny values in both copies, with more cases in FE-06 (T164).
 
 ### 33.23 The Silence button of a card
 
-Question: how long is the silence that one click on a card or on a group card makes? Decided (2026-12-02): the mandatory key `alerting.quick_silence`, from 1m to `alerting.max_silence`, with no default (29.4, C94). The silence has the note "Silenced from the card" (30a.17), and the mockup makes a silence of one hour with no key. Rejected: a fixed 1 hour in the code, and no one-click silence. Reason: a fixed length is a hidden default, and a key with no default shows the choice to the operator (T177).
+Question: how long is the silence that one click on a card or on a group card makes? Decided: the mandatory key `alerting.quick_silence`, from 1m to `alerting.max_silence`, with no default (29.4, C94). The silence has the note "Silenced from the card" (30a.17), and the mockup makes a silence of one hour with no key. Rejected: a fixed 1 hour in the code, and no one-click silence. Reason: a fixed length is a hidden default, and a key with no default shows the choice to the operator (T177).
 
 ### 33.24 The block `alerting` in each configuration file
 
-Question: is the block `alerting` necessary in each `hune.hcl`? Decided (2026-12-02): yes, with the key `alerting.enabled` (29.1 rule 2), as the block `telemetry` is. Each file of a deployment then needs `alerting { enabled = false }` at the update, and the change log names the block. Rejected: an optional block whose presence turns the alerts on, as the block `geomap` (13.12c). Reason: the rules of 13.2 let no default hide a request, and the start error names the block.
+Question: is the block `alerting` necessary in each `hune.hcl`? Decided: yes, with the key `alerting.enabled` (29.1 rule 2), as the block `telemetry` is. Each file of a deployment then needs `alerting { enabled = false }` at the update, and the change log names the block. Rejected: an optional block whose presence turns the alerts on, as the block `geomap` (13.12c). Reason: the rules of 13.2 let no default hide a request, and the start error names the block.
 
 ### 33.25 The order of the series in a list
 
@@ -6003,7 +6003,7 @@ Settled by default. Where the requirement left a point open, this part gives a r
 
 ### 33.27 The run log of each alert
 
-Question: how many runs does the run log keep for each alert? Decided (2026-12-02): each run for `alerting.value_retention` (24.10, 26.9), because the lane of the runs covers the period of the chart (30a.8). The cost is one row for each run: 86,400 rows for each alert with `every` = 30s and 30 days. Rejected: 30 rows for each alert, because a lane of 30 runs leaves most of a period of 24 h empty.
+Question: how many runs does the run log keep for each alert? Decided: each run for `alerting.value_retention` (24.10, 26.9), because the lane of the runs covers the period of the chart (30a.8). The cost is one row for each run: 86,400 rows for each alert with `every` = 30s and 30 days. Rejected: 30 rows for each alert, because a lane of 30 runs leaves most of a period of 24 h empty.
 
 ### 33.28 A disable and an enable inside one poll, with no middle version
 
