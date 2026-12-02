@@ -4,8 +4,9 @@
 // Use: node tests/browser/run.mjs [--only B01,B05] [--keep-going]
 //
 // The runner starts a ClickHouse container, two servers (editing, no editing), a third server behind the strip proxy
-// under two prefixes when a case asks for it (lib/prefix.mjs), one Chrome, and runs the cases. It stops all of them on
-// every path.
+// under two prefixes when a case asks for it (lib/prefix.mjs), the alert servers when a case asks for them (lib/alerts.mjs),
+// one Chrome, and runs the cases. The servers with a PostgreSQL store share one PostgreSQL container (lib/store_pg.mjs).
+// It stops all of them on every path.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,6 +18,9 @@ const { Browser } = await import(BROWSER === "firefox" ? "./lib/bidi.mjs" : "./l
 import { procurauthTools, startAuthzen } from "./lib/authzen.mjs";
 import { WORK, ROOT, api, SEED_FROM, SEED_TO, sh, startClickHouse, startServer, DOCKER, seedDocument } from "./lib/env.mjs";
 import { startPrefixServer } from "./lib/prefix.mjs";
+import { alertPolicy, seedAlerts, startAlertServer } from "./lib/alerts.mjs";
+import { startFakeChannels } from "./lib/fake_channels.mjs";
+import { startStorePostgres } from "./lib/store_pg.mjs";
 
 const args = process.argv.slice(2);
 const only = (() => {
@@ -82,6 +86,9 @@ class T {
     this.server = env.servers[def.server || "main"];
     this.servers = env.servers;
     this.ch = env.ch;
+    this.pg = env.pg;
+    this.channels = env.channels;
+    this.authz = env.authz || null;
     this.api = api(this.server);
     this.contexts = [];
     this.pages = [];
@@ -103,6 +110,25 @@ class T {
     const tools = procurauthTools();
     if (!tools) throw new Skip("fake-pdp and access-token not found: build ProcurAuth and set PROCURAUTH_DIR");
     const a = await startAuthzen(this.env.ch, `own-${this.def.id}-authzen`, tools, opts);
+    this.own.push(a);
+    syncCleanups.push(() => a.killNow());
+    return a;
+  }
+  /** An alert server of the case alone (lib/alerts.mjs), on a new database of the shared PostgreSQL: the case needs `storePg: true`. */
+  async ownAlertServer(name, opts = {}) {
+    if (!this.env.pg) throw new Error(`${this.def.id}: an own alert server needs storePg: true`);
+    const s = await startAlertServer(this.env.ch, this.env.pg, this.env.channels, { ...opts, name: `own-${this.def.id}-${name}`.toLowerCase() });
+    this.own.push(s);
+    syncCleanups.push(() => s.killNow());
+    return s;
+  }
+  /** An alert server in mode authzen with fake-pdp, of the case alone. `makePolicy(actionDocument)` gives the policy. */
+  async alertAuthzen(makePolicy, opts = {}) {
+    if (!this.env.pg) throw new Error(`${this.def.id}: an alert server needs storePg: true`);
+    const tools = procurauthTools();
+    if (!tools) throw new Skip("fake-pdp and access-token not found: build ProcurAuth and set PROCURAUTH_DIR");
+    const start = (name, accessBlock) => startAlertServer(this.env.ch, this.env.pg, this.env.channels, { ...opts, name: name.toLowerCase(), accessBlock });
+    const a = await startAuthzen(this.env.ch, `own-${this.def.id}-az`, tools, { start, makePolicy });
     this.own.push(a);
     syncCleanups.push(() => a.killNow());
     return a;
@@ -207,7 +233,8 @@ async function main() {
   cleanups.push(async () => env.ch.stop());
 
   // (b to d) the servers
-  const wanted = new Set(defs.map((d) => d.server || "main"));
+  // A case names its server with `server`, and more servers that it reads with `servers` (B700: `alerts` and `alertsaz`).
+  const wanted = new Set(defs.flatMap((d) => [d.server || "main", ...(d.servers || [])]));
   wanted.add("main");
   // The shared servers set the threshold of the filters of the list to 0, so the sort and the tag filter show on a volume of two items.
   // B228 starts a server with the default of 6.
@@ -216,11 +243,54 @@ async function main() {
     main: { serverLines: filters },
     noedit: { editing: false, serverLines: filters },
   };
+  // One PostgreSQL container for the servers with a PostgreSQL store or an alert state database: one database for each server.
+  const alertServers = ["alerts", "alertsro"].filter((n) => wanted.has(n));
+  const alertAuthz = wanted.has("alertsaz") ? procurauthTools() : null;
+  if (wanted.has("alertsaz") && !alertAuthz) console.error("server alertsaz: fake-pdp and access-token not found (PROCURAUTH_DIR): its cases do not run");
+  if (wanted.has("prefix") || wanted.has("grafana") || alertServers.length || alertAuthz || defs.some((d) => d.storePg)) {
+    console.error("starting PostgreSQL of the stores ...");
+    env.pg = await startStorePostgres("store");
+    syncCleanups.push(() => env.pg.stop());
+    cleanups.push(async () => env.pg.stop());
+  }
+  // The fake receivers of the channels of the alert servers (lib/fake_channels.mjs).
+  if (alertServers.length || alertAuthz || defs.some((d) => d.storePg)) {
+    env.channels = await startFakeChannels();
+    cleanups.push(async () => env.channels.stop());
+  }
+  // The alert servers of B700 to B794 (32.16): `alerts` with a PostgreSQL primary store and the fixture, `alertsro` with `storage.read_only = true`.
+  for (const name of alertServers) {
+    console.error(`starting server ${name} ...`);
+    const s = await startAlertServer(env.ch, env.pg, env.channels, { name, readOnly: name === "alertsro" });
+    env.servers[name] = s;
+    syncCleanups.push(() => s.killNow());
+    cleanups.push(async () => {
+      const r = await s.stop();
+      env.exits = env.exits || {};
+      env.exits[name] = r;
+    });
+    if (name === "alerts") {
+      console.error("seeding the alerts ...");
+      await seedAlerts(s, env.ch);
+    }
+  }
+  // The alert server in mode authzen (`alertsaz`): fake-pdp with the subjects of `alertPolicy`, and the fixture made by the subject `author`.
+  if (alertAuthz) {
+    console.error("starting server alertsaz (mode authzen) ...");
+    const start = (name, accessBlock) => startAlertServer(env.ch, env.pg, env.channels, { name: "alertsaz", accessBlock });
+    const a = await startAuthzen(env.ch, "alertsaz", alertAuthz, { start, makePolicy: alertPolicy });
+    env.servers.alertsaz = a.server;
+    env.authz = a;
+    syncCleanups.push(() => a.killNow());
+    cleanups.push(async () => a.stop());
+    console.error("seeding the alerts of alertsaz ...");
+    await seedAlerts(a.server, env.ch, { headers: a.headers("author") });
+  }
   // The server `prefix` (B26, B573, B786): one Hune behind the strip proxy, under `/hune/` (the server `prefix`) and `/grafana/` (the
   // server `grafana`) at the same time (12.6a). It has a PostgreSQL store and the alert module on.
   if (wanted.has("prefix") || wanted.has("grafana")) {
     console.error("starting server prefix behind the strip proxy ...");
-    const pfx = await startPrefixServer(env.ch, { serverLines: filters });
+    const pfx = await startPrefixServer(env.ch, env.pg, { serverLines: filters });
     env.prefix = pfx;
     env.servers.prefix = pfx.hune;
     env.servers.grafana = pfx.grafana;
@@ -255,6 +325,12 @@ async function main() {
   for (const def of defs) {
     if (def.skip) {
       console.log(`skip ${def.id} ${def.name}: ${def.skip}`);
+      results.push({ id: def.id, ok: true, skipped: true, ms: 0 });
+      continue;
+    }
+    const missing = [def.server || "main", ...(def.servers || [])].filter((n) => !env.servers[n]);
+    if (missing.length) {
+      console.log(`skip ${def.id} ${def.name}: the server ${missing.join(", ")} did not start (see above)`);
       results.push({ id: def.id, ok: true, skipped: true, ms: 0 });
       continue;
     }

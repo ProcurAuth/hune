@@ -84,10 +84,12 @@ function sh(cmd, args, opts = {}) {
 
 /**
  * Start `hune serve` in mode `authzen`, then `fake-pdp` with the policy.
- * Returns `{ server, pdp, token(sub, opts), load(policy), failures(list), stopPdp(), startPdp() }`.
+ * Returns `{ server, pdp, token(sub, opts), headers(sub), call(...), usePolicy(make), stop(), killNow() }`.
  * The caller registers `stop` and `killNow` of `server` and `pdp`.
+ * `start(name, accessBlock)` starts another server (the alert cases give a PostgreSQL store and the alert module), and `makePolicy(actionDocument)`
+ * gives another policy.
  */
-export async function startAuthzen(ch, name, tools, { cacheTtl = "0s", pdpTimeout = "1s" } = {}) {
+export async function startAuthzen(ch, name, tools, { cacheTtl = "0s", pdpTimeout = "1s", start = null, makePolicy = policy } = {}) {
   const dir = join(WORK, name);
   mkdirSync(dir, { recursive: true });
   // Keys of the test edge: one Ed25519 pair made for this run.
@@ -123,14 +125,14 @@ export async function startAuthzen(ch, name, tools, { cacheTtl = "0s", pdpTimeou
   }
 }
 `;
-  const server = await startServer(name + "-hune", ch, { accessBlock, prepare: prepareVolume });
+  const server = start ? await start(name + "-hune", accessBlock) : await startServer(name + "-hune", ch, { accessBlock, prepare: prepareVolume });
 
   // The action document of Hune is the document of the service in the policy.
   const res = await fetch(server.origin + "/.well-known/procurauth/actions");
   if (res.status !== 200) throw new Error(`action document: ${res.status}`);
   const actionDocument = await res.json();
   const dataFile = join(dir, "policy.json");
-  writeFileSync(dataFile, JSON.stringify(policy(actionDocument), null, 2));
+  writeFileSync(dataFile, JSON.stringify(makePolicy(actionDocument), null, 2));
 
   const pdpUrl = `http://127.0.0.1:${pdpPort}`;
   let pdpProc = null;
@@ -223,6 +225,12 @@ export async function startAuthzen(ch, name, tools, { cacheTtl = "0s", pdpTimeou
         }
         return { status: x.status, text, json, etag: (x.headers.get("etag") || "").replaceAll('"', "") };
       });
+    },
+    /** Start `fake-pdp` again with the policy of `make(actionDocument)`. */
+    async usePolicy(make) {
+      await pdp.stop();
+      writeFileSync(dataFile, JSON.stringify(make(actionDocument), null, 2));
+      await pdp.start();
     },
     async stop() {
       await pdp.stop();
