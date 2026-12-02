@@ -447,6 +447,85 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
     assert!(e.is_integrity() && !e.ends_session(), "{e:?}");
 }
 
+/// A new id from a counter: the ids of `id` stop at 255.
+fn counted(n: &mut u32) -> RowId {
+    *n += 1;
+    let mut b = id(0).0;
+    b[12..16].copy_from_slice(&n.to_be_bytes());
+    RowId(b)
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_rows_of_a_run_of_2500_series_go_in_batches_and_read_back() {
+    let (db, options) = database().await;
+    let mut s = leader(&options).await;
+    let a = alert();
+    let keys = Keys { max_series: 2_500, ..KEYS };
+    let mut n = 0u32;
+    // Two decided runs: the first opens the incident with 2,500 members, the second changes each value.
+    for (k, t) in [(0.0, 1_796_126_700_000), (1.0, 1_796_126_760_000)] {
+        let run = Run {
+            alert: a.alert(),
+            etag: a.etag(),
+            t: ms(t),
+            duration_ms: 12,
+            next_run_at: ms(t + 60_000),
+            instance: id(99),
+        };
+        let items: Vec<ConditionItem> = (0..2_500)
+            .map(|i| ConditionItem {
+                key: format!("host=h{i:04}"),
+                value: 25.0 + f64::from(i) + k,
+                breach: true,
+                level: Some(Severity::Critical),
+            })
+            .collect();
+        let mut tx = s.begin().await.unwrap();
+        let state = tx.read_alert("api-errors").await.unwrap();
+        let writes = apply_run(&state, &run, &Outcome::Decided(items), &keys, &mut || counted(&mut n));
+        tx.apply("api-errors", &writes).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut tx = s.begin().await.unwrap();
+        let state = tx.read_alert("api-errors").await.unwrap();
+        drop(tx);
+        // Each written row reads back as the machine gave it.
+        for w in &writes {
+            match w {
+                Write::PutSeries(x) => assert!(state.series.contains(x), "{x:?}"),
+                Write::PutMember(m) => assert!(state.incidents[0].members.contains(m), "{m:?}"),
+                _ => {}
+            }
+        }
+        assert_eq!(state.series.len(), 2_500);
+        assert_eq!(state.incidents[0].members.len(), 2_500);
+        assert!(state.series.iter().all(|x| x.last_value == Some(25.0 + k + x.key[6..].parse::<f64>().unwrap())));
+    }
+    assert_eq!(count(&db, "SELECT count(*) FROM hune_alert_values").await, 5_000);
+    assert_eq!(count(&db, "SELECT count(*) FROM hune_alert_transitions WHERE kind = 'join'").await, 2_500);
+    // One key two times: the second write of the key goes in a second statement, so the list acts as one statement for
+    // each write, in its order.
+    let mut tx = s.begin().await.unwrap();
+    let state = tx.read_alert("api-errors").await.unwrap();
+    let first = state.series[0].clone();
+    let twice = [
+        Write::PutSeries(SeriesRow { last_value: Some(1.5), ..first.clone() }),
+        Write::PutSeries(SeriesRow { last_value: Some(2.5), ..first.clone() }),
+    ];
+    tx.apply("api-errors", &twice).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = s.begin().await.unwrap();
+    let state = tx.read_alert("api-errors").await.unwrap();
+    assert_eq!(state.series.iter().find(|x| x.key == first.key).unwrap().last_value, Some(2.5));
+    // A removal of a row that is not there fails the transaction, also in a batch.
+    let gone = [
+        Write::RemoveSeries { kind: IncidentKind::Firing, key: first.key.clone() },
+        Write::RemoveSeries { kind: IncidentKind::Firing, key: "host=none".to_owned() },
+    ];
+    let e = tx.apply("api-errors", &gone).await.unwrap_err();
+    assert!(matches!(e, StateError::Corrupt(_)), "{e:?}");
+}
+
 fn system(t: i64) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(t as u64)
 }

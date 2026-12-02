@@ -14,7 +14,7 @@ use hune_core::etag::Etag;
 use hune_core::time::UtcMillis;
 use hune_store::{AlertEntry, CatalogEntry, DocKey, FolderId, Store, VersionKind};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
@@ -41,7 +41,8 @@ pub fn next_on_grid(uid: &str, every_ms: u64, end: UtcMillis) -> UtcMillis {
 /// The content of an alert that the leader applied last (25.14).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Applied {
-    /// The head version of a PostgreSQL store, or 0 for an alert with no version (a volume file).
+    /// The head version of a PostgreSQL store, or 0 for an alert with no version (a volume file) and for a content that
+    /// the leader does not know ([`Applied::unknown`]).
     version: u64,
     etag: Etag,
     folder: FolderId,
@@ -92,6 +93,23 @@ fn applied_of(entry: &AlertEntry) -> Option<Applied> {
     })
 }
 
+impl Applied {
+    /// The content of an alert with state whose applied content a new leader does not know: an entry that fails a
+    /// class S check at the start (26.11 rule 13), or an alert whose removal at the start did not apply. The version 0
+    /// makes the reconcile compare the contents, as for a new leader (25.14 rule 12). `enabled` = `true` makes a later
+    /// delete or disable apply its row: an alert gets state from its runs only, and the row of a disable or a delete
+    /// removes it. A uid that the catalog does not hold gets a folder and an etag that no document has: the reconcile
+    /// reads only `version` and `enabled` of it.
+    fn unknown(entry: Option<&AlertEntry>) -> Applied {
+        let (folder, etag) = match entry {
+            Some(CatalogEntry::Valid { current, .. }) => (current.folder.clone(), current.etag),
+            Some(CatalogEntry::Invalid { folder, etag, .. }) => (folder.clone(), *etag),
+            None => (FolderId::root(), Etag::of(b"")),
+        };
+        Applied { version: 0, etag, folder, enabled: true }
+    }
+}
+
 /// The schedule of a leader, and the runs that hold a slot.
 pub struct Scheduler {
     shared: Arc<Shared>,
@@ -99,6 +117,8 @@ pub struct Scheduler {
     entries: BTreeMap<String, Entry>,
     slots: Arc<Semaphore>,
     runs: JoinSet<RunDone>,
+    /// The uid of each run task, so the end of a task that panicked frees its alert.
+    run_uids: HashMap<tokio::task::Id, String>,
 }
 
 /// What the start of a leader read: the fields of `alerting.leader.acquired` (26.19).
@@ -131,7 +151,14 @@ impl Scheduler {
             read
         };
         let slots = Arc::new(Semaphore::new(usize::try_from(shared.keys.max_concurrent_evaluations).unwrap_or(1)));
-        let mut s = Scheduler { shared, queue, entries: BTreeMap::new(), slots, runs: JoinSet::new() };
+        let mut s = Scheduler {
+            shared,
+            queue,
+            entries: BTreeMap::new(),
+            slots,
+            runs: JoinSet::new(),
+            run_uids: HashMap::new(),
+        };
         for r in &rows {
             let e = s.entries.entry(r.uid.clone()).or_default();
             e.run_etag = Some(r.etag);
@@ -139,6 +166,8 @@ impl Scheduler {
         }
         let catalog: BTreeMap<String, Arc<AlertEntry>> =
             s.shared.catalog.alerts().into_iter().map(|e| (e.uid().as_str().to_owned(), e)).collect();
+        // The uids whose removal did not apply: the reconcile applies it at a later tick.
+        let mut pending: BTreeSet<&str> = BTreeSet::new();
         for uid in &with_state {
             let reason = match catalog.get(uid) {
                 None => Some(LeaveReason::Deleted),
@@ -147,33 +176,45 @@ impl Scheduler {
                     _ => None,
                 },
             };
-            if let Some(reason) = reason {
-                s.remove_state(uid, reason).await?;
+            if let Some(reason) = reason
+                && !s.remove_state(uid, reason).await?
+            {
+                pending.insert(uid);
             }
         }
-        // The schedule keeps the alerts of the catalog only. A uid that the catalog does not hold has no state now.
-        s.entries.retain(|uid, _| catalog.contains_key(uid));
+        // The schedule keeps the alerts of the catalog, and the uids whose delete is still to apply.
+        s.entries.retain(|uid, _| catalog.contains_key(uid) || pending.contains(uid.as_str()));
+        for uid in pending.iter().filter(|uid| !catalog.contains_key(**uid)) {
+            s.entries.entry((*uid).to_owned()).or_default().applied = Some(Applied::unknown(None));
+        }
+        let with_state: BTreeSet<&str> = with_state.iter().map(String::as_str).collect();
         for (uid, entry) in &catalog {
-            s.entries.entry(uid.clone()).or_default().applied = applied_of(entry);
+            // An invalid entry with state keeps it (26.11 rule 13), and a later delete or disable removes it.
+            let unknown = || with_state.contains(uid.as_str()).then(|| Applied::unknown(Some(entry)));
+            let applied = if pending.contains(uid.as_str()) { None } else { applied_of(entry) };
+            s.entries.entry(uid.clone()).or_default().applied = applied.or_else(unknown);
         }
         Ok(Started { runs: rows.len(), open_incidents, scheduler: s })
     }
 
-    /// Applies a removal of 25.14 and forgets the run row of the alert.
-    async fn remove_state(&mut self, uid: &str, reason: LeaveReason) -> Result<(), Lost> {
-        write_removal(&self.shared, &self.queue, uid, reason).await?;
+    /// Applies a removal of 25.14 and forgets the run row of the alert. It gives `false` when the removal did not
+    /// apply (an error of the class `22` or `23`): the alert keeps its state, and the caller tries again later.
+    async fn remove_state(&mut self, uid: &str, reason: LeaveReason) -> Result<bool, Lost> {
+        if !write_removal(&self.shared, &self.queue, uid, reason).await? {
+            return Ok(false);
+        }
         if let Some(e) = self.entries.get_mut(uid) {
             e.run_etag = None;
             e.next_run_at = None;
             e.fault_written = None;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// One tick of the scheduler (26.11 rule 3): the ends of the runs, the reconcile of the changes of the catalog
     /// (25.14), the class C checks, then the runs of the alerts that are due. `Err` ends the leadership.
     pub async fn tick(&mut self) -> Result<(), Lost> {
-        while let Some(done) = self.runs.try_join_next() {
+        while let Some(done) = self.runs.try_join_next_with_id() {
             self.finished(done)?;
         }
         // 26.18 rule 2: from the signal of a stop, the leader starts no run.
@@ -203,7 +244,8 @@ impl Scheduler {
             }
             counts.enabled += 1;
             let e = self.entries.entry(uid.clone()).or_default();
-            if e.running {
+            // A change of the catalog whose removal did not apply waits: the alert does not run before it.
+            if e.running || e.applied != applied_of(entry) {
                 continue;
             }
             // 26.11 rules 1, 7 and 8: no run row, another etag, or a due time that passed.
@@ -223,8 +265,19 @@ impl Scheduler {
         Ok(())
     }
 
-    fn finished(&mut self, done: Result<RunDone, tokio::task::JoinError>) -> Result<(), Lost> {
-        let Ok(done) = done else { return Ok(()) };
+    /// The end of a run task. A task that panicked wrote nothing: its alert is free, as after a dropped run.
+    fn finished(&mut self, done: Result<(tokio::task::Id, RunDone), tokio::task::JoinError>) -> Result<(), Lost> {
+        let id = match &done {
+            Ok((id, _)) => *id,
+            Err(e) => e.id(),
+        };
+        let uid = self.run_uids.remove(&id);
+        let Ok((_, done)) = done else {
+            if let Some(e) = uid.and_then(|uid| self.entries.get_mut(&uid)) {
+                e.running = false;
+            }
+            return Ok(());
+        };
         if let Some(e) = self.entries.get_mut(&done.uid) {
             e.running = false;
             if let Some((etag, next)) = done.written {
@@ -251,14 +304,13 @@ impl Scheduler {
         }
         let shared = self.shared.clone();
         let queue = self.queue.clone();
-        self.runs.spawn(async move {
+        let task_uid = uid.clone();
+        let handle = self.runs.spawn(async move {
             let _permit = permit;
-            let metrics = &shared.state.metrics.alert;
-            metrics.runs_in_flight.add(1);
-            let done = one_run(&shared, &queue, uid, doc, scheduled).await;
-            metrics.runs_in_flight.add(-1);
-            done
+            let _in_flight = InFlight::new(&shared);
+            one_run(&shared, &queue, task_uid, doc, scheduled).await
         });
+        self.run_uids.insert(handle.id(), uid);
     }
 
     /// The class C checks of 22.5 on the current version, one time for each uid and etag, and the folder at each
@@ -294,7 +346,10 @@ impl Scheduler {
         if e.running || e.fault_written == Some((etag, fault.code())) {
             return Ok(true);
         }
-        write_check_fault(&self.shared, &self.queue, doc.alert(), &etag, &fault).await?;
+        if !write_check_fault(&self.shared, &self.queue, doc.alert(), &etag, &fault).await? {
+            // The record is not written: the next tick writes it again.
+            return Ok(true);
+        }
         let now = self.shared.clock.wall();
         let e = self.entries.entry(uid.to_owned()).or_default();
         e.fault_written = Some((etag, fault.code()));
@@ -304,7 +359,8 @@ impl Scheduler {
     }
 
     /// The reconcile of the changes of the catalog (25.14, 26.11 rules 2 and 15), in the reconcile slot, one alert
-    /// at a time. An alert with a run in flight waits for the next tick, so a run never writes after a removal.
+    /// at a time. An alert with a run in flight waits for the next tick, so a run never writes after a removal. A
+    /// change whose removal did not apply keeps the content before it, so the next tick applies it again.
     async fn reconcile(&mut self, catalog: &BTreeMap<String, Arc<AlertEntry>>) -> Result<(), Lost> {
         let gone: Vec<String> = self
             .entries
@@ -314,8 +370,10 @@ impl Scheduler {
             .collect();
         for uid in gone {
             let applied = self.entries.get(&uid).and_then(|e| e.applied.clone());
-            if let Some(applied) = applied {
-                self.apply_changes(&uid, &applied, None).await?;
+            if let Some(applied) = applied
+                && !self.apply_changes(&uid, &applied, None).await?
+            {
+                continue;
             }
             self.entries.remove(&uid);
         }
@@ -331,8 +389,9 @@ impl Scheduler {
                 None => e.applied = Some(now),
                 Some(before) if before == now => {}
                 Some(before) => {
-                    self.apply_changes(uid, &before, Some(&now)).await?;
-                    if let Some(e) = self.entries.get_mut(uid) {
+                    if self.apply_changes(uid, &before, Some(&now)).await?
+                        && let Some(e) = self.entries.get_mut(uid)
+                    {
                         e.applied = Some(now);
                     }
                 }
@@ -343,11 +402,13 @@ impl Scheduler {
 
     /// Applies the changes from the content `before` to the content `now` (`None`: the alert left the catalog). An
     /// alert of the primary store applies its versions after `before.version`, in version order (26.11 rule 2). An
-    /// alert with no version, or whose versions are gone, compares the two contents (25.14 rules 10 and 12).
-    async fn apply_changes(&mut self, uid: &str, before: &Applied, now: Option<&Applied>) -> Result<(), Lost> {
+    /// alert with no version, or whose versions are gone, compares the two contents (25.14 rules 10 and 12). It gives
+    /// `false` when a removal did not apply: it stops there, and the next tick starts again from `before`. A removal
+    /// that applied before it changes nothing the second time, because the alert has no state then.
+    async fn apply_changes(&mut self, uid: &str, before: &Applied, now: Option<&Applied>) -> Result<bool, Lost> {
         let mut enabled = before.enabled;
         let mut present = true;
-        let versions = self.versions_after(uid, before.version).await;
+        let versions = self.versions_after(uid, before.version, now.map(|n| n.version)).await;
         if versions.is_empty() {
             let reason = match now {
                 None => Some(LeaveReason::Deleted),
@@ -355,16 +416,16 @@ impl Scheduler {
                 Some(_) => None,
             };
             if let Some(reason) = reason {
-                self.remove_state(uid, reason).await?;
+                return self.remove_state(uid, reason).await;
             }
-            return Ok(());
+            return Ok(true);
         }
         let last = versions.last().map(|v| v.0);
         for (number, kind) in versions {
             let next = match kind {
                 VersionKind::Delete => {
-                    if present {
-                        self.remove_state(uid, LeaveReason::Deleted).await?;
+                    if present && !self.remove_state(uid, LeaveReason::Deleted).await? {
+                        return Ok(false);
                     }
                     present = false;
                     continue;
@@ -376,28 +437,31 @@ impl Scheduler {
                 _ if Some(number) == last && now.is_some() => now.is_some_and(|n| n.enabled),
                 _ => self.enabled_of(uid, number).await.unwrap_or(enabled),
             };
-            if present && enabled && !next {
-                self.remove_state(uid, LeaveReason::Disabled).await?;
+            if present && enabled && !next && !self.remove_state(uid, LeaveReason::Disabled).await? {
+                return Ok(false);
             }
             present = true;
             enabled = next;
         }
         if now.is_none() && present {
-            self.remove_state(uid, LeaveReason::Deleted).await?;
+            return self.remove_state(uid, LeaveReason::Deleted).await;
         }
-        Ok(())
+        Ok(true)
     }
 
-    /// The versions of an alert after `after`, in version order: at most `history_keep` of them, from the primary
-    /// store (26.11 rule 2). An alert with no version, and a failed read, give none.
-    async fn versions_after(&self, uid: &str, after: u64) -> Vec<(u64, VersionKind)> {
+    /// The versions of an alert after `after` and up to `upto`, the version of the catalog, in version order: at most
+    /// `history_keep` of them, from the primary store (26.11 rule 2). A version that the store wrote after the poll of
+    /// the catalog waits for the next poll, so the leader applies each version one time, with the content that it
+    /// runs. `upto` = `None` (the alert left the catalog) keeps each later version. An alert with no version, and a
+    /// failed read, give none.
+    async fn versions_after(&self, uid: &str, after: u64, upto: Option<u64>) -> Vec<(u64, VersionKind)> {
         if after == 0 {
             return Vec::new();
         }
         let Ok(key) = hune_store::Uid::parse(uid).map(DocKey::alert) else { return Vec::new() };
         let keep = self.shared.state.config.storage.postgres.as_ref().and_then(|p| p.history_keep).unwrap_or(1);
         let Ok(mut list) = self.shared.stores.history(&key, None, keep).await else { return Vec::new() };
-        list.retain(|v| v.version > after);
+        list.retain(|v| v.version > after && upto.is_none_or(|u| v.version <= u));
         list.sort_by_key(|v| v.version);
         list.into_iter().map(|v| (v.version, v.kind)).collect()
     }
@@ -411,6 +475,24 @@ impl Scheduler {
     }
 }
 
+/// A run in `hune_alert_runs_in_flight` (26.20), until the end of its task: a run that ends, panics or is cancelled
+/// at the end of the leadership.
+struct InFlight<'a>(&'a crate::metrics::Gauge);
+
+impl<'a> InFlight<'a> {
+    fn new(shared: &'a Shared) -> InFlight<'a> {
+        let gauge = &shared.state.metrics.alert.runs_in_flight;
+        gauge.add(1);
+        InFlight(gauge)
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.add(-1);
+    }
+}
+
 /// One run and its write (24.1). The start time `t` is `wall()` and the deadline starts on `mono()` (24.2).
 async fn one_run(
     shared: &Arc<Shared>,
@@ -420,6 +502,8 @@ async fn one_run(
     scheduled: Option<UtcMillis>,
 ) -> RunDone {
     let started = Instant::now();
+    #[cfg(test)]
+    tests_hook::panic_once(&uid);
     let t = shared.clock.wall();
     if let Some(at) = scheduled {
         let lag = (t.as_millis() - at.as_millis()).max(0);
@@ -455,6 +539,26 @@ impl Counts {
         g.set(&["disabled"], self.disabled);
         g.set(&["not_run"], self.not_run);
         g.set(&["invalid"], self.invalid);
+    }
+}
+
+/// The fault hook of the tests (32.1 rule 3): a run task that panics.
+#[cfg(test)]
+pub(crate) mod tests_hook {
+    use std::sync::{Mutex, PoisonError};
+
+    /// The uids whose next run panics, one time each. A uid keeps the hook of one test apart from the runs of the other
+    /// tests of the binary.
+    pub static PANIC_RUN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// Panics when the hook holds the uid, and disarms it.
+    pub fn panic_once(uid: &str) {
+        let armed = {
+            let mut armed = PANIC_RUN.lock().unwrap_or_else(PoisonError::into_inner);
+            let at = armed.iter().position(|u| u == uid);
+            at.map(|i| armed.remove(i)).is_some()
+        };
+        assert!(!armed, "the test hook makes the run of {uid} panic");
     }
 }
 

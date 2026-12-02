@@ -358,6 +358,31 @@ async fn al_c08_a_status_3xx_is_final_and_hune_follows_no_redirect() {
 }
 
 #[tokio::test]
+async fn a_status_outside_100_to_599_is_not_http_and_gives_protocol_with_no_status() {
+    // RFC 9110 section 15: a status is a number of 100 to 599. A status line of 600 to 999 is not an HTTP answer
+    // (28.9 rule 1, class `protocol`), and `last_status` keeps only 100 to 599 (26.3).
+    let fake = FakeHttp::start(true, Reply::status(204, "")).await;
+    let url = fake.url(true, "");
+    for s in [600, 999] {
+        let kinds = [
+            portal(&url, false),
+            webhook(&fake.url(true, "/h"), false),
+            telegram(&url),
+            discord(&fake.url(true, "/d")),
+        ];
+        for kind in kinds {
+            fake.push(Reply::status(s, r#"{"ok":true,"targets":1}"#));
+            let a = send(kind, Some(CA), "{}").await;
+            assert_eq!(
+                (class(&a), a.status, a.remote_code.as_deref()),
+                (Some((Class::Protocol, true)), None, None),
+                "{s}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn al_c09_the_bounds_of_an_answer_give_protocol_or_timeout() {
     let fake = FakeHttp::start(true, Reply::status(204, "")).await;
     let url = fake.url(true, "");

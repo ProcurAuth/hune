@@ -118,7 +118,8 @@ pub async fn write_run(
 
 /// Writes a failed check of a stored alert (25.14 rule 2, 26.11 rules 11 and 12): the run record `not_run`, the
 /// member `run` at once in the state `firing`, and the `error` incident. The time is `wall()` at the start of the
-/// transaction. The same etag and the same code write nothing: the function then gives `false`.
+/// transaction. The same etag and the same code write nothing. The function gives `false` when the transaction failed
+/// with an error of the class `22` or `23`: the record is not written, and the caller writes it again later.
 pub async fn write_check_fault(
     shared: &Shared,
     queue: &SessionQueue,
@@ -133,35 +134,38 @@ pub async fn write_check_fault(
         let check = Check { alert, etag, t: shared.clock.wall(), fault, instance: shared.instance };
         apply_check_fault(state, &check, &keys, &mut ids)
     };
-    match transact(queue, uid, &mut make).await {
+    written(shared, transact(queue, uid, &mut make).await, uid)
+}
+
+/// Applies a version `disable` or `delete` to the state of an alert (25.14): its series rows and its run record go,
+/// and each member of each open incident leaves with the reason, so each open incident closes. The time is `wall()`
+/// at the start of the transaction. The function gives `false` when the transaction failed with an error of the class
+/// `22` or `23`, for example a close before the open after a step back of the clock (24.2 rule 8): the removal is not
+/// applied, and the caller applies it again later.
+pub async fn write_removal(
+    shared: &Shared,
+    queue: &SessionQueue,
+    uid: &str,
+    reason: LeaveReason,
+) -> Result<bool, Lost> {
+    let keys = shared.machine_keys();
+    let mut ids = new_row_id;
+    let mut make = |state: &AlertState| apply_removal(state, shared.clock.wall(), reason, &keys, &mut ids);
+    written(shared, transact(queue, uid, &mut make).await, uid)
+}
+
+/// The end of a transaction of a check or of a removal: `true` after the commit, `false` after an error of the class
+/// `22` or `23`, which `hune_alert_state_write_failures_total` counts (26.20).
+fn written(shared: &Shared, done: Result<(AlertState, Vec<Write>), Fail>, uid: &str) -> Result<bool, Lost> {
+    match done {
         Ok((state, writes)) => {
             events(shared, uid, &state, &writes, None);
-            Ok(!writes.is_empty())
+            Ok(true)
         }
         Err(Fail::Lost(lost)) => Err(lost),
         Err(Fail::Data(_)) => {
             shared.state.metrics.alert.state_write_failures.inc();
             Ok(false)
-        }
-    }
-}
-
-/// Applies a version `disable` or `delete` to the state of an alert (25.14): its series rows and its run record go,
-/// and each member of each open incident leaves with the reason, so each open incident closes. The time is `wall()`
-/// at the start of the transaction.
-pub async fn write_removal(shared: &Shared, queue: &SessionQueue, uid: &str, reason: LeaveReason) -> Result<(), Lost> {
-    let keys = shared.machine_keys();
-    let mut ids = new_row_id;
-    let mut make = |state: &AlertState| apply_removal(state, shared.clock.wall(), reason, &keys, &mut ids);
-    match transact(queue, uid, &mut make).await {
-        Ok((state, writes)) => {
-            events(shared, uid, &state, &writes, None);
-            Ok(())
-        }
-        Err(Fail::Lost(lost)) => Err(lost),
-        Err(Fail::Data(_)) => {
-            shared.state.metrics.alert.state_write_failures.inc();
-            Ok(())
         }
     }
 }
