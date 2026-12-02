@@ -46,7 +46,9 @@ async fn session_in_mode_open() {
     assert_eq!(j["limits"]["query_body_bytes"], 262_144);
     assert_eq!(j["limits"]["max_data_points"], 10_000);
     let keys: Vec<&str> = j.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys.len(), 13);
+    assert_eq!(keys.len(), 14);
+    // The member `alerting` of 30.18: the module is off in this test.
+    assert_eq!(j["alerting"], serde_json::json!({"enabled": false}));
     // The block `geomap` is absent: the member is `null` (6.10, 13.12c).
     assert_eq!(j["geomap"], serde_json::Value::Null);
     assert_eq!(j["query_inspect"], false);

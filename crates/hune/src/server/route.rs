@@ -836,7 +836,7 @@ mod tests {
 
     #[test]
     fn write_routes_are_the_ones_of_6_9() {
-        let writes: Vec<&str> = ROUTES.iter().filter(|r| r.write).map(|r| r.label).collect();
+        let writes: Vec<&str> = ROUTES.iter().filter(|r| r.write && !r.id.is_alert()).map(|r| r.label).collect();
         assert_eq!(
             writes,
             [

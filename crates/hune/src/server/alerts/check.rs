@@ -137,11 +137,12 @@ mod tests {
             .collect();
         let text = format!(
             r#"{{"format_version": 1, "uid": "t", "title": "T", "enabled": true, "unit": "none", "every": "1m",
- "queries": [{}], "expressions": [{{"ref": "Z", "kind": "threshold", "input": "A",
+ "queries": [{}], "expressions": [{{"ref": "M", "kind": "math", "expression": "{}"}}, {{"ref": "Z", "kind": "threshold", "input": "M",
    "steps": [{{"severity": "critical", "is": "above", "values": [1]}}]}}],
  "condition": "Z", "fire_after": null, "keep_firing_for": null, "if_no_data": "error", "if_error": "error",
  "notify": [{{"after": "0m", "channels": [{}]}}]}}"#,
             queries.join(","),
+            ["$A", "$A + $B"][sources.len() - 1],
             channels.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(",")
         );
         class_s_write(text.as_bytes(), None).expect("valid")
