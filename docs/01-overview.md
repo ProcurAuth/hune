@@ -1,12 +1,12 @@
 # Hune specification
 
-Version 0.1 (draft specification), 2026-11-09. The open questions are in section 19.
+Version 0.1 (draft specification), 2026-11-09. The open questions are in sections 19 and 33.
 
 This document uses ASD-STE100 Simplified Technical English.
 
 The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them. This applies when they are in capital letters.
 
-The specification has eight files in `docs/`:
+The specification has nine files in `docs/`:
 
 | File | Part | Sections |
 |---|---|---|
@@ -18,19 +18,20 @@ The specification has eight files in `docs/`:
 | `06-configuration-operation.md` | Part 6: Configuration and operation | 13 Configuration; 14 Observability and operation |
 | `07-migration-tests-delivery.md` | Part 7: Migration, tests and delivery | 15 Import and migration from Grafana; 16 Tests; 17 Delivery |
 | `08-roadmap-open-items.md` | Part 8: Roadmap and open items | 18 Roadmap, milestones and effort; 19 Open items; 20 Glossary and references |
+| `09-alerting.md` | Part 9: Alerting | 21 Scope and changes; 22 Alert document and storage; 23 Queries and expressions; 24 Run of an alert; 25 Incidents and escalation; 26 State of the alert module; 27 Access; 28 Channels and notifications; 29 Configuration; 30 API; 30a Alerting pages; 31 Security; 32 Tests; 33 Open items |
 
 Rules of this document:
 
 - A numbered paragraph `N.M` keeps its number in all later versions. A paragraph that leaves the document keeps its number with the word "Unused".
 - A cross-reference gives a section number (for example "section 11") or a paragraph number (for example "5.14").
-- Each item is a rule, except the open questions. The open questions are in section 19 only.
+- Each item is a rule, except the open questions. The open questions are in sections 19 and 33 only.
 - A code span holds an exact name: a key, a member, a route, a type or a command.
 
 ## 1. Purpose and scope
 
 ### 1.1 What Hune is
 
-Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels, record panels and metric panels over ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis sources. It imports Grafana dashboards.
+Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels, record panels and metric panels over ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis sources. It imports Grafana dashboards. With the PostgreSQL store, Hune also runs alerts: it queries its sources at an interval and sends fixed messages to named channels (Part 9).
 
 Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, the copy of a store, export, import and restore.
 
@@ -56,6 +57,8 @@ Hune MUST support the two use cases below. One binary does both. The configurati
 | DISTRIBUTED | `storage { postgres { primary = true } }`: one row for each dashboard in PostgreSQL in high availability | Two or more instances | A Kubernetes cluster (for example K3s) with CloudNativePG |
 
 Both backends store the same canonical bytes (4.38). The same `Store` trait and the same conformance suite apply to both (section 5). `hune copy-store` copies a store to the other kind in both directions (5.37).
+
+The alert module (Part 9) needs the PostgreSQL store as the primary store (C90). Thus only the use case DISTRIBUTED runs alerts. A volume can hold alert files, and Hune reads them only (22.11).
 
 ### 1.3 Measured use of a Grafana instance
 
@@ -105,7 +108,7 @@ The rule is: "minimise the work to the measured use of 1.3". A feature that the 
 | Volume storage and PostgreSQL storage in HA | In | Volume: one server. PostgreSQL: needed for high availability | 5 |
 | ProcurAuth, optional | In | Access control through an AuthZEN PDP, for a deployment that needs it | 11 |
 | Importer of Grafana dashboards | In | The 10 measured dashboards move to Hune | 15 |
-| Alerting and contact points | Out | 0 alert rules; Alertmanager configuration empty | none |
+| Alerts: 1 to 8 queries, the expressions Reduce, Math, Resample and Threshold, 1 to 4 levels, incidents, escalation steps, silences and named channels. The alert rules, contact points and notification policies of Grafana stay out. | In | Written requirement of the owner (21.2); 0 alert rules in the measure | 21 to 33, 30a |
 | MongoDB as a data source | In (milestone MMG; in the release 0.1.0) | 2 queries (1 percent); the importer maps them from MMG (15.6) | 8b, 15 |
 | Kafka as a data source (Apache Kafka and Redpanda) | In (milestone MKF) | Read-only panels of records, offsets and consumer lag; no store of past lag | 8c |
 | Prometheus as a data source (and the servers that copy its HTTP API) | In (milestone MPQ) | Read-only PromQL panels, variables and annotations; the most used Grafana source | 8d |
@@ -173,21 +176,21 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D2 | Licence Apache-2.0. First version 0.1.0. Version 1.0.0 after M7. | 17, 18 |
 | D3 | One static musl binary with subcommands. | 3.1, 17 |
 | D4 | Cargo workspace of six crates: `hune-core`, `hclconf`, `hune-store`, `hune-source`, `hune-grafana`, `hune`. | 3.2, 3.3 |
-| D5 | `hune-core` holds the format, limits, ids, canonical JSON, etag, ClickHouse lexer, macros, variables, escaping, interval rule and frame types. It does no I/O. | 3.2, 3.4 |
-| D6 | HTTP server: `hyper` 1.x with an own small router (about 30 routes). No axum. | 3.8, 6 |
+| D5 | `hune-core` holds the format, limits, ids, canonical JSON, etag, ClickHouse lexer, macros, variables, escaping, interval rule and frame types. It also holds the alert document, the Math parser and the Rust copies of 9.15 and 9.22 (22.1, 23.12, 28.11). It does no I/O. | 3.2, 3.4 |
+| D6 | HTTP server: `hyper` 1.x with an own small router (about 30 routes, and 24 more with `alerting.enabled = true`, 30.3). No axum. | 3.8, 6 |
 | D7 | Own versioned and closed JSON format, member `format_version` (the value is 3, 4.42), with the concepts of Grafana v2. | 4.1 |
 | D8 | One dashboard is one document: one file or one row. The member `uid` equals the location. | 4.5, 5.9, 5.24 |
 | D9 | Folders have one level. Id and uid rule `^[a-z0-9][a-z0-9-]{0,39}$`. Each dashboard is in one folder. Grafana root dashboards go to the folder `general`. | 4.3, 4.41, 15 |
 | D10 | SQL is an array of lines. | 4.16 |
 | D11 | Canonical bytes: fixed member order, two-space indent, final line end. The etag is the SHA-256 (hex) of the canonical bytes. | 4.38, 4.39 |
-| D12 | The limits are constants of the format. | 4.35 |
+| D12 | The limits are constants of the format. The parse limits of an alert are constants too. The run budgets of the alert module are keys. | 4.35, 23.23, 29.1 |
 | D13 | The server reads every released `format_version`. A pure reader chain upgrades an older document in memory when the server reads it. A save writes the current format. A format change follows expand and contract over two releases. A stored document that is invalid, or of a format above the current one, is never served: 422 `stored_document_invalid`. | 4.42, 5.6, 5.8 |
-| D14 | Volume layout: `<root>/<folder>/<uid>.json`, `_folder.json`, `.history/<uid>/<n>.json` and `<n>.meta.json`. | 5.9, 5.11 |
+| D14 | Volume layout: `<root>/<folder>/<uid>.json`, `_folder.json`, `.history/<uid>/<n>.json` and `<n>.meta.json`. An alert adds `<root>/<folder>/<uid>.alert.json` and `.history-alert/<uid>/<n>.alert.json`. | 5.9, 5.11, 22.10 |
 | D15 | Volume write order: history first, temporary file with `O_EXCL`, write, fsync, etag check under the lock of the uid, rename, directory fsync. | 5.13, 5.14 |
 | D16 | Volume: polling every `rescan_interval` of its block. No inotify. | 5.17 |
 | D17 | Volume: one writer process with `flock` on `<root>/.hune/lock`. Several writers on one shared volume are not supported. | 5.16 |
 | D18 | Volume: no symbolic link is followed or created. The root is absolute and canonical. A volume that is not the primary store is read-only. | 5.12, 5.19, 5.21 |
-| D19 | PostgreSQL: the document is `text`, not JSONB. Four tables. Client `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`. | 5.23, 5.24 |
+| D19 | PostgreSQL: the document is `text`, not JSONB. Four tables, and the twelve tables of the alert module from schema step 4 (26.3). Client `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`. | 5.23, 5.24 |
 | D20 | The PostgreSQL store makes and upgrades its own schema at start, in the same binary, with the owner role under an advisory lock. No command, no Job and no init container does it. The pool uses a role with DML rights only. A binary of schema number M works when K <= M <= N, where N and K are in the schema row. | 5.24, 5.25, 5.28, 5.29 |
 | D21 | Optimistic lock by etag and expected folder in one transaction that also inserts the version row (409 `conflict`). Idempotent saves by `save_id`; a reused `save_id` gives `idempotency_key_reused`. | 5.5, 5.27 |
 | D22 | No LISTEN/NOTIFY. Each instance polls the catalog every `storage.postgres.poll_interval`. Each panel query carries the etag of its dashboard. | 5.30, 3.13, 7 |
@@ -197,8 +200,8 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D26 | The block `access { mode = "open" \| "authzen" }` MUST be in the file. Run-time choice only, no Cargo feature. | 11 |
 | D27 | Mode `open`: no authentication, no token, no PDP, subject `-`, ProcurAuth routes answer 404, `config.warning` at start, the two keys `server.history` and `server.export` give the ceiling of the history and of the export. | 11 |
 | D28 | Mode `authzen`: PEP on `procurauth-pep` and `procurauth-core` (git, full commit, `default-features = false`, vendored) with an own rustls `PdpTransport` on a bounded blocking pool. | 3.7, 11 |
-| D29 | Tree `service/folder/dashboard` and `service/source` (depth 2). Service id = `access.identity.audience`. | 11 |
-| D30 | Actions `dashboard.read`, `dashboard.write`, `source.query`. Ceilings `max_rows` and `max_duration`. No budget in v1. | 11 |
+| D29 | Tree `service/folder/dashboard` and `service/source` (depth 2). With the alert module, also `service/folder/alert` and `service/channel`. Service id = `access.identity.audience`. | 11, 27.3 |
+| D30 | Actions `dashboard.read`, `dashboard.write`, `source.query`. Ceilings `max_rows` and `max_duration`. No budget in v1. With the alert module, also `alert.read`, `alert.write`, `alert.control` and `channel.notify`, with no ceiling. | 11, 27.5 |
 | D31 | PDP down: 503 `pdp_unavailable`, fail closed; kept answers serve until `cache_ttl`. An unknown uid gives no existence leak. | 11 |
 | D32 | `DataSource` trait. ClickHouse over HTTP(S) with an own thin client (`hyper`, `rustls`), format `JSONCompactEachRowWithNamesAndTypes`. | 8 |
 | D33 | Labelled blocks `clickhouse "<id>"` (1 to 64). Credentials from `password_env` or `password_file`. Real certificate checks. | 8, 13 |
@@ -222,7 +225,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D51 | HCL read by `hclconf`: closed schema, no default value, `_env` and `_file`, literals only, generated reference. | 13 |
 | D52 | `hune check-config`, `print-config` and `print-reference`. No environment variable is read unless an `_env` key names it. | 3.4, 13 |
 | D53 | JSON logs on stdout with an `event` field; metrics with the prefix `hune_`; the `telemetry` block with an own OTLP/HTTP exporter. The exporter is part of 1.0 and is not optional. | 13, 14, 18 |
-| D54 | Durable audit in the store: the history version comes before the effect. Log line `dashboard.changed`. | 5.14, 14 |
+| D54 | Durable audit in the store: the history version comes before the effect. Log line `dashboard.changed`, and `alert.changed` for an alert. | 5.14, 14, 26.19 |
 | D55 | Two listeners: `server.listen` for the page and the API, `server.ops_listen` for `/livez`, `/readyz` and `/metrics`. | 3.8, 14 |
 | D56 | `/readyz` fails only until the catalog loads one time. `hune health` is the container health check. | 14 |
 | D57 | Graceful shutdown with a bounded grace. Request size and concurrency limits. Security headers and the CSRF guard. | 12, 14 |
@@ -230,18 +233,18 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D59 | GitHub release with amd64 and arm64 tarballs and `SHA256SUMS`. Image `FROM scratch`, built locally, never pushed. Compose examples; K3s example. | 17 |
 | D60 | Milestones M0 to M7. The use of Hune in place of Grafana starts after M4, in volume storage and mode `open`. | 1.6, 15, 18 |
 | D61 | Unused. | 18, 19 |
-| D62 | Out of scope: alerting, MongoDB (until the milestone MMG, 18.10b), annotations other than the query annotations of 4.5b, library panels, organisations, teams, plugins, public dashboards, short links. | 1.4, 1.7 |
+| D62 | Out of scope: the alert rules, contact points and policies of Grafana, MongoDB (until the milestone MMG, 18.10b), annotations other than the query annotations of 4.5b, library panels, organisations, teams, plugins, public dashboards, short links. | 1.4, 1.7 |
 | D63 | URL contract: `/d/<uid>/<slug>`; query names `from`, `to`, `var-<name>`, `refresh`, `viewPanel`; `server.base_path`; relative URLs; an nginx `map` for the old Grafana URLs. | 6, 9, 15 |
 | D64 | Time model: the browser resolves relative times to epoch milliseconds; the server gets absolute values and checks `from < to`; `timezone` is `browser` or `utc`. | 4.4, 4.6, 7, 9 |
 | D65 | API: the specification lists every route; errors are `{"error": {"code", "message", "retryable"}}` with a closed code table; the API has no version. | 6 |
-| D66 | Backup and restore: `hune export` and `hune import`; volume also by file copy or git; PostgreSQL also by CloudNativePG backups; CI restore drill. | 5.38, 5.39, 5.41, 16 |
+| D66 | Backup and restore: `hune export` and `hune import`; volume also by file copy or git; PostgreSQL also by CloudNativePG backups; CI restore drill. The tools carry the alert documents, never the state of alerting. | 5.38, 5.39, 5.41, 16, 22.20 |
 | D67 | ClickHouse account contract (read-only profile, constraints, `SELECT` only, no `SOURCES` grants, no `KILL QUERY`) and supported versions. | 8 |
 | D68 | Display names rule for `byName` and `byRegexp`. `byRegexp` uses the Grafana form `stringToJsRegex`: `/body/flags` adds no anchor, and a plain text is an exact match. The parity harness checks the headers. | 4.17, 4.24, 9 |
 | D69 | Value encoding: Unix seconds; exact text for 64-bit integers and decimals; charts lose precision above 2^53. | 7, 9 |
 | D70 | Confidentiality: real exports, captured Grafana answers and screenshots never enter the repository. | 15, 16 |
 | D71 | Open questions: the users of the public dashboard, the content of the 142 queries, the ClickHouse version that the target uses. | 19 |
 | D72 | Field default `no_value` (Grafana `noValue`, 12 real panels), in `fields.defaults` only. | 4.18 |
-| D73 | Eight history version kinds: `create`, `save`, `restore`, `move`, `delete`, `import`, `external`, `migrate`. `saved_by` is a subject, `-`, `external` or `import-grafana`; these three texts are reserved. | 5.2, 5.11 |
+| D73 | Eight history version kinds: `create`, `save`, `restore`, `move`, `delete`, `import`, `external`, `migrate`. `saved_by` is a subject, `-`, `external` or `import-grafana`; these three texts are reserved. An alert has seven kinds: `create`, `save`, `restore`, `move`, `delete`, `enable` and `disable`. | 5.2, 5.11, 22.15 |
 | D74 | A validation error has the members `pointer`, `code`, `message`, `line` and `column`. | 4.37 |
 | D75 | The client always gives the uid in the document that it creates. The server never makes a uid; a uid that exists gives `already_exists`. | 4.3, 5.4 |
 | D76 | The block `storage.postgres.owner` is mandatory. The start stops when the owner role has a power of 5.25 (item 1), is the application role or is a member of it, or when the application role has such a power. The platform makes the database and both roles. Hune never makes a role or a database. | 5.25, 5.28, 5.29 |
@@ -258,6 +261,16 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D87 | The Kafka account is read-only by its ACLs: `Read` on the listed topics and `Describe` on the listed groups. The probe refuses more rights with the authorized operations of KIP-430, and refuses a broker address outside `brokers`. | 8c.4, 8c.13, 8c.14 |
 | D88 | A value of a variable is a typed operand of a Kafka filter and nothing else. A topic, a group, a partition, a name, a pointer and a time of the range never take a value. | 7.45, 7.46 |
 | D89 | The query `lag` reads the committed offsets with OffsetFetch and never joins the group. Lag is a value at the time of the query: Hune keeps no past series. | 7.43, 8c.16 |
+| D90 | Alerts are Part 9, a minor version. An alert is a closed JSON document of alert format 1 and a second document kind of the one `Store` trait. Its folder is its group. | 22.1, 22.14 |
+| D91 | Alerts need the PostgreSQL store as the primary store. A volume file `<uid>.alert.json` is read-only. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.3 |
+| D92 | An alert has 1 to 8 queries. Each query is the panel query object of 4.15 with the alert profile of the same validator, on each source kind of section 8. | 23.3, 23.4 |
+| D93 | An alert query has no variable, no `hide` and no `lookup`, and `max_data_points` is mandatory. The leader computes the range from the frozen start of the run, an exception to 7.3. | 23.4, 23.5, 24.2 |
+| D94 | An alert has 0 to 16 expressions of four kinds: Reduce, Math, Resample and Threshold. An expression reads only earlier refs, and a ref that feeds nothing is a save error. | 23.13, 23.22 |
+| D95 | A Math expression is one line of a closed grammar: 1,024 bytes, 256 tokens, depth 32. The join of labels follows Grafana, and a join that Grafana leaves undefined is a run error. | 23.15, 23.16 |
+| D96 | The condition is the one Threshold of the alert. Each of its levels has its own severity `info`, `warning` or `critical`, so a valid Threshold has 1 to 3 levels. It has one operator, strict bounds and no recovery threshold. The alert has no severity member. | 23.19, 23.20 |
+| D97 | The server converts frames with a Rust copy of the long-to-wide of 9.22 and a table rule. It writes values with a Rust copy of the value text of 9.15. Shared vector files test both copies. | 23.9 to 23.12, 28.11 |
+| D98 | A run is `decided`, `no_data` or `error`. A NaN, an infinity or a null at the condition is an error. The members `if_no_data` and `if_error` are mandatory, with four values and no preselected value. | 24.5, 24.7 |
+| D99 | The members `fire_after` and `keep_firing_for` are mandatory, and `null` means none. A series that a decided run misses counts as clear. A failed run never resolves a series. | 24.7, 25.2 |
 | D100 | A document opts in to each of the six panel types `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`, and no configuration key exists. A type enters complete (format, page, editor, preview, importer, tests, documents) or it does not enter. | 1.7, 18.13, 18.14, 4.33h to 4.33m |
 | D101 | The six types are values of the enum `type` in format 3, with no reader step, and `FORMAT_VERSION` stays 3. The optional member `worse_when` joins format 3, and an older binary refuses a document with such a panel. | 4.13, 4.18, 4.42 |
 | D102 | The type names are `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. A name of two words with no Grafana id is snake_case, and `xyzchart` follows the id of its plugin and its sibling `xychart`. | 4.13 |
@@ -317,6 +330,16 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D167 | The error `lookup_invalid` has a closed list of seven reasons, and each error of a query with a lookup has the member `part`. Each part writes its own `query.run` line, and Inspect shows the text of the lookup only with `source.query` on the two sources. | 6.8, 7.97, 14.7 |
 | D168 | No PDP action is new: a run asks `dashboard.read` once, and a save asks `source.query` on the source of each lookup. A preview asks it as one more other permission and takes the lower value of each ceiling. | 7.99, 11.21, 12.18 |
 | D169 | The query side has the kinds `clickhouse`, `postgres`, `mongodb` and `kafka`, and the lookup side has `clickhouse`, `postgres` and `mongodb`. The kinds `prometheus`, `mysql` and `redis`, and each later kind, are refused on both sides until their sections give a rule of `$__keys`. The importer never makes a lookup. | 7.99, 15.6 |
+| D170 | An alert has at most one open incident of each kind, `firing` and `error`. The members of a `firing` incident are its series. Its level is the highest level of its members in the state `firing`. | 25.3, 25.4, 25.7 |
+| D171 | `notify` holds 1 to 4 escalation steps. A step goes out at the opening plus its delay plus `alerting.group_window`, when the incident is open and no silence covers it. A skipped step never goes out later. | 25.8 |
+| D172 | A rise of the level sends one RAISED message to the channels that the incident reached. A fall sends nothing. RECOVERED goes to the channels that got a message, and no silence stops it. No acknowledgement exists. | 25.7, 25.10 |
+| D173 | Channels are the named blocks `channel "<name>"` of `hune.hcl`: `portal`, `webhook`, `telegram`, `discord` and `email`. A secret comes only from `_env` or `_file`. | 28.1, 29.5 |
+| D174 | A message is a fixed text with the series keys, their values with the unit and their levels. No template exists. Hune lists fewer series to fit a channel and never cuts a key or a value. | 25.10, 28.3 |
+| D175 | A series key has at most 512 bytes and no character that 24.6 rule 4 refuses, else the run is an error. Each decided run stores the value and the level of each series for `alerting.value_retention`. | 24.6, 24.9 |
+| D176 | A silence is state, not a document: one alert, one folder, or one series of one alert, for at most `alerting.max_silence`. It suppresses the rows `opened`, `raised` and `repeat` at their render, and it is not retroactive. | 25.13 |
+| D177 | The actions are `alert.read`, `alert.write`, `alert.control`, `source.query` and `channel.notify`. Hune checks them at save, at the dry run and at the routes, and never at run time. | 27.6, 27.7 |
+| D178 | The dry run runs a draft once, writes nothing and sends nothing. It shows the value of each ref and the level of each series, and it needs `source.query` on each source. | 24.11, 30.12 |
+| D179 | One leader holds a session advisory lock. Messages go through an outbox, state first. The block `alerting` is closed and strict, with no default. The run budgets are keys, and the parse limits are constants. | 26.10, 26.13, 29.4 |
 
 ## 3. Architecture
 
@@ -339,8 +362,9 @@ The product is one static binary, `hune`, linked with musl for `x86_64` and `aar
 | `copy-store` | Copy a store into an empty store of either kind | 5.37 |
 | `export` | Write a store as a volume layout in a directory | 5.38 |
 | `import` | Read a volume layout into an empty store | 5.39 |
-| `restore` | Restore a deleted dashboard | 5.40 |
+| `restore` | Restore a deleted dashboard or a deleted alert | 5.40, 22.20 |
 | `version` | Print the version and the commit | 17 |
+The subcommands `copy-store`, `export`, `import` and `restore` also carry the alert documents (22.20). The alert module adds no subcommand (29.12).
 
 ### 3.2 Workspace
 
@@ -348,12 +372,12 @@ The repository is one Cargo workspace with six crates. The ProcurAuth crates are
 
 | Crate | Kind | Role | Main direct dependencies |
 |---|---|---|---|
-| `hune-core` | library | Document format 3: types, closed parse, validation, canonical JSON, etag, limits, id rules. ClickHouse lexer, macros, variables, escaping, interval rule, frame types. No I/O. | `serde`, `serde_json`, `sha2`, `ryu`, `regex` |
+| `hune-core` | library | Document format 3: types, closed parse, validation, canonical JSON, etag, limits, id rules. ClickHouse lexer, macros, variables, escaping, interval rule, frame types. The alert document, the Math parser and the Rust copies of 9.15 and 9.22 (Part 9). No I/O. | `serde`, `serde_json`, `sha2`, `ryu`, `regex` |
 | `hclconf` | library | Strict HCL engine with a key table, written in Hune from section 13, with a `PROVENANCE` file. It is an own engine and not a copy of another HCL engine. The crate is pinned to `edition = "2021"`, and `PROVENANCE` records it: in edition 2024, `std::env::remove_var` is an `unsafe` function, and R5 forbids `unsafe`. | none |
 | `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom` |
 | `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the Prometheus client, the MySQL client, the Redis client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
 | `hune-grafana` | library | Grafana v1 and v2 JSON to format 3 and the loss report, as pure functions | `hune-core`, `serde`, `serde_json` |
-| `hune` | binary | Configuration types on `hclconf`, the HTTP server and its router, the access glue (PEP and `PdpTransport`), the embedded `web/` files, telemetry, the command line | the five crates above, `tokio`, `hyper`, `hyper-util`, `rustls`, `procurauth-pep`, `procurauth-core` |
+| `hune` | binary | Configuration types on `hclconf`, the HTTP server and its router, the access glue (PEP and `PdpTransport`), the embedded `web/` files, telemetry, the command line, the leader, the scheduler and the dispatcher of the alert module (section 26) | the five crates above, `tokio`, `hyper`, `hyper-util`, `rustls`, `procurauth-pep`, `procurauth-core` |
 
 Section 17 holds the complete list of permitted crates (`deps.lock.txt`) and the `cargo deny` rules. A new direct dependency needs a line in that list with its reason.
 
@@ -388,7 +412,7 @@ These rules apply to all code of the workspace. The `policy` job of section 17 c
 | R3 No process spawn | No code uses `std::process::Command` or an `exec` function. |
 | R4 One writer of files | Only `hune-store/src/volume/` creates, writes, renames or removes files and directories. The one exception is the report file of `import-grafana --report`, written by one function in `hune/src/cli/`. |
 | R5 No unsafe code | Each crate of the workspace sets `unsafe_code = "forbid"`. |
-| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL, Redis, PDP, OTLP) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
+| R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL, Redis, PDP, OTLP, the alert channels of section 28) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
 | R7 No crate that reads variables | No `reqwest` (it reads proxy variables) and no OpenTelemetry SDK (it reads `OTEL_*`). |
 | R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo`, `Kafka`, `Prometheus`, `MySql` and `Redis` (8a.2, 8b.2, 8c.2, 8d.2, 8e.2, 8f.2). No `dyn` trait object for these five. |
 
@@ -403,7 +427,7 @@ Section 14 owns the exact start sequence and the exit codes. In summary, the pro
 5. Build the `tokio` runtime with the values of 3.6. Build the TLS configurations, the source clients and the PEP. This step sends nothing on the network.
 6. Bind `server.ops_listen`. A bind error stops the process with exit code 1. The ops listener serves at once, and `/readyz` answers 503.
 7. Open the store. The volume backend does its start checks (5.21). The PostgreSQL backend makes or upgrades its schema with the owner role (5.28). Then it connects with the application role and checks the schema window (5.29).
-8. Load the catalog one time (5.8). Then start the poller of the catalog and the other tasks of 3.6.
+8. Load the catalog one time (5.8). Then start the poller of the catalog and the other tasks of 3.6. With `alerting.enabled = true`, the tasks include the leader loop of the alert module (26.18).
 9. Bind `server.listen` and accept connections on it. A bind error stops the process with exit code 1. From this point, `/readyz` answers 200. Before this step, a connection to `server.listen` is refused.
 
 ### 3.6 Runtime and tasks
@@ -419,8 +443,14 @@ The server runs on the multi-thread `tokio` runtime. The runtime builder sets `w
 | Telemetry exporter | 0 or 1 | Sends OTLP data when `telemetry.enabled = true` (section 14) |
 | Signal task | 1 | Starts the graceful shutdown on SIGTERM or SIGINT (section 14) |
 | Source tasks | as section 8 | The tasks of the ClickHouse clients |
+| Leader loop of the alert module | 0 or 1 | With `alerting.enabled = true`: holds the lock session of 26.10, or tries to take it each `LEADER_RETRY` |
+| Scheduler, dispatcher and retention task of the alert module | 0 or 1 each | On the leader only (26.11, 26.13, 26.9) |
+| Run tasks of the alert module | at most `alerting.max_concurrent_evaluations` | One for each run of an alert (26.11) |
+| Send tasks of the alert module | at most `SEND_CONCURRENCY` | One for each send of a message (26.13) |
 
 A request runs on its connection task. It never holds a store lock or a semaphore permit across an `await` that waits for the browser.
+
+The watchdog of the leader of the alert module is a plain thread, not a task (26.10, rule 12).
 
 ### 3.7 Blocking work
 
@@ -430,7 +460,7 @@ Four kinds of work block a thread. Each kind runs in `tokio::task::spawn_blockin
 |---|---|---|
 | Calls to the ProcurAuth PEP (`Pep::decide` and the other entry points) | P = `access.pdp.max_connections` | `procurauth-pep` is synchronous. Its `PdpTransport` uses `std::net::TcpStream`. Hune gives a blocking rustls transport. |
 | File operations of the volume backend, or the checks of stored documents of the PostgreSQL backend | 8 | System calls on files block. A check reads a whole document. |
-| Validations of a document (4.36, 7.18) | `MAX_INFLIGHT_VALIDATIONS` = 4 | A validation reads a whole document |
+| Validations of a document (4.36, 7.18) or of an alert (22.4, 30.20) | `MAX_INFLIGHT_VALIDATIONS` = 4 | A validation reads a whole document |
 | DNS lookups of the HTTP clients | the other blocking threads | `getaddrinfo` blocks |
 
 A task that waits for a permit counts this wait against the deadline of its request. The PEP transport bounds each exchange with `access.pdp.timeout` (section 11).
@@ -442,7 +472,7 @@ A task that waits for a permit counts this wait against the deadline of its requ
 | Main | `server.listen` | The page, the static files, the API, `/.well-known/procurauth/actions`, `/.well-known/procurauth/resources` | Required on every route except the action document (section 11) |
 | Ops | `server.ops_listen` | `/livez`, `/readyz`, `/metrics` only | No token. The ops port MUST NOT be reachable through the edge. |
 
-Both listeners speak HTTP/1.1 through `hyper` 1.x. An own router maps about 30 routes (section 6). All paths of the main listener are relative to `server.base_path`.
+Both listeners speak HTTP/1.1 through `hyper` 1.x. An own router maps about 30 routes (section 6), and 24 more routes with `alerting.enabled = true` (30.3, 30a.2). All paths of the main listener are relative to `server.base_path`.
 
 ### 3.9 Caches
 
@@ -450,7 +480,7 @@ The table gives every cache of the server. No cache holds query results.
 
 | Cache | Key | Value | Bound | Change |
 |---|---|---|---|---|
-| Catalog | uid; folder id | The current document: canonical bytes, parsed document, lexed SQL of each panel and variable, etag, version, folder. The title of each folder. The errors of each invalid document. | 10,000 dashboards and 1,000 folders (5.7) | Own writes update it at once. The poller applies outside changes (5.8). |
+| Catalog | kind and uid; folder id | The current document: canonical bytes, parsed document, lexed SQL of each panel and variable, etag, version, folder. The title of each folder. The errors of each invalid document. | 10,000 dashboards, 1,000 alerts and 1,000 folders (5.7, 22.22) | Own writes update it at once. The poller applies outside changes (5.8). |
 | PDP answers (inside `procurauth-pep`) | subject, action, resource with its chain, match mode, usage side | The decision | `cache_max_entries` of the PEP configuration (section 11) | An answer expires after `access.pdp.cache_ttl` |
 | Static files | path under `/static/{build-hash}/` | The bytes, the media type, the SHA-256 | Fixed at build | Never: a new build gives a new hash |
 | Connection pools | one pool for each source (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL or Redis; a Kafka source has one pool for each broker); one pool for the PostgreSQL store | Idle connections | Section 8; `storage.postgres.max_connections` | Idle timeout; a broken connection leaves the pool |
@@ -577,7 +607,7 @@ One process holds the lock of the volume. The ops port is on the compose network
  Each pod makes or upgrades the schema at start (5.28): no Job, no init container
 ```
 
-The instances do not talk to each other. Each instance polls the catalog every `storage.postgres.poll_interval`. The update is progressive. An old pod and a new pod run together while the schema stays in the window of both (5.28). A failover of PostgreSQL stops the saves for 1 to 2 minutes, and the reads continue from the catalog (5.31).
+The instances do not talk to each other. With the alert module, one instance runs the alerts: it holds a session lock of PostgreSQL (26.10). Each instance polls the catalog every `storage.postgres.poll_interval`. The update is progressive. An old pod and a new pod run together while the schema stays in the window of both (5.28). A failover of PostgreSQL stops the saves for 1 to 2 minutes, and the reads continue from the catalog (5.31).
 
 ### 3.17 Sizing assumptions
 
