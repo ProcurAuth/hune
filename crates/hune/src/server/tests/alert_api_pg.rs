@@ -954,3 +954,29 @@ async fn sec_a_f7_the_list_of_silences_ends_a_page_at_the_bound_of_200_questions
     uids.sort();
     assert_eq!(uids, ["v1", "v2", "v3"]);
 }
+
+/// SEC-A I6, 27.13 rule 6: a create of a uid that the store holds asks `alert.read` on the alert in the folder of its
+/// last version. A failed read of that version gives `503 storage_unavailable`, and never `409 already_exists` with
+/// no question of `alert.read`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_i6_a_failed_read_of_the_last_version_at_a_create_gives_503() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_i6");
+    let pdp = Pdp::start(admin_or(|q| if q.action == "alert.read" { Ans::No(None) } else { Ans::yes() })).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let admin = token(ADMIN);
+    let a = Some(admin.as_str());
+    folder(&h, FOLDER, a).await;
+    let etag = create(&h, "x", doc("x", "X", false), a).await;
+    let r = write(&h, "DELETE", "/api/alerts/x", Some(&etag), &Value::Null, a).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let eve = token("user:eve");
+    let body = json!({"folder": FOLDER, "document": doc("x", "X", false)});
+    let r = write(&h, "POST", "/api/alerts", None, &body, Some(&eve)).await;
+    assert_eq!((r.status, r.json()["error"]["action"].as_str()), (403, Some("alert.write")), "{}", r.text());
+    // A row that the store cannot decode: the read of the history fails, the read of the head does not.
+    env.admin(&db, "UPDATE hune_alert_versions SET saved_by = 'bad' || chr(1) WHERE uid = 'x'");
+    let r = write(&h, "POST", "/api/alerts", None, &body, Some(&eve)).await;
+    assert_eq!((r.status, r.code()), (503, "storage_unavailable".to_owned()), "{}", r.text());
+}

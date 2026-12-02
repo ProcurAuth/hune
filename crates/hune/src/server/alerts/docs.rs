@@ -250,14 +250,14 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let uid = valid.alert.uid().clone();
     // 27.13 rule 6: a uid that a store holds, also a deleted alert, gives `409 already_exists` after `alert.read` on
     // the alert, in the folder of its last version.
+    // A failed read gives its error: the create must not reach `409 already_exists` with no question.
     let held = match common::entry(services, &uid) {
         Some(entry) => Some(entry.folder().clone()),
-        None => services
-            .store
-            .history(&DocKey::alert(uid.clone()), None, 1)
-            .await
-            .ok()
-            .and_then(|v| v.into_iter().next().map(|m| m.folder)),
+        None => match services.store.history(&DocKey::alert(uid.clone()), None, 1).await {
+            Ok(v) => v.into_iter().next().map(|m| m.folder),
+            Err(StoreError::NotFound) => None,
+            Err(e) => return Err(map_store_error(&e)),
+        },
     };
     if let Some(held_folder) = held {
         return Err(gate::already_exists(&ctx, held_folder.as_str(), uid.as_str()).await);
