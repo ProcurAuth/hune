@@ -9,7 +9,8 @@
 //! The column of an error is in the text or just after it. It is absent only for an empty text and for a text above
 //! `MAX_MATH_BYTES` bytes. The evaluation of a tree on random `numbers` and `series` refs ends with a value that is
 //! not a scalar, or with `label_join_ambiguous`. A value has at most as many items as the largest ref (23.15), and
-//! two runs give the same result.
+//! two runs give the same result. A room of cells that is smaller gives the same result or `too_many_cells`, never
+//! another value (23.23, B4 and B7).
 #![no_main]
 
 use hune_core::alert::expr::RefValue;
@@ -140,11 +141,16 @@ fuzz_target!(|data: &[u8]| {
     let mut rng = Rng(seed);
     let refs: Vec<(&str, RefValue)> = names.iter().map(|n| (*n, random_ref(&mut rng))).collect();
     let lookup = |name: &str| refs.iter().find(|(n, _)| *n == name).map(|(_, v)| v);
-    let first = evaluate(&tree.root, &lookup);
+    let first = evaluate(&tree.root, &lookup, u64::MAX);
     assert_ne!(first, Err(EvalFault::Internal), "a tree whose refs exist has a value");
+    assert_ne!(first, Err(EvalFault::TooManyCells), "no room is above u64::MAX");
     if let Ok(value) = &first {
         let largest = refs.iter().map(|(_, v)| v.items()).max().unwrap_or(0);
         assert!(value.items() <= largest, "{} items, the largest ref has {largest}", value.items());
     }
-    assert_eq!(bits(&first), bits(&evaluate(&tree.root, &lookup)), "two runs differ");
+    assert_eq!(bits(&first), bits(&evaluate(&tree.root, &lookup, u64::MAX)), "two runs differ");
+    let small = evaluate(&tree.root, &lookup, rng.next() % 64);
+    if small != Err(EvalFault::TooManyCells) {
+        assert_eq!(bits(&small), bits(&first), "a smaller room changes the result");
+    }
 });

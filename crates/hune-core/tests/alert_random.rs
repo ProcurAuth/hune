@@ -605,7 +605,7 @@ fn check_values(tree: &Node, values: &[Option<f64>], tag: &dyn Fn() -> String) {
         .map(|(name, v)| (*name, RefValue::Numbers(vec![NumbersItem { labels: LabelSet::default(), value: *v }])))
         .collect();
     let lookup = |name: &str| refs.iter().find(|(n, _)| *n == name).map(|(_, v)| v);
-    let got = evaluate(tree, &lookup).unwrap_or_else(|e| panic!("{}: {e:?}", tag()));
+    let got = evaluate(tree, &lookup, u64::MAX).unwrap_or_else(|e| panic!("{}: {e:?}", tag()));
     let RefValue::Numbers(items) = got else { panic!("{}: a series", tag()) };
     assert_eq!(items.len(), 1, "{}", tag());
     assert!(items[0].labels.is_empty(), "{}", tag());

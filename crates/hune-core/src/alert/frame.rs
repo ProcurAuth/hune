@@ -18,6 +18,7 @@ use crate::frame::{Column, Frame, FrameValue, Kind};
 use crate::sql::values::is_number_text;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// The rule of 23.9 or 23.10 that a frame breaks. Each one gives the run code `bad_frame`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,9 +85,13 @@ impl Budget {
 ///
 /// A name occurs one time in a set. A value is never the empty text: a label with the empty text as its value is not
 /// in the set (23.8, rule 2).
+///
+/// The labels never change after the build, so a copy shares them: a clone costs one pointer. An expression copies
+/// the label set of each item of its input, and a Math can hold many copies of a ref at one time (23.23, B3). Thus
+/// the label bytes of a run are the label bytes of its queries only.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct LabelSet {
-    labels: Vec<(String, String)>,
+    labels: Arc<[(String, String)]>,
 }
 
 impl LabelSet {
@@ -98,7 +103,7 @@ impl LabelSet {
         if labels.windows(2).any(|w| w[0].0 == w[1].0) {
             return None;
         }
-        Some(LabelSet { labels })
+        Some(LabelSet { labels: labels.into() })
     }
 
     /// Gives the labels, in byte order of the names.

@@ -1035,6 +1035,27 @@ fn al_k06_each_secret_accepts_only_env_and_file() {
 }
 
 #[test]
+fn the_smtp_password_has_no_control_character() {
+    // I-4 of the security review C: `AUTH PLAIN` puts a NUL between the user and the password, so a NUL in the
+    // password makes the message ambiguous (RFC 4616). A CR or a LF in the password is a fault too.
+    let fx = Fx::new();
+    let five = five_types(&fx);
+    let line = five.lines().find(|l| l.contains("password_file") && l.contains(&fx.path("smtp-pw"))).unwrap();
+    let text = replace_once(&five, line, "  password_env = \"SMTP_PW\"");
+    for value in ["pw\0x", "pw\rx", "pw\nx", "pw\tx", "pw\u{85}x"] {
+        let e = fx.load_env(&text, &[("SMTP_PW", value)]).unwrap_err();
+        assert_eq!(e.len(), 1, "{e:?}");
+        assert!(
+            e[0].starts_with(
+                "channel \"mail-oncall\".password: expected a text of 1 to 1024 bytes with no control character, found (value hidden)"
+            ),
+            "{e:?}"
+        );
+    }
+    assert!(fx.load_env(&text, &[("SMTP_PW", "pw with spaces and é")]).is_ok());
+}
+
+#[test]
 fn al_k06_the_email_user_accepts_the_three_forms() {
     let fx = Fx::new();
     let five = five_types(&fx);

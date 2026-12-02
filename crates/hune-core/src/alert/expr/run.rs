@@ -9,8 +9,8 @@
 //!   holds the cells of the ref: 1 for each item and 1 for each point (B3). A `null` cell gives no point, so the ref
 //!   holds this count or fewer.
 //! - A Reduce and a Threshold have the count of their input. A Resample counts its windows with a sample before
-//!   its build. A Math counts the matches of its last operation: its value is at most as large as its larger operand,
-//!   and the run keeps the value only after the check.
+//!   its build. A Math counts each value that it holds while it works, before the build of the value: the room is
+//!   the budget less the cells of the refs. The run keeps the value of the Math only after the check.
 //!
 //! [`evaluate`] gives the class of a run from the answers of its queries (24.5). The leader and the dry run use the
 //! same function. The rule 7 of 24.5 (the bound of the series rows) reads the state, so the caller applies it after.
@@ -195,8 +195,10 @@ impl Evaluation {
                 RefValue::Series(resample_ref(items, window.ms(), *function))
             }
             ExpressionBody::Math { tree, .. } => {
-                let value = math_eval::evaluate(&tree.root, &|name| self.get(name)).map_err(|f| match f {
+                let room = self.budgets.max_cells.saturating_sub(self.cells);
+                let value = math_eval::evaluate(&tree.root, &|name| self.get(name), room).map_err(|f| match f {
                     EvalFault::LabelJoinAmbiguous => RunFault::at(RunCode::LabelJoinAmbiguous, at),
+                    EvalFault::TooManyCells => RunFault::at(RunCode::TooManyCells, at),
                     EvalFault::Internal => internal(),
                 })?;
                 self.check(at, count(value.items()), value.cells())?;

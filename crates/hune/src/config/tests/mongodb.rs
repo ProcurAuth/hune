@@ -324,6 +324,36 @@ fn a_uri_that_the_driver_refuses_gives_the_message_of_the_driver_with_the_secret
 }
 
 #[test]
+fn a_password_with_an_unencoded_question_mark_or_a_kelvin_sign_never_shows() {
+    // C-2 of the security review C. The driver ends the user information at the first `?`, so it does not see this
+    // password. In the file, the check of a secret finds it. From a variable, the start refuses the text before the
+    // driver, and the message hides the text up to the last `@`.
+    let fx = Fx::new();
+    let uri = "mongodb://hune_ro:pa?ss@db-1:27017/?tls=true";
+    assert_eq!(
+        uri_error(&fx, &with_uri(&fx, uri)),
+        "expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found a password in the user information (value hidden)"
+    );
+    let text = use_form(&open_file(&fx), "uri_file", "uri_env", "\"MGS_URI\"");
+    let e = fx.load_env(&text, &[("MGS_URI", uri)]).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].starts_with(
+            "mongodb \"events\".uri: expected a URI with no `@` after the first `?`, found \"mongodb://<hidden>@db-1:27017/?tls=true\""
+        ),
+        "{e:?}"
+    );
+    assert!(!e[0].contains("pa?ss") && !e[0].contains(":pa"), "{e:?}");
+    // The driver lowercases U+212A KELVIN SIGN to `k`, and so does the check of a secret in the file.
+    let e =
+        uri_error(&fx, &with_uri(&fx, "mongodb://hune_ro@db/?tls=true&tlsCertificate\u{212A}eyFilePassword=k3y-pass"));
+    assert_eq!(
+        e,
+        "expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found the option `tlsCertificateKeyFilePassword` (value hidden)"
+    );
+}
+
+#[test]
 fn the_scheme_mongodb_srv_stops_the_start() {
     let fx = Fx::new();
     let e = uri_error(&fx, &with_uri(&fx, "mongodb+srv://hune_ro@cluster.example.org/?tls=true"));

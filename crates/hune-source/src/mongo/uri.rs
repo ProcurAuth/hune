@@ -7,7 +7,14 @@
 //! - the scheme ends at the first `://`;
 //! - the options start at the first `?` after the scheme, and their pairs are `key=value` items with `&` between them;
 //! - the user information ends at the last `@` before the options;
-//! - the password starts at the first `:` of the user information.
+//! - the password starts at the first `:` of the user information;
+//! - the name of an option is in lower case by the rules of Unicode, so U+212A KELVIN SIGN is a `k`.
+//!
+//! A password with an unencoded `?` makes the driver end the user information too early: it then reads a part of the
+//! password as a host or as an option, and its message can quote that part. Thus an `@` after the first `?` makes the
+//! user information of Hune differ from the one of the driver ([`user_info_differs`]): the user information of Hune
+//! ends at the last `@` of the text. The hidden form hides it, the check of a secret reads it, and the start refuses
+//! the text before the driver reads it.
 //!
 //! The functions never fail and never panic: a text that is not a URI has a hidden form too.
 
@@ -108,9 +115,28 @@ pub fn options(text: &str) -> Vec<UriOption<'_>> {
         .collect()
 }
 
-/// True when `key` names the option `name`. The driver reads an option name with no regard to case (8b.4).
+/// True when `key` names the option `name`. The driver reads an option name with no regard to case (8b.4): it
+/// changes the name to lower case with the rules of Unicode, and Hune does the same.
 pub fn is_option(key: &str, name: &str) -> bool {
-    key.eq_ignore_ascii_case(name)
+    key.to_lowercase() == name.to_lowercase()
+}
+
+/// True when an `@` comes after the first `?` of the text. The driver ends the user information at the last `@`
+/// before the first `?`, so such an `@` can end a user information that the driver does not see: a password with an
+/// unencoded `?`. Hune cannot tell this `@` from an `@` in an option value, and the start refuses the text (8b.4).
+pub fn user_info_differs(text: &str) -> bool {
+    split(text).and_then(|p| p.options).is_some_and(|options| options.contains('@'))
+}
+
+/// The user information of Hune when it differs from the one of the driver: the scheme with `://`, the text up to
+/// the last `@`, and the rest after it. The rest has no `@`.
+fn wide_user_info(text: &str) -> Option<(&str, &str, &str)> {
+    if !user_info_differs(text) {
+        return None;
+    }
+    let (scheme, after) = text.split_at(text.find("://")? + 3);
+    let (info, rest) = after.rsplit_once('@')?;
+    Some((scheme, info, rest))
 }
 
 fn is_secret_option(key: &str) -> bool {
@@ -132,6 +158,13 @@ pub fn secret_part(text: &str) -> Option<String> {
         // A text with no scheme can still hold a password: the driver refuses it, and its hidden form is HIDDEN.
         return text.contains('@').then(|| "a user information in a text with no scheme".to_owned());
     };
+    if let Some((scheme, info, rest)) = wide_user_info(text) {
+        if info.contains(':') {
+            return Some("a password in the user information".to_owned());
+        }
+        // The rest has no `@`, so its user information does not differ.
+        return secret_part(&format!("{scheme}{rest}"));
+    }
     if parts.user_info.is_some_and(|info| info.contains(':')) {
         return Some("a password in the user information".to_owned());
     }
@@ -142,9 +175,16 @@ pub fn secret_part(text: &str) -> Option<String> {
 }
 
 /// The hidden form of a URI (13.20): the password of the user information and the value of each option of
-/// [`SECRET_OPTIONS`] become [`HIDDEN`]. A text with no `://` becomes [`HIDDEN`] in full. The rest of the text stays.
+/// [`SECRET_OPTIONS`] become [`HIDDEN`]. A text with no `://` becomes [`HIDDEN`] in full. When the user information
+/// of Hune differs from the one of the driver ([`user_info_differs`]), the whole text from `://` to the last `@`
+/// becomes [`HIDDEN`]. The rest of the text stays.
 pub fn hide_secrets(text: &str) -> String {
     let Some(parts) = split(text) else { return HIDDEN.to_owned() };
+    if let Some((scheme, _, rest)) = wide_user_info(text) {
+        // The rest has no `@`, so its hidden form starts with the scheme and hides only the secret options.
+        let tail = hide_secrets(&format!("{scheme}{rest}"));
+        return format!("{scheme}{HIDDEN}@{}", tail.get(scheme.len()..).unwrap_or_default());
+    }
     let mut out = String::with_capacity(text.len());
     out.push_str(parts.scheme);
     if let Some(info) = parts.user_info {
@@ -179,11 +219,18 @@ pub fn hide_secrets(text: &str) -> String {
 pub fn scrub(message: &str, text: &str) -> String {
     let mut secrets: Vec<String> = Vec::new();
     if let Some(parts) = split(text) {
-        if let Some((_, password)) = parts.user_info.and_then(|info| info.split_once(':')) {
+        let wide = wide_user_info(text);
+        for (_, password) in [parts.user_info, wide.map(|(_, info, _)| info)]
+            .into_iter()
+            .flatten()
+            .filter_map(|info| info.split_once(':'))
+        {
             secrets.push(password.to_owned());
             secrets.push(percent_decode(password));
         }
-        for option in options(text) {
+        // The options after the last `@` too, when the user information of Hune differs.
+        let rest = wide.map(|(scheme, _, rest)| format!("{scheme}{rest}"));
+        for option in options(text).into_iter().chain(rest.as_deref().map(options).unwrap_or_default()) {
             if let (true, Some(value)) = (is_secret_option(option.key), option.value) {
                 secrets.push(value.to_owned());
                 secrets.push(percent_decode(value));
@@ -248,9 +295,10 @@ mod tests {
         let text = "mongodb://u:p@ss@word@h/?tls=true";
         assert_eq!(hide_secrets(text), "mongodb://u:<hidden>@h/?tls=true");
         assert!(!hide_secrets(text).contains("ss"));
-        // An `@` in the options is not the end of the user information.
+        // An `@` in the options can end a user information that the driver does not see: the text up to it is
+        // hidden (C-2 of the security review C), and the start refuses the text. It holds no `:`, so no password.
         let text = "mongodb://h/?appName=a@b";
-        assert_eq!(hide_secrets(text), text);
+        assert_eq!(hide_secrets(text), "mongodb://<hidden>@b");
         assert_eq!(secret_part(text), None);
     }
 
@@ -349,6 +397,43 @@ mod tests {
         assert_eq!(percent_decode("a%2"), "a%2");
         assert_eq!(percent_decode("%zz%41"), "%zzA");
         assert_eq!(percent_decode("%"), "%");
+    }
+
+    #[test]
+    fn an_at_sign_after_the_first_question_mark_hides_the_text_before_it() {
+        // C-2 of the security review C: a password with an unencoded `?`. The driver ends the user information at the
+        // first `?`, so it reads a part of the password as a host. Hune hides the text up to the last `@`.
+        let t = "mongodb://hune_ro:pa?ss@db-1:27017/?tls=true";
+        assert!(user_info_differs(t));
+        assert_eq!(hide_secrets(t), "mongodb://<hidden>@db-1:27017/?tls=true");
+        assert_eq!(secret_part(t).as_deref(), Some("a password in the user information"));
+        assert_eq!(scrub("bad pa?ss and pa%3Fss", t), "bad <hidden> and pa%3Fss");
+        // A `/` after the `?` and a secret option after the last `@`.
+        let t = "mongodb://u:a?b/c@h/?proxyPassword=zz&tls=true";
+        assert_eq!(hide_secrets(t), "mongodb://<hidden>@h/?proxyPassword=<hidden>&tls=true");
+        assert_eq!(secret_part(t).as_deref(), Some("a password in the user information"));
+        // No `:` before the last `@`: the options after it still count.
+        let t = "mongodb://u?q@h/?proxyPassword=zz";
+        assert_eq!(secret_part(t).as_deref(), Some("the option `proxyPassword`"));
+        assert_eq!(hide_secrets(t), "mongodb://<hidden>@h/?proxyPassword=<hidden>");
+        // An `@` in an option value: Hune cannot tell it from the end of a user information.
+        let t = "mongodb://h:27017/?tlsCAFile=/run/a@b.pem";
+        assert!(user_info_differs(t));
+        assert_eq!(hide_secrets(t), "mongodb://<hidden>@b.pem");
+        assert!(!user_info_differs("mongodb://u:p@h/?tlsCAFile=/run/a%40b.pem"));
+        assert!(!user_info_differs("mongodb://u:p@ss@h/?tls=true"));
+    }
+
+    #[test]
+    fn an_option_name_folds_to_lower_case_as_the_driver_folds_it() {
+        // C-2: the driver lowercases a name with the rules of Unicode, so U+212A KELVIN SIGN is a `k`.
+        let t = "mongodb://h/?tlsCertificate\u{212A}eyFilePassword=pw-kelvin&tls=true";
+        assert!(is_option("tlsCertificate\u{212A}eyFilePassword", "tlsCertificateKeyFilePassword"));
+        assert_eq!(secret_part(t).as_deref(), Some("the option `tlsCertificateKeyFilePassword`"));
+        assert!(!hide_secrets(t).contains("pw-kelvin"), "{}", hide_secrets(t));
+        assert_eq!(scrub("value pw-kelvin", t), "value <hidden>");
+        // A name that lowercases to another name is not that name.
+        assert!(!is_option("tl\u{17F}", "tls"));
     }
 
     #[test]

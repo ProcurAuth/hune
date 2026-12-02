@@ -158,8 +158,8 @@ fn shown(text: &str) -> String {
 /// Parses the URI of a block with the parser of the driver and gives its facts (8b.4, 13.13). This is the check of the
 /// start: the parser of [`MongoDriver::connect`] reads the same text and gives the same options.
 ///
-/// The checks run in this order: the scheme, the parser of the driver, the options that Hune refuses, the mechanism,
-/// the login, and the absolute paths. The check of a secret in the file (13.13, check 1) is the work of the caller,
+/// The checks run in this order: the scheme, an `@` after the first `?` ([`uri::user_info_differs`]), the parser of
+/// the driver, the options that Hune refuses, the mechanism, the login, and the absolute paths. The check of a secret in the file (13.13, check 1) is the work of the caller,
 /// because only the caller knows the form of the key. Each message shows the URI with its secret parts hidden.
 ///
 /// # Errors
@@ -169,6 +169,14 @@ pub fn parse_uri(text: &str) -> Result<MongoUri, String> {
     if text.split_once("://").is_some_and(|(scheme, _)| scheme == SRV_SCHEME) {
         return Err(format!(
             "expected the scheme mongodb, found the scheme mongodb+srv in {}: this build has no resolver of DNS SRV records (8b.4)",
+            shown(text)
+        ));
+    }
+    // The driver ends the user information at the first `?`. It would read a part of a password with an unencoded
+    // `?` as a host, and quote it in its message. Hune cannot tell such an `@` from an `@` in an option value.
+    if uri::user_info_differs(text) {
+        return Err(format!(
+            "expected a URI with no `@` after the first `?`, found {}: the driver ends the user information at the first `?`; write %3F for a `?` and %40 for an `@` (8b.4)",
             shown(text)
         ));
     }
@@ -269,7 +277,13 @@ pub fn parse_uri(text: &str) -> Result<MongoUri, String> {
 
 /// A file of the URI must still hold the bytes that the start read and checked (13.2 rule 4: the file is read one
 /// time). A file that changed gives an error, so the trust roots and the identity never change in silence.
+///
+/// The check follows the read of the start (13.6): it refuses a symbolic link as the last part of the path and a
+/// path that is not a regular file, and it compares the device and the inode before and after the open. It reads one
+/// byte more than the bytes of the start, at most 1 MiB and 1 byte (13.13): a longer file changed.
 fn check_file(path: &Path, expected: Option<&[u8]>, what: &str) -> Result<(), MongoError> {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
     let fault = |m: String| MongoError {
         class: MongoErrorClass::Tls,
         code: None,
@@ -279,11 +293,23 @@ fn check_file(path: &Path, expected: Option<&[u8]>, what: &str) -> Result<(), Mo
     let Some(expected) = expected.filter(|e| !e.is_empty()) else {
         return Err(fault(format!("The bytes of the {what} are not known.")));
     };
-    match std::fs::read(path) {
-        Ok(bytes) if bytes == expected => Ok(()),
-        Ok(_) => Err(fault(format!("The {what} changed after the start."))),
-        Err(_) => Err(fault(format!("The {what} cannot be read."))),
+    let cannot_read = || fault(format!("The {what} cannot be read."));
+    let before = std::fs::symlink_metadata(path).map_err(|_| cannot_read())?;
+    if before.file_type().is_symlink() {
+        return Err(fault(format!("The {what} is a symbolic link.")));
     }
+    if !before.is_file() {
+        return Err(fault(format!("The {what} is not a regular file.")));
+    }
+    let file = std::fs::File::open(path).map_err(|_| cannot_read())?;
+    let after = file.metadata().map_err(|_| cannot_read())?;
+    if !after.is_file() || after.dev() != before.dev() || after.ino() != before.ino() {
+        return Err(fault(format!("The {what} changed after the start.")));
+    }
+    let limit = u64::try_from(expected.len()).unwrap_or(u64::MAX).saturating_add(1);
+    let mut bytes = Vec::with_capacity(expected.len().saturating_add(1));
+    file.take(limit).read_to_end(&mut bytes).map_err(|_| cannot_read())?;
+    if bytes == expected { Ok(()) } else { Err(fault(format!("The {what} changed after the start."))) }
 }
 
 /// Builds the options of the driver for a connection (8b.4, 8b.9): the URI, parsed by the parser of the start, and the
@@ -965,6 +991,59 @@ mod tests {
             assert!(e.contains(part), "{text}: {e}");
             assert!(!e.contains("pw-marker"), "{text}: {e}");
         }
+    }
+
+    #[test]
+    fn an_at_sign_after_the_first_question_mark_stops_the_start_and_shows_no_part_of_the_password() {
+        // C-2 of the security review C. The driver ends the user information at the first `?`: it reads `hune_ro:pa`
+        // as a host and quotes `pa` in its message. Hune refuses the text before the driver, and hides the text up to
+        // the last `@`.
+        for (text, shown) in [
+            ("mongodb://hune_ro:pa?ss@db-1:27017/?tls=true", "mongodb://<hidden>@db-1:27017/?tls=true"),
+            ("mongodb://u:a?b/c@h/?tls=true", "mongodb://<hidden>@h/?tls=true"),
+            ("mongodb://h:27017/?tlsCAFile=/run/a@b.pem", "mongodb://<hidden>@b.pem"),
+        ] {
+            // The whole message is known, so it holds no part of the password.
+            assert_eq!(
+                refused(text),
+                format!(
+                    "expected a URI with no `@` after the first `?`, found \"{shown}\": the driver ends the user information at the first `?`; write %3F for a `?` and %40 for an `@` (8b.4)"
+                ),
+                "{text}"
+            );
+        }
+        // With the `@` of the option value encoded, the driver reads the text.
+        assert!(parse_uri("mongodb://u:p@h:27017/?tlsCAFile=/run/a%40b.pem").is_ok());
+    }
+
+    #[test]
+    fn a_percent_sign_before_a_character_of_more_than_one_byte_is_an_error_and_not_a_panic() {
+        // C-3 of the security review C: the driver read the two bytes after each `%` of the user information as a
+        // text, and a cut inside a character panics. The panic text showed the character of the password.
+        for (text, what) in [
+            ("mongodb://hune:p%\u{20AC}x@h/", "password"),
+            ("mongodb://hune:p%a\u{20AC}@h/", "password"),
+            ("mongodb://hune:p%\u{10348}@h/", "password"),
+            ("mongodb://h%\u{E9}u:pw-marker@h/", "username"),
+        ] {
+            let e = std::panic::catch_unwind(|| parse_uri(text)).expect("no panic").expect_err(text);
+            assert!(
+                e.starts_with("expected a MongoDB connection string that the driver accepts, found \"mongodb://"),
+                "{e}"
+            );
+            assert!(e.ends_with(&format!(": {what} cannot contain unescaped %")), "{e}");
+            if what == "password" {
+                assert!(e.contains(":<hidden>@h/") && e.is_ascii(), "{e}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_secret_option_with_a_kelvin_sign_is_hidden_in_the_message_of_the_driver() {
+        // C-2: the driver lowercases `tlsCertificate\u{212A}eyFilePassword` to the name of a refused option.
+        let e = refused("mongodb://hune_ro@h/?tlsCertificate\u{212A}eyFilePassword=pw-kelvin&tls=true");
+        assert!(e.starts_with("expected a MongoDB connection string that the driver accepts"), "{e}");
+        assert!(!e.contains("pw-kelvin"), "{e}");
     }
 
     #[test]

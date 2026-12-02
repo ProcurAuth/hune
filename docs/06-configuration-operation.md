@@ -998,7 +998,7 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W35 | `alerting.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `alerting.postgres.owner.host` | `alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address.` |
 | W36 | `channel "<name>".plain_http = true` and the host of the URL of the channel is not a loopback address | `channel "<name>".plain_http` | `channel "<name>".plain_http is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text.` |
 
-A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. W30 comes after W1 in the log (29.9).
+A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. The checks read the name `localhost` as text: a start check makes no DNS lookup, so it cannot see what the name gives. Make sure that the file `/etc/hosts` of the pod gives a loopback address for `localhost`. W30 comes after W1 in the log (29.9).
 
 ### 13.16 Example file LOCAL
 

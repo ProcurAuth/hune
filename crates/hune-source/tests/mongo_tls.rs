@@ -147,6 +147,38 @@ async fn ms10_a_key_file_that_changed_is_refused_before_any_connection() {
     assert_eq!(e.message, "The key file of the client cannot be read.");
 }
 
+/// MS10, I-3 of the security review C: the check at a connection reads a file as the start reads it (13.6). It refuses
+/// a symbolic link and a path that is not a regular file, and it reads one byte more than the bytes of the start
+/// only. The test needs no server: the check runs first.
+#[tokio::test]
+async fn ms10_the_check_of_a_file_refuses_a_link_and_reads_one_byte_more_than_the_start() {
+    let o = options("127.0.0.1", 1, CA, "ca6.pem");
+    let path = o.uri.tls_ca_file.clone().unwrap();
+    let dir = path.parent().unwrap().to_path_buf();
+    let with_ca = |p: &std::path::Path| {
+        let mut o = o.clone();
+        let text = format!("mongodb://u:p@127.0.0.1:1/?directConnection=true&tls=true&tlsCAFile={}", p.display());
+        o.uri = parse_mongo_uri(&text).unwrap();
+        o
+    };
+    let link = dir.join("ca6-link.pem");
+    drop(std::fs::remove_file(&link));
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let big = dir.join("ca6-big.pem");
+    // A sparse file of 64 GiB: the check reads one byte more than the CA of the start, and the bytes differ.
+    std::fs::File::create(&big).unwrap().set_len(64 << 30).unwrap();
+    for (file, message) in [
+        (&link, "The CA file is a symbolic link."),
+        (&dir, "The CA file is not a regular file."),
+        (&big, "The CA file changed after the start."),
+    ] {
+        let e = MongoDriver::connect(with_ca(file)).await.map(|_| ()).unwrap_err();
+        assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)), "{e:?}");
+        assert_eq!(e.message, message);
+    }
+    std::fs::remove_file(&big).unwrap();
+}
+
 /// W16, MS21: `tlsInsecure=true` turns off the check of the certificate and of the name. The handshake with a
 /// certificate of another CA and another name passes, and the error comes from the protocol after it.
 #[tokio::test]

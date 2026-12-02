@@ -508,7 +508,7 @@ One notification channel (section 28). The label is the name of the channel: it 
 | `channel "<name>".smtp_port` | an integer from 1 to 65535 | no | V | the type is `"email"` | the type is another | `465` | The port of the SMTP server. |
 | `channel "<name>".tls` | "implicit" or "starttls" | no | V | the type is `"email"` | the type is another | `"implicit"` | `implicit` starts TLS at the connection. `starttls` starts TLS after the greeting, and refuses the send when the server does not offer it. No mode sends in clear text. |
 | `channel "<name>".user` (type `email`) | a text of 1 to 256 bytes with no control character | no | V, E, F | the type is `"email"` | the type is another | `"alerts@example.org"` | The login of the SMTP account. |
-| `channel "<name>".password` | a text of 1 to 1024 bytes | yes | E, F | the type is `"email"` | the type is another | `password_file = "/run/secrets/smtp/password"` | The password of the SMTP account. |
+| `channel "<name>".password` | a text of 1 to 1024 bytes with no control character | yes | E, F | the type is `"email"` | the type is another | `password_file = "/run/secrets/smtp/password"` | The password of the SMTP account. |
 | `channel "<name>".from` | a text of 3 to 254 bytes with no space and no control character | no | V | the type is `"email"` | the type is another | `"alerts@example.org"` | The sender: an address of 29.7. |
 | `channel "<name>".to` | a list of 1 to 16 texts, each of 3 to 254 bytes with no space and no control character | no | V | the type is `"email"` | the type is another | `["oncall@example.org"]` | The recipients: addresses of 29.7, with no repeated item. |
 

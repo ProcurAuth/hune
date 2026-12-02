@@ -584,6 +584,48 @@ fn each_expression_checks_the_budgets_before_the_run_keeps_its_ref() {
 }
 
 #[test]
+fn a_math_counts_the_values_that_it_holds_during_its_work() {
+    // B3: the run holds the values of a Math while it computes them. `**` nests to the right with no `(`, so each
+    // `abs($A)` on the left waits for the right side. A: one series of 3,999 points, 4,000 cells. The budget has room
+    // for one copy of A, not for two: the third copy is never made.
+    let budgets = Budgets { max_series: 10, max_cells: 10_000 };
+    let a = RefValue::Series(vec![SeriesItem {
+        labels: LabelSet::from_pairs([("host".to_owned(), "a".to_owned())]).unwrap(),
+        points: (0..3_999).map(|i| Point { time_ms: 1000.0 * f64::from(i), value: -1.0 }).collect(),
+    }]);
+    let math = |name: &str, text: &str| Expression {
+        expr_ref: name.to_owned(),
+        body: ExpressionBody::Math { expression: text.to_owned(), tree: hune_core::alert::math::parse(text).unwrap() },
+    };
+    let mut run = Evaluation::new(budgets);
+    run.add_ref("A", a.clone()).unwrap();
+    let chain = ["abs($A)"; 3].join(" ** ");
+    assert_eq!(run.add_expression(&math("B", &chain)), Err(RunFault::at(RunCode::TooManyCells, "B")));
+    assert_eq!(run.cells(), 4_000);
+    // One copy of A fits, and its value is right.
+    run.add_expression(&math("C", "abs($A) * 2")).unwrap();
+    assert_eq!(run.cells(), 8_000);
+    let Some(RefValue::Series(items)) = run.get("C") else { panic!("a series") };
+    assert!(items[0].points.iter().all(|p| p.value == 2.0));
+    // The longest chain in 256 tokens: 51 copies of A. At the last `**`, the run holds A, the 51 copies and the
+    // result: 53 x 4,000 cells. A budget with room for them gives the value of `pow`, and one cell less refuses it.
+    let chain = ["abs($A)"; 51].join(" ** ");
+    for (max_cells, fits) in [(53 * 4_000, true), (53 * 4_000 - 1, false)] {
+        let mut wide = Evaluation::new(Budgets { max_series: 10, max_cells });
+        wide.add_ref("A", a.clone()).unwrap();
+        let got = wide.add_expression(&math("B", &chain));
+        if fits {
+            got.unwrap();
+            let Some(RefValue::Series(items)) = wide.get("B") else { panic!("a series") };
+            assert!(items[0].points.iter().all(|p| p.value == 1.0));
+            assert_eq!(wide.cells(), 8_000);
+        } else {
+            assert_eq!(got, Err(RunFault::at(RunCode::TooManyCells, "B")));
+        }
+    }
+}
+
+#[test]
 fn a_value_of_another_type_is_internal() {
     // A valid alert never gives it: the static types of 23.21 refuse such an input at save.
     let mut run = Evaluation::new(REFERENCE);

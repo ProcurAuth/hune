@@ -30,6 +30,21 @@
                                      let uri = format!(
                                          "http://{host}/computeMetadata/v1/instance/service-accounts/default/token"
                                      );
+--- a/src/client/options.rs
++++ b/src/client/options.rs
+@@ -1627,9 +1627,11 @@
+ 
+     // All instances of '%' in the username must be part of an percent-encoded substring. This means
+     // that there must be two hexidecimal digits following any '%' in the username.
++    // hune: read two bytes, not a text slice. A slice that cuts a character of two bytes or more panics, and the
++    // panic text shows the character (security review C, C-3).
+     if s.split('%')
+         .skip(1)
+-        .any(|part| part.len() < 2 || part[0..2].chars().any(|c| !c.is_ascii_hexdigit()))
++        .any(|part| part.len() < 2 || !part.as_bytes()[..2].iter().all(u8::is_ascii_hexdigit))
+     {
+         return Err(Error::invalid_argument(format!(
+             "{userinfo_type} cannot contain unescaped %"
 --- a/src/cmap/establish/handshake.rs
 +++ b/src/cmap/establish/handshake.rs
 @@ -1,4 +1,4 @@

@@ -1784,7 +1784,7 @@ static KEYS: [KeyDesc; 253] = [
         .necessary(CHANNEL_EMAIL_NECESSARY)
         .forbidden(CHANNEL_OTHER_TYPE)
         .doc_ref(Ref::Str("alerts@example.org")),
-    KeyDesc::new("channel.password", text(1, 1024, TextRule::Any), "The password of the SMTP account.")
+    KeyDesc::new("channel.password", text(1, 1024, TextRule::NoControl), "The password of the SMTP account.")
         .secret()
         .when(CHANNEL_EMAIL)
         .necessary(CHANNEL_EMAIL_NECESSARY)
