@@ -913,3 +913,75 @@ async fn al_p10_the_watchdog_closes_the_session_of_a_stuck_scheduler() {
     })
     .await;
 }
+
+/// The test double of the dispatcher of 26.13: it counts its ticks, runs one transaction of the queue with the
+/// fence at each tick, and ends the leadership at the tick `fail_at`.
+struct CountingDispatch {
+    ticks: AtomicU64,
+    fenced: AtomicU64,
+    fail_at: u64,
+}
+
+impl crate::alerting::Dispatch for CountingDispatch {
+    fn tick<'a>(
+        &'a self,
+        _shared: &'a crate::alerting::Shared,
+        queue: &'a crate::alerting::SessionQueue,
+    ) -> crate::alerting::DispatchTick<'a> {
+        Box::pin(async move {
+            use crate::alerting::{Lost, LostReason};
+            let n = self.ticks.fetch_add(1, Ordering::SeqCst) + 1;
+            let mut session = queue.lock().await;
+            let tx = session.begin().await.map_err(|e| Lost::of(LostReason::WriteFailed, &e))?;
+            drop(tx);
+            self.fenced.fetch_add(1, Ordering::SeqCst);
+            if n == self.fail_at {
+                return Err(Lost { reason: LostReason::WriteFailed, sqlstate: None });
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn the_leader_calls_the_dispatcher_each_tick_through_the_queue_and_its_error_ends_the_leadership() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("dispatch");
+    let fake = fake_cpu(cell(1.0)).await;
+    // A pod gives the state, the stores and the catalog. Its module is off: the test runs its own leader loop.
+    let h = start_with_fake(&fake, |_| {}, |_| {}).await;
+    let state = h.state();
+    let services = state.services().unwrap();
+    let conn = connection(&env, &db, env.port);
+    let dispatch = Arc::new(CountingDispatch { ticks: AtomicU64::new(0), fenced: AtomicU64::new(0), fail_at: 5 });
+    let shared = Arc::new(crate::alerting::Shared {
+        state: state.clone(),
+        stores: services.store.clone(),
+        catalog: services.catalog.clone(),
+        keys: keys(Some(conn.clone())),
+        db: crate::alerting::StateDb {
+            options: crate::server::startup::state_pg_options(&conn).unwrap(),
+            owner: Some(crate::server::startup::owner_options(&conn)),
+            block: hune_store::postgres::alert_state::StateBlock::Alerting,
+        },
+        instance: crate::alerting::new_row_id(),
+        clock: Arc::new(crate::alerting::SystemClock),
+        timing: test_timing().alerting,
+        dispatch: dispatch.clone(),
+    });
+    let task = tokio::spawn(crate::alerting::leader::run(shared));
+    // `DISPATCH_TICK` of the tests is 100 ms: five ticks, each with a fenced transaction, then the error of the fifth.
+    eventually("the end of the leadership by the dispatcher", Duration::from_secs(15), || async {
+        named(&h, "alerting.leader.lost").iter().any(|e| e["reason"] == "write_failed")
+    })
+    .await;
+    assert!(dispatch.ticks.load(Ordering::SeqCst) >= 5);
+    assert_eq!(dispatch.fenced.load(Ordering::SeqCst), dispatch.ticks.load(Ordering::SeqCst));
+    // The pod leads again after `LEADER_RETRY`, and the ticks go on.
+    eventually("a second leadership", Duration::from_secs(10), || async {
+        named(&h, "alerting.leader.acquired").len() >= 2 && dispatch.ticks.load(Ordering::SeqCst) > 6
+    })
+    .await;
+    task.abort();
+}
