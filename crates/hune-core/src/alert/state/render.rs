@@ -305,7 +305,7 @@ pub fn render(
         reason,
         series: listed,
     };
-    let writes = vec![Write::StartAttempt { row: row.id, word, level: inc.level, at: now }];
+    let writes = vec![Write::StartAttempt { row: row.id, word, level: inc.level, at: now, body: None }];
     (Render::Send(message), writes)
 }
 
@@ -354,7 +354,9 @@ pub fn finish_attempt(
 /// The start of a retry (26.13 rule 4): the row keeps its word and its level, and no check runs again. No write for
 /// a row that has no word: such a row never had an attempt.
 pub fn retry_attempt(row: &OutboxRow, now: UtcMillis) -> Vec<Write> {
-    row.word.map_or_else(Vec::new, |word| vec![Write::StartAttempt { row: row.id, word, level: row.level, at: now }])
+    row.word.map_or_else(Vec::new, |word| {
+        vec![Write::StartAttempt { row: row.id, word, level: row.level, at: now, body: None }]
+    })
 }
 
 /// The repeat timer of an open incident at `now` (25.12, 26.13 rule 8). A pair gets one `repeat` row when it is

@@ -280,6 +280,16 @@ const W_INSERT_ROW: &str = "INSERT INTO hune_alert_outbox (id, incident_id, chan
 const W_END_ROW: &str = "UPDATE hune_alert_outbox SET status = $2, detail = $3, finished_at = $4, final_failure = $5
  WHERE id = $1::text::uuid AND status = 'pending'";
 const W_SET_DUE: &str = "UPDATE hune_alert_outbox SET due_at = $2 WHERE id = $1::text::uuid AND status = 'pending'";
+/// The start of the first attempt of a row (26.13 rule 4): the attempt, the word, the level and the frozen text.
+const W_START_FIRST: &str = "UPDATE hune_alert_outbox SET attempts = attempts + 1, first_attempt_at = $2,
+       last_attempt_at = $2, word = $3, level = $4, body = $5
+ WHERE id = $1::text::uuid AND status = 'pending' AND attempts = 0";
+/// The start of a retry (26.13 rule 4): the row keeps its word, its level and its text.
+const W_START_RETRY: &str = "UPDATE hune_alert_outbox SET attempts = attempts + 1, last_attempt_at = $2
+ WHERE id = $1::text::uuid AND status = 'pending' AND attempts >= 1";
+/// The facts of the answer of an attempt (26.13 rule 6, 28.9 rules 6 and 7).
+const W_SEND_FACTS: &str = "UPDATE hune_alert_outbox SET last_status = $2, remote_code = $3, targets = $4
+ WHERE id = $1::text::uuid AND attempts >= 1";
 const W_INSERT_TRANSITION: &str = "INSERT INTO hune_alert_transitions (id, incident_id, happened_at, kind, series_key,
        channel, message_id, detail)
   VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7::text::uuid, $8)";
@@ -757,10 +767,25 @@ impl StateTx<'_> {
             Write::SetDue { row, due_at } => {
                 self.x1(W_SET_DUE, &[&id_text(*row), &to_system(*due_at)], "set the due time of a row").await?;
             }
-            Write::StartAttempt { .. } => {
-                // The first transaction of a send writes the text of the message with the attempt (26.13 rule 4):
-                // the dispatcher sends it, and a run never gives it.
-                return Err(StateError::Unsupported("the start of an attempt needs the text of the dispatcher"));
+            Write::StartAttempt { row, word, level, at, body } => match body {
+                // The first attempt freezes the text (26.13 rule 4). A first attempt with no text matches no row of
+                // the statement of a retry, so the transaction fails.
+                Some(body) => {
+                    self.x1(
+                        W_START_FIRST,
+                        &[&id_text(*row), &to_system(*at), &word.as_str(), &level.as_str(), body],
+                        "start the first attempt of a row",
+                    )
+                    .await?;
+                }
+                None => {
+                    self.x1(W_START_RETRY, &[&id_text(*row), &to_system(*at)], "start a retry of a row").await?;
+                }
+            },
+            Write::SetSendFacts { row, last_status, remote_code, targets } => {
+                let status = last_status.map(i32::from);
+                let targets = targets.map(int).transpose()?;
+                self.x1(W_SEND_FACTS, &[&id_text(*row), &status, remote_code, &targets], "set the send facts").await?;
             }
             Write::InsertTransition(t) => {
                 self.x(
