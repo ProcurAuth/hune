@@ -284,7 +284,7 @@ A create, a save, a restore and the validate route check an alert in the steps o
 2. The steps 2, 3 and 4 stop at the first error, as the steps 1 to 4 of 4.36. The steps 5 to 8 collect the errors into one list. At `MAX_ERRORS` minus 1 errors, one more error stops the list and adds `too_many_errors` (4.36 step 7).
 3. Step 6 runs on the parts that passed step 5. The steps 7 and 8 run only when the steps 2 to 6 give no error, because they read the typed alert.
 4. The list has the order of the walk of 4.36. For each object, the walk takes the members of its table in table order, then the unknown members in input order. The steps 6, 7 and 8 add their errors after it, in the order of the document.
-5. After step 6, a create, a save and a restore check the questions of step 1. Each source and each channel of the valid alert MUST be in them. The dry run checks each source only, because it asks no `channel.notify` (27.9). A gap gives `500 internal_error` with the log line `access.prepass_mismatch`, and Hune writes nothing (11.21).
+5. After step 6, a create, a save and a restore check the questions of step 1. Each source and each channel of the valid alert that the configuration declares MUST be in them. An id that the configuration does not declare is a class C fault (22.5), and step 8 gives its `bad_reference`. The dry run checks each source only, because it asks no `channel.notify` (27.9). A gap gives `500 internal_error` with the log line `access.prepass_mismatch`, and Hune writes nothing (11.21).
 6. The validate route runs the steps 2 to 9 after its access question (30.11). The control route runs the steps of 22.18. The leader runs the steps 7 and 8 with the rule of 26.11 rule 10. After step 9, a create refuses the uid `validate` or `dry-run` with `not_permitted` at `/uid` (30.3).
 
 ### 22.5 Classes S and C, and what a stored alert must satisfy
@@ -486,8 +486,8 @@ The member `enabled` tells whether the leader runs the alert. The control route 
 1. The route reads the current alert from the store. It sets `enabled` to the value of the request, and it writes the canonical bytes. Only the line of `enabled` changes (22.7 rule 7).
 2. A disable runs the class S checks on the result as a self-check. A fault gives `500 internal_error`. A disable runs no class C check, so a disable of a stored alert that fails a class C check works.
 3. An enable runs the steps 2 to 9 of 22.4 on the result. It asks no access question of step 1. A fault gives `422 invalid_document` with the errors of 22.6.
-4. The store gets a `save` with the kind `enable` or `disable`, `If-Match`, the expected folder and the subject in `saved_by` (`-` in the mode `open`).
-5. A control that sets the value that the alert has changes no byte. The result is `unchanged`, with no version (5.5 rule 5).
+4. The store gets a `save` with the kind `enable` or `disable`, `If-Match`, the expected folder and the subject in `saved_by` (`-` in the mode `open`). The store gets the `If-Match` of the request only when it equals the etag of the version of rule 1. Else it gets an etag that no document has, so the answer is `409 conflict` after the `save_id` check of 6.6.
+5. A control that sets the value that the alert has changes no byte. The result is `unchanged`, with no version (5.5 rule 5). An old `If-Match` gives `409 conflict` also in this case (rule 4).
 6. The route asks `alert.control` only (27.10). It does not ask `alert.write`, `source.query` or `channel.notify`.
 7. An alert of a volume cannot change. The route answers `403 read_only_store` with the order of 11.35 and 27.18.
 8. A save through the API can change `enabled` too, with the version kind `save`. The page changes `enabled` of a saved alert with the control route only (30a.12). At its next poll of the catalog, the leader applies each new version in version order (25.14).
@@ -3231,6 +3231,7 @@ Rules for the table:
 - A restore asks the use alone first, before it reads the version. A `false` answer gives `403`, and Hune reads nothing. Then Hune reads the version, validates it, and asks the others and the use of the table (as 11.21).
 - A restore reads a version, and `alert.read` covers the versions. So `alert.read` is another permission of the restore, as `dashboard.history` is for a dashboard (11.21).
 - A move reads no document. It asks no `source.query` and no `channel.notify`: the document does not change, and the identity of the runs stays the service.
+- A move asks no `alert.read`. A subject with `alert.write` on two folders can thus move an alert to the folder where it has `alert.read`, and then read the alert. Give `alert.write` on a folder only to people who may read its alerts.
 - The validate route asks the use only. It runs no query and sends nothing, as `validate_only` (11.21).
 - The dry run asks no `channel.notify`, because it sends nothing. It asks no `alert.read`, because it reads no state of the alert (24.11).
 - These write routes never use a kept answer (11.27): create, save, delete, restore, move, control, validate, dry run, silence create, silence cancel and test. The read routes use the kept answers.
@@ -3255,8 +3256,8 @@ These rules close the pre-pass:
 - A value that is not a string gives nothing. So does an item that is not an object, or a `queries` or a `notify` that is not an array. The validator gives `wrong_type` there, and it resolves no source and no channel there (23.25).
 - A document that names no declared source and no declared channel asks the use alone. The validation then gives its `422`.
 - The work is linear in the bytes, and the document has `MAX_ALERT_BYTES` at most (22.22). 27.20 gives the bound of the questions.
-- After the validation, Hune compares the valid document with the questions of the decision. For a create, a save and a restore, each source and each channel of the document MUST be in the questions.
-- For a dry run, each source of the valid document MUST be in the questions. The dry run asks no channel question (27.8), so no channel check applies to it.
+- After the validation, Hune compares the valid document with the questions of the decision. For a create, a save and a restore, each source and each channel of the document that the configuration declares MUST be in the questions. An undeclared id is a class C fault (22.5).
+- For a dry run, each declared source of the valid document MUST be in the questions. The dry run asks no channel question (27.8), so no channel check applies to it.
 - A gap gives `500 internal_error` and the log line `access.prepass_mismatch` (14.7), and Hune writes nothing. Only a fault of Hune gives a gap, because the pre-pass never reads less than the validator.
 - In the mode `open`, Hune runs no pre-pass and asks nothing.
 
@@ -3266,7 +3267,9 @@ The order of 11.20 applies: body and syntax, pre-pass, catalog lookup, decision,
 - The pre-pass comes before the catalog lookup. Thus a uid or a folder that exists and one that does not exist get the same work before the decision (27.13).
 - The pre-pass never under-reads, so the path "the pre-pass cannot read the document" of 11.21 does not exist for an alert. A refused subject gets the `403` before each `422` that depends on a source.
 
-The validate route has no pre-pass and asks the use only (27.8). A subject with `alert.write` and no `source.query` on a source can thus learn the kind of that source from a `422` of validate. `validate_only` has the same limit for a dashboard (11.21). The threat table (31.5) names it. Section 32 tests the pre-pass with a corpus test. The test compares the values of the pre-pass with the sources and the channels of each valid fixture.
+The validate route has no pre-pass and asks the use only (27.8). A subject with `alert.write` and no `source.query` on a source can thus learn the kind of that source from a `422` of validate. For a `mongodb`, `kafka` or `redis` source, it also tells if a name is in the lists of the source. The name can be a database, a collection, a topic, a group or a key. `validate_only` has the same limit for a dashboard (11.21). The threat table (31.5) names it in T151.
+
+Section 32 tests the pre-pass with a corpus test. The test compares the values of the pre-pass with the sources and the channels of each valid fixture.
 
 ### 27.10 The control route and the silences
 
@@ -3340,8 +3343,8 @@ An id that does not exist must give no information to a subject without the righ
 2. Hune asks this question at each request. It never uses a kept answer, and the library keeps no answer to it (11.27).
 3. Rule 1 also applies to a folder id that the catalog does not hold. It can be the folder of a create, of a draft or of a silence, or the target of a move.
 4. Rule 1 also applies to an incident id and a silence id that the state does not hold.
-5. On a write route, the question of rule 1 is the use of one operation. Its others are the other permissions of the route that name only items that exist: `source.query` and `channel.notify` of the pre-pass, and `alert.write` on A(uid) for a move to an unknown folder. Hune never asks a question about an item that does not exist.
-6. `POST /api/alerts` can name a uid that the store holds in any folder, also a deleted alert (22.15). After a `true` answer for the use, Hune asks `alert.read` on A(uid) of that alert. It takes the folder of the last version, from `Store::history(uid, None, 1)` (section 5). A `false` answer gives `403 forbidden`, and a `true` answer gives `409 already_exists`.
+5. On a write route, the question of rule 1 is the use of one operation. Its others are the other permissions of the route that name only items that exist: `source.query` and `channel.notify` of the pre-pass, and `alert.write` on A(uid) for a move to an unknown folder. Hune keeps only the others whose action the action document publishes (27.2). Hune never asks a question about an item that does not exist.
+6. `POST /api/alerts` can name a uid that the store holds in any folder, also a deleted alert (22.15). After a `true` answer for the use, Hune asks `alert.read` on A(uid) of that alert. It takes the folder of the last version, from `Store::history(uid, None, 1)` (section 5). A `false` answer gives `403 forbidden`, and a `true` answer gives `409 already_exists`. Only `not_found` of this read tells that the uid is new. Another failure of the read gives its error, for example `503 storage_unavailable`.
 7. A version that the alert does not hold gives `404 not_found`, after a `true` answer for the use (11.23, rule 4).
 8. A channel name that the configuration does not hold gives `404 not_found` and no question.
 
@@ -3362,7 +3365,7 @@ The list of alerts (`GET /api/alerts`) uses this procedure:
 5. For the alerts of the other visible folders, Hune asks `alert.read` on A(u) of each alert u, in one call of `Pep::display`. An alert with `true` shows.
 6. Each visible folder and each visible alert carry the flags of 27.15a.
 
-One page asks at most 200 questions. When a page reaches this bound, it holds the items that Hune found and a `next` value (6.24). A visible folder with no alert is in the answer, because the page offers New alert in it (27.15a).
+One page asks at most 200 questions in step 5. When a page reaches this bound, it holds the items that Hune found and a `next` value (6.24). The steps 1 and 3 ask for each folder of the page: on the first page, each folder of the catalog, at most `MAX_FOLDERS` (5.7). A visible folder with no alert is in the answer, because the page offers New alert in it (27.15a).
 
 The other answers:
 
@@ -4433,7 +4436,7 @@ The filters apply before the pagination and before the display filter, as `tag` 
 - `etag`, `version`, `updated_at`, `updated_by`, `state`, `errors`, `read_only`, `store` and `stale` follow 6.12. An `invalid` item has the uid as `title` and `null` in the other members of the document. A volume alert has `version` 0 and `updated_by` equal to `external` (22.11).
 - `state` is the state of the stored document (6.12), and `status.state` is the state of the alert. `access` has the four flags of 27.15a: `write`, `control`, `silence` and `history`.
 - `status` is the summary of the state. It is `null` when this instance cannot read the state tables. A list never fails for this reason, except with the filter `state`.
-- `folders` lists the visible folders of the catalog (27.14), also a folder with no alert, in byte order of the id, at most `MAX_FOLDERS` (5.7). Each has `id`, `title` (6.11), the flags `write`, `silence` and `rename` of 27.15a, `read_only` and `store`. Only the first page has it; a page with `after` has `folders: null`.
+- `folders` lists the visible folders of the catalog (27.14), also a folder with no alert, in byte order of the id, at most `MAX_FOLDERS` (5.7). Each has `id`, `title` (6.11), the flags `write`, `silence` and `rename` of 27.15a, `read_only` and `store`. Only the first page has it; a page with `after` has `folders: null`. With the parameter `folder`, `folders` holds that folder only, when it shows. Thus a hidden folder and an unknown folder give the same answer (11.21).
 - `rename` is the answer to `dashboard.write` on F(F), the use of the rename of a folder (10.7, 11.21). It is `false` for a folder of a read-only store.
 
 Each member of `status` reads a column of 26.3 or a rule of 24.10, as the table says. A member has one name for each fact.
@@ -4522,7 +4525,7 @@ Hune does these steps in this order (6.15, 6.28):
 1. It does the checks of 6.28, steps 1 to 7.
 2. It asks the questions of 27.8 after the pre-pass of 27.9. The others come first.
 3. It runs the class S checks of 22.4 in `spawn_blocking`, with a permit of `MAX_INFLIGHT_VALIDATIONS` (6.27). It lists each error, up to `MAX_ERRORS`. A fault gives `422 invalid_document`.
-4. It checks the questions (22.4 rule 5, 27.9). Each source and each channel of the valid document MUST be in them. A gap gives `500 internal_error`, and Hune writes nothing.
+4. It checks the questions (22.4 rule 5, 27.9). Each source and each channel of the valid document that the configuration declares MUST be in them. A gap gives `500 internal_error`, and Hune writes nothing.
 5. It runs the class C checks of 22.5 in the same call. A fault gives `422 invalid_document`.
 6. Under the lock of the uid, or in one transaction (5.5), it finds the `save_id` (6.6).
 7. It compares `If-Match` with the current etag, and the folder of the decision with the current folder. A difference gives `409 conflict`.
@@ -4565,8 +4568,8 @@ Errors of both routes: `400 bad_request`, `401 unauthenticated`, `403 forbidden`
 
 `POST /api/alerts/{uid}/control` changes the member `enabled` and nothing else (22.18). The headers `Content-Type`, `If-Match` and `Idempotency-Key` are necessary. The body is closed: `{"enabled": false, "message": "Disk change on ch-5"}`. `enabled` is a necessary boolean, and `message` is optional (30.5). These rules apply:
 
-- The route reads the stored canonical bytes and changes the value of `enabled` only. It writes a version of the kind `enable` or `disable`, with the subject of the request. The answer gives the new etag.
-- A value equal to the current value writes nothing and answers `200` with `noop: true`.
+- The route reads the current version from the store, not from the catalog, and changes the value of `enabled` only (22.18 rule 1). It writes a version of the kind `enable` or `disable`, with the subject of the request. The answer gives the new etag.
+- A value equal to the current value writes nothing and answers `200` with `noop: true`. An `If-Match` that is not the etag of the version read gives `409 conflict`, also for an equal value (22.18 rule 4).
 - The route asks `alert.control` only (27.10). It asks no `source.query` and no `channel.notify`.
 - An enable runs the class S and class C checks of 22.4 on the result, with no access question. A fault gives `422 invalid_document`. The configuration can change between two starts, so an enable checks it again.
 - A disable runs the class S checks on the result as a self-check, and a fault gives `500 internal_error`. A disable runs no class C check, so it works after a change of the configuration.
@@ -4665,7 +4668,7 @@ The rules of 6.24 apply to the lists of this section, with these values:
 - `after` is the value of `next` of the previous answer (6.24). A value that Hune did not make gives `400 bad_request`.
 - A page can hold fewer items than `limit`, also zero. The display filter, the bound of 200 questions (27.14) and the bound `MAX_ROWS_EXAMINED` cause this. Only `next: null` marks the end.
 - A page of incidents, of silences, or of alerts with the filter `state` examines at most `MAX_ROWS_EXAMINED` rows. At this bound, the page ends with a `next` value, also with no visible item.
-- A cursor holds the sort key of the last visible item and the count of the rows that Hune examined and hid after it. It never holds a title, a uid, a series key or a note of a row that the subject cannot see.
+- A cursor holds the sort key of the last visible item and the count of the rows that Hune examined and hid after it. A page of incidents or of silences with no visible item gives the sort key of its last examined row and the count 0. Thus the count stays below `MAX_ROWS_EXAMINED`, and a cursor with a count of `MAX_ROWS_EXAMINED` or more gives `400 bad_request`. It never holds a title, a uid, a series key or a note of a row that the subject cannot see.
 - The alerts come in the order of 6.24: folder id, title and uid. The history comes by version, the newest first, with the cursor `v<version>` in base64url (6.24). The incidents come by `opened_at`, or by `closed_at` with `order=closed` (30.15), the newest first, then by id. The silences come by `end_ms`, the newest first, then by id.
 
 ### 30.14 Stored values and the run log
@@ -4810,7 +4813,7 @@ Hune counts the silences of the scope and inserts the row in one transaction. Th
 - `state` is `pending` (the start is in the future), `active` or `ended`. `created_by` is `-` in the mode `open`. The id is a UUID version 7 (26.4 rule 2).
 - The Silence button of an alert card sends the time of the page as `start_ms`. It sends that time plus `quick_silence_ms` (30.18) as `end_ms`, and the note `Silenced from the card` (30a.17). The button of a group card sends `folder`.
 
-`GET /api/silences` lists the silences, with the parameters `uid`, `folder`, `state`, `limit` and `after` (30.13). `uid` selects the silences that cover the alert: its own silences and the silences of its current folder. `folder` selects the silences of this folder only, and a request with both gives `400 bad_request`. `state` is `pending`, `active` or `ended`. The list holds the silences that the display filter of 27.14 keeps.
+`GET /api/silences` lists the silences, with the parameters `uid`, `folder`, `state`, `limit` and `after` (30.13). `uid` selects the silences that cover the alert: its own silences, and the silences of its folder when the alert shows (27.14). For another uid, `uid` selects its own silences only. `folder` selects the silences of this folder only, and a request with both gives `400 bad_request`. `state` is `pending`, `active` or `ended`. The list holds the silences that the display filter of 27.14 keeps.
 
 `DELETE /api/silences/{id}` cancels a silence. It has no body. The silence ends at the time of the request, and the answer is `200` with `{"id": "...", "state": "ended", "cancelled_at": "...", "cancelled_by": "user:bob"}`. A silence that already ended gives `200` with its state and changes nothing. An unknown id follows 27.13. Hune reads the row by key before the decision, to find its scope (27.13).
 
@@ -5523,8 +5526,8 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 
 | # | Asset | Threat | Control | Test |
 |---|---|---|---|---|
-| T150 | Data | A save, a restore or a move names a source on which the author has no `source.query`, so the alert reads data that the author may not read. | A save and a restore ask `source.query` on the source of each query (27.7, 27.8). A move asks neither `source.query` nor `channel.notify`: the document does not change (27.8). The pre-pass reads `queries[*].source` and `notify` of the JSON (27.9). After the validation, each source and each channel of the valid document MUST be in the questions, else `500 internal_error` and no write. | AL-X: a save and a restore without `source.query` on one source of 8 give 403, and a move asks no such question. AL-A: a pre-pass that misses a source gives 500 and no write. |
-| T151 | Data | The dry run reads source data: it runs the queries of a document that is not saved, and it shows the value of each ref and each series. | The dry run asks `alert.write` and `source.query` on each source, as the preview of a panel (27.12). Without one of them, it gives the 403 of the preview and runs no query. It writes no state and sends no message. It has the budgets of a run and the bounds of 30.21. `validate` runs no query. Residual risk: a person with both grants reads what a panel preview shows. | AL-X: a dry run without `source.query` on one source gives 403 and sends no query. AL-A: a dry run writes no row. |
+| T150 | Data | A save, a restore or a move names a source on which the author has no `source.query`, so the alert reads data that the author may not read. | A save and a restore ask `source.query` on the source of each query (27.7, 27.8). A move asks neither `source.query` nor `channel.notify`: the document does not change (27.8). The pre-pass reads `queries[*].source` and `notify` of the JSON (27.9). After the validation, each declared source and each declared channel of the valid document MUST be in the questions, else `500 internal_error` and no write. | AL-X: a save and a restore without `source.query` on one source of 8 give 403, and a move asks no such question. AL-A: a pre-pass that misses a source gives 500 and no write. |
+| T151 | Data | The dry run reads source data: it runs the queries of a document that is not saved, and it shows the value of each ref and each series. | The dry run asks `alert.write` and `source.query` on each source, as the preview of a panel (27.12). Without one of them, it gives the 403 of the preview and runs no query. It writes no state and sends no message. It has the budgets of a run and the bounds of 30.21. `validate` runs no query. Residual risk: a person with both grants reads what a panel preview shows. `validate` and a restore run the class C checks before `source.query` (27.9). A subject with `alert.write` thus learns the kind of a source. For a `mongodb`, `kafka` or `redis` source, it also learns if a database, a collection, a topic, a group or a key is in the lists of the source. | AL-X: a dry run without `source.query` on one source gives 403 and sends no query. AL-A: a dry run writes no row. |
 | T152 | Data | An author sends source data to people who may not read it. The query gives private text columns (`SELECT email AS who, 1 AS v ...`), the labels become series keys, and the messages list them on a channel. | A save asks `source.query` on each source and `channel.notify` on each channel (27.7). A message lists at most `alerting.max_series_listed` keys of 512 bytes at most. Residual risk: an author with both grants can send each datum that the source account permits to the readers of the channel, at the rate of the messages. Give `channel.notify` only to people who may show the data of the sources to the readers of the channel. In the mode `open`, anyone can (T187). | AL-X: a save with a channel without `channel.notify` gives 403. AL-N09: a key reaches the channel as a data text. |
 | T153 | Data | The grants of an author end after the save. The saved alert runs on with the identity of the service. | Access is checked at save (27.7). A revoke does not stop a saved alert. Procedure E of 31.8 finds and disables the alerts of a person. Residual risk: the alert runs until a person disables or deletes it. | AL-X: an alert keeps its runs after a revoke of `source.query`. |
 | T154 | Data | A subject whose `source.query` carries a ceiling (`max_rows`, `max_duration`) saves an alert. A run has no viewer, so no ceiling applies to it. | A create, a save and a restore give `403 forbidden` when the answer for `source.query` carries a ceiling (27.8). Residual risk: an operator who wants alerts from such a subject gives a grant with no ceiling. | AL-X: a save with a ceiling in the answer gives 403. |
