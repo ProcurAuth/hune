@@ -84,8 +84,9 @@ fn a_read_only_volume_and_a_read_only_postgres_store_can_follow_a_primary_store(
     let storage = fx.load(&text).unwrap().config.storage;
     assert_eq!(storage.volumes.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["lab", "main"]);
     assert_eq!(storage.primary_id(), Some("main"));
-    // The PostgreSQL store as a read-only store, next to a primary volume.
-    let dist = fx.distributed();
+    // The PostgreSQL store as a read-only store, next to a primary volume. A volume as the primary store needs the alert
+    // module off (C90).
+    let dist = alerting_off(&fx.distributed());
     let dist = replace_once(&dist, PG_PRIMARY, "    title             = \"Archive\"\n");
     let dist = replace_once(&dist, PG_HISTORY, "");
     let text = replace_once(

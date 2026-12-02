@@ -450,6 +450,7 @@ server {
 }
 log { level = "info" }
 telemetry { enabled = false }
+alerting { enabled = false }
 storage {
   backend = "volume"
   volume {

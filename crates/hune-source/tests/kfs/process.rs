@@ -110,6 +110,10 @@ storage {{
   }}
 }}
 
+alerting {{
+  enabled = false
+}}
+
 access {{
   mode = "open"
 }}

@@ -85,3 +85,7 @@ clickhouse "conf" {
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
 }
+
+alerting {
+  enabled = false
+}

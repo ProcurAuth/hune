@@ -35,7 +35,7 @@ fn stores_read_only_postgres(text: &str) -> String {
 }
 
 /// The secret files that the example files name, and the test files that replace them.
-const FILES: [(&str, &str, &str); 30] = [
+const FILES: [(&str, &str, &str); 36] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", CA_A),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -66,6 +66,12 @@ const FILES: [(&str, &str, &str); 30] = [
     ("/run/secrets/redis-cache/username", "rdc-user", "hune_ro\n"),
     ("/run/secrets/redis-cache/password", "rdc-pw", "rdcpass\n"),
     ("/run/secrets/redis-cache-ca/ca.crt", "rdc-ca.crt", CA_A),
+    ("/run/secrets/alerting-ca/ca.pem", "alerting-ca.pem", CA_B),
+    ("/run/secrets/telegram/token", "tg-token", "123456:tg-token\n"),
+    ("/run/secrets/portal-oncall/api-key", "portal-key", "api_portal-key\n"),
+    ("/run/secrets/billing-webhook/api-key", "webhook-key", "webhook key\n"),
+    ("/run/secrets/discord/webhook", "discord-url", "https://discord.com/api/webhooks/1/token\n"),
+    ("/run/secrets/smtp/password", "smtp-pw", "smtppass\n"),
 ];
 
 struct Fx {
@@ -237,11 +243,40 @@ fn kind_examples(fx: &Fx) -> [(&'static str, String, &'static str); 6] {
     ]
 }
 
+/// Split a reference file at its block `clickhouse "prod"`: the text before the block, the body of the block after its
+/// first line (up to its last line), and the text after the block. The text after the block is the block `alerting` of
+/// 29.11, with the `channel` blocks of the distributed file.
+fn split_clickhouse(text: &str) -> (&str, &str, &str) {
+    let (head, rest) = text.split_once("\nclickhouse \"prod\" {").unwrap();
+    let end = rest.find("\n}\n").unwrap() + 3;
+    (head, &rest[..end], &rest[end..])
+}
+
+/// A file with the block `alerting { enabled = false }` in place of the block `alerting` and the `channel` blocks of the
+/// text (29.1). The block goes to the end of the file.
+fn alerting_off(text: &str) -> String {
+    let mut out = String::new();
+    let mut skip = false;
+    for line in text.split_inclusive('\n') {
+        if line == "alerting {\n" || line.starts_with("channel \"") {
+            skip = true;
+        }
+        if !skip {
+            out.push_str(line);
+        }
+        if skip && line == "}\n" {
+            skip = false;
+        }
+    }
+    format!("{}\n\nalerting {{\n  enabled = false\n}}\n", out.trim_end())
+}
+
 /// The head of LOCAL, then `counts[0]` blocks `clickhouse` and `counts[i]` blocks of the kind i of `kind_examples`, in the
-/// order of the table (C14). Each label is the first two letters of its kind and a number, so no two blocks share a label.
+/// order of the table (C14), then the block `alerting`. Each label is the first two letters of its kind and a number, so no
+/// two blocks share a label.
 fn seven_kinds_file(fx: &Fx, counts: [usize; 7]) -> String {
     let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
+    let (head, ch, tail) = split_clickhouse(&local);
     let mut text = head.to_string();
     for i in 0..counts[0] {
         text.push_str(&format!("\nclickhouse \"ch{i}\" {{{ch}"));
@@ -252,6 +287,7 @@ fn seven_kinds_file(fx: &Fx, counts: [usize; 7]) -> String {
             text.push_str(&format!("\n{kind} \"{}{i}\" {{{body}", &kind[..2]));
         }
     }
+    text.push_str(tail);
     text
 }
 
@@ -259,7 +295,7 @@ fn seven_kinds_file(fx: &Fx, counts: [usize; 7]) -> String {
 /// the kind `own` in place of its one block. It gives the file and the blocks (`<kind> "<label>"`) in the order of the table.
 fn seven_kinds_reversed(fx: &Fx, own: &str) -> (String, Vec<String>) {
     let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
+    let (head, ch, tail) = split_clickhouse(&local);
     let mut groups = Vec::new();
     let mut order = vec!["clickhouse \"prod\"".to_owned()];
     for (kind, block, opening) in kind_examples(fx) {
@@ -273,7 +309,7 @@ fn seven_kinds_reversed(fx: &Fx, own: &str) -> (String, Vec<String>) {
         groups.push(group);
     }
     groups.reverse();
-    (format!("{head}{}\nclickhouse \"prod\" {{{ch}", groups.concat()), order)
+    (format!("{head}{}\nclickhouse \"prod\" {{{ch}{tail}", groups.concat()), order)
 }
 
 /// Load the file of `seven_kinds_reversed`, and check that `print-config` gives the blocks in the order of the table and,
@@ -362,10 +398,17 @@ fn the_reference_document_has_a_row_for_each_key() {
             key.path.replacen("mysql", "mysql \"<id>\"", 1)
         } else if key.path.starts_with("redis.") {
             key.path.replacen("redis", "redis \"<id>\"", 1)
+        } else if key.path.starts_with("channel.") {
+            key.path.replacen("channel", "channel \"<name>\"", 1)
         } else {
             key.path.to_string()
         };
-        assert!(REFERENCE_DOC.contains(&format!("| `{shown}` |")), "{shown}");
+        // A variant of a key has the text of its mode after the path (29.5).
+        let row = match SCHEMA.variant_text(key) {
+            Some(variant) => format!("| `{shown}` {variant} |"),
+            None => format!("| `{shown}` |"),
+        };
+        assert!(REFERENCE_DOC.contains(&row), "{row}");
         assert!(REFERENCE_DOC.contains(key.description.split('|').next().unwrap()), "{shown}");
     }
 }
@@ -400,8 +443,12 @@ fn print_config_of_the_distributed_file_shows_the_other_sources() {
 fn print_config_lists_keys_in_the_order_of_the_key_table() {
     let fx = Fx::new();
     let loaded = fx.load(&fx.distributed()).unwrap();
-    let position = |p: &str| SCHEMA.keys.iter().position(|k| k.path == p).unwrap();
+    // The first row of the path at or after `from`: a key with variants has several rows (29.5).
+    let position = |p: &str, from: usize| {
+        SCHEMA.keys.iter().enumerate().filter(|(_, k)| k.path == p).map(|(i, _)| i).find(|i| *i >= from).unwrap()
+    };
     let mut last = 0;
+    let mut channel: Option<String> = None;
     // A derived line is not a key (13.20): it has no row in the key table.
     for entry in loaded.effective.iter().filter(|e| e.source != "derived") {
         let path = entry.key.clone();
@@ -409,13 +456,30 @@ fn print_config_lists_keys_in_the_order_of_the_key_table() {
             path.replacen("clickhouse \"prod\"", "clickhouse", 1)
         } else if path.starts_with("storage.volume \"main\"") {
             path.replacen("storage.volume \"main\"", "storage.volume", 1)
+        } else if let Some(rest) = path.strip_prefix("channel \"") {
+            // Each `channel` block starts again at the first key of the block, in the order of the file (29.2).
+            let (label, key) = rest.split_once("\".").unwrap();
+            if channel.as_deref() != Some(label) {
+                channel = Some(label.to_string());
+                last = position("channel.type", 0);
+            }
+            format!("channel.{key}")
         } else {
             path
         };
-        let at = position(&schema_path);
+        let at = position(&schema_path, last);
         assert!(at >= last, "{}", entry.key);
         last = at;
     }
+    let labels: Vec<&str> = loaded
+        .effective
+        .iter()
+        .filter_map(|e| e.key.strip_prefix("channel \"")?.split_once('"').map(|(l, _)| l))
+        .collect::<Vec<_>>()
+        .chunk_by(|a, b| a == b)
+        .map(|c| c[0])
+        .collect();
+    assert_eq!(labels, ["ops-telegram", "portal-oncall", "billing-webhook"]);
 }
 
 #[test]
@@ -531,8 +595,10 @@ fn start_log_objects_follow_13_22() {
 // K01: the range of each key.
 // ---------------------------------------------------------------------------------------
 
-fn base_text_for(fx: &Fx, path: &str) -> String {
+fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
+    let path = key.path;
     let distributed = path.starts_with("storage.postgres")
+        || path.starts_with("alerting.")
         || path.starts_with("access.identity")
         || path.starts_with("access.pdp")
         || path == "clickhouse.max_concurrent_per_subject"
@@ -623,6 +689,12 @@ fn base_text_for(fx: &Fx, path: &str) -> String {
             "geomap {\n  tile_url    = \"https://tiles.example.org/osm/{z}/{x}/{y}.png\"\n  attribution = \"Map tiles: example.org\"\n  max_zoom    = 19\n}",
         );
     }
+    // A key of a `channel` block: the distributed file with one block `channel "ops"` of the type of the key (29.5).
+    if path.starts_with("channel.") {
+        let kind = SCHEMA.local_term(&key.applies).map_or("telegram", |t| t.equals);
+        let portal_user = kind == "portal" && key.name() == "user";
+        text = alerting::with_one_channel(fx, &fx.distributed(), &alerting::channel_block("ops", kind, portal_user));
+    }
     text
 }
 
@@ -662,7 +734,7 @@ fn k01_each_numeric_key_accepts_its_minimum_and_maximum_and_refuses_the_values_o
             _ => continue,
         };
         checked_keys += 1;
-        let base = base_text_for(&fx, key.path);
+        let base = base_text_for(&fx, key);
         assert_eq!(stage1(&base), Vec::<String>::new(), "{}", key.path);
         let attr_key = key.path.to_string();
         for value in good {
@@ -689,6 +761,8 @@ fn k01_each_numeric_key_accepts_its_minimum_and_maximum_and_refuses_the_values_o
                 key.path.replacen("mysql", "mysql \"shop\"", 1)
             } else if key.path.starts_with("redis.") {
                 key.path.replacen("redis", "redis \"cache\"", 1)
+            } else if key.path.starts_with("channel.") {
+                key.path.replacen("channel", "channel \"ops\"", 1)
             } else {
                 key.path.to_string()
             };
@@ -718,7 +792,7 @@ fn k01_text_lengths_are_checked_for_each_key_with_a_length() {
         {
             continue;
         }
-        let base = base_text_for(&fx, key.path);
+        let base = base_text_for(&fx, key);
         let at_max = set(&base, key.path, &quoted(&"a".repeat(max)));
         assert_eq!(stage1(&at_max), Vec::<String>::new(), "{} at max", key.path);
         let above = set(&base, key.path, &quoted(&"a".repeat(max + 1)));
@@ -840,10 +914,7 @@ fn k03_unknown_and_duplicate_things_stop_the_start() {
         fx.one(&text),
         format!("log: duplicate block; the first one is at line {} (line {second})", line_of(&local, "log {"))
     );
-    let dup = append(
-        &local,
-        &local.split("clickhouse \"prod\" {").nth(1).map(|b| format!("clickhouse \"prod\" {{{b}")).unwrap(),
-    );
+    let dup = append(&local, &format!("clickhouse \"prod\" {{{}", split_clickhouse(&local).1));
     let e = fx.one(&dup);
     assert!(e.starts_with("clickhouse \"prod\": duplicate label; the first block with this label is at line "), "{e}");
 }
@@ -1111,8 +1182,8 @@ fn c3_the_keys_of_telemetry_exist_only_with_enabled_true() {
     let local = fx.local();
     let text = replace_once(
         &local,
-        "  enabled = false\n",
-        "  enabled = false\n  otlp_endpoint = \"http://otel-collector:4318\"\n  service_name = \"hune\"\n  export_interval = \"15s\"\n  ca_file = \"/x\"\n",
+        "telemetry {\n  enabled = false\n",
+        "telemetry {\n  enabled = false\n  otlp_endpoint = \"http://otel-collector:4318\"\n  service_name = \"hune\"\n  export_interval = \"15s\"\n  ca_file = \"/x\"\n",
     );
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 4, "{errors:?}");
@@ -1121,7 +1192,7 @@ fn c3_the_keys_of_telemetry_exist_only_with_enabled_true() {
     ));
     assert!(errors[3].starts_with("telemetry.ca_file: not permitted when `telemetry.enabled` is false"));
     // enabled = true needs the three keys.
-    let text = replace_once(&local, "  enabled = false\n", "  enabled = true\n");
+    let text = replace_once(&local, "telemetry {\n  enabled = false\n", "telemetry {\n  enabled = true\n");
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 3, "{errors:?}");
     assert!(errors[0].starts_with(
@@ -1328,8 +1399,7 @@ fn c11_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source()
     );
     assert!(fx.errors(&set(&local, "server.max_result_memory_bytes", "67108864")).is_empty());
     // The check runs for each source.
-    let second =
-        local.split_once("\nclickhouse \"prod\" {").map(|(_, b)| format!("\nclickhouse \"second\" {{{b}")).unwrap();
+    let second = format!("\nclickhouse \"second\" {{{}", split_clickhouse(&local).1);
     let text = set(&format!("{local}{second}"), "server.max_result_memory_bytes", "33554432");
     assert_eq!(fx.errors(&text).len(), 2);
 }
@@ -1442,13 +1512,13 @@ fn label_rule() {
 fn the_limit_of_clickhouse_blocks_is_one_to_sixty_four() {
     let fx = Fx::new();
     let local = fx.local();
-    let block = local.split_once("\nclickhouse \"prod\" {").map(|(_, b)| b.to_string()).unwrap();
-    let head = local.split_once("\nclickhouse \"prod\" {").unwrap().0.to_string();
+    let (head, block, tail) = split_clickhouse(&local);
     let many = |n: usize| {
-        let mut text = head.clone();
+        let mut text = head.to_string();
         for i in 0..n {
             text.push_str(&format!("\nclickhouse \"s{i}\" {{{block}"));
         }
+        text.push_str(tail);
         text
     };
     let loaded = fx.load(&many(64)).unwrap();
@@ -1458,7 +1528,7 @@ fn the_limit_of_clickhouse_blocks_is_one_to_sixty_four() {
     assert_eq!(fx.one(&many(65)), "clickhouse: expected 0 to 64 blocks `clickhouse \"<label>\"`, found 65");
     // C14: no source block of any kind.
     assert_eq!(
-        fx.one(&head),
+        fx.one(&format!("{head}{tail}")),
         "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all, found 0"
     );
 }
@@ -1467,8 +1537,8 @@ fn the_limit_of_clickhouse_blocks_is_one_to_sixty_four() {
 fn clickhouse_blocks_keep_the_file_order() {
     let fx = Fx::new();
     let local = fx.local();
-    let (head, block) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let text = format!("{head}\nclickhouse \"zeta\" {{{block}\nclickhouse \"alpha\" {{{block}");
+    let (head, block, tail) = split_clickhouse(&local);
+    let text = format!("{head}\nclickhouse \"zeta\" {{{block}\nclickhouse \"alpha\" {{{block}{tail}");
     let loaded = fx.load(&text).unwrap();
     let ids: Vec<&str> = loaded.config.clickhouse.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["zeta", "alpha"]);
@@ -1890,7 +1960,7 @@ fn k01_every_enum_and_boolean_key_refuses_a_wrong_form() {
             Kind::Bool => "\"true\"".to_string(),
             _ => continue,
         };
-        let base = base_text_for(&fx, key.path);
+        let base = base_text_for(&fx, key);
         let errors = stage1(&set(&base, key.path, &bad));
         assert!(
             errors.iter().any(|e| e.contains(&format!("expected {}", key.kind.expected()))),
@@ -1916,6 +1986,7 @@ fn the_schema_values_have_the_kinds_of_the_typed_config() {
 }
 
 mod adhoc;
+mod alerting;
 mod geomap;
 mod inspect;
 mod kafka;

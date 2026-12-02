@@ -9,7 +9,7 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 28] = [
+const FILES: [(&str, &str, &str); 32] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -38,6 +38,10 @@ const FILES: [(&str, &str, &str); 28] = [
     ("/run/secrets/redis-cache/username", "rdc-user", "hune_ro\n"),
     ("/run/secrets/redis-cache/password", "rdc-pw", "rdcpass-cli\n"),
     ("/run/secrets/redis-cache-ca/ca.crt", "rdc-ca.crt", "@ca-a.pem"),
+    ("/run/secrets/alerting-ca/ca.pem", "alerting-ca.pem", "@ca-b.pem"),
+    ("/run/secrets/telegram/token", "tg-token", "123456:tg-token-cli\n"),
+    ("/run/secrets/portal-oncall/api-key", "portal-key", "api_portal-key-cli\n"),
+    ("/run/secrets/billing-webhook/api-key", "webhook-key", "webhook key cli\n"),
 ];
 
 /// The example block of 13.12a, for the mode `open`.
