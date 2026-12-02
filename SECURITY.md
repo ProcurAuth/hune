@@ -40,6 +40,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 - **The stores.** A read or a write outside the folder of a volume is a vulnerability. So is a path traversal.
 - **The configuration.** A secret that appears in the output of `print-config`, in the log, in a metric or in an answer is a vulnerability.
 - **The release.** A release archive that does not match its checksum, or a build that is not static, is a defect.
+- **The alerts.** A save, a dry run or a control that skips a question to the PDP is a vulnerability. So is a label value that becomes markup, a mention or a link that sections 28.3 to 28.8 of the specification forbid. So is a channel secret in a log, an event or an answer.
 
 ## What the project does not cover
 
@@ -47,10 +48,11 @@ We ask you to wait for the fix before you publish details. We give credit in the
 - A weakness of a data source, of an edge or of a PDP. Report it to that project.
 - A person who holds a grant of `dashboard.read` and reads the rows that the saved SQL reads. The data limits come from the account of the source.
 - A denial of service that needs an authorized person to ask for work that the documented limits already bound.
+- A person with `alert.write`, `source.query` and `channel.notify` who sends the data of a source to the readers of a channel (section 31.7 of the specification).
 
 ## Known limits
 
-The limits of the protections are in [What Hune does not protect](docs/SECURITY-MODEL.md#what-hune-does-not-protect) and in [section 12.18](docs/05-access-security.md#1218-what-hune-does-not-protect) of the specification. These limits are not vulnerabilities. Six more limits come from a dependency, from three protocols (PostgreSQL, Kafka and MySQL), from Prometheus and from the Redis servers.
+The limits of the protections are in [What Hune does not protect](docs/SECURITY-MODEL.md#what-hune-does-not-protect) and in [section 12.18](docs/05-access-security.md#1218-what-hune-does-not-protect) of the specification. These limits are not vulnerabilities. Seven more limits come from a dependency, from three protocols (PostgreSQL, Kafka and MySQL), from Prometheus, from the Redis servers and from the alert channels.
 
 **RUSTSEC-2026-0387.** The crate `procurauth-core` uses `p256` 0.13 on `crypto-bigint` 0.5. The advisory [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) applies to `crypto-bigint` 0.5. Some of its operations on secret values do not run in constant time. Hune uses `p256` only to check ES256 signatures with public keys, and it never signs. The advisory does not apply to a check. `deny.toml` ignores the advisory for this reason, until `procurauth-core` moves to `p256` 0.14.
 
@@ -63,6 +65,8 @@ The limits of the protections are in [What Hune does not protect](docs/SECURITY-
 **One large MySQL row.** The packet of a row can be larger than `max_result_bytes` and smaller than this value plus 1 MiB. Hune reads such a packet in full before it checks the count. The packet is outside the memory budget of `2 x max_result_bytes`, as one PostgreSQL row is. [Section 8e.16](docs/03-api-query-sources.md#8e16-known-limits) of the specification gives the details.
 
 **Key names and large items of a Redis server.** SCAN, DBSIZE and INFO ignore the key patterns of an account, so the account can see the name of each key. The server builds the whole item of a hash, a list, a set or a sorted set before Hune refuses it by its length. [Section 8f.16](docs/03-api-query-sources.md#8f16-known-limits) of the specification gives the details.
+
+**Tokens in the URL of Telegram and Discord.** The Bot API of Telegram and the webhooks of Discord need the token in the URL path. Hune never logs the URL, and it uses TLS with its own CA file. The service and each TLS end on the way see the token. Section 31.5 (T178) of the specification gives the details.
 
 ## Test values
 
