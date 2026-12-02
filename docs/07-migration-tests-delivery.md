@@ -4432,6 +4432,8 @@ The Prometheus source uses no new crate. Its client is the HTTP client of the Cl
 
 The MySQL source uses no crate of its own (8e.17). It uses `tokio`, `rustls`, `tokio-rustls` and `sha2` of the workspace, and `ring` for the SHA-1 of `mysql_native_password`. `ring` is the provider of `rustls`, so it is already a line of `deps.lock.txt`. The crate `hune-source` names it as a direct dependency with an exact pin. The measure of 8e.17 refused the crate `mysql_async`: it reads three environment variables, it brings 44 crates and `webpki-roots`, and it always sends `CLIENT_LOCAL_FILES`.
 
+The lock session of the alert module uses one crate that the graph already holds as a direct dependency of `hune-store`: `socket2` =0.6.5 (MIT OR Apache-2.0). It has the feature `all`, as for `tokio` and `tokio-postgres`. Hune sets the keepalive and `TCP_USER_TIMEOUT` of the socket of the session with it. The watchdog shuts the socket down with it (26.10 rules 2 and 12). `deps.lock.txt` does not change, and a search of the sources of the crate found no read of an environment variable (13.23).
+
 `deny.toml`:
 
 ```toml

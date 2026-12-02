@@ -357,6 +357,144 @@ async fn l2_a_check_fault_whose_write_fails_is_written_at_a_later_tick() {
     assert_eq!(d.n("SELECT count(*) FROM hune_alert_run_log WHERE uid = 'cpu-l2c'"), 1);
 }
 
+// ------------------------------------------------------------------ a leader with a clock ahead (M4)
+
+/// The run log rows of `cpu-m4` that a leader with a correct clock wrote: their `run_at` is before now plus 1 min.
+const RUNS_OF_B: &str =
+    "SELECT count(*) FROM hune_alert_run_log WHERE uid = 'cpu-m4' AND run_at < now() + interval '1 minute'";
+/// The `pending` rows that wait longer than the group window of the test (300 s), plus 1 s.
+const LATE_ROWS: &str =
+    "SELECT count(*) FROM hune_alert_outbox WHERE status = 'pending' AND due_at > now() + interval '301 seconds'";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn m4_after_a_leader_with_a_clock_ahead_the_alert_runs_within_every_and_its_rows_wait_their_bound() {
+    let env = PgEnv::from_env();
+    let fake = fake_cpu(cell(95.0)).await;
+    let mut d = Driven::start(&env, "sec_m4", &fake).await;
+    // Leader A has a clock 1 h ahead. Its runs store `next_run_at` 1 h late, and the `opened` row of the incident is due
+    // 1 h late.
+    d.clock.offset_ms.store(3_600_000, Ordering::SeqCst);
+    let every_2s = alert("cpu-m4", true, "ops").replace("\"every\": \"1h\"", "\"every\": \"2s\"");
+    create_alert(&d.h, &every_2s).await;
+    d.refresh("cpu-m4").await;
+    d.lead().await;
+    d.until("the open", Duration::from_secs(15), |e, db| number(e, db, OPEN) == 1).await;
+    assert_eq!(d.n(RUNS_OF_B), 0);
+    assert_eq!(d.n(LATE_ROWS), 1, "the opened row of A is due 1 h late");
+    // A stops, and leader B with a correct clock starts. 26.11 rule 9: the stored `next_run_at` is later than now plus
+    // `every`, so it becomes the next time of the grid, and the alert runs within `every`.
+    d.leader = None;
+    d.clock.offset_ms.store(0, Ordering::SeqCst);
+    d.lead().await;
+    d.until("a run of leader B within every", Duration::from_secs(8), |e, db| number(e, db, RUNS_OF_B) >= 1).await;
+    // 26.13 rule 10: one tick of the dispatcher moves the `opened` row to now plus its longest wait, the group window.
+    let queue = d.leader.as_ref().expect("a leader").0.clone();
+    let dispatcher = crate::alerting::dispatch::Dispatcher::new(&d.shared.keys).unwrap();
+    let mut sends = crate::alerting::dispatch::Sends::default();
+    dispatcher.tick(&d.shared, &queue, &mut sends).await.expect("the tick keeps the leadership");
+    assert_eq!(d.n(LATE_ROWS), 0, "the guard moved the row");
+    let waits = "SELECT count(*) FROM hune_alert_outbox WHERE status = 'pending' AND attempts = 0 \
+                 AND due_at > now() + interval '290 seconds'";
+    assert_eq!(d.n(waits), 1, "the row still waits its group window");
+    let metrics = get(d.h.ops, "/metrics").await.text();
+    assert!(metrics.contains("hune_alert_clock_skew_total{table=\"runs\"} 1\n"), "{metrics}");
+    assert!(metrics.contains("hune_alert_clock_skew_total{table=\"outbox\"} 1\n"), "{metrics}");
+}
+
+// ------------------------------------------------------------------ the watchdog and a stuck runtime (L3)
+
+/// The pids of the sessions that hold an advisory lock of the database, or "" for none.
+const HOLDER: &str = "SELECT coalesce(string_agg(pid::text, ','), '') FROM pg_locks WHERE locktype = 'advisory' \
+     AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+
+/// Sets the flag of the hook on drop, also when an assertion fails: the blocked worker then goes on.
+struct Release(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// 26.10 rule 12: the leader runs in a runtime with one worker, and a hook blocks this worker at the first tick of
+/// the scheduler. No task of the runtime runs, the connection task of the lock session too. The watchdog thread must
+/// still end the session, so that the server frees the lock and a second session takes it.
+async fn the_watchdog_ends_the_session_of_a_stuck_runtime(name: &str, tls: bool) {
+    let env = PgEnv::from_env();
+    let fake = fake_cpu(cell(95.0)).await;
+    let d = Driven::start(&env, name, &fake).await;
+    let mut options = d.shared.db.options.clone();
+    if tls {
+        let ca_pem = std::fs::read(&env.ca_file).expect("the CA file of the test server");
+        options.sslmode = hune_store::PgSslMode::VerifyFull { ca_pem, server_name: env.server_name.clone() };
+    }
+    let shared = Arc::new(Shared {
+        state: d.shared.state.clone(),
+        stores: d.shared.stores.clone(),
+        catalog: d.shared.catalog.clone(),
+        keys: d.shared.keys.clone(),
+        db: StateDb { options: options.clone(), owner: None, block: StateBlock::Storage },
+        instance: crate::alerting::new_row_id(),
+        clock: Arc::new(SystemClock),
+        timing: test_timing().alerting,
+        dispatch: Arc::new(NoDispatch),
+    });
+    let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let release = Release(flag.clone());
+    let hook = &crate::alerting::leader::tests_hook::BLOCK_WORKER;
+    hook.lock().unwrap().push((d.db.clone(), flag.clone()));
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let leader = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        rt.block_on(async move {
+            tokio::select! {
+                () = crate::alerting::leader::run(shared) => {}
+                _ = stop_rx => {}
+            }
+        });
+        rt.shutdown_background();
+    });
+    // The hook disarms itself when it blocks the worker.
+    let end = Instant::now() + Duration::from_secs(20);
+    while hook.lock().unwrap().iter().any(|(db, _)| *db == d.db) {
+        assert!(Instant::now() < end, "the leader does not start");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let blocked = Instant::now();
+    let old = d.q(HOLDER);
+    assert!(!old.is_empty() && !old.contains(','), "the blocked leader holds the lock: {old:?}");
+    // `LEADER_STUCK` is 3 s in the tests. The server ends a session at the end of its connection.
+    let within = test_timing().alerting.leader_stuck + Duration::from_secs(10);
+    loop {
+        let mut s = LockSession::connect(&options, StateBlock::Storage).await.expect("a second session");
+        if let Ok(LockTry::Granted { .. }) = s.try_lock().await {
+            break;
+        }
+        drop(s);
+        let held = d.q(HOLDER);
+        assert!(blocked.elapsed() < within, "the lock of the stuck leader stays held by {held} after {within:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(!flag.load(Ordering::SeqCst), "the worker is still blocked");
+    assert_eq!(d.n(&format!("SELECT count(*) FROM pg_stat_activity WHERE pid = {old}")), 0, "the session ended");
+    drop(release);
+    let _ = stop_tx.send(());
+    leader.join().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn l3_the_watchdog_ends_the_lock_session_of_a_stuck_runtime() {
+    the_watchdog_ends_the_session_of_a_stuck_runtime("sec_l3", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn l3_the_watchdog_ends_the_lock_session_of_a_stuck_runtime_with_tls() {
+    the_watchdog_ends_the_session_of_a_stuck_runtime("sec_l3t", true).await;
+}
+
 // ------------------------------------------------------------------ the load of one session (M1)
 
 /// The series of each alert of the load test.

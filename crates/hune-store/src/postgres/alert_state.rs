@@ -10,6 +10,7 @@
 //! The client has no UUID type: an id goes as text with `$n::text::uuid`, and comes back with `id::text`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use hune_core::alert::Severity;
@@ -21,8 +22,9 @@ use hune_core::alert::state::{
 use hune_core::document::TextEnum;
 use hune_core::etag::Etag;
 use hune_core::time::UtcMillis;
+use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::types::ToSql;
-use tokio_postgres::{IsolationLevel, NoTls, Row, Statement};
+use tokio_postgres::{IsolationLevel, NoTls, Row, SimpleQueryMessage, Statement};
 
 use super::conn::{self, Tls};
 use super::rows::{from_system, to_system};
@@ -296,6 +298,18 @@ const D6: &str = "SELECT p.incident_id::text
 /// D7: open incidents by id.
 const D7: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents
  WHERE id = ANY($1::text[]::uuid[]) AND open_key IS NOT NULL ORDER BY id";
+/// D8: the bound of the due times (26.13 rule 10). A `pending` row whose `due_at` is later than `$1` plus the longest
+/// wait of its row gets `$1` plus that wait. The longest wait in milliseconds: after the attempt `n`, the wait of
+/// `NOTIFY_BACKOFF` after it (`$3`, with the wait after the attempt 5 for the attempt 6); for a `repeat` row, 0; for an
+/// `opened` row of a later step, the longest `after` (`$4`) plus `alerting.group_window` (`$2`); else the group window.
+/// The read uses `hune_alert_outbox_due`.
+const D8: &str = "UPDATE hune_alert_outbox o SET due_at = $1 + w.wait
+  FROM (SELECT id, (CASE WHEN attempts >= 1 THEN ($3::bigint[])[least(attempts, 5)]
+                         WHEN kind = 'repeat' THEN 0
+                         WHEN kind = 'opened' AND step > 1 THEN $4::bigint + $2::bigint
+                         ELSE $2::bigint END) * interval '1 millisecond' AS wait
+          FROM hune_alert_outbox WHERE status = 'pending' AND due_at > $1) w
+ WHERE o.id = w.id AND o.due_at > $1 + w.wait";
 // The writes of the rows of a run come in batches (`StateTx::apply`): one array for each column, with one item for
 // each row, and `unnest` makes the rows.
 const W_PUT_SERIES: &str = "INSERT INTO hune_alert_series (uid, kind, series_key, state, level, breach_since,
@@ -392,10 +406,12 @@ pub enum LockTry {
 }
 
 /// The lock session: one dedicated connection of the application role (26.10 rule 1). It is not in the pool and does
-/// not count in `max_connections`. Its connection task stops on drop, and the server then frees the lock.
+/// not count in `max_connections`. Hune opens its TCP socket and keeps a second descriptor of it (26.10 rule 2). A
+/// drop or a close shuts the socket down and stops the connection task, and the server then frees the lock.
 pub struct LockSession {
     client: tokio_postgres::Client,
     task: tokio::task::JoinHandle<()>,
+    socket: Arc<socket2::Socket>,
     statements: HashMap<&'static str, Statement>,
     pid: Option<i32>,
     block: StateBlock,
@@ -403,8 +419,57 @@ pub struct LockSession {
 
 impl Drop for LockSession {
     fn drop(&mut self) {
+        self.end_handle().end();
+    }
+}
+
+/// A handle that ends a lock session from any thread: the watchdog of 26.10 rule 12 uses it. It shuts the TCP socket
+/// down through the second descriptor, so the end needs no worker of the async runtime. The server reads the end of
+/// the connection, also through TLS, ends the session and frees the lock. The handle also stops the connection task.
+#[derive(Clone)]
+pub struct SessionEnd {
+    socket: Arc<socket2::Socket>,
+    task: tokio::task::AbortHandle,
+}
+
+impl SessionEnd {
+    /// Ends the session. The call does not wait, and a second call changes nothing.
+    pub fn end(&self) {
+        // A socket that is already shut down, or that the server closed, gives an error: the session has ended.
+        let _ = self.socket.shutdown(std::net::Shutdown::Both);
         self.task.abort();
     }
+}
+
+/// An error of the connect of the lock session that has no SQLSTATE: the network, the socket or the server role.
+fn connect_error(text: &str) -> StateError {
+    StateError::Db {
+        sqlstate: None,
+        message: conn::escape(&format!("error connecting to server: {text}")),
+        broken: true,
+    }
+}
+
+/// Opens the TCP socket of a lock session to one address with the settings that `tokio-postgres` gives to the
+/// sockets that it opens (5.23): the connect timeout, `TCP_NODELAY`, the keepalive and `TCP_USER_TIMEOUT`. It gives
+/// the stream and a second descriptor of the socket.
+async fn open_socket(addr: std::net::SocketAddr, opts: &PgOptions) -> R<(tokio::net::TcpStream, socket2::Socket)> {
+    let stream = match tokio::time::timeout(opts.connect_timeout, tokio::net::TcpStream::connect(addr)).await {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(e)) => return Err(connect_error(&e.to_string())),
+        Err(_) => return Err(connect_error("connection timed out")),
+    };
+    let set = |what: &str, r: std::io::Result<()>| r.map_err(|e| connect_error(&format!("{what}: {e}")));
+    set("TCP_NODELAY", stream.set_nodelay(true))?;
+    let sock = socket2::SockRef::from(&stream);
+    set("TCP_USER_TIMEOUT", sock.set_tcp_user_timeout(Some(conn::TCP_USER_TIMEOUT)))?;
+    let keepalive = socket2::TcpKeepalive::new()
+        .with_time(conn::KEEPALIVE_IDLE)
+        .with_interval(conn::KEEPALIVE_INTERVAL)
+        .with_retries(conn::KEEPALIVE_RETRIES);
+    set("SO_KEEPALIVE", sock.set_tcp_keepalive(&keepalive))?;
+    let second = sock.try_clone().map_err(|e| connect_error(&format!("a second descriptor of the socket: {e}")))?;
+    Ok((stream, second))
 }
 
 fn params<'a>(p: &'a [&'a (dyn ToSql + Sync)]) -> &'a [&'a (dyn ToSql + Sync)] {
@@ -413,7 +478,9 @@ fn params<'a>(p: &'a [&'a (dyn ToSql + Sync)]) -> &'a [&'a (dyn ToSql + Sync)] {
 
 impl LockSession {
     /// Opens the session with the settings of 5.23 of the block, `application_name` = `hune-alerting`, the batch of
-    /// 5.23 item 1 and the settings of 26.10 rule 2.
+    /// 5.23 item 1 and the settings of 26.10 rule 2. Hune opens the TCP socket itself (26.10 rule 12): it tries each
+    /// address of the host in turn, as `tokio-postgres` does, and it refuses a server that does not allow writes, as
+    /// `target_session_attrs` = `read-write` does (5.23).
     pub async fn connect(opts: &PgOptions, block: StateBlock) -> R<LockSession> {
         let tls = conn::build_tls(&opts.sslmode).map_err(|e| StateError::Db {
             sqlstate: None,
@@ -422,17 +489,49 @@ impl LockSession {
         })?;
         let mut cfg = conn::build_config(opts);
         cfg.application_name(LOCK_SESSION_NAME);
+        let addrs = tokio::net::lookup_host((opts.host.as_str(), opts.port))
+            .await
+            .map_err(|e| connect_error(&format!("{}: {e}", opts.host)))?;
+        let mut last = None;
+        for addr in addrs {
+            match LockSession::connect_to(addr, opts, &cfg, &tls, block).await {
+                Ok(session) => return Ok(session),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| connect_error(&format!("{}: no address", opts.host))))
+    }
+
+    /// Opens the session on one address of the host.
+    async fn connect_to(
+        addr: std::net::SocketAddr,
+        opts: &PgOptions,
+        cfg: &tokio_postgres::Config,
+        tls: &Tls,
+        block: StateBlock,
+    ) -> R<LockSession> {
+        let (stream, second) = open_socket(addr, opts).await?;
         let (client, task) = match tls {
             Tls::None => {
-                let (client, connection) = cfg.connect(NoTls).await.map_err(|e| StateError::db(&e))?;
+                let (client, connection) = cfg.connect_raw(stream, NoTls).await.map_err(|e| StateError::db(&e))?;
                 (client, tokio::spawn(async move { drop(connection.await) }))
             }
             Tls::Rustls(t) => {
-                let (client, connection) = cfg.connect(t).await.map_err(|e| StateError::db(&e))?;
+                let mut make = t.clone();
+                let Ok(tls) = MakeTlsConnect::<tokio::net::TcpStream>::make_tls_connect(&mut make, &opts.host);
+                let (client, connection) = cfg.connect_raw(stream, tls).await.map_err(|e| StateError::db(&e))?;
                 (client, tokio::spawn(async move { drop(connection.await) }))
             }
         };
-        let session = LockSession { client, task, statements: HashMap::new(), pid: None, block };
+        let session =
+            LockSession { client, task, socket: Arc::new(second), statements: HashMap::new(), pid: None, block };
+        // `target_session_attrs` = `read-write` checks only the connections that `tokio-postgres` opens.
+        let read_only =
+            session.client.simple_query("SHOW transaction_read_only").await.map_err(|e| StateError::db(&e))?;
+        let on = read_only.iter().any(|m| matches!(m, SimpleQueryMessage::Row(r) if r.get(0) == Some("on")));
+        if on {
+            return Err(connect_error("the server does not allow writes"));
+        }
         let batch = format!("{}; {LOCK_SESSION_SETTINGS}", conn::session_batch(opts));
         session.client.batch_execute(&batch).await.map_err(|e| StateError::db(&e))?;
         Ok(session)
@@ -443,14 +542,16 @@ impl LockSession {
         self.client.is_closed() || self.task.is_finished()
     }
 
-    /// A handle that ends the connection task from any thread: the watchdog of 26.10 rule 12 uses it.
-    pub fn abort_handle(&self) -> tokio::task::AbortHandle {
-        self.task.abort_handle()
+    /// A handle that ends the session from any thread, also when no worker of the async runtime is free: the watchdog
+    /// of 26.10 rule 12 uses it.
+    pub fn end_handle(&self) -> SessionEnd {
+        SessionEnd { socket: self.socket.clone(), task: self.task.abort_handle() }
     }
 
-    /// Closes the session: the connection task stops, and the server frees the lock (26.10 rule 13).
+    /// Closes the session: the socket shuts down, the connection task stops, and the server frees the lock (26.10 rule
+    /// 13).
     pub fn close(&mut self) {
-        self.task.abort();
+        self.end_handle().end();
         self.pid = None;
     }
 
@@ -473,6 +574,25 @@ impl LockSession {
     #[cfg(any(test, feature = "conformance"))]
     pub async fn test_statement(&self, sql: &str) -> R<()> {
         self.client.batch_execute(sql).await.map_err(|e| StateError::db(&e))
+    }
+
+    /// The settings of the TCP socket of the session, read from the socket: `TCP_NODELAY`, `SO_KEEPALIVE`, the idle
+    /// time, the interval and the probes of the keepalive, and `TCP_USER_TIMEOUT`. The tests of 26.10 rule 2 read
+    /// them (5.33 item 3).
+    #[cfg(any(test, feature = "conformance"))]
+    #[allow(clippy::type_complexity)]
+    pub fn socket_settings(
+        &self,
+    ) -> std::io::Result<(bool, bool, std::time::Duration, std::time::Duration, u32, Option<std::time::Duration>)> {
+        let s = &self.socket;
+        Ok((
+            s.tcp_nodelay()?,
+            s.keepalive()?,
+            s.tcp_keepalive_time()?,
+            s.tcp_keepalive_interval()?,
+            s.tcp_keepalive_retries()?,
+            s.tcp_user_timeout()?,
+        ))
     }
 
     /// The pid of the backend that holds the lock, after a granted try.
@@ -595,9 +715,9 @@ impl LockSession {
 
 // ------------------------------------------------------------------ one transaction
 
-/// The most rows of one statement of a batch of [`StateTx::apply`]. One statement of a batch holds the rows of one
-/// table, so a run of `MAX_SERIES_ROWS_FACTOR` x 10,000 series sends some tens of statements, and each one stays short
-/// under the `statement_timeout` of the lock session (5.23).
+/// `WRITE_BATCH_ROWS` (26.2): the most rows of one statement of a batch of [`StateTx::apply`]. One statement of a
+/// batch holds the rows of one table, so a run of `MAX_SERIES_ROWS_FACTOR` x 10,000 series sends some tens of
+/// statements, and each one stays short under the `statement_timeout` of the lock session (5.23).
 const WRITE_BATCH_ROWS: usize = 1_000;
 
 /// The key of the row of a write that [`StateTx::apply`] sends in a batch. Each variant is one kind of write.
@@ -680,6 +800,17 @@ pub struct DueRow {
     pub uid: String,
     /// The column `body`.
     pub body: Option<String>,
+}
+
+/// The waits that give the longest wait of a `pending` row (25.10, 28.9): the bound of 26.13 rule 10.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowWaits {
+    /// `alerting.group_window`: the wait of a `raised` row, of a `recovered` row and of an `opened` row of step 1.
+    pub group_window_ms: u64,
+    /// The longest `after` of an escalation step after the first (22.2).
+    pub max_after_ms: u64,
+    /// The waits of `NOTIFY_BACKOFF` after the attempts 1 to 5.
+    pub backoff_ms: [u64; 5],
 }
 
 /// What the checks at render of 26.13 read for one row.
@@ -1052,6 +1183,16 @@ impl StateTx<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The bound of the due times (26.13 rule 10): each `pending` row whose `due_at` is later than `now` plus the
+    /// longest wait of its row gets `now` plus that wait. A clock that was ahead, or a step back of the clock, makes
+    /// such a row. It gives the count of the rows that it moved.
+    pub async fn bound_due_times(&mut self, now: UtcMillis, waits: &RowWaits) -> R<u64> {
+        let ms = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        let backoff: Vec<i64> = waits.backoff_ms.iter().map(|w| ms(*w)).collect();
+        let (window, after) = (ms(waits.group_window_ms), ms(waits.max_after_ms));
+        self.x(D8, &[&to_system(now), &window, &backoff, &after]).await
     }
 
     /// The rows that are due at `now` (26.13 rules 1 and 2): at most `limit` rows, one for each pair.

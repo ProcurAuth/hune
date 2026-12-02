@@ -20,10 +20,11 @@ use hune_core::alert::state::{
 use hune_core::etag::Etag;
 use hune_core::time::UtcMillis;
 use hune_store::postgres::alert_state::{
-    LEADER_LOCK_KEY, LockSession, LockTry, RetentionRule, StateBlock, StateError, open_state_pool, prepare_state_schema,
+    LEADER_LOCK_KEY, LockSession, LockTry, RetentionRule, RowWaits, StateBlock, StateError, open_state_pool,
+    prepare_state_schema,
 };
 use hune_store::{SchemaErrorKind, SchemaEvent};
-use pg_support::{backend, config};
+use pg_support::{backend, ca_pem, config, server_name, wrong_ca_pem};
 
 const KEYS: Keys = Keys { group_window_ms: 30_000, repeat_interval_ms: 3_600_000, max_series: 100 };
 
@@ -137,6 +138,72 @@ async fn the_lock_session_has_the_settings_of_26_10() {
     )
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_lock_session_opens_its_own_socket_with_the_settings_of_5_23_and_its_end_handle_frees_the_lock() {
+    let (db, options) = database().await;
+    // 26.10 rules 2 and 12: Hune opens the socket, with the settings that tokio-postgres gives to its sockets (5.23).
+    let mut s = leader(&options).await;
+    let (nodelay, keepalive, idle, interval, probes, user) = s.socket_settings().unwrap();
+    assert!(nodelay && keepalive);
+    assert_eq!((idle, interval, probes), (Duration::from_secs(10), Duration::from_secs(5), 3));
+    assert_eq!(user, Some(Duration::from_secs(10)));
+    // The end handle ends the session from a plain thread, and the server frees the lock.
+    let end = s.end_handle();
+    std::thread::spawn(move || end.end()).join().unwrap();
+    let held = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 \
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while count(&db, held).await != 0 {
+        assert!(std::time::Instant::now() < until, "the server keeps the lock after the end of the session");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(s.begin().await.err().is_some_and(|e| e.ends_session()), "an ended session cannot write");
+    drop(s);
+    // With TLS, the session checks the certificate of the server against the CA of the block.
+    let tls = hune_store::PgOptions {
+        sslmode: hune_store::PgSslMode::VerifyFull { ca_pem: ca_pem(), server_name: server_name() },
+        ..options.clone()
+    };
+    let s = leader(&tls).await;
+    s.test_statement(
+        "DO $$ BEGIN IF NOT (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) \
+         THEN RAISE EXCEPTION 'no TLS'; END IF; END $$",
+    )
+    .await
+    .unwrap();
+    let end = s.end_handle();
+    std::thread::spawn(move || end.end()).join().unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while count(&db, held).await != 0 {
+        assert!(std::time::Instant::now() < until, "the server keeps the lock after the end of the TLS session");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(s);
+    let wrong = hune_store::PgOptions {
+        sslmode: hune_store::PgSslMode::VerifyFull { ca_pem: wrong_ca_pem(), server_name: server_name() },
+        ..options.clone()
+    };
+    let e = LockSession::connect(&wrong, StateBlock::Storage).await.err().expect("a wrong CA refuses");
+    assert!(e.ends_session() && e.sqlstate().is_none(), "{e:?}");
+    // `target_session_attrs` = `read-write`: a server that does not allow writes is refused, as a standby.
+    let admin = config().admin("postgres").await;
+    admin
+        .client
+        .batch_execute(&format!("ALTER DATABASE \"{db}\" SET default_transaction_read_only = on"))
+        .await
+        .unwrap();
+    let e = LockSession::connect(&options, StateBlock::Storage).await.err().expect("a read-only server refuses");
+    assert!(e.ends_session() && e.sqlstate().is_none(), "{e:?}");
+    assert!(e.to_string().contains("does not allow writes"), "{e}");
+    admin.client.batch_execute(&format!("ALTER DATABASE \"{db}\" RESET default_transaction_read_only")).await.unwrap();
+    leader(&options).await;
+    // An address with no server gives the error of the connect.
+    let closed = hune_store::PgOptions { port: 9, connect_timeout: Duration::from_secs(1), ..options.clone() };
+    let e = LockSession::connect(&closed, StateBlock::Storage).await.err().expect("no server");
+    assert!(e.ends_session() && e.sqlstate().is_none(), "{e:?}");
 }
 
 #[tokio::test]
@@ -954,4 +1021,85 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
     assert_eq!(last.len(), 1);
     assert_eq!(last[0].recent, [RowStatus::Failed, RowStatus::Sent]);
     assert_eq!(last[0].last.as_ref().map(|r| r.status), Some(RowStatus::Failed));
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_bound_of_the_due_times_moves_each_pending_row_to_its_longest_wait() {
+    let (db, options) = database().await;
+    let admin = config().admin(&db).await;
+    let inc = tid("8000", 1);
+    // One pair for each row: the channel, `seq`, the kind, the step, the attempts, the status and the due time.
+    let rows: [(&str, i32, &str, i32, i32, &str, &str); 10] = [
+        ("a", 0, "opened", 1, 0, "pending", "2 hours"),
+        ("b", 0, "opened", 2, 0, "pending", "2 hours"),
+        ("c", 0, "opened", 2, 0, "pending", "8 days"),
+        ("d", 1, "raised", 1, 0, "pending", "2 hours"),
+        ("e", 1, "recovered", 1, 0, "pending", "2 hours"),
+        ("f", 1, "repeat", 1, 0, "pending", "5 seconds"),
+        ("g", 0, "opened", 1, 2, "pending", "1 hour"),
+        ("h", 0, "opened", 1, 6, "pending", "1 hour"),
+        ("i", 0, "opened", 1, 0, "pending", "10 seconds"),
+        ("j", 0, "opened", 1, 1, "sent", "1 hour"),
+    ];
+    let mut sql = format!(
+        "INSERT INTO hune_alert_incidents VALUES ('{inc}', 'a1', 'firing', 'critical', now(), NULL, 'a1|firing');"
+    );
+    for (n, (channel, seq, kind, step, attempts, status, due)) in rows.iter().enumerate() {
+        let word = match *kind {
+            "raised" => "RAISED",
+            "recovered" => "RECOVERED",
+            "repeat" => "REPEAT",
+            _ => "FIRING",
+        };
+        let (word, body, at) =
+            if *attempts > 0 { (format!("'{word}'"), "'t'", "now()") } else { ("NULL".into(), "NULL", "NULL") };
+        let finished = if *status == "sent" { "now()" } else { "NULL" };
+        sql.push_str(&format!(
+            "INSERT INTO hune_alert_incident_channels VALUES ('{inc}', '{channel}', {step}, now(), NULL, {seq} + 1);
+             INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at,
+               due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES
+               ('{}', '{inc}', '{channel}', {seq}, '{kind}', {step}, 'critical', {word}, '{status}', now(),
+                now() + interval '{due}', {attempts}, {at}, {at}, false, NULL, {body}, {finished});",
+            tid("9000", u32::try_from(n).unwrap() + 1)
+        ));
+    }
+    admin.client.batch_execute(&sql).await.unwrap();
+    let mut s = leader(&options).await;
+    let now = UtcMillis::from_millis(
+        i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap(),
+    );
+    let waits = RowWaits {
+        group_window_ms: 30_000,
+        max_after_ms: 7 * 86_400_000,
+        backoff_ms: [10_000, 30_000, 60_000, 120_000, 300_000],
+    };
+    let mut tx = s.begin().await.unwrap();
+    assert_eq!(tx.bound_due_times(now, &waits).await.unwrap(), 7);
+    tx.commit().await.unwrap();
+    // The wait of each row after the bound, in seconds after `now`.
+    let at = now.as_millis() as f64 / 1000.0;
+    let waited = admin
+        .client
+        .query(
+            "SELECT channel, extract(epoch from due_at)::float8 - $1 FROM hune_alert_outbox ORDER BY channel",
+            &[&at],
+        )
+        .await
+        .unwrap();
+    let wait: Vec<(String, f64)> = waited.iter().map(|r| (r.get(0), r.get(1))).collect();
+    let of = |c: &str| wait.iter().find(|(ch, _)| ch == c).map(|(_, w)| *w).unwrap();
+    // Moved: an `opened` row of step 1, a `raised` row and a `recovered` row get the group window. An `opened` row of
+    // a later step gets 7 days plus the window. A `repeat` row is due now. After the attempt 2, the wait after it;
+    // after the attempt 6, the wait after the attempt 5.
+    for (c, want) in [("a", 30.0), ("c", 604_830.0), ("d", 30.0), ("e", 30.0), ("f", 0.0), ("g", 30.0), ("h", 300.0)] {
+        assert!((of(c) - want).abs() < 0.01, "{c}: {} s, not {want} s", of(c));
+    }
+    // Not moved: a later step that waits less than 7 days, a row inside its window, and a row that ended.
+    assert!((of("b") - 7_200.0).abs() < 5.0, "b: {}", of("b"));
+    assert!((of("i") - 10.0).abs() < 5.0, "i: {}", of("i"));
+    assert!((of("j") - 3_600.0).abs() < 5.0, "j: {}", of("j"));
+    // A second pass moves nothing.
+    let mut tx = s.begin().await.unwrap();
+    assert_eq!(tx.bound_due_times(now, &waits).await.unwrap(), 0);
 }
