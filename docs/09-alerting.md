@@ -2845,7 +2845,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 3. The session sends `SELECT pg_try_advisory_lock(8532464671393841155)`, with `LEADER_LOCK_KEY`. `true` makes the pod the leader. `false` makes it a follower, which tries again each `LEADER_RETRY` with no log line.
 4. After `true`, the leader checks that `pg_locks` grants the lock to the `pg_backend_pid()` of the same statement, and keeps this pid. When the check is false, the pod writes `alerting.leader.refused`, closes the session and waits `LEADER_REFUSED_WAIT`.
 5. With `alerting.enabled = true`, the host of the state database (`storage.postgres.host` or `alerting.postgres.host`) MUST reach the primary server directly, with no pooler. Behind a pooler, a second pod can get `true` on the backend that holds the lock of the first pod. The rules 4 and 11 find a pooler at run time.
-6. The leader reads the run rows, does the reconcile (26.11), writes `alerting.leader.acquired` and sets `hune_alert_leader` to 1.
+6. The leader reads the run rows, does the reconcile (26.11), writes `alerting.leader.acquired` and sets `hune_alert_leader` to 1. When these reads fail, the leadership ends with `alerting.leader.lost`, and Hune writes no `alerting.leader.acquired` before it.
 7. The leader writes all run state through this one session, one transaction at a time. A queue orders the transactions. It holds at most `alerting.max_concurrent_evaluations` run writes, one reconcile transaction, one dispatcher transaction and one retention transaction.
 8. The fence: a session that lost its lock is a session that ended, because the lock belongs to the server session. A write on an ended session fails, so a deposed leader cannot commit and cannot start a send (26.13).
 9. The leader checks its session each `LEADER_CHECK` with a statement and a deadline of 5 s. The check fails when the connection task ended, when the statement fails or when the deadline ends. A failed check ends the leadership.
@@ -2860,7 +2860,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 
 1. At the start of a leader, Hune reads `hune_alert_runs` and makes the schedule in memory. An enabled alert of the catalog is due at the `next_run_at` of its run row, or at once with no run row. Rule 9 bounds a `next_run_at` that is far in the future.
 2. The reconcile follows, in the reconcile slot of 26.10 rule 7, one alert at a time. An alert that is disabled or deleted gets the effect of 25.14: its members leave, and its series rows and its run row go. A run row whose uid the catalog does not hold gets the effect `delete`: a volume alert has no `delete` version (25.14 rule 12). At each poll, the reconcile reads the versions of each alert after the last version that it applied, at most `history_keep`. It applies 25.14 for each `disable`, `enable`, `delete`, `restore`, `save` and `move` among them, in version order. So a disable and an enable inside one poll close the incidents with `disabled` and clear the state, as two polls do.
-3. Each `SCHEDULER_TICK`, the scheduler takes the alerts that are due, in the order of `next_run_at` and then the uid. It starts a run while one of the `alerting.max_concurrent_evaluations` slots is free.
+3. Each `SCHEDULER_TICK`, the scheduler takes the alerts that are due, in the order of `next_run_at` and then the uid. An alert that is due at once (rule 7) comes first. It starts a run while one of the `alerting.max_concurrent_evaluations` slots is free.
 4. A run keeps its slot until its write transaction commits or fails, or until the leadership ends. Thus no finished run waits in memory with no bound. A run never starts before the previous run of the same alert ends.
 5. The start times follow a fixed grid. The offset of an alert is the first 8 bytes of the SHA-256 of its uid, as an unsigned big-endian integer, modulo `every` in milliseconds. The grid holds each time `offset + k x every` in epoch milliseconds.
 6. The write of a run stores `next_run_at`: the first time of the grid that is later than the end of the run. A run that lasts longer than `every` skips the times of the grid that it covers. The grid spreads the alerts of one `every`, and a leader change keeps it.
@@ -2892,10 +2892,10 @@ The run ends first (24.1). Then one transaction at the level `READ COMMITTED` on
 
 One run writes at most `MAX_SERIES_ROWS_FACTOR` times S rows of series and of members, S values, 32 pairs and 3 x 32 outbox rows. It writes at most (`MAX_SERIES_ROWS_FACTOR` + 1) times S, plus 300, transitions: the joins, the leaves, and for each incident 130 others. These rules apply to the transaction:
 
-1. An error that leaves the session usable (`40001`, `40P01`, `57014`) cancels the transaction. Hune repeats it `WRITE_RETRY` times with the same result. A second failure, or an error that ends the session, ends the leadership (26.10 rule 10).
+1. An error that leaves the session usable, for example `40001`, `40P01` or `57014`, cancels the transaction. Hune repeats it `WRITE_RETRY` times with the same result. A second failure, or an error that ends the session, ends the leadership (26.10 rule 10).
 2. An error at `COMMIT` has an unknown outcome, and the leadership ends. The next leader reads the run row: when it shows this run, the write happened.
 3. The queue of 26.10 rule 7 makes the state transactions serial. This order keeps one open incident for each alert and each kind. The unique key `open_key` is the second guard.
-4. An error of the SQLSTATE class `23` cancels the transaction. The same input gives the same error, so Hune does not repeat it, and the leadership stays. The counter `hune_alert_state_write_failures_total` counts it.
+4. An error of the SQLSTATE class `23` cancels the transaction. In this paragraph, a class `23` error also means an error of the class `22`. It also means a state row that the transaction does not find or does not expect. The same input gives the same error, so Hune does not repeat it, and the leadership stays. The counter `hune_alert_state_write_failures_total` counts it.
 5. After a class `23` error, a second transaction writes the run record and the run log row. They have the class `error`, the code `internal_error`, no ref and the effect `error`. It does the steps of this paragraph for the incident member `run` only, and no series changes. The member gets a breach (25.3 rule 2), whatever `if_error` says, so the `error` incident opens after `fire_after`. When this transaction fails too, Hune writes nothing more for the run. The alert is then due at the next time of its grid (26.11 rule 6).
 
 ### 26.13 The outbox and the dispatcher
@@ -2951,6 +2951,7 @@ No silence applies to a `recovered` row: `RECOVERED` goes to each pair with a `s
 4. The operator MUST watch `hune_alert_leader` and `hune_alert_last_tick_timestamp_seconds` from outside Hune, with procedure B of 31.8. A sum of `hune_alert_leader` of 0 means that no alert can fire.
 5. With the block `alerting.postgres`, the stores do not need the state database. A pause of the module changes no dashboard and no alert document. The list of alerts gives `status` = `null` (30.4).
 6. The schema work of 26.1a also pauses the module while it waits, with the reason `schema_waiting`.
+7. The reason is `connect_failed` when the pod has had no lock session yet, or when the pool of the state database does not open. It is `session_lost` after a lock session ended and the pod cannot open another one.
 
 ### 26.16 Readiness
 
@@ -2998,6 +2999,8 @@ The events follow the form of 14.7. No event holds a series key, a message text,
 
 The events `store.schema.*` of 14.7 get the field `block`: `storage.postgres` or `alerting.postgres` (26.1a). The field `series` of `silence.created` tells whether the silence has a series key, and never holds the key. `status` and `remote_code` are null when a failure has no HTTP answer. `final` is `true` for the last attempt of a row.
 
+`detail` of `alert.run.failed` is the reason text of 24.12. After a database error, the second transaction of 26.12 rule 5 gives `sqlstate <code>` in its place. `detail` is `null` when neither exists.
+
 | Field | Values |
 |---|---|
 | `reason` of `alerting.leader.lost` | `session_lost` (the session ended), `check_failed` (26.10 rule 9), `write_failed` (26.12 rule 1), `fence_failed` (26.10 rule 11), `stuck` (26.10 rule 12), `stop` (a stop of the process) |
@@ -3042,7 +3045,7 @@ The metrics follow the form of 14.8. No label holds a uid, a series key, a folde
 | `channel` | The names of the `channel` blocks (64 at most, 29.3) |
 | `table` | `values`, `run_log`, `transitions`, `incidents`, `silences`; also `outbox` for `hune_alert_retention_deleted_total`. For `hune_alert_clock_skew_total`: `runs` (a `next_run_at`) and `outbox` (a `due_at`). |
 
-The buckets of the three histograms are the first list of 14.8. A unit test reads `/metrics` and checks the label set of each metric against these tables, as 14.8 says.
+The leader reads `hune_alert_incidents_open`, `hune_alert_members_open`, `hune_alert_outbox_pending` and `hune_alert_outbox_oldest_pending_seconds` from the state after each check of the lock session (26.10 rule 9). A read that fails keeps the last values. The buckets of the three histograms are the first list of 14.8. A unit test reads `/metrics` and checks the label set of each metric against these tables, as 14.8 says.
 
 ## 27. Access
 

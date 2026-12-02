@@ -2192,6 +2192,8 @@ is `server.shutdown_grace`. `SHUTDOWN_DRAIN` is a constant of 5 s.
 6. Stop the tasks of step 9 of 14.12. The leader of the alert module sends `pg_advisory_unlock` and closes its lock session (26.18). Close the pools. Export the OTLP queue, for 2 s at most.
 7. Close `server.ops_listen`. Write `server.stopped` and exit with 0.
 
+Step 5 cancels the work only when an HTTP request is in flight. The alert runs and sends are no request: with no request in flight, they stop at step 6.
+
 When requests are still in flight at the end of step 5, Hune writes `server.shutdown_timeout`, does step 6 and exits
 with 1. A second signal during the stop writes `server.signal_again` and exits with 1 at once.
 
