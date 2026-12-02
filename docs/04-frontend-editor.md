@@ -3952,7 +3952,7 @@ The function gives one cell for each node that the page draws, in real numbers.
 4. Each text goes in with `textContent`.
 5. A click on a tile that has at least one link opens the menu of the links (9.18) at the pointer. The header of the menu is the line `<label>: <size text>`. Each item is a link of the size field with the tokens of the row. A link whose URL fails the check of 9.18 is not an item. A tile with no item opens no menu. A click on a group does nothing.
 6. The pointer shows `pointer` over a tile with an item and `default` elsewhere.
-7. The card closes when the pointer leaves the map, when the map loses the focus, when the panel builds its cells again, and with `Escape`. When the focus returns to the map by a key, the card of the cursor shows again.
+7. The card closes when the pointer leaves the map, when the map loses the focus, when the panel builds its cells again, and with `Escape`. On a touch screen, a tap on a cell shows its card, and the hidden live element reads it. The card stays after the touch ends, until the next tap or the loss of the focus. When the focus returns to the map by a key, the card of the cursor shows again.
 
 **6. The keyboard and the screen reader.**
 

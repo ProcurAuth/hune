@@ -276,14 +276,17 @@ export function render(host, ctx) {
     showCard(r.node, ev.clientX + 12, ev.clientY, false);
     map.classList.toggle("is-link", itemsOf(r.node).length > 0);
   };
-  const onLeave = () => {
+  // A touch ends with a leave: the card of a tap stays until the next tap or the loss of the focus.
+  const onLeave = (ev) => {
     setHover(null);
+    if (ev.pointerType === "touch") return;
     hideCard();
     map.classList.remove("is-link");
   };
   const onClick = (ev) => {
     const r = cellAt(ev.target);
     if (!r) return;
+    if (touched) showCard(r.node, ev.clientX + 12, ev.clientY, true);
     const b = root.getBoundingClientRect();
     openFor(r.node, ev.clientX - b.left, ev.clientY - b.top);
   };
@@ -317,8 +320,10 @@ export function render(host, ctx) {
   };
   // The card goes when the map loses the focus, and it comes back for the cursor when the focus returns by a key or from the menu (section 5, rule 7).
   let pressed = false;
-  const onPress = () => {
+  let touched = false; // the last press was a touch (a tap has no move to show the card)
+  const onPress = (ev) => {
     pressed = true;
+    touched = ev.pointerType === "touch";
   };
   const onFocus = () => {
     const byPointer = pressed;

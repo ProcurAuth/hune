@@ -335,10 +335,42 @@ async function b526(t) {
   }
 }
 
+// ------------------------------------------------------------------------------------------------------------------------ B527 (A13, treemap)
+
+// The treemap is Hune code, not the chart engine: on a touch screen a tap shows the card of the cell, and the card stays after the touch ends.
+const TREE_SQL = "SELECT * FROM (SELECT 'eu' AS grp, 'paris' AS name, toFloat64(900) AS size UNION ALL SELECT 'eu', 'london', 700 UNION ALL SELECT 'us', 'nyc', 1200 UNION ALL SELECT 'us', 'sfo', 650)";
+
+async function b527(t) {
+  await ensure(t, doc("imp527", "Treemap on touch", [section(null, [P(1, "treemap", "Sizes", TREE_SQL, { grid: g(0, 0, 24, 10), options: { label_field: "name", group_field: "grp", size_field: "size" } })])], { time: RANGE }));
+  const p = await t.page({ width: 390, height: 844 });
+  await p.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await p.goto(t.dash("imp527"));
+  await p.idle();
+  await waitReady(p, [1]);
+  await p.waitFor(`!!document.querySelector('[data-testid="panel-1"] .panel__plot')?.dataset.treemap`, { what: "the treemap is drawn" });
+  const tip = '[data-testid="treemap-1-tip"]';
+  const centre = (name) => p.eval(`(() => { const n = [...document.querySelectorAll('[data-testid="panel-1"] .tm__node.is-tile')].find((e) => e.textContent.includes(${JSON.stringify(name)})); const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const tap = async ({ x, y }) => {
+    await p.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await sleep(60);
+    await p.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(400);
+  };
+  await tap(await centre("nyc"));
+  t.eq(await p.eval(`[document.querySelector('${tip}').hidden, document.querySelector('${tip} .tm__title')?.textContent ?? null]`), [false, "us/nyc"], "A13: a tap on a tile shows its card, and the card stays after the touch ends");
+  t.assert((await p.eval(`document.querySelector('[data-testid="treemap-1-live"]')?.textContent || ""`)).includes("us/nyc"), "A13: the live element reads the card of the tap");
+  await tap(await centre("paris"));
+  t.eq(await p.eval(`document.querySelector('${tip} .tm__title')?.textContent ?? null`), "eu/paris", "A13: a tap on another tile shows its card");
+  await p.eval(`document.activeElement.blur()`);
+  await sleep(100);
+  t.eq(await p.eval(`document.querySelector('${tip}').hidden`), true, "A13: the card closes when the map loses the focus");
+}
+
 export const cases = [
   { id: "B522", name: "impeccable panels A1: the clock time is one line that fits its box at 1920, 1100 and 390 px, dark and light (a DOM measure)", run: b522, timeout: 240000 },
   { id: "B523", name: "impeccable panels A6: a table legend keeps its value columns in view at 390 and 1100 px; a long name ends with an ellipsis", run: b523, timeout: 180000 },
   { id: "B524", name: "impeccable panels A4, A11: the value inside a horizontal bar has 4.5:1 in both themes; swatches and bars keep their colours in forced colours", run: b524, timeout: 180000 },
   { id: "B525", name: "impeccable panels A5: the plot names use the title after the replacement of the variables, for copies and after a change of a value", run: b525, timeout: 180000 },
   { id: "B526", name: "impeccable panels A15, A18, D6: the name of a collapsed section, aria-busy on waiting frames, the tooltips of the table buttons", run: b526, timeout: 180000 },
+  { id: "B527", name: "impeccable panels A13: on a touch screen a tap on a treemap tile shows its card, and the card stays after the touch ends", run: b527, timeout: 120000 },
 ];

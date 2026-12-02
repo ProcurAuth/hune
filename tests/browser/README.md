@@ -1,8 +1,8 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B532, B550, B551, B570 to B572 and B600 to B602 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The suite has 411 cases.
+This suite runs the browser cases B01 to B532, B550, B551, B570 to B572 and B600 to B602 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The suite has 412 cases.
 
-Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, B178 and B179, B521, and B527. The numbers B450 to B532 are in use, except B521 and B527. The numbers B533 to B549 and B552 to B569 have no case.
+Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, B178 and B179, and B521. The numbers B450 to B532 are in use, except B521. The numbers B533 to B549 and B552 to B569 have no case.
 
 Some cases also use a real PostgreSQL, MongoDB, Redpanda, Prometheus or Redis, or the ProcurAuth tools (see "What you need").
 
@@ -197,7 +197,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/lookup.mjs` | The cases B570 to B572: the lookup of a query, with a ClickHouse query and a MongoDB lookup (4.25b, 9.22b). It starts its own container with the tag `lj`. |
 | `cases/kafka.mjs` | The cases B414 and B415: the Kafka source in the page, on a Redpanda with TLS and SASL. |
 | `cases/prometheus.mjs` | The cases B510 to B515: the Prometheus source in the page, on a Prometheus with the backfill of `tests/fixtures/prometheus-source/`. |
-| `cases/impeccable_panels.mjs` | The cases B522 to B526: the fixes of the panels from the audit of 0.6.1. They check the clock size, the table legend at 390 and 1100 px, the ink of a value inside a bar, forced colours, the names of the plots, `aria-busy`, the name of a collapsed section and the tooltips of a table. |
+| `cases/impeccable_panels.mjs` | The cases B522 to B527: the fixes of the panels from the audit of 0.6.1. They check the clock size, the table legend at 390 and 1100 px, the ink of a value inside a bar, forced colours, the names of the plots, `aria-busy`, the name of a collapsed section, the tooltips of a table and a tap on a treemap. |
 | `cases/impeccable_editor.mjs` | The cases B528 to B532: the fixes of the editor from the audit of 0.6.1. They check the row of the tabs of the settings, the focus after a change of the grid, the tab panels, the names and error lines of the controls, the targets of the query row and the dialogs of the list page. |
 | `cases/impeccable_shell.mjs` | The cases B516 to B520: the fixes of the audit of 0.6.1 in the shell and the shared components. They test the tooltips, the menus, forced colours, a touch screen, the list page and the full pages (9.6, 9.7, 9.26). B516 and B518 start a Chrome of the case alone with a mouse (see "Limits of this suite"). |
 | `cases/redis.mjs` | The cases B550 and B551: the Redis source in the page, on a Redis with TLS and an ACL user. |
