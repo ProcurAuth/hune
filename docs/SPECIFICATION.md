@@ -1,6 +1,6 @@
 # Specification
 
-The specification of Hune has eight parts. It describes the product that the code implements, and the rules that the tests check. It is a draft, version 0.1. The [implementation status](implementation-status.md) lists the differences between the code and the text.
+The specification of Hune has nine parts. It describes the product that the code implements, and the rules that the tests check. It is a draft, version 0.1. The [implementation status](implementation-status.md) lists the differences between the code and the text.
 
 The key words MUST, MUST NOT, SHOULD and MAY follow RFC 2119 and RFC 8174 when they are in capital letters.
 
@@ -14,6 +14,7 @@ The key words MUST, MUST NOT, SHOULD and MAY follow RFC 2119 and RFC 8174 when t
 | [Part 6: Configuration and operation](06-configuration-operation.md) | The configuration, the observability and the operation. | 13 and 14 |
 | [Part 7: Migration, tests and delivery](07-migration-tests-delivery.md) | The import from Grafana, the tests and the delivery. | 15 to 17 |
 | [Part 8: Roadmap and open questions](08-roadmap-open-items.md) | The roadmap, the open questions, the glossary and the references. | 18 to 20 |
+| [Part 9: Alerting](09-alerting.md) | The alert document, its queries and expressions, the runs and the incidents, the state, the access, the channels, the API and the pages. | 21 to 33 |
 
 ## Rules of the text
 
