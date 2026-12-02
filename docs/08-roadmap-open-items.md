@@ -469,7 +469,7 @@ It is not after M7, because M5 to M7 give such an installation nothing that it u
 
 These features are not in Hune 1.0. Each one needs the rule of 18.14 to enter:
 
-- alerts, alert rules and contact points;
+- the alert rules, contact points and notification policies of Grafana, and their import. The alerts of Hune are Part 9 (21.4);
 - data sources other than ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis (milestones MPG, MMG, MKF, MPQ, MMY and MRD);
 - the built-in annotations of Grafana (its stored events and alerts), and the annotations that a person writes with the mouse. Annotations from a saved query on a source of each kind of 8.2 are in scope (4.5b);
 - library panels, playlists, snapshots, correlations and Explore;
@@ -526,7 +526,7 @@ Candidates for v1.1. They are not decided, and each one needs the rule of 18.14:
 
 Each paragraph below is an open question, a difference from Grafana, a requirement, or a paragraph that is not used. An open
 question gives its options and the default that the code applies today. A closed question becomes a rule in a new version of the
-specification, and its number stays. The other parts of this specification hold no open point.
+specification, and its number stays. The other parts of this specification hold no open point, except section 33, which holds the open points of the alert module.
 
 | Item | Subject | State |
 |---|---|---|
@@ -568,6 +568,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.41p | The security choices of the Prometheus source | Open question |
 | 19.41r | The security choices of the Redis source | Open question |
 | 19.42 | The security choices of the MySQL source | Open question |
+| 33 | The open items of the alert module (33.1 and next) | Open question, or settled by default |
 
 ### 19.2 Unused
 
@@ -895,7 +896,7 @@ The differences:
 - The SQL of an annotation cannot use the macros that need the interval. Grafana can. A query that has one is not imported.
 - A failed annotation shows a note in the title bar of the panel, and the cap shows a note. Grafana shows nothing.
 - The page has no switch for an annotation. `enabled` is a member of the document.
-- The built-in item "Annotations & Alerts" is not imported. Hune has no alert and no stored annotation.
+- The built-in item "Annotations & Alerts" is not imported. Hune has no stored annotation, and the alerts of Part 9 are not annotations.
 - The import of `filter` with `exclude` equal to `true` is a list of panel ids at the time of the import.
 - The card, the lines and the colours use the tokens and the shades of the theme (9.25). The sizes of the marks are those that this section lists.
 
@@ -1398,7 +1399,7 @@ Open question: are these choices right? Default today: the text of the sections 
 
 ### 19.38 Dashboards without a folder
 
-A dashboard can have no folder. The API writes `null` for its folder. The text of 4.3, 5.9, 5.10, 5.24, 6.11 to 6.13, 6.19, 6.24 and of the file ACCESS.md gives the rules.
+A dashboard can have no folder. The API writes `null` for its folder. An alert always has a folder, and the node `_root` has no alert (22.17). The text of 4.3, 5.9, 5.10, 5.24, 6.11 to 6.13, 6.19, 6.24 and of the file ACCESS.md gives the rules.
 
 The owner set the form `null` in the API and the file at the root of a volume. The owner set the access node `folder:_root` and the root of Grafana without a folder. The owner set the stop of the start for a file at the root of a volume that is not a valid dashboard. The owner MUST read again each default below.
 
@@ -1427,6 +1428,7 @@ The owner set three rules. A file has exactly one primary store. A store with no
 - The export. It covers `download=true` on the read of a dashboard. The download of one version belongs to the history right, because the history page reads the stored text of a version this way. The page shows "Export this version" only with both rights. The commands of the command line are not concerned.
 - The flags. Each dashboard has `access` with `write`, `history` and `export`. The page hides each entry that its flag refuses. A user who opens the history URL by hand gets the standard refusal page.
 - The session. The member `editing` stays and is always `true`. Its removal is a follow-up.
+- The alerts. The history of an alert has no action of its own: `alert.read` and `server.history` cover it. No route exports an alert, so `server.export` does not apply to it (27.5).
 - The version. The change adds two mandatory keys and removes a mode, so each file of an installation must change. The release is a minor version.
 
 Open question: are these choices right? Default today: the text of the sections above.
@@ -1441,6 +1443,7 @@ The owner asked for the case with no primary store and for an explicit statement
 - The contradictions. `server.history` is `false` (C35), because only the primary store has history. `server.query_inspect` is not `true` (C36), because the SQL needs the right to write.
 - The actions of the PDP. Hune does not publish `dashboard.write` and `source.query`. It publishes `dashboard.read` and, when `server.export` is `true`, `dashboard.export`. A policy that names these two actions has no effect. The flags `access.write` and `access.create` are `false` with no question to the PDP, also for the root. `GET /api/sources` is for the editor, so it gives an empty list.
 - The routes. Each write route and the preview of a draft answer `403 read_only_store` at once. Hune asks no question to the PDP. The session member `editing` is `false`, and the flag `access.create` is `false`.
+- The alerts. A file with `storage.read_only = true` cannot have `alerting.enabled = true` (C90, 29.8).
 - The history. `history_keep` is necessary only for a primary store when `server.history` is `true`. With `server.history = false`, the key is not permitted and the store keeps the newest version only. The save protocol needs this version. A file of 0.3.0 with `history = false` and `history_keep` must remove the key.
 - The version. A file of 0.3.0 that sets `server.history = false` and `history_keep` stops the start. The release is 0.3.1, because the file of the installation that asked for this change is the only known one. The owner can ask for 0.4.0.
 
@@ -1534,6 +1537,8 @@ The design of section 8e and of 7.60 to 7.69 has choices that no review of real 
 
 ### 20.1 Glossary
 
+21.6 gives the terms of the alert module.
+
 | Term | Meaning in this specification |
 |---|---|
 | ACL user | The user of a Redis, KeyDB or Valkey server that Hune logs in as. It has read commands only (8f.14). |
@@ -1611,13 +1616,19 @@ The design of section 8e and of 7.60 to 7.69 has choices that no review of real 
 | FAKE-PDP | The test PDP | `ProcurAuth/procurauth`, `crates/fake-pdp/` |
 | AUTHZEN | AuthZEN Authorization API 1.0, OpenID Foundation | `openid/authzen` |
 | RFC 2119, RFC 8174 | Key words for requirement levels | IETF |
+| RFC 2047 | MIME encoded words in a header: the subject of a message of the type `email` | IETF |
+| RFC 3339 | Date and time on the Internet: the times of the alert routes | IETF |
+| RFC 3463 | Enhanced status codes of SMTP: the remote code of the type `email` | IETF |
+| RFC 3834 | The header `Auto-Submitted` of an automatic message | IETF |
 | RFC 4616 | The PLAIN SASL mechanism | IETF |
+| RFC 5234 | ABNF: the grammar of a Math text | IETF |
 | RFC 5802 | The SCRAM SASL mechanisms | IETF |
 | RFC 6901 | JSON Pointer | IETF |
 | RFC 7519 | JSON Web Token | IETF |
 | RFC 7677 | SCRAM-SHA-256 and SCRAM-SHA-256-PLUS | IETF |
 | RFC 8259 | The JSON data interchange format | IETF |
 | RFC 8615 | Well-known URIs | IETF |
+| RFC 8785 | JSON Canonicalization Scheme: the text of a number | IETF |
 | RFC 9110 | HTTP semantics (`ETag`, `If-Match`) | IETF |
 | RFC 9562 | Universally Unique IDentifiers (UUID versions 7 and 8) | IETF |
 | FIPS 180-4 | Secure Hash Standard (SHA-256) | NIST |
