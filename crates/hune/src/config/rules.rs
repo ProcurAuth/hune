@@ -534,9 +534,9 @@ fn client_certificate_rules(c: &Checked, stage: &Stage2, label: &str, errors: &m
 /// The kinds of source block, in the order of the key table (C14, C15).
 const SOURCE_KINDS: [&str; 7] = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus", "mysql", "redis"];
 
-/// C14, C15, C16, C22, C26, C27, C39, C43, C44, C45, C60 to C63, C70, C74 and C80: the count of source blocks, the
-/// shared label space, the block `tls` of a `postgres` block and the rules of a `mongodb`, `kafka`, `prometheus`, `mysql`
-/// and `redis` block.
+/// C14, C15, C16, C27, C39, C43, C44, C45, C60 to C63, C70, C74 and C80: the count of source blocks, the shared label
+/// space, the block `tls` of a `postgres` block and the rules of a `mongodb`, `kafka`, `prometheus`, `mysql` and `redis`
+/// block.
 fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
     // C14: 1 to 64 source blocks of the seven kinds.
     let total: usize = SOURCE_KINDS.iter().map(|kind| c.labels(kind).len()).sum();
