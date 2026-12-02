@@ -6,7 +6,7 @@ use http::header::{CONTENT_LENGTH, CONTENT_TYPE, HOST, USER_AGENT};
 use http::{HeaderName, HeaderValue, Method, Request};
 use http_body_util::Full;
 
-use crate::config::ClickHouseSourceConfig;
+use crate::config::{ClickHouseAuth, ClickHouseSourceConfig};
 use crate::error::SourceSetupError;
 use crate::types::{TraceParent, Uuid};
 
@@ -80,7 +80,9 @@ pub(crate) fn path_and_query(s: &Settings<'_>) -> String {
 pub(crate) struct RequestTemplate {
     host: HeaderValue,
     user: HeaderValue,
-    key: HeaderValue,
+    /// The password with `auth = "password"`. `None` with `auth = "client_certificate"`: the request then has
+    /// `X-ClickHouse-SSL-Certificate-Auth: on` and no `X-ClickHouse-Key` (8.3).
+    key: Option<HeaderValue>,
 }
 
 impl std::fmt::Debug for RequestTemplate {
@@ -102,10 +104,18 @@ impl RequestTemplate {
             .map_err(|_| SourceSetupError::new("host: the value cannot go in the HTTP header Host"))?;
         let user = HeaderValue::from_bytes(cfg.user.as_bytes())
             .map_err(|_| SourceSetupError::new("user: the value holds a byte that an HTTP header cannot hold"))?;
-        let mut key = HeaderValue::from_bytes(cfg.password.as_bytes()).map_err(|_| {
-            SourceSetupError::new("password: the value holds a byte that an HTTP header cannot hold (value hidden)")
-        })?;
-        key.set_sensitive(true);
+        let key = match &cfg.auth {
+            ClickHouseAuth::Password(password) => {
+                let mut key = HeaderValue::from_bytes(password.as_bytes()).map_err(|_| {
+                    SourceSetupError::new(
+                        "password: the value holds a byte that an HTTP header cannot hold (value hidden)",
+                    )
+                })?;
+                key.set_sensitive(true);
+                Some(key)
+            }
+            ClickHouseAuth::ClientCertificate(_) => None,
+        };
         Ok(RequestTemplate { host, user, key })
     }
 
@@ -120,8 +130,14 @@ impl RequestTemplate {
             .method(Method::POST)
             .uri(path_and_query)
             .header(HOST, self.host.clone())
-            .header(HeaderName::from_static("x-clickhouse-user"), self.user.clone())
-            .header(HeaderName::from_static("x-clickhouse-key"), self.key.clone())
+            .header(HeaderName::from_static("x-clickhouse-user"), self.user.clone());
+        // ClickHouse refuses a request with both a key and the certificate header (code 516), so a request has
+        // exactly one of them (8.3).
+        b = match &self.key {
+            Some(key) => b.header(HeaderName::from_static("x-clickhouse-key"), key.clone()),
+            None => b.header(HeaderName::from_static("x-clickhouse-ssl-certificate-auth"), "on"),
+        };
+        b = b
             .header(CONTENT_TYPE, "text/plain; charset=utf-8")
             .header(CONTENT_LENGTH, sql.len())
             .header(USER_AGENT, USER_AGENT_VALUE);
@@ -245,6 +261,66 @@ mod tests {
         for (name, text) in prepared.params.pairs() {
             assert!(q.contains(&format!("&param_{name}={}", percent_encode(text))));
         }
+    }
+
+    fn template(auth: crate::config::ClickHouseAuth) -> RequestTemplate {
+        let cfg = ClickHouseSourceConfig {
+            id: hune_core::ids::SourceId::parse("t").unwrap(),
+            label: "t".into(),
+            https: true,
+            host: "clickhouse".into(),
+            port: 8443,
+            user: "hune".into(),
+            auth,
+            database: "d".into(),
+            tls: None,
+            connect_timeout: std::time::Duration::from_secs(1),
+            max_execution_time: std::time::Duration::from_secs(1),
+            max_result_rows: 1,
+            max_result_bytes: 1,
+            max_query_size: 1,
+            max_concurrent: 1,
+            queue_wait: std::time::Duration::ZERO,
+            max_concurrent_per_subject: None,
+        };
+        RequestTemplate::new(&cfg).unwrap()
+    }
+
+    #[test]
+    fn the_password_login_sends_the_user_and_the_key_and_no_certificate_header() {
+        let t = template(ClickHouseAuth::Password("s3cret".into()));
+        let r = t.build("/?database=d", "SELECT 1", None).unwrap();
+        let h = r.headers();
+        assert_eq!(h["x-clickhouse-user"], "hune");
+        assert_eq!(h["x-clickhouse-key"], "s3cret");
+        assert!(h["x-clickhouse-key"].is_sensitive());
+        assert!(!h.contains_key("x-clickhouse-ssl-certificate-auth"));
+        assert!(!format!("{t:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn the_certificate_login_sends_the_user_and_the_certificate_header_and_no_key() {
+        // 8.3: ClickHouse refuses the key with the certificate header, and takes `default` with no user header.
+        let identity = crate::config::ClientIdentity { cert_pem: b"c".to_vec(), key_pem: b"k".to_vec() };
+        let t = template(ClickHouseAuth::ClientCertificate(identity));
+        let r = t.build("/?database=d", "SELECT 1", None).unwrap();
+        let h = r.headers();
+        assert_eq!(h["x-clickhouse-user"], "hune");
+        assert_eq!(h["x-clickhouse-ssl-certificate-auth"], "on");
+        assert!(!h.contains_key("x-clickhouse-key"));
+        assert!(!h.contains_key(http::header::AUTHORIZATION));
+        let names: Vec<&str> = h.keys().map(|k| k.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "host",
+                "x-clickhouse-user",
+                "x-clickhouse-ssl-certificate-auth",
+                "content-type",
+                "content-length",
+                "user-agent"
+            ]
+        );
     }
 
     #[test]

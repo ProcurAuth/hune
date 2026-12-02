@@ -74,9 +74,9 @@ The repository holds fixed keys, certificates and passwords for the tests. They 
 
 | Path | Test value |
 | --- | --- |
-| `crates/hune-source/tests/fixtures/tls/` | A test root certificate, a server certificate that this root signs, and the private key of the server certificate. The folder also holds a second root that did not sign the server certificate. The TLS tests of the source clients use them. |
+| `crates/hune-source/tests/fixtures/tls/` | A test root certificate, a server certificate that this root signs, and the private key of the server certificate. The folder also holds a second root that did not sign the server certificate. It also holds two client certificates with their private keys, the root of the first one, and a server certificate with no subjectAltName with its key and its root. The TLS tests of the source clients use them. |
 | `tests/api/tls/` | A test root certificate, a server certificate that this root signs, and the private key of the server certificate, for the API cases. |
-| `tests/fixtures/config/` | Two test root certificates, an Ed25519 public key, a P-256 public key and a JWK Set, for the configuration tests. |
+| `tests/fixtures/config/` | Two test root certificates, an Ed25519 public key, a P-256 public key and a JWK Set, for the configuration tests. The folder also holds two client certificates and five private keys, for the tests of `client_cert_file` and `client_key`. |
 | `tests/conformance/` | The ClickHouse password, the PDP credential and the public keys of the test edge for the conformance run. |
 | `tests/fixtures/clickhouse/init.sql`, `tests/browser/lib/env.mjs`, `crates/hune-source/tests/clickhouse.rs`, `crates/hune-source/tests/adhoc_clickhouse.rs`, `crates/hune/src/server/tests/real_ch.rs` | The passwords `hune-test-password` and `hune-test-admin-password` of the ClickHouse test users. |
 | `tests/browser/lib/authzen.mjs` | The PDP credential of the browser cases. |

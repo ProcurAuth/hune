@@ -4,6 +4,14 @@
 use std::io::Write;
 use std::path::Path;
 
+/// The password of a `clickhouse` block with `auth = "password"`. Another method fails the test.
+pub fn ch_password(block: &super::ClickHouseConfig) -> &str {
+    match &block.auth {
+        super::ClickHouseAuthConfig::Password(p) => p.expose(),
+        other => panic!("auth = \"password\" expected, found {other:?}"),
+    }
+}
+
 /// Write a file for a test. The tests write only in temporary directories.
 pub fn write_file(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> std::io::Result<()> {
     let mut file = std::fs::File::options().write(true).create(true).truncate(true).open(path.as_ref())?;

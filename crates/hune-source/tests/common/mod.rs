@@ -324,7 +324,7 @@ pub fn config(addr: SocketAddr) -> ClickHouseSourceConfig {
         host: addr.ip().to_string(),
         port: addr.port(),
         user: "hune".into(),
-        password: "p4ss-secret".into(),
+        auth: hune_source::ClickHouseAuth::Password("p4ss-secret".into()),
         database: "analytics".into(),
         tls: None,
         connect_timeout: Duration::from_secs(2),

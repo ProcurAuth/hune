@@ -25,6 +25,10 @@ const REASON: &str = "needs a ClickHouse container: run tests/ci/source.sh";
 const PASSWORD: &str = "hune-test-password";
 const CA: &[u8] = include_bytes!("fixtures/tls/ca.pem");
 const OTHER_CA: &[u8] = include_bytes!("fixtures/tls/other-ca.pem");
+const CLIENT_CERT: &[u8] = include_bytes!("fixtures/tls/client.pem");
+const CLIENT_KEY: &[u8] = include_bytes!("fixtures/tls/client.key");
+const OTHER_CLIENT_CERT: &[u8] = include_bytes!("fixtures/tls/other-client.pem");
+const OTHER_CLIENT_KEY: &[u8] = include_bytes!("fixtures/tls/other-client.key");
 
 fn addr_from(var: &str, default: &str) -> SocketAddr {
     std::env::var(var).unwrap_or_else(|_| default.to_owned()).parse().expect("a socket address")
@@ -47,7 +51,7 @@ fn cfg(user: &str) -> ClickHouseSourceConfig {
         host: a.ip().to_string(),
         port: a.port(),
         user: user.into(),
-        password: PASSWORD.into(),
+        auth: hune_source::ClickHouseAuth::Password(PASSWORD.into()),
         database: "analytics".into(),
         tls: None,
         connect_timeout: Duration::from_secs(5),
@@ -416,7 +420,7 @@ async fn access_denied_is_a_source_error() {
 #[ignore = "needs a ClickHouse container: run tests/ci/source.sh"]
 async fn a_wrong_password_or_user_makes_the_source_misconfigured() {
     let mut c = cfg("hune");
-    c.password = "wrong".into();
+    c.auth = hune_source::ClickHouseAuth::Password("wrong".into());
     let src = ClickHouseSource::new(c, ResultMemoryBudget::new(1 << 31)).unwrap();
     let p = src.probe().await;
     assert_eq!(p.state, SourceState::Misconfigured);
@@ -679,6 +683,150 @@ async fn c10_a_wrong_server_name_or_ca_stops_the_connection() {
     assert_eq!(e.code(), "source_misconfigured");
     // The CA of another authority: no fallback to a system store.
     let src = ClickHouseSource::new(tls_cfg(OTHER_CA, "clickhouse-test"), ResultMemoryBudget::new(1 << 31)).unwrap();
+    assert_eq!(src.probe().await.state, SourceState::Misconfigured);
+}
+
+// ---------------------------------------------------------------------------------------------
+// C16 and C17: the login with a client certificate (8.3, 8.6, 8.12). The job gives the server the files
+// `config.d/tls_client.xml` and `users.d/hune-cert.xml`, and `init.sql` makes the users `hune_cert` and `hune_cert_other`.
+
+/// A source with `auth = "client_certificate"` on the HTTPS interface.
+fn cert_cfg(user: &str, cert: &[u8], key: &[u8]) -> ClickHouseSourceConfig {
+    let mut c = tls_cfg(CA, "clickhouse-test");
+    c.user = user.into();
+    c.auth = hune_source::ClickHouseAuth::ClientCertificate(hune_source::ClientIdentity {
+        cert_pem: cert.to_vec(),
+        key_pem: key.to_vec(),
+    });
+    c
+}
+
+/// One raw request on the HTTPS interface, with the test client certificate, and the headers of the caller. Gives the
+/// status, the header `X-ClickHouse-Exception-Code` and the first line of the body.
+async fn raw_with_certificate(headers: &[(&str, &str)]) -> (u16, Option<String>, String) {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject};
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(CertificateDer::pem_slice_iter(CA).next().unwrap().unwrap()).unwrap();
+    let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(CLIENT_CERT).map(|c| c.unwrap()).collect();
+    let key = PrivateKeyDer::from_pem_slice(CLIENT_KEY).unwrap();
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_client_auth_cert(chain, key)
+        .unwrap();
+    let tcp = tokio::net::TcpStream::connect(tls_addr()).await.expect("ClickHouse is not reachable");
+    let name = ServerName::try_from("clickhouse-test").unwrap();
+    let tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config)).connect(name, tcp).await.unwrap();
+    let (mut sender, conn) = http1::handshake::<_, Full<Bytes>>(TokioIo::new(tls)).await.unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let mut req = hyper::Request::post("/").header("host", "clickhouse-test");
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let resp =
+        sender.send_request(req.body(Full::new(Bytes::from_static(b"SELECT currentUser()"))).unwrap()).await.unwrap();
+    let status = resp.status().as_u16();
+    let code = resp.headers().get("x-clickhouse-exception-code").map(|v| v.to_str().unwrap().to_owned());
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let first = String::from_utf8_lossy(&body).lines().next().unwrap_or("").to_owned();
+    (status, code, first)
+}
+
+/// The base64 lines of a key. No message may hold one of them.
+fn assert_no_key_bytes(message: &str, key: &[u8]) {
+    for line in std::str::from_utf8(key).unwrap().lines().filter(|l| !l.starts_with("-----") && l.len() > 8) {
+        assert!(!message.contains(line), "{message}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a ClickHouse container: run tests/ci/source.sh"]
+async fn c16_a_login_with_a_client_certificate_and_no_password() {
+    // The user of the SQL of 8.12, and the user of the file of users.d of 8.12.
+    for user in ["hune_cert", "hune_cert_xml"] {
+        let src =
+            ClickHouseSource::new(cert_cfg(user, CLIENT_CERT, CLIENT_KEY), ResultMemoryBudget::new(1 << 31)).unwrap();
+        let p = src.probe().await;
+        assert_eq!(p.state, SourceState::Up, "{user}: {:?}", p.detail);
+        let f = run(&src, "SELECT currentUser() AS u, getSetting('readonly') AS r").await.unwrap();
+        let j = frame_json(&f);
+        assert_eq!(j["values"][0][0], json!(user), "{j}");
+        assert_eq!(j["values"][1][0], json!(2), "{j}");
+        assert_eq!(run(&src, "SELECT count() FROM analytics.seed").await.unwrap().rows, 1);
+        // A write fails: the account has `SELECT` grants only (8.12).
+        let e = run(&src, "INSERT INTO analytics.seed SELECT * FROM analytics.seed").await.unwrap_err();
+        assert_eq!(e.code(), "source_access_denied", "{user}");
+        // The constraints of the profile hold, also for the profile of the users.d file (8.12).
+        for sql in [
+            "SELECT 1 SETTINGS max_result_rows = 100001",
+            "SELECT 1 SETTINGS max_execution_time = 61",
+            "SELECT 1 SETTINGS result_overflow_mode = 'break'",
+            "SELECT 1 SETTINGS read_overflow_mode = 'break'",
+        ] {
+            let e = run(&src, sql).await.unwrap_err();
+            assert_eq!((e.code(), e.clickhouse_code()), ("query_error", Some(452)), "{user}: {sql}: {e}");
+        }
+    }
+    // The rules of 8.3 on ClickHouse. The header with the user and no key: the login of the certificate.
+    let (status, _, body) =
+        raw_with_certificate(&[("x-clickhouse-user", "hune_cert"), ("x-clickhouse-ssl-certificate-auth", "on")]).await;
+    assert_eq!((status, body.as_str()), (200, "hune_cert"));
+    // The certificate header and a key: ClickHouse refuses the mix with the code 516. Hune never sends both.
+    let (status, code, body) = raw_with_certificate(&[
+        ("x-clickhouse-user", "hune_cert"),
+        ("x-clickhouse-ssl-certificate-auth", "on"),
+        ("x-clickhouse-key", "x"),
+    ])
+    .await;
+    assert_ne!(status, 200, "{body}");
+    assert_eq!(code.as_deref(), Some("516"), "{body}");
+    // No user header: ClickHouse takes the user `default`. Hune always sends the user.
+    let (status, _, body) = raw_with_certificate(&[("x-clickhouse-ssl-certificate-auth", "on")]).await;
+    assert_ne!(status, 200, "{body}");
+    assert!(body.contains("default"), "{body}");
+    // The certificate with no certificate header is a login with a password, which a user with a certificate refuses.
+    let (status, code, body) = raw_with_certificate(&[("x-clickhouse-user", "hune_cert")]).await;
+    assert_ne!(status, 200, "{body}");
+    assert_eq!(code.as_deref(), Some("516"), "{body}");
+    // The password login on the same HTTPS interface is unchanged.
+    let src = ClickHouseSource::new(tls_cfg(CA, "clickhouse-test"), ResultMemoryBudget::new(1 << 31)).unwrap();
+    assert_eq!(src.probe().await.state, SourceState::Up);
+    let j = frame_json(&run(&src, "SELECT currentUser() AS u").await.unwrap());
+    assert_eq!(j["values"][0][0], json!("hune"));
+}
+
+#[tokio::test]
+#[ignore = "needs a ClickHouse container: run tests/ci/source.sh"]
+async fn c17_a_client_certificate_that_clickhouse_refuses() {
+    // A certificate of a CA that the server does not trust: the TLS alert, after the handshake of TLS 1.3.
+    let src = ClickHouseSource::new(
+        cert_cfg("hune_cert", OTHER_CLIENT_CERT, OTHER_CLIENT_KEY),
+        ResultMemoryBudget::new(1 << 31),
+    )
+    .unwrap();
+    let p = src.probe().await;
+    assert_eq!(p.state, SourceState::Misconfigured);
+    let detail = p.detail.unwrap();
+    assert_eq!(detail, "The source refused the client certificate: the TLS alert unknown_ca.");
+    let e = run(&src, "SELECT 1").await.unwrap_err();
+    assert_eq!((e.code(), e.http_status(), e.retryable()), ("source_misconfigured", 502, false));
+    assert_no_key_bytes(e.message(), OTHER_CLIENT_KEY);
+    // A certificate whose CN is not a name of the user: the code 516.
+    let src =
+        ClickHouseSource::new(cert_cfg("hune_cert_other", CLIENT_CERT, CLIENT_KEY), ResultMemoryBudget::new(1 << 31))
+            .unwrap();
+    let p = src.probe().await;
+    assert_eq!(p.state, SourceState::Misconfigured);
+    let detail = p.detail.unwrap();
+    assert!(detail.starts_with("The login of the account failed:") && detail.contains("516"), "{detail}");
+    assert_no_key_bytes(&detail, CLIENT_KEY);
+    // A user with a password refuses the certificate: no fallback to a password.
+    let src =
+        ClickHouseSource::new(cert_cfg("hune", CLIENT_CERT, CLIENT_KEY), ResultMemoryBudget::new(1 << 31)).unwrap();
     assert_eq!(src.probe().await.state, SourceState::Misconfigured);
 }
 

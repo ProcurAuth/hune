@@ -629,7 +629,7 @@ HYGIENE = [
 LIGHT_DIRS = ("tests/", "crates/", "web/", "fuzz/", "deploy/", "build/", "tools/parity/")
 ALLOWED_IPS = {"127.0.0.1", "0.0.0.0", "1.2.3.4", "1.1.0.0", "1.0.0.0"}
 # Public test keys. See .gitignore.
-PUBLIC_KEY_FILES = re.compile(r"(?:crates/hune-source/tests/fixtures/tls/server\.key|tests/api/tls/server\.key\.pem|crates/hune/src/config/(?:ca|pubkeys|tests)\.rs)$")
+PUBLIC_KEY_FILES = re.compile(r"(?:crates/hune-source/tests/fixtures/tls/(?:server|client|other-client|nosan-server)\.key|tests/api/tls/server\.key\.pem|crates/hune/src/config/(?:ca|pubkeys|tests)\.rs)$")
 
 
 def check_hygiene(report: Report) -> None:

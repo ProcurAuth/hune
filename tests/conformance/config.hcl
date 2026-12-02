@@ -57,6 +57,7 @@ access {
 clickhouse "conf" {
   label                      = "Conformance"
   url                        = "http://127.0.0.1:8123"
+  auth                       = "password"
   user                       = "hune"
   password_file              = "/conformance/clickhouse_password"
   database                   = "analytics"

@@ -39,8 +39,11 @@ for tag in $tags; do
         -v "$root/tests/fixtures/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro" \
         -v "$root/tests/fixtures/clickhouse/config.d/keepalive.xml:/etc/clickhouse-server/config.d/keepalive.xml:ro" \
         -v "$root/tests/fixtures/clickhouse/config.d/tls.xml:/etc/clickhouse-server/config.d/tls.xml:ro" \
+        -v "$root/tests/fixtures/clickhouse/config.d/tls_client.xml:/etc/clickhouse-server/config.d/tls_client.xml:ro" \
+        -v "$root/tests/fixtures/clickhouse/users.d/hune-cert.xml:/etc/clickhouse-server/users.d/hune-cert.xml:ro" \
         -v "$root/crates/hune-source/tests/fixtures/tls/server.pem:/etc/clickhouse-server/tls/server.pem:ro" \
         -v "$root/crates/hune-source/tests/fixtures/tls/server.key:/etc/clickhouse-server/tls/server.key:ro" \
+        -v "$root/crates/hune-source/tests/fixtures/tls/client-ca.pem:/etc/clickhouse-server/tls/client-ca.pem:ro" \
         "clickhouse/clickhouse-server:$tag" >/dev/null
 
     # The init script runs on a first temporary server: wait for the seed table on the final one.

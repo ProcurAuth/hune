@@ -42,6 +42,7 @@ access {
 clickhouse "demo" {
   label                      = "Demo"
   url                        = "http://127.0.0.1:8123"
+  auth                       = "password"
   user                       = "hune_reader"
   password_env               = "HUNE_DEMO_CH_PASSWORD"
   database                   = "demo"

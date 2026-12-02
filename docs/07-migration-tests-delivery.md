@@ -2028,7 +2028,7 @@ The lookup join adds the cases LJ30 to LJ49 (7.90 to 7.99). They are tests of `c
 The `source` job runs these cases on two ClickHouse versions: the version that 19.4 names and the latest LTS release.
 Each version has a tag and a digest in `tests/images.lock`. Each test ClickHouse runs `tests/fixtures/clickhouse/init.sql`
 at its first start (16.8): the profile and the user of 8.12, with the test database `analytics`.
-The job also gives the server `tests/fixtures/clickhouse/config.d/client-ca.xml` and the file
+The job also gives the server `tests/fixtures/clickhouse/config.d/tls_client.xml` and the file
 `tests/fixtures/clickhouse/users.d/hune-cert.xml`. Thus its HTTPS interface checks the client certificates of the test
 CA (`verificationMode` `relaxed`), and the users of C16 and C17 exist.
 

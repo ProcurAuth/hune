@@ -57,6 +57,7 @@ access {
 clickhouse "prod" {
   label                      = "Production"
   url                        = "http://clickhouse:8123"
+  auth                       = "password"
   user                       = "hune"
   password_file              = "/run/secrets/clickhouse/password"
   database                   = "analytics"
@@ -73,6 +74,7 @@ clickhouse "prod" {
 clickhouse "conf" {
   label                      = "Conformance"
   url                        = "http://clickhouse:8123"
+  auth                       = "password"
   user                       = "hune"
   password_file              = "/run/secrets/clickhouse/password"
   database                   = "analytics"

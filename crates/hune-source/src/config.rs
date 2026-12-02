@@ -27,6 +27,45 @@ impl fmt::Debug for SourceTls {
     }
 }
 
+/// The client certificate of a ClickHouse source with `auth = "client_certificate"` (8.6).
+#[derive(Clone, PartialEq, Eq)]
+pub struct ClientIdentity {
+    /// The PEM bytes of `client_cert_file`: the client certificate first, then its chain.
+    pub cert_pem: Vec<u8>,
+    /// The PEM bytes of the private key: one block `PRIVATE KEY` (PKCS #8). The crate never logs it and never shows
+    /// it in an error.
+    pub key_pem: Vec<u8>,
+}
+
+impl fmt::Debug for ClientIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientIdentity")
+            .field("cert_pem_bytes", &self.cert_pem.len())
+            .field("key_pem", &"(hidden)")
+            .finish()
+    }
+}
+
+/// The login method of a ClickHouse source: the key `auth` (8.2, 8.3).
+#[derive(Clone, PartialEq, Eq)]
+pub enum ClickHouseAuth {
+    /// `auth = "password"`: the headers `X-ClickHouse-User` and `X-ClickHouse-Key`. The crate never logs the password
+    /// and never shows it in an error.
+    Password(String),
+    /// `auth = "client_certificate"`: the certificate in the TLS handshake, and the headers `X-ClickHouse-User` and
+    /// `X-ClickHouse-SSL-Certificate-Auth: on`.
+    ClientCertificate(ClientIdentity),
+}
+
+impl fmt::Debug for ClickHouseAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ClickHouseAuth::Password(_) => f.write_str("Password((hidden))"),
+            ClickHouseAuth::ClientCertificate(id) => f.debug_tuple("ClientCertificate").field(id).finish(),
+        }
+    }
+}
+
 /// The settings of one `clickhouse "<id>"` block (8.2, 13.12).
 #[derive(Clone)]
 pub struct ClickHouseSourceConfig {
@@ -40,10 +79,10 @@ pub struct ClickHouseSourceConfig {
     pub host: String,
     /// The port of the URL.
     pub port: u16,
-    /// The user name.
+    /// The user name. Hune sends it with each login method (8.3).
     pub user: String,
-    /// The password. The crate never logs it and never shows it in an error.
-    pub password: String,
+    /// The login method and its secret.
+    pub auth: ClickHouseAuth,
     /// The default database of the queries.
     pub database: String,
     /// The TLS settings. They are necessary for `https` and forbidden for `http`.
@@ -75,7 +114,7 @@ impl fmt::Debug for ClickHouseSourceConfig {
             .field("host", &self.host)
             .field("port", &self.port)
             .field("user", &self.user)
-            .field("password", &"(hidden)")
+            .field("auth", &self.auth)
             .field("database", &self.database)
             .field("tls", &self.tls)
             .field("connect_timeout", &self.connect_timeout)

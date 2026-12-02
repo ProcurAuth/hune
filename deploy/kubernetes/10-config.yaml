@@ -87,6 +87,7 @@ data:
     clickhouse "prod" {
       label                      = "Production"
       url                        = "https://clickhouse.example.internal:8443"
+      auth                       = "password"
       user                       = "hune"
       password_file              = "/etc/hune/secrets/clickhouse/password"
       database                   = "analytics"

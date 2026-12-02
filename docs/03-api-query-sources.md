@@ -5014,10 +5014,37 @@ CREATE USER IF NOT EXISTS hune
 GRANT SELECT ON analytics.* TO hune;
 ```
 
-The same user in a file of `users.d`, for an operator that keeps the users in XML:
+The same user in a file of `users.d`, for an operator that keeps the users in XML. A user of these files takes a
+settings profile of these files. The name of a profile of SQL stops the start of the server with the code 180
+(`THERE_IS_NO_PROFILE`). Thus the file also holds the profile, with the values and the constraints of the SQL above:
 
 ```xml
 <clickhouse>
+    <profiles>
+        <hune_readonly>
+            <readonly>2</readonly>
+            <max_execution_time>60</max_execution_time>
+            <max_result_rows>100000</max_result_rows>
+            <max_result_bytes>33554432</max_result_bytes>
+            <max_rows_to_read>20000000000</max_rows_to_read>
+            <max_memory_usage>4294967296</max_memory_usage>
+            <max_query_size>1048576</max_query_size>
+            <result_overflow_mode>throw</result_overflow_mode>
+            <timeout_overflow_mode>throw</timeout_overflow_mode>
+            <read_overflow_mode>throw</read_overflow_mode>
+            <constraints>
+                <max_execution_time><max>60</max></max_execution_time>
+                <max_result_rows><max>100000</max></max_result_rows>
+                <max_result_bytes><max>33554432</max></max_result_bytes>
+                <max_rows_to_read><max>20000000000</max></max_rows_to_read>
+                <max_memory_usage><max>4294967296</max></max_memory_usage>
+                <max_query_size><max>1048576</max></max_query_size>
+                <result_overflow_mode><const/></result_overflow_mode>
+                <timeout_overflow_mode><const/></timeout_overflow_mode>
+                <read_overflow_mode><const/></read_overflow_mode>
+            </constraints>
+        </hune_readonly>
+    </profiles>
     <users>
         <hune>
             <ssl_certificates>
@@ -5031,6 +5058,8 @@ The same user in a file of `users.d`, for an operator that keeps the users in XM
     </users>
 </clickhouse>
 ```
+
+The test C16 of 16.9 runs a user and a profile of this form from `tests/fixtures/clickhouse/users.d/hune-cert.xml`.
 
 The block of the configuration for this account:
 

@@ -73,7 +73,7 @@ A file of `config.d` of the server, for item 1:
 </clickhouse>
 ```
 
-A file of `users.d`, for items 2 and 3. The profile `hune_readonly` is the profile of 8.12:
+A file of `users.d`, for item 2. A user of these files takes a profile of these files: the name of a profile of SQL stops the start of the server. Thus put the profile `hune_readonly` of item 3 in a file of `users.d` too. Section 8.12 gives this profile in XML.
 
 ```xml
 <clickhouse>

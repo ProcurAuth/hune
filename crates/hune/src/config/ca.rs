@@ -74,6 +74,17 @@ pub fn check_ca_pem(bytes: &[u8]) -> Result<Vec<CertificateDer<'static>>, String
 /// without its key path, in the form `cannot read the file <path>: <reason>` or
 /// `the CA file <path> is not valid: <detail>`.
 pub fn read_ca_file(path: &str) -> Result<Vec<u8>, String> {
+    read_certificate_file(path, "CA file")
+}
+
+/// Read the file of `clickhouse "<id>".client_cert_file` (13.13). It has the checks of a CA file: the first block is
+/// the client certificate, and the other blocks are its chain. The error has the form of [`read_ca_file`] with the
+/// words `the certificate file`.
+pub fn read_client_cert_file(path: &str) -> Result<Vec<u8>, String> {
+    read_certificate_file(path, "certificate file")
+}
+
+fn read_certificate_file(path: &str, what: &str) -> Result<Vec<u8>, String> {
     let bytes = match read_regular_file(Path::new(path), MAX_CA_BYTES) {
         Ok(b) => b,
         Err(ReadError::TooLarge(_)) => {
@@ -83,7 +94,7 @@ pub fn read_ca_file(path: &str) -> Result<Vec<u8>, String> {
     };
     match check_ca_pem(&bytes) {
         Ok(_) => Ok(bytes),
-        Err(detail) => Err(format!("the CA file {path} is not valid: {detail}")),
+        Err(detail) => Err(format!("the {what} {path} is not valid: {detail}")),
     }
 }
 

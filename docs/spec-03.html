@@ -1448,8 +1448,33 @@ GRANT SELECT ON analytics.* TO hune;</code></pre></div>
     SETTINGS PROFILE 'hune_readonly';
 
 GRANT SELECT ON analytics.* TO hune;</code></pre></div>
-<p>The same user in a file of <code>users.d</code>, for an operator that keeps the users in XML:</p>
+<p>The same user in a file of <code>users.d</code>, for an operator that keeps the users in XML. A user of these files takes a settings profile of these files. The name of a profile of SQL stops the start of the server with the code 180 (<code>THERE_IS_NO_PROFILE</code>). Thus the file also holds the profile, with the values and the constraints of the SQL above:</p>
 <div class="code-wrap"><span class="label">xml</span><pre data-copy tabindex="0" aria-label="Code example: xml"><code>&lt;clickhouse&gt;
+    &lt;profiles&gt;
+        &lt;hune_readonly&gt;
+            &lt;readonly&gt;2&lt;/readonly&gt;
+            &lt;max_execution_time&gt;60&lt;/max_execution_time&gt;
+            &lt;max_result_rows&gt;100000&lt;/max_result_rows&gt;
+            &lt;max_result_bytes&gt;33554432&lt;/max_result_bytes&gt;
+            &lt;max_rows_to_read&gt;20000000000&lt;/max_rows_to_read&gt;
+            &lt;max_memory_usage&gt;4294967296&lt;/max_memory_usage&gt;
+            &lt;max_query_size&gt;1048576&lt;/max_query_size&gt;
+            &lt;result_overflow_mode&gt;throw&lt;/result_overflow_mode&gt;
+            &lt;timeout_overflow_mode&gt;throw&lt;/timeout_overflow_mode&gt;
+            &lt;read_overflow_mode&gt;throw&lt;/read_overflow_mode&gt;
+            &lt;constraints&gt;
+                &lt;max_execution_time&gt;&lt;max&gt;60&lt;/max&gt;&lt;/max_execution_time&gt;
+                &lt;max_result_rows&gt;&lt;max&gt;100000&lt;/max&gt;&lt;/max_result_rows&gt;
+                &lt;max_result_bytes&gt;&lt;max&gt;33554432&lt;/max&gt;&lt;/max_result_bytes&gt;
+                &lt;max_rows_to_read&gt;&lt;max&gt;20000000000&lt;/max&gt;&lt;/max_rows_to_read&gt;
+                &lt;max_memory_usage&gt;&lt;max&gt;4294967296&lt;/max&gt;&lt;/max_memory_usage&gt;
+                &lt;max_query_size&gt;&lt;max&gt;1048576&lt;/max&gt;&lt;/max_query_size&gt;
+                &lt;result_overflow_mode&gt;&lt;const/&gt;&lt;/result_overflow_mode&gt;
+                &lt;timeout_overflow_mode&gt;&lt;const/&gt;&lt;/timeout_overflow_mode&gt;
+                &lt;read_overflow_mode&gt;&lt;const/&gt;&lt;/read_overflow_mode&gt;
+            &lt;/constraints&gt;
+        &lt;/hune_readonly&gt;
+    &lt;/profiles&gt;
     &lt;users&gt;
         &lt;hune&gt;
             &lt;ssl_certificates&gt;
@@ -1462,6 +1487,7 @@ GRANT SELECT ON analytics.* TO hune;</code></pre></div>
         &lt;/hune&gt;
     &lt;/users&gt;
 &lt;/clickhouse&gt;</code></pre></div>
+<p>The test C16 of 16.9 runs a user and a profile of this form from <code>tests/fixtures/clickhouse/users.d/hune-cert.xml</code>.</p>
 <p>The block of the configuration for this account:</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>clickhouse "prod" {
   auth             = "client_certificate"
