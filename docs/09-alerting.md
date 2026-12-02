@@ -5242,7 +5242,7 @@ A text in angle brackets is a variable part. An age is "<n> s", "<n> min", "<n> 
 
 ### 30a.22 Differences of the mockup from this section
 
-The mockup is the model of the alert pages that the owner keeps outside this repository. It is the visual reference. Where it differs from the rest of the specification, this section wins. The texts of 30a.21 win over the texts of the mockup, so the table below lists the other differences only.
+The mockup is a model of the alert pages outside this repository. It is the visual reference. Where it differs from the rest of the specification, this section wins. The texts of 30a.21 win over the texts of the mockup, so the table below lists the other differences only.
 
 | Mockup | This section | Reason |
 |---|---|---|
