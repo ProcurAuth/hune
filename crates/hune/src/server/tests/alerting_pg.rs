@@ -130,7 +130,7 @@ async fn primary_pod(env: &PgEnv, database: &str, fake: &Fake) -> Harness {
     start_with_fake(fake, |_| {}, |c| primary_config(c, pg)).await
 }
 
-fn primary_config(c: &mut Config, pg: PostgresConfig) {
+pub(super) fn primary_config(c: &mut Config, pg: PostgresConfig) {
     c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
     c.alerting = AlertingConfig::Enabled(keys(None));
 }
@@ -156,7 +156,7 @@ async fn read_only_pod(env: &PgEnv, database: &str, port: u16, fake: &Fake, fill
     .await
 }
 
-fn meta() -> WriteMeta {
+pub(super) fn meta() -> WriteMeta {
     WriteMeta {
         saved_by: Subject::parse(Subject::ANONYMOUS).unwrap(),
         saved_at: hune_core::time::UtcMillis::from_millis(1_796_126_700_000),
@@ -179,7 +179,12 @@ pub(super) async fn create_alert(h: &Harness, json: &str) -> hune_store::Etag {
 }
 
 /// Saves a version of an alert of the primary store. It gives the new etag.
-async fn save_alert(h: &Harness, json: &str, etag: &hune_store::Etag, kind: VersionKind) -> hune_store::Etag {
+pub(super) async fn save_alert(
+    h: &Harness,
+    json: &str,
+    etag: &hune_store::Etag,
+    kind: VersionKind,
+) -> hune_store::Etag {
     let state = h.state();
     let store = &state.services().unwrap().store;
     let folder = FolderId::parse(FOLDER).unwrap();

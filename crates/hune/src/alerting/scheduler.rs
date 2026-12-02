@@ -420,6 +420,8 @@ async fn one_run(
     scheduled: Option<UtcMillis>,
 ) -> RunDone {
     let started = Instant::now();
+    #[cfg(test)]
+    tests_hook::panic_once(&uid);
     let t = shared.clock.wall();
     if let Some(at) = scheduled {
         let lag = (t.as_millis() - at.as_millis()).max(0);
@@ -455,6 +457,26 @@ impl Counts {
         g.set(&["disabled"], self.disabled);
         g.set(&["not_run"], self.not_run);
         g.set(&["invalid"], self.invalid);
+    }
+}
+
+/// The fault hook of the tests (32.1 rule 3): a run task that panics.
+#[cfg(test)]
+pub(crate) mod tests_hook {
+    use std::sync::{Mutex, PoisonError};
+
+    /// The uids whose next run panics, one time each. A uid keeps the hook of one test apart from the runs of the other
+    /// tests of the binary.
+    pub static PANIC_RUN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// Panics when the hook holds the uid, and disarms it.
+    pub fn panic_once(uid: &str) {
+        let armed = {
+            let mut armed = PANIC_RUN.lock().unwrap_or_else(PoisonError::into_inner);
+            let at = armed.iter().position(|u| u == uid);
+            at.map(|i| armed.remove(i)).is_some()
+        };
+        assert!(!armed, "the test hook makes the run of {uid} panic");
     }
 }
 

@@ -7,6 +7,7 @@ mod alert_api_pg;
 mod alerting_channels;
 mod alerting_dispatch;
 mod alerting_pg;
+mod alerting_sched_pg;
 mod annotation_query;
 mod api;
 mod authzen;
