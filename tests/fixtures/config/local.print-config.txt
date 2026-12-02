@@ -37,3 +37,4 @@ clickhouse "prod".max_result_bytes = 33554432  # file
 clickhouse "prod".max_query_size = 1048576  # file
 clickhouse "prod".max_concurrent = 16  # file
 clickhouse "prod".queue_wait = "5s"  # file
+alerting.enabled = false  # file

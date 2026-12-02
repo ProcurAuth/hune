@@ -96,3 +96,49 @@ clickhouse "prod" {
     server_name = "clickhouse"
   }
 }
+
+alerting {
+  enabled                    = true
+  min_interval               = "30s"
+  max_evaluation_time        = "30s"
+  max_concurrent_evaluations = 8
+  max_series                 = 1000
+  max_cells                  = 1000000
+  max_silence                = "168h"
+  quick_silence              = "1h"
+  value_retention            = "720h"
+  incident_retention         = "2160h"
+  transition_retention       = "720h"
+  repeat_interval            = "4h"
+  group_window               = "30s"
+  max_series_listed          = 20
+  public_url                 = "https://hune.example.org"
+  ca_file                    = "/run/secrets/alerting-ca/ca.pem"
+}
+
+channel "ops-telegram" {
+  type           = "telegram"
+  label          = "Ops Telegram"
+  timeout        = "10s"
+  base_url       = "https://api.telegram.org"
+  bot_token_file = "/run/secrets/telegram/token"
+  chat_id        = "-1001234567890"
+}
+
+channel "portal-oncall" {
+  type         = "portal"
+  label        = "Portal on-call"
+  timeout      = "10s"
+  base_url     = "https://portal.example.org"
+  api_key_file = "/run/secrets/portal-oncall/api-key"
+  group        = "oncall"
+}
+
+channel "billing-webhook" {
+  type              = "webhook"
+  label             = "Billing webhook"
+  timeout           = "10s"
+  url               = "https://hooks.example.org/v1/alerts"
+  header_name       = "X-Api-Key"
+  header_value_file = "/run/secrets/billing-webhook/api-key"
+}

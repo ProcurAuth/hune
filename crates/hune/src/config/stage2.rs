@@ -11,7 +11,10 @@ use hclconf::{Checked, ConfigError, ResolvedKey, Value};
 use super::ReadMode;
 use super::ca::read_ca_file;
 use super::pubkeys::{ParsedKey, PublicKeyInfo, parse_public_key_set};
-use super::url::{HttpUrl, parse_http_url, parse_prom_url, rule_text};
+use super::url::{
+    ChannelPath, HttpUrl, PUBLIC_URL_RULE, channel_url_rule, parse_channel_url, parse_http_url, parse_prom_url,
+    parse_public_url, rule_text,
+};
 use crate::access::{PepInputs, SourceInfo};
 
 /// What stage 2 reads and keeps for the typed configuration.
@@ -395,6 +398,132 @@ pub fn valid_header_value(text: &str) -> bool {
         && !text.ends_with(' ')
 }
 
+/// True when a header name cannot be the header of a webhook channel (29.7): a name of the list of
+/// `prometheus "<id>".header_name`, except `Authorization`, and `Idempotency-Key`. The comparison ignores the case.
+pub fn is_forbidden_channel_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    (is_forbidden_prom_header(name) && lower != "authorization") || lower == "idempotency-key"
+}
+
+/// `channel "<name>".chat_id` (29.7): `^-?[0-9]{1,20}$` or `^@[A-Za-z0-9_]{5,32}$`.
+pub fn valid_chat_id(text: &str) -> bool {
+    if let Some(name) = text.strip_prefix('@') {
+        return (5..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    }
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    (1..=20).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `channel "<name>".group` (29.5): 1 to 64 characters of `a-z`, `0-9`, `-` and `_`.
+pub fn valid_portal_group(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// The host of an SMTP server (29.7): a DNS name whose last label is not all digits. The result is the problem.
+pub fn check_smtp_host(text: &str) -> Option<String> {
+    if text.parse::<std::net::IpAddr>().is_ok() {
+        return Some(format!("expected a DNS name, not an IP address, found {}", quote(text)));
+    }
+    let last_all_digits = text.rsplit('.').next().is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()));
+    (!hclconf::kinds::is_dns_name(text) || last_all_digits).then(|| {
+        format!(
+            "expected a DNS name of labels of 1 to 63 characters of A-Z a-z 0-9 -, with no \"-\" at either end and a last label that is not all digits, found {}",
+            quote(text)
+        )
+    })
+}
+
+/// The rule text of an address of `from` and `to` (29.7).
+const ADDRESS_RULE: &str = "an address with one \"@\", 3 to 254 bytes of printable ASCII with no space and none of < > , ; : \" \\ ( ) [ ], a text before the \"@\" and a DNS name after it";
+
+/// An address of `channel "<name>".from` and `to` (29.7): one `@`, 3 to 254 bytes of printable ASCII with no space and
+/// none of `< > , ; : " \ ( ) [ ]`. The part after `@` is a DNS name of the rule of `smtp_host`. The part before `@` is
+/// not empty.
+pub fn valid_address(text: &str) -> bool {
+    let Some((local, domain)) = text.split_once('@') else { return false };
+    (3..=254).contains(&text.len())
+        && text.bytes().all(|b| (0x21..=0x7e).contains(&b) && !b"<>,;:\"\\()[]".contains(&b))
+        && !local.is_empty()
+        && !domain.contains('@')
+        && check_smtp_host(domain).is_none()
+}
+
+/// Check the items of `channel "<name>".to` (29.7): each item is an address and no item repeats (exact). The result is
+/// the first problem.
+fn check_addresses(key: &ResolvedKey) -> Option<String> {
+    let Value::List(items) = &key.value else { return None };
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for item in items {
+        let Value::Str(text) = item else { continue };
+        if !valid_address(text) {
+            return Some(format!("expected {ADDRESS_RULE}, found {}", quote(text)));
+        }
+        if !seen.insert(text.as_str()) {
+            return Some(format!("expected a list with no repeated item, found {} more than once", quote(text)));
+        }
+    }
+    None
+}
+
+/// The checks of 29.7 for a key of the block `alerting` or of a `channel` block. The result is the problem. The CA file
+/// is not here: the read mode decides if stage 2 reads it.
+fn check_alerting_key(key: &ResolvedKey, stage: &mut Stage2) -> Option<String> {
+    let text = text_of(key);
+    let url = |path: ChannelPath| -> Option<String> {
+        if parse_channel_url(text, path).is_some() {
+            return None;
+        }
+        let shown = if key.secret { hclconf::secret::HIDDEN.to_string() } else { quote(text) };
+        Some(format!("expected {}, found {shown}", channel_url_rule(path)))
+    };
+    match key.path {
+        "alerting.public_url" => match parse_public_url(text) {
+            Some(parsed) => {
+                stage.urls.insert(key.display.clone(), parsed);
+                None
+            }
+            None => Some(format!("expected {PUBLIC_URL_RULE}, found {}", quote(text))),
+        },
+        "channel.label" => (!(1..=60).contains(&text.chars().count())).then(|| {
+            format!("expected a text of 1 to 60 characters with no control character, found {}", quote(text))
+        }),
+        "channel.base_url" => url(ChannelPath::None),
+        "channel.url" => url(ChannelPath::Optional),
+        "channel.webhook_url" => url(ChannelPath::Necessary),
+        "channel.chat_id" => (!valid_chat_id(text)).then(|| {
+            format!("expected a chat id that matches ^-?[0-9]{{1,20}}$ or ^@[A-Za-z0-9_]{{5,32}}$, found {}", quote(text))
+        }),
+        "channel.api_key" => {
+            (!text.starts_with("api_")).then(|| "expected a key that starts with api_, found (value hidden)".to_string())
+        }
+        "channel.group" => (!valid_portal_group(text))
+            .then(|| format!("expected a text that matches ^[a-z0-9_-]{{1,64}}$, found {}", quote(text))),
+        "channel.header_name" => {
+            if !valid_header_token(text) {
+                Some(format!(
+                    "expected a header name of 1 to 64 bytes of the token characters of RFC 9110, found {}",
+                    quote(text)
+                ))
+            } else if is_forbidden_channel_header(text) {
+                Some(format!("expected a header name that Hune does not set, found {}", quote(text)))
+            } else {
+                None
+            }
+        }
+        "channel.header_value" => (!valid_header_value(text)).then(|| {
+            "expected 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end, found (value hidden)"
+                .to_string()
+        }),
+        "channel.smtp_host" => check_smtp_host(text),
+        "channel.from" => {
+            (!valid_address(text)).then(|| format!("expected {ADDRESS_RULE}, found {}", quote(text)))
+        }
+        "channel.to" => check_addresses(key),
+        _ => None,
+    }
+}
+
 fn canonical_path(path: &str) -> bool {
     path == "/"
         || (path.starts_with('/')
@@ -623,7 +752,16 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     fail(format!("expected {} ({reason}), found {}", super::geomap::ATTRIBUTION_RULE, quote(text)));
                 }
             }
+            // 29.12: a command other than `serve`, `check-config` and `print-config` does not read the CA file of the
+            // channels.
+            "alerting.ca_file" if mode != ReadMode::All => {}
+            path if path != "alerting.ca_file" && (path.starts_with("alerting.") || path.starts_with("channel.")) => {
+                if let Some(message) = check_alerting_key(key, &mut stage) {
+                    fail(message);
+                }
+            }
             "telemetry.ca_file"
+            | "alerting.ca_file"
             | "access.pdp.ca_file"
             | "storage.postgres.tls.ca_file"
             | "clickhouse.tls.ca_file"
@@ -651,9 +789,10 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             errors.push(ConfigError::at(block.display.clone(), "this build has no MongoDB driver", block.line));
         }
     }
-    // The label of a volume is the id of a store: every mode checks it (13.10).
+    // The label of a volume is the id of a store: every mode checks it (13.10). The label of a channel is a value of the
+    // file, and every mode checks it too (29.12).
     let label_blocks = checked.blocks().iter().filter(|b| {
-        b.path == "storage.volume"
+        matches!(b.path, "storage.volume" | "channel")
             || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus" | "mysql" | "redis")
                 && mode.checks_labels())
     });

@@ -87,6 +87,141 @@ pub struct Config {
     /// The block `geomap` (13.12c), or `None` when the file has none: then the page contacts no tile host. With a partial
     /// read mode that does not check the block, it is `None` too.
     pub geomap: Option<GeomapConfig>,
+    /// The block `alerting` and the `channel` blocks (section 29). The file always has the block.
+    pub alerting: AlertingConfig,
+}
+
+/// The block `alerting` (29.4) with the `channel` blocks (29.5).
+#[derive(Debug, Clone)]
+pub enum AlertingConfig {
+    /// `enabled = false`: the file has no other key of the block and no `channel` block (C97).
+    Disabled,
+    /// `enabled = true`.
+    Enabled(AlertingEnabled),
+}
+
+/// The keys of an enabled `alerting` block (29.4). No key has a default (29.1).
+#[derive(Debug, Clone)]
+pub struct AlertingEnabled {
+    /// The lowest `every` of an alert (22.5).
+    pub min_interval: Duration,
+    /// The longest wall time of one run (24.12).
+    pub max_evaluation_time: Duration,
+    /// The most runs at one time on the leader (24.3).
+    pub max_concurrent_evaluations: u32,
+    /// The most series or items of one ref, and of the condition (23.23).
+    pub max_series: u32,
+    /// The most cells that one run holds at one time (23.23).
+    pub max_cells: u64,
+    /// The longest silence (25.13).
+    pub max_silence: Duration,
+    /// The length of the silence of the Silence button of a card (30a.17).
+    pub quick_silence: Duration,
+    /// How long a stored value and a row of the run log stay (26.9).
+    pub value_retention: Duration,
+    /// How long a closed incident stays (26.9).
+    pub incident_retention: Duration,
+    /// How long a transition stays (26.9).
+    pub transition_retention: Duration,
+    /// The time between two `REPEAT` messages of one pair (25.12).
+    pub repeat_interval: Duration,
+    /// The grouping window of the message rows (25.11).
+    pub group_window: Duration,
+    /// The most series lines of one message (28.3).
+    pub max_series_listed: u32,
+    /// The URL of the page of Hune for the links of the messages (28.3), with no `/` at its end.
+    pub public_url: String,
+    /// The CA file of the links of the channels (28.2). `Some` exactly when the file has a `channel` block (C100).
+    pub ca_file: Option<PathBuf>,
+    /// The bytes of the CA file, read and checked at stage 2. `None` with a partial read mode.
+    pub ca_pem: Option<Vec<u8>>,
+    /// The `channel` blocks, in file order.
+    pub channels: Vec<ChannelConfig>,
+}
+
+/// A block `channel "<name>"` (29.5).
+#[derive(Debug, Clone)]
+pub struct ChannelConfig {
+    /// The label of the block: the name of the channel and the id of the node `channel:<name>` (27.3).
+    pub name: String,
+    /// The label in the page and in the action document (27.5).
+    pub label: String,
+    /// The longest time of one attempt (28.9).
+    pub timeout: Duration,
+    /// The keys of the type of the channel.
+    pub kind: ChannelKind,
+}
+
+/// The type of a channel (28.1) with the keys of that type (29.5). A secret of a partial read mode is empty.
+#[derive(Debug, Clone)]
+pub enum ChannelKind {
+    /// The Inbox of a ProcurAuth portal (28.4).
+    Portal {
+        /// The URL of the portal.
+        base_url: String,
+        /// The key of a sender of the Inbox.
+        api_key: Secret,
+        /// The group or the user that gets the messages (C99).
+        recipient: PortalRecipient,
+    },
+    /// A `POST` with a JSON body (28.5).
+    Webhook {
+        /// The URL.
+        url: String,
+        /// The header that carries the credential.
+        header_name: String,
+        /// The value of the header.
+        header_value: Secret,
+    },
+    /// The Bot API of Telegram (28.6).
+    Telegram {
+        /// The server of the Bot API.
+        base_url: String,
+        /// The token of the bot.
+        bot_token: Secret,
+        /// The chat that gets the messages.
+        chat_id: String,
+    },
+    /// A webhook of Discord (28.7).
+    Discord {
+        /// The URL of the webhook, with its token.
+        webhook_url: Secret,
+    },
+    /// An SMTP server (28.8).
+    Email {
+        /// The DNS name of the server.
+        smtp_host: String,
+        /// The port of the server.
+        smtp_port: u16,
+        /// The start of TLS.
+        tls: SmtpTls,
+        /// The login of the SMTP account.
+        user: String,
+        /// The password of the SMTP account.
+        password: Secret,
+        /// The sender.
+        from: String,
+        /// The recipients.
+        to: Vec<String>,
+    },
+}
+
+/// The recipient of a channel of the type `portal` (C99).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PortalRecipient {
+    /// The id of an Inbox group.
+    Group(String),
+    /// The login of an account of the portal.
+    User(String),
+}
+
+/// The value of `channel "<name>".tls` (28.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// TLS at the connection.
+    Implicit,
+    /// TLS after the greeting, with the command STARTTLS.
+    Starttls,
 }
 
 /// The block `server` (13.8).
@@ -472,12 +607,17 @@ impl ReadMode {
     }
 
     /// True when stage 2 checks the value of this key. It never checks a value that the mode
-    /// did not read.
+    /// did not read. Each mode checks the values of the block `alerting` and of the `channel` blocks that it read
+    /// (29.12); only the mode `All` reads the CA file of the channels.
     fn checks_key(self, key: &hclconf::ResolvedKey) -> bool {
         key.is_read()
             && match self {
                 ReadMode::All | ReadMode::Nothing => true,
-                ReadMode::StoreCommands | ReadMode::ImportWrite => key.path.starts_with("storage."),
+                ReadMode::StoreCommands | ReadMode::ImportWrite => {
+                    key.path.starts_with("storage.")
+                        || key.path.starts_with("alerting.")
+                        || key.path.starts_with("channel.")
+                }
             }
     }
 

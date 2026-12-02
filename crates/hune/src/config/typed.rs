@@ -701,6 +701,8 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         _ => None,
     };
 
+    let alerting = alerting_config(&r, checked, stage, partial)?;
+
     Ok(Config {
         server,
         log: LogConfig { level },
@@ -715,7 +717,84 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         mysql_sources,
         redis_sources,
         geomap,
+        alerting,
     })
+}
+
+/// Build the block `alerting` and the `channel` blocks (section 29). The reader is on the top.
+fn alerting_config(
+    r: &Reader<'_>,
+    checked: &Checked,
+    stage: &Stage2,
+    partial: bool,
+) -> Result<AlertingConfig, ConfigError> {
+    if !r.boolean("alerting.enabled")? {
+        return Ok(AlertingConfig::Disabled);
+    }
+    let mut channels = Vec::new();
+    for name in checked.labels("channel") {
+        let c = Reader { checked, label: Some(name), partial };
+        let kind = match c.text("channel.type")?.as_str() {
+            "portal" => ChannelKind::Portal {
+                base_url: c.text("channel.base_url")?,
+                api_key: c.secret("channel.api_key")?,
+                recipient: match c.opt_text("channel.group")? {
+                    Some(group) => PortalRecipient::Group(group),
+                    None => PortalRecipient::User(c.text("channel.user")?),
+                },
+            },
+            "webhook" => ChannelKind::Webhook {
+                url: c.text("channel.url")?,
+                header_name: c.text("channel.header_name")?,
+                header_value: c.secret("channel.header_value")?,
+            },
+            "telegram" => ChannelKind::Telegram {
+                base_url: c.text("channel.base_url")?,
+                bot_token: c.secret("channel.bot_token")?,
+                chat_id: c.text("channel.chat_id")?,
+            },
+            "discord" => ChannelKind::Discord { webhook_url: c.secret("channel.webhook_url")? },
+            "email" => ChannelKind::Email {
+                smtp_host: c.text("channel.smtp_host")?,
+                smtp_port: c.int16("channel.smtp_port")?,
+                tls: match c.text("channel.tls")?.as_str() {
+                    "implicit" => SmtpTls::Implicit,
+                    "starttls" => SmtpTls::Starttls,
+                    _ => return Err(internal("channel.tls", "a TLS mode was expected")),
+                },
+                user: c.text("channel.user")?,
+                password: c.secret("channel.password")?,
+                from: c.text("channel.from")?,
+                to: c.text_list("channel.to")?,
+            },
+            _ => return Err(internal("channel.type", "a channel type was expected")),
+        };
+        channels.push(ChannelConfig {
+            name: name.to_string(),
+            label: c.text("channel.label")?,
+            timeout: c.duration("channel.timeout")?,
+            kind,
+        });
+    }
+    Ok(AlertingConfig::Enabled(AlertingEnabled {
+        min_interval: r.duration("alerting.min_interval")?,
+        max_evaluation_time: r.duration("alerting.max_evaluation_time")?,
+        max_concurrent_evaluations: r.int32("alerting.max_concurrent_evaluations")?,
+        max_series: r.int32("alerting.max_series")?,
+        max_cells: r.int("alerting.max_cells")?,
+        max_silence: r.duration("alerting.max_silence")?,
+        quick_silence: r.duration("alerting.quick_silence")?,
+        value_retention: r.duration("alerting.value_retention")?,
+        incident_retention: r.duration("alerting.incident_retention")?,
+        transition_retention: r.duration("alerting.transition_retention")?,
+        repeat_interval: r.duration("alerting.repeat_interval")?,
+        group_window: r.duration("alerting.group_window")?,
+        max_series_listed: r.int32("alerting.max_series_listed")?,
+        public_url: r.text("alerting.public_url")?,
+        ca_file: r.opt("alerting.ca_file").map(|_| r.path("alerting.ca_file")).transpose()?,
+        ca_pem: r.opt("alerting.ca_file").map(|_| r.ca_pem("alerting.ca_file", stage)).transpose()?.flatten(),
+        channels,
+    }))
 }
 
 /// Build the settings of one `mysql "<id>"` block (13.12e). The reader is on the block, and `id` is its label.
