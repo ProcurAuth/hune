@@ -119,6 +119,11 @@ pub async fn run(shared: Arc<Shared>) {
         had_session = true;
         match follow(&shared, session, &mut pause).await {
             Next::Reconnect => {}
+            Next::RetryWait => {
+                if wait(&shared, shared.timing.leader_retry).await {
+                    break;
+                }
+            }
             Next::RefusedWait => {
                 if wait(&shared, shared.timing.leader_refused_wait).await {
                     break;
@@ -193,6 +198,8 @@ async fn open_pool(shared: &Shared, pause: &mut Pause) -> Option<hune_store::PgS
 enum Next {
     /// Open a new session.
     Reconnect,
+    /// The leadership ended: the pod is a follower, and its next try comes after `LEADER_RETRY` (26.10 rule 3).
+    RetryWait,
     /// Wait `LEADER_REFUSED_WAIT`, then open a new session (26.10 rule 4).
     RefusedWait,
     /// The process stops, or it refused the schema.
@@ -243,7 +250,7 @@ async fn follow(shared: &Arc<Shared>, mut session: LockSession, pause: &mut Paus
             Ok(LockTry::Granted { pid }) => {
                 pause.resume(shared);
                 let reason = lead(shared, session, pid).await;
-                return if reason == LostReason::Stop { Next::Exit } else { Next::Reconnect };
+                return if reason == LostReason::Stop { Next::Exit } else { Next::RetryWait };
             }
         }
         if wait(shared, shared.timing.leader_retry).await {

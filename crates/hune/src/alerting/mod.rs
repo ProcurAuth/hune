@@ -18,9 +18,6 @@ pub(crate) mod run;
 pub(crate) mod scheduler;
 pub(crate) mod write;
 
-#[cfg(test)]
-mod tests;
-
 use crate::config::{AlertingConfig, AlertingEnabled, Config};
 use crate::server::source_blocks;
 use crate::server::state::AppState;

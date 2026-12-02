@@ -241,8 +241,8 @@ const S6: &str = r#"SELECT id::text, incident_id::text, channel, seq, kind, step
 /// S7: the run rows of all alerts, at the start of a leader (26.11 rule 1).
 const S7: &str = r#"SELECT uid, etag, next_run_at FROM hune_alert_runs ORDER BY uid COLLATE "C""#;
 /// S8: the uids that hold state: a run row, a series row or an open incident (26.11 rule 2).
-const S8: &str = r#"SELECT uid FROM hune_alert_runs UNION SELECT uid FROM hune_alert_series
- UNION SELECT uid FROM hune_alert_incidents WHERE open_key IS NOT NULL ORDER BY 1 COLLATE "C""#;
+const S8: &str = r#"SELECT uid FROM (SELECT uid FROM hune_alert_runs UNION SELECT uid FROM hune_alert_series
+ UNION SELECT uid FROM hune_alert_incidents WHERE open_key IS NOT NULL) u ORDER BY uid COLLATE "C""#;
 /// S9: the count of the open incidents (26.19, `alerting.leader.acquired`).
 const S9: &str = "SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NOT NULL";
 

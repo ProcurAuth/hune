@@ -233,6 +233,18 @@ async fn al_t14_the_write_of_one_run_is_one_transaction_and_reads_back() {
     assert_eq!(count(&db, "SELECT count(*) FROM hune_alert_run_log").await, 1);
     let transitions = writes.iter().filter(|w| matches!(w, Write::InsertTransition(_))).count() as i64;
     assert_eq!(count(&db, "SELECT count(*) FROM hune_alert_transitions").await, transitions);
+    // The reads of the start of a leader (26.11 rules 1 and 2).
+    let mut tx = s.begin().await.unwrap();
+    let rows = tx.run_rows().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].uid.as_str(), rows[0].etag, rows[0].next_run_at), ("api-errors", *a.etag(), ms(t + 60_000)));
+    assert_eq!(tx.uids_with_state().await.unwrap(), vec!["api-errors".to_owned()]);
+    assert_eq!(tx.open_incidents().await.unwrap(), 1);
+    drop(tx);
+    let g = s.gauges(system(t + 40_000)).await.unwrap();
+    assert_eq!((g.firing, g.error, g.members, g.pending), (1, 0, 1, 2));
+    // The `opened` row of step 1 is due at t + 30 s; the row of step 2 is not due yet.
+    assert_eq!(g.oldest_due, Some(ms(t + 30_000)));
 }
 
 #[tokio::test]
