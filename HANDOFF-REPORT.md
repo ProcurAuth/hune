@@ -48,7 +48,8 @@ The change of the editor closure is `panel_editor.js` -6,525 bytes, `query_area.
    - Before the lot: 58 of 62 pass. B59, B73, B90 and B272 fail with `net::ERR_NETWORK_CHANGED`, a network event of the host.
    - After the lot: 60 of 62 pass. B106 and B153 fail with the same `net::ERR_NETWORK_CHANGED`. A second run of B106 and B153 passes. Thus all 62 cases pass with the lot, and no case changes.
 4. Not run: B44, B47, B414, B510, B511, B513, B515 and B570 to B572. They open the panel editor, but each one needs a second container (PostgreSQL, MongoDB, Redpanda or Prometheus), and the lot starts one container only.
-5. POLICY
+5. `sh tests/ci/all.sh --only policy` with `HUNE_POLICY_WORDS`: ok.
+6. `python3 tools/ste_lint.py` on this report: 0 errors. `python3 scripts/check-docs.py` finds 6 hygiene problems, all in this report ("lot", "the lead"). The report is not a document of the product: remove it at the merge.
 
 ## Spec issues
 
