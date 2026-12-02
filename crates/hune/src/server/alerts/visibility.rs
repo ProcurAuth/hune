@@ -92,9 +92,10 @@ impl<'a> Oracle<'a> {
             if self.alerts.contains_key(*next) || window.iter().any(|(_, u)| u == next) {
                 continue;
             }
-            let same = Uid::parse(next).ok().and_then(|u| common::entry(self.services, &u)).is_some_and(|e| {
-                e.folder().as_str() == folder
-            });
+            let same = Uid::parse(next)
+                .ok()
+                .and_then(|u| common::entry(self.services, &u))
+                .is_some_and(|e| e.folder().as_str() == folder);
             if same {
                 window.push((folder.clone(), (*next).to_owned()));
             }

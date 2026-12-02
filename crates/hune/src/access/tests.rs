@@ -755,7 +755,13 @@ fn al_x16_the_action_document_with_the_alert_module() {
         .collect();
     assert_eq!(
         types,
-        [("folder", "service"), ("dashboard", "folder"), ("source", "service"), ("alert", "folder"), ("channel", "service")]
+        [
+            ("folder", "service"),
+            ("dashboard", "folder"),
+            ("source", "service"),
+            ("alert", "folder"),
+            ("channel", "service")
+        ]
     );
     assert_eq!(doc["resource_types"][0]["description"], "One folder of dashboards and alerts, by its id.");
     let actions: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
@@ -804,7 +810,10 @@ fn al_x20_no_alert_write_without_a_postgresql_primary_store() {
     let i = with_alerts(base, false, vec![channel("ops", "Ops")]);
     let doc = i.build_document().unwrap().to_value();
     let actions: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
-    assert_eq!(actions, ["dashboard.read", "dashboard.history", "dashboard.export", "alert.read", "alert.control", "channel.notify"]);
+    assert_eq!(
+        actions,
+        ["dashboard.read", "dashboard.history", "dashboard.export", "alert.read", "alert.control", "channel.notify"]
+    );
 }
 
 /// 27.2: with the module off, the document is the document of 11.18, byte for byte.

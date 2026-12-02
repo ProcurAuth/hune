@@ -50,7 +50,8 @@ impl RowCursor {
         let bytes = b64url_decode(text).ok_or_else(bad)?;
         let s = String::from_utf8(bytes).map_err(|_| bad())?;
         let mut parts = s.split('\n');
-        let (t, id, skip) = (parts.next().ok_or_else(bad)?, parts.next().ok_or_else(bad)?, parts.next().ok_or_else(bad)?);
+        let (t, id, skip) =
+            (parts.next().ok_or_else(bad)?, parts.next().ok_or_else(bad)?, parts.next().ok_or_else(bad)?);
         if parts.next().is_some() || skip.is_empty() || skip.len() > 9 || (skip.len() > 1 && skip.starts_with('0')) {
             return Err(bad());
         }
@@ -93,7 +94,10 @@ pub fn read_range(ctx: &Ctx, necessary: bool) -> Result<Option<(UtcMillis, UtcMi
     };
     let (f, t) = (int(from)?, int(to)?);
     if !(0 <= f && f < t && t <= 4_294_967_295_999) {
-        return Err(ApiError::new(Code::InvalidTimeRange, "The time range must have 0 <= from_ms < to_ms <= 4294967295999."));
+        return Err(ApiError::new(
+            Code::InvalidTimeRange,
+            "The time range must have 0 <= from_ms < to_ms <= 4294967295999.",
+        ));
     }
     Ok(Some((UtcMillis::from_millis(f), UtcMillis::from_millis(t))))
 }
@@ -471,10 +475,7 @@ async fn next_step(ctx: &Ctx, services: &crate::server::state::Services, row: &I
     let inc = value["incidents"].as_array()?.iter().find(|i| i["id"] == row.id.as_str())?;
     let esc = &inc["escalation"];
     let step = usize::try_from(esc["next_step"].as_u64()?).ok()?;
-    let channels = esc["steps"]
-        .as_array()?
-        .iter()
-        .find(|s| s["step"].as_u64() == Some(step as u64))?["channels"]
+    let channels = esc["steps"].as_array()?.iter().find(|s| s["step"].as_u64() == Some(step as u64))?["channels"]
         .as_array()?
         .iter()
         .filter_map(|c| c["name"].as_str().map(str::to_owned))
@@ -493,7 +494,10 @@ mod tests {
 
     #[test]
     fn the_cursor_holds_a_time_an_id_and_a_count() {
-        let c = RowCursor { after: Some((UtcMillis::from_millis(42), "01a23170-b640-7b0a-9a53-7d1a2f9a8e11".into())), skip: 3 };
+        let c = RowCursor {
+            after: Some((UtcMillis::from_millis(42), "01a23170-b640-7b0a-9a53-7d1a2f9a8e11".into())),
+            skip: 3,
+        };
         assert_eq!(RowCursor::parse(&c.encode()).unwrap(), c);
         let none = RowCursor { after: None, skip: 7 };
         assert_eq!(RowCursor::parse(&none.encode()).unwrap(), none);

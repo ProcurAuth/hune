@@ -6,11 +6,11 @@
 
 use super::{MAX_IN_FLIGHT, Shared};
 use crate::server::error::{ApiError, Code};
-use crate::server::state::AppState;
 use crate::server::handlers::query::{
     Expanded, Failure, Origin, RunInfo, effective_limits, expand_query_with, refuse_instant, run_query_from,
 };
 use crate::server::source_blocks;
+use crate::server::state::AppState;
 use hune_core::alert::Alert;
 use hune_core::alert::expr::{Budgets, Outcome, RunCode, RunFault, evaluate, range::query_range};
 use hune_core::document::{QueryData, QueryFormat, parse_duration_ms};
@@ -70,6 +70,9 @@ pub enum QueriesEnd {
     Ceiling(ApiError),
 }
 
+/// `from_ms` and `to_ms` of the range of a query (24.2).
+type Span = (i64, i64);
+
 /// The answer of one query of a run, with the range of 24.2 when the run computed it.
 pub struct QueryAnswer {
     /// The frame, or the run code of the fault.
@@ -105,7 +108,7 @@ fn prepare(
     query: &QueryData,
     t: UtcMillis,
     ceilings: &Ceilings,
-) -> Result<(Ready, (i64, i64)), (RunCode, Option<(i64, i64)>)> {
+) -> Result<(Ready, Span), (RunCode, Option<Span>)> {
     let config = &state.config;
     let id = query.source.as_str();
     let fail = |code: RunCode| (code, None);

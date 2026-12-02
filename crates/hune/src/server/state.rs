@@ -277,7 +277,9 @@ impl AppState {
             state_failed_since: Mutex::new(None),
             chart_reads: Arc::new(Semaphore::new(crate::server::alerts::limits::MAX_INFLIGHT_CHART_READS)),
             dry_runs: Arc::new(Semaphore::new(crate::server::alerts::limits::MAX_INFLIGHT_DRY_RUNS)),
-            dry_run_subjects: Arc::new(SubjectCaps::new(crate::server::alerts::limits::MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT)),
+            dry_run_subjects: Arc::new(SubjectCaps::new(
+                crate::server::alerts::limits::MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT,
+            )),
             channel_tests: crate::server::alerts::channels::TestPlaces::default(),
             test_sender: Mutex::new(Arc::new(crate::server::alerts::channels::NoTestSender)),
         })

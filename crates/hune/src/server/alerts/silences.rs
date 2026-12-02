@@ -147,7 +147,10 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     // The checks of 30.16, after the decision.
     let (start, end) = (v["start_ms"].as_i64().unwrap_or(-1), v["end_ms"].as_i64().unwrap_or(-1));
     if !(0 <= start && start < end && end <= 4_294_967_295_999) {
-        return Err(ApiError::new(Code::InvalidTimeRange, "The window must have 0 <= start_ms < end_ms <= 4294967295999."));
+        return Err(ApiError::new(
+            Code::InvalidTimeRange,
+            "The window must have 0 <= start_ms < end_ms <= 4294967295999.",
+        ));
     }
     let now = common::now();
     if series.is_some() && folder.is_some() {
@@ -179,7 +182,7 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let created =
         common::state_result(&ctx, pool.alert_silence_create(&new, MAX_ACTIVE_SILENCES, MAX_SILENCES_PER_HOUR).await)?;
     let row = match created {
-        SilenceCreated::Written(row) => row,
+        SilenceCreated::Written(row) => *row,
         SilenceCreated::TooMany => return Err(invalid("too_many", "The scope has too many silences.")),
     };
     ctx.state
@@ -220,9 +223,10 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         Some(_) => return Err(ApiError::bad_request("The query parameter state is pending, active or ended.")),
     };
     let services = common::services(&ctx)?;
-    let uid_folder = uid.and_then(|u| Uid::parse(u).ok()).and_then(|u| common::entry(services, &u)).map(|e| {
-        e.folder().as_str().to_owned()
-    });
+    let uid_folder = uid
+        .and_then(|u| Uid::parse(u).ok())
+        .and_then(|u| common::entry(services, &u))
+        .map(|e| e.folder().as_str().to_owned());
     let pool = common::state_pool(&ctx)?;
     let now = common::now();
     let query = SilenceQuery {

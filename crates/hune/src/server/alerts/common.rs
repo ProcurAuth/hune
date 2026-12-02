@@ -149,11 +149,7 @@ pub fn steps_text(alert: &Alert) -> Vec<StepText> {
 
 /// The member `notify` of a list item (30.4).
 pub fn notify_text(alert: &Alert) -> Vec<NotifyText> {
-    alert
-        .notify
-        .iter()
-        .map(|s| NotifyText { after: s.after.text().to_owned(), channels: s.channels.clone() })
-        .collect()
+    alert.notify.iter().map(|s| NotifyText { after: s.after.text().to_owned(), channels: s.channels.clone() }).collect()
 }
 
 /// The names of `notify` that no `channel` block holds, in the order of `notify` (30.4).

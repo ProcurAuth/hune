@@ -252,9 +252,12 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     // the alert, in the folder of its last version.
     let held = match common::entry(services, &uid) {
         Some(entry) => Some(entry.folder().clone()),
-        None => services.store.history(&DocKey::alert(uid.clone()), None, 1).await.ok().and_then(|v| {
-            v.into_iter().next().map(|m| m.folder)
-        }),
+        None => services
+            .store
+            .history(&DocKey::alert(uid.clone()), None, 1)
+            .await
+            .ok()
+            .and_then(|v| v.into_iter().next().map(|m| m.folder)),
     };
     if let Some(held_folder) = held {
         return Err(gate::already_exists(&ctx, held_folder.as_str(), uid.as_str()).await);

@@ -21,8 +21,8 @@ use hune_core::alert::state::distance;
 use hune_core::document::TextEnum;
 use hune_core::ids::is_valid_id;
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_api::{Buckets, Examined, FirstLevel, Point, SpanRows};
 use hune_store::AlertEntry;
+use hune_store::postgres::alert_api::{Buckets, Examined, FirstLevel, Point, SpanRows};
 use serde::Serialize;
 use serde::ser::SerializeTuple;
 use std::sync::Arc;
@@ -88,7 +88,14 @@ fn first_level(alert: Option<&Alert>) -> Option<FirstLevel> {
 }
 
 /// The spans of one alert in the range (30.14), the newest `from_ms` first, at most `max`, and `true` when more exist.
-fn spans(rows: &SpanRows, from: UtcMillis, to: UtcMillis, now: UtcMillis, disabled_read_only: bool, max: usize) -> (Vec<Span>, bool) {
+fn spans(
+    rows: &SpanRows,
+    from: UtcMillis,
+    to: UtcMillis,
+    now: UtcMillis,
+    disabled_read_only: bool,
+    max: usize,
+) -> (Vec<Span>, bool) {
     let mut out: Vec<Span> = Vec::new();
     let mut more = rows.incidents.len() > max || rows.silences.len() > max;
     for inc in rows.incidents.iter().take(max) {
@@ -122,7 +129,12 @@ fn spans(rows: &SpanRows, from: UtcMillis, to: UtcMillis, now: UtcMillis, disabl
                 ("disable", None) => open = Some(*at),
                 ("enable", Some(start)) => {
                     if *at >= from && start < to {
-                        out.push(Span { kind: "disabled", level: None, from_ms: start.as_millis(), to_ms: Some(at.as_millis()) });
+                        out.push(Span {
+                            kind: "disabled",
+                            level: None,
+                            from_ms: start.as_millis(),
+                            to_ms: Some(at.as_millis()),
+                        });
                     }
                     open = None;
                 }
@@ -139,11 +151,16 @@ fn spans(rows: &SpanRows, from: UtcMillis, to: UtcMillis, now: UtcMillis, disabl
     match rows.oldest_run {
         None => out.push(Span { kind: "no_run", level: None, from_ms: from.as_millis(), to_ms: None }),
         Some(oldest) if oldest > from => {
-            out.push(Span { kind: "no_run", level: None, from_ms: from.as_millis(), to_ms: Some(oldest.as_millis().min(to.as_millis())) });
+            out.push(Span {
+                kind: "no_run",
+                level: None,
+                from_ms: from.as_millis(),
+                to_ms: Some(oldest.as_millis().min(to.as_millis())),
+            });
         }
         Some(_) => {}
     }
-    out.sort_by(|a, b| b.from_ms.cmp(&a.from_ms));
+    out.sort_by_key(|s| std::cmp::Reverse(s.from_ms));
     if out.len() > max {
         out.truncate(max);
         more = true;
@@ -219,7 +236,10 @@ pub async fn values(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         spans(&span_rows, range.0, range.1, now, disabled_read_only(services, &entry), MAX_VALUE_SPANS);
     let series = keys
         .iter()
-        .map(|k| SeriesOut { key: k, points: points.get(k).map(|p| p.iter().map(PointOut).collect()).unwrap_or_default() })
+        .map(|k| SeriesOut {
+            key: k,
+            points: points.get(k).map(|p| p.iter().map(PointOut).collect()).unwrap_or_default(),
+        })
         .collect();
     let answer = ValuesAnswer {
         from_ms: range.0.as_millis(),
@@ -399,7 +419,10 @@ pub async fn folder_values(ctx: Ctx, _req: Request) -> Result<Response, ApiError
             .map(|(uid, spans, spans_truncated)| FolderAlert {
                 uid,
                 points: points.get(uid).map(|p| p.iter().map(PointOut).collect()).unwrap_or_default(),
-                spans: spans.iter().map(|s| Span { kind: s.kind, level: s.level.clone(), from_ms: s.from_ms, to_ms: s.to_ms }).collect(),
+                spans: spans
+                    .iter()
+                    .map(|s| Span { kind: s.kind, level: s.level.clone(), from_ms: s.from_ms, to_ms: s.to_ms })
+                    .collect(),
                 spans_truncated: *spans_truncated,
             })
             .collect(),

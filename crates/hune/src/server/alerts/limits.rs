@@ -59,7 +59,7 @@ mod tests {
     fn the_condition_rows_take_less_than_half_of_the_cap() {
         const ROW_BYTES: usize = 1_200;
         const MAX_SERIES_KEY: usize = 10_000;
-        assert!(ROW_BYTES * MAX_SERIES_KEY < MAX_DRY_RUN_BYTES / 2);
+        const { assert!(ROW_BYTES * MAX_SERIES_KEY < MAX_DRY_RUN_BYTES / 2) };
     }
 
     /// The values of the table of 30.21, against the text of the specification.

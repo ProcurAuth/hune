@@ -54,7 +54,11 @@ async fn begin_read(obj: &mut deadpool_postgres::Object) -> Result<Transaction<'
         .map_err(|e| db(&e))
 }
 
-async fn q(tx: &Transaction<'_>, sql: &str, p: &[&(dyn tokio_postgres::types::ToSql + Sync)]) -> Result<Vec<Row>, StoreError> {
+async fn q(
+    tx: &Transaction<'_>,
+    sql: &str,
+    p: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+) -> Result<Vec<Row>, StoreError> {
     let st = tx.prepare_cached(sql).await.map_err(|e| db(&e))?;
     tx.query(&st, p).await.map_err(|e| db(&e))
 }
@@ -220,14 +224,16 @@ const A_MEMBERS: &str = r#"SELECT incident_id::text, series_key, last_value, lev
  WHERE n <= $2 ORDER BY incident_id, n"#;
 const A_OPENED: &str = r#"SELECT incident_id::text, channel, step, due_at, status, detail FROM hune_alert_outbox
  WHERE incident_id = ANY($1::text[]::uuid[]) AND kind = 'opened' ORDER BY incident_id, step, channel COLLATE "C""#;
-const A_SILENCES_NOW: &str = "SELECT id::text, uid, folder_id, series_key, starts_at, ends_at, note, created_by, created_at,
+const A_SILENCES_NOW: &str =
+    "SELECT id::text, uid, folder_id, series_key, starts_at, ends_at, note, created_by, created_at,
        cancelled_at, cancelled_by
   FROM hune_alert_silences
  WHERE (uid = ANY($1::text[]) OR folder_id = ANY($2::text[])) AND cancelled_at IS NULL AND ends_at > $3
  ORDER BY ends_at, id";
 const A_CLOSED: &str = "SELECT uid, max(closed_at) FROM hune_alert_incidents
  WHERE uid = ANY($1::text[]) AND closed_at IS NOT NULL GROUP BY uid";
-const A_TOGGLES: &str = "SELECT uid, max(saved_at) FILTER (WHERE kind = 'disable'), max(saved_at) FILTER (WHERE kind = 'enable')
+const A_TOGGLES: &str =
+    "SELECT uid, max(saved_at) FILTER (WHERE kind = 'disable'), max(saved_at) FILTER (WHERE kind = 'enable')
   FROM hune_alert_versions WHERE uid = ANY($1::text[]) AND kind IN ('enable', 'disable') GROUP BY uid";
 const A_OUTSIDE: &str = "SELECT count(*) FROM hune_alert_members
  WHERE incident_id = $1::text::uuid AND left_at IS NULL AND series_key <> ALL($2::text[])";
@@ -508,7 +514,8 @@ pub struct OutboxRead {
     pub finished_at: Option<UtcMillis>,
 }
 
-const OUTBOX_COLUMNS: &str = "o.id::text, o.incident_id::text, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
+const OUTBOX_COLUMNS: &str =
+    "o.id::text, o.incident_id::text, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
        o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.last_status, o.remote_code,
        o.final_failure, o.targets, o.detail, o.body, o.finished_at";
 
@@ -670,11 +677,11 @@ impl PgStore {
                 });
             }
             let transitions_total = q(tx, &transition_count, &[&id]).await?.first().map_or(Ok(0), |r| col(r, 0))?;
-            let messages = q(tx, &messages_sql, &[&id, &max_messages]).await?.iter().map(outbox_read).collect::<Result<
-                Vec<_>,
-                _,
-            >>(
-            )?;
+            let messages = q(tx, &messages_sql, &[&id, &max_messages])
+                .await?
+                .iter()
+                .map(outbox_read)
+                .collect::<Result<Vec<_>, _>>()?;
             let messages_total = q(tx, D_MESSAGE_COUNT, &[&id]).await?.first().map_or(Ok(0), |r| col(r, 0))?;
             Ok(IncidentDetail {
                 members_total,
@@ -726,7 +733,7 @@ pub struct NewSilence {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SilenceCreated {
     /// The row is written.
-    Written(SilenceRow),
+    Written(Box<SilenceRow>),
     /// The scope holds `max_active` silences that are `pending` or `active`, or `max_per_hour` silences made in the
     /// last hour: `too_many`.
     TooMany,
@@ -807,23 +814,13 @@ impl PgStore {
         let rows = q(
             &tx,
             S_INSERT,
-            &[
-                &new.id,
-                &uid,
-                &folder,
-                &series,
-                &ts(new.starts_at),
-                &ts(new.ends_at),
-                &new.note,
-                &new.created_by,
-                &now,
-            ],
+            &[&new.id, &uid, &folder, &series, &ts(new.starts_at), &ts(new.ends_at), &new.note, &new.created_by, &now],
         )
         .await?;
         let row = rows.first().ok_or_else(|| StoreError::Unavailable("the insert gave no row".to_owned()))?;
         let written = silence_row(row)?;
         tx.commit().await.map_err(|e| db(&e))?;
-        Ok(SilenceCreated::Written(written))
+        Ok(SilenceCreated::Written(Box::new(written)))
     }
 
     /// Reads one silence by its id, or `None` (27.13 rule 4).
@@ -999,7 +996,8 @@ pub struct SpanRows {
 const P_INCIDENTS: &str = "SELECT id::text, uid, kind, level, opened_at, closed_at FROM hune_alert_incidents
  WHERE uid = $1 AND opened_at < $3 AND (closed_at IS NULL OR closed_at >= $2)
  ORDER BY opened_at DESC, id DESC LIMIT $4";
-const P_SILENCES: &str = "SELECT id::text, uid, folder_id, series_key, starts_at, ends_at, note, created_by, created_at,
+const P_SILENCES: &str =
+    "SELECT id::text, uid, folder_id, series_key, starts_at, ends_at, note, created_by, created_at,
        cancelled_at, cancelled_by FROM hune_alert_silences
  WHERE (uid = $1 OR folder_id = $5) AND starts_at < $3 AND starts_at <= $6
    AND LEAST(ends_at, COALESCE(cancelled_at, ends_at)) >= $2
@@ -1010,11 +1008,7 @@ const P_OLDEST_RUN: &str = "SELECT min(run_at) FROM hune_alert_run_log WHERE uid
 
 impl PgStore {
     /// The series of the range of one alert, with their rank (30.14 rules 3 and 4), and what the read examined.
-    pub async fn alert_value_ranks(
-        &self,
-        uid: &str,
-        b: &Buckets,
-    ) -> Result<(Vec<SeriesRank>, Examined), StoreError> {
+    pub async fn alert_value_ranks(&self, uid: &str, b: &Buckets) -> Result<(Vec<SeriesRank>, Examined), StoreError> {
         let uids = vec![uid.to_owned()];
         let rank_sql = with_rows(V_RANK);
         let examined_sql = with_rows(V_EXAMINED);
@@ -1083,9 +1077,7 @@ impl PgStore {
             let tx = begin_read(&mut obj).await?;
             let tx = &tx;
             let mut out: HashMap<String, Vec<Point>> = HashMap::new();
-            for row in
-                q(tx, &sql, &[&uids, &from, &to, &b.max_rows, &start, &b.width_ms, &ops, &x0, &x1]).await?
-            {
+            for row in q(tx, &sql, &[&uids, &from, &to, &b.max_rows, &start, &b.width_ms, &ops, &x0, &x1]).await? {
                 let uid: String = col(&row, 0)?;
                 out.entry(uid).or_default().push(Point {
                     at: time(&row, 1)?,
@@ -1151,8 +1143,11 @@ impl PgStore {
             let mut obj = self.conn().await?;
             let tx = begin_read(&mut obj).await?;
             let tx = &tx;
-            let incidents =
-                q(tx, P_INCIDENTS, &[&uid, &f, &t, &limit]).await?.iter().map(incident_row).collect::<Result<_, _>>()?;
+            let incidents = q(tx, P_INCIDENTS, &[&uid, &f, &t, &limit])
+                .await?
+                .iter()
+                .map(incident_row)
+                .collect::<Result<_, _>>()?;
             let silences = q(tx, P_SILENCES, &[&uid, &f, &t, &limit, &folder, &n])
                 .await?
                 .iter()

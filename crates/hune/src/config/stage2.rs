@@ -1043,8 +1043,7 @@ fn alerting_inputs(checked: &Checked) -> Option<crate::access::AlertingInputs> {
         return None;
     }
     let read_only = matches!(checked.get("storage.read_only").map(|k| &k.value), Some(Value::Bool(true)));
-    let postgres_primary =
-        matches!(checked.get("storage.postgres.primary").map(|k| &k.value), Some(Value::Bool(true)));
+    let postgres_primary = matches!(checked.get("storage.postgres.primary").map(|k| &k.value), Some(Value::Bool(true)));
     let channels = checked
         .labels("channel")
         .into_iter()

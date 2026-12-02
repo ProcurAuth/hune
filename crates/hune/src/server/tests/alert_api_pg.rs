@@ -10,7 +10,9 @@ use super::authzen_pdp::*;
 use super::fake_ch::{Fake, Rec, Step, healthy, ok};
 use super::harness::*;
 use super::pg_env::PgEnv;
-use crate::config::{AlertingConfig, Config, PostgresConfig, PostgresConnection, PostgresOwnerConfig, Secret, SslMode, StorageConfig};
+use crate::config::{
+    AlertingConfig, Config, PostgresConfig, PostgresConnection, PostgresOwnerConfig, Secret, SslMode, StorageConfig,
+};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -132,20 +134,25 @@ async fn al_a02_to_a11_the_document_routes() {
     let other = json!({"folder": FOLDER, "document": doc("other-uid", "Other", true)});
     let reused = write_with_key(&h, "POST", "/api/alerts", None, &other, None, key).await;
     assert!(matches!(reused.code().as_str(), "idempotency_key_reused" | "already_exists" | ""), "{}", reused.text());
-    let no_key = call(h.addr, "POST", "/api/alerts", &[("Content-Type", "application/json")], body.to_string().as_bytes()).await;
+    let no_key =
+        call(h.addr, "POST", "/api/alerts", &[("Content-Type", "application/json")], body.to_string().as_bytes()).await;
     assert_eq!((no_key.status, no_key.code()), (428, "precondition_required".to_owned()));
     // AL-A02: a uid that the store holds, the route words, a null folder and an unknown folder.
     let again = write(&h, "POST", "/api/alerts", None, &body, None).await;
     assert_eq!((again.status, again.code()), (409, "already_exists".to_owned()));
     for word in ["validate", "dry-run"] {
-        let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc(word, "W", true)}), None).await;
+        let r =
+            write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc(word, "W", true)}), None)
+                .await;
         assert_eq!((r.status, r.code()), (422, "invalid_document".to_owned()), "{}", r.text());
         assert_eq!(r.json()["error"]["errors"][0]["pointer"], "/uid");
         assert_eq!(r.json()["error"]["errors"][0]["code"], "not_permitted");
     }
-    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": null, "document": doc("x1", "X", true)}), None).await;
+    let r =
+        write(&h, "POST", "/api/alerts", None, &json!({"folder": null, "document": doc("x1", "X", true)}), None).await;
     assert_eq!((r.status, r.code()), (400, "bad_request".to_owned()));
-    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": "nope", "document": doc("x2", "X", true)}), None).await;
+    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": "nope", "document": doc("x2", "X", true)}), None)
+        .await;
     assert_eq!((r.status, r.code()), (404, "not_found".to_owned()));
     // A class C fault: an unknown channel.
     let mut bad = doc("x3", "X", true);
@@ -164,25 +171,56 @@ async fn al_a02_to_a11_the_document_routes() {
     assert_eq!(head.status, 200);
     assert!(head.body.is_empty());
     // AL-A05: noop, a new version, uid_mismatch, an old If-Match.
-    let same = write(&h, "PUT", "/api/alerts/disk-free", Some(&etag1), &json!({"document": doc(uid, "Disk free", true)}), None).await;
+    let same = write(
+        &h,
+        "PUT",
+        "/api/alerts/disk-free",
+        Some(&etag1),
+        &json!({"document": doc(uid, "Disk free", true)}),
+        None,
+    )
+    .await;
     assert_eq!((same.status, same.json()["noop"].as_bool()), (200, Some(true)), "{}", same.text());
-    let saved = write(&h, "PUT", "/api/alerts/disk-free", Some(&etag1), &json!({"document": doc(uid, "Disk free now", true)}), None).await;
+    let saved = write(
+        &h,
+        "PUT",
+        "/api/alerts/disk-free",
+        Some(&etag1),
+        &json!({"document": doc(uid, "Disk free now", true)}),
+        None,
+    )
+    .await;
     assert_eq!((saved.status, saved.json()["version"].as_u64()), (200, Some(2)), "{}", saved.text());
     let etag2 = saved.json()["etag"].as_str().unwrap().to_owned();
-    let mismatch = write(&h, "PUT", "/api/alerts/disk-free", Some(&etag2), &json!({"document": doc("x4", "X", true)}), None).await;
+    let mismatch =
+        write(&h, "PUT", "/api/alerts/disk-free", Some(&etag2), &json!({"document": doc("x4", "X", true)}), None).await;
     assert_eq!(mismatch.json()["error"]["errors"][0]["code"], "uid_mismatch");
-    let stale = write(&h, "PUT", "/api/alerts/disk-free", Some(&etag1), &json!({"document": doc(uid, "Y", true)}), None).await;
+    let stale =
+        write(&h, "PUT", "/api/alerts/disk-free", Some(&etag1), &json!({"document": doc(uid, "Y", true)}), None).await;
     assert_eq!((stale.status, stale.code()), (409, "conflict".to_owned()));
     // AL-A10: control changes `enabled` only, with a version `disable`; the same value is a noop; another member is 400.
-    let off = write(&h, "POST", "/api/alerts/disk-free/control", Some(&etag2), &json!({"enabled": false, "message": "m"}), None).await;
+    let off = write(
+        &h,
+        "POST",
+        "/api/alerts/disk-free/control",
+        Some(&etag2),
+        &json!({"enabled": false, "message": "m"}),
+        None,
+    )
+    .await;
     assert_eq!(off.status, 200, "{}", off.text());
     let o = off.json();
-    assert_eq!((o["enabled"].as_bool(), o["version"].as_u64(), o["noop"].as_bool()), (Some(false), Some(3), Some(false)));
+    assert_eq!(
+        (o["enabled"].as_bool(), o["version"].as_u64(), o["noop"].as_bool()),
+        (Some(false), Some(3), Some(false))
+    );
     let etag3 = o["etag"].as_str().unwrap().to_owned();
     assert_ne!(etag3, etag2);
     let noop = write(&h, "POST", "/api/alerts/disk-free/control", Some(&etag3), &json!({"enabled": false}), None).await;
     assert_eq!(noop.json()["noop"], true);
-    let extra = write(&h, "POST", "/api/alerts/disk-free/control", Some(&etag3), &json!({"enabled": true, "title": "x"}), None).await;
+    let extra =
+        write(&h, "POST", "/api/alerts/disk-free/control", Some(&etag3), &json!({"enabled": true, "title": "x"}), None)
+            .await;
     assert_eq!(extra.status, 400);
     let on = write(&h, "POST", "/api/alerts/disk-free/control", Some(&etag3), &json!({"enabled": true}), None).await;
     assert_eq!(on.json()["version"], 4, "{}", on.text());
@@ -213,12 +251,28 @@ async fn al_a02_to_a11_the_document_routes() {
     let r = write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": draft}), None).await;
     assert_eq!((r.status, r.json()["valid"].as_bool()), (200, Some(false)), "{}", r.text());
     assert_eq!(r.json()["errors"][0]["pointer"], "/every");
-    let r = write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": doc("new-one", "New", true)}), None).await;
+    let r = write(
+        &h,
+        "POST",
+        "/api/alerts/validate",
+        None,
+        &json!({"folder": FOLDER, "document": doc("new-one", "New", true)}),
+        None,
+    )
+    .await;
     let v = r.json();
     assert_eq!(v["valid"], true);
     assert_eq!(v["etag"].as_str().unwrap().len(), 64);
     assert!(v["canonical"].as_str().unwrap().starts_with("{\n"));
-    let both = write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "uid": uid, "document": doc(uid, "X", true)}), None).await;
+    let both = write(
+        &h,
+        "POST",
+        "/api/alerts/validate",
+        None,
+        &json!({"folder": FOLDER, "uid": uid, "document": doc(uid, "X", true)}),
+        None,
+    )
+    .await;
     assert_eq!(both.status, 400);
     // AL-A06: a delete, then the routes of the uid answer as for an unknown uid, and a create of the uid gives 409.
     let deleted = write(&h, "DELETE", "/api/alerts/disk-free", Some(&etag5), &Value::Null, None).await;
@@ -246,7 +300,9 @@ async fn al_a16_the_silences() {
     let db = env.fresh_database("al_a16");
     let h = Harness::start(primary(&env, &db)).await;
     folder(&h, FOLDER, None).await;
-    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc("cpu", "CPU", true)}), None).await;
+    let r =
+        write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc("cpu", "CPU", true)}), None)
+            .await;
     assert_eq!(r.status, 201, "{}", r.text());
     let now = crate::server::handlers::support::now().as_millis();
     let s = |extra: Value| {
@@ -263,13 +319,19 @@ async fn al_a16_the_silences() {
     let created = write(&h, "POST", "/api/silences", None, &s(json!({"series": "host=a"})), None).await;
     assert_eq!(created.status, 201, "{}", created.text());
     let c = created.json();
-    assert_eq!((c["state"].as_str(), c["series"].as_str(), c["created_by"].as_str()), (Some("active"), Some("host=a"), Some("-")));
+    assert_eq!(
+        (c["state"].as_str(), c["series"].as_str(), c["created_by"].as_str()),
+        (Some("active"), Some("host=a"), Some("-"))
+    );
     let id = c["id"].as_str().unwrap().to_owned();
     for (body, reason) in [
         (s(json!({"end_ms": now - 1, "start_ms": 0})), "ended"),
         (s(json!({"end_ms": now + 86_400_001 + 3_600_000})), "too_long"),
         (s(json!({"series": "a\u{202e}=b"})), "bad_series"),
-        (json!({"folder": FOLDER, "series": "host=a", "start_ms": now, "end_ms": now + 1000, "note": "n"}), "series_with_folder"),
+        (
+            json!({"folder": FOLDER, "series": "host=a", "start_ms": now, "end_ms": now + 1000, "note": "n"}),
+            "series_with_folder",
+        ),
     ] {
         let r = write(&h, "POST", "/api/silences", None, &body, None).await;
         assert_eq!((r.status, r.code()), (422, "invalid_silence".to_owned()), "{reason}: {}", r.text());
@@ -300,11 +362,19 @@ async fn al_a16_the_silences() {
     assert_eq!(list["items"].as_array().unwrap().len(), 16);
     let cancelled = write(&h, "DELETE", &format!("/api/silences/{id}"), None, &Value::Null, None).await;
     assert_eq!(cancelled.status, 200, "{}", cancelled.text());
-    assert_eq!((cancelled.json()["state"].as_str(), cancelled.json()["cancelled_by"].as_str()), (Some("ended"), Some("-")));
+    assert_eq!(
+        (cancelled.json()["state"].as_str(), cancelled.json()["cancelled_by"].as_str()),
+        (Some("ended"), Some("-"))
+    );
     let first_at = cancelled.json()["cancelled_at"].clone();
     let twice = write(&h, "DELETE", &format!("/api/silences/{id}"), None, &Value::Null, None).await;
     assert_eq!(twice.json()["cancelled_at"], first_at);
-    assert_eq!(write(&h, "DELETE", "/api/silences/01a2317c-9d20-7c6e-8f0a-1b2c3d4e5f60", None, &Value::Null, None).await.status, 404);
+    assert_eq!(
+        write(&h, "DELETE", "/api/silences/01a2317c-9d20-7c6e-8f0a-1b2c3d4e5f60", None, &Value::Null, None)
+            .await
+            .status,
+        404
+    );
     // `MAX_SILENCES_PER_HOUR`: 60 creates in one hour, with a cancel after each one, fill the bound.
     let folder_silence = |n: i64| json!({"folder": FOLDER, "start_ms": now, "end_ms": now + 1000 + n, "note": "n"});
     for n in 0..60 {
@@ -380,7 +450,15 @@ async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
     let _lock = env.hold_leader_lock(&db);
     let h = Harness::start(primary(&env, &db)).await;
     folder(&h, FOLDER, None).await;
-    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc("disk-free", "Disk free", true)}), None).await;
+    let r = write(
+        &h,
+        "POST",
+        "/api/alerts",
+        None,
+        &json!({"folder": FOLDER, "document": doc("disk-free", "Disk free", true)}),
+        None,
+    )
+    .await;
     assert_eq!(r.status, 201, "{}", r.text());
     let now = crate::server::handlers::support::now().as_millis();
     seed(&env, &db, now);
@@ -393,7 +471,10 @@ async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
     assert_eq!((st["state"].as_str(), st["level"].as_str()), (Some("firing"), Some("critical")), "{st}");
     assert_eq!((st["series_total"].as_i64(), st["series_in_breach"].as_i64()), (Some(8), Some(2)));
     assert_eq!(st["worst"], json!({"key": "host=ch-5", "value": 9.8, "level": "critical"}));
-    assert_eq!(st["series"], json!([{"key": "host=ch-5", "value": 9.8, "level": "critical"}, {"key": "host=ch-3", "value": 11.2, "level": "warning"}]));
+    assert_eq!(
+        st["series"],
+        json!([{"key": "host=ch-5", "value": 9.8, "level": "critical"}, {"key": "host=ch-3", "value": 11.2, "level": "warning"}])
+    );
     assert_eq!(st["last_run"]["class"], "decided");
     assert_eq!(st["scheduled"], true);
     assert!(st["next_run_at"].is_string());
@@ -410,7 +491,9 @@ async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
     // AL-A14: the values: one point for each bucket, the point of the highest level, the series of the highest level
     // first.
     let from = now - 3_600_000;
-    let values = read(&h, &format!("/api/alerts/disk-free/values?from_ms={from}&to_ms={now}&max_points=1&max_series=1"), None).await;
+    let values =
+        read(&h, &format!("/api/alerts/disk-free/values?from_ms={from}&to_ms={now}&max_points=1&max_series=1"), None)
+            .await;
     let failures: Vec<String> =
         h.logger.memory_lines().into_iter().filter(|l| l.contains("alerting.state_read_failed")).collect();
     assert_eq!(values.status, 200, "{} {failures:?}", values.text());
@@ -425,14 +508,27 @@ async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
         let path = format!("/api/alerts/disk-free/values?from_ms={from}&to_ms={now}&max_points=1&max_series=1&{bad}");
         assert_eq!(read(&h, &path, None).await.status, 400, "{bad}");
     }
-    assert_eq!(read(&h, "/api/alerts/disk-free/values?from_ms=5&to_ms=5&max_points=1&max_series=1", None).await.code(), "invalid_time_range");
-    let runs = read(&h, &format!("/api/alerts/disk-free/runs?from_ms={from}&to_ms={now}&max_points=1"), None).await.json();
+    assert_eq!(
+        read(&h, "/api/alerts/disk-free/values?from_ms=5&to_ms=5&max_points=1&max_series=1", None).await.code(),
+        "invalid_time_range"
+    );
+    let runs =
+        read(&h, &format!("/api/alerts/disk-free/runs?from_ms={from}&to_ms={now}&max_points=1"), None).await.json();
     let b = &runs["buckets"][0];
-    assert_eq!((b["count"].as_i64(), b["failed"].as_i64(), b["failed_code"].as_str()), (Some(3), Some(1), Some("timeout")));
+    assert_eq!(
+        (b["count"].as_i64(), b["failed"].as_i64(), b["failed_code"].as_str()),
+        (Some(3), Some(1), Some("timeout"))
+    );
     assert_eq!((b["max_ms"].as_i64(), b["median_ms"].as_i64(), b["slow"].as_i64()), (Some(20_000), Some(60), Some(0)));
-    let merged = read(&h, &format!("/api/alert-values?folder={FOLDER}&from_ms={from}&to_ms={now}&max_points=1"), None).await.json();
+    let merged = read(&h, &format!("/api/alert-values?folder={FOLDER}&from_ms={from}&to_ms={now}&max_points=1"), None)
+        .await
+        .json();
     assert_eq!(merged["alerts"][0]["points"][0][1], 9.8, "{merged}");
-    assert_eq!(read(&h, &format!("/api/alert-values?folder=nope&from_ms={from}&to_ms={now}&max_points=1"), None).await.json()["alerts"], json!([]));
+    assert_eq!(
+        read(&h, &format!("/api/alert-values?folder=nope&from_ms={from}&to_ms={now}&max_points=1"), None).await.json()
+            ["alerts"],
+        json!([])
+    );
     // AL-A15: the incidents.
     let incidents = read(&h, "/api/incidents", None).await.json();
     let item = &incidents["items"][0];
@@ -458,7 +554,10 @@ async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
     assert!(!channels.to_string().contains("hooks.example.org") && !channels.to_string().contains("test-token"));
     let sends = read(&h, "/api/channels/mail/sends?limit=10&result=failed", None).await.json();
     let s = &sends["items"][0];
-    assert_eq!((s["uid"].as_str(), s["title"].as_str(), s["word"].as_str()), (Some("disk-free"), Some("Disk free"), Some("FIRING")));
+    assert_eq!(
+        (s["uid"].as_str(), s["title"].as_str(), s["word"].as_str()),
+        (Some("disk-free"), Some("Disk free"), Some("FIRING"))
+    );
     assert_eq!(read(&h, "/api/channels/mail/sends?limit=101", None).await.status, 400);
     assert_eq!(read(&h, "/api/channels/nope/sends?limit=1", None).await.status, 404);
 }
@@ -482,10 +581,14 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     let pdp = Pdp::start(|_| Ans::yes()).await;
     let edit = primary(&env, &db);
     let url = pdp.url();
-    let h = start_with_fake(&fake, |_| {}, move |c| {
-        edit(c);
-        authzen(c, &url, Duration::ZERO);
-    })
+    let h = start_with_fake(
+        &fake,
+        |_| {},
+        move |c| {
+            edit(c);
+            authzen(c, &url, Duration::ZERO);
+        },
+    )
     .await;
     let t = token("user:bob");
     let tok = Some(t.as_str());
@@ -496,7 +599,15 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     };
     // AL-X01: a create asks the others in one request, then the use.
     pdp.clear();
-    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc("disk-free", "Disk", true)}), tok).await;
+    let r = write(
+        &h,
+        "POST",
+        "/api/alerts",
+        None,
+        &json!({"folder": FOLDER, "document": doc("disk-free", "Disk", true)}),
+        tok,
+    )
+    .await;
     assert_eq!(r.status, 201, "{}", r.text());
     let etag = r.json()["etag"].as_str().unwrap().to_owned();
     let asked = shorts(&pdp);
@@ -506,22 +617,41 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     );
     // AL-X03: a ceiling of `source.query` at a save gives `403 forbidden` and no write.
     pdp.set_rules(|q| if q.action == "source.query" { Ans::Yes(vec![("max_rows", json!(10))]) } else { Ans::yes() });
-    let r = write(&h, "PUT", "/api/alerts/disk-free", Some(&etag), &json!({"document": doc("disk-free", "Changed", true)}), tok).await;
+    let r = write(
+        &h,
+        "PUT",
+        "/api/alerts/disk-free",
+        Some(&etag),
+        &json!({"document": doc("disk-free", "Changed", true)}),
+        tok,
+    )
+    .await;
     assert_eq!((r.status, r.code()), (403, "forbidden".to_owned()), "{}", r.text());
     assert_eq!(r.json()["error"]["action"], "alert.write");
     let lines: Vec<Value> = h.logger.memory_lines().iter().map(|l| serde_json::from_str(l).unwrap()).collect();
     let unenforceable: Vec<&Value> = lines.iter().filter(|l| l["event"] == "access.ceiling_unenforceable").collect();
     assert_eq!(unenforceable.last().unwrap()["action"], "source.query");
     // The dry run applies the ceiling, so the same answer runs the draft (27.7).
-    let dry = write(&h, "POST", "/api/alerts/dry-run", None, &json!({"uid": "disk-free", "document": doc("disk-free", "Disk", true)}), tok).await;
+    let dry = write(
+        &h,
+        "POST",
+        "/api/alerts/dry-run",
+        None,
+        &json!({"uid": "disk-free", "document": doc("disk-free", "Disk", true)}),
+        tok,
+    )
+    .await;
     assert_eq!(dry.status, 200, "{}", dry.text());
     let d = dry.json();
     // AL-A12: the members of the answer.
     assert_eq!((d["class"].as_str(), d["code"].as_str(), d["option"].as_str()), (Some("decided"), None, None));
-    assert_eq!(d["condition"], json!([
-        {"key": "host=ch-1", "value": 41.2, "verdict": "clear", "level": null},
-        {"key": "host=ch-5", "value": 9.8, "verdict": "breach", "level": "critical"}
-    ]));
+    assert_eq!(
+        d["condition"],
+        json!([
+            {"key": "host=ch-1", "value": 41.2, "verdict": "clear", "level": null},
+            {"key": "host=ch-5", "value": 9.8, "verdict": "breach", "level": "critical"}
+        ])
+    );
     assert_eq!(d["refs"][0]["ref"], "A");
     assert_eq!((d["refs"][0]["kind"].as_str(), d["refs"][0]["result"].as_str()), (Some("query"), Some("ok")));
     assert_eq!(d["refs"][0]["frame"]["rows"], 2);
@@ -531,12 +661,28 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     // AL-X04: the dry run asks no `channel.notify`.
     pdp.set_rules(|_| Ans::yes());
     pdp.clear();
-    write(&h, "POST", "/api/alerts/dry-run", None, &json!({"folder": FOLDER, "document": doc("draft", "D", true)}), tok).await;
+    write(
+        &h,
+        "POST",
+        "/api/alerts/dry-run",
+        None,
+        &json!({"folder": FOLDER, "document": doc("draft", "D", true)}),
+        tok,
+    )
+    .await;
     assert!(pdp.asked().iter().all(|q| q.action != "channel.notify" && q.action != "alert.read"), "{:?}", shorts(&pdp));
     // AL-X02: no `source.query` on the source: the dry run gives `403` with `action` = `alert.write`, and no query runs.
     let sent = fake.requests.lock().unwrap().len();
     pdp.set_rules(|q| if q.action == "source.query" { Ans::No(None) } else { Ans::yes() });
-    let r = write(&h, "POST", "/api/alerts/dry-run", None, &json!({"folder": FOLDER, "document": doc("draft", "D", true)}), tok).await;
+    let r = write(
+        &h,
+        "POST",
+        "/api/alerts/dry-run",
+        None,
+        &json!({"folder": FOLDER, "document": doc("draft", "D", true)}),
+        tok,
+    )
+    .await;
     assert_eq!((r.status, r.json()["error"]["action"].as_str()), (403, Some("alert.write")));
     assert_eq!(fake.requests.lock().unwrap().len(), sent);
     // AL-X02: a subject with no `alert.write` sends a draft with errors and gets 403, not 422.
@@ -551,7 +697,10 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     let r = write(&h, "POST", "/api/alerts/disk-free/control", Some(&etag), &json!({"enabled": false}), tok).await;
     assert_eq!(r.status, 200, "{}", r.text());
     let etag = r.json()["etag"].as_str().unwrap().to_owned();
-    assert_eq!(shorts(&pdp).iter().map(|(a, n, _)| (a.as_str(), n.as_str())).collect::<Vec<_>>(), [("alert.control", "folder:ops/alert:disk-free")]);
+    assert_eq!(
+        shorts(&pdp).iter().map(|(a, n, _)| (a.as_str(), n.as_str())).collect::<Vec<_>>(),
+        [("alert.control", "folder:ops/alert:disk-free")]
+    );
     pdp.clear();
     let r = write(&h, "POST", "/api/alerts/disk-free/move", Some(&etag), &json!({"folder": "other"}), tok).await;
     assert_eq!(r.status, 200, "{}", r.text());
@@ -566,17 +715,38 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     let asked = shorts(&pdp);
     assert_eq!((asked[0].0.as_str(), asked[0].1.as_str()), ("alert.write", "folder:other/alert:disk-free"));
     let rest: Vec<&str> = asked[1..].iter().map(|(a, _, _)| a.as_str()).collect();
-    assert!(rest.contains(&"alert.read") && rest.contains(&"source.query") && rest.contains(&"channel.notify"), "{asked:?}");
+    assert!(
+        rest.contains(&"alert.read") && rest.contains(&"source.query") && rest.contains(&"channel.notify"),
+        "{asked:?}"
+    );
     // AL-X12: a create of a uid of another folder gives 409 only with `alert.read` on it.
     pdp.set_rules(|q| if q.action == "alert.read" { Ans::No(None) } else { Ans::yes() });
-    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc("disk-free", "Disk", true)}), tok).await;
+    let r = write(
+        &h,
+        "POST",
+        "/api/alerts",
+        None,
+        &json!({"folder": FOLDER, "document": doc("disk-free", "Disk", true)}),
+        tok,
+    )
+    .await;
     assert_eq!((r.status, r.json()["error"]["action"].as_str()), (403, Some("alert.write")));
     pdp.set_rules(|_| Ans::yes());
-    let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc("disk-free", "Disk", true)}), tok).await;
+    let r = write(
+        &h,
+        "POST",
+        "/api/alerts",
+        None,
+        &json!({"folder": FOLDER, "document": doc("disk-free", "Disk", true)}),
+        tok,
+    )
+    .await;
     assert_eq!((r.status, r.code()), (409, "already_exists".to_owned()));
     // AL-X19: two writes in a row ask two times: a write route uses no kept answer.
     let before = pdp.requests();
-    write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": doc("v", "V", true)}), tok).await;
-    write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": doc("v", "V", true)}), tok).await;
+    write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": doc("v", "V", true)}), tok)
+        .await;
+    write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": doc("v", "V", true)}), tok)
+        .await;
     assert_eq!(pdp.requests() - before, 2);
 }

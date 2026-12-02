@@ -260,7 +260,9 @@ fn ref_parts(
 fn answer(alert: &Alert, facts: &RunFacts) -> String {
     let (class, code, fault_ref, option) = match &facts.outcome {
         Outcome::Decided(_) => ("decided", None, None, None),
-        Outcome::NoData(r) => ("no_data", Some(RunCode::NoData), Some(r.as_str()), Some(("if_no_data", alert.if_no_data))),
+        Outcome::NoData(r) => {
+            ("no_data", Some(RunCode::NoData), Some(r.as_str()), Some(("if_no_data", alert.if_no_data)))
+        }
         Outcome::Error(f) => ("error", Some(f.code), f.at.as_deref(), Some(("if_error", alert.if_error))),
     };
     let reason = code.map(|c| reason_text(c, RefPlace::of(alert, fault_ref), fault_ref));
@@ -320,7 +322,12 @@ fn answer(alert: &Alert, facts: &RunFacts) -> String {
         + facts.refs.iter().map(|r| r.head.len() + OMITTED.len() + 1).sum::<usize>();
     let mut size = fixed;
     let mut keep = vec![false; facts.refs.len()];
-    let order = facts.refs.iter().enumerate().filter(|(_, r)| r.expression).chain(facts.refs.iter().enumerate().filter(|(_, r)| !r.expression));
+    let order = facts
+        .refs
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.expression)
+        .chain(facts.refs.iter().enumerate().filter(|(_, r)| !r.expression));
     let mut stopped = false;
     for (i, r) in order {
         if r.data.is_empty() {

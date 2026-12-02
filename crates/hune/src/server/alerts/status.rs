@@ -394,8 +394,11 @@ impl AlertingMember {
 
 /// Reads the member `alerting` (30.4): the lock of the leader in `pg_locks`, one time for each request.
 pub async fn alerting_member(ctx: &Ctx) -> AlertingMember {
-    let unavailable =
-        |ctx: &Ctx| AlertingMember { running: false, reason: Some("state_unavailable"), since: ctx.state.state_failed_since().map(rfc3339) };
+    let unavailable = |ctx: &Ctx| AlertingMember {
+        running: false,
+        reason: Some("state_unavailable"),
+        since: ctx.state.state_failed_since().map(rfc3339),
+    };
     let Some(pool) = ctx.state.state_pool() else {
         ctx.state.note_state_read(false, common::now());
         return unavailable(ctx);

@@ -246,7 +246,11 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
     let doc = json!({"document": serde_json::from_str::<Value>(&alert_text("new-one", "New", true)).unwrap(), "folder": FOLDER});
     let cases: Vec<(&str, String, Value)> = vec![
         ("POST", "/api/alerts".into(), doc.clone()),
-        ("PUT", format!("/api/alerts/{UID}"), json!({"document": serde_json::from_str::<Value>(&alert_text(UID, "X", true)).unwrap()})),
+        (
+            "PUT",
+            format!("/api/alerts/{UID}"),
+            json!({"document": serde_json::from_str::<Value>(&alert_text(UID, "X", true)).unwrap()}),
+        ),
         ("DELETE", format!("/api/alerts/{UID}"), Value::Null),
         ("POST", format!("/api/alerts/{UID}/move"), json!({"folder": FOLDER})),
         ("POST", format!("/api/alerts/{UID}/control"), json!({"enabled": false})),
@@ -267,7 +271,11 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
     let r = send(&h, "POST", "/api/silences", None, &silence_body()).await;
     assert_eq!((r.status, r.code()), (503, "alerting_unavailable".to_owned()), "{}", r.text());
     assert_eq!(r.header("retry-after"), Some("5"));
-    for path in [format!("/api/alerts/{UID}/values?from_ms=0&to_ms=10&max_points=1&max_series=1"), "/api/incidents".into(), "/api/silences".into()] {
+    for path in [
+        format!("/api/alerts/{UID}/values?from_ms=0&to_ms=10&max_points=1&max_series=1"),
+        "/api/incidents".into(),
+        "/api/silences".into(),
+    ] {
         let r = get(h.addr, &path).await;
         assert_eq!((r.status, r.code()), (503, "alerting_unavailable".to_owned()), "{path}");
     }
@@ -284,7 +292,10 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
     let channels = get(h.addr, "/api/channels").await.json();
     let names: Vec<&str> = channels["items"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["mail", "ops"]);
-    assert_eq!(channels["items"][1], json!({"name": "ops", "type": "webhook", "label": "Channel ops", "last_send": null}));
+    assert_eq!(
+        channels["items"][1],
+        json!({"name": "ops", "type": "webhook", "label": "Channel ops", "last_send": null})
+    );
     assert!(!channels.to_string().contains("hooks.example.org"));
     let double = Arc::new(Double(std::sync::atomic::AtomicUsize::new(0)));
     h.state().set_test_sender(double.clone());
@@ -421,7 +432,10 @@ async fn al_x09_the_display_filter_of_the_list() {
     let r = send(&h, "GET", "/api/alerts", Some(&t), &Value::Null).await;
     let body = r.json();
     assert_eq!(body["items"][0]["uid"], UID);
-    assert_eq!(body["items"][0]["access"], json!({"write": false, "control": false, "silence": true, "history": false}));
+    assert_eq!(
+        body["items"][0]["access"],
+        json!({"write": false, "control": false, "silence": true, "history": false})
+    );
     assert_eq!(body["folders"][0]["access"], json!({"write": false, "silence": true, "rename": false}));
     // No `alert.write` and no `dashboard.write` question for a folder of a read-only store (27.14 step 3).
     for q in pdp.asked() {
@@ -442,7 +456,8 @@ async fn al_x17_al_x20_the_options_route() {
     assert!(actions.contains(&"alert.control".to_owned()), "{actions:?}");
     assert!(!actions.iter().any(|a| a == "alert.write" || a == "dashboard.write"), "{actions:?}");
     pdp.clear();
-    let r = send(&h, "GET", "/.well-known/procurauth/resources?type=alert&parent=folder%3Aops", Some(&t), &Value::Null).await;
+    let r = send(&h, "GET", "/.well-known/procurauth/resources?type=alert&parent=folder%3Aops", Some(&t), &Value::Null)
+        .await;
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(r.json()["items"], json!([{"id": UID, "label": "Disk free", "has_children": false}]));
     let r = send(&h, "GET", "/.well-known/procurauth/resources?type=channel", Some(&t), &Value::Null).await;

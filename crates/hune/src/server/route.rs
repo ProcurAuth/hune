@@ -465,7 +465,17 @@ pub static ROUTES: &[RouteSpec] = &[
         false,
         false,
     ),
-    spec(R::AlertCreate, Post, "POST /api/alerts", &[Lit("api"), Lit("alerts")], true, B::Doc, Some(NO_PARAMS), false, true),
+    spec(
+        R::AlertCreate,
+        Post,
+        "POST /api/alerts",
+        &[Lit("api"), Lit("alerts")],
+        true,
+        B::Doc,
+        Some(NO_PARAMS),
+        false,
+        true,
+    ),
     spec(
         R::AlertValidate,
         Post,
@@ -642,7 +652,17 @@ pub static ROUTES: &[RouteSpec] = &[
         false,
         false,
     ),
-    spec(R::SilenceCreate, Post, "POST /api/silences", &[Lit("api"), Lit("silences")], true, B::Small, Some(NO_PARAMS), false, false),
+    spec(
+        R::SilenceCreate,
+        Post,
+        "POST /api/silences",
+        &[Lit("api"), Lit("silences")],
+        true,
+        B::Small,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
     spec(
         R::SilenceCancel,
         Delete,
@@ -654,7 +674,17 @@ pub static ROUTES: &[RouteSpec] = &[
         false,
         false,
     ),
-    spec(R::ChannelsList, Get, "GET /api/channels", &[Lit("api"), Lit("channels")], false, B::None, Some(NO_PARAMS), false, false),
+    spec(
+        R::ChannelsList,
+        Get,
+        "GET /api/channels",
+        &[Lit("api"), Lit("channels")],
+        false,
+        B::None,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
     spec(
         R::ChannelSends,
         Get,
@@ -892,7 +922,14 @@ mod tests {
 
     #[test]
     fn the_paths_of_30_3_and_below() {
-        for rel in ["api/alerts", "api/alerts/x/y/z", "api/alert-values", "api/incidents/1", "api/silences", "api/channels/a/test"] {
+        for rel in [
+            "api/alerts",
+            "api/alerts/x/y/z",
+            "api/alert-values",
+            "api/incidents/1",
+            "api/silences",
+            "api/channels/a/test",
+        ] {
             assert!(is_alert_path(rel), "{rel}");
         }
         for rel in ["alerts", "api/dashboards", "api/alertsx", "api", "", "api/sources"] {

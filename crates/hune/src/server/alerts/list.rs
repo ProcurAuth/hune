@@ -90,7 +90,9 @@ fn read_filters(ctx: &Ctx) -> Result<Filters, ApiError> {
             let mut out: Vec<&'static str> = Vec::new();
             for part in text.split(',') {
                 let Some(s) = STATES.iter().find(|s| **s == part) else {
-                    return Err(ApiError::bad_request("The query parameter state names ok, firing, error or disabled."));
+                    return Err(ApiError::bad_request(
+                        "The query parameter state names ok, firing, error or disabled.",
+                    ));
                 };
                 if out.contains(s) {
                     return Err(ApiError::bad_request("The query parameter state names a value two times."));
@@ -141,7 +143,10 @@ fn rows(services: &Services, f: &Filters) -> Vec<Row> {
             None => true,
             Some(q) => title_of(e).to_ascii_lowercase().contains(q) || e.uid().as_str().contains(q.as_str()),
         })
-        .map(|entry| Row { key: DashboardKey::new(entry.folder().as_str(), &title_of(&entry), entry.uid().as_str()), entry })
+        .map(|entry| Row {
+            key: DashboardKey::new(entry.folder().as_str(), &title_of(&entry), entry.uid().as_str()),
+            entry,
+        })
         .collect();
     rows.sort_by(|a, b| a.key.cmp(&b.key));
     rows
@@ -189,15 +194,14 @@ async fn pick(
             }
             Some(access) => {
                 // A window of the rows of this folder that need their own question.
-                let end = rows[i..].iter().position(|r| r.entry.folder().as_str() != folder).map_or(rows.len(), |p| i + p);
+                let end =
+                    rows[i..].iter().position(|r| r.entry.folder().as_str() != folder).map_or(rows.len(), |p| i + p);
                 let take = (end - i).min(limit - picked.len()).min(PAGE_QUESTIONS.saturating_sub(used));
                 if take == 0 {
                     break;
                 }
-                let list: Vec<(String, String)> = rows[i..i + take]
-                    .iter()
-                    .map(|r| (folder.to_owned(), r.entry.uid().as_str().to_owned()))
-                    .collect();
+                let list: Vec<(String, String)> =
+                    rows[i..i + take].iter().map(|r| (folder.to_owned(), r.entry.uid().as_str().to_owned())).collect();
                 let seen = gate::alerts(ctx, &list).await?;
                 used += take;
                 for (k, visible) in (i..i + take).zip(seen) {
@@ -287,8 +291,11 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         let entry = &page[i].entry;
         let uid = entry.uid();
         let (store, read_only) = common::store_facts(services, uid);
-        let access =
-            if gate::open_mode(&ctx) { gate::open_alert_flags(&ctx, read_only) } else { gate::list_flags(&ctx, &folder_flags, read_only) };
+        let access = if gate::open_mode(&ctx) {
+            gate::open_alert_flags(&ctx, read_only)
+        } else {
+            gate::list_flags(&ctx, &folder_flags, read_only)
+        };
         let status = statuses.as_ref().and_then(|m| m.get(uid.as_str()).cloned());
         let stale = services.store.is_stale(&DocKey::alert(uid.clone())).then_some("file_invalid");
         items.push(match &**entry {
@@ -322,8 +329,12 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                 }
             }
             CatalogEntry::Invalid { uid, folder, etag, errors } => {
-                let head =
-                    services.store.history(&DocKey::alert(uid.clone()), None, 1).await.ok().and_then(|v| v.into_iter().next());
+                let head = services
+                    .store
+                    .history(&DocKey::alert(uid.clone()), None, 1)
+                    .await
+                    .ok()
+                    .and_then(|v| v.into_iter().next());
                 Item {
                     uid: uid.as_str().to_owned(),
                     folder: folder.as_str().to_owned(),

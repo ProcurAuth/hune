@@ -17,7 +17,7 @@ use std::sync::Arc;
 /// The result of the checks of a written document.
 pub enum Checked {
     /// The document passed the steps 2 to 9 of 22.4.
-    Valid(ValidatedAlert),
+    Valid(Box<ValidatedAlert>),
     /// A fault of the steps 2 to 9: `422 invalid_document`.
     Invalid(Vec<ValidationError>),
     /// The valid document names a source or a channel that the decision did not ask (27.9): a fault of Hune.
@@ -75,7 +75,7 @@ pub async fn check_write(
             };
             let config = crate::alerting::ConfigChecks::new(&st.config, keys);
             match finish_write(alert, &config) {
-                Ok(v) => Checked::Valid(v),
+                Ok(v) => Checked::Valid(Box::new(v)),
                 Err(errors) => Checked::Invalid(errors),
             }
         })
@@ -88,7 +88,7 @@ pub async fn check_write(
 /// `access.prepass_mismatch` for a gap of 27.9. Hune then writes nothing and runs no query.
 pub fn valid_or_error(ctx: &Ctx, checked: Checked) -> Result<ValidatedAlert, ApiError> {
     match checked {
-        Checked::Valid(v) => Ok(v),
+        Checked::Valid(v) => Ok(*v),
         Checked::Invalid(errors) if errors.is_empty() => Err(ApiError::internal()),
         Checked::Invalid(errors) => Err(ApiError::invalid_document(&errors)),
         Checked::Gap { uid, sources, channels } => {

@@ -113,7 +113,8 @@ mod alert_texts {
     pub const READ: &str = "List and open alerts. Read their versions, stored values, run log, incidents and silences. It gives no result of a send.";
     pub const WRITE: &str = "Create, change, move, restore and delete alerts. Check a draft. Run a draft once, with source.query on each of its sources.";
     pub const CONTROL: &str = "Enable and disable an alert. Create and cancel the silences of an alert, or of a folder. It gives no right to change an alert.";
-    pub const NOTIFY: &str = "Name this channel in the notify list of an alert. Read the results of its sends, and send its test message.";
+    pub const NOTIFY: &str =
+        "Name this channel in the notify list of an alert. Read the results of its sends, and send its test message.";
 }
 
 impl PepInputs {
@@ -223,17 +224,18 @@ impl PepInputs {
             .resource_type("dashboard", "folder", "One dashboard, by its uid.")
             .resource_type("source", "service", "One data source of the configuration, by the id of its block.");
         if self.alerting.is_some() {
-            builder = builder
-                .resource_type("alert", "folder", alert_texts::ALERT)
-                .resource_type("channel", "service", alert_texts::CHANNEL);
-        }
-        builder = builder
-            .action(
-                "dashboard.read",
-                &["service", "folder", "dashboard"],
-                "List and open dashboards, and run their saved queries and the queries of their variables.",
-                &["max_rows", "max_duration"],
+            builder = builder.resource_type("alert", "folder", alert_texts::ALERT).resource_type(
+                "channel",
+                "service",
+                alert_texts::CHANNEL,
             );
+        }
+        builder = builder.action(
+            "dashboard.read",
+            &["service", "folder", "dashboard"],
+            "List and open dashboards, and run their saved queries and the queries of their variables.",
+            &["max_rows", "max_duration"],
+        );
         if self.history {
             builder = builder.action(
                 "dashboard.history",
@@ -277,9 +279,12 @@ impl PepInputs {
             if alerting.alert_writable {
                 builder = builder.action("alert.write", alert_types, alert_texts::WRITE, &[]);
             }
-            builder = builder
-                .action("alert.control", alert_types, alert_texts::CONTROL, &[])
-                .action("channel.notify", &["service", "channel"], alert_texts::NOTIFY, &[]);
+            builder = builder.action("alert.control", alert_types, alert_texts::CONTROL, &[]).action(
+                "channel.notify",
+                &["service", "channel"],
+                alert_texts::NOTIFY,
+                &[],
+            );
         }
         let max_rows = self.sources.iter().map(|s| s.max_rows).max().unwrap_or(1).max(1);
         let max_seconds = self.sources.iter().map(|s| s.max_seconds).max().unwrap_or(1).max(1);

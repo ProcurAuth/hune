@@ -178,7 +178,11 @@ fn path_channel<'a>(ctx: &Ctx, keys: &'a crate::config::AlertingEnabled) -> Resu
 pub async fn sends(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let keys = common::keys(&ctx)?;
     let limit = match ctx.query.get("limit").map(str::parse::<u64>) {
-        Some(Ok(n)) if (1..=MAX_CHANNEL_SENDS).contains(&n) && ctx.query.get("limit").is_some_and(|t| !t.starts_with('0')) => n,
+        Some(Ok(n))
+            if (1..=MAX_CHANNEL_SENDS).contains(&n) && ctx.query.get("limit").is_some_and(|t| !t.starts_with('0')) =>
+        {
+            n
+        }
         _ => return Err(ApiError::bad_request("The query parameter limit must be a whole number from 1 to 100.")),
     };
     let failed_only = match ctx.query.get("result") {
@@ -263,7 +267,10 @@ pub struct TestPlaces {
 
 impl Default for TestPlaces {
     fn default() -> Self {
-        TestPlaces { instance: Arc::new(Semaphore::new(MAX_INFLIGHT_CHANNEL_TESTS)), channels: Mutex::new(HashMap::new()) }
+        TestPlaces {
+            instance: Arc::new(Semaphore::new(MAX_INFLIGHT_CHANNEL_TESTS)),
+            channels: Mutex::new(HashMap::new()),
+        }
     }
 }
 
@@ -375,7 +382,13 @@ pub async fn test(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
 mod tests {
     use super::*;
 
-    fn row(status: &str, attempts: i64, last_status: Option<i64>, code: Option<&str>, detail: Option<&str>) -> OutboxRead {
+    fn row(
+        status: &str,
+        attempts: i64,
+        last_status: Option<i64>,
+        code: Option<&str>,
+        detail: Option<&str>,
+    ) -> OutboxRead {
         OutboxRead {
             id: "x".into(),
             incident: "y".into(),
@@ -419,7 +432,10 @@ mod tests {
         r.final_failure = true;
         r.first_attempt_at = None;
         assert_eq!(delivery_text(&r, false).unwrap(), "unknown_channel, 0 attempts: final");
-        assert_eq!(delivery_text(&row("suppressed", 0, None, None, Some("silenced")), false).unwrap(), "not sent: silenced");
+        assert_eq!(
+            delivery_text(&row("suppressed", 0, None, None, Some("silenced")), false).unwrap(),
+            "not sent: silenced"
+        );
         assert_eq!(delivery_text(&row("pending", 0, None, None, None), false), None);
     }
 
