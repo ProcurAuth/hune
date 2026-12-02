@@ -74,8 +74,8 @@ pub struct ImportCommand {
     pub source_map: Vec<(String, String)>,
     /// `--folders`: the folder map file.
     pub folders: Option<PathBuf>,
-    /// `--link-prefix`: the old and the new prefix.
-    pub link_prefix: Option<(String, String)>,
+    /// `--link-prefix`: the path prefix of Grafana in the old links (15.2).
+    pub link_prefix: Option<String>,
     /// `--accept`: the acceptance file.
     pub accept: Option<PathBuf>,
     /// `--report`: the path without extension.
@@ -173,11 +173,9 @@ pub fn parse(rest: &[OsString]) -> Result<ImportCommand, String> {
     }
     let link_prefix = match single.remove("--link-prefix") {
         None => None,
-        Some(v) => {
-            let (old, new) =
-                v.split_once('=').ok_or_else(|| format!("{name}: --link-prefix must be <old>=<new>; value {v:?}"))?;
-            LinkPrefix::new(old, new).map_err(|e| format!("{name}: {e}"))?;
-            Some((old.to_owned(), new.to_owned()))
+        Some(old) => {
+            LinkPrefix::new(&old).map_err(|e| format!("{name}: {e}"))?;
+            Some(old)
         }
     };
     let path = |single: &mut BTreeMap<&'static str, String>, key: &str| single.remove(key).map(PathBuf::from);
@@ -198,9 +196,6 @@ pub fn parse(rest: &[OsString]) -> Result<ImportCommand, String> {
     }
     if cmd.write && cmd.config.is_none() {
         return Err(format!("{name}: the option --write needs --config <path>"));
-    }
-    if cmd.nginx_map.is_some() && cmd.link_prefix.is_none() {
-        return Err(format!("{name}: the option --nginx-map needs --link-prefix"));
     }
     Ok(cmd)
 }
@@ -1070,8 +1065,8 @@ pub fn run(cmd: ImportCommand, env: &CapturedEnvironment, out: &mut dyn Write, e
         Ok(t) => t,
         Err(e) => return fail(err, e),
     };
-    if let Some((old, new)) = &cmd.link_prefix {
-        options.link_prefix = match LinkPrefix::new(old, new) {
+    if let Some(old) = &cmd.link_prefix {
+        options.link_prefix = match LinkPrefix::new(old) {
             Ok(p) => Some(p),
             Err(e) => return fail(err, e),
         };
@@ -1161,7 +1156,7 @@ mod tests {
             "--folders",
             "/f.json",
             "--link-prefix",
-            "/grafana/=/dashboards/",
+            "/grafana/",
             "--accept",
             "/a.txt",
             "--report",
@@ -1175,7 +1170,7 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(cmd.source_map, vec![("clickhouse".into(), "prod".into()), ("old".into(), "legacy".into())]);
-        assert_eq!(cmd.link_prefix, Some(("/grafana/".into(), "/dashboards/".into())));
+        assert_eq!(cmd.link_prefix, Some("/grafana/".into()));
         assert!(cmd.write && cmd.replace);
         assert_eq!(cmd.config, Some(PathBuf::from("/c.hcl")));
     }
@@ -1197,11 +1192,17 @@ mod tests {
             &["--source-map", "x"],
             &["--source-map", "x=Bad_Id"],
             &["--link-prefix", "grafana=/x/"],
-            &["--link-prefix", "/a/=/b/", "--link-prefix", "/a/=/b/"],
+            // I11: the old form `<old>=<new>` is refused (15.2).
+            &["--link-prefix", "/grafana/=/hune/"],
+            &["--link-prefix", "/a/", "--link-prefix", "/a/"],
+            &["--link-prefix", "/grafana"],
+            &["--link-prefix", "grafana/"],
+            &["--link-prefix", "/a//b/"],
+            &["--link-prefix", "/../"],
+            &["--link-prefix", ""],
             &["--write"],
             &["--replace"],
             &["--replace", "--write", "-c", "/c"],
-            &["--nginx-map", "/m"],
             &["--report"],
             &["--report", ""],
             &["--write=yes", "-c", "/c"],
@@ -1216,6 +1217,11 @@ mod tests {
         }
         assert!(parse(&args(&["--source-map", "a=b"])).is_err());
         assert!(parse(&args(&["--in", "/d"])).is_err());
+        // I11: `--nginx-map` needs no `--link-prefix`, and `/` is a prefix.
+        assert!(with(&["--nginx-map", "/m"]).is_ok());
+        for old in ["/", "/grafana/", "/a/b.c_d~e-f/"] {
+            assert_eq!(with(&["--link-prefix", old]).unwrap().link_prefix.as_deref(), Some(old));
+        }
     }
 
     #[test]

@@ -62,7 +62,7 @@ pub fn options(accept: &str) -> ImportOptions {
     let folders = FolderTable::new(&read_json(&dir.join("folders.json")), map).expect("folder table");
     let mut o = ImportOptions::with_source_map(&[("clickhouse", "prod")]);
     o.folders = folders;
-    o.link_prefix = Some(LinkPrefix::new("/grafana/", "/dashboards/").expect("prefix"));
+    o.link_prefix = Some(LinkPrefix::new("/grafana/").expect("prefix"));
     o.accept = parse_acceptance_file(accept).expect("acceptance");
     o
 }

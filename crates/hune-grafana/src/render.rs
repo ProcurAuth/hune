@@ -79,8 +79,9 @@ fn render_json(result: &ImportResult, meta: &ReportMeta) -> String {
         })
         .collect();
     let source_map = Out::Obj(meta.source_map.iter().map(|(k, v)| (k.clone(), Out::s(v))).collect());
+    // 15.11: the value of `--link-prefix`, or `null` without the option.
     let link_prefix = match &meta.link_prefix {
-        Some(p) => Out::obj([("old", Out::s(&p.old)), ("new", Out::s(&p.new))]),
+        Some(p) => Out::s(&p.old),
         None => Out::Null,
     };
     let folders: Vec<Out> = result
@@ -117,7 +118,7 @@ fn render_json(result: &ImportResult, meta: &ReportMeta) -> String {
     let redirects: Vec<Out> =
         result.redirects.iter().map(|r| Out::obj([("from", Out::s(&r.from)), ("to", Out::s(&r.to))])).collect();
     let report = Out::obj([
-        ("report_version", Out::Int(1)),
+        ("report_version", Out::Int(2)),
         ("hune_version", Out::s(&meta.hune_version)),
         ("created_at", Out::s(&meta.created_at)),
         ("mode", Out::s(if meta.write { "write" } else { "dry_run" })),
@@ -270,15 +271,18 @@ fn render_markdown(result: &ImportResult, meta: &ReportMeta) -> String {
     md
 }
 
+/// One map of 15.17. Each key is the regular expression `~^<uid>$`, which compares the case: a plain text key of
+/// nginx ignores it. A uid holds only `[A-Za-z0-9_-]`, so it needs no escape in the expression.
 fn lines_block(name_var: &str, value_var: &str, lines: &[(String, String)], out: &mut String) {
     out.push_str(&format!("map ${name_var} ${value_var} {{\n    default \"\";\n"));
     for (k, v) in lines {
-        out.push_str(&format!("    \"{k}\" \"{v}\";\n"));
+        out.push_str(&format!("    \"~^{k}$\" \"{v}\";\n"));
     }
     out.push_str("}\n");
 }
 
-/// Writes the nginx maps of 15.17: the dashboard map and the short link map.
+/// Writes the nginx maps of 15.17: the dashboard map and the short link map. They hold no prefix: the operator
+/// writes the prefix of Grafana in the maps of `$uri`.
 pub fn render_nginx_map(result: &ImportResult) -> String {
     let mut out = String::from("# Written by hune import-grafana. Include in the http context.\n");
     lines_block("hune_grafana_uid", "hune_new_uid", &result.uid_lines, &mut out);

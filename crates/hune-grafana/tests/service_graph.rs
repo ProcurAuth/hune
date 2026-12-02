@@ -415,11 +415,11 @@ fn an_absent_option_takes_the_plugin_default_and_gives_the_item_of_that_default(
     }
 }
 
-/// Imports a dashboard with the link prefix `/grafana/` to `/dashboards/` and the dashboard `abc` as `hune-abc`.
+/// Imports a dashboard with the link prefix `/grafana/` and the dashboard `abc` as `hune-abc`.
 fn run_with_prefix(d: &Value) -> DashboardImport {
     let mut o = base_options();
     o.uid_map.insert("abc".to_owned(), "hune-abc".to_owned());
-    o.link_prefix = Some(hune_grafana::LinkPrefix::new("/grafana/", "/dashboards/").expect("prefix"));
+    o.link_prefix = Some(hune_grafana::LinkPrefix::new("/grafana/").expect("prefix"));
     let first = import_dashboard(d, &o);
     let ids: Vec<String> = first.items.iter().map(|i| i.id.clone()).collect();
     o.accept = parse_acceptance_file(&ids.join("\n")).expect("acceptance");
@@ -441,6 +441,6 @@ fn the_drill_down_link_follows_the_token_rule_and_the_link_prefix_of_the_other_l
     let d = doc(&run_with_prefix(&dash(vec![graph(o)], vec![])));
     assert_eq!(
         first_panel(&d)["fields"]["defaults"]["links"][0]["url"],
-        json!("/dashboards/d/hune-abc/trace?svc=${__value.text}")
+        json!("./d/hune-abc/trace?svc=${__value.text}")
     );
 }

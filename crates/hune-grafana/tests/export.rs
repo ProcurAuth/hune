@@ -273,38 +273,51 @@ fn uids_and_folders() {
 #[test]
 fn links_and_the_nginx_map() {
     let r = accepted_run();
-    // I11: a link to a dashboard of the run is rewritten with the link prefix.
+    // I11: a link to a dashboard of the run becomes `./d/<hune uid>`, relative to the root of Hune (15.17).
     let sw = r.dashboards.iter().find(|d| d.grafana_uid == "monitor").unwrap();
     let text = String::from_utf8(sw.document_bytes.clone().unwrap()).unwrap();
-    assert!(text.contains("/dashboards/d/mixed-case-uid/other?var-x=${node}"), "{text}");
-    assert!(!text.contains("/grafana/d/"));
-    // Without a prefix, the link stays and gets an item.
+    assert!(text.contains("\"./d/mixed-case-uid/other?var-x=${node}\""), "{text}");
+    assert!(!text.contains("/grafana/d/") && !text.contains("/dashboards/"));
+    // Without a prefix, the link stays and gets an item. The maps need no prefix: they are the same.
     let mut o = options(&accept_file());
     o.link_prefix = None;
     let no_prefix = import_all(&load_input(), &o).expect("import");
     let sw2 = no_prefix.dashboards.iter().find(|d| d.grafana_uid == "monitor").unwrap();
     assert!(sw2.items.iter().any(|i| i.reason.contains("--link-prefix")));
-    assert!(no_prefix.redirects.is_empty());
-    // The nginx map.
+    assert_eq!(no_prefix.redirects, r.redirects);
+    assert_eq!(render_nginx_map(&no_prefix), render_nginx_map(&r));
+    // The nginx maps hold no prefix. A key is the case-sensitive regular expression `~^<uid>$`.
     let map = render_nginx_map(&r);
     check_golden("nginx.map", &map);
-    assert!(map.contains("\"Mixed_Case_Uid\" \"mixed-case-uid\";"));
+    assert!(!map.contains("/grafana/") && !map.contains("/dashboards/") && !map.contains("\"/"));
+    assert!(map.contains("\"~^Mixed_Case_Uid$\" \"mixed-case-uid\";"));
     assert!(map.contains("var-node=%24__all"), "$ is encoded as %24");
     assert!(!map.contains("$__all"));
-    assert!(
-        map.contains(
-            "\"xYz12AB\" \"/dashboards/d/monitor/node-monitor?orgId=1&from=now-7d&to=now&var-node=%24__all\";"
-        )
-    );
-    assert!(map.contains("\"Lm0pqRs\" \"/dashboards/\";"));
+    assert!(map.contains("\"~^xYz12AB$\" \"d/monitor/node-monitor?orgId=1&from=now-7d&to=now&var-node=%24__all\";"));
+    assert!(map.contains("\"~^Qw9-erT$\" \"d/mixed-case-uid\";"));
+    // A kept uid has no line: Hune serves it under the prefix of Grafana as it is.
+    for kept in ["monitor", "prod-main", "plain-raw"] {
+        assert!(!map.contains(&format!("\"~^{kept}$\"")), "{kept}");
+        assert!(!r.redirects.iter().any(|x| x.from == format!("d/{kept}")), "{kept}");
+    }
+    // A short link to another page has no line and an item: Hune shows the page "This address does not exist.".
+    assert!(!map.contains("Lm0pqRs"));
+    assert!(r.short_link_items.iter().any(|i| i.id == "short-url:Lm0pqRs:/3/path"));
     // The short uid with a space has no line and an item.
     assert!(!map.contains("bad uid"));
     assert!(r.short_link_items.iter().any(|i| i.id == "short-url:bad uid:/2/uid"));
     assert_eq!(r.not_imported.short_links, 4);
     assert_eq!(r.not_imported.public_dashboards, 1);
-    assert!(r.redirects.iter().any(|x| x.from == "/grafana/goto/xYz12AB"));
-    assert!(
-        r.redirects.iter().any(|x| x.from == "/grafana/d/Mixed_Case_Uid" && x.to == "/dashboards/d/mixed-case-uid")
+    // The redirects of the report: each changed uid, then each short link, relative to the prefix of Grafana.
+    let pairs: Vec<(&str, &str)> = r.redirects.iter().map(|x| (x.from.as_str(), x.to.as_str())).collect();
+    assert_eq!(
+        pairs,
+        [
+            ("d/Mixed_Case_Uid", "d/mixed-case-uid"),
+            ("d/Prod_Main", "d/g-301f976e365b83e3"),
+            ("goto/xYz12AB", "d/monitor/node-monitor?orgId=1&from=now-7d&to=now&var-node=%24__all"),
+            ("goto/Qw9-erT", "d/mixed-case-uid"),
+        ]
     );
 }
 

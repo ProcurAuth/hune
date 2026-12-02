@@ -57,14 +57,14 @@ fn the_two_otel_links_import_with_no_item_and_lose_the_u_feff() {
 fn the_link_prefix_rewrites_the_two_otel_links_to_the_hune_uid() {
     let mut o = base_options();
     o.uid_map.insert("8klBUGfVk".to_owned(), "otel".to_owned());
-    o.link_prefix = Some(LinkPrefix::new("/", "/dashboards/").expect("prefix"));
+    o.link_prefix = Some(LinkPrefix::new("/").expect("prefix"));
     let r = import_dashboard(&otel_dashboard(), &o);
     no_items(&r);
     assert_eq!(
         urls(&doc(&r)),
         [
-            "/dashboards/d/otel/otel-traces?${__url_time_range}&${serviceName:queryparam}&var-trace_id=${__value.raw}",
-            "/dashboards/d/otel/otel-traces?${__url_time_range}&${trace_id:queryparam}&var-serviceName=${__value.raw}",
+            "./d/otel/otel-traces?${__url_time_range}&${serviceName:queryparam}&var-trace_id=${__value.raw}",
+            "./d/otel/otel-traces?${__url_time_range}&${trace_id:queryparam}&var-serviceName=${__value.raw}",
         ]
     );
 }

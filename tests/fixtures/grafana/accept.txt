@@ -172,5 +172,5 @@ monitor:/templating/list/3/skipUrlSync   # dropped: skipUrlSync has no meaning i
 monitor:/templating/list/4/description   # dropped: format 1 has no description of a variable (4.7)
 monitor:/templating/list/4/refresh   # changed: Hune computes the options at load: Grafana keeps stored options
 monitor:/zzz   # unsupported: unknown member
-short-url:Lm0pqRs:/3/path   # changed: the path is not a link to an imported dashboard: the redirect goes to the start page
+short-url:Lm0pqRs:/3/path   # changed: the path is not a link to an imported dashboard: the nginx map has no line for it, and Hune shows the page "This address does not exist."
 short-url:bad uid:/2/uid   # changed: the short uid has a character outside [A-Za-z0-9_-]: the nginx map has no line for it

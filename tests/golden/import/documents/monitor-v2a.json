@@ -551,7 +551,7 @@
                     },
                     {
                       "title": "Other board",
-                      "url": "/dashboards/d/mixed-case-uid/other?var-x=${node}",
+                      "url": "./d/mixed-case-uid/other?var-x=${node}",
                       "target_blank": false
                     }
                   ],

@@ -86,12 +86,12 @@ pub struct FolderReport {
     pub result: FolderResult,
 }
 
-/// One redirect (15.17).
+/// One redirect (15.17). Both paths are relative to the prefix of Grafana, with no `/` at the start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redirect {
-    /// The old path.
+    /// The old path: `d/<grafana uid>` or `goto/<short uid>`.
     pub from: String,
-    /// The new path.
+    /// The new path: `d/<hune uid>[/<slug>][?<query>]`.
     pub to: String,
 }
 
@@ -153,9 +153,9 @@ pub struct ImportResult {
     pub short_link_items: Vec<ReportItem>,
     /// The acceptance lines that match no item (15.10).
     pub stale_accept_lines: Vec<String>,
-    /// The redirects of 15.17: the dashboards, then the short links. Empty without a link prefix.
+    /// The redirects of 15.17: each uid that the importer changed, then each short link. A kept uid has none.
     pub redirects: Vec<Redirect>,
-    /// The lines of the map of the dashboards: Grafana uid and Hune uid.
+    /// The lines of the map of the dashboards: a Grafana uid that the importer changed and its Hune uid.
     pub uid_lines: Vec<(String, String)>,
     /// The lines of the map of the short links: short uid and target.
     pub short_lines: Vec<(String, String)>,
@@ -275,8 +275,8 @@ fn is_nginx_safe(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Gives the target of a short link: the new path of 15.17, or `None` for another path.
-fn short_target(path: &str, new_prefix: &str, hune_uids: &BTreeMap<String, String>) -> Option<String> {
+/// Gives the target of a short link: the new path of 15.17, relative to the prefix, or `None` for another path.
+fn short_target(path: &str, hune_uids: &BTreeMap<String, String>) -> Option<String> {
     let path = path.trim_start_matches('/');
     let rest = path.strip_prefix("d/")?;
     let (head, query) = match rest.split_once('?') {
@@ -288,7 +288,7 @@ fn short_target(path: &str, new_prefix: &str, hune_uids: &BTreeMap<String, Strin
         None => (head, None),
     };
     let hune = hune_uids.get(uid)?;
-    let mut target = format!("{new_prefix}d/{hune}");
+    let mut target = format!("d/{hune}");
     if let Some(s) = slug {
         target.push('/');
         target.push_str(s);
@@ -401,42 +401,39 @@ pub fn import_all(input: &ImportInput, opts: &ImportOptions) -> Result<ImportRes
     if let Some(Value::Array(list)) = &input.short_urls {
         short_count = u32::try_from(list.len()).unwrap_or(u32::MAX);
     }
-    if let Some(prefix) = &run.link_prefix {
-        for (g, v) in &hune_uids {
-            if is_nginx_safe(g) {
-                redirects.push(Redirect { from: format!("{}d/{g}", prefix.old), to: format!("{}d/{v}", prefix.new) });
-                uid_lines.push((g.clone(), v.clone()));
-            }
+    // 15.17: the maps hold no prefix, so they need no option. A kept uid has no line: Hune serves it under the
+    // prefix of Grafana as it is. A uid with another character gets the item of `dashboard.rs` and no line.
+    for (g, v) in &hune_uids {
+        if g != v && is_nginx_safe(g) {
+            redirects.push(Redirect { from: format!("d/{g}"), to: format!("d/{v}") });
+            uid_lines.push((g.clone(), v.clone()));
         }
-        if let Some(Value::Array(list)) = &input.short_urls {
-            for (i, entry) in list.iter().enumerate() {
-                let uid = entry.get("uid").and_then(Value::as_str).unwrap_or("");
-                let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
-                let mut ctx = Ctx::new(&format!("short-url:{uid}"), "");
-                if !is_nginx_safe(uid) {
-                    ctx.changed(
-                        &format!("/{i}/uid"),
-                        Some(&Value::String(uid.to_owned())),
-                        "the short uid has a character outside [A-Za-z0-9_-]: the nginx map has no line for it",
-                    );
-                    short_link_items.extend(ctx.finish(&accepted).items);
-                    continue;
-                }
-                let target = match short_target(path, &prefix.new, &hune_uids) {
-                    Some(t) => t,
-                    None => {
-                        ctx.changed(
-                            &format!("/{i}/path"),
-                            Some(&Value::String(path.to_owned())),
-                            "the path is not a link to an imported dashboard: the redirect goes to the start page",
-                        );
-                        short_link_items.extend(ctx.finish(&accepted).items);
-                        percent_encode_target(&prefix.new)
-                    }
-                };
-                redirects.push(Redirect { from: format!("{}goto/{uid}", prefix.old), to: target.clone() });
-                short_lines.push((uid.to_owned(), target));
+    }
+    if let Some(Value::Array(list)) = &input.short_urls {
+        for (i, entry) in list.iter().enumerate() {
+            let uid = entry.get("uid").and_then(Value::as_str).unwrap_or("");
+            let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
+            let mut ctx = Ctx::new(&format!("short-url:{uid}"), "");
+            if !is_nginx_safe(uid) {
+                ctx.changed(
+                    &format!("/{i}/uid"),
+                    Some(&Value::String(uid.to_owned())),
+                    "the short uid has a character outside [A-Za-z0-9_-]: the nginx map has no line for it",
+                );
+                short_link_items.extend(ctx.finish(&accepted).items);
+                continue;
             }
+            let Some(target) = short_target(path, &hune_uids) else {
+                ctx.changed(
+                    &format!("/{i}/path"),
+                    Some(&Value::String(path.to_owned())),
+                    "the path is not a link to an imported dashboard: the nginx map has no line for it, and Hune shows the page \"This address does not exist.\"",
+                );
+                short_link_items.extend(ctx.finish(&accepted).items);
+                continue;
+            };
+            redirects.push(Redirect { from: format!("goto/{uid}"), to: target.clone() });
+            short_lines.push((uid.to_owned(), target));
         }
     }
     uid_lines.sort();
@@ -487,11 +484,12 @@ mod tests {
         let mut uids = BTreeMap::new();
         uids.insert("abc123".to_owned(), "abc123".to_owned());
         assert_eq!(
-            short_target("d/abc123/nodes?from=now-7d&to=now&var-v=$__all", "/dashboards/", &uids).as_deref(),
-            Some("/dashboards/d/abc123/nodes?from=now-7d&to=now&var-v=%24__all")
+            short_target("d/abc123/nodes?from=now-7d&to=now&var-v=$__all", &uids).as_deref(),
+            Some("d/abc123/nodes?from=now-7d&to=now&var-v=%24__all")
         );
-        assert_eq!(short_target("d/abc123", "/dashboards/", &uids).as_deref(), Some("/dashboards/d/abc123"));
-        assert!(short_target("explore?x=1", "/dashboards/", &uids).is_none());
-        assert!(short_target("d/other", "/dashboards/", &uids).is_none());
+        assert_eq!(short_target("d/abc123", &uids).as_deref(), Some("d/abc123"));
+        assert_eq!(short_target("/d/abc123", &uids).as_deref(), Some("d/abc123"));
+        assert!(short_target("explore?x=1", &uids).is_none());
+        assert!(short_target("d/other", &uids).is_none());
     }
 }

@@ -31,27 +31,43 @@ impl fmt::Display for ImportError {
 
 impl std::error::Error for ImportError {}
 
-/// The option `--link-prefix <old>=<new>`. Both parts start and end with `/` (15.2).
+/// The option `--link-prefix <old>`: the path prefix of Grafana in the old links (15.2). The importer rewrites a link
+/// that starts with `<old>d/` to the relative form `./d/` (15.17).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkPrefix {
     /// The prefix of the Grafana links, for example `/grafana/`.
     pub old: String,
-    /// The prefix of the Hune links, for example `/dashboards/`.
-    pub new: String,
 }
 
 impl LinkPrefix {
-    /// Checks the two parts: each one starts and ends with `/`.
-    pub fn new(old: &str, new: &str) -> Result<LinkPrefix, ImportError> {
-        for (name, part) in [("old", old), ("new", new)] {
-            if !(part.starts_with('/') && part.ends_with('/')) {
-                return Err(ImportError::new(format!(
-                    "--link-prefix: the {name} part must start and end with /; value {part:?}"
-                )));
-            }
+    /// Checks the prefix: `/`, or 1 to 128 bytes that start and end with `/`. Each segment has 1 to 64 characters
+    /// from `A-Z a-z 0-9 . _ ~ -`, and is not `.` or `..` (15.2).
+    pub fn new(old: &str) -> Result<LinkPrefix, ImportError> {
+        if !valid_prefix(old) {
+            return Err(ImportError::new(format!(
+                "--link-prefix: expected \"/\" or 1 to 128 bytes that start and end with \"/\", with segments of 1 to 64 characters from A-Z a-z 0-9 . _ ~ -, not \".\" or \"..\"; value {old:?}"
+            )));
         }
-        Ok(LinkPrefix { old: old.to_owned(), new: new.to_owned() })
+        Ok(LinkPrefix { old: old.to_owned() })
     }
+}
+
+/// `/` or a path of 1 to 128 bytes that starts and ends with `/`, with segments of 1 to 64 characters from
+/// `A-Z a-z 0-9 . _ ~ -`, not `.` or `..` (15.2).
+fn valid_prefix(path: &str) -> bool {
+    if path == "/" {
+        return true;
+    }
+    if path.len() > 128 || path.len() < 3 || !path.starts_with('/') || !path.ends_with('/') {
+        return false;
+    }
+    path[1..path.len() - 1].split('/').all(|segment| {
+        !segment.is_empty()
+            && segment.len() <= 64
+            && segment != "."
+            && segment != ".."
+            && segment.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-'))
+    })
 }
 
 /// One entry of the folder map file (15.7).

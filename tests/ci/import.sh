@@ -8,6 +8,8 @@
 #      (only when crates/hune/tests/import.rs exists)
 #   3. the expansion vectors: the compose project tests/compose/grafana.yaml, service `import-tests`
 #      (only when the file exists; the project needs Docker, so --local skips it)
+#   4. I11: nginx loads the golden maps and the location /grafana/ of 15.17 (tests/ci/nginx-maps.sh; it needs
+#      Docker, so --local skips it)
 set -eu
 . "$(dirname "$0")/ci-lib.sh"
 ci_init "$@"
@@ -31,5 +33,10 @@ elif grep -q '^grafana-clickhouse-plugin .*digest: TO-PIN' tests/images.lock; th
 else
     # Not ci_compose_run: the service plugin-fetch ends with the code 0 at the start, and that stops the project (ci_compose_exec).
     ci_compose_exec tests/compose/grafana.yaml import-tests import 1500
+fi
+if [ "$LOCAL" -eq 1 ]; then
+    tests/ci/nginx-maps.sh --local
+else
+    tests/ci/nginx-maps.sh
 fi
 echo "import: ok"

@@ -1,5 +1,5 @@
 {
-  "report_version": 1,
+  "report_version": 2,
   "hune_version": "0.6.2",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
@@ -65,10 +65,7 @@
     "source_map": {
       "clickhouse": "prod"
     },
-    "link_prefix": {
-      "old": "/grafana/",
-      "new": "/dashboards/"
-    },
+    "link_prefix": "/grafana/",
     "folders_file": "folders.map.json",
     "accept_file": "accept.txt",
     "write": false,
@@ -186,7 +183,7 @@
       "panels": 19,
       "metadata": 107,
       "result": "would_write",
-      "etag": "c4e86a01cc53d24b9b94e032ce238ab74c88bc55d5808f350132b4f0f4ab6580",
+      "etag": "3fa681035cd674f7d36062455c3e44a23afe58dee901b2d4f8638bea34a00694",
       "items": [
         {
           "id": "monitor:/annotations/list/1/target",
@@ -726,7 +723,7 @@
       "panels": 19,
       "metadata": 236,
       "result": "would_write",
-      "etag": "b3edadd6949198901f7b69fa4c3834e7ed263ae5550fc6addc8f3c41b7127933",
+      "etag": "bb6c1b4ec9a542c928f82c5a54d2905fa5688d14df942978eaed34ebf5e05968",
       "items": [
         {
           "id": "monitor-v2a:/metadata/annotations/grafana.app~1createdBy",
@@ -1278,7 +1275,7 @@
       "panels": 19,
       "metadata": 256,
       "result": "would_write",
-      "etag": "2fcb68d8d7f65476480474c21e16ff8f061a313904bda93afe792f847a06565c",
+      "etag": "04168416724473e27c8ebd847098615d8051b81cd67ab68a1ced7a9045eb0044",
       "items": [
         {
           "id": "monitor-v2b:/metadata/annotations/grafana.app~1createdBy",
@@ -1818,7 +1815,7 @@
       "panels": 19,
       "metadata": 116,
       "result": "would_write",
-      "etag": "b9dcca849a5fb7d4432189552df0099531cab047e551fb8730885a4e5ccbfc54",
+      "etag": "070ac019c27aec344425845539294f76516da88113aaf32187c58ab47f3af58c",
       "items": [
         {
           "id": "monitor-wrapped:/dashboard/annotations/list/1/target",
@@ -2415,7 +2412,7 @@
       "panel_id": null,
       "panel_title": null,
       "member": "3.path",
-      "reason": "the path is not a link to an imported dashboard: the redirect goes to the start page",
+      "reason": "the path is not a link to an imported dashboard: the nginx map has no line for it, and Hune shows the page \"This address does not exist.\"",
       "fallback": null,
       "value": "\"explore?left=%7B%7D\"",
       "truncated": false,
@@ -2424,48 +2421,20 @@
   ],
   "redirects": [
     {
-      "from": "/grafana/d/Mixed_Case_Uid",
-      "to": "/dashboards/d/mixed-case-uid"
+      "from": "d/Mixed_Case_Uid",
+      "to": "d/mixed-case-uid"
     },
     {
-      "from": "/grafana/d/Prod_Main",
-      "to": "/dashboards/d/g-301f976e365b83e3"
+      "from": "d/Prod_Main",
+      "to": "d/g-301f976e365b83e3"
     },
     {
-      "from": "/grafana/d/monitor",
-      "to": "/dashboards/d/monitor"
+      "from": "goto/xYz12AB",
+      "to": "d/monitor/node-monitor?orgId=1&from=now-7d&to=now&var-node=%24__all"
     },
     {
-      "from": "/grafana/d/monitor-v2a",
-      "to": "/dashboards/d/monitor-v2a"
-    },
-    {
-      "from": "/grafana/d/monitor-v2b",
-      "to": "/dashboards/d/monitor-v2b"
-    },
-    {
-      "from": "/grafana/d/monitor-wrapped",
-      "to": "/dashboards/d/monitor-wrapped"
-    },
-    {
-      "from": "/grafana/d/plain-raw",
-      "to": "/dashboards/d/plain-raw"
-    },
-    {
-      "from": "/grafana/d/prod-main",
-      "to": "/dashboards/d/prod-main"
-    },
-    {
-      "from": "/grafana/goto/xYz12AB",
-      "to": "/dashboards/d/monitor/node-monitor?orgId=1&from=now-7d&to=now&var-node=%24__all"
-    },
-    {
-      "from": "/grafana/goto/Qw9-erT",
-      "to": "/dashboards/d/mixed-case-uid"
-    },
-    {
-      "from": "/grafana/goto/Lm0pqRs",
-      "to": "/dashboards/"
+      "from": "goto/Qw9-erT",
+      "to": "d/mixed-case-uid"
     }
   ],
   "exit_code": 0
