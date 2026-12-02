@@ -300,24 +300,37 @@ async fn al_p01_al_p05_one_pod_leads_runs_on_its_grid_and_unlocks_at_a_stop() {
         ),
         0
     );
-    // The overdue alert runs one time after the start, with no catch-up of the missed times (26.11 rule 8): the
-    // first two runs after the start are one `every` apart, not a burst.
+    // The overdue alert runs one time after the start, with no catch-up of the missed times (26.11 rule 8). The next
+    // run is the first time of the grid later than the end of that run (rule 6), so the gap between the first two
+    // runs after the start is any value from 0 to `every`. The runs after it each take one time of the grid: no burst.
     let before = number(&env, &db, "SELECT count(*) FROM hune_alert_run_log");
     tokio::time::sleep(Duration::from_secs(3)).await;
     let h = primary_pod(&env, &db, &fake).await;
-    eventually("two runs after the restart", Duration::from_secs(10), || async {
-        number(&env, &db, "SELECT count(*) FROM hune_alert_run_log") >= before + 2
+    eventually("three runs after the restart", Duration::from_secs(10), || async {
+        number(&env, &db, "SELECT count(*) FROM hune_alert_run_log") >= before + 3
     })
     .await;
-    let gap = number(
-        &env,
-        &db,
-        &format!(
-            "SELECT (extract(epoch FROM (max(run_at) - min(run_at))) * 1000)::bigint FROM \
-             (SELECT run_at FROM hune_alert_run_log ORDER BY run_at OFFSET {before} LIMIT 2) r"
-        ),
-    );
-    assert!(gap >= 500, "the second run after the start comes {gap} ms after the first");
+    let runs: Vec<(i64, i64)> = env
+        .query(
+            &db,
+            &format!(
+                "SELECT (extract(epoch FROM run_at) * 1000)::bigint || ' ' || duration_ms FROM hune_alert_run_log \
+                 ORDER BY run_at OFFSET {before} LIMIT 3"
+            ),
+        )
+        .lines()
+        .map(|l| {
+            let (t, d) = l.split_once(' ').unwrap();
+            (t.parse().unwrap(), d.parse().unwrap())
+        })
+        .collect();
+    let &[(t1, d1), (t2, _), (t3, _)] = &runs[..] else { panic!("three runs: {runs:?}") };
+    assert!(t2 >= t1 + d1, "the second run after the start starts before the end of the first: {runs:?}");
+    for t in [t2, t3] {
+        let late = (t - offset).rem_euclid(1_000);
+        assert!(late < 500, "a run after the start starts {late} ms after its time of the grid: {runs:?}");
+    }
+    assert!(t3 - t2 >= 500, "two runs after the start take one time of the grid: {runs:?}");
     drop(h);
 }
 
