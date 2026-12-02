@@ -43,6 +43,8 @@ A secret (a password or a token) accepts only `_env` and `_file`. A secret in cl
 | `access` | The mode `open` or `authzen`, with the blocks `identity` and `pdp` for `authzen`. |
 | `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"`, `mysql "<id>"`, `redis "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the kinds. |
 | `geomap` | An optional tile source for the map panel. The map is off without it. |
+| `alerting` | The alert module: on or off, the budgets of a run, the retention, the silences and the link of the messages. Always in the file. |
+| `channel "<name>"` | One destination of messages: `portal`, `webhook`, `telegram`, `discord` or `email`. 0 to 64 blocks, only with the alert module on. Secrets only by `_env` or `_file`. |
 
 ## A small example
 
@@ -92,9 +94,11 @@ clickhouse "main" {
   max_concurrent     = 8
   queue_wait         = "5s"
 }
+
+alerting { enabled = false }
 ```
 
-Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file with each key.
+The block `alerting` is always in the file. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file with each key.
 
 ## A Kafka source
 
@@ -307,6 +311,31 @@ The member `lookup` of a query adds the fields of a second source to its rows (4
 3. Use the format `json_number` of `$__keys` for a number field, `json` for a string and `json_oid` for an ObjectId.
 4. Hide the key column with the transform `organize`, because the answer keeps it.
 5. After "Run", read the line "Lookup: matched k of n keys." to find a wrong format of `$__keys`.
+
+## Alerting
+
+The block `alerting` turns the alert module on or off. It is always in the file. With `enabled = false`, the block is `alerting { enabled = false }`, with no other key.
+
+With `enabled = true`, the module needs the PostgreSQL store as the primary store. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.
+
+A block `channel "<name>"` declares one destination of messages. Its type is `portal`, `webhook`, `telegram`, `discord` or `email`. An alert names the channel in its escalation steps. The file has 0 to 64 such blocks, and only with `enabled = true`.
+
+```hcl
+channel "ops-telegram" {
+  type           = "telegram"
+  label          = "Ops Telegram"
+  timeout        = "10s"
+  base_url       = "https://api.telegram.org"
+  bot_token_file = "/run/secrets/telegram/token"
+  chat_id        = "-1001234567890"
+}
+```
+
+- A secret of a channel accepts only `_env` and `_file`. The secrets are `bot_token`, `webhook_url`, `api_key`, `header_value` and `password`.
+- `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a `channel` block, and forbidden when it has none.
+- `alerting.public_url` is the address of Hune in the link of each message. Its path, followed by `/`, equals `server.base_path`.
+- `storage.postgres.host` goes direct to the primary server, with no pooler. The leader of the alerts holds a session lock there.
+- With `access.mode = "open"`, the start gives a warning: each request can save an alert and send messages through each channel.
 
 ## The commands
 
