@@ -68,6 +68,8 @@ pub struct Timing {
     pub probe_sources: bool,
     /// The time between two probes of a source (8.11).
     pub probe_interval: Duration,
+    /// The periods of the leader of the alerting module (26.2).
+    pub alerting: crate::alerting::Timing,
 }
 
 impl Default for Timing {
@@ -78,6 +80,7 @@ impl Default for Timing {
             drain: SHUTDOWN_DRAIN,
             probe_sources: true,
             probe_interval: hune_source::PROBE_INTERVAL,
+            alerting: crate::alerting::Timing::RELEASE,
         }
     }
 }

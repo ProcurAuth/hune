@@ -157,7 +157,11 @@ pub(crate) fn version_read_failure(e: &tokio_postgres::Error) -> SchemaError {
         Some("3F000") => refused("storage.postgres.database: the schema public is missing; the schema is gone"),
         _ => SchemaError {
             kind: SchemaErrorKind::Temporary,
-            key: if code.as_deref() == Some("57014") { "storage.postgres.statement_timeout" } else { "storage.postgres.host" },
+            key: if code.as_deref() == Some("57014") {
+                "storage.postgres.statement_timeout"
+            } else {
+                "storage.postgres.host"
+            },
             message: format!("storage.postgres: the schema check failed: {}", conn::describe(e)),
             sqlstate: code,
         },

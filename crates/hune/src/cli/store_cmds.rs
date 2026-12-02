@@ -170,7 +170,8 @@ pub(super) async fn prepare_postgres(pg: &PostgresConfig, out: &mut dyn Write) -
     let options = pg_options(pg, false)?;
     let owner = owner_options(&pg.connection);
     let log = Logger::memory(LogLevel::Info);
-    let result = prepare_schema(&options, &owner, &mut |event| log.store_schema_event(&event)).await;
+    let result =
+        prepare_schema(&options, &owner, &mut |event| log.store_schema_event(&event, "storage.postgres")).await;
     for line in log.memory_lines() {
         let _ = writeln!(out, "{line}");
     }

@@ -232,8 +232,10 @@ impl Running {
             source.settle_kills(left).await;
         }
         let remaining = in_flight();
-        // Step 6: stop the tasks, then export the OTLP queue one last time, for 2 s at most.
+        // Step 6: stop the tasks, then export the OTLP queue one last time, for 2 s at most. The leader of the alerting
+        // module unlocks and closes its session (26.18 rule 3).
         state.set_stop_stage(StopStage::Stopped);
+        state.wait_alerting(Duration::from_secs(2)).await;
         state.telemetry.shutdown().await;
         // Step 7: close the ops listener.
         let _ = self.ops_stop.send(true);

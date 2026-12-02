@@ -184,6 +184,8 @@ pub struct AppState {
     pub started_at: Instant,
     /// The times of 6.27 and 14.13.
     pub timing: super::limits::Timing,
+    /// The role of the pod in the alerting module: the member `alerting` of `/readyz` (26.16).
+    pub alerting: crate::alerting::Status,
     /// The places for the bodies of a create, a save or an import (6.27).
     pub doc_bodies: Arc<Semaphore>,
     /// The places for the other bodies (6.27).
@@ -202,6 +204,7 @@ pub struct AppState {
     exit_tx: watch::Sender<bool>,
     services: OnceLock<Services>,
     open_connections: AtomicU64,
+    alerting_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl AppState {
@@ -222,7 +225,12 @@ impl AppState {
         let (exit_tx, _) = watch::channel(false);
         let source_ids: Vec<String> = super::source_blocks::blocks(&config).iter().map(|b| b.id.to_owned()).collect();
         let csp = super::headers::csp_header_value(config.geomap.as_ref());
+        let alerting = crate::alerting::Status::new(&config);
+        if alerting.role() != crate::alerting::Role::Off {
+            metrics.enable_alerting();
+        }
         Arc::new(AppState {
+            alerting,
             config,
             logger,
             metrics,
@@ -247,7 +255,25 @@ impl AppState {
             exit_tx,
             services: OnceLock::new(),
             open_connections: AtomicU64::new(0),
+            alerting_task: Mutex::new(None),
         })
+    }
+
+    /// Keeps the task of the leader loop, so the stop can wait for its end (26.18 rule 3).
+    pub fn set_alerting_task(&self, task: tokio::task::JoinHandle<()>) {
+        *self.alerting_task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
+    }
+
+    /// Waits for the end of the leader loop, for `within` at most: at step 6 of 14.13 it unlocks, closes its session
+    /// and writes `alerting.leader.lost` (26.18 rule 3). It does nothing with the module off.
+    pub async fn wait_alerting(&self, within: std::time::Duration) {
+        let task = self.alerting_task.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(task) = task {
+            let abort = task.abort_handle();
+            if tokio::time::timeout(within, task).await.is_err() {
+                abort.abort();
+            }
+        }
     }
 
     /// Gives the services. It does nothing when they are set already.

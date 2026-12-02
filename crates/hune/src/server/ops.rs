@@ -36,6 +36,9 @@ struct Readyz<'a> {
     store: StoreHealth<'a>,
     sources: BTreeMap<String, &'static str>,
     pdp: &'a str,
+    /// The role of the pod in the alerting module, for people: `off`, `leader`, `follower` or `paused`. It never
+    /// changes the status (26.16).
+    alerting: &'static str,
 }
 
 /// Makes the answer of `/readyz` (14.4).
@@ -53,6 +56,7 @@ pub fn readyz(state: &AppState) -> Response {
         sources: state.health.sources(),
         // Mode `open` has no PDP. The mode `authzen` is not built yet.
         pdp: "none",
+        alerting: state.alerting.role().as_str(),
     };
     json_response(if ready { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }, &body)
 }

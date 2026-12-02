@@ -17,20 +17,40 @@ use std::time::Instant;
 /// writes a version, so the value has no effect. The configuration has no key for it (13.10).
 pub(crate) const NO_HISTORY_KEEP: u32 = 1;
 
+/// The name of the block of the PostgreSQL store: the field `block` of the events `store.schema.*` (14.7).
+const STORAGE_BLOCK: &str = "storage.postgres";
+
 /// Builds the options of the PostgreSQL backend from the block `storage.postgres` (13.10, 5.23).
 ///
 /// The password comes from the loaded configuration, so it already holds the value of
 /// `password_env` or `password_file`. `check_role` is `true` for `serve` only (5.29, step 6).
 /// The function changes no value: a configuration that cannot work gives an error.
 pub(crate) fn pg_options(pg: &PostgresConfig, check_role: bool) -> Result<PgOptions, String> {
-    let conn = &pg.connection;
+    let options = connection_options(&pg.connection, STORAGE_BLOCK, check_role)?;
+    Ok(PgOptions {
+        poll_interval: pg.poll_interval,
+        history_keep: pg.history_keep.unwrap_or(NO_HISTORY_KEEP),
+        ..options
+    })
+}
+
+/// Builds the options of the state database of the block `alerting.postgres` (26.1a, 29.4a) for `serve`, with the
+/// check of the role (5.29 step 6). The database is not a store: the catalog never polls it and no version goes into
+/// it, so `poll_interval` and `history_keep` have no use. The function changes no value.
+pub(crate) fn state_pg_options(conn: &PostgresConnection) -> Result<PgOptions, String> {
+    connection_options(conn, "alerting.postgres", true)
+}
+
+/// The options of the connection keys of a Hune database (13.10, 29.4a). `poll_interval` is zero and `history_keep`
+/// is `NO_HISTORY_KEEP`: the caller of a store sets its own keys.
+fn connection_options(conn: &PostgresConnection, block: &str, check_role: bool) -> Result<PgOptions, String> {
     let sslmode = match (conn.sslmode, &conn.tls) {
         (SslMode::Disable, _) => PgSslMode::Disable,
         (SslMode::VerifyFull, Some(tls)) => {
             PgSslMode::VerifyFull { ca_pem: tls.ca_pem.clone(), server_name: tls.server_name.clone() }
         }
         (SslMode::VerifyFull, None) => {
-            return Err("storage.postgres.tls: the block is necessary when sslmode is \"verify-full\"".to_owned());
+            return Err(format!("{block}.tls: the block is necessary when sslmode is \"verify-full\""));
         }
     };
     Ok(PgOptions {
@@ -43,8 +63,8 @@ pub(crate) fn pg_options(pg: &PostgresConfig, check_role: bool) -> Result<PgOpti
         max_connections: conn.max_connections as usize,
         connect_timeout: conn.connect_timeout,
         statement_timeout: conn.statement_timeout,
-        poll_interval: pg.poll_interval,
-        history_keep: pg.history_keep.unwrap_or(NO_HISTORY_KEEP),
+        poll_interval: std::time::Duration::ZERO,
+        history_keep: NO_HISTORY_KEEP,
         check_role,
     })
 }
@@ -77,19 +97,19 @@ async fn prepare_postgres(state: &AppState, pg: &PostgresConfig, options: &PgOpt
     let log = state.logger.clone();
     let mut waiting: Option<SchemaError> = None;
     loop {
-        let result = prepare_schema(options, &owner, &mut |event| log.store_schema_event(&event)).await;
+        let result = prepare_schema(options, &owner, &mut |event| log.store_schema_event(&event, STORAGE_BLOCK)).await;
         let error = match result {
             Ok(()) => return Ok(()),
             Err(e) => e,
         };
         match error.kind {
             SchemaErrorKind::Refused => {
-                log.store_schema_refused(error.key, &error.message);
+                log.store_schema_refused(error.key, &error.message, STORAGE_BLOCK);
                 return Err(StartError::new("store.open", error.message));
             }
             SchemaErrorKind::Temporary => {
                 if !waiting.as_ref().is_some_and(|w| same_cause(w, &error)) {
-                    log.store_schema_waiting(&error.message, error.sqlstate.as_deref());
+                    log.store_schema_waiting(&error.message, error.sqlstate.as_deref(), STORAGE_BLOCK);
                 }
                 state.metrics.store_up(false);
                 waiting = Some(error);
@@ -234,6 +254,9 @@ pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
     update_document_metrics(&state, &catalog);
     update_invalid_file_metrics(&state, &store);
     spawn_poller(state.clone(), store.clone(), catalog.clone(), pg_store);
+    // Step 9: the leader loop of the alerting module. It never delays `/readyz` (26.16 rule 2).
+    crate::alerting::start(state.clone(), store.clone(), catalog.clone())
+        .map_err(|e| StartError::new("alerting", e))?;
     Ok(Services { store, catalog })
 }
 
@@ -253,7 +276,7 @@ async fn schema_left_the_window(state: &AppState, pg: &PgStore) -> bool {
         Ok(()) => false,
         Err(e) if e.kind == SchemaErrorKind::Temporary => false,
         Err(e) => {
-            state.logger.store_schema_refused(e.key, &e.message);
+            state.logger.store_schema_refused(e.key, &e.message, STORAGE_BLOCK);
             state.request_failure_exit();
             true
         }

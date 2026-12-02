@@ -729,9 +729,47 @@ pub async fn run_query_keeping(
     limits: EffectiveLimits,
     keep: Option<KeptMemory>,
 ) -> Result<Frame, Failure> {
+    run_query_from(&Origin::of(ctx), source, info, expanded, limits, keep).await
+}
+
+/// Who sends a query: a request (6.28), or the leader for the run of an alert (24.4).
+pub struct Origin<'a> {
+    /// The shared state.
+    pub state: &'a AppState,
+    /// The request id and the subject of a request. A run has none: Hune runs it as the service (24.4 rule 5).
+    pub request: Option<(&'a str, &'a str)>,
+    /// The tracing context of a request. A run has none, so its queries make no CLIENT span.
+    pub trace: Option<&'a crate::telemetry::Tracing>,
+}
+
+impl<'a> Origin<'a> {
+    /// The origin of a request.
+    pub fn of(ctx: &'a Ctx) -> Origin<'a> {
+        Origin { state: &ctx.state, request: Some((&ctx.request_id, &ctx.subject)), trace: Some(&ctx.trace) }
+    }
+
+    fn request_id(&self) -> Option<&'a str> {
+        self.request.map(|(id, _)| id)
+    }
+
+    fn subject(&self) -> Option<&'a str> {
+        self.request.map(|(_, subject)| subject)
+    }
+}
+
+/// Like [`run_query_keeping`], for any origin. The query of a run has the subject `-` in its context, which the
+/// admission does not read (24.3 rule 5), and `null` in its log line (24.4 rule 9).
+pub async fn run_query_from(
+    origin: &Origin<'_>,
+    source: &AnySource,
+    info: &RunInfo<'_>,
+    expanded: Expanded,
+    limits: EffectiveLimits,
+    keep: Option<KeptMemory>,
+) -> Result<Frame, Failure> {
     let query_id = Uuid::now_v7();
     let source_kind = source.kind();
-    let span = query_span(ctx, info.source, source_kind, query_id);
+    let span = origin.trace.map(|t| query_span(t, origin.state, info.source, source_kind, query_id));
     let comment = LogComment {
         kind: info.kind.into(),
         uid: info.uid.map(str::to_owned),
@@ -741,15 +779,15 @@ pub async fn run_query_keeping(
         query_ref: info.query_ref.map(str::to_owned),
         lookup: info.lookup,
         variable: info.variable.map(str::to_owned),
-        request_id: Some(ctx.request_id.clone()),
-        subject: Some(ctx.subject.clone()),
+        request_id: origin.request_id().map(str::to_owned),
+        subject: origin.subject().map(str::to_owned),
     };
     let qctx = QueryCtx {
         kind: info.kind,
         query_id,
         log_comment: comment,
-        subject: SubjectId::new(ctx.subject.clone()),
-        traceparent: span.traceparent().and_then(|t| TraceParent::parse(&t)),
+        subject: origin.subject().map_or_else(SubjectId::open, SubjectId::new),
+        traceparent: span.as_ref().and_then(Span::traceparent).and_then(|t| TraceParent::parse(&t)),
         queue_wait: QueueWait::new(),
         keep_memory: keep,
     };
@@ -758,7 +796,7 @@ pub async fn run_query_keeping(
     let sha: String = Sha256::digest(expanded.text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     let started = Instant::now();
     let guard = CancelGuard {
-        ctx,
+        origin,
         info,
         source_kind,
         query_id,
@@ -767,14 +805,14 @@ pub async fn run_query_keeping(
         started,
         queue_wait: &queue_wait,
         done: false,
-        span: Some(span),
+        span,
     };
     let mut guard = guard;
     // At step 5 of the stop (14.13), the query ends: its connection to the source closes and the
     // request gets `503 server_stopping`.
     let result = tokio::select! {
         r = source.query(expanded.query, limits, qctx) => Some(r),
-        () = stop_reached(ctx.state.stop_signal()) => None,
+        () = stop_reached(origin.state.stop_signal()) => None,
     };
     guard.done = true;
     let mut span = guard.span.take();
@@ -784,14 +822,14 @@ pub async fn run_query_keeping(
     }
     let Some(result) = result else {
         end_query_span(span.take(), source_kind, Err(None));
-        observe_queue_wait(ctx, info, &queue_wait);
-        metrics_stopped(ctx, info, started.elapsed());
+        observe_queue_wait(origin, info, &queue_wait);
+        metrics_stopped(origin, info, started.elapsed());
         return Err(Failure::Api(ApiError::new(Code::ServerStopping, "The server is stopping.")));
     };
     let elapsed = started.elapsed();
-    let metrics = &ctx.state.metrics;
+    let metrics = &origin.state.metrics;
     // The wait in the admission queue (8.8): also for a refused query, which waited `queue_wait`.
-    let queue = observe_queue_wait(ctx, info, &queue_wait);
+    let queue = observe_queue_wait(origin, info, &queue_wait);
     match result {
         Ok(mut frame) => {
             // Step 15a (7.2): the rule of 7.16b, for the format `time_series` of a PostgreSQL source, and the rule
@@ -818,7 +856,7 @@ pub async fn run_query_keeping(
             let bytes = frame.stats.result_bytes.unwrap_or(0);
             metrics.query_response_bytes(info.source, bytes);
             write_run_line(
-                ctx,
+                origin,
                 info,
                 source_kind,
                 query_id,
@@ -837,11 +875,12 @@ pub async fn run_query_keeping(
                 metrics.source_refused(info.source, reason);
             }
             if let SourceError::CeilingExceeded { ceiling, limit, .. } = &e {
-                ctx.state
+                origin
+                    .state
                     .logger
                     .event(LogLevel::Info, "access.ceiling_refused")
-                    .request_id(&ctx.request_id)
-                    .field("subject", ctx.subject.as_str())
+                    .opt_str("request_id", origin.request_id())
+                    .opt_str("subject", origin.subject())
                     .field("action", info.action)
                     .field("ceiling", ceiling.as_str())
                     .field("limit", *limit)
@@ -852,7 +891,7 @@ pub async fn run_query_keeping(
             if let Some(outcome) = outcome_of(&e) {
                 metrics.observe_query(info.source, outcome, elapsed);
                 write_run_line(
-                    ctx,
+                    origin,
                     info,
                     source_kind,
                     query_id,
@@ -886,26 +925,30 @@ fn mysql_system(source: &AnySource) -> Option<&'static str> {
 /// `prometheus.query`, `mysql.query` or `redis.query`. It holds the source, the address of its server and the query id.
 /// It holds no query text and no value. A MySQL source has `db.system.name` = `mysql` until a probe gave the product
 /// (8e.4).
-fn query_span(ctx: &Ctx, source: &str, kind: SourceKind, query_id: Uuid) -> Span {
+fn query_span(
+    trace: &crate::telemetry::Tracing,
+    state: &AppState,
+    source: &str,
+    kind: SourceKind,
+    query_id: Uuid,
+) -> Span {
     let (which, system) = match kind {
         SourceKind::ClickHouse => (ClientSpan::ClickhouseQuery, "clickhouse"),
         SourceKind::Postgres => (ClientSpan::PostgresQuery, "postgresql"),
         SourceKind::MongoDb => (ClientSpan::MongoQuery, "mongodb"),
         SourceKind::Kafka => (ClientSpan::KafkaQuery, "kafka"),
         SourceKind::Prometheus => (ClientSpan::PrometheusQuery, "prometheus"),
-        SourceKind::MySql => {
-            (ClientSpan::MySqlQuery, ctx.state.source(source).and_then(mysql_system).unwrap_or("mysql"))
-        }
+        SourceKind::MySql => (ClientSpan::MySqlQuery, state.source(source).and_then(mysql_system).unwrap_or("mysql")),
         SourceKind::Redis => (ClientSpan::RedisQuery, "redis"),
     };
-    let mut span = ctx.trace.client(which);
+    let mut span = trace.client(which);
     if kind == SourceKind::Kafka {
         // A Kafka source has several brokers: the span has no address and no port (14.10).
         span.set_str("messaging.system", system);
     } else {
         // The span of a Prometheus query has the key `db.system` (14.10).
         span.set_str(if kind == SourceKind::Prometheus { "db.system" } else { "db.system.name" }, system);
-        if let Some(cfg) = block(&ctx.state, source) {
+        if let Some(cfg) = block(state, source) {
             span.set_str("server.address", cfg.host);
             span.set_int("server.port", i64::from(cfg.port));
         }
@@ -965,14 +1008,14 @@ async fn stop_reached(mut rx: tokio::sync::watch::Receiver<crate::server::state:
 
 /// Adds the wait of a query in the admission queue to the histogram of the source (14.8).
 /// A query that never reached the admission has no wait: nothing is recorded.
-fn observe_queue_wait(ctx: &Ctx, info: &RunInfo<'_>, wait: &QueueWait) -> Option<std::time::Duration> {
+fn observe_queue_wait(origin: &Origin<'_>, info: &RunInfo<'_>, wait: &QueueWait) -> Option<std::time::Duration> {
     let wait = wait.get()?;
-    ctx.state.metrics.observe_queue_wait(info.source, wait);
+    origin.state.metrics.observe_queue_wait(info.source, wait);
     Some(wait)
 }
 
-fn metrics_stopped(ctx: &Ctx, info: &RunInfo<'_>, elapsed: std::time::Duration) {
-    ctx.state.metrics.observe_query(info.source, "cancelled", elapsed);
+fn metrics_stopped(origin: &Origin<'_>, info: &RunInfo<'_>, elapsed: std::time::Duration) {
+    origin.state.metrics.observe_query(info.source, "cancelled", elapsed);
 }
 
 enum Outcome<'a> {
@@ -982,7 +1025,7 @@ enum Outcome<'a> {
 
 #[allow(clippy::too_many_arguments)]
 fn write_run_line(
-    ctx: &Ctx,
+    origin: &Origin<'_>,
     info: &RunInfo<'_>,
     source_kind: SourceKind,
     query_id: Uuid,
@@ -1022,12 +1065,13 @@ fn write_run_line(
                 None,
             ),
         };
-    ctx.state
+    origin
+        .state
         .logger
         .event(LogLevel::Info, "query.run")
-        .request_id(&ctx.request_id)
+        .opt_str("request_id", origin.request_id())
         .field("kind", info.kind.as_str())
-        .field("subject", ctx.subject.as_str())
+        .opt_str("subject", origin.subject())
         .opt_str("uid", info.uid)
         .field("panel", info.panel.map_or(Value::Null, Value::from))
         .opt_str("ref", info.query_ref)
@@ -1060,7 +1104,7 @@ fn write_run_line(
 
 /// Writes the log line of a query whose future the server dropped: the client left (14.7, 8.9).
 struct CancelGuard<'a> {
-    ctx: &'a Ctx,
+    origin: &'a Origin<'a>,
     info: &'a RunInfo<'a>,
     source_kind: SourceKind,
     query_id: Uuid,
@@ -1080,10 +1124,10 @@ impl Drop for CancelGuard<'_> {
         }
         end_query_span(self.span.take(), self.source_kind, Err(None));
         let elapsed = self.started.elapsed();
-        let queue = observe_queue_wait(self.ctx, self.info, self.queue_wait);
-        self.ctx.state.metrics.observe_query(self.info.source, "cancelled", elapsed);
+        let queue = observe_queue_wait(self.origin, self.info, self.queue_wait);
+        self.origin.state.metrics.observe_query(self.info.source, "cancelled", elapsed);
         write_run_line(
-            self.ctx,
+            self.origin,
             self.info,
             self.source_kind,
             self.query_id,

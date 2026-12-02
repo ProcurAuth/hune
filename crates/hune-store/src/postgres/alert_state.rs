@@ -200,6 +200,14 @@ const L2: &str = "SELECT pg_backend_pid() = $1 AND EXISTS (
    WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1 AND l.pid = $1
      AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
      AND l.classid = (($2::bigint >> 32) & 4294967295)::oid AND l.objid = ($2::bigint & 4294967295)::oid)";
+/// G1: the counts of the gauges of 26.20: the open incidents of each kind, the members of the open incidents that
+/// did not leave, the `pending` rows, and the oldest due time of a `pending` row that is due.
+const G1: &str = "SELECT (SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NOT NULL AND kind = 'firing'),
+       (SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NOT NULL AND kind = 'error'),
+       (SELECT count(*) FROM hune_alert_members m JOIN hune_alert_incidents i ON i.id = m.incident_id
+         WHERE i.open_key IS NOT NULL AND m.left_at IS NULL),
+       (SELECT count(*) FROM hune_alert_outbox WHERE status = 'pending'),
+       (SELECT min(due_at) FROM hune_alert_outbox WHERE status = 'pending' AND due_at <= $1)";
 /// L3: the release of the lock at a stop (26.18 rule 3).
 const L3: &str = "SELECT pg_advisory_unlock($1)";
 
@@ -245,7 +253,8 @@ const W_PUT_SERIES: &str = "INSERT INTO hune_alert_series (uid, kind, series_key
        breach_since = EXCLUDED.breach_since, clear_since = EXCLUDED.clear_since, last_value = EXCLUDED.last_value,
        last_code = EXCLUDED.last_code, last_ref = EXCLUDED.last_ref, last_reason = EXCLUDED.last_reason";
 const W_REMOVE_SERIES: &str = "DELETE FROM hune_alert_series WHERE uid = $1 AND kind = $2 AND series_key = $3";
-const W_INSERT_INCIDENT: &str = "INSERT INTO hune_alert_incidents (id, uid, kind, level, opened_at, closed_at, open_key)
+const W_INSERT_INCIDENT: &str =
+    "INSERT INTO hune_alert_incidents (id, uid, kind, level, opened_at, closed_at, open_key)
   VALUES ($1::text::uuid, $2, $3, $4, $5, NULL, $6)";
 const W_SET_LEVEL: &str = "UPDATE hune_alert_incidents SET level = $2 WHERE id = $1::text::uuid";
 const W_CLOSE: &str =
@@ -270,8 +279,7 @@ const W_INSERT_ROW: &str = "INSERT INTO hune_alert_outbox (id, incident_id, chan
           NULL, $16, NULL, $17)";
 const W_END_ROW: &str = "UPDATE hune_alert_outbox SET status = $2, detail = $3, finished_at = $4, final_failure = $5
  WHERE id = $1::text::uuid AND status = 'pending'";
-const W_SET_DUE: &str =
-    "UPDATE hune_alert_outbox SET due_at = $2 WHERE id = $1::text::uuid AND status = 'pending'";
+const W_SET_DUE: &str = "UPDATE hune_alert_outbox SET due_at = $2 WHERE id = $1::text::uuid AND status = 'pending'";
 const W_INSERT_TRANSITION: &str = "INSERT INTO hune_alert_transitions (id, incident_id, happened_at, kind, series_key,
        channel, message_id, detail)
   VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7::text::uuid, $8)";
@@ -333,8 +341,11 @@ impl LockSession {
     /// Opens the session with the settings of 5.23 of the block, `application_name` = `hune-alerting`, the batch of
     /// 5.23 item 1 and the settings of 26.10 rule 2.
     pub async fn connect(opts: &PgOptions, block: StateBlock) -> R<LockSession> {
-        let tls = conn::build_tls(&opts.sslmode)
-            .map_err(|e| StateError::Db { sqlstate: None, message: block.text(&e.message), broken: true })?;
+        let tls = conn::build_tls(&opts.sslmode).map_err(|e| StateError::Db {
+            sqlstate: None,
+            message: block.text(&e.message),
+            broken: true,
+        })?;
         let mut cfg = conn::build_config(opts);
         cfg.application_name(LOCK_SESSION_NAME);
         let (client, task) = match tls {
@@ -356,6 +367,32 @@ impl LockSession {
     /// Tells if the connection ended: the connection task stopped or the client is closed (26.10 rule 9).
     pub fn is_closed(&self) -> bool {
         self.client.is_closed() || self.task.is_finished()
+    }
+
+    /// A handle that ends the connection task from any thread: the watchdog of 26.10 rule 12 uses it.
+    pub fn abort_handle(&self) -> tokio::task::AbortHandle {
+        self.task.abort_handle()
+    }
+
+    /// Closes the session: the connection task stops, and the server frees the lock (26.10 rule 13).
+    pub fn close(&mut self) {
+        self.task.abort();
+        self.pid = None;
+    }
+
+    /// Reads the counts of the gauges of 26.20 that the state gives, outside a transaction. `now` is the time of
+    /// the read: a row with `due_at` after it is not due.
+    pub async fn gauges(&mut self, now: SystemTime) -> R<Gauges> {
+        let st = self.statement(G1).await?;
+        let row = self.client.query_one(&st, &[&now]).await.map_err(|e| StateError::db(&e))?;
+        let count = |i: usize| -> R<u64> { Ok(get::<i64>(&row, i)?.unsigned_abs()) };
+        Ok(Gauges {
+            firing: count(0)?,
+            error: count(1)?,
+            members: count(2)?,
+            pending: count(3)?,
+            oldest_due: get::<Option<SystemTime>>(&row, 4)?.map(from_system),
+        })
     }
 
     /// The pid of the backend that holds the lock, after a granted try.
@@ -484,6 +521,21 @@ pub struct StateTx<'a> {
     statements: &'a mut HashMap<&'static str, Statement>,
 }
 
+/// The counts of the gauges of 26.20 that the state gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gauges {
+    /// The open incidents of the kind `firing`.
+    pub firing: u64,
+    /// The open incidents of the kind `error`.
+    pub error: u64,
+    /// The members of the open incidents that did not leave.
+    pub members: u64,
+    /// The rows in the status `pending`.
+    pub pending: u64,
+    /// The oldest due time of a `pending` row that is due.
+    pub oldest_due: Option<UtcMillis>,
+}
+
 /// One run row at the start of a leader (26.11 rule 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunRow {
@@ -540,8 +592,10 @@ impl StateTx<'_> {
         let keys = vec![format!("{uid}|firing"), format!("{uid}|error")];
         let incidents = self.q(S3, &[&keys]).await?.iter().map(incident_row).collect::<R<Vec<_>>>()?;
         let ids: Vec<String> = incidents.iter().map(|i| id_text(i.id)).collect();
-        let mut open: Vec<OpenIncident> =
-            incidents.into_iter().map(|incident| OpenIncident { incident, members: Vec::new(), pairs: Vec::new() }).collect();
+        let mut open: Vec<OpenIncident> = incidents
+            .into_iter()
+            .map(|incident| OpenIncident { incident, members: Vec::new(), pairs: Vec::new() })
+            .collect();
         if !ids.is_empty() {
             for row in self.q(S4, &[&ids]).await? {
                 let m = member_row(&row)?;
@@ -654,8 +708,12 @@ impl StateTx<'_> {
                 self.x1(W_SET_NEXT_SEQ, &[&id_text(*incident), channel, &int(*next_seq)?], "set next_seq").await?;
             }
             Write::SetRepeatFrom { incident, channel, repeat_from } => {
-                self.x1(W_SET_REPEAT_FROM, &[&id_text(*incident), channel, &to_system(*repeat_from)], "set repeat_from")
-                    .await?;
+                self.x1(
+                    W_SET_REPEAT_FROM,
+                    &[&id_text(*incident), channel, &to_system(*repeat_from)],
+                    "set repeat_from",
+                )
+                .await?;
             }
             Write::InsertRow(r) => {
                 self.x(
@@ -715,11 +773,8 @@ impl StateTx<'_> {
                 .await?;
             }
             Write::InsertValue(v) => {
-                self.x(
-                    W_INSERT_VALUE,
-                    &[&uid, &to_system(v.at), &v.key, &v.value, &v.level.map(Severity::as_str)],
-                )
-                .await?;
+                self.x(W_INSERT_VALUE, &[&uid, &to_system(v.at), &v.key, &v.value, &v.level.map(Severity::as_str)])
+                    .await?;
             }
             Write::PutRunRecord(r) => {
                 let worst = r.worst.as_ref();
@@ -921,11 +976,9 @@ const D_INCIDENTS_PICK: &str = "SELECT i.id::text FROM hune_alert_incidents i
  WHERE i.closed_at < $1
    AND NOT EXISTS (SELECT 1 FROM hune_alert_outbox o WHERE o.incident_id = i.id AND o.status = 'pending')
  ORDER BY i.closed_at LIMIT $2";
-const D_INCIDENT_TRANSITIONS: &str =
-    "DELETE FROM hune_alert_transitions WHERE incident_id = ANY($1::text[]::uuid[])";
+const D_INCIDENT_TRANSITIONS: &str = "DELETE FROM hune_alert_transitions WHERE incident_id = ANY($1::text[]::uuid[])";
 const D_INCIDENT_ROWS: &str = "DELETE FROM hune_alert_outbox WHERE incident_id = ANY($1::text[]::uuid[])";
-const D_INCIDENT_PAIRS: &str =
-    "DELETE FROM hune_alert_incident_channels WHERE incident_id = ANY($1::text[]::uuid[])";
+const D_INCIDENT_PAIRS: &str = "DELETE FROM hune_alert_incident_channels WHERE incident_id = ANY($1::text[]::uuid[])";
 const D_INCIDENT_MEMBERS: &str = "DELETE FROM hune_alert_members WHERE incident_id = ANY($1::text[]::uuid[])";
 const D_INCIDENTS: &str = "DELETE FROM hune_alert_incidents WHERE id = ANY($1::text[]::uuid[])";
 
@@ -1134,7 +1187,8 @@ mod tests {
 
     #[test]
     fn a_row_id_has_the_canonical_text_and_reads_back() {
-        let id = RowId([0x01, 0x9a, 0xd7, 0xa0, 0x1c, 0x2e, 0x7b, 0x3a, 0x8d, 0x4f, 0x5e, 0x6a, 0x7b, 0x8c, 0x9d, 0x0e]);
+        let id =
+            RowId([0x01, 0x9a, 0xd7, 0xa0, 0x1c, 0x2e, 0x7b, 0x3a, 0x8d, 0x4f, 0x5e, 0x6a, 0x7b, 0x8c, 0x9d, 0x0e]);
         assert_eq!(id_text(id), "019ad7a0-1c2e-7b3a-8d4f-5e6a7b8c9d0e");
         assert_eq!(parse_id("019ad7a0-1c2e-7b3a-8d4f-5e6a7b8c9d0e"), Some(id));
         assert_eq!(parse_id("019AD7A0-1C2E-7B3A-8D4F-5E6A7B8C9D0E"), Some(id));

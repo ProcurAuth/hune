@@ -1,0 +1,497 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The scheduler of 26.11: the schedule in memory, the grid of the start times, the reconcile of 25.14 and the class
+//! C checks of 22.5.
+//!
+//! The leader keeps no copy of the state between two transactions, except this schedule (26.1 rule 2): for each alert,
+//! the etag and the due time of its run row, the last content that it applied (25.14) and the result of its checks.
+
+use super::run::{RunResult, run_alert};
+use super::write::{write_check_fault, write_removal, write_run};
+use super::{ConfigChecks, Lost, SessionQueue, Shared};
+use hune_core::alert::state::{CheckFault, LeaveReason, Run};
+use hune_core::alert::{CanonicalAlert, check_class_c, folder_gone, read_stored_alert};
+use hune_core::etag::Etag;
+use hune_core::time::UtcMillis;
+use hune_store::{AlertEntry, CatalogEntry, DocKey, FolderId, Store, VersionKind};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinSet;
+use tokio::time::Instant;
+
+/// The offset of an alert on its grid (26.11 rule 5): the first 8 bytes of the SHA-256 of the uid, as an unsigned
+/// big-endian integer, modulo `every` in milliseconds.
+pub fn grid_offset(uid: &str, every_ms: u64) -> u64 {
+    let digest = Sha256::digest(uid.as_bytes());
+    let mut first = [0u8; 8];
+    first.copy_from_slice(&digest[..8]);
+    u64::from_be_bytes(first) % every_ms.max(1)
+}
+
+/// The first time of the grid of an alert that is later than `end` (26.11 rule 6). A run that lasts longer than
+/// `every` skips the times that it covers.
+pub fn next_on_grid(uid: &str, every_ms: u64, end: UtcMillis) -> UtcMillis {
+    let every = i128::from(every_ms.max(1));
+    let offset = i128::from(grid_offset(uid, every_ms));
+    let k = (i128::from(end.as_millis()) - offset).div_euclid(every) + 1;
+    UtcMillis::from_millis(i64::try_from(offset + k * every).unwrap_or(i64::MAX))
+}
+
+/// The content of an alert that the leader applied last (25.14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Applied {
+    /// The head version of a PostgreSQL store, or 0 for an alert with no version (a volume file).
+    version: u64,
+    etag: Etag,
+    folder: FolderId,
+    enabled: bool,
+}
+
+/// The schedule of one alert.
+#[derive(Debug, Default)]
+struct Entry {
+    /// The etag of the run row: the version of the last run or check. `None`: no run row.
+    run_etag: Option<Etag>,
+    /// The due time of the run row. `None`: due at once.
+    next_run_at: Option<UtcMillis>,
+    /// A run of the alert holds a slot (26.11 rule 4).
+    running: bool,
+    /// The last content that the leader applied (25.14).
+    applied: Option<Applied>,
+    /// The etag of the version that the class C checks read, and the first fault of the checks (26.11 rule 10).
+    checked: Option<(Etag, Option<CheckFault>)>,
+    /// The etag and the code of the last failed check that the leader wrote (26.11 rule 12).
+    fault_written: Option<(Etag, &'static str)>,
+}
+
+/// The end of one run: what the scheduler keeps of it.
+struct RunDone {
+    uid: String,
+    /// The etag and the due time of the run row that the write stored, or `None` for a dropped run.
+    written: Option<(Etag, UtcMillis)>,
+    /// The end of the leadership, when the write ended it.
+    lost: Option<Lost>,
+}
+
+/// The view of one valid alert of the catalog.
+fn valid(entry: &AlertEntry) -> Option<(&hune_store::Current, &Arc<CanonicalAlert>)> {
+    match entry {
+        CatalogEntry::Valid { current, doc } => Some((current, doc)),
+        CatalogEntry::Invalid { .. } => None,
+    }
+}
+
+fn applied_of(entry: &AlertEntry) -> Option<Applied> {
+    let (current, doc) = valid(entry)?;
+    Some(Applied {
+        version: current.version,
+        etag: current.etag,
+        folder: current.folder.clone(),
+        enabled: doc.alert().enabled,
+    })
+}
+
+/// The schedule of a leader, and the runs that hold a slot.
+pub struct Scheduler {
+    shared: Arc<Shared>,
+    queue: Arc<SessionQueue>,
+    entries: BTreeMap<String, Entry>,
+    slots: Arc<Semaphore>,
+    runs: JoinSet<RunDone>,
+}
+
+/// What the start of a leader read: the fields of `alerting.leader.acquired` (26.19).
+pub struct Started {
+    /// The schedule.
+    pub scheduler: Scheduler,
+    /// The run rows.
+    pub runs: usize,
+    /// The open incidents.
+    pub open_incidents: u64,
+}
+
+impl Scheduler {
+    /// The start of a leader (26.10 rule 6, 26.11 rules 1 and 2): it reads the run rows and makes the schedule, then
+    /// it runs the reconcile. A uid with state that the catalog does not hold gets the row `delete`, and a disabled
+    /// alert with state gets the row `disable` (25.14 rule 12).
+    pub async fn start(shared: Arc<Shared>, queue: Arc<SessionQueue>) -> Result<Started, Lost> {
+        let (rows, with_state, open_incidents) = {
+            let mut session = queue.lock().await;
+            let mut tx = session.begin().await.map_err(|e| Lost::of(super::LostReason::SessionLost, &e))?;
+            let read = async {
+                let rows = tx.run_rows().await?;
+                let uids = tx.uids_with_state().await?;
+                let open = tx.open_incidents().await?;
+                Ok::<_, hune_store::postgres::alert_state::StateError>((rows, uids, open))
+            }
+            .await
+            .map_err(|e| Lost::of(super::LostReason::SessionLost, &e))?;
+            drop(tx);
+            read
+        };
+        let slots = Arc::new(Semaphore::new(usize::try_from(shared.keys.max_concurrent_evaluations).unwrap_or(1)));
+        let mut s = Scheduler { shared, queue, entries: BTreeMap::new(), slots, runs: JoinSet::new() };
+        for r in &rows {
+            let e = s.entries.entry(r.uid.clone()).or_default();
+            e.run_etag = Some(r.etag);
+            e.next_run_at = Some(r.next_run_at);
+        }
+        let catalog: BTreeMap<String, Arc<AlertEntry>> =
+            s.shared.catalog.alerts().into_iter().map(|e| (e.uid().as_str().to_owned(), e)).collect();
+        for uid in &with_state {
+            let reason = match catalog.get(uid) {
+                None => Some(LeaveReason::Deleted),
+                Some(entry) => match valid(entry) {
+                    Some((_, doc)) if !doc.alert().enabled => Some(LeaveReason::Disabled),
+                    _ => None,
+                },
+            };
+            if let Some(reason) = reason {
+                s.remove_state(uid, reason).await?;
+            }
+        }
+        // The schedule keeps the alerts of the catalog only. A uid that the catalog does not hold has no state now.
+        s.entries.retain(|uid, _| catalog.contains_key(uid));
+        for (uid, entry) in &catalog {
+            s.entries.entry(uid.clone()).or_default().applied = applied_of(entry);
+        }
+        Ok(Started { runs: rows.len(), open_incidents, scheduler: s })
+    }
+
+    /// Applies a removal of 25.14 and forgets the run row of the alert.
+    async fn remove_state(&mut self, uid: &str, reason: LeaveReason) -> Result<(), Lost> {
+        write_removal(&self.shared, &self.queue, uid, reason).await?;
+        if let Some(e) = self.entries.get_mut(uid) {
+            e.run_etag = None;
+            e.next_run_at = None;
+            e.fault_written = None;
+        }
+        Ok(())
+    }
+
+    /// One tick of the scheduler (26.11 rule 3): the ends of the runs, the reconcile of the changes of the catalog
+    /// (25.14), the class C checks, then the runs of the alerts that are due. `Err` ends the leadership.
+    pub async fn tick(&mut self) -> Result<(), Lost> {
+        while let Some(done) = self.runs.try_join_next() {
+            self.finished(done)?;
+        }
+        // 26.18 rule 2: from the signal of a stop, the leader starts no run.
+        if self.shared.state.stopping() {
+            return Ok(());
+        }
+        let catalog: BTreeMap<String, Arc<AlertEntry>> =
+            self.shared.catalog.alerts().into_iter().map(|e| (e.uid().as_str().to_owned(), e)).collect();
+        self.reconcile(&catalog).await?;
+        let folders: BTreeSet<FolderId> = self.shared.catalog.folders().into_iter().map(|f| f.id).collect();
+        let mut counts = Counts::default();
+        let mut due: Vec<(Option<UtcMillis>, String)> = Vec::new();
+        let now = self.shared.clock.wall();
+        for (uid, entry) in &catalog {
+            let Some((current, doc)) = valid(entry) else {
+                // 26.11 rule 13: an invalid entry is not scheduled and writes nothing.
+                counts.invalid += 1;
+                continue;
+            };
+            if !doc.alert().enabled {
+                counts.disabled += 1;
+                continue;
+            }
+            if self.check(uid, &current.folder, doc, &folders).await? {
+                counts.not_run += 1;
+                continue;
+            }
+            counts.enabled += 1;
+            let e = self.entries.entry(uid.clone()).or_default();
+            if e.running {
+                continue;
+            }
+            // 26.11 rules 1, 7 and 8: no run row, another etag, or a due time that passed.
+            let at_once = e.run_etag != Some(current.etag) || e.next_run_at.is_none();
+            if at_once || e.next_run_at.is_some_and(|n| n <= now) {
+                due.push((if at_once { None } else { e.next_run_at }, uid.clone()));
+            }
+        }
+        counts.publish(&self.shared);
+        due.sort();
+        for (scheduled, uid) in due {
+            let Ok(permit) = self.slots.clone().try_acquire_owned() else { break };
+            let Some(entry) = catalog.get(&uid) else { continue };
+            let Some((_, doc)) = valid(entry) else { continue };
+            self.start_run(uid, doc.clone(), scheduled, permit);
+        }
+        Ok(())
+    }
+
+    fn finished(&mut self, done: Result<RunDone, tokio::task::JoinError>) -> Result<(), Lost> {
+        let Ok(done) = done else { return Ok(()) };
+        if let Some(e) = self.entries.get_mut(&done.uid) {
+            e.running = false;
+            if let Some((etag, next)) = done.written {
+                e.run_etag = Some(etag);
+                e.next_run_at = Some(next);
+            }
+        }
+        match done.lost {
+            Some(lost) => Err(lost),
+            None => Ok(()),
+        }
+    }
+
+    /// Starts one run in a task that keeps its slot until its write commits or fails (26.11 rule 4).
+    fn start_run(
+        &mut self,
+        uid: String,
+        doc: Arc<CanonicalAlert>,
+        scheduled: Option<UtcMillis>,
+        permit: OwnedSemaphorePermit,
+    ) {
+        if let Some(e) = self.entries.get_mut(&uid) {
+            e.running = true;
+        }
+        let shared = self.shared.clone();
+        let queue = self.queue.clone();
+        self.runs.spawn(async move {
+            let _permit = permit;
+            let metrics = &shared.state.metrics.alert;
+            metrics.runs_in_flight.add(1);
+            let done = one_run(&shared, &queue, uid, doc, scheduled).await;
+            metrics.runs_in_flight.add(-1);
+            done
+        });
+    }
+
+    /// The class C checks of 22.5 on the current version, one time for each uid and etag, and the folder at each
+    /// tick (26.11 rule 10). A fault writes the record `not_run` one time for each etag and code (rules 11 and 12).
+    /// After a fault, an alert that passes is due at once (rule 7). It gives `true` when the alert fails a check.
+    async fn check(
+        &mut self,
+        uid: &str,
+        folder: &FolderId,
+        doc: &Arc<CanonicalAlert>,
+        folders: &BTreeSet<FolderId>,
+    ) -> Result<bool, Lost> {
+        let etag = *doc.etag();
+        let e = self.entries.entry(uid.to_owned()).or_default();
+        if e.checked.as_ref().is_none_or(|(checked, _)| *checked != etag) {
+            let view = ConfigChecks::new(&self.shared.state.config, &self.shared.keys);
+            let (errors, _) = check_class_c(doc.alert(), &view);
+            let fault = errors.first().and_then(|err| CheckFault::of(doc.alert(), folder.as_str(), err));
+            e.checked = Some((etag, fault));
+        }
+        let class_c = e.checked.as_ref().and_then(|(_, f)| f.clone());
+        let fault = class_c.or_else(|| {
+            (!folders.contains(folder))
+                .then(|| CheckFault::of(doc.alert(), folder.as_str(), &folder_gone(folder.as_str())))
+                .flatten()
+        });
+        let Some(fault) = fault else {
+            if e.fault_written.take().is_some() {
+                e.next_run_at = None;
+            }
+            return Ok(false);
+        };
+        if e.running || e.fault_written == Some((etag, fault.code())) {
+            return Ok(true);
+        }
+        write_check_fault(&self.shared, &self.queue, doc.alert(), &etag, &fault).await?;
+        let now = self.shared.clock.wall();
+        let e = self.entries.entry(uid.to_owned()).or_default();
+        e.fault_written = Some((etag, fault.code()));
+        e.run_etag = Some(etag);
+        e.next_run_at = Some(now);
+        Ok(true)
+    }
+
+    /// The reconcile of the changes of the catalog (25.14, 26.11 rules 2 and 15), in the reconcile slot, one alert
+    /// at a time. An alert with a run in flight waits for the next tick, so a run never writes after a removal.
+    async fn reconcile(&mut self, catalog: &BTreeMap<String, Arc<AlertEntry>>) -> Result<(), Lost> {
+        let gone: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(uid, e)| e.applied.is_some() && !e.running && !catalog.contains_key(*uid))
+            .map(|(uid, _)| uid.clone())
+            .collect();
+        for uid in gone {
+            let applied = self.entries.get(&uid).and_then(|e| e.applied.clone());
+            if let Some(applied) = applied {
+                self.apply_changes(&uid, &applied, None).await?;
+            }
+            self.entries.remove(&uid);
+        }
+        for (uid, entry) in catalog {
+            // 25.14 rule 11, 26.11 rule 13: an invalid entry applies no row: the leader keeps its last content.
+            let Some(now) = applied_of(entry) else { continue };
+            let e = self.entries.entry(uid.clone()).or_default();
+            if e.running {
+                continue;
+            }
+            match e.applied.clone() {
+                // A new alert, a create or the restore of a deleted alert: no row (25.14).
+                None => e.applied = Some(now),
+                Some(before) if before == now => {}
+                Some(before) => {
+                    self.apply_changes(uid, &before, Some(&now)).await?;
+                    if let Some(e) = self.entries.get_mut(uid) {
+                        e.applied = Some(now);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Applies the changes from the content `before` to the content `now` (`None`: the alert left the catalog). An
+    /// alert of the primary store applies its versions after `before.version`, in version order (26.11 rule 2). An
+    /// alert with no version, or whose versions are gone, compares the two contents (25.14 rules 10 and 12).
+    async fn apply_changes(&mut self, uid: &str, before: &Applied, now: Option<&Applied>) -> Result<(), Lost> {
+        let mut enabled = before.enabled;
+        let mut present = true;
+        let versions = self.versions_after(uid, before.version).await;
+        if versions.is_empty() {
+            let reason = match now {
+                None => Some(LeaveReason::Deleted),
+                Some(n) if enabled && !n.enabled => Some(LeaveReason::Disabled),
+                Some(_) => None,
+            };
+            if let Some(reason) = reason {
+                self.remove_state(uid, reason).await?;
+            }
+            return Ok(());
+        }
+        let last = versions.last().map(|v| v.0);
+        for (number, kind) in versions {
+            let next = match kind {
+                VersionKind::Delete => {
+                    if present {
+                        self.remove_state(uid, LeaveReason::Deleted).await?;
+                    }
+                    present = false;
+                    continue;
+                }
+                VersionKind::Disable => false,
+                VersionKind::Enable => true,
+                VersionKind::Move => enabled,
+                // The last version is the current content of the catalog.
+                _ if Some(number) == last && now.is_some() => now.is_some_and(|n| n.enabled),
+                _ => self.enabled_of(uid, number).await.unwrap_or(enabled),
+            };
+            if present && enabled && !next {
+                self.remove_state(uid, LeaveReason::Disabled).await?;
+            }
+            present = true;
+            enabled = next;
+        }
+        if now.is_none() && present {
+            self.remove_state(uid, LeaveReason::Deleted).await?;
+        }
+        Ok(())
+    }
+
+    /// The versions of an alert after `after`, in version order: at most `history_keep` of them, from the primary
+    /// store (26.11 rule 2). An alert with no version, and a failed read, give none.
+    async fn versions_after(&self, uid: &str, after: u64) -> Vec<(u64, VersionKind)> {
+        if after == 0 {
+            return Vec::new();
+        }
+        let Ok(key) = hune_store::Uid::parse(uid).map(DocKey::alert) else { return Vec::new() };
+        let keep = self.shared.state.config.storage.postgres.as_ref().and_then(|p| p.history_keep).unwrap_or(1);
+        let Ok(mut list) = self.shared.stores.history(&key, None, keep).await else { return Vec::new() };
+        list.retain(|v| v.version > after);
+        list.sort_by_key(|v| v.version);
+        list.into_iter().map(|v| (v.version, v.kind)).collect()
+    }
+
+    /// The member `enabled` of a stored version. `None` when the version cannot be read.
+    async fn enabled_of(&self, uid: &str, version: u64) -> Option<bool> {
+        let key = DocKey::alert(hune_store::Uid::parse(uid).ok()?);
+        let v = self.shared.stores.version(&key, version).await.ok()?;
+        let bytes = v.bytes?;
+        Some(read_stored_alert(&bytes, None).ok()?.alert.alert().enabled)
+    }
+}
+
+/// One run and its write (24.1). The start time `t` is `wall()` and the deadline starts on `mono()` (24.2).
+async fn one_run(
+    shared: &Arc<Shared>,
+    queue: &SessionQueue,
+    uid: String,
+    doc: Arc<CanonicalAlert>,
+    scheduled: Option<UtcMillis>,
+) -> RunDone {
+    let started = Instant::now();
+    let t = shared.clock.wall();
+    if let Some(at) = scheduled {
+        let lag = (t.as_millis() - at.as_millis()).max(0);
+        shared.state.metrics.alert.run_lag.observe(&[], lag as f64 / 1000.0);
+    }
+    let outcome = match run_alert(shared, doc.clone(), t, started).await {
+        RunResult::Done(outcome) => outcome,
+        RunResult::Dropped => return RunDone { uid, written: None, lost: None },
+    };
+    let duration_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    let next = next_on_grid(&uid, doc.alert().every.ms(), shared.clock.wall());
+    let etag = *doc.etag();
+    let run = Run { alert: doc.alert(), etag: &etag, t, duration_ms, next_run_at: next, instance: shared.instance };
+    match write_run(shared, queue, &uid, &run, &outcome).await {
+        Ok(()) => RunDone { uid, written: Some((etag, next)), lost: None },
+        Err(lost) => RunDone { uid, written: None, lost: Some(lost) },
+    }
+}
+
+/// The alerts of the catalog for each value of the label `state` of `hune_alert_alerts` (26.20).
+#[derive(Debug, Default)]
+struct Counts {
+    enabled: i64,
+    disabled: i64,
+    not_run: i64,
+    invalid: i64,
+}
+
+impl Counts {
+    fn publish(&self, shared: &Shared) {
+        let g = &shared.state.metrics.alert.alerts;
+        g.set(&["enabled"], self.enabled);
+        g.set(&["disabled"], self.disabled);
+        g.set(&["not_run"], self.not_run);
+        g.set(&["invalid"], self.invalid);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_offset_is_the_first_8_bytes_of_the_sha_256_of_the_uid() {
+        // SHA-256 of "api-errors" starts with these 8 bytes (computed with the crate sha2 in the test).
+        let digest = Sha256::digest(b"api-errors");
+        let n = u64::from_be_bytes([
+            digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+        ]);
+        assert_eq!(grid_offset("api-errors", 60_000), n % 60_000);
+        assert!(grid_offset("api-errors", 60_000) < 60_000);
+        assert_eq!(grid_offset("x", 1), 0);
+    }
+
+    #[test]
+    fn the_next_time_is_the_first_time_of_the_grid_after_the_end() {
+        let uid = "replication-delay";
+        let every = 30_000;
+        let offset = i64::try_from(grid_offset(uid, every)).unwrap();
+        // 1796126700000 is a multiple of 30,000: the time of the grid with k = 59,870,890 is this time plus the offset.
+        let base = 1_796_126_700_000 + offset;
+        // An end on a time of the grid gives the next time.
+        assert_eq!(next_on_grid(uid, every, UtcMillis::from_millis(base)).as_millis(), base + 30_000);
+        // An end 1 ms before a time of the grid gives that time.
+        assert_eq!(next_on_grid(uid, every, UtcMillis::from_millis(base - 1)).as_millis(), base);
+        // A run longer than `every` skips the times that it covers (26.11 rule 6).
+        assert_eq!(next_on_grid(uid, every, UtcMillis::from_millis(base + 95_000)).as_millis(), base + 120_000);
+        // Each result is on the grid.
+        for end in [0i64, 1, 29_999, 1_796_126_712_345] {
+            let n = next_on_grid(uid, every, UtcMillis::from_millis(end)).as_millis();
+            assert_eq!((n - offset).rem_euclid(30_000), 0);
+            assert!(n > end && n <= end + 30_000);
+        }
+    }
+}

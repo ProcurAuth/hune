@@ -12,7 +12,7 @@ mod pages;
 mod paging;
 pub(crate) mod prepass;
 mod preview;
-mod query;
+pub(crate) mod query;
 mod session;
 mod sources;
 mod stubs;

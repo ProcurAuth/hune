@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod access;
+mod alerting;
 mod cli;
 mod gzip;
 mod log;
