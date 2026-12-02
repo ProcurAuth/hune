@@ -175,6 +175,8 @@ enum Form {
 }
 
 struct KeyRes {
+    /// The descriptor that the attributes resolved against: one variant when the key has several.
+    desc: &'static KeyDesc,
     value: Option<(Value, Source)>,
     errors: Vec<ConfigError>,
     line: u32,
@@ -277,7 +279,7 @@ fn read_file_value(path_literal: &Literal) -> Result<(String, String), String> {
 }
 
 fn resolve_key(
-    key: &KeyDesc,
+    key: &'static KeyDesc,
     key_display: &str,
     entries: &[(Form, &Attr)],
     env: &CapturedEnvironment,
@@ -290,7 +292,7 @@ fn resolve_key(
         Form::File => format!("{name}_file"),
     };
     let first_line = entries[0].1.line;
-    let mut res = KeyRes { value: None, errors: Vec::new(), line: first_line };
+    let mut res = KeyRes { desc: key, value: None, errors: Vec::new(), line: first_line };
     let mut err = |message: String, line: u32| res.errors.push(ConfigError::at(key_display, message, line));
 
     // A secret in clear text stops the start, also together with another form (13.5).
@@ -357,20 +359,49 @@ fn resolve_key(
     res
 }
 
-/// Classify the name of an attribute against the keys of a block.
-fn classify(schema: &Schema, block_path: &str, name: &str) -> Option<(&'static KeyDesc, Form)> {
-    let keys: Vec<&'static KeyDesc> = schema.keys_of(block_path).collect();
-    if let Some(k) = keys.iter().find(|k| k.name() == name) {
+/// Classify the name of an attribute against the keys of a block. `modes` holds the values of the local mode keys of
+/// the block: they choose the variant of a key that has several.
+fn classify(
+    schema: &Schema,
+    block_path: &str,
+    name: &str,
+    modes: &HashMap<&'static str, String>,
+) -> Option<(&'static KeyDesc, Form)> {
+    let mode = |path: &'static str| modes.get(path).cloned();
+    if let Some(k) = schema.key_for(block_path, name, &mode) {
         return Some((k, Form::Value));
     }
     for (suffix, form) in [("_env", Form::Env), ("_file", Form::File)] {
         if let Some(base) = name.strip_suffix(suffix) {
-            if let Some(k) = keys.iter().find(|k| k.name() == base) {
+            if let Some(k) = schema.key_for(block_path, base, &mode) {
                 return Some((k, form));
             }
         }
     }
     None
+}
+
+/// The values of the local mode keys of a block, read from its attributes before the other keys: the key `type` of a
+/// block `channel`, for example. A mode key accepts only the value form. A value that is not valid gives no entry, and
+/// its own check reports it.
+fn local_modes(schema: &Schema, block_path: &str, body: &Body) -> HashMap<&'static str, String> {
+    let mut modes = HashMap::new();
+    for key in schema.keys_of(block_path) {
+        let (Applies::When(terms) | Applies::WhenOptional(terms)) = key.applies else { continue };
+        for term in terms.iter().filter(|t| schema.is_local(t)) {
+            if modes.contains_key(term.key) {
+                continue;
+            }
+            let Some(mode_key) = schema.key(term.key) else { continue };
+            let Some(attr) = body.attrs.iter().find(|a| a.name == mode_key.name()) else { continue };
+            if let Some(text) =
+                check_literal(&mode_key.kind, false, &attr.value).ok().and_then(|v| v.as_condition_text())
+            {
+                modes.insert(term.key, text);
+            }
+        }
+    }
+    modes
 }
 
 /// What the build of the blocks needs to resolve a key: the environment and the read mode.
@@ -390,11 +421,12 @@ fn build_instance(
     reads: Reads<'_>,
 ) -> Inst {
     let mut inst = Inst { desc, label, display, line, keys: HashMap::new(), errors: Vec::new(), children: Vec::new() };
+    let modes = local_modes(schema, desc.path, body);
     // Group the attributes by key, in file order.
     let mut groups: Vec<(&'static KeyDesc, Vec<(Form, &Attr)>)> = Vec::new();
     for attr in &body.attrs {
-        match classify(schema, desc.path, &attr.name) {
-            Some((key, form)) => match groups.iter_mut().find(|(k, _)| k.path == key.path) {
+        match classify(schema, desc.path, &attr.name, &modes) {
+            Some((key, form)) => match groups.iter_mut().find(|(k, _)| std::ptr::eq(*k, key)) {
                 Some((_, entries)) => entries.push((form, attr)),
                 None => groups.push((key, vec![(form, attr)])),
             },
@@ -475,13 +507,16 @@ struct Finalizer<'a> {
 }
 
 impl Finalizer<'_> {
-    fn decide(&self, applies: &Applies) -> Decision {
+    /// Decide a rule. A global mode key takes its value in `lookup`, and a local mode key in `local`: the values of the
+    /// block of the key.
+    fn decide(&self, applies: &Applies, local: &HashMap<&'static str, Value>) -> Decision {
         let (Applies::When(terms) | Applies::WhenOptional(terms)) = applies else {
             return Decision::Yes;
         };
         let mut unknown = false;
         for (i, term) in terms.iter().enumerate() {
-            match self.lookup.get(term.key).and_then(Value::as_condition_text) {
+            let value = self.lookup.get(term.key).or_else(|| local.get(term.key));
+            match value.and_then(Value::as_condition_text) {
                 Some(text) if text == term.equals => {}
                 Some(_) => return Decision::No(i),
                 None => unknown = true,
@@ -517,6 +552,40 @@ impl Finalizer<'_> {
         "not permitted".to_string()
     }
 
+    /// The message for a key that a mode forbids. A local mode key shows with the label of its block, and a key with
+    /// variants is for the value of each variant.
+    fn key_forbidden_message(
+        &self,
+        key: &KeyDesc,
+        failed: usize,
+        block_display: &str,
+        local: &HashMap<&'static str, Value>,
+    ) -> String {
+        let (Applies::When(terms) | Applies::WhenOptional(terms)) = key.applies else {
+            return self.forbidden_message(&key.applies, failed);
+        };
+        let term = &terms[failed];
+        if !self.schema.is_local(term) {
+            return self.forbidden_message(&key.applies, failed);
+        }
+        let mode_name = term.key.rsplit_once('.').map_or(term.key, |(_, n)| n);
+        let mode_key = join_display(block_display, mode_name);
+        let current = local.get(term.key).map(Value::print).unwrap_or_default();
+        let values: Vec<String> = self
+            .schema
+            .keys
+            .iter()
+            .filter(|k| k.path == key.path)
+            .filter_map(|k| self.schema.local_term(&k.applies))
+            .filter(|t| t.key == term.key)
+            .map(|t| self.required_text(t.key, t.equals))
+            .collect();
+        format!(
+            "not permitted when `{mode_key}` is {current}; the key is only for `{mode_key}` = {}",
+            values.join(" or ")
+        )
+    }
+
     fn missing_block_message(&self, applies: &Applies) -> String {
         if let Applies::When(terms) | Applies::WhenOptional(terms) = applies {
             if let Some(term) = terms.first() {
@@ -547,13 +616,21 @@ impl Finalizer<'_> {
             line: inst.line,
         });
         let mut keys = inst.keys;
+        // The values of the keys of this block, for the local mode keys.
+        let local: HashMap<&'static str, Value> =
+            keys.iter().filter_map(|(path, res)| res.value.as_ref().map(|(v, _)| (*path, v.clone()))).collect();
         for key in self.schema.keys_of(inst.desc.path) {
-            let present = keys.remove(key.path);
+            // The attributes resolved against one descriptor only: a variant that the mode did not choose has none.
+            let present = match keys.get(key.path) {
+                Some(res) if std::ptr::eq(res.desc, key) => keys.remove(key.path),
+                _ => None,
+            };
             let key_display = join_display(&inst.display, key.name());
-            let schema_idx = self.schema.key_index(key.path).unwrap_or(usize::MAX);
-            match (self.decide(&key.applies), present) {
+            let schema_idx = self.schema.index_of(key).unwrap_or(usize::MAX);
+            match (self.decide(&key.applies, &local), present) {
                 (Decision::No(i), Some(res)) => {
-                    self.errors.push(ConfigError::at(key_display, self.forbidden_message(&key.applies, i), res.line));
+                    let message = self.key_forbidden_message(key, i, &inst.display, &local);
+                    self.errors.push(ConfigError::at(key_display, message, res.line));
                 }
                 (Decision::No(_), None) => {}
                 (_, Some(res)) => {
@@ -604,7 +681,19 @@ impl Finalizer<'_> {
         order: Order,
     ) {
         let Order { rank, instance: instance_idx, labelled: labelled_rank } = order;
+        let no_local = HashMap::new();
         if desc.labelled {
+            // A mode can forbid a labelled block: each block of the file is then an error.
+            if let Decision::No(i) = self.decide(&desc.applies, &no_local) {
+                for inst in &instances {
+                    self.errors.push(ConfigError::at(
+                        inst.display.clone(),
+                        self.forbidden_message(&desc.applies, i),
+                        inst.line,
+                    ));
+                }
+                return;
+            }
             if instances.len() < desc.min || instances.len() > desc.max {
                 self.errors.push(ConfigError::new(
                     shown,
@@ -623,7 +712,7 @@ impl Finalizer<'_> {
             }
             return;
         }
-        match (self.decide(&desc.applies), instances.is_empty()) {
+        match (self.decide(&desc.applies, &no_local), instances.is_empty()) {
             (Decision::No(i), false) => {
                 let first = &instances[0];
                 self.errors.push(ConfigError::at(

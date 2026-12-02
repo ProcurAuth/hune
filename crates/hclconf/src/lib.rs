@@ -23,6 +23,6 @@ pub use check::{
 pub use env::CapturedEnvironment;
 pub use error::ConfigError;
 pub use reference::{render_hcl, render_markdown, MarkdownSpec};
-pub use schema::{Applies, BlockDesc, Forms, KeyDesc, Kind, Profile, Ref, Schema, Term, TextRule};
+pub use schema::{Applies, BlockDesc, Forms, KeyDesc, Kind, Profile, Ref, RefBlock, Schema, Term, TextRule};
 pub use secret::Secret;
 pub use value::Value;
