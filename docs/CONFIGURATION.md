@@ -367,7 +367,8 @@ channel "ops-telegram" {
 ```
 
 - A secret of a channel accepts only `_env` and `_file`. The secrets are `bot_token`, `webhook_url`, `api_key`, `header_value` and `password`.
-- `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a `channel` block, and forbidden when it has none.
+- `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.
+- Each channel uses TLS, except a `portal` or `webhook` channel with `plain_http = true`. The key `plain_http` is necessary for these two types. The value `true` needs an `http` URL and sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.
 - `alerting.public_url` is the address of Hune in the link of each message. Its path, followed by `/`, equals `server.base_path`.
 - `storage.postgres.host` goes direct to the primary server, with no pooler. The leader of the alerts holds a session lock there.
 - With `access.mode = "open"`, the start gives a warning: each request can save an alert and send messages through each channel.
@@ -377,6 +378,7 @@ channel "ops-telegram" {
 | Command | Function |
 | --- | --- |
 | `hune check-config -c <file>` | Check the file, print each error and exit. It sends nothing on the network. |
+| `hune check-files -c <file>` | Read the files of each volume of the file with the checks of the start, print each fault and exit. It reads no secret and sends nothing on the network. |
 | `hune print-config -c <file>` | Check the file and print the value and the source of each key. |
 | `hune print-reference --format markdown` | Print the configuration reference from the table of keys. |
 | `hune print-reference --format hcl --profile local` | Print a complete file for the topology local or distributed. |

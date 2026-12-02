@@ -66,9 +66,9 @@ The configuration files, the tests and the generated reference (13.21) change wi
 |---|---|
 | Head of 01, 1.1, 1.2, 1.4 | Nine files; alerts in scope; LOCAL runs no alert; a read-only deployment runs the alert files of its volumes. |
 | 2.1 (D5, D6, D12, D14, D19, D29, D30, D54, D62, D66, D73; D90-D99, D170-D179) | Decisions name the module. |
-| 3.1, 3.2, 3.4 R6, 3.5 to 3.9, 3.16 | Tools carry alerts; crates hold Math parser and leader; channel TLS; leader loop, run and send tasks, 24 routes, catalog. |
+| 3.1, 3.2, 3.4 R6, 3.5 to 3.9, 3.16 | Tools carry alerts; the command `check-files`; crates hold Math parser and leader; channel TLS; leader loop, run and send tasks, 24 routes, catalog. |
 | 4.1, 4.3, 4.5b, 4.15 rule 1, 4.35 to 4.38, 4.42 item 13 | Alert kind, alert uid and channel name, time range; alert limits, validation steps, five codes, canonical form, format. |
-| 5.1 to 5.11, 5.17, 5.21 to 5.28, 5.30, 5.33, 5.36 to 5.44 | Store trait carries the kind; enable and disable versions; MAX_ALERTS; volume files `.alert.json` and `.history-alert`; no pooler; schema 4 with twelve tables; the state database of `alerting.postgres` (26.1a); rights, P30, delete_folder, S4; suite per kind; the tools and the stores carry alerts. |
+| 5.1 to 5.11, 5.17, 5.19, 5.21 to 5.28, 5.30, 5.33, 5.36 to 5.44 | Store trait carries the kind; `check-files` opens each volume read-only; enable and disable versions; MAX_ALERTS; volume files `.alert.json` and `.history-alert`; no pooler; schema 4 with twelve tables; the state database of `alerting.postgres` (26.1a); rights, P30, delete_folder, S4; suite per kind; the tools and the stores carry alerts. |
 | 6.3, 6.4, 6.6, 6.8 to 6.11, 6.24, 6.25, 6.27, 6.28 | Headers, idempotency, Retry-After, Location; four codes and eleven alert causes; 23 API rows; session member, folder delete, shell of /alerts; body limits, permits; step 3 gives alerting_disabled. |
 | 7.3, 7.4, 7.16f, 7.17, 7.18, 7.57, 7.88, 7.99 | Run reads the clock; D from max_data_points; profile "alert"; the sentences on alert rules of a frame go; no lookup. |
 | 8.1, 8.8, 8.9, 8.10, 8a.11, 8b.11 | Kinds alert and alert_dry_run, no subject, deadline. |
@@ -76,17 +76,17 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 10.3, 10.7, 10.8, 10.9 | Shared query area; folder text; alert draft key; save texts. |
 | 11.3, 11.13, 11.15 to 11.21, 11.23 to 11.31, 11.35 | Mode table, PDP requests, tree, chain, mapping, action document, pre-pass, unknown uid, ceilings, filter, options, cache, PDP outage, errors, bounds, read-only. |
 | 12.1 to 12.5, 12.10, 12.14 to 12.18 | Scope, assets, boundary row, threats T150 to T199, open mode; channel secrets, TLS and plain HTTP, logs, limits, supply chain. |
-| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C104, W30 to W36; example files; print-config; reference columns; environment test. |
+| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.19a, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C104, W30 to W36; example files; the command `check-files`; print-config; reference columns; environment test. |
 | 14.4, 14.7, 14.8, 14.11 to 14.15, 14.19, 14.22 | Readyz, events, metrics, the field `block` of `store.schema.*`; audit line, start, schema lock, stop, Retry-After, dependencies; update to schema 4; import counts. |
 | 15.6 | Grafana alert rules stay out; alerts are not annotations. |
-| 16.2, 16.5, 16.10a, 16.17, 16.17a, 16.18 | Pointer to section 32; K01 and K06; shared vectors; job `alerting`, build task, policy checks of 32.18. |
+| 16.2, 16.5, 16.10a, 16.17, 16.17a, 16.18 | Pointer to section 32; K01, K06 and K27; shared vectors; job `alerting`, build task, policy checks of 32.18. |
 | 17.1, 17.6, 17.8 | Layout of hune-core and fixtures; example files get alerting off. |
 | 18.13, 19.1, 19.20e, 19.38 to 19.40 | Out-of-scope line, section 33, annotations; alert needs a folder; history right; read_only runs the alert files with `alerting.postgres`. |
 | 20.1, 20.2 | Terms of 21.6; references RFC 2047, 3339, 3463, 3834, 5234, 8785. |
 | README.md, SECURITY.md | Alerts area, tree, nine parts; coverage, out of scope, URL tokens. |
-| CONFIGURATION.md | Blocks, example, Alerting section. |
+| CONFIGURATION.md | Blocks, example, Alerting section, commands. |
 | ACCESS.md | Tree, four actions, questions, unknown uid, filter, options, logs, checklist. |
-| SECURITY-MODEL.md, OPERATIONS.md | Boundaries, protections, limits; health, logs, stop, alerting, upgrade, problems. |
+| SECURITY-MODEL.md, OPERATIONS.md | Boundaries, protections, limits; health, logs, stop, alerting, `check-files`, upgrade, problems. |
 | ARCHITECTURE.md, SPECIFICATION.md, implementation-status.md | Routes, stores, alerts section, crates; Part 9 row; status row. |
 
 ### 21.4 Differences from Grafana
@@ -393,7 +393,7 @@ Only the PostgreSQL store writes an alert document, and only when it is the prim
 5. The history of a volume alert is empty. `version` gives `VersionNotFound`, and the API gives `404 history_unavailable` (5.42 rule 8, 30.8).
 6. A change of a volume alert is a change of the file, for example with `git pull` or a new image. The leader applies the changed content after one `rescan_interval` (5.17, 25.14 rule 10). The history of the change is the history of the volume, for example the log of `git`. Hune keeps none.
 7. A file with `storage.read_only = true` has no primary store. Each of its alerts is read-only: an alert file of a volume, or a row of a read-only PostgreSQL store. Hune runs these alerts, and no route writes them (27.18).
-8. A person writes an alert file by hand, or exports it from a Hune with a PostgreSQL primary store (22.20). There, the builder, the validate route and the dry run check the alert (33.30).
+8. A person writes an alert file by hand, or exports it from a Hune with a PostgreSQL primary store (22.20). There, the builder, the validate route and the dry run check the alert. Before a deploy, `hune check-files` runs the class S checks on each file of the volume, with the readers of the start (13.19a, 33.30).
 
 ### 22.12 Several stores
 
@@ -4301,15 +4301,16 @@ channel "portal-oncall" {
 
 ### 29.12 Subcommands
 
-The alert module adds no subcommand. The table of 13.18 gets these rules:
+The alert module adds no subcommand. `check-files` (13.19a) checks the alert files of the volumes with the dashboards. The table of 13.18 gets these rules:
 
 - `serve`, `check-config` and `print-config` do each check of section 29.
+- `check-files` reads no `_env` value, no `_file` value and no CA file. It reads the alert files of each volume when `alerting.enabled = true`, and it runs their class S checks (22.5). It runs no class C check.
 - `health` reads no `_env` and no `_file` value. The values of these forms in the `channel` blocks show as `<not read>`.
 - The store commands (`copy-store`, `export`, `import`, `restore`) and `import-grafana` read no `_env` and no `_file` value of a `channel` block. These values show as `<not read>`. They do not read the file of `alerting.ca_file`.
 - Each of these commands does the key table checks and the contradictions C90 to C104, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
-- Only `serve` opens the state database of `alerting.postgres` (26.1a rule 15). `health`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block: these values show as `<not read>`. They do not read the CA file of the block.
+- Only `serve` opens the state database of `alerting.postgres` (26.1a rule 15). `health`, `check-files`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block: these values show as `<not read>`. They do not read the CA file of the block.
 
-`check-config` and `print-config` never contact a channel or the state database. A change of a key of the block `alerting` or of a `channel` block needs a restart (13.26).
+`check-config`, `print-config` and `check-files` never contact a channel or the state database. A change of a key of the block `alerting` or of a `channel` block needs a restart (13.26).
 
 ## 30. The API of alerting
 
@@ -5520,7 +5521,7 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 | T155 | Data | A reader with `alert.read` reads the series keys, the values and the message texts of an alert. These are copies of source data, and the reader can have no `source.query`. | `alert.read` covers the values, the incidents, the run log and the messages (27.11). The display filter hides an alert that the reader may not read (27.14). Residual risk: give `alert.read` on a folder only to people who may read the data of its alerts. | AL-X: a subject without `alert.read` gets 403 on the values, the incidents and the runs. |
 | T156 | Alerts | A subject without a grant learns that an alert uid exists, or reads the validation of another alert. | The unknown-uid rule of 11.23 holds for alerts (27.13). The decision comes before the validation (11.20). Residual risk: the sends of a channel show the uid of each alert that sent to it, to a subject with `channel.notify` on the channel (27.12). | AL-A: an unknown uid and a refused uid give the same answer, byte for byte. |
 | T157 | Alerts | A hostile page makes the browser of a person save, run a dry run, enable, disable, silence or test a channel (CSRF). | The write guard of 12.7 applies to each `POST`, `PUT` and `DELETE` of section 30. | AL-A: a cross-site request on each write route gives 403. |
-| T158 | Alerts | A person with write access to a volume of alert files, for example a git repository, adds or changes an alert. No save runs, so no access check applies. With `storage.read_only = true`, the volume is the only way to change an alert. | Hune never writes a volume alert. It runs a volume alert only after the checks of class S and class C at each load (22.5, 22.11). A class S fault stops the start (5.43). After the start, the last valid content stays (5.44). Residual risk: write access to the volume equals `alert.write`, `source.query` and `channel.notify` on everything (12.18). Protect the volume as the configuration file, and review each change of a file as a change of `hune.hcl`. | AL-P15: a class C fault opens the `error` incident, and 25.14 rule 10 applies it to a volume file. AL-P21 and AL-P23: the changes of a file. AL-T09: Hune never writes the volume. |
+| T158 | Alerts | A person with write access to a volume of alert files, for example a git repository, adds or changes an alert. No save runs, so no access check applies. With `storage.read_only = true`, the volume is the only way to change an alert. | Hune never writes a volume alert. It runs a volume alert only after the checks of class S and class C at each load (22.5, 22.11). A class S fault stops the start (5.43). After the start, the last valid content stays (5.44). Residual risk: write access to the volume equals `alert.write`, `source.query` and `channel.notify` on everything (12.18). Protect the volume as the configuration file, and review each change of a file as a change of `hune.hcl`. Run `hune check-files` on each change before a deploy (13.19a). | AL-P15: a class C fault opens the `error` incident, and 25.14 rule 10 applies it to a volume file. AL-P21 and AL-P23: the changes of a file. AL-T09: Hune never writes the volume. |
 | T159 | Alerts | A change of an alert leaves no durable record: the history is off, or the mode is `open`. | Each change writes a version with its author (22.15, 14.11). A disable and an enable write a version (22.18). Residual risk: with `server.history = false`, the store keeps the newest version only. In the mode `open`, the author is `-`. A volume alert has no version in Hune: its record is the history of the volume, for example the log of `git` (22.11). | AL-T: each version kind keeps its author. |
 | T160 | Availability | A hostile Math text makes the parser deep, long or slow: deep parentheses, many tokens, long numbers, a chain of unary operators. A panic of the parser stops the serving process. | A Math text has 1,024 bytes, 256 tokens and a depth of 32 at most. These constants apply before the parse (23.16, 23.23). One number form, with no hex and no octal. The parser is hand-written in `hune-core`, with a bounded depth and `unsafe_code = "forbid"` (12.17). A fuzz target reads hostile texts. | AL-Q32 to AL-Q35: the depth and the tokens at the limit and one above. AL-R01 and AL-F01: texts of 0 to 1,100 bytes, and hostile texts. |
 | T161 | Availability | A Math expression or a Resample costs much: a series operation on many points, a join of many series, a small `window` over a long range. | `max_data_points` of each query (10,000 at most), `alerting.max_series` and `alerting.max_cells` bound the data of one run. Above them, the run errors `too_many_series` and `too_many_cells` apply (23.23). `alerting.max_evaluation_time` bounds a run (`evaluation_timeout`). The runs work on blocking threads (3.7), and `alerting.max_concurrent_evaluations` bounds them. Hune never cuts the data. | AL-G42 and AL-G43: each budget one above. AL-L01 and AL-L02: the runs and their writes at the step run of 32.13. |
@@ -5870,8 +5871,9 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 | AL-K12 | The parse limits are constants (29.1). A key such as `max_queries` in the block `alerting` stops the start as an unknown attribute. |
 | AL-K13 | Each `hune.hcl` of the repository holds the block `alerting` and passes `check-config`: the files of `deploy/`, `examples/` and `tests/`, and the seeds of `fuzz/corpus/hcl_config/` (29.1 rule 2). |
 | AL-K14 | The block `alerting.postgres` (29.3, 29.4a). Each key, its range and its type, as AL-K01. The block absent with no block `storage.postgres`, and present with it, give the two messages of C101. The block `tls` follows `sslmode`. The forms of 29.6, C102 with two forms that give one user, C103, W34 and W35. `print-config` gives the lines of 29.10, with `<hidden>` and the derived line. The read-only example of 29.11 passes `check-config` with its secret files. |
-| AL-K15 | The subcommands of 29.12 with the block `alerting.postgres`. `health`, the store commands and `import-grafana` show `<not read>` for its values of the forms E and F. No subcommand other than `serve` connects to it: a fake server on its port gets no connection. |
+| AL-K15 | The subcommands of 29.12 with the block `alerting.postgres`. `health`, the store commands and `import-grafana` show `<not read>` for its values of the forms E and F. No subcommand other than `serve` connects to it, `check-files` included: a fake server on its port gets no connection. |
 | AL-K16 | The key `plain_http` (28.2 rules 11 and 12, 29.5). It is necessary for the types `portal` and `webhook`, and a block of the type `telegram`, `discord` or `email` with it gives the mode error of C98. A value that is not a Boolean stops the start. C104 gives its two messages for each of the two types. C100: a file whose channels all have `plain_http = true` refuses `alerting.ca_file` with the third message, and one more channel with TLS makes the key necessary again. The check of 29.7 accepts the scheme `http` for `base_url` of `portal` and `url` of `webhook` only. W36 comes for a host that is not a loopback address, and not for `localhost`, `127.0.0.1` or `::1`. `print-config` gives the line `channel "portal-oncall".plain_http = false  # file`. |
+| AL-K17 | `check-files` with alert files (13.19a, 33.30), on the read-only example of 29.11 with no secret file. With `alerting.enabled = true`, an alert file with class S faults gives one line for each error of 22.6, with the pointer and the code. An alert file at the root of the volume gives `not_permitted`. One uid in two folders gives `not_unique` for both files, and a file above `MAX_ALERT_BYTES` gives `too_large`. Each such case exits with 1. A class C fault, for example a channel that the file does not have, gives no line and exit 0. With `alerting.enabled = false`, each alert file gives the warning of an ignored entry, and the exit code is 0. A fake server on the port of `alerting.postgres` gets no connection. |
 
 ### 32.12 Fuzz targets (AL-F)
 
@@ -6161,7 +6163,7 @@ Question: can a reader with `alert.read` and no `channel.notify` see the frozen 
 
 Question: can an author run a dry run of an alert of a read-only store? Decided: no. A draft of a read-only store gives `403 read_only_store`, as the preview of 6.22 does (27.18 rule 2, 30.10). The author can run the same document as a new alert in a folder of the primary store. Rejected: a dry run with `alert.read` and `source.query`, which needs a new use action.
 
-With `storage.read_only = true`, no folder of a primary store exists. The author then checks the alert on a Hune with a PostgreSQL primary store, as 33.30 says.
+With `storage.read_only = true`, no folder of a primary store exists. The author then checks the alert on a Hune with a PostgreSQL primary store, and runs `hune check-files` before the deploy (33.30).
 
 ### 33.18 The source message in a dry run
 
@@ -6220,9 +6222,11 @@ Settled by default. These rules apply the decision of 33.4. The text applies the
 
 ### 33.30 A check of the alert files before a deploy
 
-Question: how does an operator check an alert file before it reaches a read-only volume? Open. `check-config` never opens a volume (13.18), so it does not read the alert files. A class S fault stops the start of `serve` (5.43), and a class C fault opens the `error` incident at the first run (22.5).
+Question: how does an operator check an alert file before it reaches a read-only volume? Decided: the command `hune check-files --config <path>` (13.19a). It reads each volume of the file with the readers of the start. It runs the class S checks of each dashboard file and each alert file, and the layout rules of 5.10 and 22.10. It needs no PostgreSQL, no secret and no network, so it runs in CI on the files of a commit. A class S fault stops the start of `serve` (5.43), so the command finds each fault of a file that would stop both pods.
 
-Recommended for this version: check each alert on a Hune with a PostgreSQL primary store, with the builder, the validate route and the dry run. Then export the file with `hune export` (22.20) and copy it to the volume. The other choice is a subcommand that checks the files of a volume against `hune.hcl`, which 29.12 does not have. It needs a decision of the owner.
+`check-config` does not change: it never opens a volume (13.18). Rejected: an option of `check-config` that opens the volumes, because the command `check-config` then has two meanings. Also rejected: a check on a Hune with a PostgreSQL primary store, with the builder and the dry run. A CI job of the files cannot run it.
+
+Still open: a class C fault does not stop the start, so `check-files` does not report it (22.5). Such a fault opens the `error` incident at the first run. Recommended: keep the rule of the start in this version. A check of class C in the command is a later decision of the owner.
 
 ### 33.31 Plain HTTP to a channel on a private network
 

@@ -1186,6 +1186,7 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 |---|---|---|---|
 | `serve` | yes | all | Start checks of the store and of the listeners, and the role check of 12.13 (14.12). |
 | `check-config` | yes | all | None (13.19). |
+| `check-files` | no; each such value is `<not read>` | all, except the checks of the values that it does not read and the check of each CA file | Reads each volume read-only and runs the start checks of its files (13.19a). |
 | `print-config` | yes | all | Prints the effective configuration (13.20). |
 | `health` | no; each such value is `<not read>` | all, except the checks of the values that it does not read | `GET /livez` on `server.ops_listen` (14.5). |
 | `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
@@ -1196,6 +1197,8 @@ These subcommands skip each check of 13.13 for the blocks that they do not use, 
 `clickhouse` block. Thus a store command needs only the files of the block `storage`, the owner files included. No subcommand of this table
 contacts a network before its checks of section 13 pass. `check-config` and `print-config`
 never contact a network, never bind a port and never open the volume. 29.12 applies these rules to the blocks `alerting`, `alerting.postgres` and `channel`.
+
+`check-files` never contacts a network and never binds a port. It opens each volume read-only and writes nothing in it (13.19a).
 
 ### 13.19 check-config
 
@@ -1218,6 +1221,41 @@ runs only when the stage before it has no error.
 | 0 | The file is valid. Warnings can be on the standard error. |
 | 1 | The file has one or more errors. |
 | 2 | The command line is not valid, for example no `--config`. |
+
+### 13.19a check-files
+
+```text
+hune check-files --config <path>
+```
+
+The command checks the files of each volume of the configuration before a deploy. It uses the readers and the checks that `serve` uses at start (5.43, 22.12). Thus each fault that it finds also stops the start of `serve`. `check-config` does not change, and it never opens a volume (13.18).
+
+1. It reads and checks the configuration with the mode of 13.18 for `check-files`. It reads no `_env` value, no `_file` value and no CA file. A configuration error stops the command with the errors of 13.14, before it opens a volume.
+2. A file with no block `storage.volume` stops the command. The error is ``storage: the file has no block `storage.volume`, so check-files has no file to check``.
+3. It opens each block `storage.volume` as a read-only volume (5.19), the primary volume too. It takes no lock, makes no directory, writes no file and removes no file. Thus it can run next to a `serve` that uses the same volume.
+4. It reads each volume with the scan of 5.10 and 5.17. With `alerting.enabled = true`, the scan also reads the alert files and `.history-alert` (22.10). With `alerting.enabled = false`, the scan ignores them, as `serve` does.
+5. It runs the checks of the start for the volumes: the items 1 to 4 of 5.21, and the items 2 to 6 of 5.43. A dashboard file gets the checks of 4.36, a folder file the checks of 4.41, and an alert file the class S checks of 22.5. It runs no class C check (22.5), because a class C fault does not stop the start.
+6. It opens no connection to PostgreSQL, to a source, to a channel or to the PDP, and it binds no port. A check of 5.43 that needs the content of the PostgreSQL store does not run.
+7. It writes nothing on the standard output. It writes each fault on the standard error, one line for each fault. It does not stop at the first fault, as `serve` does: it writes all the faults of all the volumes.
+8. It writes each warning of 13.15 on the standard error, in the form of 13.15. Each entry that the scan ignores with `store.entry_ignored` (5.10, 22.10) gives one more warning: ``warning: storage.volume "<id>": the entry <root>/<path> is ignored: <reason>``. For example, an alert file gives this warning when `alerting.enabled` is `false`.
+
+The volumes come in the order of the file. In one volume, the faults of 5.21 come first. The faults of the files follow, in the byte order of their paths relative to the root, and then item 3 of 5.43. The faults across volumes come last (5.43 items 4 to 6).
+
+Each line has the form of the message of the start for the same fault. It gives the store, then the file or the ids, then the reason. A file with several errors gives one line for each error of its list (4.37, 22.6). An example:
+
+```text
+storage.volume "lab": the file /var/lib/hune/dashboards/otel/node-disk-free.alert.json is not valid: /fire_after bad_format: <message>
+```
+
+The part ` (line <l>, column <c>)` follows the message when the error has a line and a column (4.37).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The configuration is valid, and each volume and each file passes the checks. Warnings can be on the standard error. |
+| 1 | The configuration has one or more errors, the file has no block `storage.volume`, or a volume or a file has one or more faults. |
+| 2 | The command line is not valid, for example no `--config`. |
+
+The command needs the configuration file and the volume only: no secret, no certificate and no network. Thus it runs in CI on the files of a commit. It reads each volume at the `path` of its block, so mount the copy of the files at this path, for example with `docker run -v`.
 
 ### 13.20 print-config
 

@@ -355,6 +355,7 @@ The product is one static binary, `hune`, linked with musl for `x86_64` and `aar
 |---|---|---|
 | `serve` | Run the server: page, API and ops listener | 3.5, 6, 14 |
 | `check-config` | Check the configuration file, print every error, exit | 13 |
+| `check-files` | Check the files of each volume of the file with the checks of the start, print every fault, exit | 13 |
 | `print-config` | Check the file, print the value and the source of each key, exit | 13 |
 | `print-reference` | Print a complete configuration file from the key table | 13 |
 | `health` | Call `/livez` on the ops listener (container health check) | 14 |
@@ -364,7 +365,7 @@ The product is one static binary, `hune`, linked with musl for `x86_64` and `aar
 | `import` | Read a volume layout into an empty store | 5.39 |
 | `restore` | Restore a deleted dashboard or a deleted alert | 5.40, 22.20 |
 | `version` | Print the version and the commit | 17 |
-The subcommands `copy-store`, `export`, `import` and `restore` also carry the alert documents (22.20). The alert module adds no subcommand (29.12).
+The subcommands `copy-store`, `export`, `import` and `restore` also carry the alert documents (22.20). The alert module adds no subcommand (29.12). `check-files` also checks the alert files of the volumes (13.19a).
 
 ### 3.2 Workspace
 

@@ -3552,7 +3552,7 @@ These rules apply to the poll:
 
 ### 5.19 Volume: read-only mode
 
-A volume is open read-only when its block has no `primary = true`, and in a dry run of a command:
+A volume is open read-only when its block has no `primary = true`, in a dry run of a command, and in `check-files` (13.19a):
 
 1. The backend takes no lock, makes no directory, writes no temporary file and removes nothing.
 2. Each write returns `ReadOnly`.
@@ -3590,6 +3590,7 @@ After it takes the lock, a writer removes the temporary files of 5.9. It looks i
 3. A `git pull` is visible after one rescan. The next write records the version `external` before its own version.
 4. A file with git conflict markers is not valid JSON. It is an invalid entry until a person corrects it.
 5. A change of a file in use by an editor of Hune can conflict with a save (5.14). The save then answers `Conflict`, or, in a small window, the outside change is lost.
+6. Before a deploy, run `hune check-files` on the files of the commit (13.19a). It finds each fault of a file that stops the start (5.43).
 
 ### 5.23 PostgreSQL: connection, TLS and credentials
 
