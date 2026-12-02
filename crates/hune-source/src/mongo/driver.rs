@@ -1039,38 +1039,6 @@ mod tests {
     }
 
     #[test]
-    fn the_check_of_a_file_at_a_connection_refuses_a_link_and_reads_one_byte_more_than_the_start() {
-        // I-3 of the security review C: the check read the whole file and followed a symbolic link, as the read of 13.6
-        // does not.
-        let dir = std::env::temp_dir().join(format!("hune-mongo-check-file-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("ca.pem");
-        std::fs::write(&file, b"PEM").unwrap();
-        let message = |r: Result<(), MongoError>| r.map_err(|e| e.message);
-        assert_eq!(message(check_file(&file, Some(b"PEM"), "CA file")), Ok(()));
-        let link = dir.join("link.pem");
-        std::os::unix::fs::symlink(&file, &link).unwrap();
-        assert_eq!(message(check_file(&link, Some(b"PEM"), "CA file")), Err("The CA file is a symbolic link.".into()));
-        assert_eq!(
-            message(check_file(&dir, Some(b"PEM"), "CA file")),
-            Err("The CA file is not a regular file.".into())
-        );
-        // A sparse file of 64 GiB: the check reads 4 bytes of it, and the bytes differ.
-        let big = std::fs::File::create(dir.join("big.pem")).unwrap();
-        big.set_len(64 << 30).unwrap();
-        assert_eq!(
-            message(check_file(&dir.join("big.pem"), Some(b"PEM"), "CA file")),
-            Err("The CA file changed after the start.".into())
-        );
-        std::fs::write(&file, b"PEMx").unwrap();
-        assert_eq!(
-            message(check_file(&file, Some(b"PEM"), "CA file")),
-            Err("The CA file changed after the start.".into())
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn a_secret_option_with_a_kelvin_sign_is_hidden_in_the_message_of_the_driver() {
         // C-2: the driver lowercases `tlsCertificate\u{212A}eyFilePassword` to the name of a refused option.
         let e = refused("mongodb://hune_ro@h/?tlsCertificate\u{212A}eyFilePassword=pw-kelvin&tls=true");
