@@ -305,7 +305,7 @@ No item needs acceptance.
 |---|---|---|---|---|---|---|
 | `folder:kid0nested:/2/parentUid` | unsupported |  | `2.parentUid` | Folders have one level: a folder with a parent is not imported | its dashboards are not imported | yes |
 | `short-url:bad uid:/2/uid` | changed |  | `2.uid` | the short uid has a character outside [A-Za-z0-9_-]: the nginx map has no line for it |  | yes |
-| `short-url:Lm0pqRs:/3/path` | changed |  | `3.path` | the path is not a link to an imported dashboard: the redirect goes to the start page |  | yes |
+| `short-url:Lm0pqRs:/3/path` | changed |  | `3.path` | the path is not a link to an imported dashboard: the nginx map has no line for it, and Hune shows the page "This address does not exist." |  | yes |
 
 ## Redirects
 
@@ -313,20 +313,13 @@ No item needs acceptance.
 # Written by hune import-grafana. Include in the http context.
 map $hune_grafana_uid $hune_new_uid {
     default "";
-    "Mixed_Case_Uid" "mixed-case-uid";
-    "Prod_Main" "g-301f976e365b83e3";
-    "monitor" "monitor";
-    "monitor-v2a" "monitor-v2a";
-    "monitor-v2b" "monitor-v2b";
-    "monitor-wrapped" "monitor-wrapped";
-    "plain-raw" "plain-raw";
-    "prod-main" "prod-main";
+    "~^Mixed_Case_Uid$" "mixed-case-uid";
+    "~^Prod_Main$" "g-301f976e365b83e3";
 }
 map $hune_grafana_short $hune_short_target {
     default "";
-    "Lm0pqRs" "/dashboards/";
-    "Qw9-erT" "/dashboards/d/mixed-case-uid";
-    "xYz12AB" "/dashboards/d/monitor/node-monitor?orgId=1&from=now-7d&to=now&var-node=%24__all";
+    "~^Qw9-erT$" "d/mixed-case-uid";
+    "~^xYz12AB$" "d/monitor/node-monitor?orgId=1&from=now-7d&to=now&var-node=%24__all";
 }
 ```
 

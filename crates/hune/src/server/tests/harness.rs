@@ -24,7 +24,6 @@ pub fn test_config(volume: &Path) -> Config {
         server: ServerConfig {
             listen: "127.0.0.1:0".parse().unwrap(),
             ops_listen: "127.0.0.1:0".parse().unwrap(),
-            base_path: "/".to_owned(),
             history: true,
             export: true,
             query_inspect: false,
@@ -250,6 +249,10 @@ impl Client {
                         (k.trim().to_owned(), v.trim().to_owned())
                     })
                     .collect();
+                // A31 (6.2): Hune sends no redirect and sets no cookie. Each answer that a test of the suite reads
+                // passes this check.
+                assert!(!matches!(status, 301 | 302 | 303 | 307 | 308), "a redirect: {head}");
+                assert!(!headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("set-cookie")), "a cookie: {head}");
                 let len: usize = headers
                     .iter()
                     .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))

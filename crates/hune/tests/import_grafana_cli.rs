@@ -145,7 +145,7 @@ impl Fx {
             "--accept".into(),
             s(&self.accept),
             "--link-prefix".into(),
-            "/grafana/=/dashboards/".into(),
+            "/grafana/".into(),
         ]
     }
 
@@ -189,6 +189,9 @@ impl Fx {
             let file = dir.join("dashboards/prod-main.json");
             let changed = text(&file).replacen("\"title\": \"Prod main\"", &format!("\"title\": \"{title}\""), 1);
             fs::write(file, changed).unwrap();
+            // The short links name other dashboards. Each one gets an item to accept (15.17, also with no option),
+            // so the small export has no short link.
+            fs::remove_file(dir.join("short-urls.json")).unwrap();
         })
     }
 
@@ -385,6 +388,16 @@ fn the_dry_run_reports_equal_the_golden_files() {
     assert_eq!(md, golden("report.md"));
     assert_eq!(text(&map), golden("nginx.map"));
     assert!(text(&map).contains("%24__all"), "the dollar sign is encoded");
+    // I11: `--nginx-map` with no `--link-prefix` works and writes the same maps: they hold no prefix. The links to a
+    // dashboard then stay and get an item each, so the run ends with the code 1.
+    let alone = fx.root.join("alone.map");
+    let mut args = fx.base(&fx.export);
+    let at = args.iter().position(|a| a == "--link-prefix").unwrap();
+    args.drain(at..at + 2);
+    args.extend(["--nginx-map".to_owned(), s(&alone)]);
+    let out_alone = hune(&args);
+    assert_eq!(out_alone.code, 1, "{}\n{}", out_alone.stdout, out_alone.stderr);
+    assert_eq!(text(&alone), golden("nginx.map"));
     // The JSON follows its schema.
     let schema: Value = serde_json::from_str(&golden("report.schema.json")).unwrap();
     let report: Value = serde_json::from_str(&json).unwrap();
@@ -481,9 +494,10 @@ fn exit_code_2_for_a_bad_command_line() {
         vec!["import-grafana", "--in", &e, "--source-map", "clickhouse"],
         vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=Bad_Id"],
         vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=prod", "--link-prefix", "grafana=/x/"],
+        // I11: the old form `<old>=<new>` of the option.
+        vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=prod", "--link-prefix", "/grafana/=/hune/"],
         vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=prod", "--write"],
         vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=prod", "--replace"],
-        vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=prod", "--nginx-map", "/tmp/never-written"],
         vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=prod", "--report"],
         vec!["import-grafana", "--in", &e, "--source-map", "clickhouse=prod", "--write=yes"],
     ];

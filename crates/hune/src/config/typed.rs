@@ -176,7 +176,6 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
     let server = ServerConfig {
         listen: r.socket("server.listen")?,
         ops_listen: r.socket("server.ops_listen")?,
-        base_path: r.text("server.base_path")?,
         history: r.boolean("server.history")?,
         export: r.boolean("server.export")?,
         query_inspect: r.opt_boolean("server.query_inspect")?.unwrap_or(false),

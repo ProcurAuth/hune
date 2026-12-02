@@ -56,9 +56,39 @@ test("no remote URL in Hune files", () => {
 test("the shell has no inline script and the markers of 9.6", () => {
   const shell = text(join(WEB, "shell.html"));
   for (const m of shell.matchAll(/<script\b([^>]*)>/g)) assert.ok(/src=|type="application\/json"/.test(m[1]), m[0]);
-  assert.ok(shell.includes('<base href="{{base_path}}">'));
+  assert.ok(shell.includes('<base href="{{base}}">'));
+  assert.equal(shell.split("{{base}}").length, 2, "one marker {{base}}");
   assert.ok(shell.includes("{{build}}"));
   assert.ok(!/<script[^>]*src="https?:/.test(shell));
+});
+
+test("the page writes relative URLs only: no string, template, href or src starts with an absolute path of Hune (9.1, 6.1)", () => {
+  // A path that starts with `/` would leave the prefix of the proxy. The comments do not count.
+  const absolute = /(["'`]|\b(?:href|src)\s*=\s*["']?)\/(?:api\/|static\/|d\/|alerts|\.well-known\/)/;
+  const sources = [...own.filter((f) => f.startsWith(join(WEB, "js")) && f.endsWith(".js")), join(WEB, "shell.html")];
+  for (const f of sources) {
+    const src = text(f).replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    const m = absolute.exec(src);
+    assert.ok(!m, `${relative(WEB, f)}: ${m && src.slice(m.index, m.index + 40)}`);
+  }
+  // The rule finds each form.
+  for (const bad of ['"/api/session"', "'/static/x'", "`/d/${uid}`", '"/alerts"', '"/.well-known/procurauth/actions"', 'href="/d/x"', "src='/static/a.js'"]) assert.ok(absolute.test(bad), bad);
+  for (const ok of ['"api/session"', '"./d/x"', '"static/x"', "`d/${uid}`", '"alerts"', '"/"']) assert.ok(!absolute.test(ok), ok);
+});
+
+test("main.js pins the base to the absolute base URL before the first history entry (9.6, step 2)", () => {
+  const src = text(join(WEB, "js/main.js"));
+  const pin = src.indexOf('baseEl.setAttribute("href", document.baseURI)');
+  assert.ok(pin > 0, "the pin");
+  // The pin is a statement of the module body, before each function that writes history and before the start.
+  assert.ok(/\nconst baseEl = document\.querySelector\("base"\);\nif \(baseEl\) baseEl\.setAttribute/.test(src));
+  for (const mark of ["history.pushState", "history.replaceState", "\nstart()"]) assert.ok(src.indexOf(mark) > pin, mark);
+  // Each history entry of the page keeps the path of the address or resolves against the base (9.5).
+  for (const f of own.filter((x) => x.endsWith(".js"))) {
+    for (const m of text(f).matchAll(/history\.(?:push|replace)State\([^,]*,\s*""\s*,\s*([^\n]*)/g)) {
+      assert.ok(/^(?:url|target|`\$\{(?:window\.location\.pathname|new URL\(document\.baseURI\)\.pathname)\})/.test(m[1]), `${relative(WEB, f)}: ${m[1]}`);
+    }
+  }
 });
 
 test("every localStorage access is in a try block", () => {

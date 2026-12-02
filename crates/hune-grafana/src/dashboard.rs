@@ -852,9 +852,9 @@ fn convert(det: &Detected, opts: &ImportOptions) -> DashboardImport {
     } else {
         ctx.ok();
     }
-    if opts.link_prefix.is_some()
-        && !det.grafana_uid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
+    // 15.17: a uid with another character gets no line in the nginx map. The maps need no option, so the item
+    // comes in each run.
+    if !det.grafana_uid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         ctx.changed(
             &det.uid_ptr,
             None,

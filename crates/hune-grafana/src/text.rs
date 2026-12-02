@@ -413,10 +413,12 @@ fn destination_ok(dest: &str) -> bool {
     if !dest.bytes().all(|c| (0x21..=0x7e).contains(&c) && c != b'(' && c != b')') {
         return false;
     }
-    if dest.starts_with("//") || dest.starts_with("/\\") {
+    // A destination that starts with `./` is relative to the root of Hune (4.23, rule 5).
+    let path = dest.strip_prefix('.').filter(|rest| rest.starts_with('/')).unwrap_or(dest);
+    if path.starts_with("//") || path.starts_with("/\\") {
         return false;
     }
-    let lower = dest.to_ascii_lowercase();
+    let lower = path.to_ascii_lowercase();
     ["/", "?", "#", "http://", "https://"].iter().any(|p| lower.starts_with(p))
 }
 
@@ -700,6 +702,7 @@ mod tests {
         for line in [
             "[docs](https://wiki.example/a?b=1&c=2)",
             "[x](/d/other-uid)",
+            "[x](./d/other-uid)",
             "[x](#top)",
             "[x](?x=1)",
             "[x](HTTP://A.example)",
@@ -725,6 +728,8 @@ mod tests {
             "ftp://h/f",
             "//evil.example",
             "/\\evil.example",
+            ".//evil.example",
+            "./\\evil.example",
             "../up",
             "www.example.com",
             "http://a b",

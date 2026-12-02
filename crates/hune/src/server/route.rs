@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The router: the table of the routes of 6.9 and the match of a path (6.1, 6.2, 6.25).
 //!
-//! The router has no dependency. It maps a method and a path, relative to `server.base_path`,
+//! The router has no dependency. It maps a method and a path, relative to the root `/` (6.1),
 //! to one of three results. The first is a route. The second is `405` with the list of methods.
 //! The third is the region of a path that no route names (`404`).
 
@@ -830,11 +830,10 @@ pub fn route(method: &Method, rel: &str) -> Matched {
     }
 }
 
-/// Removes the base path from a request path. Gives `None` when the path does not start with it (6.1).
-///
-/// `base_path` is `/` or a text that starts and ends with `/` (13.8).
-pub fn strip_base<'a>(base_path: &str, path: &'a str) -> Option<&'a str> {
-    path.strip_prefix(base_path)
+/// The path of a request relative to the root `/`: the text after the first `/`. Gives `None` when the path does
+/// not start with `/` (6.1). Hune has no path prefix: the proxy removes it before the request arrives.
+pub fn relative(path: &str) -> Option<&str> {
+    path.strip_prefix('/')
 }
 
 #[cfg(test)]
@@ -1028,14 +1027,20 @@ mod tests {
     }
 
     #[test]
-    fn base_path_strip() {
-        assert_eq!(strip_base("/", "/api/session"), Some("api/session"));
-        assert_eq!(strip_base("/", "/"), Some(""));
-        assert_eq!(strip_base("/dashboards/", "/dashboards/api/session"), Some("api/session"));
-        assert_eq!(strip_base("/dashboards/", "/dashboards/"), Some(""));
-        assert_eq!(strip_base("/dashboards/", "/dashboards"), None);
-        assert_eq!(strip_base("/dashboards/", "/api/session"), None);
-        assert_eq!(strip_base("/dashboards/", "/dashboardsx/api"), None);
+    fn routing_starts_at_the_root() {
+        assert_eq!(relative("/api/session"), Some("api/session"));
+        assert_eq!(relative("/"), Some(""));
+        assert_eq!(relative("/d/nodes/node-disk"), Some("d/nodes/node-disk"));
+        // A path that does not start with `/` has no route (6.1).
+        assert_eq!(relative(""), None);
+        assert_eq!(relative("*"), None);
+        assert_eq!(relative("api/session"), None);
+        // A prefix that the proxy did not remove is a path like another: no route names it, so it is a page path.
+        let hune = relative("/hune/api/session").unwrap();
+        assert_eq!(hune, "hune/api/session");
+        assert!(matches!(route(&Method::GET, hune), Matched::NotFound(Region::Page)));
+        assert!(matches!(route(&Method::GET, relative("/hune/").unwrap()), Matched::NotFound(Region::Page)));
+        assert!(matches!(route(&Method::GET, relative("/api/session").unwrap()), Matched::Route(..)));
     }
 
     #[test]

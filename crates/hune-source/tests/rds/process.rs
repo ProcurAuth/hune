@@ -97,7 +97,6 @@ pub fn write_files(dir: &Path, block: &Block, dashboards: &[(String, String)]) -
         r#"server {{
   listen                  = "127.0.0.1:{listen}"
   ops_listen              = "127.0.0.1:{ops}"
-  base_path               = "/"
   history                 = true
   export                  = true
   max_connections         = 1024

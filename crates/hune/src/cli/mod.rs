@@ -49,7 +49,7 @@ commands:\n\
 \x20 copy-store --from <path> --to <path>\n\
 \x20 restore --config <path> --uid <uid> [--version <n>]\n\
 \x20 restore --config <path> --alert <uid> [--version <n>]\n\
-\x20 import-grafana --in <dir> --source-map <grafana-key>=<source-id> [--folders <file>] [--link-prefix <old>=<new>]\n\
+\x20 import-grafana --in <dir> --source-map <grafana-key>=<source-id> [--folders <file>] [--link-prefix <old>]\n\
 \x20     [--accept <file>] [--report <path>] [--nginx-map <file>] [-c <config>] [--write [--replace]]\n\
 \x20 version                           (also --version and -V)\n\
 \x20 help                              (also --help and -h, or <command> --help)\n\

@@ -1519,7 +1519,8 @@ fn grafana_dashboard_in(url: &str, opts: &ImportOptions) -> Option<String> {
     opts.uid_map.contains_key(&uid).then_some(uid)
 }
 
-/// Rewrites a link that starts with `<old>d/<grafana uid>` (15.17).
+/// Rewrites a link that starts with `<old>d/<grafana uid>` to `./d/<hune uid>`, relative to the root of Hune (15.17,
+/// 4.23 rule 5). The rest of the link stays as it is.
 pub(crate) fn rewrite_link(ctx: &mut Ctx, opts: &ImportOptions, node: &Node, url: &str) -> String {
     if let Some(p) = &opts.link_prefix {
         for (grafana, hune) in &opts.uid_map {
@@ -1527,7 +1528,7 @@ pub(crate) fn rewrite_link(ctx: &mut Ctx, opts: &ImportOptions, node: &Node, url
             if let Some(rest) = url.strip_prefix(&old) {
                 let boundary = rest.is_empty() || rest.starts_with(['/', '?', '#', '$']);
                 if boundary {
-                    return format!("{}d/{hune}{rest}", p.new);
+                    return format!("./d/{hune}{rest}");
                 }
             }
         }

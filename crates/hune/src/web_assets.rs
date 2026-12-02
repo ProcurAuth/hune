@@ -88,16 +88,50 @@ pub fn html_escape(text: &str) -> String {
     out
 }
 
-/// The shell pages of this build (6.25, 9.6). All have the same body, except the modules that the shell preloads.
+/// The marker of the shell template that becomes the relative path `R` of 6.25 at each request (9.3).
+const BASE_MARKER: &str = "{{base}}";
+
+/// The relative path `R` from the path of a request to the root `/` (6.25).
+///
+/// A path with one `/` gives `./`. A path with n `/`, n of 2 or more, gives `../` n − 1 times. The function counts
+/// the `/` of the path that the server received, also an empty segment. A path with no `/` gives `./`: the router
+/// never answers a shell for it (6.1). `R` holds only `.` and `/`, so it needs no escape.
+pub fn base_of(path: &str) -> String {
+    let slashes = path.bytes().filter(|b| *b == b'/').count();
+    if slashes <= 1 { "./".to_owned() } else { "../".repeat(slashes - 1) }
+}
+
+/// One shell page, kept as the text before the marker `{{base}}` and the text after it (9.3).
+pub struct Shell {
+    /// The text before the marker.
+    head: Bytes,
+    /// The text after the marker.
+    tail: Bytes,
+}
+
+impl Shell {
+    /// The page for a request path: the head, the relative path `R` of the path (6.25) and the tail.
+    pub fn page(&self, path: &str) -> Bytes {
+        let base = base_of(path);
+        let mut out = Vec::with_capacity(self.head.len() + base.len() + self.tail.len());
+        out.extend_from_slice(&self.head);
+        out.extend_from_slice(base.as_bytes());
+        out.extend_from_slice(&self.tail);
+        Bytes::from(out)
+    }
+}
+
+/// The shell pages of this build (6.25, 9.6). All have the same body, except the modules that the shell preloads
+/// and the relative path `R` of the request.
 pub struct Shells {
-    /// The shell with no route list: the page of the status 404, and the base of the two others.
-    pub base: Bytes,
+    /// The shell with no route list: the page of the status 404.
+    pub not_found: Shell,
     /// The shell of `GET /`. It also preloads the modules of the list page.
-    pub list: Bytes,
+    pub list: Shell,
     /// The shell of `GET /d/{uid}[/{slug}]` with a valid uid. It also preloads the modules of the dashboard page.
-    pub dashboard: Bytes,
+    pub dashboard: Shell,
     /// The shell of `GET /alerts` (30a.2). It also preloads the static closure of `js/alert/page.js`.
-    pub alerts: Bytes,
+    pub alerts: Shell,
 }
 
 /// The links `modulepreload` of a list of paths of `web/`, one on each line, for the marker `{{preload}}` (9.6).
@@ -131,36 +165,40 @@ fn join_sheets(template: &str) -> String {
     out
 }
 
-/// Makes the shell page from a template (9.3, 9.6).
+/// Makes the shell page from a template (9.3, 9.6), or gives `None` when the template does not hold the marker
+/// `{{base}}` exactly one time.
 ///
-/// The marker `{{base_path}}` becomes the HTML-escaped base path. The marker `{{build}}` becomes
-/// the build hash. The markers `{{version_text}}` and `{{version_title}}` become the version line of
-/// the header and its title (9.6). Their characters are safe in a JSON string, so no escape applies.
+/// The marker `{{build}}` becomes the build hash. The markers `{{version_text}}` and `{{version_title}}` become the
+/// version line of the header and its title (9.6). Their characters are safe in a JSON string, so no escape applies.
 /// The links of the style sheets of `SHELL_SHEETS` become one link to `PAGE_CSS`.
 /// The marker `{{preload}}` is a line of its own. It becomes one link `modulepreload` for each path of
-/// `preload`, or nothing when the list is empty.
-pub fn render_shell(template: &str, base_path: &str, build: &str, version: &UiVersion, preload: &[&str]) -> Bytes {
+/// `preload`, or nothing when the list is empty. The shell keeps the text before and after the marker `{{base}}`.
+pub fn render_shell(template: &str, build: &str, version: &UiVersion, preload: &[&str]) -> Option<Shell> {
     let text = join_sheets(template)
         .replace("{{preload}}\n", &preload_links(build, preload))
         .replace("{{preload}}", "")
-        .replace("{{base_path}}", &html_escape(base_path))
         .replace("{{build}}", build)
         .replace("{{version_text}}", &version.text)
         .replace("{{version_title}}", &version.title);
-    Bytes::from(text.into_bytes())
+    let (head, tail) = text.split_once(BASE_MARKER)?;
+    if tail.contains(BASE_MARKER) {
+        return None;
+    }
+    Some(Shell { head: Bytes::copy_from_slice(head.as_bytes()), tail: Bytes::copy_from_slice(tail.as_bytes()) })
 }
 
-/// Makes the shell pages of this build, or gives `None` when the build holds no `shell.html`.
-pub fn build_shells(base_path: &str) -> Option<Shells> {
+/// Makes the shell pages of this build, or gives `None` when the build holds no `shell.html` with one marker
+/// `{{base}}`.
+pub fn build_shells() -> Option<Shells> {
     let file = find(SHELL_PATH)?;
     let template = std::str::from_utf8(file.bytes).ok()?;
     let version = current_ui_version();
-    let make = |preload: &[&str]| render_shell(template, base_path, BUILD_HASH, &version, preload);
+    let make = |preload: &[&str]| render_shell(template, BUILD_HASH, &version, preload);
     Some(Shells {
-        base: make(&[]),
-        list: make(PRELOAD_LIST),
-        dashboard: make(PRELOAD_DASHBOARD),
-        alerts: make(PRELOAD_ALERTS),
+        not_found: make(&[])?,
+        list: make(PRELOAD_LIST)?,
+        dashboard: make(PRELOAD_DASHBOARD)?,
+        alerts: make(PRELOAD_ALERTS)?,
     })
 }
 
@@ -212,44 +250,94 @@ mod tests {
     }
 
     #[test]
-    fn shell_markers_are_replaced_and_escaped() {
+    fn shell_markers_are_replaced() {
         let version = UiVersion { text: "0.1.0:012345678".to_owned(), title: "Hune 0.1.0".to_owned() };
-        let page = render_shell(
-            "<base href=\"{{base_path}}\"> {{build}} {{build}} {{version_text}} {{version_title}}",
-            "/a&b\"<x>/",
+        let shell = render_shell(
+            "<base href=\"{{base}}\"> {{build}} {{build}} {{version_text}} {{version_title}}",
             "abcd",
             &version,
             &[],
-        );
+        )
+        .expect("one marker {{base}}");
+        let page = shell.page("/d/nodes");
         let text = std::str::from_utf8(&page).unwrap();
-        assert_eq!(text, "<base href=\"/a&amp;b&quot;&lt;x&gt;/\"> abcd abcd 0.1.0:012345678 Hune 0.1.0");
+        assert_eq!(text, "<base href=\"../\"> abcd abcd 0.1.0:012345678 Hune 0.1.0");
         assert!(!text.contains("{{"));
+        // A template with no marker `{{base}}`, or with two, makes no shell.
+        assert!(render_shell("<base href=\"/\">", "abcd", &version, &[]).is_none());
+        assert!(render_shell("{{base}} {{base}}", "abcd", &version, &[]).is_none());
+    }
+
+    /// 6.25: `R` is `./` for a path with one `/`, and `../` once for each `/` after the first one.
+    #[test]
+    fn the_base_is_the_relative_path_from_the_depth_of_the_request() {
+        let table = [
+            ("/", "./"),
+            ("/alerts", "./"),
+            ("/whatever", "./"),
+            ("/d/nodes", "../"),
+            ("/d/nodes/node-disk", "../../"),
+            ("/d/nodes/node-disk/", "../../../"),
+            ("/a/b/c/d", "../../../"),
+            ("/a/b/c/d/", "../../../../"),
+            // An empty segment counts: `//` has two `/`.
+            ("//", "../"),
+            ("//d//x", "../../../"),
+            // A `%2F` is not a `/`.
+            ("/d/a%2Fb", "../"),
+            // No `/`: the router never gives a shell for it (6.1).
+            ("", "./"),
+            ("*", "./"),
+        ];
+        for (path, want) in table {
+            assert_eq!(base_of(path), want, "{path}");
+        }
+        // The limit of the request target bounds `R`: 3 bytes for each `/` of the path.
+        let deep = "/x".repeat(4000);
+        assert_eq!(base_of(&deep).len(), 3 * 3999);
+        assert!(base_of(&deep).bytes().all(|b| b == b'.' || b == b'/'));
     }
 
     #[test]
     fn preload_marker_gives_one_link_for_each_path_or_nothing() {
         let version = UiVersion { text: "t".to_owned(), title: "t".to_owned() };
-        let template = "<a>\n{{preload}}\n<b>\n";
-        let none = render_shell(template, "/", "abcd", &version, &[]);
-        assert_eq!(std::str::from_utf8(&none).unwrap(), "<a>\n<b>\n");
-        let two = render_shell(template, "/", "abcd", &version, &["js/x.js", "js/a&b.js"]);
+        let template = "<a href=\"{{base}}\">\n{{preload}}\n<b>\n";
+        let none = render_shell(template, "abcd", &version, &[]).unwrap().page("/");
+        assert_eq!(std::str::from_utf8(&none).unwrap(), "<a href=\"./\">\n<b>\n");
+        let two = render_shell(template, "abcd", &version, &["js/x.js", "js/a&b.js"]).unwrap().page("/");
         assert_eq!(
             std::str::from_utf8(&two).unwrap(),
-            "<a>\n  <link rel=\"modulepreload\" href=\"static/abcd/js/x.js\">\n  <link rel=\"modulepreload\" href=\"static/abcd/js/a&amp;b.js\">\n<b>\n"
+            "<a href=\"./\">\n  <link rel=\"modulepreload\" href=\"static/abcd/js/x.js\">\n  <link rel=\"modulepreload\" href=\"static/abcd/js/a&amp;b.js\">\n<b>\n"
         );
+    }
+
+    /// The four shells of the build at the root path, in the order not found, list, dashboard and alerts.
+    fn root_pages(shells: &Shells) -> [Bytes; 4] {
+        [&shells.not_found, &shells.list, &shells.dashboard, &shells.alerts].map(|s| s.page("/"))
     }
 
     #[test]
     fn shell_of_this_build_has_no_marker_left() {
-        let shells = build_shells("/dashboards/").expect("shell.html is in web/");
-        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
-            let text = std::str::from_utf8(page).unwrap();
-            assert!(!text.contains("{{"), "a marker is left in the shell");
-            assert!(text.contains("<base href=\"/dashboards/\">"));
-            assert!(text.contains(BUILD_HASH));
-            let version = current_ui_version();
-            assert!(text.contains(&format!("\"version\":\"{}\"", version.text)));
-            assert!(text.contains(&format!("\"version_title\":\"{}\"", version.title)));
+        let shells = build_shells().expect("shell.html is in web/ with one marker {{base}}");
+        for shell in [&shells.not_found, &shells.list, &shells.dashboard, &shells.alerts] {
+            for (path, base) in [("/", "./"), ("/d/x", "../"), ("/d/x/y", "../../"), ("/d/x/y/", "../../../")] {
+                let page = shell.page(path);
+                let text = std::str::from_utf8(&page).unwrap();
+                assert!(!text.contains("{{"), "a marker is left in the shell");
+                assert_eq!(text.matches("<base ").count(), 1);
+                assert!(text.contains(&format!("<base href=\"{base}\">")), "{path}");
+                assert!(text.contains(BUILD_HASH));
+                let version = current_ui_version();
+                assert!(text.contains(&format!("\"version\":\"{}\"", version.text)));
+                assert!(text.contains(&format!("\"version_title\":\"{}\"", version.title)));
+                // Each other URL of the shell is relative: no attribute starts with `/` (6.1, 9.1).
+                for attr in ["href=\"", "src=\""] {
+                    for (i, _) in text.match_indices(attr) {
+                        let rest = &text[i + attr.len()..];
+                        assert!(!rest.starts_with('/') && !rest.starts_with("http"), "{}", &rest[..rest.len().min(40)]);
+                    }
+                }
+            }
         }
     }
 
@@ -328,17 +416,18 @@ mod tests {
 
     #[test]
     fn shells_preload_main_for_all_routes_and_the_route_modules_for_one() {
-        let shells = build_shells("/").expect("shell.html is in web/");
+        let shells = build_shells().expect("shell.html is in web/");
+        let [not_found, list, dashboard, alerts] = root_pages(&shells);
         let main: Vec<String> = PRELOAD_MAIN.iter().map(|p| (*p).to_owned()).collect();
         let with_main = |extra: &[&str]| -> Vec<String> {
             main.iter().cloned().chain(extra.iter().map(|p| (*p).to_owned())).collect()
         };
-        assert_eq!(preloads(&shells.base), with_main(&[]));
-        assert_eq!(preloads(&shells.list), with_main(PRELOAD_LIST));
-        assert_eq!(preloads(&shells.dashboard), with_main(PRELOAD_DASHBOARD));
-        assert_eq!(preloads(&shells.alerts), with_main(PRELOAD_ALERTS));
+        assert_eq!(preloads(&not_found), with_main(&[]));
+        assert_eq!(preloads(&list), with_main(PRELOAD_LIST));
+        assert_eq!(preloads(&dashboard), with_main(PRELOAD_DASHBOARD));
+        assert_eq!(preloads(&alerts), with_main(PRELOAD_ALERTS));
         // The shell has no other link of this kind: the module of main.js is a script, and a panel module or the editor is not preloaded.
-        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
+        for page in [&not_found, &list, &dashboard, &alerts] {
             let text = std::str::from_utf8(page).unwrap();
             assert_eq!(text.matches("rel=\"modulepreload\"").count(), preloads(page).len());
             assert!(!text.contains("/editor/"), "the editor loads on demand");
@@ -347,7 +436,7 @@ mod tests {
             );
         }
         // The links come after the script of `main.js`, so the request for `main.js` is not queued behind them.
-        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
+        for page in [&not_found, &list, &dashboard, &alerts] {
             let text = std::str::from_utf8(page).unwrap();
             let script = text.find("js/main.js\"></script>").unwrap();
             assert!(text.find("rel=\"modulepreload\"").unwrap() > script);
@@ -362,8 +451,17 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        assert_eq!(strip(&shells.base), strip(&shells.list));
-        assert_eq!(strip(&shells.base), strip(&shells.dashboard));
+        assert_eq!(strip(&not_found), strip(&list));
+        assert_eq!(strip(&not_found), strip(&dashboard));
+        assert_eq!(strip(&not_found), strip(&alerts));
+        // At other depths, the shells differ from the shell of the root by the base element only.
+        let at = |shell: &Shell, path: &str| -> String {
+            strip(&shell.page(path)).replace(&format!("<base href=\"{}\">", base_of(path)), "<base href=\"./\">")
+        };
+        for path in ["/d/x", "/d/x/y", "/a/b/c/"] {
+            assert_eq!(at(&shells.dashboard, path), strip(&dashboard), "{path}");
+            assert_eq!(at(&shells.not_found, path), strip(&not_found), "{path}");
+        }
     }
 
     #[test]
@@ -377,6 +475,8 @@ mod tests {
             .collect();
         assert_eq!(links, PRELOAD_MAIN);
         assert_eq!(template.matches("{{preload}}").count(), 1);
+        assert_eq!(template.matches("<base href=\"{{base}}\">").count(), 1);
+        assert_eq!(template.matches("{{base}}").count(), 1);
     }
 
     /// The paths of the links of style sheets in a text, in order.
@@ -390,8 +490,8 @@ mod tests {
         let sources = sheet_links(template);
         assert_eq!(sources, SHELL_SHEETS);
         assert!(sources.len() > 20, "the template links the style sheets one by one");
-        let shells = build_shells("/").expect("shell.html is in web/");
-        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
+        let shells = build_shells().expect("shell.html is in web/");
+        for page in &root_pages(&shells) {
             let text = std::str::from_utf8(page).unwrap();
             let rendered = text.lines().filter(|l| l.contains("rel=\"stylesheet\"")).count();
             assert_eq!(rendered, 1);

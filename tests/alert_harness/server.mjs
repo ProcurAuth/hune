@@ -16,7 +16,12 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 
 export function startHarness(port = 0) {
   const api = createFakeApi();
-  const shell = () => readFileSync(join(WEB, "shell.html"), "utf8").replace("{{preload}}\n", "").replaceAll("{{base_path}}", "/").replaceAll("{{build}}", BUILD)
+  // The marker {{base}} becomes the relative path R of the depth of the request path (6.25): "./" for one "/", else "../" for each other "/".
+  const baseOf = (path) => {
+    const n = path.split("/").length - 1;
+    return n <= 1 ? "./" : "../".repeat(n - 1);
+  };
+  const shell = (path) => readFileSync(join(WEB, "shell.html"), "utf8").replace("{{preload}}\n", "").replaceAll("{{base}}", baseOf(path)).replaceAll("{{build}}", BUILD)
     .replaceAll("{{version_text}}", "0.7.0-dev:harness").replaceAll("{{version_title}}", "Hune 0.7.0-dev (harness)");
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -49,7 +54,7 @@ export function startHarness(port = 0) {
       });
       return undefined;
     }
-    return send(url.pathname === "/" || url.pathname === "/alerts" ? 200 : 404, "text/html; charset=utf-8", shell());
+    return send(url.pathname === "/" || url.pathname === "/alerts" ? 200 : 404, "text/html; charset=utf-8", shell(url.pathname));
   });
   return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, api, port: server.address().port })));
 }

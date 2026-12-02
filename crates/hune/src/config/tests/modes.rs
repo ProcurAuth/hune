@@ -163,9 +163,8 @@ fn a_partial_mode_skips_the_checks_of_13_13_outside_storage() {
         assert!(good.contains(&fx.path("missing/ch-ca.pem")));
         assert!(fx.load_mode(&good, mode).is_ok());
         // A bad value of 13.13 outside `storage`: `load` refuses it, the partial mode does not. The alert module is off:
-        // C96 compares `server.base_path` with `alerting.public_url` in each mode (29.12).
         let changes: [(&str, &str, &str); 2] = [
-            ("base_path               = \"/\"", "base_path               = \"no-slash\"", "server.base_path"),
+            ("header           = \"X-Identity-Token\"", "header           = \"X Identity\"", "access.identity.header"),
             ("url             = \"https://pdp.example:4182\"", "url             = \"not a url\"", "access.pdp.url"),
         ];
         for (from, to, key) in &changes {
@@ -314,8 +313,8 @@ fn the_mode_nothing_reads_no_value_and_checks_the_values_of_the_file() {
     assert_eq!(pg.connection.user, "");
     assert_eq!(pg.connection.password.expose(), "");
     // A bad value of the file is an error in this mode.
-    let bad = text.replace("base_path               = \"/\"", "base_path               = \"x\"");
-    assert!(has_error(&fx.mode_errors(&bad, ReadMode::Nothing), "server.base_path"));
+    let bad = text.replace("header           = \"X-Identity-Token\"", "header           = \"X Identity\"");
+    assert!(has_error(&fx.mode_errors(&bad, ReadMode::Nothing), "access.identity.header"));
 }
 
 #[test]
@@ -340,8 +339,8 @@ fn the_mode_files_of_check_files_reads_no_value_and_no_ca_file() {
     let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
     assert!(a.ca_file.is_some() && a.ca_pem.is_none());
     // The mode checks the values of the file and runs the contradictions, as the mode `Nothing`.
-    let bad = text.replace("base_path               = \"/\"", "base_path               = \"x\"");
-    assert!(has_error(&fx.mode_errors(&bad, ReadMode::Files), "server.base_path"));
+    let bad = text.replace("header           = \"X-Identity-Token\"", "header           = \"X Identity\"");
+    assert!(has_error(&fx.mode_errors(&bad, ReadMode::Files), "access.identity.header"));
     let ca = format!("  ca_file                    = \"{}\"\n", fx.path("missing/alerting-ca.pem"));
     assert!(text.contains(&ca));
     let no_ca = text.replace(&ca, "");

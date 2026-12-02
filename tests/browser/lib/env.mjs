@@ -889,7 +889,7 @@ export function addRootDashboard(dir, uid, title, tags = []) {
 }
 
 /** Build the configuration text from `print-reference` with the values of this run. */
-export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, basePath = "/", accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, promBlock = null, redisBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [] }) {
+export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, promBlock = null, redisBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [], storageBlock = null, alertingBlock = null }) {
   const ref = sh(BINARY, ["print-reference", "--format", "hcl", "--profile", "local"]);
   if (ref.status !== 0) throw new Error("print-reference failed: " + ref.stderr);
   let t = ref.stdout;
@@ -901,7 +901,6 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   };
   set("listen", JSON.stringify(listen));
   set("ops_listen", JSON.stringify(ops));
-  set("base_path", JSON.stringify(basePath));
   // The keys `server.history` and `server.export` are mandatory (13.8): the reference has them with `true`.
   set("history", String(history));
   set("export", String(exportKey));
@@ -924,16 +923,16 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
     t = t.replace(/^storage \{\n/m, "storage {\n  read_only = true\n\n");
     t = t.replace(/^(\s*history\s*=\s*).*$/m, "$1false");
   }
-  // `server.query_inspect` has no line in the reference (its default is `false`): the line is added after `base_path` (B46).
+  // `server.query_inspect` has no line in the reference (its default is `false`): the line is added after `ops_listen` (B46).
   if (queryInspect !== null) {
     if (/^\s*query_inspect\s*=/m.test(t)) throw new Error("query_inspect is already in the reference");
-    t = t.replace(/^(\s*)(base_path\s*=.*)$/m, (m, a) => `${m}\n${a}query_inspect = ${queryInspect ? "true" : "false"}`);
+    t = t.replace(/^(\s*)(ops_listen\s*=.*)$/m, (m, a) => `${m}\n${a}query_inspect = ${queryInspect ? "true" : "false"}`);
   }
-  // More keys of the block `server` (B101: `repeat_max_per_*`): each line is added after `base_path`. A key that the reference has is an error.
+  // More keys of the block `server` (B101: `repeat_max_per_*`): each line is added after `ops_listen`. A key that the reference has is an error.
   for (const line of serverLines) {
     const key = line.split("=")[0].trim();
     if (new RegExp(`^\\s*${key}\\s*=`, "m").test(t)) throw new Error(`${key} is already in the reference`);
-    t = t.replace(/^(\s*)(base_path\s*=.*)$/m, (m, a) => `${m}\n${a}${line}`);
+    t = t.replace(/^(\s*)(ops_listen\s*=.*)$/m, (m, a) => `${m}\n${a}${line}`);
   }
   set("path", JSON.stringify(volume));
   set("rescan_interval", JSON.stringify("1s"));
@@ -983,6 +982,18 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   if (geomapBlock) t = t.trimEnd() + "\n\n" + geomapBlock.trimEnd() + "\n";
   // With `server.history = false` the primary store keeps no earlier version and has no `history_keep` (C31).
   if (!history) t = t.replace(/^\s*history_keep\s*=\s*\d+\n/gm, "");
+  // Another block `storage` (B26, B573, B786: a PostgreSQL primary store): it replaces the block of the reference.
+  if (storageBlock) {
+    const re = /^storage \{[\s\S]*?^\}\n/m;
+    if (!re.test(t)) throw new Error("no storage block in the reference");
+    t = t.replace(re, () => storageBlock.trimEnd() + "\n");
+  }
+  // Another block `alerting` (B786: the alert module on): it replaces the block `alerting { enabled = false }` of the reference.
+  if (alertingBlock) {
+    const re = /^alerting \{[\s\S]*?^\}\n?/m;
+    if (!re.test(t)) throw new Error("no alerting block in the reference");
+    t = t.replace(re, () => alertingBlock.trimEnd() + "\n");
+  }
   return t;
 }
 
@@ -1020,7 +1031,6 @@ export async function startServer(name, ch, opts = {}) {
     readOnlyStore: opts.readOnlyStore ?? false,
     history: opts.readOnlyStore ? false : opts.history ?? true,
     export: opts.export ?? true,
-    basePath: opts.basePath ?? "/",
     accessBlock: opts.accessBlock ?? null,
     pgBlock: opts.postgres ? opts.postgres.block : null,
     mongoBlock: opts.mongodb ? opts.mongodb.block : null,
@@ -1031,6 +1041,8 @@ export async function startServer(name, ch, opts = {}) {
     queryInspect: opts.queryInspect ?? null,
     serverLines: opts.serverLines || [],
     chLines: opts.chLines || [],
+    storageBlock: opts.storageBlock ? opts.storageBlock(volume) : null,
+    alertingBlock: opts.alertingBlock ?? null,
   });
   const configPath = join(dir, "hune.hcl");
   writeFileSync(configPath, config);
@@ -1071,11 +1083,11 @@ export async function startServer(name, ch, opts = {}) {
     logPath,
     configPath,
     origin: `http://127.0.0.1:${port}`,
-    basePath: opts.basePath ?? "/",
     opsOrigin: `http://127.0.0.1:${opsPort}`,
     proc: null,
+    // Hune serves from the root (6.1). A server behind the strip proxy has another origin and a prefix (lib/prefix.mjs).
     get url() {
-      return server.origin + server.basePath;
+      return server.origin + "/";
     },
     async stop() {
       if (!proc) return null;

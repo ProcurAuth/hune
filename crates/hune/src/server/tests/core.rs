@@ -124,16 +124,16 @@ async fn request_id_is_kept_or_made() {
 #[tokio::test]
 async fn shell_pages_have_markers_replaced() {
     let h = Harness::start(|_| {}).await;
-    for path in ["/", "/d/nodes", "/d/nodes/my-slug"] {
+    for (path, base) in [("/", "./"), ("/d/nodes", "../"), ("/d/nodes/my-slug", "../../"), ("/alerts", "./")] {
         let r = get(h.addr, path).await;
         assert_eq!(r.status, 200, "{path}");
         assert_eq!(r.header("content-type"), Some("text/html; charset=utf-8"));
         assert_eq!(r.header("cache-control"), Some("no-cache"));
         security_headers_ok(&r);
         let text = r.text();
-        assert!(!text.contains("{{base_path}}") && !text.contains("{{build}}"));
+        assert!(!text.contains("{{"), "{path}");
         assert!(text.contains(BUILD_HASH));
-        assert!(text.contains("<base href=\"/\">"));
+        assert!(text.contains(&format!("<base href=\"{base}\">")), "{path}");
     }
     // HEAD gives the same headers and no body.
     let get_r = get(h.addr, "/").await;
@@ -187,20 +187,39 @@ async fn each_page_route_has_its_own_preload_links() {
     assert_ne!(head.header("content-length"), list.header("content-length"));
 }
 
+/// 6.25: each shell, also the shell with the status 404 at depth 3 and more, has the `<base href>` of the depth of
+/// the request path. The shells of one kind differ only by this element, and a `HEAD` gives the length of its `GET`.
 #[tokio::test]
-async fn shell_with_a_base_path_and_escape() {
-    let h = Harness::start(|c| c.server.base_path = "/dash&board/".to_owned()).await;
-    let r = get(h.addr, "/dash&board/").await;
-    assert_eq!(r.status, 200);
-    assert!(r.text().contains("<base href=\"/dash&amp;board/\">"));
-    assert_eq!(get(h.addr, "/dash&board/api/session").await.status, 200);
-    assert_eq!(get(h.addr, "/dash&board/d/abc/slug").await.status, 200);
-    // A path outside the base path is a JSON 404.
-    for path in ["/", "/api/session", "/dash&board", "/other/"] {
+async fn each_shell_has_the_base_of_the_depth_of_the_request() {
+    let h = Harness::start(|_| {}).await;
+    let table = [
+        ("/", 200, "./"),
+        ("/alerts", 200, "./"),
+        ("/d/nodes", 200, "../"),
+        ("/d/nodes/node-disk", 200, "../../"),
+        ("/d/nodes/node-disk/", 404, "../../../"),
+        ("/d/nodes/node-disk/x", 404, "../../../"),
+        ("/a/b/c/d/", 404, "../../../../"),
+        ("/nothing", 404, "./"),
+        ("/hune/", 404, "../"),
+        ("/hune/d/nodes", 404, "../../"),
+    ];
+    for (path, status, base) in table {
         let r = get(h.addr, path).await;
-        assert_eq!(r.status, 404, "{path}");
-        assert_eq!(r.code(), "not_found");
+        assert_eq!(r.status, status, "{path}");
+        let text = r.text();
+        assert_eq!(text.matches("<base ").count(), 1, "{path}");
+        assert!(text.contains(&format!("<base href=\"{base}\">")), "{path}");
+        let head = call(h.addr, "HEAD", path, &[], b"").await;
+        assert_eq!(head.status, status, "{path}");
+        assert_eq!(head.header("content-length"), r.header("content-length"), "{path}");
+        assert_eq!(head.header("content-length"), Some(text.len().to_string().as_str()), "{path}");
     }
+    // The same kind of shell at two depths: the bodies differ by the base element only.
+    let one = get(h.addr, "/d/nodes").await.text();
+    let two = get(h.addr, "/d/nodes/node-disk").await.text();
+    assert_eq!(one.replace("<base href=\"../\">", ""), two.replace("<base href=\"../../\">", ""));
+    assert_eq!(two.len(), one.len() + 3);
 }
 
 #[tokio::test]

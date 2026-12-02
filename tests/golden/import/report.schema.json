@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Report of hune import-grafana, report_version 1",
+  "title": "Report of hune import-grafana, report_version 2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -8,7 +8,7 @@
     "not_imported", "folders", "dashboards", "other_items", "redirects", "exit_code"
   ],
   "properties": {
-    "report_version": { "const": 1 },
+    "report_version": { "const": 2 },
     "hune_version": { "type": "string" },
     "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
     "mode": { "enum": ["dry_run", "write"] },
@@ -42,12 +42,7 @@
       "required": ["source_map", "link_prefix", "folders_file", "accept_file", "write", "replace"],
       "properties": {
         "source_map": { "type": "object", "additionalProperties": { "type": "string" } },
-        "link_prefix": {
-          "type": ["object", "null"],
-          "additionalProperties": false,
-          "required": ["old", "new"],
-          "properties": { "old": { "type": "string" }, "new": { "type": "string" } }
-        },
+        "link_prefix": { "type": ["string", "null"], "pattern": "^/([A-Za-z0-9._~-]+/)*$" },
         "folders_file": { "type": ["string", "null"] },
         "accept_file": { "type": ["string", "null"] },
         "write": { "type": "boolean" },
@@ -129,7 +124,10 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["from", "to"],
-        "properties": { "from": { "type": "string" }, "to": { "type": "string" } }
+        "properties": {
+          "from": { "type": "string", "pattern": "^(d|goto)/[A-Za-z0-9_-]+$" },
+          "to": { "type": "string", "pattern": "^d/[A-Za-z0-9_-]+" }
+        }
       }
     },
     "exit_code": { "enum": [0, 1, 3] }

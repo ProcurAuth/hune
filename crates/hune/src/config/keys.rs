@@ -274,7 +274,7 @@ const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
 const CHANNEL_OTHER_TYPE: &str = "the type is another";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 254] = [
+static KEYS: [KeyDesc; 253] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -288,12 +288,6 @@ static KEYS: [KeyDesc; 254] = [
         "The listener of the probes and the metrics (14.2). Its port is not the port of `server.listen`.",
     )
     .both(Ref::Str("0.0.0.0:9090")),
-    KeyDesc::new(
-        "server.base_path",
-        text(1, 128, TextRule::NoControl),
-        "The prefix of the routes of `server.listen`. Give `/`, or a path that starts and ends with `/`. A segment has 1 to 64 characters from `A-Z a-z 0-9 . _ ~ -`, and is not `.` or `..`.",
-    )
-    .both(Ref::Str("/")),
     KeyDesc::new(
         "server.history",
         Kind::Bool,
@@ -1520,7 +1514,7 @@ static KEYS: [KeyDesc; 254] = [
     KeyDesc::new(
         "alerting.public_url",
         text(1, 512, TextRule::NoControl),
-        "An absolute URL with the scheme `https` or `http`, a host, an optional port and an optional path with no `/` at its end. No query, fragment or user info (29.7). The path followed by `/` is `server.base_path` (C96). Each message has the line `link: <public_url>/alerts#alert=<uid>` (28.3). The bound of 512 bytes keeps the longest text with no series line under the limit of `discord` (28.3 rule 15).",
+        "An absolute URL with the scheme `https` or `http`, a host, an optional port and an optional path with no `/` at its end. No query, fragment or user info (29.7). It is the public address of the root of Hune, with the path prefix of the proxy, for example `https://hune.example.org/hune`. It is the one absolute URL of Hune (6.1). With two or more prefixes (12.6a), give the prefix that people use. Each message has the line `link: <public_url>/alerts#alert=<uid>` (28.3). The bound of 512 bytes keeps the longest text with no series line under the limit of `discord` (28.3 rule 15).",
     )
     .when(ALERTING_ON)
     .refs(Ref::Absent, Ref::Str("https://hune.example.org")),

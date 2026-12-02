@@ -110,8 +110,8 @@ fn the_removed_keys_stop_the_start_as_unknown_keys() {
     assert!(fx.one(&text).starts_with("storage.volume \"main\".read_only: unknown attribute (line "));
     let text = replace_once(
         &local,
-        "  base_path               = \"/\"\n",
-        "  base_path               = \"/\"\n  editing                 = true\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n  editing                 = true\n",
     );
     assert!(fx.one(&text).starts_with("server.editing: unknown attribute (line "));
 }
@@ -319,8 +319,8 @@ fn c36_a_file_with_no_primary_store_has_no_query_inspect() {
     let fx = Fx::new();
     let text = replace_once(
         &read_only_file(&fx),
-        "  base_path               = \"/\"\n",
-        "  base_path               = \"/\"\n  query_inspect           = true\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n  query_inspect           = true\n",
     );
     let e = fx.errors(&text);
     assert!(

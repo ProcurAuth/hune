@@ -319,7 +319,10 @@ fn k10_check_config_on_a_file_with_five_errors_prints_five_errors_and_exits_1() 
         .replace("level = \"info\"", "level = \"loud\"")
         .replace("history_keep    = 100", "history_keep    = 0")
         .replace("queue_wait         = \"5s\"", "queue_wait         = \"2m\"")
-        .replace("base_path               = \"/\"", "base_path               = \"/\"\n  colour = \"red\"");
+        .replace(
+            "ops_listen              = \"0.0.0.0:9090\"",
+            "ops_listen              = \"0.0.0.0:9090\"\n  colour = \"red\"",
+        );
     let config = s.write("bad.hcl", &text_in);
     let out = hune(&["check-config", "--config", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(1));
@@ -379,8 +382,8 @@ fn print_config_shows_the_key_query_inspect_with_its_default_and_its_source() {
     assert!(text(&out.stdout).contains("server.query_inspect = false  # default\n"), "{}", text(&out.stdout));
     // The key is in the file.
     let with = base.replace(
-        "  base_path               = \"/\"\n",
-        "  base_path               = \"/\"\n  query_inspect           = true\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n  query_inspect           = true\n",
     );
     let config = s.write("true.hcl", &with);
     let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
@@ -390,8 +393,8 @@ fn print_config_shows_the_key_query_inspect_with_its_default_and_its_source() {
     let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[("HUNE_QUERY_INSPECT", "false")]);
     assert!(text(&out.stdout).contains("server.query_inspect = true  # file\n"));
     let env_form = base.replace(
-        "  base_path               = \"/\"\n",
-        "  base_path               = \"/\"\n  query_inspect_env       = \"HUNE_QUERY_INSPECT\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n  query_inspect_env       = \"HUNE_QUERY_INSPECT\"\n",
     );
     let config = s.write("env.hcl", &env_form);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[("HUNE_QUERY_INSPECT", "true")]);
@@ -399,8 +402,8 @@ fn print_config_shows_the_key_query_inspect_with_its_default_and_its_source() {
     assert!(text(&out.stderr).contains("server.query_inspect:"), "{}", text(&out.stderr));
     // A wrong type and the contradiction of the mode authzen.
     let bad = base.replace(
-        "  base_path               = \"/\"\n",
-        "  base_path               = \"/\"\n  query_inspect           = \"true\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n  query_inspect           = \"true\"\n",
     );
     let config = s.write("type.hcl", &bad);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
@@ -414,8 +417,8 @@ fn print_config_shows_the_key_query_inspect_with_its_default_and_its_source() {
     let dist = s
         .config_text("distributed.hcl")
         .replace(
-            "  base_path               = \"/\"\n",
-            "  base_path               = \"/\"\n  query_inspect           = true\n",
+            "  ops_listen              = \"0.0.0.0:9090\"\n",
+            "  ops_listen              = \"0.0.0.0:9090\"\n  query_inspect           = true\n",
         )
         .replace("    primary             = true\n", "    title               = \"Archive\"\n")
         .replace("    history_keep        = 100\n", "");

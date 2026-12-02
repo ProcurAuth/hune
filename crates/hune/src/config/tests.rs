@@ -510,7 +510,6 @@ fn the_typed_config_holds_the_values_of_the_local_file() {
     let c = fx.load(&fx.local()).unwrap().config;
     assert_eq!(c.server.listen.to_string(), "0.0.0.0:8080");
     assert_eq!(c.server.ops_listen.port(), 9090);
-    assert_eq!(c.server.base_path, "/");
     assert!(c.storage.primary().is_some());
     assert_eq!(c.server.max_connections, 1024);
     assert_eq!(c.server.idle_timeout, Duration::from_secs(75));
@@ -690,8 +689,8 @@ fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
         };
         text = replace_once(
             &text,
-            "  base_path               = \"/\"\n",
-            &format!("  base_path               = \"/\"\n  {attr:<23} = {initial}\n"),
+            "  ops_listen              = \"0.0.0.0:9090\"\n",
+            &format!("  ops_listen              = \"0.0.0.0:9090\"\n  {attr:<23} = {initial}\n"),
         );
     }
     if path.starts_with("telemetry.") {
@@ -917,8 +916,8 @@ fn k03_unknown_and_duplicate_things_stop_the_start() {
     let local = fx.local();
     let text = replace_once(
         &local,
-        "  base_path               = \"/\"\n",
-        "  base_path               = \"/\"\n  colour = \"red\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n",
+        "  ops_listen              = \"0.0.0.0:9090\"\n  colour = \"red\"\n",
     );
     assert_eq!(fx.one(&text), format!("server.colour: unknown attribute (line {})", line_of(&text, "colour")));
     let text = append(&local, "extra {\n}\n");
@@ -1136,9 +1135,9 @@ fn k08_expressions_functions_templates_and_heredocs_stop_the_start() {
         ("server.max_connections", "1 + 2", "found expression: 1 + 2; write a literal value"),
         ("server.max_connections", "max(1, 2)", "found function call: max(1, 2); write a literal value"),
         ("server.max_connections", "var.n", "found variable: var.n; write a literal value"),
-        ("server.base_path", "\"${var.x}\"", "found template: \"${var.x}\"; write a literal value"),
-        ("server.base_path", "\"%{ if x }a%{ endif }\"", "found template"),
-        ("server.base_path", "null", "found null: null; write a literal value"),
+        ("log.level", "\"${var.x}\"", "found template: \"${var.x}\"; write a literal value"),
+        ("log.level", "\"%{ if x }a%{ endif }\"", "found template"),
+        ("log.level", "null", "found null: null; write a literal value"),
         ("server.listen", "{ a = 1 }", "found object: { a = 1 }; write a literal value"),
         ("log.level", "<<EOT\ninfo\nEOT", "found heredoc: <<EOT; write a literal value"),
     ];
@@ -1497,19 +1496,29 @@ fn telemetry_enabled_true_is_accepted() {
     assert!(fx.errors(&fx.local()).is_empty());
 }
 
+/// K28: no key sets a path prefix (6.1). The removed attribute `base_path` is an unknown attribute, with each value.
 #[test]
-fn base_path_rule() {
+fn k28_no_key_sets_a_path_prefix() {
     let fx = Fx::new();
     let local = fx.local();
-    for ok in ["/", "/dashboards/", "/a/b/"] {
-        assert!(fx.errors(&set(&local, "server.base_path", &quoted(ok))).is_empty(), "{ok}");
+    for value in ["\"/\"", "\"/hune/\""] {
+        let text = replace_once(
+            &local,
+            "  ops_listen              = \"0.0.0.0:9090\"\n",
+            &format!("  ops_listen              = \"0.0.0.0:9090\"\n  base_path               = {value}\n"),
+        );
+        assert_eq!(
+            fx.one(&text),
+            format!("server.base_path: unknown attribute (line {})", line_of(&text, "base_path"))
+        );
     }
-    for bad in ["dashboards/", "/dashboards", "/./", "/a//b/", "/a b/"] {
-        let text = set(&local, "server.base_path", &quoted(bad));
-        let e = fx.one(&text);
-        assert!(e.starts_with("server.base_path: expected \"/\" or a path that starts and ends with \"/\""), "{e}");
-        assert!(e.contains(&format!("found \"{bad}\" (line {})", line_of(&text, "base_path"))), "{e}");
-    }
+    // The key table, the effective configuration and the reference have no key of a prefix.
+    assert!(SCHEMA.keys.iter().all(|k| !k.path.contains("base_path") && !k.path.contains("prefix")));
+    let loaded = fx.load(&local).unwrap();
+    assert!(loaded.effective.iter().all(|e| !e.key.contains("base_path")));
+    assert!(!LOCAL_PRINT.contains("base_path"));
+    assert!(!render_reference(ReferenceFormat::Markdown, Profile::Local).contains("base_path"));
+    assert!(!REFERENCE_DOC.contains("base_path"));
 }
 
 #[test]
@@ -1864,7 +1873,7 @@ fn a_stage_runs_only_when_the_stage_before_it_has_no_error() {
     let local = fx.local();
     // Stage 1 error, stage 2 error and a contradiction: only stage 1 shows.
     let text = set(
-        &set(&set(&local, "server.max_connections", "1"), "server.base_path", "\"x\""),
+        &set(&set(&local, "server.max_connections", "1"), "storage.volume.path", "\"/var//lib\""),
         "server.ops_listen",
         "\"0.0.0.0:8080\"",
     );
@@ -1872,10 +1881,10 @@ fn a_stage_runs_only_when_the_stage_before_it_has_no_error() {
     assert_eq!(e.len(), 1);
     assert!(e[0].starts_with("server.max_connections:"));
     // Stage 2 error and a contradiction: only stage 2 shows.
-    let text = set(&set(&local, "server.base_path", "\"x\""), "server.ops_listen", "\"0.0.0.0:8080\"");
+    let text = set(&set(&local, "storage.volume.path", "\"/var//lib\""), "server.ops_listen", "\"0.0.0.0:8080\"");
     let e = fx.errors(&text);
     assert_eq!(e.len(), 1);
-    assert!(e[0].starts_with("server.base_path:"));
+    assert!(e[0].starts_with("storage.volume \"main\".path:"));
 }
 
 #[test]

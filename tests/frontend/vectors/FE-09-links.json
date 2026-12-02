@@ -571,7 +571,15 @@
   "ftp://x": false,
   "data:text/html,x": false,
   "x/y": false,
-  " /x": false
+  " /x": false,
+  "./d/nodes": true,
+  "./d/nodes?${__url_time_range}": true,
+  "./": true,
+  ".//x": false,
+  "./\\x": false,
+  "../x": false,
+  ".x": false,
+  ".": false
  },
  "build": [
   {

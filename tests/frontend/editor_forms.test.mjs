@@ -35,6 +35,9 @@ test("patterns: the common subset of 4.24", () => {
 test("URLs: the prefix rule of 4.23", () => {
   for (const ok of ["/x", "?a=1", "#f", "http://x", "https://x/${__value.raw}", "${__value.raw}", "https://", "HTTPS://x"]) assert.equal(checkUrlTemplate(ok), "", ok);
   for (const bad of ["", "//x", "/\\x", "javascript:alert(1)", "ftp://x", "x/y", "a${b}"]) assert.notEqual(checkUrlTemplate(bad), "", bad);
+  // 4.23 rule 5: `./` is relative to the root of Hune; `.//` and `./\` are refused like `//` and `/\`.
+  for (const ok of ["./d/nodes", "./d/nodes?${__url_time_range}", "./${x}"]) assert.equal(checkUrlTemplate(ok), "", ok);
+  for (const bad of [".//x", "./\\x", "../x", ".x", ".//${x}"]) assert.notEqual(checkUrlTemplate(bad), "", bad);
   assert.equal(checkUrlTemplate("/" + "a".repeat(2047)), "");
   assert.equal(checkUrlTemplate("/" + "a".repeat(2048)), "The URL has 2048 bytes at most.");
   assert.equal(checkUrlTemplate("/" + "é".repeat(1024)).length > 0, true);

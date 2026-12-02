@@ -196,7 +196,7 @@ impl Import {
             "--accept".into(),
             s(&self.accept),
             "--link-prefix".into(),
-            "/grafana/=/dashboards/".into(),
+            "/grafana/".into(),
             "-c".into(),
             s(config),
         ];
