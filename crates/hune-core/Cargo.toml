@@ -16,5 +16,9 @@ ryu.workspace = true
 regex.workspace = true
 regex-syntax.workspace = true
 
+[dev-dependencies]
+# The vectors AL-V read their configuration file `tests/golden/alert/config.hcl` with this HCL parser (32.3).
+hclconf.workspace = true
+
 [lints]
 workspace = true

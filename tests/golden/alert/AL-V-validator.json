@@ -1,0 +1,1189 @@
+{
+  "cases": [
+    {
+      "id": "AL-V01",
+      "patch": [],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V02",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/format_version",
+          "code": "format_version",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V03",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/severity",
+          "value": "critical"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/severity",
+          "code": "unknown_member",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V04",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/if_error"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/if_error",
+          "code": "missing_member",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V05",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/if_no_data",
+          "value": "nodata"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/if_no_data",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V06",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/queries/0/hide",
+          "value": true
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/hide",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V07",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/queries/0/lookup",
+          "value": {}
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/lookup",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V08",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/queries/0/extra_queries",
+          "value": []
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/extra_queries",
+          "code": "unknown_member",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V09",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/queries/1/ref"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/1/ref",
+          "code": "missing_member",
+          "line": null,
+          "column": null
+        },
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "bad_reference",
+          "line": null,
+          "column": 7
+        }
+      ]
+    },
+    {
+      "id": "AL-V10",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/format",
+          "value": "logs"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/format",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V11",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/format",
+          "value": "table"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/input",
+          "code": "wrong_type",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V12",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/max_data_points",
+          "value": null
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/max_data_points",
+          "code": "wrong_type",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V13",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/max_data_points",
+          "value": 10001
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/max_data_points",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V14",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/min_interval",
+          "value": "2d"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/min_interval",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V15",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/time_from",
+          "value": "now"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/time_from",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V16",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/queries/0/time_shift",
+          "value": "1d"
+        }
+      ],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V17",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/queries/0/time_shift",
+          "value": "-1d"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/time_shift",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V18",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/sql/2",
+          "value": "WHERE $__timeFilter(ts) AND service = '$service'"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/sql/2",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V19",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/sql/2",
+          "value": "WHERE $__timeFilter(ts) AND service = {service:String}"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/sql/2",
+          "code": "bad_reference",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V20",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/sql/2",
+          "value": "WHERE ts > now() - $__range_s"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/sql/2",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V21",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/queries/0/instant",
+          "value": true
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/instant",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V22",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/0/source",
+          "value": "nope"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/0/source",
+          "code": "bad_reference",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V23",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/queries/1/sql/0",
+          "value": "min(up{job=\"$job\"})"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/1/sql/0",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V24",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/0/ref",
+          "value": "B"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/ref",
+          "code": "not_unique",
+          "line": null,
+          "column": null
+        },
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "bad_reference",
+          "line": null,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "id": "AL-V25",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/0/input",
+          "value": "D"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/input",
+          "code": "bad_reference",
+          "line": null,
+          "column": null
+        },
+        {
+          "pointer": "/queries/0/ref",
+          "code": "not_used",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V26",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/0/function",
+          "value": "sum"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/function",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V27",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/0/mode",
+          "value": "replace_non_numeric"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/mode",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V28",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/expressions/0/replace_with",
+          "value": 0
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/replace_with",
+          "code": "unknown_member",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V29",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/0/kind",
+          "value": "classic_condition"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/kind",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V30",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/0/kind",
+          "value": "hysteresis"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/kind",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V31",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/1/expression",
+          "value": "$C * ($B == 1"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "bad_format",
+          "line": null,
+          "column": 14
+        }
+      ]
+    },
+    {
+      "id": "AL-V32",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/1/expression",
+          "value": "$C * ($B == 0x1)"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "bad_format",
+          "line": null,
+          "column": 14
+        }
+      ]
+    },
+    {
+      "id": "AL-V33",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/1/expression",
+          "value": "$C * ($E == 1)"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "bad_reference",
+          "line": null,
+          "column": 7
+        },
+        {
+          "pointer": "/queries/1/ref",
+          "code": "not_used",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V34",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/1/expression",
+          "value": "$C * ($B == 1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   "
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "too_large",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V35",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/1/expression",
+          "value": "$C * ($B == 1) + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "too_large",
+          "line": null,
+          "column": 514
+        }
+      ]
+    },
+    {
+      "id": "AL-V36",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/1/expression",
+          "value": "(((((((((((((((((((((((((((((((($C * ($B == 1)))))))))))))))))))))))))))))))))"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/1/expression",
+          "code": "too_deep",
+          "line": null,
+          "column": 38
+        }
+      ]
+    },
+    {
+      "id": "AL-V37",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/0",
+          "value": {
+            "ref": "C",
+            "kind": "resample",
+            "input": "A",
+            "window": "500ms",
+            "function": "mean"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/0/window",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        },
+        {
+          "pointer": "/expressions/2/input",
+          "code": "wrong_type",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V38",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "critical",
+              "is": "above",
+              "values": [
+                5
+              ]
+            },
+            {
+              "severity": "warning",
+              "is": "above",
+              "values": [
+                20
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps/1/severity",
+          "code": "not_ordered",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V39",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "warning",
+              "is": "above",
+              "values": [
+                5
+              ]
+            },
+            {
+              "severity": "warning",
+              "is": "above",
+              "values": [
+                20
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps/1/severity",
+          "code": "not_unique",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V40",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "warning",
+              "is": "above",
+              "values": [
+                5
+              ]
+            },
+            {
+              "severity": "critical",
+              "is": "below",
+              "values": [
+                1
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps/1/is",
+          "code": "mixed_direction",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V41",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "warning",
+              "is": "above",
+              "values": [
+                20
+              ]
+            },
+            {
+              "severity": "critical",
+              "is": "above",
+              "values": [
+                20
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps/1/values",
+          "code": "not_stricter",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V42",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "warning",
+              "is": "outside",
+              "values": [
+                10,
+                90
+              ]
+            },
+            {
+              "severity": "critical",
+              "is": "outside",
+              "values": [
+                0,
+                100
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V43",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "warning",
+              "is": "within",
+              "values": [
+                100,
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps/0/values/1",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V44",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "warning",
+              "is": "above",
+              "values": [
+                5,
+                6
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps/0/values",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V45",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps/0/values/0",
+          "value": "5"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps/0/values/0",
+          "code": "wrong_type",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V46",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/2/steps",
+          "value": [
+            {
+              "severity": "info",
+              "is": "above",
+              "values": [
+                1
+              ]
+            },
+            {
+              "severity": "warning",
+              "is": "above",
+              "values": [
+                2
+              ]
+            },
+            {
+              "severity": "critical",
+              "is": "above",
+              "values": [
+                3
+              ]
+            },
+            {
+              "severity": "critical",
+              "is": "above",
+              "values": [
+                4
+              ]
+            },
+            {
+              "severity": "critical",
+              "is": "above",
+              "values": [
+                5
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/2/steps",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V47",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/expressions/3",
+          "value": {
+            "ref": "F",
+            "kind": "threshold",
+            "input": "D",
+            "steps": [
+              {
+                "severity": "warning",
+                "is": "above",
+                "values": [
+                  5
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/expressions/3/kind",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        },
+        {
+          "pointer": "/expressions/3/ref",
+          "code": "not_used",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V48",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/condition",
+          "value": "D"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/condition",
+          "code": "not_threshold",
+          "line": null,
+          "column": null
+        },
+        {
+          "pointer": "/expressions/2/ref",
+          "code": "not_used",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V49",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/condition",
+          "value": "Z"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/condition",
+          "code": "bad_reference",
+          "line": null,
+          "column": null
+        },
+        {
+          "pointer": "/expressions/2/ref",
+          "code": "not_used",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V50",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/queries/2",
+          "value": {
+            "ref": "G",
+            "source": "metrics",
+            "format": "table",
+            "sql": [
+              "min(up{job=\"api\"})"
+            ],
+            "instant": true,
+            "time_from": "now-5m",
+            "min_interval": null,
+            "max_data_points": 60
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/queries/2/ref",
+          "code": "not_used",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V51",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/notify/0/after",
+          "value": "5m"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/after",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V52",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/notify/1/channels",
+          "value": [
+            "ops-telegram"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/1/channels/0",
+          "code": "not_unique",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V53",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/notify/1/channels",
+          "value": [
+            "ops-pager"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/1/channels/0",
+          "code": "bad_reference",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V54",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/every",
+          "value": "20s"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/every",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V55",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/notify/0/url",
+          "value": "https://example.org/hook"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/url",
+          "code": "unknown_member",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V56",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/expressions/1/expression",
+          "value": "$C * ($B == 1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  "
+        }
+      ],
+      "expect": "valid"
+    }
+  ]
+}

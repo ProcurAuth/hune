@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The alert document (sections 22 and 23): the worked example of 22.23, the vectors AL-V of 23.27, the canonical
-//! form and the etag (22.7), the steps of 22.4, the reader chain of 22.8 and the limits of 22.22 and 23.23.
+//! The alert document (sections 22 and 23): the vectors AL-V of 23.27 in their file of 32.3, the worked example of
+//! 22.23, the canonical form and the etag (22.7), the steps of 22.4, the reader chain of 22.8 and the limits of 22.22
+//! and 23.23.
 
 use hune_core::alert::{
     ALERT_FORMAT_VERSION, AlertConfig, ExpressionBody, FailureOption, LevelIs, Severity, SourceChecks, check_class_c,
     folder_gone, read_stored_alert, validate_alert,
 };
+use hune_core::document::parse_duration_ms;
 use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::ids::Uid;
 use hune_core::limits::*;
@@ -14,27 +16,58 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const FIXTURE: &[u8] = include_bytes!("../../../tests/fixtures/alerts/api-errors.alert.json");
+const VECTORS: &str = include_str!("../../../tests/golden/alert/AL-V-validator.json");
+const CONFIG: &str = include_str!("../../../tests/golden/alert/config.hcl");
 const SPEC: &str = include_str!("../../../docs/09-alerting.md");
 
-/// The configuration of 23.27: the source `logs` (kind `clickhouse`), the source `metrics` (kind `prometheus`), the
-/// channels `ops-telegram` and `portal-oncall`, and `alerting.min_interval` = `30s`.
-struct Config;
+/// The configuration of 23.27, read from `tests/golden/alert/config.hcl` (32.3, item 1): the source blocks, the
+/// channel blocks and `alerting.min_interval`.
+struct Config {
+    sources: Vec<(String, Dialect)>,
+    prometheus: Vec<String>,
+    channels: Vec<String>,
+    min_interval_ms: u64,
+}
+
+impl Config {
+    fn read() -> Config {
+        use hclconf::syntax::Literal;
+        let body = hclconf::syntax::parse(CONFIG).expect("config.hcl");
+        let mut config = Config { sources: Vec::new(), prometheus: Vec::new(), channels: Vec::new(), min_interval_ms: 0 };
+        for block in &body.blocks {
+            let label = || block.labels.first().cloned().expect("a label");
+            match block.name.as_str() {
+                "clickhouse" | "postgres" | "mysql" => {
+                    config.sources.push((label(), Dialect::parse(&block.name).expect("a dialect")));
+                }
+                "prometheus" => config.prometheus.push(label()),
+                "channel" => config.channels.push(label()),
+                "alerting" => {
+                    let attr = block.body.attrs.iter().find(|a| a.name == "min_interval").expect("min_interval");
+                    let Literal::Str(text) = &attr.value else { panic!("min_interval is not a text") };
+                    config.min_interval_ms = parse_duration_ms(text).expect("a duration");
+                }
+                other => panic!("config.hcl: the block {other} is not a block of the vectors"),
+            }
+        }
+        config
+    }
+}
 
 impl AlertConfig for Config {
     fn source(&self, id: &str) -> Option<SourceChecks<'_>> {
-        match id {
-            "logs" => Some(SourceChecks::Sql(Dialect::ClickHouse)),
-            "metrics" => Some(SourceChecks::Prometheus),
-            _ => None,
+        if let Some((_, dialect)) = self.sources.iter().find(|(s, _)| s == id) {
+            return Some(SourceChecks::Sql(*dialect));
         }
+        self.prometheus.iter().any(|s| s == id).then_some(SourceChecks::Prometheus)
     }
 
     fn has_channel(&self, name: &str) -> bool {
-        matches!(name, "ops-telegram" | "portal-oncall")
+        self.channels.iter().any(|c| c == name)
     }
 
     fn min_interval_ms(&self) -> u64 {
-        30_000
+        self.min_interval_ms
     }
 }
 
@@ -47,7 +80,7 @@ fn base() -> Value {
 }
 
 fn check(v: &Value) -> Result<hune_core::alert::ValidatedAlert, Vec<ValidationError>> {
-    validate_alert(&serde_json::to_vec(v).unwrap(), Some(&location()), &Config)
+    validate_alert(&serde_json::to_vec(v).unwrap(), Some(&location()), &Config::read())
 }
 
 /// Gives each error as (code, pointer, column).
@@ -71,7 +104,7 @@ fn add(v: &mut Value, pointer: &str, value: Value) {
     let (parent, last) = pointer.rsplit_once('/').unwrap();
     match at(v, parent) {
         Value::Object(m) => {
-            m.insert(last.to_owned(), value);
+            assert!(m.insert(last.to_owned(), value).is_none(), "{pointer} exists");
         }
         Value::Array(a) => {
             assert_eq!(last.parse::<usize>().unwrap(), a.len(), "{pointer}");
@@ -93,249 +126,77 @@ fn lv(severity: &str, is: &str, values: &[f64]) -> Value {
 
 type Expect = &'static [(&'static str, &'static str, Option<u32>)];
 
-/// The vectors AL-V of 23.27. Each vector changes the base alert and gives the errors in the order of the result.
-#[allow(clippy::type_complexity)]
-fn vectors() -> Vec<(&'static str, Box<dyn Fn(&mut Value)>, Expect)> {
-    const MATH: &str = "/expressions/1/expression";
-    const STEPS: &str = "/expressions/2/steps";
-    vec![
-        ("AL-V01", Box::new(|_| {}), &[]),
-        ("AL-V02", Box::new(|v| set(v, "/format_version", json!(2))), &[("format_version", "/format_version", None)]),
-        ("AL-V03", Box::new(|v| add(v, "/severity", json!("critical"))), &[("unknown_member", "/severity", None)]),
-        ("AL-V04", Box::new(|v| remove(v, "/if_error")), &[("missing_member", "/if_error", None)]),
-        ("AL-V05", Box::new(|v| set(v, "/if_no_data", json!("nodata"))), &[("bad_format", "/if_no_data", None)]),
-        ("AL-V06", Box::new(|v| add(v, "/queries/0/hide", json!(true))), &[("not_permitted", "/queries/0/hide", None)]),
-        ("AL-V07", Box::new(|v| add(v, "/queries/0/lookup", json!({}))), &[("not_permitted", "/queries/0/lookup", None)]),
-        (
-            "AL-V08",
-            Box::new(|v| add(v, "/queries/0/extra_queries", json!([]))),
-            &[("unknown_member", "/queries/0/extra_queries", None)],
-        ),
-        (
-            "AL-V09",
-            Box::new(|v| remove(v, "/queries/1/ref")),
-            &[("missing_member", "/queries/1/ref", None), ("bad_reference", MATH, Some(7))],
-        ),
-        ("AL-V10", Box::new(|v| set(v, "/queries/0/format", json!("logs"))), &[("not_permitted", "/queries/0/format", None)]),
-        ("AL-V11", Box::new(|v| set(v, "/queries/0/format", json!("table"))), &[("wrong_type", "/expressions/0/input", None)]),
-        (
-            "AL-V12",
-            Box::new(|v| set(v, "/queries/0/max_data_points", Value::Null)),
-            &[("wrong_type", "/queries/0/max_data_points", None)],
-        ),
-        (
-            "AL-V13",
-            Box::new(|v| set(v, "/queries/0/max_data_points", json!(10001))),
-            &[("out_of_range", "/queries/0/max_data_points", None)],
-        ),
-        (
-            "AL-V14",
-            Box::new(|v| set(v, "/queries/0/min_interval", json!("2d"))),
-            &[("out_of_range", "/queries/0/min_interval", None)],
-        ),
-        ("AL-V15", Box::new(|v| set(v, "/queries/0/time_from", json!("now"))), &[("bad_format", "/queries/0/time_from", None)]),
-        ("AL-V16", Box::new(|v| add(v, "/queries/0/time_shift", json!("1d"))), &[]),
-        (
-            "AL-V17",
-            Box::new(|v| add(v, "/queries/0/time_shift", json!("-1d"))),
-            &[("bad_format", "/queries/0/time_shift", None)],
-        ),
-        (
-            "AL-V18",
-            Box::new(|v| set(v, "/queries/0/sql/2", json!("WHERE $__timeFilter(ts) AND service = '$service'"))),
-            &[("not_permitted", "/queries/0/sql/2", None)],
-        ),
-        (
-            "AL-V19",
-            Box::new(|v| set(v, "/queries/0/sql/2", json!("WHERE $__timeFilter(ts) AND service = {service:String}"))),
-            &[("bad_reference", "/queries/0/sql/2", None)],
-        ),
-        (
-            "AL-V20",
-            Box::new(|v| set(v, "/queries/0/sql/2", json!("WHERE ts > now() - $__range_s"))),
-            &[("bad_format", "/queries/0/sql/2", None)],
-        ),
-        ("AL-V21", Box::new(|v| add(v, "/queries/0/instant", json!(true))), &[("not_permitted", "/queries/0/instant", None)]),
-        ("AL-V22", Box::new(|v| set(v, "/queries/0/source", json!("nope"))), &[("bad_reference", "/queries/0/source", None)]),
-        (
-            "AL-V23",
-            Box::new(|v| set(v, "/queries/1/sql/0", json!("min(up{job=\"$job\"})"))),
-            &[("not_permitted", "/queries/1/sql/0", None)],
-        ),
-        (
-            "AL-V24",
-            Box::new(|v| set(v, "/expressions/0/ref", json!("B"))),
-            &[("not_unique", "/expressions/0/ref", None), ("bad_reference", MATH, Some(1))],
-        ),
-        (
-            "AL-V25",
-            Box::new(|v| set(v, "/expressions/0/input", json!("D"))),
-            &[("bad_reference", "/expressions/0/input", None), ("not_used", "/queries/0/ref", None)],
-        ),
-        ("AL-V26", Box::new(|v| set(v, "/expressions/0/function", json!("sum"))), &[("bad_format", "/expressions/0/function", None)]),
-        (
-            "AL-V27",
-            Box::new(|v| set(v, "/expressions/0/mode", json!("replace_non_numeric"))),
-            &[("bad_format", "/expressions/0/mode", None)],
-        ),
-        (
-            "AL-V28",
-            Box::new(|v| add(v, "/expressions/0/replace_with", json!(0))),
-            &[("unknown_member", "/expressions/0/replace_with", None)],
-        ),
-        (
-            "AL-V29",
-            Box::new(|v| set(v, "/expressions/0/kind", json!("classic_condition"))),
-            &[("not_permitted", "/expressions/0/kind", None)],
-        ),
-        ("AL-V30", Box::new(|v| set(v, "/expressions/0/kind", json!("hysteresis"))), &[("bad_format", "/expressions/0/kind", None)]),
-        ("AL-V31", Box::new(|v| set(v, MATH, json!("$C * ($B == 1"))), &[("bad_format", MATH, Some(14))]),
-        ("AL-V32", Box::new(|v| set(v, MATH, json!("$C * ($B == 0x1)"))), &[("bad_format", MATH, Some(14))]),
-        (
-            "AL-V33",
-            Box::new(|v| set(v, MATH, json!("$C * ($E == 1)"))),
-            &[("bad_reference", MATH, Some(7)), ("not_used", "/queries/1/ref", None)],
-        ),
-        (
-            "AL-V34",
-            Box::new(|v| set(v, MATH, json!(format!("$C * ($B == 1){}", " ".repeat(1011))))),
-            &[("too_large", MATH, None)],
-        ),
-        (
-            "AL-V35",
-            Box::new(|v| set(v, MATH, json!(format!("$C * ($B == 1){}", " + 0".repeat(125))))),
-            &[("too_large", MATH, Some(514))],
-        ),
-        (
-            "AL-V36",
-            Box::new(|v| set(v, MATH, json!(format!("{}$C * ($B == 1){}", "(".repeat(32), ")".repeat(32))))),
-            &[("too_deep", MATH, Some(38))],
-        ),
-        (
-            "AL-V37",
-            Box::new(|v| {
-                let r = json!({"ref": "C", "kind": "resample", "input": "A", "window": "500ms", "function": "mean"});
-                set(v, "/expressions/0", r);
-            }),
-            &[("out_of_range", "/expressions/0/window", None), ("wrong_type", "/expressions/2/input", None)],
-        ),
-        (
-            "AL-V38",
-            Box::new(|v| set(v, STEPS, json!([lv("critical", "above", &[5.0]), lv("warning", "above", &[20.0])]))),
-            &[("not_ordered", "/expressions/2/steps/1/severity", None)],
-        ),
-        (
-            "AL-V39",
-            Box::new(|v| set(v, STEPS, json!([lv("warning", "above", &[5.0]), lv("warning", "above", &[20.0])]))),
-            &[("not_unique", "/expressions/2/steps/1/severity", None)],
-        ),
-        (
-            "AL-V40",
-            Box::new(|v| set(v, STEPS, json!([lv("warning", "above", &[5.0]), lv("critical", "below", &[1.0])]))),
-            &[("mixed_direction", "/expressions/2/steps/1/is", None)],
-        ),
-        (
-            "AL-V41",
-            Box::new(|v| set(v, STEPS, json!([lv("warning", "above", &[20.0]), lv("critical", "above", &[20.0])]))),
-            &[("not_stricter", "/expressions/2/steps/1/values", None)],
-        ),
-        (
-            "AL-V42",
-            Box::new(|v| {
-                set(v, STEPS, json!([lv("warning", "outside", &[10.0, 90.0]), lv("critical", "outside", &[0.0, 100.0])]))
-            }),
-            &[],
-        ),
-        (
-            "AL-V43",
-            Box::new(|v| set(v, STEPS, json!([lv("warning", "within", &[100.0, 0.0])]))),
-            &[("out_of_range", "/expressions/2/steps/0/values/1", None)],
-        ),
-        (
-            "AL-V44",
-            Box::new(|v| set(v, STEPS, json!([lv("warning", "above", &[5.0, 6.0])]))),
-            &[("out_of_range", "/expressions/2/steps/0/values", None)],
-        ),
-        (
-            "AL-V45",
-            Box::new(|v| set(v, "/expressions/2/steps/0/values/0", json!("5"))),
-            &[("wrong_type", "/expressions/2/steps/0/values/0", None)],
-        ),
-        (
-            "AL-V46",
-            Box::new(|v| {
-                let levels = [
-                    lv("info", "above", &[1.0]),
-                    lv("warning", "above", &[2.0]),
-                    lv("critical", "above", &[3.0]),
-                    lv("critical", "above", &[4.0]),
-                    lv("critical", "above", &[5.0]),
-                ];
-                set(v, STEPS, json!(levels));
-            }),
-            &[("out_of_range", STEPS, None)],
-        ),
-        (
-            "AL-V47",
-            Box::new(|v| {
-                let f = json!({"ref": "F", "kind": "threshold", "input": "D", "steps": [lv("warning", "above", &[5.0])]});
-                add(v, "/expressions/3", f);
-            }),
-            &[("not_permitted", "/expressions/3/kind", None), ("not_used", "/expressions/3/ref", None)],
-        ),
-        (
-            "AL-V48",
-            Box::new(|v| set(v, "/condition", json!("D"))),
-            &[("not_threshold", "/condition", None), ("not_used", "/expressions/2/ref", None)],
-        ),
-        (
-            "AL-V49",
-            Box::new(|v| set(v, "/condition", json!("Z"))),
-            &[("bad_reference", "/condition", None), ("not_used", "/expressions/2/ref", None)],
-        ),
-        (
-            "AL-V50",
-            Box::new(|v| {
-                let mut g = v.pointer("/queries/1").unwrap().clone();
-                g["ref"] = json!("G");
-                add(v, "/queries/2", g);
-            }),
-            &[("not_used", "/queries/2/ref", None)],
-        ),
-        ("AL-V51", Box::new(|v| set(v, "/notify/0/after", json!("5m"))), &[("out_of_range", "/notify/0/after", None)]),
-        (
-            "AL-V52",
-            Box::new(|v| set(v, "/notify/1/channels", json!(["ops-telegram"]))),
-            &[("not_unique", "/notify/1/channels/0", None)],
-        ),
-        (
-            "AL-V53",
-            Box::new(|v| set(v, "/notify/1/channels", json!(["ops-pager"]))),
-            &[("bad_reference", "/notify/1/channels/0", None)],
-        ),
-        ("AL-V54", Box::new(|v| set(v, "/every", json!("20s"))), &[("out_of_range", "/every", None)]),
-        (
-            "AL-V55",
-            Box::new(|v| add(v, "/notify/0/url", json!("https://example.org/hook"))),
-            &[("unknown_member", "/notify/0/url", None)],
-        ),
-        ("AL-V56", Box::new(|v| set(v, MATH, json!(format!("$C * ($B == 1){}", " ".repeat(1010))))), &[]),
-    ]
+/// Reads an object of a vector file and fails on a member that the test does not know (32.3, item 4).
+fn members<'a>(v: &'a Value, known: &[&str], what: &str) -> &'a serde_json::Map<String, Value> {
+    let m = v.as_object().unwrap_or_else(|| panic!("{what} is not an object"));
+    for k in m.keys() {
+        assert!(known.contains(&k.as_str()), "{what}: unknown member {k}");
+    }
+    for k in known {
+        assert!(m.contains_key(*k), "{what}: no member {k}");
+    }
+    m
+}
+
+/// Applies the changes of a vector: `replace`, `add` and `remove` of RFC 6902 with the notation of 23.27.
+fn apply(v: &mut Value, patch: &Value, id: &str) {
+    for op in patch.as_array().unwrap_or_else(|| panic!("{id}: patch is not an array")) {
+        let kind = op["op"].as_str().unwrap_or_else(|| panic!("{id}: op"));
+        let known: &[&str] = if kind == "remove" { &["op", "path"] } else { &["op", "path", "value"] };
+        let m = members(op, known, id);
+        let path = m["path"].as_str().unwrap();
+        match kind {
+            "replace" => set(v, path, m["value"].clone()),
+            "add" => add(v, path, m["value"].clone()),
+            "remove" => remove(v, path),
+            other => panic!("{id}: unknown op {other}"),
+        }
+    }
+}
+
+/// The vectors AL-V of 23.27 in the file of 32.3: `id`, `patch` and `expect`. AL-V compares no message (32.3, item 7).
+fn vectors() -> Vec<(String, Value, Value)> {
+    let file: Value = serde_json::from_str(VECTORS).unwrap();
+    let top = members(&file, &["cases"], "AL-V-validator.json");
+    top["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let m = members(c, &["id", "patch", "expect"], "a case");
+            (m["id"].as_str().unwrap().to_owned(), m["patch"].clone(), m["expect"].clone())
+        })
+        .collect()
 }
 
 #[test]
 fn the_vectors_al_v_of_23_27() {
     let all = vectors();
     assert_eq!(all.len(), 56);
+    let config = Config::read();
     let mut failures = Vec::new();
-    for (id, change, expected) in &all {
+    for (id, patch, expect) in &all {
         let mut v = base();
-        change(&mut v);
-        let got = errors(&v);
-        let want: Vec<(String, String, Option<u32>)> =
-            expected.iter().map(|(c, p, col)| ((*c).to_owned(), (*p).to_owned(), *col)).collect();
-        if got != want {
-            failures.push(format!("{id}: got {got:?}, want {want:?}"));
+        apply(&mut v, patch, id);
+        let got: Value = match validate_alert(&serde_json::to_vec(&v).unwrap(), Some(&location()), &config) {
+            Ok(_) => json!("valid"),
+            Err(errors) => Value::Array(
+                errors
+                    .iter()
+                    .map(|e| json!({"pointer": e.pointer, "code": e.code.as_str(), "line": e.line, "column": e.column}))
+                    .collect(),
+            ),
+        };
+        if let Value::Array(items) = expect {
+            assert!(!items.is_empty(), "{id}: an empty expect");
+            for item in items {
+                members(item, &["pointer", "code", "line", "column"], id);
+            }
+        } else {
+            assert_eq!(expect, &json!("valid"), "{id}: expect");
+        }
+        if &got != expect {
+            failures.push(format!("{id}: got {got}, want {expect}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -343,15 +204,25 @@ fn the_vectors_al_v_of_23_27() {
 
 #[test]
 fn each_vector_of_the_specification_has_a_case() {
-    // The table of 23.27 and the cases of this file have the same ids, so a new row cannot pass in silence.
-    let in_spec: Vec<&str> = SPEC
+    // The table of 23.27 and the file have the same ids in the same order, so a new row cannot pass in silence
+    // (32.3, item 5).
+    let in_spec: Vec<String> = SPEC
         .lines()
         .filter_map(|l| l.strip_prefix("| AL-V"))
         .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
-        .map(|rest| rest.split(' ').next().unwrap())
+        .map(|rest| format!("AL-V{}", rest.split(' ').next().unwrap()))
         .collect();
-    let in_tests: Vec<String> = vectors().iter().map(|(id, _, _)| id.trim_start_matches("AL-V").to_owned()).collect();
-    assert_eq!(in_spec, in_tests);
+    let in_file: Vec<String> = vectors().into_iter().map(|(id, _, _)| id).collect();
+    assert_eq!(in_spec, in_file);
+}
+
+#[test]
+fn the_configuration_file_has_the_blocks_of_23_27() {
+    let c = Config::read();
+    assert_eq!(c.sources, [("logs".to_owned(), Dialect::ClickHouse)]);
+    assert_eq!(c.prometheus, ["metrics"]);
+    assert_eq!(c.channels, ["ops-telegram", "portal-oncall"]);
+    assert_eq!(c.min_interval_ms, 30_000);
 }
 
 #[test]
@@ -375,7 +246,7 @@ fn the_math_errors_have_a_column_and_no_line() {
 fn the_worked_example_is_valid_and_canonical() {
     // Step 1 of 22.23.
     assert_eq!(FIXTURE.len(), 1_738);
-    let valid = validate_alert(FIXTURE, Some(&location()), &Config).unwrap_or_else(|e| panic!("{e:#?}"));
+    let valid = validate_alert(FIXTURE, Some(&location()), &Config::read()).unwrap_or_else(|e| panic!("{e:#?}"));
     assert!(valid.warnings.is_empty(), "{:?}", valid.warnings);
     let alert = valid.alert;
     assert_eq!(alert.bytes(), FIXTURE);
@@ -413,10 +284,10 @@ fn the_canonical_writer_is_idempotent_and_reads_any_layout() {
     // Compact JSON with another member order gives the canonical bytes of the fixture.
     let compact = serde_json::to_vec(&base()).unwrap();
     assert_ne!(compact.as_slice(), FIXTURE);
-    let alert = validate_alert(&compact, Some(&location()), &Config).unwrap().alert;
+    let alert = validate_alert(&compact, Some(&location()), &Config::read()).unwrap().alert;
     assert_eq!(alert.bytes(), FIXTURE);
     // The canonical form of canonical bytes is the same bytes (22.7, rule 8).
-    let again = validate_alert(alert.bytes(), Some(&location()), &Config).unwrap().alert;
+    let again = validate_alert(alert.bytes(), Some(&location()), &Config::read()).unwrap().alert;
     assert_eq!(again.bytes(), alert.bytes());
     assert_eq!(again.etag(), alert.etag());
 }
@@ -464,7 +335,7 @@ fn the_numbers_of_the_levels_follow_rule_9_of_4_38() {
 // ------------------------------------------------------------------ the steps of 22.4
 
 fn one(bytes: &[u8]) -> (ErrorCode, String) {
-    let e = validate_alert(bytes, Some(&location()), &Config).unwrap_err();
+    let e = validate_alert(bytes, Some(&location()), &Config::read()).unwrap_err();
     assert_eq!(e.len(), 1, "{e:#?}");
     (e[0].code, e[0].pointer.clone())
 }
@@ -523,9 +394,9 @@ fn step_9_refuses_canonical_bytes_above_the_limit() {
 #[test]
 fn the_uid_must_equal_the_location() {
     let other = Uid::parse("other").unwrap();
-    let e = validate_alert(FIXTURE, Some(&other), &Config).unwrap_err();
+    let e = validate_alert(FIXTURE, Some(&other), &Config::read()).unwrap_err();
     assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::UidMismatch, "/uid"));
-    assert!(validate_alert(FIXTURE, None, &Config).is_ok());
+    assert!(validate_alert(FIXTURE, None, &Config::read()).is_ok());
 }
 
 #[test]
@@ -581,7 +452,7 @@ fn the_warnings_of_the_kind_stay_warnings() {
 #[test]
 fn the_leader_runs_the_class_c_checks_and_the_folder_check() {
     let alert = read_stored_alert(FIXTURE, Some(&location())).unwrap().alert;
-    assert_eq!(check_class_c(alert.alert(), &Config), (Vec::new(), Vec::new()));
+    assert_eq!(check_class_c(alert.alert(), &Config::read()), (Vec::new(), Vec::new()));
     struct Strict;
     impl AlertConfig for Strict {
         fn source(&self, _: &str) -> Option<SourceChecks<'_>> {
@@ -865,7 +736,7 @@ fn a_stored_alert_needs_the_class_s_checks_only() {
     set(&mut v, "/every", json!("1s"));
     let bytes = serde_json::to_vec(&v).unwrap();
     assert!(read_stored_alert(&bytes, None).is_ok());
-    assert!(validate_alert(&bytes, None, &Config).is_err());
+    assert!(validate_alert(&bytes, None, &Config::read()).is_err());
 }
 
 // ------------------------------------------------------------------ the limits of 22.22 and 23.23
