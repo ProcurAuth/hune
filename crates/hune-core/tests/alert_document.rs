@@ -665,7 +665,9 @@ fn a_math_text_with_no_ref_and_an_empty_text() {
 
 #[test]
 fn the_levels_of_the_table_of_23_19() {
-    let cases: [(Value, Value, Option<(&str, &str)>); 12] = [
+    // The level under, the level above it, and the expected code and member of the level above it.
+    type Case = (Value, Value, Option<(&'static str, &'static str)>);
+    let cases: [Case; 12] = [
         (lv("warning", "above", &[20.0]), lv("critical", "above", &[50.0]), None),
         (lv("warning", "above", &[20.0]), lv("critical", "above", &[20.0]), Some(("not_stricter", "values"))),
         (lv("info", "below", &[10.0]), lv("warning", "below", &[5.0]), None),
