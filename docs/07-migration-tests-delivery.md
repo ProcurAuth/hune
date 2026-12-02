@@ -1342,11 +1342,11 @@ They hold no prefix. The operator includes the file in the `http` context of ngi
 # Written by hune import-grafana. Include in the http context.
 map $hune_grafana_uid $hune_new_uid {
     default "";
-    "Nodes_Prod" "nodes-prod";
+    "~^Nodes_Prod$" "nodes-prod";
 }
 map $hune_grafana_short $hune_short_target {
     default "";
-    "xYz12AB" "d/abc123/nodes?from=now-7d&to=now&var-node=%24__all";
+    "~^xYz12AB$" "d/abc123/nodes?from=now-7d&to=now&var-node=%24__all";
 }
 ```
 
@@ -1394,6 +1394,9 @@ The rules of the map:
 - The importer percent-encodes seven characters in a target: `$`, `"`, `\`, space, `;`, `{` and `}`. Their codes are
   `%24`, `%22`, `%5C`, `%20`, `%3B`, `%7B` and `%7D`. Reason: nginx reads `$` in a map value as a variable.
 - A Grafana uid or a short uid with a character outside `[A-Za-z0-9_-]` gets no line. It gets an item of class `changed`.
+- Each key is the regular expression `~^<uid>$`, which compares the case. A plain text key of nginx ignores the case,
+  but the Grafana uids `ABC` and `abc` are two dashboards. The characters `[A-Za-z0-9_-]` need no escape in the
+  expression.
 - An address of another Grafana page reaches Hune, for example `/grafana/dashboards`. Hune shows the page "This
   address does not exist." with the button "Go to the list" (9.5).
 
@@ -3203,7 +3206,7 @@ a written reason. `docs/CONFORMANCE.md` records the counts of passed, failed and
 | I08 | The uid rule of 15.8, with a collision that gives the `g-` form. |
 | I09 | Folders: the root gives no folder; the folder map applies; a folder uid that breaks the rule and has no entry blocks its dashboards; two folders to one id give exit code 2. |
 | I10 | Sources: a mapped ClickHouse source; an unmapped one is `unsupported`; a MongoDB query that 7.28 to 7.33 refuse is `unsupported`, the panel is removed, and the report holds its JSON cut to 200 characters. |
-| I11 | `--link-prefix /grafana/` rewrites each link `/grafana/d/<uid>` to `./d/<uid>`. The old form `/grafana/=/hune/` gives exit code 2. The nginx maps equal their golden file: they hold no prefix, a line for each changed uid and none for a kept uid, and a relative target for each short link. `$` is encoded as `%24`. `--nginx-map` with no `--link-prefix` works. An nginx 1.28 in the test image loads the maps and the location `/grafana/` of 15.17 (`nginx -t`), and a request for a changed uid, a kept uid and a short link gets the 301, the page and the 302 of 15.17. |
+| I11 | `--link-prefix /grafana/` rewrites each link `/grafana/d/<uid>` to `./d/<uid>`. The old form `/grafana/=/hune/` gives exit code 2. The nginx maps equal their golden file: they hold no prefix, a line `~^<uid>$` for each changed uid and none for a kept uid, and a relative target for each short link. `$` is encoded as `%24`. `--nginx-map` with no `--link-prefix` works. An nginx 1.28 in the test image loads the maps and the location `/grafana/` of 15.17 (`nginx -t`), and a request for a changed uid, a kept uid and a short link gets the 301, the page and the 302 of 15.17. The changed uid `ABC` and the kept uid `abc` get two different answers. |
 | I12 | Each written document passes the validation of section 4 and the statement check of section 7. |
 | I13 | `--report` or `--nginx-map` inside a git checkout gives exit code 2. |
 | I14 | The amd64 and arm64 binaries give byte-equal documents and reports (except `created_at`). The `image` job runs this case. |

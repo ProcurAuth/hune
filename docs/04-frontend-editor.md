@@ -12,10 +12,11 @@ the display filter.
 
 - The front end is native ES modules (ES2022), HTML and CSS. It has no framework, no bundler, no npm and no build step.
   The files in `web/` are the files that the browser runs.
-- The page calls only the API of section 6, with relative URLs. Each URL that the page writes is relative to the
-  `<base href>` of the shell. This applies to a fetch, a static file, a link, a history entry and a module. No URL of
-  the page starts with `/`, and the page never names the path prefix of the proxy (6.1). The one exception is a URL of a document,
-  which the author writes (4.23).
+- The page calls only the API of section 6, with relative URLs. Each URL that the page makes is relative to the
+  `<base href>` of the shell. This applies to a fetch, a static file, a link, a history entry and a module. No text of
+  the code of the page starts an address with `/`, and the page never names the path prefix of the proxy (6.1). A
+  history entry can keep the path of the current address (9.5). The one exception is a URL of a document, which the
+  author writes (4.23).
 - The page puts text from a dashboard or a result in the DOM only with `textContent`, attribute setters or a canvas. Hune code never uses `innerHTML`, `outerHTML` or `insertAdjacentHTML` with such text. The copied modules of
   9.24 escape text with `util.escapeHtml` where they make HTML.
 - The page is in English only. It has no translation framework.
@@ -328,8 +329,8 @@ An `interval` variable writes one `var-<name>` with the text of the option, or `
   Hune has no short link and no public dashboard.
 - A copied address does not fix a value that equals the default. When the document changes a default, an old address shows the new default.
 - During 6 months after the cutover, the prefix `/grafana/` leads to Hune too (15.15). An nginx `map` sends
-  `/grafana/d/<old uid>/...` to the new uid when the importer changed the uid (15.17). The query names `from`, `to`, `timezone`,
-  `var-<name>`, `refresh` and `viewPanel` are the names of Grafana.
+  `/grafana/d/<old uid>/...` to the new uid when the importer changed the uid (15.17). The query names `from`, `to`,
+  `timezone`, `var-<name>`, `refresh` and `viewPanel` are the names of Grafana.
 
 `main.js` maps the location to the list page, to the dashboard page, or to the page "This address does not exist.". The entry redirect of 9.7 can replace the list page with a dashboard page.
 A link of the page is an `<a href>` with a relative URL. A click with no modifier key changes the view with

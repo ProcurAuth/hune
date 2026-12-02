@@ -19,7 +19,8 @@ same time, for example `/hune/` and `/grafana/` (12.6a).
 
 Hune never knows the prefix. These rules make the pages and the API work under each prefix:
 
-1. Each URL that Hune writes in a page, a header or a body is relative. The page writes relative URLs only (9.1).
+1. Each URL of Hune that Hune writes in a page, a header or an API answer is relative. The page writes relative URLs
+   only (9.1).
 2. The shell has a `<base href>` that the server gets from the path of the request (6.25). The browser resolves it
    against the address bar, so each relative URL of the page stays under the prefix of the address bar.
 3. The one `Location` header is relative to the target of the request (6.4).
