@@ -14,7 +14,7 @@ The server has two listeners. The main listener serves the page, the static file
 
 | Part | What it does |
 | --- | --- |
-| HTTP server | Routes about 30 requests with `hyper`, and 23 more with alerting. Serves the embedded page. Applies the write guard and the security headers. |
+| HTTP server | Routes about 30 requests with `hyper`, and 24 more for the alerts. Serves the embedded page. Applies the write guard and the security headers. |
 | Access guard | In the mode `authzen`, it checks the identity token and asks the PDP before each operation. In the mode `open`, it asks nothing. |
 | Catalog | Keeps the documents of the store in memory: canonical bytes, parsed document, etag, version and folder. The catalog holds no query result. |
 | Query engine | Expands the macros and the variables of the saved SQL, checks the text, applies the limits and asks the source. |

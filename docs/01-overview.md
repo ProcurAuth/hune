@@ -177,7 +177,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D3 | One static musl binary with subcommands. | 3.1, 17 |
 | D4 | Cargo workspace of six crates: `hune-core`, `hclconf`, `hune-store`, `hune-source`, `hune-grafana`, `hune`. | 3.2, 3.3 |
 | D5 | `hune-core` holds the format, limits, ids, canonical JSON, etag, ClickHouse lexer, macros, variables, escaping, interval rule and frame types. It also holds the alert document, the Math parser and the Rust copies of 9.15 and 9.22 (22.1, 23.12, 28.11). It does no I/O. | 3.2, 3.4 |
-| D6 | HTTP server: `hyper` 1.x with an own small router (about 30 routes, and 24 more with `alerting.enabled = true`, 30.3). No axum. | 3.8, 6 |
+| D6 | HTTP server: `hyper` 1.x with an own small router (about 30 routes, the page route `/alerts`, and 23 more with `alerting.enabled = true`, 30.3). No axum. | 3.8, 6 |
 | D7 | Own versioned and closed JSON format, member `format_version` (the value is 3, 4.42), with the concepts of Grafana v2. | 4.1 |
 | D8 | One dashboard is one document: one file or one row. The member `uid` equals the location. | 4.5, 5.9, 5.24 |
 | D9 | Folders have one level. Id and uid rule `^[a-z0-9][a-z0-9-]{0,39}$`. Each dashboard is in one folder. Grafana root dashboards go to the folder `general`. | 4.3, 4.41, 15 |
@@ -472,7 +472,7 @@ A task that waits for a permit counts this wait against the deadline of its requ
 | Main | `server.listen` | The page, the static files, the API, `/.well-known/procurauth/actions`, `/.well-known/procurauth/resources` | Required on every route except the action document (section 11) |
 | Ops | `server.ops_listen` | `/livez`, `/readyz`, `/metrics` only | No token. The ops port MUST NOT be reachable through the edge. |
 
-Both listeners speak HTTP/1.1 through `hyper` 1.x. An own router maps about 30 routes (section 6), and 24 more routes with `alerting.enabled = true` (30.3, 30a.2). All paths of the main listener are relative to `server.base_path`.
+Both listeners speak HTTP/1.1 through `hyper` 1.x. An own router maps about 30 routes (section 6) and the page route `/alerts` (30a.2). It maps 23 more routes with `alerting.enabled = true` (30.3). All paths of the main listener are relative to `server.base_path`.
 
 ### 3.9 Caches
 
