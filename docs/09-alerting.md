@@ -13,15 +13,15 @@ Section 33 lists the open items and the decisions of the owner. The text applies
 | 23 | Queries and expressions | 23.1 The data path of an alert; 23.2 Refs and their order; 23.3 The alert query; 23.4 Members and forms that an alert query refuses; 23.5 The range of an alert query; 23.6 The interval rule and `max_data_points`; 23.7 The checks of a query at save; 23.8 From a frame to a ref: the types `series` and `numbers`; 23.9 The rule for `time_series`; 23.10 The rule for `table`; 23.11 The conversion of numbers; 23.12 The shared vectors of the two copies; 23.13 The expression kinds; 23.14 Reduce; 23.15 Math: values, operators and the join of labels; 23.16 Math: the grammar and its limits; 23.17 Math: the functions; 23.18 Resample; 23.19 Threshold and its levels; 23.20 The condition; 23.21 Static types; 23.22 The checks at save; 23.23 Parse limits and run budgets; 23.24 What the model does not have; 23.25 The validation codes of an alert; 23.26 The run codes of the expressions; 23.27 Conformance vectors: the document validator (AL-V); 23.28 Conformance vectors: the expressions (AL-G); 23.29 Conformance vectors: the Math parser (AL-Q) |
 | 24 | The run of an alert | 24.1 The steps of a run; 24.2 The clock and the range of a run; 24.3 Admission, concurrency and deadlines; 24.4 Attribution of an alert query; 24.5 The three classes of a run; 24.6 The series key; 24.7 The failure options; 24.8 Keep the last state on an alert with no state; 24.9 Stored values and levels; 24.10 The run record and the run log; 24.11 The dry run; 24.12 The run codes and the reason texts; 24.13 Examples |
 | 25 | Incidents, levels and escalation | 25.1 Purpose and terms; 25.2 The life of a series; 25.3 The incident member `run` of an `error` incident; 25.4 Identity of an incident; 25.5 Open and close; 25.6 Join and leave; 25.7 The level of an incident; 25.8 The escalation steps; 25.9 Pairs and the dedup rules; 25.10 The messages; 25.11 The grouping window; 25.12 The repeat; 25.13 Silences; 25.14 Effect of an edit, a disable, a delete and a move; 25.15 Transitions recorded; 25.16 The state word and the lines of an alert; 25.17 Conformance vectors: the state machine (AL-M); 25.18 Scenarios |
-| 26 | The state of alerting | 26.1 What the state is and who writes it; 26.2 Constants of the module; 26.3 The DDL of schema step 4; 26.4 Rules of the DDL; 26.5 The lint S4 on step 4; 26.6 The change list and the folder rule; 26.7 Rights of the application role; 26.8 Hot reads and indexes; 26.9 Retention and bounds; 26.10 The leader; 26.11 The scheduler; 26.12 The write of one run; 26.13 The outbox and the dispatcher; 26.14 Failover and consistency; 26.15 PostgreSQL away; 26.16 Readiness; 26.17 The rolling update; 26.18 Start and stop; 26.19 Events; 26.20 Metrics |
+| 26 | The state of alerting | 26.1 What the state is and who writes it; 26.1a The state database; 26.2 Constants of the module; 26.3 The DDL of schema step 4; 26.4 Rules of the DDL; 26.5 The lint S4 on step 4; 26.6 The change list and the folder rule; 26.7 Rights of the application role; 26.8 Hot reads and indexes; 26.9 Retention and bounds; 26.10 The leader; 26.11 The scheduler; 26.12 The write of one run; 26.13 The outbox and the dispatcher; 26.14 Failover and consistency; 26.15 PostgreSQL away; 26.16 Readiness; 26.17 The rolling update; 26.18 Start and stop; 26.19 Events; 26.20 Metrics |
 | 27 | Access | 27.1 Principle; 27.2 When Hune publishes the actions; 27.3 The resource tree; 27.4 The chain of ancestors and the two storage backends; 27.5 The action document; 27.6 The meaning of each action; 27.7 Where Hune checks; 27.8 The questions of each route; 27.9 The pre-pass of a document; 27.10 The control route and the silences; 27.11 What a reader of `alert.read` sees; 27.12 The channel routes, the validate route and the dry run; 27.13 The unknown-uid rule for alerts; 27.14 The display filter; 27.15 The options route; 27.15a The flags of the alert page; 27.16 The PDP down, slow or wrong; 27.17 The mode `open`; 27.18 A write into a read-only store; 27.19 Errors of the access layer; 27.20 Bounds that are not keys |
 | 28 | Channels and notifications | 28.1 Channel types; 28.2 Rules for all types; 28.3 The message text; 28.4 Type `portal`; 28.5 Type `webhook`; 28.6 Type `telegram`; 28.7 Type `discord`; 28.8 Type `email`; 28.9 The send, the retry and the states of a row; 28.10 The test send; 28.11 The value text of a message; 28.12 Conformance vectors: the message texts (AL-N) |
-| 29 | Configuration keys and contradictions | 29.1 Rules for these keys; 29.2 Reading order; 29.3 Blocks; 29.4 Key table: alerting; 29.5 Key table: channel; 29.6 Keys that accept `_env` and `_file`; 29.7 Checks of values after the key table; 29.8 Contradictions; 29.9 Warnings; 29.10 print-config, print-reference and the start log; 29.11 The reference rows and the example files; 29.12 Subcommands |
+| 29 | Configuration keys and contradictions | 29.1 Rules for these keys; 29.2 Reading order; 29.3 Blocks; 29.4 Key table: alerting; 29.4a Key table: alerting.postgres; 29.5 Key table: channel; 29.6 Keys that accept `_env` and `_file`; 29.7 Checks of values after the key table; 29.8 Contradictions; 29.9 Warnings; 29.10 print-config, print-reference and the start log; 29.11 The reference rows and the example files; 29.12 Subcommands |
 | 30 | The API of alerting | 30.1 General rules; 30.2 Headers, ETag and idempotency; 30.3 The route table; 30.4 List of alerts; 30.5 Create an alert; 30.6 Read an alert; 30.7 Save, delete, restore and move; 30.8 History; 30.9 Control; 30.10 The body of validate and dry run; 30.11 Validate; 30.12 Dry run; 30.13 Pagination and list rules; 30.14 Stored values and the run log; 30.15 Incidents; 30.16 Silences; 30.17 Channels; 30.18 The session; 30.19 Error codes; 30.20 Order of the steps of an alert request; 30.21 Bounds of the routes that are not keys |
 | 30a | The alerting pages | 30a.1 Scope and reuse; 30a.2 Addresses; 30a.3 The header; 30a.4 The band of open incidents; 30a.5 The filters; 30a.6 Group cards; 30a.7 Alert cards; 30a.8 The workspace: title row and chart; 30a.9 The tab Builder: layout; 30a.10 The query area; 30a.11 The expression cards; 30a.12 The options pane; 30a.13 Problems, Required, live validation and the JSON view; 30a.14 The Dry run; 30a.15 Save, versions, diff, conflicts and drafts; 30a.16 The tab History; 30a.17 Silence; 30a.18 Settings > Channels; 30a.19 Access marks, banners and read-only alerts; 30a.20 Narrow screens and accessibility; 30a.21 The UI table; 30a.22 Differences of the mockup from this section |
 | 31 | Security of alerting | 31.1 Scope; 31.2 Assets that alerting adds; 31.3 Trust boundaries; 31.4 Security rules of alerting; 31.5 Threat model; 31.6 The mode open; 31.7 What alerting does not protect; 31.8 Procedures of the operator |
 | 32 | Tests and conformance of alerting | 32.1 Rules for every test; 32.2 Test layers and groups; 32.3 The conformance vectors and their files; 32.4 The shared vector files of the front end; 32.5 Seeded random properties (AL-R); 32.6 Scheduler, leader and PostgreSQL away (AL-P); 32.7 Channels (AL-C); 32.8 PostgreSQL store with step 4 (AL-T); 32.9 API black box (AL-A); 32.10 Access (AL-X); 32.11 Configuration (AL-K); 32.12 Fuzz targets (AL-F); 32.13 Load test (AL-L); 32.14 The PostgreSQL failover with alerting on; 32.15 Front-end units of the alert pages; 32.16 Browser tests of the alert pages; 32.17 Browser cases; 32.18 CI jobs and policy checks |
-| 33 | Open items of alerting | 33.1 The provisional numbers; 33.2 The channel types and the SMTP client; 33.3 The token in a URL path, and the mentions of Telegram; 33.4 Alerting with a read-only deployment; 33.5 A folder for an author with only `alert.write`; 33.6 The lock session and a pooler; 33.7 The signal "alerting is down"; 33.8 The history of alerts with `server.history = false`; 33.9 The memory of a run and the cost of a cell; 33.10 The milestone, the CI job and the load criteria; 33.11 The disabled spans of the strip; 33.12 An incident that closes inside the grouping window; 33.13 Kafka `offsets` and `lag` frames; 33.14 The bound of the series rows; 33.15 `RECOVERED` under a silence; 33.16 The time of the first attempt in a message text; 33.17 The dry run of a read-only alert; 33.18 The source message in a dry run; 33.19 The message of a save; 33.20 The channel check of the mockup; 33.21 The way from the dashboards to the alerts page; 33.22 The value text of a message; 33.23 The Silence button of a card; 33.24 The block `alerting` in each configuration file; 33.25 The order of the series in a list; 33.26 Rules that the writers chose; 33.27 The run log of each alert; 33.28 A disable and an enable inside one poll, with no middle version |
+| 33 | Open items of alerting | 33.1 The provisional numbers; 33.2 The channel types and the SMTP client; 33.3 The token in a URL path, and the mentions of Telegram; 33.4 Alerting with a read-only deployment; 33.5 A folder for an author with only `alert.write`; 33.6 The lock session and a pooler; 33.7 The signal "alerting is down"; 33.8 The history of alerts with `server.history = false`; 33.9 The memory of a run and the cost of a cell; 33.10 The milestone, the CI job and the load criteria; 33.11 The disabled spans of the strip; 33.12 An incident that closes inside the grouping window; 33.13 Kafka `offsets` and `lag` frames; 33.14 The bound of the series rows; 33.15 `RECOVERED` under a silence; 33.16 The time of the first attempt in a message text; 33.17 The dry run of a read-only alert; 33.18 The source message in a dry run; 33.19 The message of a save; 33.20 The channel check of the mockup; 33.21 The way from the dashboards to the alerts page; 33.22 The value text of a message; 33.23 The Silence button of a card; 33.24 The block `alerting` in each configuration file; 33.25 The order of the series in a list; 33.26 Rules that the writers chose; 33.27 The run log of each alert; 33.28 A disable and an enable inside one poll, with no middle version; 33.29 The state database of a read-only deployment; 33.30 A check of the alert files before a deploy |
 
 ## 21. Scope, changes to Parts 1 to 8, differences from Grafana, decisions and terms
 
@@ -34,7 +34,7 @@ The alert module lets Hune watch data and tell people when the data is wrong. It
 3. An alert computes with 0 to 16 expressions of four kinds: Reduce, Math, Resample and Threshold (23.13). The condition is the one Threshold of the alert. Its levels, one for each severity at most, give the severity of each series (23.19).
 4. The leader runs each enabled alert at its interval `every` (section 24). Each series of the condition is in breach or clear. The members `fire_after` and `keep_firing_for` decide when a series fires and when it leaves (25.2).
 5. An alert has at most one open incident of each kind, `firing` and `error` (25.4). An incident sends fixed messages to the named channels of `hune.hcl`, in 1 to 4 escalation steps (25.8, section 28).
-6. PostgreSQL is mandatory for alerts. It holds the alert documents and the state: series, values, incidents, messages, silences and runs. One leader runs the alerts (section 26).
+6. PostgreSQL is mandatory for alerts. The state database holds the state: series, values, incidents, messages, silences and runs (26.1a). The PostgreSQL primary store also holds the alert documents. With `storage.read_only = true`, the alerts are read-only files of a volume (22.11). One leader runs the alerts (section 26).
 
 The module is not any of these things:
 
@@ -64,11 +64,11 @@ The configuration files, the tests and the generated reference (13.21) change wi
 
 | Paragraphs | Change |
 |---|---|
-| Head of 01, 1.1, 1.2, 1.4 | Nine files; alerts in scope; LOCAL runs no alert. |
+| Head of 01, 1.1, 1.2, 1.4 | Nine files; alerts in scope; LOCAL runs no alert; a read-only deployment runs the alert files of its volumes. |
 | 2.1 (D5, D6, D12, D14, D19, D29, D30, D54, D62, D66, D73; D90-D99, D170-D179) | Decisions name the module. |
 | 3.1, 3.2, 3.4 R6, 3.5 to 3.9, 3.16 | Tools carry alerts; crates hold Math parser and leader; channel TLS; leader loop, run and send tasks, 24 routes, catalog. |
 | 4.1, 4.3, 4.5b, 4.15 rule 1, 4.35 to 4.38, 4.42 item 13 | Alert kind, alert uid and channel name, time range; alert limits, validation steps, five codes, canonical form, format. |
-| 5.1 to 5.11, 5.17, 5.21 to 5.28, 5.30, 5.33, 5.36 to 5.44 | Store trait carries the kind; enable and disable versions; MAX_ALERTS; volume files `.alert.json` and `.history-alert`; no pooler; schema 4 with twelve tables; rights, P30, delete_folder, S4; suite per kind; the tools and the stores carry alerts. |
+| 5.1 to 5.11, 5.17, 5.21 to 5.28, 5.30, 5.33, 5.36 to 5.44 | Store trait carries the kind; enable and disable versions; MAX_ALERTS; volume files `.alert.json` and `.history-alert`; no pooler; schema 4 with twelve tables; the state database of `alerting.postgres` (26.1a); rights, P30, delete_folder, S4; suite per kind; the tools and the stores carry alerts. |
 | 6.3, 6.4, 6.6, 6.8 to 6.11, 6.24, 6.25, 6.27, 6.28 | Headers, idempotency, Retry-After, Location; four codes and eleven alert causes; 23 API rows; session member, folder delete, shell of /alerts; body limits, permits; step 3 gives alerting_disabled. |
 | 7.3, 7.4, 7.16f, 7.17, 7.18, 7.57, 7.88, 7.99 | Run reads the clock; D from max_data_points; profile "alert"; the sentences on alert rules of a frame go; no lookup. |
 | 8.1, 8.8, 8.9, 8.10, 8a.11, 8b.11 | Kinds alert and alert_dry_run, no subject, deadline. |
@@ -76,12 +76,12 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 10.3, 10.7, 10.8, 10.9 | Shared query area; folder text; alert draft key; save texts. |
 | 11.3, 11.13, 11.15 to 11.21, 11.23 to 11.31, 11.35 | Mode table, PDP requests, tree, chain, mapping, action document, pre-pass, unknown uid, ceilings, filter, options, cache, PDP outage, errors, bounds, read-only. |
 | 12.1 to 12.5, 12.10, 12.14 to 12.18 | Scope, assets, boundary row, threats T150 to T189, open mode; channel secrets, TLS, logs, limits, supply chain. |
-| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, two blocks, history_keep; checks, C90 to C100, W30 to W33; example files; print-config; reference columns; environment test. |
-| 14.4, 14.7, 14.8, 14.11 to 14.15, 14.19, 14.22 | Readyz, events, metrics; audit line, start, schema lock, stop, Retry-After, dependencies; update to schema 4; import counts. |
+| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C103, W30 to W35; example files; print-config; reference columns; environment test. |
+| 14.4, 14.7, 14.8, 14.11 to 14.15, 14.19, 14.22 | Readyz, events, metrics, the field `block` of `store.schema.*`; audit line, start, schema lock, stop, Retry-After, dependencies; update to schema 4; import counts. |
 | 15.6 | Grafana alert rules stay out; alerts are not annotations. |
 | 16.2, 16.5, 16.10a, 16.17, 16.17a, 16.18 | Pointer to section 32; K01 and K06; shared vectors; job `alerting`, build task, policy checks of 32.18. |
 | 17.1, 17.6, 17.8 | Layout of hune-core and fixtures; example files get alerting off. |
-| 18.13, 19.1, 19.20e, 19.38 to 19.40 | Out-of-scope line, section 33, annotations; alert needs a folder; history right; read_only refuses alerting. |
+| 18.13, 19.1, 19.20e, 19.38 to 19.40 | Out-of-scope line, section 33, annotations; alert needs a folder; history right; read_only runs the alert files with `alerting.postgres`. |
 | 20.1, 20.2 | Terms of 21.6; references RFC 2047, 3339, 3463, 3834, 5234, 8785. |
 | README.md, SECURITY.md | Alerts area, tree, nine parts; coverage, out of scope, URL tokens. |
 | CONFIGURATION.md | Blocks, example, Alerting section. |
@@ -125,7 +125,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | # | Decision | Section |
 |---|---|---|
 | D90 | Alerts are Part 9, a minor version. An alert is a closed JSON document of alert format 1 and a second document kind of the one `Store` trait. Its folder is its group. | 22.1, 22.14 |
-| D91 | Alerts need the PostgreSQL store as the primary store. A volume file `<uid>.alert.json` is read-only. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.3 |
+| D91 | Only the PostgreSQL primary store writes alerts. A volume file `<uid>.alert.json` is read-only. With `storage.read_only = true`, the block `alerting.postgres` names the state database, and a volume primary store is refused. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.1a, 26.3 |
 | D92 | An alert has 1 to 8 queries. Each query is the panel query object of 4.15 with the alert profile of the same validator, on each source kind of section 8. | 23.3, 23.4 |
 | D93 | An alert query has no variable, no `hide` and no `lookup`, and `max_data_points` is mandatory. The leader computes the range from the frozen start of the run, an exception to 7.3. | 23.4, 23.5, 24.2 |
 | D94 | An alert has 0 to 16 expressions of four kinds: Reduce, Math, Resample and Threshold. An expression reads only earlier refs, and a ref that feeds nothing is a save error. | 23.13, 23.22 |
@@ -178,6 +178,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | silence | A state record that stops the messages of an alert, a folder or a series for a time (25.13). |
 | dry run | One run of a draft on the instance that gets the request. It writes nothing and sends nothing (24.11). |
 | leader | The one instance that holds the advisory lock and runs the alerts (26.10). |
+| state database | The PostgreSQL database that holds the state of the module: the database of `storage.postgres`, or else the database of `alerting.postgres` (26.1a). |
 | class S check | A save check that reads the document alone (22.5). |
 | class C check | A save check that needs the configuration: a source, a channel, `alerting.min_interval` (22.5). |
 
@@ -187,7 +188,7 @@ The table has the form of section 2. A line of this table does not replace its r
 |---|---|---|
 | Sections | 21 to 30, 30a, 31 to 33 | This part |
 | Decisions | D90 to D99, D170 to D179 | 21.5 |
-| Threats | T150 to T189 | 31.5 |
+| Threats | T150 to T199 | 31.5 |
 | Contradictions | C90 to C109 | 29.8 |
 | Warnings | W30 to W39 | 29.9 |
 | Browser cases | B700 to B799 | 32.17 |
@@ -195,7 +196,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | Test cases | `AL-` and a group letter | Section 32 |
 | Schema step | Step 4 | 26.3 |
 
-The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 when this part joined the specification (33.1). A number of this part never changes.
+The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 when this part joined the specification (33.1). The threats T190 to T199 were free when the state database joined this part (33.4). A number of this part never changes.
 
 ## 22. The alert document and its storage
 
@@ -383,15 +384,16 @@ The layout of 5.9 gets the entries below. The other entries do not change.
 
 ### 22.11 The read-only rule
 
-The module `alerting` needs the PostgreSQL store as the primary store (29.8). Thus a volume store is never the primary store of a deployment that runs alerts.
+Only the PostgreSQL store writes an alert document, and only when it is the primary store. A volume never writes an alert, so C90 refuses a volume as the primary store of a deployment that runs alerts (29.8). A deployment with `storage.read_only = true` runs the alerts of its stores and writes none of them. Its state database is the database of `alerting.postgres` (26.1a).
 
 1. Hune shows and runs the alerts of a volume. It never writes an alert file of a volume.
-2. Only the PostgreSQL store writes alert documents. Only it keeps their history.
+2. Only the PostgreSQL primary store writes alert documents. Only it keeps their history.
 3. Each write whose target is an alert of a volume gives `ReadOnly`. The API answers `403 read_only_store`, with the order of the questions of 11.35 and 27.18.
 4. The volume backend gives `ReadOnly` for each write of the `Store` trait on an alert, also on a primary volume. Only the tools of 22.20 write alert files.
 5. The history of a volume alert is empty. `version` gives `VersionNotFound`, and the API gives `404 history_unavailable` (5.42 rule 8, 30.8).
-6. A change of a volume alert is a change of the file, for example with `git pull`. The leader runs the changed content after one `rescan_interval` (5.17).
-7. A file with `storage.read_only = true` has no primary store. It cannot run alerts (29.8).
+6. A change of a volume alert is a change of the file, for example with `git pull` or a new image. The leader applies the changed content after one `rescan_interval` (5.17, 25.14 rule 10). The history of the change is the history of the volume, for example the log of `git`. Hune keeps none.
+7. A file with `storage.read_only = true` has no primary store. Each of its alerts is read-only: an alert file of a volume, or a row of a read-only PostgreSQL store. Hune runs these alerts, and no route writes them (27.18).
+8. A person writes an alert file by hand, or exports it from a Hune with a PostgreSQL primary store (22.20). There, the builder, the validate route and the dry run check the alert (33.30).
 
 ### 22.12 Several stores
 
@@ -403,7 +405,7 @@ The rules of 5.42 to 5.44 apply to alerts, with the words below.
 4. After the start, the catalog does not take a uid that a second store adds. Hune writes `store.rescan_rejected` (5.43). This holds for each kind.
 5. An alert file that becomes not valid keeps its last valid state in the catalog (5.44). The leader runs this last valid state, and the API gives `stale` with the code `file_invalid` (30.6).
 6. The store of an alert is the store of its folder. A folder id is unique across stores (5.42 rule 7), so the alerts and the dashboards of one folder are in one store.
-7. A move of an alert needs the primary store for the alert and for the target folder (5.42 rule 5). The state of the alerts of each store is in the tables of section 26.
+7. A move of an alert needs the primary store for the alert and for the target folder (5.42 rule 5). The state of the alerts of each store is in the tables of section 26, in the state database (26.1a).
 
 ### 22.13 The PostgreSQL tables of the documents
 
@@ -2039,7 +2041,10 @@ At each poll of the catalog (5.8), the leader reads the versions that the store 
 7. An edit of `fire_after` or `keep_firing_for` applies at the next run with the stored `breach_since` and `clear_since`. An edit of `every` applies to the next due time (26.11).
 8. An edit of the title applies to the rows that render after the edit.
 9. The stored values and the run log stay after an edit, a disable and a delete, until their retention (26.9).
-10. An alert of a volume store has no version. At each rescan (5.8), the leader compares the file with the content that it applied. A change counts as one row of the table: `disable` or `enable` when `enabled` changes, `delete` when the file is gone, else `save`.
+10. An alert of a volume store has no version. At each rescan (5.8), the leader compares the file with the content that it applied. A change counts as one row of the table: `disable` or `enable` when `enabled` changes, `delete` when the file is gone, `move` when only the folder of the uid changes, else `save`.
+11. A file that becomes not valid keeps its last valid content in the catalog (5.44). No row of the table applies to it, and the leader runs the last valid content.
+12. A new leader has no applied content in memory. It compares the catalog with the run rows (26.11 rule 2). A run row whose uid the catalog does not hold gets the row `delete`, for example a file that left while no pod led.
+13. A file that comes back with the same uid is a new alert with no state (24.8). The incidents that the row `delete` closed stay closed.
 
 ### 25.15 Transitions recorded
 
@@ -2362,17 +2367,44 @@ Group 7: the leader, the repeat, the silences and the sends, and two versions be
 
 ### 26.1 What the state is and who writes it
 
-The state of the module `alerting` is in the PostgreSQL store. The module has three kinds of table.
+The state of the module `alerting` is in the state database (26.1a). The module has three kinds of table.
 
 | Kind | Tables | Written by |
 |---|---|---|
-| Documents | `hune_alerts`, `hune_alert_versions` | The API on any pod, through the pool, as for a dashboard (5.27) |
+| Documents | `hune_alerts`, `hune_alert_versions` | The API on any pod, through the pool, as for a dashboard (5.27). Only in the database of the PostgreSQL store: in the database of `alerting.postgres`, these tables stay empty (26.1a). |
 | User state | `hune_alert_silences` | The API on any pod, through the pool. The retention of the leader deletes old rows (26.9). |
 | Run state | `hune_alert_runs`, `hune_alert_run_log`, `hune_alert_series`, `hune_alert_values`, `hune_alert_incidents`, `hune_alert_members`, `hune_alert_incident_channels`, `hune_alert_outbox`, `hune_alert_transitions` | The leader only, through its lock session (26.10) |
 
 1. The leader writes all run state through one session, one transaction at a time. A session that lost its lock cannot write (the fence, 26.10).
 2. The leader runs the alerts of its catalog (5.8). It keeps no copy of the state in memory between two transactions, except the schedule (26.11).
 3. The API reads the state through the pool on any pod, so a read can be a few seconds older than the leader. The pods do not talk to each other (3.16). No transaction holds a network call (26.12, 26.13).
+
+### 26.1a The state database
+
+The state database is the PostgreSQL database that holds the tables of the state. A file names one Hune database at most: the store `storage.postgres`, or the block `alerting.postgres`. One rule thus holds for each deployment.
+
+1. When the file has the block `storage.postgres`, the state database is the database of this store. This holds for the primary store, and for a read-only store of a file with `storage.read_only = true`. The file then has no block `alerting.postgres` (C101).
+2. When the file has no block `storage.postgres`, the block `alerting.postgres` names the state database. This is the case of a file with `storage.read_only = true` and volumes only (C90, C101).
+3. The block `alerting.postgres` has the connection keys of `storage.postgres`, with the same names, types, ranges and checks (29.4a). It has no key of a store: no `title`, `primary`, `history_keep` or `poll_interval`.
+4. The state database has the Hune schema of 5.24: one schema number and one version row. Thus the database of `alerting.postgres` has the 16 tables of schema 4. Hune writes only the state tables of 26.1 in it, and the tables of the documents stay empty.
+5. The database of `alerting.postgres` is not a store. The catalog never reads it, and the page never shows it.
+6. The schema work of 5.28 makes and upgrades the schema of this database, with the role of `alerting.postgres.owner`. No command, no Job and no init container does it (D20). The platform makes the database and the two roles (5.25).
+7. `serve` runs this schema work in the leader loop, at step 9 of 14.12, before the first lock try. It never delays `/readyz` (26.16): the catalog serves the dashboards and the alerts while the work waits.
+8. While the work waits, the module pauses with the reason `schema_waiting` (26.15). A temporary error gives `store.schema.waiting`, and the work tries again after `alerting.postgres.connect_timeout`.
+9. A refusal of the work writes `store.schema.refused`, then `server.stopping` and `server.stopped`. The process stops with exit code 1, as a poll that finds a wrong schema does (5.30 rule 2).
+10. After the work, the module opens the pool of the application role and runs the checks of 5.29 on it. A permanent failure stops the process as a refusal of rule 9 does.
+11. The rights of the application role are the exact list of 5.25 and 26.7. The schema work gives them at each start, as for `storage.postgres`.
+12. Each pod reads the version row (P32) on its lock session, at each try of 26.10 rule 3 and at each check of rule 9. A schema outside the window stops the process (5.30 rule 2). For this database, this read is the poll of 5.30.
+13. `alerting.postgres.host` and `alerting.postgres.owner.host` reach the primary server directly, with no pooler (26.10 rule 5, 5.23 item 5). The pool, the lock session and the owner session use this server.
+14. The versions of 5.32 apply: PostgreSQL 15, 16, 17 and 18. The rules of 5.25 apply to the two roles: no power, `scram-sha-256`, and channel binding for the owner session with `verify-full`.
+15. No command other than `serve` opens the database of `alerting.postgres` (29.12). The tools never carry the state (22.20 rule 11).
+16. One state database serves one deployment. Two deployments on one database share one leader lock and mix the state of their alerts (T190).
+
+These are the reasons:
+
+- One schema gives one schema work, one lint, one list of rights and one set of fingerprints. A schema of the state alone would be a second concept.
+- The block repeats the keys of `storage.postgres` and names no other block. A source block `postgres "<id>"` cannot hold the state: its role only reads (8a), and each panel with `source.query` can read its tables. A store block is a store that the page shows and that 5.43 item 3 refuses when it is empty.
+- The schema work in the leader loop keeps the rule of 26.16: the state of the alerts never stops the dashboards.
 
 ### 26.2 Constants of the module
 
@@ -2718,7 +2750,7 @@ This paragraph reads rule S4 of 5.28 and `crates/hune-store/src/postgres/lint.rs
 
 ### 26.7 Rights of the application role
 
-The schema work gives each right in the list of 5.25, step 5. The rights are the least that the code needs. The tables of history, of the run log, of the values and of the transitions only get rows, and the retention deletes them.
+The schema work gives each right in the list of 5.25, step 5. The same list holds for the database of `alerting.postgres` (26.1a). The rights are the least that the code needs. The tables of history, of the run log, of the values and of the transitions only get rows, and the retention deletes them.
 
 | Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` |
 |---|---|---|---|---|
@@ -2772,7 +2804,7 @@ The leader runs the retention task each `RETENTION_PERIOD`, on its lock session.
 1. An open incident is never deleted, and it keeps its members and its pairs. A `pending` row is never deleted. A `pending` row of a closed incident ends in less than 2 x 880 s plus `alerting.group_window`, when the dispatcher has no backlog. One row takes 880 s at most (28.9). The waits of `NOTIFY_BACKOFF` add up to 520 s, and six attempts of 60 s add 360 s. A `recovered` row can wait for one row of its pair in retry (25.9 rule h).
 2. The kept rows hold what the checks at render read (26.13): a `sent` row of the pair and the level of the last one.
 
-Let A be `MAX_ALERTS` (22.22), S be `alerting.max_series`, E be `alerting.min_interval` and P be `storage.postgres.poll_interval`, in seconds. R = A / E + A / P is the most runs and checks of one second. A check writes at most one time for each poll (26.11 rule 12). W is the highest number of rows that one second adds to the table of a rule, from the keys.
+Let A be `MAX_ALERTS` (22.22), S be `alerting.max_series` and E be `alerting.min_interval` in seconds. Let P be the shortest period of poll of the stores in seconds (5.42 item 9): `storage.postgres.poll_interval` or a `rescan_interval`. R = A / E + A / P is the most runs and checks of one second. A check writes at most one time for each poll (26.11 rule 12). W is the highest number of rows that one second adds to the table of a rule, from the keys.
 
 | Rule | W |
 |---|---|
@@ -2804,11 +2836,11 @@ Let A be `MAX_ALERTS` (22.22), S be `alerting.max_series`, E be `alerting.min_in
 
 One pod runs the alerts at one time. The leader is the pod that holds a session lock of PostgreSQL.
 
-1. The lock session is one dedicated connection. It is not in the pool and does not count in `storage.postgres.max_connections`. It uses the application role and the connection settings of 5.23, with `application_name` equal to `hune-alerting`.
+1. The lock session is one dedicated connection. It is not in the pool and does not count in the key `max_connections` of the block of the state database. It uses the application role and the connection settings of 5.23 of that block (26.1a), with `application_name` equal to `hune-alerting`.
 2. After the connect, the session sends the batch of 5.23 item 1. It also sets `tcp_keepalives_idle = 10`, `tcp_keepalives_interval = 5`, `tcp_keepalives_count = 3`, `tcp_user_timeout = 10000` and `client_connection_check_interval = 1000`. The server then ends the session of a dead client in about 25 s.
 3. The session sends `SELECT pg_try_advisory_lock(8532464671393841155)`, with `LEADER_LOCK_KEY`. `true` makes the pod the leader. `false` makes it a follower, which tries again each `LEADER_RETRY` with no log line.
 4. After `true`, the leader checks that `pg_locks` grants the lock to the `pg_backend_pid()` of the same statement, and keeps this pid. When the check is false, the pod writes `alerting.leader.refused`, closes the session and waits `LEADER_REFUSED_WAIT`.
-5. With `alerting.enabled = true`, `storage.postgres.host` MUST reach the primary server directly, with no pooler. Behind a pooler, a second pod can get `true` on the backend that holds the lock of the first pod. The rules 4 and 11 find a pooler at run time.
+5. With `alerting.enabled = true`, the host of the state database (`storage.postgres.host` or `alerting.postgres.host`) MUST reach the primary server directly, with no pooler. Behind a pooler, a second pod can get `true` on the backend that holds the lock of the first pod. The rules 4 and 11 find a pooler at run time.
 6. The leader reads the run rows, does the reconcile (26.11), writes `alerting.leader.acquired` and sets `hune_alert_leader` to 1.
 7. The leader writes all run state through this one session, one transaction at a time. A queue orders the transactions. It holds at most `alerting.max_concurrent_evaluations` run writes, one reconcile transaction, one dispatcher transaction and one retention transaction.
 8. The fence: a session that lost its lock is a session that ended, because the lock belongs to the server session. A write on an ended session fails, so a deposed leader cannot commit and cannot start a send (26.13).
@@ -2823,7 +2855,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 ### 26.11 The scheduler
 
 1. At the start of a leader, Hune reads `hune_alert_runs` and makes the schedule in memory. An enabled alert of the catalog is due at the `next_run_at` of its run row, or at once with no run row.
-2. The reconcile follows, in the reconcile slot of 26.10 rule 7, one alert at a time. An alert that is disabled or deleted gets the effect of 25.14: its members leave, and its series rows and its run row go. At each poll, the reconcile reads the versions of each alert after the last version that it applied, at most `history_keep`. It applies 25.14 for each `disable`, `enable`, `delete`, `restore`, `save` and `move` among them, in version order. So a disable and an enable inside one poll close the incidents with `disabled` and clear the state, as two polls do.
+2. The reconcile follows, in the reconcile slot of 26.10 rule 7, one alert at a time. An alert that is disabled or deleted gets the effect of 25.14: its members leave, and its series rows and its run row go. A run row whose uid the catalog does not hold gets the effect `delete`: a volume alert has no `delete` version (25.14 rule 12). At each poll, the reconcile reads the versions of each alert after the last version that it applied, at most `history_keep`. It applies 25.14 for each `disable`, `enable`, `delete`, `restore`, `save` and `move` among them, in version order. So a disable and an enable inside one poll close the incidents with `disabled` and clear the state, as two polls do.
 3. Each `SCHEDULER_TICK`, the scheduler takes the alerts that are due, in the order of `next_run_at` and then the uid. It starts a run while one of the `alerting.max_concurrent_evaluations` slots is free.
 4. A run keeps its slot until its write transaction commits or fails, or until the leadership ends. Thus no finished run waits in memory with no bound. A run never starts before the previous run of the same alert ends.
 5. The start times follow a fixed grid. The offset of an alert is the first 8 bytes of the SHA-256 of its uid, as an unsigned big-endian integer, modulo `every` in milliseconds. The grid holds each time `offset + k x every` in epoch milliseconds.
@@ -2836,7 +2868,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 12. The time of these writes is `wall()` at the start of the transaction. The same etag and the same code write nothing. An alert that passes again is due at once.
 13. An alert that fails a class S check is an invalid entry (22.5). The leader does not schedule it, and it writes no run record, no run log row and no transition for it. No incident opens. Its open incidents, their pairs and rows, and its series rows stay as they are. The metric `hune_alert_alerts` counts it with the state `invalid` (26.20). The page shows the state word `Error` with the fixed reason of 24.12 (25.16).
 14. A dry run is not a job of the scheduler (24.11).
-15. The leader keeps in memory the last version that it applied for each alert. The retention of 22.19 can remove a version before the poll: the reconcile then applies the versions that stay. With `server.history = false`, it applies the newest version alone. An alert of a volume store has no versions: the reconcile applies its current file (25.14 rule 10).
+15. The leader keeps in memory the last version that it applied for each alert. The retention of 22.19 can remove a version before the poll: the reconcile then applies the versions that stay. With `server.history = false`, it applies the newest version alone. An alert of a volume store has no versions: the reconcile applies its current file (25.14 rules 10 to 13).
 
 ### 26.12 The write of one run
 
@@ -2904,13 +2936,15 @@ No silence applies to a `recovered` row: `RECOVERED` goes to each pair with a `s
 
 1. When the lock session ends and Hune cannot open another one, the pod pauses. It writes `alerting.paused` one time for each change of state, with the reason and the SQLSTATE. `hune_alert_paused` is 1.
 2. A paused pod runs no alert, because a run with no place for its result would lose it in silence. The state and the due times stay in PostgreSQL, and no message goes out without its row (26.13). A gap in the run log shows the runs of the pause.
-3. When a lock try works, whatever its result, Hune writes `alerting.resumed` with `paused_seconds`. The overdue alerts then run one time each (26.11 rule 8). The dashboards go on from the catalog (5.31). The saves of a document get `503 storage_unavailable`, and the routes of the state get `503 alerting_unavailable` (30.19).
+3. When a lock try works, whatever its result, Hune writes `alerting.resumed` with `paused_seconds`. The overdue alerts then run one time each (26.11 rule 8). In the pause, the dashboards go on from the catalog (5.31). The saves of a document get `503 storage_unavailable`, and the routes of the state get `503 alerting_unavailable` (30.19).
 4. The operator MUST watch `hune_alert_leader` and `hune_alert_last_tick_timestamp_seconds` from outside Hune, with procedure B of 31.8. A sum of `hune_alert_leader` of 0 means that no alert can fire.
+5. With the block `alerting.postgres`, the stores do not need the state database. A pause of the module changes no dashboard and no alert document. The list of alerts gives `status` = `null` (30.4).
+6. The schema work of 26.1a also pauses the module while it waits, with the reason `schema_waiting`.
 
 ### 26.16 Readiness
 
 1. `/readyz` does not change for the module. A pause, a lost lock and a follower never make it answer 503 (14.4 rule 4). A readiness that fails on all pods would remove them all, and the catalog could still serve the dashboards.
-2. The tasks of the module start at step 9 of 14.12, after the first load, so they never delay `/readyz`. The body of `/readyz` gets the member `alerting`, for people: `off`, `leader`, `follower` or `paused`. It never changes the status. 21.3 adds its row to the table of 14.4.
+2. The tasks of the module start at step 9 of 14.12, after the first load, so they never delay `/readyz`. The schema work of `alerting.postgres` is one of these tasks (26.1a rule 7). The body of `/readyz` gets the member `alerting`, for people: `off`, `leader`, `follower` or `paused`. It never changes the status. 21.3 adds its row to the table of 14.4.
 
 ### 26.17 The rolling update
 
@@ -2920,10 +2954,12 @@ No silence applies to a `recovered` row: `RECOVERED` goes to each pair with a `s
 4. Keep a separate configuration object for the pods of schema number 4 until the last old pod leaves. An old `hune export` does not read the alert tables, so take the backup of the platform before the update (5.41 item 4).
 5. An old pod can delete a folder that holds an alert (26.6), and the alert then gets the fault of 22.5. Do not delete a folder during the update. A folder with the same id repairs the alert.
 6. The compat test of S4 (5.28) runs the DML fixtures of the schemas 2, 3 and 4. The release adds `crates/hune-store/tests/fixtures/dml/schema-4.sql`. SP-24, SP-39 and SP-45 cover the window.
+7. With `alerting.postgres`, the new pods upgrade the state database with the schema work of 26.1a, and the window of 5.28 holds for it. An old pod outside the window stops (26.1a rule 12).
+8. The leader runs the alert files of its own catalog. An update that changes the alert files gives two versions of the files while old pods and new pods run. A change of leader in this time can apply a change and then its reverse, and send messages again (T192).
 
 ### 26.18 Start and stop
 
-1. At step 9 of 14.12, a pod with `alerting.enabled = true` starts the leader loop. The loop starts the scheduler, the dispatcher and the retention task only after it takes the lock.
+1. At step 9 of 14.12, a pod with `alerting.enabled = true` starts the leader loop. With the block `alerting.postgres`, the loop first runs the schema work and the checks of 26.1a. The loop starts the scheduler, the dispatcher and the retention task only after it takes the lock.
 2. At the signal of a stop (step 1 of 14.13), the leader starts no run and no send. At step 5 of 14.13, Hune cancels the runs and the sends in flight. A cancelled run writes nothing, and the next leader runs the alert again.
 3. At step 6 of 14.13, the leader sends `pg_advisory_unlock` and closes the lock session. It writes `alerting.leader.lost` with the reason `stop`. A follower takes the lock after `LEADER_RETRY` at most. A follower closes its session at step 6.
 
@@ -2945,17 +2981,17 @@ The events follow the form of 14.7. No event holds a series key, a message text,
 | `alerting.leader.acquired` | info | The pod took the lock and passed the check (26.10) | `instance`, `backend_pid`, `runs`, `open_incidents` |
 | `alerting.leader.lost` | warn | The leadership ended | `instance`, `reason`, `sqlstate` |
 | `alerting.leader.refused` | error | The check of 26.10 rule 4 failed | `instance`, `reason` |
-| `alerting.paused` | warn | The pod cannot reach PostgreSQL for the module. One line for each change of state. | `reason`, `sqlstate` |
+| `alerting.paused` | warn | The pod cannot reach the state database, or the schema work of 26.1a waits. One line for each change of state. | `reason`, `sqlstate` |
 | `alerting.resumed` | info | A lock try works after a pause | `paused_seconds` |
 | `alerting.retention` | debug | A delete batch deleted rows (26.9) | `table`, `deleted` |
 
-The field `series` of `silence.created` tells whether the silence has a series key, and never holds the key. `status` and `remote_code` are null when a failure has no HTTP answer. `final` is `true` for the last attempt of a row.
+The events `store.schema.*` of 14.7 get the field `block`: `storage.postgres` or `alerting.postgres` (26.1a). The field `series` of `silence.created` tells whether the silence has a series key, and never holds the key. `status` and `remote_code` are null when a failure has no HTTP answer. `final` is `true` for the last attempt of a row.
 
 | Field | Values |
 |---|---|
 | `reason` of `alerting.leader.lost` | `session_lost` (the session ended), `check_failed` (26.10 rule 9), `write_failed` (26.12 rule 1), `fence_failed` (26.10 rule 11), `stuck` (26.10 rule 12), `stop` (a stop of the process) |
 | `reason` of `alerting.leader.refused` | `lock_not_granted`: `pg_locks` does not grant the lock to the pid of the session |
-| `reason` of `alerting.paused` | `connect_failed`, `session_lost` |
+| `reason` of `alerting.paused` | `connect_failed`, `session_lost`, `schema_waiting` (26.1a rule 8) |
 | `code` of `alert.run.failed` | A run code of 24.12, `internal_error` (26.12 rule 5), or a code of 22.5 for `not_run` |
 
 ### 26.20 Metrics
@@ -3011,7 +3047,7 @@ Section 27 gives the access rules of the alert module. It uses the PEP, the reso
 
 ### 27.2 When Hune publishes the actions
 
-Hune publishes the alert types and the alert actions only when two conditions are true: `alerting.enabled = true` (29.4), and the primary store is the PostgreSQL store (13.10). C90 (29.8) gives the second condition when the first one holds, but the text states both. The item `source.query` of 11.18 keeps its types and its limits. With `alerting.enabled = true`, its description names the alerts too (27.5). A deployment with `alerting.enabled = false` serves the document of 11.18, byte for byte.
+Hune publishes the alert types, `alert.read`, `alert.control` and `channel.notify` when `alerting.enabled = true` (29.4). It publishes `alert.write` only when the PostgreSQL store is also the primary store (13.10), because no other store writes an alert (22.11). With `storage.read_only = true`, Hune thus publishes no `alert.write`, as it publishes no `dashboard.write` and no `source.query` (5.42). The item `source.query` of 11.18 keeps its types and its limits. When Hune publishes it with `alerting.enabled = true`, its description names the alerts too (27.5). A deployment with `alerting.enabled = false` serves the document of 11.18, byte for byte.
 
 ### 27.3 The resource tree
 
@@ -3059,7 +3095,7 @@ A move changes the chain of an alert, as for a dashboard (11.17). The grants on 
 
 ### 27.5 The action document
 
-When 27.2 holds, the document of 11.18 changes in five places. The type `folder` gets the description "One folder of dashboards and alerts, by its id."
+With `alerting.enabled = true`, the document of 11.18 changes in the places below. The type `folder` gets the description "One folder of dashboards and alerts, by its id."
 
 Added to `resource_types`, after `source`:
 
@@ -3070,7 +3106,7 @@ Added to `resource_types`, after `source`:
   "description": "One notification channel of the configuration, by the name of its block." }
 ```
 
-The item `source.query` gets this description. Its types and its limits do not change:
+The item `source.query`, when Hune publishes it, gets this description. Its types and its limits do not change:
 
 ```json
 { "name": "source.query", "resource_types": ["service", "source"],
@@ -3078,7 +3114,7 @@ The item `source.query` gets this description. Its types and its limits do not c
   "limits": ["max_rows", "max_duration"] }
 ```
 
-Added to `actions`, after `source.query`, in this order:
+Added to `actions`, after `source.query` (or after the last action of 11.18 that Hune publishes), in this order. Hune leaves out `alert.write` when 27.2 says so:
 
 ```json
 { "name": "alert.read", "resource_types": ["service", "folder", "alert"],
@@ -3095,7 +3131,7 @@ Added to `resources`: one item for each `channel` block, with the `path` `channe
 
 These rules apply:
 
-- The two types, the four actions and the changed descriptions are in the document only when 27.2 holds. The order of the actions is the order above.
+- The two types, the alert actions of 27.2 and the changed descriptions are in the document only with `alerting.enabled = true`. The order of the actions is the order above.
 - The alert actions declare no limit. No question of an alert action has `context.usage` (P 6.4). A `true` answer for an alert action with a ceiling gives `403 forbidden` and the log line `access.ceiling_unenforceable` (11.24).
 - The document lists each channel name and label. A channel name is thus never a secret, as a source id is not (11.18).
 - `alert.read` covers the versions of an alert, so no `alert.history` action exists. `server.history` stays the ceiling of the alert history (27.11).
@@ -3398,7 +3434,7 @@ In the mode `open`, each check of section 27 is off, as the check of `source.que
 | Start warning W30 | Yes, when `alerting.enabled = true`. | No. | 29.9 |
 | Identity of a run, run budgets, the constants of 30.21 | Same. | Same. | 27.1, 29.4 |
 
-In the mode `open`, each request that reaches `server.listen` can save an alert on any source and any channel. The queries of the alert run with the account of Hune, and its messages hold the title, a text of the author (28.3). Each request can also run a dry run, test any channel, enable, disable and delete any alert, and create and cancel any silence.
+In the mode `open`, each request that reaches `server.listen` can save an alert on any source and any channel. The queries of the alert run with the account of Hune, and its messages hold the title, a text of the author (28.3). Each request can also run a dry run, test any channel, enable, disable and delete any alert, and create and cancel any silence. With `storage.read_only = true`, no request writes an alert, but each request can read each alert, test each channel and create and cancel each silence.
 
 The mode `open` is thus safe only behind a proxy that authenticates each request (12.5, 12.6). The threat table (31.5) states this. The warning W30 comes after W1 at each start (29.9).
 
@@ -3416,7 +3452,7 @@ An alert of a read-only store is read and run, and never written (22.11). The ru
 6. A `false` answer gives the `403 forbidden` of any other refusal of the route, with the `action` of 27.19. A `true` answer gives `403 read_only_store`. Hune never asks `alert.write` or `alert.control` for such a target.
 7. The flags `access.write` and `access.control` of an alert of a read-only store are `false`, with no question. Its history gives `404 history_unavailable` after `alert.read`, because only the primary store has history (5.18).
 8. A silence create, a silence cancel and a channel test are not writes into a store. They work for an alert or a folder of a read-only store.
-9. C90 (29.8) gives the effect of the primary store: with `alerting.enabled = true`, each volume store is a read-only store.
+9. With `alerting.enabled = true`, the primary store is the PostgreSQL store, or no store is the primary store (C90, 29.8). Thus each volume store is a read-only store. With `storage.read_only = true`, each store is a read-only store, and these rules apply to each alert.
 
 ### 27.19 Errors of the access layer
 
@@ -3884,7 +3920,7 @@ A key with a character that 24.6 rule 4 refuses has no vector here. The run refu
 
 ## 29. Configuration keys and contradictions
 
-Section 29 gives the keys of the alert module in the form of section 13. It adds the blocks `alerting` and `channel "<name>"`. It follows the nine rules of 13.2.
+Section 29 gives the keys of the alert module in the form of section 13. It adds the blocks `alerting`, `alerting.postgres` and `channel "<name>"`. It follows the nine rules of 13.2.
 
 ### 29.1 Rules for these keys
 
@@ -3904,7 +3940,7 @@ This settles the owner rule "each limit is a key" against the precedent of 7.28 
 
 ### 29.2 Reading order
 
-The key table, `print-config` and the start log use one order. The block `alerting` comes after each block of 13.7. The `channel` blocks come after the block `alerting`, in the order of the file (13.20). The keys of a block come in the order of the tables of 29.4 and 29.5.
+The key table, `print-config` and the start log use one order. The block `alerting` comes after each block of 13.7. The block `alerting.postgres` comes after the keys of `alerting`, with its blocks `tls` and `owner` in the order of 29.4a. The `channel` blocks come after the block `alerting`, in the order of the file (13.20). The keys of a block come in the order of the tables of 29.4, 29.4a and 29.5.
 
 ### 29.3 Blocks
 
@@ -3913,6 +3949,9 @@ Rows added to the table of 13.7:
 | Block | Count | Necessary when | Forbidden when |
 |---|---|---|---|
 | `alerting` | 1 | always | never |
+| `alerting.postgres` | 0 or 1 | `alerting.enabled = true` and the file has no block `storage.postgres` (C101) | `alerting.enabled = false` (C97), or the file has the block `storage.postgres` (C101) |
+| `alerting.postgres.tls` | 0 or 1 | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` |
+| `alerting.postgres.owner` | 1 | the block `alerting.postgres` exists | never |
 | `channel "<name>"` | 0 to 64 | no condition | `alerting.enabled = false` |
 
 The label `<name>` of a channel matches `^[a-z0-9][a-z0-9-]{0,39}$` (4.3). It is unique among the `channel` blocks, and it is the id of the node `channel:<name>` (27.3). The name spaces of the sources and of the channels are separate.
@@ -3925,7 +3964,7 @@ Each key below, except `alerting.enabled` and `alerting.ca_file`, is necessary w
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
-| `alerting.enabled` | Boolean. The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store (C90). | no | V | always | never | `false` (local), `true` (distributed) |
+| `alerting.enabled` | Boolean. The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store, or `storage.read_only = true` (C90). The state database follows 26.1a (C101). | no | V | always | never | `false` (local), `true` (distributed) |
 | `alerting.min_interval` | Duration, 1s to 1h. The lowest `every` of an alert (class C, 22.5). It is at least `alerting.max_evaluation_time` (C91): a run ends before the next run of the fastest alert. A floor above 1h would refuse an hourly alert. | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"30s"` |
 | `alerting.max_evaluation_time` | Duration, 1s to 10m. The longest wall time of one run, from its start to its last expression. The run then stops with the run code `evaluation_timeout` (24.12). It also bounds the deadline of each query of the run (24.3). Above 10 minutes, one run holds a place of the leader for too long. | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"30s"` |
 | `alerting.max_concurrent_evaluations` | Integer, 1 to 256. The most runs at one time on the leader (24.3). Each run holds up to `alerting.max_cells` cells, so the key bounds the memory of the runs (see below the table). | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `8` |
@@ -3945,6 +3984,34 @@ Each key below, except `alerting.enabled` and `alerting.ca_file`, is necessary w
 Hune stops the start when a key is out of its range, with the message form of 13.14: `expected <type and range>, found <value>`. Three keys bound a run: 24.12 gives their run codes `evaluation_timeout`, `too_many_series` and `too_many_cells`.
 
 The cells of the runs take at most `alerting.max_concurrent_evaluations` x `alerting.max_cells` x 16 bytes. Each dry run that runs (`MAX_INFLIGHT_DRY_RUNS`, 30.21) adds `alerting.max_cells` x 16 bytes at most. The frames of the queries, with the label sets of the refs, take their memory from `server.max_result_memory_bytes` (8.8). W31 warns when the cells of the runs can take more than this budget. The reference values give 8 x 1000000 x 16 bytes = 128 MB.
+
+### 29.4a Key table: alerting.postgres
+
+The block `alerting.postgres` names the state database of a file with no block `storage.postgres` (26.1a, C101). Its keys are the connection keys of `storage.postgres` (13.10), with the same types, ranges and checks of 13.13. Each key below is necessary when the block exists, except the two keys of the block `tls`, which follow `sslmode`. No key has a default.
+
+The reference files of 13.16 and 13.17 have no such block. The last column gives the values of the generated reference only (13.21), as for the `title` of a store (13.10).
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
+|---|---|---|---|---|---|---|
+| `alerting.postgres.host` | A DNS name of 1 to 253 bytes, or an IP address. The primary server itself, never a pooler (26.1a rule 13). | no | V | the block exists | never | `"hune-alerting-rw"` |
+| `alerting.postgres.port` | Integer, 1 to 65535. | no | V | the block exists | never | `5432` |
+| `alerting.postgres.database` | Text of 1 to 63 bytes, no control character. | no | V | the block exists | never | `"hune_alerting"` |
+| `alerting.postgres.user` | Text of 1 to 63 bytes, no control character. The application role (5.25). | no | V, E, F | the block exists | never | `user_file = "/run/secrets/alerting-pg/username"` |
+| `alerting.postgres.password` | Text of 1 to 1024 bytes. | yes | E, F | the block exists | never | `password_file = "/run/secrets/alerting-pg/password"` |
+| `alerting.postgres.sslmode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the name (12.14). | no | V | the block exists | never | `"verify-full"` |
+| `alerting.postgres.tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` | `"/run/secrets/alerting-pg-ca/ca.crt"` |
+| `alerting.postgres.tls.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. | no | V | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` | `"hune-alerting-rw"` |
+| `alerting.postgres.max_connections` | Integer, 2 to 64. The size of the pool of the routes of the state. The lock session is not in it (26.10 rule 1). | no | V | the block exists | never | `4` |
+| `alerting.postgres.connect_timeout` | Duration, 1s to 60s. | no | V | the block exists | never | `"5s"` |
+| `alerting.postgres.statement_timeout` | Duration, 100ms to 60s. Also `idle_in_transaction_session_timeout` (5.23). | no | V | the block exists | never | `"10s"` |
+| `alerting.postgres.schema_lock_timeout` | Duration, 1s to 10m. The longest wait for the schema lock, and for each lock of the schema work (26.1a rule 6). | no | V | the block exists | never | `"60s"` |
+| `alerting.postgres.owner.host` | A DNS name of 1 to 253 bytes, or an IP address. The primary server itself, never a pooler. | no | V | the block exists | never | `"hune-alerting-rw"` |
+| `alerting.postgres.owner.port` | Integer, 1 to 65535. | no | V | the block exists | never | `5432` |
+| `alerting.postgres.owner.user` | Text of 1 to 63 bytes, no control character. The owner role, the role that owns the database. It differs from `alerting.postgres.user` (C102). | no | V, E, F | the block exists | never | `user_file = "/run/secrets/alerting-pg-owner/username"` |
+| `alerting.postgres.owner.password` | Text of 1 to 1024 bytes. The password of the owner role. | yes | E, F | the block exists | never | `password_file = "/run/secrets/alerting-pg-owner/password"` |
+| `alerting.postgres.owner.statement_timeout` | Duration, 1s to 1h. The longest statement of the schema work. It is more than `alerting.postgres.schema_lock_timeout` (C103). | no | V | the block exists | never | `"120s"` |
+
+The owner connection uses the database name and the TLS settings of `alerting.postgres`, as the owner connection of `storage.postgres` does (13.10). With `sslmode = "verify-full"`, the owner session requires channel binding (5.23 item 6). `print-config` adds the derived line `alerting.postgres.schema_version = <n>  # derived` after the last key of the block, as 13.20 does for `storage.postgres`.
 
 ### 29.5 Key table: channel
 
@@ -3988,6 +4055,10 @@ Rows added to the table of 13.5. Each other key of this section accepts the form
 | `channel "<name>".header_value` | E, F | yes |
 | `channel "<name>".user` (type `email`) | V, E, F | no |
 | `channel "<name>".password` | E, F | yes |
+| `alerting.postgres.user` | V, E, F | no |
+| `alerting.postgres.password` | E, F | yes |
+| `alerting.postgres.owner.user` | V, E, F | no |
+| `alerting.postgres.owner.password` | E, F | yes |
 
 The key `alerting.ca_file` is a path key, not an indirection (13.6). The key `alerting.public_url` is not a secret and is the same on each instance, so it accepts the form V only. The rules of 13.5 apply to each row. Give exactly one form, and never a secret in clear text. The variable or the file must exist and must not be empty.
 
@@ -4008,16 +4079,17 @@ Rows added to the table of 13.13:
 | `channel "<name>".smtp_host` | A DNS name: labels of 1 to 63 characters of `a-z`, `A-Z`, `0-9` and `-`, with no `-` at either end, and a last label that is not all digits. An IP address gives `expected a DNS name, not an IP address, found "<value>"`. |
 | An address of `from` and of `to` | One `@`, and 3 to 254 bytes of printable ASCII with no space and none of `< > , ; : " \ ( ) [ ]`. The part after `@` is a DNS name of the rule of `smtp_host`. No display name. |
 | `channel "<name>".to` | A list holds no item twice. The comparison is exact. The error is `expected a list with no repeated item, found "<value>" more than once`. |
+| The values of `alerting.postgres` | The checks of 13.13 of the same keys of `storage.postgres`: the host, the CA file and the server name. |
 
 The values that come from E and F get the same checks after Hune reads them. These checks are stage 2 of 13.19, so `check-config`, `print-config` and `serve` find the same errors.
 
 ### 29.8 Contradictions
 
-Rows added to the table of 13.14. The checks C91 to C96, C99 and C100 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. The mode errors of C97 and C98 come from the engine in stage 1.
+Rows added to the table of 13.14. The checks C91 to C96, C99 to C101 and C103 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. C102 compares the effective values of the two users, as C37 does. The mode errors of C97 and C98 come from the engine in stage 1.
 
 | # | Keys | Rule | Message |
 |---|---|---|---|
-| C90 | `alerting.enabled`, `storage.postgres.primary`, `storage.volume "<id>".primary`, `storage.read_only` | `alerting.enabled = true` needs the PostgreSQL store as the primary store. A volume that is the primary store, and `storage.read_only = true`, are refused. | ``alerting.enabled, storage.volume "main".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, but the primary store is `storage.volume "main"`; give `primary = true` to `storage.postgres` `` and ``alerting.enabled, storage.read_only: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, but `storage.read_only` is true; no store accepts a write`` |
+| C90 | `alerting.enabled`, `storage.volume "<id>".primary` | `alerting.enabled = true` refuses a volume as the primary store, because a volume never writes an alert (22.11). The PostgreSQL primary store and `storage.read_only = true` are valid. | ``alerting.enabled, storage.volume "main".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, or `storage.read_only = true`, but the primary store is `storage.volume "main"`; a volume never writes an alert`` |
 | C91 | `alerting.min_interval`, `alerting.max_evaluation_time` | The lowest interval is at least the longest run. | ``alerting.min_interval, alerting.max_evaluation_time: `alerting.min_interval` ("10s") is less than `alerting.max_evaluation_time` ("30s"): a run must end before the next run of the fastest alert`` |
 | C92 | `alerting.group_window`, `alerting.repeat_interval` | The grouping window is less than the repeat interval. | ``alerting.group_window, alerting.repeat_interval: `alerting.group_window` ("1h") is not less than `alerting.repeat_interval` ("30m"): a repeat message must come after the window of its row`` |
 | C93 | `alerting.transition_retention`, `alerting.incident_retention` | The transitions stay at most as long as the incidents. | ``alerting.transition_retention, alerting.incident_retention: `alerting.transition_retention` ("2160h") is more than `alerting.incident_retention` ("720h"): a transition has no meaning without its incident`` |
@@ -4028,6 +4100,9 @@ Rows added to the table of 13.14. The checks C91 to C96, C99 and C100 use the va
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
 | C100 | `alerting.ca_file`, the `channel` blocks | With `alerting.enabled = true`, the key exists when the file has a `channel` block, and only then. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` `` and ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` |
+| C101 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` exists when the file has no block `storage.postgres`, and only then. A file names one Hune database (26.1a). | ``alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` `` and ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
+| C102 | `alerting.postgres.owner.user`, `alerting.postgres.user` | The owner role is not the role of `serve`, as C37. The check compares the effective values of the two users. | ``alerting.postgres.owner.user, alerting.postgres.user: `alerting.postgres.owner.user` ("app") equals `alerting.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
+| C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 
 No other two keys of this section can contradict. `alerting.max_series_listed` above `alerting.max_series` is valid: the list then never reaches its bound. Each retention is 1h at least and `alerting.min_interval` is 1h at most, so no retention is shorter than the interval.
 
@@ -4037,10 +4112,12 @@ Rows added to the table of 13.15. A warning never stops the start.
 
 | # | Condition | Key | Message |
 |---|---|---|---|
-| W30 | `alerting.enabled = true` and `access.mode = "open"` | `alerting.enabled` | `alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.` |
+| W30 | `alerting.enabled = true` and `access.mode = "open"` | `alerting.enabled` | With a primary store: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.` With `storage.read_only = true`: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can read each alert, silence it and send a test through each channel.` |
 | W31 | `alerting.max_concurrent_evaluations` x `alerting.max_cells` x 16 is more than `server.max_result_memory_bytes` | `alerting.max_cells` | `alerting.max_cells: the cells of alerting.max_concurrent_evaluations runs can take <n> bytes, more than server.max_result_memory_bytes (<m>). Make sure that the pod has this memory.` |
 | W32 | `alerting.public_url` has the scheme `http` and a host that is not a loopback address | `alerting.public_url` | `alerting.public_url has no TLS to a host that is not a loopback address: the link of each message opens the page in clear text.` |
 | W33 | `alerting.enabled = true` and the file has no `channel` block | `alerting.enabled` | `alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message.` |
+| W34 | `alerting.postgres.sslmode = "disable"` and a host that is not a loopback address | `alerting.postgres.sslmode` | `alerting.postgres.sslmode is disable for a host that is not a loopback address.` |
+| W35 | `alerting.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `alerting.postgres.owner.host` | `alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address.` |
 
 W30 comes after W1 in the log (27.17). The order of the other lines is the order of this table. A loopback address is an address of the list of 13.15.
 
@@ -4058,6 +4135,8 @@ channel "ops-telegram".chat_id = "-1001234567890"  # file
 ```
 
 The other lines have the same form, in the order of 29.2. For the file of 13.16, the output gets one last line: `alerting.enabled = false  # file`.
+
+For a file with the block `alerting.postgres`, the lines of the block come after the keys of `alerting`. A secret has the form `alerting.postgres.password = <hidden>  # file:/run/secrets/alerting-pg/password`. The derived line `alerting.postgres.schema_version = 4  # derived` comes after the last key of the block (29.4a).
 
 `print-reference` (13.21) writes the blocks of this section from the key table in the code. `--format hcl` writes the blocks of 29.11 in the two profiles. `--format markdown` writes one table for the block `alerting` and one for the block `channel "<name>"`, with the columns of 13.21. The CI job `policy` compares the committed reference with the output.
 
@@ -4127,7 +4206,75 @@ channel "billing-webhook" {
 
 The distributed file still gives one warning: W2. It needs the schema step 4 (26.3), so a start with a database at schema 3 runs the schema work first (14.12). The unit test of 13.21 gives each file that the output names, the four files of these blocks too. The generated reference takes the reference values of the types `telegram`, `portal` and `webhook` from this file.
 
-The reference files hold no block of the types `discord` and `email`, so `print-reference` writes none. Their reference values appear in the generated reference only. A `discord` block has the keys `type`, `label`, `timeout` and `webhook_url_file`. An `email` block has the keys of its type in the order of 29.5, with the reference values of 29.5, and gives no warning.
+The reference files hold no block of the types `discord` and `email`, so `print-reference` writes none. They hold no block `alerting.postgres` either (29.4a). Their reference values appear in the generated reference only. A `discord` block has the keys `type`, `label`, `timeout` and `webhook_url_file`. An `email` block has the keys of its type in the order of 29.5, with the reference values of 29.5, and gives no warning.
+
+A file with `storage.read_only = true` runs the alert files of its volumes with these blocks. It is not a reference file, and `print-reference` does not write it. The test AL-K14 checks it with its secret files. With `storage.read_only = true`, the file also has `server.history = false` (C35).
+
+```hcl
+storage {
+  read_only = true
+
+  volume "lab" {
+    title           = "Lab"
+    path            = "/var/lib/hune/dashboards"
+    rescan_interval = "5s"
+  }
+}
+
+alerting {
+  enabled                    = true
+  min_interval               = "30s"
+  max_evaluation_time        = "30s"
+  max_concurrent_evaluations = 8
+  max_series                 = 1000
+  max_cells                  = 1000000
+  max_silence                = "168h"
+  quick_silence              = "1h"
+  value_retention            = "720h"
+  incident_retention         = "2160h"
+  transition_retention       = "720h"
+  repeat_interval            = "4h"
+  group_window               = "30s"
+  max_series_listed          = 20
+  public_url                 = "https://hune.example.org"
+  ca_file                    = "/run/secrets/alerting-ca/ca.pem"
+
+  postgres {
+    host                = "hune-alerting-rw"
+    port                = 5432
+    database            = "hune_alerting"
+    user_file           = "/run/secrets/alerting-pg/username"
+    password_file       = "/run/secrets/alerting-pg/password"
+    sslmode             = "verify-full"
+    max_connections     = 4
+    connect_timeout     = "5s"
+    statement_timeout   = "10s"
+    schema_lock_timeout = "60s"
+
+    tls {
+      ca_file     = "/run/secrets/alerting-pg-ca/ca.crt"
+      server_name = "hune-alerting-rw"
+    }
+
+    owner {
+      host              = "hune-alerting-rw"
+      port              = 5432
+      user_file         = "/run/secrets/alerting-pg-owner/username"
+      password_file     = "/run/secrets/alerting-pg-owner/password"
+      statement_timeout = "120s"
+    }
+  }
+}
+
+channel "portal-oncall" {
+  type         = "portal"
+  label        = "Portal on-call"
+  timeout      = "10s"
+  base_url     = "https://portal.example.org"
+  api_key_file = "/run/secrets/portal-oncall/api-key"
+  group        = "oncall"
+}
+```
 
 ### 29.12 Subcommands
 
@@ -4136,9 +4283,10 @@ The alert module adds no subcommand. The table of 13.18 gets these rules:
 - `serve`, `check-config` and `print-config` do each check of section 29.
 - `health` reads no `_env` and no `_file` value. The values of these forms in the `channel` blocks show as `<not read>`.
 - The store commands (`copy-store`, `export`, `import`, `restore`) and `import-grafana` read no `_env` and no `_file` value of a `channel` block. These values show as `<not read>`. They do not read the file of `alerting.ca_file`.
-- Each of these commands does the key table checks and the contradictions C90 to C100, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file.
+- Each of these commands does the key table checks and the contradictions C90 to C103, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
+- Only `serve` opens the state database of `alerting.postgres` (26.1a rule 15). `health`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block: these values show as `<not read>`. They do not read the CA file of the block.
 
-`check-config` and `print-config` never contact a channel. A change of a key of the block `alerting` or of a `channel` block needs a restart (13.26).
+`check-config` and `print-config` never contact a channel or the state database. A change of a key of the block `alerting` or of a `channel` block needs a restart (13.26).
 
 ## 30. The API of alerting
 
