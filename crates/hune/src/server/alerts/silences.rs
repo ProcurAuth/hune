@@ -285,9 +285,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let next = if ended {
         None
     } else {
-        Some(next_cursor(&cursor, picked.last().map(|&i| (&rows[i], i)), examined, |r: &SilenceRow| {
-            (r.ends_at, r.id.clone())
-        }))
+        Some(next_cursor(&cursor, &rows, picked.last().copied(), examined, |r: &SilenceRow| (r.ends_at, r.id.clone())))
     };
     let items = picked.iter().map(|&i| item(&rows[i], now)).collect();
     Ok(json_response(StatusCode::OK, &Page { items, next }))

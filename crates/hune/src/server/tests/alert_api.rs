@@ -651,3 +651,20 @@ async fn sec_a_f4_a_hidden_folder_and_an_unknown_folder_give_the_same_list() {
     let all = send(&h, "GET", "/api/alerts", Some(&t), &Value::Null).await.json();
     assert_eq!(all["folders"].as_array().unwrap().len(), 1, "{all}");
 }
+
+/// SEC-A F8, 30.13, 30.21: a cursor whose count of hidden rows is not below `MAX_ROWS_EXAMINED` is not a cursor of
+/// Hune, so no page of the incidents or of the silences skips more rows than one page examines.
+#[tokio::test]
+async fn sec_a_f8_a_cursor_past_the_bound_gives_400() {
+    let h = Harness::start_with(test_timing(), fill, read_only).await;
+    let cursor = |text: &str| crate::server::handlers::paging::b64url_encode(text.as_bytes());
+    for skip in ["999999999", "5000"] {
+        for route in ["/api/incidents", "/api/silences"] {
+            let r = get(h.addr, &format!("{route}?after={}", cursor(&format!("\n\n{skip}")))).await;
+            assert_eq!((r.status, r.code()), (400, "bad_request".to_owned()), "{route} {skip}: {}", r.text());
+        }
+    }
+    // A cursor in the bound passes the parse; then the state database is away.
+    let r = get(h.addr, &format!("/api/incidents?after={}", cursor("\n\n4999"))).await;
+    assert_eq!(r.code(), "alerting_unavailable");
+}
