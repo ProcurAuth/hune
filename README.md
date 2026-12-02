@@ -75,6 +75,7 @@ A document is JSON with a closed schema. The server writes it in one canonical f
 | Editor | Forms for each panel type, a query editor with a syntax tree, a history of versions, a conflict screen and restore. |
 | Stores | A folder of JSON files (a volume) or a PostgreSQL database. A PostgreSQL store makes and upgrades its own schema at start. Commands copy, export, import and restore documents. |
 | Grafana | The command `import-grafana` reads an export of Grafana dashboards. It writes a report, an acceptance file and an nginx map. |
+| Alerts | With the PostgreSQL store, an alert runs 1 to 8 queries and its expressions at an interval. Its incidents send fixed messages to the named channels of the file: portal, webhook, Telegram, Discord or e-mail. |
 | Access | The mode `authzen` checks an identity token and asks a PDP. The mode `open` needs a proxy that signs users in. |
 | Configuration | One HCL file. A closed schema. A mistake stops the start. `print-config` shows each value and its source. |
 | Operation | JSON logs, Prometheus metrics, audit lines and an OTLP exporter of traces. A second port serves the probes. |
@@ -104,7 +105,7 @@ ORDER BY t
 
 Hune refuses a statement that is not one `SELECT` or `WITH`. The account of the source stays the real boundary of the data. [docs/03-api-query-sources.md](docs/03-api-query-sources.md) has the rules.
 
-In the mode `authzen`, Hune is a PEP of [ProcurAuth](https://github.com/ProcurAuth/procurauth). The resource tree is service, folder, dashboard and source. A grant on a folder covers its dashboards.
+In the mode `authzen`, Hune is a PEP of [ProcurAuth](https://github.com/ProcurAuth/procurauth). The resource tree is service, folder, dashboard and source, and with the alert module also alert and channel. A grant on a folder covers its dashboards and its alerts.
 
 <p align="center">
   <img src="docs/assets/access-model.svg" alt="The resource tree, the question that Hune sends to the PDP, the three actions and the two ceilings" width="100%">
@@ -197,7 +198,7 @@ To add a program to this list, open an issue in the [specification repository](h
 | [Access](docs/ACCESS.md) and [conformance](docs/CONFORMANCE.md) | The identity token, the resource tree, the actions, the ceilings, and the test of ProcurAuth. |
 | [Security model](docs/SECURITY-MODEL.md) | What Hune protects, and how. |
 | [Operations](docs/OPERATIONS.md) | Run, network, health, logs, limits, backup, upgrade and troubleshooting. |
-| [Specification](docs/SPECIFICATION.md) | The eight parts: format, API, query engine, page, access, configuration and tests. |
+| [Specification](docs/SPECIFICATION.md) | The nine parts: format, API, query engine, page, access, configuration, tests and alerting. |
 | [Status](docs/implementation-status.md) | What exists, the differences from the specification and the known limits. |
 | [Development](docs/DEVELOPMENT.md) | The checks, the tests, the dependencies and the release. |
 | [Changelog](CHANGELOG.md) | The changes of each version. |
