@@ -64,6 +64,12 @@ impl DurationText {
         DurationText { text, ms }
     }
 
+    /// Reads a duration of 4.4, for example the `window` of a Resample of a test vector. `None` for a text outside
+    /// the grammar. The function checks no range: the checks at save of each member do.
+    pub fn parse(text: &str) -> Option<DurationText> {
+        crate::document::parse_duration_ms(text).map(|ms| DurationText { text: text.to_owned(), ms })
+    }
+
     /// The text of the document, for example `5m`.
     pub fn text(&self) -> &str {
         &self.text
