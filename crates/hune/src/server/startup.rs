@@ -223,6 +223,7 @@ pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
         let counts = StoreCounts {
             folders: r.folders as u64,
             dashboards: r.dashboards as u64,
+            alerts: r.alerts as u64,
             invalid: r.invalid as u64,
             ignored: 0,
         };

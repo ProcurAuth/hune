@@ -341,8 +341,13 @@ fn events_of_command(stdout: &[u8]) -> Vec<serde_json::Value> {
     text(stdout).lines().filter(|l| l.starts_with('{')).map(|l| serde_json::from_str(l).unwrap()).collect()
 }
 
-const FOUR_TABLES: &str = "DO $$ BEGIN ASSERT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' \
-                           AND tablename LIKE 'hune_%') = 4, 'the four tables'; END $$";
+const SIXTEEN_TABLES: &str = "DO $$ BEGIN ASSERT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' \
+                              AND tablename LIKE 'hune_%') = 16, 'the sixteen tables'; END $$";
+/// Drops the sixteen tables of schema 4 (26.4 rule 1).
+const DROP_ALL_TABLES: &str = "DROP TABLE public.hune_alert_outbox, public.hune_alert_incident_channels, public.hune_alert_members, \
+     public.hune_alert_transitions, public.hune_alert_incidents, public.hune_alert_series, public.hune_alert_values, \
+     public.hune_alert_run_log, public.hune_alert_runs, public.hune_alert_silences, public.hune_alert_versions, \
+     public.hune_alerts, public.hune_versions, public.hune_dashboards, public.hune_folders, public.hune_schema";
 const NO_TABLE: &str = "DO $$ BEGIN ASSERT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' \
                         AND tablename LIKE 'hune_%') = 0, 'no table'; END $$";
 
@@ -429,7 +434,7 @@ fn print_config_shows_the_owner_block_with_its_sources_and_hides_the_secrets() {
     assert!(line("storage.postgres.owner.user").contains("hune_owner"), "{shown}");
     assert!(line("storage.postgres.owner.host").contains("127.0.0.1"), "{shown}");
     assert!(line("storage.postgres.schema_lock_timeout").contains("10s"), "{shown}");
-    assert!(line("storage.postgres.schema_version").contains("= 3"), "{shown}");
+    assert!(line("storage.postgres.schema_version").contains("= 4"), "{shown}");
     // The database is never contacted: nothing listens on the port.
 }
 
@@ -454,13 +459,13 @@ fn pg_import_into_an_empty_database_makes_the_schema() {
     assert_eq!(names(&events), ["store.schema.plan", "store.schema.created"], "{}", text(&out.stdout));
     assert_eq!(
         (events[0]["from"].as_i64(), events[0]["to"].as_i64(), events[0]["steps"].as_str()),
-        (Some(0), Some(3), Some(""))
+        (Some(0), Some(4), Some(""))
     );
-    assert_eq!((events[1]["from"].as_i64(), events[1]["to"].as_i64()), (Some(0), Some(3)));
+    assert_eq!((events[1]["from"].as_i64(), events[1]["to"].as_i64()), (Some(0), Some(4)));
     assert!(events[1]["ts"].as_str().unwrap().ends_with('Z'));
     assert_eq!(report_of(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\nalerts: 0\nalert_versions: 0\n");
-    env.admin(&db, FOUR_TABLES);
-    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "3,3");
+    env.admin(&db, SIXTEEN_TABLES);
+    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "4,3");
     // The target is not empty now: the second import stops with 1, and the schema work reports `current`.
     let again = run_path("import", &pg, &["--from", a.to_str().unwrap()]);
     assert_eq!(again.status.code(), Some(1));
@@ -476,7 +481,7 @@ fn pg_the_commands_that_read_never_make_the_schema() {
     let d = std::fs::canonicalize(dir.path()).unwrap();
     let db = env.fresh_database("no_schema_read");
     let pg = env.write_config(&d, "pg.hcl", &db, Role::App, false, (18080, 19090));
-    let want = "storage.postgres: the database has no Hune schema; a start of serve, import or copy-store with a binary of schema number 3 makes it\n";
+    let want = "storage.postgres: the database has no Hune schema; a start of serve, import or copy-store with a binary of schema number 4 makes it\n";
     let export_dir = d.join("exported");
     let out = run_path("export", &pg, &["--to", export_dir.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1));
@@ -501,7 +506,7 @@ fn pg_the_commands_that_read_never_make_the_schema() {
     assert_eq!(out.status.code(), Some(1));
     assert!(
         text(&out.stderr)
-            .starts_with("storage.postgres: database schema number 2 is lower than the schema number 3 of this binary"),
+            .starts_with("storage.postgres: database schema number 2 is lower than the schema number 4 of this binary"),
         "{}",
         text(&out.stderr)
     );
@@ -692,8 +697,8 @@ fn pg_serve_binary_killed_in_the_middle_of_the_schema_work_finishes_at_the_next_
     second.wait_ready();
     let list = second.names();
     let schema: Vec<&String> = list.iter().filter(|n| n.starts_with("store.schema.")).collect();
-    assert_eq!(schema, ["store.schema.plan", "store.schema.migrated"], "{list:?}");
-    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "3,3");
+    assert_eq!(schema, ["store.schema.plan", "store.schema.migrated", "store.schema.migrated"], "{list:?}");
+    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "4,3");
     assert_eq!(env.query(&db, ALL_ROWS), rows_before);
     assert_eq!(second.terminate(), 0);
 }
@@ -714,7 +719,7 @@ fn pg_serve_binary_keeps_serving_in_the_window_and_exits_with_1_outside_it() {
     live.wait_ready();
     env.admin(
         &db,
-        "CREATE TABLE public.hune_x (id integer); UPDATE public.hune_schema SET version = 4, min_reader = 3",
+        "CREATE TABLE public.hune_x (id integer); UPDATE public.hune_schema SET version = 5, min_reader = 3",
     );
     std::thread::sleep(Duration::from_millis(3500));
     assert_eq!(live.readyz(), Some(200), "the process keeps serving inside the window");
@@ -729,7 +734,7 @@ fn pg_serve_binary_keeps_serving_in_the_window_and_exits_with_1_outside_it() {
     .unwrap();
     assert_eq!(created.status, 201, "{}", created.body);
     assert!(!live.names().contains(&"store.schema.refused".to_owned()));
-    env.admin(&db, "UPDATE public.hune_schema SET min_reader = 4");
+    env.admin(&db, "UPDATE public.hune_schema SET min_reader = 5");
     assert_eq!(live.wait_exit(Duration::from_secs(40)), 1);
     let log = live.events();
     let list = live.names();
@@ -757,7 +762,7 @@ fn pg_serve_binary_exits_with_1_when_the_schema_is_dropped() {
     let cfg = env.write_config(&d, "pg.hcl", &db, Role::App, false, ports);
     let mut live = Live::spawn(&cfg, ports, &d.join("run.log"));
     live.wait_ready();
-    env.admin(&db, "DROP TABLE public.hune_versions, public.hune_dashboards, public.hune_folders, public.hune_schema");
+    env.admin(&db, DROP_ALL_TABLES);
     assert_eq!(live.wait_exit(Duration::from_secs(40)), 1);
     assert!(live.names().contains(&"store.schema.refused".to_owned()), "{:?}", live.names());
     env.admin(&db, NO_TABLE);
@@ -819,7 +824,7 @@ fn pg_copy_store_volume_to_postgres_to_volume_is_byte_equal() {
     assert_eq!(
         text(&out.stderr),
         "source: storage.postgres: the database has no Hune schema; a start of serve, import or copy-store \
-         with a binary of schema number 3 makes it\n"
+         with a binary of schema number 4 makes it\n"
     );
     env.admin(&bare, NO_TABLE);
 }

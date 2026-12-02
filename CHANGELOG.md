@@ -10,6 +10,9 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 
 - `BREAKING:` Each configuration file needs the block `alerting` (29.1). A file without it stops the start with `alerting: missing block`. Before the update, add `alerting { enabled = false }` to the file, and give the new pods their own configuration object (14.18, 26.17).
 - The configuration has the keys of the block `alerting` and the blocks `channel "<name>"` of the alert module (29.4, 29.5). `check-config` and `print-config` check and print them, with the contradictions C90 to C100 and the warnings W30 to W33 (29.8, 29.9). The reference `docs/configuration-reference.md` has their tables.
+- Schema step 4 adds the twelve tables of the alert module to the PostgreSQL store (26.3). The step only adds: the schema number is 4, and `min_reader` stays 3. Thus a pod of 0.6.x continues to work during the progressive update (26.17). Make a backup before the update (5.41 item 4).
+- The store keeps the alerts as a second kind of document: `hune_alerts` and `hune_alert_versions` in PostgreSQL, and the read-only files `<folder>/<uid>.alert.json` of a volume (22.10 to 22.14). `export`, `import` and `copy-store` carry the alerts and their versions, and print the counts `alerts` and `alert_versions` (22.20). `hune restore --alert <uid>` restores a deleted alert.
+- The log line `store.loaded` has the count `alerts`, and a changed alert file of a volume gives the line `alert.changed` (5.43, 22.10).
 
 ## 0.6.2 - 2026-12-02
 

@@ -543,6 +543,73 @@ mod tests {
         assert_eq!(code, 1, "the target is not empty");
     }
 
+    /// Writes the alert of the fixture of 22.23 with the uid `uid` into the folder `transit` of a volume, with one
+    /// version of the kind `create` in `.history-alert`, as `hune export` writes them (22.20).
+    fn seed_alert(volume: &Path, uid: &str) -> Vec<u8> {
+        let text = std::fs::read_to_string(Path::new(FIXTURES).join("alerts/api-errors.alert.json")).unwrap().replacen(
+            "  \"uid\": \"api-errors\",",
+            &format!("  \"uid\": \"{uid}\","),
+            1,
+        );
+        let bytes = text.into_bytes();
+        let etag = hune_store::Etag::of(&bytes).to_hex();
+        crate::tests::files::put(volume.join(format!("transit/{uid}.alert.json")), &bytes);
+        let history = volume.join(format!(".history-alert/{uid}"));
+        crate::tests::files::mkdirs(&history);
+        crate::tests::files::put(history.join("1.alert.json"), &bytes);
+        let meta = format!(
+            "{{\n  \"format_version\": 1,\n  \"uid\": \"{uid}\",\n  \"version\": 1,\n  \"kind\": \"create\",\n  \
+             \"folder\": \"transit\",\n  \"etag\": \"{etag}\",\n  \"saved_at\": \"2026-11-01T10:00:00.000Z\",\n  \
+             \"saved_by\": \"alice\",\n  \"message\": \"\",\n  \"save_id\": null\n}}\n"
+        );
+        crate::tests::files::put(history.join("1.meta.json"), meta);
+        bytes
+    }
+
+    /// 22.20: export, import and copy-store carry the alerts and their versions, whatever the value of
+    /// `alerting.enabled`, and print their counts (item 9). `restore --alert` on a volume gives `ReadOnly` (item 7).
+    #[test]
+    fn the_tools_carry_the_alerts() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = std::fs::canonicalize(dir.path()).unwrap();
+        let a = volume(&d, "a");
+        seed(&a);
+        let bytes = seed_alert(&a, "al-one");
+        let cfg_a = config_for(&d, "a.hcl", &a, false);
+        let export_dir = d.join("exported");
+        let (code, out, err) =
+            run_text(&["export", "-c", cfg_a.to_str().unwrap(), "--to", export_dir.to_str().unwrap()]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert_eq!(out, "folders: 1\ndashboards: 1\nversions: 0\nalerts: 1\nalert_versions: 1\n");
+        assert_eq!(std::fs::read(export_dir.join("transit/al-one.alert.json")).unwrap(), bytes);
+        for name in ["1.alert.json", "1.meta.json"] {
+            let rel = format!(".history-alert/al-one/{name}");
+            assert_eq!(std::fs::read(export_dir.join(&rel)).unwrap(), std::fs::read(a.join(&rel)).unwrap(), "{rel}");
+        }
+        let b = volume(&d, "b");
+        let cfg_b = config_for(&d, "b.hcl", &b, false);
+        let (code, out, err) =
+            run_text(&["import", "-c", cfg_b.to_str().unwrap(), "--from", export_dir.to_str().unwrap()]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert!(out.ends_with("alerts: 1\nalert_versions: 1\n"), "{out}");
+        assert_eq!(std::fs::read(b.join("transit/al-one.alert.json")).unwrap(), bytes);
+        let c = volume(&d, "c");
+        let cfg_c = config_for(&d, "c.hcl", &c, false);
+        let (code, out, err) =
+            run_text(&["copy-store", "--from", cfg_a.to_str().unwrap(), "--to", cfg_c.to_str().unwrap()]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert!(out.ends_with("alerts: 1\nalert_versions: 1\n"), "{out}");
+        assert!(c.join(".history-alert/al-one/1.meta.json").exists());
+        // Only the PostgreSQL store writes alerts: a volume gives ReadOnly (22.11, 22.20 item 7).
+        std::fs::remove_file(a.join("transit/al-one.alert.json")).unwrap();
+        let (code, out, err) = run_text(&["restore", "-c", cfg_a.to_str().unwrap(), "--alert", "al-one"]);
+        assert_eq!((code, out.as_str()), (1, ""), "{err}");
+        assert!(err.contains("read-only store"), "{err}");
+        let (code, _, err) = run_text(&["restore", "-c", cfg_a.to_str().unwrap(), "--alert", "Not-A-Uid"]);
+        assert_eq!(code, 1);
+        assert!(err.starts_with("--alert: "), "{err}");
+    }
+
     #[test]
     fn an_invalid_source_stops_before_any_write() {
         let dir = tempfile::tempdir().unwrap();
