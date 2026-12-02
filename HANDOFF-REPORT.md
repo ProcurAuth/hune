@@ -40,7 +40,18 @@ Changed tests, with no weaker check:
 - The key lists of `keys.rs` and of `al_k06`. The K01 base text of a key of `alerting.postgres`. AL-K13 with the new fixture and its seed.
 - The field paths of `PostgresConfig` in `pg_serve.rs`, `owner.rs`, `modes.rs` and `tests.rs`.
 
-RESULTS_PLACEHOLDER
+All runs are in the builder image (`hune-builder`).
+
+| Command | Result |
+|---|---|
+| `cargo test -p hune -p hclconf --locked` | 1317 pass, 0 fail, 64 ignored (the database and broker tests, as before). `hclconf`: 97 pass. `hune` unit tests: 1134 pass. |
+| `cargo clippy -p hune -p hclconf --all-targets --locked -- -D warnings` | clean |
+| `cargo fmt -p hune -p hclconf --check` | clean |
+| `sh tests/ci/all.sh --only policy` (with the policy words) | 42 checks pass, "Configuration reference" too |
+| `python3 -I scripts/check-docs.py` | 0 problems |
+| `python3 -I tools/ste_lint.py` on `docs/09-alerting.md`, `CHANGELOG.md`, `docs/configuration-reference.md` and this report | 0 errors |
+
+Not run: the jobs that need containers or a release build (`store`, `api`, `browser`, `image` and the others), and the fuzz target `hcl_config`. The lot starts no database container.
 
 ## Spec issues
 
@@ -50,7 +61,7 @@ RESULTS_PLACEHOLDER
 4. 29.10 and 29.11 named two blocks and two tables of the reference document. The text now names the five blocks of 29.3 (mechanical fix).
 5. `startup::pg_options` takes a `PostgresConfig` (with `poll_interval` and `history_keep`) and its error names `storage.postgres.tls`. The state database needs its own options builder (L4 delta / L6b).
 
-## For the lead
+## Merge notes
 
 - Merge points: `crates/hune/src/config/{keys,mod,rules,stage2,typed}.rs`, `server/startup.rs` (`owner_options` signature), `cli/store_cmds.rs`, `server/tests/pg_serve.rs`.
 - L6b and L8 can read `Config::state_database()` and `AlertingEnabled::postgres`.

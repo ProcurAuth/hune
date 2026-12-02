@@ -91,6 +91,15 @@ pub struct Config {
     pub alerting: AlertingConfig,
 }
 
+impl Config {
+    /// The connection of the state database of the alerts (26.1a): the block `storage.postgres` when the file has it,
+    /// else the block `alerting.postgres`. `None` when `alerting.enabled = false`.
+    pub fn state_database(&self) -> Option<&PostgresConnection> {
+        let AlertingConfig::Enabled(alerting) = &self.alerting else { return None };
+        self.storage.postgres.as_ref().map(|pg| &pg.connection).or(alerting.postgres.as_ref())
+    }
+}
+
 /// The block `alerting` (29.4) with the `channel` blocks (29.5).
 // The value is built one time at start, so the size difference of the variants has no cost.
 #[allow(clippy::large_enum_variant)]
@@ -142,15 +151,6 @@ pub struct AlertingEnabled {
     pub postgres: Option<PostgresConnection>,
     /// The `channel` blocks, in file order.
     pub channels: Vec<ChannelConfig>,
-}
-
-impl Config {
-    /// The connection of the state database of the alerts (26.1a): the block `storage.postgres` when the file has it,
-    /// else the block `alerting.postgres`. `None` when `alerting.enabled = false`.
-    pub fn state_database(&self) -> Option<&PostgresConnection> {
-        let AlertingConfig::Enabled(alerting) = &self.alerting else { return None };
-        self.storage.postgres.as_ref().map(|pg| &pg.connection).or(alerting.postgres.as_ref())
-    }
 }
 
 /// A block `channel "<name>"` (29.5).
