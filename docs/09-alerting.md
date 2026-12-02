@@ -1317,6 +1317,7 @@ The run budgets are keys of the block `alerting`, because the right value depend
 5. B5. For a `time_series` query, the cells of the check of B4 are `L × T + L` (23.9, T5): the size of the wide form of 9.22. After the build, the ref holds at most this count of cells, because a `null` cell gives no point.
 6. B6. A frame is not a ref. The caps of the source bound it (8.3).
 7. B7. Hune never cuts the data to fit a budget. The dry run has the same budgets (24.11).
+8. B8. A Math also counts each value that it holds while it works. Before it builds a value, it adds the cells of that value to the cells of the refs and of the values that it holds. It gives back the cells of the operands after each operation. A sum above `alerting.max_cells` gives `too_many_cells` at the Math. The fault can thus come before a `label_join_ambiguous` of a later operation of the same text.
 
 The work of each step of 23.1 is linear in the cells that it reads, except the sort of the long-to-wide (9.22, rule 3). `alerting.max_evaluation_time` bounds the time of the whole run (24.3).
 
@@ -2857,6 +2858,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 13. At the end of the leadership, Hune stops the scheduler, cancels each run and each send in flight, and drops the schedule. It closes the session, writes `alerting.leader.lost` and sets `hune_alert_leader` to 0.
 14. A cancelled send can have reached its channel, so the next leader sends it again (26.14). After the loss of a node, the time with no leader is about 25 s plus `LEADER_RETRY`, plus the time that the platform needs. No row names the leader: the lock is the one fact.
 15. At start, each pod makes its instance id, a UUID version 7 (26.4 rule 2). The column `instance` of `hune_alert_runs` (24.10) and the field `instance` of the events of 26.19 hold it.
+16. The lock session uses `statement_timeout` also as `idle_in_transaction_session_timeout` (5.23 item 1). The leader computes between the reads and the writes of a run transaction, and the server counts this time as idle. A run with many series and a `statement_timeout` near its minimum can thus end the session and the leadership.
 
 ### 26.11 The scheduler
 

@@ -5595,6 +5595,7 @@ The key `uri` of the block holds one MongoDB connection string (13.12b). The URI
 - At start, the parser of the driver reads the URI into typed options (the function `ClientOptions::parse` of the crate `mongodb`). An invalid URI, an option that the driver does not know, and two options that contradict each other stop the start. The error gives the message of the driver and the URI with its secret parts hidden (13.13, 13.20).
 - Hune never changes a value of the URI, never ignores an option and never builds a connection string. It refuses each option of the table below that changes a rule of Hune.
 - The scheme is `mongodb`. The scheme `mongodb+srv` stops the start, because this build has no resolver of DNS SRV records. Hune makes no SRV lookup and no TXT lookup (19.33).
+- The URI has no `@` after its first `?`. The driver ends the user information at the first `?`. A password with an unencoded `?` would then show a part of itself in a message of the driver. Write `%3F` for a `?` and `%40` for an `@`. The driver decodes `%40` in an option value, so an `@` in a path of an option needs it too.
 - The hosts are the hosts of the URI. With `directConnection=true`, the connection goes to the one host, and the driver makes no discovery. With `replicaSet`, the driver connects only to the members of that set.
 - The hosts of a replica set SHOULD be all its members, because the driver connects to each member that the set announces. The probe refuses a set that announces a host that the URI does not list (8b.12, check M4).
 - With `loadBalanced=true`, the one host is a load balancer in front of `mongos` servers.
@@ -5614,7 +5615,7 @@ The key `uri` of the block holds one MongoDB connection string (13.12b). The URI
 - The connection setup, TLS and the login must end within `connect_timeout`. This value is also the server selection timeout. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on.
 
-The options of the URI. The driver reads the name of an option with no regard to case, and Hune does the same.
+The options of the URI. The driver reads the name of an option with no regard to case, and Hune does the same. Both change the name to lower case with the rules of Unicode.
 
 | Option of the URI | What Hune does |
 |---|---|
