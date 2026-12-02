@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Browser cases B470 to B479 (9.19l, 4.33j): the treemap panel.
+// Browser cases B470 to B479 and B600 to B602 (9.19l, 4.33j): the treemap panel, a port of the size map of ClickHouse Dash.
 // B470 the defaults. B471 the five tilings and a resize. B472 groups, path, card and hostile text. B473 the colours in both themes. B474 the menu of the links.
 // B475 the keyboard, the screen reader and "View data". B476 the errors. B477 the caps. B478 the loading preview and a sheet that does not load.
-// B479 the leak case.
-// The layout is checked against `treemap_layout.js` (FE-110 holds the vectors of the plugin): the case computes the layout of the same tree for the box that
-// the page has, and compares the rectangles of the record `data-treemap`. All the data is synthetic.
+// B479 the leak case. B600 the look of ClickHouse Dash in both themes at 1920 and 390 px. B601 the card under the pointer. B602 Others and the time
+// of 500 and 5,000 tiles.
+// The layout is checked against `treemap_layout.js` (FE-110 holds the vectors of ClickHouse Dash): the case computes the layout of the same tree for
+// the box that the page has, and compares the cells of the record `data-treemap`. All the data is synthetic.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { doc, section } from "../lib/docs.mjs";
@@ -32,40 +33,57 @@ const q = (id) => `[data-testid="panel-${id}"] .panel__plot`;
 const hookOf = (p, id) => p.eval(`JSON.parse(document.querySelector('${q(id)}')?.dataset.treemap || "null")`);
 const drawn = (p, id) => p.waitFor(`!!document.querySelector('${q(id)}')?.dataset.treemap`, { what: `treemap ${id} drawn` });
 
-// The tree of a list of rows [path, size] for the layout function. A path with `/` has levels.
+// The tree of `buildTree` for a list of rows [path, size]: a path with `/` has levels.
 function treeOf(rows) {
-  const root = { value: 0, children: [], by: new Map() };
-  for (const [path, size] of rows) {
-    if (!(size > 0)) continue;
+  const root = { name: "", path: "", value: 0, children: [], by: new Map(), row: -1 };
+  rows.forEach(([path, size], row) => {
+    if (!(size > 0)) return;
+    const parts = path.split("/");
     let at = root;
-    for (const part of path.split("/")) {
+    parts.forEach((part, i) => {
       let c = at.by.get(part);
-      if (!c) at.by.set(part, (c = { value: 0, children: [], by: new Map() })), at.children.push(c);
+      if (!c) at.by.set(part, (c = { name: part, path: parts.slice(0, i + 1).join("/"), value: 0, children: [], by: new Map(), row: i === parts.length - 1 ? row : -1 })), at.children.push(c);
       at = c;
-    }
+    });
     at.value = size;
-  }
-  const total = (n) => (n.children.length ? (n.value = n.children.reduce((a, c) => a + total(c), 0)) : n.value);
+  });
+  const total = (n) => {
+    if (n.row >= 0) return ((n.tiles = 1), n.value);
+    n.value = n.children.reduce((a, c) => a + total(c), 0);
+    n.tiles = n.children.reduce((a, c) => a + c.tiles, 0);
+    return n.value;
+  };
   total(root);
   return root;
 }
 
-/** The expected `[x, y, w, h, kind]` of each node for a box, with the layout module. */
+/** The expected `[x, y, w, h, kind]` of each cell for a box, with the layout module, at two decimals as the hook. */
 async function expected(rows, w, h, tiling) {
   const L = await web("treemap_layout.js");
-  return L.layoutTreemap(treeOf(rows), w, h, tiling, L.PAGE_PADDING).map((r) => [r.x, r.y, r.w, r.h, r.node.children.length ? "group" : "tile"]);
+  const M = await web("treemap_model.js");
+  const two = (v) => Math.round(v * 100) / 100;
+  return L.layoutTreemap(M.groupTree(treeOf(rows)), w, h, tiling).map((r) => [two(r.x), two(r.y), two(r.w), two(r.h), r.node.kind]);
 }
 const rectsOf = (hook) => hook.nodes.map((n) => [n[1], n[2], n[3], n[4], n[5]]);
 
-// The colour [r, g, b, a] of a pixel of the canvas of panel `id`, in CSS pixels.
-const pixelAt = (p, id, x, y) => p.eval(`(() => { const c = document.querySelector('[data-testid="treemap-${id}"] canvas'); const k = c.width / c.getBoundingClientRect().width; return [...c.getContext("2d").getImageData(Math.round(${x} * k), Math.round(${y} * k), 1, 1).data]; })()`);
+// The colours of the cells of panel `id` in the page: the background, the border, the text of the label and the outline, as hex (a 1 px
+// canvas reads each computed colour, so that `color-mix()` and `color(srgb ...)` give a plain colour).
+const cellColours = (p, id) => p.eval(`(() => {
+  const g = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const hex = (css) => { g.clearRect(0, 0, 1, 1); g.fillStyle = "#000"; g.fillStyle = css; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return d[3] === 0 ? null : "#" + [...d].slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join(""); };
+  return [...document.querySelectorAll('[data-testid="treemap-${id}"] .tm__node')].map((n) => {
+    const cs = getComputedStyle(n);
+    const label = n.querySelector(".tm__label");
+    return { name: n.querySelector(".tm__name").textContent, cls: n.className, bg: hex(cs.backgroundColor), border: hex(cs.borderTopColor), ink: hex(getComputedStyle(label).color), outline: cs.outlineStyle === "none" ? null : [hex(cs.outlineColor), cs.outlineWidth], label: getComputedStyle(label).display !== "none" };
+  });
+})()`);
 
-/** The page position of the node with the path `path`: the point at `fx`, `fy` of its rectangle. */
+/** The page position of the cell with the path `path`: the point at `fx`, `fy` of its box. */
 async function pointOf(p, id, path, fx = 0.5, fy = 0.5) {
   const hook = await hookOf(p, id);
   const n = hook.nodes.find((x) => x[0] === path);
   if (!n) throw new Error(`no node ${path}: ${JSON.stringify(hook.nodes.map((x) => x[0]))}`);
-  const r = await p.eval(`(() => { const b = document.querySelector('[data-testid="treemap-${id}"] canvas').getBoundingClientRect(); return [b.left, b.top]; })()`);
+  const r = await p.eval(`(() => { const b = document.querySelector('[data-testid="treemap-${id}"] .tm__map').getBoundingClientRect(); return [b.left, b.top]; })()`);
   return [r[0] + n[1] + n[3] * fx, r[1] + n[2] + n[4] * fy];
 }
 const move = (p, x, y) => p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
@@ -74,26 +92,14 @@ const clickAt = async (p, x, y) => {
   await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
   await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
 };
-const cardOf = (p, id) => p.eval(`(() => { const c = document.querySelector('[data-testid="treemap-${id}-tip"]'); return { hidden: c.hidden, title: c.querySelector(".tm__title")?.textContent ?? null, rows: [...c.querySelectorAll(".tm__row")].map((r) => [r.children[0].textContent, r.children[1].textContent]), imgs: c.querySelectorAll("img").length, alerted: !!window.__alerted }; })()`);
-const textsOf = (p, id) => p.eval(`(() => { const c = document.querySelector('[data-testid="treemap-${id}"] canvas'); return (window.__tmTexts.get(c) || []).map((x) => ({ ...x })); })()`);
+const cardOf = (p, id) => p.eval(`(() => { const c = document.querySelector('[data-testid="treemap-${id}-tip"]'); const b = c.getBoundingClientRect(); return { hidden: c.hidden, title: c.querySelector(".tm__title")?.textContent ?? null, line: c.querySelector(".tm__line")?.textContent ?? null, rows: [...c.querySelectorAll(".tm__row")].map((r) => r.textContent), imgs: c.querySelectorAll("img").length, alerted: !!window.__alerted, box: [b.left, b.top, b.width, b.height], position: getComputedStyle(c).position }; })()`);
+const ratioOf = (C, x, y) => {
+  const [a, b] = [C.relativeLuminance(x), C.relativeLuminance(y)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+};
 
-/** An init script that records each text of a canvas with the ink (fillStyle) at the moment of the call, and the live listeners and callbacks. */
+/** An init script that records the live listeners and callbacks. */
 const RECORDER = `(() => {
-  const texts = new WeakMap();
-  const proto = CanvasRenderingContext2D.prototype;
-  const fill = proto.fillText;
-  const clear = proto.clearRect;
-  proto.fillText = function (text, x, y, ...rest) {
-    let list = texts.get(this.canvas);
-    if (!list) texts.set(this.canvas, (list = []));
-    list.push({ text: String(text), ink: String(this.fillStyle), x, y });
-    return fill.call(this, text, x, y, ...rest);
-  };
-  proto.clearRect = function (x, y, w, h) {
-    if (x === 0 && y === 0) texts.set(this.canvas, []);
-    return clear.call(this, x, y, w, h);
-  };
-  window.__tmTexts = texts;
   // The live listeners on the document, the window and the media queries; the pending frame callbacks; the live intervals; the observed boxes.
   const live = new Set();
   const key = (target, type, fn, capture) => ({ target, type, fn, capture });
@@ -139,8 +145,8 @@ const RECORDER = `(() => {
     media: [...live].filter((x) => x.target instanceof MediaQueryList).length,
     frames: frames.size,
     intervals: intervals.size,
-    observed: [...observers].reduce((n, o) => n + [...o.__boxes].filter((e) => e.isConnected && e.classList.contains("tm")).length, 0),
-    detached: [...observers].reduce((n, o) => n + [...o.__boxes].filter((e) => !e.isConnected && e.classList.contains("tm")).length, 0),
+    observed: [...observers].reduce((n, o) => n + [...o.__boxes].filter((e) => e.isConnected && e.classList.contains("tm__map")).length, 0),
+    detached: [...observers].reduce((n, o) => n + [...o.__boxes].filter((e) => !e.isConnected && e.classList.contains("tm__map")).length, 0),
   });
 })();`;
 const record = (p) => p.send("Page.addScriptToEvaluateOnNewDocument", { source: RECORDER });
@@ -215,8 +221,9 @@ const ERRORS = [
   ["empty part", "SELECT 'a//b' AS name, 1 AS size", { path_separator: "/" }, "Row 1: the label a//b has an empty part."],
   ["too large", rows2("'a' AS name, toFloat64(1) AS size", "'b', toFloat64('1e155')"), {}, "Row 2 has the size 1e+155. A size above 0 must be from 1e-60 to 1e60."],
   ["too small", rows2("'a' AS name, toFloat64(1) AS size", "'b', toFloat64('5e-324')"), {}, "Row 2 has the size 5e-324. A size above 0 must be from 1e-60 to 1e60."],
-  ["too far apart", rows2("'a' AS name, toFloat64(1) AS size", "'b', toFloat64('1e-16')"), {}, "The sizes are too far apart to draw."],
 ];
+// Sizes with a ratio of 1e16: the small tile is in Others, which has a strip of its own, so the panel draws (ClickHouse Dash).
+const APART_SQL = rows2("'a' AS name, toFloat64(1) AS size", "'b', toFloat64('1e-16')");
 
 // ---- B477 -----------------------------------------------------------------------------------------------------------------------------
 
@@ -224,6 +231,33 @@ const ROWS_SQL = "SELECT concat('n', toString(number)) AS name, toFloat64(number
 const FIVE_SQL = "SELECT concat('n', toString(number)) AS name, toFloat64(number + 1) AS size FROM numbers(5000)";
 const DEPTH_SQL = "SELECT 'a/b/c/d/e/f/g/h/i' AS name, toFloat64(1) AS size";
 const NODES_SQL = "SELECT concat('g', toString(number), '/h/t') AS name, toFloat64(1) AS size FROM numbers(3333) UNION ALL SELECT 'z', toFloat64(1) UNION ALL SELECT 'y', toFloat64(1)";
+
+// ---- B600 to B602 -----------------------------------------------------------------------------------------------------------------------
+
+// `n` rows in groups of `per`, with a long tail in each group, as the size map of ClickHouse Dash sees a catalog: the rows that the comparison of
+// 9.19l used. The JavaScript copy gives the same rows to the layout module.
+const WORDS = ["events", "sessions", "metrics", "query_log", "orders", "users", "clicks", "traces", "part_log", "inventory"];
+const sizeAt = (g, k) => Math.floor(1e10 / (Math.pow(k + 1, 1.2) * Math.pow(g + 1, 0.8)));
+const catalogRows = (n, per) => Array.from({ length: n }, (_, i) => [`db${Math.floor(i / per)}/${WORDS[(i % per) % WORDS.length]}_${i % per}`, sizeAt(Math.floor(i / per), i % per)]);
+const catalogSql = (n, per) => {
+  const k = `(number % ${per})`;
+  const grp = `intDiv(number, ${per})`;
+  return `SELECT concat('db', toString(${grp})) AS grp, concat(arrayElement([${WORDS.map((w) => `'${w}'`).join(", ")}], (${k} % ${WORDS.length}) + 1), '_', toString(${k})) AS name, toFloat64(floor(1e10 / (pow(${k} + 1, 1.2) * pow(${grp} + 1, 0.8)))) AS size FROM numbers(${n})`;
+};
+const CATALOGS = [[20, 5], [500, 50], [5000, 100]];
+const catalogPanels = (extra = {}) => CATALOGS.map(([n, per], i) => treemap(i + 1, `${n} tiles`, catalogSql(n, per), g(0, i * 10, 24, 10), { label_field: "name", size_field: "size", color_field: "size", group_field: "grp" }, { unit: "bytes", ...extra }));
+// The facts of the cells of a panel: the box of each label inside its cell, the header of a group, the hatch of Others and the legend.
+const cellFacts = (p, id) => p.eval(`(() => {
+  const root = document.querySelector('[data-testid="treemap-${id}"]');
+  const cells = [...root.querySelectorAll(".tm__node")].map((n) => {
+    const b = n.getBoundingClientRect();
+    const l = n.querySelector(".tm__label");
+    const lb = l.getBoundingClientRect();
+    const shown = getComputedStyle(l).display !== "none";
+    return { cls: n.className, inside: !shown || (lb.left >= b.left - 0.5 && lb.right <= b.right + 0.5 && lb.top >= b.top - 0.5 && lb.bottom <= b.bottom + 0.5), hatch: getComputedStyle(n).backgroundImage.includes("repeating-linear-gradient"), sliver: getComputedStyle(n).boxShadow !== "none" };
+  });
+  return { cells, legend: [...root.querySelectorAll(".tm__legend .tm__item")].map((i) => i.textContent), footer: !root.querySelector(".tm__footer").hidden, scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+})()`);
 
 export const cases = [
   {
@@ -242,26 +276,28 @@ export const cases = [
         await drawn(p, 1);
         const h = await hookOf(p, 1);
         t.eq([h.rows, h.tiles, h.groups, h.levels, h.tiling, h.skipped], [6, 6, 0, 1, "squarify", { none: 0, zero: 0 }], `${scheme}: the record ${JSON.stringify({ ...h, nodes: h.nodes.length })}`);
-        // The body has no padding: the canvas has the box of the content element.
-        const box = await p.eval(`(() => { const c = document.querySelector('${q(1)}').closest(".panel__content"); const k = document.querySelector('[data-testid="treemap-1"] canvas'); const a = c.getBoundingClientRect(); const b = k.getBoundingClientRect(); return { pad: getComputedStyle(c).padding, ca: [a.left, a.top, a.width, a.height], cb: [b.left, b.top, b.width, b.height] }; })()`);
+        // The body has no padding: the treemap has the box of the content element, and the map is 4 px inside it (the padding of ClickHouse Dash).
+        const box = await p.eval(`(() => { const c = document.querySelector('${q(1)}').closest(".panel__content"); const r = document.querySelector('[data-testid="treemap-1"]'); const m = r.querySelector(".tm__map"); const a = c.getBoundingClientRect(); const b = r.getBoundingClientRect(); const k = m.getBoundingClientRect(); return { pad: getComputedStyle(c).padding, ca: [a.left, a.top, a.width, a.height], cb: [b.left, b.top, b.width, b.height], mb: [k.left - b.left, k.top - b.top, k.width, k.height] }; })()`);
         t.eq(box.pad, "0px", `${scheme}: no padding of the body`);
-        t.eq(box.cb.map(Math.round), box.ca.map(Math.round), `${scheme}: the canvas has the box of the body`);
-        t.eq([h.w, h.h], [Math.round(box.cb[2]), Math.round(box.cb[3])], `${scheme}: the box of the record is the box of the canvas`);
-        // The rectangles are the layout of the module for this box.
-        t.eq(rectsOf(h), await expected(FLAT, h.w, h.h, "squarify"), `${scheme}: the rectangles`);
+        t.eq(box.cb.map(Math.round), box.ca.map(Math.round), `${scheme}: the treemap has the box of the body`);
+        t.eq([box.mb[0], box.mb[1]], [4, 4], `${scheme}: the map is 4 px inside`);
+        t.eq([h.w, h.h], [Math.floor(box.mb[2]), Math.floor(box.mb[3])], `${scheme}: the box of the record is the box of the map`);
+        // The cells are the layout of the module for this box.
+        t.eq(rectsOf(h), await expected(FLAT, h.w, h.h, "squarify"), `${scheme}: the cells`);
         // The colours: the size of the tile `a` is 120 (red from 80), the others are green.
         const dark = scheme === "dark";
         const want = Object.fromEntries(FLAT.map(([n, s]) => [n, s >= 80 ? (dark ? "#F2495C" : "#E02F44") : dark ? "#73BF69" : "#56A64B"]));
         for (const [path, , , , , kind, fill] of h.nodes) t.eq([kind, fill.toUpperCase()], ["tile", want[path]], `${scheme}: the colour of ${path}`);
-        t.assert(h.labels >= 3, `${scheme}: labels drawn: ${h.labels}`);
-        // The ink of each label has 4.5:1 with its fill.
+        t.eq(h.labels, 6, `${scheme}: six labels`);
+        // Each cell is the tint of its colour: 22 % over the surface of the panel, with the text colour on it at 4.5:1 or more (ClickHouse Dash).
         const C = await web("colors.js");
-        const texts = await textsOf(p, 1);
-        t.assert(texts.length === h.labels, `${scheme}: ${texts.length} texts and ${h.labels} labels`);
-        for (const x of texts) {
-          const fill = h.nodes.find((n) => n[0] === x.text)[6];
-          const [a, b] = [C.relativeLuminance(fill), C.relativeLuminance(x.ink)];
-          t.assert((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${scheme}: the ink ${x.ink} on ${fill}`);
+        const surface = await p.eval(`(() => { const g = document.createElement("canvas").getContext("2d"); g.fillStyle = getComputedStyle(document.querySelector('[data-testid="panel-1"]')).backgroundColor; g.fillRect(0, 0, 1, 1); return "#" + [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join(""); })()`);
+        const mix = (cell, k) => { const a = C.parseCss(cell); const b = C.parseCss(surface); return "#" + ["r", "g", "b"].map((x) => Math.round(a[x] * k + b[x] * (1 - k)).toString(16).padStart(2, "0")).join(""); };
+        const near = (x, y) => { const a = C.parseCss(x); const b = C.parseCss(y); return ["r", "g", "b"].every((k) => Math.abs(a[k] - b[k]) <= 2); };
+        for (const c of await cellColours(p, 1)) {
+          t.assert(near(c.bg, mix(want[c.name], 0.22)), `${scheme}: the tint of ${c.name}: ${c.bg} and ${mix(want[c.name], 0.22)}`);
+          t.assert(near(c.border, mix(want[c.name], 0.55)), `${scheme}: the edge of ${c.name}: ${c.border}`);
+          t.assert(ratioOf(C, c.ink, c.bg) >= 4.5, `${scheme}: the text ${c.ink} on ${c.bg} of ${c.name}`);
         }
         t.eq(await p.attr(`[data-testid="panel-1"]`, "data-state"), "ready", `${scheme}: state`);
         t.eq(p.unexpectedProblems(), [], `${scheme}: page problems`);
@@ -324,32 +360,32 @@ export const cases = [
       await drawn(p, 1);
       await drawn(p, 2);
       const h = await hookOf(p, 1);
-      // A group with no value goes to the first level: `loose` is a tile of the first level.
-      t.eq(h.nodes.map((n) => [n[0], n[5]]).sort(), [["G1", "group"], ["G1/beta", "tile"], [`G1/${EVIL}`, "tile"], ["G2", "group"], ["G2/gamma", "tile"], ["loose", "tile"]].sort(), "the nodes");
+      // A group with no value goes to the first level: `loose` is a tile of the first level. The group G2 has one tile: the tile takes its place (ClickHouse Dash).
+      t.eq(h.nodes.map((n) => [n[0], n[5]]).sort(), [["G1", "group"], ["G1/beta", "tile"], [`G1/${EVIL}`, "tile"], ["G2/gamma", "tile"], ["loose", "tile"]].sort(), "the nodes");
       const hp = await hookOf(p, 2);
       t.eq([hp.levels, hp.tiles, hp.groups], [3, 4, 2], "the levels of the path");
       t.eq(hp.nodes.map((n) => n[0]).sort(), ["w", "x", "x/y", "x/y/1", "x/y/2", "x/z"], "the paths");
-      // The card of the tile with the hostile name: the title, the size with its unit, the extra rows.
+      // The card of the tile with the hostile name: the path, the size with its unit and the share, then the extra rows.
       const [x, y] = await pointOf(p, 1, `G1/${EVIL}`, 0.5, 0.6);
       await move(p, x, y);
       await p.waitFor(`!document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card" });
       let c = await cardOf(p, 1);
-      t.eq([c.title, c.rows], [EVIL, [["size", "2.0 KiB"], ["host", "h1"], ["ratio", "10"]]], `the card of a tile ${JSON.stringify(c)}`);
+      t.eq([c.title, c.line, c.rows], [`G1/${EVIL}`, "2.0 KiB · 41.7%", ["host: h1", "ratio: 10"]], `the card of a tile ${JSON.stringify(c)}`);
       t.eq([c.imgs, c.alerted], [0, false], "no element and no script from the label");
       // An extra field with no value has no row.
       const [bx, by] = await pointOf(p, 1, "G1/beta", 0.5, 0.6);
       await move(p, bx, by);
-      await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"] .tm__title')?.textContent === "beta"`, { what: "the card of beta" });
+      await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"] .tm__title')?.textContent === "G1/beta"`, { what: "the card of beta" });
       c = await cardOf(p, 1);
-      t.eq(c.rows.map((r) => r[0]), ["size", "ratio"], "no row for the empty host");
-      // The card of a group: its name, no row. The point is in its header.
+      t.eq(c.rows, ["ratio: 60"], "no row for the empty host");
+      // The card of a group: its name, its size, the count of its tiles and its share, no row. The point is in its header.
       const [gx, gy] = await pointOf(p, 1, "G1", 0.5, 0);
       await move(p, gx, gy + 10);
       await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"] .tm__title')?.textContent === "G1"`, { what: "the card of the group" });
       c = await cardOf(p, 1);
-      t.eq(c.rows, [], "the card of a group has no row");
+      t.eq([c.line, c.rows], ["3.4 KiB · 2 tiles · 72.9%", []], "the card of a group");
       // The card leaves with the pointer.
-      await move(p, 3, 3);
+      await move(p, 1, 1);
       await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card gone" });
       // The hostile name is text in the description and in "View data".
       const desc = await p.text('[data-testid="treemap-1-desc"]');
@@ -383,35 +419,30 @@ export const cases = [
           // The tiles come in the order of the sizes 50, 40, 30, 20, 10, 5.
           const got = h.nodes.map((n) => n[6].toLowerCase());
           t.eq(got, want[scheme].map((c) => c.toLowerCase()), `${scheme} ${title}`);
-          // The ink has 4.5:1 with the fill, also on the first colour of the blues.
-          for (const x of await textsOf(p, i + 1)) {
-            const fill = h.nodes.find((n) => n[0] === x.text)[6];
-            const [a, b] = [C.relativeLuminance(fill), C.relativeLuminance(x.ink)];
-            t.assert((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${scheme} ${title}: the ink ${x.ink} on ${fill}`);
-          }
+          // The text colour has 4.5:1 with the tint of each cell, also on the first colour of the blues.
+          for (const c of await cellColours(p, i + 1)) t.assert(ratioOf(C, c.ink, c.bg) >= 4.5, `${scheme} ${title}: the text ${c.ink} on ${c.bg} of ${c.name}`);
         }
-        // The note of the rows that are not drawn has an opaque background token, so its text keeps 4.5:1 over any tile (9.19l, section 1, rule 12).
-        const dark = scheme === "dark";
-        const fills = ["green", "red", "orange", "yellow", "blue", "purple", "dark-green", "dark-red", "dark-blue", "semi-dark-blue", "light-blue", "super-light-blue", "light-green"].map((n) => C.resolveFill(n, dark));
-        const blends = await p.eval(`(() => {
-          const cs = getComputedStyle(document.querySelector('[data-testid="treemap-1-skip"]'));
+        // The note of the rows that are not drawn is in the footer under the map, in the muted colour on the surface of the panel (9.19l, section 1, rule 12).
+        const noteColours = await p.eval(`(() => {
           const g = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-          const hex = (d) => "#" + [...d].slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
-          const px = (base, over) => { g.clearRect(0, 0, 1, 1); g.fillStyle = base; g.fillRect(0, 0, 1, 1); g.fillStyle = over; g.fillRect(0, 0, 1, 1); return hex(g.getImageData(0, 0, 1, 1).data); };
-          return ${JSON.stringify(fills)}.map((fill) => [fill, px(fill, cs.backgroundColor), px("#000000", cs.color)]);
+          const hex = (css) => { g.clearRect(0, 0, 1, 1); g.fillStyle = css; g.fillRect(0, 0, 1, 1); return "#" + [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join(""); };
+          const n = document.querySelector('[data-testid="treemap-1-skip"]');
+          return { inFooter: !!n.closest(".tm__footer"), text: hex(getComputedStyle(n).color), bg: hex(getComputedStyle(document.querySelector('[data-testid="panel-1"]')).backgroundColor), footer: n.closest(".tm__footer").hidden };
         })()`);
-        for (const [fill, bg, fg] of blends) {
-          const [a, b] = [C.relativeLuminance(bg), C.relativeLuminance(fg)];
-          t.assert((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${scheme}: the note text ${fg} on the note over ${fill} gives the background ${bg}`);
-        }
+        // Each row has a size and the root has no Others: the note and the footer are hidden.
+        t.eq([noteColours.inFooter, noteColours.footer], [true, true], `${scheme}: the note is in the footer, hidden with no row to count`);
+        t.assert(ratioOf(C, noteColours.text, noteColours.bg) >= 4.5, `${scheme}: the note ${noteColours.text} on ${noteColours.bg}`);
         const pal = await hookOf(p, 7);
         t.eq(new Set(pal.nodes.map((n) => n[6])).size, 1, `${scheme} palette: one colour`);
-        // The pixel of a tile has its fill: the canvas shows the colour of the record.
+        // The cell shows the tint of the colour of the record: 22 % of it over the surface of the panel.
         const h4 = await hookOf(p, 4);
-        const tile = h4.nodes[0];
-        const px = await pixelAt(p, 4, tile[1] + tile[3] / 2, tile[2] + tile[4] - 8);
-        const rgb = [1, 3, 5].map((k) => parseInt(tile[6].slice(k, k + 2), 16));
-        t.assert(px[3] === 255 && rgb.every((v, k) => Math.abs(v - px[k]) <= 2), `${scheme}: the pixel ${px} is ${tile[6]}`);
+        const first = (await cellColours(p, 4)).find((c) => c.name === h4.nodes[0][0]);
+        const surface = (await cellColours(p, 4)).length ? noteColours.bg : null;
+        const a = C.parseCss(h4.nodes[0][6]);
+        const b = C.parseCss(surface);
+        const want = ["r", "g", "b"].map((k) => Math.round(a[k] * 0.22 + b[k] * 0.78));
+        const got = C.parseCss(first.bg);
+        t.assert(["r", "g", "b"].every((k, i) => Math.abs(got[k] - want[i]) <= 2), `${scheme}: the cell ${first.bg} is the tint ${want} of ${h4.nodes[0][6]}`);
         t.eq(p.unexpectedProblems(), [], `${scheme}: page problems`);
       }
     },
@@ -461,7 +492,7 @@ export const cases = [
       await clickAt(p, nx, ny);
       await sleep(300);
       t.eq(await p.exists('[data-testid="treemap-2-menu"]'), false, "no menu with no link");
-      t.eq(await p.eval(`document.querySelector('[data-testid="treemap-2"] canvas').classList.contains("is-link")`), false, "the pointer is not a link pointer");
+      t.eq(await p.eval(`document.querySelector('[data-testid="treemap-2"] .tm__map').classList.contains("is-link")`), false, "the pointer is not a link pointer");
       p.allow.push(/is not permitted/);
       t.eq(p.unexpectedProblems(), [], "page problems");
     },
@@ -476,7 +507,7 @@ export const cases = [
       const p = await t.open(t.dash(uid), { width: 1200, height: 700 });
       await waitPanelsReady(p, [1]);
       await drawn(p, 1);
-      const sel = '[data-testid="treemap-1"] canvas';
+      const sel = '[data-testid="treemap-1"] .tm__map';
       const facts = await p.eval(`(() => { const c = document.querySelector('${sel}'); const d = document.getElementById(c.getAttribute("aria-describedby")); const ids = [...document.querySelectorAll("[id]")].map((e) => e.id); return { role: c.getAttribute("role"), tab: c.tabIndex, label: c.getAttribute("aria-label"), desc: d ? d.textContent : null, hidden: d ? d.classList.contains("visually-hidden") : null, live: document.querySelector('[data-testid="treemap-1-live"]').getAttribute("aria-live"), dup: ids.length - new Set(ids).size }; })()`);
       t.eq([facts.role, facts.tab, facts.label, facts.live, facts.dup], ["img", 0, "Tiles, treemap with 3 tiles", "polite", 0], "the name and the roles");
       t.assert(facts.desc.startsWith("3 tiles and 2 groups. alpha") === false && facts.desc.startsWith("3 tiles and 2 groups."), `the description: ${facts.desc}`);
@@ -490,37 +521,39 @@ export const cases = [
         await p.press(key);
         await p.waitFor(`document.querySelector('[data-testid="treemap-1-live"]').textContent === ${JSON.stringify(want)}`, { what: `${key}: ${want}`, timeout: 5000 }).catch(async () => { throw new Error(`after ${key}: ${JSON.stringify(await live())}, wanted ${JSON.stringify(want)}`); });
       };
-      await step("ArrowRight", "G1");
-      await step("ArrowRight", "G2");
-      await step("ArrowRight", "G2");
-      await step("Home", "G1");
-      await step("End", "G2");
-      await step("ArrowDown", "gamma. size: 20");
-      await step("ArrowUp", "G2");
-      await step("ArrowLeft", "G1");
-      await step("ArrowDown", "alpha. size: 40");
-      await step("ArrowRight", "beta. size: 30");
-      await step("ArrowLeft", "alpha. size: 40");
+      // The group G2 has one tile: the tile takes its place at the first level (ClickHouse Dash).
+      const G1 = "G1. 70 · 2 tiles · 77.8%";
+      const GAMMA = "G2/gamma. 20 · 22.2%";
+      await step("ArrowRight", G1);
+      await step("ArrowRight", GAMMA);
+      await step("ArrowRight", GAMMA);
+      await step("Home", G1);
+      await step("End", GAMMA);
+      await step("ArrowDown", GAMMA);
+      await step("ArrowLeft", G1);
+      await step("ArrowDown", "G1/alpha. 40 · 44.4%");
+      await step("ArrowRight", "G1/beta. 30 · 33.3%");
+      await step("ArrowUp", G1);
+      await step("ArrowDown", "G1/alpha. 40 · 44.4%");
       t.eq((await p.eval(`document.querySelector('[data-testid="treemap-1-tip"]').hidden`)), false, "the card shows for the cursor");
-      // The line of the cursor has the ink of the tile: 3:1 with the fill (9.19l, section 6, rule 5).
+      // The cell of the cursor has the ring of ClickHouse Dash: 2 px in the text colour, 3:1 or more with the tint (9.19l, section 6, rule 5).
       const C = await web("colors.js");
-      const ratio = (x, y) => { const [a, b] = [C.relativeLuminance(x), C.relativeLuminance(y)]; return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
-      const hex = (px) => `#${px.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-      await sleep(200);
-      const alpha = (await hookOf(p, 1)).nodes.find((n) => n[0] === "G1/alpha");
-      const line = await pixelAt(p, 1, alpha[1] + 1, alpha[2] + alpha[4] / 2);
-      t.assert(ratio(hex(line), alpha[6]) >= 3, `the line of the cursor ${hex(line)} on the tile ${alpha[6]} has less than 3:1`);
-      // Enter opens the menu of the tile of the cursor. Escape closes it and gives the focus back to the canvas (9.26).
+      const cur = (await cellColours(p, 1)).filter((c) => c.cls.includes("is-cursor"));
+      t.eq(cur.map((c) => c.name), ["alpha"], "one cell has the cursor");
+      t.eq(cur[0].outline[1], "2px", "the ring is 2 px");
+      t.assert(ratioOf(C, cur[0].outline[0], cur[0].bg) >= 3, `the ring ${cur[0].outline[0]} on the cell ${cur[0].bg} has less than 3:1`);
+      t.assert(ratioOf(C, cur[0].ink, cur[0].bg) >= 4.5, `the text ${cur[0].ink} on the cell of the cursor ${cur[0].bg}`);
+      // Enter opens the menu of the tile of the cursor. Escape closes it and gives the focus back to the map (9.26).
       await p.press("Enter");
       await p.waitSel('[data-testid="treemap-1-menu"]');
       t.eq(await p.eval(`[...document.querySelectorAll('[data-testid="treemap-1-menu"] a')].map((a) => a.getAttribute("href"))`), ["/d/alpha"], "the item of the menu");
       await p.press("Escape");
       await p.waitGone('[data-testid="treemap-1-menu"]');
-      t.eq(await p.eval(`document.activeElement === document.querySelector('${sel}')`), true, "Escape in the menu puts the focus back on the canvas");
-      // A second Escape on the canvas hides the card.
+      t.eq(await p.eval(`document.activeElement === document.querySelector('${sel}')`), true, "Escape in the menu puts the focus back on the map");
+      // A second Escape on the map hides the card.
       await p.press("Escape");
       await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card hidden by Escape" });
-      // The card goes when the canvas loses the focus (9.19l, section 5, rule 7).
+      // The card goes when the map loses the focus (9.19l, section 5, rule 7).
       await p.press("ArrowRight");
       await p.waitFor(`!document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card shows again" });
       await p.press("Tab");
@@ -544,6 +577,7 @@ export const cases = [
       const n = panels.length;
       panels.push(treemap(n + 1, "skipped", "SELECT * FROM (SELECT 'a' AS name, toFloat64(3) AS size UNION ALL SELECT 'b', CAST(NULL, 'Nullable(Float64)') UNION ALL SELECT 'c', 0 UNION ALL SELECT 'd', 0)", g(0, 30, 12, 6)));
       panels.push(treemap(n + 2, "no tile", "SELECT * FROM (SELECT 'a' AS name, toFloat64(0) AS size UNION ALL SELECT 'b', 0)", g(12, 30, 12, 6)));
+      panels.push(treemap(n + 3, "far apart", APART_SQL, g(0, 36, 12, 6)));
       await create(t, doc(uid, "Treemap B476", [section(null, panels)]));
       const p = await t.open(t.dash(uid), { width: 1300, height: 1800 });
       const ids = ERRORS.map((_, i) => i + 1);
@@ -556,6 +590,9 @@ export const cases = [
       t.eq(await p.text(`[data-testid="treemap-${n + 1}-skip"]`), "1 row has no size and 2 rows have the size 0. They are not drawn.", "the note");
       t.eq((await hookOf(p, n + 1)).tiles, 1, "one tile");
       t.eq(await p.text(`[data-testid="panel-${n + 2}"] .empty`), "No data", "no tile: No data");
+      await waitPanelsReady(p, [n + 3]);
+      await drawn(p, n + 3);
+      t.eq((await hookOf(p, n + 3)).nodes.map((x) => [x[0], x[5]]), [["a", "tile"], ["Others", "other"]], "sizes far apart: the small tile is in Others");
       p.allow.push(/./);
     },
   },
@@ -585,12 +622,13 @@ export const cases = [
         t.eq(await p.text(`[data-testid="treemap-${id}-note"]`), want[id], `the message of panel ${id}`);
         t.eq(await p.attr(`[data-testid="treemap-${id}-note"]`, "role"), "note", `role of the note ${id}`);
         t.eq(await p.exists(`[data-testid="panel-${id}-retry"]`), false, `no Retry for panel ${id}`);
-        t.eq(await p.exists(`[data-testid="treemap-${id}"] canvas`), false, `no picture for panel ${id}`);
+        t.eq(await p.exists(`[data-testid="treemap-${id}"] .tm__map`), false, `no picture for panel ${id}`);
       }
       const h = await hookOf(p, 4);
       t.eq([h.rows, h.tiles, h.groups], [5000, 5000, 0], "5,000 rows draw 5,000 tiles");
-      t.eq(h.nodes.length, 2000, "the record lists 2,000 nodes");
-      t.eq(h.cut, true, "the record says that it cut the list");
+      // Each cell holds 1 % of the total or is an Others (ClickHouse Dash): a few cells, and the record lists them all.
+      t.assert(h.cells > 0 && h.cells <= 100 && h.nodes.length === h.cells && h.others === 1, `the cells of 5,000 rows: ${h.cells}, ${h.others} Others`);
+      t.eq(h.cut, undefined, "the record lists all the cells");
       t.eq((await hookOf(p, 5)).tiles, 6, "the other panel draws as before");
       const long = await p.eval("window.__long");
       t.note(`longest tasks of the page: ${long.sort((a, b) => b - a).slice(0, 3).map((x) => Math.round(x)).join(", ")} ms`);
@@ -614,8 +652,8 @@ export const cases = [
       hold.release();
       await waitPanelsReady(p, [1]);
       await drawn(p, 1);
-      const loaded = await p.eval(`(() => { const b = document.querySelector('[data-testid="treemap-1"] canvas').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((x) => Math.round(x * 100) / 100); })()`);
-      t.eq(preview.box, loaded, "the box of the preview is the box of the loaded canvas");
+      const loaded = await p.eval(`(() => { const b = document.querySelector('[data-testid="treemap-1"]').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((x) => Math.round(x * 100) / 100); })()`);
+      t.eq(preview.box, loaded, "the box of the preview is the box of the loaded treemap");
       // 2. A style sheet that does not load: the state error with Retry. Retry loads it again and the panel draws.
       const p2 = await t.page({ width: 1200, height: 700 });
       p2.allow.push(/panel-treemap\.css|Failed to load resource|did not load|ERR_FAILED/);
@@ -663,7 +701,7 @@ export const cases = [
       const w0 = (await hookOf(p, 1)).w;
       await p.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 800, deviceScaleFactor: 2, mobile: false });
       await p.waitFor(`JSON.parse(document.querySelector('${q(1)}').dataset.treemap).w !== ${w0}`, { what: "the new box" });
-      await p.waitFor(`(() => { const c = document.querySelector('[data-testid="treemap-1"] canvas'); return c.width === Math.round(c.getBoundingClientRect().width * 2); })()`, { what: "the canvas at the ratio 2" });
+      await p.waitFor(`window.devicePixelRatio === 2`, { what: "the ratio 2" });
       await p.emulateColorScheme("light");
       await p.waitFor(`JSON.parse(document.querySelector('${q(1)}').dataset.treemap).nodes.some((n) => n[5] === "tile" && n[6].toUpperCase() === "#56A64B")`, { what: "the light colours" });
       await sleep(400);
@@ -682,6 +720,132 @@ export const cases = [
       t.eq(after.media <= base.media, true, "no media query listener is left");
       t.eq(after.intervals, base.intervals, "no interval");
       t.eq(after.frames, base.frames, "no frame callback waits");
+      t.eq(p.unexpectedProblems(), [], "page problems");
+    },
+  },
+  {
+    id: "B600",
+    name: "the look of ClickHouse Dash: 20, 500 and 5,000 tiles in both themes at 1920 and 390 px, the cells of the layout module, the tints with 4.5:1, the labels inside their cells, Others hatched and in the legend (9.19l)",
+    timeout: 240000,
+    async run(t) {
+      const uid = "b600-tree";
+      await create(t, doc(uid, "Treemap B600", [section(null, catalogPanels())]));
+      const C = await web("colors.js");
+      for (const scheme of ["dark", "light"]) {
+        for (const width of [1920, 390]) {
+          const p = await t.page({ width, height: 1200 });
+          await p.emulateColorScheme(scheme);
+          await p.goto(t.dash(uid));
+          await p.idle();
+          await waitPanelsReady(p, [1, 2, 3]);
+          for (const id of [1, 2, 3]) await drawn(p, id);
+          for (const [i, [n, per]] of CATALOGS.entries()) {
+            const id = i + 1;
+            const at = `${scheme} ${width} ${n}`;
+            const h = await hookOf(p, id);
+            t.eq([h.rows, h.tiles], [n, n], `${at}: the rows`);
+            t.eq(rectsOf(h), await expected(catalogRows(n, per), h.w, h.h, "squarify"), `${at}: the cells of the module for ${h.w} x ${h.h}`);
+            const f = await cellFacts(p, id);
+            t.eq(f.cells.length, h.cells, `${at}: one element for each cell`);
+            t.assert(f.cells.every((c) => c.inside), `${at}: each label is inside its cell`);
+            t.assert(f.cells.filter((c) => c.cls.includes("is-other")).every((c) => c.hatch), `${at}: Others is hatched`);
+            t.assert(f.cells.filter((c) => c.cls.includes("is-sliver")).every((c) => c.sliver), `${at}: a cell with no label has its edge mark`);
+            t.eq(f.scroll, 0, `${at}: no horizontal scroll of the page`);
+            for (const c of await cellColours(p, id)) if (c.label) t.assert(ratioOf(C, c.ink, c.bg) >= 4.5, `${at}: the text ${c.ink} on ${c.bg} of ${c.name}`);
+            // A group that opens has the header of 26 px with its name and its size.
+            const branch = h.nodes.find((x) => x[5] === "group");
+            if (branch && n === 20) t.assert((await p.eval(`document.querySelector('[data-testid="treemap-${id}"] .tm__node.is-branch .tm__label').getBoundingClientRect().height`)) === 26, `${at}: the header of a group`);
+          }
+          // 5,000 tiles in 50 groups: the small groups are one Others of the first level, named in the legend with its count and its size.
+          const f3 = await cellFacts(p, 3);
+          t.eq(f3.footer, true, `${scheme} ${width}: the footer of the legend`);
+          t.assert(f3.legend.length === 1 && /^Others\d+ groups · [\d.]+ GiB$/.test(f3.legend[0]), `${scheme} ${width}: the legend ${JSON.stringify(f3.legend)}`);
+          t.eq((await cellFacts(p, 1)).footer, false, `${scheme} ${width}: no footer with no Others and no note`);
+          t.eq(p.unexpectedProblems(), [], `${scheme} ${width}: page problems`);
+          await p.close();
+        }
+      }
+    },
+  },
+  {
+    id: "B601",
+    name: "the card under the pointer: the path, the size, the share and the colour value, the ring of the cell, the card in the window at 390 px and above the pointer at the bottom, Others in a group (9.19l, section 5)",
+    async run(t) {
+      const uid = "b601-tree";
+      const sql = "SELECT * FROM (SELECT 'G1' AS grp, 'alpha' AS name, toFloat64(4000) AS size, toFloat64(12) AS ratio UNION ALL SELECT 'G1', 'beta', 3000, 95 UNION ALL SELECT 'G1', 'tiny', 10, 1 UNION ALL SELECT 'G2', 'gamma', 2000, 40 UNION ALL SELECT 'G2', 'delta', 990, 50)";
+      await create(t, doc(uid, "Treemap B601", [section(null, [treemap(1, "Card", sql, g(0, 0, 24, 12), { label_field: "name", size_field: "size", color_field: "ratio", group_field: "grp" })])]));
+      for (const width of [1400, 390]) {
+        const p = await t.page({ width, height: 800 });
+        await p.goto(t.dash(uid));
+        await waitPanelsReady(p, [1]);
+        await drawn(p, 1);
+        // The colour field is not the size field: the card gives the colour value, so the colour is never the only sign (9.26).
+        const [x, y] = await pointOf(p, 1, "G1/beta", 0.5, 0.5);
+        await move(p, x, y);
+        await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"] .tm__title')?.textContent === "G1/beta"`, { what: "the card of beta" });
+        let c = await cardOf(p, 1);
+        t.assert(/^\S+ · 30%$/.test(c.line), `${width}: the size and the share of beta: ${c.line}`);
+        t.eq([c.rows, c.position], [["ratio: 95"], "fixed"], `${width}: the card of beta ${JSON.stringify(c)}`);
+        t.assert(c.box[0] >= 8 && c.box[0] + c.box[2] <= width - 8, `${width}: the card is in the window ${c.box}`);
+        t.assert(Math.abs(c.box[1] - (y + 12)) <= 1, `${width}: the card is 12 px under the pointer ${c.box[1]} ${y}`);
+        const ring = (await cellColours(p, 1)).find((k) => k.name === "beta");
+        t.eq([ring.cls.includes("is-hovered"), ring.outline && ring.outline[1]], [true, "2px"], `${width}: the ring of the cell under the pointer`);
+        // Others of a group: "tiny" is under 1 % of the total.
+        const [ox, oy] = await pointOf(p, 1, "G1/Others", 0.8, 0.5);
+        await move(p, ox, oy);
+        await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"] .tm__title')?.textContent === "Others in G1"`, { what: "the card of Others" });
+        c = await cardOf(p, 1);
+        t.assert(/^10 · 1 tile · 0\.1%$/.test(c.line) && c.rows.length === 0, `${width}: the card of Others ${JSON.stringify(c)}`);
+        // Near the bottom of the window the card goes above the pointer.
+        const [bx, by] = await pointOf(p, 1, "G2/gamma", 0.5, 0.97);
+        const vh = await p.eval("innerHeight");
+        if (by + 12 + c.box[3] > vh - 8) {
+          await move(p, bx, by);
+          await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"] .tm__title')?.textContent === "G2/gamma"`, { what: "the card of gamma" });
+          c = await cardOf(p, 1);
+          t.assert(c.box[1] + c.box[3] <= by - 11, `${width}: the card is above the pointer ${c.box} ${by}`);
+        }
+        await move(p, 1, 1);
+        await p.waitFor(`document.querySelector('[data-testid="treemap-1-tip"]').hidden`, { what: "the card gone" });
+        t.eq(await p.eval(`document.querySelectorAll('[data-testid="treemap-1"] .is-hovered').length`), 0, `${width}: no ring after the pointer left`);
+        t.eq(p.unexpectedProblems(), [], `${width}: page problems`);
+        await p.close();
+      }
+    },
+  },
+  {
+    id: "B602",
+    name: "500 and 5,000 tiles in groups: a few cells, no task above 200 ms, a new size draws the cells of the new box, and a new theme keeps the cells (9.19l, sections 2 and 3)",
+    timeout: 180000,
+    async run(t) {
+      const uid = "b602-tree";
+      await create(t, doc(uid, "Treemap B602", [section(null, catalogPanels().slice(1))]));
+      const p = await t.page({ width: 1920, height: 1100 });
+      await p.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__long = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push(e.duration); }).observe({ type: "longtask", buffered: true });` });
+      await p.goto(t.dash(uid));
+      await p.idle();
+      await waitPanelsReady(p, [2, 3]);
+      for (const id of [2, 3]) await drawn(p, id);
+      for (const id of [2, 3]) {
+        const h = await hookOf(p, id);
+        t.assert(h.cells <= 100 && h.others >= 1, `panel ${id}: ${h.cells} cells and ${h.others} Others for ${h.tiles} tiles`);
+        t.eq(await p.eval(`document.querySelectorAll('[data-testid="treemap-${id}"] *').length < 1000`), true, `panel ${id}: few elements`);
+      }
+      const long = await p.eval("window.__long");
+      t.note(`longest tasks of the page: ${long.sort((a, b) => b - a).slice(0, 3).map((x) => Math.round(x)).join(", ")} ms`);
+      t.assert(long.every((x) => x <= 200), `a task above 200 ms (9.30): ${long}`);
+      // A new size: the cells of the new box.
+      const before = await hookOf(p, 3);
+      await p.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 1100, deviceScaleFactor: 1, mobile: false });
+      await p.waitFor(`JSON.parse(document.querySelector('${q(3)}').dataset.treemap).w !== ${before.w}`, { what: "the new box" });
+      await sleep(300);
+      const after = await hookOf(p, 3);
+      t.eq(rectsOf(after), await expected(catalogRows(5000, 100), after.w, after.h, "squarify"), `the cells of the box ${after.w} x ${after.h}`);
+      // A new theme: the same elements, new colours.
+      await p.eval(`window.__first = document.querySelector('[data-testid="treemap-3"] .tm__node')`);
+      await p.emulateColorScheme("light");
+      await sleep(400);
+      t.eq(await p.eval(`window.__first === document.querySelector('[data-testid="treemap-3"] .tm__node')`), true, "a new theme keeps the cells");
       t.eq(p.unexpectedProblems(), [], "page problems");
     },
   },
