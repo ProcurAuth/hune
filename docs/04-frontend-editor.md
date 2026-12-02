@@ -32,7 +32,7 @@ the display filter.
 | `FE-03` | Frame to fields | 9.12 |
 | `FE-04` | Display names | 9.13 |
 | `FE-05` | Field configuration and matchers | 9.14 |
-| `FE-06` | Units and decimals | 9.15 |
+| `FE-06` | Units and decimals. The Rust copy of 28.11 reads the files too. | 9.15, 28.11 |
 | `FE-07` | Colours, palette and thresholds | 9.16 |
 | `FE-08` | Value mappings | 9.17 |
 | `FE-09` | Data links: tokens, encoding, final URL check | 9.18 |
@@ -40,10 +40,19 @@ the display filter.
 | `FE-11` | Table sort and column filter | 9.20 |
 | `FE-12` | `filter_by_value` | 9.21 |
 | `FE-13` | `grouping_to_matrix` | 9.21 |
-| `FE-14` | Long-to-wide | 9.22 |
+| `FE-14` | Long-to-wide. The Rust copy of 23.9 reads the file too. | 9.22, 23.12 |
 | `FE-15` | Panel reuse | 9.23 |
 | `FE-16` | Layout normalization | 10.5 |
 | `FE-17` | Line diff | 10.15 |
+| `FE-200` | Long-to-wide of the frames of an alert: the member `wide` of each case | 9.22, 23.12 |
+| `FE-202` | The value text of an alert message: the list `cases` | 9.15, 28.11 |
+| `FE-203` | The state word, the level word and the line of an alert | 30a.7 |
+| `FE-204` | The escalation line, its tooltip and the channel marks | 30a.7 |
+| `FE-205` | The ages, the durations and the times of the alert pages | 30a.21 |
+| `FE-206` | The filters of the alerts page: the match, the counts, the empty state and the URL | 30a.5 |
+| `FE-207` | The counts of a group, the kind of its chart and the ratio "relative to limit" | 30a.6 |
+| `FE-208` | The series to draw, the text "+N series" and the worst series | 30a.7 |
+| `FE-209` | The place of a problem, the Required words, the order of F8 and the tooltip of Save | 30a.13 |
 
 ### 9.2 File layout of `web/`
 
@@ -81,6 +90,7 @@ web/
     panel-annotations.css    the marks layer, the card and the keys of the annotations (9.19d)
     panel-loading.css        the dots and the preview of a panel that waits (9.11)
     editor.css               edit mode, panel editor, history, diff (loaded with the editor)
+    alerting.css             the alert pages (30a.1)
     vendor/chdash/           copied CSS of 9.24
   js/
     boot_theme.js            classic script: sets data-theme before the first paint (9.25)
@@ -168,6 +178,7 @@ web/
     editor/                  modules of section 10, loaded only on demand
       edit_mode.js  panel_editor.js  json_editor.js  layout.js  draft.js  save.js
       conflict.js  diff.js  history.js  import_export.js  folders.js  drag.js  text_check.js
+      query_area.js          the query area of the panel editor and of the alert builder (10.3, 30a.1)
       props.js  forms/       the property catalog and the forms of 10.3a and 10.3b
       place.js               the menu of a placed control in the draft grid (10.6)
       forms/var_examples.js  the SQL examples of a `query` variable and the preview of its options (10.3b), loaded with the forms
@@ -178,6 +189,9 @@ web/
       sql_editor.js          the SQL text area (10.3); sql_fold_view.js: the folded view, the markers, the band and the pair marks (10.3e, 10.3f)
       ast/                   the minimal syntax tree of the query text, pure modules with no DOM access (10.3c):
                              nodes.js  tokens_ch.js  tokens_pg.js  tokens_promql.js  tokens_my.js  sql_tree.js  json_tree.js  format.js  structure.js
+    alert/                   the alert pages (30a.1), loaded only on the route /alerts:
+                             page.js  model.js  cards.js  chart.js  workspace.js  builder.js  expressions.js
+                             options.js  dry_run.js  history.js  channels.js  api.js
     vendor/chdash/           copied modules, shim modules, LICENSE, chdash.lock.json (9.24)
 ```
 
@@ -218,8 +232,8 @@ file of `web/` stays in one of the directories of this layout.
   and `{{version_title}}` with the version line of the header and its title (9.6). These two texts have only the
   characters `A-Z`, `a-z`, `0-9`, space and `.,:;+()_-`, so they are safe in the JSON string. The result does not change
   while the process runs.
-- The marker `{{preload}}` becomes the links `modulepreload` of the route (9.6). The server makes three shells at start.
-  One is for `/`, one is for `/d/{uid}[/{slug}]`, and one is for the status 404.
+- The marker `{{preload}}` becomes the links `modulepreload` of the route (9.6). The server makes four shells at start.
+  One is for `/`, one is for `/d/{uid}[/{slug}]`, one is for `/alerts` (30a.2), and one is for the status 404.
 
 | Extension | `Content-Type` |
 |---|---|
@@ -262,11 +276,14 @@ The paths are relative to `server.base_path` (6.1):
 | empty (the base path itself) | List page (9.7) |
 | `d/<uid>` | Dashboard page (9.8) |
 | `d/<uid>/<slug>` | Dashboard page (9.8) |
+| `alerts` | Alerts page (30a.2) |
 
 The slug comes from the title. The page folds ASCII letters to lower case and replaces each run of other characters
 with one `-`. It removes a `-` at the start and at the end, and cuts the slug to 64 characters. An empty slug gives
 the path `d/<uid>`. The page writes its own slug in
 the URL with `history.replaceState`. The server ignores the slug (6.25).
+
+30a.2 gives the hash forms and the query names of the path `alerts`, and its zone UTC.
 
 | Query name | Page | Value | Meaning |
 |---|---|---|---|
@@ -416,7 +433,7 @@ The shell has one `modulepreload` link for each module in the static closure of 
 
 The shell also preloads the file `icons.svg` with `as="fetch"` and `crossorigin`. `main.js` reads this file with `fetch` and the credentials mode `same-origin`, which is the mode of `crossorigin`. The browser uses the preloaded answer, so the page makes one request for the file.
 
-The marker `{{preload}}` is a line of its own. The server replaces it with more `modulepreload` links for the page of the route. The route `/` adds the static closure of `list.js`. The route `/d/{uid}[/{slug}]` adds the static closure of `dashboard.js`. Each list omits the modules that the links of `main.js` already name.
+The marker `{{preload}}` is a line of its own. The server replaces it with more `modulepreload` links for the page of the route. The route `/` adds the static closure of `list.js`. The route `/d/{uid}[/{slug}]` adds the static closure of `dashboard.js`. The route `/alerts` adds the static closure of `alert/page.js` (30a.2). Each list omits the modules that the links of `main.js` already name.
 
 The page never preloads a module that it loads with `import()`: the panel modules and the editor load on demand. `build.rs` makes the two lists from the files of `web/`, with the import rule above. The marker becomes nothing in the shell with the status 404, so that a wrong address preloads no module of a page. A Rust test checks the lists against the files.
 
@@ -433,10 +450,10 @@ The header is one bar. It is opaque, and it has a line of 1 px below it. The bar
 
 1. The brand: a logo of 20 px, the product name "Hune" and the version line. The brand is a link to the list. The logo is a square with round corners and one line that goes up. The square has the colour `--accent-fill`, and the line is white.
 2. The start controls. The list page puts its sort control and its tag filter here, after the brand (9.7). Other pages leave the slot empty.
-3. The place of the page. On a dashboard it holds the selector of the dashboards (see below). In the view of one panel and in the panel editor, a way back comes after the selector. These views have no name in the header. The list page leaves the place empty.
-4. The controls of the page. The list page and the dashboard page put their controls here (9.7, 9.9). A full page of an error has none.
+3. The place of the page. On a dashboard it holds the selector of the dashboards (see below). In the view of one panel and in the panel editor, a way back comes after the selector. These views have no name in the header. The list page leaves the place empty. The alerts page puts its selector here, and its way back in a workspace and in Settings (30a.3).
+4. The controls of the page. The list page, the dashboard page and the alerts page put their controls here (9.7, 9.9, 30a.3). A full page of an error has none.
 5. The theme button (9.25).
-6. The button "More actions" (9.9). Only the dashboard page has it, and only when its menu has an item. It is the last control of the header.
+6. The button "More actions" (9.9). Only the dashboard page and the alerts page have it (30a.3), and only when its menu has an item. It is the last control of the header.
 
 The controls have fixed sizes (9.9), and they do not depend on the state of the page. The header never has a second row.
 
@@ -2083,6 +2100,8 @@ positive infinity as `Math.round` does. It adds zeros to `d` decimals. A unit wi
   shows `true` or `false`, as the display of Grafana 12.4.2 does (19.20n).
 - The vectors of the 30 units are the texts of Grafana 12.4.2, measured on 2026-11-22
   (`tests/frontend/vectors/FE-06-units-h.json`). The differences are in 19.20n.
+- The server has a Rust copy of this rule for the value text of an alert message (28.11). Its tests read `FE-06-units.json` and
+  `FE-06-units-h.json` as they are, and `FE-202-alert-value-text.json`.
 - Another unit is not valid in a document (4.20). The importer reports it (15).
 
 ### 9.16 Colours and thresholds
@@ -4568,7 +4587,7 @@ Example. The panel has two queries. `A` gives `host` = `[a, b]` and `x` = `[1, 2
 
 Long-to-wide (`FE-14`) restates the `LongToWide` function of Grafana, which the ClickHouse plugin applies to a query of the
 format `time_series`. The page applies it when the panel query has `format = "time_series"` and the fields hold at
-least one `text` field. It runs before the transformations.
+least one `text` field. It runs before the transformations. The server holds a Rust copy of the rules 2 to 7 for the alert queries (23.9). The vectors FE-14 and FE-200 test both copies (23.12).
 
 1. The time field is the first field of the kind `time`. With no time field, the panel shows the error "A time series
    query needs a time column.".
@@ -4985,7 +5004,7 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 
 ### 9.26 Accessibility
 
-- The shell, the list page, the chrome of the dashboard page and the editor meet WCAG 2.2 level AA. The chrome is the
+- The shell, the list page, the chrome of the dashboard page, the editor and the alert pages (30a.20) meet WCAG 2.2 level AA. The chrome is the
   header, the pickers, the variables bar, the panel frames, the menus and the dialogs.
 - Each control works with the keyboard. The focus is visible, and the tab order follows the page. `Escape` closes a menu
   or a dialog and puts the focus back on its control.
@@ -5193,6 +5212,8 @@ JavaScript.
 The tests wait for `data-hune-state="idle"`. Playwright reads the CSP violations and the console errors with its own
 listeners (16).
 
+The alert pages follow these rules. Section 32 gives their hooks and their browser cases (B700 to B799).
+
 ### 9.30 Performance budgets
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
@@ -5207,6 +5228,8 @@ listeners (16).
   - a minifier.
 - The measure counts the bytes before compression, and it stays so. With `server.compress_static = true` (9.3), the browser gets fewer bytes. On 2026-11-15, the 997,047 bytes of the measure gave 333,765 bytes with the gzip of Hune (33.5 %).
 - The measure counts each module that the page can load, also with `import()`, except the editor. The modules of section 10 load only on demand.
+- The alerts page has its own budget (30a.20). `alert/page.js` and its static closure, with the chart engine, are 1,000 KB at most until the feature is complete. The limit is then the measure plus 4 KiB.
+- No module of the dashboard page imports a module of `alert/` (30a.1). The test `static_rules.test.mjs` checks it.
 - The registry of the previews (9.11) loads each family module with `import()` and a quoted path, so the measure counts the 12 modules. The load on demand does not lower the measure.
   - The static closure of `dashboard.js` no longer holds the families. It has 62 files and 806,386 bytes, in place of 82 files and 1,036,040 bytes.
   - A page loads only the families of its panels, with the chart engine of `timeseries.js` and `grids.js` only when a panel needs it.
@@ -5588,6 +5611,8 @@ An invariant covers all the rules. For each state, `parse(render(state))` is tha
 - A control of the editor is 32 px high, with a text of 14 px. A selected segment has a neutral fill.
 
 Each change applies to the draft at once. A change of a text field applies 300 ms after the last key.
+
+The query area is the module `editor/query_area.js`. The panel editor and the alert builder share it (30a.1). The panel editor uses its layout `strip`, so the area of a panel does not change.
 
 Each control of the options pane changes the draft, and the preview draws the draft again in the same task (10.3h, rule 7). The browser case B153 changes each control of each type. It checks that the draft changes in the member of the control, and that the preview changes. It also checks that each member of each type has a control.
 
@@ -7020,7 +7045,7 @@ These controls are on the list page (9.7). They exist only when `editing` is `tr
   - When the id exists (`already_exists`), the page adds a dash and four random characters. It sends again, three times at most.
 - "Rename" and "Delete" of a folder are in the menu on the folder title (9.7).
 - "Rename" sends `PUT api/folders/<id>`. "Delete" asks for a confirmation and sends
-  `DELETE api/folders/<id>`. `409 folder_not_empty` gives "The folder holds dashboards. Move or delete them first.".
+  `DELETE api/folders/<id>`. `409 folder_not_empty` gives "The folder holds dashboards or alerts. Move or delete them first." (22.16).
 - "Move" of a dashboard is in the menu of its card (9.7). It opens a select of the folders with `access.write`. The entry "Root (no folder)" is the first entry when the member `root` has `access.write` and the dashboard is not at the root. The chosen entry is the folder of the dashboard. It sends `POST api/dashboards/<uid>/move` with the folder (`null` for the root),
   `If-Match` (the etag of the list item) and a new `save_id`. When the dashboard is there already, the notice says "The dashboard is already at the root." or "The dashboard is already in this folder.".
 - A dialog shows the message of each error of 6.8 under its fields.
@@ -7029,7 +7054,7 @@ These controls are on the list page (9.7). They exist only when `editing` is `tr
 
 ### 10.8 Draft in localStorage
 
-The key is `hune.draft.v1.<uid>`. The value is:
+The key is `hune.draft.v1.<uid>`. An alert draft has the key `hune.alert-draft.v1.<uid>` (30a.15). The value is:
 
 ```json
 { "base_etag": "1b4f0e9870cf6b5e3a5b8c2d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f", "base_version": 12,
@@ -7063,6 +7088,8 @@ The key is `hune.draft.v1.<uid>`. The value is:
   "This dashboard is open for edit in another tab.".
 
 ### 10.9 Save
+
+The alert builder uses `save.js` and `conflict.js` with the noun "alert" in place of "dashboard" (30a.15). The rules of 10.9 to 10.13 apply to it where 30a.15 names them. The file names of an alert end with `.alert.json` (22.3).
 
 1. The user selects "Save" (`data-testid="save-button"`) or presses `Ctrl+S`. A drawer opens (the look is below).
    The tab "Details" shows the field "Message" (optional, 500 characters at most) and the button "Save".
