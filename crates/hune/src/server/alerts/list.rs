@@ -248,11 +248,16 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         all.into_iter().filter(|r| start_key.as_ref().is_none_or(|k| r.key > *k)).collect::<Vec<_>>();
     page.drain(..skip.min(page.len()));
     // Steps 1 to 3 of 27.14: the folders of the catalog on the first page (the member `folders`), else the folders of
-    // the rows of this page.
+    // the rows of this page. With the parameter `folder`, the member `folders` holds that folder only, so a hidden
+    // folder and an unknown folder give the same answer (11.21, 27.13 rule 3).
     let first_page = after.is_none();
     let catalog_folders = services.catalog.folders();
     let mut folder_ids: Vec<String> = if first_page {
-        catalog_folders.iter().filter(|f| !f.id.is_root()).map(|f| f.id.as_str().to_owned()).collect()
+        catalog_folders
+            .iter()
+            .filter(|f| !f.id.is_root() && filters.folder.as_deref().is_none_or(|x| f.id.as_str() == x))
+            .map(|f| f.id.as_str().to_owned())
+            .collect()
     } else {
         page.iter().map(|r| r.entry.folder().as_str().to_owned()).collect()
     };

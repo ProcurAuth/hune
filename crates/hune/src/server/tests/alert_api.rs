@@ -616,3 +616,38 @@ async fn sec_a_f2_an_unknown_item_of_a_read_only_deployment_gives_the_refusal_of
         [("channel.notify".to_owned(), "channel:ops".to_owned()), ("alert.read".to_owned(), String::new())]
     );
 }
+
+/// SEC-A F4, 11.21, 27.13 rule 3: `GET /api/alerts?folder=<f>` gives the same answer for a folder that the subject
+/// cannot see and for a folder that does not exist. With the parameter, the member `folders` holds that folder only.
+#[tokio::test]
+async fn sec_a_f4_a_hidden_folder_and_an_unknown_folder_give_the_same_list() {
+    let pdp = Pdp::start(grants(vec![("alert.read", "folder:ops")])).await;
+    let fill_two = |root: &Path| {
+        fill(root);
+        let secret = root.join("secret");
+        std::fs::create_dir_all(&secret).unwrap();
+        std::fs::write(secret.join("_folder.json"), "{\n  \"format_version\": 1,\n  \"title\": \"Secret\"\n}\n")
+            .unwrap();
+        std::fs::write(secret.join("hidden-one.alert.json"), alert_text("hidden-one", "Hidden", true)).unwrap();
+    };
+    let h = Harness::start_with(test_timing(), fill_two, |c| {
+        read_only(c);
+        authzen(c, &pdp.url(), Duration::ZERO);
+    })
+    .await;
+    let t = token("user:eve");
+    let hidden = send(&h, "GET", "/api/alerts?folder=secret", Some(&t), &Value::Null).await;
+    let unknown = send(&h, "GET", "/api/alerts?folder=nope", Some(&t), &Value::Null).await;
+    assert_eq!((hidden.status, unknown.status), (200, 200), "{}", hidden.text());
+    for member in ["folders", "items", "next"] {
+        assert_eq!(hidden.json()[member], unknown.json()[member], "{member}");
+    }
+    assert_eq!(hidden.json()["folders"], json!([]));
+    let own = send(&h, "GET", "/api/alerts?folder=ops", Some(&t), &Value::Null).await.json();
+    let ids: Vec<&str> = own["folders"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [FOLDER]);
+    assert_eq!(own["items"][0]["uid"], UID);
+    // With no parameter, the member `folders` lists each visible folder.
+    let all = send(&h, "GET", "/api/alerts", Some(&t), &Value::Null).await.json();
+    assert_eq!(all["folders"].as_array().unwrap().len(), 1, "{all}");
+}
