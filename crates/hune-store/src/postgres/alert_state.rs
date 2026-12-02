@@ -296,11 +296,12 @@ const D6: &str = "SELECT p.incident_id::text
 const D7: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents
  WHERE id = ANY($1::text[]::uuid[]) AND open_key IS NOT NULL ORDER BY id";
 /// C1: the rows of one channel that ended, newest end first, then the id (28.9 rule 10, 30.17), with the index
-/// `hune_alert_outbox_channel`. The inner read examines at most `$2` rows. `$3` keeps the `failed` rows only.
+/// `hune_alert_outbox_channel`: the inner read examines at most `$2` rows, in the order of the index. `$3` keeps the
+/// `failed` rows only.
 const C1: &str = "SELECT t.id::text, i.uid, t.status, t.word, t.detail, t.attempts, t.first_attempt_at, t.finished_at,
        t.last_status, t.remote_code, t.final_failure, t.body
   FROM (SELECT * FROM hune_alert_outbox WHERE channel = $1 AND finished_at IS NOT NULL
-         ORDER BY finished_at DESC, id LIMIT $2) t
+         ORDER BY finished_at DESC LIMIT $2) t
   JOIN hune_alert_incidents i ON i.id = t.incident_id
  WHERE NOT $3 OR t.status = 'failed'
  ORDER BY t.finished_at DESC, t.id
@@ -309,7 +310,7 @@ const C1: &str = "SELECT t.id::text, i.uid, t.status, t.word, t.detail, t.attemp
 const C2: &str = "SELECT t.id::text, i.uid, t.status, t.word, t.detail, t.attempts, t.first_attempt_at, t.finished_at,
        t.last_status, t.remote_code, t.final_failure, t.body
   FROM (SELECT * FROM hune_alert_outbox WHERE channel = $1 AND finished_at IS NOT NULL
-         ORDER BY finished_at DESC, id LIMIT $2) t
+         ORDER BY finished_at DESC LIMIT $2) t
   JOIN hune_alert_incidents i ON i.id = t.incident_id
  WHERE t.status IN ('sent', 'failed')
  ORDER BY t.finished_at DESC, t.id

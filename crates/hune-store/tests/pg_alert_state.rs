@@ -668,7 +668,7 @@ async fn al_t18_the_hot_reads_use_their_index_on_100000_rows() {
         // The sends of a channel (30.17, AL-T15).
         (
             "SELECT * FROM hune_alert_outbox WHERE channel = 'ops' AND finished_at IS NOT NULL \
-             ORDER BY finished_at DESC, id LIMIT 1000"
+             ORDER BY finished_at DESC LIMIT 1000"
                 .to_owned(),
             "hune_alert_outbox_channel",
         ),
