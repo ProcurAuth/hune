@@ -41,7 +41,7 @@ All runs used the image `hune-builder` and one container of PostgreSQL (`hune-te
 - The compose project `tests/compose/alerting.yaml` and the feature `test-hooks` of 32.1 rules 3 and 4 do not exist. The AL-P cases run in the process, with the hooks of `cfg(test)`. Not covered: AL-P04 (the dispatcher), AL-P08 and AL-P09 (PgBouncer and a cut without a reset), AL-P11 (100 alerts), AL-P20 (a step of `wall()`).
 - AL-T13 (a crash at each point of 26.14) and AL-T15 (the dispatcher) need lot L7. The failover tests cover the crash before and after the commit of a run.
 - The jobs `browser`, `api`, `failover` and `load`.
-- `pg_serve::` on 15 fails when a database or a role of an earlier run stays: the names hold the process id, which is 17 in each container. A clean of the container repairs it. This is older than the lot.
+- `pg_serve::` on 15 fails when a database or a role of an earlier run stays. The names hold the process id, which is 17 in each container. A clean of the container repairs it. This is older than the lot.
 
 ## Spec issues
 
