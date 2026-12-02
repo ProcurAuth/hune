@@ -176,7 +176,8 @@ export function createDryRun(ctx) {
       }
       const series = type === "series";
       const binary = item.kind === "threshold";
-      const columns = [["Series", (x) => keyText(x.key)], [series ? "Last value" : "Value", (x) => (binary ? String(x.value) : valueText(x.value, unit))]];
+      // The unit of the alert is the unit of the value of the condition (22.2): a table of a ref shows its numbers with no unit.
+      const columns = [["Series", (x) => keyText(x.key)], [series ? "Last value" : "Value", (x) => (binary ? String(x.value) : valueText(x.value, "none"))]];
       if (series) columns.push(["Points", (x) => String(x.points ?? "")]);
       parts.push(pagedTable({ caption: `${item.ref} per series`, testid: `alert-dry-ref-${item.ref}`, rows, columns }));
     }

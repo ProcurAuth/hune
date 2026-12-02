@@ -216,6 +216,9 @@ async function loadSprite() {
 }
 
 const { mountBuilder } = await import("../../web/js/alert/builder.js");
+// main.js keeps the session in `app.session` (9.6); the long-to-wide of the Dry run reads its cell cap there (9.21a).
+const { app } = await import("../../web/js/config.js");
+app.session = { ...session, transform_max_cells: 1000000 };
 await loadSprite();
 const workspaceChart = document.getElementById("ws-chart");
 let builder = null;
