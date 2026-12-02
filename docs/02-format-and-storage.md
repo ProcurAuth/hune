@@ -148,7 +148,7 @@ Kind `dashboards`: a link to each dashboard that has all the tags.
 2. The URL rule of 4.23 applies to `url`. The prefix of the template MUST pass the check, and a bad prefix gives `bad_format`.
 3. The array has the order that the page shows.
 4. A dashboard link stores no uid and no title of another dashboard. The kind `dashboards` selects by tag only, so a rename or a delete of a dashboard changes no link.
-5. A link of the kind `link` to another dashboard of Hune holds the full path with the base path (6.1), for example `/dashboards/d/<uid>`. A URL that starts with `/` is relative to the host, not to the base path.
+5. A link of the kind `link` to another dashboard of the same Hune is relative to the root of Hune, for example `./d/<uid>`. It then works under each path prefix of the proxy (6.1). A URL that starts with `/` is relative to the host, not to the root of Hune.
 
 ### 4.5b Annotations
 
@@ -1014,9 +1014,10 @@ A link is a panel link (member `links` of the panel) or a data link (property `l
 | `target_blank` | boolean | `true`: the link opens a new tab with `rel="noopener noreferrer"` |
 
 1. The prefix of `url` is its text before the first `${`, or all its text without a token.
-2. The prefix MUST be empty, or it MUST start with `/`, `?`, `#`, `http://` or `https://`. It MUST NOT start with `//` or with `/\`, because a browser reads `/\` as `//`.
+2. The prefix MUST be empty, or it MUST start with `./`, `/`, `?`, `#`, `http://` or `https://`. It MUST NOT start with `//` or with `/\`, because a browser reads `/\` as `//`. For the same reason, it MUST NOT start with `.//` or with `./\`.
 3. Section 9 gives the tokens, their values and the URL encoding of each value.
 4. The browser checks the final URL again after it replaces the tokens (section 12).
+5. A prefix that starts with `./` is relative to the root of Hune: the `<base href>` of the page (9.6). The page resolves `./d/nodes` to `/hune/d/nodes` under the prefix `/hune/`, and to `/grafana/d/nodes` under `/grafana/`. A text that starts with `./` is never a scheme. The form `./` is a new permitted value, so it needs no change of `format_version` (4.42, item 8).
 
 ### 4.24 Regular expressions
 
