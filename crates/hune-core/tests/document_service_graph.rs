@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The panel type `service_graph` (4.33k): the closed options, the names, the canonical order, the format of the
-//! query, the frame of one query and the field settings.
+//! queries, the one nodes query, the optional members and the field settings.
 
 use hune_core::document::{PanelOptions, PanelType, ServiceGraphOptions, TextEnum, validate};
 use hune_core::error::{ErrorCode, ValidationError};
@@ -61,7 +61,17 @@ fn the_new_panel_is_valid_and_keeps_its_values() {
     assert_eq!(PanelType::ServiceGraph.as_str(), "service_graph");
     assert_eq!(PanelType::parse("service_graph"), Some(PanelType::ServiceGraph));
     let o = typed(&doc_of(graph_panel(options())));
-    assert_eq!(o, ServiceGraphOptions { source_field: None, target_field: None, color_field: None, label_field: None });
+    assert_eq!(
+        o,
+        ServiceGraphOptions {
+            source_field: None,
+            target_field: None,
+            color_field: None,
+            label_field: None,
+            width_field: None,
+            fit_width: false
+        }
+    );
     let named =
         json!({"source_field": "caller", "target_field": "callee", "color_field": "errors", "label_field": "calls"});
     let o = typed(&doc_of(graph_panel(named)));
@@ -74,7 +84,7 @@ fn the_new_panel_is_valid_and_keeps_its_values() {
 #[test]
 fn the_canonical_form_has_the_order_of_the_table() {
     // An input in another order gives the canonical order of 4.33k. A null is written, never left out.
-    let o = json!({"label_field": "calls", "color_field": null, "target_field": "callee", "source_field": "caller"});
+    let o = json!({"fit_width": true, "width_field": "calls", "label_field": "calls", "color_field": null, "target_field": "callee", "source_field": "caller"});
     let doc = validate(&serde_json::to_vec(&doc_of(graph_panel(o))).unwrap(), None).unwrap();
     let text = String::from_utf8(doc.bytes().to_vec()).unwrap();
     let order = [
@@ -82,6 +92,8 @@ fn the_canonical_form_has_the_order_of_the_table() {
         "\"target_field\": \"callee\"",
         "\"color_field\": null",
         "\"label_field\": \"calls\"",
+        "\"width_field\": \"calls\"",
+        "\"fit_width\": true",
     ];
     let mut from = 0;
     for part in order {
@@ -100,8 +112,20 @@ fn the_options_are_closed_and_each_member_is_necessary() {
         o.as_object_mut().unwrap().remove(key);
         expect(&doc_of(graph_panel(o)), &format!("{P}/options"), ErrorCode::MissingMember);
     }
-    // No member for the tooltip, the layout, the size, a nodes query or a colour: the page has one behaviour.
-    for key in ["tooltip", "layout", "direction", "nodes_field", "color", "show_zoom", "view"] {
+    // No member for the tooltip, the layout, a nodes field or a colour: the nodes frame has fixed names (9.19m).
+    for key in [
+        "tooltip",
+        "layout",
+        "direction",
+        "nodes_field",
+        "color",
+        "show_zoom",
+        "view",
+        "thickness",
+        "fit",
+        "group_field",
+        "rank_field",
+    ] {
         let mut o = options();
         o.as_object_mut().unwrap().insert(key.to_owned(), json!("details"));
         expect(&doc_of(graph_panel(o)), &format!("{P}/options/{key}"), ErrorCode::UnknownMember);
@@ -155,15 +179,36 @@ fn a_service_graph_has_the_format_table() {
 }
 
 #[test]
-fn a_service_graph_draws_the_frame_of_one_query() {
+fn a_service_graph_has_one_nodes_query_at_most() {
+    // 4.33k, rule 3: one extra query is the nodes query.
+    let nodes = json!({"ref": "B", "source": "prod", "format": "table", "sql": ["SELECT 'a' AS id"]});
     let mut p = graph_panel(options());
-    p["data"]["extra_queries"] =
-        json!([{"ref": "B", "source": "prod", "format": "table", "sql": ["SELECT 1"], "hide": false}]);
-    let e = errors_of(&doc_of(p));
-    assert!(
-        e.iter().any(|e| e.pointer == format!("{P}/data/extra_queries") && e.code == ErrorCode::NotPermitted),
-        "{e:#?}"
-    );
+    p["data"]["extra_queries"] = json!([nodes.clone()]);
+    assert!(errors_of(&doc_of(p)).is_empty());
+    // A hidden nodes query is valid: the page then draws as with one query.
+    let mut p = graph_panel(options());
+    let mut hidden = nodes.clone();
+    hidden["hide"] = json!(true);
+    p["data"]["extra_queries"] = json!([hidden]);
+    assert!(errors_of(&doc_of(p)).is_empty());
+    // Two extra queries are refused, at the array.
+    let mut p = graph_panel(options());
+    let mut second = nodes.clone();
+    second["ref"] = json!("C");
+    p["data"]["extra_queries"] = json!([nodes.clone(), second]);
+    expect(&doc_of(p), &format!("{P}/data/extra_queries"), ErrorCode::OutOfRange);
+    // The nodes query has the format table: a long-to-wide frame has no node list.
+    let mut p = graph_panel(options());
+    let mut wide = nodes.clone();
+    wide["format"] = json!("time_series");
+    p["data"]["extra_queries"] = json!([wide]);
+    expect(&doc_of(p), &format!("{P}/data/extra_queries/0/format"), ErrorCode::NotPermitted);
+    // Another type that draws one frame still refuses one extra query.
+    let mut p = graph_panel(options());
+    p["type"] = json!("treemap");
+    p["options"] = json!({"tiling": "squarify", "label_field": null, "size_field": null, "color_field": null, "group_field": null, "label_fields": [], "path_separator": null});
+    p["data"]["extra_queries"] = json!([nodes]);
+    expect(&doc_of(p), &format!("{P}/data/extra_queries"), ErrorCode::NotPermitted);
     // A reuse of a panel with several queries is refused (4.15, rule 6).
     let mut source = graph_panel(options());
     source["id"] = json!(1);
@@ -182,6 +227,33 @@ fn a_service_graph_draws_the_frame_of_one_query() {
         e.iter().any(|e| e.pointer == "/sections/0/panels/1/data/reuse/panel" && e.code == ErrorCode::BadReference),
         "{e:#?}"
     );
+}
+
+#[test]
+fn the_optional_members_have_one_form_and_keep_the_bytes_of_a_document_without_them() {
+    // Absent: no width field and the natural size. The canonical bytes of a document with no new member do not change.
+    let doc = validate(&serde_json::to_vec(&doc_of(graph_panel(options()))).unwrap(), None).unwrap();
+    let text = String::from_utf8(doc.bytes().to_vec()).unwrap();
+    assert!(!text.contains("width_field") && !text.contains("fit_width"), "{text}");
+    // A width field: 1 to 1024 bytes. It can equal another name of the options.
+    for v in [json!("calls"), json!("a".repeat(1024))] {
+        let o = typed(&with("width_field", v.clone()));
+        assert_eq!(o.width_field.as_deref(), v.as_str());
+    }
+    assert!(errors_of(&doc_of(graph_panel(json!({"source_field": null, "target_field": null, "color_field": "n", "label_field": "n", "width_field": "n"})))).is_empty());
+    expect(&with("width_field", json!("")), &format!("{P}/options/width_field"), ErrorCode::OutOfRange);
+    expect(&with("width_field", json!("a".repeat(1025))), &format!("{P}/options/width_field"), ErrorCode::OutOfRange);
+    // `null` is not a second form of the absent member.
+    for v in [json!(null), json!(1), json!(true), json!(["calls"])] {
+        expect(&with("width_field", v), &format!("{P}/options/width_field"), ErrorCode::WrongType);
+    }
+    // fit_width: a boolean. `false` is the absent value, and the canonical form writes the member only for `true`.
+    assert!(typed(&with("fit_width", json!(true))).fit_width);
+    let off = validate(&serde_json::to_vec(&with("fit_width", json!(false))).unwrap(), None).unwrap();
+    assert_eq!(off.bytes(), doc.bytes(), "fit_width = false has the bytes of the absent member");
+    for v in [json!(null), json!(1), json!("true"), json!({})] {
+        expect(&with("fit_width", v), &format!("{P}/options/fit_width"), ErrorCode::WrongType);
+    }
 }
 
 #[test]

@@ -1,6 +1,7 @@
-// The service graph panel (9.19m, 4.33k): the edges of one frame as arrows between round nodes. The pure module graph_model.js holds the check of the
-// frame, the layered layout, the keys and the caps. This module draws one SVG at its natural size in a scroll region, with a card for the node or the
-// edge under the pointer or the keyboard focus, and the links of a node in a pinned card.
+// The service graph panel (9.19m, 4.33k): the edges of the edges frame as arrows between round nodes, with the nodes of an optional nodes frame
+// (the second query), the boxes of the groups and the titles of the columns. The pure module graph_model.js holds the checks of the frames, the
+// layered layout, the keys and the caps. This module draws one SVG at its natural size, or at the width of the panel with `fit_width`, in a
+// scroll region, with a card for the node or the edge under the pointer or the keyboard focus, and the links of a node in a pinned card.
 //
 // Safety rules (D116): each text of the data goes in with `textContent`, a link has its `href` set by a property, an id of the data is never an `id`
 // attribute (the DOM uses the numbers of the nodes and of the edges), and the panel makes no timer, no frame callback and no listener on `window`
@@ -8,10 +9,11 @@
 import { buildLink } from "../links.js";
 import { makeDisplay } from "../display.js";
 import { el } from "../ui.js";
+import { displayNames } from "../names.js";
 import { maxRows } from "../queries.js";
 import {
-  GRAPH_NODE_RADIUS, MAX_GRAPH_CARD_ROWS, cutLabel, degrees, graphFields, graphName, graphSize, isNullCell, layoutGraph, limitMessage, neighbourSets,
-  nextNode, nodeCentre, nodeName, nodeValues, readGraph,
+  GRAPH_HEAD, GRAPH_LAYER_GAP, GRAPH_NODE_RADIUS, GRAPH_TEXT_CODE_POINTS, MAX_GRAPH_CARD_ROWS, bandBoxes, cutLabel, degrees, edgeWidth, graphFields, graphName,
+  graphSize, isNullCell, layoutGraph, limitMessage, neighbourSets, nextNode, nodeCentre, nodeFields, nodeName, nodeValues, readGraph, readNodes,
 } from "../graph_model.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -58,27 +60,56 @@ function paint(node, pair) {
 }
 
 // The path of an edge: a cubic curve with horizontal tangents from the circle of the source to the base of the arrowhead, and the arrowhead (9.19m section 4).
+// An edge in one column leaves the right side of its source and ends at the right side of its target, with its control points 48 px to the right.
 function edgeGeometry(a, b) {
+  const same = a.x === b.x;
   const dir = b.x > a.x ? 1 : -1;
-  const x1 = a.x + GRAPH_NODE_RADIUS * dir;
+  const x1 = a.x + GRAPH_NODE_RADIUS * (same ? 1 : dir);
   const tip = b.x - GRAPH_NODE_RADIUS * dir;
   const xe = tip - ARROW_LENGTH * dir;
-  const xm = (x1 + xe) / 2;
+  const xm = same ? a.x + GRAPH_NODE_RADIUS + 48 : (x1 + xe) / 2;
   return {
     line: `M${x1} ${a.y}C${xm} ${a.y} ${xm} ${b.y} ${xe} ${b.y}`,
     arrow: `M${tip} ${b.y}L${xe} ${b.y - ARROW_HALF_WIDTH}L${xe} ${b.y + ARROW_HALF_WIDTH}Z`,
-    mid: { x: (x1 + xe) / 2, y: (a.y + b.y) / 2 },
+    mid: { x: (x1 + 6 * xm + xe) / 8, y: (a.y + b.y) / 2 },
   };
 }
 
 // Draws a panel of type `service_graph` in `host` (9.19m). An error of the data goes to the frame as an exception. A cap gives the state `data-limit`
 // and a message, with no picture. The return value is the handle of the frame: `state` and `destroy`.
 export function render(host, ctx) {
-  const { panel, fields, names, zone } = ctx;
+  const { panel, zone } = ctx;
   const id = panel.id;
-  const which = graphFields(fields, names, panel.options);
+  const o = panel.options;
+  // The edges frame and the nodes frame, by the ref of each field (9.19m section 1a). The nodes frame is the frame of the extra query.
+  // The display names of each frame are made for that frame alone, as for one query: a name in both frames gets no counter (9.22a, rule 5).
+  const extra = panel.data && panel.data.extra_queries;
+  const nodesRef = extra && extra.length ? extra[0].ref : null;
+  const split = (want) => {
+    if (nodesRef === null) return { fields: ctx.fields, names: ctx.names };
+    const list = ctx.fields.filter((f) => (f.ref === nodesRef) === want);
+    return { fields: list, names: displayNames(list) };
+  };
+  const { fields, names } = split(false);
+  const nodeFrame = nodesRef !== null && ctx.fields.some((f) => f.ref === nodesRef) ? split(true) : null;
+  const which = graphFields(fields, names, o);
   if (which.error) throw new Error(which.error);
-  const read = readGraph(fields, names, maxRows(fields), which);
+  let info = null;
+  let titles = [];
+  let nat = null;
+  let read;
+  if (nodeFrame) {
+    nat = nodeFields(nodeFrame.fields, nodeFrame.names, o.color_field);
+    if (nat.error) throw new Error(nat.error);
+    const nodesRead = readNodes(nodeFrame.fields, nodeFrame.names, maxRows(nodeFrame.fields), nat);
+    if (nodesRead.error) throw new Error(nodesRead.error);
+    read = nodesRead.limit ? nodesRead : null;
+    if (!read) {
+      info = new Map(nodesRead.nodes.map((n) => [n.id, n]));
+      titles = nodesRead.titles;
+    }
+  }
+  read = read || readGraph(fields, names, maxRows(fields), which, info);
   if (read.error) throw new Error(read.error);
   if (read.limit) {
     const note = el("p", { class: "panel-limit", role: "note", text: limitMessage(read.limit.kind, read.limit.n), dataset: { testid: `graph-${id}-note` } });
@@ -88,34 +119,76 @@ export function render(host, ctx) {
     return { state: "data-limit", destroy: () => root.remove() };
   }
   const { edges } = read;
+  const nodeOf = (key) => (info && info.get(key)) || null;
   const t0 = performance.now();
-  const layout = layoutGraph(edges.map((e) => [e.source, e.target]));
+  const hasRank = Boolean(nat && nat.rank >= 0);
+  const hasGroup = Boolean(nat && nat.group >= 0);
+  const head = titles.some((t) => t !== "") ? GRAPH_HEAD : 0;
+  const layout = layoutGraph(edges.map((e) => [e.source, e.target]), undefined, {
+    ids: info ? [...info.keys()] : null,
+    rank: hasRank ? new Map([...info.values()].map((n) => [n.id, n.rank])) : null,
+    group: hasGroup ? new Map([...info.values()].map((n) => [n.id, n.group])) : null,
+    head,
+  });
   const ms = Math.round((performance.now() - t0) * 100) / 100;
   const { nodes } = layout;
   const at = new Map(nodes.map((n, i) => [n.id, i]));
   const sets = neighbourSets(nodes, edges);
-  const values = nodeValues(edges);
   const { inCount, outCount } = degrees(edges);
   const displays = fields.map((f) => makeDisplay(f, { zone }));
-  const colourDisplay = which.color >= 0 ? displays[which.color] : null;
   // A mapping with a text and no colour keeps the colour of the colour mode (9.17): the colour comes from the same field with no mapping.
-  const plainDisplay = colourDisplay ? makeDisplay({ ...fields[which.color], config: { ...fields[which.color].config, mappings: [] } }, { zone }) : null;
   const tinted = (shown, plain) => (shown.mapped && !shown.mark ? { ...shown, mark: plain.mark, light: plain.light } : shown);
-  const colourShown = (row) => tinted(colourDisplay(row), plainDisplay(row));
+  const shower = (f) => {
+    const show = makeDisplay(f, { zone });
+    const plain = makeDisplay({ ...f, config: { ...f.config, mappings: [] } }, { zone });
+    return { row: (r) => tinted(show(r), plain(r)), value: (v) => tinted(show.valueDisplay(v, null), plain.valueDisplay(v, null)), text: (r) => show(r).text };
+  };
+  const edgeShow = which.color >= 0 ? shower(fields[which.color]) : null;
+  const colourShown = (row) => edgeShow.row(row);
   const withValue = which.color >= 0;
-  const valueShown = (n) => (values.has(n.id) && colourDisplay ? tinted(colourDisplay.valueDisplay(values.get(n.id), null), plainDisplay.valueDisplay(values.get(n.id), null)) : null);
-  const centres = nodes.map(nodeCentre);
+  // The value of a node: its cell in the nodes frame when that frame has the colour field, else the largest value of its edges (9.19m section 3).
+  const nodeShow = nat && nat.color >= 0 ? shower(nodeFrame.fields[nat.color]) : null;
+  const values = nodeShow ? null : nodeValues(edges);
+  const valueShown = (n) => {
+    if (nodeShow) return nodeOf(n.id).value === null ? null : nodeShow.row(nodeOf(n.id).row);
+    return values.has(n.id) && edgeShow ? edgeShow.value(values.get(n.id)) : null;
+  };
+  const textOf = (key) => (nodeOf(key) && nodeOf(key).title !== null ? nodeOf(key).title : key);
+  const centres = nodes.map((n) => nodeCentre(n, layout.top));
   const size = graphSize(layout);
+  const fit = o.fit_width === true;
+  const widths = which.width >= 0 ? edges.reduce((m, e) => Math.max(m, e.width === null ? 0 : e.width), 0) : 0;
 
   // --- the elements ------------------------------------------------------------------------------------------------------------
-  const root = el("div", { class: "sg", role: "group", "aria-label": graphName(ctx.title ?? panel.title, nodes.length, edges.length), dataset: { testid: `graph-${id}` } });
+  const root = el("div", { class: `sg${fit ? " sg--fit" : ""}`, role: "group", "aria-label": graphName(ctx.title ?? panel.title, nodes.length, edges.length), dataset: { testid: `graph-${id}` } });
   const svg = svgNode("svg", { class: "sg__svg", width: size.width, height: size.height, viewBox: `0 0 ${size.width} ${size.height}`, focusable: "false" });
+  // With `fit_width` the style sheet scales the picture to the width of the region, from 0.75 to 1 (9.19m section 4, rule 12).
+  if (fit) svg.style.setProperty("--sg-w", `${size.width}px`);
+  const bandLayer = svgNode("g", { class: "sg__bands", "aria-hidden": "true" });
   const edgeLayer = svgNode("g", { class: "sg__edges", "aria-hidden": "true" });
   const nodeLayer = svgNode("g", { class: "sg__nodes" });
   const card = el("div", { class: "sg__card", hidden: true, dataset: { testid: `graph-${id}-card` } });
-  svg.append(edgeLayer, nodeLayer);
+  svg.append(bandLayer, edgeLayer, nodeLayer);
   root.append(svg, card);
   host.append(root);
+
+  // The boxes of the groups and the titles of the columns (9.19m section 2a). They take no event, and the names of the nodes give the same facts.
+  const boxes = bandBoxes(layout, size.width);
+  for (const b of boxes) {
+    const box = svgNode("g", { class: "sg__band" });
+    const title = svgNode("text", { class: "sg__band-title", x: b.x + 8, y: b.y + 17 });
+    title.textContent = cutLabel(b.name, GRAPH_TEXT_CODE_POINTS * Math.max(1, layout.layers));
+    box.append(svgNode("rect", { class: "sg__band-box", x: b.x, y: b.y, width: b.w, height: b.h, rx: 4 }), title);
+    bandLayer.append(box);
+  }
+  if (head) {
+    titles.forEach((t, r) => {
+      if (t === "") return;
+      const column = svgNode("text", { class: "sg__column", x: nodeCentre({ x: r * GRAPH_LAYER_GAP, y: 0 }).x, y: 18, "text-anchor": "middle" });
+      column.textContent = cutLabel(t);
+      bandLayer.append(column);
+    });
+  }
 
   const edgeEls = [];
   edges.forEach((e, k) => {
@@ -125,9 +198,11 @@ export function render(host, ctx) {
     const g = svgNode("g", { class: "sg__edge", "data-edge": k });
     g.dataset.testid = `graph-${id}-edge-${k}`;
     g.dataset.edge = String(k);
-    const shown = colourDisplay && e.value !== null ? colourShown(e.row) : null;
+    const shown = edgeShow && e.value !== null ? colourShown(e.row) : null;
     paint(g, colourPair(shown));
-    g.append(svgNode("path", { class: "sg__hit", d: geo.line }), svgNode("path", { class: "sg__line", d: geo.line }), svgNode("path", { class: "sg__arrow", d: geo.arrow }));
+    const line = svgNode("path", { class: "sg__line", d: geo.line });
+    if (which.width >= 0) line.style.setProperty("stroke-width", `${Math.round(edgeWidth(e.width, widths) * 100) / 100}px`);
+    g.append(svgNode("path", { class: "sg__hit", d: geo.line }), line, svgNode("path", { class: "sg__arrow", d: geo.arrow }));
     if (which.label >= 0 && !isNullCell(fields[which.label], e.row)) {
       const text = displays[which.label](e.row).text;
       if (text !== "") {
@@ -147,7 +222,7 @@ export function render(host, ctx) {
     const shown = valueShown(n);
     const g = svgNode("g", {
       class: "sg__node", role: "button", tabindex: i === active ? "0" : "-1", "aria-expanded": "false",
-      "aria-label": nodeName(n.id, shown ? shown.text : null, inCount.get(n.id) || 0, outCount.get(n.id) || 0, withValue),
+      "aria-label": nodeName(textOf(n.id), shown ? shown.text : null, inCount.get(n.id) || 0, outCount.get(n.id) || 0, withValue, nodeOf(n.id) ? nodeOf(n.id).group : null),
     });
     g.dataset.testid = `graph-${id}-node-${i}`;
     g.dataset.node = String(i);
@@ -156,7 +231,7 @@ export function render(host, ctx) {
     const circle = svgNode("circle", { class: `sg__circle${hasValue ? "" : " sg__circle--none"}`, cx: c.x, cy: c.y, r: GRAPH_NODE_RADIUS });
     const ring = svgNode("circle", { class: "sg__ring", cx: c.x, cy: c.y, r: RING_RADIUS });
     const label = svgNode("text", { class: "sg__id", x: c.x, y: c.y + ID_BASELINE, "text-anchor": "middle" });
-    label.textContent = cutLabel(n.id);
+    label.textContent = cutLabel(textOf(n.id));
     g.append(ring, circle, label);
     if (hasValue && shown.text !== "") {
       const line = svgNode("text", { class: "sg__value", x: c.x, y: c.y + VALUE_BASELINE, "text-anchor": "middle" });
@@ -197,16 +272,20 @@ export function render(host, ctx) {
   const rowEl = (name, value, strong = false) =>
     el("div", { class: `sg__row${strong ? " sg__row--strong" : ""}` }, el("span", { class: "sg__name", text: name }), el("span", { class: "sg__cell", text: value }));
   // The text of the value of an edge in a row of a node card: empty for an edge with no value. `no_value` never applies (9.19m section 3).
-  const colourText = (e) => (colourDisplay && e.value !== null ? colourDisplay(e.row).text : "");
+  const colourText = (e) => (edgeShow && e.value !== null ? edgeShow.text(e.row) : "");
 
   function nodeRows(i) {
     const n = nodes[i];
-    const rows = [[n.id, "", true]];
+    const own = nodeOf(n.id);
+    const rows = [[textOf(n.id), "", true]];
+    if (own && own.title !== null) rows.push(["id", n.id, false]);
+    if (own && own.group !== null) rows.push(["group", own.group, false]);
+    if (own && own.rankTitle !== "") rows.push(["column", own.rankTitle, false]);
     const shown = valueShown(n);
-    if (shown) rows.push([names[which.color], shown.text, false]);
+    if (shown) rows.push([o.color_field, shown.text, false]);
     rows.push(["In", String(inCount.get(n.id) || 0), false], ["Out", String(outCount.get(n.id) || 0), false]);
-    for (const e of edges) if (e.target === n.id) rows.push([`<-${e.source}`, colourText(e), false]);
-    for (const e of edges) if (e.source === n.id) rows.push([`->${e.target}`, colourText(e), false]);
+    for (const e of edges) if (e.target === n.id) rows.push([`<-${textOf(e.source)}`, colourText(e), false]);
+    for (const e of edges) if (e.source === n.id) rows.push([`->${textOf(e.target)}`, colourText(e), false]);
     return rows;
   }
   function edgeRows(k) {
@@ -268,10 +347,14 @@ export function render(host, ctx) {
     card.style.left = `${Math.round(px)}px`;
     card.style.top = `${Math.round(py)}px`;
   }
+  // The scale of the picture: 1 at the natural size, else the rendered width over the natural width (`fit_width`).
+  const scale = () => (fit && svg.getBoundingClientRect ? svg.getBoundingClientRect().width / size.width || 1 : 1);
   const anchorOf = (kind, k) => {
-    if (kind === "node") return { x: centres[k].x + GRAPH_NODE_RADIUS, y: centres[k].y };
+    const s = scale();
+    if (kind === "node") return { x: (centres[k].x + GRAPH_NODE_RADIUS) * s, y: centres[k].y * s };
     const e = edges[k];
-    return edgeGeometry(centres[at.get(e.source)], centres[at.get(e.target)]).mid;
+    const mid = edgeGeometry(centres[at.get(e.source)], centres[at.get(e.target)]).mid;
+    return { x: mid.x * s, y: mid.y * s };
   };
   function hideCard() {
     shownCard = "";
@@ -387,7 +470,7 @@ export function render(host, ctx) {
 
   host.dataset.graph = JSON.stringify({
     nodes: nodes.length, edges: edges.length, layers: layout.layers, components: layout.components, ms, limit: null,
-    order: nodes.map((n, i) => [i, n.rank, n.slot, n.x, n.y]),
+    order: nodes.map((n, i) => [i, n.rank, n.slot, n.x, n.y]), bands: boxes.map((b) => b.name), titles: head ? titles : [], fit,
   });
   return {
     destroy() {

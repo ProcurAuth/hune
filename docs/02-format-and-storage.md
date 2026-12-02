@@ -631,7 +631,7 @@ The members `min_interval`, `max_data_points`, `time_from`, `time_shift` and `hi
 3. The source panel can be in another section.
 4. A `reuse` has no time member. It uses the frame of its source, so it uses the range of its source, with the time override of its source (9.8b).
 5. A `reuse` MUST NOT name a panel that has `repeat`, or a panel of a section that has `repeat` (4.13a, rule 8). A panel with `reuse` MUST NOT have `repeat` and MUST NOT be in a section that has `repeat`.
-6. A `reuse` shows all the visible queries of its source (9.23). These types draw one frame only: `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. A panel of one of them with a `reuse` MUST NOT name a source that has `extra_queries` (`bad_reference` at `data/reuse/panel`). A panel of the type `status` can name such a source, because it takes several queries (4.33h).
+6. A `reuse` shows all the visible queries of its source (9.23). These types draw the frame of one query in a reuse: `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. A panel of one of them with a `reuse` MUST NOT name a source that has `extra_queries` (`bad_reference` at `data/reuse/panel`). Thus a reuse `service_graph` has no nodes frame (4.33k, rule 3). A panel of the type `status` can name such a source, because it takes several queries (4.33h).
 
 A panel on a `postgres` source uses the same member `query`. The dialect of its SQL is the dialect of the kind of its source (7.19). Thus the format has no kind member, and `format_version` does not change (4.42).
 
@@ -675,7 +675,8 @@ An item has no other member. The members `min_interval`, `max_data_points`, `tim
 4. The panel members. The interval rule (7.4), `max_data_points`, the time override (4.15, 9.8b) and `hide_time_override` come from `data.query` for each query of the panel. This is the rule of Grafana: it applies the interval, the maximum of points and the time shift to all the targets of a panel. The `format` and the `source` are the members of each query.
 5. The cap on one panel. A panel has 8 queries at most: `data.query` and 7 items (`MAX_QUERIES_PER_PANEL`, 4.35). Rule 1 checks it. A lookup counts as one query, and rule 4 of 4.25b checks the count with the lookups.
 6. The cap on a document. A document has 400 queries at most in all its panels (`MAX_QUERIES`, 4.35). A hidden query counts. A lookup counts as one query too (4.25b). The check gives `too_large` at `/sections`, as the cap of 200 panels does.
-7. The types. A panel of the type `table`, `timeseries`, `stat`, `status`, `bargauge`, `gauge`, `piechart`, `state_timeline`, `status_history`, `heatmap` or `histogram` can have `extra_queries`. A panel of the type `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` MUST NOT have them (`not_permitted` at `data/extra_queries`). Each of these eight types draws one frame. A panel of the type `text` or `clock` has no `data`.
+7. The types. A panel of the type `table`, `timeseries`, `stat`, `status`, `bargauge`, `gauge`, `piechart`, `state_timeline`, `status_history`, `heatmap` or `histogram` can have `extra_queries`. A panel of the type `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `calendar_heatmap` or `xyzchart` MUST NOT have them (`not_permitted` at `data/extra_queries`). Each of these seven types draws one frame. A panel of the type `text` or `clock` has no `data`.
+   - A panel of the type `service_graph` can have one extra query: its nodes query (4.33k, rule 3). Two items or more give `out_of_range` at `data/extra_queries`.
    - A `data` that has `reuse` and `extra_queries` gives `not_permitted` at `data/extra_queries`.
    - The page applies a different rule to each type that can have them (9.22a). A `heatmap` joins the frames on time, as a time series does. A `histogram` collects the fields of the frames one after the other, as a bar gauge does.
 8. The repeat. A panel with `repeat` MUST NOT have `extra_queries`, and a panel of a section with `repeat` MUST NOT have them either (`not_permitted` at `data/extra_queries`). A copy would start one request for each query, so the number of requests of a repeat would be the product of two counts. With this rule, a copy is one request, and the bound of 9.8c does not change.
@@ -1206,7 +1207,7 @@ A query can take some columns from a second query on a source. The second query 
 2. The names. A name of `key`, `match` or `fields` outside its range gives `out_of_range`. A control character (U+0000 to U+001F, U+007F) in a name gives `bad_format`. The lines of `sql` follow 4.16.
 3. The array `fields`. An empty array gives `out_of_range`, and 17 items or more give `too_large`. A second equal name gives `not_unique` at the second item. A name equal to `match` gives `not_permitted` at the item, because the key column of A already holds these values.
 4. The count. A lookup counts as one query in `MAX_QUERIES_PER_PANEL` (8) and in `MAX_QUERIES` (400) (4.15a, rules 5 and 6). The count of a panel takes its queries first, then the lookups in the order of their queries. A lookup above the cap of its panel gives `out_of_range` at its pointer, for example `/sections/0/panels/2/data/query/lookup`, and a document above 400 gives `too_large` at `/sections`. Thus a panel with `data.query` and 7 items of `extra_queries` has no room for a lookup. A lookup sends no request, so the bound of 519 requests of 9.8d does not change.
-5. Not an extra query. A lookup is not an item of `extra_queries`, and the page never gets its frame alone. Thus each panel type with `data.query` accepts a lookup. This includes the types that draw one frame (4.15a, rule 7): `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. A `reuse` panel has no query, so it has no lookup.
+5. Not an extra query. A lookup is not an item of `extra_queries`, and the page never gets its frame alone. Thus each panel type with `data.query` accepts a lookup. This includes the types of 4.15a, rule 7 that have one query or two queries at most: `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart`. A `reuse` panel has no query, so it has no lookup.
 6. The repeat. A panel with `repeat`, or a panel of a section with `repeat`, MUST NOT have a lookup. The member gives `not_permitted` at its pointer. This follows 4.15a, rule 8: a copy of a repeat runs one source query.
 7. The member `hide`. A hidden query keeps its lookup, and neither of them runs. The lookup is a part of its query. A hidden lookup counts in rule 4, and its text gets the checks of 7.98.
 8. Other places. A variable, an annotation and an `adhoc` variable have no member `lookup`. The member gives `unknown_member` there.
@@ -1250,7 +1251,7 @@ Some members are optional. They are `legend.sort_by`, `legend.sort_desc`, `toolt
 
 The nine optional members of a `gauge` are in 4.33e. Its member `reduce` is necessary.
 
-The types `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` (4.33h to 4.33m) have the necessary form only. Each member of their `options` is necessary, and an absent member gives `missing_member`. The value `null` means that the page chooses, where the table of the type says so. No default fills an absent member. Each of these sections has a rule that says which members of 4.18 apply (for example 4.33h, rule 5).
+The types `status`, `clock`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` (4.33h to 4.33m) have the necessary form only. Each member of their `options` is necessary, and an absent member gives `missing_member`. The one exception is the two optional members `width_field` and `fit_width` of a `service_graph` (4.33k). The value `null` means that the page chooses, where the table of the type says so. No default fills an absent member. Each of these sections has a rule that says which members of 4.18 apply (for example 4.33h, rule 5).
 
 The two types of 4.33b use the objects `legend` and `tooltip` with fewer members. The rules are in 4.33b. They have no `reduce` object, because they draw each sample and not a reduced value.
 
@@ -1954,28 +1955,36 @@ The test file `crates/hune-core/tests/document_treemap.rs` holds the boundary ca
 
 ### 4.33k Panel type `service_graph`
 
-A panel of the type `service_graph` draws a directed graph. Each row of the frame is one edge. A node is a distinct id of the source field or of the target field. The panel has the members of 4.13, with `data`, `transforms` and `fields`. The query has the format `table`. 9.19m gives the rules of the data, of the layout and of the picture.
+A panel of the type `service_graph` draws a directed graph. Each row of the edges frame is one edge. The edges frame is the frame of `data.query`. A second query can give the nodes frame, with one row for each node (rule 3, 9.19m section 1a). Without a nodes frame, a node is a distinct id of the source field or of the target field.
 
-The object `options` has these members. Each member is necessary.
+The panel has the members of 4.13, with `data`, `transforms` and `fields`. Each query has the format `table`. 9.19m gives the rules of the data, of the layout and of the picture.
+
+The object `options` has these members. The first four members are necessary. `width_field` and `fit_width` are optional.
 
 | Member | Type | Rule | Grafana source |
 |---|---|---|---|
 | `source_field` | text or null | 1 to 1024 bytes: the display name of the field that holds the id of the source node. `null`: the first field whose name in lower case is `source`. | none (the field `source` of the edges frame of the built-in Node Graph) |
 | `target_field` | text or null | 1 to 1024 bytes: the display name of the field that holds the id of the target node. `null`: the first field whose name in lower case is `target`. | none (the field `target` of the edges frame of the built-in Node Graph) |
-| `color_field` | text or null | 1 to 1024 bytes: the display name of the number field whose value gives the colour of an edge and of a node (9.19m). `null`: no colour field, and each node and edge has the neutral colour. | `dataMapping.errorRateOutgoingColumn` of the plugin Novatec Service Dependency Graph (15.6) |
+| `color_field` | text or null | 1 to 1024 bytes: the display name of the number field whose value gives the colour of an edge and of a node (9.19m). The nodes frame can have a field with this name too. `null`: no colour field, and each node and edge has the neutral colour. | `dataMapping.errorRateOutgoingColumn` of the plugin Novatec Service Dependency Graph (15.6) |
 | `label_field` | text or null | 1 to 1024 bytes: the display name of the field whose display text shows on each edge. `null`: no edge label. | `dataMapping.requestRateOutgoingColumn` of the same plugin (15.6) |
+| `width_field` | text, optional | 1 to 1024 bytes: the display name of the number field of the edges frame whose value gives the width of an edge (9.19m, section 4). Absent: each edge is 1.5 px wide. | none (the field `thickness` of the edges frame of the built-in Node Graph) |
+| `fit_width` | boolean, optional | `true`: the picture takes the width of the panel, from 0.75 to 1 times its natural size (9.19m, section 4). Absent or `false`: the picture has its natural size. | none |
 
-1. The canonical order. The members of `options` come in the order of the table (4.38). Each member is necessary (`missing_member`). A member of another type gives `unknown_member`. There is no member for the layout, the size, the direction, the tooltip or the colour: the page has one fixed behaviour (9.19m).
+1. The canonical order. The members of `options` come in the order of the table (4.38). The first four members are necessary (`missing_member`). A member of another type gives `unknown_member`. There is no member for the layout, the direction, the tooltip or the colour: the page has one fixed behaviour (9.19m).
 2. The names. A name that is not `null` has 1 to 1024 bytes (`out_of_range`). When `source_field` and `target_field` are both not `null` and equal, the validation gives `not_unique` at `options/target_field`. The check does not look at the frame. When the two names find the same field, the page gives an error (9.19m, section 1).
-3. One frame. A `service_graph` draws the frame of one query.
-   - It MUST NOT have `extra_queries` (`not_permitted` at `data/extra_queries`, 4.15a, rule 7).
-   - The format of its query MUST be `table`. The format `time_series` gives `not_permitted` at `data/query/format`, because a long-to-wide frame has no edge list.
-   - A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6).
-   - The rule of the format covers the own query only. A reuse of a `time_series` source is valid, and the page reports the frame (9.19m, section 1).
+   - `width_field` is a text. The value `null` gives `wrong_type`: leave the member out for no width field. The name can equal another name of the options.
+   - `fit_width` is a boolean, as the member `hide` of a query (4.15a). The canonical form writes it only when it is `true`.
+3. The edges query and the nodes query.
+   - A `service_graph` can have one extra query (4.15a, rule 7). Its frame is the nodes frame (9.19m, section 1a). Two items or more in `extra_queries` give `out_of_range` at `data/extra_queries`.
+   - The format of each query MUST be `table`. The format `time_series` gives `not_permitted` at `data/query/format` or at `data/extra_queries/0/format`, because a long-to-wide frame has no edge list and no node list.
+   - A `reuse` panel of this type MUST name a source panel that has no `extra_queries` (`bad_reference` at `data/reuse/panel`, 4.15, rule 6). Thus a reuse panel has no nodes frame.
+   - The rule of the format covers the own queries only. A reuse of a `time_series` source is valid, and the page reports the frame (9.19m, section 1).
+   - The check at save does not look at the names of the fields of the nodes frame. The page refuses a field that is not in the closed list of 9.19m, section 1a.
 4. The field settings. The members `unit`, `decimals`, `mappings` and `display_name` of 4.18 apply to the values that the card and the labels show. The members `color`, `thresholds`, `min` and `max` of the field `color_field` give the colour of an edge and of a node (9.16). The member `links` of the field `source_field` gives the links of a node. The member `hide_from.tooltip` removes a field from the card. The other members of 4.18 that all types have are valid and have no effect.
+   - The settings apply to the fields of both frames. Thus an override by the name of the colour field applies to the edges and to the nodes.
 5. The style members of a series are not for this type: `draw`, `line_width`, `fill_opacity`, `show_points`, `point_size`, `line_dash`, `transform`, `axis_placement`, `axis_label`, `soft_min`, `soft_max`, `axis_grid`, `line_dash_array`, `axis_width`, `axis_color`, `axis_centered_zero` and `axis_border`. In a property set they give `not_permitted` (4.18, rule 5).
 6. The limits. The format has no limit of its own besides the ranges above. The page has the caps of 4.35 for the graph (9.19m). A document that breaks a cap is valid, and the panel shows a message. The data can hold a duplicate edge, a loop, an empty id or a value that is not a number. The page reports them, and the validation does not.
-7. The format. The type `service_graph` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42).
+7. The format. The type `service_graph` is a new value of the enum `type`. It joins format 3 with no new version and no reader step (4.42). The optional members `width_field` and `fit_width` and the extra query of a `service_graph` join format 3 with no new version too (4.42).
 
 Example:
 
@@ -2021,6 +2030,38 @@ Example:
     "label_field": "calls"
   },
   "links": []
+}
+```
+
+Example of the members `data` and `options` of a panel with a nodes query. Query `B` gives one row for each node: its id, its title, its group, its column and its own share of errors. The group is the Kubernetes node. The width of an edge follows the requests.
+
+```json
+{
+  "data": {
+    "query": {
+      "source": "prod",
+      "format": "table",
+      "sql": ["SELECT source, target, requests, errors_pct FROM traffic_edges"],
+      "min_interval": null,
+      "max_data_points": null
+    },
+    "extra_queries": [
+      {
+        "ref": "B",
+        "source": "prod",
+        "format": "table",
+        "sql": ["SELECT name AS id, label AS title, host AS group, col AS rank, col_name AS rank_title, errors_pct FROM traffic_nodes"]
+      }
+    ]
+  },
+  "options": {
+    "source_field": null,
+    "target_field": null,
+    "color_field": "errors_pct",
+    "label_field": "requests",
+    "width_field": "requests",
+    "fit_width": true
+  }
 }
 ```
 
@@ -2260,7 +2301,10 @@ The validation checks these rules after the member checks. Each rule gives its e
 | `limit.count` is 0 to 1,000,000 | `out_of_range` | `count` |
 | The `reduce` of a `status` has `values` = `false` (4.33h) | `not_permitted` | `options/reduce/values` |
 | The names `source_field` and `target_field` of a `service_graph` differ when both are set (4.33k) | `not_unique` | `options/target_field` |
-| The query of a `service_graph` has the format `table` (4.33k) | `not_permitted` | `data/query/format` |
+| The queries of a `service_graph` have the format `table` (4.33k) | `not_permitted` | `data/query/format` or `data/extra_queries/0/format` |
+| A `service_graph` has one extra query at most (4.33k, rule 3) | `out_of_range` | `data/extra_queries` |
+| The member `width_field` of a `service_graph` is a text of 1 to 1024 bytes (4.33k) | `wrong_type` or `out_of_range` | `options/width_field` |
+| The member `fit_width` of a `service_graph` is a boolean (4.33k) | `wrong_type` | `options/fit_width` |
 | The query of a `treemap` has the format `table` (4.33j) | `not_permitted` | `data/query/format` |
 | The names `x_field`, `y_field` and `z_field` of an `xyzchart` differ when set (4.33m) | `not_unique` | the later member: `options/y_field` or `options/z_field` |
 | The queries and the lookups of a panel are 8 at most, and those of a document 400 at most (4.25b, rule 4) | `out_of_range` or `too_large` | the `lookup` above the cap of its panel, or `/sections` |
@@ -3003,6 +3047,14 @@ The optional member `annotations` of the top-level object (4.5, 4.5b) joins form
 - The members of an annotation are necessary in the new object only. No older object gets a necessary member.
 - The import of Grafana makes annotations for the cases of 15.6. A document that the import makes with no annotation has the same bytes as before.
 - The server of this version reads and writes the member. It runs the saved query of an annotation only through the route of 6.21a.
+
+The optional members `width_field` and `fit_width` of the options of a `service_graph` (4.33k) join format 3 with no new version. A `service_graph` can also have one extra query, its nodes query. No object gets a necessary member, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
+
+- A document with no such member and no nodes query keeps its bytes. The reader chain changes nothing for it. The canonical form writes `fit_width` only when it is `true`.
+- A binary that does not know the members refuses a document that has them. It gives `unknown_member` at `.../options/width_field` or at `.../options/fit_width`, and `not_permitted` at `.../data/extra_queries` for a nodes query. The refusal is safe: that binary lists the document as not valid and never serves it (5.17).
+- During a progressive update (5.28), a pod of the previous release lists such a document as not valid until that pod leaves (rule 9). Use the members after the last old pod leaves.
+- The import of Grafana never makes these members and never makes a nodes query (15.6). A document that the import makes has the same bytes as before.
+- The server of this version reads and writes the members. It runs the nodes query as an ordinary extra query (6.20).
 
 Three optional members join format 3 with no new version. They are `extra_queries` of `data`, and `ref` and `hide` of a query (4.15a). The value `query` of the member `by` of a matcher (4.17) joins it too. No object gets a necessary member, and no document that was valid becomes invalid. Rule 8 of this section does not ask for a new version.
 

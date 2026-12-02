@@ -254,7 +254,7 @@ const cellFacts = (p, id) => p.eval(`(() => {
     const l = n.querySelector(".tm__label");
     const lb = l.getBoundingClientRect();
     const shown = getComputedStyle(l).display !== "none";
-    return { cls: n.className, inside: !shown || (lb.left >= b.left - 0.5 && lb.right <= b.right + 0.5 && lb.top >= b.top - 0.5 && lb.bottom <= b.bottom + 0.5), hatch: getComputedStyle(n).backgroundImage.includes("repeating-linear-gradient"), sliver: getComputedStyle(n).boxShadow !== "none" };
+    return { cls: n.className, name: n.querySelector(".tm__name")?.textContent, b: [b.left, b.top, b.right, b.bottom], lb: [lb.left, lb.top, lb.right, lb.bottom], inside: !shown || (lb.left >= b.left - 0.5 && lb.right <= b.right + 0.5 && lb.top >= b.top - 0.5 && lb.bottom <= b.bottom + 0.5), hatch: getComputedStyle(n).backgroundImage.includes("repeating-linear-gradient"), sliver: getComputedStyle(n).boxShadow !== "none" };
   });
   return { cells, legend: [...root.querySelectorAll(".tm__legend .tm__item")].map((i) => i.textContent), footer: !root.querySelector(".tm__footer").hidden, scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth };
 })()`);
@@ -277,11 +277,14 @@ export const cases = [
         const h = await hookOf(p, 1);
         t.eq([h.rows, h.tiles, h.groups, h.levels, h.tiling, h.skipped], [6, 6, 0, 1, "squarify", { none: 0, zero: 0 }], `${scheme}: the record ${JSON.stringify({ ...h, nodes: h.nodes.length })}`);
         // The body has no padding: the treemap has the box of the content element, and the map is 4 px inside it (the padding of ClickHouse Dash).
-        const box = await p.eval(`(() => { const c = document.querySelector('${q(1)}').closest(".panel__content"); const r = document.querySelector('[data-testid="treemap-1"]'); const m = r.querySelector(".tm__map"); const a = c.getBoundingClientRect(); const b = r.getBoundingClientRect(); const k = m.getBoundingClientRect(); return { pad: getComputedStyle(c).padding, ca: [a.left, a.top, a.width, a.height], cb: [b.left, b.top, b.width, b.height], mb: [k.left - b.left, k.top - b.top, k.width, k.height] }; })()`);
+        const box = await p.eval(`(() => { const c = document.querySelector('${q(1)}').closest(".panel__content"); const r = document.querySelector('[data-testid="treemap-1"]'); const m = r.querySelector(".tm__map"); const a = c.getBoundingClientRect(); const b = r.getBoundingClientRect(); const k = m.getBoundingClientRect(); return { pad: getComputedStyle(c).padding, ca: [a.left, a.top, a.width, a.height], cb: [b.left, b.top, b.width, b.height], mb: [k.left - b.left, k.top - b.top, k.width, k.height], client: [m.clientWidth, m.clientHeight] }; })()`);
         t.eq(box.pad, "0px", `${scheme}: no padding of the body`);
         t.eq(box.cb.map(Math.round), box.ca.map(Math.round), `${scheme}: the treemap has the box of the body`);
         t.eq([box.mb[0], box.mb[1]], [4, 4], `${scheme}: the map is 4 px inside`);
-        t.eq([h.w, h.h], [Math.floor(box.mb[2]), Math.floor(box.mb[3])], `${scheme}: the box of the record is the box of the map`);
+        // The footer of the scale (9.19l, section 3, rule 11) has a line of 16.2 px, so the map can have a part of a pixel. The page reads the
+        // whole pixels of the map (clientWidth, clientHeight), and the box of the record is within one pixel of the box of the map.
+        t.eq([h.w, h.h], box.client, `${scheme}: the box of the record is the box of the map`);
+        t.assert(Math.abs(h.w - box.mb[2]) < 1 && Math.abs(h.h - box.mb[3]) < 1, `${scheme}: the box of the record and the box of the map: ${JSON.stringify([h.w, h.h, box.mb])}`);
         // The cells are the layout of the module for this box.
         t.eq(rectsOf(h), await expected(FLAT, h.w, h.h, "squarify"), `${scheme}: the cells`);
         // The colours: the size of the tile `a` is 120 (red from 80), the others are green.
@@ -427,10 +430,10 @@ export const cases = [
           const g = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
           const hex = (css) => { g.clearRect(0, 0, 1, 1); g.fillStyle = css; g.fillRect(0, 0, 1, 1); return "#" + [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join(""); };
           const n = document.querySelector('[data-testid="treemap-1-skip"]');
-          return { inFooter: !!n.closest(".tm__footer"), text: hex(getComputedStyle(n).color), bg: hex(getComputedStyle(document.querySelector('[data-testid="panel-1"]')).backgroundColor), footer: n.closest(".tm__footer").hidden };
+          return { inFooter: !!n.closest(".tm__footer"), text: hex(getComputedStyle(n).color), bg: hex(getComputedStyle(document.querySelector('[data-testid="panel-1"]')).backgroundColor), footer: n.closest(".tm__footer").hidden, note: n.hidden, scale: [...document.querySelectorAll('[data-testid="treemap-1-scale"]')].map((e) => e.textContent) };
         })()`);
-        // Each row has a size and the root has no Others: the note and the footer are hidden.
-        t.eq([noteColours.inFooter, noteColours.footer], [true, true], `${scheme}: the note is in the footer, hidden with no row to count`);
+        // Each row has a size and the root has no Others: the note is hidden. The footer shows the scale of the thresholds (9.19l, section 3, rule 11).
+        t.eq([noteColours.inFooter, noteColours.note, noteColours.footer, noteColours.scale], [true, true, false, ["< 80", "80+"]], `${scheme}: the note is in the footer, hidden with no row to count`);
         t.assert(ratioOf(C, noteColours.text, noteColours.bg) >= 4.5, `${scheme}: the note ${noteColours.text} on ${noteColours.bg}`);
         const pal = await hookOf(p, 7);
         t.eq(new Set(pal.nodes.map((n) => n[6])).size, 1, `${scheme} palette: one colour`);
@@ -747,7 +750,7 @@ export const cases = [
             t.eq(rectsOf(h), await expected(catalogRows(n, per), h.w, h.h, "squarify"), `${at}: the cells of the module for ${h.w} x ${h.h}`);
             const f = await cellFacts(p, id);
             t.eq(f.cells.length, h.cells, `${at}: one element for each cell`);
-            t.assert(f.cells.every((c) => c.inside), `${at}: each label is inside its cell`);
+            t.assert(f.cells.every((c) => c.inside), `${at}: each label is inside its cell ${JSON.stringify(f.cells.filter((c) => !c.inside))}`);
             t.assert(f.cells.filter((c) => c.cls.includes("is-other")).every((c) => c.hatch), `${at}: Others is hatched`);
             t.assert(f.cells.filter((c) => c.cls.includes("is-sliver")).every((c) => c.sliver), `${at}: a cell with no label has its edge mark`);
             t.eq(f.scroll, 0, `${at}: no horizontal scroll of the page`);
@@ -759,8 +762,9 @@ export const cases = [
           // 5,000 tiles in 50 groups: the small groups are one Others of the first level, named in the legend with its count and its size.
           const f3 = await cellFacts(p, 3);
           t.eq(f3.footer, true, `${scheme} ${width}: the footer of the legend`);
-          t.assert(f3.legend.length === 1 && /^Others\d+ groups · [\d.]+ GiB$/.test(f3.legend[0]), `${scheme} ${width}: the legend ${JSON.stringify(f3.legend)}`);
-          t.eq((await cellFacts(p, 1)).footer, false, `${scheme} ${width}: no footer with no Others and no note`);
+          // The scale of the default thresholds comes first (9.19l, section 3, rule 11), then Others.
+          t.assert(f3.legend.length === 3 && f3.legend[0] === "< 80 B" && f3.legend[1] === "80 B+" && /^Others\d+ groups · [\d.]+ GiB$/.test(f3.legend[2]), `${scheme} ${width}: the legend ${JSON.stringify(f3.legend)}`);
+          t.eq((await cellFacts(p, 1)).legend, ["< 80 B", "80 B+"], `${scheme} ${width}: with no Others and no note, the footer has the scale only`);
           t.eq(p.unexpectedProblems(), [], `${scheme} ${width}: page problems`);
           await p.close();
         }

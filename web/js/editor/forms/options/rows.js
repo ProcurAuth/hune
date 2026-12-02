@@ -76,7 +76,7 @@ export const OPTIONS_ORDER = Object.freeze({
   status: ["reduce", "show"],
   clock: ["mode", "timezone", "tick", "time_format", "time_size", "time_bold", "date_format", "date_size", "date_bold", "zone_format", "caption", "target", "count_unit", "edge_text", "font_mono", "background"],
   treemap: ["tiling", "label_field", "size_field", "color_field", "group_field", "label_fields", "path_separator"],
-  service_graph: ["source_field", "target_field", "color_field", "label_field"],
+  service_graph: ["source_field", "target_field", "color_field", "label_field", "width_field", "fit_width"],
   calendar_heatmap: ["calc", "range", "week_start", "color", "hide_le", "cell_gap", "show_month_labels", "show_weekday_labels", "show_legend", "tooltip"],
   xyzchart: ["x_field", "y_field", "z_field", "point_scale", "mouse_wheel_zoom"],
   gauge: ["reduce", "orientation", "show_threshold_labels", "show_threshold_markers", "neutral", "title_size", "value_size", "sizing", "min_width", "min_height"],

@@ -22,6 +22,14 @@
   background-color: var(--surface-panel); border-color: var(--border-strong);
   background-image: repeating-linear-gradient(135deg, var(--hatch) 0, var(--hatch) 4px, transparent 4px, transparent 8px);
 }
+/* The header of a group that opens: a filled strip across the group with a line under it. The first level has a stronger strip and edge, so the
+   first level, the next level and the tiles read as three steps (9.19l, section 3). */
+.tm__node.has-head::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: var(--tm-header); box-sizing: border-box; pointer-events: none;
+  background: color-mix(in srgb, var(--cell) 16%, var(--surface-panel)); border-bottom: 1px solid color-mix(in srgb, var(--cell) 40%, var(--surface-panel));
+}
+.tm__node.is-top { border-color: color-mix(in srgb, var(--cell) 55%, var(--surface-panel)); }
+.tm__node.is-top.has-head::before { background: color-mix(in srgb, var(--cell) 26%, var(--surface-panel)); }
 /* The cell under the pointer and the cell of the cursor: a stronger tint and a ring in the text colour. */
 .tm__node.is-hovered, .tm__node.is-cursor {
   background: color-mix(in srgb, var(--cell) 36%, var(--surface-panel));
@@ -71,6 +79,10 @@
   flex: 0 0 auto; width: 10px; height: 10px; box-sizing: border-box; border-radius: var(--r-sm);
   background-color: var(--surface-panel); border: 1px solid var(--border-strong);
   background-image: repeating-linear-gradient(135deg, var(--hatch) 0, var(--hatch) 4px, transparent 4px, transparent 8px);
+}
+/* A step of the scale: the tint and the edge of a tile in the colour of the step. It keeps its colour in forced colours. */
+.tm__swatch.is-step {
+  background: color-mix(in srgb, var(--tm-cell) 22%, var(--surface-panel)); border-color: color-mix(in srgb, var(--tm-cell) 55%, var(--surface-panel)); forced-color-adjust: none;
 }
 .tm__item-name { color: var(--text); }
 .tm__item-value { font-variant-numeric: tabular-nums; }

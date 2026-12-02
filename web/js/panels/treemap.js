@@ -13,8 +13,10 @@ import { buildLink, numericOf } from "../links.js";
 import { maxRows } from "../queries.js";
 import { layoutTreemap } from "../treemap_layout.js";
 import {
-  buildTree, cardOf, cardPlace, countText, describeTiles, groupTree, hookOf, labelMode, layoutError, metaText, moveCursor, skipNote, tileFill,
+  buildTree, cardOf, cardPlace, countText, describeTiles, groupTree, hookOf, labelMode, layoutError, metaText, moveCursor, scaleItems, skipNote, tileFill,
+  cutValues, tileMetaShown,
 } from "../treemap_model.js";
+import { resolveFill } from "../colors.js";
 import { closeMenu, el, emptyState, openMenu, uniqueId } from "../ui.js";
 import { isDarkTheme } from "./common.js";
 import { sharedRange } from "./series.js";
@@ -61,6 +63,13 @@ export function render(host, ctx) {
   const timeField = fields.find((f) => f.kind === "time");
   const seriesName = (fields.find((f) => f.ref) || {}).ref || "A";
   const valueText = (node) => (node.row >= 0 ? sizeDisplay(node.row).text : sizeDisplay.valueDisplay(node.value).text);
+  // The colour value of a tile in its label, when the colour field is not the size field (9.19l, section 3, rule 4).
+  const colourText = (node) => {
+    if (at.color === at.size) return "";
+    const v = colorDisplay(node.row);
+    return v.empty ? "" : v.text;
+  };
+
   const tiles = stats.tiles;
   const view = groupTree(built.root);
   const total = built.root.value;
@@ -82,13 +91,19 @@ export function render(host, ctx) {
   root.append(map, footer, anchor, card, desc, live);
   desc.textContent = `${tiles.toLocaleString("en-US")} ${tiles === 1 ? "tile" : "tiles"} and ${stats.groups.toLocaleString("en-US")} ${stats.groups === 1 ? "group" : "groups"}. ${describeTiles(built.root, valueText).join("; ")}.`;
 
+  // The scale of the colours: one item for each step of the thresholds of the colour field (9.19l, section 3, rule 11).
+  const scale = scaleItems(colorField.config);
+  const swatches = scale.map(() => el("span", { class: "tm__swatch is-step", "aria-hidden": "true" }));
+  const paintScale = () => scale.forEach((it, k) => swatches[k].style.setProperty("--tm-cell", resolveFill(it.color, isDarkTheme())));
+  scale.forEach((it, k) => legend.append(el("span", { class: "tm__item", dataset: { testid: `treemap-${id}-scale` } }, swatches[k], el("span", { class: "tm__item-name", text: it.text }))));
+  paintScale();
   // The legend names "Others" of the first level, with its count and its size (band() of ClickHouse Dash).
   const topOther = view.children.find((n) => n.kind === "other");
   if (topOther) {
     legend.append(el("span", { class: "tm__item" }, el("span", { class: "tm__swatch is-other", "aria-hidden": "true" }), el("span", { class: "tm__item-name", text: "Others" }),
       el("span", { class: "tm__item-value", text: `${countText(topOther.members, topOther.memberKind)}${SEP}${valueText(topOther)}` })));
   }
-  footer.hidden = !topOther && !note;
+  footer.hidden = !topOther && !note && !scale.length;
 
   // --- the layout and the cells ----------------------------------------------------------------------------------------------------
   let cells = [];
@@ -105,11 +120,15 @@ export function render(host, ctx) {
     const mode = labelMode(r);
     const node = r.node;
     const kind = node.kind;
-    const meta = metaText(node);
+    const tile = kind === "tile";
+    const meta = tile ? colourText(node) : metaText(node);
+    // The colour value of a tile shows in the full and the compact forms, when its line fits (`build` measures it, 9.19l, section 3, rule 4).
+    const shownMeta = tile ? tileMetaShown(mode.mode) : mode.meta;
     const label = el("span", { class: `tm__label${mode.mode === "full" ? "" : ` is-${mode.mode}`}` },
       el("span", { class: "tm__name", text: node.name || "Unnamed" }),
-      el("span", { class: "tm__details" }, el("span", { class: "tm__size", text: valueText(node) }), ...(meta ? [el("span", { class: "tm__meta", hidden: !mode.meta, text: meta })] : [])));
-    const div = el("div", { class: `tm__node is-${kind}${r.branch ? " is-branch" : " is-terminal"}${mode.sliver ? " is-sliver" : ""}` }, label);
+      el("span", { class: "tm__details" }, el("span", { class: "tm__size", text: valueText(node) }), ...(meta ? [el("span", { class: "tm__meta", hidden: !shownMeta, text: meta })] : [])));
+    // A group that opens at the first level has the stronger header (9.19l, section 3, rule 3).
+    const div = el("div", { class: `tm__node is-${kind}${r.branch ? " is-branch" : " is-terminal"}${r.branch && r.header > 0 ? " has-head" : ""}${r.branch && r.depth === 1 ? " is-top" : ""}${mode.sliver ? " is-sliver" : ""}` }, label);
     const s = div.style;
     s.left = px(r.x);
     s.top = px(r.y);
@@ -152,6 +171,8 @@ export function render(host, ctx) {
       frag.append(div);
     }
     map.replaceChildren(frag);
+    // A colour value that its line cuts does not show: the page reads all the lines, then hides. A value is never cut (9.19l, section 3, rule 4).
+    for (const m of cutValues([...map.querySelectorAll(".tm__node.is-tile .tm__meta")])) m.hidden = true;
     // The card closes when the panel draws again (section 5, rule 7). The cursor keeps its node when the node still has a cell.
     hideCard();
     hovered = null;
@@ -161,11 +182,12 @@ export function render(host, ctx) {
     return true;
   }
   const writeHook = () => {
-    host.dataset.treemap = JSON.stringify(hookOf(stats, size, o.tiling, cells, labels, colourOf));
+    host.dataset.treemap = JSON.stringify({ ...hookOf(stats, size, o.tiling, cells, labels, colourOf), scale: scale.map((it) => it.text) });
   };
-  // A new theme gives new colours to the tiles: a named colour has a shade for each theme (9.16). The layout stays.
+  // A new theme gives new colours to the tiles and to the swatches of the scale: a named colour has a shade for each theme (9.16). The layout stays.
   function recolour() {
     for (const [r, div] of elOf) if (r.node.kind === "tile") div.style.setProperty("--tm-cell", colourOf(r.node));
+    paintScale();
     writeHook();
   }
 
