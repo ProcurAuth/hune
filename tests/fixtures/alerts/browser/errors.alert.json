@@ -1,0 +1,43 @@
+{
+  "format_version": 1,
+  "uid": "errors-draft",
+  "title": "Errors draft",
+  "enabled": true,
+  "unit": "none",
+  "every": "1m",
+  "queries": [
+    {
+      "ref": "A",
+      "source": "prod",
+      "format": "table",
+      "sql": ["SELECT host, value FROM analytics.alert_metric"],
+      "time_from": "now-5m",
+      "min_interval": null,
+      "max_data_points": 1
+    }
+  ],
+  "expressions": [
+    { "ref": "B", "kind": "reduce", "input": "A", "function": "median", "mode": "strict" },
+    { "ref": "C", "kind": "math", "expression": "$Z + 1" },
+    {
+      "ref": "D",
+      "kind": "threshold",
+      "input": "A",
+      "steps": [
+        { "severity": "critical", "is": "above", "values": [10] },
+        { "severity": "warning", "is": "below", "values": [20] },
+        { "severity": "info", "is": "above", "values": [30] }
+      ]
+    },
+    { "ref": "E", "kind": "math", "expression": "$A * 2" }
+  ],
+  "condition": "B",
+  "fire_after": null,
+  "keep_firing_for": null,
+  "if_no_data": "error",
+  "if_error": "error",
+  "notify": [
+    { "after": "5m", "channels": ["portal-oncall", "portal-oncall"] },
+    { "after": "1m", "channels": ["ops-telegram"] }
+  ]
+}

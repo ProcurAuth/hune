@@ -231,11 +231,16 @@ export async function seedAlerts(server, ch, { headers = {}, wait = true } = {})
     const r = await a.createFolder(id, title);
     if (r.status !== 201) throw new Error(`folder ${id}: ${r.status} ${r.text.slice(0, 300)}`);
   }
-  // The value of ingest-recover changes during the seed: each server reads its own metric, so a second seed leaves the first server as it is.
-  const tput = `tput_${server.database || "main"}`;
-  await setValues(ch, [[tput, "i1", 500]]);
+  // The values of ingest-recover and db-keep change during the seed: each server reads its own metrics, so a second seed leaves the first
+  // server as it is.
+  const own = (metric) => `${metric}_${server.database || "main"}`;
+  const tput = own("tput");
+  const keep = own("keep");
+  await setValues(ch, [[tput, "i1", 500], [keep, "r1", 5]]);
+  const OWN = { "ingest-recover": "tput", "db-keep": "keep" };
   for (const [folder, fixed] of ALERTS) {
-    const doc = fixed.uid === "ingest-recover" ? { ...fixed, queries: [{ ...fixed.queries[0], sql: [metricSql(tput)] }] } : fixed;
+    const m = OWN[fixed.uid];
+    const doc = m ? { ...fixed, queries: [{ ...fixed.queries[0], sql: [fixed.queries[0].sql[0].replace(`name = '${m}'`, `name = '${own(m)}'`)] }] } : fixed;
     const r = await a.create(folder, doc);
     if (r.status !== 201) throw new Error(`create ${doc.uid}: ${r.status} ${r.text.slice(0, 600)}`);
   }
@@ -254,7 +259,7 @@ export async function seedAlerts(server, ch, { headers = {}, wait = true } = {})
   await a.waitItem("ingest-recover", (i) => i.status && i.status.clear_in_ms !== null, { what: "ingest-recover clearing" });
   // keep_state: one decided run, then each run fails.
   await a.waitItem("db-keep", (i) => i.status && i.status.last_run && i.status.last_run.class === "decided", { what: "db-keep decided" });
-  await setValues(ch, [["keep", "r1", -1]]);
+  await setValues(ch, [[keep, "r1", -1]]);
   await a.waitItem("db-keep", (i) => i.status && i.status.last_run && i.status.last_run.class === "error", { what: "db-keep failing" });
   // A uid silence of two hours on ingest-lag.
   const now = Date.now();
