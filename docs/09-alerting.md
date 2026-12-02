@@ -4077,7 +4077,11 @@ Rows added to the table of 13.5. Each other key of this section accepts the form
 | `alerting.postgres.owner.user` | V, E, F | no |
 | `alerting.postgres.owner.password` | E, F | yes |
 
-The key `url` of the type `webhook` is not a secret, so a value in the file stays valid. The effective configuration shows a value from the file as it is. It hides a value from `url_env` or `url_file` as `<hidden>`, with its source (13.20). Each check of 29.7 applies to the value, with no regard to its source. The key `alerting.ca_file` is a path key, not an indirection (13.6). The key `alerting.public_url` is not a secret and is the same on each instance, so it accepts the form V only. The rules of 13.5 apply to each row. Give exactly one form, and never a secret in clear text. The variable or the file must exist and must not be empty.
+The key `url` of the type `webhook` is not a secret, so a value in the file stays valid.
+
+The effective configuration shows a value from the file as it is. It hides a value from `url_env` or `url_file` as `<hidden>`, with its source (13.20). Each check of 29.7 applies to the value, with no regard to its source.
+
+The key `alerting.ca_file` is a path key, not an indirection (13.6). The key `alerting.public_url` is not a secret and is the same on each instance, so it accepts the form V only. The rules of 13.5 apply to each row. Give exactly one form, and never a secret in clear text. The variable or the file must exist and must not be empty.
 
 ### 29.7 Checks of values after the key table
 
@@ -4141,7 +4145,9 @@ W30 comes after W1 in the log (27.17). The order of the other lines is the order
 
 ### 29.10 print-config, print-reference and the start log
 
-`print-config` (13.20) prints one line for each key of 29.4, 29.4a and 29.5 that has a value, in the order of 29.2. A duration shows in its canonical form, and a list shows in brackets. A secret shows as `<hidden>`, with the source of its value: `env:VAR` or `file:/path`. The key `url` of the type `webhook` shows as `<hidden>` when its value comes from `url_env` or `url_file`. A key with the forms E or F shows its own name, without `_env` or `_file`. A `channel` block shows the keys of its type only.
+`print-config` (13.20) prints one line for each key of 29.4, 29.4a and 29.5 that has a value, in the order of 29.2. A duration shows in its canonical form, and a list shows in brackets. A secret shows as `<hidden>`, with the source of its value: `env:VAR` or `file:/path`. The key `url` of the type `webhook` shows as `<hidden>` when its value comes from `url_env` or `url_file`.
+
+A key with the forms E or F shows its own name, without `_env` or `_file`. A `channel` block shows the keys of its type only.
 
 Four lines of the output for the file of 13.17 (29.11), one of each form:
 
