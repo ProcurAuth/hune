@@ -855,7 +855,8 @@ export function mountBuilder(host) {
 
   function saveFailed(error) {
     const c = classifySaveError(error, "alert");
-    if (c.kind === "conflict") {
+    // A saved alert that another person deleted gives `404 not_found` to the save: the conflict screen reads theirs and says so (10.10, 30a.15).
+    if (c.kind === "conflict" || (!S.isNew && error && error.code === "not_found")) {
       S.conflict = { error };
       draw();
       return;
