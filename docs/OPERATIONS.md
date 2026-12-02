@@ -30,14 +30,14 @@ In the mode `open`, a reverse proxy must authenticate each request. Put it in fr
 | Route | Answer |
 | --- | --- |
 | `/livez` | `200` while the process runs. The command `hune health -c <file>` calls it. |
-| `/readyz` | `503` during the schema work, before the first load of the catalog and after the stop signal, else `200`. The body is JSON. A source that is down never makes it fail. |
+| `/readyz` | `503` during the schema work, before the first load of the catalog and after the stop signal, else `200`. The body is JSON. A source that is down never makes it fail. With the alert module, the member `alerting` gives `off`, `leader`, `follower` or `paused`, and it never changes the status. |
 | `/metrics` | The Prometheus text format. |
 
-The metrics have the prefix `hune_`. They count requests, query time and rows for each source, the queue wait, the store state and the PDP calls.
+The metrics have the prefix `hune_`. They count requests, query time and rows for each source, the queue wait, the store state and the PDP calls. The metrics `hune_alert_*` give the leader, the runs, the incidents and the messages of the alerts (26.20).
 
 ## Logs and telemetry
 
-`serve` writes one JSON object for each line on the standard output. Each line has `ts`, `level` and `event`. A line of a request has `request_id`. The key `log.level` sets the lowest level. Hune writes an audit line `dashboard.changed` for each change of a dashboard. In the mode `authzen`, the line has the subject.
+`serve` writes one JSON object for each line on the standard output. Each line has `ts`, `level` and `event`. A line of a request has `request_id`. The key `log.level` sets the lowest level. Hune writes an audit line `dashboard.changed` for each change of a dashboard, and `alert.changed` for each change of an alert. In the mode `authzen`, the line has the subject.
 
 With `telemetry.enabled = true`, Hune exports traces with OTLP. Set each telemetry value in the file. Hune reads no `OTEL_*` variable.
 
@@ -47,7 +47,7 @@ Each source has keys for the time, the rows, the bytes, the size of a query and 
 
 ## Stop
 
-SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune waits 5 seconds. It stops the accept, lets the requests in flight end for `server.shutdown_grace` and cancels the queries that remain. Give the container more time than the grace plus 5 seconds.
+SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune waits 5 seconds. It stops the accept, lets the requests in flight end for `server.shutdown_grace` and cancels the queries that remain. Give the container more time than the grace plus 5 seconds. The leader of the alerts starts no run and no message after the signal, and it releases its lock.
 
 ## A Kafka or Redpanda source
 
@@ -250,9 +250,18 @@ A walk of SCAN reads the whole key space of the database 0. Set `max_scan_steps`
 
 The slow log of the server keeps the arguments of the commands of each client. The query `slowlog` of Hune drops them, but the account can read them with `slowlog|get`. Remove this grant when the slow log can hold secrets.
 
+## Alerting
+
+The alert module needs the PostgreSQL store as the primary store. One instance at a time runs the alerts: the leader holds a session lock of PostgreSQL. The other instances wait and take the lock when the leader stops.
+
+- `storage.postgres.host` MUST reach the primary server directly. A pooler between Hune and the server is not valid, because the lock needs one session.
+- Watch two metrics from a system outside Hune. The sum of `hune_alert_leader` over the instances is 1. The newest `hune_alert_last_tick_timestamp_seconds` is less than 60 s old.
+- When PostgreSQL is away, the module pauses: no run and no message. The event `alerting.paused` gives the reason, and `alerting.resumed` follows. Each alert that is overdue then runs one time.
+- Section 31.8 gives the procedures for a flood of messages, a stuck leader, a leaked channel key and an author who loses a grant.
+
 ## Backup and restore
 
-The command `hune export --to <dir>` writes a store as a volume layout. The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard. The history of the page restores an old version with no stop. A volume works well with `git`. Section 14.22 of the specification has the procedures.
+The command `hune export --to <dir>` writes a store as a volume layout, with the alerts but not their state. The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard, and `hune restore --alert <uid>` a deleted alert. The history of the page restores an old version with no stop. A volume works well with `git`. Section 14.22 of the specification has the procedures.
 
 ## Upgrade
 
@@ -261,8 +270,9 @@ The command `hune export --to <dir>` writes a store as a volume layout. The comm
 3. Make a backup with `hune export`.
 4. Replace the binary. With a volume, stop the old process first, because the lock lets one writer run.
 5. With PostgreSQL, update the Deployment with `RollingUpdate` and `maxUnavailable: 0`. The new pod upgrades the schema at its start. Before a release with a schema step, make a backup. A release 0.3.x binary refuses the new schema, so the first update from 0.3.x stops the old pods first (section 14.19).
-6. A change of the document format needs no step. The server reads every released format and writes the current format at a save (section 14.20).
-7. Find the log line `server.ready` and read each `config.warning`.
+6. The first release with the alert module adds the schema step 4 and the block `alerting`. Add `alerting { enabled = false }` to each file before the update (section 14.19).
+7. A change of the document format needs no step. The server reads every released format and writes the current format at a save (section 14.20).
+8. Find the log line `server.ready` and read each `config.warning`.
 
 ## Find a problem
 
@@ -284,5 +294,7 @@ The command `hune export --to <dir>` writes a store as a volume layout. The comm
 | `422 query_limit` with `max_scan_steps` | The walk of the query needs more steps than the key permits. Use a more exact pattern, or set a higher cap. |
 | `403 ceiling_exceeded` | A result went above a ceiling of the PDP or a key of the source. The body names the limit. |
 | `503 pdp_unavailable` | The PDP does not answer or the answer is not valid. Hune never grants in this case. |
+| `503 alerting_unavailable` | PostgreSQL does not answer for the state of the alerts. The runs pause. Read the event `alerting.paused`. |
+| `404 alerting_disabled` | The file has `alerting { enabled = false }`, so the routes of the alerts do not exist. |
 | The volume does not start | Another process holds the lock. The message names the path and the holder. |
 | A change on the volume does not show | The catalog polls each volume at the `rescan_interval` of its block. |
