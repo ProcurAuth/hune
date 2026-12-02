@@ -3,6 +3,7 @@
 
 mod adhoc_filters;
 mod alerting_channels;
+mod alerting_dispatch;
 mod alerting_pg;
 mod annotation_query;
 mod api;

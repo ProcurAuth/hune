@@ -131,11 +131,8 @@ impl Reply {
         let subject = parts.next()?;
         let detail = parts.next()?;
         let digits = |s: &str, max: usize| !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_digit());
-        (parts.next().is_none()
-            && matches!(class, "2" | "4" | "5")
-            && digits(subject, 3)
-            && digits(detail, 3))
-        .then(|| first.to_owned())
+        (parts.next().is_none() && matches!(class, "2" | "4" | "5") && digits(subject, 3) && digits(detail, 3))
+            .then(|| first.to_owned())
     }
 }
 

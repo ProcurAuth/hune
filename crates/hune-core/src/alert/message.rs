@@ -37,7 +37,8 @@ pub const PORTAL_LIMIT: usize = 128;
 /// The value of the member `schema` of a body of the type `webhook` (28.5).
 pub const WEBHOOK_SCHEMA: &str = "hune.alert.v1";
 /// The characters that the type `discord` escapes in a data text (28.7 rule 4).
-pub const DISCORD_SPECIAL: [char; 16] = ['\\', '*', '_', '~', '`', '|', '>', '<', '#', '-', '[', ']', '(', ')', '@', ':'];
+pub const DISCORD_SPECIAL: [char; 16] =
+    ['\\', '*', '_', '~', '`', '|', '>', '<', '#', '-', '[', ']', '(', ')', '@', ':'];
 /// The most bytes of UTF-8 in one encoded word of the subject (28.8 rule 6).
 pub const SUBJECT_WORD_BYTES: usize = 39;
 

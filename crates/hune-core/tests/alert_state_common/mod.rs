@@ -228,6 +228,7 @@ impl Store {
                 let r = self.row_mut(*row);
                 assert!(r.attempts >= 1, "send facts of a row with no attempt");
                 assert!(last_status.is_none_or(|s| (100..=599).contains(&s)));
+                assert!(remote_code.as_deref().is_none_or(|c| !c.is_empty() && c.len() <= 64));
                 assert!(targets.is_none() || r.status == RowStatus::Sent, "targets of a row that is not sent");
             }
             Write::SetDue { row, due_at } => {

@@ -265,7 +265,8 @@ const D2: &str = "SELECT o.id::text, o.incident_id::text, o.channel, o.seq, o.ki
   FROM hune_alert_outbox o JOIN hune_alert_incidents i ON i.id = o.incident_id
  WHERE o.id = $1::text::uuid";
 /// D3: one incident, open or closed.
-const D3: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents WHERE id = $1::text::uuid";
+const D3: &str =
+    "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents WHERE id = $1::text::uuid";
 /// D4: the rows of the pairs of one incident that the checks at render read: the `opened` rows, the `pending` rows and
 /// the `sent` rows (26.13: the last `sent` row of a pair and its level).
 const D4: &str = r#"SELECT id::text, incident_id::text, channel, seq, kind, step, level, word, status, created_at,

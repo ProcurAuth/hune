@@ -172,7 +172,11 @@ fn render(c: &Case) -> String {
     let levels: Vec<Level> = a
         .levels
         .iter()
-        .map(|l| Level { severity: parse::<Severity>(&l.severity), is: parse::<LevelIs>(&l.is), values: l.values.clone() })
+        .map(|l| Level {
+            severity: parse::<Severity>(&l.severity),
+            is: parse::<LevelIs>(&l.is),
+            values: l.values.clone(),
+        })
         .collect();
     let alert = AlertFacts {
         uid: &a.uid,
@@ -324,13 +328,8 @@ fn al_c12_the_longest_text_with_no_series_line_fits_the_limit_of_discord() {
     let reason = ":".repeat(200);
     let public_url = format!("https://{}", "h".repeat(512 - 8));
     let level = Level { severity: Severity::Info, is: LevelIs::Above, values: vec![1.0] };
-    let alert = AlertFacts {
-        uid: &uid,
-        title: Some(&title),
-        folder: Some("f"),
-        unit: "none",
-        first_level: Some(&level),
-    };
+    let alert =
+        AlertFacts { uid: &uid, title: Some(&title), folder: Some("f"), unit: "none", first_level: Some(&level) };
     let at = time("2026-12-01T12:03:30.000Z");
     let row = RowFacts { kind: RowKind::Recovered, incident: "0192a1b2-0000-7000-8000-000000000001", channel: "c", at };
     let message = Message {

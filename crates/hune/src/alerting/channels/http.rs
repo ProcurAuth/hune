@@ -47,12 +47,9 @@ impl Target {
     /// Reads `http://host[:port][/path]` or `https://host[:port][/path]`. A query, a fragment or user information
     /// gives `None`, as does an empty host.
     pub fn parse(url: &str) -> Option<Target> {
-        let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
-            (true, r)
-        } else if let Some(r) = url.strip_prefix("http://") {
-            (false, r)
-        } else {
-            return None;
+        let (https, rest) = match url.strip_prefix("https://") {
+            Some(r) => (true, r),
+            None => (false, url.strip_prefix("http://")?),
         };
         let (authority, path) = match rest.find('/') {
             Some(i) => (&rest[..i], &rest[i..]),
@@ -273,12 +270,17 @@ mod tests {
     #[test]
     fn a_target_has_the_parts_of_its_url_and_hides_them_in_debug() {
         let t = Target::parse("https://api.telegram.org/botSECRET/sendMessage").unwrap();
-        assert_eq!((t.https, t.host.as_str(), t.port, t.path.as_str()), (true, "api.telegram.org", 443, "/botSECRET/sendMessage"));
+        assert_eq!(
+            (t.https, t.host.as_str(), t.port, t.path.as_str()),
+            (true, "api.telegram.org", 443, "/botSECRET/sendMessage")
+        );
         assert!(!format!("{t:?}").contains("SECRET"));
         let t = Target::parse("http://[::1]:8080").unwrap();
         assert_eq!((t.https, t.host.as_str(), t.port, t.path.as_str()), (false, "::1", 8080, "/"));
         assert_eq!(t.host_header(), "[::1]:8080");
-        for bad in ["ftp://x", "https://", "https://u@x/", "https://x/?q", "https://x/#f", "https://x:0/", "https://x/a b"] {
+        for bad in
+            ["ftp://x", "https://", "https://u@x/", "https://x/?q", "https://x/#f", "https://x:0/", "https://x/a b"]
+        {
             assert!(Target::parse(bad).is_none(), "{bad}");
         }
     }

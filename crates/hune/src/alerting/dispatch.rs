@@ -128,12 +128,7 @@ where
 /// leadership stays.
 fn data_failure(shared: &Shared, e: &StateError) {
     shared.state.metrics.alert.state_write_failures.inc();
-    shared
-        .state
-        .logger
-        .event(LogLevel::Warn, "alert.dispatch.failed")
-        .opt_str("sqlstate", e.sqlstate())
-        .emit();
+    shared.state.logger.event(LogLevel::Warn, "alert.dispatch.failed").opt_str("sqlstate", e.sqlstate()).emit();
 }
 
 /// The alert of a row at the render (28.3 rule 16): the current document, or the newest version that holds a valid
@@ -157,7 +152,9 @@ impl AlertView {
 
 async fn alert_view(shared: &Shared, uid: &str) -> AlertView {
     let mut folder: Option<String> = None;
-    let Ok(id) = Uid::parse(uid) else { return AlertView { title: None, folder, unit: String::new(), levels: Vec::new() } };
+    let Ok(id) = Uid::parse(uid) else {
+        return AlertView { title: None, folder, unit: String::new(), levels: Vec::new() };
+    };
     if let Some(entry) = shared.catalog.alert(&id) {
         match &*entry {
             CatalogEntry::Valid { current, doc } => {
@@ -174,7 +171,7 @@ async fn alert_view(shared: &Shared, uid: &str) -> AlertView {
             folder = metas.iter().max_by_key(|m| m.version).map(|m| m.folder.to_string());
         }
         let mut metas = metas;
-        metas.sort_by(|a, b| b.version.cmp(&a.version));
+        metas.sort_by_key(|m| std::cmp::Reverse(m.version));
         for meta in metas.iter().filter(|m| m.etag.is_some()) {
             if let Ok(version) = store.version(&key, meta.version).await
                 && let Some(bytes) = version.bytes
@@ -313,7 +310,9 @@ impl Dispatcher {
             let mut ids = new_row_id;
             let (rendered, mut writes) = render(&row, &input, now, &mut ids);
             let first = match (&rendered, client_ref) {
-                (Render::Ended { status, detail }, _) => First::Ended { status: *status, detail: detail.as_str().to_owned() },
+                (Render::Ended { status, detail }, _) => {
+                    First::Ended { status: *status, detail: detail.as_str().to_owned() }
+                }
                 (Render::Send(_), _) if !free => return Ok(First::Skip),
                 (Render::Send(message), Some(client)) => {
                     let incident = id_text(row.incident);
@@ -482,7 +481,7 @@ async fn send(shared: Arc<Shared>, queue: Arc<SessionQueue>, job: SendJob) -> Re
         let mut tx = session.begin().await.map_err(Step::Statement)?;
         let now = shared.clock.wall();
         let mut ids = new_row_id;
-        let mut writes = finish_attempt_with(&job.row, &result, now, &backoff, &mut ids);
+        let mut writes = finish_attempt_with(&job.row, result, now, &backoff, &mut ids);
         writes.push(Write::SetSendFacts {
             row: job.row.id,
             last_status: attempt.status,
@@ -663,7 +662,13 @@ impl ChannelTests {
             event = event.opt_str("remote_code", attempt.remote_code.as_deref());
         }
         event.field("duration_ms", elapsed).emit();
-        Ok(TestSent { channel: name.to_owned(), channel_type: client.channel_type(), at: now, elapsed_ms: elapsed, attempt })
+        Ok(TestSent {
+            channel: name.to_owned(),
+            channel_type: client.channel_type(),
+            at: now,
+            elapsed_ms: elapsed,
+            attempt,
+        })
     }
 
     /// The number of the accepted tests of this pod.

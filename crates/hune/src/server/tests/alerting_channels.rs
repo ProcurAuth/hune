@@ -132,7 +132,8 @@ fn text_of(ty: ChannelType, m: &Message) -> String {
         unit: "percent",
         first_level: Some(&level),
     };
-    let row = RowFacts { kind: RowKind::Opened, incident: "0192a1b2-0000-7000-8000-000000000001", channel: "c", at: at() };
+    let row =
+        RowFacts { kind: RowKind::Opened, incident: "0192a1b2-0000-7000-8000-000000000001", channel: "c", at: at() };
     message_text(ty, &Keys { public_url: "https://hune.example.org", max_series_listed: 3 }, &alert, &row, m)
 }
 
@@ -159,7 +160,10 @@ async fn al_c01_portal_sends_the_title_with_the_bearer_key_and_the_idempotency_k
     // A key with no `alert.send` on the group: `403` and the code of the portal, final.
     fake.push(Reply::status(403, r#"{"error":{"code":"forbidden_group","message":"no"}}"#));
     let a = send(portal(&fake.url(true, ""), false), Some(CA), title).await;
-    assert_eq!((class(&a), a.status, a.remote_code.as_deref()), (Some((Class::Status, false)), Some(403), Some("forbidden_group")));
+    assert_eq!(
+        (class(&a), a.status, a.remote_code.as_deref()),
+        (Some((Class::Status, false)), Some(403), Some("forbidden_group"))
+    );
     assert!(fake.requests().iter().all(|r| r.header("idempotency-key") == Some(KEY)));
 }
 
@@ -211,7 +215,8 @@ async fn al_c04_discord_sends_the_escaped_text_with_no_mention_and_no_embed() {
     let fake = FakeHttp::start(true, Reply::status(204, "")).await;
     let (_, m) = message(true);
     let text = text_of(ChannelType::Discord, &m);
-    let vectors: Value = serde_json::from_str(include_str!("../../../../../tests/golden/alert/AL-N-messages.json")).unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../../../tests/golden/alert/AL-N-messages.json")).unwrap();
     let n10 = vectors["cases"].as_array().unwrap().iter().find(|c| c["id"] == "AL-N10").unwrap();
     assert_eq!(text, n10["expect"]["text"].as_str().unwrap());
     let a = send(discord(&fake.url(true, "/api/webhooks/42/hook-token")), Some(CA), &text).await;
@@ -253,8 +258,28 @@ async fn al_c05_email_with_implicit_tls_and_with_starttls_sends_the_commands_of_
         ]);
         assert_eq!(fake.log(), want, "{mode:?}");
         // The headers in the order of rule 5.
-        let names: Vec<&str> = data.split("\r\n\r\n").next().unwrap().split("\r\n").filter_map(|l| l.split(':').next()).filter(|n| !n.starts_with(' ')).collect();
-        assert_eq!(names, ["From", "To", "Subject", "Date", "Message-ID", "MIME-Version", "Content-Type", "Content-Transfer-Encoding", "Auto-Submitted"]);
+        let names: Vec<&str> = data
+            .split("\r\n\r\n")
+            .next()
+            .unwrap()
+            .split("\r\n")
+            .filter_map(|l| l.split(':').next())
+            .filter(|n| !n.starts_with(' '))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "From",
+                "To",
+                "Subject",
+                "Date",
+                "Message-ID",
+                "MIME-Version",
+                "Content-Type",
+                "Content-Transfer-Encoding",
+                "Auto-Submitted"
+            ]
+        );
     }
 }
 
@@ -425,18 +450,21 @@ async fn al_c14_the_test_send_has_the_fixed_text_one_attempt_and_a_key_of_its_ow
     let uuid = key.strip_prefix("hune-test-").expect("the key of a test");
     assert!(uuid.len() == 36 && uuid.as_bytes()[14] == b'7', "{key}");
     let body = rs[0].json();
-    assert_eq!((body["word"].as_str(), body["kind"].as_str(), body["alert"].is_null()), (Some("TEST"), Some("test"), true));
+    assert_eq!(
+        (body["word"].as_str(), body["kind"].as_str(), body["alert"].is_null()),
+        (Some("TEST"), Some("test"), true)
+    );
     assert!(matches!(tests.send(&state, &keys, "nope", at()).await, Err(TestRefused::NotFound)));
     // The events and the metric of 28.10 rule 9, with no secret and no URL.
     let lines = h.logger.memory_lines();
-    let tested: Vec<Value> = lines
-        .iter()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap())
-        .filter(|e| e["kind"] == "test")
-        .collect();
+    let tested: Vec<Value> =
+        lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["kind"] == "test").collect();
     assert_eq!(tested.len(), 2);
     assert_eq!(tested[0]["event"], "notification.sent");
-    assert_eq!((tested[1]["event"].as_str(), tested[1]["class"].as_str()), (Some("notification.failed"), Some("status")));
+    assert_eq!(
+        (tested[1]["event"].as_str(), tested[1]["class"].as_str()),
+        (Some("notification.failed"), Some("status"))
+    );
     let (tg_addr, wh_addr) = (tg.addr.to_string(), wh.addr.to_string());
     for l in &lines {
         for secret in [BOT_TOKEN, HEADER_VALUE, tg_addr.as_str(), wh_addr.as_str(), "Hune test message"] {

@@ -13,9 +13,7 @@ pub(crate) mod http;
 pub(crate) mod smtp;
 
 use crate::config::{AlertingEnabled, ChannelConfig, ChannelKind, PortalRecipient};
-use hune_core::alert::message::{
-    ChannelType, PortalTarget, discord_body, email_message, portal_body, telegram_body,
-};
+use hune_core::alert::message::{ChannelType, PortalTarget, discord_body, email_message, portal_body, telegram_body};
 use hune_core::document::TextEnum;
 use hune_core::time::UtcMillis;
 use serde_json::Value;
@@ -252,7 +250,9 @@ impl Client {
             }
             ChannelKind::Email { .. } => return Attempt::no_answer(Class::Protocol),
         };
-        let Some(target) = http::Target::parse(&url) else { return Attempt::failed(Class::Protocol, false, None, None) };
+        let Some(target) = http::Target::parse(&url) else {
+            return Attempt::failed(Class::Protocol, false, None, None);
+        };
         let pairs: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
         match http::post(&target, self.tls.as_ref(), &ua, &pairs, body.into_bytes()).await {
             Ok(answer) => interpret(self.ty, answer.status, &answer.body),
@@ -284,7 +284,9 @@ fn int_code(v: Option<&Value>, low: u64, high: u64) -> Option<String> {
 
 /// The status that each HTTP type tries again (28.9 rule 2): `408` for `portal` and `webhook`, `429` and 5xx for each.
 fn retried(ty: ChannelType, status: u16) -> bool {
-    status == 429 || (500..=599).contains(&status) || (status == 408 && matches!(ty, ChannelType::Portal | ChannelType::Webhook))
+    status == 429
+        || (500..=599).contains(&status)
+        || (status == 408 && matches!(ty, ChannelType::Portal | ChannelType::Webhook))
 }
 
 /// The attempt of an HTTP answer, by the tables of 28.9 rules 1, 2 and 7. A status that is not a success of the type
@@ -293,9 +295,7 @@ pub fn interpret(ty: ChannelType, status: u16, body: &[u8]) -> Attempt {
     match ty {
         ChannelType::Portal => match status {
             201 => match json(body).as_ref().and_then(|v| v.get("targets")).and_then(Value::as_u64) {
-                Some(n) if n <= 1_000_000 => {
-                    Attempt { targets: u32::try_from(n).ok(), ..Attempt::sent(status) }
-                }
+                Some(n) if n <= 1_000_000 => Attempt { targets: u32::try_from(n).ok(), ..Attempt::sent(status) },
                 _ => Attempt::failed(Class::Protocol, true, Some(status), None),
             },
             200 => {
@@ -355,14 +355,18 @@ mod tests {
         assert_eq!(class(&interpret(Portal, 200, br#"{"duplicate":true}"#)), None);
         assert_eq!(class(&interpret(Portal, 200, br#"{"duplicate":false}"#)), Some(("protocol", true)));
         assert_eq!(class(&interpret(Portal, 200, b"")), Some(("protocol", true)));
-        for (s, retry) in [(408, true), (429, true), (500, true), (599, true), (302, false), (400, false), (404, false)] {
+        for (s, retry) in [(408, true), (429, true), (500, true), (599, true), (302, false), (400, false), (404, false)]
+        {
             assert_eq!(class(&interpret(Portal, s, b"")), Some(("status", retry)), "portal {s}");
             assert_eq!(class(&interpret(Webhook, s, b"")), Some(("status", retry)), "webhook {s}");
         }
         let a = interpret(Portal, 403, br#"{"error":{"code":"forbidden_group","message":"x"}}"#);
         assert_eq!((class(&a), a.remote_code.as_deref()), (Some(("status", false)), Some("forbidden_group")));
         assert_eq!(interpret(Portal, 403, br#"{"error":{"code":"Forbidden"}}"#).remote_code, None);
-        assert_eq!(interpret(Portal, 403, format!(r#"{{"error":{{"code":"{}"}}}}"#, "a".repeat(65)).as_bytes()).remote_code, None);
+        assert_eq!(
+            interpret(Portal, 403, format!(r#"{{"error":{{"code":"{}"}}}}"#, "a".repeat(65)).as_bytes()).remote_code,
+            None
+        );
         // Webhook: each 2xx, and no remote code.
         for s in [200, 202, 204, 299] {
             assert_eq!(class(&interpret(Webhook, s, b"")), None);
