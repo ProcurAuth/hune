@@ -12,6 +12,8 @@ Hune sits between a browser, a data source and, in the mode `authzen`, an edge a
 | Proxy or edge | The identity of the person (the token or the login). | The link has no TLS. Keep it on a private network. |
 | PDP | The decision and the ceilings. | A grant outside the action document. |
 | Data source account | The boundary of the data. | A free choice of statement. |
+| Author of an alert | Nothing. Hune checks each document at save. | The queries, the channels and the texts. |
+| Alert channel service | The delivery of a message. | Its answers: Hune keeps the status only. |
 
 ## What Hune protects
 
@@ -33,6 +35,7 @@ Hune sits between a browser, a data source and, in the mode `authzen`, an edge a
 - **Bounded work.** Each connection, body, queue, pool and cache has a bound. A bound that is reached gives an explicit code, never a silent cut (12.16).
 - **Path safety.** The volume refuses a path that leaves its folder. It opens files with `O_NOFOLLOW` and writes a temporary file before a rename (5.12, 5.13).
 - **Supply chain.** Each dependency has an exact version. `cargo deny` checks the licences, the sources and the advisories. The release is a static binary with a checksum (12.17).
+- **Alerts.** An alert is a closed JSON document. Its author names sources and channels, never a URL or a key. The PDP checks `source.query` and `channel.notify` at each save. Each message has a fixed text, and a label value from a source stays text in each channel (28.3, 31.4).
 
 ## Access control
 
@@ -55,8 +58,11 @@ In the mode `authzen`, Hune asks the PDP before each operation. A refusal gives 
 - Hune does not encrypt the volume or the database at rest.
 - The ad hoc filters expose the listed columns to each viewer of a dashboard that uses them (12.9).
 - A valid person can load a data source up to the limits. The limits bound the cost. They do not remove it.
+- A person can have the grants to write an alert, to query a source and to notify a channel. That person can send the data of the source to the readers of the channel.
+- No alert message goes out while PostgreSQL is away or no instance leads.
+- The token of a Telegram or Discord channel is in the URL path.
 
-Section 12.18 of the specification has the complete list.
+Section 12.18 of the specification has the complete list, and section 31.7 gives the list of the alerts.
 
 ## Test values
 
