@@ -5080,6 +5080,7 @@ The flags of each list item (27.14) decide which controls show. The server check
 - After a draw, the focus goes back to the same control. After an add, it goes to the first control of the new item: Source, the select of the kind, Severity, After, or the select "Add a channel…". After a removal, it goes to the "Add" button of the same kind, or to the select of the step for a channel.
 - The notices, the problem lists and the result of the Dry run use `aria-live="polite"`.
 - Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 1,000 KB at most until the feature is complete. The limit is then the measure plus 4 KiB. The editor modules are not in the measure.
+- The root row "Alerts" of the selector of the dashboards (9.6) is code of the dashboard page. Its bytes count in the measure of that page, and a reviewed change raises its limit (9.30).
 - A chart draws when its card comes within one window height. The charts in view share one y gutter, the widest tick label, as `axis_width` (9.24). The page of 16 alerts in 4 groups draws in 300 ms or less after the list answer.
 - The page sends at most 4 reads of values, runs or folder values at a time (30.14). After `503 server_busy`, it waits for `Retry-After` and sends the read one more time.
 - A list of the pages shows its first rows only, and a button of 30a.21 shows the next rows. The band shows 10 rows, the Incidents card 12 and the events 40. A table of the Dry run shows 100 rows, and the versions menu 50.
