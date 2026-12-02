@@ -265,8 +265,8 @@ pub enum Others<'a> {
 /// each other refusal of the route, `true` gives `404 not_found`, and a failure gives `503 pdp_unavailable`.
 ///
 /// Hune never asks an action that the action document does not publish (27.2). A read-only deployment publishes no
-/// `alert.write` and no `source.query`, so these others drop out there, and a known item of such a deployment asks
-/// `alert.read` alone too (27.18).
+/// `alert.write` and no `source.query`, so Hune removes these others there. A known item of such a deployment also
+/// asks `alert.read` alone (27.18).
 pub async fn unknown(ctx: &Ctx, message: &str, others: Others<'_>) -> ApiError {
     let found = ApiError::not_found(message.to_owned());
     let (access, who) = match parts(ctx) {

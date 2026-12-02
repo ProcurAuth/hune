@@ -668,7 +668,7 @@ pub async fn control(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     gate::control(&ctx, target(&entry)).await?;
     let if_match = ctx.if_match.ok_or_else(ApiError::internal)?;
     // 22.18 rule 1, 30.9: the route reads the current alert from the store. The catalog of this instance can lag the
-    // store, and a version made from an older document would bring back its queries and its channels with no
+    // store, and a version made from an older document would write its queries and its channels again, with no
     // question of 27.7 (27.10).
     let op = StoreOp::begin(&ctx, "get");
     let read = services.store.get(&DocKey::alert(uid.clone())).await;
