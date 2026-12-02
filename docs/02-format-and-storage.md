@@ -4422,7 +4422,7 @@ The start stops with exit code 1 in each of these cases. The message names the s
 
 1. A volume store breaks a rule of 5.21.
 2. A file of a volume cannot be read, or it breaks the format. This holds for a dashboard file, a folder file and a uid that is twice in the volume. With `alerting.enabled = true`, it also holds for an alert file (22.12). This rule applies to the primary volume too.
-3. A read-only store has no dashboard and no alert. The primary store can be empty, so a person can create the first dashboard.
+3. A read-only store has no dashboard and no alert. With `alerting.enabled = false`, the scan ignores the alert files, so a volume that holds alert files only has no alert. The primary store can be empty, so a person can create the first dashboard.
 4. A folder id exists in two stores.
 5. A dashboard uid or an alert uid exists in two stores.
 6. A folder of the primary store has the title of a read-only store.

@@ -76,7 +76,7 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 10.3, 10.7, 10.8, 10.9 | Shared query area; folder text; alert draft key; save texts. |
 | 11.3, 11.13, 11.15 to 11.21, 11.23 to 11.31, 11.35 | Mode table, PDP requests, tree, chain, mapping, action document, pre-pass, unknown uid, ceilings, filter, options, cache, PDP outage, errors, bounds, read-only. |
 | 12.1 to 12.5, 12.10, 12.14 to 12.18 | Scope, assets, boundary row, threats T150 to T199, open mode; channel secrets, TLS and plain HTTP, logs, limits, supply chain. |
-| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.19a, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C104, W30 to W36; example files; the command `check-files`; print-config; reference columns; environment test. |
+| 13.2, 13.5, 13.7, 13.10, 13.13 to 13.18, 13.19a, 13.20, 13.21, 13.23, 13.24 | Forms, indirection rows, the blocks `alerting`, `alerting.postgres` and `channel`, history_keep; checks, C90 to C95 and C97 to C104, W30 to W36; example files; the command `check-files`; print-config; reference columns; environment test. |
 | 14.4, 14.7, 14.8, 14.11 to 14.15, 14.19, 14.22 | Readyz, events, metrics, the field `block` of `store.schema.*`; audit line, start, schema lock, stop, Retry-After, dependencies; update to schema 4; import counts. |
 | 15.6 | Grafana alert rules stay out; alerts are not annotations. |
 | 16.2, 16.5, 16.10a, 16.17, 16.17a, 16.18 | Pointer to section 32; K01, K06 and K27; shared vectors; job `alerting`, build task, policy checks of 32.18. |
@@ -197,7 +197,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | Test cases | `AL-` and a group letter | Section 32 |
 | Schema step | Step 4 | 26.3 |
 
-The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 (33.1). A number of this part never changes.
+The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 (33.1). A number of this part never changes. The number C96 stays unused: the check of the key `server.base_path` had it, and Hune removed this key (6.1).
 
 ## 22. The alert document and its storage
 
@@ -284,7 +284,7 @@ A create, a save, a restore and the validate route check an alert in the steps o
 2. The steps 2, 3 and 4 stop at the first error, as the steps 1 to 4 of 4.36. The steps 5 to 8 collect the errors into one list. At `MAX_ERRORS` minus 1 errors, one more error stops the list and adds `too_many_errors` (4.36 step 7).
 3. Step 6 runs on the parts that passed step 5. The steps 7 and 8 run only when the steps 2 to 6 give no error, because they read the typed alert.
 4. The list has the order of the walk of 4.36. For each object, the walk takes the members of its table in table order, then the unknown members in input order. The steps 6, 7 and 8 add their errors after it, in the order of the document.
-5. After step 6, a create, a save and a restore check the questions of step 1. Each source and each channel of the valid alert MUST be in them. The dry run checks each source only, because it asks no `channel.notify` (27.9). A gap gives `500 internal_error` with the log line `access.prepass_mismatch`, and Hune writes nothing (11.21).
+5. After step 6, a create, a save and a restore check the questions of step 1. Each source and each channel of the valid alert that the configuration declares MUST be in them. An id that the configuration does not declare is a class C fault (22.5), and step 8 gives its `bad_reference`. The dry run checks each source only, because it asks no `channel.notify` (27.9). A gap gives `500 internal_error` with the log line `access.prepass_mismatch`, and Hune writes nothing (11.21).
 6. The validate route runs the steps 2 to 9 after its access question (30.11). The control route runs the steps of 22.18. The leader runs the steps 7 and 8 with the rule of 26.11 rule 10. After step 9, a create refuses the uid `validate` or `dry-run` with `not_permitted` at `/uid` (30.3).
 
 ### 22.5 Classes S and C, and what a stored alert must satisfy
@@ -486,8 +486,8 @@ The member `enabled` tells whether the leader runs the alert. The control route 
 1. The route reads the current alert from the store. It sets `enabled` to the value of the request, and it writes the canonical bytes. Only the line of `enabled` changes (22.7 rule 7).
 2. A disable runs the class S checks on the result as a self-check. A fault gives `500 internal_error`. A disable runs no class C check, so a disable of a stored alert that fails a class C check works.
 3. An enable runs the steps 2 to 9 of 22.4 on the result. It asks no access question of step 1. A fault gives `422 invalid_document` with the errors of 22.6.
-4. The store gets a `save` with the kind `enable` or `disable`, `If-Match`, the expected folder and the subject in `saved_by` (`-` in the mode `open`).
-5. A control that sets the value that the alert has changes no byte. The result is `unchanged`, with no version (5.5 rule 5).
+4. The store gets a `save` with the kind `enable` or `disable`, `If-Match`, the expected folder and the subject in `saved_by` (`-` in the mode `open`). The store gets the `If-Match` of the request only when it equals the etag of the version of rule 1. Else it gets an etag that no document has, so the answer is `409 conflict` after the `save_id` check of 6.6.
+5. A control that sets the value that the alert has changes no byte. The result is `unchanged`, with no version (5.5 rule 5). An old `If-Match` gives `409 conflict` also in this case (rule 4).
 6. The route asks `alert.control` only (27.10). It does not ask `alert.write`, `source.query` or `channel.notify`.
 7. An alert of a volume cannot change. The route answers `403 read_only_store` with the order of 11.35 and 27.18.
 8. A save through the API can change `enabled` too, with the version kind `save`. The page changes `enabled` of a saved alert with the control route only (30a.12). At its next poll of the catalog, the leader applies each new version in version order (25.14).
@@ -1317,6 +1317,7 @@ The run budgets are keys of the block `alerting`, because the right value depend
 5. B5. For a `time_series` query, the cells of the check of B4 are `L × T + L` (23.9, T5): the size of the wide form of 9.22. After the build, the ref holds at most this count of cells, because a `null` cell gives no point.
 6. B6. A frame is not a ref. The caps of the source bound it (8.3).
 7. B7. Hune never cuts the data to fit a budget. The dry run has the same budgets (24.11).
+8. B8. A Math also counts each value that it holds while it works. Before it builds a value, it adds the cells of that value to the cells of the refs and of the values that it holds. It gives back the cells of the operands after each operation. A sum above `alerting.max_cells` gives `too_many_cells` at the Math. The fault can thus come before a `label_join_ambiguous` of a later operation of the same text.
 
 The work of each step of 23.1 is linear in the cells that it reads, except the sort of the long-to-wide (9.22, rule 3). `alerting.max_evaluation_time` bounds the time of the whole run (24.3).
 
@@ -1912,6 +1913,7 @@ The state of a series changes only with a result. `breach_since` and `clear_sinc
 5. A member leaves for one of the reasons of the table. A leave sets `left_at` = `t` and `leave_reason`. The member row keeps its last value and its level.
 6. A leave writes the transition `leave`. It writes no row of the outbox, except the rows of a close (25.5).
 7. The incident member `run` joins and leaves with the same rules.
+8. In one run, Hune applies the joins of an incident before its leaves. Thus the incident stays open when a series joins and the last member leaves in one run. The byte order of the keys has no effect (25.5 rule 4).
 
 | Leave reason | The member leaves because |
 |---|---|
@@ -1923,7 +1925,7 @@ The state of a series changes only with a result. `breach_since` and `clear_sinc
 
 1. After each run, the level of an open `firing` incident is the highest level of its open members in the state `firing`. When no open member is in the state `firing`, because all are `clearing`, the level stays.
 2. When a `firing` incident opens, its level is the highest level of the series that join.
-3. The level of an `error` incident is the highest severity of the levels of the condition (23.19). Hune takes it from the version that the run or the check of 25.14 used. So an edit of the levels can change it at the next run.
+3. The level of an `error` incident is the highest severity of the levels of the condition (23.19). Hune takes it from the version that the run or the check of 25.14 used. So an edit of the levels can change it at the next run. A failed run with the effect `keep_state` leaves the `error` incident as it is, with its level (24.7, 25.3 rule 4).
 4. The order of the severities is `info`, then `warning`, then `critical`.
 5. A RISE is a new level above the stored level. Hune writes the transition `level_rise`, then makes the `raised` rows of 25.8 rule 8.
 6. A FALL is a new level below the stored level. Hune writes the transition `level_fall` and makes no row. The next row that renders shows the lower level.
@@ -2088,6 +2090,7 @@ The page, the alert cards, the legend of a group and the workspace show one stat
 11. Step `k` is the last escalation step whose due time passed (25.10). Its state is `skipped (silenced)` when each of its rows is `suppressed` with `silenced`, else `sent`. The line never tells the result of a send, because `alert.read` does not cover it (27.11). So `sent` tells that the step was due and no silence stopped it, as `steps[].state` of 30.4.
 12. The line is `Step <k> of <n> <state> <age> ago`, where `<age>` is the time since the due time of step `k`. When a step `k+1` exists, the line can add `; a silence stops step <k+1>`. It adds it when a silence that covers the incident is active at the due time of step `k+1` (`stopped_by_silence` of 30.4). Else the line adds `; next in <time>`. The line ends with `.`.
 13. Examples: `Step 2 of 3 sent 4 min ago; next in 26 min.` and `Step 1 of 2 sent 9 min ago; a silence stops step 2.`
+14. The list item of 30.4 gives `ref` but not its place, so the page takes the place from the code. `not_finite`, `bad_series_key`, `series_key_too_long` and `duplicate_series` give the condition. `label_join_ambiguous` gives an expression, and each other code gives a query.
 
 The reason for the order of the state lines: a run that fails with `keep_state` can hide a series that should clear or fire. So line 2 comes before lines 3 and 4.
 
@@ -2177,7 +2180,7 @@ Group 2: the level of an incident.
 | | 12:02 | `a=10 b=10` | a, b `clearing` | F1 open w: no member is `firing`, so the level stays | none |
 | | 12:03 | `a=61 b=10` | a `firing` c, b `clearing` | F1 open c, `level_rise` | +raised chat 1 @12:03:30 |
 
-Group 3: escalation and recovery. These vectors have `notify` = step 1 `"0m"` `chat`, step 2 `"10m"` `pager`, step 3 `"30m"` `mail`. Each run not in a table gives `a=31`.
+Group 3: escalation and recovery. These vectors have `notify` = step 1 `"0m"` `chat`, step 2 `"10m"` `pager`, step 3 `"30m"` `mail`. Each run not in a table gives `a=31`. AL-M16 is the exception: it has no run after 12:12.
 
 | Vector | Time | Event | Series after | Incidents after | Rows |
 |---|---|---|---|---|---|
@@ -2724,6 +2727,7 @@ CREATE INDEX hune_alert_silences_ends ON public.hune_alert_silences (ends_at);
 11. The idempotency key of an outbox row is `hune-` and the id of the row (28.9), so the table has no column for it. `body` holds the frozen text of the message, and it is null until the first attempt (26.13). `word` holds the word of its first line (25.10), with `body`. `first_attempt_at`, `last_status`, `remote_code`, `final_failure`, `targets` and `finished_at` hold the facts of a send of 28.9 rule 6. The number `n` of the line `step: <k> of <n>` comes from the pairs of the incident (28.3), so the row has no column for it.
 12. `worst_key`, `worst_value` and `worst_level` of `hune_alert_runs` hold the worst series of the last decided run (24.10). `worst_level` is null when that series is clear.
 13. A conformance test inserts a row that breaks each `CHECK`, and expects the SQLSTATE `23514`. A null `folder_id` gives `23502`, and a child row with no parent gives `23503` (section 32).
+14. The frozen text in `body` is the title for `portal` (28.4) and the JSON body for `webhook` (28.5). It is the text of 28.3 for `telegram` and `email`. For `discord`, it is the text with the escape of 28.7. The mail of `email` comes again from `body`, `first_attempt_at`, the row id, `from` and `to` (28.8).
 
 ### 26.5 The lint S4 on step 4
 
@@ -2844,7 +2848,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 3. The session sends `SELECT pg_try_advisory_lock(8532464671393841155)`, with `LEADER_LOCK_KEY`. `true` makes the pod the leader. `false` makes it a follower, which tries again each `LEADER_RETRY` with no log line.
 4. After `true`, the leader checks that `pg_locks` grants the lock to the `pg_backend_pid()` of the same statement, and keeps this pid. When the check is false, the pod writes `alerting.leader.refused`, closes the session and waits `LEADER_REFUSED_WAIT`.
 5. With `alerting.enabled = true`, the host of the state database (`storage.postgres.host` or `alerting.postgres.host`) MUST reach the primary server directly, with no pooler. Behind a pooler, a second pod can get `true` on the backend that holds the lock of the first pod. The rules 4 and 11 find a pooler at run time.
-6. The leader reads the run rows, does the reconcile (26.11), writes `alerting.leader.acquired` and sets `hune_alert_leader` to 1.
+6. The leader reads the run rows, does the reconcile (26.11), writes `alerting.leader.acquired` and sets `hune_alert_leader` to 1. When these reads fail, the leadership ends with `alerting.leader.lost`, and Hune writes no `alerting.leader.acquired` before it.
 7. The leader writes all run state through this one session, one transaction at a time. A queue orders the transactions. It holds at most `alerting.max_concurrent_evaluations` run writes, one reconcile transaction, one dispatcher transaction and one retention transaction.
 8. The fence: a session that lost its lock is a session that ended, because the lock belongs to the server session. A write on an ended session fails, so a deposed leader cannot commit and cannot start a send (26.13).
 9. The leader checks its session each `LEADER_CHECK` with a statement and a deadline of 5 s. The check fails when the connection task ended, when the statement fails or when the deadline ends. A failed check ends the leadership.
@@ -2854,12 +2858,13 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 13. At the end of the leadership, Hune stops the scheduler, cancels each run and each send in flight, and drops the schedule. It closes the session, writes `alerting.leader.lost` and sets `hune_alert_leader` to 0.
 14. A cancelled send can have reached its channel, so the next leader sends it again (26.14). After the loss of a node, the time with no leader is about 25 s plus `LEADER_RETRY`, plus the time that the platform needs. No row names the leader: the lock is the one fact.
 15. At start, each pod makes its instance id, a UUID version 7 (26.4 rule 2). The column `instance` of `hune_alert_runs` (24.10) and the field `instance` of the events of 26.19 hold it.
+16. The lock session uses `statement_timeout` also as `idle_in_transaction_session_timeout` (5.23 item 1). The leader computes between the reads and the writes of a run transaction, and the server counts this time as idle. A run with many series and a `statement_timeout` near its minimum can thus end the session and the leadership.
 
 ### 26.11 The scheduler
 
 1. At the start of a leader, Hune reads `hune_alert_runs` and makes the schedule in memory. An enabled alert of the catalog is due at the `next_run_at` of its run row, or at once with no run row. Rule 9 bounds a `next_run_at` that is far in the future.
 2. The reconcile follows, in the reconcile slot of 26.10 rule 7, one alert at a time. An alert that is disabled or deleted gets the effect of 25.14: its members leave, and its series rows and its run row go. A run row whose uid the catalog does not hold gets the effect `delete`: a volume alert has no `delete` version (25.14 rule 12). At each poll, the reconcile reads the versions of each alert after the last version that it applied, at most `history_keep`. It applies 25.14 for each `disable`, `enable`, `delete`, `restore`, `save` and `move` among them, in version order. So a disable and an enable inside one poll close the incidents with `disabled` and clear the state, as two polls do.
-3. Each `SCHEDULER_TICK`, the scheduler takes the alerts that are due, in the order of `next_run_at` and then the uid. It starts a run while one of the `alerting.max_concurrent_evaluations` slots is free.
+3. Each `SCHEDULER_TICK`, the scheduler takes the alerts that are due, in the order of `next_run_at` and then the uid. An alert that is due at once (rule 7) comes first. It starts a run while one of the `alerting.max_concurrent_evaluations` slots is free.
 4. A run keeps its slot until its write transaction commits or fails, or until the leadership ends. Thus no finished run waits in memory with no bound. A run never starts before the previous run of the same alert ends.
 5. The start times follow a fixed grid. The offset of an alert is the first 8 bytes of the SHA-256 of its uid, as an unsigned big-endian integer, modulo `every` in milliseconds. The grid holds each time `offset + k x every` in epoch milliseconds.
 6. The write of a run stores `next_run_at`: the first time of the grid that is later than the end of the run. A run that lasts longer than `every` skips the times of the grid that it covers. The grid spreads the alerts of one `every`, and a leader change keeps it.
@@ -2891,10 +2896,10 @@ The run ends first (24.1). Then one transaction at the level `READ COMMITTED` on
 
 One run writes at most `MAX_SERIES_ROWS_FACTOR` times S rows of series and of members, S values, 32 pairs and 3 x 32 outbox rows. It writes at most (`MAX_SERIES_ROWS_FACTOR` + 1) times S, plus 300, transitions: the joins, the leaves, and for each incident 130 others. These rules apply to the transaction:
 
-1. An error that leaves the session usable (`40001`, `40P01`, `57014`) cancels the transaction. Hune repeats it `WRITE_RETRY` times with the same result. A second failure, or an error that ends the session, ends the leadership (26.10 rule 10).
+1. An error that leaves the session usable, for example `40001`, `40P01` or `57014`, cancels the transaction. Hune repeats it `WRITE_RETRY` times with the same result. A second failure, or an error that ends the session, ends the leadership (26.10 rule 10).
 2. An error at `COMMIT` has an unknown outcome, and the leadership ends. The next leader reads the run row: when it shows this run, the write happened.
 3. The queue of 26.10 rule 7 makes the state transactions serial. This order keeps one open incident for each alert and each kind. The unique key `open_key` is the second guard.
-4. An error of the SQLSTATE class `23` cancels the transaction. The same input gives the same error, so Hune does not repeat it, and the leadership stays. The counter `hune_alert_state_write_failures_total` counts it.
+4. An error of the SQLSTATE class `23` cancels the transaction. In this paragraph, a class `23` error also means an error of the class `22`. It also means a state row that the transaction does not find or does not expect. The same input gives the same error, so Hune does not repeat it, and the leadership stays. The counter `hune_alert_state_write_failures_total` counts it.
 5. After a class `23` error, a second transaction writes the run record and the run log row. They have the class `error`, the code `internal_error`, no ref and the effect `error`. It does the steps of this paragraph for the incident member `run` only, and no series changes. The member gets a breach (25.3 rule 2), whatever `if_error` says, so the `error` incident opens after `fire_after`. When this transaction fails too, Hune writes nothing more for the run. The alert is then due at the next time of its grid (26.11 rule 6).
 
 ### 26.13 The outbox and the dispatcher
@@ -2909,12 +2914,13 @@ Hune writes the state first, then it sends the message. The outbox is the link.
 6. Second transaction: it sets `last_status` and `remote_code` from the answer (28.9 rule 7). On success, set `sent`, `finished_at` and, for `portal`, `targets`, and write `message_sent`. On a failure that Hune tries again, set `due_at` to `wall()` plus the wait of `NOTIFY_BACKOFF`.
 7. The last attempt is the attempt `NOTIFY_MAX_ATTEMPTS`, or a failure of a class that 28.9 does not try again. After it, set `failed` with the class of 28.9 in `detail`, and write `message_failed`. Set `final_failure` to `true` when the failure is final by 28.9 rules 1 and 2.
 8. A row that ends `sent`, `failed` or `suppressed` sets `repeat_from` of its pair to `finished_at` (25.12). A crash between the two transactions leaves a `pending` row with an attempt: the next leader sends it again. The repeat timer runs in the tick of the dispatcher (25.12). A reached pair (25.8 rule 7) of an open incident with no `pending` row gets a `repeat` row when `repeat_from` plus `alerting.repeat_interval` is past. A pair that is not reached gets no `repeat`, `raised` or `recovered` row.
-9. A transaction of the dispatcher can fail with an error of the SQLSTATE class `22` or `23`. It then writes nothing, the leadership stays, and `hune_alert_state_write_failures_total` counts it. After a first transaction, the row stays as it was, and the next tick takes it again. After a second transaction, the row stays `pending` with its attempt and its old `due_at`. The next tick sends it again with the frozen text and no wait of `NOTIFY_BACKOFF`. After the attempt `NOTIFY_MAX_ATTEMPTS`, the row ends `failed` with the class `timeout`.
+9. A transaction of the dispatcher can fail with an error of the SQLSTATE class `22` or `23`. It then writes nothing, the leadership stays, and `hune_alert_state_write_failures_total` counts it, and Hune writes no event for it. After a first transaction, the row stays as it was, and the next tick takes it again. After a second transaction, the row stays `pending` with its attempt and its old `due_at`. The next tick sends it again with the frozen text and no wait of `NOTIFY_BACKOFF`. After the attempt `NOTIFY_MAX_ATTEMPTS`, the row ends `failed` with the class `timeout`.
 10. Each tick first bounds the due times. A `pending` row whose `due_at` is later than `wall()` plus the longest wait of its row gets `wall()` plus that wait. `hune_alert_clock_skew_total` counts each such row. A clock that was ahead, or a step back of the clock, makes such a row (26.11 rule 9). The longest wait of a row comes from 25.10 and 28.9:
     - after the attempt `n`, the wait of `NOTIFY_BACKOFF` after the attempt `n`, and after the attempt 6, the wait after the attempt 5;
     - for a `repeat` row with no attempt, 0, because the repeat timer makes it when it is due (25.12);
     - for an `opened` row of a later escalation step with no attempt, 7 days plus `alerting.group_window`. 7 days is the longest `after` (22.2), because the document can change after the open;
     - for each other row with no attempt, `alerting.group_window`.
+11. A retry runs no check at render, with two exceptions. A row whose channel left the file ends `failed` with `unknown_channel` and `final_failure` = `true`, and it keeps its attempts. A row with `NOTIFY_MAX_ATTEMPTS` attempts and no result (a crash after the last attempt) ends `failed` with the class `timeout` and `final_failure` = `false`. Hune sends nothing for it.
 
 | Order | Check at render | Kinds | Status | `detail` |
 |---|---|---|---|---|
@@ -2950,6 +2956,7 @@ No silence applies to a `recovered` row: `RECOVERED` goes to each pair with a `s
 4. The operator MUST watch `hune_alert_leader` and `hune_alert_last_tick_timestamp_seconds` from outside Hune, with procedure B of 31.8. A sum of `hune_alert_leader` of 0 means that no alert can fire.
 5. With the block `alerting.postgres`, the stores do not need the state database. A pause of the module changes no dashboard and no alert document. The list of alerts gives `status` = `null` (30.4).
 6. The schema work of 26.1a also pauses the module while it waits, with the reason `schema_waiting`.
+7. The reason is `connect_failed` when the pod has had no lock session yet, or when the pool of the state database does not open. It is `session_lost` after a lock session ended and the pod cannot open another one.
 
 ### 26.16 Readiness
 
@@ -2997,6 +3004,8 @@ The events follow the form of 14.7. No event holds a series key, a message text,
 
 The events `store.schema.*` of 14.7 get the field `block`: `storage.postgres` or `alerting.postgres` (26.1a). The field `series` of `silence.created` tells whether the silence has a series key, and never holds the key. `status` and `remote_code` are null when a failure has no HTTP answer. `final` is `true` for the last attempt of a row.
 
+`detail` of `alert.run.failed` is the reason text of 24.12. After a database error, the second transaction of 26.12 rule 5 gives `sqlstate <code>` in its place. `detail` is `null` when neither exists.
+
 | Field | Values |
 |---|---|
 | `reason` of `alerting.leader.lost` | `session_lost` (the session ended), `check_failed` (26.10 rule 9), `write_failed` (26.12 rule 1), `fence_failed` (26.10 rule 11), `stuck` (26.10 rule 12), `stop` (a stop of the process) |
@@ -3038,10 +3047,10 @@ The metrics follow the form of 14.8. No label holds a uid, a series key, a folde
 | `kind` of `hune_alert_notifications_total` | `opened`, `raised`, `repeat`, `recovered` |
 | `result` of `hune_alert_notifications_total` | `sent`, `failed`, `cancelled`, `suppressed` |
 | `result` of `hune_alert_channel_tests_total` | `ok`, `failed` |
-| `channel` | The names of the `channel` blocks (64 at most, 29.3) |
+| `channel` | The names of the `channel` blocks (64 at most, 29.3). A row whose channel left the file keeps its old name, so the label can hold a name that is not a block of the file (T186). |
 | `table` | `values`, `run_log`, `transitions`, `incidents`, `silences`; also `outbox` for `hune_alert_retention_deleted_total`. For `hune_alert_clock_skew_total`: `runs` (a `next_run_at`) and `outbox` (a `due_at`). |
 
-The buckets of the three histograms are the first list of 14.8. A unit test reads `/metrics` and checks the label set of each metric against these tables, as 14.8 says.
+The leader reads `hune_alert_incidents_open`, `hune_alert_members_open`, `hune_alert_outbox_pending` and `hune_alert_outbox_oldest_pending_seconds` from the state after each check of the lock session (26.10 rule 9). A read that fails keeps the last values. The buckets of the three histograms are the first list of 14.8. A unit test reads `/metrics` and checks the label set of each metric against these tables, as 14.8 says.
 
 ## 27. Access
 
@@ -3231,6 +3240,7 @@ Rules for the table:
 - A restore asks the use alone first, before it reads the version. A `false` answer gives `403`, and Hune reads nothing. Then Hune reads the version, validates it, and asks the others and the use of the table (as 11.21).
 - A restore reads a version, and `alert.read` covers the versions. So `alert.read` is another permission of the restore, as `dashboard.history` is for a dashboard (11.21).
 - A move reads no document. It asks no `source.query` and no `channel.notify`: the document does not change, and the identity of the runs stays the service.
+- A move asks no `alert.read`. A subject with `alert.write` on two folders can thus move an alert to the folder where it has `alert.read`, and then read the alert. Give `alert.write` on a folder only to people who may read its alerts.
 - The validate route asks the use only. It runs no query and sends nothing, as `validate_only` (11.21).
 - The dry run asks no `channel.notify`, because it sends nothing. It asks no `alert.read`, because it reads no state of the alert (24.11).
 - These write routes never use a kept answer (11.27): create, save, delete, restore, move, control, validate, dry run, silence create, silence cancel and test. The read routes use the kept answers.
@@ -3255,8 +3265,8 @@ These rules close the pre-pass:
 - A value that is not a string gives nothing. So does an item that is not an object, or a `queries` or a `notify` that is not an array. The validator gives `wrong_type` there, and it resolves no source and no channel there (23.25).
 - A document that names no declared source and no declared channel asks the use alone. The validation then gives its `422`.
 - The work is linear in the bytes, and the document has `MAX_ALERT_BYTES` at most (22.22). 27.20 gives the bound of the questions.
-- After the validation, Hune compares the valid document with the questions of the decision. For a create, a save and a restore, each source and each channel of the document MUST be in the questions.
-- For a dry run, each source of the valid document MUST be in the questions. The dry run asks no channel question (27.8), so no channel check applies to it.
+- After the validation, Hune compares the valid document with the questions of the decision. For a create, a save and a restore, each source and each channel of the document that the configuration declares MUST be in the questions. An undeclared id is a class C fault (22.5).
+- For a dry run, each declared source of the valid document MUST be in the questions. The dry run asks no channel question (27.8), so no channel check applies to it.
 - A gap gives `500 internal_error` and the log line `access.prepass_mismatch` (14.7), and Hune writes nothing. Only a fault of Hune gives a gap, because the pre-pass never reads less than the validator.
 - In the mode `open`, Hune runs no pre-pass and asks nothing.
 
@@ -3266,7 +3276,9 @@ The order of 11.20 applies: body and syntax, pre-pass, catalog lookup, decision,
 - The pre-pass comes before the catalog lookup. Thus a uid or a folder that exists and one that does not exist get the same work before the decision (27.13).
 - The pre-pass never under-reads, so the path "the pre-pass cannot read the document" of 11.21 does not exist for an alert. A refused subject gets the `403` before each `422` that depends on a source.
 
-The validate route has no pre-pass and asks the use only (27.8). A subject with `alert.write` and no `source.query` on a source can thus learn the kind of that source from a `422` of validate. `validate_only` has the same limit for a dashboard (11.21). The threat table (31.5) names it. Section 32 tests the pre-pass with a corpus test. The test compares the values of the pre-pass with the sources and the channels of each valid fixture.
+The validate route has no pre-pass and asks the use only (27.8). A subject with `alert.write` and no `source.query` on a source can thus learn the kind of that source from a `422` of validate. For a `mongodb`, `kafka` or `redis` source, it also tells if a name is in the lists of the source. The name can be a database, a collection, a topic, a group or a key. `validate_only` has the same limit for a dashboard (11.21). The threat table (31.5) names it in T151.
+
+Section 32 tests the pre-pass with a corpus test. The test compares the values of the pre-pass with the sources and the channels of each valid fixture.
 
 ### 27.10 The control route and the silences
 
@@ -3340,8 +3352,8 @@ An id that does not exist must give no information to a subject without the righ
 2. Hune asks this question at each request. It never uses a kept answer, and the library keeps no answer to it (11.27).
 3. Rule 1 also applies to a folder id that the catalog does not hold. It can be the folder of a create, of a draft or of a silence, or the target of a move.
 4. Rule 1 also applies to an incident id and a silence id that the state does not hold.
-5. On a write route, the question of rule 1 is the use of one operation. Its others are the other permissions of the route that name only items that exist: `source.query` and `channel.notify` of the pre-pass, and `alert.write` on A(uid) for a move to an unknown folder. Hune never asks a question about an item that does not exist.
-6. `POST /api/alerts` can name a uid that the store holds in any folder, also a deleted alert (22.15). After a `true` answer for the use, Hune asks `alert.read` on A(uid) of that alert. It takes the folder of the last version, from `Store::history(uid, None, 1)` (section 5). A `false` answer gives `403 forbidden`, and a `true` answer gives `409 already_exists`.
+5. On a write route, the question of rule 1 is the use of one operation. Its others are the other permissions of the route that name only items that exist: `source.query` and `channel.notify` of the pre-pass, and `alert.write` on A(uid) for a move to an unknown folder. Hune keeps only the others whose action the action document publishes (27.2). Hune never asks a question about an item that does not exist.
+6. `POST /api/alerts` can name a uid that the store holds in any folder, also a deleted alert (22.15). After a `true` answer for the use, Hune asks `alert.read` on A(uid) of that alert. It takes the folder of the last version, from `Store::history(uid, None, 1)` (section 5). A `false` answer gives `403 forbidden`, and a `true` answer gives `409 already_exists`. Only `not_found` of this read tells that the uid is new. Another failure of the read gives its error, for example `503 storage_unavailable`.
 7. A version that the alert does not hold gives `404 not_found`, after a `true` answer for the use (11.23, rule 4).
 8. A channel name that the configuration does not hold gives `404 not_found` and no question.
 
@@ -3362,7 +3374,7 @@ The list of alerts (`GET /api/alerts`) uses this procedure:
 5. For the alerts of the other visible folders, Hune asks `alert.read` on A(u) of each alert u, in one call of `Pep::display`. An alert with `true` shows.
 6. Each visible folder and each visible alert carry the flags of 27.15a.
 
-One page asks at most 200 questions. When a page reaches this bound, it holds the items that Hune found and a `next` value (6.24). A visible folder with no alert is in the answer, because the page offers New alert in it (27.15a).
+One page asks at most 200 questions in step 5. When a page reaches this bound, it holds the items that Hune found and a `next` value (6.24). The steps 1 and 3 ask for each folder of the page: on the first page, each folder of the catalog, at most `MAX_FOLDERS` (5.7). A visible folder with no alert is in the answer, because the page offers New alert in it (27.15a).
 
 The other answers:
 
@@ -3617,6 +3629,7 @@ This bound is below 2,000, the limit of `discord`, and the other types have high
 16. The title of an alert has 1 to 128 characters, no control character and no space at an end (22.2). It follows rule 9 of 7.37. Hune reads it from the current document of the alert at the render. A deleted alert takes the title of the newest version that holds a valid document (22.15). A stored alert that fails a class S check does the same (26.11 rule 13). With no such version, the first line is `[<level>] <WORD> (<uid>)`.
 17. The text of a unit `suffix:` or `prefix:` of an alert holds no control character and follows rule 9 of 7.37. The check of the member `unit` at save refuses another text (22.2, `bad_format`).
 18. A message never holds the message of a source, SQL, a secret, the address of a channel or a value of a variable.
+19. A deleted alert of a volume has no version. Its webhook body then has `"folder": null`, and its value text uses the unit `none`.
 
 ### 28.4 Type `portal`
 
@@ -3678,7 +3691,7 @@ The body of vector AL-N18, with line ends for the reader:
 | `kind` | text | The kind of the incident: `firing` or `error`. `test` for a test. |
 | `channel` | text | The name of the channel. |
 | `incident_id` | text or null | The UUID of the incident. `null` for a test. |
-| `alert` | object or null | `uid` (text), `title` (text, or `null` with no document, 28.3 rule 16) and `folder` (text). `null` for a test. |
+| `alert` | object or null | `uid` (text), `title` (text, or `null` with no document, 28.3 rule 16) and `folder` (text, or `null` when Hune knows no folder, 28.3 rule 19). `null` for a test. |
 | `level` | text | The level of the incident: `info`, `warning` or `critical`. `info` for a test. |
 | `step` | integer or null | The escalation step of the pair, 1 to 4. `null` for a test. |
 | `steps` | integer or null | The `<n>` of the line `step:` of 28.3: the highest escalation step of the pairs of the incident, 1 to 4. `null` for a test. |
@@ -3688,7 +3701,7 @@ The body of vector AL-N18, with line ends for the reader:
 | `at` | text | The time of the first attempt. |
 | `series` | array | The listed series of 28.3, rules 7 to 11, in their order. Empty for an `error` incident and for a test. |
 | `series[].key` | text | The series key. The empty key is `""`. |
-| `series[].labels` | object | The label set of the series: one text member for each label, with the names in byte order. |
+| `series[].labels` | object | The label set of the series: one text member for each label, with the names in byte order. Hune reads it from the series key, which has no escape (24.6). A value that holds `, <name>=`, or a name that holds `=`, gives another label set. |
 | `series[].value` | number or null | The last value of the series, a finite number. `null` for a series with no value. |
 | `series[].value_text` | text | The value text of 28.11, as in the line of 28.3, with no escape. `no value` for a series with no value. |
 | `series[].level` | text or null | The level of a series in breach. `null` for a series that is `clearing`, and on `RECOVERED`. |
@@ -3753,14 +3766,15 @@ The body of vector AL-N18, with line ends for the reader:
 2. Hune checks the certificate with `alerting.ca_file` and the name `smtp_host`.
 3. The dialogue is `EHLO`, `STARTTLS` and `EHLO` again for `starttls`, then `AUTH PLAIN` and `MAIL FROM`. Then come one `RCPT TO` for each address of `to`, `DATA`, the message, the end of the data and `QUIT`. The name of `EHLO` is the domain of `from`. Each reply has at most `CHANNEL_RESPONSE_MAX` bytes.
 4. A refusal of one `RCPT TO` stops the attempt before `DATA`. Thus an attempt reaches all the addresses or none of them.
-5. The headers, in this order: `From`, `To`, `Subject`, `Date` (the time `at:` with `+0000`), `Message-ID`, `MIME-Version: 1.0`, `Content-Type: text/plain; charset=utf-8`, `Content-Transfer-Encoding: base64` and `Auto-Submitted: auto-generated`.
+5. The header `To` lists the addresses in the order of `to`, with a comma at the end of each line but the last. Each address after the first goes on its own folded line. The headers, in this order: `From`, `To`, `Subject`, `Date` (the time `at:` with `+0000`), `Message-ID`, `MIME-Version: 1.0`, `Content-Type: text/plain; charset=utf-8`, `Content-Transfer-Encoding: base64` and `Auto-Submitted: auto-generated`.
 6. The subject is the first line of 28.3. Hune always writes it as encoded words of RFC 2047 (`=?UTF-8?B?...?=`). A word holds 39 bytes of UTF-8 at most and ends between two characters. Each word after the first goes on its own folded line. Thus the header is ASCII, and each of its lines has 73 characters at most.
 7. The body is the text of 28.3 with CRLF line ends, in UTF-8, encoded in base64 in lines of 76 characters. A data text has no escape: base64 removes the risk of a long line and of a line with a dot only.
-8. `Message-ID` is `<hune-<row id>@<domain of from>>`. A resend has the same `Message-ID` and the same bytes. A mail system does not always merge a resend, so it can show two times.
+8. `Message-ID` is `<hune-<row id>@<domain of from>>`. A resend has the same `Message-ID` and the same bytes, if `from` and `to` did not change. A mail system does not always merge a resend, so it can show two times.
 9. `Auto-Submitted: auto-generated` (RFC 3834) stops the automatic answers of most mail systems.
 10. A reply `4xx` is tried again, and a reply `5xx` is final. The enhanced status code of RFC 3463, for example `5.7.1`, is the remote code. A failure of the connection, of TLS or of the deadline is tried again (28.9).
 11. `from` and each address of `to` are ASCII (29.5). Thus Hune needs no `SMTPUTF8`.
 12. The build has no SMTP crate. The client is code of Hune with the commands of rule 3 only, and TLS from `rustls` (33.2). The tests of this type need an SMTP server in the test run (32).
+13. After a reply that ends the attempt, Hune sends `QUIT` within the time that is left of the deadline. The reply to `QUIT` never changes the result. After the `220` to `STARTTLS`, bytes that arrive with the reply give the class `protocol`, and Hune sends no other command.
 
 The subject of vector AL-N13:
 
@@ -3779,7 +3793,7 @@ Subject: =?UTF-8?B?W2NyaXRpY2FsXSBGSVJJTkcgQVBJIGVycm9yIHJhdGUgd2hpbGUg?=
 | `connect` | The connection fails. | yes |
 | `tls` | The handshake or the check of the certificate fails, or the SMTP server offers no `STARTTLS`. | yes |
 | `timeout` | The deadline `timeout` of the channel ends. | yes |
-| `protocol` | The answer is not HTTP or SMTP, a body has not the form of the type, or the answer is longer than `CHANNEL_RESPONSE_MAX`. A `200` of `portal` with no `"duplicate": true` is also `protocol`. | yes |
+| `protocol` | The answer is not HTTP or SMTP, a body has not the form of the type, or the answer is longer than `CHANNEL_RESPONSE_MAX`. A `200` of `portal` with no `"duplicate": true` is also `protocol`, as is a `201` of `portal` with no member `targets` that is an integer of 0 to 1,000,000. | yes |
 | `status` | An HTTP status that is not a success of the type. | by the table of rule 2 |
 | `rejected` | `telegram` answers `200` with `"ok": false`. | when `error_code` is `429` or 500 and above |
 | `smtp` | An SMTP reply `4xx` or `5xx`. | `4xx` yes, `5xx` no |
@@ -3828,9 +3842,10 @@ Subject: =?UTF-8?B?W2NyaXRpY2FsXSBGSVJJTkcgQVBJIGVycm9yIHJhdGUgd2hpbGUg?=
 
 Examples are `status 201, 1 attempt`, `SMTP 250, 1 attempt`, `status 403 forbidden_group, 1 attempt: final`, `status 502, 6 attempts in 9 min`, `timeout, 2 attempts in 11 s`, `unknown_channel, 0 attempts: final` and `not sent: silenced`.
 
-9. The server builds the delivery text, and the route of the sends gives it (30.17). The page shows it as it is (30a.18).
+9. The server builds the delivery text, and the route of the sends gives it (30.17). The page shows it as it is (30a.18). The row has no column for the type of its channel, so the server reads the type from the file. A row of a channel that left the file shows `status`.
 10. The sends of a channel are its rows that ended (`sent`, `failed`, `suppressed` and `cancelled`), newest first by the end time (30.17). The page shows a `sent` row as sent, a `failed` row as failed, and the other two as not sent. The last send is the newest `sent` or `failed` row. With no such row kept, the state of the channel is not known: the page shows a neutral state, not an error (30a.18). A test writes no row (28.10), so a test is never the last send.
 11. Each attempt that fails writes `notification.failed` (26.19). The last attempt writes it at the level `error` with `final = true`. Each success writes `notification.sent`. The metrics of 26.20 count the end of each row.
+12. A status that the column Success of rule 2 does not hold is the class `status`, also a 2xx, for example `202` of `portal`. It is final when the column of the tried statuses does not hold it.
 
 ### 28.10 The test send
 
@@ -3851,7 +3866,7 @@ link: https://hune.example.org/alerts#channel=ops-telegram
 6. The test uses the `Idempotency-Key` `hune-test-` and a UUID version 7, or the same text in `Message-ID`. The portal never merges two tests.
 7. A test makes one attempt only, with the `timeout` of the channel. The answer gives the outcome: a success with the time of the attempt, or the class, the status and the remote code (30.17). It holds no secret, no URL and no part of the answer of the service.
 8. A pod refuses a test of a channel within `TEST_MIN_SPACING` (10 s, 26.2) after its last accepted test of that channel. It measures this time on `mono()`. The refusal is `503 server_busy` with `Retry-After` (30.21). `MAX_INFLIGHT_CHANNEL_TESTS` bounds the tests at one time (30.21).
-9. A test writes `notification.sent` or `notification.failed` with `kind` = `test` (26.19). It adds 1 to `hune_alert_channel_tests_total` (26.20).
+9. A test writes `notification.sent` or `notification.failed` with `kind` = `test` (26.19). The fields `incident`, `message` and `step` are `null`. It adds 1 to `hune_alert_channel_tests_total` (26.20).
 10. A channel that is not in the file gives `404 not_found`. The page shows a failure as `status <status>, class <class>`, or `class <class>` with no status (30a.18).
 
 ### 28.11 The value text of a message
@@ -4098,7 +4113,7 @@ Rows added to the table of 13.13:
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
 | The effective `channel "<name>".header_value` | 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end. |
 | `channel "<name>".smtp_host` | A DNS name: labels of 1 to 63 characters of `a-z`, `A-Z`, `0-9` and `-`, with no `-` at either end, and a last label that is not all digits. An IP address gives `expected a DNS name, not an IP address, found "<value>"`. |
-| An address of `from` and of `to` | One `@`, and 3 to 254 bytes of printable ASCII with no space and none of `< > , ; : " \ ( ) [ ]`. The part after `@` is a DNS name of the rule of `smtp_host`. No display name. |
+| An address of `from` and of `to` | One `@`, and 3 to 254 bytes of printable ASCII with no space and none of `< > , ; : " \ ( ) [ ]`. The part before `@` is not empty. The part after `@` is a DNS name of the rule of `smtp_host`. No display name. |
 | `channel "<name>".to` | A list holds no item twice. The comparison is exact. The error is `expected a list with no repeated item, found "<value>" more than once`. |
 | The values of `alerting.postgres` | The checks of 13.13 of the same keys of `storage.postgres`: the host, the CA file and the server name. |
 
@@ -4119,11 +4134,13 @@ Rows added to the table of 13.14. The checks C91 to C95, C99 to C101, C103 and C
 | C97 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
-| C100 | `alerting.ca_file`, the `channel` blocks and their key `plain_http` | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C6 and C8 do. The count of the first message is the number of channels with TLS. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it`` |
+| C100 | `alerting.ca_file`, the `channel` blocks and their key `plain_http` | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C6 and C8 do. The count of the first message is the number of channels with TLS, and the noun is `block` for 1 and `blocks` for more. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it`` |
 | C101 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` exists when the file has no block `storage.postgres`, and only then. A file names one Hune database (26.1a). | ``alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` `` and ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
 | C102 | `alerting.postgres.owner.user`, `alerting.postgres.user` | The owner role is not the role of `serve`, as C37. The check compares the effective values of the two users. | ``alerting.postgres.owner.user, alerting.postgres.user: `alerting.postgres.owner.user` ("app") equals `alerting.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 | C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
+
+A file with a volume as the primary store, `alerting.enabled = true` and no block `alerting.postgres` gets the errors of C90 and C101. Hune writes both, C90 first.
 
 No other two keys of this section can contradict. `alerting.max_series_listed` above `alerting.max_series` is valid: the list then never reaches its bound. Each retention is 1h at least and `alerting.min_interval` is 1h at most, so no retention is shorter than the interval.
 
@@ -4325,7 +4342,7 @@ The alert module adds no subcommand. `check-files` (13.19a) checks the alert fil
 - `check-files` reads no `_env` value, no `_file` value and no CA file. It reads the alert files of each volume when `alerting.enabled = true`, and it runs their class S checks (22.5). It runs no class C check.
 - `health` reads no `_env` and no `_file` value. The values of these forms in the `channel` blocks show as `<not read>`.
 - The store commands (`copy-store`, `export`, `import`, `restore`) and `import-grafana` read no `_env` and no `_file` value of a `channel` block. These values show as `<not read>`. They do not read the file of `alerting.ca_file`.
-- Each of these commands does the key table checks and the contradictions C90 to C104, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
+- Each of these commands does the key table checks and the contradictions of 29.8, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file. C102 uses the effective values of the two users, so a command that does not read them skips it.
 - Only `serve` opens the state database of `alerting.postgres` (26.1a rule 15). `health`, `check-files`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block: these values show as `<not read>`. They do not read the CA file of the block.
 
 `check-config`, `print-config` and `check-files` never contact a channel or the state database. A change of a key of the block `alerting` or of a `channel` block needs a restart (13.26).
@@ -4441,7 +4458,7 @@ The filters apply before the pagination and before the display filter, as `tag` 
 - `etag`, `version`, `updated_at`, `updated_by`, `state`, `errors`, `read_only`, `store` and `stale` follow 6.12. An `invalid` item has the uid as `title` and `null` in the other members of the document. A volume alert has `version` 0 and `updated_by` equal to `external` (22.11).
 - `state` is the state of the stored document (6.12), and `status.state` is the state of the alert. `access` has the four flags of 27.15a: `write`, `control`, `silence` and `history`.
 - `status` is the summary of the state. It is `null` when this instance cannot read the state tables. A list never fails for this reason, except with the filter `state`.
-- `folders` lists the visible folders of the catalog (27.14), also a folder with no alert, in byte order of the id, at most `MAX_FOLDERS` (5.7). Each has `id`, `title` (6.11), the flags `write`, `silence` and `rename` of 27.15a, `read_only` and `store`. Only the first page has it; a page with `after` has `folders: null`.
+- `folders` lists the visible folders of the catalog (27.14), also a folder with no alert, in byte order of the id, at most `MAX_FOLDERS` (5.7). Each has `id`, `title` (6.11), the flags `write`, `silence` and `rename` of 27.15a, `read_only` and `store`. Only the first page has it; a page with `after` has `folders: null`. With the parameter `folder`, `folders` holds that folder only, when it shows. Thus a hidden folder and an unknown folder give the same answer (11.21).
 - `rename` is the answer to `dashboard.write` on F(F), the use of the rename of a folder (10.7, 11.21). It is `false` for a folder of a read-only store.
 
 Each member of `status` reads a column of 26.3 or a rule of 24.10, as the table says. A member has one name for each fact.
@@ -4466,7 +4483,7 @@ Each member of `status` reads a column of 26.3 or a rule of 24.10, as the table 
 
 | Member of `escalation` | Rule |
 |---|---|
-| `steps` | One item for each step of `notify`, in order: `step` (from 1), `due_at`, `state` and `channels`. `due_at` is the due time of the `opened` rows of the step (25.10). |
+| `steps` | One item for each step of `notify`, in order: `step` (from 1), `due_at`, `state` and `channels`. `due_at` is the due time of the `opened` rows of the step (25.10). A step with no `opened` row has `opened_at` plus its `after` plus `alerting.group_window`. The `after` is 0 when the stored document is not valid. |
 | `steps[].state` | `later`: `due_at` is after the time of the answer. `skipped`: else, when each row of the step is `suppressed` with the reason `silenced` (25.13). `sent`: else. The page says "sent" from `due_at`. |
 | `steps[].channels` | One item for each channel of the step: `name` and `notified`. `notified` is `true` when the step is not `later` and the row of the pair is not `suppressed`. It does not tell the result of a send, which needs `channel.notify` (27.11). |
 | `next_step`, `next_due_at` | The first step in the state `later`, and its `due_at`. Both are `null` when no step is `later`. |
@@ -4530,7 +4547,7 @@ Hune does these steps in this order (6.15, 6.28):
 1. It does the checks of 6.28, steps 1 to 7.
 2. It asks the questions of 27.8 after the pre-pass of 27.9. The others come first.
 3. It runs the class S checks of 22.4 in `spawn_blocking`, with a permit of `MAX_INFLIGHT_VALIDATIONS` (6.27). It lists each error, up to `MAX_ERRORS`. A fault gives `422 invalid_document`.
-4. It checks the questions (22.4 rule 5, 27.9). Each source and each channel of the valid document MUST be in them. A gap gives `500 internal_error`, and Hune writes nothing.
+4. It checks the questions (22.4 rule 5, 27.9). Each source and each channel of the valid document that the configuration declares MUST be in them. A gap gives `500 internal_error`, and Hune writes nothing.
 5. It runs the class C checks of 22.5 in the same call. A fault gives `422 invalid_document`.
 6. Under the lock of the uid, or in one transaction (5.5), it finds the `save_id` (6.6).
 7. It compares `If-Match` with the current etag, and the folder of the decision with the current folder. A difference gives `409 conflict`.
@@ -4573,8 +4590,8 @@ Errors of both routes: `400 bad_request`, `401 unauthenticated`, `403 forbidden`
 
 `POST /api/alerts/{uid}/control` changes the member `enabled` and nothing else (22.18). The headers `Content-Type`, `If-Match` and `Idempotency-Key` are necessary. The body is closed: `{"enabled": false, "message": "Disk change on ch-5"}`. `enabled` is a necessary boolean, and `message` is optional (30.5). These rules apply:
 
-- The route reads the stored canonical bytes and changes the value of `enabled` only. It writes a version of the kind `enable` or `disable`, with the subject of the request. The answer gives the new etag.
-- A value equal to the current value writes nothing and answers `200` with `noop: true`.
+- The route reads the current version from the store, not from the catalog, and changes the value of `enabled` only (22.18 rule 1). It writes a version of the kind `enable` or `disable`, with the subject of the request. The answer gives the new etag.
+- A value equal to the current value writes nothing and answers `200` with `noop: true`. An `If-Match` that is not the etag of the version read gives `409 conflict`, also for an equal value (22.18 rule 4).
 - The route asks `alert.control` only (27.10). It asks no `source.query` and no `channel.notify`.
 - An enable runs the class S and class C checks of 22.4 on the result, with no access question. A fault gives `422 invalid_document`. The configuration can change between two starts, so an enable checks it again.
 - A disable runs the class S checks on the result as a self-check, and a fault gives `500 internal_error`. A disable runs no class C check, so it works after a change of the configuration.
@@ -4673,7 +4690,7 @@ The rules of 6.24 apply to the lists of this section, with these values:
 - `after` is the value of `next` of the previous answer (6.24). A value that Hune did not make gives `400 bad_request`.
 - A page can hold fewer items than `limit`, also zero. The display filter, the bound of 200 questions (27.14) and the bound `MAX_ROWS_EXAMINED` cause this. Only `next: null` marks the end.
 - A page of incidents, of silences, or of alerts with the filter `state` examines at most `MAX_ROWS_EXAMINED` rows. At this bound, the page ends with a `next` value, also with no visible item.
-- A cursor holds the sort key of the last visible item and the count of the rows that Hune examined and hid after it. It never holds a title, a uid, a series key or a note of a row that the subject cannot see.
+- A cursor holds the sort key of the last visible item and the count of the rows that Hune examined and hid after it. A page of incidents or of silences with no visible item gives the sort key of its last examined row and the count 0. Thus the count stays below `MAX_ROWS_EXAMINED`, and a cursor with a count of `MAX_ROWS_EXAMINED` or more gives `400 bad_request`. It never holds a title, a uid, a series key or a note of a row that the subject cannot see.
 - The alerts come in the order of 6.24: folder id, title and uid. The history comes by version, the newest first, with the cursor `v<version>` in base64url (6.24). The incidents come by `opened_at`, or by `closed_at` with `order=closed` (30.15), the newest first, then by id. The silences come by `end_ms`, the newest first, then by id.
 
 ### 30.14 Stored values and the run log
@@ -4769,12 +4786,12 @@ The three routes take a permit of `MAX_INFLIGHT_CHART_READS`. No free permit giv
 | Member | Rule |
 |---|---|
 | `members` | At most `MAX_INCIDENT_MEMBERS` members. The members that did not leave come first, the highest level first, then the key in byte order. Then come the members that left, the newest `left_at` first. Each has `key` (24.6, or `run`), `level` (25.7), `value` (the last value, `null` for `run`), `joined_at`, `left_at` and `leave_reason` (25.6: `recovered`, `disabled` or `deleted`). |
-| `transitions` | The transitions of 25.15 of the kinds `incident_open`, `incident_close`, `join`, `leave`, `level_rise` and `level_fall`: the newest `MAX_INCIDENT_TRANSITIONS`, oldest first. Each has `at`, `kind`, `key`, `level` and `detail`. `transitions_total` counts them. |
+| `transitions` | The transitions of 25.15 of the kinds `incident_open`, `incident_close`, `join`, `leave`, `level_rise` and `level_fall`: the newest `MAX_INCIDENT_TRANSITIONS`, oldest first. Each has `at`, `kind`, `key`, `level` and `detail`. `level` is the new level for `level_rise` and `level_fall`, and `null` for the other kinds. `detail` is the leave reason for `leave`, and `null` for the other kinds. `transitions_total` counts them. |
 | `messages` | The outbox rows of the incident (26.13): the newest `MAX_INCIDENT_MESSAGES` by `created_at`, oldest first, then by channel and `seq`. `messages_total` counts each row. |
 | `messages[]` | `kind` (`opened`, `raised`, `repeat` or `recovered`, 25.10), `seq` (25.9), `step` (25.8), `channel`, `level` (25.7), `state`, `reason` and `created_at`. `state` is `pending`, `done`, `suppressed` or `cancelled`: `done` tells that the attempts ended, not their result. `reason` is the `detail` of 26.13 for `suppressed` and `cancelled`, else `null`. |
 | `messages[].text` | The frozen text of the row (28.3). `alert.read` covers it (27.11). `null` before the first attempt. |
 | `messages[].delivery` | The result of the send (27.11), only for a reader with `channel.notify` on the channel, else `null`. `result` is `sent` or `failed`, or `null` for a row that waits or that Hune did not send. Then `attempts`, `first_attempt_at`, `last_attempt_at`, `due_at` (the next attempt of a waiting row) and the values of 28.9 rules 6 to 8: `class`, `status`, `remote_code`, `targets` and the delivery text `detail`. |
-| `next_step` | The first step in the state `later` (30.4), with `step`, `due_at`, `channels` and `stopped_by_silence`. `null` when no step is `later`. |
+| `next_step` | The first step in the state `later` (30.4), with `step`, `due_at`, `channels` and `stopped_by_silence`. `null` when no step is `later`, and for a closed incident. |
 
 - The questions of `channel.notify` are display questions, one for each distinct channel of the incident (27.11). A `false` answer hides the delivery of the rows of that channel, and changes no status and no text. A pair is one incident and one channel (25.9), so the messages of one channel are the messages of its pair.
 - `{id}` is the text form of the incident id of 26.3. A text that does not have this form gives `404 not_found`, with the unknown-id rule of 27.13.
@@ -4818,9 +4835,11 @@ Hune counts the silences of the scope and inserts the row in one transaction. Th
 - `state` is `pending` (the start is in the future), `active` or `ended`. `created_by` is `-` in the mode `open`. The id is a UUID version 7 (26.4 rule 2).
 - The Silence button of an alert card sends the time of the page as `start_ms`. It sends that time plus `quick_silence_ms` (30.18) as `end_ms`, and the note `Silenced from the card` (30a.17). The button of a group card sends `folder`.
 
-`GET /api/silences` lists the silences, with the parameters `uid`, `folder`, `state`, `limit` and `after` (30.13). `uid` selects the silences that cover the alert: its own silences and the silences of its current folder. `folder` selects the silences of this folder only, and a request with both gives `400 bad_request`. `state` is `pending`, `active` or `ended`. The list holds the silences that the display filter of 27.14 keeps.
+`GET /api/silences` lists the silences, with the parameters `uid`, `folder`, `state`, `limit` and `after` (30.13). `uid` selects the silences that cover the alert: its own silences, and the silences of its folder when the alert shows (27.14). For another uid, `uid` selects its own silences only. `folder` selects the silences of this folder only, and a request with both gives `400 bad_request`. `state` is `pending`, `active` or `ended`. The list holds the silences that the display filter of 27.14 keeps.
 
 `DELETE /api/silences/{id}` cancels a silence. It has no body. The silence ends at the time of the request, and the answer is `200` with `{"id": "...", "state": "ended", "cancelled_at": "...", "cancelled_by": "user:bob"}`. A silence that already ended gives `200` with its state and changes nothing. An unknown id follows 27.13. Hune reads the row by key before the decision, to find its scope (27.13).
+
+The catalog can hold no node for the scope of a silence, for example for a deleted alert. The cancel then gives the answer of an unknown id (27.13).
 
 Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_site_request`, `404 not_found`, `404 alerting_disabled`, `413 payload_too_large`, `415 unsupported_media_type`, `422 invalid_silence`, `422 invalid_time_range`, `503 pdp_unavailable`, `503 alerting_unavailable`.
 
@@ -4988,7 +5007,7 @@ The page path is `alerts`, relative to the root of Hune (9.5). The page writes e
 
 1. The page writes the filters with `history.replaceState`, in the order of the table. A new view uses `pushState`, so the browser "Back" gives the page at its scroll position (9.5, 9.6).
 2. The zone of the pages is UTC. The page has no `timezone` name. Each absolute time names `UTC`, as the messages do (28.3).
-3. An unknown `<uid>`, an alert that the reader cannot see, and an unknown channel give the alerts page or the channels page. A notice tells the reason (30a.21).
+3. An unknown `<uid>`, an alert that the reader cannot see, and an unknown channel give the alerts page or the channels page. A notice tells the reason (30a.21). The page checks its own list and reads nothing more. A new alert thus gives the notice of an unknown uid until the page loads the list again.
 4. `#new` and `#new=<folder id>` need `alert.write` on one folder. Without it they give the alerts page.
 5. The page ignores a query name that the table does not list.
 
@@ -5089,7 +5108,7 @@ The tabs "Builder" and "History" are under the chart. "History" counts the open 
 - The actions row has three items at the left: the problem count, the chip of the last Dry run and the state of the draft. The buttons "Discard changes", Dry run and Save are at the right.
 - The result of the Dry run is under the two columns.
 - At 1100 px or less the page has one column (30a.20). Its order is the actions row, the read note, the toolbar, the query area or the JSON area, the options pane and the Dry run.
-- A reader with no `access.write` gets the builder in read mode, and a volume alert too. A note is on top, and Save and "Discard changes" are absent. No control that changes the draft is active: the JSON view, the versions, the eye and the heads of the groups stay active.
+- A reader with no `access.write` gets the builder in read mode, and a volume alert too. A note is on top, and Save and "Discard changes" are absent. No control that changes the draft is active: the JSON view, the versions, the eye and the heads of the groups stay active. The switch "Enabled" of a saved alert is active with `access.control`, also in read mode, because it changes no draft (30a.15). A volume alert has no such switch (22.18 rule 7).
 - A new alert starts with the draft `{ "format_version": 1, "queries": [ { "ref": "A", "min_interval": null } ], "expressions": [], "notify": [ {} ] }`. The page adds no other member, so each other mandatory member shows Required (30a.13). `#new=<folder id>` also chooses the folder.
 
 ### 30a.10 The query area
@@ -5145,6 +5164,7 @@ The pane is the `optionGroup` list of 10.3 with four groups: Alert, Evaluation, 
 8. The JSON area marks each problem: a wavy line under the member, a mark in the gutter for the line, and a hover card. The hover opens after 400 ms, or 150 ms when a card is open. Escape closes it. F8 moves the caret to the next problem.
 9. The page checks the JSON syntax and the duplicate members itself, with the line and the column (10.4). The other problems come from the server.
 10. The page shows the message of each item as the server gives it (23.25).
+11. A new alert with no folder has one Required problem, with the word "a folder", at the place of the folder. The page then sends no validate request, because 30.10 needs a `uid` or a `folder`.
 
 ### 30a.14 The Dry run
 
@@ -5162,6 +5182,7 @@ The Dry run runs the queries and the expressions of the draft one time on the se
 10. For a new alert the chart is the chart of the workspace. For a saved alert it is in the result card, and the workspace chart keeps the stored values.
 11. The eye of a query (30a.10) removes the query from this chart. The chart draws again from the last answer.
 12. A ref with `omitted` (30.12), or with the `result` `failed` or `not_run`, shows the fixed text of 30a.21 in place of its table. The condition table always shows.
+13. A query with the frame `table` gives one row for each row of the frame. The text columns make the key, and the number column makes the value. A table of a ref shows its numbers with no unit. Only the condition table shows the unit.
 
 ### 30a.15 Save, versions, diff, conflicts and drafts
 
@@ -5531,8 +5552,8 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 
 | # | Asset | Threat | Control | Test |
 |---|---|---|---|---|
-| T150 | Data | A save, a restore or a move names a source on which the author has no `source.query`, so the alert reads data that the author may not read. | A save and a restore ask `source.query` on the source of each query (27.7, 27.8). A move asks neither `source.query` nor `channel.notify`: the document does not change (27.8). The pre-pass reads `queries[*].source` and `notify` of the JSON (27.9). After the validation, each source and each channel of the valid document MUST be in the questions, else `500 internal_error` and no write. | AL-X: a save and a restore without `source.query` on one source of 8 give 403, and a move asks no such question. AL-A: a pre-pass that misses a source gives 500 and no write. |
-| T151 | Data | The dry run reads source data: it runs the queries of a document that is not saved, and it shows the value of each ref and each series. | The dry run asks `alert.write` and `source.query` on each source, as the preview of a panel (27.12). Without one of them, it gives the 403 of the preview and runs no query. It writes no state and sends no message. It has the budgets of a run and the bounds of 30.21. `validate` runs no query. Residual risk: a person with both grants reads what a panel preview shows. | AL-X: a dry run without `source.query` on one source gives 403 and sends no query. AL-A: a dry run writes no row. |
+| T150 | Data | A save, a restore or a move names a source on which the author has no `source.query`, so the alert reads data that the author may not read. | A save and a restore ask `source.query` on the source of each query (27.7, 27.8). A move asks neither `source.query` nor `channel.notify`: the document does not change (27.8). The pre-pass reads `queries[*].source` and `notify` of the JSON (27.9). After the validation, each declared source and each declared channel of the valid document MUST be in the questions, else `500 internal_error` and no write. | AL-X: a save and a restore without `source.query` on one source of 8 give 403, and a move asks no such question. AL-A: a pre-pass that misses a source gives 500 and no write. |
+| T151 | Data | The dry run reads source data: it runs the queries of a document that is not saved, and it shows the value of each ref and each series. | The dry run asks `alert.write` and `source.query` on each source, as the preview of a panel (27.12). Without one of them, it gives the 403 of the preview and runs no query. It writes no state and sends no message. It has the budgets of a run and the bounds of 30.21. `validate` runs no query. Residual risk: a person with both grants reads what a panel preview shows. `validate` and a restore run the class C checks before `source.query` (27.9). A subject with `alert.write` thus learns the kind of a source. For a `mongodb`, `kafka` or `redis` source, it also learns if a database, a collection, a topic, a group or a key is in the lists of the source. | AL-X: a dry run without `source.query` on one source gives 403 and sends no query. AL-A: a dry run writes no row. |
 | T152 | Data | An author sends source data to people who may not read it. The query gives private text columns (`SELECT email AS who, 1 AS v ...`), the labels become series keys, and the messages list them on a channel. | A save asks `source.query` on each source and `channel.notify` on each channel (27.7). A message lists at most `alerting.max_series_listed` keys of 512 bytes at most. Residual risk: an author with both grants can send each datum that the source account permits to the readers of the channel, at the rate of the messages. Give `channel.notify` only to people who may show the data of the sources to the readers of the channel. In the mode `open`, anyone can (T187). | AL-X: a save with a channel without `channel.notify` gives 403. AL-N09: a key reaches the channel as a data text. |
 | T153 | Data | The grants of an author end after the save. The saved alert runs on with the identity of the service. | Access is checked at save (27.7). A revoke does not stop a saved alert. Procedure E of 31.8 finds and disables the alerts of a person. Residual risk: the alert runs until a person disables or deletes it. | AL-X: an alert keeps its runs after a revoke of `source.query`. |
 | T154 | Data | A subject whose `source.query` carries a ceiling (`max_rows`, `max_duration`) saves an alert. A run has no viewer, so no ceiling applies to it. | A create, a save and a restore give `403 forbidden` when the answer for `source.query` carries a ceiling (27.8). Residual risk: an operator who wants alerts from such a subject gives a grant with no ceiling. | AL-X: a save with a ceiling in the answer gives 403. |
@@ -5567,7 +5588,7 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 | T183 | Availability | A hostile or broken channel service answers with a large body, a slow body, a redirect or a deep JSON value. | `CHANNEL_RESPONSE_MAX` bounds the read (`protocol`), the `timeout` of the channel bounds the time, and Hune follows no redirect (`status`). Hune reads few members of an answer and keeps a remote code of a closed form only (28.9). The retry has `NOTIFY_MAX_ATTEMPTS` and fixed waits. | AL-C: an answer of `CHANNEL_RESPONSE_MAX` + 1 bytes, a status 302, a slow body. |
 | T184 | Notification path | A person sends many test messages to a channel, or uses the test to send text. | The test text is fixed (28.10). The route asks `channel.notify`. `TEST_MIN_SPACING` for each channel on each pod and `MAX_INFLIGHT_CHANNEL_TESTS` bound the rate (30.21). | AL-A: two tests in 10 s give `503 server_busy`. |
 | T185 | Logs | A label value, a title or a reason text forges a log line, or the log copies source data. | A log line is one JSON object (14.6). The events of alerting hold no series key, no label, no value, no title and no message text (26.19, 31.4 rule 9). | AL-A: the logs of a run with hostile keys hold none of them. |
-| T186 | Availability | A metric label holds a uid, a series key or the address of a channel, so the number of metric series grows or data goes out. | The labels of alerting come from closed sets: the channel name (64 at most), the kind, the class and the result (26.20, 14.8). No uid and no key. | AL-A: the label set of each metric. |
+| T186 | Availability | A metric label holds a uid, a series key or the address of a channel, so the number of metric series grows or data goes out. | The labels of alerting come from closed sets: the channel name (64 at most, also the old name of a row whose channel left the file), the kind, the class and the result (26.20, 14.8). No uid and no key. | AL-A: the label set of each metric. |
 | T187 | All | In the mode `open`, each request that reaches `server.listen` can save an alert on each source and each channel, run a dry run, silence, disable and test a channel. | The checks are off, as for the dashboards (27.17). A warning at each start names alerting. A proxy MUST guard each route (12.6). The budgets, the bounds and the fixed messages stay. Residual risk: each client can send source data to each channel (T152), and the author of a version is `-`. Do not turn alerting on in the mode `open` on a network with untrusted clients. | AL-X: the warning; a save with no grant in the mode `open`. |
 | T188 | Data, availability | The PDP is down, slow or wrong at a save, a dry run, a control or a read. | Fail closed: `503 pdp_unavailable`, never a grant (27.16, 11.28). A run asks the PDP nothing, so the alerts run while the PDP is down. | AL-X: a PDP that does not answer at a save. |
 | T189 | All | A crate for SMTP or for a parser adds code that nobody reviewed. | The Math parser and the Rust copies of 23.12 and 28.11 are code of `hune-core`, with no crate added. The SMTP client is code of Hune too, with the commands of 28.8 rule 3 only (33.2). Each new crate is a reviewed diff of `deps.lock.txt` that the job `policy` checks (12.17). | Policy job. |
@@ -5713,8 +5734,8 @@ The rules of 16.4 apply. The generator is a dev-dependency, and a seed gives the
 | AL-R02 | The round trip of a Math tree (23.16). The generator builds a tree within the limits. The test prints it two times: with parentheses around each operation, and with the fewest parentheses that the precedence table needs. Both texts parse to the tree. The printer is a part of the test, because Hune keeps the text of the author. |
 | AL-R03 | The Math values agree with a model (23.15, 23.17). For each tree and each set of `numbers` items with no labels, the evaluator gives the bits of a direct evaluation in the test: the operations of IEEE 754, `%` with the sign of the left operand, `round` half away from zero, `null` through each operator except the `is_*` functions, and 1 or 0 for a comparison. |
 | AL-R04 | Reduce and Resample agree with a model (23.14, 23.18). For each series of 0 to 300 samples with NaN, infinities and `null` cells, each function in each mode gives the value of a plain loop in the test. A Resample point starts at a multiple of `window` from the epoch, and an empty window gives no point. |
-| AL-R05 | The state machine agrees with a model (25.2 to 25.12). The generator makes 1 to 200 events for one alert: decided runs with 0 to 8 series, failed runs and runs with no data, each failure option, each value class of `fire_after` and `keep_firing_for`, silences, a disable and an edit. A model in the test applies the tables of 25.2 row by row, with no store. The series, the incidents, their levels and the outbox rows equal the model after each event. |
-| AL-R06 | The invariants of the state hold after each event of AL-R05. At most one incident of each kind is open (25.4), and a closed incident never opens again. A pair has at most one `opened` row (25.9), and the `seq` of its rows grows. A `recovered` row exists only for a pair with a `sent` row (25.10), and no silence suppresses it (D172). The series rows are at most `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series`, or the run has the code `too_many_series` (25.2 rule 9). |
+| AL-R05 | The state machine agrees with a model (25.2 to 25.12). The generator makes 1 to 200 events for one alert. One event counts as one case of the seed, and a seed takes the events of new alerts until it has its cases. The events are: decided runs with 0 to 8 series, failed runs and runs with no data, each failure option, each value class of `fire_after` and `keep_firing_for`, silences, a disable and an edit. A model in the test applies the tables of 25.2 row by row, with no store. The series, the incidents, their levels and the outbox rows equal the model after each event. |
+| AL-R06 | The invariants of the state hold after each event of AL-R05. At most one incident of each kind is open (25.4), and a closed incident never opens again. A pair has at most one `opened` row (25.9), and the `seq` of its rows grows. A `recovered` row ends `sent` only for a pair with a `sent` row, else it ends `suppressed` with `never_opened` (25.10), and no silence suppresses it (D172). The series rows are at most `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series`, or the run has the code `too_many_series` (25.2 rule 9). |
 | AL-R07 | The canonical form is a fixed point (22.7). The generator builds valid alerts within the tables of 22.2 and 23.3 to 23.19, in a random member order, with random white space and escapes. The canonical bytes parse to the same alert and give the same bytes again. The etag is the SHA-256 of these bytes, and two inputs that differ only in member order or white space give one etag. |
 | AL-R08 | The pre-pass never reads less than the validator (27.9). The generator changes valid alerts: a member two times, a `lookup` in a query, a value that is not a string, items above the parse limits. For each document that the validator accepts, each source and each channel of the alert is in the output of the pre-pass. |
 
@@ -5818,7 +5839,7 @@ AL-A27 and AL-X20 use a second configuration: `storage.read_only = true`, the vo
 |---|---|
 | AL-A01 | `GET /api/alerts` (30.4): the parameters `folder`, `state`, `channel`, `q`, `limit` and `after`; each member of `status` from its column of 26.3, with `next_run_at`, `last_run.failing_since` and `worst` from `worst_key`, `worst_value` and `worst_level`; `folders` with a visible folder that holds no alert, with `access.rename`; `status.incidents` with `members_open`, `members` and `escalation`, also with two open incidents; `since` = `null` for the disabled volume alert; a repeated parameter gives `400 bad_request`. |
 | AL-A02 | `POST /api/alerts` (30.5): `201` with `ETag` and `Location`; the warnings of 23.7; the uids `validate` and `dry-run` give `422 invalid_document` with `not_permitted` at `/uid`; `folder` = `null` gives `400`; a uid that a store holds, deleted or not, gives `409 already_exists`; a dashboard with the same uid is no conflict. |
-| AL-A03 | Idempotency (6.6, 30.2) on a create, a save, a restore, a move and a control. The same key with the same body gives one version and the same answer. The same key with another body gives `422 idempotency_key_reused`. An absent necessary header gives `428 precondition_required`. |
+| AL-A03 | Idempotency (6.6, 30.2) on a create, a save, a restore, a move and a control. The same key with the same body gives one version and the same answer. The same key with another body on the same uid gives `422 idempotency_key_reused`. The store keeps the key for each uid (26.3), so the same key on another uid makes a second alert. An absent necessary header gives `428 precondition_required`. |
 | AL-A04 | `GET /api/alerts/{uid}` (30.6): the document in canonical order, `access`, `read_only`, `store` and `status`. A stored row that no reader can read gives `422 stored_document_invalid`. `HEAD` gives the headers of `GET` and no body. |
 | AL-A05 | `PUT /api/alerts/{uid}` (30.7): one version and a new etag; `noop` for the same bytes; `uid_mismatch`; `409 conflict` for an old `If-Match`, and for a folder that changed after the decision. |
 | AL-A06 | `DELETE /api/alerts/{uid}` (30.7): a `delete` version, then each route of the uid answers as for an unknown uid (27.13). A repeated delete follows 6.6. |
@@ -5879,7 +5900,7 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 |---|---|
 | AL-K01 | Each key of 29.4. Its minimum and its maximum pass, and one step out stops the start with the key, the range and the value (13.14). A wrong type stops the start, with no coercion. |
 | AL-K02 | The block `alerting` (29.1). A file without it stops the start, and `alerting.enabled` is always necessary. With `false`, any other key and any `channel` block stop the start (C97). With `true`, each key of 29.4 is necessary, and `alerting.ca_file` follows C100. |
-| AL-K03 | Each contradiction C90 to C104 stops the start with the message of 29.8, byte for byte, the two messages of C99, C101 and C104 and the three messages of C100 included. |
+| AL-K03 | Each contradiction C90 to C95 and C97 to C104 stops the start with the message of 29.8, byte for byte, the two messages of C99, C101 and C104 and the three messages of C100 included. |
 | AL-K04 | Each warning W30 to W36 gives one line `config.warning`, in the order of 29.9, and W30 comes after W1. The two messages of W30 follow the stores. No warning stops the start. A loopback host gives no W32, W34, W35 or W36. |
 | AL-K05 | The blocks `channel "<name>"` (29.3, 29.5): the keys of each type, the grammar of the label, 64 blocks, and a 65th block that stops the start. A key of another type gives the mode error of C98. Each check of 29.7 gives its message. |
 | AL-K06 | The forms of 29.6. Each secret accepts `_env` and `_file` only, and a secret in clear text stops the start. Two forms, an absent variable, an empty value and a file that Hune cannot read each stop the start, with the attribute and the variable or the path. `user` of `email` and `url` of `webhook` accept the three forms. A `url` from `url_env` or `url_file` shows `<hidden>` with its source in `print-config`, in the start log, in `Debug` and in each error. The checks of 29.7, C104, C100 and W36 apply to it as to a value of the file. |
@@ -5996,7 +6017,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B704 | The header (30a.3): the six parts; the tree of the selector with "Alerts", the groups with their alerts, and "New alert"; the search of 100 bytes at most, "Search alerts", "Search channels" and "No match"; the tooltip "<title>: <state word>. <line>". "Back to the alerts" opens the group of the alert and scrolls it into view. "More actions" has "Settings" and a dot with "<n> channel(s) need(s) attention". "New alert" shows only with `access.write` on a folder. |
 | B705 | The band (30a.4): one row for each open incident, at most two for an alert; the order by level, then the newest `opened_at`; a `firing` row with 3 members "<key> <value with unit> <level>" and "and <n> more" from `members_open`, also when each member clears; with two open incidents, the marks of each row follow its own `escalation`; "(no labels)"; an `error` row with its reason text; the column titles; the badge; the note "<n> critical, <n> warning, <n> info" with no level of count 0. |
 | B706 | The rules of the band (30a.4): 10 rows, then "Show all <n>" and "Show the first 10"; a click on a row opens the workspace, and a click on a channel mark does not; the title is a toggle. With an absolute `to`, the band is absent. With no open incident: the read `GET /api/incidents?open=false&order=closed&limit=1`, "No open incident." and "The last one, <title>, closed at <HH:MM> (<age> ago).". |
-| B707 | A visit runs no source query (30a.4, 30.1 rule 7). The query log of ClickHouse holds no query of Hune while the page loads, opens three groups and a workspace, and refreshes. |
+| B707 | A visit runs no source query (30a.4, 30.1 rule 7). The query log of ClickHouse holds no query of Hune while the page loads, opens three groups and a workspace, and refreshes. The runs of the leader (`kind` `alert`) and the probes of the sources (`kind` `probe`) come from the server, and the case does not count them. |
 | B708 | The search (30a.5 rule 1): the title or the uid, with the ASCII fold; "Search title or uid"; 100 bytes at most; the total "<n> alerts" and "<k> of <n> alerts". |
 | B709 | The selectors (30a.5 rules 2 to 4): the menu with check marks stays open; OR in a selector and AND across; the counts under the other filters; a value of count 0 is muted; `OK` has no count; the channels in byte order; the text "<Name>: <n>". |
 | B710 | A change of a filter shows and hides the cards, the legend rows and the groups in place. Only a group whose set of alerts changes draws its chart again: the draw counter of `data-chart` of each other group stays (30a.5 rule 5). |
@@ -6078,10 +6099,10 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B790 | Removals and the focus (30a.20). "Remove expression <ref>" with "Expression <ref> removed.", "Remove step <k>" with "Step <k> removed.", and "Remove <name> from step <k>". After each add, the focus is on the first control of the new item; after each removal, on the "Add" button of the same kind, or on the select of the step for a channel. |
 | B791 | Tooltips by keyboard and touch (30a.20). The escalation line, the channel marks, the strip segments, the lane bars and "+<n> series" take the focus or name their tooltip. The tooltip shows on focus and on a tap, and Escape or a second tap hides it. The arrow keys move from one bar or segment to the next. |
 | B792 | A new alert and its first save (30a.9, 30a.15). `#new` shows query A, no expression, "Step 1" and the Required word of each other member, and the JSON view holds the draft of 30a.9 only. After the `201`, the address is `#alert=<uid>` by `replaceState`, the key `hune.alert-draft.v1.new` is gone, and the tab Builder shows "Saved as version 1.". |
-| B784 | Hostile texts. A title, a series key, a note, a channel label and a reason that hold `<img src=x onerror=alert(1)>` and `<b>x</b>` show as text in the band, the cards, the tooltips, the tab History and the forms. No element and no script come from them. |
+| B784 | Hostile texts. A series key and a channel label that hold `<img src=x onerror=alert(1)>` and `<b>x</b>` show as text in the band, the cards, the tooltips, the tab History and the forms. A note with quotes and `&` shows as text too. A note with `<` gets `400`, and a title with `<` gets `422` (rule 9 of 7.37). A reason is a fixed text (24.12). No element and no script come from the texts. |
 | B785 | No `securitypolicyviolation` event and no console error on each alert page of the suite, as B15. |
 | B786 | The alerts page, its views and its links work through a proxy that removes the prefix, under `/hune/` and `/grafana/` at the same time. No request of the page leaves the prefix of its address (30a.2, B26). |
-| B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. |
+| B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. The runs and the probes of the server do not count, as in B707. |
 | B793 | The way from the dashboards (9.6, 30a.3, 33.21). With `alerting.enabled = true`, the selector of a dashboard ends with the root row "Alerts" and the bell icon. Enter on the row opens `alerts`, and in edit mode with changes the leave warning of 10.2a comes first. With `alerting.enabled = false`, the menu has no such row. |
 | B794 | A read-only deployment (30a.19), with the second configuration of 32.16. The page has no "New alert", no "Add alert" and no Rename. Each group has "Read-only files" and Silence, and the Silence of a group makes one `folder` silence. Each card has the lock and Silence, and no Disable. The builder is in read mode. The Dry run is not active, with "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store.". The versions menu has the row "File". |
 
@@ -6129,7 +6150,7 @@ Question: does Hune accept a channel key in a URL path, and plain text that Tele
 
 Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided: yes for `storage.read_only = true`, and no for a volume as the primary store (C90). The alerts of a read-only deployment are read-only files `<uid>.alert.json` of the volumes, and their folder is their group (22.10, 22.11). The state is in the database of the block `alerting.postgres`, which is not a store (26.1a). The channels are those of `hune.hcl`, for example the type `portal`. Two pods share the state, and one leader runs the alerts (26.10).
 
-The state needs the lock and the outbox of section 26, so it needs PostgreSQL. A file names one Hune database (26.1a), so a deployment operates one PostgreSQL. No measured use needs dashboards that a person edits next to alerts that nobody can edit, so a volume as the primary store is refused. C90 to C103 and 26.1a give the rules. Rejected: a second form of connection block, a key that names a source block, and a schema of the state alone (26.1a, the reasons).
+The state needs the lock and the outbox of section 26, so it needs PostgreSQL. A file names one Hune database (26.1a), so a deployment operates one PostgreSQL. No measured use needs dashboards that a person edits next to alerts that nobody can edit, so a volume as the primary store is refused. C90, C101 to C103 and 26.1a give the rules. Rejected: a second form of connection block, a key that names a source block, and a schema of the state alone (26.1a, the reasons).
 
 ### 33.5 A folder for an author with only `alert.write`
 

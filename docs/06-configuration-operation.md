@@ -793,7 +793,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `postgres "<id>".host` | A DNS name or an IP address. A text that starts with `/` is refused, so no key can name a Unix socket. |
 | `mysql "<id>".database` | `^[A-Za-z0-9_]{1,64}$`. A bad text gives `expected a text that matches ^[A-Za-z0-9_]{1,64}$, found "x"`. |
 | `mysql "<id>".host` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket or a connection string. |
-| `mongodb "<id>".uri` | These checks run in this order, and the first failure stops them. (1) A value in the file holds no secret: no password after a `:` in the user information, and no option `tlsCertificateKeyFilePassword`, `proxyPassword` or `authMechanismProperties`. The error is ``expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found a password in the user information (value hidden)``, with the name of the option for an option. Each read mode of 13.18 runs this check, as for a secret in clear text. (2) The scheme is not `mongodb+srv` (8b.4). (3) The parser of the driver accepts the URI. The error is ``expected a MongoDB connection string that the driver accepts, found "<URI>": <message of the driver>``. (4) No option of the refused list of 8b.4. The error is ``expected a URI with no option `appName`, found "<URI>": Hune sets the name of the application (8b.11)``. (5) The mechanism is not MONGODB-OIDC or MONGODB-CR. (6) A login: a user name, or `authMechanism=MONGODB-X509`. (7) The paths of `tlsCAFile` and `tlsCertificateKeyFile`, and the path of a Unix socket, are absolute. (8) MONGODB-X509 has `tlsCertificateKeyFile` and no user name. Each `<URI>` of a message has its secret parts hidden (13.20). |
+| `mongodb "<id>".uri` | These checks run in this order, and the first failure stops them. (1) A value in the file holds no secret: no password after a `:` in the user information, and no option `tlsCertificateKeyFilePassword`, `proxyPassword` or `authMechanismProperties`. The error is ``expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found a password in the user information (value hidden)``, with the name of the option for an option. Each read mode of 13.18 runs this check, as for a secret in clear text. (2) The scheme is not `mongodb+srv` (8b.4). (3) The text has no `@` after its first `?`. The error is ``expected a URI with no `@` after the first `?`, found "<URI>": the driver ends the user information at the first `?`; write %3F for a `?` and %40 for an `@` (8b.4)``. (4) The parser of the driver accepts the URI. The error is ``expected a MongoDB connection string that the driver accepts, found "<URI>": <message of the driver>``. (5) No option of the refused list of 8b.4. The error is ``expected a URI with no option `appName`, found "<URI>": Hune sets the name of the application (8b.11)``. (6) The mechanism is not MONGODB-OIDC or MONGODB-CR. (7) A login: a user name, or `authMechanism=MONGODB-X509`. (8) The paths of `tlsCAFile` and `tlsCertificateKeyFile`, and the path of a Unix socket, are absolute. (9) MONGODB-X509 has `tlsCertificateKeyFile` and no user name. Each `<URI>` of a message has its secret parts hidden (13.20). |
 | The file of the option `tlsCertificateKeyFile` of `mongodb "<id>".uri` | A regular file of 1 MiB at most. It holds 1 to 64 PEM blocks `CERTIFICATE` and exactly one PEM block of a private key with no password: `PRIVATE KEY`, `RSA PRIVATE KEY` or `EC PRIVATE KEY`. Other text outside the blocks stops the start. Each certificate parses as an X.509 certificate, and `rustls` accepts the certificates and the key as a client identity. A block `ENCRYPTED PRIVATE KEY` gives ``the key file <path> is not valid: a PEM block that is not a certificate or a private key with no password at line <n>``. |
 | `mongodb "<id>".databases`, `collections` | A list holds no duplicate item. A comparison of names is exact and case-sensitive. |
 | Each item of `kafka "<id>".brokers` | `host:port`. The host is a DNS name or an IP address, with an IPv6 address in brackets, and the port is from 1 to 65535 with no leading zero. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused. |
@@ -822,7 +822,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
 | The effective `channel "<name>".header_value` | 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end. |
 | `channel "<name>".smtp_host` | A DNS name: labels of 1 to 63 characters of `a-z`, `A-Z`, `0-9` and `-`, with no `-` at either end, and a last label that is not all digits. An IP address gives `expected a DNS name, not an IP address, found "<value>"`. |
-| An address of `from` and of `to` | One `@`, and 3 to 254 bytes of printable ASCII with no space and none of `< > , ; : " \ ( ) [ ]`. The part after `@` is a DNS name of the rule of `smtp_host`. No display name. |
+| An address of `from` and of `to` | One `@`, and 3 to 254 bytes of printable ASCII with no space and none of `< > , ; : " \ ( ) [ ]`. The part before `@` is not empty. The part after `@` is a DNS name of the rule of `smtp_host`. No display name. |
 | `channel "<name>".to` | A list holds no item twice. The comparison is exact. The error is `expected a list with no repeated item, found "<value>" more than once`. |
 
 Stage 2 gives these messages for a list of a `mongodb`, a `kafka` or a `redis` block. A bad item gives `expected an item that matches <rule>, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`.
@@ -1289,7 +1289,9 @@ The command checks the files of each volume of the configuration before a deploy
 7. It writes nothing on the standard output. It writes each fault on the standard error, one line for each fault. It does not stop at the first fault, as `serve` does: it writes all the faults of all the volumes.
 8. It writes each warning of 13.15 on the standard error, in the form of 13.15. Each entry that the scan ignores with `store.entry_ignored` (5.10, 22.10) gives one more warning: ``warning: storage.volume "<id>": the entry <root>/<path> is ignored: <reason>``. For example, an alert file gives this warning when `alerting.enabled` is `false`.
 
-The volumes come in the order of the file. In one volume, the faults of 5.21 come first. The faults of the files follow, in the byte order of their paths relative to the root, and then item 3 of 5.43. The faults across volumes come last (5.43 items 4 to 6).
+The warnings of 13.15 come first. Then the volumes come in the order of the file.
+
+In one volume, the warnings of the ignored entries come first, in the byte order of their paths. The faults of 5.21 follow. A volume with no such fault gives the faults of its files, then item 3 of 5.43. The files come in the byte order of their paths relative to the root. The faults across volumes come last (5.43 items 4 to 6).
 
 Each line has the form of the message of the start for the same fault. It gives the store, then the file or the ids, then the reason. A file with several errors gives one line for each error of its list (4.37, 22.6). An example:
 
@@ -1297,7 +1299,7 @@ Each line has the form of the message of the start for the same fault. It gives 
 storage.volume "lab": the file /var/lib/hune/dashboards/otel/node-disk-free.alert.json is not valid: /fire_after bad_format: <message>
 ```
 
-The part ` (line <l>, column <c>)` follows the message when the error has a line and a column (4.37).
+The part ` (line <l>, column <c>)` follows the message when the error has a line and a column (4.37). An error with an empty JSON pointer keeps the form `<pointer> <code>: <message>`, so its line has two spaces, for example `is not valid:  not_unique: <message>`.
 
 | Exit code | Meaning |
 |---|---|
@@ -1352,6 +1354,8 @@ The complete output for the file of 13.16:
 ```text
 server.listen = "0.0.0.0:8080"  # file
 server.ops_listen = "0.0.0.0:9090"  # file
+server.history = true  # file
+server.export = true  # file
 server.query_inspect = false  # default
 server.repeat_max_per_panel = 24  # default
 server.repeat_max_per_section = 12  # default
@@ -1416,6 +1420,8 @@ postgres "metrics".max_concurrent_per_subject = 6  # file
 Lines of the output for a `mongodb` block, for the example of 13.12b. A list shows in brackets, as in 13.20.
 
 The value of `mongodb "<id>".uri` shows with its secret parts hidden, for each form. The password after the `:` of the user information becomes `<hidden>`. So does the value of each option `tlsCertificateKeyFilePassword`, `proxyPassword` and `authMechanismProperties`. A text with no `://` becomes `<hidden>` in full. The start log and each error of the URI show the same text. No answer of the API holds the URI.
+
+A text with an `@` after its first `?` shows `<hidden>` from `://` to its last `@`. The driver reads a password with an unencoded `?` in another way (8b.4). Hune thus hides all the text before the last `@`.
 
 An error of the key table for this key shows `(value hidden)` in place of the value, as for a secret.
 
@@ -2192,6 +2198,8 @@ is `server.shutdown_grace`. `SHUTDOWN_DRAIN` is a constant of 5 s.
    write to the volume ends. This step waits 1 s at most, also for the kills of a MySQL source on their way.
 6. Stop the tasks of step 9 of 14.12. The leader of the alert module sends `pg_advisory_unlock` and closes its lock session (26.18). Close the pools. Export the OTLP queue, for 2 s at most.
 7. Close `server.ops_listen`. Write `server.stopped` and exit with 0.
+
+Step 5 cancels the work only when an HTTP request is in flight. The alert runs and sends are no request: with no request in flight, they stop at step 6.
 
 When requests are still in flight at the end of step 5, Hune writes `server.shutdown_timeout`, does step 6 and exits
 with 1. A second signal during the stop writes `server.signal_again` and exits with 1 at once.
