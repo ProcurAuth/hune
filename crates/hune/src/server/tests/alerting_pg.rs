@@ -77,7 +77,7 @@ pub(super) fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
             timeout: Duration::from_secs(5),
             // A plain channel on a closed port of the loopback: C100 needs no CA file, and no send leaves the host.
             kind: ChannelKind::Webhook {
-                url: "http://127.0.0.1:9/hune".to_owned(),
+                url: Secret::new("http://127.0.0.1:9/hune".to_owned()),
                 plain_http: true,
                 header_name: "Authorization".to_owned(),
                 header_value: Secret::new("test-token-0001".to_owned()),

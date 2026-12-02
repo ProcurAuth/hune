@@ -3528,10 +3528,10 @@ A unit is a UTF-16 code unit. The services count characters, and a count in UTF-
 
 1. A channel is configuration of the operator. The author of an alert names it and has no other control on it. A save asks `channel.notify` on each channel of each step (27.7).
 2. A channel with TLS is a channel of the type `telegram`, `discord` or `email`, or a channel of the type `portal` or `webhook` with `plain_http = false`. Hune checks the certificate and the name of each channel with TLS. `alerting.ca_file` is the only root store. Hune reads no system store and no environment variable (12.14, 13.23).
-3. Each URL of a channel has the scheme `https`, and it has no user information, no query and no fragment (29.5). The one exception is the URL of a channel of the type `portal` or `webhook` with `plain_http = true`: its scheme is `http` (C104). The check of the configuration refuses another URL at start.
+3. Each URL of a channel has the scheme `https`, and it has no user information, no query and no fragment (29.5). The one exception is the URL of a channel of the type `portal` or `webhook` with `plain_http = true`: its scheme is `http` (C104). The check of the configuration refuses another URL at start. This rule applies to a URL that Hune reads from `url_env` or `url_file` too.
 4. The HTTP types use the client of 8.3: `hyper` and `rustls` with the provider `ring`, HTTP/1.1, TLS 1.2 or TLS 1.3, and no proxy. A channel with `plain_http = true` uses the same client with no TLS layer. Each attempt opens one connection and closes it after the answer.
 5. Each channel has the key `timeout`, from 1 s to 60 s (29.5). One deadline covers the name lookup, the connection, TLS, the request and the answer. For `email`, it covers the whole SMTP dialogue. Hune measures it on `mono()` (26.2).
-6. A secret of a channel accepts only the forms `<key>_env` and `<key>_file` (29.6). The effective configuration shows the source of the secret and hides its value (13.20).
+6. A secret of a channel accepts only the forms `<key>_env` and `<key>_file` (29.6). The effective configuration shows the source of the secret and hides its value (13.20). The key `url` of the type `webhook` is not a secret, but it accepts the three forms: `url`, `url_env` and `url_file`. The effective configuration hides a value that Hune reads from `url_env` or `url_file`, and it shows the source.
 7. Hune reads at most `CHANNEL_RESPONSE_MAX` bytes of an answer (26.2). A longer answer is a failure of the class `protocol` (28.9).
 8. Hune never follows a redirect. A status 3xx is a failure of the class `status`, and Hune does not try it again.
 9. Each HTTP request has the header `User-Agent: hune/<version>`. A header value never holds a control character.
@@ -3648,9 +3648,10 @@ Example (vector AL-N15): `[critical] FIRING API error rate while the API answers
 | Headers | `Content-Type: application/json`, `User-Agent` (28.2), `Idempotency-Key: hune-<row id>`, and `<header_name>: <header_value>` |
 | Body | The JSON object of this paragraph |
 | Success | Any status 2xx |
-| Keys | `url`, `plain_http`, `header_name`, `header_value` (secret), `label`, `timeout` (29.5) |
+| Keys | `url` (forms V, E and F), `plain_http`, `header_name`, `header_value` (secret), `label`, `timeout` (29.5) |
 
 1. `header_name` and `header_value` are necessary (29.5). `header_value` is a secret. It never goes in a log, an event, a message or an answer.
+   The URL of a webhook can hold a token in its path. Give `url_env` or `url_file` in this case (29.6).
 2. Hune writes the body in the compact form, with no space and no line end. The members come in the order of the table below. Strings follow 4.38, rule 7, and numbers follow 4.38, rule 9. The text is UTF-8.
 
 The body of vector AL-N18, with line ends for the reader:
@@ -4044,7 +4045,7 @@ A channel is a block `channel "<name>"`. The key `type` is the mode key. The key
 | `channel "<name>".api_key` | Text of 5 to 256 bytes that starts with `api_`, with no space and no control character. The key of a sender of the Inbox. The portal limits what it can do. | yes | E, F | the type is `"portal"` | the type is another | `api_key_file = "/run/secrets/portal-oncall/api-key"` |
 | `channel "<name>".group` | Text of 1 to 64 characters of `a-z`, `0-9`, `-` and `_`. The id of an Inbox group. Exactly one of `group` and `user` (C99). | no | V | the type is `"portal"` and `user` is absent | the type is another, or `user` is present | `"oncall"` |
 | `channel "<name>".user` (type `portal`) | Text of 1 to 128 bytes, no control character. The login of an account of the portal. Exactly one of `group` and `user` (C99). | no | V | the type is `"portal"` and `group` is absent | the type is another, or `group` is present | absent (the reference value uses `group`) |
-| `channel "<name>".url` | URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info. Hune sends a `POST` with a JSON body (28.5). | no | V | the type is `"webhook"` | the type is another | `"https://hooks.example.org/v1/alerts"` |
+| `channel "<name>".url` | URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info. Hune sends a `POST` with a JSON body (28.5). The URL can hold a token: give it with `url_env` or `url_file`. | no | V, E, F | the type is `"webhook"` | the type is another | `"https://hooks.example.org/v1/alerts"` |
 | `channel "<name>".plain_http` (type `webhook`) | Boolean. The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `url` (C104). | no | V | the type is `"webhook"` | the type is another | `false` |
 | `channel "<name>".header_name` | A header name of 1 to 64 bytes (29.7). The header that carries the credential of the webhook. | no | V | the type is `"webhook"` | the type is another | `"X-Api-Key"` |
 | `channel "<name>".header_value` | Text of 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end. The value of the header. | yes | E, F | the type is `"webhook"` | the type is another | `header_value_file = "/run/secrets/billing-webhook/api-key"` |
@@ -4067,6 +4068,7 @@ Rows added to the table of 13.5. Each other key of this section accepts the form
 | `channel "<name>".bot_token` | E, F | yes |
 | `channel "<name>".webhook_url` | E, F | yes |
 | `channel "<name>".api_key` | E, F | yes |
+| `channel "<name>".url` (type `webhook`) | V, E, F | no |
 | `channel "<name>".header_value` | E, F | yes |
 | `channel "<name>".user` (type `email`) | V, E, F | no |
 | `channel "<name>".password` | E, F | yes |
@@ -4075,7 +4077,7 @@ Rows added to the table of 13.5. Each other key of this section accepts the form
 | `alerting.postgres.owner.user` | V, E, F | no |
 | `alerting.postgres.owner.password` | E, F | yes |
 
-The key `alerting.ca_file` is a path key, not an indirection (13.6). The key `alerting.public_url` is not a secret and is the same on each instance, so it accepts the form V only. The rules of 13.5 apply to each row. Give exactly one form, and never a secret in clear text. The variable or the file must exist and must not be empty.
+The key `url` of the type `webhook` is not a secret, so a value in the file stays valid. The effective configuration shows a value from the file as it is. It hides a value from `url_env` or `url_file` as `<hidden>`, with its source (13.20). Each check of 29.7 applies to the value, with no regard to its source. The key `alerting.ca_file` is a path key, not an indirection (13.6). The key `alerting.public_url` is not a secret and is the same on each instance, so it accepts the form V only. The rules of 13.5 apply to each row. Give exactly one form, and never a secret in clear text. The variable or the file must exist and must not be empty.
 
 ### 29.7 Checks of values after the key table
 
@@ -4086,7 +4088,7 @@ Rows added to the table of 13.13:
 | `alerting.ca_file` | The check of a CA file of 13.13: a regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. |
 | `alerting.public_url` | An absolute URL in canonical form: the scheme `https` or `http` in lower case, a host (a DNS name or an IP address), an optional port, and a path of 0 to 8 segments. A segment is `/` and 1 to 64 characters of `A-Z a-z 0-9 . _ ~ -`, not `.` or `..`. No `/` at the end, no query, no fragment and no user info. The error is `expected an absolute URL with the scheme https or http, a host, an optional port and a path with no "/" at its end, found "<value>"`. |
 | The label of a `channel` block | `^[a-z0-9][a-z0-9-]{0,39}$`. The error is `expected a label that matches ^[a-z0-9][a-z0-9-]{0,39}$, found "<value>"`. |
-| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook` (C104 checks it against `plain_http`). The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). |
+| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook` (C104 checks it against `plain_http`). The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). The error of a `url` that Hune reads from `url_env` or `url_file` shows `(value hidden)` and the source, for example `found (value hidden) from env:HOOK_URL`. |
 | `channel "<name>".chat_id` | The two patterns of its row. |
 | The effective `channel "<name>".api_key` | Starts with `api_`, the prefix of the keys of the senders of the Inbox. |
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
@@ -4139,7 +4141,7 @@ W30 comes after W1 in the log (27.17). The order of the other lines is the order
 
 ### 29.10 print-config, print-reference and the start log
 
-`print-config` (13.20) prints one line for each key of 29.4, 29.4a and 29.5 that has a value, in the order of 29.2. A duration shows in its canonical form, and a list shows in brackets. A secret shows as `<hidden>`, with the source of its value: `env:VAR` or `file:/path`. A key with the forms E or F shows its own name, without `_env` or `_file`. A `channel` block shows the keys of its type only.
+`print-config` (13.20) prints one line for each key of 29.4, 29.4a and 29.5 that has a value, in the order of 29.2. A duration shows in its canonical form, and a list shows in brackets. A secret shows as `<hidden>`, with the source of its value: `env:VAR` or `file:/path`. The key `url` of the type `webhook` shows as `<hidden>` when its value comes from `url_env` or `url_file`. A key with the forms E or F shows its own name, without `_env` or `_file`. A `channel` block shows the keys of its type only.
 
 Four lines of the output for the file of 13.17 (29.11), one of each form:
 
@@ -5874,7 +5876,7 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 | AL-K03 | Each contradiction C90 to C104 stops the start with the message of 29.8, byte for byte, the two messages of C99, C101 and C104 and the three messages of C100 included. |
 | AL-K04 | Each warning W30 to W36 gives one line `config.warning`, in the order of 29.9, and W30 comes after W1. The two messages of W30 follow the stores. No warning stops the start. A loopback host gives no W32, W34, W35 or W36. |
 | AL-K05 | The blocks `channel "<name>"` (29.3, 29.5): the keys of each type, the grammar of the label, 64 blocks, and a 65th block that stops the start. A key of another type gives the mode error of C98. Each check of 29.7 gives its message. |
-| AL-K06 | The forms of 29.6. Each secret accepts `_env` and `_file` only, and a secret in clear text stops the start. Two forms, an absent variable, an empty value and a file that Hune cannot read each stop the start, with the attribute and the variable or the path. `user` of `email` accepts the three forms. |
+| AL-K06 | The forms of 29.6. Each secret accepts `_env` and `_file` only, and a secret in clear text stops the start. Two forms, an absent variable, an empty value and a file that Hune cannot read each stop the start, with the attribute and the variable or the path. `user` of `email` and `url` of `webhook` accept the three forms. A `url` from `url_env` or `url_file` shows `<hidden>` with its source in `print-config`, in the start log, in `Debug` and in each error. The checks of 29.7, C104, C100 and W36 apply to it as to a value of the file. |
 | AL-K07 | `print-config` for the distributed file of 29.11 gives the four lines of 29.10 byte for byte, and one line of the same form for each other key, in a container with `--network none`. A secret shows `<hidden>` with its source. The local file gives the last line `alerting.enabled = false  # file`. |
 | AL-K08 | The start log holds the values of `print-config`, the sources in `server.config.sources`, and no value of a secret (29.10, 13.22). |
 | AL-K09 | `print-reference --format markdown` equals `docs/configuration-reference.md`, and `--format hcl` gives the blocks of 29.11. Both outputs pass `check-config` when their secret files exist. |

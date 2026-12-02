@@ -547,7 +547,7 @@ fn al_k16_plain_http_is_necessary_for_portal_and_webhook_and_a_mode_error_elsewh
     let ChannelKind::Portal { base_url, plain_http, .. } = &a.channels[1].kind else { panic!("portal") };
     assert_eq!((base_url.as_str(), *plain_http), ("http://portal.internal:4181", true));
     let ChannelKind::Webhook { url, plain_http, .. } = &a.channels[2].kind else { panic!("webhook") };
-    assert_eq!((url.as_str(), *plain_http), ("http://hooks.internal/v1", true));
+    assert_eq!((url.expose(), *plain_http), ("http://hooks.internal/v1", true));
 }
 
 #[test]
@@ -814,7 +814,7 @@ fn al_k05_a_block_of_each_type_loads_into_the_typed_configuration() {
         panic!("webhook")
     };
     assert_eq!(
-        (url.as_str(), *plain_http, header_name.as_str(), header_value.expose()),
+        (url.expose(), *plain_http, header_name.as_str(), header_value.expose()),
         ("https://hooks.example.org/v1/alerts", false, "X-Api-Key", "webhook key")
     );
     let ChannelKind::Discord { webhook_url } = &a.channels[3].kind else { panic!("discord") };
@@ -1088,6 +1088,7 @@ fn al_k06_the_email_user_accepts_the_three_forms() {
             "channel.bot_token Ef true",
             "channel.webhook_url Ef true",
             "channel.api_key Ef true",
+            "channel.url Vef false",
             "channel.header_value Ef true",
             "channel.user Vef false",
             "channel.password Ef true",
@@ -1344,4 +1345,217 @@ fn al_k13_each_configuration_file_of_the_repository_holds_the_block_alerting_and
         let loaded = fx.load_env(&text, &[("HUNE_DEMO_CH_PASSWORD", "demo")]);
         assert!(loaded.is_ok(), "{path}: {loaded:#?}");
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// The key `url` of a `webhook` channel takes the three forms (28.2 rule 3, 29.5, 29.6).
+// ---------------------------------------------------------------------------------------
+
+/// The URL line of the `webhook` block of the distributed file.
+const WEBHOOK_URL_LINE: &str = "  url               = \"https://hooks.example.org/v1/alerts\"\n";
+/// The key of the URL of the `webhook` block of the distributed file.
+const WEBHOOK_URL_KEY: &str = "channel \"billing-webhook\".url";
+/// A URL with a token in its path, for the tests of the hidden value.
+const TOKEN_URL: &str = "https://hooks.example.org/v1/tok-9f8e7d6c5b4a";
+
+/// The distributed file with the URL line of the `webhook` block replaced by `line` (with its line end).
+fn webhook_url_line(fx: &Fx, line: &str) -> String {
+    replace_once(&fx.distributed(), WEBHOOK_URL_LINE, line)
+}
+
+fn effective_of<'a>(loaded: &'a LoadedConfig, key: &str) -> &'a EffectiveEntry {
+    loaded.effective.iter().find(|e| e.key == key).unwrap_or_else(|| panic!("{key}"))
+}
+
+fn webhook_url_of(loaded: &LoadedConfig) -> String {
+    let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
+    let ChannelKind::Webhook { url, .. } = &a.channels[2].kind else { panic!("webhook") };
+    url.expose().to_owned()
+}
+
+#[test]
+fn wh_url_takes_the_three_forms_and_a_value_of_env_or_file_is_hidden() {
+    let fx = Fx::new();
+    // The form `url`: the value shows, as before.
+    let loaded = fx.load(&fx.distributed()).unwrap_or_else(|e| panic!("{e:#?}"));
+    let shown = effective_of(&loaded, WEBHOOK_URL_KEY);
+    assert_eq!((shown.value.as_str(), shown.source.as_str()), ("\"https://hooks.example.org/v1/alerts\"", "file"));
+    assert_eq!(webhook_url_of(&loaded), "https://hooks.example.org/v1/alerts");
+    // The form `url_env`.
+    let text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL\"\n");
+    let loaded = fx.load_env(&text, &[("HOOK_URL", TOKEN_URL)]).unwrap_or_else(|e| panic!("{e:#?}"));
+    let shown = effective_of(&loaded, WEBHOOK_URL_KEY);
+    assert_eq!(
+        (shown.value.as_str(), shown.json.as_str(), shown.source.as_str()),
+        ("<hidden>", "\"<hidden>\"", "env:HOOK_URL")
+    );
+    assert_eq!(webhook_url_of(&loaded), TOKEN_URL);
+    // The form `url_file`: the last line end is not part of the value (13.5).
+    std::fs::write(fx.dir.path().join("hook-url"), format!("{TOKEN_URL}\n")).unwrap();
+    let text = webhook_url_line(&fx, &format!("  url_file          = \"{}\"\n", fx.path("hook-url")));
+    let loaded = fx.load(&text).unwrap_or_else(|e| panic!("{e:#?}"));
+    let shown = effective_of(&loaded, WEBHOOK_URL_KEY);
+    assert_eq!(
+        (shown.value.as_str(), shown.source.as_str()),
+        ("<hidden>", format!("file:{}", fx.path("hook-url")).as_str())
+    );
+    assert_eq!(webhook_url_of(&loaded), TOKEN_URL);
+}
+
+#[test]
+fn wh_url_with_two_forms_or_no_form_stops_the_start() {
+    let fx = Fx::new();
+    let both = webhook_url_line(&fx, &format!("{WEBHOOK_URL_LINE}  url_env           = \"HOOK_URL\"\n"));
+    let e = fx.load_env(&both, &[("HOOK_URL", TOKEN_URL)]).unwrap_err();
+    assert!(e.iter().any(|m| m.contains(WEBHOOK_URL_KEY) && m.contains("give exactly one form")), "{e:#?}");
+    let env_and_file = webhook_url_line(
+        &fx,
+        &format!("  url_env           = \"HOOK_URL\"\n  url_file          = \"{}\"\n", fx.path("hook-url")),
+    );
+    let e = fx.load_env(&env_and_file, &[("HOOK_URL", TOKEN_URL)]).unwrap_err();
+    assert!(e.iter().any(|m| m.contains(WEBHOOK_URL_KEY) && m.contains("give exactly one form")), "{e:#?}");
+    // No form: the key is necessary for the type `webhook` (29.5).
+    let none = webhook_url_line(&fx, "");
+    let e = fx.errors(&none);
+    assert!(e.iter().any(|m| m.contains(WEBHOOK_URL_KEY) && m.contains("missing attribute")), "{e:#?}");
+}
+
+#[test]
+fn wh_url_env_and_file_sources_that_fail_name_the_key_and_the_source() {
+    let fx = Fx::new();
+    let env_text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL\"\n");
+    // A variable that does not exist.
+    let e = fx.load_env(&env_text, &[]).unwrap_err();
+    assert!(e.iter().any(|m| m.contains(WEBHOOK_URL_KEY) && m.contains("HOOK_URL is not set")), "{e:#?}");
+    // An empty variable.
+    let e = fx.load_env(&env_text, &[("HOOK_URL", "")]).unwrap_err();
+    assert!(e.iter().any(|m| m.contains(WEBHOOK_URL_KEY) && m.contains("HOOK_URL is empty")), "{e:#?}");
+    // A file that the program cannot read, and an empty file.
+    let missing = fx.path("missing/hook-url");
+    let file_text = webhook_url_line(&fx, &format!("  url_file          = \"{missing}\"\n"));
+    let e = fx.load(&file_text).unwrap_err();
+    assert!(
+        e.iter().any(|m| m.contains(WEBHOOK_URL_KEY) && m.contains(&format!("cannot read the file {missing}"))),
+        "{e:#?}"
+    );
+    std::fs::write(fx.dir.path().join("hook-empty"), "").unwrap();
+    let empty = fx.path("hook-empty");
+    let file_text = webhook_url_line(&fx, &format!("  url_file          = \"{empty}\"\n"));
+    let e = fx.load(&file_text).unwrap_err();
+    assert!(
+        e.iter().any(|m| m.contains(WEBHOOK_URL_KEY) && m.contains(&format!("the file {empty} is empty"))),
+        "{e:#?}"
+    );
+}
+
+#[test]
+fn wh_url_checks_of_29_7_apply_to_a_value_of_env_and_file_and_hide_it() {
+    let fx = Fx::new();
+    let env_text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL\"\n");
+    let bad = [
+        // The scheme, the host, the user info, the query and the fragment.
+        "ftp://hooks.example.org/tok-9f8e7d6c5b4a",
+        "https:///tok-9f8e7d6c5b4a",
+        "https://user:tok-9f8e7d6c5b4a@hooks.example.org/v1",
+        "https://hooks.example.org/v1?key=tok-9f8e7d6c5b4a",
+        "https://hooks.example.org/v1#tok-9f8e7d6c5b4a",
+        // The plain scheme `http` with `plain_http = false` is C104: the URL itself is valid.
+    ];
+    for url in bad {
+        let e = fx.load_env(&env_text, &[("HOOK_URL", url)]).unwrap_err();
+        let joined = e.join("\n");
+        assert_eq!(e.len(), 1, "{url}: {e:#?}");
+        assert!(
+            e[0].starts_with(&format!("{WEBHOOK_URL_KEY}: expected a URL"))
+                && e[0].contains("found (value hidden) from env:HOOK_URL"),
+            "{url}: {joined}"
+        );
+        assert!(!joined.contains("tok-9f8e7d6c5b4a"), "{url}: {joined}");
+        // The same value in a file.
+        std::fs::write(fx.dir.path().join("hook-url"), format!("{url}\n")).unwrap();
+        let file_text = webhook_url_line(&fx, &format!("  url_file          = \"{}\"\n", fx.path("hook-url")));
+        let e = fx.load(&file_text).unwrap_err();
+        let joined = e.join("\n");
+        assert_eq!(e.len(), 1, "{url}: {e:#?}");
+        assert!(e[0].contains(&format!("found (value hidden) from file:{}", fx.path("hook-url"))), "{url}: {joined}");
+        assert!(!joined.contains("tok-9f8e7d6c5b4a"), "{url}: {joined}");
+    }
+    // A value in the file keeps the message with the value, as before.
+    let e = fx.one(&webhook_url_line(&fx, "  url               = \"ftp://hooks.example.org/v1\"\n"));
+    assert!(e.contains("found \"ftp://hooks.example.org/v1\""), "{e}");
+    // A value of the right form loads.
+    assert!(fx.load_env(&env_text, &[("HOOK_URL", "https://hooks.example.org")]).is_ok());
+}
+
+#[test]
+fn wh_url_of_env_gives_c104_and_w36_and_c100_as_a_value_of_the_file_does() {
+    let fx = Fx::new();
+    let dist = fx.distributed();
+    // C104: `plain_http = false` with an `http` URL, and `plain_http = true` with an `https` URL.
+    let env_text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL\"\n");
+    let e = fx.load_env(&env_text, &[("HOOK_URL", "http://hooks.example.org/tok-9f8e7d6c5b4a")]).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert!(e[0].contains("channel \"billing-webhook\".plain_http (false) needs the scheme https"), "{e:#?}");
+    assert!(e[0].contains("has the scheme \"http\"") && !e[0].contains("tok-9f8e7d6c5b4a"), "{e:#?}");
+    let plain_env = replace_once(&env_text, "  plain_http        = false\n", "  plain_http        = true\n");
+    let e = fx.load_env(&plain_env, &[("HOOK_URL", "https://hooks.example.org/v1")]).unwrap_err();
+    assert!(e[0].contains("channel \"billing-webhook\".plain_http (true) needs the scheme http"), "{e:#?}");
+    // W36: a plain channel to a host that is not a loopback address, and no W36 for a loopback host.
+    let loaded = fx
+        .load_env(&plain_env, &[("HOOK_URL", "http://10.0.0.7:8080/tok-9f8e7d6c5b4a")])
+        .unwrap_or_else(|e| panic!("{e:#?}"));
+    let w36: Vec<&str> =
+        loaded.warnings.iter().filter(|w| w.key.starts_with("channel ")).map(|w| w.key.as_str()).collect();
+    assert_eq!(w36, ["channel \"billing-webhook\".plain_http"]);
+    assert!(loaded.warnings.iter().all(|w| !w.message.contains("tok-9f8e7d6c5b4a")));
+    let loaded = fx.load_env(&plain_env, &[("HOOK_URL", "http://127.0.0.1:8080/v1")]).unwrap();
+    assert!(loaded.warnings.iter().all(|w| !w.key.starts_with("channel ")));
+    // C100: when each channel is plain, `alerting.ca_file` is refused, with a URL from the environment too.
+    let only_plain = without_telegram(&plain_portal(&plain_env, "http://portal.example.svc.cluster.local:4181"));
+    let e = fx.load_env(&only_plain, &[("HOOK_URL", "http://hooks.internal:8080/v1")]).unwrap_err();
+    assert_eq!(
+        e,
+        [format!(
+            "alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it (line {})",
+            line_of(&only_plain, "  ca_file                    =")
+        )]
+    );
+    assert!(
+        fx.load_env(&remove(&only_plain, "alerting.ca_file"), &[("HOOK_URL", "http://hooks.internal:8080/v1")]).is_ok()
+    );
+    // The distributed file has plain_http = false: no C104 for a value of the file.
+    assert!(fx.load(&dist).is_ok());
+}
+
+#[test]
+fn wh_url_of_env_never_shows_in_print_config_the_start_log_and_debug() {
+    let fx = Fx::new();
+    let text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL\"\n");
+    let loaded = fx.load_env(&text, &[("HOOK_URL", TOKEN_URL)]).unwrap_or_else(|e| panic!("{e:#?}"));
+    let printed = render_print_config(&loaded);
+    assert!(printed.contains(&format!("{WEBHOOK_URL_KEY} = <hidden>  # env:HOOK_URL\n")), "{printed}");
+    let log = format!("{} {}", start_log_config_json(&loaded), start_log_sources_json(&loaded));
+    let config: serde_json::Value = serde_json::from_str(&start_log_config_json(&loaded)).unwrap();
+    assert_eq!(config[WEBHOOK_URL_KEY], "<hidden>");
+    let sources: serde_json::Value = serde_json::from_str(&start_log_sources_json(&loaded)).unwrap();
+    assert_eq!(sources[WEBHOOK_URL_KEY], "env:HOOK_URL");
+    for out in [printed, log, format!("{loaded:?}")] {
+        assert!(!out.contains("tok-9f8e7d6c5b4a"), "{out}");
+    }
+    // A value in the file shows as before (it is in the file already).
+    let printed = render_print_config(&fx.load(&fx.distributed()).unwrap());
+    assert!(printed.contains(&format!("{WEBHOOK_URL_KEY} = \"https://hooks.example.org/v1/alerts\"  # file\n")));
+}
+
+#[test]
+fn wh_url_of_env_and_file_is_not_read_by_the_modes_that_read_no_channel() {
+    let fx = Fx::new();
+    let text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL_NOT_SET\"\n");
+    for mode in [ReadMode::Nothing, ReadMode::StoreCommands, ReadMode::ImportWrite, ReadMode::Files] {
+        let loaded = load_mode(&fx, &text, mode).unwrap_or_else(|e| panic!("{mode:?}: {e:#?}"));
+        let shown = effective_of(&loaded, WEBHOOK_URL_KEY);
+        assert_eq!((shown.value.as_str(), shown.source.as_str()), ("<not read>", "env:HOOK_URL_NOT_SET"), "{mode:?}");
+    }
+    let e = fx.load_env(&text, &[]).unwrap_err();
+    assert!(e.iter().any(|m| m.contains("HOOK_URL_NOT_SET is not set")), "{e:#?}");
 }
