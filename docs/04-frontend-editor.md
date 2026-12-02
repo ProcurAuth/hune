@@ -1509,6 +1509,7 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
 - A new picture replaces the old one in one step. The page loads the module of the panel type before it removes the old picture. No frame has an empty body between them.
 - A reload that fails gives the state `error`, as in the table above. The page does not keep the old data, because old data can look current.
 - The dots are the only sign of a reload, and the dots with the preview are the only sign of a first load. The title bar has no spinner, no bar and no other mark. The title and the icon of the description do not move.
+- While the state is `idle`, `queued` or `loading`, the frame `section.panel` has `aria-busy="true"`. A frame that shows a hint of the editor has no `aria-busy`.
 - The loader is an element `panel__loader` in the title bar, with `aria-hidden="true"`. It is out of the flow (`position: absolute`), has `pointer-events: none`, and takes no room. Its right edge is 4 px left of the menu button.
 - The three dots are circles of 5 px, with 3 px between them. Their colour is the token `--accent-fill`. Each dot pulses for 1 s (the token `--dur-pulse`, the curve `ease-in-out`). Its opacity goes from 0.2 to 1, and its scale from 0.8 to 1. The second dot starts 0.15 s after the first, and the third dot 0.15 s after the second.
 - The preview is an element `panel__skeleton` in the body, with `aria-hidden="true"`. It is out of the flow, has `pointer-events: none`, and sits under the overlay. The overlay of an error, of a hint or of a note covers it. A text panel and a clock have no preview.
@@ -2553,6 +2554,7 @@ Cosmetic series options. These members follow Grafana 12.4.2. The values come fr
 - Axis width (`axis_width`, 4.18). The gutter of the axis is the width in CSS pixels, and a title adds 20 px (E46). The labels stay 5 px from the plot, also when they leave the canvas. The widest width of the series of the scale applies, because Grafana merges the axes of one scale.
 - Axis border (`axis_border`, 4.18). The axis gets a line of 1 device pixel on the edge of the plot, from its top to its bottom. Each tick gets a mark of 4 px outside the plot. The labels move to 9 px from the plot, and the gutter does not change. The first series of the scale gives the member.
 - Axis colour (`axis_color`, 4.18). `series` gives the labels, the line and the marks the colour of the first series of the scale. With `gradient_mode` = `scheme` and the colour mode `thresholds`, they take the scheme of that series. `text` keeps the colour of the labels.
+- In a horizontal bar chart, a value inside the end of a bar is black or white. It takes the colour with the better contrast on the bar over the panel. It has 4.5:1 or more and follows the theme.
 - A horizontal bar chart (Hune code) applies the centred zero to its own range. Its axis band has the height `axis_width`, and the border is a line and marks of 4 px under the bars. A hidden axis has no width, no border and no colour.
 - The symmetric log scale of Grafana (`scaleDistribution` `symlog`) is not in this version. The importer keeps it `unsupported` (15.6).
 
@@ -2584,6 +2586,7 @@ Look of the charts (`timeseries`, `barchart`, `xychart`):
 - The legend text is 12 px at weight 400 in the text colour. The mark of a series is a pill of 14 x 4 px, 8 px before the name. The items are 10 px apart. The legend, in the mode `table` or `list`, scrolls when it is more than 35 % of the inner height of the panel. This holds under the plot, also when a legend at the right has moved there (below).
 - The legend has no "Values" or "List" button. The option `legend.mode` still sets the mode.
 - The legend table has the column "Name" first. The columns of `legend.values` follow in the document order. A head is a button that sorts the table in three steps: up, down, series order. The head has `aria-sort` and the link colour. A row is 23.8 px high, with a rule of 1 px.
+- Under the plot, the name cell of the legend table shrinks, and a long name ends with an ellipsis. Thus the value columns stay in view at each width. The button keeps the full name as its accessible name. A table at the right keeps the width of its longest name.
 - A legend column has one precision for all the series of one unit. The precision is the most decimals that a field sets or that 9.15 gives for a value of the column. The total of a `percent` or `percentunit` series shows as a plain number with no `%`.
 - A legend at the right keeps the plot at least 220 px wide. When the panel is too narrow for that, the legend goes under the plot.
 - A legend that has no entry takes no room. This is the case when `hide_from.legend` is `true` for every series. At the right, it leaves no gap, and the plot has the whole width.
@@ -3741,12 +3744,12 @@ A clock shows the time of day, a countdown or a count-up as lines of text (4.33i
 
 **4. The picture.**
 
-1. The body of the frame has the padding of 8 px (9.11). The root `div.clock` fills the body. It is a flex column, with the lines centred across and down, `text-align: center`, `overflow: hidden` and `min-width: 0`. A line that is too wide wraps with `overflow-wrap: anywhere`. The root never has a scroll bar and the lines never make a second column.
+1. The body of the frame has the padding of 8 px (9.11). The root `div.clock` fills the body. It is a flex column, with the lines centred across and down, `text-align: center`, `overflow: hidden` and `min-width: 0`. A line that is too wide wraps with `overflow-wrap: anywhere`. The main line with the automatic size does not wrap while its size is more than 12 px, because that size fits the box. The root never has a scroll bar and the lines never make a second column.
 2. The font is `--font-sans`, or `--font-mono` with `font_mono`. The digits have the fixed width (`font-variant-numeric: tabular-nums`), so the text does not move at each second. The weight is 400. It is 500 for the main line with `time_bold` and for the date line with `date_bold` (the weight of `strong` in 9.19b). The zone line and the caption have the weight 400. The token `--letter-spacing-body` sets the letter space.
 3. The sizes. The size of the date line is `date_size`, else 20 px. The zone line and the caption have the fixed size 12 px. The main line has `time_size`, else the automatic size (rule 5).
 4. The height of a line is 1.2 times its size, and 1.4 times for the zone line. The two lines of `name_offset` are two lines of this height.
 5. The automatic size of the main line. Let `W` be the width of the body box and `H` its height, in CSS pixels. Let `O` be the sum of the heights of the other lines.
-   - Let `w100` be the width of the main line at 100 px. Measure it with the font of the line and with each digit replaced by `0`.
+   - Let `w100` be the width of the main line at 100 px, with each digit replaced by `0`. A hidden span in the root of the clock measures it. Thus it has the font of the line: the family, the weight, the optical size and the letter space.
    - The size is `floor(min(100 × W / w100, (H - O) / 1.2, 200))`, and it is 12 at least.
    - When the text does not fit at 12 px, the box cuts the line.
    - This least size is a rule of the automatic size. It does not change a stored value.
@@ -4335,7 +4338,7 @@ The new panel has no colour in `fields`, so the mode `palette` of 9.14 applies. 
 - `cell.type = "gauge"`: the cell draws a bar and the display text. The scale of the bar is from `min` to `max` of the field configuration (9.14). The default of 9.14 is the lowest and the highest finite value of the column. The filled part has the width `(v - min) / (max - min)` of the bar, kept between 0 and 1. A `null` value, and a scale with `max` not above `min`, give an empty bar.
 - The `mode` of a `gauge` cell is `basic`, `gradient` or `lcd`, as the `display_mode` of the bar gauge (9.19). `basic` fills the bar with the colour of the value (9.16). `gradient` fills it with the colours of the thresholds up to the value. `lcd` draws cells that have the colour of the step at their place. The display text has a contrast of 4.5:1 with the colour under it: the ink rule of `color_background` applies.
 - `cell.type = "json"`: the cell shows the value as one line of text. The page reads a `text` value as JSON. A valid JSON gives its compact form (`JSON.stringify`). Else the text shows as it is. A `null` value shows `no_value`. The page writes the text with `textContent` and never as HTML (9.1).
-- Inspect (measured on Grafana 12.4.2): a column with `inspect = true` (4.18) has the button "Inspect value" in each cell, with each cell type. The button has the eye icon and a target of 24 × 24 px.
+- Inspect (measured on Grafana 12.4.2): a column with `inspect = true` (4.18) has the button "Inspect value" in each cell, with each cell type. The button has the eye icon and a target of 24 × 24 px. Its tooltip "Inspect value" shows beside the button, inside the cell, because the cell cuts what goes out of it. The filter button of a header has the tooltip "Filter".
   - The button shows when the pointer is on the cell and when the focus is in the cell. Grafana shows it on hover only. It sits at the right edge of the cell, on a fill of the panel colour at 70 %. A cell with the alignment `right` has it at the left edge, as in Grafana.
   - The key `Tab` on a focused cell moves the focus to the button. The key `Enter` on a focused cell opens the drawer, as a click on the button does.
 - A cell whose text is cut (the ellipsis shows) opens its whole text on a click (`data-testid="cell-expand"`). Grafana 12.4.2 does the same on hover. A click is the rule in Hune, so a touch screen works.
@@ -4972,6 +4975,7 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 - In edit mode, `Alt` with an arrow key moves the frame of a placed control. `Alt` with `Shift` and an arrow key resizes it (10.5a), as for a panel.
 - Each chart has `role="img"` and an `aria-label` of the form "<panel title>, <type> chart". The table of "View data" is
   its text alternative (9.11). The keyboard cursor of the engine stays.
+- In each name of a plot (9.19), the title is the title after the replacement of the variables (9.13). A change of a variable changes the name with no new draw.
 - A table has `<th scope="col">` header cells and `aria-sort`.
 - Colour is never the only sign. A diff line has `+` or `-`, and an error has an icon and a text. A cell with a
   threshold colour shows its value.
@@ -5023,7 +5027,7 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 - The badge of a partial result has `role="img"` and `tabindex="0"`. Its `aria-label` is "Error:" and then one line for each failed query, in the order of the queries. The tooltip shows the same text. A person with a keyboard can read it.
 - The select of a table with several queries (9.22a, rule 9) is a native `<select>` with the label "Query". It is in the Tab order, after the table. The page does not announce a change, because the table shows the choice.
 - A panel with all queries hidden shows "No data" as text. The panel is not in a state that a person must repair.
-- The chips of the editor (10.3) are buttons with `aria-pressed` for the selection and for the hide state. Each one has an accessible name with its ref and its state.
+- The chips of the editor (10.3) are buttons with `aria-pressed` for the selection and for the hide state. The name button has its ref and its state in its name. The eye always has the name "Hide query <ref>", and `aria-pressed` gives the state.
 - The browser tests run axe-core in both themes on the list page and on a dashboard with each panel type. They also
   run it on the panel editor, the history and the conflict screen. They accept zero violations of the rules of WCAG
   2.0, 2.1 and 2.2, levels A and AA (16).
@@ -5613,7 +5617,7 @@ The tab "Query" has one row for the settings of the query. The rules of the row 
 - The popover holds the choice "Data", the fields "Relative time" and "Time shift", and the box "Hide time info". It is 300 px wide at most. It opens under the button, with its right edge on the right edge of the button, inside the window.
 - The popover follows its button in the DOM, so the Tab key goes from the button into the popover and then to "Run". The key Escape closes it and gives the focus back to the button. The editor stays open.
 - A click outside the popover, or a focus that leaves it, closes it. A redraw of the tab also closes it. The end of the panel editor closes it too. A closed popover has no listener on the window or on the document.
-- The button has a dot (`query-options-dot`, 8 px) when a setting of the popover is not at its default. The settings are a reuse, a `time_from`, a `time_shift` and `hide_time_override` = `true`. The button then has `data-set="true"` and the hidden text ", some options are set".
+- The button has a dot (`query-options-dot`, 8 px) when a setting of the popover is not at its default. The settings are a reuse, a `time_from`, a `time_shift` and `hide_time_override` = `true`. The button then has `data-set="true"` and the hidden text ", some options are set". The button names this text with `aria-describedby`. It has no `title`.
 - A panel with "Reuse a panel" has a row with the select "Source panel", the box "Apply its transformations" and the button "Options". The popover holds the choice "Data" only. The dot is on.
 - The row has one line at 1280 px. At a smaller width the items wrap in their order. The row has 2 lines at 768 px at most, and 4 lines at 390 px at most. It never gives a horizontal scroll.
 - No member leaves the document format. The row and the popover write the same members as before.
@@ -5850,7 +5854,7 @@ Forms of the eleven kinds of 4.25a (the editor code is outside the measure of 9.
 
 The menu "More actions" (9.9, 10.2) has an item "Settings" (`dash-settings`) after "Dashboard JSON". It opens the view `editview=settings` (9.5) in the main area, as the JSON tab does.
 
-The view has the tabs "General", "Time", "Links", "Variables", "Annotations" and "JSON". The rules of 10.3a apply to each form. A tab has the hook `settings-tab-<name>`, with the name in lower case. "Back to dashboard" closes the view and removes `editview`.
+The view has the tabs "General", "Time", "Links", "Variables", "Annotations" and "JSON". The rules of 10.3a apply to each form. A tab has the hook `settings-tab-<name>`, with the name in lower case. The body of the view is a tab panel, and the selected tab labels it. "Back to dashboard" closes the view and removes `editview`.
 
 - The tab "JSON" is the dashboard JSON editor of 10.4. It has no title of its own and no back button of its own.
 - The view has no button "Save" and no button "Discard": the header has "Save" and "Revert" (10.2).
@@ -6932,7 +6936,8 @@ text of a JSON tab.
   "The panels <titles> reuse this panel. Change them first.".
 - The dialog of "Delete" also lists the annotations that name the panel in `panels` (10.3b). The delete removes the id from each one in the same draft change. "Duplicate" gives the copy a new id that no `panels` list names.
 - "Add section" adds a section at the end, with the title "New section", `collapsed = false` and no panel.
-- "Rename" puts a text field in the section header. `Enter` applies and `Escape` cancels. An empty title shows an error.
+- "Rename" puts a text field in the section header. `Enter` applies and `Escape` cancels. An empty title shows an error. The field has `aria-invalid` and `aria-describedby` to the error. At 600 px or less, the hint and the error are under the field.
+- After "Move up" and "Move down" of a panel, the focus goes to its menu button. After "Duplicate", it goes to the menu button of the copy. After "Delete", it goes to the menu button of the next panel of the section, else to "Add panel here". After "Delete section", it goes to the toggle of the next section.
 - The menu "Section actions" of a section header has the items "Move up", "Move down" and "Delete section". The first two items change the place of the section. The item "Delete section" opens the dialog "Delete the section <title>?". The section and its panels then leave the draft.
 - The page refuses "Delete section" for the last section, with the notice "A dashboard needs at least one section.". It also refuses it when a panel of another section reuses a panel of this section. The notice is "The panels <titles> reuse a panel of this section. Change them first.".
 
@@ -6971,7 +6976,7 @@ Repeat (4.13a):
 These controls are on the list page (9.7). They exist only when `editing` is `true`, and when the `access` flags of
 6.11 and 6.12 permit them (11.25).
 
-- "New dashboard" opens a dialog with "Title" (necessary) and "Folder" (a select). The select has the entry "Root (no folder)" first, when the member `root` of `GET api/folders` has `access.write` (6.11). Then it has the folders with `access.write`. The first entry is the chosen one. The dialog opens when only the root accepts a dashboard.
+- "New dashboard" opens a dialog with "Title" (necessary) and "Folder" (a select). The field "Title" has `aria-required="true"`. The select has the entry "Root (no folder)" first, when the member `root` of `GET api/folders` has `access.write` (6.11). Then it has the folders with `access.write`. The first entry is the chosen one. The dialog opens when only the root accepts a dashboard.
   - The page makes a uid: 14 characters of `[a-z0-9]`, from `crypto.getRandomValues`, with no bias.
   - It makes the smallest valid document of 4.5 with this uid and this title: `description` empty, `tags = []`,
     `time = {from: "now-6h", to: "now", timezone: "browser", refresh: null}`, `cursor_sync = "off"` and
@@ -6979,7 +6984,7 @@ These controls are on the list page (9.7). They exist only when `editing` is `tr
   - It sends `POST api/dashboards` with a new `save_id` (10.9). The member `folder` is the id of the folder, or `null` for the root. On `409 already_exists` it makes a new uid and tries
     one more time.
   - It opens `d/<uid>?edit=1`.
-- "New folder" needs `access.create`. It is in the header of the list page (9.7). It opens a dialog with one field, "Title". It sends `POST api/folders`.
+- "New folder" needs `access.create`. It is in the header of the list page (9.7). It opens a dialog with one field, "Title", with `aria-required="true"`. It sends `POST api/folders`.
   - The page makes the id from the title (4.3). The id has lower-case letters and digits, one dash for each run of other characters, and 40 characters at most.
   - A title with no letter and no digit gives `folder-` and four random characters.
   - When the id exists (`already_exists`), the page adds a dash and four random characters. It sends again, three times at most.
@@ -7065,7 +7070,7 @@ The drawer of the save dialog (`data-testid="save-dialog"`) has this look:
 
 - It is at the right edge of the window, with the full height. Its width is 50 vw. Up to 768 px it is the window less 16 px.
 - It has a title, a muted subtitle with the title of the dashboard, and a close button.
-- It has two tabs, "Details" and "Changes". The arrow keys move between the tabs.
+- It has two tabs, "Details" and "Changes". The arrow keys move between the tabs. Only the selected tab is a stop of the Tab key. Each tab controls its tab panel, and the tab labels the panel.
 - "Details" has the field "Message" with its count of characters (500 at most), the buttons "Cancel" and "Save", and the table of errors. The buttons hide on "Changes".
 - "Details" also has the two boxes of rule 6 when a value differs.
 - The tab "Changes" shows the diff with the boxes that are on. The hooks are `save-defaults`, `save-default-range` and `save-default-refresh`.
@@ -7097,7 +7102,7 @@ Three choices:
    conflict screen again, with the newer version.
 3. "Cancel". The screen closes. Edit mode continues with the draft and the old base.
 
-The focus goes to the first choice when the screen opens. `Escape` is "Cancel".
+The focus goes to the first choice when the screen opens. `Escape` is "Cancel". Each choice has a line that says what it does. The button names this line with `aria-describedby`.
 
 Two other cases of the same `409`:
 
@@ -7178,7 +7183,7 @@ Import (the list page, when `editing` is `true` and one folder has `access.write
 
    With `access.create`, the select has the last entry "New folder...". The entry shows a field for the title of the folder. The page makes the folder with the rule of "New folder" (10.7) when the user chooses "Import". Then it makes the dashboard in it. A second try after a refusal of the dashboard uses the same folder.
 
-   The dialog has a drop zone for the file. The zone has the title "Upload dashboard JSON file" and the hint "Drag and drop here or click to browse". It also has a button "Choose file" and the name of the chosen file. A file that the user drops on the zone counts as a chosen file.
+   The dialog has a drop zone for the file. The dialog opens with the focus on the file. The zone has the title "Upload dashboard JSON file" and the hint "Drag and drop here or click to browse". It also has a button "Choose file" and the name of the chosen file. A file that the user drops on the zone counts as a chosen file.
 4. The page sends `POST api/dashboards?validate_only=true` with the exact text, as 10.4 does. Each error shows with its
    pointer, and the import stops until the user gives a valid file.
 5. The page reads `GET api/dashboards/<uid>`. When it gives `200`, the uid exists. The dialog then offers two choices.
