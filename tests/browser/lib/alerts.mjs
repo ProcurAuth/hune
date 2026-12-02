@@ -9,7 +9,7 @@
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, startServer } from "./env.mjs";
-import { ALERTS, FOLDERS, METRIC_DDL, METRIC_TABLE, START_VALUES } from "./alert_fixture.mjs";
+import { ALERTS, FOLDERS, METRIC_DDL, METRIC_TABLE, START_VALUES, metricSql } from "./alert_fixture.mjs";
 import { FAKE_CA, SECRETS } from "./fake_channels.mjs";
 import { pgConnectionLines } from "./store_pg.mjs";
 
@@ -113,8 +113,9 @@ export function addVolumeAlerts(volume) {
 }
 
 /**
- * Start one alert server. `opts`: `name`, `readOnly` (the deployment of B794), `accessBlock`, `history`, `serverLines`, `startFn` (another start
- * function with the signature of `startServer`, for the mode authzen). The result is the server of env.mjs with `alertApi` and `database`.
+ * Start one alert server. `opts`: `name`, `readOnly` (the deployment of B794), `accessBlock`, `history`, `serverLines`, `volumeAlerts` (false: no
+ * folder `reports`), `prepare(volume)`, `startFn` (another start function with the signature of `startServer`). The result is the server of
+ * env.mjs with `database`.
  */
 export async function startAlertServer(ch, pg, channels, opts = {}) {
   const name = opts.name || "alerts";
@@ -129,7 +130,7 @@ export async function startAlertServer(ch, pg, channels, opts = {}) {
     storageBlock: storageText(pg, database, readOnly),
     alertingBlock: alertingText({ publicUrl: opts.publicUrl || "http://hune.test", channels, dir, statePg }),
     prepare: (volume) => {
-      addVolumeAlerts(volume);
+      if (opts.volumeAlerts !== false) addVolumeAlerts(volume);
       if (opts.prepare) opts.prepare(volume);
     },
     accessBlock: opts.accessBlock ?? null,
@@ -139,11 +140,14 @@ export async function startAlertServer(ch, pg, channels, opts = {}) {
   return server;
 }
 
-/** The JSON API of the alert routes (section 30) for the setup and the checks of the cases. `headers` adds headers to each call (an identity token). */
+/**
+ * The JSON API of the alert routes (section 30) for the setup and the checks of the cases. `headers` adds headers to each call (an identity token):
+ * an object, or a function that gives a new object at each call (a token has a short life).
+ */
 export function alertApi(server, headers = {}) {
   const base = server.url;
   async function call(method, path, { body, headers: more = {} } = {}) {
-    const h = { ...headers, ...more };
+    const h = { ...(typeof headers === "function" ? headers() : headers), ...more };
     let payload;
     if (body !== undefined) {
       h["Content-Type"] = "application/json";
@@ -227,7 +231,11 @@ export async function seedAlerts(server, ch, { headers = {}, wait = true } = {})
     const r = await a.createFolder(id, title);
     if (r.status !== 201) throw new Error(`folder ${id}: ${r.status} ${r.text.slice(0, 300)}`);
   }
-  for (const [folder, doc] of ALERTS) {
+  // The value of ingest-recover changes during the seed: each server reads its own metric, so a second seed leaves the first server as it is.
+  const tput = `tput_${server.database || "main"}`;
+  await setValues(ch, [[tput, "i1", 500]]);
+  for (const [folder, fixed] of ALERTS) {
+    const doc = fixed.uid === "ingest-recover" ? { ...fixed, queries: [{ ...fixed.queries[0], sql: [metricSql(tput)] }] } : fixed;
     const r = await a.create(folder, doc);
     if (r.status !== 201) throw new Error(`create ${doc.uid}: ${r.status} ${r.text.slice(0, 600)}`);
   }
@@ -242,8 +250,12 @@ export async function seedAlerts(server, ch, { headers = {}, wait = true } = {})
   await a.waitItem("ingest-batch", (i) => st(i) === "firing", { what: "ingest-batch firing" });
   await a.waitItem("api-burst", (i) => i.status && i.status.fire_in_ms !== null, { what: "api-burst in breach" });
   // Back to normal: the value drops under the level, and the incident stays open for `keep_firing_for`.
-  await setValues(ch, [["tput", "i1", 10]]);
+  await setValues(ch, [[tput, "i1", 10]]);
   await a.waitItem("ingest-recover", (i) => i.status && i.status.clear_in_ms !== null, { what: "ingest-recover clearing" });
+  // keep_state: one decided run, then each run fails.
+  await a.waitItem("db-keep", (i) => i.status && i.status.last_run && i.status.last_run.class === "decided", { what: "db-keep decided" });
+  await setValues(ch, [["keep", "r1", -1]]);
+  await a.waitItem("db-keep", (i) => i.status && i.status.last_run && i.status.last_run.class === "error", { what: "db-keep failing" });
   // A uid silence of two hours on ingest-lag.
   const now = Date.now();
   const s = await a.silence({ uid: "ingest-lag", start_ms: now, end_ms: now + 7200000, note: "Planned maintenance of the consumers" });

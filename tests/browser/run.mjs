@@ -277,7 +277,7 @@ async function main() {
   // The alert server in mode authzen (`alertsaz`): fake-pdp with the subjects of `alertPolicy`, and the fixture made by the subject `author`.
   if (alertAuthz) {
     console.error("starting server alertsaz (mode authzen) ...");
-    const start = (name, accessBlock) => startAlertServer(env.ch, env.pg, env.channels, { name: "alertsaz", accessBlock });
+    const start = (name, accessBlock) => startAlertServer(env.ch, env.pg, env.channels, { name, accessBlock });
     const a = await startAuthzen(env.ch, "alertsaz", alertAuthz, { start, makePolicy: alertPolicy });
     env.servers.alertsaz = a.server;
     env.authz = a;

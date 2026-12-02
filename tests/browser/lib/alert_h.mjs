@@ -66,17 +66,29 @@ export function alertRequests(p, t) {
 
 /** Open a group card (its toggle) and wait for its cards. */
 export async function openGroup(p, folder) {
-  const open = await p.attr(p.tid(`alert-group-${folder}-toggle`), "aria-expanded");
-  if (open !== "true") await p.click(p.tid(`alert-group-${folder}-toggle`));
-  await p.waitFor(`document.querySelector('[data-testid="alert-group-${folder}"] .agrid').children.length > 0`, { what: `the cards of ${folder}` });
+  const toggle = p.tid(`alert-group-${folder}-toggle`);
+  await p.waitSel(toggle);
+  await p.idle();
+  for (let i = 0; i < 3; i++) {
+    if ((await p.attr(toggle, "aria-expanded")) !== "true") await p.click(toggle);
+    try {
+      await p.waitFor(`document.querySelector('[data-testid="alert-group-${folder}"] .agrid')?.children.length > 0`, { what: `the cards of ${folder}`, timeout: 5000 });
+      return;
+    } catch (e) {
+      if (i === 2) throw e;
+    }
+  }
 }
 
 /** The list item of an alert from the server of the case. */
 export const itemOf = (t, uid) => alertApi(t.server).item(uid);
 
-/** Make a folder and alerts of a case alone, and give a function that removes them (the alerts, then the folder). */
-export async function scratchAlerts(t, folder, title, docs, server = t.server) {
-  const a = alertApi(server);
+/**
+ * Make a folder and alerts of a case alone, and give a function that removes them (the alerts, then the folder). `headers` is the identity of the
+ * mode authzen (a function that gives the headers).
+ */
+export async function scratchAlerts(t, folder, title, docs, { server = t.server, headers = {} } = {}) {
+  const a = alertApi(server, headers);
   const f = await a.createFolder(folder, title);
   t.assert(f.status === 201, `folder ${folder}: ${f.status} ${f.text.slice(0, 200)}`);
   for (const d of docs) {

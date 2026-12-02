@@ -171,7 +171,7 @@ export class Page {
     this.targetId = targetId;
     this.context = context;
     this.problems = []; // console errors, exceptions, CSP violations
-    this.requests = []; // {id, method, url, headers, body, status}
+    this.requests = []; // {id, method, url, headers, body, status, t, end}
     this.byId = new Map();
     this.waiters = [];
     this.pausedHandlers = [];
@@ -241,7 +241,16 @@ export class Page {
       }
       case "Network.loadingFailed": {
         const r = this.byId.get(p.requestId);
-        if (r) r.failed = p.errorText;
+        if (r) {
+          r.failed = p.errorText;
+          r.end = Date.now();
+        }
+        break;
+      }
+      case "Network.loadingFinished": {
+        // The end of a request: a case counts the requests in flight at one time (32.16).
+        const r = this.byId.get(p.requestId);
+        if (r) r.end = Date.now();
         break;
       }
       case "Fetch.requestPaused":

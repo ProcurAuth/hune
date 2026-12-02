@@ -56,12 +56,14 @@ export const START_VALUES = [
   ["uptime", "api", 99.9],
   ["conns", "db1", 50],
   ["disk", "d1", 12],
+  ["disk", "d2", 40],
+  ["keep", "r1", 5],
   ["hostile", HOSTILE, 7],
   ["lag", "k1", 5000],
   ["lag", "k2", 10],
   ["lag", "k3", 20],
-  ["tput", "i1", 500],
   ["batch", "b1", 15],
+  ["batch", "b2", 50],
   ["home", "web1", 100],
 ];
 
@@ -84,6 +86,11 @@ export const ALERTS = [
   ["db", alertDoc({ uid: "db-disk", title: "Disk free", unit: "percent", sql: metricSql("disk"), steps: [below("warning", 20), below("critical", 5)], notify: [step("0m", "team-discord")] })],
   // No data: `if_no_data` = `ok`.
   ["db", alertDoc({ uid: "db-slow", title: "Slow queries", sql: metricSql("slowq"), steps: [above("warning", 10)], ifNoData: "ok", notify: [step("0m", "portal-oncall")] })],
+  // `if_error` = `keep_state` after a decided run: the state stays OK with "Last run failed <age> ago: ..." (25.16, 24.8).
+  // The query fails when the value is negative (throwIf): the seed lets one run decide, then makes the runs fail.
+  ["db", alertDoc({ uid: "db-keep", title: "Replica check", sql: `SELECT host, argMax(value, at) + throwIf(argMax(value, at) < 0) AS value FROM ${METRIC_TABLE} WHERE name = 'keep' GROUP BY host ORDER BY host`, steps: [above("warning", 30)], ifError: "keep_state", notify: [step("0m", "ops-telegram")] })],
+  // The source does not answer and `if_error` = `ok`: OK with no line.
+  ["db", alertDoc({ uid: "db-ignore", title: "Replica probe", source: "zdown", sql: "SELECT host, value FROM analytics.alert_metric", steps: [above("warning", 30)], ifError: "ok", notify: [step("0m", "ops-telegram")] })],
   // A series key with markup (B784; a title cannot hold `<`, 7.37 rule 9): Firing info.
   ["db", alertDoc({ uid: "db-hostile", title: "Markup keys", sql: metricSql("hostile"), steps: [above("info", 5)], notify: [step("0m", "billing-webhook")] })],
   // Firing critical, then silenced by the harness (uid silence).
