@@ -470,12 +470,12 @@ pub async fn history(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
 /// `GET /api/alerts/{uid}/history/{n}` (30.8): one version with the member `document`.
 pub async fn version(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let n_text = ctx.params.get("n").unwrap_or("");
-    let services = common::services(&ctx)?;
-    let uid = history_gate(&ctx, services).await?;
     let n = match n_text.parse::<u64>() {
         Ok(n) if n >= 1 && n_text.bytes().all(|b| b.is_ascii_digit()) && !n_text.starts_with('0') => n,
         _ => return Err(ApiError::bad_request("The version must be a whole number from 1.")),
     };
+    let services = common::services(&ctx)?;
+    let uid = history_gate(&ctx, services).await?;
     // The permit comes before the store read, so a request that waits holds no bytes of a version (6.27).
     let permit = check_permit(&ctx.state, &ctx.subject).await?;
     let op = StoreOp::begin(&ctx, "version");

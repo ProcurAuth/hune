@@ -191,6 +191,32 @@ mod tests {
         assert_eq!(prepass(b"\"x\"", SOURCES, CHANNELS), Named::default());
     }
 
+    /// AL-X04: for each valid fixture of `tests/fixtures/alerts/`, the pre-pass gives the sources and the channels of
+    /// the alert, and an id that the configuration does not declare never comes out.
+    #[test]
+    fn al_x04_the_pre_pass_of_each_valid_fixture() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/alerts");
+        let mut count = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let bytes = std::fs::read(&path).unwrap();
+            let Ok(alert) = hune_core::alert::class_s_write(&bytes, None) else { continue };
+            count += 1;
+            let sources: Vec<&str> = alert.sources();
+            let channels: Vec<&str> = alert.channels().collect();
+            let mut declared_sources = sources.clone();
+            declared_sources.push("not-named");
+            let mut declared_channels = channels.clone();
+            declared_channels.push("not-named");
+            let n = prepass(&bytes, &declared_sources, &declared_channels);
+            assert_eq!(n.sources, sources, "{}", path.display());
+            assert_eq!(n.channels, channels, "{}", path.display());
+            // With no declared id, nothing comes out.
+            assert_eq!(prepass(&bytes, &[], &[]), Named::default());
+        }
+        assert!(count > 0, "the fixture directory holds a valid alert");
+    }
+
     #[test]
     fn no_parse_limit_applies() {
         let queries: Vec<String> = (0..40).map(|i| format!("{{\"source\":\"{}\"}}", SOURCES[i % 3])).collect();

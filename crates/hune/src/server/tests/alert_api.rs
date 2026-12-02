@@ -310,6 +310,34 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
     assert_eq!(double.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+/// A test sender whose attempt fails with an HTTP status.
+struct Failing;
+
+impl TestSender for Failing {
+    fn send<'a>(&'a self, _channel: &'a ChannelConfig, _at: hune_core::time::UtcMillis) -> TestFuture<'a> {
+        Box::pin(async {
+            TestOutcome::Failed { class: "status".to_owned(), status: Some(403), remote_code: Some("forbidden_group".to_owned()) }
+        })
+    }
+}
+
+/// AL-A18: a failed test gives `502 channel_failed` with the class, the status and the remote code, and with no URL
+/// and no key.
+#[tokio::test]
+async fn al_a18_a_failed_test_gives_channel_failed() {
+    let h = Harness::start_with(test_timing(), fill, read_only).await;
+    h.state().set_test_sender(Arc::new(Failing));
+    let r = send(&h, "POST", "/api/channels/mail/test", None, &json!({})).await;
+    assert_eq!((r.status, r.code()), (502, "channel_failed".to_owned()), "{}", r.text());
+    let e = &r.json()["error"];
+    assert_eq!((e["channel"].as_str(), e["reason"].as_str()), (Some("mail"), Some("status")));
+    assert_eq!((e["status"].as_u64(), e["remote_code"].as_str()), (Some(403), Some("forbidden_group")));
+    assert!(!r.text().contains("hooks.example.org") && !r.text().contains("test-token"));
+    // A body other than the empty object is refused.
+    let r = send(&h, "POST", "/api/channels/ops/test", None, &json!({"text": "x"})).await;
+    assert_eq!(r.status, 400);
+}
+
 /// The grants of a subject: `(action, node below the service)`. A `subtree` question is `true` when a grant is on the
 /// node or below it.
 fn grants(list: Vec<(&'static str, &'static str)>) -> impl Fn(&Q) -> Ans + Send + Sync + 'static {
