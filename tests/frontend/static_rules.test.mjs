@@ -80,7 +80,7 @@ test("only the editor loader imports with a template string (the 9.30 measure fo
   assert.deepEqual(offenders.map((f) => relative(WEB, f)), []);
 });
 
-test("relative imports resolve to files, and the dashboard page stays under 1494 KB (9.30)", () => {
+test("relative imports resolve to files, and the dashboard page stays under 1512 KB (9.30)", () => {
   const seen = new Map();
   const visit = (file) => {
     if (seen.has(file)) return;
@@ -94,9 +94,9 @@ test("relative imports resolve to files, and the dashboard page stays under 1494
   };
   for (const entry of ["main.js", "dashboard.js", "list.js", ...readdirSync(join(WEB, "js/panels")).map((n) => `panels/${n}`)]) visit(join(WEB, "js", entry));
   const total = [...seen.values()].reduce((a, b) => a + b, 0);
-  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,525,287 bytes
-  // (122 files), so the limit is 1,494 KB (1,529,856 bytes). A new feature raises the limit in a reviewed change.
-  assert.ok(total < 1494 * 1024, `${total} bytes`);
+  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,544,025 bytes
+  // (122 files), so the limit is 1,512 KB (1,548,288 bytes). A new feature raises the limit in a reviewed change.
+  assert.ok(total < 1512 * 1024, `${total} bytes`);
   assert.ok(![...seen.keys()].some((f) => f.includes("/editor/")), "the editor must load on demand only");
 });
 

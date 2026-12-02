@@ -5265,7 +5265,7 @@ listeners (16).
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,494 KB at most (1,529,856 bytes), before compression. The measure is 1,525,287 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
+- The JavaScript of the dashboard page in view mode is 1,512 KB at most (1,548,288 bytes), before compression. The measure is 1,544,025 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -5420,6 +5420,12 @@ listeners (16).
 - The fixes of the audit of 0.6.1 add 5,098 bytes to the page and 2,295 bytes to the static closure. The fixes of the editor add no byte, because the editor loads on demand.
 - The measure goes to 1,525,287 bytes, in 122 files, and the static closure goes to 821,894 bytes.
 - Each feature is complete, so each limit is the measure plus 4,096 bytes, rounded up to a whole KiB. The limit of the page is 1,494 KB, and the limit of the static closure is 807 KB.
+- The changes of the service graph and of the treemap (D180 to D184) add 18,738 bytes to the page with their comments. They add no byte to the static closure, because the modules of the two types load with `import()`.
+  - `graph_model.js` adds 10,137 bytes: the nodes frame, the bands, the forced ranks, the boxes and the width of an edge.
+  - `panels/service_graph.js` adds 5,085 bytes: the two frames, the boxes, the titles of the columns, the card rows, the widths and the scale of `fit_width`.
+  - `panels/treemap.js` adds 1,788 bytes and `treemap_model.js` 1,385 bytes: the scale, the colour value of a tile and the stronger header.
+  - `queries.js` adds 155 bytes and `transform.js` 188 bytes: a service graph collects its two frames and gives no prefix.
+- The measure goes to 1,544,025 bytes, in 122 files. The feature is complete, so the limit of the page is 1,512 KB. The static closure stays at 821,894 bytes, with its limit of 807 KB.
 
 ## 10. Editor, history and conflicts
 
