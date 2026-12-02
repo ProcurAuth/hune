@@ -43,9 +43,9 @@ The API has no version prefix. The user interface ships in the same binary, so t
 | Header | Routes | Rule |
 |---|---|---|
 | `Content-Type` | each route with a body | `application/json`, with an optional `charset=utf-8`. Another value gives `415 unsupported_media_type`. |
-| `If-Match` | `PUT`, `DELETE /api/dashboards/{uid}`, `restore`, `move` | One strong entity tag (6.5). Absent: `428 precondition_required`. |
+| `If-Match` | `PUT`, `DELETE /api/dashboards/{uid}`, `restore`, `move`; the alert writes of 30.2 | One strong entity tag (6.5). Absent: `428 precondition_required`. |
 | `If-None-Match` | `GET /api/dashboards/{uid}` | Optional. One strong entity tag. Equal to the current etag: `304`, no body. |
-| `Idempotency-Key` | `POST /api/dashboards`, `PUT`, `DELETE /api/dashboards/{uid}`, `restore`, `move` | The `save_id` (6.6). Absent: `428 precondition_required`. |
+| `Idempotency-Key` | `POST /api/dashboards`, `PUT`, `DELETE /api/dashboards/{uid}`, `restore`, `move`; the alert writes of 30.2 | The `save_id` (6.6). Absent: `428 precondition_required`. |
 | identity header | each route in mode `authzen`, except the action document | The name is `access.identity.header` (11). |
 | `X-Request-Id` | each route | Kept when it has 1 to 128 characters of `[A-Za-z0-9._:-]` (14.6). Else Hune makes a new id. |
 | `Sec-Fetch-Site`, `Origin` | `POST`, `PUT`, `PATCH`, `DELETE` | The cross-site guard of 12.7 reads them (6.28). No route takes `PATCH`, so it gets `405` at step 3 of 6.28. |
@@ -60,9 +60,9 @@ The API has no version prefix. The user interface ships in the same binary, so t
 | `ETag` | the routes that return a document or a new version | `"<etag>"`: the etag of section 4 in double quotes. |
 | `X-Request-Id` | each answer | The request id of 6.3. |
 | `X-Hune-Build` | each API answer | The build hash of 9.3. The page compares it with its own build hash (9.6). |
-| `Retry-After` | `503 server_busy`, `503 source_busy`, `503 storage_unavailable` | Seconds: `1` for `server_busy` and `source_busy`, `5` for `storage_unavailable` (14). |
+| `Retry-After` | `503 server_busy`, `503 source_busy`, `503 storage_unavailable`, `503 alerting_unavailable` | Seconds: `1` for `server_busy` and `source_busy`, `5` for `storage_unavailable` and `alerting_unavailable` (14, 30.19). |
 | `Idempotent-Replayed` | a replayed answer (6.6) | `true`. |
-| `Location` | `201` of `POST /api/dashboards` | The relative path of the new dashboard. `POST /api/folders` sends no `Location`, because no route reads one folder. |
+| `Location` | `201` of `POST /api/dashboards` and of `POST /api/alerts` (30.5) | The relative path of the new dashboard. `POST /api/folders` sends no `Location`, because no route reads one folder. |
 | security headers | each answer | Section 12 gives the list and the values. 9.4 gives the CSP. |
 
 ### 6.5 ETag and If-Match
@@ -95,7 +95,7 @@ per-uid lock or in the transaction of the write (5.5, rules 1 and 3):
 3. Found, and the request is a different request: `422 idempotency_key_reused`.
 
 Two requests are the same request when they have the same route and the same effect. For a create, a save and a
-restore, the effect is the canonical etag of the document. For a move, it is the target folder. A delete has no other
+restore, the effect is the canonical etag of the document. For a move, it is the target folder. For the control route of an alert, it is the value of `enabled` (30.2). A delete has no other
 value (5.5, rule 4). This rule makes a repeated write safe after a lost answer, for example during a PostgreSQL
 failover (5.31).
 
@@ -141,26 +141,28 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `invalid_options_request` | 400 | false | A bad query of `GET /.well-known/procurauth/resources` (11). | none |
 | `unauthenticated` | 401 | false | Mode `authzen`: no identity token, or a token that is not valid (11). | none |
 | `forbidden` | 403 | false | The PDP answered `false`, the rule of 11.23 for an unknown uid, or a route with no rule (11.21). | `action` |
-| `ceiling_exceeded` | 403 | false | A query stopped at a limit that a ProcurAuth ceiling lowered (8.5, 11.24). | `action`, `ceiling`, `limit` |
+| `ceiling_exceeded` | 403 | false | A query stopped at a limit that a ProcurAuth ceiling lowered (8.5, 11.24). This includes a query of a dry run of an alert (27.12). | `action`, `ceiling`, `limit` |
 | `history_disabled` | 403 | false | A history route (6.17, 6.18) when `server.history` is `false` (13.8). No PDP question, and the answer does not depend on the uid. | none |
 | `export_disabled` | 403 | false | A read with `download=true` (6.14) when `server.export` is `false` (13.8). No PDP question, and the answer does not depend on the uid. | none |
-| `read_only_store` | 403 | false | A write whose target is in a read-only store (5.42, 11.35). Hune asks `dashboard.read` of the target first, and it never asks `dashboard.write`. | none |
+| `read_only_store` | 403 | false | A write whose target is in a read-only store (5.42, 11.35). Hune asks `dashboard.read` of the target first, and it never asks `dashboard.write`. For an alert, it asks `alert.read` (27.18). | none |
 | `cross_site_request` | 403 | false | The cross-site guard refused a `POST`, `PUT`, `PATCH` or `DELETE` (12.7, 6.28). | none |
-| `not_found` | 404 | false | An unknown path, uid, folder, version, panel, variable or source. | none |
-| `history_unavailable` | 404 | false | A history route for a dashboard of a read-only store. Only the primary store has history (5.18, 5.42). Hune asks `dashboard.read` first, so the answer tells nothing to a subject that cannot read the dashboard. | none |
+| `not_found` | 404 | false | An unknown path, uid, folder, version, panel, variable, source, incident, silence or channel. | none |
+| `history_unavailable` | 404 | false | A history route for a dashboard of a read-only store, or for an alert of a volume (22.11, 30.8). Only the primary store has history (5.18, 5.42). Hune asks `dashboard.read` first, so the answer tells nothing to a subject that cannot read the dashboard. | none |
+| `alerting_disabled` | 404 | false | A path of 30.3 when `alerting.enabled` is `false` (30.19). The answer comes before the token check (30.20). | none |
 | `method_not_allowed` | 405 | false | The path does not take this method. The answer has `Allow`. | none |
 | `request_timeout` | 408 | false | The client did not send the whole body within 30 s (6.27). Hune then closes the connection. | none |
-| `conflict` | 409 | false | `If-Match` differs from the current etag, or the folder of the dashboard is not the folder of the access decision (`expected_folder`, 5.5 rule 2, 11.17). | `current_etag`, `current_version`, `current_folder`, `saved_at`, `saved_by` |
-| `already_exists` | 409 | false | A create names a uid that exists, also the uid of a deleted dashboard, or a folder id that exists (5.6, `Exists`). | none |
-| `folder_not_empty` | 409 | false | A delete of a folder that holds a dashboard. | none |
+| `conflict` | 409 | false | `If-Match` differs from the current etag, or the folder of the dashboard or of the alert is not the folder of the access decision (`expected_folder`, 5.5 rule 2, 11.17, 27.4). | `current_etag`, `current_version`, `current_folder`, `saved_at`, `saved_by` |
+| `already_exists` | 409 | false | A create names a uid that exists, also the uid of a deleted dashboard or of a deleted alert, or a folder id that exists (5.6, `Exists`). | none |
+| `folder_not_empty` | 409 | false | A delete of a folder that holds a dashboard or an alert (22.16). | none |
 | `dashboard_changed` | 409 | false | A query names an etag that is not the current etag (7.15). | `current_etag` |
 | `payload_too_large` | 413 | false | The body is larger than the limit of the route (6.27). | `limit` |
 | `uri_too_long` | 414 | false | The request target is longer than 8 KiB. | none |
 | `unsupported_media_type` | 415 | false | A body without the type `application/json`. | none |
-| `invalid_document` | 422 | false | The document breaks a rule of section 4 (4.36) or of 7.18. | `errors`: list of errors of 4.37 |
-| `stored_document_invalid` | 422 | false | The stored document or version cannot be read with the rules of section 4 (5.6, `Invalid`). | `errors`: list of errors of 4.37 |
+| `invalid_document` | 422 | false | The document breaks a rule of section 4 (4.36) or of 7.18. For an alert, the document or the draft breaks a rule of sections 22 and 23 (23.25, 30.19). | `errors`: list of errors of 4.37 |
+| `stored_document_invalid` | 422 | false | The stored document or version cannot be read with the rules of section 4 (5.6, `Invalid`), or a stored alert or version that no reader of 22.8 can read. | `errors`: list of errors of 4.37 |
 | `not_restorable` | 422 | false | A restore of a deletion version or of a version that cannot be read. | none |
 | `idempotency_key_reused` | 422 | false | The `save_id` belongs to a different request (6.6). | none |
+| `invalid_silence` | 422 | false | A silence breaks a rule of 30.16. | `reason`: `ended`, `too_long`, `series_with_folder`, `bad_series` or `too_many` |
 | `invalid_time_range` | 422 | false | A time range that breaks 7.3. | none |
 | `variable_value_refused` | 422 | false | A variable value that the rules of 7.7 or 7.8 refuse. | `variable`, `reason` |
 | `sql_invalid` | 422 | false | The SQL fails the lexer or the statement check (7.5, 7.12, 7.61, 7.65), or the query of a `mongodb` source fails the parser or the grammar (7.28 to 7.33, 7.35), or the query of a `kafka` source does (7.39 to 7.44, 7.46), or the query of a `redis` source does (7.81 to 7.87). | `line`, `column` (optional) |
@@ -176,10 +178,12 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `source_access_denied` | 502 | false | ClickHouse code 497, PostgreSQL SQLSTATE 42501, MongoDB code 13, Kafka code 29, 30 or 31 (8c.9), or the Redis error prefix `NOPERM` (8f.9): the account has no grant for an object of the query. | `source`, `query_id` |
 | `source_misconfigured` | 502 | false | The account breaks the contract of 8.12, 8a.13, 8b.13, 8c.14 or 8f.14, the login failed, or the certificate check failed. A Kafka broker can also give an address that the key `brokers` does not hold (8c.4). A Redis server can also name another server with `MOVED` or `ASK` (8f.4). | `source` |
 | `source_bad_response` | 502 | false | The answer of the source does not follow 8.4 or 7.16a. For a Kafka source: a size, a correlation id, a CRC or a batch that breaks 8c.4 or 8c.6. For a Redis source: a reply that breaks 8f.4, 8f.6 or 8f.7. | `source`, `query_id` |
+| `channel_failed` | 502 | false | The test message of a channel did not reach it (28.10, 30.17). | `channel`, `reason` (a class of 28.9), `status`, `remote_code` |
 | `pdp_unavailable` | 503 | true | The PDP gave no valid answer (11). | none |
-| `server_busy` | 503 | true | The listener has `server.max_connections` open connections, the places for bodies in flight are full, or no validation permit comes in time (6.27, 12.16). The answer has `Retry-After: 1`, and Hune closes the connection. | none |
+| `server_busy` | 503 | true | The listener has `server.max_connections` open connections, the places for bodies in flight are full, or no validation permit comes in time (6.27, 12.16). The permits and the waits of the alert routes give it too (30.21). The answer has `Retry-After: 1`, and Hune closes the connection. | none |
 | `server_stopping` | 503 | true | The process stops (14.13). The answer has `Connection: close`. | none |
 | `storage_unavailable` | 503 | true | The store cannot do the operation now (5.6, `Unavailable`). The answer has `Retry-After: 5`. | none |
+| `alerting_unavailable` | 503 | true | The state tables of the alert module cannot do the read or the write now (26.15). The answer has `Retry-After: 5`. | none |
 | `source_unavailable` | 503 | true | Hune cannot reach the source, or the source is overloaded (8.5, 8a.8, 8c.9, 8f.9). | `source` |
 | `source_busy` | 503 | true | The admission of 8.8 refused the query. The answer has `Retry-After: 1`. | `source` |
 | `query_timeout` | 504 | false | The query ran longer than its time limit (8.5, 8.9, 8a.7, 8c.8, 8f.8). | `source`, `query_id` |
@@ -207,6 +211,8 @@ The member `action` of `forbidden` is the action of the use of the route (11.21,
 `dashboard.write` or `source.query`. It does not name the question that the PDP refused. The rule of 11.23 gives the
 same value. Thus a `403` does not show whether a uid or a folder exists. For a route with no rule, it is `unknown`.
 
+For an alert route, 27.19 gives the values.
+
 The member `current_folder` of `conflict` is the current folder of the dashboard. When it differs from the folder of
 the page, the conflict comes from a move (10.10).
 
@@ -214,7 +220,7 @@ The extra members of `ceiling_exceeded` are those of 11.24:
 
 | Member | Value |
 |---|---|
-| `action` | The action whose answer gave the ceiling: `dashboard.read` for a panel or an options query, `source.query` for a preview. |
+| `action` | The action whose answer gave the ceiling: `dashboard.read` for a panel or an options query, `source.query` for a preview and for a dry run of an alert. |
 | `ceiling` | `max_rows` or `max_duration`. |
 | `limit` | The effective value that stopped the query: the rows, or the seconds. |
 
@@ -223,7 +229,7 @@ bytes.", "retryable": false, "action": "dashboard.read", "ceiling": "max_rows", 
 
 ### 6.9 Route table
 
-`N(uid)` is the node `service / folder:<folder of uid> / dashboard:<uid>` of section 11. "Use" is the permission of
+`N(uid)` is the node `service / folder:<folder of uid> / dashboard:<uid>` of section 11. `A(uid)` is the node `service / folder:<folder of uid> / alert:<uid>` (27.3). `channel:{name}` is the node of a channel. "Use" is the permission of
 the operation. "Others" are the other permissions (protocol 5.5). Section 11 gives the exact questions. In mode
 `open`, no route asks a question.
 
@@ -248,15 +254,41 @@ the operation. "Others" are the other permissions (protocol 5.5). Section 11 giv
 | `POST` | `/api/dashboards/{uid}/annotations/{index}/query` | Run the stored query of an annotation | use `dashboard.read` on `N(uid)`, with its ceilings | 200 |
 | `GET` | `/api/sources` | List the sources for the editor | display questions, `source.query` | 200 |
 | `POST` | `/api/sources/{id}/preview` | Run a draft panel or draft variable | use `source.query` on `source:{id}`, with its ceilings; others `dashboard.write` on `N(uid)`, or on `folder:f` for a new dashboard | 200 |
+| `GET` | `/api/alerts` | List the alerts with their state (30.4) | display questions, `alert.read`, `alert.write` and `alert.control` (27.14) | 200 |
+| `POST` | `/api/alerts` | Create an alert (30.5) | use `alert.write` on `folder:f`; others `source.query` on each source and `channel.notify` on each channel of the document | 201 |
+| `GET` | `/api/alerts/{uid}` | Read an alert and its state (30.6) | use `alert.read` on `A(uid)` | 200 |
+| `PUT` | `/api/alerts/{uid}` | Save a new version (30.7) | use `alert.write` on `A(uid)`; others `source.query` on each source and `channel.notify` on each channel of the document | 200 |
+| `DELETE` | `/api/alerts/{uid}` | Delete (deletion version) (30.7) | use `alert.write` on `A(uid)` | 200 |
+| `GET` | `/api/alerts/{uid}/history` | List the versions (30.8) | use `alert.read` on `A(uid)` | 200 |
+| `GET` | `/api/alerts/{uid}/history/{n}` | Read one version (30.8) | use `alert.read` on `A(uid)` | 200 |
+| `POST` | `/api/alerts/{uid}/restore` | Restore a version as a new version (30.7) | use `alert.write` on `A(uid)`; others `alert.read` on `A(uid)`, and `source.query` and `channel.notify` on each source and channel of the restored document | 200 |
+| `POST` | `/api/alerts/{uid}/move` | Move to another folder (30.7) | use `alert.write` on `folder:f2`; others `alert.write` on `A(uid)` | 200 |
+| `POST` | `/api/alerts/{uid}/control` | Enable or disable (30.9) | use `alert.control` on `A(uid)` | 200 |
+| `POST` | `/api/alerts/validate` | Check a draft (30.11) | use `alert.write` on `A(uid)`, or on `folder:f` for a new alert | 200 |
+| `POST` | `/api/alerts/dry-run` | Run a draft once (30.12) | use `alert.write` on `A(uid)`, or on `folder:f` for a new alert; others `source.query` on each source of the draft, with its ceilings | 200 |
+| `GET` | `/api/alerts/{uid}/values` | Read the stored values and the state spans (30.14) | use `alert.read` on `A(uid)` | 200 |
+| `GET` | `/api/alerts/{uid}/runs` | Read the run log (30.14) | use `alert.read` on `A(uid)` | 200 |
+| `GET` | `/api/alert-values` | Read the merged chart of the alerts of one folder (30.14) | display questions, `alert.read` (27.14) | 200 |
+| `GET` | `/api/incidents` | List the incidents (30.15) | display questions, `alert.read` (27.14) | 200 |
+| `GET` | `/api/incidents/{id}` | Read one incident and its messages (30.15) | use `alert.read` on `A(u)`, u the alert of the incident; display questions, `channel.notify` (27.11) | 200 |
+| `GET` | `/api/silences` | List the silences (30.16) | display questions, `alert.read` (27.14) | 200 |
+| `POST` | `/api/silences` | Create a silence (30.16) | use `alert.control` on `A(uid)`, or on `folder:f` for a silence of a folder | 201 |
+| `DELETE` | `/api/silences/{id}` | Cancel a silence (30.16) | use `alert.control` on the node of its scope: `A(u)` or `folder:f` | 200 |
+| `GET` | `/api/channels` | List the channels (30.17) | display questions, `channel.notify` (27.14) | 200 |
+| `GET` | `/api/channels/{name}/sends` | List the last sends of a channel (30.17) | use `channel.notify` on `channel:{name}`; display questions, `alert.read` (27.12) | 200 |
+| `POST` | `/api/channels/{name}/test` | Send a test message (30.17) | use `channel.notify` on `channel:{name}` | 200 |
 | `GET` | `/.well-known/procurauth/actions` | Action document | none, no token (protocol 5.1) | 200 |
 | `GET` | `/.well-known/procurauth/resources` | Options route | the questions of protocol 5.6 | 200 |
 | `GET` | `/` | List page (shell) | none (token in `authzen`) | 200 |
 | `GET` | `/d/{uid}` and `/d/{uid}/{slug}` | Dashboard page (shell) | none (token in `authzen`) | 200 |
+| `GET` | `/alerts` | Alerts page (shell) | none (token in `authzen`) | 200 |
 | `GET` | `/static/{build-hash}/{path}` | Embedded static file | none (token in `authzen`) | 200 |
 
 In mode `open`, the two `/.well-known/procurauth/` routes answer `404 not_found` (11). Another path under `api/`,
 `static/` or `.well-known/` answers the JSON error `404 not_found`. Each other path of the main listener answers the
 shell with the status 404 (6.25).
+
+The paths `/api/alerts`, `/api/incidents`, `/api/silences` and `/api/channels`, and the paths below them, exist only with `alerting.enabled = true`. Else each such path answers `404 alerting_disabled` (30.19). The page `/alerts` always exists (30a.2).
 
 An unknown uid follows the rule of section 11. In mode `authzen`, Hune asks `dashboard.read` on the service: `false`
 gives `403 forbidden` and `true` gives `404 not_found`. This `403` has the status, the headers and the body of the
@@ -265,7 +297,7 @@ gives `403 forbidden` and `true` gives `404 not_found`. This `403` has the statu
 In mode `authzen`, Hune asks this question at each request, with no kept answer (11.27). On a write route, the other
 permissions of the route that name only items that exist come first, as for a uid that exists.
 
-The write routes are: `POST`, `PUT` and `DELETE` of folders and dashboards, `restore`, `move` and `preview`. The query,
+The write routes are: `POST`, `PUT` and `DELETE` of folders and dashboards, `restore`, `move` and `preview`. The `POST`, `PUT` and `DELETE` routes of alerts, silences and channels are write routes too, validate and dry run included (30.3). The query,
 options and annotation routes use `POST`, but they are reads. The check for a primary store (6.28, rule 6) does not apply to them.
 
 ### 6.10 Session
@@ -287,6 +319,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "transform_max_cells": 10000000,
   "list_filters_min_dashboards": 6,
   "geomap": null,
+  "alerting": { "enabled": false },
   "version": "0.6.2",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
@@ -312,6 +345,7 @@ valid identity token (11). The page calls it one time at load (9.6).
 | `transform_max_cells` | Integer, 1 to 100000000. The value of `server.transform_max_cells` (13.8). The page checks the cells of a step of a transform with it (`MAX_TRANSFORM_CELLS` of 4.35, 9.21a, rule 13). The page keeps no copy of the number. A session with no such member, or with a value that is not a positive integer, makes each step that makes cells fail with an error (fail closed). |
 | `list_filters_min_dashboards` | Integer, 0 to 1000. The value of `server.list_filters_min_dashboards` (13.8). The list page shows the sort control and the tag filter only when the user sees more dashboards than this number (9.7). The page keeps no copy of the number. A session with no such member, or with a value that is not a non-negative integer, makes the page show the filters (it never hides a control because of a bad value). |
 | `geomap` | `null` when the configuration has no block `geomap` (13.12c). Else an object with three members: `tile_url` (the text of `geomap.tile_url`), `attribution` and `max_zoom` (an integer from 0 to 22). The object has no other member. The values are public. The page checks `tile_url` again with the grammar of 13.13, and a value that fails gives no tile source (9.19i). The answer is the same in the modes `open` and `authzen`, and it holds no token. |
+| `alerting` | An object. `enabled` is the value of `alerting.enabled`. With `true`, the object has the members of 30.18. With `false`, it has the member `enabled` only. |
 | `version` | The version of the binary. |
 | `build` | The build hash of 9.3. |
 | `refresh_choices` | The refresh values that the page offers (9.9). |
@@ -349,7 +383,7 @@ a read-only store has as its `title`, gives `409 already_exists` (5.42, rule 7).
 `PUT /api/folders/{id}` renames a folder. The body is `{"title": "Transit desk"}`. The answer is `200` with the body
 `{"id", "title"}`. A rename has no version check: the last rename wins. It changes no dashboard and no etag.
 
-`DELETE /api/folders/{id}` deletes an empty folder. It has no body. The answer is `204`. A folder that holds a dashboard
+`DELETE /api/folders/{id}` deletes an empty folder. It has no body. The answer is `204`. A folder that holds a dashboard or an alert (22.16)
 gives `409 folder_not_empty`.
 
 Errors of the folder routes: `400 bad_request`, `401 unauthenticated`, `403 forbidden`,
@@ -862,7 +896,7 @@ options route. Section 11 gives their content, their questions and their errors.
 
 ### 6.24 Pagination and list rules
 
-- `GET /api/dashboards` and `GET /api/dashboards/{uid}/history` have pages. The other lists give all their items in
+- `GET /api/dashboards` and `GET /api/dashboards/{uid}/history` have pages. 30.13 gives the pages of the alert lists. The other lists give all their items in
   one answer.
 - `limit` is a whole number: 1 to 500 for the dashboards, and 1 to 100 for the history (`MAX_HISTORY_PAGE`, 5.7).
   When it is absent, the value is 100. A larger value, or a value that is not a whole number, gives `400 bad_request`.
@@ -883,9 +917,9 @@ options route. Section 11 gives their content, their questions and their errors.
 
 ### 6.25 Page routes and static files
 
-- `GET /`, `GET /d/{uid}` and `GET /d/{uid}/{slug}` answer the shell (9.6) with `200`,
+- `GET /`, `GET /d/{uid}`, `GET /d/{uid}/{slug}` and `GET /alerts` answer the shell (9.6) with `200`,
   `Content-Type: text/html; charset=utf-8` and `Cache-Control: no-cache`.
-- The shell of `/` and the shell of `/d/{uid}[/{slug}]` differ by their links `modulepreload` only (9.6). The shell with the status 404 has the links of `main.js` only. The three shells have the same headers.
+- The shell of `/` and the shell of `/d/{uid}[/{slug}]` differ by their links `modulepreload` only (9.6). The shell with the status 404 has the links of `main.js` only. The shell of `/alerts` has the links of the static closure of `alert/page.js` (30a.2). The four shells have the same headers.
 - The page route does not read the store: the page asks the API (9.8). Hune ignores `{slug}`: any text of 1 to 256
   bytes without `/` is accepted.
 - Some paths are not under `api/`, `static/` or `.well-known/`, and are not a page route. A `GET` of such a path
@@ -897,7 +931,7 @@ options route. Section 11 gives their content, their questions and their errors.
   `X-Content-Type-Options: nosniff`. With the value `private`, a shared cache cannot give a file to a client without a token.
 - A static file of a text type has `Vary: Accept-Encoding` while `server.compress_static` is `true`. A request that accepts gzip gets the gzip copy with `Content-Encoding: gzip` (9.3). A static answer has no `ETag`, and the server ignores `Range`.
 - In mode `authzen`, the pages and the static files need a valid identity token and ask the PDP nothing (11).
-- No other page route exists. The editor and the history are states of the dashboard page (9.5).
+- The alerts page `/alerts` (30a.2) is the one other page route. The editor and the history are states of the dashboard page (9.5).
 
 ### 6.26 Ops listener routes
 
@@ -922,12 +956,14 @@ no identity token, no PDP question and no cross-site guard. The subcommand `heal
 | Body of a panel query, an options query or an annotation query | 262,144 bytes (256 KiB) | `413 payload_too_large` |
 | Body of a preview | 524,288 bytes (512 KiB) | `413 payload_too_large` |
 | Body of a create, a save or the import of one document (10.12) | `server.max_request_bytes`, which is at least `DOC_MAX` + 65,536 | `413 payload_too_large` |
+| Body of an alert create, save, validate or dry run (30.21) | `server.max_request_bytes` | `413 payload_too_large` |
 | Body of a restore, a move or a folder route | 16,384 bytes (16 KiB) | `413 payload_too_large` |
+| Body of an alert restore, move or control, a silence create or a channel test (30.21) | 16,384 bytes (16 KiB) | `413 payload_too_large` |
 | Body of a `GET` or a `DELETE` | no body | `400 bad_request` |
 | Time to read the body | 30 s | `408 request_timeout`, then Hune closes the connection. |
 | JSON depth of a body | 64 | `400 bad_request` |
 | Open connections | `server.max_connections` | Hune accepts one more connection, answers `503 server_busy` with `Retry-After: 1`, and closes it (12.16). |
-| Bodies in flight of a dashboard create, save or import | `MAX_INFLIGHT_DOC_BODIES` = 8 | `503 server_busy` with `Retry-After: 1` |
+| Bodies in flight of a dashboard create, save or import, and of an alert create, save, validate or dry run (30.20) | `MAX_INFLIGHT_DOC_BODIES` = 8 | `503 server_busy` with `Retry-After: 1` |
 | Other bodies in flight | `MAX_INFLIGHT_SMALL_BODIES` = 256 | `503 server_busy` with `Retry-After: 1` |
 | Validations of a document that run or wait | `MAX_INFLIGHT_VALIDATIONS` = 4; wait `VALIDATION_WAIT` = 5 s | `503 server_busy` with `Retry-After: 1` |
 | Document bodies in flight, and validations, of one subject in mode `authzen` | `MAX_INFLIGHT_PER_SUBJECT` = 2 for each | `503 server_busy` with `Retry-After: 1` |
@@ -942,7 +978,7 @@ no identity token, no PDP question and no cross-site guard. The subcommand `heal
   constants bound the memory of the bodies: at most 8 × `server.max_request_bytes` plus 256 × 512 KiB. They are not
   configuration keys. Example: the ninth save that arrives while 8 saves read their bodies gets `503 server_busy` at once.
 - Hune validates a document only in `spawn_blocking`, never on an async worker (3.7). A create, a save, a
-  `validate_only` request, a preview, a restore and the plain read of a version (6.17) take a validation permit first.
+  `validate_only` request, a preview, a restore and the plain read of a version (6.17) take a validation permit first. An alert create, save, validate and dry run take one too (30.20).
   No permit within `VALIDATION_WAIT` gives `503 server_busy`.
 - A validation keeps its permit and the place of its body until it ends, also when the client closes the connection.
   The validation of a create or of a save also keeps its place while it waits for its permit. Example: 8 heavy saves
@@ -954,6 +990,7 @@ no identity token, no PDP question and no cross-site guard. The subcommand `heal
 - Each call that Hune sends has its own time limit: the store (5), the PDP (11) and the sources (8.9).
 - The admission of 8.8 bounds the queries for each source and for each subject. The page sends 6 query requests at
   most at the same time (9.8).
+- 30.21 gives the other bounds of the alert routes: the dry runs, the reads of values and runs, and the channel tests.
 
 ### 6.28 Order of the steps of a request
 
@@ -966,7 +1003,7 @@ follows it.
    serves requests, so that the proxy can remove the instance. Then a request gets `503 server_stopping` (14.13).
 3. Limits. It reads the request line and the headers within the limits of 6.27 (`414`, `431`). It matches
    `server.base_path` and the route (`404`, `405`) and sets the request id (6.3). It compares `Content-Length` with
-   the body limit of the route (`413`).
+   the body limit of the route (`413`). With `alerting.enabled = false`, a path of 30.3 gives `404 alerting_disabled` (30.20).
 4. For `POST`, `PUT`, `PATCH` and `DELETE`, it applies the cross-site guard of 12.7 (`403 cross_site_request`). Then
    it checks `Content-Type` (`415`).
 5. In mode `authzen`, it checks the identity token (11.8). A failure gives `401 unauthenticated`.
@@ -980,6 +1017,8 @@ follows it.
 
 The PDP decision comes before the first write to the store and before the first byte to a source. It also comes
 before the validation of a document or of a draft (11.20).
+
+30.20 gives the additions for the alert routes.
 
 ## 7. Query engine
 
@@ -1044,7 +1083,7 @@ A query with a lookup (4.25b) follows the steps of 7.93. They include these step
   time for each refresh, for all the panels of the page. The server receives only absolute values.
 - `from_ms` and `to_ms` are JSON integers with `0 <= from_ms < to_ms <= 4294967295999`. Another value gives
   `422 invalid_time_range`. The upper bound is the last millisecond of the ClickHouse type `DateTime`.
-- The server never reads its clock to compute a time range. Thus two instances give the same SQL for the same request.
+- The server never reads its clock to compute a time range. Thus two instances give the same SQL for the same request. An alert run and an alert dry run are the exception. The server takes the start time of the run as `to_ms` (23.5, 24.2).
 - The dashboard member `timezone` (`browser` or `utc`, 4.6) changes only the display and the date math of the
   browser. The macros use absolute Unix seconds, so the time zone of the browser never changes a filter.
 - The macros `$__dateFilter`, `$__dateTimeFilter` and `$__dt` print calendar dates. They use the UTC date of `from_ms` and of
@@ -1061,7 +1100,7 @@ The interval rule restates the rule of Grafana `calculateInterval` and `roundInt
 
 - `D` is `max_data_points` of the request. The browser sends the panel member `max_data_points` when the document
   gives it. Else it sends the inner width of the panel frame in CSS pixels, rounded, as Grafana does (9.8). `D` is a
-  whole number from 1 to 10,000. Another value gives `400 bad_request`.
+  whole number from 1 to 10,000. Another value gives `400 bad_request`. For an alert query, `D` is its member `max_data_points` (23.6).
 - `L` is the panel member `min_interval` in milliseconds (4.15). For a query that is an item of `extra_queries`, `L` comes from `min_interval` of `data.query` (4.15a, rule 4). When it is `null`, `L` is 1. Grafana also takes the
   "Min interval" of its data source (`jsonData.timeInterval`) as a floor. M0 reads this setting from the export of the Grafana instance (19).
 - `R` is `(to_ms - from_ms) / D`, a real number that the engine does not round.
@@ -2055,7 +2094,7 @@ The rule of a decode fault. The server never repairs a key or a value. A fault g
 
 The time column of a time series. The column `time` of a `messages` query has the kind `time`. A field of the type `time_ms` or `time_s` (7.41) has it too. Hune does not change a number to a time: no rule like 7.16b exists for this kind. The format `time_series` of a panel (4.15) needs a column of the kind `time`, as for the other kinds (9.22). The page uses the first column of the kind `time`, so the author orders the columns with the member `columns` (7.41).
 
-The value column. Each query type has one value column, which a reader of the frame can use as the value of a frame of one row. A rule of an alert can read a frame as rows, columns, a count, a first row, a scalar and an elapsed time. The scalar is the value column of the first row of a frame with one row. The elapsed time is `stats.elapsed_ms`.
+The value column. Each query type has one value column, which a reader of the frame can use as the value of a frame of one row. An alert does not read this column: 23.9 and 23.10 give the value of the frame of an alert query.
 
 | Query type | Value column |
 |---|---|
@@ -2069,6 +2108,7 @@ The value column. Each query type has one value column, which a reader of the fr
   11 gives its access questions.
 - The options route uses the pipeline of 7.14.
 - The annotation route (6.21a) uses the pipeline of 7.37. It is the pipeline of 7.2 with no panel, no interval and no `max_data_points`.
+- An alert run and an alert dry run (24.1, 24.11) run the pipeline of 7.2 on each alert query. They have no panel, no variable and no etag. The range comes from 23.5, and the interval from 23.6.
 - The importer (15) compares the expansion with the `executedQueryString` of Grafana. Two differences are known and
   explained. Hune does not expand a macro or a placeholder in a comment. Hune escapes a value with `'` or `\`.
 
@@ -2082,6 +2122,8 @@ are `null` (4.37), and its message gives the column in the line.
 The checks use the dialect of the source of the panel or the variable. 7.26 gives the changes of the dialect `postgres`.
 
 The checks run on the SQL of each query of a panel: `data.query` and each item of `data.extra_queries`, hidden queries included. The pointer of a fault in an extra query is `/sections/0/panels/2/data/extra_queries/1/sql/5`. Item 9 gives `bad_reference` at the `source` of the query. A query uses the dialect of its own source, so one panel can hold queries of two dialects.
+
+The checks also run on each query of an alert, with the profile "alert" of 23.4. A placeholder of warning 1 is then a fault with the code `not_permitted` (23.7). This holds for the checks of each kind: 7.26, 7.36, 7.47, 7.59, 7.66 and 7.89.
 
 | Error | Code of 4.37 |
 |---|---|
@@ -3414,7 +3456,7 @@ A sample of a native histogram is the member `histogram` or `histograms` of 8d.6
 
 The member `stats` of the frame has `read_rows` and `read_bytes` set to `null`. `result_bytes` is the count of bytes of the frame of 8d.6.
 
-The value column. A rule of an alert can read the scalar of a frame of one row (7.16f). The value column of this kind is `Value`.
+The value column. The value column of this kind is `Value` (7.16f).
 
 ### 7.58 Annotation queries for Prometheus
 
@@ -4087,7 +4129,7 @@ A fault gives `422 query_error` with `redis_code` set to `null`. The message nam
 
 The time column of a time series. The column `time` of `slowlog` has the kind `time`, and so does a field of the type `time_s` or `time_ms`. Hune does not change a number to a time. The format `time_series` of a panel (4.15) needs a column of the kind `time`, as for the other kinds (9.22).
 
-The value column. Each query type has one value column, which a reader of the frame can use as the value of a frame of one row. A rule of an alert reads the scalar of a frame as 7.16f gives it.
+The value column. Each query type has one value column, which a reader of the frame can use as the value of a frame of one row. An alert does not read this column: 23.9 and 23.10 give the value of the frame of an alert query.
 
 | Query type | Value column |
 |---|---|
@@ -4494,7 +4536,7 @@ What a lookup does not do:
 - A variable and an annotation have no lookup. A chain has one step, and a key has one column.
 - A key of the kind `time` or `bool`, a decimal and a number of 2^53 or more are refused (7.94). The format `json_uuid` does not exist, and `$__keys` has no place in a string.
 - No member places the columns of `fields` elsewhere or removes the key column. The transform `organize` does it on the screen.
-- Alerts are not part of this feature. A query with a lookup is one query that gives one frame, so a later alert rule can name it with no new concept.
+- An alert query has no lookup: the member `lookup` gives `not_permitted` (23.4).
 - The importer of Grafana never makes a lookup (15.6). Grafana has no query that takes its keys from another query. A panel with the source `-- Mixed --` and `joinByField` stays several queries and the transform `join_by_field`.
 
 ## 8. Data sources
@@ -4537,7 +4579,7 @@ pub struct EffectiveLimits {
 }
 
 pub struct QueryCtx {
-    pub kind: QueryKind,                  // Panel, Options, Preview (8.10)
+    pub kind: QueryKind,                  // Panel, Options, Preview, Alert, AlertDryRun (8.10, 24.4)
     pub query_id: Uuid,                   // UUID version 7 (8.10)
     pub log_comment: LogComment,          // 8.10
     pub subject: SubjectId,               // the admission key of 8.8
@@ -4734,7 +4776,7 @@ server certificate (19.6).
 
 ### 8.8 Admission control and queues
 
-Each panel query, options query and preview passes the admission before Hune sends it:
+Each panel query, options query, preview and query of an alert run or dry run passes the admission before Hune sends it:
 
 1. In mode `authzen`, the query takes a permit of the semaphore of its source and its subject. This semaphore has
    `max_concurrent_per_subject` permits. In mode `open` this step does not exist, and section 13 forbids the key.
@@ -4749,6 +4791,8 @@ Each panel query, options query and preview passes the admission before Hune sen
 
 The probe of 8.11 takes no permit. Hune removes the semaphore of a subject when it has no permit in use and no waiter.
 Section 14 gives the metrics of the admission. The page also sends 6 query requests at most at the same time (9.8).
+
+A query of an alert run has no subject, so step 1 does not exist for it. The identity of the run is the service (24.3).
 
 A copy of a repeated panel (4.13a, 9.8c) is a panel query. It takes its permits, its reservation and its place in the queue like any other query. A repeat adds no rule here. The page bounds the number of copies, so it bounds the number of queries that one trigger starts (9.8c).
 
@@ -4775,6 +4819,7 @@ When the query gives zero keys, the lookup does not run. The answer then takes i
   also on a kept HTTP/1.1 connection.
 - After it sends the request, Hune waits for the end of the answer at most the effective `max_execution_time` plus
   5 s. Past this deadline, it closes the connection and answers as 8.5 says.
+- The deadline of a query of an alert run or dry run is the lower of this deadline and the run deadline of `alerting.max_evaluation_time` (24.3). This holds for the deadline of each kind: 8a.7, 8b.7, 8c.8, 8d.7, 8e.8 and 8f.8.
 - Hune never sends `KILL QUERY`: the account has no such grant (8.12).
 - At a stop, the queries in flight continue for the time of 14.13. Then Hune closes their connections, and their
   requests get `503 server_stopping`.
@@ -4794,18 +4839,18 @@ When the query gives zero keys, the lookup does not run. The answer then takes i
 | Member | Value |
 |---|---|
 | `app` | `hune`. |
-| `kind` | `panel`, `options`, `annotation`, `preview` or `probe`. |
-| `uid` | The uid of the dashboard. Absent for `probe`, and for the preview of a new dashboard. |
-| `folder` | Only for the preview of a new dashboard: the `folder` of the body (6.22). It comes in place of `uid`. |
+| `kind` | `panel`, `options`, `annotation`, `preview`, `probe`, `alert` or `alert_dry_run` (24.4). |
+| `uid` | The uid of the dashboard, or of the alert for `alert` and `alert_dry_run`. Absent for `probe`, for the preview of a new dashboard and for the dry run of a new alert. |
+| `folder` | Only for the preview of a new dashboard and for the dry run of a new alert: the `folder` of the body (6.22, 30.12). It comes in place of `uid`. |
 | `panel` | The panel id, for `panel` and for a preview of a panel. |
-| `ref` | The ref of the query, for `panel`, when the request has a `ref` (6.20). Else the member is absent. It comes after `panel`. |
+| `ref` | The ref of the query, for `panel`, when the request has a `ref` (6.20), and for `alert` and `alert_dry_run`. Else the member is absent. It comes after `panel`, or after `uid` or `folder` for an alert (24.4). |
 | `lookup` | `true`, only for the query of a lookup (7.97), with the kind `panel` or `preview`. Else the member is absent. It comes after `ref`, or after `panel` when `ref` is absent. |
 | `variable` | The variable name, for `options` and for a preview of a variable. It comes in place of `panel`. |
 | `annotation` | The index of the annotation, for `annotation`. It comes in place of `panel`. |
-| `request_id` | The request id of 6.3. Absent for `probe`. |
-| `subject` | The subject (11), or `-` in mode `open`. Hune cuts it to 256 bytes. Absent for `probe`. |
+| `request_id` | The request id of 6.3. Absent for `probe` and `alert`. |
+| `subject` | The subject (11), or `-` in mode `open`. Hune cuts it to 256 bytes. Absent for `probe` and `alert`. |
 
-The log line `query.run` (14.7) has the field `kind` with the value `panel`, `options`, `annotation` or `preview`, as in
+The log line `query.run` (14.7) has the field `kind` with the value `panel`, `options`, `annotation`, `preview`, `alert` or `alert_dry_run`, as in
 `log_comment`. A probe writes no `query.run` line. The log line has the field `ref`, which is `null` when the request has no `ref` (14.6). It never holds the SQL.
 
 Example of a search in ClickHouse:
@@ -5140,14 +5185,14 @@ The admission of 8.8 applies to each panel query, options query, annotation quer
 ### 8a.11 Attribution
 
 - `query_id` is a UUID version 7 for each query, as in 8.10. The frame, the error members and the log line `query.run` give it.
-- The server value `application_name` of a query is `hune/<kind>/<query_id>`, with `<kind>` one of `panel`, `options`, `annotation`, `preview` and `probe`. It has at most 63 bytes. The probe uses `hune/probe`.
+- The server value `application_name` of a query is `hune/<kind>/<query_id>`, with `<kind>` one of `panel`, `options`, `annotation`, `preview`, `probe`, `alert` and `alert_dry_run`. It has at most 63 bytes. The probe uses `hune/probe`.
 - The attribution comment is the first line of the text of step 6 of 8a.5. It is a block comment with compact JSON:
 
 ```text
 /*hune {"app":"hune","kind":"panel","uid":"nodes","panel":4,"query_id":"019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d","request_id":"r-5f2c","subject":"user%3Aalice"}*/
 ```
 
-The members follow the order of 8.10, with `ref` after `panel`, and with `query_id` after `panel`, `ref`, `variable` or `annotation`. An annotation query has `annotation` (its index) in place of `panel`. The member `ref` is the ref of the query, when the request has one (6.20). The comment has 1,024 bytes at most. Each text member (`uid`, `folder`, `variable`, `request_id` and `subject`) is percent-encoded: each byte outside `A-Z`, `a-z`, `0-9`, `-`, `.`, `_` and `~` becomes `%XX`. A valid id and a valid request id have no such byte, so their text does not change.
+The members follow the order of 8.10, with `ref` after `panel`, and with `query_id` after `panel`, `ref`, `variable` or `annotation`. An annotation query has `annotation` (its index) in place of `panel`. The member `ref` is the ref of the query when the request has one (6.20), and of an alert query (24.4). The comment has 1,024 bytes at most. Each text member (`uid`, `folder`, `variable`, `request_id` and `subject`) is percent-encoded: each byte outside `A-Z`, `a-z`, `0-9`, `-`, `.`, `_` and `~` becomes `%XX`. A valid id and a valid request id have no such byte, so their text does not change.
 
 A block comment nests in PostgreSQL, so no `/*` or `*/` can occur in the comment. Thus the comment can never close early and never hide the SQL. A unit test checks this with random input.
 
@@ -5517,7 +5562,7 @@ The admission of 8.8 applies to each panel query, options query, annotation quer
 ### 8b.11 Attribution
 
 - `query_id` is a UUID version 7 for each query, as in 8.10. The frame, the error members and the log line `query.run` give it.
-- The command has the member `comment`. It is a document. MongoDB shows it in the log, in `currentOp` and in the profiler. Its members have the order of 8.10 and 8a.11: `app` (`hune`), `kind` (`panel`, `options`, `annotation`, `preview` or `probe`), `uid` or `folder`, `panel`, `annotation` or `variable`, `query_id`, `request_id` and `subject`. A value is a text, or an integer for `panel` and `annotation`.
+- The command has the member `comment`. It is a document. MongoDB shows it in the log, in `currentOp` and in the profiler. Its members have the order of 8.10 and 8a.11: `app` (`hune`), `kind` (`panel`, `options`, `annotation`, `preview`, `probe`, `alert` or `alert_dry_run`), `uid` or `folder`, `panel`, `annotation` or `variable`, `query_id`, `request_id` and `subject`. A value is a text, or an integer for `panel` and `annotation`.
 - The member `ref` comes after `panel` when the request has a `ref` (6.20).
 - The document has 1,024 bytes at most. When it is longer, Hune shortens `subject`. Then it drops `subject`, `request_id`, `variable`, `folder` and `uid`, in this order, until it fits.
 - The driver option `appName` is `hune`.
