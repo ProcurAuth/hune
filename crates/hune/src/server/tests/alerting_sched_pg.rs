@@ -357,6 +357,51 @@ async fn l2_a_check_fault_whose_write_fails_is_written_at_a_later_tick() {
     assert_eq!(d.n("SELECT count(*) FROM hune_alert_run_log WHERE uid = 'cpu-l2c'"), 1);
 }
 
+// ------------------------------------------------------------------ a leader with a clock ahead (M4)
+
+/// The run log rows of `cpu-m4` that a leader with a correct clock wrote: their `run_at` is before now plus 1 min.
+const RUNS_OF_B: &str =
+    "SELECT count(*) FROM hune_alert_run_log WHERE uid = 'cpu-m4' AND run_at < now() + interval '1 minute'";
+/// The `pending` rows that wait longer than the group window of the test (300 s), plus 1 s.
+const LATE_ROWS: &str =
+    "SELECT count(*) FROM hune_alert_outbox WHERE status = 'pending' AND due_at > now() + interval '301 seconds'";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn m4_after_a_leader_with_a_clock_ahead_the_alert_runs_within_every_and_its_rows_wait_their_bound() {
+    let env = PgEnv::from_env();
+    let fake = fake_cpu(cell(95.0)).await;
+    let mut d = Driven::start(&env, "sec_m4", &fake).await;
+    // Leader A has a clock 1 h ahead. Its runs store `next_run_at` 1 h late, and the `opened` row of the incident is due
+    // 1 h late.
+    d.clock.offset_ms.store(3_600_000, Ordering::SeqCst);
+    let every_2s = alert("cpu-m4", true, "ops").replace("\"every\": \"1h\"", "\"every\": \"2s\"");
+    create_alert(&d.h, &every_2s).await;
+    d.refresh("cpu-m4").await;
+    d.lead().await;
+    d.until("the open", Duration::from_secs(15), |e, db| number(e, db, OPEN) == 1).await;
+    assert_eq!(d.n(RUNS_OF_B), 0);
+    assert_eq!(d.n(LATE_ROWS), 1, "the opened row of A is due 1 h late");
+    // A stops, and leader B with a correct clock starts. 26.11 rule 9: the stored `next_run_at` is later than now plus
+    // `every`, so it becomes the next time of the grid, and the alert runs within `every`.
+    d.leader = None;
+    d.clock.offset_ms.store(0, Ordering::SeqCst);
+    d.lead().await;
+    d.until("a run of leader B within every", Duration::from_secs(8), |e, db| number(e, db, RUNS_OF_B) >= 1).await;
+    // 26.13 rule 10: one tick of the dispatcher moves the `opened` row to now plus its longest wait, the group window.
+    let queue = d.leader.as_ref().expect("a leader").0.clone();
+    let dispatcher = crate::alerting::dispatch::Dispatcher::new(&d.shared.keys).unwrap();
+    let mut sends = crate::alerting::dispatch::Sends::default();
+    dispatcher.tick(&d.shared, &queue, &mut sends).await.expect("the tick keeps the leadership");
+    assert_eq!(d.n(LATE_ROWS), 0, "the guard moved the row");
+    let waits = "SELECT count(*) FROM hune_alert_outbox WHERE status = 'pending' AND attempts = 0 \
+                 AND due_at > now() + interval '290 seconds'";
+    assert_eq!(d.n(waits), 1, "the row still waits its group window");
+    let metrics = get(d.h.ops, "/metrics").await.text();
+    assert!(metrics.contains("hune_alert_clock_skew_total{table=\"runs\"} 1\n"), "{metrics}");
+    assert!(metrics.contains("hune_alert_clock_skew_total{table=\"outbox\"} 1\n"), "{metrics}");
+}
+
 // ------------------------------------------------------------------ the load of one session (M1)
 
 /// The series of each alert of the load test.

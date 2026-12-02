@@ -250,6 +250,14 @@ impl Scheduler {
             }
             // 26.11 rules 1, 7 and 8: no run row, another etag, or a due time that passed.
             let at_once = e.run_etag != Some(current.etag) || e.next_run_at.is_none();
+            // 26.11 rule 9: a due time later than now plus `every` comes from a clock that was ahead, or from a step
+            // back of the clock. It becomes the next time of the grid.
+            let every = doc.alert().every.ms();
+            let bound = now.as_millis().saturating_add(i64::try_from(every).unwrap_or(i64::MAX));
+            if !at_once && e.next_run_at.is_some_and(|n| n.as_millis() > bound) {
+                e.next_run_at = Some(next_on_grid(uid, every, now));
+                self.shared.state.metrics.alert.clock_skew.inc(&["runs"]);
+            }
             if at_once || e.next_run_at.is_some_and(|n| n <= now) {
                 due.push((if at_once { None } else { e.next_run_at }, uid.clone()));
             }

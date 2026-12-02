@@ -269,6 +269,8 @@ pub struct AlertMetrics {
     pub outbox_oldest_pending: Gauge,
     /// `hune_alert_state_write_failures_total`.
     pub state_write_failures: Counter,
+    /// `hune_alert_clock_skew_total{table}`.
+    pub clock_skew: CounterVec,
     /// `hune_alert_retention_deleted_total{table}`.
     pub retention_deleted: CounterVec,
     /// `hune_alert_retention_lag_seconds{table}`.
@@ -283,6 +285,8 @@ const ALERT_STATES: [&str; 4] = ["enabled", "disabled", "not_run", "invalid"];
 const RUN_CLASSES: [&str; 3] = ["decided", "no_data", "error"];
 /// The values of the label `table` of `hune_alert_retention_lag_seconds` (26.20).
 const RETENTION_TABLES: [&str; 5] = ["values", "run_log", "transitions", "incidents", "silences"];
+/// The values of the label `table` of `hune_alert_clock_skew_total` (26.20).
+const SKEW_TABLES: [&str; 2] = ["runs", "outbox"];
 
 impl AlertMetrics {
     fn new() -> AlertMetrics {
@@ -292,6 +296,8 @@ impl AlertMetrics {
         let mut tables = one(&RETENTION_TABLES);
         tables.push(["outbox"]);
         let table_seed: Vec<&[&str]> = tables.iter().map(|r| &r[..]).collect();
+        let skew = one(&SKEW_TABLES);
+        let skew_seed: Vec<&[&str]> = skew.iter().map(|r| &r[..]).collect();
         let m = AlertMetrics {
             leader: Gauge::default(),
             last_tick: Gauge::default(),
@@ -308,6 +314,7 @@ impl AlertMetrics {
             outbox_pending: Gauge::default(),
             outbox_oldest_pending: Gauge::default(),
             state_write_failures: Counter::default(),
+            clock_skew: CounterVec::new(&skew_seed),
             retention_deleted: CounterVec::new(&table_seed),
             retention_lag: GaugeVec::default(),
             channel_tests: CounterVec::new(&[]),
@@ -377,6 +384,13 @@ impl AlertMetrics {
             "hune_alert_state_write_failures_total",
             "The state transactions that failed.",
             &self.state_write_failures,
+        );
+        write_counter_vec(
+            out,
+            "hune_alert_clock_skew_total",
+            "The stored due times later than their bound, which the leader moved earlier.",
+            &["table"],
+            &self.clock_skew,
         );
         write_counter_vec(
             out,
@@ -920,6 +934,7 @@ mod tests {
         ("hune_alert_outbox_pending", "gauge", &[]),
         ("hune_alert_outbox_oldest_pending_seconds", "gauge", &[]),
         ("hune_alert_state_write_failures_total", "counter", &[]),
+        ("hune_alert_clock_skew_total", "counter", &["table"]),
         ("hune_alert_retention_deleted_total", "counter", &["table"]),
         ("hune_alert_retention_lag_seconds", "gauge", &["table"]),
         ("hune_alert_channel_tests_total", "counter", &["channel", "result"]),
@@ -954,6 +969,9 @@ mod tests {
             assert!(text.contains(&format!("hune_alert_alerts{{state=\"{state}\"}} 0\n")), "{state}");
         }
         assert!(text.contains("hune_alert_retention_deleted_total{table=\"outbox\"} 0\n"));
+        for table in SKEW_TABLES {
+            assert!(text.contains(&format!("hune_alert_clock_skew_total{{table=\"{table}\"}} 0\n")), "{table}");
+        }
         assert!(text.contains("hune_alert_leader 0\n"));
     }
 

@@ -5,7 +5,8 @@
 //!
 //! 1. takes the result of each send that ended since the last tick: a send that ended the leadership ends it;
 //! 2. runs the repeat timer (25.12, 26.13 rule 8) in one transaction;
-//! 3. reads at most `DISPATCH_BATCH` rows that are due, one for each pair (rules 1 and 2);
+//! 3. moves the due times that are later than their bound (rule 10), then reads at most `DISPATCH_BATCH` rows that
+//!    are due, one for each pair (rules 1 and 2);
 //! 4. for each row with no attempt, runs the first transaction of rule 3: the checks at render, then the text of 28.3
 //!    with the start of attempt 1. For a row in retry, the first transaction starts the next attempt with the frozen
 //!    text (rule 4). At most `SEND_CONCURRENCY` sends run at one time, and a pair has one send at one time;
@@ -25,10 +26,11 @@ use hune_core::alert::state::{
     NOTIFY_MAX_ATTEMPTS, OutboxRow, Render, RenderInput, RowId, RowStatus, SendResult, Write, finish_attempt_with,
     render, repeat_rows, retry_attempt,
 };
+use hune_core::alert::validate::MAX_AFTER_MS;
 use hune_core::alert::{ExpressionBody, read_stored_alert};
 use hune_core::document::TextEnum;
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_state::{DueRow, StateError, id_text};
+use hune_store::postgres::alert_state::{DueRow, RowWaits, StateError, id_text};
 use hune_store::{CatalogEntry, DocKey, Store, Uid};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -205,14 +207,30 @@ impl Dispatcher {
         sends.collect()?;
         self.repeat_timer(shared, queue).await?;
         let now = shared.clock.wall();
+        let waits = &RowWaits {
+            group_window_ms: super::millis(shared.keys.group_window),
+            max_after_ms: MAX_AFTER_MS,
+            backoff_ms: backoff_ms(shared),
+        };
         let read = transact(|| async move {
             let mut session = queue.lock().await;
             let mut tx = session.begin().await.map_err(Step::Statement)?;
-            tx.due_rows(now, i64::try_from(DISPATCH_BATCH).unwrap_or(64)).await.map_err(Step::Statement)
+            // 26.13 rule 10: the due times later than their bound move first.
+            let moved = tx.bound_due_times(now, waits).await.map_err(Step::Statement)?;
+            let rows = tx.due_rows(now, i64::try_from(DISPATCH_BATCH).unwrap_or(64)).await.map_err(Step::Statement)?;
+            if moved > 0 {
+                tx.commit().await.map_err(Step::Commit)?;
+            }
+            Ok((moved, rows))
         })
         .await;
         let due = match read {
-            Ok(rows) => rows,
+            Ok((moved, rows)) => {
+                if moved > 0 {
+                    shared.state.metrics.alert.clock_skew.add(&["outbox"], moved);
+                }
+                rows
+            }
             Err(Fail::Lost(l)) => return Err(l),
             Err(Fail::Data(e)) => {
                 data_failure(shared, &e);

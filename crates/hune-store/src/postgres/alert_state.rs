@@ -296,6 +296,18 @@ const D6: &str = "SELECT p.incident_id::text
 /// D7: open incidents by id.
 const D7: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents
  WHERE id = ANY($1::text[]::uuid[]) AND open_key IS NOT NULL ORDER BY id";
+/// D8: the bound of the due times (26.13 rule 10). A `pending` row whose `due_at` is later than `$1` plus the longest
+/// wait of its row gets `$1` plus that wait. The longest wait in milliseconds: after the attempt `n`, the wait of
+/// `NOTIFY_BACKOFF` after it (`$3`, with the wait after the attempt 5 for the attempt 6); for a `repeat` row, 0; for an
+/// `opened` row of a later step, the longest `after` (`$4`) plus `alerting.group_window` (`$2`); else the group window.
+/// The read uses `hune_alert_outbox_due`.
+const D8: &str = "UPDATE hune_alert_outbox o SET due_at = $1 + w.wait
+  FROM (SELECT id, (CASE WHEN attempts >= 1 THEN ($3::bigint[])[least(attempts, 5)]
+                         WHEN kind = 'repeat' THEN 0
+                         WHEN kind = 'opened' AND step > 1 THEN $4::bigint + $2::bigint
+                         ELSE $2::bigint END) * interval '1 millisecond' AS wait
+          FROM hune_alert_outbox WHERE status = 'pending' AND due_at > $1) w
+ WHERE o.id = w.id AND o.due_at > $1 + w.wait";
 // The writes of the rows of a run come in batches (`StateTx::apply`): one array for each column, with one item for
 // each row, and `unnest` makes the rows.
 const W_PUT_SERIES: &str = "INSERT INTO hune_alert_series (uid, kind, series_key, state, level, breach_since,
@@ -682,6 +694,17 @@ pub struct DueRow {
     pub body: Option<String>,
 }
 
+/// The waits that give the longest wait of a `pending` row (25.10, 28.9): the bound of 26.13 rule 10.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowWaits {
+    /// `alerting.group_window`: the wait of a `raised` row, of a `recovered` row and of an `opened` row of step 1.
+    pub group_window_ms: u64,
+    /// The longest `after` of an escalation step after the first (22.2).
+    pub max_after_ms: u64,
+    /// The waits of `NOTIFY_BACKOFF` after the attempts 1 to 5.
+    pub backoff_ms: [u64; 5],
+}
+
 /// What the checks at render of 26.13 read for one row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderRows {
@@ -1052,6 +1075,16 @@ impl StateTx<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The bound of the due times (26.13 rule 10): each `pending` row whose `due_at` is later than `now` plus the
+    /// longest wait of its row gets `now` plus that wait. A clock that was ahead, or a step back of the clock, makes
+    /// such a row. It gives the count of the rows that it moved.
+    pub async fn bound_due_times(&mut self, now: UtcMillis, waits: &RowWaits) -> R<u64> {
+        let ms = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        let backoff: Vec<i64> = waits.backoff_ms.iter().map(|w| ms(*w)).collect();
+        let (window, after) = (ms(waits.group_window_ms), ms(waits.max_after_ms));
+        self.x(D8, &[&to_system(now), &window, &backoff, &after]).await
     }
 
     /// The rows that are due at `now` (26.13 rules 1 and 2): at most `limit` rows, one for each pair.

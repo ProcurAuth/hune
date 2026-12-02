@@ -39,6 +39,8 @@ const SECOND_MS: u64 = 1_000;
 const MINUTE_MS: u64 = 60_000;
 const DAY_MS: u64 = 86_400_000;
 const WEEK_MS: u64 = 7 * DAY_MS;
+/// The longest `after` of an escalation step after the first, in milliseconds (22.2): 7 days.
+pub const MAX_AFTER_MS: u64 = WEEK_MS;
 
 /// The members of an alert, in canonical order (22.2).
 const ALERT_MEMBERS: [&str; 14] = [
@@ -732,7 +734,7 @@ fn notify_step(cx: &mut Ctx, f: &Field<'_>, index: usize, facts: &mut Facts<'_>)
 /// value gives `out_of_range`. A later step takes a duration of 4.4 from 1m to 7d (22.2, rules 1 and 2).
 fn after(cx: &mut Ctx, f: &Field<'_>, index: usize) -> Option<DurationText> {
     if index > 0 {
-        return duration(cx, f, MINUTE_MS, WEEK_MS, "1m to 7d after the escalation step 1");
+        return duration(cx, f, MINUTE_MS, MAX_AFTER_MS, "1m to 7d after the escalation step 1");
     }
     let text = f.text(cx, ANY)?;
     if text == "0m" {
