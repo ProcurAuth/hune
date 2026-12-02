@@ -1,0 +1,569 @@
+{
+ "id": "FE-209",
+ "paragraph": "30a.13 rules 3 to 6 (places, Required words, F8), 30a.15 and 30a.21 (the tooltip of Save)",
+ "cases": [
+  {
+   "id": "FE-209-01",
+   "fn": "requiredWord",
+   "args": [
+    "/title"
+   ],
+   "expect": "a title"
+  },
+  {
+   "id": "FE-209-02",
+   "fn": "requiredWord",
+   "args": [
+    "/uid"
+   ],
+   "expect": "a uid"
+  },
+  {
+   "id": "FE-209-03",
+   "fn": "requiredWord",
+   "args": [
+    "/folder"
+   ],
+   "expect": "a folder"
+  },
+  {
+   "id": "FE-209-04",
+   "fn": "requiredWord",
+   "args": [
+    "/enabled"
+   ],
+   "expect": "On or Off"
+  },
+  {
+   "id": "FE-209-05",
+   "fn": "requiredWord",
+   "args": [
+    "/unit"
+   ],
+   "expect": "a unit"
+  },
+  {
+   "id": "FE-209-06",
+   "fn": "requiredWord",
+   "args": [
+    "/every"
+   ],
+   "expect": "an interval"
+  },
+  {
+   "id": "FE-209-07",
+   "fn": "requiredWord",
+   "args": [
+    "/condition"
+   ],
+   "expect": "the condition"
+  },
+  {
+   "id": "FE-209-08",
+   "fn": "requiredWord",
+   "args": [
+    "/fire_after"
+   ],
+   "expect": "None or a duration"
+  },
+  {
+   "id": "FE-209-09",
+   "fn": "requiredWord",
+   "args": [
+    "/keep_firing_for"
+   ],
+   "expect": "None or a duration"
+  },
+  {
+   "id": "FE-209-10",
+   "fn": "requiredWord",
+   "args": [
+    "/if_no_data"
+   ],
+   "expect": "what no data means"
+  },
+  {
+   "id": "FE-209-11",
+   "fn": "requiredWord",
+   "args": [
+    "/if_error"
+   ],
+   "expect": "what a failed run means"
+  },
+  {
+   "id": "FE-209-12",
+   "fn": "requiredWord",
+   "args": [
+    "/notify"
+   ],
+   "expect": "1 to 4 steps"
+  },
+  {
+   "id": "FE-209-13",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/source"
+   ],
+   "expect": "a source"
+  },
+  {
+   "id": "FE-209-14",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/1/format"
+   ],
+   "expect": "Table or Time series"
+  },
+  {
+   "id": "FE-209-15",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/sql"
+   ],
+   "expect": "the query text"
+  },
+  {
+   "id": "FE-209-16",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/time_from"
+   ],
+   "expect": "a range"
+  },
+  {
+   "id": "FE-209-17",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/min_interval"
+   ],
+   "expect": "min interval (null for 1ms)"
+  },
+  {
+   "id": "FE-209-18",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/max_data_points"
+   ],
+   "expect": "the max points"
+  },
+  {
+   "id": "FE-209-19",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/kind"
+   ],
+   "expect": "a type"
+  },
+  {
+   "id": "FE-209-20",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/input"
+   ],
+   "expect": "an input"
+  },
+  {
+   "id": "FE-209-21",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/function"
+   ],
+   "expect": "a function"
+  },
+  {
+   "id": "FE-209-22",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/mode"
+   ],
+   "expect": "Strict or Drop non-numeric"
+  },
+  {
+   "id": "FE-209-23",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/1/window"
+   ],
+   "expect": "a window"
+  },
+  {
+   "id": "FE-209-24",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/2/expression"
+   ],
+   "expect": "the Math text"
+  },
+  {
+   "id": "FE-209-25",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps"
+   ],
+   "expect": "1 to 3 levels"
+  },
+  {
+   "id": "FE-209-26",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/0/severity"
+   ],
+   "expect": "a severity"
+  },
+  {
+   "id": "FE-209-27",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/1/is"
+   ],
+   "expect": "an operator"
+  },
+  {
+   "id": "FE-209-28",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/2/values"
+   ],
+   "expect": "a value"
+  },
+  {
+   "id": "FE-209-29",
+   "fn": "requiredWord",
+   "args": [
+    "/notify/0/after"
+   ],
+   "expect": "a delay (0m for step 1)"
+  },
+  {
+   "id": "FE-209-30",
+   "fn": "requiredWord",
+   "args": [
+    "/notify/2/channels"
+   ],
+   "expect": "1 to 8 channels"
+  },
+  {
+   "id": "FE-209-31",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/ref"
+   ],
+   "expect": "a name"
+  },
+  {
+   "id": "FE-209-32",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/4/ref"
+   ],
+   "expect": "a name"
+  },
+  {
+   "id": "FE-209-33",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions"
+   ],
+   "expect": "the member expressions"
+  },
+  {
+   "id": "FE-209-34",
+   "fn": "requiredWord",
+   "args": [
+    "/queries"
+   ],
+   "expect": null,
+   "note": "a pointer that 30a.21 does not name"
+  },
+  {
+   "id": "FE-209-35",
+   "fn": "requiredWord",
+   "args": [
+    "/bogus"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-209-36",
+   "fn": "problemPlace",
+   "args": [
+    "/expressions/2/steps/1/values/0",
+    [
+     "",
+     "/title",
+     "/expressions/2",
+     "/expressions/2/steps",
+     "/notify/0/after"
+    ]
+   ],
+   "expect": "/expressions/2/steps",
+   "note": "the nearest parent with a place"
+  },
+  {
+   "id": "FE-209-37",
+   "fn": "problemPlace",
+   "args": [
+    "/title",
+    [
+     "",
+     "/title",
+     "/expressions/2",
+     "/expressions/2/steps",
+     "/notify/0/after"
+    ]
+   ],
+   "expect": "/title"
+  },
+  {
+   "id": "FE-209-38",
+   "fn": "problemPlace",
+   "args": [
+    "/zzz/1",
+    [
+     "",
+     "/title",
+     "/expressions/2",
+     "/expressions/2/steps",
+     "/notify/0/after"
+    ]
+   ],
+   "expect": "",
+   "note": "no place: the root"
+  },
+  {
+   "id": "FE-209-39",
+   "fn": "problemPlace",
+   "args": [
+    "/notify/0/after",
+    [
+     "/notify"
+    ]
+   ],
+   "expect": "/notify"
+  },
+  {
+   "id": "FE-209-40",
+   "fn": "problemOrder",
+   "args": [
+    [
+     {
+      "pointer": "/notify/0/after",
+      "code": "out_of_range"
+     },
+     {
+      "pointer": "/title",
+      "code": "missing_member"
+     },
+     {
+      "pointer": "/queries/0/sql",
+      "code": "missing_member"
+     },
+     {
+      "pointer": "/bogus",
+      "code": "unknown_member"
+     },
+     {
+      "pointer": "/queries/0/source",
+      "code": "missing_member"
+     }
+    ],
+    [
+     "/queries/0",
+     "/expressions/0",
+     "/title",
+     "/notify/0/after",
+     ""
+    ]
+   ],
+   "expect": [
+    {
+     "pointer": "/queries/0/sql",
+     "code": "missing_member"
+    },
+    {
+     "pointer": "/queries/0/source",
+     "code": "missing_member"
+    },
+    {
+     "pointer": "/title",
+     "code": "missing_member"
+    },
+    {
+     "pointer": "/notify/0/after",
+     "code": "out_of_range"
+    },
+    {
+     "pointer": "/bogus",
+     "code": "unknown_member"
+    }
+   ],
+   "note": "the order of the page, then the order of the answer"
+  },
+  {
+   "id": "FE-209-41",
+   "fn": "problemCounts",
+   "args": [
+    [
+     {
+      "code": "missing_member"
+     },
+     {
+      "code": "bad_format"
+     },
+     {
+      "code": "missing_member"
+     }
+    ]
+   ],
+   "expect": {
+    "errors": 1,
+    "required": 2,
+    "text": "1 error, 2 required"
+   }
+  },
+  {
+   "id": "FE-209-42",
+   "fn": "problemCounts",
+   "args": [
+    [
+     {
+      "code": "bad_format"
+     },
+     {
+      "code": "not_unique"
+     }
+    ]
+   ],
+   "expect": {
+    "errors": 2,
+    "required": 0,
+    "text": "2 errors"
+   }
+  },
+  {
+   "id": "FE-209-43",
+   "fn": "problemCounts",
+   "args": [
+    []
+   ],
+   "expect": {
+    "errors": 0,
+    "required": 0,
+    "text": ""
+   }
+  },
+  {
+   "id": "FE-209-44",
+   "fn": "saveTooltip",
+   "args": [
+    {
+     "json": {
+      "line": 3,
+      "column": 7,
+      "message": "expected ,"
+     },
+     "needs": {
+      "folder": "infra",
+      "sources": [
+       "logs"
+      ],
+      "channels": [
+       "ops-telegram"
+      ]
+     }
+    }
+   ],
+   "expect": [
+    "Fix the JSON first: line 3:7 expected ,",
+    "The save needs: alert.write on the group infra, source.query on logs, channel.notify on ops-telegram."
+   ]
+  },
+  {
+   "id": "FE-209-45",
+   "fn": "saveTooltip",
+   "args": [
+    {
+     "problems": [
+      {
+       "pointer": "/title",
+       "code": "missing_member",
+       "message": "member title is missing"
+      },
+      {
+       "pointer": "/every",
+       "code": "bad_format",
+       "message": "every is not a duration"
+      },
+      {
+       "pointer": "/notify/0/after",
+       "code": "missing_member",
+       "message": "member after is missing"
+      },
+      {
+       "pointer": "/condition",
+       "code": "missing_member",
+       "message": "member condition is missing"
+      }
+     ],
+     "changed": true,
+     "needs": {
+      "folder": "api",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": [
+    "Fix the 4 problems first:",
+    "/title Required: a title.",
+    "/every every is not a duration",
+    "/notify/0/after Required: a delay (0m for step 1).",
+    "The save needs: alert.write on the group api."
+   ],
+   "note": "3 problems at most"
+  },
+  {
+   "id": "FE-209-46",
+   "fn": "saveTooltip",
+   "args": [
+    {
+     "problems": [
+      {
+       "pointer": "/every",
+       "code": "bad_format",
+       "message": "every is not a duration"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    "Fix the 1 problem first:",
+    "/every every is not a duration"
+   ]
+  },
+  {
+   "id": "FE-209-47",
+   "fn": "saveTooltip",
+   "args": [
+    {
+     "changed": false
+    }
+   ],
+   "expect": [
+    "No change to save"
+   ]
+  },
+  {
+   "id": "FE-209-48",
+   "fn": "saveTooltip",
+   "args": [
+    {
+     "changed": true
+    }
+   ],
+   "expect": [
+    "Save: writes a new version"
+   ]
+  }
+ ]
+}

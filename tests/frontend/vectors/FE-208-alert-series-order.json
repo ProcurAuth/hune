@@ -1,0 +1,786 @@
+{
+ "id": "FE-208",
+ "paragraph": "30a.7 rules 7 and 9, 24.9 rule 8 (distance), 30a.8 (the lane of the runs), 30a.21 (facts, more series)",
+ "items": {
+  "two": {
+   "from_ms": 0,
+   "to_ms": 10000,
+   "bucket_ms": 1000,
+   "more": 0,
+   "truncated": false,
+   "read_from_ms": null,
+   "series": [
+    {
+     "key": "host=ch-5",
+     "points": [
+      [
+       1000,
+       1.0,
+       null
+      ],
+      [
+       2000,
+       1.0,
+       "critical"
+      ]
+     ]
+    },
+    {
+     "key": "host=ch-3",
+     "points": [
+      [
+       1000,
+       1.0,
+       "warning"
+      ],
+      [
+       2000,
+       1.0,
+       null
+      ]
+     ]
+    }
+   ],
+   "spans": [],
+   "spans_truncated": false
+  },
+  "six": {
+   "from_ms": 0,
+   "to_ms": 10000,
+   "bucket_ms": 1000,
+   "more": 3,
+   "truncated": false,
+   "read_from_ms": null,
+   "series": [
+    {
+     "key": "a",
+     "points": [
+      [
+       1000,
+       1.0,
+       "critical"
+      ]
+     ]
+    },
+    {
+     "key": "b",
+     "points": [
+      [
+       1000,
+       1.0,
+       "warning"
+      ]
+     ]
+    },
+    {
+     "key": "c",
+     "points": [
+      [
+       1000,
+       1.0,
+       null
+      ]
+     ]
+    },
+    {
+     "key": "d",
+     "points": [
+      [
+       1000,
+       1.0,
+       null
+      ]
+     ]
+    },
+    {
+     "key": "e",
+     "points": [
+      [
+       1000,
+       1.0,
+       null
+      ]
+     ]
+    },
+    {
+     "key": "f",
+     "points": [
+      [
+       1000,
+       1.0,
+       null
+      ]
+     ]
+    }
+   ],
+   "spans": [],
+   "spans_truncated": false
+  },
+  "lane": {
+   "from_ms": 0,
+   "to_ms": 100000,
+   "bucket_ms": 1000,
+   "slow_ms": 15000,
+   "truncated": false,
+   "read_from_ms": null,
+   "buckets": [
+    {
+     "start_ms": 0,
+     "count": 1,
+     "first_ms": 100,
+     "last_ms": 100,
+     "max_ms": 48,
+     "median_ms": 48,
+     "failed": 0,
+     "failed_code": null,
+     "slow": 0
+    },
+    {
+     "start_ms": 1000,
+     "count": 1,
+     "first_ms": 1100,
+     "last_ms": 1100,
+     "max_ms": 60,
+     "median_ms": 60,
+     "failed": 1,
+     "failed_code": "timeout",
+     "slow": 0
+    },
+    {
+     "start_ms": 50000,
+     "count": 2,
+     "first_ms": 50100,
+     "last_ms": 50900,
+     "max_ms": 20000,
+     "median_ms": 10000,
+     "failed": 0,
+     "failed_code": null,
+     "slow": 1
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": "FE-208-01",
+   "fn": "distance",
+   "args": [
+    25,
+    {
+     "severity": "warning",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "expect": 5
+  },
+  {
+   "id": "FE-208-02",
+   "fn": "distance",
+   "args": [
+    8,
+    {
+     "severity": "warning",
+     "is": "below",
+     "values": [
+      15
+     ]
+    }
+   ],
+   "expect": 7
+  },
+  {
+   "id": "FE-208-03",
+   "fn": "distance",
+   "args": [
+    15,
+    {
+     "severity": "critical",
+     "is": "within",
+     "values": [
+      10,
+      20
+     ]
+    }
+   ],
+   "expect": 5
+  },
+  {
+   "id": "FE-208-04",
+   "fn": "distance",
+   "args": [
+    25,
+    {
+     "severity": "critical",
+     "is": "within",
+     "values": [
+      10,
+      20
+     ]
+    }
+   ],
+   "expect": -5,
+   "note": "a value outside the range of within is clear"
+  },
+  {
+   "id": "FE-208-05",
+   "fn": "distance",
+   "args": [
+    25,
+    {
+     "severity": "critical",
+     "is": "outside",
+     "values": [
+      10,
+      20
+     ]
+    }
+   ],
+   "expect": 5
+  },
+  {
+   "id": "FE-208-06",
+   "fn": "distance",
+   "args": [
+    5,
+    {
+     "severity": "critical",
+     "is": "outside",
+     "values": [
+      10,
+      20
+     ]
+    }
+   ],
+   "expect": 5
+  },
+  {
+   "id": "FE-208-07",
+   "fn": "worstWord",
+   "args": [
+    {
+     "status": {
+      "series_total": 1
+     },
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "above",
+       "values": [
+        20
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": "now",
+   "note": "one series"
+  },
+  {
+   "id": "FE-208-08",
+   "fn": "worstWord",
+   "args": [
+    {
+     "status": {
+      "series_total": 3
+     },
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "above",
+       "values": [
+        20
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": "highest"
+  },
+  {
+   "id": "FE-208-09",
+   "fn": "worstWord",
+   "args": [
+    {
+     "status": {
+      "series_total": 3
+     },
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "below",
+       "values": [
+        15
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": "lowest"
+  },
+  {
+   "id": "FE-208-10",
+   "fn": "worstWord",
+   "args": [
+    {
+     "status": {
+      "series_total": 3
+     },
+     "steps": [
+      {
+       "severity": "critical",
+       "is": "within",
+       "values": [
+        10,
+        20
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": "worst"
+  },
+  {
+   "id": "FE-208-11",
+   "fn": "worstWord",
+   "args": [
+    {
+     "status": {
+      "series_total": 3
+     },
+     "steps": [
+      {
+       "severity": "critical",
+       "is": "outside",
+       "values": [
+        10,
+        20
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": "worst"
+  },
+  {
+   "id": "FE-208-12",
+   "fn": "worstWord",
+   "args": [
+    {
+     "status": null,
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "above",
+       "values": [
+        20
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": "highest"
+  },
+  {
+   "id": "FE-208-13",
+   "fn": "worstSeries",
+   "args": [
+    [
+     {
+      "key": "b",
+      "value": 9.8
+     },
+     {
+      "key": "a",
+      "value": 11.2
+     },
+     {
+      "key": "c",
+      "value": 9.8
+     }
+    ],
+    {
+     "severity": "warning",
+     "is": "below",
+     "values": [
+      15
+     ]
+    }
+   ],
+   "expect": {
+    "key": "b",
+    "value": 9.8
+   },
+   "note": "the lowest for below; a tie keeps the first key in byte order"
+  },
+  {
+   "id": "FE-208-14",
+   "fn": "worstSeries",
+   "args": [
+    [
+     {
+      "key": "b",
+      "value": 25
+     },
+     {
+      "key": "a",
+      "value": 31
+     }
+    ],
+    {
+     "severity": "warning",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "expect": {
+    "key": "a",
+    "value": 31
+   },
+   "note": "the highest for above"
+  },
+  {
+   "id": "FE-208-15",
+   "fn": "worstSeries",
+   "args": [
+    [
+     {
+      "key": "in",
+      "value": 15
+     },
+     {
+      "key": "far",
+      "value": 30
+     },
+     {
+      "key": "near",
+      "value": 21
+     }
+    ],
+    {
+     "severity": "critical",
+     "is": "outside",
+     "values": [
+      10,
+      20
+     ]
+    }
+   ],
+   "expect": {
+    "key": "far",
+    "value": 30
+   },
+   "note": "the farthest from the range"
+  },
+  {
+   "id": "FE-208-16",
+   "fn": "worstSeries",
+   "args": [
+    [
+     {
+      "key": "x",
+      "value": null
+     }
+    ],
+    {
+     "severity": "warning",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-208-17",
+   "fn": "valueText",
+   "args": [
+    9.8,
+    "percent"
+   ],
+   "expect": "9.80%"
+  },
+  {
+   "id": "FE-208-18",
+   "fn": "valueText",
+   "args": [
+    61240,
+    "none"
+   ],
+   "expect": "61240"
+  },
+  {
+   "id": "FE-208-19",
+   "fn": "valueText",
+   "args": [
+    null,
+    "percent"
+   ],
+   "expect": "-"
+  },
+  {
+   "id": "FE-208-20",
+   "fn": "valueText",
+   "args": [
+    1.5,
+    "suffix:×"
+   ],
+   "expect": "1.50×"
+  },
+  {
+   "id": "FE-208-21",
+   "fn": "levelWords",
+   "args": [
+    [
+     {
+      "severity": "warning",
+      "is": "below",
+      "values": [
+       15
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "below",
+      "values": [
+       10
+      ]
+     }
+    ],
+    "percent"
+   ],
+   "expect": "warning below 15%, critical below 10%"
+  },
+  {
+   "id": "FE-208-22",
+   "fn": "levelWords",
+   "args": [
+    [
+     {
+      "severity": "critical",
+      "is": "within",
+      "values": [
+       10,
+       20
+      ]
+     }
+    ],
+    "none"
+   ],
+   "expect": "critical within 10 and 20"
+  },
+  {
+   "id": "FE-208-23",
+   "fn": "levelWords",
+   "args": [
+    [
+     {
+      "severity": "critical",
+      "is": "outside",
+      "values": [
+       10,
+       20
+      ]
+     }
+    ],
+    "none"
+   ],
+   "expect": "critical outside 10 and 20"
+  },
+  {
+   "id": "FE-208-24",
+   "fn": "drawnSeries",
+   "args": [
+    "$two"
+   ],
+   "expect": {
+    "series": [
+     {
+      "key": "host=ch-5",
+      "width": 2
+     },
+     {
+      "key": "host=ch-3",
+      "width": 1
+     }
+    ],
+    "more": 0
+   },
+   "note": "the order of the answer; a series in breach at its newest point has 2 px"
+  },
+  {
+   "id": "FE-208-25",
+   "fn": "drawnSeries",
+   "args": [
+    "$six"
+   ],
+   "expect": {
+    "series": [
+     {
+      "key": "a",
+      "width": 2
+     },
+     {
+      "key": "b",
+      "width": 2
+     },
+     {
+      "key": "c",
+      "width": 1
+     },
+     {
+      "key": "d",
+      "width": 1
+     },
+     {
+      "key": "e",
+      "width": 1
+     }
+    ],
+    "more": 4
+   },
+   "note": "5 series at most"
+  },
+  {
+   "id": "FE-208-26",
+   "fn": "keyText",
+   "args": [
+    ""
+   ],
+   "expect": "(no labels)"
+  },
+  {
+   "id": "FE-208-27",
+   "fn": "keyText",
+   "args": [
+    "host=ch-5"
+   ],
+   "expect": "host=ch-5"
+  },
+  {
+   "id": "FE-208-28",
+   "fn": "moreSeries",
+   "args": [
+    0
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-208-29",
+   "fn": "moreSeries",
+   "args": [
+    7
+   ],
+   "expect": {
+    "text": "+7 series",
+    "tip": "Not drawn: 7 more series of the period"
+   }
+  },
+  {
+   "id": "FE-208-30",
+   "fn": "laneBars",
+   "args": [
+    "$lane",
+    100
+   ],
+   "expect": [
+    {
+     "x": 0,
+     "w": 2,
+     "from": 100,
+     "to": 1100,
+     "count": 2,
+     "max_ms": 60,
+     "median_ms": 60,
+     "failed": 1,
+     "failed_code": "timeout",
+     "slow": 0,
+     "last": false
+    },
+    {
+     "x": 48,
+     "w": 2,
+     "from": 50100,
+     "to": 50900,
+     "count": 2,
+     "max_ms": 20000,
+     "median_ms": 10000,
+     "failed": 0,
+     "failed_code": null,
+     "slow": 1,
+     "last": true
+    }
+   ],
+   "note": "bars under 3 px: one bar for each slice of 3 px"
+  },
+  {
+   "id": "FE-208-31",
+   "fn": "laneBars",
+   "args": [
+    "$lane",
+    1000
+   ],
+   "expect": [
+    {
+     "x": 0,
+     "w": 9,
+     "from": 100,
+     "to": 100,
+     "count": 1,
+     "max_ms": 48,
+     "median_ms": 48,
+     "failed": 0,
+     "failed_code": null,
+     "slow": 0,
+     "last": false
+    },
+    {
+     "x": 10,
+     "w": 9,
+     "from": 1100,
+     "to": 1100,
+     "count": 1,
+     "max_ms": 60,
+     "median_ms": 60,
+     "failed": 1,
+     "failed_code": "timeout",
+     "slow": 0,
+     "last": false
+    },
+    {
+     "x": 500,
+     "w": 9,
+     "from": 50100,
+     "to": 50900,
+     "count": 2,
+     "max_ms": 20000,
+     "median_ms": 10000,
+     "failed": 0,
+     "failed_code": null,
+     "slow": 1,
+     "last": true
+    }
+   ],
+   "note": "one bar for each bucket"
+  },
+  {
+   "id": "FE-208-32",
+   "fn": "laneBars",
+   "args": [
+    {
+     "from_ms": 0,
+     "to_ms": 1000,
+     "bucket_ms": 10,
+     "buckets": []
+    },
+    300
+   ],
+   "expect": []
+  }
+ ]
+}
