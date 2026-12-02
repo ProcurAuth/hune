@@ -24,7 +24,7 @@ use hune_store::postgres::alert_state::{
     prepare_state_schema,
 };
 use hune_store::{SchemaErrorKind, SchemaEvent};
-use pg_support::{backend, config};
+use pg_support::{backend, ca_pem, config, server_name, wrong_ca_pem};
 
 const KEYS: Keys = Keys { group_window_ms: 30_000, repeat_interval_ms: 3_600_000, max_series: 100 };
 
@@ -138,6 +138,72 @@ async fn the_lock_session_has_the_settings_of_26_10() {
     )
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn the_lock_session_opens_its_own_socket_with_the_settings_of_5_23_and_its_end_handle_frees_the_lock() {
+    let (db, options) = database().await;
+    // 26.10 rules 2 and 12: Hune opens the socket, with the settings that tokio-postgres gives to its sockets (5.23).
+    let mut s = leader(&options).await;
+    let (nodelay, keepalive, idle, interval, probes, user) = s.socket_settings().unwrap();
+    assert!(nodelay && keepalive);
+    assert_eq!((idle, interval, probes), (Duration::from_secs(10), Duration::from_secs(5), 3));
+    assert_eq!(user, Some(Duration::from_secs(10)));
+    // The end handle ends the session from a plain thread, and the server frees the lock.
+    let end = s.end_handle();
+    std::thread::spawn(move || end.end()).join().unwrap();
+    let held = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 \
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while count(&db, held).await != 0 {
+        assert!(std::time::Instant::now() < until, "the server keeps the lock after the end of the session");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(s.begin().await.err().is_some_and(|e| e.ends_session()), "an ended session cannot write");
+    drop(s);
+    // With TLS, the session checks the certificate of the server against the CA of the block.
+    let tls = hune_store::PgOptions {
+        sslmode: hune_store::PgSslMode::VerifyFull { ca_pem: ca_pem(), server_name: server_name() },
+        ..options.clone()
+    };
+    let s = leader(&tls).await;
+    s.test_statement(
+        "DO $$ BEGIN IF NOT (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) \
+         THEN RAISE EXCEPTION 'no TLS'; END IF; END $$",
+    )
+    .await
+    .unwrap();
+    let end = s.end_handle();
+    std::thread::spawn(move || end.end()).join().unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while count(&db, held).await != 0 {
+        assert!(std::time::Instant::now() < until, "the server keeps the lock after the end of the TLS session");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(s);
+    let wrong = hune_store::PgOptions {
+        sslmode: hune_store::PgSslMode::VerifyFull { ca_pem: wrong_ca_pem(), server_name: server_name() },
+        ..options.clone()
+    };
+    let e = LockSession::connect(&wrong, StateBlock::Storage).await.err().expect("a wrong CA refuses");
+    assert!(e.ends_session() && e.sqlstate().is_none(), "{e:?}");
+    // `target_session_attrs` = `read-write`: a server that does not allow writes is refused, as a standby.
+    let admin = config().admin("postgres").await;
+    admin
+        .client
+        .batch_execute(&format!("ALTER DATABASE \"{db}\" SET default_transaction_read_only = on"))
+        .await
+        .unwrap();
+    let e = LockSession::connect(&options, StateBlock::Storage).await.err().expect("a read-only server refuses");
+    assert!(e.ends_session() && e.sqlstate().is_none(), "{e:?}");
+    assert!(e.to_string().contains("does not allow writes"), "{e}");
+    admin.client.batch_execute(&format!("ALTER DATABASE \"{db}\" RESET default_transaction_read_only")).await.unwrap();
+    leader(&options).await;
+    // An address with no server gives the error of the connect.
+    let closed = hune_store::PgOptions { port: 9, connect_timeout: Duration::from_secs(1), ..options.clone() };
+    let e = LockSession::connect(&closed, StateBlock::Storage).await.err().expect("no server");
+    assert!(e.ends_session() && e.sqlstate().is_none(), "{e:?}");
 }
 
 #[tokio::test]

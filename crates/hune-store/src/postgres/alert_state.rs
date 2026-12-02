@@ -10,6 +10,7 @@
 //! The client has no UUID type: an id goes as text with `$n::text::uuid`, and comes back with `id::text`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use hune_core::alert::Severity;
@@ -21,8 +22,9 @@ use hune_core::alert::state::{
 use hune_core::document::TextEnum;
 use hune_core::etag::Etag;
 use hune_core::time::UtcMillis;
+use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::types::ToSql;
-use tokio_postgres::{IsolationLevel, NoTls, Row, Statement};
+use tokio_postgres::{IsolationLevel, NoTls, Row, SimpleQueryMessage, Statement};
 
 use super::conn::{self, Tls};
 use super::rows::{from_system, to_system};
@@ -404,10 +406,12 @@ pub enum LockTry {
 }
 
 /// The lock session: one dedicated connection of the application role (26.10 rule 1). It is not in the pool and does
-/// not count in `max_connections`. Its connection task stops on drop, and the server then frees the lock.
+/// not count in `max_connections`. Hune opens its TCP socket and keeps a second descriptor of it (26.10 rule 2). A
+/// drop or a close shuts the socket down and stops the connection task, and the server then frees the lock.
 pub struct LockSession {
     client: tokio_postgres::Client,
     task: tokio::task::JoinHandle<()>,
+    socket: Arc<socket2::Socket>,
     statements: HashMap<&'static str, Statement>,
     pid: Option<i32>,
     block: StateBlock,
@@ -415,8 +419,57 @@ pub struct LockSession {
 
 impl Drop for LockSession {
     fn drop(&mut self) {
+        self.end_handle().end();
+    }
+}
+
+/// A handle that ends a lock session from any thread: the watchdog of 26.10 rule 12 uses it. It shuts the TCP socket
+/// down through the second descriptor, so the end needs no worker of the async runtime. The server reads the end of
+/// the connection, also through TLS, ends the session and frees the lock. The handle also stops the connection task.
+#[derive(Clone)]
+pub struct SessionEnd {
+    socket: Arc<socket2::Socket>,
+    task: tokio::task::AbortHandle,
+}
+
+impl SessionEnd {
+    /// Ends the session. The call does not wait, and a second call changes nothing.
+    pub fn end(&self) {
+        // A socket that is already shut down, or that the server closed, gives an error: the session has ended.
+        let _ = self.socket.shutdown(std::net::Shutdown::Both);
         self.task.abort();
     }
+}
+
+/// An error of the connect of the lock session that has no SQLSTATE: the network, the socket or the server role.
+fn connect_error(text: &str) -> StateError {
+    StateError::Db {
+        sqlstate: None,
+        message: conn::escape(&format!("error connecting to server: {text}")),
+        broken: true,
+    }
+}
+
+/// Opens the TCP socket of a lock session to one address with the settings that `tokio-postgres` gives to the
+/// sockets that it opens (5.23): the connect timeout, `TCP_NODELAY`, the keepalive and `TCP_USER_TIMEOUT`. It gives
+/// the stream and a second descriptor of the socket.
+async fn open_socket(addr: std::net::SocketAddr, opts: &PgOptions) -> R<(tokio::net::TcpStream, socket2::Socket)> {
+    let stream = match tokio::time::timeout(opts.connect_timeout, tokio::net::TcpStream::connect(addr)).await {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(e)) => return Err(connect_error(&e.to_string())),
+        Err(_) => return Err(connect_error("connection timed out")),
+    };
+    let set = |what: &str, r: std::io::Result<()>| r.map_err(|e| connect_error(&format!("{what}: {e}")));
+    set("TCP_NODELAY", stream.set_nodelay(true))?;
+    let sock = socket2::SockRef::from(&stream);
+    set("TCP_USER_TIMEOUT", sock.set_tcp_user_timeout(Some(conn::TCP_USER_TIMEOUT)))?;
+    let keepalive = socket2::TcpKeepalive::new()
+        .with_time(conn::KEEPALIVE_IDLE)
+        .with_interval(conn::KEEPALIVE_INTERVAL)
+        .with_retries(conn::KEEPALIVE_RETRIES);
+    set("SO_KEEPALIVE", sock.set_tcp_keepalive(&keepalive))?;
+    let second = sock.try_clone().map_err(|e| connect_error(&format!("a second descriptor of the socket: {e}")))?;
+    Ok((stream, second))
 }
 
 fn params<'a>(p: &'a [&'a (dyn ToSql + Sync)]) -> &'a [&'a (dyn ToSql + Sync)] {
@@ -425,7 +478,9 @@ fn params<'a>(p: &'a [&'a (dyn ToSql + Sync)]) -> &'a [&'a (dyn ToSql + Sync)] {
 
 impl LockSession {
     /// Opens the session with the settings of 5.23 of the block, `application_name` = `hune-alerting`, the batch of
-    /// 5.23 item 1 and the settings of 26.10 rule 2.
+    /// 5.23 item 1 and the settings of 26.10 rule 2. Hune opens the TCP socket itself (26.10 rule 12): it tries each
+    /// address of the host in turn, as `tokio-postgres` does, and it refuses a server that does not allow writes, as
+    /// `target_session_attrs` = `read-write` does (5.23).
     pub async fn connect(opts: &PgOptions, block: StateBlock) -> R<LockSession> {
         let tls = conn::build_tls(&opts.sslmode).map_err(|e| StateError::Db {
             sqlstate: None,
@@ -434,17 +489,49 @@ impl LockSession {
         })?;
         let mut cfg = conn::build_config(opts);
         cfg.application_name(LOCK_SESSION_NAME);
+        let addrs = tokio::net::lookup_host((opts.host.as_str(), opts.port))
+            .await
+            .map_err(|e| connect_error(&format!("{}: {e}", opts.host)))?;
+        let mut last = None;
+        for addr in addrs {
+            match LockSession::connect_to(addr, opts, &cfg, &tls, block).await {
+                Ok(session) => return Ok(session),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| connect_error(&format!("{}: no address", opts.host))))
+    }
+
+    /// Opens the session on one address of the host.
+    async fn connect_to(
+        addr: std::net::SocketAddr,
+        opts: &PgOptions,
+        cfg: &tokio_postgres::Config,
+        tls: &Tls,
+        block: StateBlock,
+    ) -> R<LockSession> {
+        let (stream, second) = open_socket(addr, opts).await?;
         let (client, task) = match tls {
             Tls::None => {
-                let (client, connection) = cfg.connect(NoTls).await.map_err(|e| StateError::db(&e))?;
+                let (client, connection) = cfg.connect_raw(stream, NoTls).await.map_err(|e| StateError::db(&e))?;
                 (client, tokio::spawn(async move { drop(connection.await) }))
             }
             Tls::Rustls(t) => {
-                let (client, connection) = cfg.connect(t).await.map_err(|e| StateError::db(&e))?;
+                let mut make = t.clone();
+                let Ok(tls) = MakeTlsConnect::<tokio::net::TcpStream>::make_tls_connect(&mut make, &opts.host);
+                let (client, connection) = cfg.connect_raw(stream, tls).await.map_err(|e| StateError::db(&e))?;
                 (client, tokio::spawn(async move { drop(connection.await) }))
             }
         };
-        let session = LockSession { client, task, statements: HashMap::new(), pid: None, block };
+        let session =
+            LockSession { client, task, socket: Arc::new(second), statements: HashMap::new(), pid: None, block };
+        // `target_session_attrs` = `read-write` checks only the connections that `tokio-postgres` opens.
+        let read_only =
+            session.client.simple_query("SHOW transaction_read_only").await.map_err(|e| StateError::db(&e))?;
+        let on = read_only.iter().any(|m| matches!(m, SimpleQueryMessage::Row(r) if r.get(0) == Some("on")));
+        if on {
+            return Err(connect_error("the server does not allow writes"));
+        }
         let batch = format!("{}; {LOCK_SESSION_SETTINGS}", conn::session_batch(opts));
         session.client.batch_execute(&batch).await.map_err(|e| StateError::db(&e))?;
         Ok(session)
@@ -455,14 +542,16 @@ impl LockSession {
         self.client.is_closed() || self.task.is_finished()
     }
 
-    /// A handle that ends the connection task from any thread: the watchdog of 26.10 rule 12 uses it.
-    pub fn abort_handle(&self) -> tokio::task::AbortHandle {
-        self.task.abort_handle()
+    /// A handle that ends the session from any thread, also when no worker of the async runtime is free: the watchdog
+    /// of 26.10 rule 12 uses it.
+    pub fn end_handle(&self) -> SessionEnd {
+        SessionEnd { socket: self.socket.clone(), task: self.task.abort_handle() }
     }
 
-    /// Closes the session: the connection task stops, and the server frees the lock (26.10 rule 13).
+    /// Closes the session: the socket shuts down, the connection task stops, and the server frees the lock (26.10 rule
+    /// 13).
     pub fn close(&mut self) {
-        self.task.abort();
+        self.end_handle().end();
         self.pid = None;
     }
 
@@ -485,6 +574,25 @@ impl LockSession {
     #[cfg(any(test, feature = "conformance"))]
     pub async fn test_statement(&self, sql: &str) -> R<()> {
         self.client.batch_execute(sql).await.map_err(|e| StateError::db(&e))
+    }
+
+    /// The settings of the TCP socket of the session, read from the socket: `TCP_NODELAY`, `SO_KEEPALIVE`, the idle
+    /// time, the interval and the probes of the keepalive, and `TCP_USER_TIMEOUT`. The tests of 26.10 rule 2 read
+    /// them (5.33 item 3).
+    #[cfg(any(test, feature = "conformance"))]
+    #[allow(clippy::type_complexity)]
+    pub fn socket_settings(
+        &self,
+    ) -> std::io::Result<(bool, bool, std::time::Duration, std::time::Duration, u32, Option<std::time::Duration>)> {
+        let s = &self.socket;
+        Ok((
+            s.tcp_nodelay()?,
+            s.keepalive()?,
+            s.tcp_keepalive_time()?,
+            s.tcp_keepalive_interval()?,
+            s.tcp_keepalive_retries()?,
+            s.tcp_user_timeout()?,
+        ))
     }
 
     /// The pid of the backend that holds the lock, after a granted try.

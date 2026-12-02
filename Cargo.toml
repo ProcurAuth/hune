@@ -84,6 +84,9 @@ tokio-postgres = { version = "=0.7.18", default-features = false, features = ["r
 deadpool-postgres = { version = "=0.14.2", default-features = false, features = ["rt_tokio_1"] }
 # rustls for tokio-postgres (5.23, R6).
 tokio-postgres-rustls = { version = "=0.14.0", default-features = false }
+# The TCP socket of the lock session of alerting: the keepalive, TCP_USER_TIMEOUT and the shutdown of the watchdog
+# (26.10 rules 2 and 12). Already in the graph through tokio and tokio-postgres, with the same feature `all`.
+socket2 = { version = "=0.6.5", default-features = false, features = ["all"] }
 # The Stream trait: the PostgreSQL source reads the rows of a portal one at a time (8a.5, 8a.6). Already in the graph.
 futures-core = { version = "=0.3.34", default-features = false }
 # The MongoDB driver (8b.2). Only `hune-source` uses it, behind its

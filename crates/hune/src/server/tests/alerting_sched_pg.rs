@@ -402,6 +402,99 @@ async fn m4_after_a_leader_with_a_clock_ahead_the_alert_runs_within_every_and_it
     assert!(metrics.contains("hune_alert_clock_skew_total{table=\"outbox\"} 1\n"), "{metrics}");
 }
 
+// ------------------------------------------------------------------ the watchdog and a stuck runtime (L3)
+
+/// The pids of the sessions that hold an advisory lock of the database, or "" for none.
+const HOLDER: &str = "SELECT coalesce(string_agg(pid::text, ','), '') FROM pg_locks WHERE locktype = 'advisory' \
+     AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+
+/// Sets the flag of the hook on drop, also when an assertion fails: the blocked worker then goes on.
+struct Release(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// 26.10 rule 12: the leader runs in a runtime with one worker, and a hook blocks this worker at the first tick of
+/// the scheduler. No task of the runtime runs, the connection task of the lock session too. The watchdog thread must
+/// still end the session, so that the server frees the lock and a second session takes it.
+async fn the_watchdog_ends_the_session_of_a_stuck_runtime(name: &str, tls: bool) {
+    let env = PgEnv::from_env();
+    let fake = fake_cpu(cell(95.0)).await;
+    let d = Driven::start(&env, name, &fake).await;
+    let mut options = d.shared.db.options.clone();
+    if tls {
+        let ca_pem = std::fs::read(&env.ca_file).expect("the CA file of the test server");
+        options.sslmode = hune_store::PgSslMode::VerifyFull { ca_pem, server_name: env.server_name.clone() };
+    }
+    let shared = Arc::new(Shared {
+        state: d.shared.state.clone(),
+        stores: d.shared.stores.clone(),
+        catalog: d.shared.catalog.clone(),
+        keys: d.shared.keys.clone(),
+        db: StateDb { options: options.clone(), owner: None, block: StateBlock::Storage },
+        instance: crate::alerting::new_row_id(),
+        clock: Arc::new(SystemClock),
+        timing: test_timing().alerting,
+        dispatch: Arc::new(NoDispatch),
+    });
+    let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let release = Release(flag.clone());
+    let hook = &crate::alerting::leader::tests_hook::BLOCK_WORKER;
+    hook.lock().unwrap().push((d.db.clone(), flag.clone()));
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let leader = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        rt.block_on(async move {
+            tokio::select! {
+                () = crate::alerting::leader::run(shared) => {}
+                _ = stop_rx => {}
+            }
+        });
+        rt.shutdown_background();
+    });
+    // The hook disarms itself when it blocks the worker.
+    let end = Instant::now() + Duration::from_secs(20);
+    while hook.lock().unwrap().iter().any(|(db, _)| *db == d.db) {
+        assert!(Instant::now() < end, "the leader does not start");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let blocked = Instant::now();
+    let old = d.q(HOLDER);
+    assert!(!old.is_empty() && !old.contains(','), "the blocked leader holds the lock: {old:?}");
+    // `LEADER_STUCK` is 3 s in the tests. The server ends a session at the end of its connection.
+    let within = test_timing().alerting.leader_stuck + Duration::from_secs(10);
+    loop {
+        let mut s = LockSession::connect(&options, StateBlock::Storage).await.expect("a second session");
+        if let Ok(LockTry::Granted { .. }) = s.try_lock().await {
+            break;
+        }
+        drop(s);
+        let held = d.q(HOLDER);
+        assert!(blocked.elapsed() < within, "the lock of the stuck leader stays held by {held} after {within:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(!flag.load(Ordering::SeqCst), "the worker is still blocked");
+    assert_eq!(d.n(&format!("SELECT count(*) FROM pg_stat_activity WHERE pid = {old}")), 0, "the session ended");
+    drop(release);
+    let _ = stop_tx.send(());
+    leader.join().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn l3_the_watchdog_ends_the_lock_session_of_a_stuck_runtime() {
+    the_watchdog_ends_the_session_of_a_stuck_runtime("sec_l3", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn l3_the_watchdog_ends_the_lock_session_of_a_stuck_runtime_with_tls() {
+    the_watchdog_ends_the_session_of_a_stuck_runtime("sec_l3t", true).await;
+}
+
 // ------------------------------------------------------------------ the load of one session (M1)
 
 /// The series of each alert of the load test.

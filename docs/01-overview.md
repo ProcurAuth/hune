@@ -375,7 +375,7 @@ The repository is one Cargo workspace with six crates. The ProcurAuth crates are
 |---|---|---|---|
 | `hune-core` | library | Document format 3: types, closed parse, validation, canonical JSON, etag, limits, id rules. ClickHouse lexer, macros, variables, escaping, interval rule, frame types. The alert document, the Math parser and the Rust copies of 9.15 and 9.22 (Part 9). No I/O. | `serde`, `serde_json`, `sha2`, `ryu`, `regex` |
 | `hclconf` | library | Strict HCL engine with a key table, written in Hune from section 13, with a `PROVENANCE` file. It is an own engine and not a copy of another HCL engine. The crate is pinned to `edition = "2021"`, and `PROVENANCE` records it: in edition 2024, `std::env::remove_var` is an `unsafe` function, and R5 forbids `unsafe`. | none |
-| `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom` |
+| `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom`, `socket2` |
 | `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the Prometheus client, the MySQL client, the Redis client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
 | `hune-grafana` | library | Grafana v1 and v2 JSON to format 3 and the loss report, as pure functions | `hune-core`, `serde`, `serde_json` |
 | `hune` | binary | Configuration types on `hclconf`, the HTTP server and its router, the access glue (PEP and `PdpTransport`), the embedded `web/` files, telemetry, the command line, the leader, the scheduler and the dispatcher of the alert module (section 26) | the five crates above, `tokio`, `hyper`, `hyper-util`, `rustls`, `procurauth-pep`, `procurauth-core` |
@@ -451,7 +451,7 @@ The server runs on the multi-thread `tokio` runtime. The runtime builder sets `w
 
 A request runs on its connection task. It never holds a store lock or a semaphore permit across an `await` that waits for the browser.
 
-The watchdog of the leader of the alert module is a plain thread, not a task (26.10, rule 12).
+The watchdog of the leader of the alert module is a plain thread, not a task (26.10, rule 12). It ends a stuck lock session with a shutdown of its TCP socket, which needs no task.
 
 ### 3.7 Blocking work
 

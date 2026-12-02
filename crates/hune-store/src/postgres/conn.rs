@@ -118,6 +118,15 @@ pub(crate) enum Tls {
     Rustls(FixedNameTls),
 }
 
+/// The TCP keepalive of each connection (5.23): the first probe after 10 s with no traffic, then one probe each 5 s,
+/// and the end of the connection after 3 probes with no answer.
+pub(crate) const KEEPALIVE_IDLE: Duration = Duration::from_secs(10);
+pub(crate) const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
+pub(crate) const KEEPALIVE_RETRIES: u32 = 3;
+/// `TCP_USER_TIMEOUT` of each connection (5.23): the end of the connection when sent data has no acknowledgement for
+/// 10 s.
+pub(crate) const TCP_USER_TIMEOUT: Duration = Duration::from_secs(10);
+
 fn config_error(message: String) -> PgOpenError {
     PgOpenError { kind: PgOpenErrorKind::Permanent, message }
 }
@@ -171,10 +180,10 @@ fn config_of(t: &Target<'_>, sslmode: &PgSslMode, binding: ChannelBinding) -> Co
     c.application_name("hune");
     c.connect_timeout(t.connect_timeout);
     c.keepalives(true);
-    c.keepalives_idle(Duration::from_secs(10));
-    c.keepalives_interval(Duration::from_secs(5));
-    c.keepalives_retries(3);
-    c.tcp_user_timeout(Duration::from_secs(10));
+    c.keepalives_idle(KEEPALIVE_IDLE);
+    c.keepalives_interval(KEEPALIVE_INTERVAL);
+    c.keepalives_retries(KEEPALIVE_RETRIES);
+    c.tcp_user_timeout(TCP_USER_TIMEOUT);
     c.target_session_attrs(t.attrs);
     c.ssl_mode(match sslmode {
         PgSslMode::Disable => SslMode::Disable,

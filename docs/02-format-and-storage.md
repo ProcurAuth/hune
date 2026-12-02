@@ -3618,7 +3618,7 @@ The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 
 4. With `verify-full`, the backend never uses plain TCP. With `sslmode = "disable"`, it uses plain TCP. Section 13 gives the keys, the contradictions and the warning for a host that is not a loopback address.
 5. The pool connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported. The owner connection of the schema work (5.28) is always direct to the primary. It never goes through a pooler, because the schema lock needs one session. The block `storage.postgres.owner` has its own `host` and `port`.
 
-   With `alerting.enabled = true`, the host of the state database MUST reach the primary directly, with no pooler: `storage.postgres.host`, or `alerting.postgres.host` (26.1a). The lock session of the leader uses it (26.10).
+   With `alerting.enabled = true`, the host of the state database MUST reach the primary directly, with no pooler: `storage.postgres.host`, or `alerting.postgres.host` (26.1a). The lock session of the leader uses it (26.10). Hune opens the TCP socket of this session itself, with the settings of the table. The watchdog of 26.10 rule 12 can thus shut it down.
 
 6. Channel binding ties the SCRAM-SHA-256 login to the TLS session. It works only with TLS. With `sslmode = "disable"`, the pool and the owner session prefer it, so they do not use it.
    - With `verify-full`, the pool prefers channel binding. The pool can go through PgBouncer in session mode, and PgBouncer never offers `SCRAM-SHA-256-PLUS`. The check of the certificate still holds for the pool.

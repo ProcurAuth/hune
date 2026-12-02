@@ -14,7 +14,7 @@ use super::{Lost, LostReason, Role, SessionQueue, Shared, retention};
 use crate::config::LogLevel;
 use crate::server::state::StopStage;
 use hune_store::postgres::alert_state::{
-    LockSession, LockTry, StateBlock, id_text, open_state_pool, prepare_state_schema,
+    LockSession, LockTry, SessionEnd, StateBlock, id_text, open_state_pool, prepare_state_schema,
 };
 use hune_store::{SchemaError, SchemaErrorKind};
 use std::sync::Arc;
@@ -315,15 +315,16 @@ impl Ticks {
 }
 
 /// The watchdog of 26.10 rule 12: a plain thread, so a stuck async runtime does not stop the check. When the scheduler
-/// or the dispatcher has no complete tick for `LEADER_STUCK`, it ends the connection task of the lock session, so the
-/// server ends the session and frees the lock.
+/// or the dispatcher has no complete tick for `LEADER_STUCK`, it shuts the TCP socket of the lock session down and
+/// stops its connection task. The shutdown needs no worker of the runtime: the server reads the end of the connection,
+/// ends the session and frees the lock.
 struct Watchdog {
     stuck: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
 }
 
 impl Watchdog {
-    fn spawn(ticks: Arc<Ticks>, session: tokio::task::AbortHandle, limit: Duration) -> Watchdog {
+    fn spawn(ticks: Arc<Ticks>, session: SessionEnd, limit: Duration) -> Watchdog {
         let stuck = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
         let (s, e) = (stuck.clone(), ended.clone());
@@ -334,7 +335,7 @@ impl Watchdog {
                 std::thread::sleep(period);
                 if ticks.age_ms() > limit_ms {
                     s.store(true, Ordering::SeqCst);
-                    session.abort();
+                    session.end();
                     return;
                 }
             }
@@ -366,7 +367,7 @@ fn report(tx: &watch::Sender<Option<Lost>>, lost: Lost) {
 
 /// The leadership on one session (26.10 rules 6 to 13). It gives the reason of its end.
 async fn lead(shared: &Arc<Shared>, session: LockSession, pid: i32) -> LostReason {
-    let abort = session.abort_handle();
+    let end_handle = session.end_handle();
     let queue: Arc<SessionQueue> = Arc::new(tokio::sync::Mutex::new(session));
     let started = match Scheduler::start(shared.clone(), queue.clone()).await {
         Ok(s) => s,
@@ -391,7 +392,7 @@ async fn lead(shared: &Arc<Shared>, session: LockSession, pid: i32) -> LostReaso
     tasks.spawn(dispatch_loop(shared.clone(), queue.clone(), ticks.clone(), lost_tx.clone()));
     tasks.spawn(retention_loop(shared.clone(), queue.clone(), lost_tx.clone()));
     tasks.spawn(check_loop(shared.clone(), queue.clone(), lost_tx.clone()));
-    let watchdog = Watchdog::spawn(ticks, abort, shared.timing.leader_stuck);
+    let watchdog = Watchdog::spawn(ticks, end_handle, shared.timing.leader_stuck);
     let mut stop = shared.state.stop_signal();
     let lost = loop {
         if watchdog.stuck.load(Ordering::SeqCst) {
@@ -409,8 +410,8 @@ async fn lead(shared: &Arc<Shared>, session: LockSession, pid: i32) -> LostReaso
             () = tokio::time::sleep(Duration::from_millis(100)) => {}
         }
     };
-    // The watchdog ends the connection task, so a task can see the end of the session before this loop sees the
-    // flag: the reason of the end is then `stuck`.
+    // The watchdog ends the session, so a task can see the end of the session before this loop sees the flag: the
+    // reason of the end is then `stuck`.
     let lost =
         if watchdog.stuck.load(Ordering::SeqCst) { Lost { reason: LostReason::Stuck, sqlstate: None } } else { lost };
     // 26.10 rule 13: stop the scheduler, the runs, the sends in flight and the other tasks. The drop of the scheduler
@@ -461,6 +462,8 @@ async fn scheduler_loop(
         if tests_hook::stalled(&shared.db.options.database) {
             std::future::pending::<()>().await;
         }
+        #[cfg(test)]
+        tests_hook::block_worker(&shared.db.options.database);
         if let Err(l) = scheduler.tick().await {
             report(&lost, l);
             return;
@@ -551,17 +554,37 @@ async fn check_loop(shared: Arc<Shared>, queue: Arc<SessionQueue>, lost: Arc<wat
     }
 }
 
-/// The stop of the ticks of the scheduler, for the test of the watchdog (32.1 rule 3, AL-P10).
+/// The stop of the ticks of the scheduler, for the tests of the watchdog (32.1 rule 3, AL-P10 and AL-P26).
 #[cfg(test)]
 pub(crate) mod tests_hook {
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
+    use std::time::{Duration, Instant};
 
     /// The state databases whose leader stops its scheduler at its next tick. The name keeps the hook of one test
     /// apart from the leaders of the other tests of the binary.
     pub static STALL_SCHEDULER: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+    /// The state databases whose scheduler blocks its worker thread at its next tick, until the test sets the flag:
+    /// a stuck async runtime when the runtime has one worker. A blocked worker runs no other task of the runtime.
+    pub static BLOCK_WORKER: Mutex<Vec<(String, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
     /// Tells if the scheduler of a leader of this database stops.
     pub fn stalled(database: &str) -> bool {
         STALL_SCHEDULER.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|d| d == database)
+    }
+
+    /// Blocks the thread until the flag of this database is set, for 60 s at most, and disarms the hook.
+    pub fn block_worker(database: &str) {
+        let flag = {
+            let mut armed = BLOCK_WORKER.lock().unwrap_or_else(PoisonError::into_inner);
+            let at = armed.iter().position(|(d, _)| d == database);
+            at.map(|i| armed.remove(i).1)
+        };
+        let Some(flag) = flag else { return };
+        let end = Instant::now() + Duration::from_secs(60);
+        while !flag.load(Ordering::SeqCst) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
