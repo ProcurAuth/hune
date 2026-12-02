@@ -615,6 +615,9 @@ pub enum ReadMode {
     /// Read no `_env` and no `_file` value. Run each check of 13.13 for the values that are
     /// in the file.
     Nothing,
+    /// The mode of `check-files` (13.18, 13.19a). It is the mode `Nothing`, and it also reads no CA file: the command
+    /// needs the configuration file and the volumes only, with no secret and no certificate.
+    Files,
 }
 
 impl ReadMode {
@@ -629,7 +632,7 @@ impl ReadMode {
         match self {
             ReadMode::All => hclconf::ReadMode::All,
             ReadMode::StoreCommands | ReadMode::ImportWrite => hclconf::ReadMode::Blocks(&["storage"]),
-            ReadMode::Nothing => hclconf::ReadMode::None,
+            ReadMode::Nothing | ReadMode::Files => hclconf::ReadMode::None,
         }
     }
 
@@ -640,7 +643,7 @@ impl ReadMode {
     fn checks_key(self, key: &hclconf::ResolvedKey) -> bool {
         key.is_read()
             && match self {
-                ReadMode::All | ReadMode::Nothing => true,
+                ReadMode::All | ReadMode::Nothing | ReadMode::Files => true,
                 ReadMode::StoreCommands | ReadMode::ImportWrite => {
                     key.path.starts_with("storage.")
                         || key.path.starts_with("alerting.")
@@ -658,7 +661,14 @@ impl ReadMode {
     /// True when stage 2 refuses a `mongodb` block in a build without the driver (8b.2). The modes
     /// that read only the block `storage`, and the labels and kinds of the source blocks, need none.
     fn checks_driver(self) -> bool {
-        matches!(self, ReadMode::All | ReadMode::Nothing)
+        matches!(self, ReadMode::All | ReadMode::Nothing | ReadMode::Files)
+    }
+
+    /// True when stage 2 reads the CA files that the file names in clear (13.13). Only the mode of `check-files` reads
+    /// none. The other partial modes skip the CA files of the blocks that they do not use (see `checks_key`), and the
+    /// CA files of the channels and of the state database (29.12).
+    fn reads_ca_files(self) -> bool {
+        self != ReadMode::Files
     }
 }
 

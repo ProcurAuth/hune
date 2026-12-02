@@ -765,6 +765,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     fail(format!("expected {} ({reason}), found {}", super::geomap::ATTRIBUTION_RULE, quote(text)));
                 }
             }
+            // 13.18: `check-files` reads no CA file.
+            path if path.ends_with(".ca_file") && !mode.reads_ca_files() => {}
             // 29.12: a command other than `serve`, `check-config` and `print-config` does not read the CA file of the
             // channels, and does not read the CA file of the state database.
             "alerting.ca_file" | "alerting.postgres.tls.ca_file" if mode != ReadMode::All => {}
