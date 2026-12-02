@@ -5443,7 +5443,7 @@ The key `uri` of the block holds one MongoDB connection string (13.12b). The URI
 - The start reads the files of `tlsCAFile` and `tlsCertificateKeyFile` and checks them (13.13). The driver reads them again for each new client. A file that no longer holds the bytes of the start is refused. Thus the trust and the identity of the link never change in silence.
 - The login is the mechanism of `authMechanism`: SCRAM-SHA-256, SCRAM-SHA-1, MONGODB-X509 or PLAIN. With a user name and no `authMechanism`, the driver asks the server for its mechanisms and uses SCRAM-SHA-256 or SCRAM-SHA-1.
 - The driver never uses PLAIN when the URI does not name it, so a server cannot make it send a password in clear text. PLAIN sends the password in clear text inside the link: use it only with TLS.
-- MONGODB-X509 uses the client certificate of `tlsCertificateKeyFile`. The server reads the user from the subject of the certificate, in the database `$external`.
+- MONGODB-X509 uses the client certificate of `tlsCertificateKeyFile`. The server reads the user from the subject of the certificate, in the database `$external`. The URI then has no user name. The driver of this build sends a name in a member that the server refuses, so the start refuses a name (13.13).
 - The URI MUST give a login: a user name, or `authMechanism=MONGODB-X509` (13.13). The account of the login follows 8b.13.
 - The database of the login is the value of `authSource`. With no `authSource`, the driver uses its default. For SCRAM, the default is the database of the path of the URI, else `admin`. For MONGODB-X509, it is `$external`. For PLAIN, it is the database of the path, else `$external`.
 - The database of the path of the URI has no other effect. Each command of Hune names its own database (8b.5), so the path never chooses the database of a query.
@@ -5630,7 +5630,7 @@ The mandatory checks give the state `misconfigured` when one of them fails. `D` 
 | Check | Source | It passes when |
 |---|---|---|
 | M0 | `buildInfo` and `hello` | The version is a version number. `hello` has `maxWireVersion` and `maxBsonObjectSize` of at least 16,777,216. |
-| M1 | `authenticatedUsers` | One user. Its `db` is the database of the login of the URI (8b.4). When the URI gives a user name, its `user` is this name. With MONGODB-X509 and no user name, the server takes the user from the subject of the client certificate: M1 then checks the `db` `$external` only. |
+| M1 | `authenticatedUsers` | One user. Its `db` is the database of the login of the URI (8b.4). When the URI gives a user name, its `user` is this name. With MONGODB-X509, the server takes the user from the subject of the client certificate: M1 then checks the `db` `$external` only. |
 | M2 | `authenticatedUserRoles` | Each entry is the role `read` on a database of `D`. Each database of `D` has this role. |
 | M3 | `authenticatedUserPrivileges` | Each `resource` has a `db` of `D`, and has no member `cluster` and no member `anyResource`. Each `actions` list holds only these actions: `changeStream`, `collStats`, `dbHash`, `dbStats`, `find`, `killCursors`, `listCollections`, `listIndexes`, `listSearchIndexes`, `planCacheRead`. |
 | M4 | `hello` | When the URI has `replicaSet`: `setName` equals it. When `hello` has a `setName` and the URI has no `directConnection=true`: each address of `hosts`, `passives` and `arbiters` is a host of the URI. In each other case: no check. |
