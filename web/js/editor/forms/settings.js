@@ -3,7 +3,7 @@
 
 import { REFRESH_CHOICES } from "../../time.js";
 import * as timeModule from "../../time.js";
-import { button, el } from "../../ui.js";
+import { button, el, uniqueId } from "../../ui.js";
 import { createJsonEditor } from "../json_editor.js";
 import { createAnnotations } from "./annotations.js";
 import { createScope, selectField, textField } from "./controls.js";
@@ -40,7 +40,8 @@ function zoneNames() {
 export function createSettings(E) {
   const scope = createScope();
   const root = el("section", { class: "settings", dataset: { testid: "settings-view" } });
-  const body = el("div", { class: "settings__body" });
+  // The body is the tab panel of the six tabs (B07): it is labelled by the selected tab.
+  const body = el("div", { class: "settings__body", role: "tabpanel", id: uniqueId("settings-tab") });
   const tabs = el("div", { class: "tabs settings__tabs", role: "tablist", "aria-label": "Dashboard settings" });
   let tab = E.settingsTab || "general";
   let json = null;
@@ -158,6 +159,7 @@ export function createSettings(E) {
       const on = node.dataset.tab === tab;
       node.setAttribute("aria-selected", String(on));
       node.tabIndex = on ? 0 : -1;
+      if (on) body.setAttribute("aria-labelledby", node.id);
     }
     root.dataset.tab = tab;
     if (tab === "general") body.append(general());
@@ -183,7 +185,7 @@ export function createSettings(E) {
   }
 
   for (const [name, label] of SETTINGS_TABS) {
-    tabs.append(el("button", { type: "button", role: "tab", class: "tab", text: label, dataset: { tab: name, testid: `settings-tab-${name}` }, on: {
+    tabs.append(el("button", { type: "button", role: "tab", class: "tab", id: `${body.id}-${name}`, "aria-controls": body.id, text: label, dataset: { tab: name, testid: `settings-tab-${name}` }, on: {
       click: () => select(name),
       keydown: (e) => {
         if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;

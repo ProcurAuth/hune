@@ -9,7 +9,7 @@ import { PLACEMENT_TITLE_MAX, defaultPlacement, lastPlainSection, movePlacement,
 import { positionErrors } from "../layout.js";
 import { variablePreviewBody } from "../preview_body.js";
 import { createSqlEditor } from "../sql_editor.js";
-import { listEditor, numberField, selectField, switchField, textField } from "./controls.js";
+import { linkError, listEditor, numberField, selectField, switchField, textField } from "./controls.js";
 import { AUTO_MIN_TEXTS, LIMITS, SORTS, VARIABLE_KINDS, intervalsError, newVariable, splitIntervals, setAllowCustom, staleAnnotations, stalePanels, staleVariables, uniqueVariableName, variableCycle } from "./model.js";
 import { checkBytes, checkChars, checkPattern, checkVariableName, hasControlChar } from "./rules.js";
 import { addExampleHints, createPreview, exampleItems, exampleText, insertExample } from "./var_examples.js";
@@ -160,11 +160,8 @@ export function createVariables(E, scope) {
     const update = (patch) => write(get().map((x, k) => (k === i ? { ...x, ...patch } : x)));
     const t = (name) => `variable-form-${name}`;
     const cycle = cycleBox();
-    const recheck = () => {
-      const text = cycleError(get());
-      cycle.textContent = text;
-      cycle.hidden = !text;
-    };
+    let showCycle = linkError([], cycle);
+    const recheck = () => showCycle(cycleError(get()));
     const back = button("Back to the variables", { dataset: { testid: "variable-back" }, on: { click: () => { scope.flush(); drawList(); } } }, "arrow-left", { size: "sm" });
     const parts = [];
     parts.push(textField(scope, {
@@ -236,6 +233,11 @@ export function createVariables(E, scope) {
       }).node);
     } else {
       parts.push(...choiceMembers(v, i, cur, update, recheck, t));
+    }
+    // Only a query has references (4.34): its SQL area has the fault of a cycle (B06).
+    if (sqlEditor) {
+      showCycle = linkError(sqlEditor.input, cycle);
+      recheck();
     }
     root.replaceChildren(el("div", { class: "vform" }, back, el("h3", { class: "vform__title", text: `${KIND_TEXT[v.kind]} variable` }), ...parts, cycle));
   }

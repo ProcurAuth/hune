@@ -3,7 +3,7 @@
 import * as api from "../api.js";
 import * as editorRoutes from "./api_editor.js";
 import * as busy from "../busy.js";
-import { button, clear, el } from "../ui.js";
+import { button, clear, el, uniqueId } from "../ui.js";
 import { errorLink } from "./form.js";
 import { ROW, createJsonArea } from "./json_area.js";
 import { locatePointer, prettyJson, scanJson } from "./json_check.js";
@@ -17,7 +17,10 @@ export function createJsonEditor(E, { embedded = false } = {}) {
   const frame = createJsonArea({ label: "Dashboard JSON", testid: "json-text", tall: true });
   const area = frame.input;
   const list = el("div", { class: "errors", dataset: { testid: "json-errors" }, role: "region", "aria-label": "Errors of the JSON", hidden: true });
-  const status = el("p", { class: "ebar__status", role: "status" });
+  const status = el("p", { class: "ebar__status", role: "status", id: uniqueId("json-status") });
+  // The area names the status line, and it is invalid while the check finds an error (B06).
+  area.setAttribute("aria-describedby", status.id);
+  const invalid = (bad) => (bad ? area.setAttribute("aria-invalid", "true") : area.removeAttribute("aria-invalid"));
   let lastCheck = null; // { text, canonical }
   let positions = null;
   let timer = 0;
@@ -25,7 +28,7 @@ export function createJsonEditor(E, { embedded = false } = {}) {
   const apply = button("Apply", { class: "btn btn--primary", disabled: true, dataset: { testid: "json-apply" } }, "check");
   const format = button("Format", { disabled: true, dataset: { testid: "json-format" } }, "code");
   const checkButton = button("Check", { dataset: { testid: "json-check" } }, "refresh");
-  const back = button("Back to the dashboard", { class: "btn btn--ghost", dataset: { testid: "editor-back" }, on: { click: () => E.dispatch("leave") } }, "arrow-up");
+  const back = button("Back to dashboard", { class: "btn btn--ghost", dataset: { testid: "editor-back" }, on: { click: () => E.dispatch("leave") } }, "arrow-up");
 
   area.value = E.record.json_text !== null && E.record.json_text !== undefined ? E.record.json_text : E.canonical || prettyJson(E.doc);
   frame.paint();
@@ -72,6 +75,7 @@ export function createJsonEditor(E, { embedded = false } = {}) {
     // The line of the syntax error has its number marked in the gutter, and its place has a wavy line (a text that is not valid stops at its first fault).
     const fault = scan.ok ? null : scan.errors.find((e) => e.line);
     frame.setError(fault ? fault.line : 0, fault ? fault.column : 0);
+    invalid(!scan.ok);
     if (!scan.ok) {
       status.textContent = "The JSON is not valid.";
       showErrors(scan.errors);
@@ -90,6 +94,7 @@ export function createJsonEditor(E, { embedded = false } = {}) {
     } catch (error) {
       if (api.isAbort(error)) return;
       if (error.code === "invalid_document") {
+        invalid(true);
         const errors = (error.extra && error.extra.errors) || [];
         status.textContent = `${errors.length} error${errors.length === 1 ? "" : "s"}.`;
         showErrors(errors);
@@ -133,6 +138,7 @@ export function createJsonEditor(E, { embedded = false } = {}) {
     list, frame.el);
   // The errors of the last save show first (10.9).
   if (E.lastErrors && E.lastErrors.length) {
+    invalid(true);
     showErrors(E.lastErrors);
     status.textContent = "Errors of the last save.";
   }

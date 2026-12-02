@@ -2,7 +2,7 @@
 // A tag has 1 to 64 characters. A tag that exists gives the error "This tag exists." The list has a limit (4.35).
 
 import { button, el, uniqueId } from "../../ui.js";
-import { iconBtn, setInactive } from "./controls.js";
+import { iconBtn, linkError, setInactive } from "./controls.js";
 import { limitText } from "./model.js";
 import { checkTag } from "./rules.js";
 
@@ -12,12 +12,7 @@ export function tagsEditor({ label, get, set, limit, testid }) {
   const labelId = uniqueId("tags");
   const input = el("input", { class: "input", type: "text", spellcheck: "false", autocomplete: "off", id: labelId, dataset: { testid: `${testid}-input` } });
   const err = el("p", { class: "field-error", role: "alert", hidden: true });
-  const show = (text) => {
-    err.textContent = text || "";
-    err.hidden = !text;
-    if (text) input.setAttribute("aria-invalid", "true");
-    else input.removeAttribute("aria-invalid");
-  };
+  const show = linkError(input, err);
   const list = el("ul", { class: "tags__list", "aria-label": label });
   const addButton = button("Add", { dataset: { testid: `${testid}-add` }, on: { click: () => add() } }, "plus", { size: "sm" });
 

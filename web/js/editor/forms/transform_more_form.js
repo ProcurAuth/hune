@@ -4,7 +4,7 @@
 // The hooks are `<item>-<member>` with `_` as `-` (9.29): the item is `transform-<n>`.
 
 import { button, el, uniqueId } from "../../ui.js";
-import { checksField, iconBtn, numberField, selectField, setInactive, switchField, textField } from "./controls.js";
+import { checksField, iconBtn, linkError, numberField, selectField, setInactive, switchField, textField } from "./controls.js";
 import { moveItem, removeItem, replaceItem } from "./model.js";
 import { charLength } from "./rules.js";
 import {
@@ -27,12 +27,6 @@ function fresh(hints, used) {
     if (!used.includes(name)) return name;
   }
 }
-
-const errorLine = () => el("p", { class: "field-error", role: "alert", hidden: true });
-const show = (node, text) => {
-  node.textContent = text || "";
-  node.hidden = !text;
-};
 
 /**
  * A list of rows with "Remove" on each row and "Add" under the list (and "Up" and "Down" when `move`).
@@ -102,10 +96,10 @@ function namesEditor(scope, { testid, label, addLabel = "Add name", get, set, mi
   });
 }
 
-// The error line of a whole group: a rule that no single control can hold.
+// The error line of a whole group: a rule that no single control can hold. `set(text, at)` marks the control that the person changed (B06).
 function groupError() {
-  const line = errorLine();
-  return { line, set: (text) => show(line, text) };
+  const line = el("p", { class: "field-error", role: "alert", hidden: true });
+  return { line, set: linkError([], line) };
 }
 
 // --- organize ---------------------------------------------------------------------------------------------------------------------------
@@ -128,11 +122,11 @@ function organizeBody(scope, t, ctx, { get, hints }) {
     for (const n of [...t0.hide, ...t0.rename.map((r) => r.field)]) if (!seq.includes(n)) seq.push(n);
     return seq;
   };
-  const write = (patch) => {
+  const write = (patch, at = []) => {
     const next = { ...cur(), ...patch };
     const bad = ["hide", "order", "rename"].find((k) => next[k].length > MORE_LIMITS.items);
     if (bad) {
-      err.set(`The member ${bad} has ${MORE_LIMITS.items} items at most.`);
+      err.set(`The member ${bad} has ${MORE_LIMITS.items} items at most.`, at);
       return false;
     }
     err.set("");
@@ -151,7 +145,7 @@ function organizeBody(scope, t, ctx, { get, hints }) {
       const hideBox = el("input", { type: "checkbox", checked: hide, "aria-label": `Hide ${name}`, dataset: { testid: `${id}-hide-${i}` },
         on: { change: (e) => {
           const next = e.target.checked ? [...cur().hide.filter((n) => n !== name), name] : cur().hide.filter((n) => n !== name);
-          if (!write({ hide: seq.filter((n) => next.includes(n)) })) e.target.checked = !e.target.checked;
+          if (!write({ hide: seq.filter((n) => next.includes(n)) }, hideBox)) e.target.checked = !e.target.checked;
         } } });
       const rename = textField(scope, {
         ariaLabel: `New name of ${name}`, value: renamed ? renamed.name : "", testid: `${id}-rename-${i}`, placeholder: name,
@@ -159,7 +153,7 @@ function organizeBody(scope, t, ctx, { get, hints }) {
         apply: (v) => {
           const rest = cur().rename.filter((r) => r.field !== name);
           const next = v === "" ? rest : [...rest, { field: name, name: v }];
-          write({ rename: seq.flatMap((n) => next.filter((r) => r.field === n)) });
+          write({ rename: seq.flatMap((n) => next.filter((r) => r.field === n)) }, rename.control);
         },
       });
       const move = (dir) => () => {
@@ -199,15 +193,15 @@ function operandControl(scope, { which, operand, ctx, list, put }) {
     host.replaceChildren(
       current.kind === "field"
         ? textField(scope, { label: `${which} field`, value: current.field, list, testid: `${ctx.testid}-${which.toLowerCase()}-field`,
-          check: (v) => nameError([v], 0), apply: (v) => put((current = { kind: "field", field: v })) }).node
+          check: (v) => nameError([v], 0), apply: (v) => put((current = { kind: "field", field: v }), kind.control) }).node
         : numberField(scope, { label: `${which} number`, value: current.value, testid: `${ctx.testid}-${which.toLowerCase()}-value`,
-          apply: (v) => put((current = { kind: "number", value: v })) }).node);
+          apply: (v) => put((current = { kind: "number", value: v }), kind.control) }).node);
   };
   const kind = selectField({ label: `${which} operand`, options: OPERAND_KINDS, value: current.kind, testid: `${ctx.testid}-${which.toLowerCase()}-kind`,
     apply: (k) => {
       scope.flush();
       const next = k === "field" ? { kind: "field", field: "Value" } : { kind: "number", value: 1 };
-      if (put(next)) {
+      if (put(next, kind.control)) {
         current = next;
         draw();
       } else kind.control.value = current.kind;
@@ -228,10 +222,11 @@ function calculateBody(scope, t, ctx, { get, hints }) {
     const o = c[key];
     const nodes = [];
     if (c.mode === "binary") {
-      const put = (side) => (operand) => {
+      // The select of the kind of the operand has the fault: "One operand must be a field."
+      const put = (side) => (operand, at) => {
         const next = { ...cur().binary, [side]: operand };
         const bad = operandsError(next);
-        err.set(bad);
+        err.set(bad, at);
         if (bad) return false;
         ctx.update({ binary: next });
         return true;
@@ -271,6 +266,16 @@ function sortBody(scope, t, ctx, { get, hints }) {
   const names = namesList(hints);
   const first = hints()[0] || "Value";
   const err = groupError();
+  const desc = (key, i, put) => {
+    const box = switchField({ label: "Descending", checked: key.desc, testid: `${ctx.testid}-sort-${i}-desc`,
+      apply: (v) => {
+        const next = { ...get().sort[i], desc: v };
+        const twice = get().sort.some((k, j) => j !== i && k.field === next.field && k.desc === v);
+        err.set(twice ? "This key is in the list twice." : "", box.input);
+        if (!twice) put(next);
+      } });
+    return box;
+  };
   const rows = rowsEditor(scope, {
     testid: `${ctx.testid}-sort`, label: "Sort by", get: () => get().sort, set: (sort) => ctx.update({ sort }), min: 1, max: MORE_LIMITS.sort, addLabel: "Add key", move: true,
     newItem: () => {
@@ -291,13 +296,7 @@ function sortBody(scope, t, ctx, { get, hints }) {
           return bad || (twice ? "This key is in the list twice." : "");
         },
         apply: (v) => put({ ...get().sort[i], field: v }) }).node,
-      switchField({ label: "Descending", checked: key.desc, testid: `${ctx.testid}-sort-${i}-desc`,
-        apply: (v) => {
-          const next = { ...get().sort[i], desc: v };
-          const twice = get().sort.some((k, j) => j !== i && k.field === next.field && k.desc === v);
-          err.set(twice ? "This key is in the list twice." : "");
-          if (!twice) put(next);
-        } }).node,
+      desc(key, i, put).node,
     ],
   });
   return [rows, err.line, names.node];

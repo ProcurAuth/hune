@@ -65,6 +65,35 @@ export function field(label, control, { hint = null, inline = false } = {}) {
   };
 }
 
+// The controls that each error line marks with aria-invalid now.
+const MARKED = new WeakMap();
+
+/**
+ * Links an error line to its controls, as `field()` above does (9.26, 10.3a). The line gets an id, and each control names it in
+ * aria-describedby (the old ids stay). It returns `show(text, at)`: it writes the text, shows the line while it has a text, and sets
+ * aria-invalid on `at` only. `at` is a control or a list, all the controls by default. A shared line gives the control that has the fault.
+ */
+export function linkError(controls, err) {
+  if (!err.id) err.id = uniqueId("err");
+  const link = (control) => {
+    const ids = (control.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
+    if (!ids.includes(err.id)) control.setAttribute("aria-describedby", [...ids, err.id].join(" "));
+  };
+  const all = [controls].flat();
+  all.forEach(link);
+  return (text, at = all) => {
+    err.textContent = text || "";
+    err.hidden = !text;
+    for (const control of MARKED.get(err) || []) control.removeAttribute("aria-invalid");
+    const marked = text ? [at].flat() : [];
+    for (const control of marked) {
+      link(control);
+      control.setAttribute("aria-invalid", "true");
+    }
+    MARKED.set(err, marked);
+  };
+}
+
 // A label around an existing control for a dialog: it keeps the id and the aria-describedby of the control.
 export function labelled(label, control, hint = null) {
   if (!control.id) control.id = uniqueId("fld");
@@ -137,7 +166,8 @@ export function optionGroup({ key, title, open, defaultOpen = false, badge = nul
     body.hidden = !next;
     open.set(key, next);
   });
-  const section = el("section", { class: "ogroup" }, head, body);
+  // The head button is inside a heading, so a screen reader can go from group to group (WAI-ARIA accordion).
+  const section = el("section", { class: "ogroup" }, el("h3", { class: "ogroup__h" }, head), body);
   section.setBadge = (text) => {
     badgeEl.textContent = text || "";
     badgeEl.hidden = !text;

@@ -5,7 +5,7 @@
 import { toggle, uniqueId, button, el } from "../../ui.js";
 import { allPanels } from "../draft.js";
 import { createSqlEditor } from "../sql_editor.js";
-import { colorChoice, listEditor, switchField, textField, selectField } from "./controls.js";
+import { colorChoice, linkError, listEditor, switchField, textField, selectField } from "./controls.js";
 import { cssColor } from "./colors_form.js";
 import { ANNOTATION_ADD_LIMIT, LIMITS, annotationFaults, newAnnotation, uniqueAnnotationName, withAnnotations } from "./model.js";
 import { checkChars } from "./rules.js";
@@ -123,12 +123,11 @@ export function createAnnotations(E, scope) {
     const group = uniqueId("annot-panels");
     const message = el("p", { class: "field-error", role: "alert", hidden: true, dataset: { testid: t("panels-error") } });
     const boxes = el("div", { class: "annot-panels", dataset: { testid: t("panels") } });
+    const radios = {};
     const radio = (value, label, checked) => el("label", { class: "check" },
-      el("input", { type: "radio", name: group, value, checked, dataset: { testid: t(`panels-${value}`) }, on: { change: () => choose(value) } }), el("span", { text: label }));
-    const warn = (text) => {
-      message.textContent = text;
-      message.hidden = !text;
-    };
+      (radios[value] = el("input", { type: "radio", name: group, value, checked, dataset: { testid: t(`panels-${value}`) }, on: { change: () => choose(value) } })), el("span", { text: label }));
+    // The error line names the control that the person changed (B06): "Some panels", or the last box.
+    const warn = linkError([], message);
     function choose(value) {
       if (value === "all") {
         const { panels, ...rest } = cur();
@@ -137,7 +136,7 @@ export function createAnnotations(E, scope) {
       } else if (series.length) {
         update({ panels: [series[0].id] });
         warn("");
-      } else warn("The draft has no time series.");
+      } else warn("The draft has no time series.", radios.some);
       drawBoxes();
       showFaults();
     }
@@ -156,7 +155,7 @@ export function createAnnotations(E, scope) {
             const next = on ? [...now, p.id] : now.filter((id) => id !== p.id);
             if (!next.length) {
               ev.target.checked = true;
-              warn("Choose one panel at least.");
+              warn("Choose one panel at least.", ev.target);
               return;
             }
             warn("");

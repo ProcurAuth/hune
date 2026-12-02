@@ -11,14 +11,14 @@ import { splitLayout } from "./draft.js";
 import { placedMenu } from "./place.js";
 import { badge, button, clear, el, icon, notify, openDialog, openMenu, dismissNotice } from "../ui.js";
 import { attachDrag } from "./drag.js";
-import { loadEditorCss, stubFrame } from "./form.js";
+import { linkError, loadEditorCss, stubFrame } from "./form.js";
 import { DraftRuntime } from "./draft_runtime.js";
 import { frameAdopter } from "./adopt.js";
 import {
   PANEL_TYPES, isDrawable, addPanel, annotationsNaming, addSection, canMoveSection, defaultPlacement, deletePanel, deleteSection, moveSection, draftDiffers, duplicatePanel, lastPlainSection, locatePanel, makeRecord, newPanel, newTextPanel, placementRefusal, renameSection, repeatableVariables, sectionRepeatRefusal, setCollapsed, setPlacement, setSectionRepeat, sameJson,
 } from "./draft.js";
 import { loadDraft, removeStored, writeStored, draftKey } from "./draft_store.js";
-import { canMove, movePanel } from "./layout.js";
+import { canMove, movePanel, orderPanels } from "./layout.js";
 import { prettyJson } from "./json_check.js";
 import { lookupSourcesOf } from "./query_ops.js";
 import { openSaveDialog, announceSaved } from "./save.js";
@@ -747,11 +747,17 @@ class Editor {
       const doc = structuredClone(this.doc);
       doc.sections[at.section].panels = next;
       this.change(doc);
+      this.focusPanel(panel.id);
+    };
+    const duplicate = () => {
+      const copy = duplicatePanel(this.doc, panel.id);
+      this.change(copy.doc);
+      if (copy.panel) this.focusPanel(copy.panel.id);
     };
     return [
       { separator: true },
       { label: "Edit", onSelect: () => this.dispatch("panel-edit", panel.id), testid: `panel-${panel.id}-edit` },
-      { label: "Duplicate", onSelect: () => this.change(duplicatePanel(this.doc, panel.id).doc), testid: `panel-${panel.id}-duplicate` },
+      { label: "Duplicate", onSelect: duplicate, testid: `panel-${panel.id}-duplicate` },
       { label: "Move up", disabled: !canMove(panels, panel.id, -1), onSelect: () => move(-1), testid: `panel-${panel.id}-up` },
       { label: "Move down", disabled: !canMove(panels, panel.id, 1), onSelect: () => move(1), testid: `panel-${panel.id}-down` },
       { label: "Delete", onSelect: () => this.confirmDelete(panel), testid: `panel-${panel.id}-delete` },
@@ -762,7 +768,32 @@ class Editor {
   // "Position": the draft changes, so the bar, the draft in the browser storage, Save and the conflict rules (10.9, 10.10) stay right.
   commitLayout(index, panels, info) {
     this.change(splitLayout(this.doc, index, panels));
-    if (info && info.kind === "key" && this.view && this.view.inst.focusPanel) this.view.inst.focusPanel(info.id);
+    if (info && info.kind === "key") this.focusPanel(info.id);
+  }
+
+  // A change of the draft draws the grid again, so the node with the focus leaves the page (B04). These functions give the focus a new place.
+  focusPanel(id) {
+    if (this.view && this.view.inst.focusPanel) this.view.inst.focusPanel(id);
+  }
+
+  // The node of the grid view that the selector gives, or null.
+  gridNode(sel) {
+    return this.view && this.view.kind === "grid" ? this.view.inst.el.querySelector(sel) : null;
+  }
+
+  // Gives the focus to the first node that exists. The "Add" button of the header is the last place.
+  focusFirst(...selectors) {
+    const node = selectors.map((sel) => (sel ? this.gridNode(sel) : null)).find(Boolean) || (this.bar && this.bar.addMain);
+    if (node) node.focus();
+  }
+
+  // The selector of the toggle of a section, or of the menu button of a panel.
+  static toggleOf(index) {
+    return `[data-testid="section-${index}"] > .section__head > .section__toggle`;
+  }
+
+  static menuOf(panel) {
+    return panel ? `[data-testid="panel-${panel.id}"] .panel__menu` : null;
   }
 
   moveSectionBy(index, dir) {
@@ -788,7 +819,11 @@ class Editor {
       title: `Delete the section ${section.title}?`,
       testid: "delete-section-dialog",
       build: (b) => b.append(el("p", { text: (count ? `The section and its ${count} panel${count === 1 ? "" : "s"} leave the draft.` : "The section leaves the draft.") + placedText + " Nothing is deleted until you save." })),
-      buttons: [{ label: "Cancel" }, { label: "Delete", danger: true, onClick: () => this.afterDelete(result) }],
+      // The focus goes to the toggle of the next section, else of the section before it (B04). A dialog is modal: the focus moves after its end.
+      buttons: [{ label: "Cancel" }, { label: "Delete", danger: true, onClick: (dialog) => {
+        this.afterDelete(result);
+        dialog.addEventListener("close", () => this.focusFirst(Editor.toggleOf(index), index > 0 && Editor.toggleOf(index - 1)), { once: true });
+      } }],
     });
   }
 
@@ -804,6 +839,12 @@ class Editor {
       notify({ level: "warning", text: `The panels ${result.refused.join(", ")} reuse this panel. Change them first.` });
       return;
     }
+    // The focus after the delete (B04): the menu button of the next panel of the section in the reading order, else "Add panel here" of the
+    // section, else the panel before.
+    const at = locatePanel(this.doc, panel.id);
+    const list = at ? orderPanels(this.doc.sections[at.section].panels) : [];
+    const k = list.findIndex((p) => p.id === panel.id);
+    const refocus = () => this.focusFirst(Editor.menuOf(list[k + 1]), at && `[data-testid="section-${at.section}-add-panel"]`, Editor.menuOf(list[k - 1]));
     openDialog({
       title: `Delete the panel ${panel.title || panel.id}?`,
       testid: "delete-panel-dialog",
@@ -813,7 +854,10 @@ class Editor {
         const named = annotationsNaming(this.doc, [panel.id]);
         if (named.length) b.append(el("p", { text: "These annotations lose this panel:" }), el("ul", { dataset: { testid: "delete-panel-annotations" } }, ...named.map((a) => el("li", { text: a.only ? `${a.name} (it goes off)` : a.name }))));
       },
-      buttons: [{ label: "Cancel" }, { label: "Delete", danger: true, onClick: () => this.afterDelete(result) }],
+      buttons: [{ label: "Cancel" }, { label: "Delete", danger: true, onClick: (dialog) => {
+        this.afterDelete(result);
+        dialog.addEventListener("close", refocus, { once: true });
+      } }],
     });
   }
 
@@ -841,6 +885,7 @@ class Editor {
       const toggle = head.querySelector(".section__toggle");
       const err = el("span", { class: "field-error", role: "alert", hidden: true });
       const input = el("input", { class: "input", type: "text", value: section.title, "aria-label": "Section title", dataset: { testid: `section-${index}-title-input` } });
+      const showError = linkError(input, err);
       const hint = el("span", { class: "section__hint", text: "Enter saves, Escape cancels." });
       toggle.hidden = true;
       rename.hidden = true;
@@ -868,8 +913,7 @@ class Editor {
           e.preventDefault();
           const result = renameSection(this.doc, index, input.value);
           if (result.error) {
-            err.textContent = result.error;
-            err.hidden = false;
+            showError(result.error);
             return;
           }
           this.change(result.doc);

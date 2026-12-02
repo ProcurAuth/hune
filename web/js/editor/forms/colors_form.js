@@ -6,7 +6,7 @@ import { isColorValid } from "../validators.js";
 import { button, clear, el, uniqueId } from "../../ui.js";
 import { COLOR_MODES, COLOR_MODE_LABELS } from "../props.js";
 import { segmentedField, swatches } from "../form.js";
-import { COLOR_NAMES_ALL, selectField } from "./controls.js";
+import { COLOR_NAMES_ALL, linkError, selectField } from "./controls.js";
 
 // The CSS value of a colour of the document, for a preview mark.
 export const cssColor = (c) => (COLOR_NAMES_ALL.includes(c) ? `var(--viz-${c})` : isColorValid(c) ? c : "transparent");
@@ -15,23 +15,20 @@ export const cssColor = (c) => (COLOR_NAMES_ALL.includes(c) ? `var(--viz-${c})` 
 export function colorField(label, value, onValue) {
   const text = el("input", { class: "input input--mono", type: "text", spellcheck: "false", value: value || "", "aria-label": `${label} value` });
   const err = el("p", { class: "field-error", role: "alert", hidden: true });
+  const show = linkError(text, err);
   const grid = swatches(Object.keys(NAMED), value, (name) => {
     text.value = name;
-    err.hidden = true;
-    text.removeAttribute("aria-invalid");
+    show("");
     grid.set(name);
     onValue(name);
   });
   grid.el.classList.add("swatches--grid");
   text.addEventListener("input", () => {
     if (!isColorValid(text.value)) {
-      err.textContent = "A colour is a name, #rgb, #rrggbb, #rrggbbaa, rgb(...) or rgba(...).";
-      err.hidden = false;
-      text.setAttribute("aria-invalid", "true");
+      show("A colour is a name, #rgb, #rrggbb, #rrggbbaa, rgb(...) or rgba(...).");
       return;
     }
-    err.hidden = true;
-    text.removeAttribute("aria-invalid");
+    show("");
     grid.set(text.value);
     onValue(text.value);
   });
@@ -73,15 +70,17 @@ export function thresholdsEditor(scope, { value, onCommit }) {
   const thError = el("p", { class: "field-error", role: "alert", hidden: true });
   const listId = uniqueId("color-list");
   const draft = structuredClone(value);
-  const show = (text) => {
-    thError.textContent = text;
-    thError.hidden = !text;
-  };
+  // The inputs and the remove button of each step. The shared error line marks the input of the step that has the fault.
+  let steps = [];
+  let show = linkError([], thError);
+  const at = (i, key) => (steps[i] ? steps[i][key] : []);
   const commit = (t) => {
     const values = t.steps.slice(1).map((s) => s.value);
-    if (values.some((v) => typeof v !== "number" || !Number.isFinite(v))) return show("Each step needs a number.");
-    for (let i = 1; i < values.length; i++) if (!(values[i] > values[i - 1])) return show("Step values must go up.");
-    if (t.steps.some((s) => !isColorValid(s.color))) return show("A step colour is not valid.");
+    const noNumber = values.findIndex((v) => typeof v !== "number" || !Number.isFinite(v));
+    if (noNumber >= 0) return show("Each step needs a number.", at(noNumber + 1, "value"));
+    for (let i = 1; i < values.length; i++) if (!(values[i] > values[i - 1])) return show("Step values must go up.", at(i + 1, "value"));
+    const badColor = t.steps.findIndex((s) => !isColorValid(s.color));
+    if (badColor >= 0) return show("A step colour is not valid.", at(badColor, "color"));
     show("");
     onCommit(structuredClone(t));
     return undefined;
@@ -92,6 +91,7 @@ export function thresholdsEditor(scope, { value, onCommit }) {
   });
   const drawSteps = () => {
     clear(stepsBox);
+    steps = [];
     draft.steps.forEach((step, i) => {
       const dot = el("span", { class: "step__dot", "aria-hidden": "true" });
       dot.style.setProperty("--swatch-color", cssColor(step.color));
@@ -111,9 +111,13 @@ export function thresholdsEditor(scope, { value, onCommit }) {
         draft.steps.splice(i, 1);
         drawSteps();
         commit(draft);
+        // The focus stays in its place (B04): the remove button of the step that takes the index, else "Add step".
+        (steps[i] ? steps[i].remove : addStep).focus();
       } } }, "close", { iconOnly: true, variant: "ghost", size: "sm" });
+      steps.push({ value: valueInput, color: colorInput, remove: rm });
       stepsBox.append(el("div", { class: "step" }, dot, valueInput, colorInput, rm));
     });
+    show = linkError(steps.flatMap((s, i) => (i === 0 ? [s.color] : [s.value, s.color])), thError);
   };
   drawSteps();
   const addStep = button("Add step", { on: { click: () => {

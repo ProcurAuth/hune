@@ -39,7 +39,7 @@ export function announceSaved(answer) {
 // The tabs of the drawer (as in Grafana): "Details" holds the message, "Changes" holds the line diff from the stored version to the
 // draft (10.15). The diff loads in the background, and its size shows on the tab. It reads the same two texts as the conflict screen.
 function changesPanel(E, docOf) {
-  const panel = el("div", { class: "save-changes", role: "tabpanel", hidden: true, dataset: { testid: "save-changes" } }, el("p", { class: "muted", text: "Loading the changes." }));
+  const panel = el("div", { class: "save-changes", role: "tabpanel", id: uniqueId("save-changes"), hidden: true, dataset: { testid: "save-changes" } }, el("p", { class: "muted", text: "Loading the changes." }));
   const count = badge("");
   count.hidden = true;
   const load = async () => {
@@ -162,12 +162,15 @@ export function openSaveDialog(E, { onSaved } = {}) {
     build(body, shell) {
       saveButton = button("Save", { class: "btn btn--primary", dataset: { testid: "save-confirm" }, on: { click: submit } });
       saveButton.classList.add("btn--primary");
-      const details = el("div", { class: "save-details", role: "tabpanel" }, el("div", { class: "field" }, el("label", { class: "field__label", for: messageId, text: "Message" }), message, count), defaultsBox, status, errors);
+      const details = el("div", { class: "save-details", role: "tabpanel", id: uniqueId("save-details") }, el("div", { class: "field" }, el("label", { class: "field__label", for: messageId, text: "Message" }), message, count), defaultsBox, status, errors);
       body.append(details, changes.panel);
       // The tabs go under the title in the head. The footer (Cancel, Save) belongs to "Details" and hides on "Changes".
       const tabs = el("div", { class: "dialog__tabs", role: "tablist", "aria-label": "Save dashboard" });
-      const detailsTab = el("button", { type: "button", class: "dialog__tab", role: "tab", "aria-selected": "true", text: "Details", dataset: { testid: "save-tab-details" } });
-      const changesTab = el("button", { type: "button", class: "dialog__tab", role: "tab", "aria-selected": "false", dataset: { testid: "save-tab-changes" } }, el("span", { text: "Changes" }), changes.count);
+      // Each tab controls its panel, and each panel is labelled by its tab (B07). The tab that is not selected is not a stop of the Tab key.
+      const detailsTab = el("button", { type: "button", class: "dialog__tab", role: "tab", id: `${details.id}-tab`, "aria-controls": details.id, "aria-selected": "true", text: "Details", dataset: { testid: "save-tab-details" } });
+      const changesTab = el("button", { type: "button", class: "dialog__tab", role: "tab", id: `${changes.panel.id}-tab`, "aria-controls": changes.panel.id, "aria-selected": "false", tabIndex: -1, dataset: { testid: "save-tab-changes" } }, el("span", { text: "Changes" }), changes.count);
+      details.setAttribute("aria-labelledby", detailsTab.id);
+      changes.panel.setAttribute("aria-labelledby", changesTab.id);
       tabs.append(detailsTab, changesTab);
       const select = (name) => {
         const isDetails = name === "details";
@@ -179,6 +182,8 @@ export function openSaveDialog(E, { onSaved } = {}) {
         }
         detailsTab.setAttribute("aria-selected", String(isDetails));
         changesTab.setAttribute("aria-selected", String(!isDetails));
+        detailsTab.tabIndex = isDetails ? 0 : -1;
+        changesTab.tabIndex = isDetails ? -1 : 0;
         details.hidden = !isDetails;
         changes.panel.hidden = isDetails;
         const footer = body.parentElement && body.parentElement.querySelector(".dialog__footer");

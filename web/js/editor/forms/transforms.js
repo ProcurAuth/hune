@@ -3,7 +3,7 @@
 // The eleven kinds of 4.25a have their forms in transform_more_form.js. Each transform has a select of its kind (`transform-<n>-kind`).
 
 import { button, el, uniqueId } from "../../ui.js";
-import { iconBtn, listEditor, numberField, selectField, setInactive, switchField, textField } from "./controls.js";
+import { iconBtn, linkError, listEditor, numberField, selectField, setInactive, switchField, textField } from "./controls.js";
 import { EMPTY_VALUES, LIMITS, MATCHER_KINDS, TRANSFORM_KINDS, atLimit, limitText, moveItem, newFilter, newFilterMatcher, newTransform, removeItem, replaceItem } from "./model.js";
 import { checkBytes, checkPattern, parseNumber } from "./rules.js";
 import { moreBody } from "./transform_more_form.js";
@@ -26,19 +26,21 @@ function matcherValues(scope, { matcher, update, testid }) {
   if (k === "is_null" || k === "is_not_null") return [];
   if (k === "range") {
     const err = el("p", { class: "field-error", role: "alert", hidden: true });
+    const bounds = {};
     const side = (key) => (n) => {
       const next = { ...matcher, [key]: n };
-      const bad = next.from > next.to ? "From must be at most To." : "";
-      err.textContent = bad;
-      err.hidden = !bad;
-      if (!bad) {
+      // The bound that the person changed has the fault (B06).
+      show(next.from > next.to ? "From must be at most To." : "", bounds[key]);
+      if (!(next.from > next.to)) {
         matcher = next;
         update(next);
       }
     };
-    return [el("div", { class: "field-grid" },
-      numberField(scope, { label: "From", value: matcher.from, apply: side("from"), testid: `${testid}-from` }).node,
-      numberField(scope, { label: "To", value: matcher.to, apply: side("to"), testid: `${testid}-to` }).node), err];
+    const from = numberField(scope, { label: "From", value: matcher.from, apply: side("from"), testid: `${testid}-from` });
+    const to = numberField(scope, { label: "To", value: matcher.to, apply: side("to"), testid: `${testid}-to` });
+    Object.assign(bounds, { from: from.control, to: to.control });
+    const show = linkError([from.control, to.control], err);
+    return [el("div", { class: "field-grid" }, from.node, to.node), err];
   }
   if (k === "regex") {
     return [textField(scope, { label: "Pattern", value: matcher.pattern, mono: true, check: (v) => checkPattern(v, { grafana: false }), apply: (v) => update({ ...matcher, pattern: v }), testid: `${testid}-pattern` }).node];

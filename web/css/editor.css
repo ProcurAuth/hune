@@ -85,6 +85,8 @@
 .qbar__item--end { flex: 0 0 auto; margin-left: auto; }
 .qbar__item--check { flex: 0 0 auto; display: flex; align-items: center; min-height: var(--control-h); }
 .qbar__item--check[hidden] { display: none; }
+/* The check "Instant" is a target of 24 px (10.3, B21). */
+.qbar__item--check .check { min-height: 24px; }
 /* A field of the row is a label chip with its control, as the variables of the bar (components.css): no label above, so the row has one height. */
 .qbar__item .field { position: relative; flex-direction: row; align-items: stretch; gap: 0; min-width: 0; }
 .qbar__item .field > .field__label:not(.visually-hidden) { display: flex; flex: none; align-items: center; height: var(--control-h); padding: 0 var(--space-6); border: 1px solid var(--control-border); border-right: 0; border-radius: var(--r-md) 0 0 var(--r-md); background: var(--surface-raised); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; }
@@ -207,6 +209,8 @@
 
 .ogroup { border-bottom: 1px solid var(--border); }
 .ogroup:last-child { border-bottom: 0; }
+/* The heading around the head button (B13) has no look of its own. */
+.ogroup__h { margin: 0; font: inherit; }
 .ogroup__head {
   display: flex; align-items: center; gap: var(--space-8); width: 100%; min-height: var(--space-40); padding: var(--space-4) var(--space-16);
   border: 0; background: none; color: var(--text); font-size: var(--fs-md); font-weight: var(--fw-medium); text-align: left; cursor: pointer;
@@ -467,6 +471,9 @@ input[type="file"]::file-selector-button:hover { border-color: var(--button-bord
   .qbar__item--end .btn { width: 100%; }
   .position__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .diff__no { width: 2.5em; min-width: 2.5em; }
+  /* The rename row of a section: the hint and the error go under the input (B18). */
+  .section__head:has(> .input) { flex-wrap: wrap; }
+  .section__head .section__hint, .section__head .field-error { flex-basis: 100%; }
 }
 
 /* Edit mode: the frame of a panel gets a neutral edge on hover and on focus inside; the menu button shows then (dashboard.css). */
@@ -577,8 +584,9 @@ html[data-theme="light"] .dash { --drag-lift: 11.7%; --drag-edge: 40%; }
 
 /* The settings view. */
 .settings { display: flex; flex-direction: column; gap: var(--space-8); max-width: 860px; }
-.settings__tabs { margin-bottom: 0; max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
-/* The row of the tabs of the settings view scrolls on its own when it is wider than the window (390 px), so the page has no horizontal scroll. */
+.settings__tabs { flex: none; margin-bottom: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap; }
+/* The row of the tabs of the settings view scrolls on its own when it is wider than the window (390 px), so the page has no horizontal scroll.
+   It keeps its height in the column of the tab JSON (flex: none), and it has no vertical scroll (B01). */
 .settings__body { padding-top: var(--space-8); }
 .settings__form { display: flex; flex-direction: column; gap: var(--space-16); max-width: 640px; }
 .settings__form .input { width: 100%; }
@@ -611,7 +619,7 @@ html[data-theme="light"] .dash { --drag-lift: 11.7%; --drag-edge: 40%; }
 .qchip { display: inline-flex; align-items: center; min-height: var(--control-h-sm); border: 1px solid var(--control-border); border-radius: var(--r-md); background: transparent; }
 .qchip[data-selected="true"] { border-color: var(--primary); background: var(--accent-tint); }
 .qchip[data-hidden="true"] .qchip__name { color: var(--muted); text-decoration: line-through; }
-.qchip button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-h-sm); min-height: calc(var(--control-h-sm) - 2px); padding: 0 var(--space-8); border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.qchip button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0 var(--space-8); border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .qchip button:hover { background: var(--hover-tint); }
 .qchip button:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
 .qchip__name { font-family: var(--font-mono); font-weight: var(--fw-medium); }

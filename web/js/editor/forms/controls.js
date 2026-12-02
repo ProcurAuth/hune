@@ -5,9 +5,12 @@
 import { NAMED } from "../../colors.js";
 import { isColorValid } from "../validators.js";
 import { button, el, toggle, uniqueId } from "../../ui.js";
-import { field } from "../form.js";
+import { field, linkError } from "../form.js";
 import { atLimit, limitText, moveItem, removeItem, replaceItem } from "./model.js";
 import { parseInteger, parseNumber } from "./rules.js";
+
+// The helper of the error lines (B06) is in form.js, next to `field()`: the dialogs of the list page use it with no load of the forms.
+export { linkError };
 
 export const DEBOUNCE_MS = 300;
 
@@ -98,16 +101,7 @@ export function textField(scope, { label = null, ariaLabel = null, value = "", c
   if (label !== null) out = field(label, control, { hint });
   else {
     const err = el("p", { class: "field-error", role: "alert", hidden: true });
-    out = {
-      node: el("div", { class: "field" }, control, err),
-      control,
-      error(text) {
-        err.textContent = text || "";
-        err.hidden = !text;
-        if (text) control.setAttribute("aria-invalid", "true");
-        else control.removeAttribute("aria-invalid");
-      },
-    };
+    out = { node: el("div", { class: "field" }, control, err), control, error: linkError(control, err) };
   }
   const run = scope.debounce((text) => {
     const error = check(text);
@@ -195,12 +189,7 @@ export function colorChoice(scope, { value, nullable = false, ariaLabel = "Colou
     dot.style.setProperty("--swatch-color", v && isColorValid(v) ? (names.includes(v) ? `var(--viz-${v})` : v) : "transparent");
     text.disabled = select.value === "";
   };
-  const show = (message) => {
-    err.textContent = message;
-    err.hidden = !message;
-    if (message) text.setAttribute("aria-invalid", "true");
-    else text.removeAttribute("aria-invalid");
-  };
+  const show = linkError(text, err);
   select.addEventListener("change", () => {
     if (select.value === "") {
       text.value = "";
@@ -383,6 +372,8 @@ export function choiceField({ label, items, value, apply, testid = null }) {
     return input;
   });
   const node = el("fieldset", { class: "field choice", dataset: testid ? { testid } : {} }, el("legend", { class: "field__label", text: label }), group, err);
+  // The error line belongs to each radio input of the group.
+  const show = linkError(inputs, err);
   function paint(next) {
     const at = items.findIndex(([v]) => v === next);
     inputs.forEach((input, i) => {
@@ -392,11 +383,10 @@ export function choiceField({ label, items, value, apply, testid = null }) {
     const bad = at < 0 && next !== undefined;
     if (bad) node.setAttribute("aria-invalid", "true");
     else node.removeAttribute("aria-invalid");
-    err.hidden = !bad;
-    err.textContent = bad ? `The value ${JSON.stringify(next)} is not valid. Choose a value.` : "";
+    show(bad ? `The value ${JSON.stringify(next)} is not valid. Choose a value.` : "");
   }
   paint(value);
-  return { node, set: paint, error(text) { err.textContent = text || ""; err.hidden = !text; } };
+  return { node, set: paint, error: (text) => show(text) };
 }
 
 /**
@@ -462,11 +452,14 @@ export function sliderField(scope, { label, value, min, max, apply, testid = nul
  */
 export function checksField({ label, items, value, max = null, apply, testid = null, missingText = "(not valid)" }) {
   const err = el("p", { class: "field-error", role: "alert", hidden: true });
+  const legendId = uniqueId("checks");
   const list = el("div", { class: "checks__list", dataset: testid ? { testid: `${testid}-list` } : {} });
   const hint = el("p", { class: "field__hint", hidden: max === null });
-  const node = el("fieldset", { class: "field checks", dataset: testid ? { testid } : {} }, el("legend", { class: "field__label", text: label }), list, hint, err);
+  const node = el("fieldset", { class: "field checks", dataset: testid ? { testid } : {} }, el("legend", { class: "field__label", id: legendId, text: label }), list, hint, err);
   let current = [...value];
   let shown = items;
+  let errText = "";
+  let show = () => {};
   function draw() {
     list.replaceChildren();
     const all = [...shown, ...current.filter((v) => !shown.some(([x]) => x === v)).map((v) => [v, `${v} ${missingText}`])];
@@ -479,9 +472,15 @@ export function checksField({ label, items, value, max = null, apply, testid = n
       box.input.dataset.value = String(v);
       list.append(box.el);
     }
-    // A list that scrolls (12 rem) is a stop of the Tab key, so the keys of the keyboard reach it.
-    if (all.length > 6) list.tabIndex = 0;
-    else list.removeAttribute("tabindex");
+    // A list that scrolls (12 rem) is a stop of the Tab key, so the keys of the keyboard reach it. The stop is a group named by the legend.
+    if (all.length > 6) {
+      list.tabIndex = 0;
+      list.setAttribute("role", "group");
+      list.setAttribute("aria-labelledby", legendId);
+    } else ["tabindex", "role", "aria-labelledby"].forEach((a) => list.removeAttribute(a));
+    // The error line belongs to each box. A new list of boxes gets the link and the state again.
+    show = linkError([...list.querySelectorAll("input")], err);
+    show(errText);
     paint();
   }
   function paint() {
@@ -503,8 +502,8 @@ export function checksField({ label, items, value, max = null, apply, testid = n
       draw();
     },
     error(text) {
-      err.textContent = text || "";
-      err.hidden = !text;
+      errText = text || "";
+      show(errText);
     },
   };
 }

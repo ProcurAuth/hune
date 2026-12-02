@@ -221,4 +221,6 @@ export async function importDialog(ctx, replace = null) {
   // The choices sit in the footer after Cancel: the action is last (design system 6.7).
   resetChoices();
   dialog.querySelector(".dialog__footer").append(choices);
+  // The first step is the file: the focus starts there, not on the folder (B24).
+  file.focus();
 }

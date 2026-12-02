@@ -16,7 +16,7 @@ import { hasQuery } from "../panel_kind.js";
 import { partOf, queriesOf, visibleQueries } from "../queries.js";
 import { FIELDS_JSON_NOTE, addLookup, addQuery, addRefusal, changesLookup, deleteLookup, deleteQuery, fieldsEditable, fieldsText, hasInstant, hideQuery, inLookupArea, lookupAt, lookupLine, lookupRefusal, lookupShapeOk, lookupShows, lookupSources, lookupSqlPath, lookupSqlPointer, lookupTexts, matchersOf, previewPanel, refError, renameQuery, setLookup, setQueryAt, setQueryInstant, setQuerySource, sourcesOfQuery } from "./query_ops.js";
 import { createJsonArea } from "./json_area.js";
-import { TYPE_INFO, debounced, errorLink, field, glyph, optionGroup, segmentedField, selectOf, stubFrame, typeList } from "./form.js";
+import { TYPE_INFO, debounced, errorLink, field, glyph, linkError, optionGroup, segmentedField, selectOf, stubFrame, typeList } from "./form.js";
 import { colorModeEditor, thresholdsEditor } from "./forms/colors_form.js";
 import { createScope } from "./forms/controls.js";
 import { linksForm } from "./forms/links.js";
@@ -75,7 +75,8 @@ export function createPanelEditor(E, id) {
   const topHost = el("div", { class: "peditor__top" });
   const errorsBox = el("div", { class: "errors peditor__errors", dataset: { testid: "panel-errors" }, role: "region", "aria-label": "Errors", hidden: true });
   const tabs = el("div", { class: "tabs peditor__tabs", role: "tablist", "aria-label": "Panel editor" });
-  const body = el("div", { class: "peditor__lbody" });
+  // The lower body is the tab panel of the three tabs (B07): it is labelled by the selected tab.
+  const body = el("div", { class: "peditor__lbody", role: "tabpanel", id: uniqueId("peditor-tab") });
   const optionsHost = el("div", { class: "peditor__obody" });
 
   const where = () => locatePanel(E.doc, id);
@@ -313,7 +314,7 @@ export function createPanelEditor(E, id) {
     const p = panel();
     const allowed = canRun(p);
     let tone = "idle";
-    let text = allowed ? "Run the query to see the data. Ctrl+Enter runs it." : p && p.data && p.data.query && !visibleQueries(p).length ? "All the queries are hidden." : "This source is not available to you: the query cannot run here.";
+    let text = allowed ? "Run the query to see the data." : p && p.data && p.data.query && !visibleQueries(p).length ? "All the queries are hidden." : "This source is not available to you: the query cannot run here.";
     const firstError = state.errors[0];
     // One message: the Errors box and the preview say what failed, so the status line stays quiet.
     statusLine.hidden = !!firstError && !state.running;
@@ -366,7 +367,8 @@ export function createPanelEditor(E, id) {
       const chosen = i === state.qi;
       const chip = el("span", { class: "qchip", dataset: { selected: String(chosen), hidden: String(q.hide) } },
         el("button", { type: "button", class: "qchip__name", text: q.ref, "aria-pressed": String(chosen), "aria-label": `Query ${q.ref}${q.hide ? ", hidden" : ""}`, dataset: { testid: `query-chip-${q.ref}` }, on: { click: () => selectQuery(i) } }),
-        el("button", { type: "button", class: "qchip__eye", "aria-pressed": String(q.hide), "aria-label": `${q.hide ? "Show" : "Hide"} query ${q.ref}`, "data-tooltip": q.hide ? "Show the query" : "Hide the query", dataset: { testid: `query-hide-${q.ref}` }, on: { click: () => {
+        // A toggle keeps its name; aria-pressed gives the state (B08). The tooltip says what a click does.
+        el("button", { type: "button", class: "qchip__eye", "aria-pressed": String(q.hide), "aria-label": `Hide query ${q.ref}`, "data-tooltip": q.hide ? "Show the query" : "Hide the query", dataset: { testid: `query-hide-${q.ref}` }, on: { click: () => {
           scope.flush();
           apply((x) => hideQuery(x, i, !q.hide));
           renderTab();
@@ -443,8 +445,9 @@ export function createPanelEditor(E, id) {
   function optionsPopover(children, isSet) {
     const id = uniqueId("qopt");
     const dot = el("span", { class: "qopt__dot", "aria-hidden": "true", hidden: true, dataset: { testid: "query-options-dot" } });
-    const note = el("span", { class: "visually-hidden", dataset: { testid: "query-options-note" } });
-    const trigger = el("button", { type: "button", class: "btn qopt__button", "aria-expanded": "false", "aria-controls": id, "aria-label": "Query options", title: "Query options", dataset: { testid: "query-options" } }, icon("settings", 14), el("span", { text: "Options" }), dot, note);
+    // The name "Query options" hides the content of the button, so the note is its description (B09).
+    const note = el("span", { class: "visually-hidden", id: `${id}-note`, dataset: { testid: "query-options-note" } });
+    const trigger = el("button", { type: "button", class: "btn qopt__button", "aria-expanded": "false", "aria-controls": id, "aria-label": "Query options", "aria-describedby": `${id}-note`, dataset: { testid: "query-options" } }, icon("settings", 14), el("span", { text: "Options" }), dot, note);
     const pop = el("div", { class: "qopt__pop", id, role: "group", "aria-label": "Query options", hidden: true, dataset: { testid: "query-options-pop" } }, ...children);
     const node = el("div", { class: "qopt" }, trigger, pop);
     let follow = null;
@@ -506,8 +509,7 @@ export function createPanelEditor(E, id) {
         const first = allPanels(E.doc).find((x) => x.id !== id && canBeReuseSource(E.doc, x) && reuseFits(p.type, x));
         if (!first) {
           dataSeg.seg.set("query");
-          reuseError.textContent = "No other panel has a query.";
-          reuseError.hidden = false;
+          showReuse("No other panel has a query.");
           return;
         }
         // A panel that reuses another panel has no repeat (4.13a, rule 4) and no extra query (4.15a, rule 7).
@@ -529,6 +531,8 @@ export function createPanelEditor(E, id) {
       renderTab();
     });
     const reuseError = el("p", { class: "field-error", role: "alert", hidden: true });
+    // The choice "Reuse a panel" has the fault (B06).
+    const showReuse = linkError(dataSeg.seg.el.querySelectorAll(".seg__item")[1], reuseError);
     if (isReuse) {
       const candidates = allPanels(E.doc).filter((x) => x.id !== id && canBeReuseSource(E.doc, x) && reuseFits(p.type, x));
       const note = (x) => (x.data.extra_queries ? `, ${x.data.extra_queries.length + 1} queries` : "");
@@ -1015,14 +1019,17 @@ export function createPanelEditor(E, id) {
     const pos = el("fieldset", { class: "position" }, el("legend", { class: "visually-hidden", text: "Position" }));
     const posError = el("p", { class: "field-error", role: "alert", hidden: true });
     const posGrid = el("div", { class: "position__grid" });
+    let showPos = () => {};
     for (const key of ["x", "y", "w", "h"]) {
       posRows[key] = field(key, el("input", { class: "input input--num", type: "text", inputmode: "numeric", value: String(g[key]), size: 4 }));
       posRows[key].control.addEventListener("input", scope.debounce(() => {
         const next = {};
         for (const k of ["x", "y", "w", "h"]) next[k] = /^-?[0-9]+$/.test(posRows[k].control.value.trim()) ? Number(posRows[k].control.value) : NaN;
         const errors = positionErrors(next);
-        posError.textContent = errors.join(" ");
-        posError.hidden = errors.length === 0;
+        // The shared line marks each number that has a fault (B06). For "x + w", the field that the person changed, else both.
+        const bad = ["x", "y", "w", "h"].filter((k) => errors.some((e) => e.startsWith(`${k} must`)));
+        if (errors.some((e) => e.startsWith("x + w"))) bad.push(...(key === "x" || key === "w" ? [key] : ["x", "w"]));
+        showPos(errors.join(" "), bad.map((k) => posRows[k].control));
         if (errors.length) return;
         apply((x) => x, { layout: (panels) => setPosition(panels, id, next) });
       }, 300));
@@ -1030,6 +1037,7 @@ export function createPanelEditor(E, id) {
       if (p.repeat && p.repeat.direction === "h" && (key === "x" || key === "w")) posRows[key].control.disabled = true;
       posGrid.append(own(`grid.${key}`, posRows[key].node));
     }
+    showPos = linkError(["x", "y", "w", "h"].map((k) => posRows[k].control), posError);
     pos.append(posGrid, posError);
 
     // Repeat options (4.13a, 10.3)
@@ -1252,6 +1260,7 @@ export function createPanelEditor(E, id) {
     area.value = E.panelJsonText && E.panelJsonText.id === id ? E.panelJsonText.text : prettyJson(p).trimEnd();
     frame.paint();
     const syntax = el("p", { class: "field-error", role: "alert", hidden: true });
+    const showSyntax = linkError(area, syntax);
     const list = el("div", { class: "errors", dataset: { testid: "panel-json-errors" }, hidden: true });
     let lastScan = null;
     const check = debounced(async () => {
@@ -1292,11 +1301,10 @@ export function createPanelEditor(E, id) {
       lastScan = scan;
       if (!scan.ok || scan.value === null || typeof scan.value !== "object" || Array.isArray(scan.value)) {
         const e = scan.errors[0];
-        syntax.textContent = e ? `Line ${e.line}, column ${e.column}: ${e.message}` : "The panel must be a JSON object.";
-        syntax.hidden = false;
+        showSyntax(e ? `Line ${e.line}, column ${e.column}: ${e.message}` : "The panel must be a JSON object.");
         return;
       }
-      syntax.hidden = true;
+      showSyntax("");
       apply(() => scan.value);
       check();
     });
@@ -1342,6 +1350,7 @@ export function createPanelEditor(E, id) {
       const on = t.dataset.tab === state.tab;
       t.setAttribute("aria-selected", String(on));
       t.tabIndex = on ? 0 : -1;
+      if (on) body.setAttribute("aria-labelledby", t.id);
     });
     showErrors();
   }
@@ -1355,7 +1364,7 @@ export function createPanelEditor(E, id) {
   }
 
   for (const [name, label] of TABS) {
-    tabs.append(el("button", { type: "button", role: "tab", class: "tab", text: label, dataset: { tab: name, testid: `tab-${name}` }, on: { click: () => selectTab(name), keydown: (e) => {
+    tabs.append(el("button", { type: "button", role: "tab", class: "tab", id: `${body.id}-${name}`, "aria-controls": body.id, text: label, dataset: { tab: name, testid: `tab-${name}` }, on: { click: () => selectTab(name), keydown: (e) => {
       const at = TABS.findIndex((t) => t[0] === state.tab);
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();

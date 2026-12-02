@@ -5,7 +5,7 @@ import { isUnitValid } from "../validators.js";
 import { el, toggle, uniqueId } from "../../ui.js";
 import { CALCS, OPTION_LABELS, checkProperty, propertyById } from "../props.js";
 import { colorModeEditor, thresholdsEditor } from "./colors_form.js";
-import { numberField, selectField, switchField, textField } from "./controls.js";
+import { linkError, numberField, selectField, switchField, textField } from "./controls.js";
 import { linksForm } from "./links.js";
 import { mappingsForm } from "./mappings.js";
 import { checkChars } from "./rules.js";
@@ -112,14 +112,15 @@ export function propertyControl(prop, value, { scope, id, getSet, setValue, link
         const t = toggle({ label: calc, kind: "check", checked: current.includes(calc), onChange: (on) => {
           current = on ? [...current, calc] : current.filter((c) => c !== calc);
           const bad = current.length < 1 ? "Choose 1 to 8 calculations." : "";
-          err.textContent = bad;
-          err.hidden = !bad;
+          show(bad);
           paint();
           if (!bad) setValue({ reducers: [...current] });
         } });
         t.input.dataset.calc = calc;
         boxes.append(t.el);
       }
+      // The error line belongs to each box (B06).
+      const show = linkError([...boxes.querySelectorAll("input")], err);
       paint();
       return { node: el("div", { class: "field" }, boxes, err) };
     }

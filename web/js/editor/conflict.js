@@ -3,7 +3,7 @@
 import * as api from "../api.js";
 import * as editorRoutes from "./api_editor.js";
 import { formatTime } from "../units.js";
-import { button, clear, copyText, el, icon, notify, openDialog } from "../ui.js";
+import { button, clear, copyText, el, icon, notify, openDialog, uniqueId } from "../ui.js";
 import { saveTextFile } from "../export_file.js";
 import { renderDiff } from "./diff_view.js";
 import { prettyJson } from "./json_check.js";
@@ -18,7 +18,7 @@ function showDraftPanel(text) {
   area.value = text;
   const panel = el("aside", { class: "draft-panel", dataset: { testid: "draft-panel" }, "aria-label": "My draft" },
     el("div", { class: "draft-panel__head" }, el("h2", { text: "My draft" }),
-      button("Copy", { class: "btn btn--sm", on: { click: async () => notify({ level: "info", text: (await copyText(text)) ? "The draft is in the clipboard." : "The browser did not allow the copy." }) } }, "link"),
+      button("Copy", { class: "btn btn--sm", on: { click: async () => notify({ level: "info", text: (await copyText(text)) ? "The draft is in the clipboard." : "The browser did not allow the copy." }) } }, "copy"),
       button("Hide", { class: "btn btn--ghost btn--sm", on: { click: () => panel.remove() } }, "close")),
     area);
   document.body.append(panel);
@@ -122,7 +122,7 @@ export async function openConflict(E, error) {
       body.append(head, actions, content);
     },
   });
-  // Each choice gets a line that says what it does.
+  // Each choice gets a line that says what it does. The button names the line in aria-describedby (B22).
   const HINTS = {
     "conflict-new-folder": "Saves your changes in the folder where the dashboard is now.",
     "conflict-load-theirs": "Shows their version. Your draft goes to a file and to a side panel.",
@@ -133,7 +133,10 @@ export async function openConflict(E, error) {
     const choice = el("div", { class: "conflict__choice" });
     b.replaceWith(choice);
     choice.append(b);
-    if (HINTS[b.dataset.testid]) choice.append(el("span", { class: "conflict__hint", text: HINTS[b.dataset.testid] }));
+    if (!HINTS[b.dataset.testid]) continue;
+    const hint = el("span", { class: "conflict__hint", id: uniqueId("conflict-hint"), text: HINTS[b.dataset.testid] });
+    b.setAttribute("aria-describedby", hint.id);
+    choice.append(hint);
   }
   // The focus goes to the first choice. Escape is "Cancel" (the native dialog closes on Escape).
   const first = actions.querySelector("button");

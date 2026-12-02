@@ -2,7 +2,7 @@
 // It serves the group "Value mappings" (`fields.defaults.mappings`) and the property `mappings` of an override.
 
 import { el } from "../../ui.js";
-import { colorChoice, listEditor, numberField, selectField, textField } from "./controls.js";
+import { colorChoice, linkError, listEditor, numberField, selectField, textField } from "./controls.js";
 import { LIMITS, MAPPING_KINDS, SPECIAL_MATCHES, newMapping } from "./model.js";
 import { checkBytes, checkChars, checkPattern } from "./rules.js";
 
@@ -32,28 +32,29 @@ export function mappingsForm(scope, { listTestid = "mappings", prefix = "mapping
     add: { label: "Add mapping", testid: `${prefix}-add`, kinds: MAPPING_KINDS, kindLabel: "Kind of the mapping", make: (kind) => newMapping(kind) },
     renderItem(m, i, ctx) {
       const rowError = el("p", { class: "field-error", role: "alert", hidden: true });
-      const showRow = (item) => {
-        const bad = item.text === null && item.color === null;
-        rowError.textContent = bad ? "A mapping needs a text or a colour." : "";
-        rowError.hidden = !bad;
-      };
-      showRow(m);
+      // The row error belongs to the text and to the colour (B06): it is linked below, when the two controls exist.
+      let rowShow = () => {};
+      const showRow = (item) => rowShow(item.text === null && item.color === null ? "A mapping needs a text or a colour." : "");
       const t = (name) => `${ctx.testid}-${name}`;
       const members = [];
       if (m.kind === "value") {
         members.push(textField(scope, { label: "Value", value: m.value, check: (v) => checkBytes(v, 0, 1024, "The value"), apply: (v) => ctx.update({ value: v }), testid: t("value") }).node);
       } else if (m.kind === "range") {
         const rangeError = el("p", { class: "field-error", role: "alert", hidden: true });
+        const bounds = {};
+        let showRange = () => {};
         const bound = (key) => (n) => {
           const next = { ...get()[i], [key]: n };
           const bad = next.from === null && next.to === null ? "A range needs a start or an end." : next.from !== null && next.to !== null && next.from > next.to ? "From must be at most To." : "";
-          rangeError.textContent = bad;
-          rangeError.hidden = !bad;
+          // The bound that the person changed has the fault.
+          showRange(bad, bounds[key]);
           if (!bad) ctx.update({ [key]: n });
         };
-        members.push(el("div", { class: "field-grid" },
-          numberField(scope, { label: "From", value: m.from, optional: true, placeholder: "no start", apply: bound("from"), testid: t("from") }).node,
-          numberField(scope, { label: "To", value: m.to, optional: true, placeholder: "no end", apply: bound("to"), testid: t("to") }).node), rangeError);
+        const from = numberField(scope, { label: "From", value: m.from, optional: true, placeholder: "no start", apply: bound("from"), testid: t("from") });
+        const to = numberField(scope, { label: "To", value: m.to, optional: true, placeholder: "no end", apply: bound("to"), testid: t("to") });
+        Object.assign(bounds, { from: from.control, to: to.control });
+        showRange = linkError([from.control, to.control], rangeError);
+        members.push(el("div", { class: "field-grid" }, from.node, to.node), rangeError);
       } else if (m.kind === "regex") {
         members.push(textField(scope, { label: "Pattern", value: m.pattern, mono: true, check: (v) => checkPattern(v), apply: (v) => ctx.update({ pattern: v }), testid: t("pattern"), hint: "A text, or /pattern/flags. $1 to $9 give a capture group in the text." }).node);
       } else {
@@ -81,6 +82,8 @@ export function mappingsForm(scope, { listTestid = "mappings", prefix = "mapping
           showRow({ ...get()[i], color: v });
         },
       });
+      rowShow = linkError([text.control, color.select], rowError);
+      showRow(m);
       return [...members, text.node, el("div", { class: "field" }, el("span", { class: "field__label", text: "Colour" }), color.node), rowError];
     },
   });

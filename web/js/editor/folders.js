@@ -5,7 +5,7 @@ import * as api from "../api.js";
 import * as editorRoutes from "./api_editor.js";
 import { dashboardPath } from "../url_state.js";
 import { button, clear, el, notify, openDialog } from "../ui.js";
-import { ensureCss, labelled } from "./form.js";
+import { ensureCss, labelled, linkError } from "./form.js";
 import { makeSaveId, makeUid, smallestDocument } from "./draft.js";
 import { folderIdFromTitle, folderIdWithSuffix } from "./folder_id.js";
 import { folderValue, folderWire, loadTargets, targetEntries } from "./root_target.js";
@@ -35,20 +35,23 @@ function folderSelect(entries, value) {
 }
 
 // A dialog with one action that runs asynchronously. `run()` returns an error text, or null for success (then it closes).
-function actionDialog({ title, testid, build, label, run, danger = false }) {
+// `control` is the field of the dialog: it names the error line (B06). `check()` gives the error of the field itself, or "": that error makes
+// the field invalid, and the action does not run.
+function actionDialog({ title, testid, build, label, run, danger = false, control = null, check = null }) {
   ensureCss();
   const status = el("p", { class: "field-error", role: "alert", hidden: true });
+  const show = linkError(control ? [control] : [], status);
   let dialog;
   let submit;
   const go = async () => {
+    const own = check ? check() : "";
+    if (own) return show(own);
     submit.disabled = true;
-    status.hidden = true;
+    show("");
     const problem = await run(status);
     submit.disabled = false;
-    if (problem) {
-      status.textContent = problem;
-      status.hidden = false;
-    } else dialog.close();
+    if (problem) show(problem, []);
+    else dialog.close();
   };
   dialog = openDialog({
     title,
@@ -63,22 +66,29 @@ function actionDialog({ title, testid, build, label, run, danger = false }) {
   return dialog;
 }
 
+// The rule of a title of a dashboard or of a folder (10.7): necessary, 256 characters at most.
+const titleError = (input) => {
+  const text = input.value.trim();
+  return !text || [...text].length > 256 ? "The title is necessary and has 256 characters at most." : "";
+};
+
 export async function newDashboard(ctx) {
   const { folders, rootOk } = await writableTargets(ctx);
   if (!folders.length && !rootOk) {
     notify({ level: "warning", text: "No folder accepts a new dashboard." });
     return;
   }
-  const title = el("input", { class: "input", type: "text", "aria-label": "Title", dataset: { testid: "new-title" } });
+  const title = el("input", { class: "input", type: "text", "aria-label": "Title", "aria-required": "true", dataset: { testid: "new-title" } });
   const folder = folderSelect(targetEntries(folders, rootOk));
   actionDialog({
     title: "New dashboard",
     testid: "new-dashboard-dialog",
     label: "Create",
+    control: title,
+    check: () => titleError(title),
     build: (body) => body.append(labelled("Title", title), labelled("Folder", folder)),
     run: async () => {
       const text = title.value.trim();
-      if (!text || [...text].length > 256) return "The title is necessary and has 256 characters at most.";
       for (let attempt = 0; attempt < 2; attempt++) {
         const uid = makeUid(fill);
         try {
@@ -96,15 +106,16 @@ export async function newDashboard(ctx) {
 
 // The person gives a title. The page makes the id from it (folder_id.js). When the id exists already, the page tries again with a short suffix.
 export function newFolder(ctx) {
-  const title = el("input", { class: "input", type: "text", "aria-label": "Title", dataset: { testid: "folder-title" } });
+  const title = el("input", { class: "input", type: "text", "aria-label": "Title", "aria-required": "true", dataset: { testid: "folder-title" } });
   actionDialog({
     title: "New folder",
     testid: "new-folder-dialog",
     label: "Create",
+    control: title,
+    check: () => titleError(title),
     build: (body) => body.append(labelled("Title", title)),
     run: async () => {
       const t = title.value.trim();
-      if (!t || [...t].length > 256) return "The title is necessary and has 256 characters at most.";
       let id = folderIdFromTitle(t, fill);
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
@@ -126,10 +137,11 @@ export function renameFolder(ctx, folder) {
   actionDialog({
     title: `Rename the folder ${folder.title}`,
     label: "Rename",
+    control: title,
+    check: () => titleError(title),
     build: (body) => body.append(labelled("Title", title)),
     run: async () => {
       const t = title.value.trim();
-      if (!t || [...t].length > 256) return "The title is necessary and has 256 characters at most.";
       try {
         await editorRoutes.renameFolder(folder.id, t);
         await ctx.reload();
@@ -167,6 +179,7 @@ export async function moveDashboard(ctx, item) {
   actionDialog({
     title: `Move the dashboard ${item.title}`,
     label: "Move",
+    control: select,
     build: (body) => body.append(labelled("Folder", select)),
     run: async () => {
       try {
