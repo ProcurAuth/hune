@@ -21,7 +21,7 @@
 //! writes it. Each release keeps every step of the table, so it reads every format that a release wrote.
 
 use super::json::{Json, Num};
-use super::{CanonicalDocument, FORMAT_VERSION, parse_object, validate_tree};
+use super::{CanonicalDocument, FORMAT_VERSION, parse_object, parse_object_max, validate_tree};
 use crate::error::{ErrorCode, ValidationError};
 use crate::ids::Uid;
 use crate::report::SaveReport;
@@ -48,6 +48,9 @@ pub(crate) struct Step {
 pub(crate) struct Chain<'a> {
     pub current: u32,
     pub steps: &'a [Step],
+    /// The largest input of the kind of the chain, in bytes: `MAX_DOCUMENT_BYTES` for a dashboard, `MAX_ALERT_BYTES`
+    /// for an alert (22.8).
+    pub max_bytes: usize,
 }
 
 impl Chain<'_> {
@@ -60,7 +63,8 @@ impl Chain<'_> {
 static STEPS: [Step; 2] = [Step { from: 1, apply: step_1_to_2 }, Step { from: 2, apply: step_2_to_3 }];
 
 /// The chain of this release: formats 1, 2 and 3.
-pub(crate) static CHAIN: Chain<'static> = Chain { current: FORMAT_VERSION, steps: &STEPS };
+pub(crate) static CHAIN: Chain<'static> =
+    Chain { current: FORMAT_VERSION, steps: &STEPS, max_bytes: crate::limits::MAX_DOCUMENT_BYTES };
 
 /// Sets the member `format_version` of the top-level object.
 fn set_version(tree: &mut Json, version: u32) {
@@ -127,7 +131,8 @@ pub(crate) fn upgrade(chain: &Chain<'_>, bytes: &[u8]) -> Result<(Json, u32), Ve
         chain.steps.iter().enumerate().all(|(i, s)| u32::try_from(i).is_ok_and(|i| s.from == chain.oldest() + i))
     );
     debug_assert!(chain.steps.last().is_none_or(|s| s.from + 1 == chain.current));
-    let (mut tree, stored) = parse_object(bytes, chain.oldest()..=chain.current).map_err(|e| vec![e])?;
+    let (mut tree, stored) =
+        parse_object_max(bytes, chain.oldest()..=chain.current, chain.max_bytes).map_err(|e| vec![e])?;
     let mut report = SaveReport::new();
     for step in chain.steps.iter().filter(|s| s.from >= stored) {
         (step.apply)(&mut tree, stored, &mut report);

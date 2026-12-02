@@ -117,7 +117,7 @@ fn check_bounded(text: &str, ctx: &SaveContext<'_>, fault_room: usize, warning_r
             return KafkaSaveResult { faults, warnings: Vec::new(), more_faults, more_warnings: false };
         }
         // A query that has a lookup reads as a panel: the language has no interval macro and no ad hoc macro.
-        SqlUse::Panel | SqlUse::Variable | SqlUse::Annotation | SqlUse::LookupQuery => {}
+        SqlUse::Panel | SqlUse::Variable | SqlUse::Annotation | SqlUse::LookupQuery | SqlUse::Alert => {}
     }
     let parsed = match parse_text(text) {
         Ok(p) => p,
@@ -135,7 +135,7 @@ fn check_bounded(text: &str, ctx: &SaveContext<'_>, fault_room: usize, warning_r
         }
     };
     let names = DefNames(ctx.variables);
-    let check = Check { phase: Phase::Stored, vars: &names, topics: ctx.topics, groups: ctx.groups };
+    let check = Check { phase: Phase::Stored, vars: &names, topics: ctx.topics, groups: ctx.groups, usage: ctx.usage };
     let report = check_top_limited(&parsed.value, &check, fault_room, warning_room).report;
     let mut found: Vec<(usize, &Fault)> =
         report.faults.iter().map(|f| (locate(&parsed.span, &parsed.value, &f.path, f.at_key), f)).collect();

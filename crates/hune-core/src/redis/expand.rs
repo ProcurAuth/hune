@@ -28,7 +28,7 @@ use crate::redis::json::{JsonError, JsonErrorKind, KValue, Seg, Span, locate, pa
 use crate::redis::limits::{MAX_KEY_BYTES, MAX_QUERY_KEYS, MAX_QUERY_NODES};
 use crate::redis::pattern::KeyLists;
 use crate::redis::plan::RedisPlan;
-use crate::sql::Stage;
+use crate::sql::{SqlUse, Stage};
 use crate::sql::values::{Resolved, ResolvedValues, Selection, ValueRefused};
 
 /// The cause of a `sql_invalid` error.
@@ -210,7 +210,8 @@ fn run(
     lists: &KeyLists,
 ) -> Result<RedisPrepared, RedisExpandError> {
     let vars = ResolvedNames(req.values);
-    let check = Check { phase: Phase::Stored, vars: &vars, lists };
+    // The run keeps no warning, and the use changes a warning only (23.4, A2): the use of a panel keeps the faults.
+    let check = Check { phase: Phase::Stored, vars: &vars, lists, usage: SqlUse::Panel };
     let checked = check_top(top, &check);
     if let Some(f) = first_fault(&checked.report.faults, top, loc) {
         return Err(RedisExpandError::Invalid(invalid_from_fault(f, top, loc, Stage::Stored)));
@@ -235,7 +236,7 @@ fn run(
             None => guard("the expansion changed the structure of the query".to_owned(), String::new()),
         });
     }
-    let check1 = Check { phase: Phase::Expanded, vars: &NoVariables, lists };
+    let check1 = Check { phase: Phase::Expanded, vars: &NoVariables, lists, usage: SqlUse::Panel };
     let checked1 = check_top(&t1, &check1);
     if let Some(f) = checked1.report.faults.first() {
         // A fault at an inserted leaf is a fault of the value, and not of the document.

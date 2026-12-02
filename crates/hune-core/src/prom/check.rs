@@ -313,7 +313,19 @@ impl<'a> Checker<'a> {
                         continue;
                     }
                     let Some(def) = self.var(ph.name) else {
-                        if !ph.name.bytes().all(|b| b.is_ascii_digit()) {
+                        if ph.name.bytes().all(|b| b.is_ascii_digit()) {
+                            continue;
+                        }
+                        // The profile "alert" makes warning 1 a fault (23.4, A2).
+                        if self.ctx.usage.refuses_unknown_variable() {
+                            self.fault(PromItem::Pr3, ErrorCode::NotPermitted, ph.start, || {
+                                format!(
+                                    "{} is not a variable of the document; {}",
+                                    written(),
+                                    crate::sql::checks::ALERT_REFUSES
+                                )
+                            });
+                        } else {
                             self.warn(PromWarning::UnknownVariable, ph.start, || {
                                 format!("{} is not a variable of the document", written())
                             });

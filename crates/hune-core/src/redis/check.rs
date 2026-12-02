@@ -121,7 +121,7 @@ fn check_bounded(text: &str, ctx: &SaveContext<'_>, fault_room: usize, warning_r
         }
     };
     let names = DefNames(ctx.variables);
-    let check = Check { phase: Phase::Stored, vars: &names, lists: ctx.lists };
+    let check = Check { phase: Phase::Stored, vars: &names, lists: ctx.lists, usage: ctx.usage };
     let report = check_top_limited(&parsed.value, &check, fault_room, warning_room).report;
     let mut found: Vec<(usize, &Fault)> =
         report.faults.iter().map(|f| (locate(&parsed.span, &parsed.value, &f.path, f.at_key), f)).collect();

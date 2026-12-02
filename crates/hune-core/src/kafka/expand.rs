@@ -27,7 +27,7 @@ use crate::mongo::expand::{join_lines, line_column};
 use crate::mongo::grammar::{EmbFormat, NoVariables, ResolvedNames};
 use crate::sql::formats::{self, Subject};
 use crate::sql::values::{Resolved, ResolvedValues, Selection, ValueRefused, is_number_text};
-use crate::sql::{Stage, TimeRange};
+use crate::sql::{SqlUse, Stage, TimeRange};
 
 /// The cause of a `sql_invalid` error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,7 +192,9 @@ pub fn prepare<S: AsRef<str>>(lines: &[S], req: &KafkaExpandRequest<'_>) -> Resu
 
 fn run(top: &KValue, loc: Option<&Locator<'_>>, req: &KafkaExpandRequest<'_>) -> Result<KafkaPlan, KafkaExpandError> {
     let vars = ResolvedNames(req.values);
-    let check = Check { phase: Phase::Stored, vars: &vars, topics: req.topics, groups: req.groups };
+    // The run keeps no warning, and the use changes a warning only (23.4, A2): the use of a panel keeps the faults.
+    let check =
+        Check { phase: Phase::Stored, vars: &vars, topics: req.topics, groups: req.groups, usage: SqlUse::Panel };
     let checked = check_top(top, &check);
     if let Some(f) = first_fault(&checked.report.faults, top, loc) {
         return Err(KafkaExpandError::Invalid(invalid_from_fault(f, top, loc, Stage::Stored)));
@@ -217,7 +219,8 @@ fn run(top: &KValue, loc: Option<&Locator<'_>>, req: &KafkaExpandRequest<'_>) ->
             None => guard("the expansion changed the structure of the query".to_owned(), String::new()),
         });
     }
-    let check1 = Check { phase: Phase::Expanded, vars: &NoVariables, topics: req.topics, groups: req.groups };
+    let check1 =
+        Check { phase: Phase::Expanded, vars: &NoVariables, topics: req.topics, groups: req.groups, usage: SqlUse::Panel };
     let checked1 = check_top(&t1, &check1);
     if let Some(f) = checked1.report.faults.first() {
         // A fault at an inserted leaf is a fault of the value, and not of the document.

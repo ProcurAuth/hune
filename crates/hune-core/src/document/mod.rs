@@ -6,25 +6,25 @@
 //! of any released format and upgrades it in memory (4.42). The rest of the code reads the typed [`Document`].
 
 mod calendar_heatmap;
-mod canonical;
+pub(crate) mod canonical;
 mod clock;
 mod cross;
 mod folder;
 mod geomap;
 mod grammar;
-mod json;
+pub(crate) mod json;
 mod logs;
-mod migrate;
+pub(crate) mod migrate;
 mod model;
 mod names;
 mod pattern;
-mod read;
+pub(crate) mod read;
 mod service_graph;
 mod status;
 mod text_warnings;
 mod time_text;
 mod treemap;
-mod walk;
+pub(crate) mod walk;
 mod walk_transforms;
 mod xyzchart;
 
@@ -144,7 +144,17 @@ pub(crate) fn parse_object(
     bytes: &[u8],
     accepted: std::ops::RangeInclusive<u32>,
 ) -> Result<(json::Json, u32), ValidationError> {
-    let text = json::check_bytes(bytes)?;
+    parse_object_max(bytes, accepted, MAX_DOCUMENT_BYTES)
+}
+
+/// Does what [`parse_object`] does, with the byte limit of the kind of the document: `MAX_DOCUMENT_BYTES` for a
+/// dashboard, `MAX_ALERT_BYTES` for an alert (22.4, steps 2 to 4).
+pub(crate) fn parse_object_max(
+    bytes: &[u8],
+    accepted: std::ops::RangeInclusive<u32>,
+    max_bytes: usize,
+) -> Result<(json::Json, u32), ValidationError> {
+    let text = json::check_bytes_max(bytes, max_bytes)?;
     let tree = json::parse(text)?;
     if !matches!(tree, json::Json::Obj(_)) {
         return Err(ValidationError::new(

@@ -949,6 +949,18 @@ pub struct QueryData {
     pub lookup: Option<Box<Lookup>>,
 }
 
+/// The profile of the validator of a query object (23.3): the place that holds the query. One validator reads
+/// both profiles into one [`QueryData`]. The profile chooses the member table and its canonical order. It also
+/// chooses the checks at save of the kind of the source (23.4). There is no second query format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryProfile {
+    /// `data.query` of a panel (4.15).
+    Panel,
+    /// An item of `queries` of an alert (23.3): `ref`, `time_from` and `max_data_points` are necessary. The members
+    /// `hide`, `hide_time_override` and `lookup` and the format `logs` give `not_permitted` (23.4).
+    Alert,
+}
+
 /// The longest `key`, `match` or `fields` name of a lookup, in bytes (4.25b).
 pub const MAX_LOOKUP_NAME_BYTES: usize = 1_024;
 
