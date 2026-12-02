@@ -2,6 +2,7 @@
 //! In-process tests of the server: real HTTP/1.1 requests on `127.0.0.1`.
 
 mod adhoc_filters;
+mod alerting_pg;
 mod annotation_query;
 mod api;
 mod authzen;

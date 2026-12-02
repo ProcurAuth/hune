@@ -14,6 +14,9 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - The store keeps the alerts as a second kind of document: `hune_alerts` and `hune_alert_versions` in PostgreSQL, and the read-only files `<folder>/<uid>.alert.json` of a volume (22.10 to 22.14). `export`, `import` and `copy-store` carry the alerts and their versions, and print the counts `alerts` and `alert_versions` (22.20). `hune restore --alert <uid>` restores a deleted alert.
 - The log line `store.loaded` has the count `alerts`, and a changed alert file of a volume gives the line `alert.changed` (5.43, 22.10).
 - The page `alerts` shows the alerts (30a.2 to 30a.8, 30a.16 to 30a.19). It has the open incidents, the filters and a card for each group and each alert. The chart of an alert has its levels, the state strip and the lane of the runs. The page also has the tab History, the silences and Settings > Channels. The selector of the dashboards has the row "Alerts" when the configuration has `alerting.enabled = true` (9.6). The dashboard page loads no module of the alert pages.
+- With `alerting.enabled = true`, `serve` runs the alerts. One pod holds a session lock of PostgreSQL and leads (26.10). The leader runs each alert on its grid, writes each run in one transaction, and deletes old state rows (26.9, 26.11, 26.12). The pods of a deployment take turns: a pod that loses PostgreSQL pauses, and another pod leads after the loss of the leader (26.14, 26.15). The leader sends no message yet: the channels come in a later change.
+- With the block `alerting.postgres`, the leader loop makes the schema of the state database. The wait of this work never delays `/readyz` (26.1a, 26.16). The events `store.schema.*` have the field `block`.
+- The body of `/readyz` has the member `alerting`: `off`, `leader`, `follower` or `paused`. It never changes the status (26.16). When the module is on, `/metrics` has the metrics `hune_alert_*` (26.20).
 
 ## 0.6.2 - 2026-12-02
 

@@ -10,7 +10,7 @@ mod conn;
 mod ctx;
 mod encoding;
 pub mod error;
-mod handlers;
+pub(crate) mod handlers;
 mod headers;
 mod health_client;
 mod json;

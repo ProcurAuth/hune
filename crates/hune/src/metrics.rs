@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -235,9 +235,179 @@ fn write_histogram(out: &mut String, name: &str, help: &str, names: &[&str], v: 
     }
 }
 
+/// The metrics of the alerting module (26.20). `/metrics` shows them only with `alerting.enabled = true`. A pod that is
+/// not the leader reports 0 for the gauges of the leader. No label holds a uid, a series key, a folder id or a text.
+#[derive(Debug)]
+pub struct AlertMetrics {
+    /// `hune_alert_leader`.
+    pub leader: Gauge,
+    /// `hune_alert_last_tick_timestamp_seconds`.
+    pub last_tick: Gauge,
+    /// `hune_alert_paused`.
+    pub paused: Gauge,
+    /// `hune_alert_alerts{state}`.
+    pub alerts: GaugeVec,
+    /// `hune_alert_runs_total{class}`.
+    pub runs: CounterVec,
+    /// `hune_alert_run_duration_seconds{class}`.
+    pub run_duration: HistogramVec,
+    /// `hune_alert_run_lag_seconds`.
+    pub run_lag: HistogramVec,
+    /// `hune_alert_runs_in_flight`.
+    pub runs_in_flight: Gauge,
+    /// `hune_alert_incidents_open{kind}`.
+    pub incidents_open: GaugeVec,
+    /// `hune_alert_members_open`.
+    pub members_open: Gauge,
+    /// `hune_alert_notifications_total{channel, kind, result}`.
+    pub notifications: CounterVec,
+    /// `hune_alert_notification_duration_seconds{channel}`.
+    pub notification_duration: HistogramVec,
+    /// `hune_alert_outbox_pending`.
+    pub outbox_pending: Gauge,
+    /// `hune_alert_outbox_oldest_pending_seconds`.
+    pub outbox_oldest_pending: Gauge,
+    /// `hune_alert_state_write_failures_total`.
+    pub state_write_failures: Counter,
+    /// `hune_alert_retention_deleted_total{table}`.
+    pub retention_deleted: CounterVec,
+    /// `hune_alert_retention_lag_seconds{table}`.
+    pub retention_lag: GaugeVec,
+    /// `hune_alert_channel_tests_total{channel, result}`.
+    pub channel_tests: CounterVec,
+}
+
+/// The values of the label `state` of `hune_alert_alerts` (26.20).
+const ALERT_STATES: [&str; 4] = ["enabled", "disabled", "not_run", "invalid"];
+/// The values of the label `class` (26.20).
+const RUN_CLASSES: [&str; 3] = ["decided", "no_data", "error"];
+/// The values of the label `table` of `hune_alert_retention_lag_seconds` (26.20).
+const RETENTION_TABLES: [&str; 5] = ["values", "run_log", "transitions", "incidents", "silences"];
+
+impl AlertMetrics {
+    fn new() -> AlertMetrics {
+        let one = |values: &'static [&'static str]| -> Vec<[&'static str; 1]> { values.iter().map(|v| [*v]).collect() };
+        let classes = one(&RUN_CLASSES);
+        let class_seed: Vec<&[&str]> = classes.iter().map(|r| &r[..]).collect();
+        let mut tables = one(&RETENTION_TABLES);
+        tables.push(["outbox"]);
+        let table_seed: Vec<&[&str]> = tables.iter().map(|r| &r[..]).collect();
+        let m = AlertMetrics {
+            leader: Gauge::default(),
+            last_tick: Gauge::default(),
+            paused: Gauge::default(),
+            alerts: GaugeVec::default(),
+            runs: CounterVec::new(&class_seed),
+            run_duration: HistogramVec::new(&DURATION_BUCKETS, &class_seed),
+            run_lag: HistogramVec::new(&DURATION_BUCKETS, &[&[]]),
+            runs_in_flight: Gauge::default(),
+            incidents_open: GaugeVec::default(),
+            members_open: Gauge::default(),
+            notifications: CounterVec::new(&[]),
+            notification_duration: HistogramVec::new(&DURATION_BUCKETS, &[]),
+            outbox_pending: Gauge::default(),
+            outbox_oldest_pending: Gauge::default(),
+            state_write_failures: Counter::default(),
+            retention_deleted: CounterVec::new(&table_seed),
+            retention_lag: GaugeVec::default(),
+            channel_tests: CounterVec::new(&[]),
+        };
+        for s in ALERT_STATES {
+            m.alerts.set(&[s], 0);
+        }
+        for k in ["firing", "error"] {
+            m.incidents_open.set(&[k], 0);
+        }
+        for t in RETENTION_TABLES {
+            m.retention_lag.set(&[t], 0);
+        }
+        m
+    }
+
+    fn render(&self, out: &mut String) {
+        write_gauge(out, "hune_alert_leader", "1 on the leader, else 0.", &self.leader);
+        write_gauge(
+            out,
+            "hune_alert_last_tick_timestamp_seconds",
+            "The Unix time of the older of the last complete ticks of the scheduler and of the dispatcher.",
+            &self.last_tick,
+        );
+        write_gauge(out, "hune_alert_paused", "1 while the pod pauses.", &self.paused);
+        write_gauge_vec(out, "hune_alert_alerts", "The alerts of the catalog.", &["state"], &self.alerts);
+        write_counter_vec(out, "hune_alert_runs_total", "The runs that ended.", &["class"], &self.runs);
+        write_histogram(out, "hune_alert_run_duration_seconds", "The time of one run.", &["class"], &self.run_duration);
+        write_histogram(
+            out,
+            "hune_alert_run_lag_seconds",
+            "The start time of a run minus its next_run_at.",
+            &[],
+            &self.run_lag,
+        );
+        write_gauge(out, "hune_alert_runs_in_flight", "The runs that hold a slot.", &self.runs_in_flight);
+        write_gauge_vec(out, "hune_alert_incidents_open", "The open incidents.", &["kind"], &self.incidents_open);
+        write_gauge(
+            out,
+            "hune_alert_members_open",
+            "The members of the open incidents that did not leave.",
+            &self.members_open,
+        );
+        write_counter_vec(
+            out,
+            "hune_alert_notifications_total",
+            "The rows that ended.",
+            &["channel", "kind", "result"],
+            &self.notifications,
+        );
+        write_histogram(
+            out,
+            "hune_alert_notification_duration_seconds",
+            "The time of one send attempt.",
+            &["channel"],
+            &self.notification_duration,
+        );
+        write_gauge(out, "hune_alert_outbox_pending", "The rows in the status pending.", &self.outbox_pending);
+        write_gauge(
+            out,
+            "hune_alert_outbox_oldest_pending_seconds",
+            "The age of the oldest pending row that is due.",
+            &self.outbox_oldest_pending,
+        );
+        write_counter(
+            out,
+            "hune_alert_state_write_failures_total",
+            "The state transactions that failed.",
+            &self.state_write_failures,
+        );
+        write_counter_vec(
+            out,
+            "hune_alert_retention_deleted_total",
+            "The rows that the retention deleted.",
+            &["table"],
+            &self.retention_deleted,
+        );
+        write_gauge_vec(
+            out,
+            "hune_alert_retention_lag_seconds",
+            "The age of the oldest row of the table minus its key, or 0.",
+            &["table"],
+            &self.retention_lag,
+        );
+        write_counter_vec(
+            out,
+            "hune_alert_channel_tests_total",
+            "The test sends.",
+            &["channel", "result"],
+            &self.channel_tests,
+        );
+    }
+}
+
 /// All metrics of the process (14.8).
 #[derive(Debug)]
 pub struct Metrics {
+    /// The metrics of the alerting module (26.20).
+    pub alert: AlertMetrics,
+    alert_on: AtomicBool,
     start_time_seconds: i64,
     ready: Gauge,
     stopping: Gauge,
@@ -284,6 +454,8 @@ impl Metrics {
         let docs: [[&str; 1]; 3] = [["valid"], ["invalid"], ["ignored"]];
         let docs_seed: Vec<&[&str]> = docs.iter().map(|r| &r[..]).collect();
         let m = Metrics {
+            alert: AlertMetrics::new(),
+            alert_on: AtomicBool::new(false),
             start_time_seconds: start_unix_seconds,
             ready: Gauge::default(),
             stopping: Gauge::default(),
@@ -320,6 +492,11 @@ impl Metrics {
             m.documents.set(s, 0);
         }
         m
+    }
+
+    /// Shows the metrics of the alerting module: the start does it with `alerting.enabled = true` (26.20).
+    pub fn enable_alerting(&self) {
+        self.alert_on.store(true, Ordering::Relaxed);
     }
 
     /// Sets `hune_ready`.
@@ -593,6 +770,9 @@ impl Metrics {
             "The spans that the exporter dropped.",
             &self.telemetry_dropped,
         );
+        if self.alert_on.load(Ordering::Relaxed) {
+            self.alert.render(&mut out);
+        }
         out
     }
 }
@@ -721,6 +901,60 @@ mod tests {
             text.lines().filter_map(|l| l.strip_prefix("# TYPE ")).map(|l| l.split(' ').next().unwrap()).collect();
         let want: Vec<&str> = TABLE.iter().map(|t| t.0).collect();
         assert_eq!(order, want);
+    }
+
+    /// The metrics of 26.20 with their label names and their types.
+    const ALERT_TABLE: &[(&str, &str, &[&str])] = &[
+        ("hune_alert_leader", "gauge", &[]),
+        ("hune_alert_last_tick_timestamp_seconds", "gauge", &[]),
+        ("hune_alert_paused", "gauge", &[]),
+        ("hune_alert_alerts", "gauge", &["state"]),
+        ("hune_alert_runs_total", "counter", &["class"]),
+        ("hune_alert_run_duration_seconds", "histogram", &["class"]),
+        ("hune_alert_run_lag_seconds", "histogram", &[]),
+        ("hune_alert_runs_in_flight", "gauge", &[]),
+        ("hune_alert_incidents_open", "gauge", &["kind"]),
+        ("hune_alert_members_open", "gauge", &[]),
+        ("hune_alert_notifications_total", "counter", &["channel", "kind", "result"]),
+        ("hune_alert_notification_duration_seconds", "histogram", &["channel"]),
+        ("hune_alert_outbox_pending", "gauge", &[]),
+        ("hune_alert_outbox_oldest_pending_seconds", "gauge", &[]),
+        ("hune_alert_state_write_failures_total", "counter", &[]),
+        ("hune_alert_retention_deleted_total", "counter", &["table"]),
+        ("hune_alert_retention_lag_seconds", "gauge", &["table"]),
+        ("hune_alert_channel_tests_total", "counter", &["channel", "result"]),
+    ];
+
+    #[test]
+    fn the_metrics_of_26_20_show_only_with_alerting_on_and_have_their_label_sets() {
+        let m = exercised();
+        assert!(!m.render().contains("hune_alert_"));
+        m.enable_alerting();
+        m.alert.runs.inc(&["decided"]);
+        m.alert.run_duration.observe(&["error"], 0.2);
+        m.alert.run_lag.observe(&[], 1.5);
+        m.alert.notifications.inc(&["ops", "opened", "sent"]);
+        m.alert.notification_duration.observe(&["ops"], 0.1);
+        m.alert.channel_tests.inc(&["ops", "ok"]);
+        m.alert.retention_deleted.add(&["values"], 3);
+        let text = m.render();
+        let parsed = parse(&text);
+        assert_eq!(parsed.len(), TABLE.len() + ALERT_TABLE.len());
+        for (name, kind, labels) in ALERT_TABLE {
+            let (got_kind, sets) = parsed.get(*name).unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(got_kind, kind, "{name}");
+            assert!(!sets.is_empty(), "{name} has no sample");
+            let mut want: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
+            want.sort();
+            for set in sets {
+                assert_eq!(*set, want, "{name}");
+            }
+        }
+        for state in ALERT_STATES {
+            assert!(text.contains(&format!("hune_alert_alerts{{state=\"{state}\"}} 0\n")), "{state}");
+        }
+        assert!(text.contains("hune_alert_retention_deleted_total{table=\"outbox\"} 0\n"));
+        assert!(text.contains("hune_alert_leader 0\n"));
     }
 
     #[test]

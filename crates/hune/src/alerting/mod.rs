@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The alerting module at run time (sections 24 to 26): the leader, the scheduler, one run, the write of one run and
+//! the retention. The pure parts are in `hune_core::alert`: the document, the expressions and the state machine. The
+//! statements of the state tables are in `hune_store::postgres::alert_state`.
+//!
+//! - [`leader`]: the schema work of `alerting.postgres` (26.1a), the lock session, the checks, the fence, the
+//!   watchdog, the pause and the stop (26.10, 26.15, 26.18).
+//! - [`scheduler`]: the schedule in memory, the grid, the reconcile of 25.14 and the class C checks (26.11).
+//! - [`run`]: one run of an alert: the clock, the ranges, the queries and the class of 24.5 (24.1 to 24.5).
+//! - [`write`]: the transaction of one run (26.12), of a failed check and of a removal, and their events.
+//! - [`retention`]: the delete batches of 26.9.
+//!
+//! The dispatcher of 26.13 is behind the trait [`Dispatch`]: the leader calls one tick of it each `DISPATCH_TICK`.
+
+pub(crate) mod leader;
+pub(crate) mod retention;
+pub(crate) mod run;
+pub(crate) mod scheduler;
+pub(crate) mod write;
+
+use crate::config::{AlertingConfig, AlertingEnabled, Config};
+use crate::server::source_blocks;
+use crate::server::state::AppState;
+use hune_core::alert::state::RowId;
+use hune_core::alert::{AlertConfig, SourceChecks};
+use hune_core::time::UtcMillis;
+use hune_source::SourceKind;
+use hune_store::postgres::alert_state::{LockSession, StateBlock};
+use hune_store::{Catalog, PgOptions, PgOwnerOptions, Stores};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
+
+/// The periods of 26.2 that the leader measures on `mono()`. The release uses [`Timing::RELEASE`]. A test gives
+/// smaller values, as the hooks of 32.1 rule 3 do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timing {
+    /// `LEADER_RETRY`: the period of the lock try of a follower (26.10 rule 3).
+    pub leader_retry: Duration,
+    /// `LEADER_CHECK`: the period of the check of the lock session (26.10 rule 9).
+    pub leader_check: Duration,
+    /// The deadline of the statement of the check (26.10 rule 9).
+    pub check_deadline: Duration,
+    /// `LEADER_STUCK`: the time with no complete tick after which the watchdog closes the session (26.10 rule 12).
+    pub leader_stuck: Duration,
+    /// `LEADER_REFUSED_WAIT`: the wait after a refused check of the lock (26.10 rule 4).
+    pub leader_refused_wait: Duration,
+    /// `SCHEDULER_TICK` (26.11).
+    pub scheduler_tick: Duration,
+    /// `DISPATCH_TICK` (26.13).
+    pub dispatch_tick: Duration,
+    /// `RETENTION_PERIOD` (26.9).
+    pub retention_period: Duration,
+}
+
+impl Timing {
+    /// The values of 26.2.
+    pub const RELEASE: Timing = Timing {
+        leader_retry: Duration::from_secs(5),
+        leader_check: Duration::from_secs(5),
+        check_deadline: Duration::from_secs(5),
+        leader_stuck: Duration::from_secs(30),
+        leader_refused_wait: Duration::from_secs(60),
+        scheduler_tick: Duration::from_secs(1),
+        dispatch_tick: Duration::from_secs(1),
+        retention_period: Duration::from_secs(60),
+    };
+}
+
+/// `MAX_IN_FLIGHT`: the most queries of one run in flight at one time (26.2, 24.3 rule 2).
+pub const MAX_IN_FLIGHT: usize = 4;
+/// `WRITE_RETRY`: the repeats of a state transaction that fails on a session that stays usable (26.2, 26.12 rule 1).
+pub const WRITE_RETRY: u32 = 1;
+/// `RETENTION_BATCH_ROWS`: the rows of one delete batch of a rule of 26.9, except the incidents (26.2).
+pub const RETENTION_BATCH_ROWS: i64 = 1_000;
+/// `RETENTION_BATCH_INCIDENTS`: the closed incidents of one delete batch (26.2).
+pub const RETENTION_BATCH_INCIDENTS: i64 = 100;
+/// `DISPATCH_BATCH`: the most rows of one tick of the dispatcher (26.2). The retention caps of 26.9 read it.
+pub const DISPATCH_BATCH: u64 = 64;
+
+/// The clock of the module (26.2): `wall()` gives the date. The deadlines and the periods use `tokio::time`, which
+/// never goes back. A test gives its own clock.
+pub trait Clock: Send + Sync {
+    /// The date of now.
+    fn wall(&self) -> UtcMillis;
+}
+
+/// The clock of the system.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn wall(&self) -> UtcMillis {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        UtcMillis::from_millis(ms)
+    }
+}
+
+/// A new row id: a UUID version 7 (26.4 rule 2).
+pub fn new_row_id() -> RowId {
+    RowId(*hune_source::Uuid::now_v7().as_bytes())
+}
+
+/// The role of the pod in the module: the member `alerting` of the body of `/readyz` (26.16 rule 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// `alerting.enabled = false`.
+    Off,
+    /// The pod does not hold the lock.
+    Follower,
+    /// The pod holds the lock.
+    Leader,
+    /// The pod cannot reach the state database, or the schema work waits (26.15).
+    Paused,
+}
+
+impl Role {
+    /// The text of the member.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Off => "off",
+            Role::Follower => "follower",
+            Role::Leader => "leader",
+            Role::Paused => "paused",
+        }
+    }
+}
+
+/// The role of the pod, shared with `/readyz`. It never changes the status of `/readyz` (26.16 rule 1).
+#[derive(Debug)]
+pub struct Status(AtomicU8);
+
+impl Status {
+    /// The first role: `off` with the module off, else `follower`.
+    pub fn new(config: &Config) -> Status {
+        let role = match config.alerting {
+            AlertingConfig::Disabled => Role::Off,
+            AlertingConfig::Enabled(_) => Role::Follower,
+        };
+        Status(AtomicU8::new(role as u8))
+    }
+
+    /// The role.
+    pub fn role(&self) -> Role {
+        match self.0.load(Ordering::SeqCst) {
+            0 => Role::Off,
+            2 => Role::Leader,
+            3 => Role::Paused,
+            _ => Role::Follower,
+        }
+    }
+
+    /// Sets the role.
+    pub fn set(&self, role: Role) {
+        self.0.store(role as u8, Ordering::SeqCst);
+    }
+}
+
+/// The value of the field `reason` of `alerting.leader.lost` (26.19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LostReason {
+    /// The session ended.
+    SessionLost,
+    /// The check of 26.10 rule 9 failed.
+    CheckFailed,
+    /// A write failed again after `WRITE_RETRY` (26.12 rule 1), or its commit failed (rule 2).
+    WriteFailed,
+    /// The fence statement found no lock (26.10 rule 11).
+    FenceFailed,
+    /// The watchdog found no complete tick for `LEADER_STUCK` (26.10 rule 12).
+    Stuck,
+    /// A stop of the process.
+    Stop,
+}
+
+impl LostReason {
+    /// The text of the field.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LostReason::SessionLost => "session_lost",
+            LostReason::CheckFailed => "check_failed",
+            LostReason::WriteFailed => "write_failed",
+            LostReason::FenceFailed => "fence_failed",
+            LostReason::Stuck => "stuck",
+            LostReason::Stop => "stop",
+        }
+    }
+}
+
+/// The end of the leadership: the reason and the SQLSTATE of the error, when there is one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lost {
+    /// The reason.
+    pub reason: LostReason,
+    /// The SQLSTATE.
+    pub sqlstate: Option<String>,
+}
+
+impl Lost {
+    /// The end of the leadership for an error of the lock session that `reason` names, except the fence, which has
+    /// its own reason.
+    pub fn of(reason: LostReason, e: &hune_store::postgres::alert_state::StateError) -> Lost {
+        use hune_store::postgres::alert_state::StateError;
+        match e {
+            StateError::Fence => Lost { reason: LostReason::FenceFailed, sqlstate: None },
+            other => Lost { reason, sqlstate: other.sqlstate().map(str::to_owned) },
+        }
+    }
+}
+
+/// The lock session behind the queue of 26.10 rule 7: a fair lock, so the transactions go one at a time in the order
+/// of their arrival. The holders are the runs (at most `alerting.max_concurrent_evaluations`), the reconcile, the
+/// dispatcher, the retention and the check.
+pub type SessionQueue = tokio::sync::Mutex<LockSession>;
+
+/// The future of one tick of the dispatcher.
+pub type DispatchTick<'a> = Pin<Box<dyn Future<Output = Result<(), Lost>> + Send + 'a>>;
+
+/// The dispatcher of 26.13. The leader calls [`Dispatch::tick`] each `DISPATCH_TICK` while it leads, and counts the
+/// complete ticks for the watchdog (26.10 rule 12) and for `hune_alert_last_tick_timestamp_seconds`. A tick reads at
+/// most `DISPATCH_BATCH` rows and sends its transactions through `queue`: each one starts with the fence of
+/// [`LockSession::begin`]. A tick that gives `Err` ends the leadership. At the end of the leadership, the leader
+/// drops the future of the tick: the sends in flight stop (26.10 rule 13).
+pub trait Dispatch: Send + Sync {
+    /// One tick.
+    fn tick<'a>(&'a self, shared: &'a Shared, queue: &'a SessionQueue) -> DispatchTick<'a>;
+}
+
+/// The dispatcher of a build with no channel client: its tick does nothing, so no row goes out.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoDispatch;
+
+impl Dispatch for NoDispatch {
+    fn tick<'a>(&'a self, _shared: &'a Shared, _queue: &'a SessionQueue) -> DispatchTick<'a> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// The state database (26.1a): the connection of its block, and the owner role for the schema work of
+/// `alerting.postgres`.
+#[derive(Clone)]
+pub struct StateDb {
+    /// The connection of the application role: the lock session and the pool use it (26.10 rule 1).
+    pub options: PgOptions,
+    /// The owner role of `alerting.postgres` (26.1a rule 6). `None` for the database of `storage.postgres`: the open
+    /// of the store did the schema work already.
+    pub owner: Option<PgOwnerOptions>,
+    /// The block.
+    pub block: StateBlock,
+}
+
+/// What the tasks of the module share.
+pub struct Shared {
+    /// The state of the server.
+    pub state: Arc<AppState>,
+    /// The stores.
+    pub stores: Stores,
+    /// The catalog.
+    pub catalog: Arc<Catalog>,
+    /// The keys of the block `alerting`.
+    pub keys: AlertingEnabled,
+    /// The state database.
+    pub db: StateDb,
+    /// The id of the pod (26.10 rule 15).
+    pub instance: RowId,
+    /// The clock.
+    pub clock: Arc<dyn Clock>,
+    /// The periods.
+    pub timing: Timing,
+    /// The dispatcher.
+    pub dispatch: Arc<dyn Dispatch>,
+}
+
+impl Shared {
+    /// The keys of the machine (25.11, 25.12, 25.2 rule 9).
+    pub fn machine_keys(&self) -> hune_core::alert::state::Keys {
+        hune_core::alert::state::Keys {
+            group_window_ms: millis(self.keys.group_window),
+            repeat_interval_ms: millis(self.keys.repeat_interval),
+            max_series: u64::from(self.keys.max_series),
+        }
+    }
+}
+
+/// A duration in whole milliseconds.
+pub fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The view of the configuration that the class C checks of 22.5 read (22.4 steps 7 and 8).
+pub struct ConfigChecks<'a> {
+    config: &'a Config,
+    min_interval_ms: u64,
+}
+
+impl<'a> ConfigChecks<'a> {
+    /// The view of a configuration with the module on.
+    pub fn new(config: &'a Config, keys: &AlertingEnabled) -> ConfigChecks<'a> {
+        ConfigChecks { config, min_interval_ms: millis(keys.min_interval) }
+    }
+}
+
+impl AlertConfig for ConfigChecks<'_> {
+    fn source(&self, id: &str) -> Option<SourceChecks<'_>> {
+        let block = source_blocks::find(self.config, id)?;
+        Some(match block.kind {
+            SourceKind::ClickHouse | SourceKind::Postgres | SourceKind::MySql => SourceChecks::Sql(block.dialect()?),
+            SourceKind::Prometheus => SourceChecks::Prometheus,
+            SourceKind::MongoDb => {
+                let lists = block.mongo?;
+                SourceChecks::MongoDb { collections: lists.collections, databases: lists.databases }
+            }
+            SourceKind::Kafka => {
+                let lists = block.kafka?;
+                SourceChecks::Kafka { topics: lists.topics, groups: lists.groups }
+            }
+            SourceKind::Redis => SourceChecks::Redis { lists: block.redis? },
+        })
+    }
+
+    fn has_channel(&self, name: &str) -> bool {
+        match &self.config.alerting {
+            AlertingConfig::Enabled(a) => a.channels.iter().any(|c| c.name == name),
+            AlertingConfig::Disabled => false,
+        }
+    }
+
+    fn min_interval_ms(&self) -> u64 {
+        self.min_interval_ms
+    }
+}
+
+/// Starts the module of a pod with `alerting.enabled = true`, at step 9 of 14.12 (26.18 rule 1). The function sends
+/// nothing on the network: the leader loop runs in a task, so the module never delays `/readyz` (26.16 rule 2).
+pub fn start(state: Arc<AppState>, stores: Stores, catalog: Arc<Catalog>) -> Result<(), String> {
+    let AlertingConfig::Enabled(keys) = &state.config.alerting else { return Ok(()) };
+    let db = state_db(&state.config)?;
+    let shared = Arc::new(Shared {
+        keys: keys.clone(),
+        state: state.clone(),
+        stores,
+        catalog,
+        db,
+        instance: new_row_id(),
+        clock: Arc::new(SystemClock),
+        timing: state.timing.alerting,
+        dispatch: Arc::new(NoDispatch),
+    });
+    let task = tokio::spawn(leader::run(shared));
+    state.set_alerting_task(task);
+    Ok(())
+}
+
+/// The state database of the configuration (26.1a rules 1 and 2).
+pub fn state_db(config: &Config) -> Result<StateDb, String> {
+    if let Some(pg) = &config.storage.postgres {
+        return Ok(StateDb {
+            options: crate::server::startup::pg_options(pg, true)?,
+            owner: None,
+            block: StateBlock::Storage,
+        });
+    }
+    let Some(conn) = config.state_database() else {
+        return Err("alerting.postgres: the block is necessary when the file has no block storage.postgres".to_owned());
+    };
+    Ok(StateDb {
+        options: crate::server::startup::state_pg_options(conn)?,
+        owner: Some(crate::server::startup::owner_options(conn)),
+        block: StateBlock::Alerting,
+    })
+}

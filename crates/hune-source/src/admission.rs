@@ -202,17 +202,18 @@ impl Admission {
     /// The future is safe to drop: a permit that it holds goes back.
     #[cfg(test)]
     pub(crate) async fn acquire(&self, subject: &str, deadline: Instant) -> Result<Permits, Busy> {
-        self.acquire_keeping(subject, deadline, None).await
+        self.acquire_keeping(Some(subject), deadline, None).await
     }
 
-    /// Takes the permits of the steps 1 to 3 of 8.8 before `deadline`. With `keep` (a lookup B, 7.93), step 3
+    /// Takes the permits of the steps 1 to 3 of 8.8 before `deadline`. A `subject` of `None` skips step 1: the query of
+    /// a run (24.3 rule 5). With `keep` (a lookup B, 7.93), step 3
     /// reserves `2 × max_result_bytes` plus `keep.extra()` in one reservation and puts it in the cell of `keep`.
     ///
     /// A reservation above the whole budget gives `BudgetTooSmall` at once, before any wait. The future is safe to
     /// drop: a permit that it holds goes back.
     pub(crate) async fn acquire_keeping(
         &self,
-        subject: &str,
+        subject: Option<&str>,
         deadline: Instant,
         keep: Option<&KeptMemory>,
     ) -> Result<Permits, Busy> {
@@ -221,13 +222,13 @@ impl Admission {
             return Err(Busy::BudgetTooSmall);
         }
         let mut guard = None;
-        let subject_part = match &self.per_subject {
-            Some(ps) => {
+        let subject_part = match (&self.per_subject, subject) {
+            (Some(ps), Some(subject)) => {
                 let lease = ps.lease(subject);
                 let permit = self.take(&lease.semaphore, deadline, &mut guard).await?;
                 Some((permit, lease))
             }
-            None => None,
+            (Some(_), None) | (None, _) => None,
         };
         let source = self.take(&self.source, deadline, &mut guard).await?;
         let memory = match self.budget.try_reserve(bytes) {
@@ -297,6 +298,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_query_with_no_subject_takes_no_permit_of_a_subject() {
+        // 24.3 rule 5: a run has no subject, so step 1 of 8.8 does not exist for it.
+        let a = admission(4, Some(1), 30, 1000, 10);
+        let _alice = a.acquire("-", a.deadline()).await.unwrap();
+        let _run1 = a.acquire_keeping(None, a.deadline(), None).await.unwrap();
+        let _run2 = a.acquire_keeping(None, a.deadline(), None).await.unwrap();
+        assert_eq!(a.stats().in_flight, 3);
+        assert_eq!(a.subject_entries(), 1);
+        // The source permits still bound the runs.
+        let _run3 = a.acquire_keeping(None, a.deadline(), None).await.unwrap();
+        assert_eq!(a.acquire_keeping(None, a.deadline(), None).await.unwrap_err(), Busy::Timeout);
+    }
+
+    #[tokio::test]
     async fn a_subject_that_waits_does_not_hold_a_source_place() {
         let a = admission(2, Some(1), 30, 1000, 10);
         let _alice = a.acquire("a", a.deadline()).await.unwrap();
@@ -350,7 +365,7 @@ mod tests {
     async fn a_lookup_keeps_one_reservation_after_its_permits() {
         let a = admission(1, None, 5000, 100, 40);
         let keep = KeptMemory::new(30);
-        let p = a.acquire_keeping("-", a.deadline(), Some(&keep)).await.unwrap();
+        let p = a.acquire_keeping(Some("-"), a.deadline(), Some(&keep)).await.unwrap();
         assert_eq!((a.stats().in_flight, a.stats().memory_in_use), (1, 70));
         drop(p);
         assert_eq!((a.stats().in_flight, a.stats().memory_in_use), (0, 70), "the permits go back, the memory stays");
@@ -361,7 +376,7 @@ mod tests {
         assert_eq!(a.stats().memory_in_use, 0);
         // The drop of the last clone of the cell gives the bytes back.
         let keep = KeptMemory::new(10);
-        drop(a.acquire_keeping("-", a.deadline(), Some(&keep)).await.unwrap());
+        drop(a.acquire_keeping(Some("-"), a.deadline(), Some(&keep)).await.unwrap());
         assert_eq!(a.stats().memory_in_use, 50);
         drop(keep);
         assert_eq!(a.stats().memory_in_use, 0);
@@ -374,7 +389,7 @@ mod tests {
         let a = admission(4, None, 5000, 100, 40);
         let t = std::time::Instant::now();
         let keep = KeptMemory::new(61);
-        assert_eq!(a.acquire_keeping("-", a.deadline(), Some(&keep)).await.unwrap_err(), Busy::BudgetTooSmall);
+        assert_eq!(a.acquire_keeping(Some("-"), a.deadline(), Some(&keep)).await.unwrap_err(), Busy::BudgetTooSmall);
         assert!(t.elapsed() < Duration::from_millis(500));
         assert!(keep.take().is_none());
         assert_eq!(a.stats().memory_in_use, 0);
@@ -383,7 +398,7 @@ mod tests {
         let short = admission(4, None, 50, 100, 40);
         let shared = Admission { budget: a.budget.clone(), ..short };
         let keep = KeptMemory::new(30);
-        let wait = shared.acquire_keeping("-", shared.deadline(), Some(&keep));
+        let wait = shared.acquire_keeping(Some("-"), shared.deadline(), Some(&keep));
         tokio::pin!(wait);
         assert!(futures_poll_once(wait.as_mut()).await.is_none(), "the lookup waits");
         assert!(keep.take().is_none(), "a waiting lookup has no reservation");

@@ -111,6 +111,16 @@ pub fn test_timing() -> Timing {
         drain: Duration::from_millis(50),
         probe_sources: false,
         probe_interval: Duration::from_secs(30),
+        alerting: crate::alerting::Timing {
+            leader_retry: Duration::from_millis(200),
+            leader_check: Duration::from_millis(300),
+            check_deadline: Duration::from_secs(2),
+            leader_stuck: Duration::from_secs(3),
+            leader_refused_wait: Duration::from_millis(500),
+            scheduler_tick: Duration::from_millis(100),
+            dispatch_tick: Duration::from_millis(100),
+            retention_period: Duration::from_millis(500),
+        },
     }
 }
 

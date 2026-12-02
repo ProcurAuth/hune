@@ -31,6 +31,7 @@ fn kind_text(kind: LogKind) -> &'static str {
         LogKind::Annotation => "annotation",
         LogKind::Preview => "preview",
         LogKind::Probe => "probe",
+        LogKind::Alert => "alert",
     }
 }
 

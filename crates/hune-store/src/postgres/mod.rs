@@ -22,6 +22,7 @@ macro_rules! with_read {
     }};
 }
 
+pub mod alert_state;
 mod conn;
 #[cfg(test)]
 mod lint;
@@ -138,6 +139,55 @@ fn window(n: i32, k: Option<i32>, m: i32) -> Window {
         Some(k) if k > n => Window::Partial,
         Some(k) if k > m => Window::Outside(k),
         Some(_) => Window::Inside,
+    }
+}
+
+/// The answer of a read of the version row (P32) that failed (5.30). `Refused` only when the table `hune_schema` or the
+/// schema `public` is missing (SQLSTATE `42P01`, `3F000`). Any other failure is `Temporary`.
+pub(crate) fn version_read_failure(e: &tokio_postgres::Error) -> SchemaError {
+    let code = e.code().map(|c| c.code().to_owned());
+    let refused = |message: &str| SchemaError {
+        kind: SchemaErrorKind::Refused,
+        key: "storage.postgres.database",
+        message: message.to_owned(),
+        sqlstate: None,
+    };
+    match code.as_deref() {
+        Some("42P01") => refused("storage.postgres.database: the table hune_schema is missing; the schema is gone"),
+        Some("3F000") => refused("storage.postgres.database: the schema public is missing; the schema is gone"),
+        _ => SchemaError {
+            kind: SchemaErrorKind::Temporary,
+            key: if code.as_deref() == Some("57014") {
+                "storage.postgres.statement_timeout"
+            } else {
+                "storage.postgres.host"
+            },
+            message: format!("storage.postgres: the schema check failed: {}", conn::describe(e)),
+            sqlstate: code,
+        },
+    }
+}
+
+/// The verdict of the window K <= M <= N on a version row that the read gave (5.30): `Refused` when the schema left
+/// the window of the binary.
+pub(crate) fn window_verdict(found: i32, reader: Option<i32>, m: i32) -> Result<(), SchemaError> {
+    let refused = |message: String| SchemaError {
+        kind: SchemaErrorKind::Refused,
+        key: "storage.postgres.database",
+        message,
+        sqlstate: None,
+    };
+    match window(found, reader, m) {
+        Window::Inside => Ok(()),
+        Window::Older => Err(refused(format!(
+            "storage.postgres.database: the schema number {found} is lower than the schema number {m} of this binary; the schema left the window"
+        ))),
+        Window::Outside(k) => Err(refused(format!(
+            "storage.postgres.database: the schema number {found} has min_reader {k}, above the schema number {m} of this binary; the schema left the window"
+        ))),
+        Window::Partial => Err(refused(format!(
+            "storage.postgres.database: the schema number {found} has no usable min_reader; the schema is partial"
+        ))),
     }
 }
 
@@ -446,53 +496,17 @@ impl PgStore {
             message: format!("storage.postgres: the schema check has no connection: {}", conn::describe_pool(&e)),
             sqlstate: None,
         })?;
-        let refused = |message: String| SchemaError {
-            kind: SchemaErrorKind::Refused,
-            key: "storage.postgres.database",
-            message,
-            sqlstate: None,
-        };
         let (found, reader) = match read_version(&obj).await {
             Ok(v) => v,
             Err(e) => {
-                let code = e.code().map(|c| c.code().to_owned());
-                return Err(match code.as_deref() {
-                    Some("42P01") => refused(
-                        "storage.postgres.database: the table hune_schema is missing; the schema is gone".to_owned(),
-                    ),
-                    Some("3F000") => refused(
-                        "storage.postgres.database: the schema public is missing; the schema is gone".to_owned(),
-                    ),
-                    _ => {
-                        if conn::is_broken(&e) || obj.is_closed() {
-                            drop(Object::take(obj));
-                        }
-                        SchemaError {
-                            kind: SchemaErrorKind::Temporary,
-                            key: if code.as_deref() == Some("57014") {
-                                "storage.postgres.statement_timeout"
-                            } else {
-                                "storage.postgres.host"
-                            },
-                            message: format!("storage.postgres: the schema check failed: {}", conn::describe(&e)),
-                            sqlstate: code,
-                        }
-                    }
-                });
+                let failure = version_read_failure(&e);
+                if failure.kind == SchemaErrorKind::Temporary && (conn::is_broken(&e) || obj.is_closed()) {
+                    drop(Object::take(obj));
+                }
+                return Err(failure);
             }
         };
-        match window(found, reader, m) {
-            Window::Inside => Ok(()),
-            Window::Older => Err(refused(format!(
-                "storage.postgres.database: the schema number {found} is lower than the schema number {m} of this binary; the schema left the window"
-            ))),
-            Window::Outside(k) => Err(refused(format!(
-                "storage.postgres.database: the schema number {found} has min_reader {k}, above the schema number {m} of this binary; the schema left the window"
-            ))),
-            Window::Partial => Err(refused(format!(
-                "storage.postgres.database: the schema number {found} has no usable min_reader; the schema is partial"
-            ))),
-        }
+        window_verdict(found, reader, m)
     }
 
     /// Step 6 of 5.29: the role is not a superuser and owns no Hune table (D76, P30).

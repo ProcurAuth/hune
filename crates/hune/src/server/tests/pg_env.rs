@@ -216,6 +216,12 @@ impl PgEnv {
         self.hold(database, "SELECT pg_advisory_lock(8532464671393841153), pg_sleep(3600)")
     }
 
+    /// Holds the session lock of the leader of the alerting module (the key 8532464671393841155, 26.2) in a session of
+    /// the administrator, until the guard drops. The function returns when the session holds the lock.
+    pub fn hold_leader_lock(&self, database: &str) -> LockHolder {
+        self.hold(database, "SELECT pg_advisory_lock(8532464671393841155), pg_sleep(3600)")
+    }
+
     /// Holds a lock on the table `hune_schema` in a session of the administrator, until the guard drops. A step
     /// that changes the table waits for it. The function returns when the session holds the lock.
     pub fn hold_schema_table(&self, database: &str) -> LockHolder {

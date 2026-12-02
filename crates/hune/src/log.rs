@@ -355,12 +355,15 @@ impl Logger {
     /// Writes the line of a fact of the schema work (14.7): `store.schema.plan`, `store.schema.created`,
     /// `store.schema.migrated` or `store.schema.current`. `steps` of the plan is the text of the schema numbers, for
     /// example `2,3`, and the empty text when no step runs. The line of `current` has the same number in `from` and `to`.
-    pub fn store_schema_event(&self, event: &SchemaEvent) {
+    /// `block` is the block of the database: `storage.postgres`, or `alerting.postgres` for the state database of
+    /// the alerts (26.1a, 26.19).
+    pub fn store_schema_event(&self, event: &SchemaEvent, block: &str) {
         let level = LogLevel::Info;
         match event {
             SchemaEvent::Plan { from, to, min_reader, steps, wal_lsn } => {
                 let list = steps.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
                 self.event(level, "store.schema.plan")
+                    .field("block", block)
                     .field("from", *from)
                     .field("to", *to)
                     .field("min_reader", *min_reader)
@@ -370,6 +373,7 @@ impl Logger {
             }
             SchemaEvent::Created { to, min_reader, duration_ms } => {
                 self.event(level, "store.schema.created")
+                    .field("block", block)
                     .field("from", 0)
                     .field("to", *to)
                     .field("min_reader", *min_reader)
@@ -378,6 +382,7 @@ impl Logger {
             }
             SchemaEvent::Migrated { from, to, step, duration_ms } => {
                 self.event(level, "store.schema.migrated")
+                    .field("block", block)
                     .field("from", *from)
                     .field("to", *to)
                     .field("step", *step)
@@ -386,6 +391,7 @@ impl Logger {
             }
             SchemaEvent::Current { version, min_reader, binary, duration_ms } => {
                 self.event(level, "store.schema.current")
+                    .field("block", block)
                     .field("from", *version)
                     .field("to", *version)
                     .field("min_reader", *min_reader)
@@ -398,14 +404,22 @@ impl Logger {
 
     /// Writes `store.schema.waiting` (14.7). Call it one time for each change of the cause of a wait. `reason` is the
     /// message of the schema work: it holds the SQLSTATE and never the DETAIL of the error.
-    pub fn store_schema_waiting(&self, reason: &str, sqlstate: Option<&str>) {
-        self.event(LogLevel::Warn, "store.schema.waiting").field("reason", reason).opt_str("sqlstate", sqlstate).emit();
+    pub fn store_schema_waiting(&self, reason: &str, sqlstate: Option<&str>, block: &str) {
+        self.event(LogLevel::Warn, "store.schema.waiting")
+            .field("block", block)
+            .field("reason", reason)
+            .opt_str("sqlstate", sqlstate)
+            .emit();
     }
 
     /// Writes `store.schema.refused` (14.7): the schema work or a poll finds a schema that the binary must not use.
     /// `key` is the configuration key that the message names.
-    pub fn store_schema_refused(&self, key: &str, reason: &str) {
-        self.event(LogLevel::Error, "store.schema.refused").field("key", key).field("reason", reason).emit();
+    pub fn store_schema_refused(&self, key: &str, reason: &str, block: &str) {
+        self.event(LogLevel::Error, "store.schema.refused")
+            .field("block", block)
+            .field("key", key)
+            .field("reason", reason)
+            .emit();
     }
 
     /// Writes `telemetry.export_failed` (14.7). Call it one time for each change of state.
@@ -577,11 +591,11 @@ mod tests {
             SchemaEvent::Current { version: 4, min_reader: 3, binary: 3, duration_ms: 5 },
         ];
         for e in &events {
-            log.store_schema_event(e);
+            log.store_schema_event(e, "storage.postgres");
         }
-        log.store_schema_waiting("a lock is not free (SQLSTATE 55P03)", Some("55P03"));
-        log.store_schema_waiting("cannot connect", None);
-        log.store_schema_refused("storage.postgres.database", "the schema is outside the window");
+        log.store_schema_waiting("a lock is not free (SQLSTATE 55P03)", Some("55P03"), "storage.postgres");
+        log.store_schema_waiting("cannot connect", None, "alerting.postgres");
+        log.store_schema_refused("storage.postgres.database", "the schema is outside the window", "storage.postgres");
         let lines: Vec<Value> = log.memory_lines().iter().map(|l| serde_json::from_str(l).unwrap()).collect();
         let shape = |v: &Value| {
             let Value::Object(map) = v else { panic!("{v}") };
@@ -596,18 +610,18 @@ mod tests {
             v
         };
         assert_eq!((lines[0]["event"].as_str(), lines[0]["level"].as_str()), (Some("store.schema.plan"), Some("info")));
-        assert_eq!(shape(&lines[0]), sorted(&["from", "to", "min_reader", "steps", "wal_lsn"]));
+        assert_eq!(shape(&lines[0]), sorted(&["block", "from", "to", "min_reader", "steps", "wal_lsn"]));
         assert_eq!(lines[0]["steps"], "3");
         assert_eq!(lines[1]["steps"], "2,3");
         assert_eq!(lines[2]["steps"], "");
         assert_eq!(lines[0]["wal_lsn"], "0/16B3748");
         assert_eq!(lines[3]["event"], "store.schema.created");
-        assert_eq!(shape(&lines[3]), sorted(&["from", "to", "min_reader", "duration_ms"]));
+        assert_eq!(shape(&lines[3]), sorted(&["block", "from", "to", "min_reader", "duration_ms"]));
         assert_eq!((lines[3]["from"].as_i64(), lines[3]["to"].as_i64()), (Some(0), Some(3)));
         assert_eq!(lines[4]["event"], "store.schema.migrated");
-        assert_eq!(shape(&lines[4]), sorted(&["from", "to", "step", "duration_ms"]));
+        assert_eq!(shape(&lines[4]), sorted(&["block", "from", "to", "step", "duration_ms"]));
         assert_eq!(lines[5]["event"], "store.schema.current");
-        assert_eq!(shape(&lines[5]), sorted(&["from", "to", "min_reader", "binary", "duration_ms"]));
+        assert_eq!(shape(&lines[5]), sorted(&["block", "from", "to", "min_reader", "binary", "duration_ms"]));
         assert_eq!(
             (lines[5]["from"].as_i64(), lines[5]["to"].as_i64(), lines[5]["binary"].as_i64()),
             (Some(4), Some(4), Some(3))
@@ -616,14 +630,16 @@ mod tests {
             (lines[6]["event"].as_str(), lines[6]["level"].as_str()),
             (Some("store.schema.waiting"), Some("warn"))
         );
-        assert_eq!(shape(&lines[6]), sorted(&["reason", "sqlstate"]));
+        assert_eq!(shape(&lines[6]), sorted(&["block", "reason", "sqlstate"]));
+        assert_eq!(lines[6]["block"], "storage.postgres");
+        assert_eq!(lines[7]["block"], "alerting.postgres");
         assert_eq!(lines[6]["sqlstate"], "55P03");
         assert!(lines[7]["sqlstate"].is_null());
         assert_eq!(
             (lines[8]["event"].as_str(), lines[8]["level"].as_str()),
             (Some("store.schema.refused"), Some("error"))
         );
-        assert_eq!(shape(&lines[8]), sorted(&["key", "reason"]));
+        assert_eq!(shape(&lines[8]), sorted(&["block", "key", "reason"]));
     }
 
     #[test]

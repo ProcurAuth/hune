@@ -111,6 +111,7 @@ for v in $VERSIONS; do
     # The unit tests of the module and the integration tests of the binary, with the ignored ones.
     {
         cargo test -p hune --locked --bin hune -- --include-ignored pg_serve:: --test-threads=4 &&
+            cargo test -p hune --locked --bin hune -- --include-ignored alerting_pg:: --test-threads=4 &&
             cargo test -p hune --locked --test pg_cli -- --include-ignored --test-threads=4
     } >"$LOG.run" 2>&1 || status=1
     tee -a "$LOG" <"$LOG.run"
