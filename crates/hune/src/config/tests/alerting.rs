@@ -232,7 +232,7 @@ fn al_k02_with_enabled_true_each_key_of_29_4_is_necessary() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K03: the contradictions C90 to C100, with the messages of 29.8.
+// AL-K03: the contradictions C90 to C100, with the messages of 29.8. C101 to C103 are in the module `alerting_postgres`.
 // ---------------------------------------------------------------------------------------
 
 #[test]
@@ -481,7 +481,7 @@ fn al_k03_c100_the_ca_file_exists_exactly_when_a_channel_block_exists() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K04: the warnings W30 to W33.
+// AL-K04: the warnings W30 to W33. The second message of W30, W34 and W35 are in the module `alerting_postgres`.
 // ---------------------------------------------------------------------------------------
 
 /// The local file with the block `alerting` of the distributed file and the PostgreSQL store of the distributed file:
