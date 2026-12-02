@@ -152,7 +152,7 @@ test("the alert pages: alert/page.js and its static closure, with the chart engi
   for (const engine of ["panels/timeseries.js", "vendor/chdash/app_chart_core.js"]) assert.ok(loaded.includes(engine), `${engine} is not in the closure`);
   assert.ok(!loaded.some((f) => f.startsWith("editor/")), "an editor module is in the static closure of the alert pages");
   for (const builder of ["alert/builder.js", "alert/expressions.js", "alert/options.js", "alert/dry_run.js"]) assert.ok(!loaded.includes(builder), `${builder} is in the static closure`);
-  // The import() calls of the page modules: the builder of lot L11 (30a.9) and the save_id of the editor (6.6).
+  // The import() calls of the page modules: the builder (30a.9) and the save_id of the editor (6.6).
   const lazy = loaded.filter((f) => f.startsWith("alert/")).flatMap((f) => [...text(join(WEB, "js", f)).matchAll(/import\(\s*["']([^"']+)["']/g)].map((m) => `${f} ${m[1]}`));
   assert.deepEqual(lazy.sort(), ["alert/api.js ../editor/draft.js", "alert/workspace.js ./builder.js"]);
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Functional checks of the alert pages on the harness (server.mjs and its fake API): node tests/alert_harness/flow.mjs. A test tool of lot L10:
-// it checks the page against the fake answers of section 30 before the server of lot L8 exists. The browser cases of 32.17 (lot L12) run
+// Functional checks of the alert pages on the harness (server.mjs and its fake API): node tests/alert_harness/flow.mjs. A test tool:
+// it checks the page against the fake answers of section 30 before the server of section 30 exists. The browser cases of 32.17 run
 // against the real server. Each check prints "ok" or "FAIL"; the exit code is the count of failures.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

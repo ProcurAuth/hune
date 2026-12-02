@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The harness of the alert pages: a small HTTP server that serves the shell of web/shell.html, the files of web/ and the fake API of
-// fake_api.mjs, so a person or a script can open the page `alerts` in a real browser before the server of lot L8 exists. A test tool: it is not
+// fake_api.mjs, so a person or a script can open the page `alerts` in a real browser before the server of section 30 exists. A test tool: it is not
 // shipped. Run: node tests/alert_harness/server.mjs [port]. `GET /__scenario?name=<name>` changes the scenario of the fake API, and
-// `GET /__log` gives the requests that the page sent. When web/js/alert/builder.js (lot L11) is absent, the server gives builder_stub.js in its place.
+// `GET /__log` gives the requests that the page sent. When web/js/alert/builder.js (30a.9) is absent, the server gives builder_stub.js in its place.
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";

@@ -1,5 +1,5 @@
 // The workspace of one alert (30a.8, 30a.9, 30a.17): the title row, the chart of the alert with its levels, the state strip and the lane of
-// the runs, the tabs Builder and History, and the form of a silence. The tab Builder is the module `builder.js` of lot L11: it loads with
+// the runs, the tabs Builder and History, and the form of a silence. The tab Builder is the module `builder.js` (30a.9 to 30a.15): it loads with
 // import() when the tab opens (30a.1 rule 4), and it gets the host object of `builderHost` below.
 //
 // The host points of the builder (for `builder.js`):

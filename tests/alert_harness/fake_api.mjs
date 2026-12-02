@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // A fake API of the alert module with the answer shapes of section 30, for the harness page of the alert pages (server.mjs). It is a test tool:
-// it is not shipped and it is not the server of lot L8. The data is a fixed set of 16 alerts in four groups, made from the time of each request,
+// it is not shipped and it is not the server of section 30. The data is a fixed set of 16 alerts in four groups, made from the time of each request,
 // so each age and each chart is fresh. `scenario` changes the whole answer set: "normal", "pgaway" (PostgreSQL does not answer, 30a.19),
 // "noleader", "viewer" (alert.read only), "readonly" (storage.read_only = true) and "off" (alerting.enabled = false).
 
