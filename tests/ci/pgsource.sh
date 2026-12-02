@@ -288,6 +288,9 @@ one_version() {
 
 # The versions run at the same time. Each one has its own compose project, its own port and its own output file. The
 # build of the tests starts first, in the background, so the compile runs while the containers start.
+# Install the toolchain of rust-toolchain.toml once, before the cargo runs start together:
+# two installs of a rustup component at the same time conflict.
+cargo --version >/dev/null || { echo "error: cargo does not start" >&2; exit 1; }
 RT_NORUN=--no-run run_tests "$BASE/prebuild.log" >/dev/null 2>&1 &
 prebuild_pid=$!
 pids=

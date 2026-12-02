@@ -446,6 +446,9 @@ if [ -n "$DEV_DIR" ]; then
     one_version "$1"
     exit "$?"
 fi
+# Install the toolchain of rust-toolchain.toml once, before the cargo runs start together:
+# two installs of a rustup component at the same time conflict.
+cargo --version >/dev/null || { echo "error: cargo does not start" >&2; exit 1; }
 RT_NORUN=--no-run run_tests "$BASE/prebuild.log" "$BASE/prebuild-noserver.log" >/dev/null 2>&1 &
 prebuild_pid=$!
 pids=

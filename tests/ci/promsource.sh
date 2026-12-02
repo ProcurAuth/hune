@@ -393,6 +393,9 @@ make_tls "$BASE/tls"
 # --dev or --fixture-only runs no test, so it builds nothing.
 prebuild_pid=""
 if [ -z "$DEV_DIR" ] && [ "$FIXTURE_ONLY" -eq 0 ]; then
+    # Install the toolchain of rust-toolchain.toml once, before the cargo runs start together:
+    # two installs of a rustup component at the same time conflict.
+    cargo --version >/dev/null || { echo "error: cargo does not start" >&2; exit 1; }
     RT_NORUN=--no-run run_tests "$BASE/prebuild.log" "$BASE/prebuild-nosrv.log" >/dev/null 2>&1 &
     prebuild_pid=$!
 fi
