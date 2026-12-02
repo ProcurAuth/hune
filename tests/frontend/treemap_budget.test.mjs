@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// FE-114 (9.19l, section 2, rule 14): the time of the tree and the layout of 5,000 rows is 50 ms or less on the main thread (the best of 7 runs after
-// 2 warm-ups). Each test fails on the base commit: `treemap_model.js` does not exist there. The static rules of the module (no `innerHTML`, `eval`,
+// FE-114 (9.19l, section 2, rule 14): the time of the tree, the groups of "Others" and the layout of 5,000 rows is 50 ms or less on the main thread
+// (the best of 7 runs after 2 warm-ups). Each test fails on the base commit: `treemap_model.js` does not exist there. The static rules of the module (no `innerHTML`, `eval`,
 // `new Function`, `setInterval`, no regular expression built from data) are in `panels_native_rules.test.mjs`, which lists `treemap_model.js` and
 // `panels/treemap.js`.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PAGE_PADDING, layoutTreemap } from "../../web/js/treemap_layout.js";
-import { MAX_TREEMAP_ROWS, buildTree } from "../../web/js/treemap_model.js";
+import { layoutTreemap } from "../../web/js/treemap_layout.js";
+import { MAX_TREEMAP_ROWS, buildTree, groupTree } from "../../web/js/treemap_model.js";
 import { displayNames } from "../../web/js/names.js";
 import { toFields } from "./helpers.mjs";
 
@@ -44,8 +44,10 @@ for (const [name, groups, sep] of [["flat", 0, null], ["in 50 groups", 50, "/"]]
       const o = { tiling, label_field: null, size_field: null, color_field: null, group_field: null, label_fields: [], path_separator: sep };
       const ms = best(() => {
         const built = buildTree(fields, names, o, MAX_TREEMAP_ROWS);
-        const rects = layoutTreemap(built.root, 1400, 900, tiling, PAGE_PADDING);
-        assert.equal(rects.length, MAX_TREEMAP_ROWS + (groups || 0));
+        assert.equal(built.stats.tiles, MAX_TREEMAP_ROWS);
+        // Each cell holds 1 % of the total or is an "Others": the page draws a few cells, not 5,000.
+        const cells = layoutTreemap(groupTree(built.root), 1400, 900, tiling);
+        assert.ok(cells.length > 0 && cells.length <= 1000, String(cells.length));
       });
       assert.ok(ms <= 50, `${ms.toFixed(1)} ms`);
     });

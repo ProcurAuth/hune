@@ -111,8 +111,8 @@ web/
     geo_model.js             the tile URL grammar, Web Mercator, the tiles of a view and the caps of the map (9.19i): pure functions with no DOM access
     status_model.js          the rank, the order, the lines and the cap of the status card (9.19j): pure functions with no DOM access
     clock_model.js           the patterns, the lines, the target, the counts and the automatic size of the clock (9.19k): pure functions with no DOM access
-    treemap_model.js         the rules of the data, the tree, the caps and the colour of a tile of the treemap (9.19l): pure functions with no DOM access
-    treemap_layout.js        the child order, the five tilings and the round of the rectangles of the treemap (9.19l): pure functions with no DOM access
+    treemap_model.js         the rules of the data, the tree, the caps, the groups, the labels, the card and the colour of a tile of the treemap (9.19l): pure functions with no DOM access
+    treemap_layout.js        the child order, the five tilings and the cells of the treemap, a port of ClickHouse Dash (9.19l): pure functions with no DOM access
     graph_model.js           the check of the frame, the values of the nodes, the layout, the keys and the caps of the service graph (9.19m): pure functions with no DOM access
     calendar_model.js        the days, the values, the grid, the sizes, the month labels and the caps of the calendar heatmap (9.19n): pure functions with no DOM access
     xyz_model.js             the projection, the ticks, the depth order, the pick, the view and the caps of the 3-D chart (9.19o): pure functions with no DOM access
@@ -157,7 +157,7 @@ web/
                              geomap.js: the tiles, the plain background, the markers and the card of the type `geomap` (9.19i)
                              status.js: the card, the count line and the lists of the type `status` (9.19j)
                              clock.js: the lines of the clock and the timer of the page, for the type `clock` (9.19k)
-                             treemap.js: the canvas, the card, the menu and the text alternative of the type `treemap` (9.19l)
+                             treemap.js: the cells, the card, the menu, the legend and the text alternative of the type `treemap` (9.19l)
                              service_graph.js: the SVG, the card and the keys of the type `service_graph` (9.19m)
                              calendar_heatmap.js: the canvas, the legend, the card and the text alternative of the type `calendar_heatmap` (9.19n)
                              xyzchart.js: the canvas, the card and the controls of the type `xyzchart` (9.19o)
@@ -1454,7 +1454,7 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
 - The body of a chart panel has no padding above the plot. These panels are the types `timeseries`, `barchart`, `xychart`, `timeline`, `heatmap` and `histogram`. The token `--panel-plot-top` is `0px`. The plot is then 33 px under the top of the panel.
   - The engine keeps 8 px above the first grid line, for the label of the top tick.
   - The preview of a panel that waits for data follows the same rule.
-  - The body of a `treemap` has no padding on the four sides. Its layout keeps its own edge of 4 px (9.19l).
+  - The body of a `treemap` has no padding on the four sides. The treemap keeps its own padding of 4 px (9.19l).
   - The other types keep the padding of 8 px on the four sides.
 - The title and the description show after the replacement of the variables (9.13). The text of a panel link shows in the same way.
 - The icon of the description is 16 px, and it follows the title at 8 px. The title gets an ellipsis when it is too long. The menu button has 16 px of room before it, and this room comes from the title. In a title bar of 184 px, the title next to the icon of the description has 88 px.
@@ -3827,7 +3827,9 @@ The message has `data-testid="clock-<key>-note"`. The tests of the timer wrap `s
 
 ### 9.19l Treemap (type `treemap`)
 
-A treemap draws the rows of a table as nested rectangles (4.33j). The pure modules `treemap_model.js` and `treemap_layout.js` (9.2) hold the rules of the data, the tree, the caps, the colour of a tile and the layout. They have no DOM access. The module `panels/treemap.js` draws on one canvas of Hune and builds the card, the menu and the text alternative. The page uses no library. The vectors of FE-110 come from the measure of the Treemap panel plugin 2.1.1 on Grafana 12.4.2, and a length is in CSS pixels.
+A treemap draws the rows of a table as nested cells (4.33j). Its look and its behaviour are a port of the size map of ClickHouse Dash (`app_explorer_treemap.js`). The cells have a tint with the text colour on it, and a group is a frame with a header. The node "Others" holds the small nodes. The labels shrink with the cell, and a card follows the pointer.
+
+The pure modules `treemap_model.js` and `treemap_layout.js` (9.2) hold the rules of the data, the tree, the caps, the groups and the layout. They also hold the colour of a tile, the fit of the labels and the card, and they have no DOM access. The module `panels/treemap.js` builds one element for each cell, the card, the menu, the legend and the text alternative. The page uses no library. The vectors of FE-110 come from the measure of ClickHouse Dash 1.6.0 in Chrome, and a length is in CSS pixels.
 
 **1. The data.** The page reads the fields after the transforms (9.21).
 
@@ -3858,23 +3860,40 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
     - Two rows with the same path give the error `Row <n> repeats the tile <path>. Each tile needs its own label.`
     - A path that is a tile in one row and a group in another gives the error `Row <n>: the tile <path> has a size and also has sub-tiles.`
     - The row of the error is the later row.
-12. The note. Some rows can be not tiles (rule 10). Then the panel shows the note `<a> rows have no size and <b> rows have the size 0. They are not drawn.` The note shows at the bottom left, on an opaque background (the token `--panel`). Its text has 4.5:1 with that background over any tile. For a count of 1, the words `rows have` become `row has`. "View data" shows the note.
+12. The note. Some rows can be not tiles (rule 10). Then the panel shows the note `<a> rows have no size and <b> rows have the size 0. They are not drawn.` The note is at the right of the footer under the map (section 3, rule 11). It has the muted colour. For a count of 1, the words `rows have` become `row has`. "View data" shows the note.
 13. The value of a node is the size of a tile, or the sum of the values of its children. The page adds in the order of the rows. The sum is finite, because of the bound of rule 9. A group with no tile is not in the tree.
 14. A panel with zero rows, and a panel in which no row is a tile, show "No data" in the state `empty` (9.11).
 15. The checks of the rows come in the order of the rows. In one row they come in this order: the label (rule 5), the size (rule 9), the path (rule 7) and the tree (rule 11). The first failure gives the message, and the panel draws nothing.
 
-**2. The layout.** The pure module `treemap_layout.js` holds this function. The inputs are the tree, the width `W` and the height `H` of the canvas box, the option `tiling`, and four paddings. The function has no DOM access and never changes a value to make it fit. It gives one rectangle in whole pixels for each node under the root.
+**2. The layout.** The pure module `treemap_layout.js` holds this function. It is a port of `mount()` of the size map of ClickHouse Dash. The inputs are the tree after the groups of rule 3, the width `W` and the height `H` of the map, and the option `tiling`. The function has no DOM access and never changes a value to make it fit.
 
-1. The page has four paddings. The gap between two siblings is 4. The outer padding of a group is 4. The header of a group is 27, and the header of the root is 4. The function takes them as arguments. A test can then use the header of 27 of the set `plugin` of FE-110.
-2. The order. The children of each node come in the order of their values, the largest first. Two equal values keep the order of the rows. A group counts with the value of rule 13 of section 1.
-3. The rectangle of the root has the corners `(0, 0)` and `(W, H)`. The page computes the other rectangles in real numbers, from the root down. It rounds them only at the end (rule 7).
-4. The area of the children. Take the rectangle of a node that has children. The area for its children is this rectangle less `outer padding - gap / 2` at the left, the right and the bottom. It is less `header - gap / 2` at the top. With the paddings of the page, the root has 2 on each of its four sides. A group has 25 at the top and 2 on the other three sides.
-5. The cell. A tile rule (rules 8 to 12) divides the area of the children into one cell for each child. The rectangle of a child is its cell less `gap / 2` (2) on each of the four sides.
-6. The collapse. After each cut of rule 4 and rule 5, look at each axis. When the far edge is below the near edge, both edges take the value half way between them. The rectangle then has the size 0 on that axis.
-7. The round. When all the rectangles are known, round each of the four edges of each rectangle to the nearest whole number. A half goes up. The width is the difference of the two rounded edges. The page never rounds a size. A rectangle with a width or a height of 0 after the round is not painted.
-8. `dice` puts the children side by side from the left. Take the area `(x0, y0, x1, y1)` and the value `V` of the node. Let `k` be `(x1 - x0) / V`. The first tile starts at `x0`, and each other tile starts where the tile before it ends. A tile ends at its start plus its value times `k`. All the tiles have the height of the area.
-9. `slice` puts the children one below the other from the top. Let `k` be `(y1 - y0) / V`. The first tile starts at `y0`, and each other tile starts where the tile before it ends. A tile ends at its start plus its value times `k`. All the tiles have the width of the area.
-10. `slice_dice`. The rule depends on the depth of the node whose children the page places. The root has the depth 0. A node of an even depth places its children as `dice`. A node of an odd depth places its children as `slice`. Thus the groups of the first level stack their children, and the root puts its children side by side.
+The function gives one cell for each node that the page draws, in real numbers.
+
+1. The geometry. The constants `GEOMETRY` are the values of ClickHouse Dash.
+
+| Constant | Value | Rule |
+|---|---|---|
+| `gap`, `gapShare` | 2, 0.04 | The space between two cells. It is at most 4 % of the width and 4 % of the height of the cell. |
+| `header`, `headerRoom` | 26, 30 | The header of a group that opens. It is less when the group has less than 30 px under the header. |
+| `inset` | 2 | The space inside a group that opens. It is at most a quarter of the width and of the height of the group. |
+| `maxDepth` | 5 | A group of the depth 5 or more does not open. A child of the root has the depth 1. |
+| `branchWidth`, `narrowWidth`, `narrowHeight`, `branchHeight` | 80, 36, 160, 84 | A group opens when its cell is 80 px wide, or 36 px wide and 160 px high, and 84 px high. |
+| `otherInlineHeight`, `otherStackedHeight`, `otherInlineWidth`, `minRegular` | 26, 34, 180, 30 | The strip of "Others" (rule 6). |
+
+2. The order. The children of each node come in the order of their values, the largest first. Two equal values keep the order of the rows. "Others" comes after a child with the same value.
+3. The groups of "Others". The threshold is 1 % of the value of the root, at each level. For whole sizes, this is the rule `ceil(1 %)` of ClickHouse Dash.
+    - A child below the threshold joins one node "Others" of its parent. "Others" has the exact sum and the count of its members. It also has the kind of its last member (`tile` or `group`). It never opens.
+    - A level with one child that is a group with children takes the children of that group.
+    - A level with one tile, or with one group that has no children, becomes that node with the value of the level.
+    - A level with "Others" alone loses it, because its parent gives the totals. The root keeps "Others" alone, because no cell gives the totals of the root.
+    - Each cell thus holds 1 % of the total or is an "Others". A level has at most 100 cells, and the tree has at most 5 levels of cells.
+4. The cells. The children of the root go in the box `(0, 0)` to `(floor(W), floor(H))`. The cell of a node is its area of rule 7 less half of the gap on each side. A cell of less than 1 px on an axis is not drawn, and its children are not drawn.
+5. A group opens when it has children and the size of rule 1. Its children go in its cell less the header at the top and less the inset on each side. A group that does not open is one cell. It shows its name, its size and the count of its tiles.
+6. "Others" with other children is a strip at the bottom of the area, across its width. Its height is its share of the value. The strip is at least 26 px high, and 34 px in an area under 180 px wide. It is at most the height of the area less 30 px. The other children take the area above the strip.
+7. The value `squarify` gives the squarified layout of ClickHouse Dash (the algorithm of Bruls and others, 2000). The area of a child is its share of the area. A row takes the next child while the worst ratio of the long side to the short side of its cells does not increase. A tie keeps the child. A row is a column at the left of a free area that is as wide as it is high or wider. Else the row is a line at the top, and the last cell of a row takes the rest of the side.
+8. `dice` puts the children side by side from the left. Each child has the width of its share of the value. All the children have the height of the area.
+9. `slice` puts the children one below the other from the top. Each child has the height of its share of the value and the width of the area.
+10. `slice_dice`. A node of an even depth places its children as `dice`. A node of an odd depth places its children as `slice`. The root has the depth 0.
 11. `binary`. Number the children from 0 in their order, and let `S(j)` be the sum of the values of the first `j` children. Treat a list of children from `i` to `j - 1` with the value `V`, in the area `(x0, y0, x1, y1)`.
     - A list of one child gets the whole area.
     - Else let `target` be `S(i) + V / 2`. Let `k` be the smallest number above `i` and not above `j - 1` for which `S(k)` is at least `target`. When there is none, `k` is `j - 1`.
@@ -3882,34 +3901,38 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
     - The first part is the children `i` to `k - 1` with the value `vl = S(k) - S(i)`. The second part is the children `k` to `j - 1` with the value `vr = V - vl`.
     - When the area is wider than it is high, cut it with a vertical line at `xk = (x0 * vr + x1 * vl) / V`. The first part gets the left side. Else cut it with a horizontal line at `yk = (y0 * vr + y1 * vl) / V`. The first part gets the top.
     - Place each part in its area in the same way, with its own value.
-12. `squarify`. The aim is a tile with the ratio of the long side to the short side near `phi = (1 + sqrt(5)) / 2`, not near 1. Let the free area `F` have the width `w` and the height `h`. Let `R` be the value of the children that have no place yet. At the start, `F` is the area of the children and `R` is `V`. Repeat the steps until each child has a place.
-    - Start a row with the first child that has no place. A row has a sum `s`, a smallest value `m` and a largest value `M`.
-    - The badness of a row is the larger of `M / b` and `b / m`, where `b = s * s * a` and `a = max(h / w, w / h) / (R * phi)`. The value `a` is fixed for the row, from `w`, `h` and `R` at its start.
-    - Take the next child, and add its value to `s`. Update `m` and `M`. When the badness of the new row is larger than the badness before it, take the child out and end the row. Else keep the child and go on. A tie keeps the child.
-    - When `w` or `h` is 0, the badness is not a number or infinite, and the row takes all the children that have no place.
-    - Place the row on the short side of `F`. When `w` is less than `h`, the row is a strip at the top of `F`. Its height is `h * s / R` (multiply first, then divide). Its tiles go side by side as in `dice`, across the width of `F`, with `s` as the value.
-    - Else the row is a strip at the left of `F`. Its width is `w * s / R`. Its tiles go one below the other as in `slice`, along the height of `F`, with `s` as the value.
-    - Remove the strip from `F`, and subtract `s` from `R`.
-13. The vectors. The file `tests/frontend/vectors/FE-110-treemap.json` holds 23 cases. They cover all five tilings, 1 to 220 tiles, one to four levels and boxes from 60 by 20 to 1200 by 200. They also cover a tie, a zero size, a collapse and a step back of `binary`.
-    - The set `plugin` holds the rectangles that the measure gave, with the header of 27 for the root.
-    - The set `hune` has the header of 4 for the root.
-    - In both sets, a tile of size 0 is in the list `not_drawn` and not in the rectangles.
-    - A test builds the tree from the rows and compares all the rectangles in whole pixels.
-14. The time. The page builds the tree and computes the layout of 5,000 rows in 50 ms or less on the main thread. The test FE-114 checks this time.
-15. The check. After the layout, the page looks at the four edges of each rectangle. An edge that is not finite gives the error `The sizes are too far apart to draw.` The state is `error`, and the page draws no picture. Sizes that are in the bound of section 1, rule 9, but have a ratio near 1e16 or more, give this error.
+12. Rules 1 to 6 apply to the five values of `tiling`.
+13. The vectors. The file `tests/frontend/vectors/FE-110-treemap.json` holds 24 cases measured in Chrome on ClickHouse Dash 1.6.0. They cover 1 to 5,000 tiles, one to six levels and boxes from 60 by 20 to 1,886 by 338. They also cover "Others" at each level, the groups that do not open and the forms of the labels. The test compares each cell at two decimals, its depth, its header and the form of its label. Other tests of FE-110 check the four other values of `tiling` and the strip of "Others".
+14. The time. For 5,000 rows, the tree, the groups of rule 3 and the layout take 50 ms or less on the main thread. The tests FE-110 and FE-114 check this time.
+15. The check. After the layout, the page looks at the four edges of each cell. An edge that is not finite gives the error `The sizes are too far apart to draw.` The state is `error`, and the page draws no picture. The groups of rule 3 keep the values of the cells of one level at most 100 times apart, so this check is a guard.
 
-**3. The picture.**
+**3. The picture.** The look is the look of the size map of ClickHouse Dash, with the tokens of Hune. The surface of a panel (`--surface-panel`) replaces the `--panel` of ClickHouse Dash.
 
-1. The canvas has the size of the body box, and the body of a `treemap` has no padding. The page scales the canvas by the pixel ratio. It computes the layout in CSS pixels, so a change of the pixel ratio does not change the layout.
-2. The panel draws again when the size of its box changes, when the theme changes and when the pixel ratio changes. A new frame or a new option makes the tree and the layout again. A new theme makes only the colours again. The draw happens in one frame callback after a change (`requestAnimationFrame`). A second change before the callback does not make a second callback.
-3. The page paints the nodes by depth, from the first level down. A group is a rectangle with the colour token `text` at the alpha 0.05. A tile is a rectangle with the colour of its value (rule 7). A rectangle has the corner radius `min(6, w / 2, h / 2)`. It has no line. A node with the width or the height 0 is not painted.
-4. The label of a node is the last part of its path. It is 14 px, weight 500, in the font of the panel text (`--font-sans`). Its left edge is 10 px from the left edge of the rectangle, and its baseline is 20 px from the top. The page shows the label only when `measured width + 20` is less than the width of the rectangle and `30` is less than its height. The page measures the text with the canvas, in the same font. It never cuts or shrinks a label.
-5. The ink of a tile label is the black or the white that `readableTextOn` gives for the fill (9.16). It has 4.5:1 with the fill. The ink of a group label is the colour token `text`.
-6. The colour of a tile comes from the colour field in the same row, with the field settings of that field (9.16). The mode of a new panel is `thresholds` (9.14). A named colour has its light shade in the light theme (the table "Light fills" of 9.16), because the tile carries its own text. A hex colour is the same in both themes.
+1. The panel builds one element for each cell, in the map. The map is 4 px inside the body box, as the padding of ClickHouse Dash. A cell has its place and its size in CSS pixels with two decimals, and the browser draws its edges.
+2. The panel builds the cells again when the size of its map changes. A new frame or a new option makes the tree again. A new theme gives the tiles their new colours and keeps the cells. The build happens in one frame callback after a change (`requestAnimationFrame`). A second change before the callback does not make a second callback.
+3. The cells.
+
+| Cell | Look |
+|---|---|
+| A tile, a group that does not open | The fill `color-mix(in srgb, <colour> 22%, <surface>)`, an edge of 1 px of the same colour at 55 %, the corner radius `--r-sm` |
+| A group that opens | The fill at 7 % and the edge at 40 %. Under the pointer, the fill is at 14 %. |
+| "Others" | The surface with the hatch `--hatch` at 135 degrees, and the edge `--border-strong`. Its label is on a chip of the surface. |
+| The cell under the pointer, the cell of the cursor | The fill at 36 % and a ring of 2 px inside the cell, in the text colour at 88 % |
+| A cell with no label (rule 4) | A mark of 2 px of its colour on its left edge, so that it never reads as a part of its neighbour |
+
+4. The label of a cell starts at the top left. It has the last part of the path (the name), on two lines at most, in 12 px and the weight 600. Under the name, it has the size text and, for a group and "Others", the count of the tiles or of the members (`<n> tiles`, `<n> groups`). The form of the label follows the size of the cell, as in ClickHouse Dash (`labelMode`). The height is the header for a group that opens.
+    - A tile under 64 px wide or 28 px high has no label and gets the mark of rule 3. When it is 12 px wide and 48 px high, its name turns and reads from the bottom.
+    - A tile under 82 by 38 px has the tiny form, and a tile under 140 by 52 px has the compact form. Both forms have one line of the name with an ellipsis, and the size.
+    - The count shows on a cell of 220 by 70 px or more.
+    - A group always shows its name. Under 40 px wide and 48 px high or more, its name turns. A group that opens shows its name and its size in its header, in two rows.
+    - "Others" always shows its name, its size and its count. They are on one line when the cell is 180 px wide and less than 38 px high. They have small type when the cell is under 150 px wide or 58 px high.
+5. The text colour of each label is the token `text`. On the tint of rule 3 it has 4.5:1 or more for each colour at rest in both themes. Under the pointer and the cursor it has 4.5:1 or more for each named colour and each gradient of 9.16 in both themes. It also has 4.5:1 or more for each colour in the light theme. A hex colour near white in the dark theme gives 4.27:1 under the pointer, because of the 36 % of ClickHouse Dash. The test FE-112 checks these values.
+6. The colour of a tile comes from the colour field in the same row, with the field settings of that field (9.16). It is the colour of the tint of rule 3. The mode of a new panel is `thresholds` (9.14). A named colour has its light shade in the light theme (the table "Light fills" of 9.16). A hex colour is the same in both themes. A group has the colour token `--accent-fill`, as a database of ClickHouse Dash.
 7. The range of the continuous modes and of the percentage thresholds is the range of 9.16: `min` and `max` of the field, else the lowest and the highest value of all the fields of the kind `number` of the panel together. A colour mode without `min` and `max` can look flat when the size field has far larger values. The panel editor shows a hint (10.3h).
 8. A colour value that is `null` or `NaN` gives the colour of the base step with the mode `thresholds`. This is a rule of the treemap, as a tile always has a colour. With a continuous mode it gives the first colour of the gradient (9.16). The colour of a value mapping that has a colour wins over the mode (9.17). The mode `palette` gives one colour to all the tiles, because it is the colour of one field.
-9. The mode `fixed` gives one colour. The tiles then differ by their place, and the card gives the values.
-10. The page does not change the picture with `forced-colors`. The gap of 4 px keeps the tiles apart, and the card and the table give the values. A tile has no animation and no transition, so `prefers-reduced-motion` changes nothing.
+9. The mode `fixed` gives one colour. The tiles then differ by their place, and the label and the card give the values.
+10. With `forced-colors`, the edges of the cells and the labels stay. A cell has no animation and no transition, so `prefers-reduced-motion` changes nothing.
+11. The footer under the map has the legend and the note. The legend names the "Others" of the first level: a hatched mark, the word `Others`, its count and its size. The note of rule 12 of section 1 is at the right. The footer shows only when it has one of them.
 
 **4. The caps. The page fails closed.**
 
@@ -3922,32 +3945,33 @@ A treemap draws the rows of a table as nested rectangles (4.33j). The pure modul
 
 **5. The card, the menu and the pointer.**
 
-1. The page finds the node under the pointer in one pass over the nodes of the last draw. It takes the deepest node whose rectangle holds the point. It does this work in the frame callback of rule 2 of section 3, at most once for each frame.
-2. The card of a node shows near the pointer. Its corner is 10 px to the right of the pointer and 10 px under it. It flips to the other side at an edge of the panel. It takes no event.
-3. The card of a tile has the label as its title. It has a row with the display text of the size (9.15, 9.17). It has one row for each name of `label_fields`, with the display name and the display text of the value of the row. A label field with no value has no row. The card of a group has its name as the title and no row.
+1. The cell under the pointer is the element under it. A cell of a deeper level is above its group, so the page gets the deepest cell.
+2. The card of a cell shows near the pointer, in the window (`position: fixed`), as the tooltip of ClickHouse Dash. Its corner is 12 px to the right of the pointer and 12 px under it. When it has no room under the pointer and more room above it, it goes above. It stays 8 px inside the window. It takes no event.
+3. The card has the path of the node as its title, or `Others in <path>` for "Others". The next line has the size text (9.15, 9.17), the count of a group or of "Others", and the share of the total (`21.2%`, `<0.1%`). The items have " · " between them.
+   - The card of a tile then has one line for the colour field when it is not the size field and not in `label_fields`. Thus colour is never the only sign. It has one line for each name of `label_fields`, with the display name and the display text of the value of the row. A field with no value has no line. The card of a group and of "Others" has no such line.
 4. Each text goes in with `textContent`.
 5. A click on a tile that has at least one link opens the menu of the links (9.18) at the pointer. The header of the menu is the line `<label>: <size text>`. Each item is a link of the size field with the tokens of the row. A link whose URL fails the check of 9.18 is not an item. A tile with no item opens no menu. A click on a group does nothing.
 6. The pointer shows `pointer` over a tile with an item and `default` elsewhere.
-7. The card closes when the pointer leaves the canvas, when the canvas loses the focus, when the panel draws again, and with `Escape`. When the focus returns to the canvas by a key, the card of the cursor shows again.
+7. The card closes when the pointer leaves the map, when the map loses the focus, when the panel builds its cells again, and with `Escape`. When the focus returns to the map by a key, the card of the cursor shows again.
 
 **6. The keyboard and the screen reader.**
 
-1. The canvas has `role="img"`, `tabindex="0"` and the name `<title>, treemap with <n> tiles`. A hidden paragraph (`treemap-<id>-desc`) gives the count of the tiles and groups, and the path and the size text of the 20 largest tiles. It cuts a path at 120 characters.
-2. The cursor is one node, or none. The first arrow key puts the cursor on the first node of the first level, in the order of the layout.
-3. The keys `ArrowRight` and `ArrowLeft` move the cursor to the next and the previous node of the same parent. `ArrowDown` goes to the first child of a group. `ArrowUp` goes to the parent. `Home` and `End` go to the first and the last node of the same parent. A key at an end does nothing.
-4. The key `Enter` opens the menu of the node under the cursor (rule 5 of section 5). `Escape` closes the menu and puts the focus back on the canvas. A second `Escape` closes the card.
-5. The cursor draws a line of 2 px inside the rectangle of the node. The line has the ink of the tile (rule 5 of section 3), so it has 3:1 or more with the fill. For a group, the line has the colour token `text`. A key changes the line in the next frame callback, and two keys before the callback give one draw. The card shows at the top left corner of the rectangle. The focus ring of the canvas has 3:1 contrast (9.26).
+1. The map has `role="img"`, `tabindex="0"` and the name `<title>, treemap with <n> tiles`. It is the one Tab stop of the panel. A hidden paragraph (`treemap-<id>-desc`) gives the count of the tiles and groups. It also gives the path and the size text of the 20 largest tiles of the tree, with the tiles in "Others". It cuts a path at 120 characters.
+2. The cursor is one cell, or none. The first arrow key puts the cursor on the first cell of the first level, in the order of the layout.
+3. The keys `ArrowRight` and `ArrowLeft` move the cursor to the next and the previous cell of the same group. `ArrowDown` goes to the first cell in a group that opens. `ArrowUp` goes to the group. `Home` and `End` go to the first and the last cell of the same group. A key at an end does nothing.
+4. The keys `Enter` and `Space` open the menu of the cell of the cursor (rule 5 of section 5). `Escape` closes the menu and puts the focus back on the map. A second `Escape` closes the card.
+5. The cell of the cursor has the look of the cell under the pointer (rule 3 of section 3). Its ring of 2 px has the text colour, with 3:1 or more with the tint. The card shows at the top left corner of the cell, as for a focused cell of ClickHouse Dash. The focus ring of the map has 3:1 contrast (9.26).
 6. The text of the card goes to a hidden element with `aria-live="polite"` (`treemap-<id>-live`) at each move of the cursor.
 7. Colour is never the only sign. The card, the description and "View data" give the size of each tile.
 8. The notes of the caps and the note of rule 12 of section 1 have `role="note"`.
 
 **7. "View data".** The panel has the menu of a panel with data (9.11). The menu has "View", "View data" and "Inspect". "View data" shows the frame of the panel, after the transforms. It is the full text alternative of the picture (9.26). It shows the note of rule 12 of section 1 above the table.
 
-**8. The view mode.** A panel in the view mode (`viewPanel`, 9.8) has a larger box. The canvas draws again at the new size, the layout is computed again, and the card and the menu close.
+**8. The view mode.** A panel in the view mode (`viewPanel`, 9.8) has a larger box. The layout is computed again for the new size, the panel builds its cells again, and the card and the menu close.
 
-**9. The listeners and the timers.** The panel has one `ResizeObserver`, one pixel-ratio listener, and the pointer and key listeners of the canvas. It has one listener of each event `hune-theme` and `hune-shown` on the document. It has no timer and no `setInterval`. The function `destroy()` removes each observer and listener, closes the menu of the panel, and cancels a frame callback.
+**9. The listeners and the timers.** The panel has one `ResizeObserver` on the map, and the pointer and key listeners of the map. It has one listener of each event `hune-theme` and `hune-shown` on the document. It has no timer and no `setInterval`. The function `destroy()` removes each observer and listener, closes the menu of the panel, and cancels a frame callback.
 
-**10. The safety rules.** The modules `treemap_model.js` and `panels/treemap.js` have no `innerHTML`, `eval`, `new Function` or `setInterval`. The text of a label, a group, a name or a message goes in with `textContent` or `fillText`. A link goes through the check of 9.18. The page counts before it works (4.35), and it never builds a regular expression from data.
+**10. The safety rules.** The modules `treemap_model.js` and `panels/treemap.js` have no `innerHTML`, `eval`, `new Function` or `setInterval`. The text of a label, a group, a name or a message goes in with `textContent`. A link goes through the check of 9.18. The page counts before it works (4.35), and it never builds a regular expression from data.
 
 **11. The new panel.** The values of a new panel (10.6) are:
 
@@ -3962,9 +3986,12 @@ The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applie
 
 **12. The test hooks (9.29).**
 
-1. The attribute `data-treemap` of `.panel__plot` holds a JSON text after each draw. It holds `rows` (the rows that the page read), `tiles` and `groups` (the nodes of the tree), `levels` (the deepest level) and `skipped` (`{none, zero}`). It holds `w` and `h` (the canvas box), `tiling`, `labels` (the labels that the page drew) and `nodes`. `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 nodes in depth first order. `kind` is `tile` or `group`, and `color` is the CSS colour of the fill. `cut` is `true` when the page cut the list.
-   - Above a cap the record has `tiles` 0, `nodes` `[]` and `limit` with the message.
-2. The test ids are `treemap-<id>`, `treemap-<id>-tip`, `treemap-<id>-menu`, `treemap-<id>-note` (the message of a cap), `treemap-<id>-skip` (the note of rule 12), `treemap-<id>-desc` and `treemap-<id>-live`.
+1. The attribute `data-treemap` of `.panel__plot` holds a JSON text after each build. It holds `rows` (the rows that the page read), `tiles` and `groups` (the nodes of the tree), `levels` (the deepest level) and `skipped` (`{none, zero}`). It holds `w` and `h` (the box of the map), `tiling` and `labels` (the labels that show). It holds `cells` (the cells), `others` (the cells of "Others") and `nodes`.
+   - `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 cells in depth first order, with two decimals. `kind` is `tile`, `group` or `other`.
+   - `color` is the CSS colour of the value of a tile, and the empty text for a group and "Others". The path of "Others" is the path of its parent and `/Others`.
+   - `cut` is `true` when the page cut the list.
+   - Above a cap the record has `tiles` 0, `cells` 0, `nodes` `[]` and `limit` with the message.
+2. The test ids are `treemap-<id>`, `treemap-<id>-tip` (the card), `treemap-<id>-menu`, `treemap-<id>-note` (the message of a cap), `treemap-<id>-skip` (the note of rule 12), `treemap-<id>-desc` and `treemap-<id>-live`. The map has the class `tm__map`, and a cell has the class `tm__node`.
 
 ### 9.19m Service graph (type `service_graph`)
 
@@ -5010,11 +5037,11 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 - The root of the gauges of a `gauge` has `role="img"` and a hidden description with each name and value (9.19g). A value text in a colour has 4.5:1 with the panel, or 3:1 from 24 px, as the value of a `stat`.
 - The root of the card of a `status` has `role="region"` and the name `<title>, status card` (9.19j). It has a tab stop only while its content scrolls. The ink of the card has 4.5:1 with the fill of the card in both themes. The count line, the order of the lines and the two lists are the signs of a state. Colour is never the only sign.
 - The root of a clock has `role="timer"` and `aria-live="off"`. It is not in the Tab order (9.19k).
-- The canvas of a `treemap` has `role="img"`, `tabindex="0"` and a description (9.19l). The arrow keys move a cursor over the tiles, and `Escape` closes the card. The ink of a tile label has 4.5:1 with its fill. The colour of a tile is data, and the card, the description and "View data" give the size of each tile.
+- The map of a `treemap` has `role="img"`, `tabindex="0"` and a description (9.19l). The arrow keys move a cursor over the cells, and `Escape` closes the card. The text of a label has 4.5:1 with the tint of its cell. The colour of a tile is data. The label, the card, the description and "View data" give the size of each tile, and the card gives the colour value.
 - The region of a `service_graph` has `role="group"` and the name `<title>, graph with <n> nodes and <m> edges`. Each node is a button with its own name, and all the nodes have one tab stop. The arrow keys move between the nodes. The table of "View data" is the text alternative (9.19m).
 - The scroll region of a `calendar_heatmap` has `role="img"`, `tabindex="0"` and a description (9.19n). The arrow keys move the active day, and `Escape` hides the card. The colour of a cell is data, and the card, the description and the table "Days" give each value.
 - The canvas of an `xyzchart` has `role="img"`, `tabindex="0"`, a name and a hidden description (9.19o). The arrow keys turn the cube, `+` and `-` zoom, `0` resets the view and `Escape` hides the card. Seven native buttons do the same actions, and each target is 24 × 24 px or more. The table "View data" is the text alternative.
-- The pointer target of a treemap tile or of a calendar day follows the data, so it can be smaller than 24 × 24 px. This is the essential presentation of WCAG 2.5.8. The keyboard path and "View data" give each value (9.19l, 9.19n).
+- The pointer target of a treemap cell or of a calendar day follows the data, so it can be smaller than 24 × 24 px. This is the essential presentation of WCAG 2.5.8. The keyboard path and "View data" give each value (9.19l, 9.19n).
 - The messages of the state `data-limit` have `role="note"`.
 - The marks of the annotations have a text alternative: the second table of "View data" (9.11). A mark is never the only sign, because the card, the keys and the table give its time, its title, its text and its tags.
 - The element `annot__keys` of a time series is in the Tab order. It has a name and a count. The arrow keys read the marks and the card shows what they read. Grafana has no keyboard access to its marks.
@@ -5138,7 +5165,7 @@ JavaScript.
 | `data-status` on the root `status-<key>` | JSON that the page writes after each draw of a `status` panel: `items`, `trouble`, `show`, `worst`, `fill`, `ink`, `lines` and `tabstop` (9.19j). |
 | `data-testid="clock-<key>"`, `"clock-<key>-note"` | The root of a clock and the message of an unknown zone or of a target that is not valid (9.19k). |
 | `data-clock` on the root `clock-<id>` | JSON that the page writes after each draw of a `clock`: `mode`, `zone`, `lines` (`{role, text, size}` for each line that shows), `running` and `at` (9.19k). |
-| `data-treemap` on `.panel__plot` | JSON that the page writes after each draw of a `treemap`. It holds `rows`, `tiles`, `groups`, `levels`, `skipped` (`{none, zero}`), `w`, `h`, `tiling`, `labels` and `nodes`. `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 nodes in depth first order. `cut` is `true` when the page cut the list (9.19l). |
+| `data-treemap` on `.panel__plot` | JSON that the page writes after each build of a `treemap`. It holds `rows`, `tiles`, `groups`, `levels`, `skipped` (`{none, zero}`), `w`, `h`, `tiling`, `labels`, `cells`, `others` and `nodes`. `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 cells in depth first order. `cut` is `true` when the page cut the list (9.19l). |
 | `data-testid="treemap-<id>"`, `"treemap-<id>-tip"`, `"treemap-<id>-menu"`, `"treemap-<id>-note"`, `"treemap-<id>-skip"`, `"treemap-<id>-desc"`, `"treemap-<id>-live"` | The root of the picture, the card, the menu of the links, the message of a cap, the note of the rows that are not tiles, the hidden description and the live region (9.19l). |
 | `data-graph` on `.panel__plot` | JSON that the page writes after each draw of a `service_graph`: `nodes`, `edges`, `layers`, `components`, `ms` (the time of the layout), `limit` (`null`, `edges` or `nodes`) and `order` (`[index, rank, slot, x, y]` for each node, in the picture order) (9.19m). |
 | `data-testid="graph-<id>"`, `"graph-<id>-node-<n>"`, `"graph-<id>-edge-<n>"`, `"graph-<id>-card"`, `"graph-<id>-note"` | The region, a node, an edge, the card and the message of a cap (9.19m). |

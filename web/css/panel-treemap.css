@@ -1,20 +1,89 @@
-/* The treemap panel (9.19l): the canvas, the card of a node, the note of the rows that are not drawn and the zero-size anchor of the menu.
-   The colours are tokens. The body of the panel has no padding (dashboard.css), so the canvas has the size of the body. */
-.tm { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; color: var(--text); font-size: var(--fs-sm); }
+/* The treemap panel (9.19l): a port of the size map of ClickHouse Dash (explorer.css, "Size band"). Each cell is the tint of its colour
+   (--tm-cell, the accent for a group) with the text colour on it and a stronger edge of the same hue. A group that opens is a paler frame
+   with a header. "Others" is hatched, with its label on a solid chip. The labels start at the top left, and the small forms only shrink the
+   type. The colours are tokens: the panel surface replaces the --panel of ClickHouse Dash. */
+.tm { position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; padding: var(--space-4); overflow: hidden; color: var(--text); font-size: var(--fs-sm); }
 .tm [hidden] { display: none !important; }
-.tm__canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: default; }
-.tm__canvas.is-link { cursor: pointer; }
-.tm__canvas:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.tm__map { position: relative; box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; contain: layout paint; }
+.tm__map.is-link { cursor: pointer; }
+.tm__map:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .tm__anchor { position: absolute; width: 0; height: 0; pointer-events: none; }
-.tm__notes { position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 2px; max-width: 60%; pointer-events: none; }
-.tm__note { margin: 0; padding: 1px 4px; border-radius: 2px; background: var(--panel); color: var(--muted); font-size: var(--fs-sm); }
-/* The card of a node: the title, then one row for each value (the name and the display text). */
-.tm__card {
-  position: absolute; z-index: var(--z-float); display: grid; gap: 2px; min-width: 120px; max-width: 340px; padding: var(--space-8);
-  border: 1px solid var(--button-border); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-tooltip);
-  pointer-events: none;
+
+/* A cell. */
+.tm__node {
+  --cell: var(--tm-cell, var(--accent-fill));
+  position: absolute; box-sizing: border-box; overflow: hidden; border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--cell) 22%, var(--surface-panel)); border: 1px solid color-mix(in srgb, var(--cell) 55%, var(--surface-panel));
 }
-.tm__title { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; line-height: 20px; }
-.tm__row { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: var(--space-12); align-items: baseline; line-height: 20px; }
-.tm__name { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
-.tm__value { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+/* A group that opens is a frame around its cells: a paler tint. */
+.tm__node.is-group.is-branch { background: color-mix(in srgb, var(--cell) 7%, var(--surface-panel)); border-color: color-mix(in srgb, var(--cell) 40%, var(--surface-panel)); }
+.tm__node.is-group.is-branch.is-hovered { background: color-mix(in srgb, var(--cell) 14%, var(--surface-panel)); }
+/* Others: neutral, hatched. */
+.tm__node.is-other {
+  background-color: var(--surface-panel); border-color: var(--border-strong);
+  background-image: repeating-linear-gradient(135deg, var(--hatch) 0, var(--hatch) 4px, transparent 4px, transparent 8px);
+}
+/* The cell under the pointer and the cell of the cursor: a stronger tint and a ring in the text colour. */
+.tm__node.is-hovered, .tm__node.is-cursor {
+  background: color-mix(in srgb, var(--cell) 36%, var(--surface-panel));
+  outline: 2px solid color-mix(in srgb, var(--text) 88%, transparent); outline-offset: -2px;
+}
+/* A cell with no label: a mark on its left edge, so that it never reads as a part of its neighbour. */
+.tm__node.is-sliver { box-shadow: inset 2px 0 0 var(--cell); }
+
+/* The label: the name on two lines at most, then the size and the count. */
+.tm__label {
+  position: absolute; z-index: var(--z-sticky); inset: 0; display: flex; box-sizing: border-box; min-width: 0; flex-direction: column;
+  justify-content: flex-start; gap: 1px; padding: var(--space-4) var(--space-6); overflow: hidden; color: var(--text);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1.12; pointer-events: none;
+}
+.tm__node.is-group > .tm__label { height: var(--tm-header, 100%); padding: var(--space-2) var(--space-6); }
+.tm__node.is-other > .tm__label { inset: 3px auto auto 3px; max-width: calc(100% - 6px); border-radius: var(--r-sm); background: var(--surface-panel); }
+/* The header of a group that opens: two compact rows, the name and the size. */
+.tm__node.is-group.is-branch > .tm__label { display: grid; grid-template-rows: 12px 10px; align-content: start; gap: 0; line-height: 1; }
+.tm__node.is-group.is-branch > .tm__label .tm__name { display: block; align-self: center; overflow: hidden; font-size: var(--fs-xs); line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.tm__node.is-group.is-branch > .tm__label .tm__details { align-self: center; line-height: 1; }
+.tm__node.is-group.is-branch > .tm__label .tm__size { font-size: var(--fs-xs); line-height: 1; }
+.tm__name { display: -webkit-box; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tm__details { display: flex; min-width: 0; align-items: baseline; gap: var(--space-4); overflow: hidden; white-space: nowrap; }
+.tm__size { flex: 0 0 auto; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); white-space: nowrap; }
+.tm__meta { min-width: 0; overflow: hidden; font-size: var(--fs-xs); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.tm__meta::before { content: "\00b7"; margin-right: var(--space-4); }
+.tm__label.is-compact { gap: 1px; padding: var(--space-2) var(--space-4); font-size: var(--fs-xs); }
+.tm__label.is-compact .tm__name, .tm__label.is-tiny .tm__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm__label.is-tiny { gap: 1px; padding: var(--space-2); font-size: var(--fs-xs); line-height: 1.05; }
+.tm__node.is-other > .tm__label.is-other-inline { flex-direction: row; align-items: center; gap: var(--space-4); padding: 1px var(--space-4); font-size: var(--fs-xs); line-height: 1; white-space: nowrap; }
+.tm__node.is-other > .tm__label.is-other-inline .tm__name { display: block; flex: 0 0 auto; overflow: visible; white-space: nowrap; }
+.tm__node.is-other > .tm__label.is-other-inline .tm__details { flex: 0 1 auto; min-width: 0; }
+.tm__node.is-other > .tm__label.is-other-compact { gap: 0; padding: 1px var(--space-4); font-size: var(--fs-xs); line-height: 1; }
+.tm__node.is-other > .tm__label.is-other-compact .tm__details { gap: var(--space-2); }
+.tm__label.is-hidden { display: none; }
+/* A tall narrow cell: the name turns, and reads from the bottom. */
+.tm__label.is-vertical { writing-mode: vertical-rl; transform: rotate(180deg); flex-direction: row; align-items: flex-end; padding: var(--space-4) var(--space-2); font-size: var(--fs-xs); }
+.tm__label.is-vertical .tm__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm__label.is-vertical .tm__details { display: none; }
+.tm__node.is-group > .tm__label.is-vertical { height: 100%; }
+
+/* The footer under the map: the legend of "Others" at the left, the note of the rows that are not drawn at the right. */
+.tm__footer { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-16); margin-top: var(--space-6); color: var(--muted); font-size: var(--fs-xs); line-height: 1.35; }
+.tm__legend { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); }
+.tm__item { display: inline-flex; align-items: center; gap: var(--space-6); white-space: nowrap; }
+.tm__swatch {
+  flex: 0 0 auto; width: 10px; height: 10px; box-sizing: border-box; border-radius: var(--r-sm);
+  background-color: var(--surface-panel); border: 1px solid var(--border-strong);
+  background-image: repeating-linear-gradient(135deg, var(--hatch) 0, var(--hatch) 4px, transparent 4px, transparent 8px);
+}
+.tm__item-name { color: var(--text); }
+.tm__item-value { font-variant-numeric: tabular-nums; }
+.tm__note { flex: 1 1 320px; min-width: 0; margin: 0; text-align: right; }
+
+/* The card of a cell (.uiTip of ClickHouse Dash): the title, the line of the values, one line for each extra field. It follows the
+   pointer in the window and takes no event. */
+.tm__card {
+  position: fixed; top: 0; left: 0; z-index: var(--z-tooltip); box-sizing: border-box; display: grid; gap: var(--space-2);
+  max-width: min(360px, calc(100vw - 16px)); padding: var(--space-6) var(--space-10); border: 1px solid var(--border-strong);
+  border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-tooltip); color: var(--text);
+  font-size: var(--fs-xs); line-height: 1.25; pointer-events: none;
+}
+.tm__title { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.tm__line, .tm__row { min-width: 0; overflow: hidden; color: var(--muted); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }

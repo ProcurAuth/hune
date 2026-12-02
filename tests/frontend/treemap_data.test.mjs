@@ -3,8 +3,8 @@
 // row, the sizes, the tree with nested maps, the sums and the note. Each test fails on the base commit: `treemap_model.js` does not exist there.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAX_SIZE, MIN_SIZE, buildTree, layoutError, pickFields, skipNote } from "../../web/js/treemap_model.js";
-import { PAGE_PADDING, TILINGS, layoutTreemap } from "../../web/js/treemap_layout.js";
+import { MAX_SIZE, MIN_SIZE, buildTree, groupTree, layoutError, pickFields, skipNote } from "../../web/js/treemap_model.js";
+import { TILINGS, layoutTreemap } from "../../web/js/treemap_layout.js";
 import { displayNames } from "../../web/js/names.js";
 import { toFields } from "./helpers.mjs";
 
@@ -147,22 +147,23 @@ test("FE-111: a size above 0 is from 1e-60 to 1e60, and the sum of such sizes is
   assert.equal(build(table([text("name", ["a", "b"]), number("size", [0, NaN])])).stats.tiles, 0);
 });
 
-test("FE-111: the same proportions give the same rectangles at the bounds of the sizes, and a layout that is not finite is an error (section 2)", () => {
-  const rectsOf = (size, tiling) => {
+test("FE-111: the same proportions give the same cells at the bounds of the sizes, and a cell that is not finite is an error (section 2)", () => {
+  const cellsOf = (size, tiling) => {
     const t = build(table([text("name", ["a", "b", "c"]), number("size", [size, size, size])]));
-    return layoutTreemap(t.root, 800, 400, tiling, PAGE_PADDING).map((e) => [e.x, e.y, e.w, e.h]);
+    // The page draws a cell at two decimals of a pixel: the picture is the same when these numbers are the same.
+    return layoutTreemap(groupTree(t.root), 800, 400, tiling).map((e) => [e.x, e.y, e.w, e.h].map((v) => v.toFixed(2)));
   };
   for (const tiling of TILINGS) {
-    assert.deepEqual(rectsOf(1e60, tiling), rectsOf(1, tiling), tiling);
-    assert.deepEqual(rectsOf(1e-60, tiling), rectsOf(1, tiling), `${tiling} at the small bound`);
+    assert.deepEqual(cellsOf(1e60, tiling), cellsOf(1, tiling), tiling);
+    assert.deepEqual(cellsOf(1e-60, tiling), cellsOf(1, tiling), `${tiling} at the small bound`);
   }
-  // Sizes in the range with a ratio of 1e16 give a rectangle that is not finite: the model gives the error and no picture.
+  // Sizes with a ratio of 1e16: the small tiles are in "Others", which has a strip of its own, so all the cells are finite.
   const t = build(table([text("name", ["a", "b", "c"]), number("size", [1, 1e-16, 1e-16])]));
-  const rects = layoutTreemap(t.root, 800, 400, "squarify", PAGE_PADDING);
-  assert.equal(layoutError(rects), "The sizes are too far apart to draw.");
-  assert.equal(layoutError(layoutTreemap(t.root, 800, 400, "binary", PAGE_PADDING)), "The sizes are too far apart to draw.");
-  const good = build(table([text("name", ["a", "b"]), number("size", [1, 1])]));
-  assert.equal(layoutError(layoutTreemap(good.root, 800, 400, "squarify", PAGE_PADDING)), null);
+  for (const tiling of TILINGS) {
+    const cells = layoutTreemap(groupTree(t.root), 800, 400, tiling);
+    assert.equal(layoutError(cells), null, tiling);
+    assert.deepEqual(cells.map((e) => [e.node.path, e.node.kind]), [["a", "tile"], ["Others", "other"]], tiling);
+  }
   for (const bad of [NaN, Infinity, -Infinity]) assert.equal(layoutError([{ x: 0, y: 0, w: bad, h: 1 }]), "The sizes are too far apart to draw.");
 });
 

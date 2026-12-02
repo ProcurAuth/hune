@@ -1,25 +1,26 @@
-// The layout of the treemap: the child order, the five tilings and the round to whole pixels (9.19l, section 2, FE-110).
-// Pure module: no DOM access. `treemap_model.js` is the module that calls it.
+// The layout of the treemap (9.19l, section 2, FE-110): a port of the size map of ClickHouse Dash (`app_explorer_treemap.js`).
+// Pure module: no DOM access. `treemap_model.js` gives it the tree after the groups of "Others" (`groupTree`).
 //
-// A node is an object with a number `value` and an array `children`. A tile has an empty `children` array.
-// The function does not change a node and does not keep a reference to it between two calls.
+// A node is an object with a number `value`, a `kind` ("tile", "group" or "other") and an array `children`. The function does not
+// change a node and does not keep a reference to it between two calls.
 
-/** The five tilings of the option `tiling` (9.19l, section 2). */
+/** The five tilings of the option `tiling` (9.19l, section 2). `squarify` is the tiling of ClickHouse Dash. */
 export const TILINGS = Object.freeze(["squarify", "binary", "dice", "slice", "slice_dice"]);
 
-/** The paddings of the page (9.19l, section 2, rule 1). A test can give other values, for example `rootHeader: 27`. */
-export const PAGE_PADDING = Object.freeze({ gap: 4, outer: 4, header: 27, rootHeader: 4 });
-
-const PHI = (1 + Math.sqrt(5)) / 2;
-
 /**
- * The children of a node in the order of the layout (9.19l, section 2, rule 2).
- * The largest value comes first. Two equal values keep the order of the rows.
- * The function returns a new array. It does not change the argument.
+ * The geometry of ClickHouse Dash (9.19l, section 2, rule 1). `gap` is the space between two cells, at most 4 % of a side. A group opens
+ * (a branch) when it is `branchWidth` wide, or `narrowWidth` wide and `narrowHeight` high, and `branchHeight` high, at a depth below
+ * `maxDepth`. A branch has a header of `header` px (less when it is less than `headerRoom` above the header) and `inset` px inside.
+ * "Others" is a strip at the bottom, at least `otherInlineHeight` high (`otherStackedHeight` below `otherInlineWidth`), and it leaves
+ * `minRegular` px to the other cells.
  */
-export function childOrder(children) {
-  return children.map((node, index) => ({ node, index })).sort((a, b) => b.node.value - a.node.value || a.index - b.index).map((item) => item.node);
-}
+export const GEOMETRY = Object.freeze({
+  gap: 2, gapShare: 0.04, header: 26, headerRoom: 30, inset: 2, maxDepth: 5,
+  branchWidth: 80, narrowWidth: 36, narrowHeight: 160, branchHeight: 84,
+  otherInlineHeight: 26, otherStackedHeight: 34, otherInlineWidth: 180, minRegular: 30,
+});
+
+const EPSILON = Number.EPSILON;
 
 // Stop at the first value that the layout cannot divide. The message names the key, the rule and the value.
 function check(name, value, low) {
@@ -28,57 +29,102 @@ function check(name, value, low) {
   }
 }
 
-// An edge pair that is inverted takes the middle value for both edges (rule 6). The size is then 0.
-function collapse(low, high) {
-  if (high < low) {
-    const middle = (low + high) / 2;
-    return [middle, middle];
-  }
-  return [low, high];
+/**
+ * The children of a node in the order of the layout (9.19l, section 2, rule 2). The largest value comes first. Two equal values keep
+ * the order of the list. The function returns a new array. It does not change the argument.
+ */
+export function childOrder(children) {
+  return children.map((node, index) => ({ node, index })).sort((a, b) => b.node.value - a.node.value || a.index - b.index).map((item) => item.node);
 }
 
-// The tiles of the values `vals[from..to-1]` side by side from the left of the area. `sum` is their value (rule 8).
-// Each cell is four numbers in `out`: left, top, right and bottom.
-function across(vals, from, to, sum, x0, y0, x1, y1, out) {
-  const k = (x1 - x0) / sum;
-  let start = x0;
+// ---- squarify: the tiling of ClickHouse Dash (squarifyTreemapNodes, treemapWorstAspectRatio, layoutTreemapRow) ----------------------
+
+// The worst aspect ratio of a row of cell areas along a side (Bruls, Huizing and van Wijk).
+function worst(sum, large, small, side) {
+  if (!(side > 0) || !(sum > 0)) return Number.POSITIVE_INFINITY;
+  const sideSquared = side * side;
+  const sumSquared = sum * sum;
+  return Math.max((sideSquared * large) / Math.max(EPSILON, sumSquared), sumSquared / Math.max(EPSILON, sideSquared * small));
+}
+
+// One row of cells in `b`: a column at the left when `b` is at least as wide as high, else a line at the top. The last cell takes
+// the rest of the side. The result is the free area after the row.
+function placeRow(items, from, to, sum, b, out) {
+  if (!(sum > 0) || !(b.width > 0) || !(b.height > 0)) return b;
+  if (b.width >= b.height) {
+    const rowWidth = Math.min(b.width, sum / b.height);
+    let cursor = b.y;
+    for (let i = from; i < to; i++) {
+      const h = i === to - 1 ? Math.max(0, b.y + b.height - cursor) : Math.max(0, items[i].area / Math.max(EPSILON, rowWidth));
+      out.push({ node: items[i].node, x: b.x, y: cursor, width: rowWidth, height: h });
+      cursor += h;
+    }
+    return { x: b.x + rowWidth, y: b.y, width: Math.max(0, b.width - rowWidth), height: b.height };
+  }
+  const rowHeight = Math.min(b.height, sum / b.width);
+  let cursor = b.x;
   for (let i = from; i < to; i++) {
-    const end = start + vals[i] * k;
-    out[4 * i] = start;
-    out[4 * i + 1] = y0;
-    out[4 * i + 2] = end;
-    out[4 * i + 3] = y1;
+    const w = i === to - 1 ? Math.max(0, b.x + b.width - cursor) : Math.max(0, items[i].area / Math.max(EPSILON, rowHeight));
+    out.push({ node: items[i].node, x: cursor, y: b.y, width: w, height: rowHeight });
+    cursor += w;
+  }
+  return { x: b.x, y: b.y + rowHeight, width: b.width, height: Math.max(0, b.height - rowHeight) };
+}
+
+function squarify(nodes, x, y, width, height, out) {
+  let total = 0;
+  for (const n of nodes) total += n.value;
+  const area = Math.max(0, width) * Math.max(0, height);
+  if (!nodes.length || !(total > 0) || !(area > 0)) return;
+  const items = nodes.map((node) => ({ node, area: (node.value / total) * area }));
+  let b = { x, y, width, height };
+  let start = 0;
+  let sum = 0;
+  let large = 0;
+  let small = 0;
+  let i = 0;
+  while (i < items.length && b.width > 0 && b.height > 0) {
+    const a = items[i].area;
+    const side = Math.min(b.width, b.height);
+    if (i === start || worst(sum + a, Math.max(large, a), Math.min(small, a), side) <= worst(sum, large, small, side)) {
+      sum = i === start ? a : sum + a;
+      large = i === start ? a : Math.max(large, a);
+      small = i === start ? a : Math.min(small, a);
+      i += 1;
+      continue;
+    }
+    b = placeRow(items, start, i, sum, b, out);
+    start = i;
+  }
+  if (i > start && b.width > 0 && b.height > 0) placeRow(items, start, i, sum, b, out);
+}
+
+// ---- the other four tilings (the rules of 9.19l, section 2, rules 8 to 11) -------------------------------------------------------------
+
+// The cells side by side from the left (`dice`) or one below the other from the top (`slice`).
+function strip(nodes, x, y, width, height, across, out) {
+  let total = 0;
+  for (const n of nodes) total += n.value;
+  if (!(total > 0)) return;
+  const k = (across ? width : height) / total;
+  let start = across ? x : y;
+  for (const node of nodes) {
+    const end = start + node.value * k;
+    out.push(across ? { node, x: start, y, width: end - start, height } : { node, x, y: start, width, height: end - start });
     start = end;
   }
 }
 
-// The tiles of the values `vals[from..to-1]` one below the other from the top of the area (rule 9).
-function down(vals, from, to, sum, x0, y0, x1, y1, out) {
-  const k = (y1 - y0) / sum;
-  let start = y0;
-  for (let i = from; i < to; i++) {
-    const end = start + vals[i] * k;
-    out[4 * i] = x0;
-    out[4 * i + 1] = start;
-    out[4 * i + 2] = x1;
-    out[4 * i + 3] = end;
-    start = end;
-  }
-}
-
-// The tiling `binary` (rule 11). `prefix[j]` is the sum of the first `j` values. Each work item is one part of the list.
-function binary(vals, total, x0, y0, x1, y1, out) {
-  const n = vals.length;
+// The tiling `binary`: each list splits where its value is nearest to half, on the long side of its area.
+function binary(nodes, x, y, width, height, out) {
+  const n = nodes.length;
   const prefix = new Float64Array(n + 1);
-  for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + vals[i];
-  const work = [[0, n, total, x0, y0, x1, y1]];
+  for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + nodes[i].value;
+  const work = [[0, n, prefix[n], x, y, x + width, y + height]];
   while (work.length > 0) {
-    const [i, j, v, ax0, ay0, ax1, ay1] = work.pop();
+    const [i, j, v, x0, y0, x1, y1] = work.pop();
     if (j - i === 1) {
-      out[4 * i] = ax0;
-      out[4 * i + 1] = ay0;
-      out[4 * i + 2] = ax1;
-      out[4 * i + 3] = ay1;
+      out.push({ node: nodes[i], x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
       continue;
     }
     const target = prefix[i] + v / 2;
@@ -92,134 +138,105 @@ function binary(vals, total, x0, y0, x1, y1, out) {
     if (target - prefix[k - 1] < prefix[k] - target && k > i + 1) k -= 1;
     const vl = prefix[k] - prefix[i];
     const vr = v - vl;
-    if (ax1 - ax0 > ay1 - ay0) {
-      const xk = (ax0 * vr + ax1 * vl) / v;
-      work.push([i, k, vl, ax0, ay0, xk, ay1], [k, j, vr, xk, ay0, ax1, ay1]);
+    // The second part goes first on the stack, so that the cells come out in the order of the list.
+    if (x1 - x0 > y1 - y0) {
+      const xk = (x0 * vr + x1 * vl) / v;
+      work.push([k, j, vr, xk, y0, x1, y1], [i, k, vl, x0, y0, xk, y1]);
     } else {
-      const yk = (ay0 * vr + ay1 * vl) / v;
-      work.push([i, k, vl, ax0, ay0, ax1, yk], [k, j, vr, ax0, yk, ax1, ay1]);
+      const yk = (y0 * vr + y1 * vl) / v;
+      work.push([k, j, vr, x0, yk, x1, y1], [i, k, vl, x0, y0, x1, yk]);
     }
   }
 }
 
-// The badness of a row: the larger of M / b and b / m (rule 12).
-function badness(s, small, large, a) {
-  const b = s * s * a;
-  return Math.max(large / b, b / small);
-}
-
-// The tiling `squarify` (rule 12). The free area `F` is `fx0, fy0, fx1, fy1`. `rest` is the value that has no place yet.
-function squarify(vals, total, x0, y0, x1, y1, out) {
-  const n = vals.length;
-  let fx0 = x0;
-  let fy0 = y0;
-  let rest = total;
-  let pos = 0;
-  while (pos < n) {
-    const w = x1 - fx0;
-    const h = y1 - fy0;
-    const a = Math.max(h / w, w / h) / (rest * PHI);
-    let end = pos + 1;
-    let s = vals[pos];
-    if (!Number.isFinite(a) || !(a > 0)) {
-      // A free area with a width or a height of 0 has no badness: the row takes all the children that have no place.
-      for (; end < n; end++) s += vals[end];
-    } else {
-      let small = s;
-      let large = s;
-      let bad = badness(s, small, large, a);
-      while (end < n) {
-        const v = vals[end];
-        const s2 = s + v;
-        const small2 = Math.min(small, v);
-        const large2 = Math.max(large, v);
-        const bad2 = badness(s2, small2, large2, a);
-        if (bad2 > bad) break;
-        s = s2;
-        small = small2;
-        large = large2;
-        bad = bad2;
-        end++;
-      }
-    }
-    if (w < h) {
-      const strip = (h * s) / rest;
-      across(vals, pos, end, s, fx0, fy0, x1, fy0 + strip, out);
-      fy0 += strip;
-    } else {
-      const strip = (w * s) / rest;
-      down(vals, pos, end, s, fx0, fy0, fx0 + strip, y1, out);
-      fx0 += strip;
-    }
-    rest -= s;
-    pos = end;
-  }
-}
-
-// The cells of the ordered children of a node of the given depth, in the area `x0, y0, x1, y1`. `total` is the value of the node.
-function cells(tiling, vals, total, depth, x0, y0, x1, y1) {
-  const out = new Float64Array(4 * vals.length);
+// The cells of the nodes `nodes` (in the order of the layout) in an area, with one tiling. `depth` is the depth of their parent.
+function tile(tiling, nodes, x, y, width, height, depth, out) {
   let rule = tiling;
   if (rule === "slice_dice") rule = depth % 2 === 0 ? "dice" : "slice";
-  if (rule === "dice") across(vals, 0, vals.length, total, x0, y0, x1, y1, out);
-  else if (rule === "slice") down(vals, 0, vals.length, total, x0, y0, x1, y1, out);
-  else if (rule === "binary") binary(vals, total, x0, y0, x1, y1, out);
-  else squarify(vals, total, x0, y0, x1, y1, out);
+  if (rule === "dice") strip(nodes, x, y, width, height, true, out);
+  else if (rule === "slice") strip(nodes, x, y, width, height, false, out);
+  else if (rule === "binary") binary(nodes, x, y, width, height, out);
+  else squarify(nodes, x, y, width, height, out);
+}
+
+const readableOtherHeight = (width, g) => (width >= g.otherInlineWidth ? g.otherInlineHeight : g.otherStackedHeight);
+
+/**
+ * The cells of the children of one node (layoutTreemapNodesJs of ClickHouse Dash). With "Others" and other children, "Others" is a strip
+ * at the bottom. Its height follows its share of the value, but it is never below the height that its label needs, and it leaves
+ * `minRegular` px to the other children. The result is a list of `{ node, x, y, width, height }` in real numbers.
+ */
+export function layoutNodes(nodes, x, y, width, height, tiling = "squarify", depth = 0, g = GEOMETRY) {
+  const out = [];
+  const visible = nodes.filter((n) => n.value > 0);
+  if (!visible.length || !(width > 0) || !(height > 0)) return out;
+  const others = visible.filter((n) => n.kind === "other");
+  const regular = visible.filter((n) => n.kind !== "other");
+  if (!others.length || !regular.length) {
+    tile(tiling, visible, x, y, width, height, depth, out);
+    return out;
+  }
+  let total = 0;
+  let other = 0;
+  for (const n of visible) total += n.value;
+  for (const n of others) other += n.value;
+  const share = other / Math.max(EPSILON, total);
+  const maximum = Math.max(0, height - Math.min(g.minRegular, height));
+  if (!(maximum > 0)) {
+    tile(tiling, visible, x, y, width, height, depth, out);
+    return out;
+  }
+  const stripHeight = Math.min(maximum, Math.max(height * share, Math.min(readableOtherHeight(width, g), maximum)));
+  const regularHeight = Math.max(0, height - stripHeight);
+  tile(tiling, regular, x, y, width, regularHeight, depth, out);
+  tile(tiling, others, x, y + regularHeight, width, stripHeight, depth, out);
   return out;
 }
 
-// The round of rule 7. A half goes up. The sum with 0 turns a negative zero into 0.
-const whole = (v) => Math.round(v) + 0;
-
 /**
- * Place the nodes of a tree in a box (9.19l, section 2).
+ * Place the nodes of a tree in a box (collectTreemapRectangles of ClickHouse Dash, 9.19l, section 2).
  *
- * `root` is the tree. `width` and `height` are the box in CSS pixels. `tiling` is one of `TILINGS`.
- * `pad` has the four paddings `gap`, `outer`, `header` (a group) and `rootHeader`. `PAGE_PADDING` has the values of the page.
- * Each node needs a `value` above 0 that is finite, and a `children` array.
- *
- * The function returns a new list with one entry for each node under the root. The root has no entry.
- * The order is depth first. A node comes before its children, and the children come in the order of `childOrder`.
- * Each entry is `{ node, depth, x, y, w, h }`. `node` is the node of the tree. `depth` is 1 for a child of the root.
- * The numbers are whole pixels after the round (rule 7). A `w` or `h` of 0 means that the node is not painted.
- * The function throws a `RangeError` or a `TypeError` for an input that it cannot use. It never changes a value to make it fit.
+ * `root` is the tree after `groupTree`. `width` and `height` are the box in CSS pixels. `tiling` is one of `TILINGS`.
+ * The result is one entry for each cell that the page draws, depth first: a node comes before its children, and the children come in the
+ * order of their cells. An entry is `{ node, depth, x, y, w, h, branch, header, parent }` in real numbers. `branch` is true for a group
+ * whose children show inside it, under a header of `header` px. `parent` is the entry of the branch that holds it, or null.
+ * A cell less than 1 px wide or high after the gap is not in the list. The function throws a `RangeError` or a `TypeError` for an input
+ * that it cannot use. It never changes a value to make it fit.
  */
-export function layoutTreemap(root, width, height, tiling, pad) {
+export function layoutTreemap(root, width, height, tiling, g = GEOMETRY) {
   if (!TILINGS.includes(tiling)) throw new TypeError(`treemap layout: tiling must be one of ${TILINGS.join(", ")}, got ${String(tiling)}`);
   check("width", width, 0);
   check("height", height, 0);
-  if (pad === null || typeof pad !== "object") throw new TypeError("treemap layout: pad must be an object with gap, outer, header and rootHeader");
-  for (const key of ["gap", "outer", "header", "rootHeader"]) check(`pad.${key}`, pad[key], 0);
-  const half = pad.gap / 2;
-  const edge = pad.outer - half;
-  const raw = [];
-  const stack = [{ node: root, depth: 0, x0: 0, y0: 0, x1: width, y1: height }];
+  const visit = (node) => {
+    check("node value", node.value, 0);
+    for (const c of node.children) visit(c);
+  };
+  visit(root);
+  const out = [];
+  const top = root.children.length ? root.children : root.value > 0 ? [root] : [];
+  const stack = [];
+  const group = (nodes, x, y, w, h, depth, parent) => {
+    if (w < 1 || h < 1) return;
+    const cells = layoutNodes(nodes, x, y, w, h, tiling, depth - 1, g);
+    for (let i = cells.length - 1; i >= 0; i--) stack.push([cells[i], depth, parent]);
+  };
+  group(top, 0, 0, Math.floor(width), Math.floor(height), 1, null);
   while (stack.length > 0) {
-    const item = stack.pop();
-    const { node, depth } = item;
-    if (depth > 0) raw.push(item);
-    if (node.children.length === 0) continue;
-    const kids = childOrder(node.children);
-    const vals = kids.map((kid) => {
-      check("node value", kid.value, Number.MIN_VALUE);
-      return kid.value;
-    });
-    check("node value", node.value, Number.MIN_VALUE);
-    // The area of the children (rule 4), and its collapse (rule 6).
-    const top = (depth === 0 ? pad.rootHeader : pad.header) - half;
-    const [ax0, ax1] = collapse(item.x0 + edge, item.x1 - edge);
-    const [ay0, ay1] = collapse(item.y0 + top, item.y1 - edge);
-    const out = cells(tiling, vals, node.value, depth, ax0, ay0, ax1, ay1);
-    for (let i = kids.length - 1; i >= 0; i--) {
-      // The rectangle of a child is its cell less half of the gap on each side (rule 5), and its collapse.
-      const [x0, x1] = collapse(out[4 * i] + half, out[4 * i + 2] - half);
-      const [y0, y1] = collapse(out[4 * i + 1] + half, out[4 * i + 3] - half);
-      stack.push({ node: kids[i], depth: depth + 1, x0, y0, x1, y1 });
-    }
+    const [cell, depth, parent] = stack.pop();
+    const { node, x, y, width: cw, height: ch } = cell;
+    if (cw < 1 || ch < 1 || !(node.value > 0)) continue;
+    const gap = Math.min(g.gap, cw * g.gapShare, ch * g.gapShare);
+    const w = Math.max(0, cw - gap);
+    const h = Math.max(0, ch - gap);
+    if (w < 1 || h < 1) continue;
+    const kids = node.children.filter((c) => c.value > 0);
+    const branch = node.kind === "group" && kids.length > 0 && depth < g.maxDepth && (w >= g.branchWidth || (w >= g.narrowWidth && h >= g.narrowHeight)) && h >= g.branchHeight;
+    const header = branch ? Math.min(g.header, Math.max(0, h - g.headerRoom)) : 0;
+    const entry = { node, depth, x: x + gap / 2, y: y + gap / 2, w, h, branch, header, parent };
+    out.push(entry);
+    if (!branch) continue;
+    const inset = Math.min(g.inset, w / 4, h / 4);
+    group(kids, entry.x + inset, entry.y + header + inset, Math.max(0, w - inset * 2), Math.max(0, h - header - inset * 2), depth + 1, entry);
   }
-  return raw.map((item) => {
-    const x = whole(item.x0);
-    const y = whole(item.y0);
-    return { node: item.node, depth: item.depth, x, y, w: whole(item.x1) - x, h: whole(item.y1) - y };
-  });
+  return out;
 }
