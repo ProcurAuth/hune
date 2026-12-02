@@ -746,6 +746,7 @@ fn alerting_config(
         let kind = match c.text("channel.type")?.as_str() {
             "portal" => ChannelKind::Portal {
                 base_url: c.text("channel.base_url")?,
+                plain_http: c.boolean("channel.plain_http")?,
                 api_key: c.secret("channel.api_key")?,
                 recipient: match c.opt_text("channel.group")? {
                     Some(group) => PortalRecipient::Group(group),
@@ -754,6 +755,7 @@ fn alerting_config(
             },
             "webhook" => ChannelKind::Webhook {
                 url: c.text("channel.url")?,
+                plain_http: c.boolean("channel.plain_http")?,
                 header_name: c.text("channel.header_name")?,
                 header_value: c.secret("channel.header_value")?,
             },

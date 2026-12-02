@@ -142,7 +142,8 @@ pub struct AlertingEnabled {
     pub max_series_listed: u32,
     /// The URL of the page of Hune for the links of the messages (28.3), with no `/` at its end.
     pub public_url: String,
-    /// The CA file of the links of the channels (28.2). `Some` exactly when the file has a `channel` block (C100).
+    /// The CA file of the links of the channels with TLS (28.2 rule 2). `Some` exactly when the file has a channel with
+    /// TLS (C100): a file whose channels all have `plain_http = true` has none.
     pub ca_file: Option<PathBuf>,
     /// The bytes of the CA file, read and checked at stage 2. `None` with a partial read mode.
     pub ca_pem: Option<Vec<u8>>,
@@ -173,6 +174,8 @@ pub enum ChannelKind {
     Portal {
         /// The URL of the portal.
         base_url: String,
+        /// True sends each request with no TLS (28.2 rule 11). The scheme of `base_url` agrees with it (C104).
+        plain_http: bool,
         /// The key of a sender of the Inbox.
         api_key: Secret,
         /// The group or the user that gets the messages (C99).
@@ -182,6 +185,8 @@ pub enum ChannelKind {
     Webhook {
         /// The URL.
         url: String,
+        /// True sends each request with no TLS (28.2 rule 11). The scheme of `url` agrees with it (C104).
+        plain_http: bool,
         /// The header that carries the credential.
         header_name: String,
         /// The value of the header.
@@ -610,6 +615,9 @@ pub enum ReadMode {
     /// Read no `_env` and no `_file` value. Run each check of 13.13 for the values that are
     /// in the file.
     Nothing,
+    /// The mode of `check-files` (13.18, 13.19a). It is the mode `Nothing`, and it also reads no CA file: the command
+    /// needs the configuration file and the volumes only, with no secret and no certificate.
+    Files,
 }
 
 impl ReadMode {
@@ -624,7 +632,7 @@ impl ReadMode {
         match self {
             ReadMode::All => hclconf::ReadMode::All,
             ReadMode::StoreCommands | ReadMode::ImportWrite => hclconf::ReadMode::Blocks(&["storage"]),
-            ReadMode::Nothing => hclconf::ReadMode::None,
+            ReadMode::Nothing | ReadMode::Files => hclconf::ReadMode::None,
         }
     }
 
@@ -635,7 +643,7 @@ impl ReadMode {
     fn checks_key(self, key: &hclconf::ResolvedKey) -> bool {
         key.is_read()
             && match self {
-                ReadMode::All | ReadMode::Nothing => true,
+                ReadMode::All | ReadMode::Nothing | ReadMode::Files => true,
                 ReadMode::StoreCommands | ReadMode::ImportWrite => {
                     key.path.starts_with("storage.")
                         || key.path.starts_with("alerting.")
@@ -653,7 +661,14 @@ impl ReadMode {
     /// True when stage 2 refuses a `mongodb` block in a build without the driver (8b.2). The modes
     /// that read only the block `storage`, and the labels and kinds of the source blocks, need none.
     fn checks_driver(self) -> bool {
-        matches!(self, ReadMode::All | ReadMode::Nothing)
+        matches!(self, ReadMode::All | ReadMode::Nothing | ReadMode::Files)
+    }
+
+    /// True when stage 2 reads the CA files that the file names in clear (13.13). Only the mode of `check-files` reads
+    /// none. The other partial modes skip the CA files of the blocks that they do not use (see `checks_key`), and the
+    /// CA files of the channels and of the state database (29.12).
+    fn reads_ca_files(self) -> bool {
+        self != ReadMode::Files
     }
 }
 
