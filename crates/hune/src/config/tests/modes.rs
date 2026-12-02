@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tests of the read modes of 13.18: `ReadMode::StoreCommands`, `ImportWrite` and `Nothing`.
+//! Tests of the read modes of 13.18: `ReadMode::StoreCommands`, `ImportWrite`, `Nothing` and `Files`.
 //!
 //! Each test starts from the example file DISTRIBUTED. The files and the variable of the blocks
 //! outside `storage` do not exist, so only a mode that does not read them can load the file.
@@ -316,6 +316,39 @@ fn the_mode_nothing_reads_no_value_and_checks_the_values_of_the_file() {
     // A bad value of the file is an error in this mode.
     let bad = text.replace("base_path               = \"/\"", "base_path               = \"x\"");
     assert!(has_error(&fx.mode_errors(&bad, ReadMode::Nothing), "server.base_path"));
+}
+
+#[test]
+fn the_mode_files_of_check_files_reads_no_value_and_no_ca_file() {
+    let fx = Fx::new();
+    // No file of the test exists: no secret, no key set and no CA file (13.18, 13.19a item 1).
+    let mut text = DISTRIBUTED.to_string();
+    for (original, name, _) in FILES {
+        text = text.replace(original, &fx.path(&format!("missing/{name}")));
+    }
+    assert!(has_error(&fx.mode_errors(&text, ReadMode::Nothing), "clickhouse \"prod\".tls.ca_file"));
+    let loaded = fx.load_mode(&text, ReadMode::Files).unwrap_or_else(|e| panic!("{e:#?}"));
+    assert_eq!(loaded.mode, ReadMode::Files);
+    assert!(!loaded.mode.is_complete());
+    assert_eq!(entry(&loaded, "storage.postgres.password").value, "<not read>");
+    assert_eq!(entry(&loaded, "channel \"portal-oncall\".api_key").value, "<not read>");
+    // The paths of the CA files are values of the file: they show, and no bytes are read.
+    assert_eq!(entry(&loaded, "alerting.ca_file").value, format!("\"{}\"", fx.path("missing/alerting-ca.pem")));
+    let Some(pg) = &loaded.config.storage.postgres else { panic!("postgres expected") };
+    let tls = pg.connection.tls.as_ref().expect("the block tls");
+    assert!(tls.ca_pem.is_empty());
+    let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
+    assert!(a.ca_file.is_some() && a.ca_pem.is_none());
+    // The mode checks the values of the file and runs the contradictions, as the mode `Nothing`.
+    let bad = text.replace("base_path               = \"/\"", "base_path               = \"x\"");
+    assert!(has_error(&fx.mode_errors(&bad, ReadMode::Files), "server.base_path"));
+    let ca = format!("  ca_file                    = \"{}\"\n", fx.path("missing/alerting-ca.pem"));
+    assert!(text.contains(&ca));
+    let no_ca = text.replace(&ca, "");
+    assert!(has_error(&fx.mode_errors(&no_ca, ReadMode::Files), "alerting.ca_file: missing attribute"));
+    // A path that is not absolute is still an error of the key table.
+    let relative = text.replace(&ca, "  ca_file                    = \"ca.pem\"\n");
+    assert!(has_error(&fx.mode_errors(&relative, ReadMode::Files), "alerting.ca_file: expected an absolute path"));
 }
 
 #[test]

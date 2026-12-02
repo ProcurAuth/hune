@@ -7,15 +7,31 @@ the document format and its constants. Section 5 gives the store.
 
 ## 6. HTTP API and error model
 
-### 6.1 Listeners and base path
+### 6.1 Listeners and path prefix
 
 Hune has two listeners (14). The main listener (`server.listen`) serves the pages, the static files and the API. The
 ops listener (`server.ops_listen`) serves `/livez`, `/readyz` and `/metrics` only (6.26). No route is on both listeners.
 
-On the main listener, each path in this section is relative to `server.base_path`. Example: with
-`server.base_path = "/dashboards/"`, the route `GET /api/session` has the full path `/dashboards/api/session`. The
-proxy sends the full path to Hune and does not remove the prefix. A request whose path does not start with
-`server.base_path` gets `404 not_found`.
+Hune serves each route of the main listener at the root `/`. The configuration has no key for a path prefix. A proxy
+can publish Hune under a path prefix, for example `/hune/`. The proxy then removes the prefix before it sends the
+request: `GET /hune/api/session` arrives as `GET /api/session`. Two or more prefixes can lead to the same Hune at the
+same time, for example `/hune/` and `/grafana/` (12.6a).
+
+Hune never knows the prefix. These rules make the pages and the API work under each prefix:
+
+1. Each URL of Hune that Hune writes in a page, a header or an API answer is relative. The page writes relative URLs
+   only (9.1).
+2. The shell has a `<base href>` that the server gets from the path of the request (6.25). The browser resolves it
+   against the address bar, so each relative URL of the page stays under the prefix of the address bar.
+3. The one `Location` header is relative to the target of the request (6.4).
+4. Hune sends no redirect, sets no cookie and reads no cookie (6.2).
+5. Hune reads no header that names a prefix, for example `X-Forwarded-Prefix` or `X-Forwarded-Uri`.
+6. The one absolute public URL is `alerting.public_url`. It is the link of the messages of the alerts, which leave
+   the browser (29.4).
+
+The public path of Hune ends with `/`, for example `/hune/`. The proxy redirects the address `/hune` to `/hune/`.
+nginx sends this redirect for a `location` that ends with `/` (12.6a). A request whose path does not
+start with `/` gets `404 not_found`.
 
 The API has no version prefix. The user interface ships in the same binary, so the page and the API always match.
 
@@ -36,7 +52,8 @@ The API has no version prefix. The user interface ships in the same binary, so t
 - Each `GET` route also answers `HEAD`, with the same status and headers and no body.
 - A method that a path does not list gives `405 method_not_allowed` with the header `Allow`. `OPTIONS` always gives 405,
   because Hune grants no CORS request.
-- Hune never sets a cookie and never reads one.
+- Hune never sets a cookie and never reads one. It sends no redirect: no answer has the status 301, 302, 303, 307 or
+  308.
 
 ### 6.3 Request headers
 
@@ -62,7 +79,7 @@ The API has no version prefix. The user interface ships in the same binary, so t
 | `X-Hune-Build` | each API answer | The build hash of 9.3. The page compares it with its own build hash (9.6). |
 | `Retry-After` | `503 server_busy`, `503 source_busy`, `503 storage_unavailable`, `503 alerting_unavailable` | Seconds: `1` for `server_busy` and `source_busy`, `5` for `storage_unavailable` and `alerting_unavailable` (14, 30.19). |
 | `Idempotent-Replayed` | a replayed answer (6.6) | `true`. |
-| `Location` | `201` of `POST /api/dashboards` and of `POST /api/alerts` (30.5) | The relative path of the new dashboard. `POST /api/folders` sends no `Location`, because no route reads one folder. |
+| `Location` | `201` of `POST /api/dashboards` and of `POST /api/alerts` (30.5) | A relative reference to the new item, which the client resolves against the target of the request (RFC 9110, 10.2.2): `dashboards/<uid>` and `alerts/<uid>`. Thus `POST /hune/api/dashboards` gives `/hune/api/dashboards/<uid>` under each prefix. `POST /api/folders` sends no `Location`, because no route reads one folder. |
 | security headers | each answer | Section 12 gives the list and the values. 9.4 gives the CSP. |
 
 ### 6.5 ETag and If-Match
@@ -457,7 +474,7 @@ The example cuts the document. The body members are:
 
 A uid that a store holds, also as the uid of a deleted dashboard, gives `409 already_exists` (5.4). A uid of a read-only store gives it too (5.42, rule 7). The subcommand
 `restore` brings a deleted dashboard back (5.40). The answer is `201`, with `ETag` and
-`Location: api/dashboards/<uid>`:
+`Location: dashboards/<uid>` (6.4):
 
 ```json
 { "uid": "q7k2m9x4b1c8dz", "folder": "transit", "etag": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
@@ -920,6 +937,21 @@ options route. Section 11 gives their content, their questions and their errors.
 - `GET /`, `GET /d/{uid}`, `GET /d/{uid}/{slug}` and `GET /alerts` answer the shell (9.6) with `200`,
   `Content-Type: text/html; charset=utf-8` and `Cache-Control: no-cache`.
 - The shell of `/` and the shell of `/d/{uid}[/{slug}]` differ by their links `modulepreload` only (9.6). The shell with the status 404 has the links of `main.js` only. The shell of `/alerts` has the links of the static closure of `alert/page.js` (30a.2). The four shells have the same headers.
+- The `<base href>` of each shell is the relative path `R` from the path of the request to the root `/`. A path with
+  one `/` gives `R` = `./`. A path with n `/`, n of 2 or more, gives `../` n − 1 times. The shell with the status 404
+  uses the same rule, so it loads its files at each depth. The server counts the `/` of the path that it received.
+
+| Path of the request | `R` | Base in the browser under the prefix `/hune/` |
+|---|---|---|
+| `/` | `./` | `/hune/` |
+| `/alerts` | `./` | `/hune/` |
+| `/d/nodes` | `../` | `/hune/` |
+| `/d/nodes/node-disk` | `../../` | `/hune/` |
+| `/d/nodes/node-disk/` (status 404) | `../../../` | `/hune/` |
+
+- The browser resolves `R` against the address bar (HTML, the `base` element), so the base is the public root of
+  Hune, with its prefix. The shell is the same under each prefix. The limit of the request target (6.27) bounds `R`:
+  at most 3 bytes for each `/` of the path.
 - The page route does not read the store: the page asks the API (9.8). Hune ignores `{slug}`: any text of 1 to 256
   bytes without `/` is accepted.
 - Some paths are not under `api/`, `static/` or `.well-known/`, and are not a page route. A `GET` of such a path
@@ -941,8 +973,9 @@ options route. Section 11 gives their content, their questions and their errors.
 | `GET /readyz` | `200` or `503`, with the JSON body and the rule of 14. |
 | `GET /metrics` | `200` with the Prometheus text format 0.0.4 and the metrics of 14. |
 
-The ops listener takes `GET` and `HEAD`: another method gives `405`, and another path gives `404`. It has no base path,
-no identity token, no PDP question and no cross-site guard. The subcommand `health` calls `/livez` (14).
+The ops listener takes `GET` and `HEAD`: another method gives `405`, and another path gives `404`. It has no path
+prefix, no identity token, no PDP question and no cross-site guard. No proxy publishes it (12.6). The subcommand
+`health` calls `/livez` (14).
 
 ### 6.27 Request size, time and concurrency limits
 
@@ -1002,7 +1035,7 @@ follows it.
 2. At a stop, `/readyz` answers 503 first. During `SHUTDOWN_DRAIN` = 5 s after that, the listener still accepts and
    serves requests, so that the proxy can remove the instance. Then a request gets `503 server_stopping` (14.13).
 3. Limits. It reads the request line and the headers within the limits of 6.27 (`414`, `431`). It matches
-   `server.base_path` and the route (`404`, `405`) and sets the request id (6.3). It compares `Content-Length` with
+   the route from the root `/` (6.1, `404`, `405`) and sets the request id (6.3). It compares `Content-Length` with
    the body limit of the route (`413`). With `alerting.enabled = false`, a path of 30.3 gives `404 alerting_disabled` (30.20).
 4. For `POST`, `PUT`, `PATCH` and `DELETE`, it applies the cross-site guard of 12.7 (`403 cross_site_request`). Then
    it checks `Content-Type` (`415`).

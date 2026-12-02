@@ -1,0 +1,1334 @@
+{
+ "id": "FE-203",
+ "paragraph": "25.16 rules 1 to 9, 30a.7 rules 1 to 4, 24.12 (line texts)",
+ "items": {
+  "firing": {
+   "uid": "firing",
+   "folder": "infra",
+   "title": "firing",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "firing",
+    "level": "critical",
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "disabled": {
+   "uid": "disabled",
+   "folder": "infra",
+   "title": "disabled",
+   "enabled": false,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "disabled",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": false,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": null,
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "error": {
+   "uid": "error",
+   "folder": "infra",
+   "title": "error",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "error",
+    "level": "critical",
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": "Query A failed: timeout",
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "errorS": {
+   "uid": "error-s",
+   "folder": "infra",
+   "title": "error-s",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "error",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": "The stored document is not valid",
+    "scheduled": false,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "ok": {
+   "uid": "ok",
+   "folder": "infra",
+   "title": "ok",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "okOne": {
+   "uid": "ok-one",
+   "folder": "infra",
+   "title": "ok-one",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 1,
+    "series_in_breach": 0,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "okUnscheduled": {
+   "uid": "ok-unscheduled",
+   "folder": "infra",
+   "title": "ok-unscheduled",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": false,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "unknown": {
+   "uid": "unknown",
+   "folder": "infra",
+   "title": "unknown",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": null
+  },
+  "bogus": {
+   "uid": "bogus",
+   "folder": "infra",
+   "title": "bogus",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "pending",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "okPend": {
+   "uid": "ok-pend",
+   "folder": "infra",
+   "title": "ok-pend",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": "5m",
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": 120000,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "okPendLeast": {
+   "uid": "ok-pend-least",
+   "folder": "infra",
+   "title": "ok-pend-least",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": "5m",
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": 20000,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "firingClear": {
+   "uid": "firing-clear",
+   "folder": "infra",
+   "title": "firing-clear",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": "30m",
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "firing",
+    "level": "warning",
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": 600000,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "decided",
+     "code": null,
+     "ref": null,
+     "duration_ms": 48,
+     "failing_since": null
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "okFailKeep": {
+   "uid": "ok-fail-keep",
+   "folder": "infra",
+   "title": "ok-fail-keep",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": "5m",
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "keep_state",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": 120000,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "error",
+     "code": "timeout",
+     "ref": "A",
+     "duration_ms": 8000,
+     "failing_since": "2026-12-01T11:40:00.000Z"
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "okNoData": {
+   "uid": "ok-no-data",
+   "folder": "infra",
+   "title": "ok-no-data",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "keep_state",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "no_data",
+     "code": "no_data",
+     "ref": "B",
+     "duration_ms": 30,
+     "failing_since": "2026-12-01T11:40:00.000Z"
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "okFailOk": {
+   "uid": "ok-fail-ok",
+   "folder": "infra",
+   "title": "ok-fail-ok",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "ok",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "ok",
+    "level": null,
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "error",
+     "code": "timeout",
+     "ref": "A",
+     "duration_ms": 8000,
+     "failing_since": "2026-12-01T11:40:00.000Z"
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  },
+  "firingFailErr": {
+   "uid": "firing-fail-err",
+   "folder": "infra",
+   "title": "firing-fail-err",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "fire_after": null,
+   "keep_firing_for": null,
+   "if_no_data": "error",
+   "if_error": "error",
+   "unknown_channels": [],
+   "steps": [
+    {
+     "severity": "critical",
+     "is": "above",
+     "values": [
+      20
+     ]
+    }
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    }
+   ],
+   "status": {
+    "state": "firing",
+    "level": "critical",
+    "since": "2026-12-01T11:50:00.000Z",
+    "reason": null,
+    "scheduled": true,
+    "series_total": 8,
+    "series_in_breach": 2,
+    "worst": null,
+    "series": [],
+    "fire_in_ms": null,
+    "clear_in_ms": null,
+    "next_run_at": "2026-12-01T12:05:00.000Z",
+    "last_run": {
+     "at": "2026-12-01T12:00:00.000Z",
+     "class": "error",
+     "code": "not_finite",
+     "ref": "E",
+     "duration_ms": 30,
+     "failing_since": "2026-12-01T11:58:00.000Z"
+    },
+    "incidents": [],
+    "silenced": []
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "FE-203-01",
+   "fn": "stateOf",
+   "args": [
+    "$firing"
+   ],
+   "expect": "firing"
+  },
+  {
+   "id": "FE-203-02",
+   "fn": "stateOf",
+   "args": [
+    "$unknown"
+   ],
+   "expect": "unknown",
+   "note": "status null: PostgreSQL does not answer (30.4)"
+  },
+  {
+   "id": "FE-203-03",
+   "fn": "stateOf",
+   "args": [
+    "$bogus"
+   ],
+   "expect": "unknown",
+   "note": "a state that 30.4 does not list"
+  },
+  {
+   "id": "FE-203-04",
+   "fn": "stateWord",
+   "args": [
+    "$disabled"
+   ],
+   "expect": "Disabled"
+  },
+  {
+   "id": "FE-203-05",
+   "fn": "stateWord",
+   "args": [
+    "$error"
+   ],
+   "expect": "Error"
+  },
+  {
+   "id": "FE-203-06",
+   "fn": "stateWord",
+   "args": [
+    "$firing"
+   ],
+   "expect": "Firing"
+  },
+  {
+   "id": "FE-203-07",
+   "fn": "stateWord",
+   "args": [
+    "$ok"
+   ],
+   "expect": "OK"
+  },
+  {
+   "id": "FE-203-08",
+   "fn": "stateWord",
+   "args": [
+    "$unknown"
+   ],
+   "expect": "Unknown"
+  },
+  {
+   "id": "FE-203-09",
+   "fn": "levelOf",
+   "args": [
+    "$firing"
+   ],
+   "expect": "critical"
+  },
+  {
+   "id": "FE-203-10",
+   "fn": "levelOf",
+   "args": [
+    "$error"
+   ],
+   "expect": "critical"
+  },
+  {
+   "id": "FE-203-11",
+   "fn": "levelOf",
+   "args": [
+    "$errorS"
+   ],
+   "expect": null,
+   "note": "a class S fault with no open error incident has no level word (25.16 rule 2)"
+  },
+  {
+   "id": "FE-203-12",
+   "fn": "levelOf",
+   "args": [
+    "$ok"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-203-13",
+   "fn": "levelOf",
+   "args": [
+    "$disabled"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-203-14",
+   "fn": "stateLabel",
+   "args": [
+    "$firing"
+   ],
+   "expect": "Firing, critical"
+  },
+  {
+   "id": "FE-203-15",
+   "fn": "stateLabel",
+   "args": [
+    "$errorS"
+   ],
+   "expect": "Error"
+  },
+  {
+   "id": "FE-203-16",
+   "fn": "stateLabel",
+   "args": [
+    "$unknown"
+   ],
+   "expect": "Unknown"
+  },
+  {
+   "id": "FE-203-17",
+   "fn": "stateLine",
+   "args": [
+    "$disabled",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": null,
+   "note": "no line for Disabled (25.16 rule 4)"
+  },
+  {
+   "id": "FE-203-18",
+   "fn": "stateLine",
+   "args": [
+    "$unknown",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-203-19",
+   "fn": "stateLine",
+   "args": [
+    "$firing",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-203-20",
+   "fn": "stateLine",
+   "args": [
+    "$error",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "error",
+    "text": "Query A failed: timeout",
+    "tip": null,
+    "share": null
+   },
+   "note": "line 1"
+  },
+  {
+   "id": "FE-203-21",
+   "fn": "stateLine",
+   "args": [
+    "$errorS",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "error",
+    "text": "The stored document is not valid",
+    "tip": null,
+    "share": null
+   },
+   "note": "line 1, class S"
+  },
+  {
+   "id": "FE-203-22",
+   "fn": "stateLine",
+   "args": [
+    "$okFailKeep",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "fail",
+    "text": "Last run failed 3 min ago: query A timed out.",
+    "tip": "If the run fails: Keep the last state. The runs fail since 11:40 (23 min).",
+    "share": null
+   },
+   "note": "line 2 wins over line 4"
+  },
+  {
+   "id": "FE-203-23",
+   "fn": "stateLine",
+   "args": [
+    "$okNoData",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "fail",
+    "text": "Last run failed 3 min ago: no data from query B.",
+    "tip": "If there is no data: Keep the last state. The runs have no data since 11:40 (23 min).",
+    "share": null
+   }
+  },
+  {
+   "id": "FE-203-24",
+   "fn": "stateLine",
+   "args": [
+    "$firingFailErr",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "fail",
+    "text": "Last run failed 3 min ago: condition E: a value is not a finite number.",
+    "tip": "If the run fails: Show Error. The runs fail since 11:58 (5 min).",
+    "share": null
+   },
+   "note": "the member run is in breach before fire_after"
+  },
+  {
+   "id": "FE-203-25",
+   "fn": "stateLine",
+   "args": [
+    "$okFailOk",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": null,
+   "note": "if_error = ok: no line (B718)"
+  },
+  {
+   "id": "FE-203-26",
+   "fn": "stateLine",
+   "args": [
+    "$firingClear",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "clear",
+    "text": "Back to normal. Clears in 10 min.",
+    "tip": "Keeps firing for 30 min after the last breach. The series are back to normal since 20 min.",
+    "share": 0.6666666666666666
+   },
+   "note": "line 3"
+  },
+  {
+   "id": "FE-203-27",
+   "fn": "stateLine",
+   "args": [
+    "$okPend",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "pend",
+    "text": "In breach. Fires in 2 min.",
+    "tip": "Fires after 5 min of breach. In breach since 3 min.",
+    "share": 0.6
+   },
+   "note": "line 4"
+  },
+  {
+   "id": "FE-203-28",
+   "fn": "stateLine",
+   "args": [
+    "$okPend",
+    "@2026-12-01T12:03:00.000Z",
+    "@2026-12-01T12:02:00.000Z"
+   ],
+   "expect": {
+    "kind": "pend",
+    "text": "In breach. Fires in 1 min.",
+    "tip": "Fires after 5 min of breach. In breach since 4 min.",
+    "share": 0.8
+   },
+   "note": "fire_in_ms counts from the time of the answer"
+  },
+  {
+   "id": "FE-203-29",
+   "fn": "stateLine",
+   "args": [
+    "$okPendLeast",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "kind": "pend",
+    "text": "In breach. Fires in 1 min.",
+    "tip": "Fires after 5 min of breach. In breach since 5 min.",
+    "share": 0.9333333333333333
+   },
+   "note": "the least time of 1 min (25.16 rule 9)"
+  },
+  {
+   "id": "FE-203-30",
+   "fn": "refPlace",
+   "args": [
+    "timeout"
+   ],
+   "expect": "query"
+  },
+  {
+   "id": "FE-203-31",
+   "fn": "refPlace",
+   "args": [
+    "not_finite"
+   ],
+   "expect": "condition"
+  },
+  {
+   "id": "FE-203-32",
+   "fn": "refPlace",
+   "args": [
+    "duplicate_series"
+   ],
+   "expect": "condition"
+  },
+  {
+   "id": "FE-203-33",
+   "fn": "refPlace",
+   "args": [
+    "label_join_ambiguous"
+   ],
+   "expect": "expression"
+  },
+  {
+   "id": "FE-203-34",
+   "fn": "refPlace",
+   "args": [
+    "no_data"
+   ],
+   "expect": "query",
+   "note": "a code of several places takes the place of the first rule of 24.5"
+  },
+  {
+   "id": "FE-203-35",
+   "fn": "lineText",
+   "args": [
+    "timeout",
+    "A",
+    "query"
+   ],
+   "expect": "query A timed out"
+  },
+  {
+   "id": "FE-203-36",
+   "fn": "lineText",
+   "args": [
+    "source_busy",
+    "A",
+    "query"
+   ],
+   "expect": "query A failed: source_busy"
+  },
+  {
+   "id": "FE-203-37",
+   "fn": "lineText",
+   "args": [
+    "no_data",
+    "E",
+    "condition"
+   ],
+   "expect": "no data from the condition E"
+  },
+  {
+   "id": "FE-203-38",
+   "fn": "lineText",
+   "args": [
+    "no_data",
+    "B",
+    "query"
+   ],
+   "expect": "no data from query B"
+  },
+  {
+   "id": "FE-203-39",
+   "fn": "lineText",
+   "args": [
+    "too_many_series",
+    "D",
+    "expression"
+   ],
+   "expect": "expression D failed: too_many_series"
+  },
+  {
+   "id": "FE-203-40",
+   "fn": "lineText",
+   "args": [
+    "duplicate_series",
+    "E",
+    "condition"
+   ],
+   "expect": "condition E failed: duplicate_series"
+  },
+  {
+   "id": "FE-203-41",
+   "fn": "lineText",
+   "args": [
+    "evaluation_timeout",
+    null,
+    "query"
+   ],
+   "expect": "the run passed its time limit"
+  },
+  {
+   "id": "FE-203-42",
+   "fn": "lineText",
+   "args": [
+    "internal_error",
+    null,
+    "query"
+   ],
+   "expect": "the run failed: internal_error"
+  },
+  {
+   "id": "FE-203-43",
+   "fn": "lineText",
+   "args": [
+    "internal_error",
+    "C",
+    "expression"
+   ],
+   "expect": "ref C failed: internal_error"
+  },
+  {
+   "id": "FE-203-44",
+   "fn": "seriesWords",
+   "args": [
+    "$firing"
+   ],
+   "expect": "2 of 8 series in breach"
+  },
+  {
+   "id": "FE-203-45",
+   "fn": "seriesWords",
+   "args": [
+    "$okOne"
+   ],
+   "expect": null,
+   "note": "one series: no words (30a.7 rule 3)"
+  },
+  {
+   "id": "FE-203-46",
+   "fn": "seriesWords",
+   "args": [
+    "$errorS"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-203-47",
+   "fn": "seriesWords",
+   "args": [
+    "$disabled"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-203-48",
+   "fn": "seriesWords",
+   "args": [
+    "$okUnscheduled"
+   ],
+   "expect": null,
+   "note": "not scheduled"
+  },
+  {
+   "id": "FE-203-49",
+   "fn": "seriesWords",
+   "args": [
+    "$unknown"
+   ],
+   "expect": null
+  }
+ ]
+}

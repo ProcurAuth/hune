@@ -589,6 +589,7 @@ def overview() -> str:
         ("Access", "The mode authzen checks an identity token and asks a PDP. The mode open needs a proxy that signs users in."),
         ("Configuration", "One HCL file with a closed schema. A mistake stops the start. The command print-config shows each value and its source."),
         ("Operation", "Logs, metrics, audit lines, an OTLP exporter of traces and a second port for the operation routes."),
+        ("Path prefix", "Hune serves from the root and has no prefix key. A proxy removes the prefix, so one Hune can be under two prefixes at the same time."),
         ("Page", "Plain JavaScript, HTML and CSS with no framework and no build step. A light theme and a dark theme. No request goes to another origin."),
     ]
     rows = "".join(f'<tr><th scope="row">{a}</th><td data-label="What Hune does">{b}</td></tr>' for a, b in features)

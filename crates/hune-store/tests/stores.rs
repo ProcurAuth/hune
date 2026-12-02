@@ -9,8 +9,8 @@ use std::time::Duration;
 use hune_store::conformance::{doc, fid, meta, uid};
 use hune_store::volume::{VolumeOptions, VolumeStore};
 use hune_store::{
-    AnyStore, Catalog, CatalogEntry, FolderTitle, Source, Store, StoreError, StoreEvent, StoreInfo, StoreKind,
-    StoreSpec, Stores, VersionKind,
+    AnyStore, Catalog, CatalogEntry, FolderTitle, Source, StartIssue, Store, StoreError, StoreEvent, StoreInfo,
+    StoreKind, StoreSpec, Stores, VersionKind,
 };
 
 fn dir() -> (tempfile::TempDir, PathBuf) {
@@ -262,6 +262,70 @@ async fn a_folder_of_the_primary_store_with_the_title_of_a_read_only_store_stops
         "the folder \"Lab\" of the primary store has the title of the read-only store \"lab\" (storage.volume \"lab\".title); give another name"
     );
     drop((d1, d2));
+}
+
+/// `check-files` (13.19a): `Stores::check_files` lists each fault of 5.43 items 2 to 6, where the start stops at the
+/// first one, with the texts of the start.
+#[tokio::test]
+async fn check_files_lists_each_fault_of_the_start_in_the_order_of_13_19a() {
+    let (d1, a_root) = dir();
+    let (d2, b_root) = dir();
+    let (d3, c_root) = dir();
+    // The primary store "a": the folder `ops` with the title of the store "lab", two files that are not valid, and a
+    // folder with no folder file that holds a file.
+    seed(&a_root, "ops", "Lab", &[("good", "Good")]).await;
+    fs::write(a_root.join("ops/bad.json"), b"{").unwrap();
+    fs::write(a_root.join("ops/also-bad.json"), b"[]").unwrap();
+    fs::create_dir(a_root.join("nofolder")).unwrap();
+    fs::copy(a_root.join("ops/good.json"), a_root.join("nofolder/inside.json")).unwrap();
+    // The read-only store "lab": the folder id `ops` and the uid `good` of the store "a" (items 4 and 5).
+    seed(&b_root, "ops", "Operations", &[("good", "Good")]).await;
+    // The read-only store "empty" has no dashboard (item 3).
+    let stores = || async {
+        Stores::new(vec![
+            spec("a", open(&a_root, true).await, &a_root, true, None, Duration::from_secs(1)),
+            spec("lab", open(&b_root, true).await, &b_root, false, Some("Lab"), Duration::from_secs(1)),
+            spec("empty", open(&c_root, true).await, &c_root, false, Some("Empty"), Duration::from_secs(1)),
+        ])
+    };
+    let faults = stores().await.check_files().await;
+    assert_eq!(faults.stores.len(), 3);
+    let a: Vec<&str> = faults.stores[0].iter().map(|f| f.0.as_str()).collect();
+    let root = a_root.display();
+    // The files in the byte order of their paths relative to the root, one line for each error.
+    let prefixes = [
+        format!("storage.volume \"a\": the folder file {root}/nofolder/_folder.json is not valid: "),
+        format!("storage.volume \"a\": the file {root}/nofolder/inside.json is not valid: "),
+        format!("storage.volume \"a\": the file {root}/ops/also-bad.json is not valid: "),
+        format!("storage.volume \"a\": the file {root}/ops/bad.json is not valid: "),
+    ];
+    let mut at = 0;
+    for prefix in &prefixes {
+        let n = a[at..].iter().take_while(|l| l.starts_with(prefix.as_str())).count();
+        assert!(n >= 1, "{prefix}\n{a:#?}");
+        at += n;
+    }
+    assert_eq!(at, a.len(), "{a:#?}");
+    assert!(faults.stores[1].is_empty(), "{:#?}", faults.stores[1]);
+    assert_eq!(
+        faults.stores[2],
+        [StartIssue("storage.volume \"empty\" is a read-only store and has no dashboard and no alert".to_owned())]
+    );
+    let across: Vec<&str> = faults.across.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(
+        across,
+        [
+            "the folder id \"ops\" is in the store \"a\" and in the store \"lab\"",
+            "the dashboard uid \"good\" is in the store \"a\" (folder \"ops\") and in the store \"lab\" (folder \"ops\")",
+            "the folder \"Lab\" of the primary store has the title of the read-only store \"lab\" (storage.volume \"lab\".title); give another name",
+        ]
+    );
+    // The start stops at the first fault, with the same text.
+    let first = stores().await.open_checked().await.unwrap_err();
+    assert_eq!(first, faults.stores[0][0]);
+    // The read-only open writes nothing: the empty volume stays empty.
+    assert!(fs::read_dir(&c_root).unwrap().next().is_none(), "the empty volume stays empty");
+    drop((d1, d2, d3));
 }
 
 #[tokio::test]

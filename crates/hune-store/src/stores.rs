@@ -160,6 +160,57 @@ fn reasons(errors: &[crate::types::ValidationError]) -> String {
     errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
 }
 
+// The texts of the start rules of 5.43. `open_checked` (the start) and `check_files` (13.19a) use the same texts.
+
+/// 5.43 item 2: a folder file of a volume that is not valid.
+fn folder_file_fault(shown: &str, root: &str, id: &FolderId, reason: &str) -> StartIssue {
+    StartIssue(format!("{shown}: the folder file {root}/{id}/_folder.json is not valid: {reason}"))
+}
+
+/// 5.43 item 2: a dashboard file or an alert file of a volume that is not valid. `file` is the path relative to the
+/// root.
+fn file_fault(shown: &str, root: &str, file: &str, reason: &str) -> StartIssue {
+    StartIssue(format!("{shown}: the file {root}/{file} is not valid: {reason}"))
+}
+
+/// 5.43 item 3: a read-only store with no dashboard and no alert.
+fn empty_store_fault(shown: &str) -> StartIssue {
+    StartIssue(format!("{shown} is a read-only store and has no dashboard and no alert"))
+}
+
+/// 5.43 item 4: a folder id in two stores.
+fn folder_twice_fault(id: &FolderId, first: &str, second: &str) -> StartIssue {
+    StartIssue(format!("the folder id \"{id}\" is in the store \"{first}\" and in the store \"{second}\""))
+}
+
+/// 5.43 item 5: a uid of one kind in two stores, with the folder of each place.
+fn uid_twice_fault(key: &DocKey, first: (&str, &FolderId), second: (&str, &FolderId)) -> StartIssue {
+    StartIssue(format!(
+        "the {} uid \"{}\" is in the store \"{}\" (folder \"{}\") and in the store \"{}\" (folder \"{}\")",
+        key.kind, key.uid, first.0, first.1, second.0, second.1
+    ))
+}
+
+/// 5.43 item 6: a folder of the primary store with the title of a read-only store.
+fn title_fault(title: &str, store: &StoreInfo) -> StartIssue {
+    StartIssue(format!(
+        "the folder \"{title}\" of the primary store has the title of the read-only store \"{}\" ({}.title); give another name",
+        store.id,
+        store.shown()
+    ))
+}
+
+/// The faults that `check-files` finds in the stores (13.19a). Each text is the text of the start for the same fault
+/// (5.43). A file with several errors gives one fault for each error.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileFaults {
+    /// The faults of each store, in the order of the stores: a store that cannot be read, or the faults of its files
+    /// in the byte order of their paths relative to the root, then item 3 of 5.43.
+    pub stores: Vec<Vec<StartIssue>>,
+    /// The faults across the stores: the items 4, 5 and 6 of 5.43, in this order.
+    pub across: Vec<StartIssue>,
+}
+
 /// The last valid entries of the volume files of the kind `D` in the state.
 trait KnownOf: StoreDocument {
     fn known(st: &mut State) -> &mut BTreeMap<EntryKey, Arc<CatalogEntry<Self>>>;
@@ -371,20 +422,12 @@ impl Stores {
                     FolderState::Invalid { id, errors } => {
                         invalid += 1;
                         if m.info.kind == StoreKind::Volume {
-                            return Err(StartIssue(format!(
-                                "{shown}: the folder file {root}/{id}/_folder.json is not valid: {}",
-                                reasons(errors)
-                            )));
+                            return Err(folder_file_fault(&shown, &root, id, &reasons(errors)));
                         }
                     }
                 }
                 if let Some(&other) = folder_owner.get(f.id()) {
-                    return Err(StartIssue(format!(
-                        "the folder id \"{}\" is in the store \"{}\" and in the store \"{}\"",
-                        f.id(),
-                        self.member(other).info.id,
-                        m.info.id
-                    )));
+                    return Err(folder_twice_fault(f.id(), &self.member(other).info.id, &m.info.id));
                 }
                 folder_owner.insert(f.id().clone(), i);
             }
@@ -392,7 +435,7 @@ impl Stores {
             let alerts = self.count_first(i, &snap.alerts, &mut uid_owner)?;
             invalid += dashboards.invalid + alerts.invalid;
             if !m.info.primary && dashboards.valid + alerts.valid + invalid == 0 {
-                return Err(StartIssue(format!("{shown} is a read-only store and has no dashboard and no alert")));
+                return Err(empty_store_fault(&shown));
             }
             reports.push(MemberReport {
                 info: m.info.clone(),
@@ -408,12 +451,7 @@ impl Stores {
                 let FolderState::Valid(r) = f else { continue };
                 for m in self.inner.members.iter().filter(|m| !m.info.primary) {
                     if m.info.title.as_deref() == Some(r.title.as_str()) {
-                        return Err(StartIssue(format!(
-                            "the folder \"{}\" of the primary store has the title of the read-only store \"{}\" ({}.title); give another name",
-                            r.title.as_str(),
-                            m.info.id,
-                            m.info.shown()
-                        )));
+                        return Err(title_fault(r.title.as_str(), &m.info));
                     }
                 }
             }
@@ -458,12 +496,8 @@ impl Stores {
                 CatalogEntry::Invalid { uid, folder, errors, .. } => {
                     out.invalid += 1;
                     if m.info.kind == StoreKind::Volume {
-                        return Err(StartIssue(format!(
-                            "{}: the file {root}/{} is not valid: {}",
-                            m.info.shown(),
-                            crate::types::document_file(D::KIND, folder, uid),
-                            reasons(errors)
-                        )));
+                        let file = crate::types::document_file(D::KIND, folder, uid);
+                        return Err(file_fault(&m.info.shown(), &root, &file, &reasons(errors)));
                     }
                 }
             }
@@ -471,20 +505,105 @@ impl Stores {
             if let Some((other, other_folder)) = uid_owner.get(&key) {
                 // The same uid in two folders of one store is an error of the data of that store (5.10).
                 if *other != i {
-                    return Err(StartIssue(format!(
-                        "the {} uid \"{}\" is in the store \"{}\" (folder \"{other_folder}\") and in the store \"{}\" (folder \"{}\")",
-                        D::KIND,
-                        key.uid,
-                        self.member(*other).info.id,
-                        m.info.id,
-                        e.folder()
-                    )));
+                    return Err(uid_twice_fault(
+                        &key,
+                        (&self.member(*other).info.id, other_folder),
+                        (&m.info.id, e.folder()),
+                    ));
                 }
             } else {
                 uid_owner.insert(key, (i, e.folder().clone()));
             }
         }
         Ok(out)
+    }
+
+    /// Reads each store one time and lists each fault of the start rules 2 to 6 of 5.43, for `check-files` (13.19a).
+    /// The start stops at the first fault; this function goes on and lists all of them. It keeps nothing: the stores
+    /// stay as before the call, and a later `open_checked` reads them again.
+    ///
+    /// A store that cannot be read gives one fault, and the checks across the stores skip it. Item 2 gives one fault for
+    /// each error of a file, and the files of a store come in the byte order of their paths relative to the root.
+    pub async fn check_files(&self) -> FileFaults {
+        let mut out = FileFaults::default();
+        let mut snapshots: Vec<Option<Snapshot>> = Vec::with_capacity(self.inner.members.len());
+        for m in &self.inner.members {
+            match m.store.load().await {
+                Ok(snap) => {
+                    out.stores.push(file_faults_of(m, &snap));
+                    snapshots.push(Some(snap));
+                }
+                Err(e) => {
+                    out.stores.push(vec![StartIssue(format!("{}: {e}", m.info.shown()))]);
+                    snapshots.push(None);
+                }
+            }
+        }
+        let loaded: Vec<(usize, &Snapshot)> =
+            snapshots.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| (i, s))).collect();
+        // Item 4: a folder id in two stores.
+        let mut folder_owner: BTreeMap<&FolderId, usize> = BTreeMap::new();
+        for (i, snap) in &loaded {
+            for f in &snap.folders {
+                match folder_owner.get(f.id()) {
+                    Some(&first) => {
+                        out.across.push(folder_twice_fault(
+                            f.id(),
+                            &self.member(first).info.id,
+                            &self.member(*i).info.id,
+                        ));
+                    }
+                    None => {
+                        folder_owner.insert(f.id(), *i);
+                    }
+                }
+            }
+        }
+        // Item 5: a uid of one kind in two stores. A uid twice in one store is a fault of item 2 (5.10).
+        let mut uid_owner: FirstOwners = BTreeMap::new();
+        for (i, snap) in &loaded {
+            out.across.extend(self.uids_twice(*i, &snap.entries, &mut uid_owner));
+            out.across.extend(self.uids_twice(*i, &snap.alerts, &mut uid_owner));
+        }
+        // Item 6: a folder of the primary store with the title of a read-only store.
+        if let Some(p) = self.inner.primary
+            && let Some(snap) = &snapshots[p]
+        {
+            for f in &snap.folders {
+                let FolderState::Valid(r) = f else { continue };
+                for m in self.inner.members.iter().filter(|m| !m.info.primary) {
+                    if m.info.title.as_deref() == Some(r.title.as_str()) {
+                        out.across.push(title_fault(r.title.as_str(), &m.info));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The faults of item 5 of 5.43 for the entries of one kind of the store `i`, as `count_first` finds them.
+    fn uids_twice<D: StoreDocument>(
+        &self,
+        i: usize,
+        entries: &[Arc<CatalogEntry<D>>],
+        uid_owner: &mut FirstOwners,
+    ) -> Vec<StartIssue> {
+        let mut out = Vec::new();
+        for e in entries {
+            let key = DocKey { kind: D::KIND, uid: e.uid().clone() };
+            match uid_owner.get(&key) {
+                Some((other, other_folder)) if *other != i => out.push(uid_twice_fault(
+                    &key,
+                    (&self.member(*other).info.id, other_folder),
+                    (&self.member(i).info.id, e.folder()),
+                )),
+                Some(_) => {}
+                None => {
+                    uid_owner.insert(key, (i, e.folder().clone()));
+                }
+            }
+        }
+        out
     }
 
     /// Keeps the valid entries of the volumes as their last valid state (5.44).
@@ -720,6 +839,64 @@ impl Stores {
 }
 
 /// Merges the snapshots of the members into one, sorted.
+/// The faults of one store for `check_files`: item 2 of 5.43 for each folder file and each file of a volume that is not
+/// valid, one fault for each error, in the byte order of the paths relative to the root; then item 3 of 5.43.
+fn file_faults_of(m: &Member, snap: &Snapshot) -> Vec<StartIssue> {
+    let shown = m.info.shown();
+    let root = m.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+    let mut files: Vec<(String, StartIssue)> = Vec::new();
+    let mut each = |file: String, errors: &[crate::types::ValidationError], fault: &dyn Fn(&str) -> StartIssue| {
+        if errors.is_empty() {
+            files.push((file.clone(), fault("")));
+        }
+        for e in errors {
+            files.push((file.clone(), fault(&e.to_string())));
+        }
+    };
+    let volume = m.info.kind == StoreKind::Volume;
+    let mut invalid = 0;
+    for f in &snap.folders {
+        if let FolderState::Invalid { id, errors } = f {
+            invalid += 1;
+            if volume {
+                each(format!("{id}/_folder.json"), errors, &|reason| folder_file_fault(&shown, &root, id, reason));
+            }
+        }
+    }
+    let mut valid = 0;
+    for e in &snap.entries {
+        match &**e {
+            CatalogEntry::Valid { .. } => valid += 1,
+            CatalogEntry::Invalid { uid, folder, errors, .. } => {
+                invalid += 1;
+                if volume {
+                    let file = crate::types::document_file(DocKind::Dashboard, folder, uid);
+                    each(file.clone(), errors, &|reason| file_fault(&shown, &root, &file, reason));
+                }
+            }
+        }
+    }
+    for e in &snap.alerts {
+        match &**e {
+            CatalogEntry::Valid { .. } => valid += 1,
+            CatalogEntry::Invalid { uid, folder, errors, .. } => {
+                invalid += 1;
+                if volume {
+                    let file = crate::types::document_file(DocKind::Alert, folder, uid);
+                    each(file.clone(), errors, &|reason| file_fault(&shown, &root, &file, reason));
+                }
+            }
+        }
+    }
+    // A stable sort: the errors of one file keep the order of their list.
+    files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    let mut out: Vec<StartIssue> = files.into_iter().map(|(_, fault)| fault).collect();
+    if !m.info.primary && valid + invalid == 0 {
+        out.push(empty_store_fault(&shown));
+    }
+    out
+}
+
 fn merge(snapshots: Vec<Snapshot>) -> Snapshot {
     let mut merged = Snapshot { folders: Vec::new(), entries: Vec::new(), alerts: Vec::new(), marks: Marks::empty() };
     for snap in snapshots {

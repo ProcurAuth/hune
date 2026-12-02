@@ -16,6 +16,7 @@
 //! Exit codes (14.12): 0 success, 1 configuration error or failure, 2 command line error.
 //! `import-grafana` has its own exit codes (15.12). The usage text gives all of them.
 
+mod check_files;
 mod import_grafana;
 mod output;
 mod store_cmds;
@@ -36,6 +37,7 @@ pub const EXIT_USAGE: u8 = 2;
 const USAGE: &str = "usage: hune <command> [options]\n\
 commands:\n\
 \x20 check-config --config <path>\n\
+\x20 check-files --config <path>\n\
 \x20 print-config --config <path>\n\
 \x20 print-reference --format hcl --profile local|distributed\n\
 \x20 print-reference --format markdown\n\
@@ -64,7 +66,7 @@ exit codes of import-grafana:\n\
 
 /// The names that `parse` accepts as the first argument, aliases included. The commands of
 /// `store_cmds::NAMES` are also commands.
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "help",
     "--help",
     "-h",
@@ -72,6 +74,7 @@ const COMMANDS: [&str; 14] = [
     "--version",
     "-V",
     "check-config",
+    "check-files",
     "print-config",
     "print-reference",
     "config-reference",
@@ -100,6 +103,7 @@ enum Command {
     Help,
     Version,
     CheckConfig { config: PathBuf },
+    CheckFiles { config: PathBuf },
     PrintConfig { config: PathBuf },
     PrintReference { format: ReferenceFormat, profile: Option<Profile> },
     Serve { config: PathBuf },
@@ -206,6 +210,10 @@ fn parse(args: &[OsString]) -> Result<Command, UsageError> {
                 parse_options("check-config", rest, &Accepts { config: true, format: false, profile: false })?;
             Ok(Command::CheckConfig { config: need_config("check-config", options)? })
         }
+        Some("check-files") => {
+            let options = parse_options("check-files", rest, &Accepts { config: true, format: false, profile: false })?;
+            Ok(Command::CheckFiles { config: need_config("check-files", options)? })
+        }
         Some("print-config") => {
             let options =
                 parse_options("print-config", rest, &Accepts { config: true, format: false, profile: false })?;
@@ -301,6 +309,7 @@ fn run_command(command: Command, env: &CapturedEnvironment, out: &mut dyn Write,
             Some(_) => EXIT_OK,
             None => EXIT_CONFIG,
         },
+        Command::CheckFiles { config } => check_files::run(&config, env, err),
         Command::PrintConfig { config } => match load_and_report(&config, env, err) {
             Some(loaded) => {
                 let _ = out.write_all(config::render_print_config(&loaded).as_bytes());
@@ -414,6 +423,8 @@ mod tests {
         assert_eq!(parse(&args(&["serve", "-c", "/a"])), Ok(Command::Serve { config: "/a".into() }));
         assert_eq!(parse(&args(&["health", "--config", "/a"])), Ok(Command::Health { config: "/a".into() }));
         assert_eq!(parse(&args(&["check-config", "--config", "/a"])), Ok(Command::CheckConfig { config: "/a".into() }));
+        assert_eq!(parse(&args(&["check-files", "-c", "/a"])), Ok(Command::CheckFiles { config: "/a".into() }));
+        assert_eq!(parse(&args(&["check-files", "--config=/a"])), Ok(Command::CheckFiles { config: "/a".into() }));
         assert_eq!(parse(&args(&["print-config", "-c", "/a"])), Ok(Command::PrintConfig { config: "/a".into() }));
         assert_eq!(parse(&args(&["print-config", "--config=/a"])), Ok(Command::PrintConfig { config: "/a".into() }));
         assert_eq!(
@@ -440,6 +451,11 @@ mod tests {
             &["version", "--config", "/a"],
             &["version", "extra"],
             &["print-config"],
+            &["check-files"],
+            &["check-files", "--config"],
+            &["check-files", "-c", "/a", "--format", "hcl"],
+            &["check-files", "-c", "/a", "extra"],
+            &["check-files", "-c", "/a", "-c", "/b"],
             &["serve"],
             &["health"],
             &["serve", "--config", "/a", "extra"],
@@ -499,6 +515,7 @@ mod tests {
             &["config-reference", "-h"],
             &["import-grafana", "--help"],
             &["export", "--help"],
+            &["check-files", "--help"],
         ];
         for case in cases {
             let (code, out, err) = run_text(case);

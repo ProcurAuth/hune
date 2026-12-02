@@ -1,0 +1,2319 @@
+{
+ "id": "FE-209",
+ "paragraph": "30a.13 rules 3 to 6 (places, Required words, F8, the lines of a card), 30a.15 and 30a.21 (the problem count and the tooltip of Save)",
+ "items": {
+  "draft": {
+   "format_version": 1,
+   "uid": "api-errors",
+   "title": "API errors",
+   "enabled": true,
+   "unit": "percent",
+   "every": "1m",
+   "queries": [
+    {
+     "ref": "A",
+     "source": "logs",
+     "format": "time_series",
+     "sql": [
+      "SELECT 1",
+      "FROM t"
+     ],
+     "time_from": "now-10m",
+     "min_interval": null,
+     "max_data_points": 60
+    },
+    {
+     "ref": "B",
+     "source": "metrics",
+     "format": "table",
+     "sql": [
+      "up"
+     ],
+     "instant": true,
+     "time_from": "now-5m",
+     "min_interval": null,
+     "max_data_points": 60
+    }
+   ],
+   "expressions": [
+    {
+     "ref": "C",
+     "kind": "reduce",
+     "input": "A",
+     "function": "mean",
+     "mode": "strict"
+    },
+    {
+     "ref": "D",
+     "kind": "math",
+     "expression": "$C * ($B == 1)"
+    },
+    {
+     "ref": "E",
+     "kind": "resample",
+     "input": "A",
+     "window": "1m",
+     "function": "max"
+    },
+    {
+     "ref": "F",
+     "kind": "threshold",
+     "input": "D",
+     "steps": [
+      {
+       "severity": "warning",
+       "is": "above",
+       "values": [
+        5
+       ]
+      },
+      {
+       "severity": "critical",
+       "is": "above",
+       "values": [
+        20
+       ]
+      }
+     ]
+    }
+   ],
+   "condition": "F",
+   "fire_after": null,
+   "keep_firing_for": "5m",
+   "if_no_data": "error",
+   "if_error": "error",
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram"
+     ]
+    },
+    {
+     "after": "30m",
+     "channels": [
+      "portal-oncall"
+     ]
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": "FE-209-001",
+   "fn": "requiredWord",
+   "args": [
+    "/title"
+   ],
+   "expect": "a title"
+  },
+  {
+   "id": "FE-209-002",
+   "fn": "requiredWord",
+   "args": [
+    "/uid"
+   ],
+   "expect": "a uid"
+  },
+  {
+   "id": "FE-209-003",
+   "fn": "requiredWord",
+   "args": [
+    "/folder"
+   ],
+   "expect": "a folder"
+  },
+  {
+   "id": "FE-209-004",
+   "fn": "requiredWord",
+   "args": [
+    "/enabled"
+   ],
+   "expect": "On or Off"
+  },
+  {
+   "id": "FE-209-005",
+   "fn": "requiredWord",
+   "args": [
+    "/unit"
+   ],
+   "expect": "a unit"
+  },
+  {
+   "id": "FE-209-006",
+   "fn": "requiredWord",
+   "args": [
+    "/every"
+   ],
+   "expect": "an interval"
+  },
+  {
+   "id": "FE-209-007",
+   "fn": "requiredWord",
+   "args": [
+    "/condition"
+   ],
+   "expect": "the condition"
+  },
+  {
+   "id": "FE-209-008",
+   "fn": "requiredWord",
+   "args": [
+    "/fire_after"
+   ],
+   "expect": "None or a duration"
+  },
+  {
+   "id": "FE-209-009",
+   "fn": "requiredWord",
+   "args": [
+    "/keep_firing_for"
+   ],
+   "expect": "None or a duration"
+  },
+  {
+   "id": "FE-209-010",
+   "fn": "requiredWord",
+   "args": [
+    "/if_no_data"
+   ],
+   "expect": "what no data means"
+  },
+  {
+   "id": "FE-209-011",
+   "fn": "requiredWord",
+   "args": [
+    "/if_error"
+   ],
+   "expect": "what a failed run means"
+  },
+  {
+   "id": "FE-209-012",
+   "fn": "requiredWord",
+   "args": [
+    "/notify"
+   ],
+   "expect": "1 to 4 steps"
+  },
+  {
+   "id": "FE-209-013",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/source"
+   ],
+   "expect": "a source"
+  },
+  {
+   "id": "FE-209-014",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/1/format"
+   ],
+   "expect": "Table or Time series"
+  },
+  {
+   "id": "FE-209-015",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/sql"
+   ],
+   "expect": "the query text"
+  },
+  {
+   "id": "FE-209-016",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/time_from"
+   ],
+   "expect": "a range"
+  },
+  {
+   "id": "FE-209-017",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/min_interval"
+   ],
+   "expect": "min interval (null for 1ms)"
+  },
+  {
+   "id": "FE-209-018",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/max_data_points"
+   ],
+   "expect": "the max points"
+  },
+  {
+   "id": "FE-209-019",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/kind"
+   ],
+   "expect": "a type"
+  },
+  {
+   "id": "FE-209-020",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/input"
+   ],
+   "expect": "an input"
+  },
+  {
+   "id": "FE-209-021",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/function"
+   ],
+   "expect": "a function"
+  },
+  {
+   "id": "FE-209-022",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/mode"
+   ],
+   "expect": "Strict or Drop non-numeric"
+  },
+  {
+   "id": "FE-209-023",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/1/window"
+   ],
+   "expect": "a window"
+  },
+  {
+   "id": "FE-209-024",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/2/expression"
+   ],
+   "expect": "the Math text"
+  },
+  {
+   "id": "FE-209-025",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps"
+   ],
+   "expect": "1 to 3 levels"
+  },
+  {
+   "id": "FE-209-026",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/0/severity"
+   ],
+   "expect": "a severity"
+  },
+  {
+   "id": "FE-209-027",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/1/is"
+   ],
+   "expect": "an operator"
+  },
+  {
+   "id": "FE-209-028",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/2/values"
+   ],
+   "expect": "a value"
+  },
+  {
+   "id": "FE-209-029",
+   "fn": "requiredWord",
+   "args": [
+    "/notify/0/after"
+   ],
+   "expect": "a delay (0m for step 1)"
+  },
+  {
+   "id": "FE-209-030",
+   "fn": "requiredWord",
+   "args": [
+    "/notify/2/channels"
+   ],
+   "expect": "1 to 8 channels"
+  },
+  {
+   "id": "FE-209-031",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/ref"
+   ],
+   "expect": "a name"
+  },
+  {
+   "id": "FE-209-032",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/4/ref"
+   ],
+   "expect": "a name"
+  },
+  {
+   "id": "FE-209-033",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions"
+   ],
+   "expect": "the member expressions"
+  },
+  {
+   "id": "FE-209-034",
+   "fn": "requiredWord",
+   "args": [
+    "/queries"
+   ],
+   "expect": "the member queries",
+   "note": "a pointer that 30a.21 does not name: the member name"
+  },
+  {
+   "id": "FE-209-035",
+   "fn": "requiredWord",
+   "args": [
+    "/bogus"
+   ],
+   "expect": "the member bogus"
+  },
+  {
+   "id": "FE-209-036",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/3/steps/1/values/0",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/3/level/1/values",
+   "note": "the nearest parent with a place"
+  },
+  {
+   "id": "FE-209-037",
+   "fn": "placeOf",
+   "args": [
+    "/title",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/title"
+  },
+  {
+   "id": "FE-209-038",
+   "fn": "placeOf",
+   "args": [
+    "/zzz/1",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "document",
+   "note": "no place: the document"
+  },
+  {
+   "id": "FE-209-039",
+   "fn": "placeOf",
+   "args": [
+    "/notify/9/after",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/notify",
+   "note": "a step that the draft does not hold: the field Notify"
+  },
+  {
+   "id": "FE-209-040",
+   "fn": "problemOrder",
+   "args": [
+    [
+     {
+      "pointer": "/notify/0/after",
+      "code": "out_of_range"
+     },
+     {
+      "pointer": "/title",
+      "code": "missing_member"
+     },
+     {
+      "pointer": "/queries/0/sql/1",
+      "code": "bad_format"
+     },
+     {
+      "pointer": "/bogus",
+      "code": "unknown_member"
+     },
+     {
+      "pointer": "/queries/0/sql",
+      "code": "missing_member"
+     }
+    ],
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": [
+    {
+     "pointer": "/bogus",
+     "code": "unknown_member",
+     "place": "document"
+    },
+    {
+     "pointer": "/queries/0/sql/1",
+     "code": "bad_format",
+     "place": "query/0/sql"
+    },
+    {
+     "pointer": "/queries/0/sql",
+     "code": "missing_member",
+     "place": "query/0/sql"
+    },
+    {
+     "pointer": "/title",
+     "code": "missing_member",
+     "place": "option/title"
+    },
+    {
+     "pointer": "/notify/0/after",
+     "code": "out_of_range",
+     "place": "step/0/after"
+    }
+   ],
+   "note": "the order of the page, then the order of the answer inside one place"
+  },
+  {
+   "id": "FE-209-041",
+   "fn": "problemCountText",
+   "args": [
+    [
+     {
+      "code": "missing_member"
+     },
+     {
+      "code": "bad_format"
+     },
+     {
+      "code": "missing_member"
+     }
+    ]
+   ],
+   "expect": "1 error, 2 required"
+  },
+  {
+   "id": "FE-209-042",
+   "fn": "problemCountText",
+   "args": [
+    [
+     {
+      "code": "bad_format"
+     },
+     {
+      "code": "not_unique"
+     }
+    ]
+   ],
+   "expect": "2 errors"
+  },
+  {
+   "id": "FE-209-043",
+   "fn": "problemCountText",
+   "args": [
+    []
+   ],
+   "expect": ""
+  },
+  {
+   "id": "FE-209-044",
+   "fn": "saveState",
+   "args": [
+    {
+     "json": {
+      "line": 3,
+      "column": 7,
+      "message": "expected ,"
+     },
+     "needs": {
+      "folder": "infra",
+      "sources": [
+       "logs"
+      ],
+      "channels": [
+       "ops-telegram"
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "Fix the JSON first: line 3:7 expected ,",
+     "The save needs: alert.write on the group infra, source.query on logs, channel.notify on ops-telegram."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-045",
+   "fn": "saveState",
+   "args": [
+    {
+     "problems": [
+      {
+       "pointer": "/title",
+       "code": "missing_member",
+       "message": "member title is missing"
+      },
+      {
+       "pointer": "/every",
+       "code": "bad_format",
+       "message": "every is not a duration"
+      },
+      {
+       "pointer": "/notify/0/after",
+       "code": "missing_member",
+       "message": "member after is missing"
+      },
+      {
+       "pointer": "/condition",
+       "code": "missing_member",
+       "message": "member condition is missing"
+      }
+     ],
+     "changed": true,
+     "needs": {
+      "folder": "api",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "Fix the 4 problems first:",
+     "/title required",
+     "/every every is not a duration",
+     "/notify/0/after required",
+     "The save needs: alert.write on the group api."
+    ]
+   },
+   "note": "3 problems at most"
+  },
+  {
+   "id": "FE-209-046",
+   "fn": "saveState",
+   "args": [
+    {
+     "problems": [
+      {
+       "pointer": "/every",
+       "code": "bad_format",
+       "message": "every is not a duration"
+      }
+     ],
+     "needs": {
+      "folder": "",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "Fix the 1 problem first:",
+     "/every every is not a duration",
+     "The save needs: alert.write on the group of the alert."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-047",
+   "fn": "saveState",
+   "args": [
+    {
+     "changed": false,
+     "needs": {
+      "folder": "",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "No change to save",
+     "The save needs: alert.write on the group of the alert."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-048",
+   "fn": "saveState",
+   "args": [
+    {
+     "changed": true,
+     "needs": {
+      "folder": "",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": true,
+    "lines": [
+     "Save: writes a new version",
+     "The save needs: alert.write on the group of the alert."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-049",
+   "fn": "placeOf",
+   "args": [
+    "",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "document"
+  },
+  {
+   "id": "FE-209-050",
+   "fn": "placeOf",
+   "args": [
+    "/format_version",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "document"
+  },
+  {
+   "id": "FE-209-051",
+   "fn": "placeOf",
+   "args": [
+    "/uid",
+    "$draft",
+    {
+     "isNew": true
+    }
+   ],
+   "expect": "option/uid"
+  },
+  {
+   "id": "FE-209-052",
+   "fn": "placeOf",
+   "args": [
+    "/uid",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "document"
+  },
+  {
+   "id": "FE-209-053",
+   "fn": "placeOf",
+   "args": [
+    "/unit",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/unit"
+  },
+  {
+   "id": "FE-209-054",
+   "fn": "placeOf",
+   "args": [
+    "/enabled",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/enabled"
+  },
+  {
+   "id": "FE-209-055",
+   "fn": "placeOf",
+   "args": [
+    "/every",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/every"
+  },
+  {
+   "id": "FE-209-056",
+   "fn": "placeOf",
+   "args": [
+    "/fire_after",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/fire_after"
+  },
+  {
+   "id": "FE-209-057",
+   "fn": "placeOf",
+   "args": [
+    "/keep_firing_for",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/keep_firing_for"
+  },
+  {
+   "id": "FE-209-058",
+   "fn": "placeOf",
+   "args": [
+    "/if_no_data",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/if_no_data"
+  },
+  {
+   "id": "FE-209-059",
+   "fn": "placeOf",
+   "args": [
+    "/if_error",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/if_error"
+  },
+  {
+   "id": "FE-209-060",
+   "fn": "placeOf",
+   "args": [
+    "/folder",
+    "$draft",
+    {
+     "isNew": true
+    }
+   ],
+   "expect": "option/folder"
+  },
+  {
+   "id": "FE-209-061",
+   "fn": "placeOf",
+   "args": [
+    "/condition",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expressions"
+  },
+  {
+   "id": "FE-209-062",
+   "fn": "placeOf",
+   "args": [
+    "/description",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "document"
+  },
+  {
+   "id": "FE-209-063",
+   "fn": "placeOf",
+   "args": [
+    "/queries",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "queries"
+  },
+  {
+   "id": "FE-209-064",
+   "fn": "placeOf",
+   "args": [
+    "/queries/9",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "queries"
+  },
+  {
+   "id": "FE-209-065",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0"
+  },
+  {
+   "id": "FE-209-066",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/source",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/source"
+  },
+  {
+   "id": "FE-209-067",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/format",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/format"
+  },
+  {
+   "id": "FE-209-068",
+   "fn": "placeOf",
+   "args": [
+    "/queries/1/instant",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/1/instant"
+  },
+  {
+   "id": "FE-209-069",
+   "fn": "placeOf",
+   "args": [
+    "/queries/1/ref",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/1/ref"
+  },
+  {
+   "id": "FE-209-070",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/time_from",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/time_from"
+  },
+  {
+   "id": "FE-209-071",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/time_shift",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/time_shift"
+  },
+  {
+   "id": "FE-209-072",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/min_interval",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/min_interval"
+  },
+  {
+   "id": "FE-209-073",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/max_data_points",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/max_data_points"
+  },
+  {
+   "id": "FE-209-074",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/sql",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/sql"
+  },
+  {
+   "id": "FE-209-075",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/sql/1",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0/sql"
+  },
+  {
+   "id": "FE-209-076",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/hide",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0"
+  },
+  {
+   "id": "FE-209-077",
+   "fn": "placeOf",
+   "args": [
+    "/queries/0/lookup/sql",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "query/0"
+  },
+  {
+   "id": "FE-209-078",
+   "fn": "placeOf",
+   "args": [
+    "/expressions",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expressions"
+  },
+  {
+   "id": "FE-209-079",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/7",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expressions"
+  },
+  {
+   "id": "FE-209-080",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/0",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/0"
+  },
+  {
+   "id": "FE-209-081",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/0/ref",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/0"
+  },
+  {
+   "id": "FE-209-082",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/0/kind",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/0/kind"
+  },
+  {
+   "id": "FE-209-083",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/0/input",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/0/input"
+  },
+  {
+   "id": "FE-209-084",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/0/function",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/0/function"
+  },
+  {
+   "id": "FE-209-085",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/0/mode",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/0/mode"
+  },
+  {
+   "id": "FE-209-086",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/0/window",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/0"
+  },
+  {
+   "id": "FE-209-087",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/1/expression",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/1/expression"
+  },
+  {
+   "id": "FE-209-088",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/1/input",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/1"
+  },
+  {
+   "id": "FE-209-089",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/2/window",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/2/window"
+  },
+  {
+   "id": "FE-209-090",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/3/steps",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/3/steps"
+  },
+  {
+   "id": "FE-209-091",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/3/steps/1",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/3/level/1"
+  },
+  {
+   "id": "FE-209-092",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/3/steps/1/severity",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/3/level/1/severity"
+  },
+  {
+   "id": "FE-209-093",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/3/steps/1/is",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/3/level/1/is"
+  },
+  {
+   "id": "FE-209-094",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/3/steps/1/values",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/3/level/1/values"
+  },
+  {
+   "id": "FE-209-095",
+   "fn": "placeOf",
+   "args": [
+    "/expressions/3/steps/5",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "expression/3/steps"
+  },
+  {
+   "id": "FE-209-096",
+   "fn": "placeOf",
+   "args": [
+    "/notify",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/notify"
+  },
+  {
+   "id": "FE-209-097",
+   "fn": "placeOf",
+   "args": [
+    "/notify/5",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "option/notify"
+  },
+  {
+   "id": "FE-209-098",
+   "fn": "placeOf",
+   "args": [
+    "/notify/1",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "step/1"
+  },
+  {
+   "id": "FE-209-099",
+   "fn": "placeOf",
+   "args": [
+    "/notify/1/after",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "step/1/after"
+  },
+  {
+   "id": "FE-209-100",
+   "fn": "placeOf",
+   "args": [
+    "/notify/1/channels",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "step/1/channels"
+  },
+  {
+   "id": "FE-209-101",
+   "fn": "placeOf",
+   "args": [
+    "/notify/1/channels/0",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "step/1/channels"
+  },
+  {
+   "id": "FE-209-102",
+   "fn": "placeOf",
+   "args": [
+    "/a~1b",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "document"
+  },
+  {
+   "id": "FE-209-103",
+   "fn": "requiredWord",
+   "args": [
+    "/queries/0/format"
+   ],
+   "expect": "Table or Time series"
+  },
+  {
+   "id": "FE-209-104",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/2/window"
+   ],
+   "expect": "a window"
+  },
+  {
+   "id": "FE-209-105",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/1/expression"
+   ],
+   "expect": "the Math text"
+  },
+  {
+   "id": "FE-209-106",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/0/is"
+   ],
+   "expect": "an operator"
+  },
+  {
+   "id": "FE-209-107",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/3/steps/0/values"
+   ],
+   "expect": "a value"
+  },
+  {
+   "id": "FE-209-108",
+   "fn": "requiredWord",
+   "args": [
+    "/notify/0/channels"
+   ],
+   "expect": "1 to 8 channels"
+  },
+  {
+   "id": "FE-209-109",
+   "fn": "requiredWord",
+   "args": [
+    "/expressions/0/ref"
+   ],
+   "expect": "a name"
+  },
+  {
+   "id": "FE-209-110",
+   "fn": "requiredWord",
+   "args": [
+    "/format_version"
+   ],
+   "expect": "the member format_version"
+  },
+  {
+   "id": "FE-209-111",
+   "fn": "problemOrder",
+   "args": [
+    [
+     {
+      "pointer": "/notify/0/channels",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/title",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/expressions/3/steps/1/values",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/queries/1/sql/0",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/queries/0/max_data_points",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/condition",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/expressions/0/mode",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/queries/0/source",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/if_error",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/every",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/notify/1/after",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/enabled",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/expressions/3/steps/0/severity",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/queries/9",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/folder",
+      "code": "missing_member",
+      "message": ""
+     }
+    ],
+    "$draft",
+    {
+     "isNew": true
+    }
+   ],
+   "expect": [
+    {
+     "pointer": "",
+     "code": "missing_member",
+     "message": "",
+     "place": "document"
+    },
+    {
+     "pointer": "/queries/0/source",
+     "code": "missing_member",
+     "message": "",
+     "place": "query/0/source"
+    },
+    {
+     "pointer": "/queries/0/max_data_points",
+     "code": "missing_member",
+     "message": "",
+     "place": "query/0/max_data_points"
+    },
+    {
+     "pointer": "/queries/1/sql/0",
+     "code": "missing_member",
+     "message": "",
+     "place": "query/1/sql"
+    },
+    {
+     "pointer": "/queries/9",
+     "code": "missing_member",
+     "message": "",
+     "place": "queries"
+    },
+    {
+     "pointer": "/expressions/0/mode",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/0/mode"
+    },
+    {
+     "pointer": "/expressions/3/steps/0/severity",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/3/level/0/severity"
+    },
+    {
+     "pointer": "/expressions/3/steps/1/values",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/3/level/1/values"
+    },
+    {
+     "pointer": "/condition",
+     "code": "missing_member",
+     "message": "",
+     "place": "expressions"
+    },
+    {
+     "pointer": "/title",
+     "code": "missing_member",
+     "message": "",
+     "place": "option/title"
+    },
+    {
+     "pointer": "/folder",
+     "code": "missing_member",
+     "message": "",
+     "place": "option/folder"
+    },
+    {
+     "pointer": "/every",
+     "code": "missing_member",
+     "message": "",
+     "place": "option/every"
+    },
+    {
+     "pointer": "/if_error",
+     "code": "missing_member",
+     "message": "",
+     "place": "option/if_error"
+    },
+    {
+     "pointer": "/enabled",
+     "code": "missing_member",
+     "message": "",
+     "place": "option/enabled"
+    },
+    {
+     "pointer": "/notify/0/channels",
+     "code": "missing_member",
+     "message": "",
+     "place": "step/0/channels"
+    },
+    {
+     "pointer": "/notify/1/after",
+     "code": "missing_member",
+     "message": "",
+     "place": "step/1/after"
+    }
+   ]
+  },
+  {
+   "id": "FE-209-112",
+   "fn": "problemOrder",
+   "args": [
+    [
+     {
+      "pointer": "/expressions/2/function",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/expressions/2/window",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/expressions/2/input",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/expressions/2/kind",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/expressions/2/foo",
+      "code": "missing_member",
+      "message": ""
+     }
+    ],
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": [
+    {
+     "pointer": "/expressions/2/kind",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/2/kind"
+    },
+    {
+     "pointer": "/expressions/2/input",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/2/input"
+    },
+    {
+     "pointer": "/expressions/2/window",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/2/window"
+    },
+    {
+     "pointer": "/expressions/2/function",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/2/function"
+    },
+    {
+     "pointer": "/expressions/2/foo",
+     "code": "missing_member",
+     "message": "",
+     "place": "expression/2"
+    }
+   ]
+  },
+  {
+   "id": "FE-209-113",
+   "fn": "problemOrder",
+   "args": [
+    [
+     {
+      "pointer": "/uid",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/title",
+      "code": "missing_member",
+      "message": ""
+     },
+     {
+      "pointer": "/uid",
+      "code": "missing_member",
+      "message": ""
+     }
+    ],
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": [
+    {
+     "pointer": "/uid",
+     "code": "missing_member",
+     "message": "",
+     "place": "document"
+    },
+    {
+     "pointer": "/uid",
+     "code": "missing_member",
+     "message": "",
+     "place": "document"
+    },
+    {
+     "pointer": "/title",
+     "code": "missing_member",
+     "message": "",
+     "place": "option/title"
+    }
+   ]
+  },
+  {
+   "id": "FE-209-114",
+   "fn": "problemOrder",
+   "args": [
+    [
+     {
+      "pointer": "/folder",
+      "code": "missing_member",
+      "message": "",
+      "place": "option/folder"
+     }
+    ],
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": [
+    {
+     "pointer": "/folder",
+     "code": "missing_member",
+     "message": "",
+     "place": "option/folder"
+    }
+   ],
+   "note": "a problem of the page keeps its own place"
+  },
+  {
+   "id": "FE-209-115",
+   "fn": "problemCountText",
+   "args": [
+    [
+     {
+      "pointer": "/title",
+      "code": "missing_member",
+      "message": "m"
+     }
+    ]
+   ],
+   "expect": "1 required"
+  },
+  {
+   "id": "FE-209-116",
+   "fn": "problemCountText",
+   "args": [
+    [
+     {
+      "pointer": "/every",
+      "code": "out_of_range",
+      "message": "m"
+     }
+    ]
+   ],
+   "expect": "1 error"
+  },
+  {
+   "id": "FE-209-117",
+   "fn": "problemCountText",
+   "args": [
+    [
+     {
+      "pointer": "/every",
+      "code": "out_of_range",
+      "message": "m"
+     },
+     {
+      "pointer": "/unit",
+      "code": "bad_format",
+      "message": "m"
+     },
+     {
+      "pointer": "/title",
+      "code": "missing_member",
+      "message": "m"
+     },
+     {
+      "pointer": "/uid",
+      "code": "missing_member",
+      "message": "m"
+     }
+    ]
+   ],
+   "expect": "2 errors, 2 required"
+  },
+  {
+   "id": "FE-209-118",
+   "fn": "requiredLine",
+   "args": [
+    [
+     {
+      "pointer": "/queries/0/source",
+      "code": "missing_member",
+      "message": "m"
+     },
+     {
+      "pointer": "/queries/0/format",
+      "code": "missing_member",
+      "message": "m"
+     },
+     {
+      "pointer": "/queries/0/sql",
+      "code": "missing_member",
+      "message": "m"
+     },
+     {
+      "pointer": "/queries/0/time_from",
+      "code": "missing_member",
+      "message": "m"
+     },
+     {
+      "pointer": "/queries/0/max_data_points",
+      "code": "missing_member",
+      "message": "m"
+     }
+    ]
+   ],
+   "expect": "Required: a source, Table or Time series, the query text, a range, the max points."
+  },
+  {
+   "id": "FE-209-119",
+   "fn": "requiredLine",
+   "args": [
+    [
+     {
+      "pointer": "/queries/0/ref",
+      "code": "not_used",
+      "message": "m"
+     },
+     {
+      "pointer": "/queries/0/ref",
+      "code": "missing_member",
+      "message": "m"
+     }
+    ]
+   ],
+   "expect": "Required: a name."
+  },
+  {
+   "id": "FE-209-120",
+   "fn": "requiredLine",
+   "args": [
+    [
+     {
+      "pointer": "/queries/0/ref",
+      "code": "not_used",
+      "message": "m"
+     }
+    ]
+   ],
+   "expect": ""
+  },
+  {
+   "id": "FE-209-121",
+   "fn": "requiredLine",
+   "args": [
+    [
+     {
+      "pointer": "/expressions/3/steps/0/severity",
+      "code": "missing_member",
+      "message": "m"
+     },
+     {
+      "pointer": "/expressions/3/steps/1/severity",
+      "code": "missing_member",
+      "message": "m"
+     }
+    ]
+   ],
+   "expect": "Required: a severity."
+  },
+  {
+   "id": "FE-209-122",
+   "fn": "saveState",
+   "args": [
+    {
+     "json": null,
+     "problems": [],
+     "changed": true,
+     "isNew": false,
+     "needs": {
+      "folder": "API",
+      "sources": [
+       "logs",
+       "metrics"
+      ],
+      "channels": [
+       "ops-telegram"
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "active": true,
+    "lines": [
+     "Save: writes a new version",
+     "The save needs: alert.write on the group API, source.query on logs, metrics, channel.notify on ops-telegram."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-123",
+   "fn": "saveState",
+   "args": [
+    {
+     "json": null,
+     "problems": [],
+     "changed": false,
+     "isNew": false,
+     "needs": {
+      "folder": "API",
+      "sources": [
+       "logs"
+      ],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "No change to save",
+     "The save needs: alert.write on the group API, source.query on logs."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-124",
+   "fn": "saveState",
+   "args": [
+    {
+     "json": null,
+     "problems": [],
+     "changed": false,
+     "isNew": true,
+     "needs": {
+      "folder": "",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": true,
+    "lines": [
+     "Save: writes a new version",
+     "The save needs: alert.write on the group of the alert."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-125",
+   "fn": "saveState",
+   "args": [
+    {
+     "json": null,
+     "problems": [
+      {
+       "pointer": "/title",
+       "code": "missing_member",
+       "message": "m"
+      },
+      {
+       "pointer": "/every",
+       "code": "out_of_range",
+       "message": "every must be 1s to 7d"
+      },
+      {
+       "pointer": "/notify/0/after",
+       "code": "out_of_range",
+       "message": "after of step 1 must be 0m"
+      },
+      {
+       "pointer": "/unit",
+       "code": "bad_format",
+       "message": "unit x is not valid"
+      }
+     ],
+     "changed": true,
+     "isNew": false,
+     "needs": {
+      "folder": "API",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "Fix the 4 problems first:",
+     "/title required",
+     "/every every must be 1s to 7d",
+     "/notify/0/after after of step 1 must be 0m",
+     "The save needs: alert.write on the group API."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-126",
+   "fn": "saveState",
+   "args": [
+    {
+     "json": null,
+     "problems": [
+      {
+       "pointer": "/title",
+       "code": "missing_member",
+       "message": "m"
+      }
+     ],
+     "changed": true,
+     "isNew": true,
+     "needs": {
+      "folder": "API",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "Fix the 1 problem first:",
+     "/title required",
+     "The save needs: alert.write on the group API."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-127",
+   "fn": "saveState",
+   "args": [
+    {
+     "json": {
+      "line": 3,
+      "column": 7,
+      "message": "JSON syntax: a text starts with a quote"
+     },
+     "problems": [
+      {
+       "pointer": "/title",
+       "code": "missing_member",
+       "message": "m"
+      }
+     ],
+     "changed": true,
+     "isNew": false,
+     "needs": {
+      "folder": "API",
+      "sources": [],
+      "channels": []
+     }
+    }
+   ],
+   "expect": {
+    "active": false,
+    "lines": [
+     "Fix the JSON first: line 3:7 JSON syntax: a text starts with a quote",
+     "The save needs: alert.write on the group API."
+    ]
+   }
+  },
+  {
+   "id": "FE-209-128",
+   "fn": "pointerParts",
+   "args": [
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "FE-209-129",
+   "fn": "pointerParts",
+   "args": [
+    "/queries/1/sql"
+   ],
+   "expect": [
+    "queries",
+    "1",
+    "sql"
+   ]
+  },
+  {
+   "id": "FE-209-130",
+   "fn": "pointerParts",
+   "args": [
+    "/a~1b/c~0d"
+   ],
+   "expect": [
+    "a/b",
+    "c~d"
+   ],
+   "note": "RFC 6901: ~1 is / and ~0 is ~"
+  },
+  {
+   "id": "FE-209-131",
+   "fn": "parentPlace",
+   "args": [
+    "document"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-209-132",
+   "fn": "parentPlace",
+   "args": [
+    "query/0/sql"
+   ],
+   "expect": "query/0"
+  },
+  {
+   "id": "FE-209-133",
+   "fn": "parentPlace",
+   "args": [
+    "query/0"
+   ],
+   "expect": "queries"
+  },
+  {
+   "id": "FE-209-134",
+   "fn": "parentPlace",
+   "args": [
+    "expression/3/level/1/values"
+   ],
+   "expect": "expression/3/level/1"
+  },
+  {
+   "id": "FE-209-135",
+   "fn": "parentPlace",
+   "args": [
+    "expression/3/level/1"
+   ],
+   "expect": "expression/3/steps"
+  },
+  {
+   "id": "FE-209-136",
+   "fn": "parentPlace",
+   "args": [
+    "expression/3/steps"
+   ],
+   "expect": "expression/3"
+  },
+  {
+   "id": "FE-209-137",
+   "fn": "parentPlace",
+   "args": [
+    "expression/2"
+   ],
+   "expect": "expressions"
+  },
+  {
+   "id": "FE-209-138",
+   "fn": "parentPlace",
+   "args": [
+    "step/1/after"
+   ],
+   "expect": "step/1"
+  },
+  {
+   "id": "FE-209-139",
+   "fn": "parentPlace",
+   "args": [
+    "step/1"
+   ],
+   "expect": "option/notify"
+  },
+  {
+   "id": "FE-209-140",
+   "fn": "parentPlace",
+   "args": [
+    "option/title"
+   ],
+   "expect": "document"
+  },
+  {
+   "id": "FE-209-141",
+   "fn": "cardOf",
+   "args": [
+    "query/1/sql"
+   ],
+   "expect": "query/1"
+  },
+  {
+   "id": "FE-209-142",
+   "fn": "cardOf",
+   "args": [
+    "expression/3/level/0/is"
+   ],
+   "expect": "expression/3"
+  },
+  {
+   "id": "FE-209-143",
+   "fn": "cardOf",
+   "args": [
+    "queries"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-209-144",
+   "fn": "cardOf",
+   "args": [
+    "option/title"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-209-145",
+   "fn": "groupOf",
+   "args": [
+    "option/title"
+   ],
+   "expect": "alert"
+  },
+  {
+   "id": "FE-209-146",
+   "fn": "groupOf",
+   "args": [
+    "option/every"
+   ],
+   "expect": "evaluation"
+  },
+  {
+   "id": "FE-209-147",
+   "fn": "groupOf",
+   "args": [
+    "option/if_error"
+   ],
+   "expect": "failures"
+  },
+  {
+   "id": "FE-209-148",
+   "fn": "groupOf",
+   "args": [
+    "option/enabled"
+   ],
+   "expect": "notify"
+  },
+  {
+   "id": "FE-209-149",
+   "fn": "groupOf",
+   "args": [
+    "step/0/channels"
+   ],
+   "expect": "notify"
+  },
+  {
+   "id": "FE-209-150",
+   "fn": "groupOf",
+   "args": [
+    "query/0/sql"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-209-151",
+   "fn": "isRequired",
+   "args": [
+    {
+     "pointer": "/title",
+     "code": "missing_member",
+     "message": ""
+    }
+   ],
+   "expect": true
+  },
+  {
+   "id": "FE-209-152",
+   "fn": "isRequired",
+   "args": [
+    {
+     "pointer": "/every",
+     "code": "out_of_range",
+     "message": "every must be 1s to 7d"
+    }
+   ],
+   "expect": false
+  },
+  {
+   "id": "FE-209-153",
+   "fn": "errorLine",
+   "args": [
+    {
+     "pointer": "/every",
+     "code": "out_of_range",
+     "message": "every must be 1s to 7d"
+    }
+   ],
+   "expect": "every must be 1s to 7d out_of_range /every"
+  },
+  {
+   "id": "FE-209-154",
+   "fn": "errorLine",
+   "args": [
+    {
+     "pointer": "/every",
+     "code": "out_of_range",
+     "message": "every must be 1s to 7d"
+    },
+    {
+     "pointer": false
+    }
+   ],
+   "expect": "every must be 1s to 7d out_of_range",
+   "note": "a field of the options pane: no pointer"
+  },
+  {
+   "id": "FE-209-155",
+   "fn": "errorLine",
+   "args": [
+    {
+     "pointer": "/queries/0/sql",
+     "code": "bad_format",
+     "message": ""
+    }
+   ],
+   "expect": "bad_format /queries/0/sql",
+   "note": "an empty message is left out"
+  }
+ ]
+}

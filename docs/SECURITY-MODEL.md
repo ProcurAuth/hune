@@ -61,6 +61,7 @@ In the mode `authzen`, Hune asks the PDP before each operation. A refusal gives 
 - A person can have the grants to write an alert, to query a source and to notify a channel. That person can send the data of the source to the readers of the channel.
 - No alert message goes out while PostgreSQL is away or no instance leads.
 - The token of a Telegram or Discord channel is in the URL path.
+- A portal or webhook channel with `plain_http = true` sends its key and its messages in clear text. Use it only on a private network that you trust (31.5, T193).
 
 Section 12.18 of the specification has the complete list, and section 31.7 gives the list of the alerts.
 

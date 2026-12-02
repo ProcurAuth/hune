@@ -75,6 +75,7 @@ fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
             timeout: Duration::from_secs(5),
             kind: ChannelKind::Webhook {
                 url: "https://hooks.example.org/hune".to_owned(),
+                plain_http: false,
                 header_name: "Authorization".to_owned(),
                 header_value: Secret::new("test-token-0001".to_owned()),
             },

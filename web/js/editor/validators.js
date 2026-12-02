@@ -11,6 +11,9 @@ const FIXED_UNITS = new Set([
   "KBs", "MBs", "GBs", "Kbits", "Mbits", "Gbits", "rowsps", "rowspm", "recps", "cps", "wps", "opm", "reqpm", "rpm", "dthms", "dtdhms", "hertz", "sishort",
 ]);
 
+/** The units that the list of the field "Unit" offers (10.3), in order. The panel editor and the alert builder (30a.12) use this one list. */
+export const UNIT_CHOICES = Object.freeze(["none", "short", "percent", "percentunit", "ms", "s", "bytes", "decbytes", "suffix:", "prefix:"]);
+
 /** True when `c` is a colour value of 4.19. */
 export function isColorValid(c) {
   if (typeof c !== "string") return false;

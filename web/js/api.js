@@ -72,6 +72,9 @@ async function readError(response) {
     });
   }
   const { code, message, retryable, ...extra } = info;
+  // The seconds of `Retry-After` (6.8): the alert pages wait for them after `503 server_busy` (30a.20).
+  const retry = response.headers.get("Retry-After");
+  if (retry !== null) extra.retry_after = retry;
   return new ApiError({
     status: response.status,
     code: typeof code === "string" ? code : "internal_error",

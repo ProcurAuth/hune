@@ -28,6 +28,6 @@ pub use store::{
     AnyStore, CurrentRecord, Delta, DocumentRecord, EntryKey, EntryMark, EntryProbe, Exporter, FileSig, FolderMark,
     FolderState, ImportReport, Importer, Marks, Problem, Snapshot, Store, StoreEvent,
 };
-pub use stores::{MemberReport, StartIssue, StoreInfo, StoreKind, StoreSpec, Stores};
+pub use stores::{FileFaults, MemberReport, StartIssue, StoreInfo, StoreKind, StoreSpec, Stores};
 pub use types::*;
 pub use volume::{OpenError, OpenErrorKind, VolumeOptions, VolumeStore};

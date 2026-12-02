@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45, C60 to C66,
-//! C70 to C72, C74, C80 to C84, C90 to C96 and C99 to C103 (stage 3 of 13.19) and the warnings W1 to W15, W18, W19
-//! and W30 to W35 (13.15, 29.9).
+//! C70 to C72, C74, C80 to C84, C90 to C96 and C99 to C104 (stage 3 of 13.19) and the warnings W1 to W15, W18, W19
+//! and W30 to W36 (13.15, 29.9).
 //!
 //! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C66, C73, C83, C97 and C98 as mode errors in stage 1.
 
@@ -13,7 +13,7 @@ use hune_core::limits::{MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPE
 use super::Warning;
 use super::keys::SCHEMA;
 use super::stage2::{Stage2, parse_host_port};
-use super::url::is_loopback_host;
+use super::url::{HttpUrl, is_loopback_host};
 
 fn text<'a>(c: &'a Checked, path: &str) -> Option<&'a str> {
     match &c.get(path)?.value {
@@ -41,6 +41,43 @@ fn text_in<'a>(c: &'a Checked, label: &str, path: &str) -> Option<&'a str> {
         Value::Str(s) => Some(s),
         _ => None,
     }
+}
+
+fn boolean_in(c: &Checked, label: &str, path: &str) -> Option<bool> {
+    match c.get_in(label, path)?.value {
+        Value::Bool(b) => Some(b),
+        _ => None,
+    }
+}
+
+/// A `channel` block of the type `portal` or `webhook` (28.2 rules 2 and 11): its label, the name of its URL key, the
+/// URL that stage 2 parsed and the value of `plain_http`. A block of another type gives `None`.
+struct PlainChannel<'a> {
+    label: &'a str,
+    url_key: &'static str,
+    url: Option<&'a HttpUrl>,
+    plain_http: Option<bool>,
+}
+
+fn plain_channel<'a>(c: &'a Checked, stage: &'a Stage2, label: &'a str) -> Option<PlainChannel<'a>> {
+    let url_key = match text_in(c, label, "channel.type")? {
+        "portal" => "base_url",
+        "webhook" => "url",
+        _ => return None,
+    };
+    let display = format!("channel {}.{url_key}", quote(label));
+    Some(PlainChannel {
+        label,
+        url_key,
+        url: stage.urls.get(&display).map(|(u, _)| u),
+        plain_http: boolean_in(c, label, "channel.plain_http"),
+    })
+}
+
+/// True for a channel with TLS (28.2 rule 2): a channel of the type `telegram`, `discord` or `email`, or of the type
+/// `portal` or `webhook` with `plain_http = false`.
+fn channel_has_tls(c: &Checked, stage: &Stage2, label: &str) -> bool {
+    plain_channel(c, stage, label).is_none_or(|p| p.plain_http != Some(true))
 }
 
 /// The form of a host that C20 compares. The check never resolves a name (13.13: no network), so it
@@ -241,7 +278,7 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
 /// the end of the message, and the comparison that the two values must not pass.
 type PairRule = (&'static str, &'static str, &'static str, &'static str, fn(u64, u64) -> bool);
 
-/// C90 to C96 and C99 to C103: the block `alerting`, its block `postgres` and the `channel` blocks (29.8). Each check
+/// C90 to C96 and C99 to C104: the block `alerting`, its block `postgres` and the `channel` blocks (29.8). Each check
 /// except C102 uses the values of the file only. With `alerting.enabled = false` the engine already refused each other
 /// key, the block `alerting.postgres` and each `channel` block (C97).
 fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
@@ -353,23 +390,29 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
             _ => {}
         }
     }
-    // C100: the CA file of the channels exists when the file has a `channel` block, and only then.
-    let channels = c.labels("channel").len();
+    // C100: the CA file of the channels exists when the file has a channel with TLS (28.2 rule 2), and only then.
+    let labels = c.labels("channel");
+    let with_tls = labels.iter().filter(|label| channel_has_tls(c, stage, label)).count();
     match c.get("alerting.ca_file") {
-        None if channels > 0 => {
+        None if with_tls > 0 => {
             let line = c.blocks().iter().find(|b| b.path == "alerting").map(|b| b.line);
-            let noun = if channels == 1 { "block" } else { "blocks" };
+            let noun = if with_tls == 1 { "block" } else { "blocks" };
             errors.push(ConfigError::new(
                 "alerting.ca_file",
                 format!(
-                    "missing attribute; expected an absolute path of a PEM file, because the file has {channels} {noun} `channel`"
+                    "missing attribute; expected an absolute path of a PEM file, because the file has {with_tls} {noun} `channel` with TLS"
                 ),
                 line,
             ));
         }
-        Some(key) if channels == 0 => errors.push(ConfigError::at(
+        Some(key) if labels.is_empty() => errors.push(ConfigError::at(
             "alerting.ca_file",
             "not permitted: the file has no block `channel`, so no link needs it",
+            key.line,
+        )),
+        Some(key) if with_tls == 0 => errors.push(ConfigError::at(
+            "alerting.ca_file",
+            "not permitted: each block `channel` has `plain_http = true`, so no link needs it",
             key.line,
         )),
         _ => {}
@@ -395,6 +438,29 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
     }
     // C102 and C103: the owner block of the state database, as C37 and C38.
     postgres_owner_rules(c, "alerting.postgres", errors);
+    // C104: `plain_http` of a `portal` or `webhook` channel and the scheme of its URL, as C5.
+    for label in &labels {
+        let Some(PlainChannel { label, url_key, url: Some(url), plain_http: Some(plain) }) =
+            plain_channel(c, stage, label)
+        else {
+            continue;
+        };
+        let plain_key = format!("channel {}.plain_http", quote(label));
+        let url_name = format!("channel {}.{url_key}", quote(label));
+        let scheme = if url.https { "https" } else { "http" };
+        let needs = match (plain, url.https) {
+            (false, false) => "https",
+            (true, true) => "http",
+            _ => continue,
+        };
+        errors.push(contradiction(
+            &format!("{plain_key}, {url_name}"),
+            format!(
+                "`{plain_key}` ({plain}) needs the scheme {needs}, but `{url_name}` has the scheme {}",
+                quote(scheme)
+            ),
+        ));
+    }
 }
 
 /// C90: `alerting.enabled = true` refuses a volume as the primary store, because a volume never writes an alert
@@ -1503,7 +1569,7 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
     out
 }
 
-/// W31 to W35 (29.9), in the order of the table. W30 comes after W1.
+/// W31 to W36 (29.9), in the order of the table. W30 comes after W1.
 fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
     let integer = |path: &str| match c.get(path).map(|k| &k.value) {
         Some(Value::Int(n)) => Some(*n),
@@ -1557,6 +1623,21 @@ fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
                 "alerting.postgres.owner.host",
                 "alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address."
                     .to_string(),
+            ));
+        }
+    }
+    // W36: a channel in plain HTTP to a host that is not a loopback address (28.2 rule 11, T193). One line for each
+    // such channel, in the order of the file.
+    for label in c.labels("channel") {
+        if let Some(PlainChannel { plain_http: Some(true), url: Some(url), .. }) = plain_channel(c, stage, label)
+            && !is_loopback_host(&url.host)
+        {
+            let key = format!("channel {}.plain_http", quote(label));
+            out.push(warning(
+                &key,
+                format!(
+                    "{key} is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text."
+                ),
             ));
         }
     }

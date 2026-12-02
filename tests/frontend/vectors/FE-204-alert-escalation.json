@@ -1,0 +1,914 @@
+{
+ "id": "FE-204",
+ "paragraph": "25.16 rules 10 to 13, 30a.7 rules 5 and 6, 30a.21 (escalation line, channel marks, type words and icons)",
+ "items": {
+  "esc2": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "firing",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T11:50:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "due_at": "2026-12-01T12:20:00.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "portal-oncall",
+        "notified": false
+       }
+      ]
+     }
+    ],
+    "next_step": 2,
+    "next_due_at": "2026-12-01T12:20:00.000Z",
+    "stopped_by_silence": false
+   }
+  },
+  "esc2stop": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "firing",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T11:50:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "due_at": "2026-12-01T12:20:00.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "portal-oncall",
+        "notified": false
+       }
+      ]
+     }
+    ],
+    "next_step": 2,
+    "next_due_at": "2026-12-01T12:20:00.000Z",
+    "stopped_by_silence": true
+   }
+  },
+  "notify2": [
+   {
+    "after": "0m",
+    "channels": [
+     "ops-telegram"
+    ]
+   },
+   {
+    "after": "30m",
+    "channels": [
+     "portal-oncall"
+    ]
+   }
+  ],
+  "esc1": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "firing",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T11:50:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": true
+       }
+      ]
+     }
+    ],
+    "next_step": null,
+    "next_due_at": null,
+    "stopped_by_silence": false
+   }
+  },
+  "notify1": [
+   {
+    "after": "0m",
+    "channels": [
+     "ops-telegram"
+    ]
+   }
+  ],
+  "esc3skip": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "firing",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T11:50:00.000Z",
+      "state": "skipped",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": false
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "due_at": "2026-12-01T12:20:00.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "portal-oncall",
+        "notified": false
+       }
+      ]
+     },
+     {
+      "step": 3,
+      "due_at": "2026-12-01T12:50:00.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "team-discord",
+        "notified": false
+       }
+      ]
+     }
+    ],
+    "next_step": 2,
+    "next_due_at": "2026-12-01T12:20:00.000Z",
+    "stopped_by_silence": false
+   }
+  },
+  "notify3": [
+   {
+    "after": "0m",
+    "channels": [
+     "ops-telegram"
+    ]
+   },
+   {
+    "after": "30m",
+    "channels": [
+     "portal-oncall"
+    ]
+   },
+   {
+    "after": "1h",
+    "channels": [
+     "team-discord"
+    ]
+   }
+  ],
+  "esc3mid": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "firing",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T11:29:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "due_at": "2026-12-01T11:59:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "portal-oncall",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 3,
+      "due_at": "2026-12-01T12:29:00.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "team-discord",
+        "notified": false
+       }
+      ]
+     }
+    ],
+    "next_step": 3,
+    "next_due_at": "2026-12-01T12:29:00.000Z",
+    "stopped_by_silence": false
+   }
+  },
+  "esc4": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "error",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T11:00:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "due_at": "2026-12-01T11:15:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "portal-oncall",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 3,
+      "due_at": "2026-12-01T11:30:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "team-discord",
+        "notified": true
+       },
+       {
+        "name": "billing-webhook",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 4,
+      "due_at": "2026-12-01T11:45:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "ops-mail",
+        "notified": true
+       }
+      ]
+     }
+    ],
+    "next_step": null,
+    "next_due_at": null,
+    "stopped_by_silence": false
+   }
+  },
+  "notify4": [
+   {
+    "after": "0m",
+    "channels": [
+     "ops-telegram"
+    ]
+   },
+   {
+    "after": "15m",
+    "channels": [
+     "portal-oncall"
+    ]
+   },
+   {
+    "after": "30m",
+    "channels": [
+     "team-discord",
+     "billing-webhook"
+    ]
+   },
+   {
+    "after": "45m",
+    "channels": [
+     "ops-mail"
+    ]
+   }
+  ],
+  "escLater": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "firing",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T12:03:30.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": false
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "due_at": "2026-12-01T12:33:30.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "portal-oncall",
+        "notified": false
+       }
+      ]
+     }
+    ],
+    "next_step": 1,
+    "next_due_at": "2026-12-01T12:03:30.000Z",
+    "stopped_by_silence": false
+   }
+  },
+  "marksItem": {
+   "uid": "disk-free",
+   "unknown_channels": [
+    "ops-pager"
+   ],
+   "notify": [
+    {
+     "after": "0m",
+     "channels": [
+      "ops-telegram",
+      "ops-pager"
+     ]
+    },
+    {
+     "after": "10m",
+     "channels": [
+      "portal-oncall",
+      "billing-webhook"
+     ]
+    }
+   ]
+  },
+  "known": {
+   "ops-telegram": "telegram",
+   "portal-oncall": "portal",
+   "team-discord": "discord"
+  },
+  "marksInc": {
+   "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+   "kind": "firing",
+   "level": "critical",
+   "opened_at": "2026-12-01T11:49:30.000Z",
+   "reason": null,
+   "members_open": 1,
+   "members": [],
+   "escalation": {
+    "steps": [
+     {
+      "step": 1,
+      "due_at": "2026-12-01T11:50:00.000Z",
+      "state": "sent",
+      "channels": [
+       {
+        "name": "ops-telegram",
+        "notified": true
+       },
+       {
+        "name": "ops-pager",
+        "notified": true
+       }
+      ]
+     },
+     {
+      "step": 2,
+      "due_at": "2026-12-01T12:00:00.000Z",
+      "state": "later",
+      "channels": [
+       {
+        "name": "portal-oncall",
+        "notified": false
+       },
+       {
+        "name": "billing-webhook",
+        "notified": false
+       }
+      ]
+     }
+    ],
+    "next_step": 2,
+    "next_due_at": "2026-12-01T12:00:00.000Z",
+    "stopped_by_silence": false
+   }
+  },
+  "twoInc": {
+   "uid": "two",
+   "status": {
+    "state": "firing",
+    "level": "critical",
+    "incidents": [
+     {
+      "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+      "kind": "firing",
+      "level": "critical",
+      "opened_at": "2026-12-01T11:49:30.000Z",
+      "reason": null,
+      "members_open": 1,
+      "members": [],
+      "escalation": {
+       "steps": [
+        {
+         "step": 1,
+         "due_at": "2026-12-01T11:50:00.000Z",
+         "state": "sent",
+         "channels": [
+          {
+           "name": "ops-telegram",
+           "notified": true
+          }
+         ]
+        },
+        {
+         "step": 2,
+         "due_at": "2026-12-01T12:20:00.000Z",
+         "state": "later",
+         "channels": [
+          {
+           "name": "portal-oncall",
+           "notified": false
+          }
+         ]
+        }
+       ],
+       "next_step": 2,
+       "next_due_at": "2026-12-01T12:20:00.000Z",
+       "stopped_by_silence": false
+      }
+     },
+     {
+      "id": "e",
+      "kind": "error",
+      "level": "critical",
+      "opened_at": "2026-12-01T11:49:30.000Z",
+      "reason": null,
+      "members_open": 1,
+      "members": [],
+      "escalation": {
+       "steps": [
+        {
+         "step": 1,
+         "due_at": "2026-12-01T11:50:00.000Z",
+         "state": "sent",
+         "channels": [
+          {
+           "name": "ops-telegram",
+           "notified": true
+          }
+         ]
+        }
+       ],
+       "next_step": null,
+       "next_due_at": null,
+       "stopped_by_silence": false
+      }
+     }
+    ]
+   }
+  },
+  "twoIncErr": {
+   "uid": "two",
+   "status": {
+    "state": "error",
+    "level": "critical",
+    "incidents": [
+     {
+      "id": "01a23170-b640-7b0a-9a53-7d1a2f9a8e11",
+      "kind": "firing",
+      "level": "critical",
+      "opened_at": "2026-12-01T11:49:30.000Z",
+      "reason": null,
+      "members_open": 1,
+      "members": [],
+      "escalation": {
+       "steps": [
+        {
+         "step": 1,
+         "due_at": "2026-12-01T11:50:00.000Z",
+         "state": "sent",
+         "channels": [
+          {
+           "name": "ops-telegram",
+           "notified": true
+          }
+         ]
+        },
+        {
+         "step": 2,
+         "due_at": "2026-12-01T12:20:00.000Z",
+         "state": "later",
+         "channels": [
+          {
+           "name": "portal-oncall",
+           "notified": false
+          }
+         ]
+        }
+       ],
+       "next_step": 2,
+       "next_due_at": "2026-12-01T12:20:00.000Z",
+       "stopped_by_silence": false
+      }
+     },
+     {
+      "id": "e",
+      "kind": "error",
+      "level": "critical",
+      "opened_at": "2026-12-01T11:49:30.000Z",
+      "reason": null,
+      "members_open": 1,
+      "members": [],
+      "escalation": {
+       "steps": [
+        {
+         "step": 1,
+         "due_at": "2026-12-01T11:50:00.000Z",
+         "state": "sent",
+         "channels": [
+          {
+           "name": "ops-telegram",
+           "notified": true
+          }
+         ]
+        }
+       ],
+       "next_step": null,
+       "next_due_at": null,
+       "stopped_by_silence": false
+      }
+     }
+    ]
+   }
+  },
+  "okItem": {
+   "uid": "ok",
+   "status": {
+    "state": "ok",
+    "level": null,
+    "incidents": []
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "FE-204-01",
+   "fn": "escalationLine",
+   "args": [
+    "$esc2",
+    "$notify2",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "text": "Step 1 of 2 sent 13 min ago; next in 17 min.",
+    "tip": "Step 1, after 0m: ops-telegram (sent at 11:50)\nStep 2, after 30m: portal-oncall (not sent yet)"
+   }
+  },
+  {
+   "id": "FE-204-02",
+   "fn": "escalationLine",
+   "args": [
+    "$esc2stop",
+    "$notify2",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "text": "Step 1 of 2 sent 13 min ago; a silence stops step 2.",
+    "tip": "Step 1, after 0m: ops-telegram (sent at 11:50)\nStep 2, after 30m: portal-oncall (not sent yet)"
+   },
+   "note": "stopped_by_silence"
+  },
+  {
+   "id": "FE-204-03",
+   "fn": "escalationLine",
+   "args": [
+    "$esc1",
+    "$notify1",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": null,
+   "note": "one step: no line (25.16 rule 10)"
+  },
+  {
+   "id": "FE-204-04",
+   "fn": "escalationLine",
+   "args": [
+    "$esc3skip",
+    "$notify3",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "text": "Step 1 of 3 skipped (silenced) 13 min ago; next in 17 min.",
+    "tip": "Step 1, after 0m: ops-telegram (skipped: silenced)\nStep 2, after 30m: portal-oncall (not sent yet)\nStep 3, after 1h: team-discord (not sent yet)"
+   }
+  },
+  {
+   "id": "FE-204-05",
+   "fn": "escalationLine",
+   "args": [
+    "$esc3mid",
+    "$notify3",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "text": "Step 2 of 3 sent 4 min ago; next in 26 min.",
+    "tip": "Step 1, after 0m: ops-telegram (sent at 11:29)\nStep 2, after 30m: portal-oncall (sent at 11:59)\nStep 3, after 1h: team-discord (not sent yet)"
+   },
+   "note": "the example of 25.16 rule 13"
+  },
+  {
+   "id": "FE-204-06",
+   "fn": "escalationLine",
+   "args": [
+    "$esc4",
+    "$notify4",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": {
+    "text": "Step 4 of 4 sent 18 min ago.",
+    "tip": "Step 1, after 0m: ops-telegram (sent at 11:00)\nStep 2, after 15m: portal-oncall (sent at 11:15)\nStep 3, after 30m: team-discord, billing-webhook (sent at 11:30)\nStep 4, after 45m: ops-mail (sent at 11:45)"
+   },
+   "note": "4 steps, the last one sent"
+  },
+  {
+   "id": "FE-204-07",
+   "fn": "escalationLine",
+   "args": [
+    "$escLater",
+    "$notify2",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": null,
+   "note": "the line starts when step 1 is due"
+  },
+  {
+   "id": "FE-204-08",
+   "fn": "escalationLine",
+   "args": [
+    null,
+    "$notify2",
+    "@2026-12-01T12:03:00.000Z"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-204-09",
+   "fn": "channelMarks",
+   "args": [
+    "$marksItem",
+    "$known",
+    "$marksInc"
+   ],
+   "expect": [
+    {
+     "name": "ops-telegram",
+     "step": 1,
+     "kind": "type",
+     "icon": "send",
+     "later": false,
+     "tip": "ops-telegram: step 1, after 0m"
+    },
+    {
+     "name": "ops-pager",
+     "step": 1,
+     "kind": "unknown",
+     "icon": "warning",
+     "later": false,
+     "tip": "ops-pager: step 1, after 0m (not in hune.hcl)"
+    },
+    {
+     "name": "portal-oncall",
+     "step": 2,
+     "kind": "type",
+     "icon": "shield-check",
+     "later": true,
+     "tip": "portal-oncall: step 2, after 10m, not sent yet"
+    },
+    {
+     "name": "billing-webhook",
+     "step": 2,
+     "kind": "hidden",
+     "icon": "bell",
+     "later": true,
+     "tip": "billing-webhook: you have no channel.notify on it"
+    }
+   ]
+  },
+  {
+   "id": "FE-204-10",
+   "fn": "channelMarks",
+   "args": [
+    "$marksItem",
+    "$known",
+    null
+   ],
+   "expect": [
+    {
+     "name": "ops-telegram",
+     "step": 1,
+     "kind": "type",
+     "icon": "send",
+     "later": false,
+     "tip": "ops-telegram: step 1, after 0m"
+    },
+    {
+     "name": "ops-pager",
+     "step": 1,
+     "kind": "unknown",
+     "icon": "warning",
+     "later": false,
+     "tip": "ops-pager: step 1, after 0m (not in hune.hcl)"
+    },
+    {
+     "name": "portal-oncall",
+     "step": 2,
+     "kind": "type",
+     "icon": "shield-check",
+     "later": false,
+     "tip": "portal-oncall: step 2, after 10m"
+    },
+    {
+     "name": "billing-webhook",
+     "step": 2,
+     "kind": "hidden",
+     "icon": "bell",
+     "later": false,
+     "tip": "billing-webhook: you have no channel.notify on it"
+    }
+   ],
+   "note": "no open incident: no dashed mark"
+  },
+  {
+   "id": "FE-204-11",
+   "fn": "channelType",
+   "args": [
+    "telegram"
+   ],
+   "expect": {
+    "word": "Telegram",
+    "icon": "send"
+   }
+  },
+  {
+   "id": "FE-204-12",
+   "fn": "channelType",
+   "args": [
+    "discord"
+   ],
+   "expect": {
+    "word": "Discord",
+    "icon": "message"
+   }
+  },
+  {
+   "id": "FE-204-13",
+   "fn": "channelType",
+   "args": [
+    "portal"
+   ],
+   "expect": {
+    "word": "Portal",
+    "icon": "shield-check"
+   }
+  },
+  {
+   "id": "FE-204-14",
+   "fn": "channelType",
+   "args": [
+    "webhook"
+   ],
+   "expect": {
+    "word": "Webhook",
+    "icon": "link"
+   }
+  },
+  {
+   "id": "FE-204-15",
+   "fn": "channelType",
+   "args": [
+    "email"
+   ],
+   "expect": {
+    "word": "Email",
+    "icon": "mail"
+   }
+  },
+  {
+   "id": "FE-204-16",
+   "fn": "channelType",
+   "args": [
+    "fax"
+   ],
+   "expect": {
+    "word": "fax",
+    "icon": "bell"
+   }
+  },
+  {
+   "id": "FE-204-17",
+   "fn": "wordIncident",
+   "args": [
+    "$twoInc"
+   ],
+   "expect": "$esc2",
+   "note": "the incident of the state word Firing"
+  },
+  {
+   "id": "FE-204-18",
+   "fn": "wordIncident",
+   "args": [
+    "$twoIncErr"
+   ],
+   "expect": {
+    "id": "e",
+    "kind": "error",
+    "level": "critical",
+    "opened_at": "2026-12-01T11:49:30.000Z",
+    "reason": null,
+    "members_open": 1,
+    "members": [],
+    "escalation": {
+     "steps": [
+      {
+       "step": 1,
+       "due_at": "2026-12-01T11:50:00.000Z",
+       "state": "sent",
+       "channels": [
+        {
+         "name": "ops-telegram",
+         "notified": true
+        }
+       ]
+      }
+     ],
+     "next_step": null,
+     "next_due_at": null,
+     "stopped_by_silence": false
+    }
+   },
+   "note": "the incident of the state word Error"
+  },
+  {
+   "id": "FE-204-19",
+   "fn": "wordIncident",
+   "args": [
+    "$okItem"
+   ],
+   "expect": null
+  }
+ ]
+}
