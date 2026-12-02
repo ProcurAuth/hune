@@ -11,6 +11,9 @@ use std::collections::HashMap;
 use std::time::SystemTime;
 
 use deadpool_postgres::Transaction;
+use hune_core::alert::message::Delivery;
+use hune_core::alert::state::RowStatus;
+use hune_core::document::TextEnum;
 use tokio_postgres::{IsolationLevel, Row};
 
 use super::alert_state::LEADER_LOCK_KEY;
@@ -34,6 +37,25 @@ fn time(row: &Row, i: usize) -> Result<UtcMillis, StoreError> {
 
 fn opt_time(row: &Row, i: usize) -> Result<Option<UtcMillis>, StoreError> {
     Ok(col::<Option<SystemTime>>(row, i)?.map(from_system))
+}
+
+/// The status of an outbox row (26.3).
+fn row_status(text: &str, i: usize) -> Result<RowStatus, StoreError> {
+    RowStatus::parse(text)
+        .ok_or_else(|| StoreError::Unavailable(format!("a state row cannot be decoded: column {i}: not a row status")))
+}
+
+fn out_of_range(i: usize) -> StoreError {
+    StoreError::Unavailable(format!("a state row cannot be decoded: column {i}: out of range"))
+}
+
+/// An integer column in the range of `T`, for the CHECK bounds of 26.3.
+fn small<T: TryFrom<i32>>(row: &Row, i: usize) -> Result<T, StoreError> {
+    T::try_from(col::<i32>(row, i)?).map_err(|_| out_of_range(i))
+}
+
+fn opt_small<T: TryFrom<i32>>(row: &Row, i: usize) -> Result<Option<T>, StoreError> {
+    col::<Option<i32>>(row, i)?.map(|n| T::try_from(n).map_err(|_| out_of_range(i))).transpose()
 }
 
 fn ts(t: UtcMillis) -> SystemTime {
@@ -499,13 +521,14 @@ pub struct OutboxRead {
     pub step: i64,
     pub level: String,
     pub word: Option<String>,
-    pub status: String,
+    pub status: RowStatus,
     pub created_at: UtcMillis,
     pub due_at: UtcMillis,
-    pub attempts: i64,
+    pub attempts: u8,
     pub first_attempt_at: Option<UtcMillis>,
     pub last_attempt_at: Option<UtcMillis>,
-    pub last_status: Option<i64>,
+    /// The HTTP status or the SMTP reply of the last attempt.
+    pub last_status: Option<u16>,
     pub remote_code: Option<String>,
     pub final_failure: bool,
     pub targets: Option<i64>,
@@ -521,6 +544,23 @@ const OUTBOX_COLUMNS: &str =
 
 fn outbox_read(row: &Row) -> Result<OutboxRead, StoreError> {
     outbox_read_at(row, 0)
+}
+
+impl OutboxRead {
+    /// The facts of the delivery text of the row (28.9 rule 8). `smtp` is `true` for a channel of the type `email`.
+    pub fn delivery(&self, smtp: bool) -> Delivery<'_> {
+        Delivery {
+            status: self.status,
+            detail: self.detail.as_deref(),
+            attempts: self.attempts,
+            first_attempt_at: self.first_attempt_at,
+            finished_at: self.finished_at,
+            last_status: self.last_status,
+            remote_code: self.remote_code.as_deref(),
+            final_failure: self.final_failure,
+            smtp,
+        }
+    }
 }
 
 /// The read of one incident (30.15).
@@ -1181,7 +1221,7 @@ pub struct ChannelLast {
     /// The newest `sent` or `failed` row.
     pub last: Option<OutboxRead>,
     /// The statuses of the newest `sent` and `failed` rows, the newest first, at most the bound.
-    pub recent: Vec<String>,
+    pub recent: Vec<RowStatus>,
 }
 
 /// One send of a channel: an outbox row that ended, with the uid of the alert of its incident (30.17).
@@ -1221,7 +1261,8 @@ impl PgStore {
                     Some(_) => Some(outbox_read_at(&row, 1)?),
                     None => None,
                 };
-                let recent: Vec<String> = col(&row, 22)?;
+                let recent =
+                    col::<Vec<String>>(&row, 22)?.iter().map(|t| row_status(t, 22)).collect::<Result<Vec<_>, _>>()?;
                 out.push(ChannelLast { channel, last, recent });
             }
             Ok(out)
@@ -1263,13 +1304,13 @@ fn outbox_read_at(row: &Row, at: usize) -> Result<OutboxRead, StoreError> {
         step: i64::from(col::<i32>(row, c(5))?),
         level: col(row, c(6))?,
         word: col(row, c(7))?,
-        status: col(row, c(8))?,
+        status: row_status(&col::<String>(row, c(8))?, c(8))?,
         created_at: time(row, c(9))?,
         due_at: time(row, c(10))?,
-        attempts: i64::from(col::<i32>(row, c(11))?),
+        attempts: small(row, c(11))?,
         first_attempt_at: opt_time(row, c(12))?,
         last_attempt_at: opt_time(row, c(13))?,
-        last_status: col::<Option<i32>>(row, c(14))?.map(i64::from),
+        last_status: opt_small(row, c(14))?,
         remote_code: col(row, c(15))?,
         final_failure: col(row, c(16))?,
         targets: col::<Option<i32>>(row, c(17))?.map(i64::from),

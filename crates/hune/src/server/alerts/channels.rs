@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The channel routes (30.17): the list of the channels, the last sends of one channel and the test of a channel, and
-//! the delivery text of 28.9 rule 8.
+//! The channel routes (30.17): the list of the channels, the last sends of one channel and the test of a channel.
 //!
 //! The test send is the work of the channel clients of section 28. The route reaches them through the trait
-//! [`TestSender`]: the server state holds the sender of the build. A build with no channel client has
-//! [`NoTestSender`], whose send fails with the class `connect`.
+//! [`TestSender`]: `alerting::start` gives the server state the sender of the channel clients
+//! (`alerting::dispatch::ChannelTests`). Until then, the state holds [`NoTestSender`], whose send fails with the class
+//! `connect`. The delivery text of 28.9 rule 8 is `hune_core::alert::message::delivery_text`.
 
 use super::common::{self, rfc3339};
 use super::gate;
 use super::limits::{MAX_CHANNEL_SENDS, MAX_INFLIGHT_CHANNEL_TESTS, MAX_ROWS_EXAMINED, TEST_MIN_SPACING};
 use super::status::{self, AlertingMember};
-use crate::config::{ChannelConfig, ChannelKind};
+use crate::alerting::channels::{Attempt, Class, channel_type as type_of};
+use crate::config::ChannelConfig;
 use crate::server::ctx::{Ctx, Request};
 use crate::server::error::{ApiError, Code};
 use crate::server::json::{Shape, parse_and_check};
 use crate::server::response::{Response, json_response};
 use http::StatusCode;
+use hune_core::alert::message::{ChannelType, delivery_text};
+use hune_core::alert::state::RowStatus;
+use hune_core::document::TextEnum;
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_api::OutboxRead;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
@@ -26,57 +29,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-// ------------------------------------------------------------------ the delivery text (28.9 rule 8)
+// ------------------------------------------------------------------ the type of a channel (28.1)
 
-/// The type of a channel (28.1), or `None` for a name that the configuration does not hold now.
-pub fn channel_type(keys: &crate::config::AlertingEnabled, name: &str) -> Option<&'static str> {
-    keys.channels.iter().find(|c| c.name == name).map(|c| kind_name(&c.kind))
-}
-
-/// The name of the type of a channel (28.1).
-pub fn kind_name(kind: &ChannelKind) -> &'static str {
-    match kind {
-        ChannelKind::Portal { .. } => "portal",
-        ChannelKind::Webhook { .. } => "webhook",
-        ChannelKind::Telegram { .. } => "telegram",
-        ChannelKind::Discord { .. } => "discord",
-        ChannelKind::Email { .. } => "email",
-    }
-}
-
-/// The span of the attempts of a row (28.9 rule 8): `<n> s` below 60 s, else `<n> min`, rounded to the nearest whole
-/// number, a half up.
-fn span_text(ms: i64) -> String {
-    let ms = ms.max(0);
-    if ms < 60_000 { format!("{} s", (ms + 500) / 1_000) } else { format!("{} min", (ms + 30_000) / 60_000) }
-}
-
-/// The delivery text of a row that ended (28.9 rule 8), or `None` for a row that waits. `email` is true for a row of a
-/// channel of the type `email`: its answer is an SMTP reply.
-pub fn delivery_text(row: &OutboxRead, email: bool) -> Option<String> {
-    match row.status.as_str() {
-        "suppressed" | "cancelled" => return Some(format!("not sent: {}", row.detail.as_deref().unwrap_or(""))),
-        "sent" | "failed" => {}
-        _ => return None,
-    }
-    let answer = match row.last_status {
-        Some(s) => {
-            let word = if email { "SMTP" } else { "status" };
-            match &row.remote_code {
-                Some(code) => format!("{word} {s} {code}"),
-                None => format!("{word} {s}"),
-            }
-        }
-        None => row.detail.clone().unwrap_or_default(),
-    };
-    let k = row.attempts;
-    let attempts = if k == 1 { "1 attempt".to_owned() } else { format!("{k} attempts") };
-    let span = match (k >= 2, row.first_attempt_at, row.finished_at) {
-        (true, Some(first), Some(end)) => format!(" in {}", span_text(end.as_millis() - first.as_millis())),
-        _ => String::new(),
-    };
-    let last = if row.status == "failed" && row.final_failure { ": final" } else { "" };
-    Some(format!("{answer}, {attempts}{span}{last}"))
+/// The type of the channel `name` (28.1), or `None` for a name that the configuration does not hold now.
+pub fn channel_type(keys: &crate::config::AlertingEnabled, name: &str) -> Option<ChannelType> {
+    keys.channels.iter().find(|c| c.name == name).map(|c| type_of(&c.kind))
 }
 
 // ------------------------------------------------------------------ the list (30.17)
@@ -84,7 +41,7 @@ pub fn delivery_text(row: &OutboxRead, email: bool) -> Option<String> {
 #[derive(Serialize)]
 struct LastSend {
     word: Option<String>,
-    result: String,
+    result: &'static str,
     ended_at: Option<String>,
     detail: Option<String>,
     failed_in_a_row: u64,
@@ -129,19 +86,19 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let items = shown
         .iter()
         .map(|c| {
-            let kind = kind_name(&c.kind);
+            let ty = type_of(&c.kind);
             let last_send = last.get(&c.name).and_then(|l| {
                 let row = l.last.as_ref()?;
-                let failed_in_a_row = l.recent.iter().take_while(|s| *s == "failed").count() as u64;
+                let failed_in_a_row = l.recent.iter().take_while(|s| **s == RowStatus::Failed).count() as u64;
                 Some(LastSend {
                     word: row.word.clone(),
-                    result: row.status.clone(),
+                    result: row.status.as_str(),
                     ended_at: row.finished_at.map(rfc3339),
-                    detail: delivery_text(row, kind == "email"),
+                    detail: delivery_text(&row.delivery(ty == ChannelType::Email)),
                     failed_in_a_row,
                 })
             });
-            ChannelItem { name: &c.name, kind, label: &c.label, last_send }
+            ChannelItem { name: &c.name, kind: ty.as_str(), label: &c.label, last_send }
         })
         .collect();
     Ok(json_response(StatusCode::OK, &ChannelList { alerting, items }))
@@ -152,7 +109,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
 #[derive(Serialize)]
 struct SendItem {
     ended_at: Option<String>,
-    status: String,
+    status: &'static str,
     uid: String,
     title: Option<String>,
     word: Option<String>,
@@ -200,7 +157,7 @@ pub async fn sends(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     // service (match `node`) for an alert that the catalog does not hold.
     let services = common::services(&ctx)?;
     let readable = super::visibility::readable_uids(&ctx, services, rows.iter().map(|r| r.uid.as_str())).await?;
-    let email = kind_name(&channel.kind) == "email";
+    let email = type_of(&channel.kind) == ChannelType::Email;
     let items = rows
         .iter()
         .map(|r| {
@@ -215,11 +172,11 @@ pub async fn sends(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
             };
             SendItem {
                 ended_at: r.row.finished_at.map(rfc3339),
-                status: r.row.status.clone(),
+                status: r.row.status.as_str(),
                 uid: r.uid.clone(),
                 title,
                 word: r.row.word.clone(),
-                detail: delivery_text(&r.row, email),
+                detail: delivery_text(&r.row.delivery(email)),
                 text: if read { r.row.body.clone() } else { None },
             }
         })
@@ -229,32 +186,25 @@ pub async fn sends(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
 
 // ------------------------------------------------------------------ the test (28.10, 30.17)
 
-/// The outcome of one test attempt (28.10 rule 7).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TestOutcome {
-    /// The channel took the message.
-    Sent,
-    /// The attempt failed: the class of 28.9, the HTTP status or the SMTP reply, and the remote code of 28.9 rule 7.
-    Failed { class: String, status: Option<u16>, remote_code: Option<String> },
-}
-
-/// The future of one test send.
-pub type TestFuture<'a> = Pin<Box<dyn Future<Output = TestOutcome> + Send + 'a>>;
+/// The future of one test send: the success, or the class, the status and the remote code of the failure (28.10 rule
+/// 7).
+pub type TestFuture<'a> = Pin<Box<dyn Future<Output = Attempt> + Send + 'a>>;
 
 /// The test send of 28.10: one attempt of the fixed test text with the key and the timeout of the channel. It writes
-/// no state. The channel clients of section 28 give the sender of the build.
+/// no state. The channel clients of section 28 give the sender (`alerting::dispatch::ChannelTests`).
 pub trait TestSender: Send + Sync {
     /// Sends the test message of `channel` at the time `at`.
     fn send<'a>(&'a self, channel: &'a ChannelConfig, at: UtcMillis) -> TestFuture<'a>;
 }
 
-/// The sender of a build with no channel client: each test fails with the class `connect`, and nothing leaves Hune.
+/// The sender of the state before `alerting::start` gives the sender of the channel clients: each test fails with the
+/// class `connect`, and nothing leaves Hune.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoTestSender;
 
 impl TestSender for NoTestSender {
     fn send<'a>(&'a self, _channel: &'a ChannelConfig, _at: UtcMillis) -> TestFuture<'a> {
-        Box::pin(async { TestOutcome::Failed { class: "connect".to_owned(), status: None, remote_code: None } })
+        Box::pin(async { Attempt::no_answer(Class::Connect) })
     }
 }
 
@@ -337,11 +287,12 @@ pub async fn test(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let _place = places.take(&channel.name)?;
     let at = common::now();
     let started = Instant::now();
-    let outcome = ctx.state.test_sender().send(channel, at).await;
+    let attempt = ctx.state.test_sender().send(channel, at).await;
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let kind = kind_name(&channel.kind);
-    let result = if matches!(outcome, TestOutcome::Sent) { "ok" } else { "failed" };
+    let kind = type_of(&channel.kind).as_str();
+    let result = if attempt.failure.is_none() { "ok" } else { "failed" };
     ctx.state.metrics.alert.channel_tests.inc(&[channel.name.as_str(), result]);
+    // 28.10 rule 9 and the fields of 26.19: a test has no incident, no message and no step, and one attempt.
     let event = |name: &'static str, level| {
         ctx.state
             .logger
@@ -349,95 +300,43 @@ pub async fn test(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
             .request_id(&ctx.request_id)
             .field("channel", channel.name.as_str())
             .field("channel_type", kind)
+            .field("incident", serde_json::Value::Null)
+            .field("message", serde_json::Value::Null)
             .field("kind", "test")
-            .field("duration_ms", elapsed_ms)
+            .field("step", serde_json::Value::Null)
+            .field("attempt", 1)
     };
-    match outcome {
-        TestOutcome::Sent => {
-            event("notification.sent", crate::config::LogLevel::Info).emit();
-            let answer = TestAnswer { channel: &channel.name, kind, sent: true, at: rfc3339(at), elapsed_ms };
-            Ok(json_response(StatusCode::OK, &answer))
-        }
-        TestOutcome::Failed { class, status, remote_code } => {
-            event("notification.failed", crate::config::LogLevel::Warn)
-                .field("final", true)
-                .field("class", class.as_str())
-                .field("status", status.map_or(serde_json::Value::Null, serde_json::Value::from))
-                .field("remote_code", remote_code.as_deref().map_or(serde_json::Value::Null, serde_json::Value::from))
-                .emit();
-            let message = match status {
-                Some(s) => format!("The test message did not reach the channel: status {s}, class {class}."),
-                None => format!("The test message did not reach the channel: class {class}."),
-            };
-            Err(ApiError::new(Code::ChannelFailed, message)
-                .with("channel", channel.name.clone())
-                .with("reason", class)
-                .with("status", status.map_or(serde_json::Value::Null, serde_json::Value::from))
-                .with("remote_code", remote_code.map_or(serde_json::Value::Null, serde_json::Value::from)))
-        }
-    }
+    let status = attempt.status.map_or(serde_json::Value::Null, serde_json::Value::from);
+    let Some(failure) = attempt.failure else {
+        event("notification.sent", crate::config::LogLevel::Info)
+            .field("status", status)
+            .field("duration_ms", elapsed_ms)
+            .emit();
+        let answer = TestAnswer { channel: &channel.name, kind, sent: true, at: rfc3339(at), elapsed_ms };
+        return Ok(json_response(StatusCode::OK, &answer));
+    };
+    let class = failure.class.as_str();
+    event("notification.failed", crate::config::LogLevel::Warn)
+        .field("final", true)
+        .field("class", class)
+        .field("status", status.clone())
+        .opt_str("remote_code", attempt.remote_code.as_deref())
+        .field("duration_ms", elapsed_ms)
+        .emit();
+    let message = match attempt.status {
+        Some(s) => format!("The test message did not reach the channel: status {s}, class {class}."),
+        None => format!("The test message did not reach the channel: class {class}."),
+    };
+    Err(ApiError::new(Code::ChannelFailed, message)
+        .with("channel", channel.name.clone())
+        .with("reason", class)
+        .with("status", status)
+        .with("remote_code", attempt.remote_code.map_or(serde_json::Value::Null, serde_json::Value::from)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn row(
-        status: &str,
-        attempts: i64,
-        last_status: Option<i64>,
-        code: Option<&str>,
-        detail: Option<&str>,
-    ) -> OutboxRead {
-        OutboxRead {
-            id: "x".into(),
-            incident: "y".into(),
-            channel: "c".into(),
-            seq: 0,
-            kind: "opened".into(),
-            step: 1,
-            level: "warning".into(),
-            word: Some("FIRING".into()),
-            status: status.into(),
-            created_at: UtcMillis::from_millis(0),
-            due_at: UtcMillis::from_millis(0),
-            attempts,
-            first_attempt_at: (attempts > 0).then(|| UtcMillis::from_millis(1_000)),
-            last_attempt_at: (attempts > 0).then(|| UtcMillis::from_millis(1_000)),
-            last_status,
-            remote_code: code.map(str::to_owned),
-            final_failure: false,
-            targets: None,
-            detail: detail.map(str::to_owned),
-            body: None,
-            finished_at: Some(UtcMillis::from_millis(1_000)),
-        }
-    }
-
-    /// The examples of 28.9 rule 8.
-    #[test]
-    fn the_delivery_texts_of_28_9() {
-        assert_eq!(delivery_text(&row("sent", 1, Some(201), None, None), false).unwrap(), "status 201, 1 attempt");
-        assert_eq!(delivery_text(&row("sent", 1, Some(250), None, None), true).unwrap(), "SMTP 250, 1 attempt");
-        let mut r = row("failed", 1, Some(403), Some("forbidden_group"), Some("status"));
-        r.final_failure = true;
-        assert_eq!(delivery_text(&r, false).unwrap(), "status 403 forbidden_group, 1 attempt: final");
-        let mut r = row("failed", 6, Some(502), None, Some("status"));
-        r.finished_at = Some(UtcMillis::from_millis(1_000 + 9 * 60_000 + 10_000));
-        assert_eq!(delivery_text(&r, false).unwrap(), "status 502, 6 attempts in 9 min");
-        let mut r = row("failed", 2, None, None, Some("timeout"));
-        r.finished_at = Some(UtcMillis::from_millis(1_000 + 10_500));
-        assert_eq!(delivery_text(&r, false).unwrap(), "timeout, 2 attempts in 11 s");
-        let mut r = row("failed", 0, None, None, Some("unknown_channel"));
-        r.final_failure = true;
-        r.first_attempt_at = None;
-        assert_eq!(delivery_text(&r, false).unwrap(), "unknown_channel, 0 attempts: final");
-        assert_eq!(
-            delivery_text(&row("suppressed", 0, None, None, Some("silenced")), false).unwrap(),
-            "not sent: silenced"
-        );
-        assert_eq!(delivery_text(&row("pending", 0, None, None, None), false), None);
-    }
 
     #[test]
     fn the_spacing_of_the_tests_of_one_channel() {

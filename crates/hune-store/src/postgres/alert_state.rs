@@ -295,27 +295,6 @@ const D6: &str = "SELECT p.incident_id::text
 /// D7: open incidents by id.
 const D7: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents
  WHERE id = ANY($1::text[]::uuid[]) AND open_key IS NOT NULL ORDER BY id";
-/// C1: the rows of one channel that ended, newest end first, then the id (28.9 rule 10, 30.17), with the index
-/// `hune_alert_outbox_channel`: the inner read examines at most `$2` rows, in the order of the index. `$3` keeps the
-/// `failed` rows only.
-const C1: &str = "SELECT t.id::text, i.uid, t.status, t.word, t.detail, t.attempts, t.first_attempt_at, t.finished_at,
-       t.last_status, t.remote_code, t.final_failure, t.body
-  FROM (SELECT * FROM hune_alert_outbox WHERE channel = $1 AND finished_at IS NOT NULL
-         ORDER BY finished_at DESC LIMIT $2) t
-  JOIN hune_alert_incidents i ON i.id = t.incident_id
- WHERE NOT $3 OR t.status = 'failed'
- ORDER BY t.finished_at DESC, t.id
- LIMIT $4";
-/// C2: the newest `sent` and `failed` rows of one channel (28.9 rule 10, 30.17 `last_send`).
-const C2: &str = "SELECT t.id::text, i.uid, t.status, t.word, t.detail, t.attempts, t.first_attempt_at, t.finished_at,
-       t.last_status, t.remote_code, t.final_failure, t.body
-  FROM (SELECT * FROM hune_alert_outbox WHERE channel = $1 AND finished_at IS NOT NULL
-         ORDER BY finished_at DESC LIMIT $2) t
-  JOIN hune_alert_incidents i ON i.id = t.incident_id
- WHERE t.status IN ('sent', 'failed')
- ORDER BY t.finished_at DESC, t.id
- LIMIT $3";
-
 const W_PUT_SERIES: &str = "INSERT INTO hune_alert_series (uid, kind, series_key, state, level, breach_since,
        clear_since, last_value, last_code, last_ref, last_reason)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -658,70 +637,6 @@ pub struct RenderRows {
     pub pairs: Vec<PairRows>,
     /// The silences of the alert and of its folder that are active at the render.
     pub silences: Vec<Silence>,
-}
-
-/// A row of a channel that ended, for the routes of 30.17.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SendRow {
-    /// The id of the row.
-    pub id: RowId,
-    /// The uid of the alert of the incident.
-    pub uid: String,
-    /// `sent`, `failed`, `suppressed` or `cancelled`.
-    pub status: RowStatus,
-    /// The word of the text, or `None` for a row that Hune never rendered.
-    pub word: Option<Word>,
-    /// The detail.
-    pub detail: Option<String>,
-    /// The attempts.
-    pub attempts: u8,
-    /// The start of attempt 1.
-    pub first_attempt_at: Option<UtcMillis>,
-    /// The end of the row.
-    pub finished_at: UtcMillis,
-    /// The HTTP status or the SMTP reply of the last attempt.
-    pub last_status: Option<u16>,
-    /// The remote code of the last attempt.
-    pub remote_code: Option<String>,
-    /// `final_failure`.
-    pub final_failure: bool,
-    /// The frozen text, or `None` for a row that Hune never rendered.
-    pub body: Option<String>,
-}
-
-impl PgStore {
-    /// The rows of the channel `channel` that ended, newest first (30.17 `sends`): at most `limit` rows, from the
-    /// newest `examined` rows of the channel. With `failed_only`, the `failed` rows only.
-    pub async fn channel_sends(
-        &self,
-        channel: &str,
-        limit: i64,
-        examined: i64,
-        failed_only: bool,
-    ) -> Result<Vec<SendRow>, crate::types::StoreError> {
-        let conn = self.conn().await?;
-        let rows = conn
-            .query(C1, &[&channel, &examined, &failed_only, &limit])
-            .await
-            .map_err(|e| crate::types::StoreError::Unavailable(conn::describe(&e)))?;
-        rows.iter().map(send_row).collect::<R<_>>().map_err(|e| crate::types::StoreError::Unavailable(e.to_string()))
-    }
-
-    /// The newest `limit` rows of the channel `channel` that ended `sent` or `failed` (28.9 rule 10, 30.17
-    /// `last_send` and `failed_in_a_row`), from the newest `examined` rows of the channel.
-    pub async fn channel_last_sends(
-        &self,
-        channel: &str,
-        limit: i64,
-        examined: i64,
-    ) -> Result<Vec<SendRow>, crate::types::StoreError> {
-        let conn = self.conn().await?;
-        let rows = conn
-            .query(C2, &[&channel, &examined, &limit])
-            .await
-            .map_err(|e| crate::types::StoreError::Unavailable(conn::describe(&e)))?;
-        rows.iter().map(send_row).collect::<R<_>>().map_err(|e| crate::types::StoreError::Unavailable(e.to_string()))
-    }
 }
 
 impl StateTx<'_> {
@@ -1421,24 +1336,6 @@ fn closed_incident_row(row: &Row) -> R<Incident> {
 
 fn due_row(row: &Row) -> R<DueRow> {
     Ok(DueRow { row: outbox_row(row)?, uid: get(row, 17)?, body: get(row, 18)? })
-}
-
-fn send_row(row: &Row) -> R<SendRow> {
-    let status: Option<i32> = get(row, 8)?;
-    Ok(SendRow {
-        id: row_id(row, 0)?,
-        uid: get(row, 1)?,
-        status: text_enum::<RowStatus>(row, 2)?,
-        word: opt_enum::<Word>(row, 3)?,
-        detail: get(row, 4)?,
-        attempts: small(row, 5)?,
-        first_attempt_at: opt_time(row, 6)?,
-        finished_at: time(row, 7)?,
-        last_status: status.map(|s| u16::try_from(s).unwrap_or(0)),
-        remote_code: get(row, 9)?,
-        final_failure: get(row, 10)?,
-        body: get(row, 11)?,
-    })
 }
 
 fn member_row(row: &Row) -> R<Member> {

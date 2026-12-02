@@ -752,7 +752,6 @@ fn tid(group: &str, n: u32) -> String {
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_sends_of_a_channel_on_its_index() {
-    use hune_core::alert::state::Word;
     let (db, options) = database().await;
     let admin = config().admin(&db).await;
     let inc = tid("8000", 1);
@@ -861,15 +860,19 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
         .await
         .unwrap();
     let store = hune_store::PgStore::open(options.clone()).await.unwrap();
-    let all = store.channel_sends("a", 10, 1000, false).await.unwrap();
-    assert_eq!(all.iter().map(|r| r.status).collect::<Vec<_>>(), [RowStatus::Failed, RowStatus::Sent]);
+    let all = store.alert_channel_sends("a", false, 10, 1000).await.unwrap();
+    assert_eq!(all.iter().map(|r| r.row.status).collect::<Vec<_>>(), [RowStatus::Failed, RowStatus::Sent]);
+    let r = &all[0].row;
     assert_eq!(
-        (all[0].word, all[0].remote_code.as_deref(), all[0].last_status, all[0].final_failure),
-        (Some(Word::Raised), Some("forbidden_group"), Some(403), true)
+        (r.word.as_deref(), r.remote_code.as_deref(), r.last_status, r.final_failure),
+        (Some("RAISED"), Some("forbidden_group"), Some(403), true)
     );
-    assert_eq!((all[1].uid.as_str(), all[1].body.as_deref()), ("a1", Some("t1")));
-    let failed = store.channel_sends("a", 10, 1000, true).await.unwrap();
+    assert_eq!((all[1].uid.as_str(), all[1].row.body.as_deref()), ("a1", Some("t1")));
+    let failed = store.alert_channel_sends("a", true, 10, 1000).await.unwrap();
     assert_eq!(failed.len(), 1);
-    assert_eq!(store.channel_sends("a", 10, 1, false).await.unwrap().len(), 1, "the bound of the examined rows");
-    assert_eq!(store.channel_last_sends("a", 10, 1000).await.unwrap().len(), 2);
+    assert_eq!(store.alert_channel_sends("a", false, 10, 1).await.unwrap().len(), 1, "the bound of the examined rows");
+    let last = store.alert_channel_last(&["a".to_owned()], 10).await.unwrap();
+    assert_eq!(last.len(), 1);
+    assert_eq!(last[0].recent, [RowStatus::Failed, RowStatus::Sent]);
+    assert_eq!(last[0].last.as_ref().map(|r| r.status), Some(RowStatus::Failed));
 }

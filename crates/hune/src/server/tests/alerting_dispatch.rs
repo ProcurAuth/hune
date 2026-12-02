@@ -15,7 +15,7 @@ use super::harness::*;
 use super::pg_env::PgEnv;
 use crate::alerting::dispatch::tests_hook::{CRASH, Point};
 use crate::config::{AlertingConfig, AlertingEnabled, ChannelConfig, ChannelKind, StorageConfig};
-use hune_core::alert::message::{Delivery, delivery_text};
+use hune_core::alert::message::delivery_text;
 use hune_store::AnyStore;
 use std::time::Duration;
 
@@ -55,20 +55,9 @@ fn text(env: &PgEnv, db: &str, sql: &str) -> String {
 async fn delivery(h: &Harness, channel: &str) -> String {
     let state = h.state();
     let Some(AnyStore::Postgres(pg)) = state.services().unwrap().store.primary() else { panic!("a PostgreSQL store") };
-    let rows = pg.channel_sends(channel, 1, 1000, false).await.unwrap();
+    let rows = pg.alert_channel_sends(channel, false, 1, 1000).await.unwrap();
     let r = rows.first().expect("a row that ended");
-    delivery_text(&Delivery {
-        status: r.status,
-        detail: r.detail.as_deref(),
-        attempts: r.attempts,
-        first_attempt_at: r.first_attempt_at,
-        finished_at: Some(r.finished_at),
-        last_status: r.last_status,
-        remote_code: r.remote_code.as_deref(),
-        final_failure: r.final_failure,
-        smtp: false,
-    })
-    .unwrap()
+    delivery_text(&r.row.delivery(false)).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

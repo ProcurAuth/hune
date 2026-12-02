@@ -3,11 +3,11 @@
 //! requests and the answers of 28.4 to 28.8, the classes of 28.9, TLS (28.2), plain HTTP (28.2 rule 11) and the test
 //! send of 28.10. The dispatcher with its outbox is in `alerting_dispatch`.
 
+use super::alert_api::{closed_state_database, fill, read_only};
 use super::fake_channels::{CA, FakeHttp, FakeSmtp, OTHER_CA, Reply, SmtpMode};
-use super::harness::Harness;
+use super::harness::{Harness, call, test_timing};
 use crate::alerting::channels::{Attempt, Channels, Class, Outgoing};
-use crate::alerting::dispatch::{ChannelTests, TestRefused};
-use crate::config::{AlertingEnabled, ChannelConfig, ChannelKind, PortalRecipient, Secret, SmtpTls};
+use crate::config::{AlertingConfig, AlertingEnabled, ChannelConfig, ChannelKind, PortalRecipient, Secret, SmtpTls};
 use hune_core::alert::message::{AlertFacts, ChannelType, Keys, RowFacts, email_message, message_text};
 use hune_core::alert::state::{IncidentKind, Listed, Message, RowKind, Word};
 use hune_core::alert::{Level, LevelIs, Severity};
@@ -415,35 +415,55 @@ async fn al_c17_plain_http_portal_and_webhook_need_no_ca_and_never_give_tls() {
     assert!(Channels::new(&keys_with(vec![channel("w", webhook("https://x.example.org/h", false))], None)).is_err());
 }
 
+/// AL-C14 through the route `POST /api/channels/{name}/test` (30.17) of a pod that `serve` started: the start gives
+/// the route the clients of the channels (28.10 rule 1), and no test double takes their place.
 #[tokio::test]
 async fn al_c14_the_test_send_has_the_fixed_text_one_attempt_and_a_key_of_its_own() {
-    let h = Harness::start(|_| {}).await;
-    let state = h.state();
     let tg = FakeHttp::start(true, Reply::status(200, r#"{"ok":true}"#)).await;
     let wh = FakeHttp::start(false, Reply::status(502, "")).await;
-    let keys = keys_with(
+    let mut keys = keys_with(
         vec![
             channel("ops-telegram", telegram(&tg.url(true, ""))),
             channel("billing-webhook", webhook(&wh.url(false, "/h"), true)),
         ],
         Some(CA),
     );
-    let tests = ChannelTests::new(&keys).unwrap();
-    let sent = tests.send(&state, &keys, "ops-telegram", at()).await.unwrap();
-    assert_eq!((sent.attempt.failure, sent.channel_type), (None, ChannelType::Telegram));
+    keys.postgres = Some(closed_state_database());
+    // A read-only deployment with the alert files of a volume (29.11), as in `alert_api`.
+    let h = Harness::start_with(test_timing(), fill, move |c| {
+        read_only(c);
+        c.alerting = AlertingConfig::Enabled(keys);
+    })
+    .await;
+    let state = h.state();
+    let test = |name: &str| {
+        let path = format!("/api/channels/{name}/test");
+        async move { call(h.addr, "POST", &path, &[("Content-Type", "application/json")], b"{}").await }
+    };
+    let sent = test("ops-telegram").await;
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let answer = sent.json();
+    assert_eq!((answer["sent"].as_bool(), answer["type"].as_str()), (Some(true), Some("telegram")));
+    let at = answer["at"].as_str().unwrap();
     assert_eq!(
         tg.requests()[0].json()["text"],
-        "[info] TEST Hune test message (ops-telegram)\nat: 2026-12-01T12:03:30.000Z\nlink: https://hune.example.org/alerts#channel=ops-telegram"
+        format!(
+            "[info] TEST Hune test message (ops-telegram)\nat: {at}\nlink: https://hune.example.org/alerts#channel=ops-telegram"
+        )
     );
     // A second test of the channel within TEST_MIN_SPACING is refused, with the seconds that remain.
-    assert!(matches!(
-        tests.send(&state, &keys, "ops-telegram", at()).await,
-        Err(TestRefused::TooSoon { retry_after: 9 | 10 })
-    ));
+    let again = test("ops-telegram").await;
+    assert_eq!((again.status, again.code()), (503, "server_busy".to_owned()));
+    assert!(matches!(again.header("retry-after"), Some("9" | "10")), "{:?}", again.header("retry-after"));
     assert_eq!(tg.requests().len(), 1);
     // A failure: one attempt, the class and the status, and the key `hune-test-` with a UUID version 7.
-    let failed = tests.send(&state, &keys, "billing-webhook", at()).await.unwrap();
-    assert_eq!((class(&failed.attempt), failed.attempt.status), (Some((Class::Status, true)), Some(502)));
+    let failed = test("billing-webhook").await;
+    assert_eq!((failed.status, failed.code()), (502, "channel_failed".to_owned()), "{}", failed.text());
+    let e = &failed.json()["error"];
+    assert_eq!(
+        (e["reason"].as_str(), e["status"].as_u64(), e["remote_code"].is_null()),
+        (Some("status"), Some(502), true)
+    );
     let rs = wh.requests();
     assert_eq!(rs.len(), 1, "one attempt only");
     let key = rs[0].header("idempotency-key").unwrap();
@@ -454,17 +474,21 @@ async fn al_c14_the_test_send_has_the_fixed_text_one_attempt_and_a_key_of_its_ow
         (body["word"].as_str(), body["kind"].as_str(), body["alert"].is_null()),
         (Some("TEST"), Some("test"), true)
     );
-    assert!(matches!(tests.send(&state, &keys, "nope", at()).await, Err(TestRefused::NotFound)));
-    // The events and the metric of 28.10 rule 9, with no secret and no URL.
+    assert_eq!(test("nope").await.status, 404);
+    // The events and the metric of 28.10 rule 9 with the fields of 26.19, and no secret and no URL.
     let lines = h.logger.memory_lines();
     let tested: Vec<Value> =
         lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["kind"] == "test").collect();
     assert_eq!(tested.len(), 2);
-    assert_eq!(tested[0]["event"], "notification.sent");
+    assert_eq!((tested[0]["event"].as_str(), tested[0]["status"].as_u64()), (Some("notification.sent"), Some(200)));
     assert_eq!(
-        (tested[1]["event"].as_str(), tested[1]["class"].as_str()),
-        (Some("notification.failed"), Some("status"))
+        (tested[1]["event"].as_str(), tested[1]["class"].as_str(), tested[1]["final"].as_bool()),
+        (Some("notification.failed"), Some("status"), Some(true))
     );
+    for e in &tested {
+        assert_eq!((e["incident"].is_null(), e["message"].is_null(), e["step"].is_null()), (true, true, true));
+        assert_eq!(e["attempt"], 1);
+    }
     let (tg_addr, wh_addr) = (tg.addr.to_string(), wh.addr.to_string());
     for l in &lines {
         for secret in [BOT_TOKEN, HEADER_VALUE, tg_addr.as_str(), wh_addr.as_str(), "Hune test message"] {

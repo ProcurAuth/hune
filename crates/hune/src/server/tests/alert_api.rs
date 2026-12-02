@@ -6,11 +6,12 @@
 
 use super::authzen_pdp::*;
 use super::harness::*;
+use crate::alerting::channels::{Attempt, Class, Failure};
 use crate::config::{
     AlertingConfig, AlertingEnabled, ChannelConfig, ChannelKind, Config, PostgresConnection, PostgresOwnerConfig,
     Secret, SslMode,
 };
-use crate::server::alerts::channels::{TestFuture, TestOutcome, TestSender};
+use crate::server::alerts::channels::{TestFuture, TestSender};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -20,7 +21,7 @@ const FOLDER: &str = "ops";
 const UID: &str = "disk-free";
 
 /// A connection to a port with no server: the leader loop pauses, and no pool of the state opens.
-fn closed_state_database() -> PostgresConnection {
+pub(super) fn closed_state_database() -> PostgresConnection {
     PostgresConnection {
         host: "127.0.0.1".to_owned(),
         port: 9,
@@ -71,8 +72,9 @@ pub fn alerting_keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
         group_window: Duration::from_secs(1),
         max_series_listed: 10,
         public_url: "https://hune.example.org".to_owned(),
-        ca_file: None,
-        ca_pem: None,
+        // A channel with TLS needs the CA file (C100): the start makes the clients of the channels.
+        ca_file: Some("/run/secrets/ca.pem".into()),
+        ca_pem: Some(super::fake_channels::CA.to_vec()),
         postgres,
         channels: vec![webhook("ops"), webhook("mail")],
     }
@@ -93,7 +95,7 @@ pub fn alert_text(uid: &str, title: &str, enabled: bool) -> String {
 }
 
 /// Writes the folder `ops` and the alert file `disk-free` (22.10).
-fn fill(root: &Path) {
+pub(super) fn fill(root: &Path) {
     let folder = root.join(FOLDER);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("_folder.json"), "{\n  \"format_version\": 1,\n  \"title\": \"Ops\"\n}\n").unwrap();
@@ -102,7 +104,7 @@ fn fill(root: &Path) {
 
 /// A read-only deployment (29.11): `storage.read_only = true`, the files of a volume, `server.history = false` (C35)
 /// and the state database of `alerting.postgres`.
-fn read_only(c: &mut Config) {
+pub(super) fn read_only(c: &mut Config) {
     c.storage.read_only = true;
     c.storage.volumes[0].primary = false;
     c.storage.volumes[0].title = Some("Files".to_owned());
@@ -116,7 +118,7 @@ struct Double(std::sync::atomic::AtomicUsize);
 impl TestSender for Double {
     fn send<'a>(&'a self, _channel: &'a ChannelConfig, _at: hune_core::time::UtcMillis) -> TestFuture<'a> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Box::pin(async { TestOutcome::Sent })
+        Box::pin(async { Attempt { failure: None, status: Some(200), remote_code: None, targets: None } })
     }
 }
 
@@ -316,10 +318,11 @@ struct Failing;
 impl TestSender for Failing {
     fn send<'a>(&'a self, _channel: &'a ChannelConfig, _at: hune_core::time::UtcMillis) -> TestFuture<'a> {
         Box::pin(async {
-            TestOutcome::Failed {
-                class: "status".to_owned(),
+            Attempt {
+                failure: Some(Failure { class: Class::Status, retry: false }),
                 status: Some(403),
                 remote_code: Some("forbidden_group".to_owned()),
+                targets: None,
             }
         })
     }

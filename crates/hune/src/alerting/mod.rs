@@ -350,6 +350,9 @@ impl AlertConfig for ConfigChecks<'_> {
 /// `store_pool` is the store of `storage.postgres` when the file has the block. Its database is then the state
 /// database (26.1a rule 1), and its pool serves the routes of the state at once. Else the leader loop gives the pool
 /// of `alerting.postgres` to the routes after the schema work.
+///
+/// Each pod sends the tests of its requests (28.10 rule 1): the function gives the route of the test the clients of
+/// the channels.
 pub fn start(
     state: Arc<AppState>,
     stores: Stores,
@@ -374,6 +377,7 @@ pub fn start(
         timing: state.timing.alerting,
         dispatch: Arc::new(dispatch::Dispatcher::new(keys)?),
     });
+    state.set_test_sender(Arc::new(dispatch::ChannelTests::new(keys)?));
     let task = tokio::spawn(leader::run(shared));
     state.set_alerting_task(task);
     Ok(())

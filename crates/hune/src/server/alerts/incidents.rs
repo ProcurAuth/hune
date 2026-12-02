@@ -2,7 +2,7 @@
 //! The incident routes (30.15): the list of the incidents with the display filter of 27.14 and the read of one
 //! incident with the results of its sends for the readers of `channel.notify` (27.11).
 
-use super::channels::{channel_type, delivery_text};
+use super::channels::channel_type;
 use super::common::{self, rfc3339};
 use super::gate::{self, Others};
 use super::limits::{
@@ -14,6 +14,9 @@ use crate::server::error::{ApiError, Code};
 use crate::server::handlers::paging::{b64url_decode, b64url_encode, parse_limit};
 use crate::server::response::{Response, json_response};
 use http::StatusCode;
+use hune_core::alert::message::{ChannelType, delivery_text};
+use hune_core::alert::state::RowStatus;
+use hune_core::document::TextEnum;
 use hune_core::ids::{Uid, is_valid_id};
 use hune_core::time::UtcMillis;
 use hune_store::postgres::alert_api::{IncidentOrder, IncidentQuery, IncidentRow};
@@ -284,13 +287,13 @@ struct Transition {
 
 #[derive(Serialize)]
 struct Delivery {
-    result: Option<String>,
-    attempts: i64,
+    result: Option<&'static str>,
+    attempts: u8,
     first_attempt_at: Option<String>,
     last_attempt_at: Option<String>,
     due_at: Option<String>,
     class: Option<String>,
-    status: Option<i64>,
+    status: Option<u16>,
     remote_code: Option<String>,
     targets: Option<i64>,
     detail: Option<String>,
@@ -379,23 +382,23 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         .messages
         .iter()
         .map(|m| {
-            let state = match m.status.as_str() {
-                "pending" => "pending",
-                "sent" | "failed" => "done",
-                "suppressed" => "suppressed",
-                _ => "cancelled",
+            let state = match m.status {
+                RowStatus::Pending => "pending",
+                RowStatus::Sent | RowStatus::Failed => "done",
+                RowStatus::Suppressed => "suppressed",
+                RowStatus::Cancelled => "cancelled",
             };
             let delivery = notify.contains(&&m.channel).then(|| Delivery {
-                result: matches!(m.status.as_str(), "sent" | "failed").then(|| m.status.clone()),
+                result: matches!(m.status, RowStatus::Sent | RowStatus::Failed).then(|| m.status.as_str()),
                 attempts: m.attempts,
                 first_attempt_at: m.first_attempt_at.map(rfc3339),
                 last_attempt_at: m.last_attempt_at.map(rfc3339),
-                due_at: (m.status == "pending").then(|| rfc3339(m.due_at)),
-                class: if m.status == "failed" { m.detail.clone() } else { None },
+                due_at: (m.status == RowStatus::Pending).then(|| rfc3339(m.due_at)),
+                class: if m.status == RowStatus::Failed { m.detail.clone() } else { None },
                 status: m.last_status,
                 remote_code: m.remote_code.clone(),
                 targets: m.targets,
-                detail: delivery_text(m, channel_type(keys, &m.channel) == Some("email")),
+                detail: delivery_text(&m.delivery(channel_type(keys, &m.channel) == Some(ChannelType::Email))),
             });
             Message {
                 kind: m.kind.clone(),

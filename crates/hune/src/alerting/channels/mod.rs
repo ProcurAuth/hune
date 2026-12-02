@@ -94,7 +94,7 @@ impl Attempt {
     }
 
     /// A failure with no answer: each such class is tried again (28.9 rule 1).
-    fn no_answer(class: Class) -> Attempt {
+    pub fn no_answer(class: Class) -> Attempt {
         Attempt::failed(class, true, None, None)
     }
 }

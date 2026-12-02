@@ -14,10 +14,11 @@
 //! The first transaction commits before the send, so a deposed leader cannot send (26.10 rule 8). A crash between the
 //! two transactions leaves a `pending` row with one attempt more: the next leader sends it again (26.14).
 
-use super::channels::{Attempt, Channels, Client, Outgoing};
+use super::channels::{Attempt, Channels, Class, Client, Outgoing};
 use super::write::{Fail, Step, is_data};
 use super::{DISPATCH_BATCH, Lost, LostReason, SessionQueue, Shared, WRITE_RETRY, new_row_id};
-use crate::config::{AlertingEnabled, LogLevel};
+use crate::config::{AlertingEnabled, ChannelConfig, LogLevel};
+use crate::server::alerts::channels::{TestFuture, TestSender};
 use hune_core::alert::Level;
 use hune_core::alert::message::{AlertFacts, ChannelType, Keys, RowFacts, message_text, test_text};
 use hune_core::alert::state::{
@@ -33,15 +34,11 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::task::JoinSet;
 
 /// `SEND_CONCURRENCY`: the most sends at one time (26.2).
 pub const SEND_CONCURRENCY: usize = 8;
-/// `TEST_MIN_SPACING`: the least time between two accepted tests of one channel on one pod (26.2, 28.10 rule 8).
-#[allow(dead_code)]
-pub const TEST_MIN_SPACING: Duration = Duration::from_secs(10);
 /// The versions of a deleted alert that the render reads for its title (28.3 rule 16).
 const TITLE_VERSIONS: u32 = 20;
 
@@ -552,127 +549,40 @@ fn events(shared: &Shared, job: &SendJob, attempt: &Attempt, ended: bool, elapse
 
 // ------------------------------------------------------------------ the test send (28.10)
 
-/// The result of a test send (28.10, 30.17).
-// The route `POST /api/channels/{name}/test` (30.17) calls the test send. Until it exists, only the tests call it.
-#[allow(dead_code)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TestSent {
-    /// The name of the channel.
-    pub channel: String,
-    /// The type of the channel.
-    pub channel_type: ChannelType,
-    /// The time of the attempt: the line `at:` of the text.
-    pub at: UtcMillis,
-    /// The time of the attempt in milliseconds.
-    pub elapsed_ms: u64,
-    /// The success, or the class, the status and the remote code of the failure. It holds no secret, no URL and no
-    /// part of the answer of the service (28.10 rule 7).
-    pub attempt: Attempt,
-}
-
-/// The refusal of a test before its send (28.10 rule 8, 30.21).
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TestRefused {
-    /// The configuration has no channel of this name: `404 not_found` (28.10 rule 10).
-    NotFound,
-    /// A test of this channel came less than `TEST_MIN_SPACING` before, on this pod: `503 server_busy` with the
-    /// seconds that remain, rounded up, in `Retry-After`.
-    TooSoon {
-        /// The seconds that remain.
-        retry_after: u64,
-    },
-}
-
-/// The test sends of one pod: the clients of the channels and the time of the last accepted test of each channel, on
-/// `mono()` (28.10 rule 8). The route keeps one value for the life of the process. The permits of
-/// `MAX_INFLIGHT_CHANNEL_TESTS` (30.21) belong to the route.
-#[allow(dead_code)]
+/// The test send of the pods with `alerting.enabled = true`: the clients of the channels of the configuration and the
+/// keys of the text (28.10). `alerting::start` gives it to the route `POST /api/channels/{name}/test` (30.17). The
+/// route owns the permits of `MAX_INFLIGHT_CHANNEL_TESTS`, `TEST_MIN_SPACING`, the events and the metric.
 pub struct ChannelTests {
     channels: Channels,
-    spacing: Duration,
-    last: std::sync::Mutex<HashMap<String, tokio::time::Instant>>,
-    sent: AtomicU64,
+    public_url: String,
+    max_series_listed: u32,
 }
 
-#[allow(dead_code)]
 impl ChannelTests {
     /// The test sends of the channels of the configuration.
     pub fn new(keys: &AlertingEnabled) -> Result<ChannelTests, String> {
         Ok(ChannelTests {
             channels: Channels::new(keys)?,
-            spacing: TEST_MIN_SPACING,
-            last: std::sync::Mutex::new(HashMap::new()),
-            sent: AtomicU64::new(0),
+            public_url: keys.public_url.clone(),
+            max_series_listed: keys.max_series_listed,
         })
     }
 
-    /// Sends one test message of the channel `name` with one attempt (28.10). `now` is `wall()`: the time `at:` of
-    /// the text. The test writes no state, and it writes `notification.sent` or `notification.failed` with
-    /// `kind` = `test` and adds 1 to `hune_alert_channel_tests_total` (28.10 rule 9).
-    pub async fn send(
-        &self,
-        shared: &crate::server::state::AppState,
-        keys: &AlertingEnabled,
-        name: &str,
-        now: UtcMillis,
-    ) -> Result<TestSent, TestRefused> {
-        let client = self.channels.get(name).ok_or(TestRefused::NotFound)?;
-        {
-            let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mono = tokio::time::Instant::now();
-            if let Some(t) = last.get(name) {
-                let since = mono.saturating_duration_since(*t);
-                if since < self.spacing {
-                    let left = self.spacing - since;
-                    let retry_after = u64::try_from(left.as_millis().div_ceil(1000)).unwrap_or(u64::MAX);
-                    return Err(TestRefused::TooSoon { retry_after });
-                }
-            }
-            last.insert(name.to_owned(), mono);
-        }
-        self.sent.fetch_add(1, Ordering::Relaxed);
-        let k = Keys { public_url: &keys.public_url, max_series_listed: keys.max_series_listed };
-        let text = test_text(client.channel_type(), &k, name, now);
+    /// Sends one test message of the channel `name` with one attempt (28.10 rules 4 to 7): the fixed text, the time
+    /// `at` (`wall()`), the key `hune-test-<UUID v7>` and the `timeout` of the channel. The test writes no state.
+    /// A name with no client is the class `connect`: the route checks the name against the configuration first.
+    pub async fn send_test(&self, name: &str, at: UtcMillis) -> Attempt {
+        let Some(client) = self.channels.get(name) else { return Attempt::no_answer(Class::Connect) };
+        let k = Keys { public_url: &self.public_url, max_series_listed: self.max_series_listed };
+        let text = test_text(client.channel_type(), &k, name, at);
         let key = format!("hune-test-{}", id_text(RowId(*hune_source::Uuid::now_v7().as_bytes())));
-        let started = tokio::time::Instant::now();
-        let attempt = client.send(&Outgoing { text: &text, key: &key, at: now }).await;
-        let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let ty = client.channel_type().as_str();
-        let result = if attempt.failure.is_none() { "ok" } else { "failed" };
-        shared.metrics.alert.channel_tests.inc(&[name, result]);
-        let event = match attempt.failure {
-            None => shared.logger.event(LogLevel::Info, "notification.sent"),
-            Some(_) => shared.logger.event(LogLevel::Warn, "notification.failed"),
-        };
-        let mut event = event
-            .field("channel", name)
-            .field("channel_type", ty)
-            .field("incident", Value::Null)
-            .field("message", Value::Null)
-            .field("kind", "test")
-            .field("step", Value::Null)
-            .field("attempt", 1);
-        if let Some(f) = attempt.failure {
-            event = event.field("final", true).field("class", f.class.as_str());
-        }
-        event = event.field("status", attempt.status);
-        if attempt.failure.is_some() {
-            event = event.opt_str("remote_code", attempt.remote_code.as_deref());
-        }
-        event.field("duration_ms", elapsed).emit();
-        Ok(TestSent {
-            channel: name.to_owned(),
-            channel_type: client.channel_type(),
-            at: now,
-            elapsed_ms: elapsed,
-            attempt,
-        })
+        client.send(&Outgoing { text: &text, key: &key, at }).await
     }
+}
 
-    /// The number of the accepted tests of this pod.
-    pub fn accepted(&self) -> u64 {
-        self.sent.load(Ordering::Relaxed)
+impl TestSender for ChannelTests {
+    fn send<'a>(&'a self, channel: &'a ChannelConfig, at: UtcMillis) -> TestFuture<'a> {
+        Box::pin(self.send_test(&channel.name, at))
     }
 }
 
