@@ -58,7 +58,10 @@ pub async fn sf_01(b: &impl Backend) {
         // A poll finds no change: the mark holds the stored etag.
         let delta = s.poll(&snap.marks).await.unwrap_or_else(|e| panic!("{id}: poll {e}"));
         assert!(delta.entries.is_empty() && delta.removed_entries.is_empty(), "{id}: the poll finds a change");
-        let probe = s.entry_probe(&uid("nodes")).await.unwrap_or_else(|e| panic!("{id}: probe {e}"));
+        let probe = s
+            .entry_probe::<crate::types::CanonicalDocument>(&uid("nodes"))
+            .await
+            .unwrap_or_else(|e| panic!("{id}: probe {e}"));
         assert_eq!(probe.entries.len(), 1, "{id}");
         assert_eq!(*probe.entries[0].0.etag(), stored_etag, "{id}: the probe gives the stored etag");
         assert_stored(s, old, &id).await;
@@ -161,7 +164,7 @@ pub async fn sf_04(b: &impl Backend) {
         assert_eq!(version.meta.etag, Some(stored_etag), "{id}");
         assert!(version.bytes.as_deref() == Some(old.as_bytes()), "{id}: the move version keeps the stored bytes");
         // The catalog entry after the move has the stored etag too.
-        let probe = s.entry_probe(&uid("nodes")).await.expect("probe");
+        let probe = s.entry_probe::<crate::types::CanonicalDocument>(&uid("nodes")).await.expect("probe");
         assert_eq!(*probe.entries[0].0.etag(), stored_etag, "{id}");
     }
 }

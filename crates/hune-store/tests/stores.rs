@@ -29,6 +29,7 @@ async fn open(root: &Path, read_only: bool) -> AnyStore {
         read_only,
         rescan_interval: Duration::from_secs(1),
         history_keep: 100,
+        alerts: false,
     };
     AnyStore::Volume(VolumeStore::open(opts).await.unwrap())
 }
@@ -169,7 +170,7 @@ async fn a_read_only_store_with_no_dashboard_stops_the_start() {
         spec("lab", open(&lab_root, true).await, &lab_root, false, Some("Lab"), Duration::from_secs(1)),
     ]);
     let issue = stores.open_checked().await.unwrap_err();
-    assert_eq!(issue.0, "storage.volume \"lab\" is a read-only store and has no dashboard");
+    assert_eq!(issue.0, "storage.volume \"lab\" is a read-only store and has no dashboard and no alert");
     drop((d1, d2));
 }
 

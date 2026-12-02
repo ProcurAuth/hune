@@ -191,6 +191,8 @@ async fn open(storage: &StorageConfig, read_only: bool, config_path: &Path) -> R
                 read_only,
                 rescan_interval: v.rescan_interval,
                 history_keep: v.history_keep.unwrap_or(crate::server::startup::NO_HISTORY_KEEP),
+                // The tools carry the alerts whatever the value of `alerting.enabled` (22.20 item 8).
+                alerts: true,
             };
             VolumeStore::open(options)
                 .await
@@ -564,6 +566,7 @@ mod tests {
                 read_only: false,
                 rescan_interval: std::time::Duration::from_secs(5),
                 history_keep: 100,
+                alerts: true,
             })
             .await
             .unwrap()
@@ -593,6 +596,7 @@ mod tests {
             read_only: false,
             rescan_interval: std::time::Duration::from_secs(5),
             history_keep: 100,
+            alerts: true,
         }));
         assert!(holder.is_ok());
         let (code, _, err) = run_text(&["restore", "-c", cfg.to_str().unwrap(), "--uid", "nodes"]);
@@ -648,6 +652,7 @@ mod tests {
             read_only: true,
             rescan_interval: std::time::Duration::from_secs(5),
             history_keep: 100,
+            alerts: true,
         }))
         .unwrap()
         .into()
@@ -752,6 +757,7 @@ mod tests {
                 read_only: false,
                 rescan_interval: std::time::Duration::from_secs(5),
                 history_keep: 100,
+                alerts: true,
             })
             .await
             .unwrap()

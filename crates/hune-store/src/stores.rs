@@ -4,6 +4,9 @@
 //! One member of [`Stores`] is a volume or the PostgreSQL store. The primary member is the only one that accepts
 //! writes: a write that targets another member gives `StoreError::ReadOnly`. The first load checks the start rules of
 //! 5.43. After the start, the poll of a volume keeps the last valid state of a file that becomes invalid (5.44).
+//!
+//! The rules hold for both kinds of document (22.12). A uid is unique across the stores in the name space of its kind
+//! (22.9): the owner of a uid is kept for each kind.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -11,13 +14,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::store::{
-    AnyStore, Delta, EntryKey, EntryProbe, Exporter, FolderMark, FolderState, Importer, Marks, Problem, Snapshot,
-    Store, StoreEvent,
+    AnyStore, Delta, EntryKey, EntryMark, EntryProbe, Exporter, FolderMark, FolderState, Importer, Marks, Problem,
+    Snapshot, Store, StoreEvent,
 };
 use crate::types::{
-    CanonicalDocument, CatalogEntry, Current, Etag, FolderId, FolderTitle, Saved, StoreError, Uid, ValidVersion,
-    Version, VersionKind, VersionMeta, WriteMeta,
+    AlertEntry, AnyEntry, CatalogEntry, Current, DocKey, DocKind, DocName, Etag, FolderId, FolderTitle, Saved,
+    StoreDocument, StoreError, Uid, ValidVersion, Version, VersionKind, VersionMeta, WriteMeta,
 };
+
+/// The key of a file of a volume of one kind: the kind, the uid and the place.
+type KindKey = (DocKind, EntryKey);
 
 /// The kind of a store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +89,9 @@ pub struct MemberReport {
     pub folders: usize,
     /// Valid dashboards.
     pub dashboards: usize,
-    /// Invalid entries and invalid folders.
+    /// Valid alerts.
+    pub alerts: usize,
+    /// Invalid entries of both kinds and invalid folders.
     pub invalid: usize,
 }
 
@@ -107,20 +115,23 @@ struct Member {
 #[derive(Default)]
 struct State {
     folder_owner: BTreeMap<FolderId, usize>,
-    uid_owner: BTreeMap<Uid, usize>,
+    /// The store of each uid of each kind (22.9, 22.12).
+    uid_owner: BTreeMap<DocKey, usize>,
     /// The snapshot of the checked first load. `Store::load` takes it one time.
     first: Option<Snapshot>,
     /// The next poll of each member.
     due: Vec<Option<Instant>>,
-    /// The last valid entry of each file of a volume.
+    /// The last valid entry of each dashboard file of a volume.
     known_entries: BTreeMap<EntryKey, Arc<CatalogEntry>>,
+    /// The last valid entry of each alert file of a volume.
+    known_alerts: BTreeMap<EntryKey, Arc<AlertEntry>>,
     /// The last valid state of each folder of a volume.
     known_folders: BTreeMap<FolderId, FolderState>,
     /// The entries of a volume that show their last valid state because the file is not valid now (5.44). The value is
     /// the etag of the invalid file that the log already reported.
-    stale: BTreeMap<EntryKey, Etag>,
+    stale: BTreeMap<KindKey, Etag>,
     /// The files of a volume that are not valid and have no last valid state: the catalog has no entry for them.
-    rejected: BTreeMap<EntryKey, Etag>,
+    rejected: BTreeMap<KindKey, Etag>,
     /// The folders of a volume that show their last valid state, or that the catalog does not have.
     bad_folders: BTreeSet<FolderId>,
     events: Vec<StoreEvent>,
@@ -148,6 +159,33 @@ impl std::fmt::Debug for Stores {
 fn reasons(errors: &[crate::types::ValidationError]) -> String {
     errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
 }
+
+/// The last valid entries of the volume files of the kind `D` in the state.
+trait KnownOf: StoreDocument {
+    fn known(st: &mut State) -> &mut BTreeMap<EntryKey, Arc<CatalogEntry<Self>>>;
+}
+
+impl KnownOf for crate::types::CanonicalDocument {
+    fn known(st: &mut State) -> &mut BTreeMap<EntryKey, Arc<CatalogEntry<Self>>> {
+        &mut st.known_entries
+    }
+}
+
+impl KnownOf for crate::types::CanonicalAlert {
+    fn known(st: &mut State) -> &mut BTreeMap<EntryKey, Arc<CatalogEntry<Self>>> {
+        &mut st.known_alerts
+    }
+}
+
+/// The counts of one store at the first load, and the first start rule that the entries of one kind break.
+#[derive(Default)]
+struct Counted {
+    valid: usize,
+    invalid: usize,
+}
+
+/// The owner of a uid of each kind across the stores at the first load: the store and the place.
+type FirstOwners = BTreeMap<DocKey, (usize, FolderId)>;
 
 impl Stores {
     /// Makes the stores. It reads nothing. At most one spec is the primary.
@@ -206,9 +244,9 @@ impl Stores {
         Some(&self.member(i).info)
     }
 
-    /// The store that holds a dashboard, or `None` when the uid is not in the catalog.
-    pub fn store_of_uid(&self, uid: &Uid) -> Option<&StoreInfo> {
-        let i = *self.state().uid_owner.get(uid)?;
+    /// The store that holds a document, or `None` when the uid is not in the catalog. A `Uid` names a dashboard.
+    pub fn store_of_uid<K: DocName>(&self, uid: &K) -> Option<&StoreInfo> {
+        let i = *self.state().uid_owner.get(&uid.key())?;
         Some(&self.member(i).info)
     }
 
@@ -230,21 +268,23 @@ impl Stores {
         folder.is_ok_and(|f| self.folder_is_read_only(&f))
     }
 
-    /// True when a write to this dashboard is refused because its store is read-only. A dashboard that is not in
-    /// the catalog is refused only when no store is the primary store.
-    pub fn uid_is_read_only(&self, uid: &Uid) -> bool {
+    /// True when a write to this document is refused because its store is read-only. A document that is not in
+    /// the catalog is refused only when no store is the primary store. A `Uid` names a dashboard.
+    pub fn uid_is_read_only<K: DocName>(&self, uid: &K) -> bool {
         match self.store_of_uid(uid) {
             Some(s) => !s.primary,
             None => self.inner.primary.is_none(),
         }
     }
 
-    /// True when the dashboard shows its last valid state because its file is not valid now (5.44).
-    pub fn is_stale(&self, uid: &Uid) -> bool {
+    /// True when the document shows its last valid state because its file is not valid now (5.44). A `Uid` names a
+    /// dashboard.
+    pub fn is_stale<K: DocName>(&self, uid: &K) -> bool {
         let st = self.state();
-        let Some(&owner) = st.uid_owner.get(uid) else { return false };
-        let _ = owner;
-        st.stale.keys().any(|(u, _)| u == uid)
+        if !st.uid_owner.contains_key(&uid.key()) {
+            return false;
+        }
+        st.stale.keys().any(|(kind, (u, _))| *kind == uid.kind() && u == uid.uid())
     }
 
     /// For each volume, the number of files that are not valid now: the stale entries, the files with no last valid
@@ -254,8 +294,12 @@ impl Stores {
         let mut counts = vec![0usize; self.inner.members.len()];
         let owner_of = |folder: &FolderId| st.folder_owner.get(folder).copied();
         // A file at the root of a volume has no folder: its store is the owner of its uid.
-        for (uid, folder) in st.stale.keys().chain(st.rejected.keys()) {
-            let owner = if folder.is_root() { st.uid_owner.get(uid).copied() } else { owner_of(folder) };
+        for (kind, (uid, folder)) in st.stale.keys().chain(st.rejected.keys()) {
+            let owner = if folder.is_root() {
+                st.uid_owner.get(&DocKey { kind: *kind, uid: uid.clone() }).copied()
+            } else {
+                owner_of(folder)
+            };
             if let Some(i) = owner {
                 counts[i] += 1;
             }
@@ -315,12 +359,11 @@ impl Stores {
         let mut reports = Vec::new();
         let mut st = self.state();
         let mut folder_owner: BTreeMap<FolderId, usize> = BTreeMap::new();
-        let mut uid_owner: BTreeMap<Uid, (usize, FolderId)> = BTreeMap::new();
+        let mut uid_owner: FirstOwners = BTreeMap::new();
         for (i, (m, snap)) in self.inner.members.iter().zip(&snapshots).enumerate() {
             let shown = m.info.shown();
             let root = m.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
             let mut folders = 0;
-            let mut dashboards = 0;
             let mut invalid = 0;
             for f in &snap.folders {
                 match f {
@@ -345,39 +388,19 @@ impl Stores {
                 }
                 folder_owner.insert(f.id().clone(), i);
             }
-            for e in &snap.entries {
-                match &**e {
-                    CatalogEntry::Valid { .. } => dashboards += 1,
-                    CatalogEntry::Invalid { uid, folder, errors, .. } => {
-                        invalid += 1;
-                        if m.info.kind == StoreKind::Volume {
-                            return Err(StartIssue(format!(
-                                "{shown}: the file {root}/{} is not valid: {}",
-                                crate::types::dashboard_file(folder, uid),
-                                reasons(errors)
-                            )));
-                        }
-                    }
-                }
-                let uid = e.uid();
-                if let Some((other, other_folder)) = uid_owner.get(uid) {
-                    // The same uid in two folders of one store is an error of the data of that store (5.10).
-                    if *other != i {
-                        return Err(StartIssue(format!(
-                            "the dashboard uid \"{uid}\" is in the store \"{}\" (folder \"{other_folder}\") and in the store \"{}\" (folder \"{}\")",
-                            self.member(*other).info.id,
-                            m.info.id,
-                            e.folder()
-                        )));
-                    }
-                } else {
-                    uid_owner.insert(uid.clone(), (i, e.folder().clone()));
-                }
+            let dashboards = self.count_first(i, &snap.entries, &mut uid_owner)?;
+            let alerts = self.count_first(i, &snap.alerts, &mut uid_owner)?;
+            invalid += dashboards.invalid + alerts.invalid;
+            if !m.info.primary && dashboards.valid + alerts.valid + invalid == 0 {
+                return Err(StartIssue(format!("{shown} is a read-only store and has no dashboard and no alert")));
             }
-            if !m.info.primary && dashboards + invalid == 0 {
-                return Err(StartIssue(format!("{shown} is a read-only store and has no dashboard")));
-            }
-            reports.push(MemberReport { info: m.info.clone(), folders, dashboards, invalid });
+            reports.push(MemberReport {
+                info: m.info.clone(),
+                folders,
+                dashboards: dashboards.valid,
+                alerts: alerts.valid,
+                invalid,
+            });
         }
         // The title of a read-only store is the name of a root folder: no folder of the primary store has it.
         if let Some(p) = self.inner.primary {
@@ -395,28 +418,15 @@ impl Stores {
                 }
             }
         }
-        // Merge the snapshots.
-        let mut merged = Snapshot { folders: Vec::new(), entries: Vec::new(), marks: Marks::empty() };
-        for snap in snapshots {
-            merged.folders.extend(snap.folders);
-            merged.entries.extend(snap.entries);
-            merged.marks.folders.extend(snap.marks.folders);
-            merged.marks.entries.extend(snap.marks.entries);
-        }
-        merged.folders.sort_by(|a, b| a.id().cmp(b.id()));
-        merged.entries.sort_by(|a, b| (a.uid(), a.folder()).cmp(&(b.uid(), b.folder())));
+        let merged = merge(snapshots);
         for (k, v) in &folder_owner {
             st.folder_owner.insert(k.clone(), *v);
         }
         for (k, (v, _)) in &uid_owner {
             st.uid_owner.insert(k.clone(), *v);
         }
-        for e in &merged.entries {
-            let owner = st.uid_owner.get(e.uid()).copied();
-            if owner.is_some_and(|o| self.member(o).info.kind == StoreKind::Volume) {
-                st.known_entries.insert((e.uid().clone(), e.folder().clone()), e.clone());
-            }
-        }
+        self.note_known(&mut st, &merged.entries);
+        self.note_known(&mut st, &merged.alerts);
         for f in &merged.folders {
             let owner = st.folder_owner.get(f.id()).copied();
             if owner.is_some_and(|o| self.member(o).info.kind == StoreKind::Volume) {
@@ -431,6 +441,62 @@ impl Stores {
         Ok(reports)
     }
 
+    /// Counts the entries of one kind of the store `i` at the first load, and checks two start rules of 5.43: a file of
+    /// a volume that is not valid (item 2, 22.12 item 2), and a uid of the kind in two stores (item 5).
+    fn count_first<D: StoreDocument>(
+        &self,
+        i: usize,
+        entries: &[Arc<CatalogEntry<D>>],
+        uid_owner: &mut FirstOwners,
+    ) -> Result<Counted, StartIssue> {
+        let m = self.member(i);
+        let root = m.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+        let mut out = Counted::default();
+        for e in entries {
+            match &**e {
+                CatalogEntry::Valid { .. } => out.valid += 1,
+                CatalogEntry::Invalid { uid, folder, errors, .. } => {
+                    out.invalid += 1;
+                    if m.info.kind == StoreKind::Volume {
+                        return Err(StartIssue(format!(
+                            "{}: the file {root}/{} is not valid: {}",
+                            m.info.shown(),
+                            crate::types::document_file(D::KIND, folder, uid),
+                            reasons(errors)
+                        )));
+                    }
+                }
+            }
+            let key = DocKey { kind: D::KIND, uid: e.uid().clone() };
+            if let Some((other, other_folder)) = uid_owner.get(&key) {
+                // The same uid in two folders of one store is an error of the data of that store (5.10).
+                if *other != i {
+                    return Err(StartIssue(format!(
+                        "the {} uid \"{}\" is in the store \"{}\" (folder \"{other_folder}\") and in the store \"{}\" (folder \"{}\")",
+                        D::KIND,
+                        key.uid,
+                        self.member(*other).info.id,
+                        m.info.id,
+                        e.folder()
+                    )));
+                }
+            } else {
+                uid_owner.insert(key, (i, e.folder().clone()));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Keeps the valid entries of the volumes as their last valid state (5.44).
+    fn note_known<D: KnownOf>(&self, st: &mut State, entries: &[Arc<CatalogEntry<D>>]) {
+        for e in entries {
+            let owner = st.uid_owner.get(&DocKey { kind: D::KIND, uid: e.uid().clone() }).copied();
+            if owner.is_some_and(|o| self.member(o).info.kind == StoreKind::Volume) {
+                D::known(st).insert((e.uid().clone(), e.folder().clone()), e.clone());
+            }
+        }
+    }
+
     /// The marks of the items of one store.
     fn marks_of(&self, st: &State, marks: &Marks, i: usize) -> Marks {
         let mut sub = Marks::empty();
@@ -439,27 +505,34 @@ impl Stores {
                 sub.folders.insert(id.clone(), mark.clone());
             }
         }
-        for (key, mark) in &marks.entries {
-            // A dashboard without a folder belongs to the store that holds its uid.
-            let owner = if key.1.is_root() { st.uid_owner.get(&key.0) } else { st.folder_owner.get(&key.1) };
-            if owner == Some(&i) {
-                sub.entries.insert(key.clone(), mark.clone());
+        for kind in [DocKind::Dashboard, DocKind::Alert] {
+            for (key, mark) in marks.of_kind(kind) {
+                // A dashboard without a folder belongs to the store that holds its uid. So does an alert file at the
+                // root of a volume, which is not valid (22.10).
+                let owner = if key.1.is_root() {
+                    st.uid_owner.get(&DocKey { kind, uid: key.0.clone() })
+                } else {
+                    st.folder_owner.get(&key.1)
+                };
+                if owner == Some(&i) {
+                    sub.of_kind_mut(kind).insert(key.clone(), mark.clone());
+                }
             }
         }
         sub
     }
 
     /// The store of a uid for a read: the owner, or the primary store when the uid is not in the catalog (a deleted
-    /// dashboard has history in the primary store).
-    fn route_uid(&self, uid: &Uid) -> Option<usize> {
-        let owner = self.state().uid_owner.get(uid).copied();
+    /// document has history in the primary store).
+    fn route_uid<K: DocName>(&self, uid: &K) -> Option<usize> {
+        let owner = self.state().uid_owner.get(&uid.key()).copied();
         owner.or(self.inner.primary)
     }
 
     /// The store of a uid for a write. `ReadOnly` when the store is not the primary store.
-    fn write_uid(&self, uid: &Uid) -> Result<&AnyStore, StoreError> {
+    fn write_uid<K: DocName>(&self, uid: &K) -> Result<&AnyStore, StoreError> {
         let Some(p) = self.inner.primary else { return Err(StoreError::ReadOnly) };
-        match self.state().uid_owner.get(uid) {
+        match self.state().uid_owner.get(&uid.key()) {
             Some(&o) if o != p => Err(StoreError::ReadOnly),
             _ => Ok(&self.member(p).store),
         }
@@ -474,9 +547,9 @@ impl Stores {
         }
     }
 
-    fn note_uid(&self, uid: &Uid) {
+    fn note_uid<K: DocName>(&self, uid: &K) {
         if let Some(p) = self.inner.primary {
-            self.state().uid_owner.entry(uid.clone()).or_insert(p);
+            self.state().uid_owner.entry(uid.key()).or_insert(p);
         }
     }
 
@@ -502,47 +575,8 @@ impl Stores {
     fn filter_volume_delta(&self, st: &mut State, i: usize, d: &mut Delta) {
         let m = self.member(i);
         let root = m.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-        let shown = m.info.shown();
-        let mut entries = Vec::with_capacity(d.entries.len());
-        for e in std::mem::take(&mut d.entries) {
-            let key = (e.uid().clone(), e.folder().clone());
-            match &*e {
-                CatalogEntry::Valid { .. } => {
-                    st.stale.remove(&key);
-                    st.rejected.remove(&key);
-                    st.known_entries.insert(key, e.clone());
-                    entries.push(e);
-                }
-                CatalogEntry::Invalid { uid, folder, etag, errors } => {
-                    let path = format!("{root}/{}", crate::types::dashboard_file(folder, uid));
-                    let reason = reasons(errors);
-                    if let Some(good) = st.known_entries.get(&key).cloned() {
-                        if st.stale.get(&key) != Some(etag) {
-                            st.stale.insert(key.clone(), *etag);
-                            st.events.push(StoreEvent::RescanRejected {
-                                store: m.info.id.clone(),
-                                path,
-                                reason: format!("{reason}; the last valid state stays"),
-                            });
-                        }
-                        entries.push(good);
-                    } else if st.rejected.get(&key) != Some(etag) {
-                        st.rejected.insert(key, *etag);
-                        st.events.push(StoreEvent::RescanRejected {
-                            store: m.info.id.clone(),
-                            path,
-                            reason: format!("{reason}; {shown} has no last valid state, so the file is ignored"),
-                        });
-                    }
-                }
-            }
-        }
-        d.entries = entries;
-        for key in &d.removed_entries {
-            st.stale.remove(key);
-            st.rejected.remove(key);
-            st.known_entries.remove(key);
-        }
+        d.entries = self.keep_last_valid(st, i, &root, std::mem::take(&mut d.entries), &d.removed_entries);
+        d.alerts = self.keep_last_valid(st, i, &root, std::mem::take(&mut d.alerts), &d.removed_alerts);
         let mut folders = Vec::with_capacity(d.folders.len());
         for f in std::mem::take(&mut d.folders) {
             match &f {
@@ -573,6 +607,62 @@ impl Stores {
         }
     }
 
+    /// The entries of one kind of a poll of a volume, with the last valid state of each file that is not valid now
+    /// (5.44, 22.12 item 5). A file with no last valid state gives no entry.
+    fn keep_last_valid<D: KnownOf>(
+        &self,
+        st: &mut State,
+        i: usize,
+        root: &str,
+        changed: Vec<Arc<CatalogEntry<D>>>,
+        removed: &[EntryKey],
+    ) -> Vec<Arc<CatalogEntry<D>>> {
+        let m = self.member(i);
+        let shown = m.info.shown();
+        let mut entries = Vec::with_capacity(changed.len());
+        for e in changed {
+            let key = (e.uid().clone(), e.folder().clone());
+            let kkey = (D::KIND, key.clone());
+            match &*e {
+                CatalogEntry::Valid { .. } => {
+                    st.stale.remove(&kkey);
+                    st.rejected.remove(&kkey);
+                    D::known(st).insert(key, e.clone());
+                    entries.push(e);
+                }
+                CatalogEntry::Invalid { uid, folder, etag, errors } => {
+                    let path = format!("{root}/{}", crate::types::document_file(D::KIND, folder, uid));
+                    let reason = reasons(errors);
+                    if let Some(good) = D::known(st).get(&key).cloned() {
+                        if st.stale.get(&kkey) != Some(etag) {
+                            st.stale.insert(kkey, *etag);
+                            st.events.push(StoreEvent::RescanRejected {
+                                store: m.info.id.clone(),
+                                path,
+                                reason: format!("{reason}; the last valid state stays"),
+                            });
+                        }
+                        entries.push(good);
+                    } else if st.rejected.get(&kkey) != Some(etag) {
+                        st.rejected.insert(kkey, *etag);
+                        st.events.push(StoreEvent::RescanRejected {
+                            store: m.info.id.clone(),
+                            path,
+                            reason: format!("{reason}; {shown} has no last valid state, so the file is ignored"),
+                        });
+                    }
+                }
+            }
+        }
+        for key in removed {
+            let kkey = (D::KIND, key.clone());
+            st.stale.remove(&kkey);
+            st.rejected.remove(&kkey);
+            D::known(st).remove(key);
+        }
+        entries
+    }
+
     /// Drops what a store adds after the start and another store already holds: a folder id or a uid that exists in
     /// two stores (5.43).
     fn reject_clashes(&self, st: &mut State, i: usize, d: &mut Delta) {
@@ -590,15 +680,35 @@ impl Stores {
             }
             _ => true,
         });
-        d.entries.retain(|e| {
+        self.drop_clashing_entries(st, i, &dropped_folders, &mut d.entries);
+        self.drop_clashing_entries(st, i, &dropped_folders, &mut d.alerts);
+        d.marks.folders.retain(|id, _| !dropped_folders.contains(id));
+        for kind in [DocKind::Dashboard, DocKind::Alert] {
+            d.marks.of_kind_mut(kind).retain(|key, _| {
+                !dropped_folders.contains(&key.1)
+                    && st.uid_owner.get(&DocKey { kind, uid: key.0.clone() }).is_none_or(|o| *o == i)
+            });
+        }
+    }
+
+    /// Drops the entries of one kind in a dropped folder, and the entries of a uid that another store holds.
+    fn drop_clashing_entries<D: StoreDocument>(
+        &self,
+        st: &mut State,
+        i: usize,
+        dropped_folders: &BTreeSet<FolderId>,
+        entries: &mut Vec<Arc<CatalogEntry<D>>>,
+    ) {
+        let m = self.member(i);
+        entries.retain(|e| {
             if dropped_folders.contains(e.folder()) {
                 return false;
             }
-            match st.uid_owner.get(e.uid()) {
+            match st.uid_owner.get(&DocKey { kind: D::KIND, uid: e.uid().clone() }) {
                 Some(&o) if o != i => {
                     st.events.push(StoreEvent::RescanRejected {
                         store: m.info.id.clone(),
-                        path: crate::types::dashboard_file(e.folder(), e.uid()),
+                        path: crate::types::document_file(D::KIND, e.folder(), e.uid()),
                         reason: format!("the uid is in the store \"{}\"", self.member(o).info.id),
                     });
                     false
@@ -606,11 +716,24 @@ impl Stores {
                 _ => true,
             }
         });
-        d.marks.folders.retain(|id, _| !dropped_folders.contains(id));
-        d.marks
-            .entries
-            .retain(|key, _| !dropped_folders.contains(&key.1) && st.uid_owner.get(&key.0).is_none_or(|o| *o == i));
     }
+}
+
+/// Merges the snapshots of the members into one, sorted.
+fn merge(snapshots: Vec<Snapshot>) -> Snapshot {
+    let mut merged = Snapshot { folders: Vec::new(), entries: Vec::new(), alerts: Vec::new(), marks: Marks::empty() };
+    for snap in snapshots {
+        merged.folders.extend(snap.folders);
+        merged.entries.extend(snap.entries);
+        merged.alerts.extend(snap.alerts);
+        merged.marks.folders.extend(snap.marks.folders);
+        merged.marks.entries.extend(snap.marks.entries);
+        merged.marks.alerts.extend(snap.marks.alerts);
+    }
+    merged.folders.sort_by(|a, b| a.id().cmp(b.id()));
+    merged.entries.sort_by(|a, b| (a.uid(), a.folder()).cmp(&(b.uid(), b.folder())));
+    merged.alerts.sort_by(|a, b| (a.uid(), a.folder()).cmp(&(b.uid(), b.folder())));
+    merged
 }
 
 /// True when the folder is held by a store other than `primary`: its last valid state is not the business of a probe of
@@ -626,7 +749,6 @@ impl Store for Stores {
             return Ok(snap);
         }
         // No checked first load: read and merge, with no start rule.
-        let mut merged = Snapshot { folders: Vec::new(), entries: Vec::new(), marks: Marks::empty() };
         let mut owners: Vec<(usize, Snapshot)> = Vec::new();
         for (i, m) in self.inner.members.iter().enumerate() {
             owners.push((i, m.store.load().await?));
@@ -638,19 +760,14 @@ impl Store for Stores {
                     st.folder_owner.insert(f.id().clone(), *i);
                 }
                 for e in &snap.entries {
-                    st.uid_owner.insert(e.uid().clone(), *i);
+                    st.uid_owner.insert(DocKey::dashboard(e.uid().clone()), *i);
+                }
+                for e in &snap.alerts {
+                    st.uid_owner.insert(DocKey::alert(e.uid().clone()), *i);
                 }
             }
         }
-        for (_, snap) in owners {
-            merged.folders.extend(snap.folders);
-            merged.entries.extend(snap.entries);
-            merged.marks.folders.extend(snap.marks.folders);
-            merged.marks.entries.extend(snap.marks.entries);
-        }
-        merged.folders.sort_by(|a, b| a.id().cmp(b.id()));
-        merged.entries.sort_by(|a, b| (a.uid(), a.folder()).cmp(&(b.uid(), b.folder())));
-        Ok(merged)
+        Ok(merge(owners.into_iter().map(|(_, s)| s).collect()))
     }
 
     async fn poll(&self, marks: &Marks) -> Result<Delta, StoreError> {
@@ -669,13 +786,7 @@ impl Store for Stores {
         }
         let mut st = self.state();
         let mut out_marks = marks.clone();
-        let mut out = Delta {
-            folders: Vec::new(),
-            removed_folders: Vec::new(),
-            entries: Vec::new(),
-            removed_entries: Vec::new(),
-            marks: Marks::empty(),
-        };
+        let mut out = Delta::unchanged(Marks::empty());
         for ((i, mut d), (_, old_sub)) in results.into_iter().zip(&work) {
             if self.member(i).info.kind == StoreKind::Volume {
                 self.filter_volume_delta(&mut st, i, &mut d);
@@ -684,8 +795,10 @@ impl Store for Stores {
             for id in old_sub.folders.keys() {
                 out_marks.folders.remove(id);
             }
-            for key in old_sub.entries.keys() {
-                out_marks.entries.remove(key);
+            for kind in [DocKind::Dashboard, DocKind::Alert] {
+                for key in old_sub.of_kind(kind).keys() {
+                    out_marks.of_kind_mut(kind).remove(key);
+                }
             }
             for id in &d.removed_folders {
                 st.folder_owner.remove(id);
@@ -694,31 +807,40 @@ impl Store for Stores {
                 st.folder_owner.insert(f.id().clone(), i);
             }
             for key in &d.removed_entries {
-                st.uid_owner.remove(&key.0);
+                st.uid_owner.remove(&DocKey::dashboard(key.0.clone()));
+            }
+            for key in &d.removed_alerts {
+                st.uid_owner.remove(&DocKey::alert(key.0.clone()));
             }
             for e in &d.entries {
-                st.uid_owner.insert(e.uid().clone(), i);
+                st.uid_owner.insert(DocKey::dashboard(e.uid().clone()), i);
+            }
+            for e in &d.alerts {
+                st.uid_owner.insert(DocKey::alert(e.uid().clone()), i);
             }
             out_marks.folders.extend(d.marks.folders);
             out_marks.entries.extend(d.marks.entries);
+            out_marks.alerts.extend(d.marks.alerts);
             out.folders.extend(d.folders);
             out.removed_folders.extend(d.removed_folders);
             out.entries.extend(d.entries);
             out.removed_entries.extend(d.removed_entries);
+            out.alerts.extend(d.alerts);
+            out.removed_alerts.extend(d.removed_alerts);
             st.due[i] = Some(now + self.member(i).interval);
         }
         out.marks = out_marks;
         Ok(out)
     }
 
-    async fn get(&self, uid: &Uid) -> Result<Current, StoreError> {
+    async fn get<K: DocName>(&self, uid: &K) -> Result<Current, StoreError> {
         match self.route_uid(uid) {
             Some(i) => self.member(i).store.get(uid).await,
             None => Err(StoreError::NotFound),
         }
     }
 
-    async fn raw_current(&self, uid: &Uid, folder: &FolderId) -> Result<(Vec<u8>, Etag), StoreError> {
+    async fn raw_current<K: DocName>(&self, uid: &K, folder: &FolderId) -> Result<(Vec<u8>, Etag), StoreError> {
         let owner = self.state().folder_owner.get(folder).copied();
         match owner.or_else(|| self.route_uid(uid)) {
             Some(i) => self.member(i).store.raw_current(uid, folder).await,
@@ -726,37 +848,38 @@ impl Store for Stores {
         }
     }
 
-    async fn create(
+    async fn create<D: StoreDocument>(
         &self,
         folder: &FolderId,
-        doc: &CanonicalDocument,
+        doc: &D,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         let store = self.write_folder(folder)?;
-        // A uid of another store is not free: the uid is unique across the stores (5.43).
-        if self.state().uid_owner.get(doc.uid()).is_some_and(|o| Some(*o) != self.inner.primary) {
+        // A uid of another store is not free: the uid is unique across the stores in its name space (5.43, 22.12).
+        let key = doc.key();
+        if self.state().uid_owner.get(&key).is_some_and(|o| Some(*o) != self.inner.primary) {
             return Err(StoreError::Exists { folder: None });
         }
         let saved = store.create(folder, doc, kind, meta).await?;
-        self.note_uid(doc.uid());
+        self.note_uid(&key);
         Ok(saved)
     }
 
-    async fn save(
+    async fn save<D: StoreDocument>(
         &self,
-        doc: &CanonicalDocument,
+        doc: &D,
         if_match: &Etag,
         expected_folder: &FolderId,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        self.write_uid(doc.uid())?.save(doc, if_match, expected_folder, kind, meta).await
+        self.write_uid(&doc.key())?.save(doc, if_match, expected_folder, kind, meta).await
     }
 
-    async fn move_to(
+    async fn move_to<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         folder: &FolderId,
         if_match: &Etag,
         expected_folder: &FolderId,
@@ -767,9 +890,9 @@ impl Store for Stores {
         store.move_to(uid, folder, if_match, expected_folder, meta).await
     }
 
-    async fn delete(
+    async fn delete<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
@@ -777,9 +900,9 @@ impl Store for Stores {
         self.write_uid(uid)?.delete(uid, if_match, expected_folder, meta).await
     }
 
-    async fn restore(
+    async fn restore<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         version: u64,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
@@ -790,7 +913,12 @@ impl Store for Stores {
         Ok(saved)
     }
 
-    async fn history(&self, uid: &Uid, before: Option<u64>, limit: u32) -> Result<Vec<VersionMeta>, StoreError> {
+    async fn history<K: DocName>(
+        &self,
+        uid: &K,
+        before: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<VersionMeta>, StoreError> {
         // Only the primary store has history (5.42).
         let Some(p) = self.inner.primary else { return Ok(Vec::new()) };
         if self.uid_is_read_only(uid) {
@@ -799,7 +927,7 @@ impl Store for Stores {
         self.member(p).store.history(uid, before, limit).await
     }
 
-    async fn version(&self, uid: &Uid, version: u64) -> Result<Version, StoreError> {
+    async fn version<K: DocName>(&self, uid: &K, version: u64) -> Result<Version, StoreError> {
         let Some(p) = self.inner.primary else { return Err(StoreError::VersionNotFound) };
         if self.uid_is_read_only(uid) {
             return Err(StoreError::VersionNotFound);
@@ -843,34 +971,31 @@ impl Store for Stores {
         }
     }
 
-    async fn restore_valid(
+    async fn restore_valid<D: StoreDocument>(
         &self,
-        version: &ValidVersion,
+        version: &ValidVersion<D>,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        let uid = version.document().uid().clone();
-        let saved = self.write_uid(&uid)?.restore_valid(version, if_match, expected_folder, meta).await?;
-        self.note_uid(&uid);
+        let key = version.document().key();
+        let saved = self.write_uid(&key)?.restore_valid(version, if_match, expected_folder, meta).await?;
+        self.note_uid(&key);
         Ok(saved)
     }
 
-    async fn entry_probe(&self, uid: &Uid) -> Result<EntryProbe, StoreError> {
-        let Some(i) = self.route_uid(uid) else { return Ok(EntryProbe { entries: Vec::new() }) };
-        let probe = self.member(i).store.entry_probe(uid).await?;
+    async fn entry_probe<D: StoreDocument>(&self, uid: &Uid) -> Result<EntryProbe<D>, StoreError> {
+        let key = DocKey { kind: D::KIND, uid: uid.clone() };
+        let Some(i) = self.route_uid(&key) else { return Ok(EntryProbe { entries: Vec::new() }) };
+        let probe = self.member(i).store.entry_probe::<D>(uid).await?;
         // An own write changes the last valid state of a volume: the next poll compares a file that is not valid with it.
         if self.member(i).info.kind == StoreKind::Volume {
+            let entries: Vec<(Arc<CatalogEntry<D>>, EntryMark)> = probe.entries.clone();
             let mut st = self.state();
-            let keys: Vec<EntryKey> = st.known_entries.keys().filter(|k| k.0 == *uid).cloned().collect();
-            for k in keys {
-                st.known_entries.remove(&k);
-                st.stale.remove(&k);
-                st.rejected.remove(&k);
-            }
-            for (entry, _) in &probe.entries {
+            forget_known(&mut st, D::KIND, uid);
+            for (entry, _) in &entries {
                 if matches!(**entry, CatalogEntry::Valid { .. }) {
-                    st.known_entries.insert((entry.uid().clone(), entry.folder().clone()), entry.clone());
+                    remember_known(&mut st, entry);
                 }
             }
         }
@@ -901,6 +1026,25 @@ impl Store for Stores {
             None => Ok(Vec::new()),
         }
     }
+}
+
+/// Forgets the last valid state of the files of one uid of one kind.
+fn forget_known(st: &mut State, kind: DocKind, uid: &Uid) {
+    match kind {
+        DocKind::Dashboard => st.known_entries.retain(|k, _| k.0 != *uid),
+        DocKind::Alert => st.known_alerts.retain(|k, _| k.0 != *uid),
+    }
+    st.stale.retain(|(k, (u, _)), _| *k != kind || u != uid);
+    st.rejected.retain(|(k, (u, _)), _| *k != kind || u != uid);
+}
+
+/// Keeps a valid entry as the last valid state of its file. The kind of the entry gives the map.
+fn remember_known<D: StoreDocument>(st: &mut State, entry: &Arc<CatalogEntry<D>>) {
+    let key = (entry.uid().clone(), entry.folder().clone());
+    match D::any_entry(entry.clone()) {
+        AnyEntry::Dashboard(e) => st.known_entries.insert(key, e).map(|_| ()),
+        AnyEntry::Alert(e) => st.known_alerts.insert(key, e).map(|_| ()),
+    };
 }
 
 impl From<AnyStore> for Stores {

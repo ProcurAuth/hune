@@ -5,6 +5,9 @@
 //! lock of the creates (P12) serialises the writes. A write that returns without a change drops
 //! its transaction, which sends `ROLLBACK`. An error at `COMMIT` gives `Unavailable`: the outcome
 //! is then unknown, and the store never sends the write again (5.5, rule 11).
+//!
+//! An alert uses the same transactions on the alert tables (22.13 item 6), with these differences: the count of P13
+//! is against `MAX_ALERTS`, an alert always has a folder, and a write never adds a version `external` (22.15 item 3).
 
 use std::time::SystemTime;
 
@@ -15,14 +18,16 @@ use tokio_postgres::types::ToSql;
 use super::rows::{
     HeadRow, classify, corrupt, current_fields, folder_param, folder_text, now, parse_etag, parse_folder, to_system,
 };
+use super::sql::Statements;
 use super::{Fail, PgStore, R, sql, tx_opt, tx_x};
 use crate::types::{
-    CanonicalDocument, ConflictInfo, Etag, FolderId, FolderTitle, MAX_DASHBOARDS, MAX_FOLDERS, Outcome, Saved,
-    StoreError, Uid, ValidVersion, VersionKind, WriteMeta,
+    CanonicalAlert, CanonicalDocument, ConflictInfo, DocKind, Etag, FolderId, FolderTitle, MAX_FOLDERS, Outcome, Saved,
+    StoreDocument, StoreError, Uid, ValidVersion, VersionKind, WriteMeta,
 };
 
 /// The data of a new document that a write needs.
 pub(super) struct NewDoc {
+    kind: DocKind,
     uid: Uid,
     etag: Etag,
     hex: String,
@@ -32,9 +37,10 @@ pub(super) struct NewDoc {
 }
 
 impl NewDoc {
-    pub(super) fn of(doc: &CanonicalDocument) -> Result<NewDoc, StoreError> {
+    pub(super) fn of<D: StoreDocument>(doc: &D) -> Result<NewDoc, StoreError> {
         let text = std::str::from_utf8(doc.bytes()).map_err(|_| corrupt("a document that is not UTF-8"))?.to_owned();
         Ok(NewDoc {
+            kind: D::KIND,
             uid: doc.uid().clone(),
             etag: *doc.etag(),
             hex: doc.etag().to_hex(),
@@ -85,9 +91,9 @@ fn fk(e: tokio_postgres::Error) -> Fail {
     }
 }
 
-/// P9: lock of the current row.
-async fn lock_cur(tx: &Transaction<'_>, uid: &Uid) -> R<Option<CurRow>> {
-    let Some(r) = tx_opt(tx, sql::P9, &[&uid.as_str()]).await? else { return Ok(None) };
+/// P9 (A9): lock of the current row.
+async fn lock_cur(tx: &Transaction<'_>, st: &Statements, uid: &Uid) -> R<Option<CurRow>> {
+    let Some(r) = tx_opt(tx, st.lock, &[&uid.as_str()]).await? else { return Ok(None) };
     Ok(Some(CurRow {
         folder: folder_text(&r, "folder_id")?,
         etag: r.try_get("etag")?,
@@ -97,9 +103,9 @@ async fn lock_cur(tx: &Transaction<'_>, uid: &Uid) -> R<Option<CurRow>> {
     }))
 }
 
-/// P11: the head version.
-async fn head_of(tx: &Transaction<'_>, uid: &Uid) -> R<Option<Head>> {
-    let Some(r) = tx_opt(tx, sql::P11, &[&uid.as_str()]).await? else { return Ok(None) };
+/// P11 (A11): the head version.
+async fn head_of(tx: &Transaction<'_>, st: &Statements, uid: &Uid) -> R<Option<Head>> {
+    let Some(r) = tx_opt(tx, st.head, &[&uid.as_str()]).await? else { return Ok(None) };
     Ok(Some(Head { version: r.try_get("version")?, etag: r.try_get("etag")?, folder: folder_text(&r, "folder_id")? }))
 }
 
@@ -109,27 +115,28 @@ async fn lock_creates(tx: &Transaction<'_>) -> R<()> {
     Ok(())
 }
 
-/// P14: the folder exists. It also takes a share lock on the row.
-async fn folder_exists(tx: &Transaction<'_>, folder: &FolderId) -> R<bool> {
-    // The root is not a row: it always exists.
+/// P14: the folder exists. It also takes a share lock on the row, so a `delete_folder` waits for the write (26.6).
+/// The root is not a row: it exists for a dashboard, and never for an alert (22.17).
+async fn folder_exists(tx: &Transaction<'_>, kind: DocKind, folder: &FolderId) -> R<bool> {
     if folder.is_root() {
-        return Ok(true);
+        return Ok(kind == DocKind::Dashboard);
     }
     Ok(tx_opt(tx, sql::P14, &[&folder.as_str()]).await?.is_some())
 }
 
-/// P13: the number of dashboards and the number of folders.
-async fn counts(tx: &Transaction<'_>) -> R<(i64, i64)> {
-    match tx_opt(tx, sql::P13, &[]).await? {
+/// P13 (A13): the number of current documents of the kind and the number of folders.
+async fn counts(tx: &Transaction<'_>, st: &Statements) -> R<(i64, i64)> {
+    match tx_opt(tx, st.counts, &[]).await? {
         Some(r) => Ok((r.try_get(0)?, r.try_get(1)?)),
         None => Ok((0, 0)),
     }
 }
 
-/// P15: insert a version.
+/// P15 (A15): insert a version.
 #[allow(clippy::too_many_arguments)]
 async fn insert_version(
     tx: &Transaction<'_>,
+    st: &Statements,
     uid: &Uid,
     n: i64,
     kind: VersionKind,
@@ -144,15 +151,15 @@ async fn insert_version(
     let folder = folder_param(folder);
     let p: [&(dyn ToSql + Sync); 10] =
         [&uid.as_str(), &n, &kind.as_str(), &folder, &document, &etag, &saved_at, &saved_by, &message, &save_id];
-    tx_x(tx, sql::P15, &p).await?;
+    tx_x(tx, st.insert_version, &p).await?;
     Ok(())
 }
 
-/// P19: the retention. It removes the versions at or below `n - history_keep`.
-async fn retention(tx: &Transaction<'_>, uid: &Uid, n: i64, keep: i64) -> R<()> {
+/// P19 (A19): the retention. It removes the versions at or below `n - history_keep` (5.18, 22.19).
+async fn retention(tx: &Transaction<'_>, st: &Statements, uid: &Uid, n: i64, keep: i64) -> R<()> {
     let limit = n.saturating_sub(keep);
     if limit >= 1 {
-        tx_x(tx, sql::P19, &[&uid.as_str(), &limit]).await?;
+        tx_x(tx, st.retention, &[&uid.as_str(), &limit]).await?;
     }
     Ok(())
 }
@@ -186,11 +193,17 @@ impl PgStore {
         })))
     }
 
-    /// P10 and 5.5, rules 3 and 4: `Some` for a replay, an error for a save id of another request.
-    async fn sid_check(tx: &Transaction<'_>, uid: &Uid, meta: &WriteMeta, req: &Req<'_>) -> R<Option<Saved>> {
+    /// P10 (A10) and 5.5, rules 3 and 4: `Some` for a replay, an error for a save id of another request.
+    async fn sid_check(
+        tx: &Transaction<'_>,
+        st: &Statements,
+        uid: &Uid,
+        meta: &WriteMeta,
+        req: &Req<'_>,
+    ) -> R<Option<Saved>> {
         let Some(sid) = meta.save_id else { return Ok(None) };
         let text = sid.to_string();
-        let Some(r) = tx_opt(tx, sql::P10, &[&uid.as_str(), &text]).await? else { return Ok(None) };
+        let Some(r) = tx_opt(tx, st.save_id, &[&uid.as_str(), &text]).await? else { return Ok(None) };
         let version: i64 = r.try_get("version")?;
         let kind: String = r.try_get("kind")?;
         let folder = folder_text(&r, "folder_id")?;
@@ -209,16 +222,24 @@ impl PgStore {
         Ok(Some(saved(uid, &folder, version, etag, Outcome::Replayed)))
     }
 
-    /// Step "P11 and the version `external` when needed" (5.27). It gives the number of the next version.
-    async fn record_external(tx: &Transaction<'_>, uid: &Uid, cur: &CurRow, head: Option<&Head>) -> R<i64> {
+    /// Step "P11 and the version `external` when needed" (5.27). It gives the number of the next version. Rule 7 of
+    /// 5.5 does not apply to an alert (22.15 item 3): the next number of an alert is the head plus 1.
+    async fn record_external(
+        tx: &Transaction<'_>,
+        kind: DocKind,
+        uid: &Uid,
+        cur: &CurRow,
+        head: Option<&Head>,
+    ) -> R<i64> {
         let n = head.map_or(0, |h| h.version) + 1;
-        if head.is_some_and(|h| h.etag.as_deref() == Some(cur.etag.as_str())) {
+        if kind == DocKind::Alert || head.is_some_and(|h| h.etag.as_deref() == Some(cur.etag.as_str())) {
             return Ok(n);
         }
-        let valid = classify(uid, &cur.document, &cur.etag).is_ok();
+        let valid = classify::<CanonicalDocument>(uid, &cur.document, &cur.etag).is_ok();
         let document = valid.then_some(cur.document.as_str());
         insert_version(
             tx,
+            &sql::DASHBOARD,
             uid,
             n,
             VersionKind::External,
@@ -247,11 +268,12 @@ impl PgStore {
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> R<(Saved, bool)> {
-        if let Some(s) = Self::sid_check(tx, uid, meta, &Req::Save { kind, etag: &nd.etag }).await? {
+        let st = sql::of(nd.kind);
+        if let Some(s) = Self::sid_check(tx, st, uid, meta, &Req::Save { kind, etag: &nd.etag }).await? {
             return Ok((s, false));
         }
         let Some(cur) = cur else { return Err(Fail::Store(StoreError::NotFound)) };
-        let head = head_of(tx, uid).await?;
+        let head = head_of(tx, st, uid).await?;
         let cur_folder = parse_folder(&cur.folder)?;
         if e_if.map(Etag::to_hex).as_deref() != Some(cur.etag.as_str()) || expected.is_some_and(|f| *f != cur_folder) {
             return Err(Fail::Store(Self::conflict(&cur, head.as_ref())?));
@@ -262,9 +284,10 @@ impl PgStore {
             let s = saved(uid, &cur_folder, i64::try_from(version).unwrap_or(0), Some(nd.etag), Outcome::Unchanged);
             return Ok((s, false));
         }
-        let n = Self::record_external(tx, uid, &cur, head.as_ref()).await?;
+        let n = Self::record_external(tx, nd.kind, uid, &cur, head.as_ref()).await?;
         insert_version(
             tx,
+            st,
             uid,
             n,
             kind,
@@ -289,14 +312,14 @@ impl PgStore {
             &to_system(meta.saved_at),
             &meta.saved_by.as_str(),
         ];
-        tx_x(tx, sql::P17, &p).await.map_err(fk)?;
-        retention(tx, uid, n, self.history_keep()).await?;
+        tx_x(tx, st.update_current, &p).await.map_err(fk)?;
+        retention(tx, st, uid, n, self.history_keep()).await?;
         Ok((saved(uid, &cur_folder, n, Some(nd.etag), Outcome::Written), true))
     }
 
-    pub(super) async fn save_impl(
+    pub(super) async fn save_impl<D: StoreDocument>(
         &self,
-        doc: &CanonicalDocument,
+        doc: &D,
         if_match: &Etag,
         expected_folder: &FolderId,
         kind: VersionKind,
@@ -318,7 +341,7 @@ impl PgStore {
         meta: &WriteMeta,
     ) -> R<Saved> {
         let tx = obj.transaction().await?;
-        let cur = lock_cur(&tx, &nd.uid).await?;
+        let cur = lock_cur(&tx, sql::of(nd.kind), &nd.uid).await?;
         let (s, commit) = self.save_core(&tx, &nd.uid, cur, nd, Some(if_match), Some(expected), kind, meta).await?;
         if commit {
             self.commit(tx).await?;
@@ -327,7 +350,8 @@ impl PgStore {
     }
 
     /// The steps of `create` after P12 (5.27). `restoring` is true for the restore of a deleted
-    /// dashboard: the versions of the uid stay, and the number is the head plus 1.
+    /// document: the versions of the uid stay, and the number is the head plus 1. The count of P13 is against
+    /// `MAX_DASHBOARDS` or `MAX_ALERTS` (22.22).
     async fn create_core(
         &self,
         tx: &Transaction<'_>,
@@ -338,17 +362,18 @@ impl PgStore {
         restoring: bool,
     ) -> R<Saved> {
         let uid = &nd.uid;
-        if let Some(s) = Self::sid_check(tx, uid, meta, &Req::Save { kind, etag: &nd.etag }).await? {
+        let st = sql::of(nd.kind);
+        if let Some(s) = Self::sid_check(tx, st, uid, meta, &Req::Save { kind, etag: &nd.etag }).await? {
             return Ok(s);
         }
-        if !folder_exists(tx, folder).await? {
+        if !folder_exists(tx, nd.kind, folder).await? {
             return Err(Fail::Store(StoreError::FolderNotFound));
         }
-        let (dashboards, _) = counts(tx).await?;
-        if usize::try_from(dashboards).unwrap_or(usize::MAX) >= MAX_DASHBOARDS {
+        let (documents, _) = counts(tx, st).await?;
+        if usize::try_from(documents).unwrap_or(usize::MAX) >= nd.kind.max_current() {
             return Err(Fail::Store(StoreError::Full));
         }
-        let head = head_of(tx, uid).await?;
+        let head = head_of(tx, st, uid).await?;
         if !restoring && let Some(h) = &head {
             return Err(Fail::Store(StoreError::Exists { folder: Some(parse_folder(&h.folder)?) }));
         }
@@ -366,8 +391,8 @@ impl PgStore {
             &at,
             &meta.saved_by.as_str(),
         ];
-        if tx_x(tx, sql::P16, &p).await.map_err(fk)? == 0 {
-            let existing = match tx_opt(tx, sql::P_FOLDER_OF, &[&uid.as_str()]).await? {
+        if tx_x(tx, st.insert_current, &p).await.map_err(fk)? == 0 {
+            let existing = match tx_opt(tx, st.folder_of, &[&uid.as_str()]).await? {
                 Some(r) => Some(parse_folder(&folder_text(&r, 0)?)?),
                 None => None,
             };
@@ -375,6 +400,7 @@ impl PgStore {
         }
         insert_version(
             tx,
+            st,
             uid,
             n,
             kind,
@@ -392,15 +418,15 @@ impl PgStore {
             other => other,
         })?;
         if restoring {
-            retention(tx, uid, n, self.history_keep()).await?;
+            retention(tx, st, uid, n, self.history_keep()).await?;
         }
         Ok(saved(uid, folder, n, Some(nd.etag), Outcome::Written))
     }
 
-    pub(super) async fn create_impl(
+    pub(super) async fn create_impl<D: StoreDocument>(
         &self,
         folder: &FolderId,
-        doc: &CanonicalDocument,
+        doc: &D,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
@@ -429,6 +455,7 @@ impl PgStore {
 
     pub(super) async fn move_impl(
         &self,
+        kind: DocKind,
         uid: &Uid,
         target: &FolderId,
         if_match: &Etag,
@@ -436,11 +463,16 @@ impl PgStore {
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         let mut obj = self.conn().await?;
-        let res = self.move_tx(&mut obj, uid, target, if_match, expected, meta).await;
+        let res = match kind {
+            DocKind::Dashboard => {
+                self.move_tx::<CanonicalDocument>(&mut obj, uid, target, if_match, expected, meta).await
+            }
+            DocKind::Alert => self.move_tx::<CanonicalAlert>(&mut obj, uid, target, if_match, expected, meta).await,
+        };
         self.settle(obj, res)
     }
 
-    async fn move_tx(
+    async fn move_tx<D: StoreDocument>(
         &self,
         obj: &mut Object,
         uid: &Uid,
@@ -449,20 +481,21 @@ impl PgStore {
         expected: &FolderId,
         meta: &WriteMeta,
     ) -> R<Saved> {
+        let st = sql::of(D::KIND);
         let tx = obj.transaction().await?;
-        let cur = lock_cur(&tx, uid).await?;
-        if let Some(s) = Self::sid_check(&tx, uid, meta, &Req::Move { target }).await? {
+        let cur = lock_cur(&tx, st, uid).await?;
+        if let Some(s) = Self::sid_check(&tx, st, uid, meta, &Req::Move { target }).await? {
             return Ok(s);
         }
         let Some(cur) = cur else { return Err(Fail::Store(StoreError::NotFound)) };
-        let head = head_of(&tx, uid).await?;
+        let head = head_of(&tx, st, uid).await?;
         let cur_folder = parse_folder(&cur.folder)?;
         if if_match.to_hex() != cur.etag || *expected != cur_folder {
             return Err(Fail::Store(Self::conflict(&cur, head.as_ref())?));
         }
         let (owned, document, etag) = (uid.clone(), cur.document.clone(), cur.etag.clone());
         let doc = self
-            .off_thread(move || classify(&owned, &document, &etag))
+            .off_thread(move || classify::<D>(&owned, &document, &etag))
             .await?
             .map_err(|e| Fail::Store(StoreError::Invalid(e)))?;
         if cur_folder == *target {
@@ -470,13 +503,14 @@ impl PgStore {
             let (version, _, _) = current_fields(&cur.etag, cur.updated_at, &cur.updated_by, h.as_ref())?;
             return Ok(saved(uid, target, i64::try_from(version).unwrap_or(0), Some(doc.etag), Outcome::Unchanged));
         }
-        if !folder_exists(&tx, target).await? {
+        if !folder_exists(&tx, D::KIND, target).await? {
             return Err(Fail::Store(StoreError::FolderNotFound));
         }
-        let n = Self::record_external(&tx, uid, &cur, head.as_ref()).await?;
+        let n = Self::record_external(&tx, D::KIND, uid, &cur, head.as_ref()).await?;
         let at = to_system(meta.saved_at);
         insert_version(
             &tx,
+            st,
             uid,
             n,
             VersionKind::Move,
@@ -503,46 +537,50 @@ impl PgStore {
             &at,
             &meta.saved_by.as_str(),
         ];
-        tx_x(&tx, sql::P17, &p).await.map_err(fk)?;
-        retention(&tx, uid, n, self.history_keep()).await?;
+        tx_x(&tx, st.update_current, &p).await.map_err(fk)?;
+        retention(&tx, st, uid, n, self.history_keep()).await?;
         self.commit(tx).await?;
         Ok(saved(uid, target, n, Some(doc.etag), Outcome::Written))
     }
 
     pub(super) async fn delete_impl(
         &self,
+        kind: DocKind,
         uid: &Uid,
         if_match: &Etag,
         expected: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         let mut obj = self.conn().await?;
-        let res = self.delete_tx(&mut obj, uid, if_match, expected, meta).await;
+        let res = self.delete_tx(&mut obj, kind, uid, if_match, expected, meta).await;
         self.settle(obj, res)
     }
 
     async fn delete_tx(
         &self,
         obj: &mut Object,
+        kind: DocKind,
         uid: &Uid,
         if_match: &Etag,
         expected: &FolderId,
         meta: &WriteMeta,
     ) -> R<Saved> {
+        let st = sql::of(kind);
         let tx = obj.transaction().await?;
-        let cur = lock_cur(&tx, uid).await?;
-        if let Some(s) = Self::sid_check(&tx, uid, meta, &Req::Delete).await? {
+        let cur = lock_cur(&tx, st, uid).await?;
+        if let Some(s) = Self::sid_check(&tx, st, uid, meta, &Req::Delete).await? {
             return Ok(s);
         }
         let Some(cur) = cur else { return Err(Fail::Store(StoreError::NotFound)) };
-        let head = head_of(&tx, uid).await?;
+        let head = head_of(&tx, st, uid).await?;
         let cur_folder = parse_folder(&cur.folder)?;
         if if_match.to_hex() != cur.etag || *expected != cur_folder {
             return Err(Fail::Store(Self::conflict(&cur, head.as_ref())?));
         }
-        let n = Self::record_external(&tx, uid, &cur, head.as_ref()).await?;
+        let n = Self::record_external(&tx, kind, uid, &cur, head.as_ref()).await?;
         insert_version(
             &tx,
+            st,
             uid,
             n,
             VersionKind::Delete,
@@ -555,17 +593,17 @@ impl PgStore {
             meta.save_id.map(|s| s.to_string()),
         )
         .await?;
-        tx_x(&tx, sql::P18, &[&uid.as_str()]).await?;
-        retention(&tx, uid, n, self.history_keep()).await?;
+        tx_x(&tx, st.remove, &[&uid.as_str()]).await?;
+        retention(&tx, st, uid, n, self.history_keep()).await?;
         self.commit(tx).await?;
         Ok(saved(uid, &cur_folder, n, None, Outcome::Written))
     }
 
     /// `restore` with a version that the caller read and validated (5.27): the transaction never parses or validates
     /// the document.
-    pub(super) async fn restore_impl(
+    pub(super) async fn restore_impl<D: StoreDocument>(
         &self,
-        version: &ValidVersion,
+        version: &ValidVersion<D>,
         if_match: Option<&Etag>,
         expected: Option<&FolderId>,
         meta: &WriteMeta,
@@ -593,8 +631,9 @@ impl PgStore {
         meta: &WriteMeta,
     ) -> R<Saved> {
         let uid = &nd.uid;
+        let st = sql::of(nd.kind);
         let tx = obj.transaction().await?;
-        let Some(v) = tx_opt(&tx, sql::P21, &[&uid.as_str(), &n]).await? else {
+        let Some(v) = tx_opt(&tx, st.version, &[&uid.as_str(), &n]).await? else {
             return Err(Fail::Store(StoreError::VersionNotFound));
         };
         // The row tells that the version still has its bytes: the retention can remove it after the read of the
@@ -603,7 +642,7 @@ impl PgStore {
         let vfolder = folder_text(&v, "folder_id")?;
         let has_bytes = v.try_get::<_, Option<&str>>("document")?.is_some();
         restorable(&kind, v.try_get("etag")?, has_bytes, stored_hex).map_err(Fail::Store)?;
-        let cur = lock_cur(&tx, uid).await?;
+        let cur = lock_cur(&tx, st, uid).await?;
         let (s, commit) = match cur {
             Some(c) => self.save_core(&tx, uid, Some(c), nd, if_match, expected, VersionKind::Restore, meta).await?,
             None => {
@@ -611,7 +650,7 @@ impl PgStore {
                     return Err(Fail::Store(StoreError::NotFound));
                 }
                 lock_creates(&tx).await?;
-                match lock_cur(&tx, uid).await? {
+                match lock_cur(&tx, st, uid).await? {
                     Some(c) => {
                         self.save_core(&tx, uid, Some(c), nd, if_match, expected, VersionKind::Restore, meta).await?
                     }
@@ -639,7 +678,7 @@ impl PgStore {
     async fn create_folder_tx(&self, obj: &mut Object, id: &FolderId, title: &FolderTitle) -> R<()> {
         let tx = obj.transaction().await?;
         lock_creates(&tx).await?;
-        let (_, folders) = counts(&tx).await?;
+        let (_, folders) = counts(&tx, &sql::DASHBOARD).await?;
         if usize::try_from(folders).unwrap_or(usize::MAX) >= MAX_FOLDERS {
             return Err(Fail::Store(StoreError::Full));
         }
@@ -663,24 +702,34 @@ impl PgStore {
     }
 
     pub(super) async fn delete_folder_impl(&self, id: &FolderId) -> Result<(), StoreError> {
-        let obj = self.conn().await?;
-        let res = async {
-            let st = obj.prepare_cached(sql::P24).await?;
-            match obj.execute(&st, &[&id.as_str()]).await {
-                Ok(0) => Err(Fail::Store(StoreError::FolderNotFound)),
-                Ok(_) => Ok(()),
-                // `ON DELETE RESTRICT` gives `23001`; `NO ACTION` would give `23503` (5.27).
-                Err(e)
-                    if e.code() == Some(&SqlState::RESTRICT_VIOLATION)
-                        || e.code() == Some(&SqlState::FOREIGN_KEY_VIOLATION) =>
-                {
-                    Err(Fail::Store(StoreError::FolderNotEmpty))
-                }
-                Err(e) => Err(Fail::Db(e)),
-            }
-        }
-        .await;
+        let mut obj = self.conn().await?;
+        let res = self.delete_folder_tx(&mut obj, id).await;
         self.settle(obj, res)
+    }
+
+    /// `delete_folder` in one transaction (26.6): P24 first, so the delete takes the row lock of the folder, then a
+    /// read of one current alert of the folder. A create, a move and a restore of an alert take P14 `FOR SHARE` on the
+    /// folder, so they wait for the delete and then find no folder. An alert that a create committed before the
+    /// delete is visible to the read, and the delete rolls back.
+    async fn delete_folder_tx(&self, obj: &mut Object, id: &FolderId) -> R<()> {
+        let tx = obj.transaction().await?;
+        match tx_x(&tx, sql::P24, &[&id.as_str()]).await {
+            Ok(0) => return Err(Fail::Store(StoreError::FolderNotFound)),
+            Ok(_) => {}
+            // `ON DELETE RESTRICT` gives `23001`; `NO ACTION` would give `23503` (5.27).
+            Err(e)
+                if e.code() == Some(&SqlState::RESTRICT_VIOLATION)
+                    || e.code() == Some(&SqlState::FOREIGN_KEY_VIOLATION) =>
+            {
+                return Err(Fail::Store(StoreError::FolderNotEmpty));
+            }
+            Err(e) => return Err(Fail::Db(e)),
+        }
+        if tx_opt(&tx, sql::A_IN_FOLDER, &[&id.as_str()]).await?.is_some() {
+            // The drop of the transaction sends `ROLLBACK`.
+            return Err(Fail::Store(StoreError::FolderNotEmpty));
+        }
+        self.commit(tx).await
     }
 }
 

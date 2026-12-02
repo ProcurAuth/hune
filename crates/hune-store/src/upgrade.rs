@@ -10,10 +10,15 @@
 
 use hune_core::document::{FORMAT_VERSION, read_stored, stored_format};
 
-use crate::store::DashboardRecord;
+use crate::store::DocumentRecord;
+use crate::types::DocKind;
 
-/// Upgrades each version of an older format in the record.
-pub(crate) fn upgrade_versions(mut rec: DashboardRecord) -> DashboardRecord {
+/// Upgrades each version of an older format in the record. The chain of the alert format has no step (22.8 item 7),
+/// so a record of an alert does not change.
+pub(crate) fn upgrade_versions(mut rec: DocumentRecord) -> DocumentRecord {
+    if rec.kind == DocKind::Alert {
+        return rec;
+    }
     for v in &mut rec.versions {
         let Some(bytes) = &v.bytes else { continue };
         if !stored_format(bytes).is_some_and(|f| f < FORMAT_VERSION) {
@@ -29,7 +34,7 @@ pub(crate) fn upgrade_versions(mut rec: DashboardRecord) -> DashboardRecord {
 
 /// The same work as [`upgrade_versions`], on a thread of the blocking pool: the reader chain uses the CPU, so it
 /// never runs on an async worker.
-pub(crate) async fn upgrade_versions_off_thread(rec: DashboardRecord) -> Result<DashboardRecord, crate::StoreError> {
+pub(crate) async fn upgrade_versions_off_thread(rec: DocumentRecord) -> Result<DocumentRecord, crate::StoreError> {
     tokio::task::spawn_blocking(move || upgrade_versions(rec))
         .await
         .map_err(|e| crate::StoreError::Unavailable(format!("export task failed: {e}")))

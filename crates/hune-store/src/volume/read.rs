@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The read side of the volume backend: the scan (5.10, 5.17), `get`, `history`, `version`.
+//! The read side of the volume backend: the scan (5.10, 5.17, 22.10), `get`, `history`, `version`.
+//!
+//! The functions read both kinds of document. A dashboard is `<folder>/<uid>.json` or `<uid>.json` at the root. An
+//! alert is `<folder>/<uid>.alert.json`; the scan reads it only when the options of the volume say so (22.10 item 3).
+//! The scan never reads `.history-alert`: an alert of a volume has no version (22.11 item 5). Only the export reads it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use hune_core::document::{FORMAT_VERSION, StoredDocument, parse_folder_file, read_stored};
+use hune_core::document::parse_folder_file;
 use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::ids::is_valid_id;
-use hune_core::limits::MAX_DOCUMENT_BYTES;
 use hune_core::time::UtcMillis;
 use rustix::io::Errno;
 
 use super::dir::{Dir, DirItem, FType, FileStat};
-use super::meta::{VersionFile, decode_meta, json_name, meta_name, parse_version_name};
-use super::{FOLDER_FILE, HISTORY_DIR, Inner, MAX_SMALL_FILE, io_err};
-use crate::store::{Delta, EntryMark, EntryProbe, FileSig, FolderMark, FolderState, Marks, StoreEvent};
+use super::meta::{VersionFile, decode_meta_of, meta_name, parse_version_name_of, version_file};
+use super::{FOLDER_FILE, Inner, MAX_SMALL_FILE, io_err};
+use crate::store::{Delta, EntryKey, EntryMark, EntryProbe, FileSig, FolderMark, FolderState, Marks, StoreEvent};
 use crate::types::{
-    CanonicalDocument, CatalogEntry, Current, Etag, FolderId, FolderRecord, FolderTitle, MAX_HISTORY_PAGE, StoreError,
-    Subject, Uid, Version, VersionKind, VersionMeta,
+    CanonicalAlert, CanonicalDocument, CatalogEntry, Current, DocKind, Etag, FolderId, FolderRecord, FolderTitle,
+    MAX_HISTORY_PAGE, StoreDocument, StoreError, Subject, Uid, Version, VersionKind, VersionMeta,
 };
 
 /// Bit of `EntryMark::ctx`: the folder of the entry is invalid.
@@ -25,8 +28,8 @@ const CTX_FOLDER_INVALID: u8 = 1;
 /// Bit of `EntryMark::ctx`: the uid is in more than one folder.
 const CTX_DUPLICATE: u8 = 2;
 
-/// The current file of a uid, read from its folder.
-pub(crate) struct CurFile {
+/// The current file of a uid, read from its folder. The type parameter is the kind of the document.
+pub(crate) struct CurFile<D = CanonicalDocument> {
     pub folder: FolderId,
     pub stat: FileStat,
     /// The etag that a write compares (5.14, step 4). For a valid document of the current format, the etag of the
@@ -34,7 +37,7 @@ pub(crate) struct CurFile {
     /// of the file bytes (4.39, item 3, and 4.42).
     pub etag: Etag,
     /// The result of the reader chain: the document upgraded to the current format.
-    pub doc: Result<CanonicalDocument, Vec<ValidationError>>,
+    pub doc: Result<D, Vec<ValidationError>>,
     /// The format of the file bytes when the document is valid: 1, 2 or the current format. 0 otherwise.
     pub format: u32,
     /// The file bytes of a valid document of an older format. The history keeps them as they are (4.42). `None`
@@ -42,7 +45,7 @@ pub(crate) struct CurFile {
     pub old_bytes: Option<Vec<u8>>,
 }
 
-impl CurFile {
+impl<D: StoreDocument> CurFile<D> {
     /// The bytes that the history keeps for the current file: the file bytes of an older format, else the
     /// canonical bytes. `None` for a file that is not valid.
     pub(crate) fn history_bytes(&self) -> Option<&[u8]> {
@@ -60,17 +63,21 @@ pub(crate) struct Head {
     pub max_n: u64,
 }
 
-/// Reads the raw bytes of a dashboard file with the reader chain (4.36, 4.42, 5.10 item 4) and gives its etag.
-/// The etag is the etag of the canonical bytes for a document of the current format. It is the SHA-256 of the
-/// file bytes for a document of an older format and for a document that is not valid. The file is never changed.
-pub(crate) fn classify(raw: &[u8], uid: &Uid) -> (Etag, Result<StoredDocument, Vec<ValidationError>>) {
-    if raw.len() > MAX_DOCUMENT_BYTES {
-        let e =
-            ValidationError::new("", ErrorCode::TooLarge, format!("the file has more than {MAX_DOCUMENT_BYTES} bytes"));
+/// A document that the reader chain read, with the format of its bytes.
+pub(crate) type Stored<D> = (D, u32);
+
+/// Reads the raw bytes of a file of the kind `D` with the reader chain and the checks of the kind (4.36, 4.42, 5.10
+/// item 4; 22.5 class S, 22.10 item 4) and gives its etag. The etag is the etag of the canonical bytes for a document
+/// of the current format. It is the SHA-256 of the file bytes for a document of an older format and for a document
+/// that is not valid. The file is never changed.
+pub(crate) fn classify<D: StoreDocument>(raw: &[u8], uid: &Uid) -> (Etag, Result<Stored<D>, Vec<ValidationError>>) {
+    let max = D::KIND.max_bytes();
+    if raw.len() > max {
+        let e = ValidationError::new("", ErrorCode::TooLarge, format!("the file has more than {max} bytes"));
         return (Etag::of(raw), Err(vec![e]));
     }
-    match read_stored(raw, Some(uid)) {
-        Ok(s) if s.format == FORMAT_VERSION => (*s.doc.etag(), Ok(s)),
+    match D::read_stored(raw, Some(uid)) {
+        Ok((doc, format)) if format == D::FORMAT => (*doc.etag(), Ok((doc, format))),
         Ok(s) => (Etag::of(raw), Ok(s)),
         Err(errs) => (Etag::of(raw), Err(errs)),
     }
@@ -88,7 +95,20 @@ fn root_dashboard_uid(item: &DirItem) -> Option<Uid> {
     item.name.strip_suffix(".json").and_then(|stem| Uid::parse(stem).ok())
 }
 
-fn read_error_entry(folder: &FolderId, uid: &Uid, e: Errno) -> Arc<CatalogEntry> {
+/// The uid of a file name `<uid>.alert.json` (22.10). A name whose stem does not fit the uid rule gives `None`.
+pub(crate) fn alert_file_uid(name: &str) -> Option<Uid> {
+    name.strip_suffix(DocKind::Alert.file_suffix()).and_then(|stem| Uid::parse(stem).ok())
+}
+
+/// The error of an alert file at the root of a volume: an alert needs a folder (22.10, 22.17).
+fn alert_needs_a_folder() -> Vec<ValidationError> {
+    one_error(ErrorCode::NotPermitted, "an alert needs a folder: an alert file at the root of a volume is not valid")
+}
+
+/// The files of one kind that a scan found: the place, the uid and the stat of each file.
+type Found = Vec<(FolderId, Uid, FileStat)>;
+
+fn read_error_entry<D>(folder: &FolderId, uid: &Uid, e: Errno) -> Arc<CatalogEntry<D>> {
     Arc::new(CatalogEntry::Invalid {
         uid: uid.clone(),
         folder: folder.clone(),
@@ -163,7 +183,12 @@ impl Inner {
 
     /// The folders that hold a file `<uid>.json`, in byte order.
     pub(crate) fn locate(&self, uid: &Uid) -> Result<Vec<FolderId>, StoreError> {
-        let name = format!("{uid}.json");
+        self.locate_kind(DocKind::Dashboard, uid)
+    }
+
+    /// The places that hold the file of a document of the kind, in byte order: `<uid>.json` or `<uid>.alert.json`.
+    pub(crate) fn locate_kind(&self, kind: DocKind, uid: &Uid) -> Result<Vec<FolderId>, StoreError> {
+        let name = format!("{uid}{}", kind.file_suffix());
         let mut out = Vec::new();
         // The root comes first, as in the order of folders (6.24).
         let mut places = vec![FolderId::root()];
@@ -181,16 +206,25 @@ impl Inner {
 
     /// Reads `<folder>/<uid>.json`. `None` when it is absent.
     pub(crate) fn read_dashboard(&self, folder: &FolderId, uid: &Uid) -> Result<Option<CurFile>, StoreError> {
+        self.read_doc(folder, uid)
+    }
+
+    /// Reads the file of a document of the kind `D` in a place. `None` when it is absent.
+    pub(crate) fn read_doc<D: StoreDocument>(
+        &self,
+        folder: &FolderId,
+        uid: &Uid,
+    ) -> Result<Option<CurFile<D>>, StoreError> {
         let Some(dir) = self.open_folder(folder)? else { return Ok(None) };
-        let name = format!("{uid}.json");
-        match dir.read_file(&name, MAX_DOCUMENT_BYTES) {
+        let name = format!("{uid}{}", D::KIND.file_suffix());
+        match dir.read_file(&name, D::KIND.max_bytes()) {
             Err(Errno::NOENT) => Ok(None),
             Err(e) => Err(io_err(e, format!("read {folder}/{name}"))),
             Ok((raw, stat)) => {
-                let (etag, read) = classify(&raw, uid);
+                let (etag, read) = classify::<D>(&raw, uid);
                 let (doc, format, old_bytes) = match read {
-                    Ok(s) if s.format == FORMAT_VERSION => (Ok(s.doc), s.format, None),
-                    Ok(s) => (Ok(s.doc), s.format, Some(raw)),
+                    Ok((doc, format)) if format == D::FORMAT => (Ok(doc), format, None),
+                    Ok((doc, format)) => (Ok(doc), format, Some(raw)),
                     Err(errors) => (Err(errors), 0, None),
                 };
                 Ok(Some(CurFile { folder: folder.clone(), stat, etag, doc, format, old_bytes }))
@@ -200,31 +234,43 @@ impl Inner {
 
     /// Opens `.history/<uid>`. `None` when it is absent, or a link.
     pub(crate) fn hist_dir(&self, uid: &Uid) -> Result<Option<Dir>, StoreError> {
-        let history = match self.root.open_dir(HISTORY_DIR) {
+        self.hist_dir_of(DocKind::Dashboard, uid)
+    }
+
+    /// Opens `.history/<uid>` or `.history-alert/<uid>`. `None` when it is absent, or a link.
+    pub(crate) fn hist_dir_of(&self, kind: DocKind, uid: &Uid) -> Result<Option<Dir>, StoreError> {
+        let top = kind.history_dir();
+        let history = match self.root.open_dir(top) {
             Ok(d) => d,
             Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => return Ok(None),
-            Err(e) => return Err(io_err(e, "open .history")),
+            Err(e) => return Err(io_err(e, format!("open {top}"))),
         };
         match history.open_dir(uid.as_str()) {
             Ok(d) => Ok(Some(d)),
             Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => Ok(None),
-            Err(e) => Err(io_err(e, format!("open .history/{uid}"))),
+            Err(e) => Err(io_err(e, format!("open {top}/{uid}"))),
         }
     }
 
     /// The version numbers with a metadata file, from the lowest to the highest. Other entries that are not
     /// permitted give the event `store.entry_ignored`.
     pub(crate) fn list_versions(&self, uid: &Uid, dir: &Dir) -> Result<Vec<u64>, StoreError> {
+        self.list_versions_of(DocKind::Dashboard, uid, dir)
+    }
+
+    /// [`Inner::list_versions`] for the version directory of a document of the kind.
+    pub(crate) fn list_versions_of(&self, kind: DocKind, uid: &Uid, dir: &Dir) -> Result<Vec<u64>, StoreError> {
+        let top = kind.history_dir();
         let mut metas = Vec::new();
-        for item in dir.list().map_err(|e| io_err(e, format!("list .history/{uid}")))? {
+        for item in dir.list().map_err(|e| io_err(e, format!("list {top}/{uid}")))? {
             if item.name.starts_with('.') {
                 continue;
             }
-            match parse_version_name(&item.name) {
+            match parse_version_name_of(kind, &item.name) {
                 Some((n, VersionFile::Meta)) if item.ftype == FType::File => metas.push(n),
                 Some((_, VersionFile::Json)) if item.ftype == FType::File => {}
                 _ => self.note_ignored(
-                    format!("{HISTORY_DIR}/{uid}/{}", item.name),
+                    format!("{top}/{uid}/{}", item.name),
                     &format!("not a version file ({})", item.ftype.describe()),
                     0,
                     false,
@@ -237,21 +283,33 @@ impl Inner {
 
     /// Reads one metadata file. A file that breaks a rule is skipped with an event (5.11, item 4).
     pub(crate) fn read_meta(&self, dir: &Dir, uid: &Uid, n: u64) -> Result<Option<VersionMeta>, StoreError> {
+        self.read_meta_of(DocKind::Dashboard, dir, uid, n)
+    }
+
+    /// [`Inner::read_meta`] for a version of a document of the kind.
+    pub(crate) fn read_meta_of(
+        &self,
+        kind: DocKind,
+        dir: &Dir,
+        uid: &Uid,
+        n: u64,
+    ) -> Result<Option<VersionMeta>, StoreError> {
+        let top = kind.history_dir();
         let name = meta_name(n);
         match dir.read_file(&name, MAX_SMALL_FILE) {
             Err(Errno::NOENT) => Ok(None),
-            Err(e) => Err(io_err(e, format!("read .history/{uid}/{name}"))),
+            Err(e) => Err(io_err(e, format!("read {top}/{uid}/{name}"))),
             Ok((bytes, st)) => {
                 let result = if bytes.len() > MAX_SMALL_FILE {
                     Err("metadata file too large".to_owned())
                 } else {
-                    decode_meta(&bytes, uid, n)
+                    decode_meta_of(kind, &bytes, uid, n)
                 };
                 match result {
                     Ok(m) => Ok(Some(m)),
                     Err(reason) => {
                         self.note_ignored(
-                            format!("{HISTORY_DIR}/{uid}/{name}"),
+                            format!("{top}/{uid}/{name}"),
                             &reason,
                             st.sig.size ^ (st.sig.mtime_ns as u64),
                             false,
@@ -265,6 +323,15 @@ impl Inner {
 
     /// The head version: the valid metadata file with the highest number.
     pub(crate) fn head(&self, uid: &Uid) -> Result<Head, StoreError> {
+        self.head_of(DocKind::Dashboard, uid)
+    }
+
+    /// The head version of a document of the kind. An alert of a volume has no version (22.11 item 5): the scan and
+    /// `get` do not read `.history-alert`, so an alert has no head.
+    pub(crate) fn head_of(&self, kind: DocKind, uid: &Uid) -> Result<Head, StoreError> {
+        if kind == DocKind::Alert {
+            return Ok(Head { meta: None, max_n: 0 });
+        }
         let Some(dir) = self.hist_dir(uid)? else { return Ok(Head { meta: None, max_n: 0 }) };
         let metas = self.list_versions(uid, &dir)?;
         let max_n = metas.last().copied().unwrap_or(0);
@@ -289,16 +356,16 @@ impl Inner {
         }
     }
 
-    fn valid_entry(
+    fn valid_entry<D: StoreDocument>(
         &self,
         cur_folder: &FolderId,
         uid: &Uid,
         stat: &FileStat,
-        stored: StoredDocument,
+        stored: Stored<D>,
         etag: Etag,
-    ) -> Arc<CatalogEntry> {
-        let StoredDocument { doc, format } = stored;
-        let head = match self.head(uid) {
+    ) -> Arc<CatalogEntry<D>> {
+        let (doc, format) = stored;
+        let head = match self.head_of(D::KIND, uid) {
             Ok(h) => h,
             Err(e) => {
                 return Arc::new(CatalogEntry::Invalid {
@@ -322,12 +389,12 @@ impl Inner {
         };
         // The names of 6.14 are made here, in `spawn_blocking`, so that the first read never makes them on an
         // async worker (3.7).
-        let _ = doc.names_json();
+        doc.prepare();
         Arc::new(CatalogEntry::Valid { current, doc: Arc::new(doc) })
     }
 
     /// Builds the catalog entry of one file, with the context of the folder and the uniqueness.
-    fn build_entry(
+    fn build_entry<D: StoreDocument>(
         &self,
         folder: &FolderId,
         uid: &Uid,
@@ -335,7 +402,7 @@ impl Inner {
         raw: &[u8],
         stat: &FileStat,
         ctx: u8,
-    ) -> Arc<CatalogEntry> {
+    ) -> Arc<CatalogEntry<D>> {
         let invalid = |errors| {
             Arc::new(CatalogEntry::Invalid { uid: uid.clone(), folder: folder.clone(), etag: Etag::of(raw), errors })
         };
@@ -354,7 +421,10 @@ impl Inner {
         if ctx & CTX_DUPLICATE != 0 {
             return invalid(one_error(ErrorCode::NotUnique, format!("the uid {uid} is in more than one place")));
         }
-        match classify(raw, uid) {
+        if D::KIND == DocKind::Alert && folder.is_root() {
+            return invalid(alert_needs_a_folder());
+        }
+        match classify::<D>(raw, uid) {
             (etag, Ok(stored)) => self.valid_entry(folder, uid, stat, stored, etag),
             (_, Err(errors)) => invalid(errors),
         }
@@ -377,9 +447,11 @@ impl Inner {
 
     fn scan_inner(&self, marks: &Marks, emit_changes: bool) -> Result<Delta, StoreError> {
         self.faults.check(super::faults::FaultPoint::Scan).map_err(|e| io_err(e, "scan the root"))?;
+        let alerts = self.opts.alerts;
         // 1. The root.
         let mut folder_names = Vec::new();
-        let mut root_files: Vec<(FolderId, Uid, FileStat)> = Vec::new();
+        let mut root_files: Found = Vec::new();
+        let mut alert_files: Found = Vec::new();
         for item in self.root.list().map_err(|e| io_err(e, "list the root"))? {
             if item.name.starts_with('.') {
                 continue;
@@ -392,6 +464,13 @@ impl Inner {
                 // A file `<uid>.json` at the root is a dashboard without a folder (5.10).
                 match self.root.stat(&item.name) {
                     Ok(st) => root_files.push((FolderId::root(), uid, st)),
+                    Err(Errno::NOENT) => {}
+                    Err(e) => return Err(io_err(e, format!("stat {}", item.name))),
+                }
+            } else if let Some(uid) = alert_file_uid(&item.name).filter(|_| alerts && is_file(&item)) {
+                // A file `<uid>.alert.json` at the root is an invalid entry: an alert needs a folder (22.10).
+                match self.root.stat(&item.name) {
+                    Ok(st) => alert_files.push((FolderId::root(), uid, st)),
                     Err(Errno::NOENT) => {}
                     Err(e) => return Err(io_err(e, format!("stat {}", item.name))),
                 }
@@ -408,7 +487,7 @@ impl Inner {
         // 2. The folders and their files.
         let mut new_marks = Marks::default();
         let mut changed_folders = Vec::new();
-        let mut files: Vec<(FolderId, Uid, FileStat)> = root_files;
+        let mut files: Found = root_files;
         for f in &folder_names {
             let Some(dir) = self.open_folder(f)? else { continue };
             let listing = match dir.list() {
@@ -443,10 +522,15 @@ impl Inner {
                 if item.name.starts_with('.') || item.name == FOLDER_FILE {
                     continue;
                 }
-                let uid = item.name.strip_suffix(".json").and_then(|stem| Uid::parse(stem).ok());
+                // A file `<uid>.alert.json` is an alert when the module is on (22.10). Else its stem is not a uid,
+                // and the dashboard rule below ignores it.
+                let (uid, list) = match alert_file_uid(&item.name).filter(|_| alerts) {
+                    Some(uid) => (Some(uid), &mut alert_files),
+                    None => (item.name.strip_suffix(".json").and_then(|stem| Uid::parse(stem).ok()), &mut files),
+                };
                 match uid {
-                    Some(uid) if item.ftype == FType::File && item.name_ok => match dir.stat(&item.name) {
-                        Ok(st) => files.push((f.clone(), uid, st)),
+                    Some(uid) if is_file(&item) => match dir.stat(&item.name) {
+                        Ok(st) => list.push((f.clone(), uid, st)),
                         Err(Errno::NOENT) => {}
                         Err(e) => return Err(io_err(e, format!("stat {f}/{}", item.name))),
                     },
@@ -461,13 +545,40 @@ impl Inner {
                 }
             }
         }
-        // 3. Duplicate uids (5.10, item 3).
+        // 3. The entries of each kind, with the duplicate uids of each kind (5.10 item 3, 22.10 item 5).
+        let entries = self.scan_entries::<CanonicalDocument>(files, marks, &mut new_marks, emit_changes);
+        let alerts = self.scan_entries::<CanonicalAlert>(alert_files, marks, &mut new_marks, emit_changes);
+        let removed_folders: Vec<FolderId> =
+            marks.folders.keys().filter(|f| !new_marks.folders.contains_key(*f)).cloned().collect();
+        let removed_entries: Vec<_> =
+            marks.entries.keys().filter(|k| !new_marks.entries.contains_key(*k)).cloned().collect();
+        let removed_alerts: Vec<_> =
+            marks.alerts.keys().filter(|k| !new_marks.alerts.contains_key(*k)).cloned().collect();
+        Ok(Delta {
+            folders: changed_folders,
+            removed_folders,
+            entries,
+            removed_entries,
+            alerts,
+            removed_alerts,
+            marks: new_marks,
+        })
+    }
+
+    /// The entries of the files of the kind `D` that a scan found. A file whose mark did not change keeps its mark
+    /// and gives no entry. `new_marks` holds the folder marks of the scan.
+    fn scan_entries<D: StoreDocument>(
+        &self,
+        mut files: Found,
+        marks: &Marks,
+        new_marks: &mut Marks,
+        emit_changes: bool,
+    ) -> Vec<Arc<CatalogEntry<D>>> {
         let mut counts: HashMap<&Uid, usize> = HashMap::new();
         for (_, uid, _) in &files {
             *counts.entry(uid).or_default() += 1;
         }
         let duplicates: BTreeSet<Uid> = counts.iter().filter(|(_, n)| **n > 1).map(|(u, _)| (*u).clone()).collect();
-        // 4. The entries.
         let mut entries = Vec::new();
         files.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
         for (folder, uid, st) in files {
@@ -480,58 +591,58 @@ impl Inner {
             if duplicates.contains(&uid) {
                 ctx |= CTX_DUPLICATE;
             }
-            let key = (uid.clone(), folder.clone());
-            let previous = marks.entries.get(&key);
+            let key: EntryKey = (uid.clone(), folder.clone());
+            let previous = marks.of_kind(D::KIND).get(&key);
             if let Some(m) = previous
                 && m.sig == Some(st.sig)
                 && m.ctx == ctx
             {
-                new_marks.entries.insert(key, m.clone());
+                new_marks.of_kind_mut(D::KIND).insert(key, m.clone());
                 continue;
             }
-            let entry = match self.read_dashboard_raw(&folder, &uid) {
+            let entry: Arc<CatalogEntry<D>> = match self.read_raw(D::KIND, &folder, &uid) {
                 Ok(Some((raw, stat))) => self.build_entry(&folder, &uid, state.as_ref(), &raw, &stat, ctx),
                 Ok(None) => continue,
                 Err(e) => read_error_entry(&folder, &uid, e),
             };
-            if emit_changes
-                && previous.is_none_or(|m| m.etag != *entry.etag())
-                && !self.is_own_write(&uid, entry.etag())
-            {
+            // Hune never writes an alert of a volume (22.11): each change of an alert file is an outside change.
+            let own = D::KIND == DocKind::Dashboard && self.is_own_write(&uid, entry.etag());
+            if emit_changes && previous.is_none_or(|m| m.etag != *entry.etag()) && !own {
                 self.push_event(StoreEvent::ExternalChange {
+                    kind: D::KIND,
                     uid: uid.clone(),
                     folder: folder.clone(),
                     etag_before: previous.map(|m| m.etag),
                     etag_after: Some(*entry.etag()),
                 });
             }
-            new_marks.entries.insert(key, EntryMark { etag: *entry.etag(), sig: Some(st.sig), ctx });
+            new_marks.of_kind_mut(D::KIND).insert(key, EntryMark { etag: *entry.etag(), sig: Some(st.sig), ctx });
             entries.push(entry);
         }
-        let removed_folders: Vec<FolderId> =
-            marks.folders.keys().filter(|f| !new_marks.folders.contains_key(*f)).cloned().collect();
-        let removed_entries: Vec<_> =
-            marks.entries.keys().filter(|k| !new_marks.entries.contains_key(*k)).cloned().collect();
-        Ok(Delta { folders: changed_folders, removed_folders, entries, removed_entries, marks: new_marks })
+        entries
     }
 
-    /// Reads the raw bytes of a dashboard file, without the validation.
-    fn read_dashboard_raw(&self, folder: &FolderId, uid: &Uid) -> Result<Option<(Vec<u8>, FileStat)>, Errno> {
+    /// Reads the raw bytes of the file of a document of the kind, without the validation.
+    fn read_raw(&self, kind: DocKind, folder: &FolderId, uid: &Uid) -> Result<Option<(Vec<u8>, FileStat)>, Errno> {
         let dir = match self.root.open_dir(if folder.is_root() { "." } else { folder.as_str() }) {
             Ok(d) => d,
             Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => return Ok(None),
             Err(e) => return Err(e),
         };
-        match dir.read_file(&format!("{uid}.json"), MAX_DOCUMENT_BYTES) {
+        match dir.read_file(&format!("{uid}{}", kind.file_suffix()), kind.max_bytes()) {
             Ok(r) => Ok(Some(r)),
             Err(Errno::NOENT) => Ok(None),
             Err(e) => Err(e),
         }
     }
 
-    /// The entries of one uid with their marks (the extension `entry_probe`).
-    pub(crate) fn entry_probe_sync(&self, uid: &Uid) -> Result<EntryProbe, StoreError> {
-        let folders = self.locate(uid)?;
+    /// The entries of one uid of the kind `D` with their marks (the extension `entry_probe`). With the alert files off
+    /// (22.10 item 3), an alert has no entry.
+    pub(crate) fn entry_probe_sync<D: StoreDocument>(&self, uid: &Uid) -> Result<EntryProbe<D>, StoreError> {
+        if D::KIND == DocKind::Alert && !self.opts.alerts {
+            return Ok(EntryProbe { entries: Vec::new() });
+        }
+        let folders = self.locate_kind(D::KIND, uid)?;
         let dup = folders.len() > 1;
         let mut out = Vec::new();
         for f in folders {
@@ -544,11 +655,12 @@ impl Inner {
                     None => continue,
                 }
             };
+            let name = format!("{uid}{}", D::KIND.file_suffix());
             let Some(dir) = self.open_folder(&f)? else { continue };
-            let (raw, stat) = match dir.read_file(&format!("{uid}.json"), MAX_DOCUMENT_BYTES) {
+            let (raw, stat) = match dir.read_file(&name, D::KIND.max_bytes()) {
                 Ok(r) => r,
                 Err(Errno::NOENT) => continue,
-                Err(e) => return Err(io_err(e, format!("read {f}/{uid}.json"))),
+                Err(e) => return Err(io_err(e, format!("read {f}/{name}"))),
             };
             let mut ctx = 0;
             if matches!(state, Some(FolderState::Invalid { .. })) {
@@ -557,7 +669,7 @@ impl Inner {
             if dup {
                 ctx |= CTX_DUPLICATE;
             }
-            let entry = self.build_entry(&f, uid, state.as_ref(), &raw, &stat, ctx);
+            let entry = self.build_entry::<D>(&f, uid, state.as_ref(), &raw, &stat, ctx);
             let mark = EntryMark { etag: *entry.etag(), sig: Some(stat.sig), ctx };
             out.push((entry, mark));
         }
@@ -575,9 +687,19 @@ impl Inner {
         Ok(out)
     }
 
-    /// `Store::get` (5.4).
-    pub(crate) fn get_current(&self, uid: &Uid) -> Result<Current, StoreError> {
-        let folders = self.locate(uid)?;
+    /// `Store::get` (5.4) for a document of the kind.
+    pub(crate) fn get_current(&self, kind: DocKind, uid: &Uid) -> Result<Current, StoreError> {
+        match kind {
+            DocKind::Dashboard => self.get_current_as::<CanonicalDocument>(uid),
+            DocKind::Alert => self.get_current_as::<CanonicalAlert>(uid),
+        }
+    }
+
+    fn get_current_as<D: StoreDocument>(&self, uid: &Uid) -> Result<Current, StoreError> {
+        if D::KIND == DocKind::Alert && !self.opts.alerts {
+            return Err(StoreError::NotFound);
+        }
+        let folders = self.locate_kind(D::KIND, uid)?;
         let folder = match folders.as_slice() {
             [] => return Err(StoreError::NotFound),
             [f] => f.clone(),
@@ -588,6 +710,9 @@ impl Inner {
                 )));
             }
         };
+        if D::KIND == DocKind::Alert && folder.is_root() {
+            return Err(StoreError::Invalid(alert_needs_a_folder()));
+        }
         if let Some((FolderState::Invalid { errors, .. }, _)) = self.read_folder_state(&folder)? {
             let first = errors.first().map(|e| e.message.clone()).unwrap_or_default();
             return Err(StoreError::Invalid(one_error(
@@ -595,11 +720,11 @@ impl Inner {
                 format!("the folder {folder} has no valid folder file: {first}"),
             )));
         }
-        let Some(cur) = self.read_dashboard(&folder, uid)? else { return Err(StoreError::NotFound) };
+        let Some(cur) = self.read_doc::<D>(&folder, uid)? else { return Err(StoreError::NotFound) };
         match cur.doc {
             Err(errors) => Err(StoreError::Invalid(errors)),
             Ok(doc) => {
-                let head = self.head(uid)?;
+                let head = self.head_of(D::KIND, uid)?;
                 let (version, saved_at, saved_by) = Self::current_fields(&cur.etag, cur.stat.mtime, head.meta.as_ref());
                 Ok(Current {
                     uid: uid.clone(),
@@ -615,11 +740,19 @@ impl Inner {
         }
     }
 
-    /// `Store::raw_current`: the stored bytes of `<folder>/<uid>.json`, without the validation.
-    pub(crate) fn raw_current_sync(&self, uid: &Uid, folder: &FolderId) -> Result<(Vec<u8>, Etag), StoreError> {
+    /// `Store::raw_current`: the stored bytes of the file of a document in a place, without the validation.
+    pub(crate) fn raw_current_sync(
+        &self,
+        kind: DocKind,
+        uid: &Uid,
+        folder: &FolderId,
+    ) -> Result<(Vec<u8>, Etag), StoreError> {
+        if kind == DocKind::Alert && !self.opts.alerts {
+            return Err(StoreError::NotFound);
+        }
         let Some(dir) = self.open_folder(folder)? else { return Err(StoreError::NotFound) };
-        let name = format!("{uid}.json");
-        match dir.read_file(&name, MAX_DOCUMENT_BYTES) {
+        let name = format!("{uid}{}", kind.file_suffix());
+        match dir.read_file(&name, kind.max_bytes()) {
             Err(Errno::NOENT) => Err(StoreError::NotFound),
             Err(e) => Err(io_err(e, format!("read {folder}/{name}"))),
             Ok((raw, _)) => {
@@ -629,18 +762,24 @@ impl Inner {
         }
     }
 
-    /// The size of `<n>.json`, when it exists.
-    fn version_size(&self, dir: &Dir, n: u64) -> Option<u64> {
-        dir.stat(&json_name(n)).ok().filter(|s| s.ftype == FType::File).map(|s| s.sig.size)
+    /// The size of the bytes of version `n`, when its file exists.
+    fn version_size(&self, kind: DocKind, dir: &Dir, n: u64) -> Option<u64> {
+        dir.stat(&version_file(kind, n)).ok().filter(|s| s.ftype == FType::File).map(|s| s.sig.size)
     }
 
-    /// `Store::history` (5.4). A `limit` above 100 gives 100.
+    /// `Store::history` (5.4). A `limit` above 100 gives 100. The history of an alert of a volume is empty (22.11
+    /// item 5): an alert file gives an empty list, and an absent alert gives `NotFound`.
     pub(crate) fn history_sync(
         &self,
+        kind: DocKind,
         uid: &Uid,
         before: Option<u64>,
         limit: u32,
     ) -> Result<Vec<VersionMeta>, StoreError> {
+        if kind == DocKind::Alert {
+            let present = self.opts.alerts && !self.locate_kind(kind, uid)?.is_empty();
+            return if present { Ok(Vec::new()) } else { Err(StoreError::NotFound) };
+        }
         let limit = limit.min(MAX_HISTORY_PAGE) as usize;
         let hist = self.hist_dir(uid)?;
         let metas = match &hist {
@@ -657,28 +796,39 @@ impl Inner {
                 break;
             }
             if let Some(mut m) = self.read_meta(&dir, uid, *n)? {
-                m.size = if m.kind == VersionKind::Delete { None } else { self.version_size(&dir, *n) };
+                m.size = if m.kind == VersionKind::Delete { None } else { self.version_size(kind, &dir, *n) };
                 out.push(m);
             }
         }
         Ok(out)
     }
 
-    /// `Store::version` (5.4).
-    pub(crate) fn version_sync(&self, uid: &Uid, n: u64) -> Result<Version, StoreError> {
+    /// `Store::version` (5.4). An alert of a volume has no version: `VersionNotFound` (22.11 item 5).
+    pub(crate) fn version_sync(&self, kind: DocKind, uid: &Uid, n: u64) -> Result<Version, StoreError> {
+        if kind == DocKind::Alert {
+            return Err(StoreError::VersionNotFound);
+        }
+        self.read_version(kind, uid, n)
+    }
+
+    /// Reads version `n` of a document of the kind from its version directory. The export and the checks of a
+    /// layout read the versions of `.history-alert` with it (22.20).
+    pub(crate) fn read_version(&self, kind: DocKind, uid: &Uid, n: u64) -> Result<Version, StoreError> {
         if n == 0 || n > i64::MAX as u64 {
             return Err(StoreError::VersionNotFound);
         }
-        let Some(dir) = self.hist_dir(uid)? else { return Err(StoreError::VersionNotFound) };
-        let Some(mut meta) = self.read_meta(&dir, uid, n)? else { return Err(StoreError::VersionNotFound) };
+        let top = kind.history_dir();
+        let Some(dir) = self.hist_dir_of(kind, uid)? else { return Err(StoreError::VersionNotFound) };
+        let Some(mut meta) = self.read_meta_of(kind, &dir, uid, n)? else { return Err(StoreError::VersionNotFound) };
         let Some(etag) = meta.etag else { return Ok(Version { meta, bytes: None }) };
-        match dir.read_file(&json_name(n), MAX_DOCUMENT_BYTES) {
+        let name = version_file(kind, n);
+        match dir.read_file(&name, kind.max_bytes()) {
             Err(Errno::NOENT) => Ok(Version { meta, bytes: None }),
-            Err(e) => Err(io_err(e, format!("read .history/{uid}/{}", json_name(n)))),
+            Err(e) => Err(io_err(e, format!("read {top}/{uid}/{name}"))),
             Ok((bytes, _)) => {
                 if Etag::of(&bytes) != etag {
                     self.note_ignored(
-                        format!("{HISTORY_DIR}/{uid}/{}", json_name(n)),
+                        format!("{top}/{uid}/{name}"),
                         "the SHA-256 of the bytes differs from the etag",
                         bytes.len() as u64,
                         false,
@@ -691,16 +841,17 @@ impl Inner {
         }
     }
 
-    /// The versions of all uids in `.history`, as a map from uid to the version numbers. Used
+    /// The uids with a version directory in the history directory of the kind (`.history` or `.history-alert`). Used
     /// by the export and the checks.
-    pub(crate) fn history_uids(&self) -> Result<BTreeMap<Uid, ()>, StoreError> {
+    pub(crate) fn history_uids_of(&self, kind: DocKind) -> Result<BTreeMap<Uid, ()>, StoreError> {
+        let top = kind.history_dir();
         let mut out = BTreeMap::new();
-        let history = match self.root.open_dir(HISTORY_DIR) {
+        let history = match self.root.open_dir(top) {
             Ok(d) => d,
             Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => return Ok(out),
-            Err(e) => return Err(io_err(e, "open .history")),
+            Err(e) => return Err(io_err(e, format!("open {top}"))),
         };
-        for item in history.list().map_err(|e| io_err(e, "list .history"))? {
+        for item in history.list().map_err(|e| io_err(e, format!("list {top}")))? {
             if item.name.starts_with('.') {
                 continue;
             }
@@ -709,7 +860,7 @@ impl Inner {
                     out.insert(uid, ());
                 }
                 _ => self.note_ignored(
-                    format!("{HISTORY_DIR}/{}", item.name),
+                    format!("{top}/{}", item.name),
                     &format!("{} that is not a uid directory", item.ftype.describe()),
                     0,
                     false,
@@ -718,4 +869,9 @@ impl Inner {
         }
         Ok(out)
     }
+}
+
+/// True for a regular file with a name that is valid UTF-8.
+fn is_file(item: &DirItem) -> bool {
+    item.ftype == FType::File && item.name_ok
 }

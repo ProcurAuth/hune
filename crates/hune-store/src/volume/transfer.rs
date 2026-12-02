@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Export, import and the checks of a layout (5.37 to 5.39). This module writes the volume
-//! layout of 5.9 to 5.11 into an empty directory (R4).
+//! Export, import and the checks of a layout (5.37 to 5.39, 22.20). This module writes the volume
+//! layout of 5.9 to 5.11 and 22.10 into an empty directory (R4). It is the one writer of alert files: the tools of
+//! 22.20 write them, and the `Store` trait never does (22.11).
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use hune_core::document::{folder_file_bytes, validate};
+use hune_core::document::folder_file_bytes;
 use hune_core::error::{ErrorCode, ValidationError};
-use hune_core::limits::MAX_DOCUMENT_BYTES;
 use rustix::fs::{self, Mode, OFlags};
 use rustix::io::Errno;
 use tokio::sync::OwnedRwLockWriteGuard;
 
 use super::dir::{Dir, FILE_MODE, FType};
-use super::meta::{VersionFile, decode_meta, encode_meta, json_name, meta_name, parse_version_name};
-use super::{FOLDER_FILE, HISTORY_DIR, Inner, MAX_SMALL_FILE, VolumeStore, io_err};
-use crate::store::{CurrentRecord, DashboardRecord, FolderState, ImportReport, Marks, Problem};
-use crate::types::{CatalogEntry, Etag, FolderId, FolderRecord, StoreError, Uid, Version, VersionKind};
+use super::meta::{VersionFile, decode_meta_of, encode_meta, meta_name, parse_version_name_of, version_file};
+use super::read::alert_file_uid;
+use super::{FOLDER_FILE, Inner, MAX_SMALL_FILE, VolumeStore, io_err};
+use crate::store::{CurrentRecord, DocumentRecord, FolderState, ImportReport, Marks, Problem};
+use crate::types::{
+    CanonicalAlert, CanonicalDocument, CatalogEntry, DocKey, DocKind, Etag, FolderId, FolderRecord, StoreDocument,
+    StoreError, Uid, Version, VersionKind,
+};
 
 fn invalid_one(message: impl Into<String>) -> StoreError {
     StoreError::Invalid(vec![ValidationError::new("", ErrorCode::NotPermitted, message)])
@@ -67,65 +71,34 @@ impl LayoutWriter {
             .map_err(|e| io_err(e, format!("write {}/{FOLDER_FILE}", rec.id)))
     }
 
-    /// Checks one record before any byte goes out (5.39, item 2).
-    fn check_record(&self, rec: &DashboardRecord) -> Result<(), StoreError> {
+    /// Writes the versions of a record from the lowest number to the highest, then the current document (5.39,
+    /// item 6). A dashboard goes to `.history/<uid>/<n>.json` and `<folder>/<uid>.json`. An alert goes to
+    /// `.history-alert/<uid>/<n>.alert.json` and `<folder>/<uid>.alert.json` (22.20 item 1). Each version has its
+    /// `<n>.meta.json`, and a version without bytes has only that file.
+    pub(crate) fn write_document(&self, rec: &DocumentRecord) -> Result<u64, StoreError> {
+        check_record(rec)?;
         let uid = &rec.uid;
-        let mut last = 0;
-        for v in &rec.versions {
-            let m = &v.meta;
-            if m.uid != *uid {
-                return Err(invalid_one(format!("version {} of {uid} names the uid {}", m.version, m.uid)));
-            }
-            if m.version <= last || m.version > i64::MAX as u64 {
-                return Err(invalid_one(format!("the versions of {uid} are not in ascending order at {}", m.version)));
-            }
-            last = m.version;
-            match (&v.bytes, m.etag) {
-                (Some(b), Some(e)) if Etag::of(b) == e => {}
-                (Some(_), _) => {
-                    return Err(invalid_one(format!(
-                        "the bytes of version {} of {uid} do not match its etag",
-                        m.version
-                    )));
-                }
-                (None, Some(_)) if m.kind == VersionKind::Delete => {
-                    return Err(invalid_one(format!("version {} of {uid} is a delete and has an etag", m.version)));
-                }
-                (None, None) if m.kind != VersionKind::Delete => {
-                    return Err(invalid_one(format!("version {} of {uid} has no etag", m.version)));
-                }
-                _ => {}
-            }
-        }
-        if let Some(cur) = &rec.current {
-            validate(&cur.bytes, Some(uid)).map_err(StoreError::Invalid)?;
-        }
-        Ok(())
-    }
-
-    /// Writes the versions from the lowest number to the highest, then the current document (5.39, item 6).
-    pub(crate) fn write_dashboard(&self, rec: &DashboardRecord) -> Result<u64, StoreError> {
-        self.check_record(rec)?;
-        let uid = &rec.uid;
+        let top = rec.kind.history_dir();
         if !rec.versions.is_empty() {
-            match self.root.mkdir(HISTORY_DIR) {
+            match self.root.mkdir(top) {
                 Ok(()) | Err(Errno::EXIST) => {}
-                Err(e) => return Err(io_err(e, "make .history")),
+                Err(e) => return Err(io_err(e, format!("make {top}"))),
             }
-            let history = self.root.open_dir(HISTORY_DIR).map_err(|e| io_err(e, "open .history"))?;
+            let history = self.root.open_dir(top).map_err(|e| io_err(e, format!("open {top}")))?;
             match history.mkdir(uid.as_str()) {
                 Ok(()) => {}
                 Err(Errno::EXIST) => return Err(StoreError::Exists { folder: None }),
-                Err(e) => return Err(io_err(e, format!("make .history/{uid}"))),
+                Err(e) => return Err(io_err(e, format!("make {top}/{uid}"))),
             }
-            let dir = history.open_dir(uid.as_str()).map_err(|e| io_err(e, format!("open .history/{uid}")))?;
+            let dir = history.open_dir(uid.as_str()).map_err(|e| io_err(e, format!("open {top}/{uid}")))?;
             for v in &rec.versions {
+                let n = v.meta.version;
                 if let Some(b) = &v.bytes {
-                    dir.create_new(&json_name(v.meta.version), b)
-                        .map_err(|e| io_err(e, format!("write .history/{uid}/{}", json_name(v.meta.version))))?;
+                    let name = version_file(rec.kind, n);
+                    dir.create_new(&name, b).map_err(|e| io_err(e, format!("write {top}/{uid}/{name}")))?;
                 }
-                dir.create_new(&meta_name(v.meta.version), &encode_meta(&v.meta))
-                    .map_err(|e| io_err(e, format!("write .history/{uid}/{}", meta_name(v.meta.version))))?;
+                dir.create_new(&meta_name(n), &encode_meta(&v.meta))
+                    .map_err(|e| io_err(e, format!("write {top}/{uid}/{}", meta_name(n))))?;
             }
         }
         if let Some(cur) = &rec.current {
@@ -134,8 +107,8 @@ impl LayoutWriter {
                 Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => return Err(StoreError::FolderNotFound),
                 Err(e) => return Err(io_err(e, format!("open the folder {}", cur.folder))),
             };
-            dir.create_new(&format!("{uid}.json"), &cur.bytes)
-                .map_err(|e| io_err(e, format!("write {}/{uid}.json", cur.folder)))?;
+            let name = format!("{uid}{}", rec.kind.file_suffix());
+            dir.create_new(&name, &cur.bytes).map_err(|e| io_err(e, format!("write {}/{name}", cur.folder)))?;
         }
         Ok(rec.versions.len() as u64)
     }
@@ -159,7 +132,9 @@ impl VolumeImporter {
         let guard = store.lock_store_exclusive().await;
         store
             .run((), |i| {
-                if !i.folder_ids()?.is_empty() || !i.history_uids()?.is_empty() {
+                let history = !i.history_uids_of(DocKind::Dashboard)?.is_empty()
+                    || !i.history_uids_of(DocKind::Alert)?.is_empty();
+                if !i.folder_ids()?.is_empty() || history {
                     return Err(StoreError::NotEmpty);
                 }
                 Ok(())
@@ -175,11 +150,11 @@ impl VolumeImporter {
         Ok(())
     }
 
-    pub(crate) async fn dashboard(&mut self, rec: &DashboardRecord) -> Result<(), StoreError> {
+    pub(crate) async fn document(&mut self, rec: &DocumentRecord) -> Result<(), StoreError> {
+        let kind = rec.kind;
         let rec = rec.clone();
-        let n = self.store.run((), move |i| LayoutWriter::new(i.root.clone()).write_dashboard(&rec)).await?;
-        self.report.dashboards += 1;
-        self.report.versions += n;
+        let n = self.store.run((), move |i| LayoutWriter::new(i.root.clone()).write_document(&rec)).await?;
+        self.report.count(kind, n);
         Ok(())
     }
 
@@ -191,6 +166,71 @@ impl VolumeImporter {
             })
             .await?;
         Ok(self.report)
+    }
+}
+
+/// Checks one record before any byte goes out (5.39 item 2, 22.20 item 3). Each version names the uid, the numbers
+/// ascend, the bytes match the etag, and the kind of each version is a kind of the document (5.2, 22.15). An alert
+/// version and a current alert have a folder (22.17). The current document passes the checks of its kind: the
+/// validation of 4.36, or the class S checks of 22.5.
+pub(crate) fn check_record(rec: &DocumentRecord) -> Result<(), StoreError> {
+    let uid = &rec.uid;
+    let mut last = 0;
+    for v in &rec.versions {
+        let m = &v.meta;
+        if m.uid != *uid {
+            return Err(invalid_one(format!("version {} of {uid} names the uid {}", m.version, m.uid)));
+        }
+        if m.version <= last || m.version > i64::MAX as u64 {
+            return Err(invalid_one(format!("the versions of {uid} are not in ascending order at {}", m.version)));
+        }
+        last = m.version;
+        if !rec.kind.allows(m.kind) {
+            return Err(invalid_one(format!(
+                "version {} of the {} {uid} has the kind {}, which is not a version kind of this document kind",
+                m.version,
+                rec.kind,
+                m.kind.as_str()
+            )));
+        }
+        if rec.kind == DocKind::Alert && m.folder.is_root() {
+            return Err(invalid_one(format!("version {} of the alert {uid} has no folder", m.version)));
+        }
+        match (&v.bytes, m.etag) {
+            (Some(b), Some(e)) if Etag::of(b) == e => {}
+            (Some(_), _) => {
+                return Err(invalid_one(format!("the bytes of version {} of {uid} do not match its etag", m.version)));
+            }
+            (None, Some(_)) if m.kind == VersionKind::Delete => {
+                return Err(invalid_one(format!("version {} of {uid} is a delete and has an etag", m.version)));
+            }
+            (None, None) if m.kind != VersionKind::Delete => {
+                return Err(invalid_one(format!("version {} of {uid} has no etag", m.version)));
+            }
+            _ => {}
+        }
+    }
+    if let Some(cur) = &rec.current {
+        if rec.kind == DocKind::Alert && cur.folder.is_root() {
+            return Err(invalid_one(format!("the alert {uid} has no folder")));
+        }
+        check_current(rec.kind, &cur.bytes, uid)?;
+    }
+    Ok(())
+}
+
+/// Checks the bytes of a current document of a record: valid in the current format of its kind, with the uid.
+pub(crate) fn check_current(kind: DocKind, bytes: &[u8], uid: &Uid) -> Result<(), StoreError> {
+    fn current<D: StoreDocument>(bytes: &[u8], uid: &Uid) -> Result<(), StoreError> {
+        match D::read_stored(bytes, Some(uid)) {
+            Ok((doc, format)) if format == D::FORMAT && doc.bytes() == bytes => Ok(()),
+            Ok(_) => Err(invalid_one(format!("the current document of {uid} is not in the canonical form"))),
+            Err(errors) => Err(StoreError::Invalid(errors)),
+        }
+    }
+    match kind {
+        DocKind::Dashboard => hune_core::document::validate(bytes, Some(uid)).map(|_| ()).map_err(StoreError::Invalid),
+        DocKind::Alert => current::<CanonicalAlert>(bytes, uid),
     }
 }
 
@@ -228,14 +268,14 @@ impl DirTarget {
         Ok(())
     }
 
-    /// Writes one uid with its versions and its current document.
-    pub async fn dashboard(&mut self, rec: &DashboardRecord) -> Result<(), StoreError> {
+    /// Writes one document with its versions and its current document.
+    pub async fn document(&mut self, rec: &DocumentRecord) -> Result<(), StoreError> {
+        let kind = rec.kind;
         let (w, rec) = (self.writer.clone(), rec.clone());
-        let n = tokio::task::spawn_blocking(move || w.write_dashboard(&rec))
+        let n = tokio::task::spawn_blocking(move || w.write_document(&rec))
             .await
             .map_err(|e| StoreError::Unavailable(format!("export task failed: {e}")))??;
-        self.report.dashboards += 1;
-        self.report.versions += n;
+        self.report.count(kind, n);
         Ok(())
     }
 
@@ -319,13 +359,13 @@ impl VolumeExporter {
         Ok(self.folders.clone())
     }
 
-    pub(crate) async fn uids(&self) -> Result<Vec<Uid>, StoreError> {
-        self.store.run((), |i| i.export_uids()).await
+    pub(crate) async fn uids(&self) -> Result<Vec<DocKey>, StoreError> {
+        self.store.run((), |i| i.export_keys()).await
     }
 
-    pub(crate) async fn dashboard(&self, uid: &Uid) -> Result<DashboardRecord, StoreError> {
-        let uid = uid.clone();
-        self.store.run((), move |i| i.export_dashboard(&uid)).await
+    pub(crate) async fn document(&self, key: &DocKey) -> Result<DocumentRecord, StoreError> {
+        let key = key.clone();
+        self.store.run((), move |i| i.export_document(&key)).await
     }
 
     pub(crate) async fn end(self) -> Result<(), StoreError> {
@@ -334,9 +374,14 @@ impl VolumeExporter {
 }
 
 impl Inner {
-    /// Each uid that has a current document or a version, in byte order (5.4, item 6).
-    pub(crate) fn export_uids(&self) -> Result<Vec<Uid>, StoreError> {
-        let mut set: BTreeSet<Uid> = self.history_uids()?.into_keys().collect();
+    /// The key of each document that has a current document or a version (5.4, item 6): the dashboards in byte
+    /// order, then the alerts in byte order. The alerts come only with the alert files on (22.10 item 3).
+    pub(crate) fn export_keys(&self) -> Result<Vec<DocKey>, StoreError> {
+        let mut dashboards: BTreeSet<Uid> = self.history_uids_of(DocKind::Dashboard)?.into_keys().collect();
+        let mut alerts: BTreeSet<Uid> = BTreeSet::new();
+        if self.opts.alerts {
+            alerts.extend(self.history_uids_of(DocKind::Alert)?.into_keys());
+        }
         let mut places = vec![FolderId::root()];
         places.extend(self.folder_ids()?);
         for f in places {
@@ -345,36 +390,55 @@ impl Inner {
                 if item.ftype != FType::File || !item.name_ok || item.name.starts_with('.') {
                     continue;
                 }
-                set.extend(item.name.strip_suffix(".json").and_then(|s| Uid::parse(s).ok()));
+                match alert_file_uid(&item.name).filter(|_| self.opts.alerts) {
+                    Some(uid) => {
+                        alerts.insert(uid);
+                    }
+                    None => dashboards.extend(item.name.strip_suffix(".json").and_then(|s| Uid::parse(s).ok())),
+                }
             }
         }
         // `Uid` sorts by its text, which is the byte order.
-        Ok(set.into_iter().collect())
+        let dashboards = dashboards.into_iter().map(DocKey::dashboard);
+        Ok(dashboards.chain(alerts.into_iter().map(DocKey::alert)).collect())
     }
 
-    /// One uid with its versions and its current document. The export lists the versions, reads
+    /// One document with its versions and its current document. The export lists the versions, reads
     /// them, reads the current file, then lists the versions again. A difference gives a new
-    /// attempt, at most 3 times (5.38, item 3).
-    pub(crate) fn export_dashboard(&self, uid: &Uid) -> Result<DashboardRecord, StoreError> {
+    /// attempt, at most 3 times (5.38, item 3). The versions of an alert come from `.history-alert` (22.20).
+    pub(crate) fn export_document(&self, key: &DocKey) -> Result<DocumentRecord, StoreError> {
+        match key.kind {
+            DocKind::Dashboard => self.export_as::<CanonicalDocument>(&key.uid),
+            DocKind::Alert => self.export_as::<CanonicalAlert>(&key.uid),
+        }
+    }
+
+    fn export_as<D: StoreDocument>(&self, uid: &Uid) -> Result<DocumentRecord, StoreError> {
+        let kind = D::KIND;
         for _ in 0..3 {
-            let before = self.version_numbers(uid)?;
+            let before = self.version_numbers(kind, uid)?;
             let mut versions: Vec<Version> = Vec::new();
             let mut stable = true;
-            let dir = self.hist_dir(uid)?;
+            let dir = self.hist_dir_of(kind, uid)?;
             for n in &before {
                 let Some(d) = &dir else { break };
-                if self.read_meta(d, uid, *n)?.is_none() {
+                if self.read_meta_of(kind, d, uid, *n)?.is_none() {
                     continue;
                 }
-                match self.version_sync(uid, *n) {
+                match self.read_version(kind, uid, *n) {
                     Ok(v) => versions.push(v),
                     Err(StoreError::VersionNotFound) => stable = false,
                     Err(e) => return Err(e),
                 }
             }
-            let current = match self.locate(uid)?.as_slice() {
+            let current = match self.locate_kind(kind, uid)?.as_slice() {
                 [] => None,
-                [f] => match self.read_dashboard(f, uid)? {
+                [f] if kind == DocKind::Alert && f.is_root() => {
+                    return Err(invalid_one(format!(
+                        "the alert {uid} is at the root of the volume: it needs a folder"
+                    )));
+                }
+                [f] => match self.read_doc::<D>(f, uid)? {
                     None => None,
                     Some(c) => match c.doc {
                         Ok(d) => Some(CurrentRecord { folder: f.clone(), bytes: d.bytes().to_vec() }),
@@ -383,16 +447,16 @@ impl Inner {
                 },
                 _ => return Err(invalid_one(format!("the uid {uid} is in more than one place"))),
             };
-            if stable && before == self.version_numbers(uid)? {
-                return Ok(DashboardRecord { uid: uid.clone(), versions, current });
+            if stable && before == self.version_numbers(kind, uid)? {
+                return Ok(DocumentRecord { kind, uid: uid.clone(), versions, current });
             }
         }
         Err(StoreError::Unavailable(format!("the versions of {uid} change during the export")))
     }
 
-    fn version_numbers(&self, uid: &Uid) -> Result<Vec<u64>, StoreError> {
-        match self.hist_dir(uid)? {
-            Some(d) => self.list_versions(uid, &d),
+    fn version_numbers(&self, kind: DocKind, uid: &Uid) -> Result<Vec<u64>, StoreError> {
+        match self.hist_dir_of(kind, uid)? {
+            Some(d) => self.list_versions_of(kind, uid, &d),
             None => Ok(Vec::new()),
         }
     }
@@ -421,20 +485,42 @@ impl Inner {
                 });
             }
         }
+        for e in &delta.alerts {
+            if let CatalogEntry::Invalid { uid, folder, errors, .. } = &**e {
+                out.push(Problem {
+                    folder: Some(folder.clone()),
+                    uid: Some(uid.clone()),
+                    place: crate::types::document_file(DocKind::Alert, folder, uid),
+                    errors: errors.clone(),
+                });
+            }
+        }
         Ok(out)
     }
 
-    /// The strict check of a layout (5.39, item 2). It gives the scan problems. It also checks
-    /// each metadata file and each `<n>.json` of `.history`.
+    /// The strict check of a layout (5.39 item 2, 22.20 item 3). It gives the scan problems. It also checks
+    /// each metadata file and each `<n>.json` of `.history`, and with the alert files on, each metadata file and each
+    /// `<n>.alert.json` of `.history-alert`.
     pub(crate) fn check_sync(&self) -> Result<Vec<Problem>, StoreError> {
         let mut out = self.scan_problems()?;
-        for uid in self.history_uids()?.into_keys() {
-            let Some(dir) = self.hist_dir(&uid)? else { continue };
-            let mut items = dir.list().map_err(|e| io_err(e, format!("list .history/{uid}")))?;
+        self.check_history(DocKind::Dashboard, &mut out)?;
+        if self.opts.alerts {
+            self.check_history(DocKind::Alert, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    /// The checks of the version directories of one kind: each metadata file, and the SHA-256 and the checks of the
+    /// kind of each version file. A version of an alert passes the class S checks (22.20 item 3).
+    fn check_history(&self, kind: DocKind, out: &mut Vec<Problem>) -> Result<(), StoreError> {
+        let top = kind.history_dir();
+        for uid in self.history_uids_of(kind)?.into_keys() {
+            let Some(dir) = self.hist_dir_of(kind, &uid)? else { continue };
+            let mut items = dir.list().map_err(|e| io_err(e, format!("list {top}/{uid}")))?;
             items.sort_by(|a, b| a.name.cmp(&b.name));
             for item in items {
-                let Some((n, VersionFile::Meta)) = parse_version_name(&item.name) else { continue };
-                let place = format!("{HISTORY_DIR}/{uid}/{}", item.name);
+                let Some((n, VersionFile::Meta)) = parse_version_name_of(kind, &item.name) else { continue };
+                let place = format!("{top}/{uid}/{}", item.name);
                 let problem = |msg: String| Problem {
                     folder: None,
                     uid: Some(uid.clone()),
@@ -452,7 +538,7 @@ impl Inner {
                         continue;
                     }
                 };
-                let m = match decode_meta(&bytes, &uid, n) {
+                let m = match decode_meta_of(kind, &bytes, &uid, n) {
                     Ok(m) => m,
                     Err(msg) => {
                         out.push(problem(msg));
@@ -460,14 +546,21 @@ impl Inner {
                     }
                 };
                 let Some(etag) = m.etag else { continue };
-                match dir.read_file(&json_name(n), MAX_DOCUMENT_BYTES) {
-                    Ok((b, _)) if Etag::of(&b) == etag => {}
-                    Ok(_) => out.push(problem(format!("the SHA-256 of {} differs from the etag", json_name(n)))),
+                let name = version_file(kind, n);
+                match dir.read_file(&name, kind.max_bytes()) {
+                    Ok((b, _)) if Etag::of(&b) == etag => {
+                        if kind == DocKind::Alert
+                            && let Err(errors) = CanonicalAlert::read_stored(&b, Some(&uid))
+                        {
+                            out.push(Problem { folder: None, uid: Some(uid.clone()), place: place.clone(), errors });
+                        }
+                    }
+                    Ok(_) => out.push(problem(format!("the SHA-256 of {name} differs from the etag"))),
                     Err(Errno::NOENT) if m.kind == VersionKind::External => {}
-                    Err(e) => out.push(problem(format!("{} cannot be read: {e}", json_name(n)))),
+                    Err(e) => out.push(problem(format!("{name} cannot be read: {e}"))),
                 }
             }
         }
-        Ok(out)
+        Ok(())
     }
 }

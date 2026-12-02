@@ -105,6 +105,7 @@ pub async fn open_reader(root: &Path) -> AnyStore {
         read_only: true,
         rescan_interval: std::time::Duration::from_secs(1),
         history_keep: 100,
+        alerts: true,
     };
     AnyStore::Volume(VolumeStore::open(opts).await.expect("open the second store"))
 }

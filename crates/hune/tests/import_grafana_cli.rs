@@ -233,7 +233,13 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn options(volume: &Path, read_only: bool) -> VolumeOptions {
-    VolumeOptions { root: volume.to_owned(), read_only, rescan_interval: Duration::from_secs(5), history_keep: 100 }
+    VolumeOptions {
+        root: volume.to_owned(),
+        read_only,
+        rescan_interval: Duration::from_secs(5),
+        history_keep: 100,
+        alerts: false,
+    }
 }
 
 /// The history of a uid, newest first. The store is read-only: it takes no lock.

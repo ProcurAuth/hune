@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `hune copy-store`, `hune export` and `hune import` (5.37 to 5.39).
+//! `hune copy-store`, `hune export` and `hune import` (5.37 to 5.39, 22.20).
 //!
 //! The functions read through the `Store` trait and write through the importer of the target.
-//! The volume layout writer is in `volume/` (R4).
+//! The volume layout writer is in `volume/` (R4). Each function carries the dashboards and the alerts with their
+//! versions, and never the state of the alert module (22.21).
 
 use std::fmt;
 use std::path::Path;
 
-use crate::store::{AnyStore, DashboardRecord, ImportReport, Importer, Problem, Store};
-use crate::types::{FolderRecord, StoreError};
+use crate::store::{AnyStore, DocumentRecord, ImportReport, Importer, Problem, Store};
+use crate::types::{DocKind, FolderRecord, StoreError, Subject, VersionKind};
 use crate::volume::{DirTarget, VolumeOptions, VolumeStore};
 
 /// The error of a copy, an export or an import.
@@ -64,10 +65,10 @@ impl Sink {
             Sink::Dir(d) => d.folder(rec).await,
         }
     }
-    async fn dashboard(&mut self, rec: &DashboardRecord) -> Result<(), StoreError> {
+    async fn document(&mut self, rec: &DocumentRecord) -> Result<(), StoreError> {
         match self {
-            Sink::Store(i) => i.dashboard(rec).await,
-            Sink::Dir(d) => d.dashboard(rec).await,
+            Sink::Store(i) => i.document(rec).await,
+            Sink::Dir(d) => d.document(rec).await,
         }
     }
     async fn finish(self) -> Result<ImportReport, StoreError> {
@@ -83,17 +84,34 @@ async fn check_source(from: &AnyStore) -> Result<(), TransferError> {
     if problems.is_empty() { Ok(()) } else { Err(TransferError::InvalidSource(problems)) }
 }
 
-/// Reads the folders, then each uid with its versions from the lowest number to the highest, and writes them.
+/// Reads the folders, then each document with its versions from the lowest number to the highest, and writes them.
 async fn pump(from: &AnyStore, sink: &mut Sink) -> Result<(), StoreError> {
     let exporter = from.export_begin().await?;
     for f in exporter.folders().await? {
         sink.folder(&f).await?;
     }
-    for uid in exporter.uids().await? {
-        let rec = exporter.dashboard(&uid).await?;
-        sink.dashboard(&rec).await?;
+    for key in exporter.uids().await? {
+        let rec = exporter.document(&key).await?;
+        sink.document(&rec).await?;
     }
     exporter.end().await
+}
+
+/// Tells if `b` is the record that the import into PostgreSQL makes of the record `a` of an alert of a volume with no
+/// version: the same current alert, and one version 1 of the kind `create` by `-` with the message `import` and the
+/// current bytes (22.20 item 6). The time of that version is the time of the import.
+fn is_import_of_bare_alert(a: &DocumentRecord, b: &DocumentRecord) -> bool {
+    let (Some(cur), [v]) = (&a.current, b.versions.as_slice()) else { return false };
+    a.kind == DocKind::Alert
+        && a.versions.is_empty()
+        && a.current == b.current
+        && v.bytes.as_deref() == Some(cur.bytes.as_slice())
+        && v.meta.version == 1
+        && v.meta.kind == VersionKind::Create
+        && v.meta.folder == cur.folder
+        && v.meta.saved_by.as_str() == Subject::ANONYMOUS
+        && v.meta.message.as_str() == crate::postgres::IMPORT_MESSAGE
+        && v.meta.save_id.is_none()
 }
 
 async fn run(from: &AnyStore, mut sink: Sink) -> Result<ImportReport, TransferError> {
@@ -113,9 +131,10 @@ pub async fn verify_equal(a: &AnyStore, b: &AnyStore) -> Result<(), TransferErro
     if ua != ub {
         return Err(TransferError::Verify("the lists of uids differ".to_owned()));
     }
-    for uid in &ua {
-        if ea.dashboard(uid).await? != eb.dashboard(uid).await? {
-            return Err(TransferError::Verify(format!("the versions or the current document of {uid} differ")));
+    for key in &ua {
+        let (ra, rb) = (ea.document(key).await?, eb.document(key).await?);
+        if ra != rb && !is_import_of_bare_alert(&ra, &rb) {
+            return Err(TransferError::Verify(format!("the versions or the current document of the {key} differ")));
         }
     }
     ea.end().await?;
@@ -143,11 +162,13 @@ pub async fn export_to_dir(from: &AnyStore, dir: &Path) -> Result<ImportReport, 
 /// Reads a volume layout into the empty store `to`, then verifies it (5.39).
 /// The directory is opened as a read-only volume: no lock, no write, no link followed.
 pub async fn import_from_dir(dir: &Path, to: &AnyStore) -> Result<ImportReport, TransferError> {
+    // The tools carry the alerts whatever the value of `alerting.enabled` (22.20 item 8).
     let opts = VolumeOptions {
         root: dir.to_owned(),
         read_only: true,
         rescan_interval: std::time::Duration::from_secs(5),
         history_keep: 100,
+        alerts: true,
     };
     let source: AnyStore = VolumeStore::open(opts).await.map_err(StoreError::from)?.into();
     check_source(&source).await?;

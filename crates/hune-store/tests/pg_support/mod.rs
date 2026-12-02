@@ -83,6 +83,7 @@ impl Backend for VolumeBackend {
             read_only: false,
             rescan_interval: std::time::Duration::from_secs(1),
             history_keep,
+            alerts: true,
         };
         let store = VolumeStore::open_with_faults(opts, faults.clone()).await.expect("open");
         Fixture { store: AnyStore::Volume(store), hooks: Hooks::Volume(VolumeHooks::new(&root, faults)) }
