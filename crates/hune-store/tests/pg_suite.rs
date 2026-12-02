@@ -6,7 +6,7 @@
 
 mod pg_support;
 
-use hune_store::conformance::{common, formats};
+use hune_store::conformance::{alerts, common, formats};
 
 macro_rules! sc_tests {
     ($($name:ident),* $(,)?) => {
@@ -40,3 +40,36 @@ macro_rules! sf_tests {
 }
 
 sf_tests!(sf_01, sf_02, sf_03, sf_04, sf_05, sf_07, sf_09_postgres);
+
+macro_rules! al_tests {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+            #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+            async fn $name() {
+                alerts::$name(pg_support::backend()).await;
+            }
+        )*
+    };
+}
+
+// AL-T07 and AL-T10: the common tests of 5.34 for an alert (32.8).
+al_tests!(
+    al_t07_the_worked_example,
+    al_t07_create_and_save,
+    al_t07_create_refusals,
+    al_t07_move_delete_restore,
+    al_t07_save_ids,
+    al_t07_concurrent_saves,
+    al_t07_max_alerts,
+    al_t07_poll_and_catalog,
+    al_t07_invalid_stored_alert,
+    al_t10_history,
+);
+
+/// AL-T08: the folder rule of 26.6, with 1,000 rounds of a folder delete and an alert create at the same time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn al_t08_the_folder_rule() {
+    alerts::al_t08_the_folder_rule(pg_support::backend(), 1000).await;
+}

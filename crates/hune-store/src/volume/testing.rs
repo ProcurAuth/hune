@@ -5,9 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use super::faults::{FaultPoint, Faults};
-use super::meta::{encode_meta, json_name, meta_name};
-use super::{FOLDER_FILE, HISTORY_DIR};
-use crate::types::{FolderId, Uid, VersionMeta};
+use super::meta::{encode_meta, json_name, meta_name, version_file};
+use super::{FOLDER_FILE, HISTORY_ALERT_DIR, HISTORY_DIR};
+use crate::types::{DocKind, FolderId, Uid, VersionMeta};
 use hune_core::document::folder_file_bytes;
 
 /// The hooks of one volume root.
@@ -57,6 +57,30 @@ impl VolumeHooks {
         std::fs::create_dir_all(&dir)?;
         if let Some(b) = bytes {
             std::fs::write(dir.join(json_name(meta.version)), b)?;
+        }
+        std::fs::write(dir.join(meta_name(meta.version)), encode_meta(meta))
+    }
+
+    /// Writes the alert file `<folder>/<uid>.alert.json` by a rename, as a tool or `git pull` does (22.10). The folder
+    /// can be the root, for the file that is not valid there.
+    pub fn write_alert(&self, folder: &FolderId, uid: &Uid, bytes: &[u8]) -> std::io::Result<()> {
+        let dir = if folder.is_root() { self.root.clone() } else { self.root.join(folder.as_str()) };
+        let tmp = dir.join(format!(".{uid}.alert.outside"));
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, dir.join(format!("{uid}.alert.json")))
+    }
+
+    /// Removes the alert file `<folder>/<uid>.alert.json`, as `git pull` does.
+    pub fn remove_alert(&self, folder: &FolderId, uid: &Uid) -> std::io::Result<()> {
+        std::fs::remove_file(self.root.join(folder.as_str()).join(format!("{uid}.alert.json")))
+    }
+
+    /// Writes one alert version into `.history-alert/<uid>/`, with its bytes when it has some (22.10).
+    pub fn inject_alert_version(&self, meta: &VersionMeta, bytes: Option<&[u8]>) -> std::io::Result<()> {
+        let dir = self.root.join(HISTORY_ALERT_DIR).join(meta.uid.as_str());
+        std::fs::create_dir_all(&dir)?;
+        if let Some(b) = bytes {
+            std::fs::write(dir.join(version_file(DocKind::Alert, meta.version)), b)?;
         }
         std::fs::write(dir.join(meta_name(meta.version)), encode_meta(meta))
     }

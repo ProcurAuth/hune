@@ -692,6 +692,8 @@ async fn open_volume(
         read_only: !write,
         rescan_interval: volume.rescan_interval,
         history_keep: volume.history_keep.unwrap_or(crate::server::startup::NO_HISTORY_KEEP),
+        // The importer of Grafana reads and writes dashboards only (section 15).
+        alerts: false,
     };
     match VolumeStore::open(options).await {
         Ok(store) => Ok(AnyStore::from(store)),

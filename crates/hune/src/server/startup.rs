@@ -133,8 +133,10 @@ pub fn log_store_events(state: &AppState, events: Vec<StoreEvent>) {
             StoreEvent::EntryIgnored { path, reason } => {
                 log.event(LogLevel::Warn, "store.entry_ignored").field("path", path).field("reason", reason).emit();
             }
-            StoreEvent::ExternalChange { uid, folder, etag_before, etag_after } => {
-                log.event(LogLevel::Info, "dashboard.changed")
+            StoreEvent::ExternalChange { kind, uid, folder, etag_before, etag_after } => {
+                // An alert file that the poll finds changed gives `alert.changed` (22.10 item 8, 26.19).
+                let event = if kind == hune_store::DocKind::Alert { "alert.changed" } else { "dashboard.changed" };
+                log.event(LogLevel::Info, event)
                     .opt_str("request_id", None)
                     .field("action", "external")
                     .field("uid", uid.as_str())
@@ -178,6 +180,8 @@ pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
             read_only: !v.primary,
             rescan_interval: v.rescan_interval,
             history_keep: v.history_keep.unwrap_or(NO_HISTORY_KEEP),
+            // The scan reads the alert files only with the module on (22.10 item 3).
+            alerts: matches!(state.config.alerting, crate::config::AlertingConfig::Enabled(_)),
         };
         let volume = VolumeStore::open(options)
             .await
@@ -219,6 +223,7 @@ pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
         let counts = StoreCounts {
             folders: r.folders as u64,
             dashboards: r.dashboards as u64,
+            alerts: r.alerts as u64,
             invalid: r.invalid as u64,
             ignored: 0,
         };

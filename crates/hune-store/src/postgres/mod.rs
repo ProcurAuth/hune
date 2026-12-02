@@ -47,11 +47,12 @@ pub use self::schema::{
     MIN_READER, PgOwnerOptions, SCHEMA_VERSION, SchemaError, SchemaErrorKind, SchemaEvent, prepare_schema,
     prepare_schema_with,
 };
+pub(crate) use self::transfer::IMPORT_MESSAGE;
 pub use self::transfer::{PgExporter, PgImporter};
 use crate::store::{Delta, EntryProbe, Exporter, FolderMark, FolderState, Importer, Marks, Problem, Snapshot};
 use crate::types::{
-    CanonicalDocument, Current, Etag, FolderId, FolderTitle, Saved, StoreError, Uid, ValidVersion, Version,
-    VersionKind, VersionMeta, WriteMeta,
+    CanonicalAlert, CanonicalDocument, Current, DocKind, Etag, FolderId, FolderTitle, Saved, StoreDocument, StoreError,
+    Uid, ValidVersion, Version, VersionKind, VersionMeta, WriteMeta,
 };
 
 /// The cause of a start error of the PostgreSQL backend (5.29).
@@ -616,27 +617,32 @@ impl PgStore {
         self.poll_impl(marks).await
     }
 
-    pub(crate) async fn get(&self, uid: &Uid) -> Result<Current, StoreError> {
-        self.get_impl(uid).await
+    pub(crate) async fn get(&self, kind: DocKind, uid: &Uid) -> Result<Current, StoreError> {
+        self.get_impl(kind, uid).await
     }
 
-    pub(crate) async fn raw_current(&self, uid: &Uid, folder: &FolderId) -> Result<(Vec<u8>, Etag), StoreError> {
-        self.raw_current_impl(uid, folder).await
+    pub(crate) async fn raw_current(
+        &self,
+        kind: DocKind,
+        uid: &Uid,
+        folder: &FolderId,
+    ) -> Result<(Vec<u8>, Etag), StoreError> {
+        self.raw_current_impl(kind, uid, folder).await
     }
 
-    pub(crate) async fn create(
+    pub(crate) async fn create<D: StoreDocument>(
         &self,
         folder: &FolderId,
-        doc: &CanonicalDocument,
+        doc: &D,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         self.create_impl(folder, doc, kind, meta).await
     }
 
-    pub(crate) async fn save(
+    pub(crate) async fn save<D: StoreDocument>(
         &self,
-        doc: &CanonicalDocument,
+        doc: &D,
         if_match: &Etag,
         expected_folder: &FolderId,
         kind: VersionKind,
@@ -647,26 +653,45 @@ impl PgStore {
 
     pub(crate) async fn move_to(
         &self,
+        kind: DocKind,
         uid: &Uid,
         folder: &FolderId,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        self.move_impl(uid, folder, if_match, expected_folder, meta).await
+        self.move_impl(kind, uid, folder, if_match, expected_folder, meta).await
     }
 
     pub(crate) async fn delete(
         &self,
+        kind: DocKind,
         uid: &Uid,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        self.delete_impl(uid, if_match, expected_folder, meta).await
+        self.delete_impl(kind, uid, if_match, expected_folder, meta).await
     }
 
     pub(crate) async fn restore(
+        &self,
+        kind: DocKind,
+        uid: &Uid,
+        version: u64,
+        if_match: Option<&Etag>,
+        expected_folder: Option<&FolderId>,
+        meta: &WriteMeta,
+    ) -> Result<Saved, StoreError> {
+        match kind {
+            DocKind::Dashboard => {
+                self.restore_as::<CanonicalDocument>(uid, version, if_match, expected_folder, meta).await
+            }
+            DocKind::Alert => self.restore_as::<CanonicalAlert>(uid, version, if_match, expected_folder, meta).await,
+        }
+    }
+
+    async fn restore_as<D: StoreDocument>(
         &self,
         uid: &Uid,
         version: u64,
@@ -675,16 +700,16 @@ impl PgStore {
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         // The read and the validation come before the transaction of the write, behind the permits of the checks.
-        let read = self.version(uid, version).await?;
+        let read = self.version(D::KIND, uid, version).await?;
         let owned = uid.clone();
         self.note_restore_check();
-        let checked = self.off_thread(move || ValidVersion::check(&owned, &read)).await??;
+        let checked = self.off_thread(move || ValidVersion::<D>::check_as(&owned, &read)).await??;
         self.restore_valid(&checked, if_match, expected_folder, meta).await
     }
 
-    pub(crate) async fn restore_valid(
+    pub(crate) async fn restore_valid<D: StoreDocument>(
         &self,
-        version: &ValidVersion,
+        version: &ValidVersion<D>,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
@@ -694,15 +719,16 @@ impl PgStore {
 
     pub(crate) async fn history(
         &self,
+        kind: DocKind,
         uid: &Uid,
         before: Option<u64>,
         limit: u32,
     ) -> Result<Vec<VersionMeta>, StoreError> {
-        self.history_impl(uid, before, limit).await
+        self.history_impl(kind, uid, before, limit).await
     }
 
-    pub(crate) async fn version(&self, uid: &Uid, version: u64) -> Result<Version, StoreError> {
-        self.version_impl(uid, version).await
+    pub(crate) async fn version(&self, kind: DocKind, uid: &Uid, version: u64) -> Result<Version, StoreError> {
+        self.version_impl(kind, uid, version).await
     }
 
     pub(crate) async fn create_folder(&self, id: &FolderId, title: &FolderTitle) -> Result<(), StoreError> {
@@ -725,8 +751,8 @@ impl PgStore {
         Ok(Importer::Postgres(Box::new(PgImporter::begin(self).await?)))
     }
 
-    pub(crate) async fn entry_probe(&self, uid: &Uid) -> Result<EntryProbe, StoreError> {
-        self.entry_probe_impl(uid).await
+    pub(crate) async fn entry_probe<D: StoreDocument>(&self, uid: &Uid) -> Result<EntryProbe<D>, StoreError> {
+        self.entry_probe_impl::<D>(uid).await
     }
 
     pub(crate) async fn folder_probe(&self) -> Result<Vec<(FolderState, FolderMark)>, StoreError> {

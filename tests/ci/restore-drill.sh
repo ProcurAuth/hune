@@ -11,6 +11,8 @@
 #   Step 1. The tool tests/ci/restore-drill-tool.py builds the seed volume through `hune serve`:
 #           20 dashboards in 3 folders with saves, one move, one delete and one restore.
 #           One dashboard has a version of kind `external` without bytes (the hook of 5.14).
+#           Then it writes two alerts as `hune export` writes them (22.20, AL-T17): a live alert with the
+#           versions `create`, `disable` and `enable`, and a deleted alert.
 #   For each PostgreSQL version, the script starts one container on 127.0.0.1 and does these steps:
 #     2. `hune export` of the volume to out/a.
 #     3. `hune import` into the empty database. The import makes the schema with the owner role
@@ -20,7 +22,9 @@
 #     6. `hune copy-store` from PostgreSQL to a new volume, and from the volume to a second
 #        empty database. The copy makes the schema of the second database. Each result equals out/a.
 #     7. `hune restore` of the deleted dashboard on each store. Then `hune serve` on each store
-#        gives the same list of dashboards.
+#        gives the same list of dashboards. `hune restore --alert` of the deleted alert works on
+#        PostgreSQL and gives `ReadOnly` on the volume (22.20 item 7). The state tables of the
+#        imported database are empty (22.20 item 11).
 #   Each export, import and copy keeps the version of kind `external` without bytes.
 #   The script writes only under target/drill/. It removes its containers and its password files
 #   at the end, also after an error. A container name starts with `hune-test-drill-`.
@@ -110,9 +114,9 @@ same_tree() {
     pass "$3: diff -r finds no difference ($n files)"
 }
 
-# counts_of TEXT : the three count lines of an export, an import or a copy, on one line.
+# counts_of TEXT : the five count lines of an export, an import or a copy, on one line (5.37 item 9, 22.20 item 9).
 counts_of() {
-    printf '%s\n' "$1" | grep -E '^(folders|dashboards|versions): [0-9]+$' | tr '\n' ' '
+    printf '%s\n' "$1" | grep -E '^(folders|dashboards|versions|alerts|alert_versions): [0-9]+$' | tr '\n' ' '
 }
 
 # ---- Preparation ----
@@ -180,6 +184,7 @@ tool config --backend volume --out "$SEED/volume.hcl" --path "$SEED/volume"
 tool seed --binary "$BINARY" --config "$SEED/volume.hcl" --root "$SEED/volume" --summary "$SEED/summary.json" \
     >>"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "the seed"; }
 grep '^seed:' "$LOG" | tail -n 1
+tool alerts --root "$SEED/volume" >>"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "the alerts of the seed"; }
 UID_DELETED=$(sed -n 's/.*"deleted_uid": "\(.*\)".*/\1/p' "$SEED/summary.json")
 [ -n "$UID_DELETED" ] || fail "no deleted uid in the summary"
 FOLDER_DELETED=$(ls "$SEED/volume/.history/$UID_DELETED" >/dev/null && sed -n 's/.*"folder": "\(.*\)".*/\1/p' \
@@ -206,6 +211,7 @@ for v in $VERSIONS; do
     # Step 2.
     hune export -c "$D/volume.hcl" --to "$D/a"
     counts_a=$(counts_of "$LAST")
+    case $counts_a in *"alerts: 2 alert_versions: 5 "*) ;; *) fail "PostgreSQL $v, step 2: the export lost alerts ($counts_a)" ;; esac
     tool check --what external --dir "$D/a" --summary "$SEED/summary.json" >>"$LOG" 2>&1 \
         || { tail -n 5 "$LOG" >&2; fail "PostgreSQL $v, step 2: the export of the volume lost the external version"; }
     pass "PostgreSQL $v, step 2: export of the volume ($counts_a)"
@@ -254,6 +260,26 @@ for v in $VERSIONS; do
             || fail "PostgreSQL $v, step 7: the head version of $UID_DELETED is not a restore in $tree"
     done
     pass "PostgreSQL $v, step 7: restore of $UID_DELETED gives the same etag on both stores"
+    # The deleted alert: PostgreSQL restores it, a volume gives ReadOnly (22.20 item 7).
+    hune restore -c "$D/postgres.hcl" --alert alert-gone
+    printf '%s\n' "$LAST" | grep -q '^version: 3$' || fail "PostgreSQL $v, step 7: the restore of the alert: $LAST"
+    if "$BINARY" restore -c "$D/volume.hcl" --alert alert-gone >"$D/alert-volume.out" 2>&1; then
+        fail "PostgreSQL $v, step 7: a volume restored an alert"
+    fi
+    grep -q 'read-only store' "$D/alert-volume.out" || fail "PostgreSQL $v, step 7: $(cat "$D/alert-volume.out")"
+    hune export -c "$D/postgres.hcl" --to "$D/e"
+    cmp "$D/a/.history-alert/alert-gone/1.alert.json" "$D/e/ops/alert-gone.alert.json" \
+        || fail "PostgreSQL $v, step 7: the restored alert differs from its version 1"
+    pass "PostgreSQL $v, step 7: restore --alert on PostgreSQL, ReadOnly on the volume"
+    # The import carries no state (22.20 item 11): the ten state tables are empty.
+    state=$($DOCKER exec "$CURRENT" psql -U postgres -d hune_drill -At -c \
+        "SELECT (SELECT count(*) FROM hune_alert_runs) + (SELECT count(*) FROM hune_alert_run_log)
+              + (SELECT count(*) FROM hune_alert_series) + (SELECT count(*) FROM hune_alert_values)
+              + (SELECT count(*) FROM hune_alert_incidents) + (SELECT count(*) FROM hune_alert_members)
+              + (SELECT count(*) FROM hune_alert_incident_channels) + (SELECT count(*) FROM hune_alert_outbox)
+              + (SELECT count(*) FROM hune_alert_transitions) + (SELECT count(*) FROM hune_alert_silences)")
+    [ "$state" = 0 ] || fail "PostgreSQL $v: the state tables hold $state rows after the import"
+    pass "PostgreSQL $v: the state tables are empty after the import"
     tool list --binary "$BINARY" --config "$D/volume.hcl" >"$D/list-volume.txt" 2>>"$LOG" \
         || { tail -n 10 "$LOG" >&2; fail "PostgreSQL $v, step 7: serve on the volume"; }
     tool list --binary "$BINARY" --config "$D/postgres.hcl" >"$D/list-postgres.txt" 2>>"$LOG" \

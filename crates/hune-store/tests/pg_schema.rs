@@ -29,6 +29,7 @@ const RELEASED_1: &str = include_str!("fixtures/released/0001.sql");
 const RELEASED_2: &str = include_str!("fixtures/released/0002.sql");
 const DML_2: &str = include_str!("fixtures/dml/schema-2.sql");
 const DML_3: &str = include_str!("fixtures/dml/schema-3.sql");
+const DML_4: &str = include_str!("fixtures/dml/schema-4.sql");
 
 /// One session on a database, with the task of its connection.
 struct Conn {
@@ -272,17 +273,18 @@ fn kinds(events: &[SchemaEvent]) -> Vec<&'static str> {
         .collect()
 }
 
-/// A plan with the schema number 4 and the step 4 `sql`. The step makes the table `hune_sp`.
-fn plan4(sql: &str, min_reader: i32) -> SchemaPlan {
+/// A plan with the schema number 5 and the step 5 `sql`: a step after the steps of this binary. The step makes the table
+/// `hune_sp`.
+fn plan5(sql: &str, min_reader: i32) -> SchemaPlan {
     let mut plan = SchemaPlan::current();
-    plan.version = 4;
+    plan.version = 5;
     plan.min_reader = min_reader;
-    plan.steps.push(SchemaStep { version: 4, sql: sql.to_owned() });
-    plan.tables.push(SchemaTable { since: 4, name: "hune_sp".to_owned(), app_privileges: Vec::new() });
+    plan.steps.push(SchemaStep { version: 5, sql: sql.to_owned() });
+    plan.tables.push(SchemaTable { since: 5, name: "hune_sp".to_owned(), app_privileges: Vec::new() });
     plan
 }
 
-const STEP_4: &str = "CREATE TABLE public.hune_sp (id integer); CREATE INDEX hune_sp_id ON public.hune_sp (id)";
+const STEP_5: &str = "CREATE TABLE public.hune_sp (id integer); CREATE INDEX hune_sp_id ON public.hune_sp (id)";
 
 fn expect_refused(r: Result<Vec<SchemaEvent>, SchemaError>, key: &str, needles: &[&str]) -> SchemaError {
     let e = r.expect_err("the run must be refused");
@@ -298,7 +300,8 @@ fn expect_refused(r: Result<Vec<SchemaEvent>, SchemaError>, key: &str, needles: 
 // The four classes of a database with a Hune schema, and the empty database.
 // ---------------------------------------------------------------------------------------------
 
-/// An empty database owned by the owner role: the full schema, the version row 3/3, the events Plan and Created.
+/// An empty database owned by the owner role: the full schema, the version row 4/3, the events Plan and Created (SP-20,
+/// AL-T01).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn empty_store_is_created() {
@@ -307,16 +310,16 @@ async fn empty_store_is_created() {
     assert_eq!(kinds(&events), ["plan", "created"], "{events:?}");
     match &events[0] {
         SchemaEvent::Plan { from, to, min_reader, steps, wal_lsn } => {
-            assert_eq!((*from, *to, *min_reader), (0, 3, 3));
+            assert_eq!((*from, *to, *min_reader), (0, 4, 3));
             assert!(steps.is_empty(), "a new schema runs no step");
             let (hi, lo) = wal_lsn.split_once('/').expect("an LSN has a slash");
             assert!(u64::from_str_radix(hi, 16).is_ok() && u64::from_str_radix(lo, 16).is_ok(), "{wal_lsn}");
         }
         other => panic!("{other:?}"),
     }
-    assert!(matches!(events[1], SchemaEvent::Created { to: 3, min_reader: 3, .. }), "{events:?}");
+    assert!(matches!(events[1], SchemaEvent::Created { to: 4, min_reader: 3, .. }), "{events:?}");
     let admin = ctx.admin(&ctx.db).await;
-    assert_eq!(version_row(&admin).await.0, 3);
+    assert_eq!(version_row(&admin).await.0, 4);
     assert_eq!(version_row(&admin).await.1, Some(3));
     let owner: String = admin
         .client
@@ -349,7 +352,7 @@ async fn same_version_is_current_and_the_grants_run_again() {
         .unwrap();
     let events = ctx.prepare(&ctx.db).await.unwrap();
     assert_eq!(kinds(&events), ["plan", "current"], "{events:?}");
-    assert!(matches!(events[1], SchemaEvent::Current { version: 3, min_reader: 3, binary: 3, .. }), "{events:?}");
+    assert!(matches!(events[1], SchemaEvent::Current { version: 4, min_reader: 3, binary: 4, .. }), "{events:?}");
     let after = (version_row(&admin).await, catalog(&admin).await);
     assert_eq!(before, after, "the version row (with its xmin) and the catalog stay as they were");
     let acl = acl(&admin, &ctx.owner).await;
@@ -360,24 +363,33 @@ async fn same_version_is_current_and_the_grants_run_again() {
     ctx.finish().await;
 }
 
-/// An older store with rows, made by the released SQL, at version 1 and at version 2: upgraded
-/// to 3, the rows byte-identical, the catalog the same as the one of a new store, the grants exact.
+/// An older store with rows, made by the released SQL, at version 1 and at version 2, and a store of a binary of schema
+/// 3: upgraded to 4, the rows byte-identical, the catalog the same as the one of a new store, the grants exact (SP-22).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn older_store_with_rows_is_upgraded() {
-    for from in [1, 2] {
+    for from in [1, 2, 3] {
         let mut ctx = Ctx::new(&format!("old{from}")).await;
-        let db = ctx.legacy("legacy", from).await;
+        let db = if from == 3 {
+            // A store that a binary of schema 3 made and wrote (26.17).
+            let db = ctx.legacy("legacy", 2).await;
+            ctx.prepare_with(&db, &pg_support::plan3()).await.unwrap();
+            db
+        } else {
+            ctx.legacy("legacy", from).await
+        };
         let admin = ctx.admin(&db).await;
         let rows_before = rows(&admin).await;
         assert!(rows_before.len() >= 7, "{rows_before:?}");
         let events = ctx.prepare(&db).await.unwrap();
-        let want: Vec<&str> = if from == 1 { vec!["plan", "migrated", "migrated"] } else { vec!["plan", "migrated"] };
+        let steps: Vec<i32> = ((from + 1)..=4).collect();
+        let mut want: Vec<&str> = vec!["plan"];
+        want.extend(steps.iter().map(|_| "migrated"));
         assert_eq!(kinds(&events), want, "{events:?}");
         match &events[0] {
-            SchemaEvent::Plan { from: f, to, steps, .. } => {
-                assert_eq!((*f, *to), (from, 3));
-                assert_eq!(*steps, if from == 1 { vec![2, 3] } else { vec![3] });
+            SchemaEvent::Plan { from: f, to, steps: s, .. } => {
+                assert_eq!((*f, *to), (from, 4));
+                assert_eq!(*s, steps);
             }
             other => panic!("{other:?}"),
         }
@@ -388,10 +400,11 @@ async fn older_store_with_rows_is_upgraded() {
                 _ => None,
             })
             .collect();
-        assert_eq!(migrated, if from == 1 { vec![(1, 2, 2), (2, 3, 3)] } else { vec![(2, 3, 3)] });
+        let want: Vec<(i32, i32, i32)> = steps.iter().map(|s| (s - 1, *s, *s)).collect();
+        assert_eq!(migrated, want);
         assert_eq!(rows(&admin).await, rows_before, "the rows are byte-identical (from {from})");
         let vr = version_row(&admin).await;
-        assert_eq!((vr.0, vr.1), (3, Some(3)));
+        assert_eq!((vr.0, vr.1), (4, Some(3)));
         // The catalog is the one of a new store.
         let fresh = ctx.database("fresh").await;
         ctx.prepare(&fresh).await.unwrap();
@@ -409,7 +422,8 @@ async fn older_store_with_rows_is_upgraded() {
     }
 }
 
-/// The catalog of `base.sql` is the catalog of the released step 1, the released step 2 and the step 3.
+/// The catalog of `base.sql` is the catalog of the released step 1, the released step 2, the step 3 and the step 4
+/// (SP-23).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn base_sql_makes_the_catalog_of_the_released_steps() {
@@ -421,70 +435,104 @@ async fn base_sql_makes_the_catalog_of_the_released_steps() {
         owner.client.batch_execute(&format!("BEGIN; {RELEASED_2}; COMMIT")).await.unwrap();
         let step3 = STEP_SQL.iter().find(|s| s.0 == 3).expect("step 3").1;
         owner.client.batch_execute(&format!("BEGIN; {step3}; COMMIT")).await.unwrap();
+        let step4 = STEP_SQL.iter().find(|s| s.0 == 4).expect("step 4").1;
+        owner.client.batch_execute(&format!("BEGIN; {step4}; COMMIT")).await.unwrap();
     }
     let made = ctx.database("made").await;
     ctx.prepare(&made).await.unwrap();
     let a = catalog(&ctx.admin(&released).await).await;
     let b = catalog(&ctx.admin(&made).await).await;
-    assert!(a.len() > 40, "the catalog is read: {} lines", a.len());
+    assert!(a.len() > 300, "the catalog is read: {} lines", a.len());
     assert_eq!(a, b);
+    // AL-T02: schema 4 has 16 tables, and step 4 has 12 indexes beside its keys (26.4 rule 1).
+    let admin = ctx.admin(&made).await;
+    let tables: i64 =
+        admin.client.query_one("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'", &[]).await.unwrap().get(0);
+    assert_eq!(tables, 16, "AL-T02");
+    let indexes: i64 = admin
+        .client
+        .query_one(
+            "SELECT count(*) FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid \
+             JOIN pg_class t ON t.oid = x.indrelid \
+             WHERE t.relnamespace = 'public'::regnamespace AND t.relname LIKE 'hune_alert%' \
+               AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid)",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(indexes, 12, "AL-T02");
+    let sequences: i64 = admin
+        .client
+        .query_one("SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'S'", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(sequences, 0, "AL-T03: the step makes no sequence");
     ctx.finish().await;
 }
 
-/// A newer schema inside the window: an old binary (M = 3, plan of this binary) finds N = 4, K = 3. It changes
-/// nothing, and it does not run the grants. A binary of M = 4 runs them.
+/// A newer schema inside the window: an old binary (M = 3, the plan of a binary of schema 3) finds N = 4, K = 3. It
+/// changes nothing, and it does not run the grants. A binary of M = 4 runs them (SP-24, AL-T05, 26.17 rule 2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn newer_version_inside_the_window_is_current_without_grants() {
     let ctx = Ctx::new("window").await;
-    ctx.prepare(&ctx.db).await.unwrap();
-    let new_binary = plan4(STEP_4, 3);
-    let events = ctx.prepare_with(&ctx.db, &new_binary).await.unwrap();
+    let old_binary = pg_support::plan3();
+    let events = ctx.prepare_with(&ctx.db, &old_binary).await.unwrap();
+    assert_eq!(kinds(&events), ["plan", "created"], "{events:?}");
+    let events = ctx.prepare(&ctx.db).await.unwrap();
     assert_eq!(kinds(&events), ["plan", "migrated"], "{events:?}");
     let admin = ctx.admin(&ctx.db).await;
     let app = ctx.app.clone();
     admin.client.batch_execute(&format!("GRANT INSERT ON public.hune_schema TO \"{app}\"")).await.unwrap();
     let before = (version_row(&admin).await, catalog(&admin).await, acl(&admin, &ctx.owner).await);
     assert_eq!((before.0.0, before.0.1), (4, Some(3)));
-    let events = ctx.prepare(&ctx.db).await.unwrap();
+    let events = ctx.prepare_with(&ctx.db, &old_binary).await.unwrap();
     assert_eq!(kinds(&events), ["plan", "current"], "{events:?}");
     assert!(matches!(events[1], SchemaEvent::Current { version: 4, min_reader: 3, binary: 3, .. }), "{events:?}");
     let after = (version_row(&admin).await, catalog(&admin).await, acl(&admin, &ctx.owner).await);
     assert_eq!(before, after, "an old binary changes neither the schema, nor the version row, nor the grants");
     assert!(after.2.contains(&format!("table hune_schema {app} INSERT")), "no grants run");
-    // The old binary opens the store with the application role.
-    PgStore::open_expecting(ctx.app_options(&ctx.db), 3).await.expect("M = 3 opens N = 4 with K = 3");
+    // The old binary opens the store with the application role, and saves a dashboard (AL-T05).
+    let old = AnyStore::Postgres(
+        PgStore::open_expecting(ctx.app_options(&ctx.db), 3).await.expect("M = 3 opens N = 4 with K = 3"),
+    );
+    old.create_folder(&fid("f"), &FolderTitle::parse("Folder").unwrap()).await.unwrap();
+    let d = doc("d1", "First");
+    old.create(&fid("f"), &d, VersionKind::Create, &meta(1)).await.unwrap();
+    old.save(&doc("d1", "Second"), d.etag(), &fid("f"), VersionKind::Save, &meta(2)).await.unwrap();
     // A binary of M = 4 runs the grants again.
-    let events = ctx.prepare_with(&ctx.db, &new_binary).await.unwrap();
+    let events = ctx.prepare(&ctx.db).await.unwrap();
     assert!(matches!(events[1], SchemaEvent::Current { version: 4, binary: 4, .. }), "{events:?}");
     assert!(!acl(&admin, &ctx.owner).await.contains(&format!("table hune_schema {app} INSERT")));
     ctx.finish().await;
 }
 
-/// The schema is outside the window (K = 4 above M = 3): refused. The message gives N, K and M.
+/// The schema is outside the window (K = 5 above M = 4): refused. The message gives N, K and M (SP-25).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn outside_the_window_is_refused() {
     let ctx = Ctx::new("outside").await;
     ctx.prepare(&ctx.db).await.unwrap();
     let admin = ctx.admin(&ctx.db).await;
-    admin.client.execute("UPDATE public.hune_schema SET version = 5, min_reader = 4", &[]).await.unwrap();
+    admin.client.execute("UPDATE public.hune_schema SET version = 6, min_reader = 5", &[]).await.unwrap();
     let before = rows(&admin).await;
     let e = expect_refused(
         ctx.prepare(&ctx.db).await,
         "storage.postgres.database",
         &[
             "outside the window",
-            "database schema number is 5",
-            "min_reader is 4",
-            "schema number 3",
-            "schema number 4 or newer",
+            "database schema number is 6",
+            "min_reader is 5",
+            "schema number 4",
+            "schema number 5 or newer",
         ],
     );
     assert!(!e.message.contains("migrate-store"), "{e}");
     let open = PgStore::open(ctx.app_options(&ctx.db)).await.unwrap_err();
     assert_eq!(open.kind, PgOpenErrorKind::SchemaNewer, "{open}");
-    assert!(open.message.contains("min_reader is 4") && open.message.contains("schema number 3"), "{open}");
+    assert!(open.message.contains("min_reader is 5") && open.message.contains("schema number 4"), "{open}");
     assert_eq!(rows(&admin).await, before);
     ctx.finish().await;
 }
@@ -581,7 +629,7 @@ async fn foreign_objects_are_refused() {
     expect_refused(
         ctx.prepare(&db).await,
         "storage.postgres.database",
-        &["schema 3 does not have", "relation public.foreign_y"],
+        &["schema 4 does not have", "relation public.foreign_y"],
     );
     // A table of Hune that another role owns.
     let db = ctx.database("owned").await;
@@ -698,7 +746,7 @@ async fn kill_9_child() {
         app_password: PW.to_owned(),
         ..base
     };
-    let plan = plan4("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(8)", 3);
+    let plan = plan5("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(8)", 3);
     let r = prepare_schema_with(&cfg.app_options(&db, 100), &cfg.owner_options(), &plan, &mut |_| {}).await;
     println!("child ended: {r:?}");
 }
@@ -749,9 +797,9 @@ async fn kill_9_in_the_middle_of_a_step() {
         admin.client.query_one("SELECT to_regclass('public.hune_sp') IS NOT NULL", &[]).await.unwrap().get(0);
     assert!(!table, "the step is not committed");
     // The next run waits for the dead session to end, and then finishes the step.
-    let events = ctx.prepare_with(&ctx.db, &plan4(STEP_4, 3)).await.unwrap();
+    let events = ctx.prepare_with(&ctx.db, &plan5(STEP_5, 3)).await.unwrap();
     assert_eq!(kinds(&events), ["plan", "migrated"], "{events:?}");
-    assert_eq!(version_row(&admin).await.0, 4);
+    assert_eq!(version_row(&admin).await.0, 5);
     let table: bool =
         admin.client.query_one("SELECT to_regclass('public.hune_sp') IS NOT NULL", &[]).await.unwrap().get(0);
     assert!(table);
@@ -778,8 +826,8 @@ async fn lock_held_by_a_foreign_session_is_temporary() {
     assert_eq!(version_row(&admin).await.0, 2, "the store is unchanged");
     admin.client.query_one("SELECT pg_advisory_unlock($1)", &[&LOCK_KEY]).await.unwrap();
     let events = ctx.prepare(&db).await.unwrap();
-    assert_eq!(kinds(&events), ["plan", "migrated"]);
-    assert_eq!(version_row(&admin).await.0, 3);
+    assert_eq!(kinds(&events), ["plan", "migrated", "migrated"]);
+    assert_eq!(version_row(&admin).await.0, 4);
     ctx.finish().await;
 }
 
@@ -806,8 +854,8 @@ async fn long_transaction_blocks_the_ddl() {
         assert_eq!(version_row(&admin).await.0, 2, "{mode}: unchanged");
     }
     let events = ctx.prepare(&db).await.unwrap();
-    assert_eq!(kinds(&events), ["plan", "migrated"]);
-    assert_eq!(version_row(&admin).await.0, 3);
+    assert_eq!(kinds(&events), ["plan", "migrated", "migrated"]);
+    assert_eq!(version_row(&admin).await.0, 4);
     ctx.finish().await;
 }
 
@@ -819,15 +867,15 @@ async fn a_step_over_the_statement_timeout_is_refused() {
     ctx.prepare(&ctx.db).await.unwrap();
     let mut owner = ctx.owner_options();
     owner.statement_timeout = Duration::from_secs(1);
-    let plan = plan4("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(4)", 3);
+    let plan = plan5("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(4)", 3);
     let mut events = Vec::new();
     let e = prepare_schema_with(&ctx.app_options(&ctx.db), &owner, &plan, &mut |ev| events.push(ev)).await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
     assert_eq!(e.key, "storage.postgres.owner.statement_timeout");
     assert_eq!(e.sqlstate.as_deref(), Some("57014"));
-    assert!(e.message.contains("the step 4") && e.message.contains("1 s"), "{e}");
+    assert!(e.message.contains("the step 5") && e.message.contains("1 s"), "{e}");
     assert_eq!(kinds(&events), ["plan"], "no step event after a rollback");
-    assert_eq!(version_row(&ctx.admin(&ctx.db).await).await.0, 3);
+    assert_eq!(version_row(&ctx.admin(&ctx.db).await).await.0, 4);
     ctx.finish().await;
 }
 
@@ -946,22 +994,31 @@ async fn owner_superuser_bypassrls_and_wrong_password_are_refused() {
 // The window, the application role, the grants, the extensions.
 // ---------------------------------------------------------------------------------------------
 
-/// An old binary (M = 3) keeps working while a new binary runs a slow expand-only step 4, and after it. The window
-/// holds. `check_schema` of the old binary refuses when K moves above 3.
+/// An old binary (M = 3) keeps working while a new binary runs the step 4 of this binary, made slow, and after it. The
+/// step names no table of schema 3, so it takes no lock that the old binary waits for (26.17 rules 1 and 2). The window
+/// holds. `check_schema` of the old binary refuses when K moves above 3 (SP-39, AL-T05).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn an_old_binary_keeps_working_during_and_after_step_4() {
     let ctx = Ctx::new("rolling").await;
-    ctx.prepare(&ctx.db).await.unwrap();
+    ctx.prepare_with(&ctx.db, &pg_support::plan3()).await.unwrap();
     let old = PgStore::open_expecting(ctx.app_options(&ctx.db), 3).await.unwrap();
     let store = AnyStore::Postgres(old.clone());
     store.create_folder(&fid("f"), &FolderTitle::parse("Folder").unwrap()).await.unwrap();
     store.create(&fid("f"), &doc("d1", "First"), VersionKind::Create, &meta(1)).await.unwrap();
     old.check_schema().await.expect("window before the step");
-    let plan = plan4("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(3)", 3);
+    let mut plan = SchemaPlan::current();
+    for s in &mut plan.steps {
+        if s.version == 4 {
+            s.sql = format!("{}\nSELECT pg_catalog.pg_sleep(3);", s.sql);
+        }
+    }
     let (app, owner) = (ctx.app_options(&ctx.db), ctx.owner_options());
-    let step = tokio::spawn(async move { prepare_schema_with(&app, &owner, &plan, &mut |_| {}).await });
-    // The old binary works while the step runs (the step holds the lock of the schema, not the tables).
+    let step = tokio::spawn(async move {
+        let mut events = Vec::new();
+        prepare_schema_with(&app, &owner, &plan, &mut |e| events.push(e)).await.map(|()| events)
+    });
+    // The old binary works while the step runs (the step holds the lock of the schema, not the tables of schema 3).
     let t = Instant::now();
     let mut n: u64 = 0;
     while !step.is_finished() {
@@ -973,13 +1030,16 @@ async fn an_old_binary_keeps_working_during_and_after_step_4() {
         assert!(t.elapsed() < Duration::from_secs(30));
     }
     assert!(n >= 2, "the old binary made {n} saves during the step");
-    step.await.unwrap().expect("the step finishes");
+    let events = step.await.unwrap().expect("the step finishes");
+    assert_eq!(kinds(&events), ["plan", "migrated"], "{events:?}");
+    let admin = ctx.admin(&ctx.db).await;
+    assert_eq!((version_row(&admin).await.0, version_row(&admin).await.1), (4, Some(3)), "26.17 rule 1");
     old.check_schema().await.expect("window after the step");
     let current = store.get(&hune_store::conformance::uid("d1")).await.unwrap();
     store.save(&doc("d1", "After"), &current.etag, &fid("f"), VersionKind::Save, &meta(99)).await.unwrap();
     PgStore::open_expecting(ctx.app_options(&ctx.db), 3).await.expect("a new old-binary start inside the window");
     // K moves above 3: the old binary leaves the window.
-    ctx.admin(&ctx.db).await.client.execute("UPDATE public.hune_schema SET min_reader = 4", &[]).await.unwrap();
+    admin.client.execute("UPDATE public.hune_schema SET min_reader = 4", &[]).await.unwrap();
     let e = old.check_schema().await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
     assert!(
@@ -1003,7 +1063,7 @@ async fn check_schema_refuses_a_missing_table_and_an_older_schema() {
     admin.client.execute("UPDATE public.hune_schema SET version = 2, min_reader = NULL", &[]).await.unwrap();
     let e = store.check_schema().await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
-    assert!(e.message.contains("lower than the schema number 3"), "{e}");
+    assert!(e.message.contains("lower than the schema number 4"), "{e}");
     admin.client.batch_execute("DROP TABLE public.hune_schema").await.unwrap();
     let e = store.check_schema().await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
@@ -1119,7 +1179,7 @@ async fn grants_are_the_exact_list() {
     assert!(before.iter().any(|a| a.starts_with("default r")), "the legacy default privileges exist: {before:?}");
     ctx.prepare(&db).await.unwrap();
     let got = acl(&admin, &ctx.owner).await;
-    let want: BTreeSet<String> = [
+    let mut want: BTreeSet<String> = [
         format!("schema public {app} USAGE"),
         format!("table hune_schema {app} SELECT"),
         format!("table hune_folders {app} SELECT"),
@@ -1137,6 +1197,29 @@ async fn grants_are_the_exact_list() {
     ]
     .into_iter()
     .collect();
+    // The twelve tables of step 4 with the rights of 26.7 (AL-T03): the tables that only get rows have no UPDATE.
+    for t in [
+        "hune_alerts",
+        "hune_alert_versions",
+        "hune_alert_runs",
+        "hune_alert_run_log",
+        "hune_alert_series",
+        "hune_alert_values",
+        "hune_alert_incidents",
+        "hune_alert_members",
+        "hune_alert_incident_channels",
+        "hune_alert_outbox",
+        "hune_alert_transitions",
+        "hune_alert_silences",
+    ] {
+        let append =
+            matches!(t, "hune_alert_versions" | "hune_alert_run_log" | "hune_alert_values" | "hune_alert_transitions");
+        for r in ["SELECT", "INSERT", "UPDATE", "DELETE"] {
+            if !(append && r == "UPDATE") {
+                want.insert(format!("table {t} {app} {r}"));
+            }
+        }
+    }
     assert_eq!(got, want);
     // PUBLIC has neither USAGE nor CREATE on the schema, and the grant option of the application role is gone.
     let usage: bool =
@@ -1155,9 +1238,10 @@ async fn grants_are_the_exact_list() {
     ctx.finish().await;
 }
 
-/// The DML of schema 2 (the statements of the released binary, frozen) and of schema 3 run as the application role against schema 3
-/// and against a schema 4 that an expand-only step made (a table, a column with a default, an index). They also run
-/// against the schema 2 that they were made for, so the fixtures are valid.
+/// The DML of schema 2 (the statements of the released binary, frozen), of schema 3 and of schema 4 run as the
+/// application role against schema 4 and against a schema 5 that an expand-only step made (a table, a column with a
+/// default, an index). The DML of 2 and 3 also runs against the schema 3 of a binary of schema 3, and the DML of 2
+/// against the schema 2 that it was made for, so the fixtures are valid (SP-45, AL-T05, 26.17 rule 6).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn the_dml_of_the_previous_schemas_runs_on_the_new_schemas() {
@@ -1173,24 +1257,31 @@ async fn the_dml_of_the_previous_schemas_runs_on_the_new_schemas() {
         .await
         .unwrap();
     run_dml(&ctx, &legacy, DML_2).await;
-    // Schema 3.
+    // Schema 3, as a binary of schema 3 makes it.
     let db3 = ctx.database("three").await;
-    ctx.prepare(&db3).await.unwrap();
+    ctx.prepare_with(&db3, &pg_support::plan3()).await.unwrap();
     run_dml(&ctx, &db3, DML_2).await;
     run_dml(&ctx, &db3, DML_3).await;
-    // Schema 4: the step adds a table, a column with a default, and an index.
+    // Schema 4: the step 4 of this binary.
+    let db4 = ctx.database("four").await;
+    ctx.prepare(&db4).await.unwrap();
+    run_dml(&ctx, &db4, DML_2).await;
+    run_dml(&ctx, &db4, DML_3).await;
+    run_dml(&ctx, &db4, DML_4).await;
+    // Schema 5: the step adds a table, a column with a default, and an index.
     let step = "CREATE TABLE public.hune_sp (id integer); \
                 ALTER TABLE public.hune_dashboards ADD COLUMN extra text NOT NULL DEFAULT 'x'; \
                 ALTER TABLE public.hune_folders ADD COLUMN note text; \
                 CREATE INDEX hune_sp_id ON public.hune_sp (id)";
-    let db4 = ctx.database("four").await;
-    ctx.prepare(&db4).await.unwrap();
-    ctx.prepare_with(&db4, &plan4(step, 3)).await.unwrap();
-    run_dml(&ctx, &db4, DML_2).await;
-    run_dml(&ctx, &db4, DML_3).await;
+    let db5 = ctx.database("five").await;
+    ctx.prepare(&db5).await.unwrap();
+    ctx.prepare_with(&db5, &plan5(step, 3)).await.unwrap();
+    run_dml(&ctx, &db5, DML_2).await;
+    run_dml(&ctx, &db5, DML_3).await;
+    run_dml(&ctx, &db5, DML_4).await;
     // The new objects hold rows: a row in the new table, and rows with a value in the new columns. The old
     // DML runs again, with rows that it does not know in the tables that it uses.
-    let admin = ctx.admin(&db4).await;
+    let admin = ctx.admin(&db5).await;
     admin
         .client
         .batch_execute(
@@ -1204,8 +1295,9 @@ async fn the_dml_of_the_previous_schemas_runs_on_the_new_schemas() {
         )
         .await
         .unwrap();
-    run_dml(&ctx, &db4, DML_2).await;
-    run_dml(&ctx, &db4, DML_3).await;
+    run_dml(&ctx, &db5, DML_2).await;
+    run_dml(&ctx, &db5, DML_3).await;
+    run_dml(&ctx, &db5, DML_4).await;
     ctx.finish().await;
 }
 
@@ -1558,7 +1650,10 @@ async fn repeatable_read_default_concurrent_upgrade() {
         assert!(r.is_ok(), "each replica starts: {r:?}");
     }
     let names: Vec<_> = out.iter().map(|r| kinds(r.as_ref().unwrap())).collect();
-    assert!(names.contains(&vec!["plan", "migrated"]) && names.contains(&vec!["plan", "current"]), "{names:?}");
+    assert!(
+        names.contains(&vec!["plan", "migrated", "migrated"]) && names.contains(&vec!["plan", "current"]),
+        "{names:?}"
+    );
     ctx.finish().await;
 }
 
@@ -1618,7 +1713,7 @@ async fn transaction_timeout_on_the_owner_role_does_not_stop_the_start() {
         return;
     }
     admin.client.batch_execute(&format!("ALTER ROLE \"{}\" SET transaction_timeout = '1s'", ctx.owner)).await.unwrap();
-    let plan = plan4("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(2.5)", 3);
+    let plan = plan5("CREATE TABLE public.hune_sp (id integer); SELECT pg_catalog.pg_sleep(2.5)", 3);
     let events = ctx.prepare_with(&ctx.db, &plan).await.expect("the step runs longer than the role timeout");
     assert_eq!(kinds(&events), ["plan", "migrated"], "{events:?}");
     ctx.finish().await;
@@ -1642,7 +1737,7 @@ async fn the_owner_session_has_the_settings_of_the_schema_work() {
                 WHERE name IN ('client_connection_check_interval', 'tcp_keepalives_idle', 'tcp_keepalives_interval', \
                 'tcp_keepalives_count', 'tcp_user_timeout', 'idle_in_transaction_session_timeout', 'transaction_isolation', \
                 'statement_timeout', 'lock_timeout', 'transaction_timeout')";
-    ctx.prepare_with(&ctx.db, &plan4(step, 3)).await.expect("step 4");
+    ctx.prepare_with(&ctx.db, &plan5(step, 3)).await.expect("step 4");
     let rows = admin.client.query("SELECT name, setting FROM public.hune_sp", &[]).await.unwrap();
     let get = |n: &str| rows.iter().find(|r| r.get::<_, String>(0) == n).map(|r| r.get::<_, String>(1));
     assert_eq!(get("client_connection_check_interval").as_deref(), Some("1000"));
@@ -1687,7 +1782,7 @@ async fn kill_9_lock_child() {
         app_password: PW.to_owned(),
         ..config()
     };
-    let plan = plan4("CREATE TABLE public.hune_sp (id integer); ALTER TABLE public.hune_folders ADD COLUMN lw text", 3);
+    let plan = plan5("CREATE TABLE public.hune_sp (id integer); ALTER TABLE public.hune_folders ADD COLUMN lw text", 3);
     let r = prepare_schema_with(&cfg.app_options(&db, 100), &cfg.owner_options(), &plan, &mut |_| {}).await;
     println!("child ended: {r:?}");
 }
@@ -1756,7 +1851,7 @@ async fn the_plan_and_migrated_start_from_the_locked_version() {
     let (app, owner) = (ctx.app_options(&db), ctx.owner_options());
     let run = tokio::spawn(async move {
         let mut events = Vec::new();
-        prepare_schema_with(&app, &owner, &plan4(STEP_4, 3), &mut |e| events.push(e)).await.map(|()| events)
+        prepare_schema_with(&app, &owner, &plan5(STEP_5, 3), &mut |e| events.push(e)).await.map(|()| events)
     });
     // Wait until the run waits for the advisory lock.
     let t = Instant::now();
@@ -1777,7 +1872,7 @@ async fn the_plan_and_migrated_start_from_the_locked_version() {
         assert!(t.elapsed() < Duration::from_secs(20));
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // Another binary (M = 3) upgrades 2 to 3 while it holds the lock.
+    // Another binary (M = 3) upgrades 2 to 3 while it holds the lock. The run then applies the steps 4 and 5.
     let step3 = STEP_SQL.iter().find(|(v, _)| *v == 3).unwrap().1;
     admin
         .client
@@ -1786,9 +1881,10 @@ async fn the_plan_and_migrated_start_from_the_locked_version() {
         .unwrap();
     admin.client.query_one("SELECT pg_advisory_unlock($1)", &[&LOCK_KEY]).await.unwrap();
     let events = run.await.unwrap().unwrap();
-    assert_eq!(kinds(&events), ["plan", "migrated"], "{events:?}");
-    assert!(matches!(&events[0], SchemaEvent::Plan { from: 3, to: 4, steps, .. } if steps == &[4]), "{events:?}");
+    assert_eq!(kinds(&events), ["plan", "migrated", "migrated"], "{events:?}");
+    assert!(matches!(&events[0], SchemaEvent::Plan { from: 3, to: 5, steps, .. } if steps == &[4, 5]), "{events:?}");
     assert!(matches!(events[1], SchemaEvent::Migrated { from: 3, to: 4, step: 4, .. }), "{events:?}");
+    assert!(matches!(events[2], SchemaEvent::Migrated { from: 4, to: 5, step: 5, .. }), "{events:?}");
     ctx.finish().await;
 }
 
@@ -1807,9 +1903,9 @@ async fn the_plan_of_a_replica_that_waited_has_no_step() {
     let out = two_replicas(&ctx, &db, &plan).await;
     let second = out[1].as_ref().expect("the second replica starts");
     assert_eq!(kinds(second), ["plan", "current"], "{second:?}");
-    assert!(matches!(&second[0], SchemaEvent::Plan { from: 3, to: 3, steps, .. } if steps.is_empty()), "{second:?}");
+    assert!(matches!(&second[0], SchemaEvent::Plan { from: 4, to: 4, steps, .. } if steps.is_empty()), "{second:?}");
     let first = out[0].as_ref().expect("the first replica starts");
-    assert!(matches!(&first[0], SchemaEvent::Plan { from: 2, to: 3, steps, .. } if steps == &[3]), "{first:?}");
+    assert!(matches!(&first[0], SchemaEvent::Plan { from: 2, to: 4, steps, .. } if steps == &[3, 4]), "{first:?}");
     ctx.finish().await;
 }
 

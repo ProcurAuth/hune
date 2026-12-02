@@ -32,6 +32,7 @@ impl Vol {
             read_only,
             rescan_interval: Duration::from_secs(1),
             history_keep: keep,
+            alerts: true,
         };
         AnyStore::Volume(VolumeStore::open(opts).await.unwrap())
     }

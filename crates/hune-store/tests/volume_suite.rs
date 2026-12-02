@@ -37,6 +37,7 @@ impl Env {
             read_only,
             rescan_interval: Duration::from_secs(1),
             history_keep: keep,
+            alerts: false,
         }
     }
 
@@ -123,6 +124,7 @@ async fn sv_01_path_rules() {
             read_only: true,
             rescan_interval: Duration::from_secs(1),
             history_keep: 100,
+            alerts: false,
         })
         .await
     };
@@ -155,6 +157,7 @@ async fn sv_02_root_absent_file_unreadable() {
             read_only: ro,
             rescan_interval: Duration::from_secs(1),
             history_keep: 100,
+            alerts: false,
         })
         .await
     };
@@ -243,9 +246,10 @@ async fn sv_07_symbolic_links() {
     // A folder that is a link.
     mkfolder(&w, "real").await;
     symlink(env.path("real"), env.path("linkdir")).unwrap();
-    // A dashboard file that is a link, and a `_folder.json` that is a link.
-    fs::write(env.path("outside.json"), doc("d9", "Out").bytes()).unwrap();
-    symlink(env.path("outside.json"), env.path("f/d9.json")).unwrap();
+    // A dashboard file that is a link, and a `_folder.json` that is a link. The target of the link has a name that the
+    // scan ignores: a file `<uid>.json` at the root is a dashboard without a folder (5.10 rule 5).
+    fs::write(env.path(".outside.json"), doc("d9", "Out").bytes()).unwrap();
+    symlink(env.path(".outside.json"), env.path("f/d9.json")).unwrap();
     fs::create_dir(env.path("nofile")).unwrap();
     symlink(env.path("real/_folder.json"), env.path("nofile/_folder.json")).unwrap();
     let snap = w.load().await.unwrap();
@@ -420,6 +424,7 @@ async fn sv_14_rename_over_the_old_file() {
     assert_eq!(
         ev,
         vec![&StoreEvent::ExternalChange {
+            kind: hune_store::DocKind::Dashboard,
             uid: uid("d1"),
             folder: fid("f"),
             etag_before: Some(*d.etag()),

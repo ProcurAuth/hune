@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The catalog (5.8): the copy of the store in the memory of the instance.
+//! The catalog (5.8): the copy of the store in the memory of the instance. It holds the entries of both kinds of
+//! document (5.8 item 8, 22.14): the dashboards and the alerts, each kind with its own uids (22.9).
 
 use std::collections::BTreeMap;
 use std::ops::Bound;
@@ -9,7 +10,10 @@ use std::time::{Duration, Instant};
 use crate::store::AnyStore;
 use crate::store::{Delta, EntryKey, FolderState, Marks, Snapshot, Store, StoreEvent};
 use crate::stores::Stores;
-use crate::types::{CatalogEntry, FolderId, FolderRecord, StoreError, Uid, ValidationError};
+use crate::types::{
+    AlertEntry, AnyEntry, CanonicalAlert, CanonicalDocument, CatalogEntry, DocKind, FolderId, FolderRecord,
+    StoreDocument, StoreError, Uid, ValidationError,
+};
 
 /// A change of the sync state, for the log lines `store.sync_failed` and `store.sync_recovered`
 /// and the metric `hune_store_up` (5.8, item 6).
@@ -31,9 +35,9 @@ pub struct PollSummary {
     pub folders_changed: usize,
     /// Folders removed.
     pub folders_removed: usize,
-    /// Entries new or changed.
+    /// Entries new or changed, of both kinds.
     pub entries_changed: usize,
-    /// Entries removed.
+    /// Entries removed, of both kinds.
     pub entries_removed: usize,
 }
 
@@ -55,15 +59,20 @@ pub struct CatalogStats {
     pub folders: usize,
     /// Invalid folders.
     pub invalid_folders: usize,
-    /// Valid entries.
+    /// Valid dashboard entries.
     pub dashboards: usize,
-    /// Invalid entries.
+    /// Invalid dashboard entries.
     pub invalid: usize,
+    /// Valid alert entries.
+    pub alerts: usize,
+    /// Invalid alert entries.
+    pub invalid_alerts: usize,
 }
 
 struct State {
     folders: BTreeMap<FolderId, FolderState>,
     entries: BTreeMap<EntryKey, Arc<CatalogEntry>>,
+    alerts: BTreeMap<EntryKey, Arc<AlertEntry>>,
     marks: Arc<Marks>,
     /// The count of the own writes that the catalog took (`refresh_uid`, `refresh_folders`). A poll that reads the store
     /// while an own write happens holds an old picture: the poll compares this count before it applies the changes.
@@ -89,20 +98,34 @@ fn first_key(uid: &Uid) -> Option<EntryKey> {
     Some((uid.clone(), FolderId::root()))
 }
 
+/// The keys of the entries of one uid in a map of one kind.
+fn keys_of<V>(map: &BTreeMap<EntryKey, V>, uid: &Uid) -> Vec<EntryKey> {
+    let Some(start) = first_key(uid) else { return Vec::new() };
+    map.range((Bound::Included(start), Bound::Unbounded)).map(|(k, _)| k).take_while(|k| k.0 == *uid).cloned().collect()
+}
+
+/// The entry of a uid in a map of one kind. When two folders hold the uid, the entry of the first folder.
+fn first_of<V: Clone>(map: &BTreeMap<EntryKey, V>, uid: &Uid) -> Option<V> {
+    let start = first_key(uid)?;
+    map.range((Bound::Included(start), Bound::Unbounded)).next().filter(|(k, _)| k.0 == *uid).map(|(_, e)| e.clone())
+}
+
 impl State {
-    fn remove_uid(&mut self, uid: &Uid) {
-        let Some(start) = first_key(uid) else { return };
-        let keys: Vec<EntryKey> = self
-            .entries
-            .range((Bound::Included(start), Bound::Unbounded))
-            .map(|(k, _)| k)
-            .take_while(|k| k.0 == *uid)
-            .cloned()
-            .collect();
+    fn remove_uid(&mut self, kind: DocKind, uid: &Uid) {
         let marks = Arc::make_mut(&mut self.marks);
-        for k in keys {
-            self.entries.remove(&k);
-            marks.entries.remove(&k);
+        match kind {
+            DocKind::Dashboard => {
+                for k in keys_of(&self.entries, uid) {
+                    self.entries.remove(&k);
+                    marks.entries.remove(&k);
+                }
+            }
+            DocKind::Alert => {
+                for k in keys_of(&self.alerts, uid) {
+                    self.alerts.remove(&k);
+                    marks.alerts.remove(&k);
+                }
+            }
         }
     }
 
@@ -120,8 +143,8 @@ impl State {
         let summary = PollSummary {
             folders_changed: d.folders.len(),
             folders_removed: d.removed_folders.len(),
-            entries_changed: d.entries.len(),
-            entries_removed: d.removed_entries.len(),
+            entries_changed: d.entries.len() + d.alerts.len(),
+            entries_removed: d.removed_entries.len() + d.removed_alerts.len(),
         };
         for f in d.removed_folders {
             self.folders.remove(&f);
@@ -134,6 +157,12 @@ impl State {
         }
         for e in d.entries {
             self.entries.insert((e.uid().clone(), e.folder().clone()), e);
+        }
+        for k in d.removed_alerts {
+            self.alerts.remove(&k);
+        }
+        for e in d.alerts {
+            self.alerts.insert((e.uid().clone(), e.folder().clone()), e);
         }
         self.marks = Arc::new(d.marks);
         summary
@@ -180,6 +209,7 @@ impl Catalog {
         let mut st = State {
             folders: BTreeMap::new(),
             entries: BTreeMap::new(),
+            alerts: BTreeMap::new(),
             marks: Arc::new(snap.marks),
             writes: 0,
             up: true,
@@ -190,6 +220,9 @@ impl Catalog {
         }
         for e in snap.entries {
             st.entries.insert((e.uid().clone(), e.folder().clone()), e);
+        }
+        for e in snap.alerts {
+            st.alerts.insert((e.uid().clone(), e.folder().clone()), e);
         }
         let catalog = Catalog { state: RwLock::new(st), pending: Mutex::default() };
         catalog.keep_events(store);
@@ -268,20 +301,24 @@ impl Catalog {
             .collect()
     }
 
-    /// All entries, sorted by uid and then by folder.
+    /// All dashboard entries, sorted by uid and then by folder.
     pub fn entries(&self) -> Vec<Arc<CatalogEntry>> {
         self.read().entries.values().cloned().collect()
     }
 
-    /// The entry of a uid. When two folders hold the uid, the entry of the first folder.
+    /// The entry of a dashboard uid. When two folders hold the uid, the entry of the first folder.
     pub fn get(&self, uid: &Uid) -> Option<Arc<CatalogEntry>> {
-        let start = first_key(uid)?;
-        let st = self.read();
-        st.entries
-            .range((Bound::Included(start), Bound::Unbounded))
-            .next()
-            .filter(|(k, _)| k.0 == *uid)
-            .map(|(_, e)| e.clone())
+        first_of(&self.read().entries, uid)
+    }
+
+    /// All alert entries, sorted by uid and then by folder (22.14). The leader runs the valid ones (26.11).
+    pub fn alerts(&self) -> Vec<Arc<AlertEntry>> {
+        self.read().alerts.values().cloned().collect()
+    }
+
+    /// The entry of an alert uid. When two folders hold the uid, the entry of the first folder.
+    pub fn alert(&self, uid: &Uid) -> Option<Arc<AlertEntry>> {
+        first_of(&self.read().alerts, uid)
     }
 
     /// The counts of the content.
@@ -300,24 +337,42 @@ impl Catalog {
                 CatalogEntry::Invalid { .. } => s.invalid += 1,
             }
         }
+        for e in st.alerts.values() {
+            match **e {
+                CatalogEntry::Valid { .. } => s.alerts += 1,
+                CatalogEntry::Invalid { .. } => s.invalid_alerts += 1,
+            }
+        }
         s
     }
 
-    /// Reads one uid again after an own write, so that the write is visible before the answer
+    /// Reads one dashboard uid again after an own write, so that the write is visible before the answer
     /// (5.8, item 3). Gives false when the read failed: the next poll then finds the change.
     pub async fn refresh_uid<S: Source>(&self, store: &S, uid: &Uid) -> bool {
-        let probe = store.entry_probe(uid).await;
+        self.refresh::<CanonicalDocument, S>(store, uid).await
+    }
+
+    /// The same as [`Catalog::refresh_uid`] for an alert uid.
+    pub async fn refresh_alert<S: Source>(&self, store: &S, uid: &Uid) -> bool {
+        self.refresh::<CanonicalAlert, S>(store, uid).await
+    }
+
+    async fn refresh<D: StoreDocument, S: Source>(&self, store: &S, uid: &Uid) -> bool {
+        let probe = store.entry_probe::<D>(uid).await;
         self.keep_events(store);
         let Ok(probe) = probe else { return false };
         let mut guard = self.write();
         let st = &mut *guard;
         st.writes += 1;
-        st.remove_uid(uid);
+        st.remove_uid(D::KIND, uid);
         let marks = Arc::make_mut(&mut st.marks);
         for (entry, mark) in probe.entries {
             let key = (entry.uid().clone(), entry.folder().clone());
-            marks.entries.insert(key.clone(), mark);
-            st.entries.insert(key, entry);
+            marks.of_kind_mut(D::KIND).insert(key.clone(), mark);
+            match D::any_entry(entry) {
+                AnyEntry::Dashboard(e) => st.entries.insert(key, e).map(|_| ()),
+                AnyEntry::Alert(e) => st.alerts.insert(key, e).map(|_| ()),
+            };
         }
         true
     }
@@ -346,19 +401,14 @@ mod tests {
     use super::*;
 
     fn empty_delta() -> Delta {
-        Delta {
-            folders: Vec::new(),
-            removed_folders: Vec::new(),
-            entries: Vec::new(),
-            removed_entries: Vec::new(),
-            marks: Marks::empty(),
-        }
+        Delta::unchanged(Marks::empty())
     }
 
     fn state() -> State {
         State {
             folders: BTreeMap::new(),
             entries: BTreeMap::new(),
+            alerts: BTreeMap::new(),
             marks: Arc::new(Marks::empty()),
             writes: 0,
             up: true,

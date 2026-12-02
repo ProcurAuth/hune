@@ -7,6 +7,7 @@
 //! is the one test that compares bytes with the fixture file. It does so only when the core
 //! writes the canonical form of the fixture.
 
+pub mod alerts;
 pub mod common;
 pub mod formats;
 pub mod pg;
@@ -105,6 +106,7 @@ pub async fn open_reader(root: &Path) -> AnyStore {
         read_only: true,
         rescan_interval: std::time::Duration::from_secs(1),
         history_keep: 100,
+        alerts: true,
     };
     AnyStore::Volume(VolumeStore::open(opts).await.expect("open the second store"))
 }

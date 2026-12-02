@@ -12,9 +12,10 @@ use super::meta::{encode_meta, json_name, meta_name};
 use super::read::{CurFile, Head};
 use super::{FOLDER_FILE, HISTORY_DIR, Inner, io_err};
 use crate::store::FolderState;
+use crate::types::StoreDocument;
 use crate::types::{
-    CanonicalDocument, ConflictInfo, Etag, FolderId, FolderTitle, MAX_DASHBOARDS, MAX_FOLDERS, Message, Outcome,
-    SaveId, Saved, StoreError, Subject, Uid, VersionKind, VersionMeta, WriteMeta,
+    ConflictInfo, Etag, FolderId, FolderTitle, MAX_DASHBOARDS, MAX_FOLDERS, Message, Outcome, SaveId, Saved,
+    StoreError, Subject, Uid, VersionKind, VersionMeta, WriteMeta,
 };
 
 /// The data of a document that a write needs. It is `'static`, so it moves into a task of the thread pool for file work.
@@ -25,7 +26,7 @@ pub(crate) struct NewDoc {
 }
 
 impl NewDoc {
-    pub(crate) fn of(doc: &CanonicalDocument) -> NewDoc {
+    pub(crate) fn of<D: StoreDocument>(doc: &D) -> NewDoc {
         NewDoc { uid: doc.uid().clone(), etag: *doc.etag(), bytes: doc.bytes().to_vec() }
     }
 }

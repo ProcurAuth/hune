@@ -26,6 +26,20 @@ fn var(name: &str) -> String {
     })
 }
 
+/// The plan of a binary of schema number 3: the binary of Hune 0.6.x, before step 4 (26.17). Its base is `base.sql`
+/// without the statements of step 4, and it knows the four tables of schema 3 only.
+pub fn plan3() -> hune_store::postgres::schema::SchemaPlan {
+    let mut plan = hune_store::postgres::schema::SchemaPlan::current();
+    let step4 = hune_store::postgres::schema::STEP_SQL.iter().find(|s| s.0 == 4).expect("step 4").1;
+    plan.base = plan.base.strip_suffix(step4).expect("base.sql ends with step 4").to_owned();
+    plan.version = 3;
+    plan.min_reader = 3;
+    plan.steps.retain(|s| s.version <= 3);
+    plan.tables.retain(|t| t.since <= 3);
+    plan.fingerprints.retain(|f| f.since <= 3);
+    plan
+}
+
 /// The connection data of the server, from the environment of the test run.
 pub fn config() -> PgTestConfig {
     PgTestConfig {
@@ -83,6 +97,7 @@ impl Backend for VolumeBackend {
             read_only: false,
             rescan_interval: std::time::Duration::from_secs(1),
             history_keep,
+            alerts: true,
         };
         let store = VolumeStore::open_with_faults(opts, faults.clone()).await.expect("open");
         Fixture { store: AnyStore::Volume(store), hooks: Hooks::Volume(VolumeHooks::new(&root, faults)) }

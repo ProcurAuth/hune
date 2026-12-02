@@ -325,7 +325,7 @@ async fn the_start_stops_for_each_broken_start_rule_and_names_the_store_the_file
     let e = try_start(|c| add_read_only_volume(c, &empty_root)).await;
     assert_eq!(
         (e.step, e.error.as_str()),
-        ("store.open", "storage.volume \"lab\" is a read-only store and has no dashboard")
+        ("store.open", "storage.volume \"lab\" is a read-only store and has no dashboard and no alert")
     );
     // A file that is not valid in a read-only store.
     let (_d, root) = lab_volume();
@@ -429,6 +429,10 @@ async fn the_store_loaded_line_comes_once_for_each_store() {
         })
         .collect();
     assert_eq!(loaded, vec![("main", "volume", 2, 1), ("lab", "volume", 1, 1)]);
+    // The line counts the alerts of each store too (5.43).
+    let alerts: Vec<Option<u64>> =
+        lines.iter().filter(|l| l["event"] == "store.loaded").map(|l| l["alerts"].as_u64()).collect();
+    assert_eq!(alerts, vec![Some(0), Some(0)]);
 }
 
 // ---- A file that is not valid after the start (5.44) ----

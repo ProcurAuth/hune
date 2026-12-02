@@ -50,6 +50,8 @@ pub struct StoreCounts {
     pub folders: u64,
     /// Valid dashboards.
     pub dashboards: u64,
+    /// Valid alerts (5.43).
+    pub alerts: u64,
     /// Invalid entries and invalid folders.
     pub invalid: u64,
     /// Entries that the scan ignores.
@@ -329,6 +331,7 @@ impl Logger {
             .field("backend", backend)
             .field("folders", counts.folders)
             .field("dashboards", counts.dashboards)
+            .field("alerts", counts.alerts)
             .field("invalid", counts.invalid)
             .field("ignored", counts.ignored)
             .field("elapsed_ms", elapsed_ms)

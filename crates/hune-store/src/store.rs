@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `Store` trait (5.3), the enum `AnyStore` (R8) and the types that the trait needs.
+//!
+//! One trait carries both kinds of document (22.14). A method that names a document takes a [`DocName`]: a `Uid` for a
+//! dashboard, or a [`DocKey`] for either kind. A method that writes a document takes a [`StoreDocument`]: a
+//! `CanonicalDocument` or a `CanonicalAlert`. The snapshot, the delta and the marks hold the entries of both kinds.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -7,8 +11,8 @@ use std::sync::Arc;
 
 use crate::postgres::{PgExporter, PgImporter, PgStore};
 use crate::types::{
-    CatalogEntry, Current, Etag, FolderId, FolderRecord, Saved, StoreError, Uid, ValidVersion, ValidationError,
-    Version, VersionKind, VersionMeta, WriteMeta,
+    AlertEntry, CatalogEntry, Current, DocKey, DocKind, DocName, Etag, FolderId, FolderRecord, Saved, StoreDocument,
+    StoreError, Uid, ValidVersion, ValidationError, Version, VersionKind, VersionMeta, WriteMeta,
 };
 use crate::volume::{VolumeExporter, VolumeImporter, VolumeStore};
 
@@ -63,14 +67,15 @@ pub struct EntryMark {
     pub(crate) ctx: u8,
 }
 
-/// The key of a catalog entry: the uid and the folder. Two folders can hold one uid (5.10, item 3).
+/// The key of a catalog entry of one kind: the uid and the folder. Two folders can hold one uid (5.10, item 3).
 pub type EntryKey = (Uid, FolderId);
 
-/// The marks of the catalog: one item for each folder and each entry (5.3).
+/// The marks of the catalog: one item for each folder, and one item for each kind, uid and folder (5.3, 22.14).
 #[derive(Debug, Clone, Default)]
 pub struct Marks {
     pub(crate) folders: BTreeMap<FolderId, FolderMark>,
     pub(crate) entries: BTreeMap<EntryKey, EntryMark>,
+    pub(crate) alerts: BTreeMap<EntryKey, EntryMark>,
 }
 
 impl Marks {
@@ -80,45 +85,81 @@ impl Marks {
     }
     /// The number of items.
     pub fn len(&self) -> usize {
-        self.folders.len() + self.entries.len()
+        self.folders.len() + self.entries.len() + self.alerts.len()
     }
     /// Tells if the marks have no item.
     pub fn is_empty(&self) -> bool {
-        self.folders.is_empty() && self.entries.is_empty()
+        self.folders.is_empty() && self.entries.is_empty() && self.alerts.is_empty()
+    }
+    /// The marks of the entries of one kind.
+    pub(crate) fn of_kind(&self, kind: DocKind) -> &BTreeMap<EntryKey, EntryMark> {
+        match kind {
+            DocKind::Dashboard => &self.entries,
+            DocKind::Alert => &self.alerts,
+        }
+    }
+    /// The marks of the entries of one kind, to change.
+    pub(crate) fn of_kind_mut(&mut self, kind: DocKind) -> &mut BTreeMap<EntryKey, EntryMark> {
+        match kind {
+            DocKind::Dashboard => &mut self.entries,
+            DocKind::Alert => &mut self.alerts,
+        }
     }
 }
 
-/// All folders and all catalog entries of a store (5.3).
+/// All folders and all catalog entries of a store, of both kinds (5.3, 22.14).
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     /// The folders, sorted by id.
     pub folders: Vec<FolderState>,
-    /// The entries, sorted by uid and folder.
+    /// The dashboard entries, sorted by uid and folder.
     pub entries: Vec<Arc<CatalogEntry>>,
+    /// The alert entries, sorted by uid and folder.
+    pub alerts: Vec<Arc<AlertEntry>>,
     /// The marks of this state.
     pub marks: Marks,
 }
 
-/// The changes since the marks (5.3).
+/// The changes since the marks, of both kinds (5.3, 22.14).
 #[derive(Debug, Clone)]
 pub struct Delta {
     /// The folders that are new or changed.
     pub folders: Vec<FolderState>,
     /// The folders that are gone.
     pub removed_folders: Vec<FolderId>,
-    /// The entries that are new or changed.
+    /// The dashboard entries that are new or changed.
     pub entries: Vec<Arc<CatalogEntry>>,
-    /// The entries that are gone.
+    /// The dashboard entries that are gone.
     pub removed_entries: Vec<EntryKey>,
+    /// The alert entries that are new or changed.
+    pub alerts: Vec<Arc<AlertEntry>>,
+    /// The alert entries that are gone.
+    pub removed_alerts: Vec<EntryKey>,
     /// The complete new marks.
     pub marks: Marks,
 }
 
-/// The state of one uid, read for the catalog after an own write.
+impl Delta {
+    /// A delta with no change and the marks `marks`.
+    pub(crate) fn unchanged(marks: Marks) -> Delta {
+        Delta {
+            folders: Vec::new(),
+            removed_folders: Vec::new(),
+            entries: Vec::new(),
+            removed_entries: Vec::new(),
+            alerts: Vec::new(),
+            removed_alerts: Vec::new(),
+            marks,
+        }
+    }
+}
+
+/// The state of one uid of one kind, read for the catalog after an own write. The type parameter is the kind of the
+/// document, as in [`CatalogEntry`].
 #[derive(Debug, Clone)]
-pub struct EntryProbe {
+pub struct EntryProbe<D = crate::types::CanonicalDocument> {
     /// The entries of the uid: none, one, or one for each folder that holds the uid.
-    pub entries: Vec<(Arc<CatalogEntry>, EntryMark)>,
+    pub entries: Vec<(Arc<CatalogEntry<D>>, EntryMark)>,
 }
 
 /// An event that the store gives to the server for its log (section 14).
@@ -131,8 +172,10 @@ pub enum StoreEvent {
         /// The reason.
         reason: String,
     },
-    /// `dashboard.changed` with the action `external`.
+    /// `dashboard.changed` with the action `external`, or `alert.changed` for an alert file (22.10 item 8).
     ExternalChange {
+        /// The kind of the document.
+        kind: DocKind,
         /// The uid.
         uid: Uid,
         /// The folder.
@@ -177,9 +220,11 @@ pub struct CurrentRecord {
     pub bytes: Vec<u8>,
 }
 
-/// One uid with all its versions, for an export or an import (5.3).
+/// One document with all its versions, for an export or an import (5.3, 22.14).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DashboardRecord {
+pub struct DocumentRecord {
+    /// The kind of the document.
+    pub kind: DocKind,
     /// The uid.
     pub uid: Uid,
     /// All versions, from the lowest number to the highest.
@@ -188,15 +233,42 @@ pub struct DashboardRecord {
     pub current: Option<CurrentRecord>,
 }
 
-/// The counts of an import or a copy (5.37).
+impl DocumentRecord {
+    /// The key of the document.
+    pub fn key(&self) -> DocKey {
+        DocKey { kind: self.kind, uid: self.uid.clone() }
+    }
+}
+
+/// The counts of an import or a copy (5.37 item 9, 22.20 item 9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ImportReport {
     /// The number of folders.
     pub folders: u64,
-    /// The number of uids with a current document or a version.
+    /// The number of dashboard uids with a current document or a version.
     pub dashboards: u64,
-    /// The number of versions.
+    /// The number of dashboard versions.
     pub versions: u64,
+    /// The number of alert uids with a current alert or a version.
+    pub alerts: u64,
+    /// The number of alert versions.
+    pub alert_versions: u64,
+}
+
+impl ImportReport {
+    /// Counts one record that a target wrote, with `versions` versions.
+    pub(crate) fn count(&mut self, kind: DocKind, versions: u64) {
+        match kind {
+            DocKind::Dashboard => {
+                self.dashboards += 1;
+                self.versions += versions;
+            }
+            DocKind::Alert => {
+                self.alerts += 1;
+                self.alert_versions += versions;
+            }
+        }
+    }
 }
 
 /// The reader of a consistent copy of a store (5.3).
@@ -216,20 +288,21 @@ impl Exporter {
             Exporter::Postgres(e) => e.folders().await,
         }
     }
-    /// The uids that have a current document or a version, in byte order.
-    pub async fn uids(&self) -> Result<Vec<Uid>, StoreError> {
+    /// The keys of the documents that have a current document or a version: the dashboards in byte order of the
+    /// uid, then the alerts in byte order of the uid.
+    pub async fn uids(&self) -> Result<Vec<DocKey>, StoreError> {
         match self {
             Exporter::Volume(e) => e.uids().await,
             Exporter::Postgres(e) => e.uids().await,
         }
     }
-    /// One uid with all its versions and its current document. The record shows the upgraded form (4.42): the
+    /// One document with all its versions and its current document. The record shows the upgraded form (4.42): the
     /// current document and each version of an older format are in the current format, and the etag of each
     /// version is the etag of its bytes. The stored bytes of the store do not change.
-    pub async fn dashboard(&self, uid: &Uid) -> Result<DashboardRecord, StoreError> {
+    pub async fn document(&self, key: &DocKey) -> Result<DocumentRecord, StoreError> {
         let rec = match self {
-            Exporter::Volume(e) => e.dashboard(uid).await?,
-            Exporter::Postgres(e) => e.dashboard(uid).await?,
+            Exporter::Volume(e) => e.document(key).await?,
+            Exporter::Postgres(e) => e.document(key).await?,
         };
         crate::upgrade::upgrade_versions_off_thread(rec).await
     }
@@ -259,11 +332,11 @@ impl Importer {
             Importer::Postgres(i) => i.folder(record).await,
         }
     }
-    /// Writes one uid: its versions from the lowest number to the highest, then its current document.
-    pub async fn dashboard(&mut self, record: &DashboardRecord) -> Result<(), StoreError> {
+    /// Writes one document: its versions from the lowest number to the highest, then its current document.
+    pub async fn document(&mut self, record: &DocumentRecord) -> Result<(), StoreError> {
         match self {
-            Importer::Volume(i) => i.dashboard(record).await,
-            Importer::Postgres(i) => i.dashboard(record).await,
+            Importer::Volume(i) => i.document(record).await,
+            Importer::Postgres(i) => i.document(record).await,
         }
     }
     /// Ends the import and gives the counts.
@@ -275,75 +348,76 @@ impl Importer {
     }
 }
 
-/// The contract of a storage backend (5.3). Each method is async. The futures are `Send`.
+/// The contract of a storage backend (5.3). Each method is async. The futures are `Send`. Each method that names or
+/// writes a document works for both kinds (22.14): the kind comes from the [`DocName`] or the [`StoreDocument`].
 pub trait Store: Send + Sync {
-    /// Reads all folders and all catalog entries, valid and invalid.
+    /// Reads all folders and all catalog entries of both kinds, valid and invalid.
     fn load(&self) -> impl Future<Output = Result<Snapshot, StoreError>> + Send;
     /// Reads the changes since the marks.
     fn poll(&self, marks: &Marks) -> impl Future<Output = Result<Delta, StoreError>> + Send;
     /// Reads the current document of a uid from the backend.
-    fn get(&self, uid: &Uid) -> impl Future<Output = Result<Current, StoreError>> + Send;
+    fn get<K: DocName>(&self, uid: &K) -> impl Future<Output = Result<Current, StoreError>> + Send;
     /// Reads the stored bytes of the current document of a uid in a folder, without the
     /// validation, with their etag (the SHA-256 of the bytes, 4.39). It serves the download of an
     /// invalid entry (6.14). `NotFound` when the uid is not in the folder.
-    fn raw_current(
+    fn raw_current<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         folder: &FolderId,
     ) -> impl Future<Output = Result<(Vec<u8>, Etag), StoreError>> + Send;
-    /// Makes a new dashboard (version 1, or the next version of a deleted uid for a restore).
-    fn create(
+    /// Makes a new document (version 1, or the next version of a deleted uid for a restore).
+    fn create<D: StoreDocument>(
         &self,
         folder: &FolderId,
-        doc: &crate::types::CanonicalDocument,
+        doc: &D,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> impl Future<Output = Result<Saved, StoreError>> + Send;
-    /// Saves a new version of a dashboard.
-    fn save(
+    /// Saves a new version of a document.
+    fn save<D: StoreDocument>(
         &self,
-        doc: &crate::types::CanonicalDocument,
+        doc: &D,
         if_match: &Etag,
         expected_folder: &FolderId,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> impl Future<Output = Result<Saved, StoreError>> + Send;
-    /// Moves a dashboard to another folder.
-    fn move_to(
+    /// Moves a document to another folder.
+    fn move_to<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         folder: &FolderId,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> impl Future<Output = Result<Saved, StoreError>> + Send;
-    /// Deletes a dashboard and writes a tombstone version.
-    fn delete(
+    /// Deletes a document and writes a tombstone version.
+    fn delete<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> impl Future<Output = Result<Saved, StoreError>> + Send;
     /// Restores a version as the current document. It reads the version and validates it before it takes a lock of
     /// the store, then it calls `restore_valid`.
-    fn restore(
+    fn restore<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         version: u64,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> impl Future<Output = Result<Saved, StoreError>> + Send;
     /// Lists the version metadata of a uid, newest first.
-    fn history(
+    fn history<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         before: Option<u64>,
         limit: u32,
     ) -> impl Future<Output = Result<Vec<VersionMeta>, StoreError>> + Send;
     /// Reads one version with its bytes.
-    fn version(&self, uid: &Uid, version: u64) -> impl Future<Output = Result<Version, StoreError>> + Send;
+    fn version<K: DocName>(&self, uid: &K, version: u64) -> impl Future<Output = Result<Version, StoreError>> + Send;
     /// Makes a folder.
     fn create_folder(
         &self,
@@ -356,7 +430,7 @@ pub trait Store: Send + Sync {
         id: &FolderId,
         title: &crate::types::FolderTitle,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
-    /// Deletes an empty folder.
+    /// Deletes an empty folder: no current dashboard and no current alert is in it (22.16).
     fn delete_folder(&self, id: &FolderId) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// Begins the export of a consistent copy.
     fn export_begin(&self) -> impl Future<Output = Result<Exporter, StoreError>> + Send;
@@ -368,15 +442,18 @@ pub trait Store: Send + Sync {
     /// Restores a version that the caller read and validated (5.4, item 4). Under its lock, the store reads the
     /// metadata of the version again (`VersionNotFound`, `NotRestorable`), then does the save or the create of a
     /// restore with the `If-Match` and folder checks. It never parses or validates the document.
-    fn restore_valid(
+    fn restore_valid<D: StoreDocument>(
         &self,
-        version: &ValidVersion,
+        version: &ValidVersion<D>,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> impl Future<Output = Result<Saved, StoreError>> + Send;
-    /// Reads the state of one uid for the catalog, with the marks of its files.
-    fn entry_probe(&self, uid: &Uid) -> impl Future<Output = Result<EntryProbe, StoreError>> + Send;
+    /// Reads the state of one uid of the kind `D` for the catalog, with the marks of its files.
+    fn entry_probe<D: StoreDocument>(
+        &self,
+        uid: &Uid,
+    ) -> impl Future<Output = Result<EntryProbe<D>, StoreError>> + Send;
     /// Reads all folders with their marks.
     fn folder_probe(&self) -> impl Future<Output = Result<Vec<(FolderState, FolderMark)>, StoreError>> + Send;
     /// Finds the problems that stop a copy, an export or an import (5.37 item 4, 5.38 item 4,
@@ -473,22 +550,22 @@ impl Store for AnyStore {
             AnyStore::Postgres(s) => s.poll(marks).await,
         }
     }
-    async fn get(&self, uid: &Uid) -> Result<Current, StoreError> {
+    async fn get<K: DocName>(&self, uid: &K) -> Result<Current, StoreError> {
         match self {
-            AnyStore::Volume(s) => s.get(uid).await,
-            AnyStore::Postgres(s) => s.get(uid).await,
+            AnyStore::Volume(s) => s.get(uid.kind(), uid.uid()).await,
+            AnyStore::Postgres(s) => s.get(uid.kind(), uid.uid()).await,
         }
     }
-    async fn raw_current(&self, uid: &Uid, folder: &FolderId) -> Result<(Vec<u8>, Etag), StoreError> {
+    async fn raw_current<K: DocName>(&self, uid: &K, folder: &FolderId) -> Result<(Vec<u8>, Etag), StoreError> {
         match self {
-            AnyStore::Volume(s) => s.raw_current(uid, folder).await,
-            AnyStore::Postgres(s) => s.raw_current(uid, folder).await,
+            AnyStore::Volume(s) => s.raw_current(uid.kind(), uid.uid(), folder).await,
+            AnyStore::Postgres(s) => s.raw_current(uid.kind(), uid.uid(), folder).await,
         }
     }
-    async fn create(
+    async fn create<D: StoreDocument>(
         &self,
         folder: &FolderId,
-        doc: &crate::types::CanonicalDocument,
+        doc: &D,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
@@ -497,9 +574,9 @@ impl Store for AnyStore {
             AnyStore::Postgres(s) => s.create(folder, doc, kind, meta).await,
         }
     }
-    async fn save(
+    async fn save<D: StoreDocument>(
         &self,
-        doc: &crate::types::CanonicalDocument,
+        doc: &D,
         if_match: &Etag,
         expected_folder: &FolderId,
         kind: VersionKind,
@@ -510,54 +587,59 @@ impl Store for AnyStore {
             AnyStore::Postgres(s) => s.save(doc, if_match, expected_folder, kind, meta).await,
         }
     }
-    async fn move_to(
+    async fn move_to<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         folder: &FolderId,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         match self {
-            AnyStore::Volume(s) => s.move_to(uid, folder, if_match, expected_folder, meta).await,
-            AnyStore::Postgres(s) => s.move_to(uid, folder, if_match, expected_folder, meta).await,
+            AnyStore::Volume(s) => s.move_to(uid.kind(), uid.uid(), folder, if_match, expected_folder, meta).await,
+            AnyStore::Postgres(s) => s.move_to(uid.kind(), uid.uid(), folder, if_match, expected_folder, meta).await,
         }
     }
-    async fn delete(
+    async fn delete<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         match self {
-            AnyStore::Volume(s) => s.delete(uid, if_match, expected_folder, meta).await,
-            AnyStore::Postgres(s) => s.delete(uid, if_match, expected_folder, meta).await,
+            AnyStore::Volume(s) => s.delete(uid.kind(), uid.uid(), if_match, expected_folder, meta).await,
+            AnyStore::Postgres(s) => s.delete(uid.kind(), uid.uid(), if_match, expected_folder, meta).await,
         }
     }
-    async fn restore(
+    async fn restore<K: DocName>(
         &self,
-        uid: &Uid,
+        uid: &K,
         version: u64,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
         match self {
-            AnyStore::Volume(s) => s.restore(uid, version, if_match, expected_folder, meta).await,
-            AnyStore::Postgres(s) => s.restore(uid, version, if_match, expected_folder, meta).await,
+            AnyStore::Volume(s) => s.restore(uid.kind(), uid.uid(), version, if_match, expected_folder, meta).await,
+            AnyStore::Postgres(s) => s.restore(uid.kind(), uid.uid(), version, if_match, expected_folder, meta).await,
         }
     }
-    async fn history(&self, uid: &Uid, before: Option<u64>, limit: u32) -> Result<Vec<VersionMeta>, StoreError> {
+    async fn history<K: DocName>(
+        &self,
+        uid: &K,
+        before: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<VersionMeta>, StoreError> {
         match self {
-            AnyStore::Volume(s) => s.history(uid, before, limit).await,
-            AnyStore::Postgres(s) => s.history(uid, before, limit).await,
+            AnyStore::Volume(s) => s.history(uid.kind(), uid.uid(), before, limit).await,
+            AnyStore::Postgres(s) => s.history(uid.kind(), uid.uid(), before, limit).await,
         }
     }
-    async fn version(&self, uid: &Uid, version: u64) -> Result<Version, StoreError> {
+    async fn version<K: DocName>(&self, uid: &K, version: u64) -> Result<Version, StoreError> {
         match self {
-            AnyStore::Volume(s) => s.version(uid, version).await,
-            AnyStore::Postgres(s) => s.version(uid, version).await,
+            AnyStore::Volume(s) => s.version(uid.kind(), uid.uid(), version).await,
+            AnyStore::Postgres(s) => s.version(uid.kind(), uid.uid(), version).await,
         }
     }
     async fn create_folder(&self, id: &FolderId, title: &crate::types::FolderTitle) -> Result<(), StoreError> {
@@ -590,9 +672,9 @@ impl Store for AnyStore {
             AnyStore::Postgres(s) => s.import_begin().await,
         }
     }
-    async fn restore_valid(
+    async fn restore_valid<D: StoreDocument>(
         &self,
-        version: &ValidVersion,
+        version: &ValidVersion<D>,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
@@ -602,7 +684,7 @@ impl Store for AnyStore {
             AnyStore::Postgres(s) => s.restore_valid(version, if_match, expected_folder, meta).await,
         }
     }
-    async fn entry_probe(&self, uid: &Uid) -> Result<EntryProbe, StoreError> {
+    async fn entry_probe<D: StoreDocument>(&self, uid: &Uid) -> Result<EntryProbe<D>, StoreError> {
         match self {
             AnyStore::Volume(s) => s.entry_probe(uid).await,
             AnyStore::Postgres(s) => s.entry_probe(uid).await,

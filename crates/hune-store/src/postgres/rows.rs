@@ -4,16 +4,14 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hune_core::document::{FORMAT_VERSION, StoredDocument, read_stored};
 use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::ids::ROOT_FOLDER_TEXT;
-use hune_core::limits::MAX_DOCUMENT_BYTES;
 use tokio_postgres::Row;
 
 use crate::store::{EntryMark, FolderMark, FolderState};
 use crate::types::{
-    CanonicalDocument, CatalogEntry, Current, Etag, FolderId, FolderRecord, FolderTitle, Message, SaveId, StoreError,
-    Subject, Uid, UtcMillis, VersionKind, VersionMeta,
+    CanonicalDocument, CatalogEntry, Current, Etag, FolderId, FolderRecord, FolderTitle, Message, SaveId,
+    StoreDocument, StoreError, Subject, Uid, UtcMillis, VersionKind, VersionMeta,
 };
 
 /// The answer for a row that the backend cannot decode. A row that breaks a `CHECK` of 5.24
@@ -92,9 +90,9 @@ fn one(code: ErrorCode, message: &str) -> Vec<ValidationError> {
 
 /// A stored document that passed the check of a row: the reader chain read it, and the column etag is the etag of
 /// the stored bytes.
-pub(super) struct Classified {
+pub(super) struct Classified<D = CanonicalDocument> {
     /// The document, upgraded in memory to the current format (4.42).
-    pub doc: CanonicalDocument,
+    pub doc: D,
     /// The format of the column document: 1, 2 or the current format.
     pub format: u32,
     /// The column `etag`: the SHA-256 of the column document.
@@ -104,13 +102,19 @@ pub(super) struct Classified {
 /// Checks a stored document with its column `etag` (5.24, item 8). The document is valid when the reader chain
 /// reads it (4.42), its bytes are the canonical bytes in its own format, and the column etag is the SHA-256 of
 /// these bytes. For a document of the current format, the etag is the etag of the canonical bytes. The error of a
-/// column that is wrong has the code `not_permitted` and names the column. The row is never changed.
-pub(super) fn classify(uid: &Uid, document: &str, column_etag: &str) -> Result<Classified, Vec<ValidationError>> {
-    if document.len() > MAX_DOCUMENT_BYTES {
-        return Err(one(ErrorCode::TooLarge, &format!("the column document has more than {MAX_DOCUMENT_BYTES} bytes")));
+/// column that is wrong has the code `not_permitted` and names the column. The row is never changed. The type
+/// parameter is the kind of the document: the checks of an alert are the class S checks (22.5).
+pub(super) fn classify<D: StoreDocument>(
+    uid: &Uid,
+    document: &str,
+    column_etag: &str,
+) -> Result<Classified<D>, Vec<ValidationError>> {
+    let max = D::KIND.max_bytes();
+    if document.len() > max {
+        return Err(one(ErrorCode::TooLarge, &format!("the column document has more than {max} bytes")));
     }
-    let StoredDocument { doc, format } = read_stored(document.as_bytes(), Some(uid))?;
-    let canonical = if format == FORMAT_VERSION {
+    let (doc, format) = D::read_stored(document.as_bytes(), Some(uid))?;
+    let canonical = if format == D::FORMAT {
         doc.bytes() == document.as_bytes()
     } else {
         doc.bytes_in_format(format).is_some_and(|own| own == document.as_bytes())
@@ -149,7 +153,7 @@ pub(super) fn current_fields(
     }
 }
 
-/// One row of P5, P7 or P8.
+/// One row of P5, P7 or P8, or of A5, A7 or A8 for an alert.
 pub(super) struct DashRow {
     pub uid: String,
     pub folder: String,
@@ -176,13 +180,13 @@ impl DashRow {
     }
 
     /// The catalog entry of the row and its mark. The mark holds the column etag, because the
-    /// poll compares it with P6.
-    pub(super) fn entry(&self) -> Result<(Arc<CatalogEntry>, EntryMark), StoreError> {
+    /// poll compares it with P6 (A6 for an alert).
+    pub(super) fn entry<D: StoreDocument>(&self) -> Result<(Arc<CatalogEntry<D>>, EntryMark), StoreError> {
         let uid = parse_uid(&self.uid)?;
         let folder = parse_folder(&self.folder)?;
         let mark_etag = parse_etag(&self.etag)?;
         let mark = EntryMark { etag: mark_etag, sig: None, ctx: 0 };
-        let entry = match classify(&uid, &self.document, &self.etag) {
+        let entry = match classify::<D>(&uid, &self.document, &self.etag) {
             Ok(Classified { doc, format, etag }) => {
                 let (version, saved_at, saved_by) =
                     current_fields(&self.etag, self.updated_at, &self.updated_by, self.head.as_ref())?;
@@ -198,7 +202,7 @@ impl DashRow {
                 };
                 // The names of 6.14 are made here, with the check, so that the first read never makes them on an
                 // async worker (3.7).
-                let _ = doc.names_json();
+                doc.prepare();
                 CatalogEntry::Valid { current, doc: Arc::new(doc) }
             }
             Err(errors) => CatalogEntry::Invalid { uid, folder, etag: Etag::of(self.document.as_bytes()), errors },

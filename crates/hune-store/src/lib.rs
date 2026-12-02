@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Hune store. It holds the `Store` trait (5.3), the volume backend (5.9 to 5.22) and the
-//! catalog (5.8). It also holds the PostgreSQL backend (5.23 to 5.32), `copy_store` (5.37) and
-//! the conformance suite (5.33 to 5.36, feature `conformance`).
+//! Hune store. It holds the `Store` trait (5.3) for the two kinds of document, dashboard and alert (22.14), the
+//! volume backend (5.9 to 5.22, 22.10) and the catalog (5.8). It also holds the PostgreSQL backend (5.23 to 5.32,
+//! 26.3), `copy_store` (5.37) and the conformance suite (5.33 to 5.36, feature `conformance`).
 //!
 //! The enum [`AnyStore`] dispatches the calls (rule R8 of 3.4): no `dyn` trait object.
 #![forbid(unsafe_code)]
@@ -25,7 +25,7 @@ pub use postgres::{
     SchemaError, SchemaErrorKind, SchemaEvent, prepare_schema,
 };
 pub use store::{
-    AnyStore, CurrentRecord, DashboardRecord, Delta, EntryKey, EntryMark, EntryProbe, Exporter, FileSig, FolderMark,
+    AnyStore, CurrentRecord, Delta, DocumentRecord, EntryKey, EntryMark, EntryProbe, Exporter, FileSig, FolderMark,
     FolderState, ImportReport, Importer, Marks, Problem, Snapshot, Store, StoreEvent,
 };
 pub use stores::{MemberReport, StartIssue, StoreInfo, StoreKind, StoreSpec, Stores};

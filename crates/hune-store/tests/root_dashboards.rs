@@ -23,6 +23,7 @@ async fn open(root: &Path) -> AnyStore {
         read_only: false,
         rescan_interval: Duration::from_secs(1),
         history_keep: 100,
+        alerts: false,
     };
     AnyStore::Volume(VolumeStore::open(opts).await.unwrap())
 }

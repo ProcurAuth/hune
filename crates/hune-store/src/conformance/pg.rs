@@ -258,6 +258,53 @@ impl PgHooks {
         }
     }
 
+    /// Replaces the current alert of a uid with outside bytes, or makes the row (22.13). The hook writes `etag` and
+    /// `document` together, as a tool that changes a row MUST do (5.24 item 8).
+    pub async fn outside_write_alert(&self, folder: &FolderId, uid: &Uid, bytes: &[u8]) {
+        let text = std::str::from_utf8(bytes).expect("outside bytes are UTF-8");
+        let etag = Etag::of(bytes).to_hex();
+        let a = self.admin().await;
+        let n = a
+            .client
+            .execute(
+                "UPDATE hune_alerts SET folder_id = $2, document = $3, etag = $4, updated_at = now() WHERE uid = $1",
+                &[&uid.as_str(), &folder.as_str(), &text, &etag],
+            )
+            .await
+            .expect("outside update");
+        if n == 0 {
+            a.client
+                .execute(
+                    "INSERT INTO hune_alerts (uid, folder_id, version, etag, format_version, title, document, \
+                     updated_at, updated_by) VALUES ($1, $2, 1, $4, 1, 'Outside', $3, now(), 'external')",
+                    &[&uid.as_str(), &folder.as_str(), &text, &etag],
+                )
+                .await
+                .expect("outside insert");
+        }
+    }
+
+    /// Fills a folder with the alerts of the list, outside the trait.
+    pub async fn fill_alerts(&self, folder: &FolderId, docs: impl Iterator<Item = (Uid, Vec<u8>)>) {
+        let a = self.admin().await;
+        let (mut uids, mut etags, mut texts) = (Vec::new(), Vec::new(), Vec::new());
+        for (uid, bytes) in docs {
+            etags.push(Etag::of(&bytes).to_hex());
+            uids.push(uid.as_str().to_owned());
+            texts.push(String::from_utf8(bytes).expect("alert bytes are UTF-8"));
+        }
+        a.client
+            .execute(
+                "INSERT INTO hune_alerts (uid, folder_id, version, etag, format_version, title, document, \
+                 updated_at, updated_by) \
+                 SELECT t.u, $1, 1, t.e, 1, 'Fill', t.d, now(), 'external' \
+                 FROM unnest($2::text[], $3::text[], $4::text[]) AS t(u, e, d)",
+                &[&folder.as_str(), &uids, &etags, &texts],
+            )
+            .await
+            .expect("fill alerts");
+    }
+
     /// Changes the column `etag` of a row only, so that it differs from the document (SP-19).
     pub async fn corrupt_etag(&self, uid: &Uid, etag: &str) {
         let a = self.admin().await;

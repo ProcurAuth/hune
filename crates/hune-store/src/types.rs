@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The types of the store contract (5.2) and the errors (5.6).
+//!
+//! The store holds two kinds of document: the dashboard and the alert (22.14). The key of a document is its kind and
+//! its uid ([`DocKey`]). A plain [`Uid`] names a dashboard, as its type says. The trait [`StoreDocument`] gives the
+//! store the facts of a valid document of each kind: [`CanonicalDocument`] for a dashboard, [`CanonicalAlert`] for an
+//! alert. The store has no parser of its own: `hune-core` makes both types.
 
 use std::fmt;
 use std::sync::Arc;
 
+pub use hune_core::alert::CanonicalAlert;
 pub use hune_core::document::CanonicalDocument;
 pub use hune_core::error::ValidationError;
 pub use hune_core::etag::Etag;
@@ -12,6 +18,8 @@ pub use hune_core::time::UtcMillis;
 
 /// The largest number of current dashboards in one store (5.7).
 pub const MAX_DASHBOARDS: usize = 10_000;
+/// The largest number of current alerts in one store (5.7, 22.22).
+pub const MAX_ALERTS: usize = 1_000;
 /// The largest number of folders in one store (5.7).
 pub const MAX_FOLDERS: usize = 1_000;
 /// The largest number of characters in one history message (5.7).
@@ -32,6 +40,228 @@ impl fmt::Display for TypeError {
 }
 
 impl std::error::Error for TypeError {}
+
+/// The kind of a document of the store (5.2, 22.14). The kind is not a member of the document: it comes from the
+/// file name in a volume and from the table in PostgreSQL (22.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum DocKind {
+    /// A dashboard (section 4).
+    Dashboard,
+    /// An alert (section 22).
+    Alert,
+}
+
+impl DocKind {
+    /// The text of the kind: `dashboard` or `alert`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DocKind::Dashboard => "dashboard",
+            DocKind::Alert => "alert",
+        }
+    }
+
+    /// The suffix of the file of a current document and of a version in a volume: `.json` or `.alert.json` (5.9,
+    /// 22.10).
+    pub(crate) fn file_suffix(self) -> &'static str {
+        match self {
+            DocKind::Dashboard => ".json",
+            DocKind::Alert => ".alert.json",
+        }
+    }
+
+    /// The name of the history directory of the kind in a volume: `.history` or `.history-alert` (5.9, 22.10).
+    pub(crate) fn history_dir(self) -> &'static str {
+        match self {
+            DocKind::Dashboard => ".history",
+            DocKind::Alert => ".history-alert",
+        }
+    }
+
+    /// The largest document of the kind: `MAX_DOCUMENT_BYTES` or `MAX_ALERT_BYTES` (4.35, 22.22).
+    pub(crate) fn max_bytes(self) -> usize {
+        match self {
+            DocKind::Dashboard => hune_core::limits::MAX_DOCUMENT_BYTES,
+            DocKind::Alert => hune_core::limits::MAX_ALERT_BYTES,
+        }
+    }
+
+    /// The largest number of current documents of the kind in one store (5.7, 22.22).
+    pub(crate) fn max_current(self) -> usize {
+        match self {
+            DocKind::Dashboard => MAX_DASHBOARDS,
+            DocKind::Alert => MAX_ALERTS,
+        }
+    }
+
+    /// Tells if a version of this kind of document can have the version kind `v` (5.2, 22.15). The store never
+    /// checks the kind of a write (5.2): only the readers of a layout use this rule.
+    pub(crate) fn allows(self, v: VersionKind) -> bool {
+        match self {
+            DocKind::Dashboard => !matches!(v, VersionKind::Enable | VersionKind::Disable),
+            DocKind::Alert => !matches!(v, VersionKind::Import | VersionKind::External | VersionKind::Migrate),
+        }
+    }
+}
+
+impl fmt::Display for DocKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The key of a document of the store: its kind and its uid (22.9, 22.14). The uids of dashboards and the uids of
+/// alerts are two name spaces.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DocKey {
+    /// The kind.
+    pub kind: DocKind,
+    /// The uid.
+    pub uid: Uid,
+}
+
+impl DocKey {
+    /// The key of a dashboard.
+    pub fn dashboard(uid: Uid) -> DocKey {
+        DocKey { kind: DocKind::Dashboard, uid }
+    }
+
+    /// The key of an alert.
+    pub fn alert(uid: Uid) -> DocKey {
+        DocKey { kind: DocKind::Alert, uid }
+    }
+}
+
+impl fmt::Display for DocKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.kind, self.uid)
+    }
+}
+
+/// The name of one document in a method of the `Store` trait: its kind and its uid (22.14). A [`Uid`] names a
+/// dashboard. A [`DocKey`] names a document of either kind.
+pub trait DocName: Send + Sync {
+    /// The kind of the document.
+    fn kind(&self) -> DocKind;
+    /// The uid of the document.
+    fn uid(&self) -> &Uid;
+    /// The key of the document.
+    fn key(&self) -> DocKey {
+        DocKey { kind: self.kind(), uid: self.uid().clone() }
+    }
+}
+
+impl DocName for Uid {
+    fn kind(&self) -> DocKind {
+        DocKind::Dashboard
+    }
+    fn uid(&self) -> &Uid {
+        self
+    }
+}
+
+impl DocName for DocKey {
+    fn kind(&self) -> DocKind {
+        self.kind
+    }
+    fn uid(&self) -> &Uid {
+        &self.uid
+    }
+}
+
+/// A valid document that the store reads and writes (5.2): the `CanonicalDocument` of the kind `dashboard` or
+/// `alert`. Only `hune-core` makes a value: the validation of 4.36 for a dashboard, the class S checks of 22.5 for an
+/// alert.
+pub trait StoreDocument: Clone + PartialEq + fmt::Debug + Send + Sync + 'static {
+    /// The kind of the document.
+    const KIND: DocKind;
+    /// The format that this binary writes: `FORMAT_VERSION` or `ALERT_FORMAT_VERSION` (4.42, 22.8).
+    const FORMAT: u32;
+    /// The canonical bytes (4.38, 22.7).
+    fn bytes(&self) -> &[u8];
+    /// The etag of the canonical bytes (4.39).
+    fn etag(&self) -> &Etag;
+    /// The member `uid`.
+    fn uid(&self) -> &Uid;
+    /// The member `title`.
+    fn title(&self) -> &str;
+    /// The format of the canonical bytes: always [`StoreDocument::FORMAT`].
+    fn format_version(&self) -> u32;
+    /// Reads stored bytes with the reader chain and the checks of the kind (4.42 and 4.36; 22.8 and 22.5 class S). It
+    /// gives the document in the current format and the format of the bytes.
+    fn read_stored(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<(Self, u32), Vec<ValidationError>>;
+    /// The canonical bytes of the document in an older format of its chain, or `None` (4.42 item 5).
+    fn bytes_in_format(&self, format: u32) -> Option<Vec<u8>>;
+    /// The work that a catalog entry does one time, off the async workers (3.7): the names of 6.14 of a dashboard.
+    fn prepare(&self) {}
+    /// The entry of the kind as an entry of either kind.
+    fn any_entry(entry: Arc<CatalogEntry<Self>>) -> AnyEntry;
+    /// The key of the document.
+    fn key(&self) -> DocKey {
+        DocKey { kind: Self::KIND, uid: self.uid().clone() }
+    }
+}
+
+impl StoreDocument for CanonicalDocument {
+    const KIND: DocKind = DocKind::Dashboard;
+    const FORMAT: u32 = hune_core::document::FORMAT_VERSION;
+    fn bytes(&self) -> &[u8] {
+        CanonicalDocument::bytes(self)
+    }
+    fn etag(&self) -> &Etag {
+        CanonicalDocument::etag(self)
+    }
+    fn uid(&self) -> &Uid {
+        CanonicalDocument::uid(self)
+    }
+    fn title(&self) -> &str {
+        CanonicalDocument::title(self)
+    }
+    fn format_version(&self) -> u32 {
+        CanonicalDocument::format_version(self)
+    }
+    fn read_stored(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<(Self, u32), Vec<ValidationError>> {
+        hune_core::document::read_stored(bytes, expected_uid).map(|s| (s.doc, s.format))
+    }
+    fn bytes_in_format(&self, format: u32) -> Option<Vec<u8>> {
+        CanonicalDocument::bytes_in_format(self, format)
+    }
+    fn prepare(&self) {
+        let _ = self.names_json();
+    }
+    fn any_entry(entry: Arc<CatalogEntry<Self>>) -> AnyEntry {
+        AnyEntry::Dashboard(entry)
+    }
+}
+
+impl StoreDocument for CanonicalAlert {
+    const KIND: DocKind = DocKind::Alert;
+    const FORMAT: u32 = hune_core::alert::ALERT_FORMAT_VERSION;
+    fn bytes(&self) -> &[u8] {
+        CanonicalAlert::bytes(self)
+    }
+    fn etag(&self) -> &Etag {
+        CanonicalAlert::etag(self)
+    }
+    fn uid(&self) -> &Uid {
+        CanonicalAlert::uid(self)
+    }
+    fn title(&self) -> &str {
+        CanonicalAlert::title(self)
+    }
+    fn format_version(&self) -> u32 {
+        CanonicalAlert::format_version(self)
+    }
+    fn read_stored(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<(Self, u32), Vec<ValidationError>> {
+        hune_core::alert::read_stored_alert(bytes, expected_uid).map(|s| (s.alert, s.format))
+    }
+    fn bytes_in_format(&self, format: u32) -> Option<Vec<u8>> {
+        // The chain of the alert format has no step in this version (22.8 item 7): format 1 is the only format.
+        (format == Self::FORMAT).then(|| self.bytes().to_vec())
+    }
+    fn any_entry(entry: Arc<CatalogEntry<Self>>) -> AnyEntry {
+        AnyEntry::Alert(entry)
+    }
+}
 
 fn has_control(s: &str) -> bool {
     s.chars().any(|c| c.is_control())
@@ -209,6 +439,10 @@ pub enum VersionKind {
     External,
     /// A version that an older release wrote when it changed the format of the documents.
     Migrate,
+    /// `Store::save` from the control route of an alert, when `enabled` becomes `true` (22.18). An alert only.
+    Enable,
+    /// `Store::save` from the control route of an alert, when `enabled` becomes `false` (22.18). An alert only.
+    Disable,
 }
 
 impl VersionKind {
@@ -223,6 +457,8 @@ impl VersionKind {
             VersionKind::Import => "import",
             VersionKind::External => "external",
             VersionKind::Migrate => "migrate",
+            VersionKind::Enable => "enable",
+            VersionKind::Disable => "disable",
         }
     }
     /// Reads the text of a kind.
@@ -236,6 +472,8 @@ impl VersionKind {
             "import" => VersionKind::Import,
             "external" => VersionKind::External,
             "migrate" => VersionKind::Migrate,
+            "enable" => VersionKind::Enable,
+            "disable" => VersionKind::Disable,
             _ => return None,
         })
     }
@@ -244,13 +482,13 @@ impl VersionKind {
 /// The metadata of one history version (5.2, 5.11).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionMeta {
-    /// The uid of the dashboard.
+    /// The uid of the document. The kind of the document comes from the call.
     pub uid: Uid,
     /// The version number, from 1.
     pub version: u64,
     /// The kind of the version.
     pub kind: VersionKind,
-    /// The folder of the dashboard at this version.
+    /// The folder of the document at this version.
     pub folder: FolderId,
     /// The etag of the document. Absent for `delete`.
     pub etag: Option<Etag>,
@@ -275,30 +513,38 @@ pub struct Version {
     pub bytes: Option<Vec<u8>>,
 }
 
-/// A version that passed the validation of 4.36 for a restore (5.4, item 4): its number and its valid document.
+/// A version that passed the validation of 4.36 for a restore (5.4, item 4): its number and its valid document. The
+/// type parameter is the kind of the document: a dashboard by default, or a [`CanonicalAlert`] (22.14).
 ///
-/// Only [`ValidVersion::check`] makes it, from a version that `Store::version` gave. Thus the document is the
-/// document of that version, upgraded in memory to the current format (4.42). `Store::restore_valid` writes it
-/// and never parses or validates it again.
+/// Only [`ValidVersion::check`] and [`ValidVersion::check_as`] make it, from a version that `Store::version` gave.
+/// Thus the document is the document of that version, upgraded in memory to the current format (4.42).
+/// `Store::restore_valid` writes it and never parses or validates it again.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ValidVersion {
+pub struct ValidVersion<D: StoreDocument = CanonicalDocument> {
     number: u64,
-    doc: CanonicalDocument,
+    doc: D,
     format: u32,
     stored_etag: Etag,
 }
 
 impl ValidVersion {
-    /// Reads the bytes of a version of `uid` with the expected uid `uid` through the reader chain (4.36, 4.42).
-    /// A version without bytes, or with bytes that no released format reads, gives `NotRestorable`. The work is
-    /// linear in the bytes and uses the CPU: run it in `spawn_blocking`, never on an async worker and never
-    /// under a lock of the store.
+    /// Reads the bytes of a version of the dashboard `uid` with the expected uid `uid` through the reader chain
+    /// (4.36, 4.42). See [`ValidVersion::check_as`].
     pub fn check(uid: &Uid, version: &Version) -> Result<ValidVersion, StoreError> {
+        Self::check_as(uid, version)
+    }
+}
+
+impl<D: StoreDocument> ValidVersion<D> {
+    /// Reads the bytes of a version of `uid` with the expected uid `uid` through the reader chain and the checks of
+    /// the kind `D` (4.36 and 4.42; 22.5 class S and 22.8). A version without bytes, or with bytes that no released
+    /// format reads, gives `NotRestorable`. The work is linear in the bytes and uses the CPU: run it in
+    /// `spawn_blocking`, never on an async worker and never under a lock of the store.
+    pub fn check_as(uid: &Uid, version: &Version) -> Result<ValidVersion<D>, StoreError> {
         let Some(bytes) = &version.bytes else { return Err(StoreError::NotRestorable) };
-        let stored = hune_core::document::read_stored(bytes, Some(uid)).map_err(|_| StoreError::NotRestorable)?;
-        let stored_etag =
-            if stored.format == hune_core::document::FORMAT_VERSION { *stored.doc.etag() } else { Etag::of(bytes) };
-        Ok(ValidVersion { number: version.meta.version, doc: stored.doc, format: stored.format, stored_etag })
+        let (doc, format) = D::read_stored(bytes, Some(uid)).map_err(|_| StoreError::NotRestorable)?;
+        let stored_etag = if format == D::FORMAT { *doc.etag() } else { Etag::of(bytes) };
+        Ok(ValidVersion { number: version.meta.version, doc, format, stored_etag })
     }
 
     /// The format of the stored bytes of the version: 1, 2 or the current format.
@@ -318,7 +564,7 @@ impl ValidVersion {
     }
 
     /// The valid document of the version, in the current format.
-    pub fn document(&self) -> &CanonicalDocument {
+    pub fn document(&self) -> &D {
         &self.doc
     }
 }
@@ -391,7 +637,14 @@ pub struct ConflictInfo {
 /// The path of a dashboard file below the root of a volume, for a message: `<folder>/<uid>.json`, or `<uid>.json` for a dashboard
 /// without a folder (5.9).
 pub fn dashboard_file(folder: &FolderId, uid: &Uid) -> String {
-    if folder.is_root() { format!("{uid}.json") } else { format!("{folder}/{uid}.json") }
+    document_file(DocKind::Dashboard, folder, uid)
+}
+
+/// The path of the file of a document below the root of a volume, for a message: `<folder>/<uid>.json` or
+/// `<folder>/<uid>.alert.json`, without the folder at the root (5.9, 22.10).
+pub fn document_file(kind: DocKind, folder: &FolderId, uid: &Uid) -> String {
+    let suffix = kind.file_suffix();
+    if folder.is_root() { format!("{uid}{suffix}") } else { format!("{folder}/{uid}{suffix}") }
 }
 
 /// One folder of a store.
@@ -403,15 +656,16 @@ pub struct FolderRecord {
     pub title: FolderTitle,
 }
 
-/// One entry of the catalog (5.2, 5.8).
+/// One entry of the catalog (5.2, 5.8). The type parameter is the kind of the document: a dashboard by default, or a
+/// [`CanonicalAlert`] for an [`AlertEntry`] (22.14).
 #[derive(Debug, Clone)]
-pub enum CatalogEntry {
+pub enum CatalogEntry<D = CanonicalDocument> {
     /// A valid current document.
     Valid {
         /// The current document as the backend gives it.
         current: Current,
         /// The typed document.
-        doc: Arc<CanonicalDocument>,
+        doc: Arc<D>,
     },
     /// A stored document that is not valid. The server does not serve it.
     Invalid {
@@ -426,7 +680,19 @@ pub enum CatalogEntry {
     },
 }
 
-impl CatalogEntry {
+/// One alert entry of the catalog (22.14).
+pub type AlertEntry = CatalogEntry<CanonicalAlert>;
+
+/// One catalog entry of either kind.
+#[derive(Debug, Clone)]
+pub enum AnyEntry {
+    /// A dashboard entry.
+    Dashboard(Arc<CatalogEntry>),
+    /// An alert entry.
+    Alert(Arc<AlertEntry>),
+}
+
+impl<D> CatalogEntry<D> {
     /// The uid of the entry.
     pub fn uid(&self) -> &Uid {
         match self {
@@ -453,7 +719,7 @@ impl CatalogEntry {
 /// The errors of a store (5.6).
 #[derive(Debug, Clone, PartialEq)]
 pub enum StoreError {
-    /// No current dashboard with this uid. 404 `not_found`.
+    /// No current document of the kind with this uid. 404 `not_found`.
     NotFound,
     /// No valid folder with this id. 404 `not_found`.
     FolderNotFound,
@@ -467,10 +733,10 @@ pub enum StoreError {
     },
     /// `if_match` or `expected_folder` differs. 409 `conflict`.
     Conflict(Box<ConflictInfo>),
-    /// The folder holds a dashboard or another entry. 409 `folder_not_empty`.
+    /// The folder holds a dashboard, an alert or another entry (22.16). 409 `folder_not_empty`.
     FolderNotEmpty,
-    /// The store is read-only: it is not the primary store, or it is a volume that a command opened read-only.
-    /// 403 `read_only_store`.
+    /// The store is read-only: it is not the primary store, or it is a volume that a command opened read-only, or the
+    /// target is an alert of a volume (22.11). 403 `read_only_store`.
     ReadOnly,
     /// A stored document is not valid in the current format. 422 `stored_document_invalid`.
     Invalid(Vec<ValidationError>),
@@ -478,7 +744,7 @@ pub enum StoreError {
     NotRestorable,
     /// The `save_id` belongs to a version of another request. 422 `idempotency_key_reused`.
     SaveIdReused,
-    /// No space, or a limit of 5.7. 507 `storage_full`.
+    /// No space, or a limit of 5.7 or of 22.22. 507 `storage_full`.
     Full,
     /// The backend does not answer, or an I/O error. 503 `storage_unavailable`. The text is
     /// for the log only and never goes to a client.

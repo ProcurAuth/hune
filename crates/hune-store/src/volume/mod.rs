@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The volume backend (5.9 to 5.22): dashboards as files in a directory tree.
+//! The volume backend (5.9 to 5.22): dashboards as files in a directory tree, and the alert files of 22.10.
 //!
-//! Only this module creates, writes, renames or removes files and directories (R4).
+//! Only this module creates, writes, renames or removes files and directories (R4). The backend gives `ReadOnly` for
+//! each write of the `Store` trait on an alert (22.11 item 4): only the importer of the tools writes alert files.
 
 mod dir;
 mod faults;
@@ -33,12 +34,13 @@ use self::faults::Faults as FaultsHandle;
 #[cfg(any(test, feature = "conformance"))]
 pub use self::faults::{FaultAction, Faults};
 use self::meta::{VersionFile, parse_version_name};
+pub(crate) use self::transfer::check_record;
 pub use self::transfer::{DirTarget, VolumeExporter, VolumeImporter};
 use crate::store::{
     Delta, EntryProbe, Exporter, FolderMark, FolderState, Importer, Marks, Problem, Snapshot, StoreEvent,
 };
 use crate::types::{
-    CanonicalDocument, Current, Etag, FolderId, FolderTitle, Saved, StoreError, Uid, ValidVersion, Version,
+    Current, DocKind, Etag, FolderId, FolderTitle, Saved, StoreDocument, StoreError, Uid, ValidVersion, Version,
     VersionKind, VersionMeta, WriteMeta,
 };
 
@@ -51,6 +53,8 @@ pub(crate) const MAX_SMALL_FILE: usize = 65_536;
 /// The names of the two reserved directories (5.9).
 pub(crate) const HUNE_DIR: &str = ".hune";
 pub(crate) const HISTORY_DIR: &str = ".history";
+/// The reserved directory of the alert versions (22.10).
+pub(crate) const HISTORY_ALERT_DIR: &str = ".history-alert";
 pub(crate) const FOLDER_FILE: &str = "_folder.json";
 
 /// The options of the volume backend (13.10).
@@ -64,6 +68,10 @@ pub struct VolumeOptions {
     pub rescan_interval: Duration,
     /// `storage.volume.history_keep`.
     pub history_keep: u32,
+    /// The scan reads the alert files `<uid>.alert.json`, and `.history-alert` MUST be a directory (22.10). `serve`
+    /// sets it to `alerting.enabled`. The tools of 22.20 set it to `true`: they carry the alerts whatever the value of
+    /// `alerting.enabled` (22.20 item 8). With `false`, the scan ignores an alert file with `store.entry_ignored`.
+    pub alerts: bool,
 }
 
 /// The cause of a start error of the volume backend (5.21).
@@ -79,7 +87,7 @@ pub enum OpenErrorKind {
     RootNotReadable,
     /// Others can write the root (5.20, item 3).
     RootWritableByOthers,
-    /// `.hune` or `.history` exists and is not a directory.
+    /// `.hune` or `.history` exists and is not a directory, or `.history-alert` with the alert files on.
     ReservedNotDirectory,
     /// A writer cannot write the root.
     RootNotWritable,
@@ -380,7 +388,7 @@ impl VolumeStore {
         let delta = self.run(g, |i| i.scan(&Marks::empty(), false)).await?;
         let mut folders = delta.folders;
         folders.sort_by(|a, b| a.id().cmp(b.id()));
-        Ok(Snapshot { folders, entries: delta.entries, marks: delta.marks })
+        Ok(Snapshot { folders, entries: delta.entries, alerts: delta.alerts, marks: delta.marks })
     }
 
     pub(crate) async fn poll(&self, marks: &Marks) -> Result<Delta, StoreError> {
@@ -389,23 +397,29 @@ impl VolumeStore {
         self.run(g, move |i| i.scan(&marks, true)).await
     }
 
-    pub(crate) async fn get(&self, uid: &Uid) -> Result<Current, StoreError> {
+    pub(crate) async fn get(&self, kind: DocKind, uid: &Uid) -> Result<Current, StoreError> {
         let uid = uid.clone();
-        self.run((), move |i| i.get_current(&uid)).await
+        self.run((), move |i| i.get_current(kind, &uid)).await
     }
 
-    pub(crate) async fn raw_current(&self, uid: &Uid, folder: &FolderId) -> Result<(Vec<u8>, Etag), StoreError> {
+    pub(crate) async fn raw_current(
+        &self,
+        kind: DocKind,
+        uid: &Uid,
+        folder: &FolderId,
+    ) -> Result<(Vec<u8>, Etag), StoreError> {
         let (uid, folder) = (uid.clone(), folder.clone());
-        self.run((), move |i| i.raw_current_sync(&uid, &folder)).await
+        self.run((), move |i| i.raw_current_sync(kind, &uid, &folder)).await
     }
 
-    pub(crate) async fn create(
+    pub(crate) async fn create<D: StoreDocument>(
         &self,
         folder: &FolderId,
-        doc: &CanonicalDocument,
+        doc: &D,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
+        refuse_alert(D::KIND)?;
         self.inner.check_writable()?;
         let uid = doc.uid().clone();
         let g = self.lock_exclusive(&uid).await;
@@ -414,14 +428,15 @@ impl VolumeStore {
         self.run(g, move |i| i.create_sync(&folder, &req, kind, &meta)).await
     }
 
-    pub(crate) async fn save(
+    pub(crate) async fn save<D: StoreDocument>(
         &self,
-        doc: &CanonicalDocument,
+        doc: &D,
         if_match: &Etag,
         expected_folder: &FolderId,
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
+        refuse_alert(D::KIND)?;
         self.inner.check_writable()?;
         let uid = doc.uid().clone();
         let g = self.lock_shared(&uid).await;
@@ -432,12 +447,14 @@ impl VolumeStore {
 
     pub(crate) async fn move_to(
         &self,
+        kind: DocKind,
         uid: &Uid,
         folder: &FolderId,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
+        refuse_alert(kind)?;
         self.inner.check_writable()?;
         let g = self.lock_shared(uid).await;
         let (uid, target, if_match, expected, meta) =
@@ -447,11 +464,13 @@ impl VolumeStore {
 
     pub(crate) async fn delete(
         &self,
+        kind: DocKind,
         uid: &Uid,
         if_match: &Etag,
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
+        refuse_alert(kind)?;
         self.inner.check_writable()?;
         let g = self.lock_shared(uid).await;
         let (uid, if_match, expected, meta) = (uid.clone(), *if_match, expected_folder.clone(), meta.clone());
@@ -460,15 +479,17 @@ impl VolumeStore {
 
     pub(crate) async fn restore(
         &self,
+        kind: DocKind,
         uid: &Uid,
         version: u64,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
+        refuse_alert(kind)?;
         self.inner.check_writable()?;
         // The read and the validation take no lock of the store: only `restore_valid` takes it (5.14).
-        let read = self.version(uid, version).await?;
+        let read = self.version(kind, uid, version).await?;
         let owned = uid.clone();
         let checked = self
             .run((), move |i| {
@@ -479,13 +500,14 @@ impl VolumeStore {
         self.restore_valid(&checked, if_match, expected_folder, meta).await
     }
 
-    pub(crate) async fn restore_valid(
+    pub(crate) async fn restore_valid<D: StoreDocument>(
         &self,
-        version: &ValidVersion,
+        version: &ValidVersion<D>,
         if_match: Option<&Etag>,
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
+        refuse_alert(D::KIND)?;
         self.inner.check_writable()?;
         let req = write::NewDoc::of(version.document());
         // A restore of a deleted dashboard is a create: it takes the exclusive store lock. The work under the lock
@@ -498,17 +520,18 @@ impl VolumeStore {
 
     pub(crate) async fn history(
         &self,
+        kind: DocKind,
         uid: &Uid,
         before: Option<u64>,
         limit: u32,
     ) -> Result<Vec<VersionMeta>, StoreError> {
         let uid = uid.clone();
-        self.run((), move |i| i.history_sync(&uid, before, limit)).await
+        self.run((), move |i| i.history_sync(kind, &uid, before, limit)).await
     }
 
-    pub(crate) async fn version(&self, uid: &Uid, version: u64) -> Result<Version, StoreError> {
+    pub(crate) async fn version(&self, kind: DocKind, uid: &Uid, version: u64) -> Result<Version, StoreError> {
         let uid = uid.clone();
-        self.run((), move |i| i.version_sync(&uid, version)).await
+        self.run((), move |i| i.version_sync(kind, &uid, version)).await
     }
 
     pub(crate) async fn create_folder(&self, id: &FolderId, title: &FolderTitle) -> Result<(), StoreError> {
@@ -540,10 +563,10 @@ impl VolumeStore {
         Ok(Importer::Volume(VolumeImporter::begin(self).await?))
     }
 
-    pub(crate) async fn entry_probe(&self, uid: &Uid) -> Result<EntryProbe, StoreError> {
+    pub(crate) async fn entry_probe<D: StoreDocument>(&self, uid: &Uid) -> Result<EntryProbe<D>, StoreError> {
         let g = self.lock_store_shared().await;
         let uid = uid.clone();
-        self.run(g, move |i| i.entry_probe_sync(&uid)).await
+        self.run(g, move |i| i.entry_probe_sync::<D>(&uid)).await
     }
 
     pub(crate) async fn folder_probe(&self) -> Result<Vec<(FolderState, FolderMark)>, StoreError> {
@@ -555,6 +578,11 @@ impl VolumeStore {
         let g = self.lock_store_shared().await;
         self.run(g, |i| i.check_sync()).await
     }
+}
+
+/// Each write of the `Store` trait on an alert of a volume gives `ReadOnly`, also on a primary volume (22.11 item 4).
+fn refuse_alert(kind: DocKind) -> Result<(), StoreError> {
+    if kind == DocKind::Alert { Err(StoreError::ReadOnly) } else { Ok(()) }
 }
 
 // The start of the volume.
@@ -646,6 +674,9 @@ fn open_sync(opts: VolumeOptions, faults: FaultsHandle) -> Result<Inner, OpenErr
     }
     check_reserved(&root, &path, HUNE_DIR)?;
     check_reserved(&root, &path, HISTORY_DIR)?;
+    if opts.alerts {
+        check_reserved(&root, &path, HISTORY_ALERT_DIR)?;
+    }
     let mut lock_fd = None;
     let mut early_events = Vec::new();
     if !opts.read_only {

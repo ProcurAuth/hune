@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Helper of the restore drill (16.14). The script tests/ci/restore-drill.sh calls it.
 
-Run it with `python3 -I`. It uses the standard library only. It has four commands:
+Run it with `python3 -I`. It uses the standard library only. It has five commands:
 
   config   Write a complete configuration file for a store (volume or PostgreSQL).
   seed     Start `hune serve` on a volume. Build the synthetic history through the API. Stop it.
+  alerts   Write alert files and their versions into the seed volume, as `hune export` writes them (22.20).
   list     Start `hune serve` on a store. Print the list of dashboards in a stable form. Stop it.
   check    Check the files of an export: the `external` version without bytes, or the head kind.
 
@@ -30,6 +31,7 @@ FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtu
 CONFIG_TEMPLATE = os.path.join(FIXTURES, "config", "local.hcl")
 CH_CA = os.path.join(FIXTURES, "config", "ca-a.pem")
 DASHBOARDS = os.path.join(FIXTURES, "dashboards")
+ALERT_FIXTURE = os.path.join(FIXTURES, "alerts", "api-errors.alert.json")
 
 # The bytes that the hook writes over the current file of the dashboard (5.14, step 4).
 # They are not valid JSON, so the etag of the file is the SHA-256 of these raw bytes.
@@ -331,6 +333,81 @@ def command_seed(args):
     )
 
 
+# ---- Command alerts ----
+
+# The alerts of the drill (AL-T17). Serve cannot write an alert into a volume (22.11), so the drill writes the files
+# that `hune export` writes: the current alerts and the directory `.history-alert` (22.10, 22.20 item 1).
+ALERT_FOLDER = "ops"
+LIVE_ALERT = "alert-live"
+DELETED_ALERT = "alert-gone"
+
+
+def alert_bytes(uid, title, enabled):
+    """The canonical bytes of the fixture alert of 22.23 with another uid, title and `enabled` (22.7)."""
+    with open(ALERT_FIXTURE, "rb") as f:
+        text = f.read().decode("utf-8")
+    for old, new in [
+        ('  "uid": "api-errors",', '  "uid": "%s",' % uid),
+        ('  "title": "API error rate while the API answers",', '  "title": "%s",' % title),
+        ('  "enabled": true,', '  "enabled": %s,' % ("true" if enabled else "false")),
+    ]:
+        if text.count(old) != 1:
+            die("the alert fixture has no line %r" % old)
+        text = text.replace(old, new)
+    return text.encode("utf-8")
+
+
+def meta_bytes(uid, version, kind, folder, etag, saved_at, message):
+    """The canonical bytes of a history metadata file (5.11): the member order of 5.11 and a final line end."""
+    meta = {
+        "format_version": 1,
+        "uid": uid,
+        "version": version,
+        "kind": kind,
+        "folder": folder,
+        "etag": etag,
+        "saved_at": saved_at,
+        "saved_by": "drill",
+        "message": message,
+        "save_id": None,
+    }
+    return (json.dumps(meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def write_new(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "xb") as f:
+        f.write(data)
+    os.chmod(path, 0o640)
+
+
+def command_alerts(args):
+    """Write two alerts: one live alert with a disable and an enable, and one deleted alert."""
+    root = args.root
+    if not os.path.isdir(os.path.join(root, ALERT_FOLDER)):
+        die("the seed volume has no folder %s" % ALERT_FOLDER)
+    history = os.path.join(root, ".history-alert")
+    plan = [
+        (LIVE_ALERT, [("create", "Live alert", True), ("disable", "Live alert", False), ("enable", "Live alert", True)]),
+        (DELETED_ALERT, [("create", "Deleted alert", True), ("delete", None, None)]),
+    ]
+    for uid, versions in plan:
+        last = None
+        for n, (kind, title, enabled) in enumerate(versions, start=1):
+            saved_at = "2026-11-0%dT10:00:00.%03dZ" % (n, n)
+            if kind == "delete":
+                etag = None
+            else:
+                last = alert_bytes(uid, title, enabled)
+                etag = hashlib.sha256(last).hexdigest()
+                write_new(os.path.join(history, uid, "%d.alert.json" % n), last)
+            meta = meta_bytes(uid, n, kind, ALERT_FOLDER, etag, saved_at, "drill %s" % kind)
+            write_new(os.path.join(history, uid, "%d.meta.json" % n), meta)
+        if versions[-1][0] != "delete":
+            write_new(os.path.join(root, ALERT_FOLDER, uid + ".alert.json"), last)
+    print("alerts: %s with 3 versions, %s deleted with 2 versions" % (LIVE_ALERT, DELETED_ALERT))
+
+
 # ---- Command list ----
 
 
@@ -423,6 +500,9 @@ def main():
     p.add_argument("--root", required=True)
     p.add_argument("--summary", required=True)
     p.set_defaults(run=command_seed)
+    p = sub.add_parser("alerts")
+    p.add_argument("--root", required=True)
+    p.set_defaults(run=command_alerts)
     p = sub.add_parser("list")
     p.add_argument("--binary", required=True)
     p.add_argument("--config", required=True)
