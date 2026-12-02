@@ -4,18 +4,19 @@
 //!
 //! The leader writes all run state through one direct session of the application role: the lock session. The session
 //! is not in the pool. Each transaction starts with the fence statement (26.10 rule 11). The state machine of
-//! `hune_core::alert::state` gives the writes of a transaction as a list of [`Write`]. [`StateTx::apply`] sends one
-//! statement for each item, in the order of the list.
+//! `hune_core::alert::state` gives the writes of a transaction as a list of [`Write`]. [`StateTx::apply`] sends them in
+//! the order of the list: the rows of one table that follow each other go in one statement of a batch.
 //!
 //! The client has no UUID type: an id goes as text with `$n::text::uuid`, and comes back with `id::text`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use hune_core::alert::Severity;
 use hune_core::alert::state::{
     AlertState, Effect, Incident, IncidentKind, Leave, LeaveReason, Member, OpenIncident, OutboxRow, Pair, PairRows,
-    RowId, RowKind, RowStatus, RunClass, RunFailure, RunRecord, SeriesRow, SeriesState, Silence, Word, Worst, Write,
+    RowId, RowKind, RowStatus, RunClass, RunFailure, RunRecord, SeriesRow, SeriesState, Silence, StoredValue,
+    Transition, Word, Worst, Write,
 };
 use hune_core::document::TextEnum;
 use hune_core::etag::Etag;
@@ -295,13 +296,19 @@ const D6: &str = "SELECT p.incident_id::text
 /// D7: open incidents by id.
 const D7: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents
  WHERE id = ANY($1::text[]::uuid[]) AND open_key IS NOT NULL ORDER BY id";
+// The writes of the rows of a run come in batches (`StateTx::apply`): one array for each column, with one item for
+// each row, and `unnest` makes the rows.
 const W_PUT_SERIES: &str = "INSERT INTO hune_alert_series (uid, kind, series_key, state, level, breach_since,
        clear_since, last_value, last_code, last_ref, last_reason)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+  SELECT $1::text, u.* FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[],
+       $7::timestamptz[], $8::float8[], $9::text[], $10::text[], $11::text[])
+    AS u(kind, series_key, state, level, breach_since, clear_since, last_value, last_code, last_ref, last_reason)
   ON CONFLICT (uid, kind, series_key) DO UPDATE SET state = EXCLUDED.state, level = EXCLUDED.level,
        breach_since = EXCLUDED.breach_since, clear_since = EXCLUDED.clear_since, last_value = EXCLUDED.last_value,
        last_code = EXCLUDED.last_code, last_ref = EXCLUDED.last_ref, last_reason = EXCLUDED.last_reason";
-const W_REMOVE_SERIES: &str = "DELETE FROM hune_alert_series WHERE uid = $1 AND kind = $2 AND series_key = $3";
+const W_REMOVE_SERIES: &str =
+    "DELETE FROM hune_alert_series s USING unnest($2::text[], $3::text[]) AS d(kind, series_key)
+ WHERE s.uid = $1 AND s.kind = d.kind AND s.series_key = d.series_key";
 const W_INSERT_INCIDENT: &str =
     "INSERT INTO hune_alert_incidents (id, uid, kind, level, opened_at, closed_at, open_key)
   VALUES ($1::text::uuid, $2, $3, $4, $5, NULL, $6)";
@@ -310,7 +317,12 @@ const W_CLOSE: &str =
     "UPDATE hune_alert_incidents SET closed_at = $2, open_key = NULL WHERE id = $1::text::uuid AND closed_at IS NULL";
 const W_PUT_MEMBER: &str = "INSERT INTO hune_alert_members (incident_id, series_key, level, last_value, last_code,
        last_ref, last_reason, joined_at, left_at, leave_reason)
-  VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+  SELECT u.incident_id::uuid, u.series_key, u.level, u.last_value, u.last_code, u.last_ref, u.last_reason, u.joined_at,
+       u.left_at, u.leave_reason
+    FROM unnest($1::text[], $2::text[], $3::text[], $4::float8[], $5::text[], $6::text[], $7::text[],
+         $8::timestamptz[], $9::timestamptz[], $10::text[])
+      AS u(incident_id, series_key, level, last_value, last_code, last_ref, last_reason, joined_at, left_at,
+           leave_reason)
   ON CONFLICT (incident_id, series_key) DO UPDATE SET level = EXCLUDED.level, last_value = EXCLUDED.last_value,
        last_code = EXCLUDED.last_code, last_ref = EXCLUDED.last_ref, last_reason = EXCLUDED.last_reason,
        joined_at = EXCLUDED.joined_at, left_at = EXCLUDED.left_at, leave_reason = EXCLUDED.leave_reason";
@@ -341,9 +353,12 @@ const W_SEND_FACTS: &str = "UPDATE hune_alert_outbox SET last_status = $2, remot
  WHERE id = $1::text::uuid AND attempts >= 1";
 const W_INSERT_TRANSITION: &str = "INSERT INTO hune_alert_transitions (id, incident_id, happened_at, kind, series_key,
        channel, message_id, detail)
-  VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7::text::uuid, $8)";
-const W_INSERT_VALUE: &str =
-    "INSERT INTO hune_alert_values (uid, run_at, series_key, input_value, level) VALUES ($1, $2, $3, $4, $5)";
+  SELECT u.id::uuid, u.incident_id::uuid, u.happened_at, u.kind, u.series_key, u.channel, u.message_id::uuid, u.detail
+    FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
+      AS u(id, incident_id, happened_at, kind, series_key, channel, message_id, detail)";
+const W_INSERT_VALUE: &str = "INSERT INTO hune_alert_values (uid, run_at, series_key, input_value, level)
+  SELECT $1::text, u.* FROM unnest($2::timestamptz[], $3::text[], $4::float8[], $5::text[])
+    AS u(run_at, series_key, input_value, level)";
 const W_PUT_RUN: &str = "INSERT INTO hune_alert_runs (uid, etag, last_run_at, duration_ms, class, code, ref, reason,
        effect, last_decided_at, failing_since, items, in_breach, firing, clearing, worst_key, worst_value,
        worst_level, next_run_at, instance)
@@ -580,6 +595,49 @@ impl LockSession {
 
 // ------------------------------------------------------------------ one transaction
 
+/// The most rows of one statement of a batch of [`StateTx::apply`]. One statement of a batch holds the rows of one
+/// table, so a run of `MAX_SERIES_ROWS_FACTOR` x 10,000 series sends some tens of statements, and each one stays short
+/// under the `statement_timeout` of the lock session (5.23).
+const WRITE_BATCH_ROWS: usize = 1_000;
+
+/// The key of the row of a write that [`StateTx::apply`] sends in a batch. Each variant is one kind of write.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum BatchKey<'a> {
+    PutSeries(&'static str, &'a str),
+    RemoveSeries(&'static str, &'a str),
+    PutMember(RowId, &'a str),
+    Transition(RowId),
+    Value(i64, &'a str),
+}
+
+fn batch_key(w: &Write) -> Option<BatchKey<'_>> {
+    Some(match w {
+        Write::PutSeries(s) => BatchKey::PutSeries(s.kind.as_str(), &s.key),
+        Write::RemoveSeries { kind, key } => BatchKey::RemoveSeries(kind.as_str(), key),
+        Write::PutMember(m) => BatchKey::PutMember(m.incident, &m.key),
+        Write::InsertTransition(t) => BatchKey::Transition(t.id),
+        Write::InsertValue(v) => BatchKey::Value(v.at.as_millis(), &v.key),
+        _ => return None,
+    })
+}
+
+/// The writes at the start of `writes` that go in one statement: the writes of one kind of [`BatchKey`] that follow
+/// each other, at most `WRITE_BATCH_ROWS`, up to the first key that comes a second time. With no key two times, one
+/// statement gives the same rows as one statement for each write in the order of the list, or an error of the same
+/// SQLSTATE class (26.12 rule 4). 0 when the first write has no batch.
+fn batch_len(writes: &[Write]) -> usize {
+    let mut keys: HashSet<BatchKey<'_>> = HashSet::new();
+    let mut kind = None;
+    for w in writes.iter().take(WRITE_BATCH_ROWS) {
+        let Some(key) = batch_key(w) else { break };
+        let this = std::mem::discriminant(&key);
+        if *kind.get_or_insert(this) != this || !keys.insert(key) {
+            break;
+        }
+    }
+    keys.len()
+}
+
 /// One transaction of the leader on the lock session. The drop without [`StateTx::commit`] sends `ROLLBACK`.
 pub struct StateTx<'a> {
     tx: tokio_postgres::Transaction<'a>,
@@ -716,38 +774,139 @@ impl StateTx<'_> {
         Ok(AlertState { run, series, incidents: open })
     }
 
-    /// Sends the writes of the machine for one alert, in the order of the list (26.12).
+    /// Sends the writes of the machine for one alert, in the order of the list (26.12). The writes of the series rows,
+    /// the member rows, the transitions and the values that follow each other in the list go in batches of at most
+    /// `WRITE_BATCH_ROWS` rows, one statement each (see [`batch_len`]). Thus the statements of one run do not grow
+    /// with its series, and the transaction holds the lock session for a short time (26.10 rule 7).
     pub async fn apply(&mut self, uid: &str, writes: &[Write]) -> R<()> {
-        for w in writes {
-            self.apply_one(uid, w).await?;
+        let mut rest = writes;
+        while let Some(first) = rest.first() {
+            let n = batch_len(rest);
+            if n == 0 {
+                self.apply_one(uid, first).await?;
+                rest = &rest[1..];
+            } else {
+                self.apply_batch(uid, &rest[..n]).await?;
+                rest = &rest[n..];
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends one batch of [`batch_len`]: the writes of one kind, with no row key two times.
+    async fn apply_batch(&mut self, uid: &str, batch: &[Write]) -> R<()> {
+        match batch.first() {
+            Some(Write::PutSeries(_)) => {
+                let rows: Vec<&SeriesRow> =
+                    batch.iter().filter_map(|w| if let Write::PutSeries(s) = w { Some(s) } else { None }).collect();
+                let failures: Vec<_> = rows.iter().map(|s| failure_columns(s.failure.as_ref())).collect();
+                self.x(
+                    W_PUT_SERIES,
+                    &[
+                        &uid,
+                        &rows.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|s| s.state.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|s| s.level.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|s| to_system(s.breach_since)).collect::<Vec<_>>(),
+                        &rows.iter().map(|s| s.clear_since.map(to_system)).collect::<Vec<_>>(),
+                        &rows.iter().map(|s| s.last_value).collect::<Vec<_>>(),
+                        &failures.iter().map(|f| f.0).collect::<Vec<_>>(),
+                        &failures.iter().map(|f| f.1).collect::<Vec<_>>(),
+                        &failures.iter().map(|f| f.2).collect::<Vec<_>>(),
+                    ],
+                )
+                .await?;
+            }
+            Some(Write::RemoveSeries { .. }) => {
+                let keys: Vec<(&str, &str)> = batch
+                    .iter()
+                    .filter_map(|w| match w {
+                        Write::RemoveSeries { kind, key } => Some((kind.as_str(), key.as_str())),
+                        _ => None,
+                    })
+                    .collect();
+                let kinds: Vec<&str> = keys.iter().map(|k| k.0).collect();
+                let names: Vec<&str> = keys.iter().map(|k| k.1).collect();
+                // Each key is one row (the batch holds no key two times): each row MUST be there.
+                let n = self.x(W_REMOVE_SERIES, &[&uid, &kinds, &names]).await?;
+                if n != keys.len() as u64 {
+                    let m = keys.len();
+                    return Err(StateError::Corrupt(format!(
+                        "remove series rows: the statement changed {n} rows, not {m}"
+                    )));
+                }
+            }
+            Some(Write::PutMember(_)) => {
+                let rows: Vec<&Member> =
+                    batch.iter().filter_map(|w| if let Write::PutMember(m) = w { Some(m) } else { None }).collect();
+                let failures: Vec<_> = rows.iter().map(|m| failure_columns(m.failure.as_ref())).collect();
+                self.x(
+                    W_PUT_MEMBER,
+                    &[
+                        &rows.iter().map(|m| id_text(m.incident)).collect::<Vec<_>>(),
+                        &rows.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|m| m.level.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|m| m.last_value).collect::<Vec<_>>(),
+                        &failures.iter().map(|f| f.0).collect::<Vec<_>>(),
+                        &failures.iter().map(|f| f.1).collect::<Vec<_>>(),
+                        &failures.iter().map(|f| f.2).collect::<Vec<_>>(),
+                        &rows.iter().map(|m| to_system(m.joined_at)).collect::<Vec<_>>(),
+                        &rows.iter().map(|m| m.left.map(|l| to_system(l.at))).collect::<Vec<_>>(),
+                        &rows.iter().map(|m| m.left.map(|l| l.reason.as_str())).collect::<Vec<_>>(),
+                    ],
+                )
+                .await?;
+            }
+            Some(Write::InsertTransition(_)) => {
+                let rows: Vec<&Transition> = batch
+                    .iter()
+                    .filter_map(|w| if let Write::InsertTransition(t) = w { Some(t) } else { None })
+                    .collect();
+                self.x(
+                    W_INSERT_TRANSITION,
+                    &[
+                        &rows.iter().map(|t| id_text(t.id)).collect::<Vec<_>>(),
+                        &rows.iter().map(|t| id_text(t.incident)).collect::<Vec<_>>(),
+                        &rows.iter().map(|t| to_system(t.at)).collect::<Vec<_>>(),
+                        &rows.iter().map(|t| t.kind.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|t| t.key.as_deref()).collect::<Vec<_>>(),
+                        &rows.iter().map(|t| t.channel.as_deref()).collect::<Vec<_>>(),
+                        &rows.iter().map(|t| t.message.map(id_text)).collect::<Vec<_>>(),
+                        &rows.iter().map(|t| t.detail.as_deref()).collect::<Vec<_>>(),
+                    ],
+                )
+                .await?;
+            }
+            Some(Write::InsertValue(_)) => {
+                let rows: Vec<&StoredValue> =
+                    batch.iter().filter_map(|w| if let Write::InsertValue(v) = w { Some(v) } else { None }).collect();
+                self.x(
+                    W_INSERT_VALUE,
+                    &[
+                        &uid,
+                        &rows.iter().map(|v| to_system(v.at)).collect::<Vec<_>>(),
+                        &rows.iter().map(|v| v.key.as_str()).collect::<Vec<_>>(),
+                        &rows.iter().map(|v| v.value).collect::<Vec<_>>(),
+                        &rows.iter().map(|v| v.level.map(Severity::as_str)).collect::<Vec<_>>(),
+                    ],
+                )
+                .await?;
+            }
+            Some(_) => return Err(StateError::Unsupported("a write that has no batch")),
+            None => {}
         }
         Ok(())
     }
 
     async fn apply_one(&mut self, uid: &str, w: &Write) -> R<()> {
         match w {
-            Write::PutSeries(s) => {
-                let (code, fault_ref, reason) = failure_columns(s.failure.as_ref());
-                self.x(
-                    W_PUT_SERIES,
-                    &[
-                        &uid,
-                        &s.kind.as_str(),
-                        &s.key,
-                        &s.state.as_str(),
-                        &s.level.as_str(),
-                        &to_system(s.breach_since),
-                        &s.clear_since.map(to_system),
-                        &s.last_value,
-                        &code,
-                        &fault_ref,
-                        &reason,
-                    ],
-                )
-                .await?;
-            }
-            Write::RemoveSeries { kind, key } => {
-                self.x1(W_REMOVE_SERIES, &[&uid, &kind.as_str(), key], "remove a series row").await?;
+            Write::PutSeries(_)
+            | Write::RemoveSeries { .. }
+            | Write::PutMember(_)
+            | Write::InsertTransition(_)
+            | Write::InsertValue(_) => {
+                return self.apply_batch(uid, std::slice::from_ref(w)).await;
             }
             Write::InsertIncident(i) => {
                 let open_key = format!("{uid}|{}", i.kind.as_str());
@@ -762,25 +921,6 @@ impl StateTx<'_> {
             }
             Write::CloseIncident { incident, closed_at } => {
                 self.x1(W_CLOSE, &[&id_text(*incident), &to_system(*closed_at)], "close an incident").await?;
-            }
-            Write::PutMember(m) => {
-                let (code, fault_ref, reason) = failure_columns(m.failure.as_ref());
-                self.x(
-                    W_PUT_MEMBER,
-                    &[
-                        &id_text(m.incident),
-                        &m.key,
-                        &m.level.as_str(),
-                        &m.last_value,
-                        &code,
-                        &fault_ref,
-                        &reason,
-                        &to_system(m.joined_at),
-                        &m.left.map(|l| to_system(l.at)),
-                        &m.left.map(|l| l.reason.as_str()),
-                    ],
-                )
-                .await?;
             }
             Write::InsertPair(p) => {
                 self.x(
@@ -862,26 +1002,6 @@ impl StateTx<'_> {
                 let status = last_status.map(i32::from);
                 let targets = targets.map(int).transpose()?;
                 self.x1(W_SEND_FACTS, &[&id_text(*row), &status, remote_code, &targets], "set the send facts").await?;
-            }
-            Write::InsertTransition(t) => {
-                self.x(
-                    W_INSERT_TRANSITION,
-                    &[
-                        &id_text(t.id),
-                        &id_text(t.incident),
-                        &to_system(t.at),
-                        &t.kind.as_str(),
-                        &t.key,
-                        &t.channel,
-                        &t.message.map(id_text),
-                        &t.detail,
-                    ],
-                )
-                .await?;
-            }
-            Write::InsertValue(v) => {
-                self.x(W_INSERT_VALUE, &[&uid, &to_system(v.at), &v.key, &v.value, &v.level.map(Severity::as_str)])
-                    .await?;
             }
             Write::PutRunRecord(r) => {
                 let worst = r.worst.as_ref();

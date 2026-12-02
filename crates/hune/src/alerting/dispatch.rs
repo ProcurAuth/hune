@@ -182,7 +182,7 @@ async fn alert_view(shared: &Shared, uid: &str) -> AlertView {
 
 /// The result of the first transaction of a row.
 enum First {
-    /// The row is not `pending` with 0 attempts any more, or no slot is free for its send: nothing changed.
+    /// The row is not `pending` with 0 attempts any more: nothing changed.
     Skip,
     /// A check at render ended the row.
     Ended { detail: String, status: RowStatus },
@@ -224,13 +224,15 @@ impl Dispatcher {
             if busy.contains(&d.row.id) {
                 continue;
             }
-            let free = sends.rows.len() < SEND_CONCURRENCY;
+            // 26.13 rule 2: with no free send slot, the rows wait for a later tick, and the tick reads nothing more
+            // for them. A send frees its slot at the earliest at the next tick.
+            if sends.rows.len() >= SEND_CONCURRENCY {
+                break;
+            }
             let job = if d.row.attempts == 0 {
-                self.first(shared, queue, &d, free).await?
-            } else if free {
-                self.retry(shared, queue, &d).await?
+                self.first(shared, queue, &d).await?
             } else {
-                None
+                self.retry(shared, queue, &d).await?
             };
             if let Some(job) = job {
                 sends.start(job.row.id, send(shared.clone(), queue.clone(), job));
@@ -270,14 +272,8 @@ impl Dispatcher {
         }
     }
 
-    /// The first transaction of a row with no attempt (26.13 rules 3 and 4).
-    async fn first(
-        &self,
-        shared: &Shared,
-        queue: &SessionQueue,
-        due: &DueRow,
-        free: bool,
-    ) -> Result<Option<SendJob>, Lost> {
+    /// The first transaction of a row with no attempt (26.13 rules 3 and 4). The caller has a free send slot.
+    async fn first(&self, shared: &Shared, queue: &SessionQueue, due: &DueRow) -> Result<Option<SendJob>, Lost> {
         let view = alert_view(shared, &due.uid).await;
         let client = self.channels.get(&due.row.channel);
         let keys = Keys { public_url: &shared.keys.public_url, max_series_listed: shared.keys.max_series_listed };
@@ -309,7 +305,6 @@ impl Dispatcher {
                 (Render::Ended { status, detail }, _) => {
                     First::Ended { status: *status, detail: detail.as_str().to_owned() }
                 }
-                (Render::Send(_), _) if !free => return Ok(First::Skip),
                 (Render::Send(message), Some(client)) => {
                     let incident = id_text(row.incident);
                     let facts = AlertFacts {

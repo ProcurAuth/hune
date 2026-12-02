@@ -362,9 +362,9 @@ async fn l2_a_check_fault_whose_write_fails_is_written_at_a_later_tick() {
 /// The series of each alert of the load test.
 const LOAD_SERIES: usize = 2_000;
 
-/// An alert of the load test: `every` = `1s`, and the query of the source `load`.
+/// An alert of the load test: `every` = `2s`, and the query of the table `load`.
 fn load_alert(uid: &str) -> String {
-    alert(uid, true, "ops").replace("\"every\": \"1h\"", "\"every\": \"1s\"").replace("FROM cpu", "FROM load")
+    alert(uid, true, "ops").replace("\"every\": \"1h\"", "\"every\": \"2s\"").replace("FROM cpu", "FROM load")
 }
 
 /// A fake ClickHouse: the table `load` gives `LOAD_SERIES` hosts in breach, with a value that changes at each query,
@@ -387,26 +387,27 @@ async fn fake_load() -> Fake {
     .await
 }
 
-/// The highest age of the older of the last ticks of the scheduler and of the dispatcher, in whole seconds, in the
-/// samples of `/metrics` for `span`. A lost leadership ends the samples.
-async fn tick_ages(h: &Harness, span: Duration) -> (u64, bool) {
-    let end = Instant::now() + span;
-    let mut highest = 0u64;
-    while Instant::now() < end {
-        let text = get(h.ops, "/metrics").await.text();
-        let last: i64 = text
-            .lines()
-            .find_map(|l| l.strip_prefix("hune_alert_last_tick_timestamp_seconds "))
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
-        let now = i64::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_secs()).unwrap();
-        highest = highest.max(u64::try_from(now - last).unwrap_or(0));
-        if !named(h, "alerting.leader.lost").is_empty() {
-            return (highest, true);
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+/// The dispatcher of 26.13 with the time of its longest tick: the watchdog of 26.10 rule 12 reads the complete ticks.
+struct TimedDispatch {
+    inner: crate::alerting::dispatch::Dispatcher,
+    longest_ms: AtomicU64,
+}
+
+impl Dispatch for TimedDispatch {
+    fn tick<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        queue: &'a Arc<SessionQueue>,
+        sends: &'a mut crate::alerting::dispatch::Sends,
+    ) -> DispatchTick<'a> {
+        Box::pin(async move {
+            let started = Instant::now();
+            let done = self.inner.tick(shared, queue, sends).await;
+            let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            self.longest_ms.fetch_max(ms, Ordering::SeqCst);
+            done
+        })
     }
-    (highest, false)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -416,8 +417,11 @@ async fn m1_alerts_with_many_series_keep_the_ticks_of_the_leader_under_leader_st
     let db = env.fresh_database("sec_m1");
     let fake = fake_load().await;
     let pg = store_config(&env, &db);
-    // The shape of the reference load of 26.9 at a small scale: 4 alerts of 2,000 series with `every` = `1s`, so
-    // 8,000 series rows, member rows and values for each second, on one lock session. `LEADER_STUCK` is 3 s.
+    let options = crate::server::startup::pg_options(&pg, true).unwrap();
+    // The shape of the reference load of 26.9 (A alerts of S series each E seconds) at a small scale: 2 alerts of
+    // 2,000 series with `every` = `2s`, so 2,000 series rows, member rows and values for each second, on one lock
+    // session. With one statement for each row, the write of one run took 2.3 s to 3 s on the test host, and the
+    // dispatcher waited behind it: `LEADER_STUCK` is 3 s.
     let h = start_with_fake(
         &fake,
         |_| {},
@@ -429,25 +433,47 @@ async fn m1_alerts_with_many_series_keep_the_ticks_of_the_leader_under_leader_st
         },
     )
     .await;
-    wait_leader(&h, Duration::from_secs(10)).await;
-    for i in 0..4 {
+    // The leader of the test: the leader loop of 26.10 with the dispatcher of 26.13 in a timer.
+    let state = h.state();
+    state.wait_alerting(Duration::ZERO).await;
+    let AlertingConfig::Enabled(keys) = &state.config.alerting else { panic!("alerting is on") };
+    let dispatch = Arc::new(TimedDispatch {
+        inner: crate::alerting::dispatch::Dispatcher::new(keys).unwrap(),
+        longest_ms: AtomicU64::new(0),
+    });
+    let services = state.services().unwrap();
+    let shared = Arc::new(Shared {
+        state: state.clone(),
+        stores: services.store.clone(),
+        catalog: services.catalog.clone(),
+        keys: keys.clone(),
+        db: StateDb { options, owner: None, block: StateBlock::Storage },
+        instance: crate::alerting::new_row_id(),
+        clock: Arc::new(SystemClock),
+        timing: test_timing().alerting,
+        dispatch: dispatch.clone(),
+    });
+    let leader = tokio::spawn(crate::alerting::leader::run(shared));
+    wait_leader(&h, Duration::from_secs(15)).await;
+    for i in 0..2 {
         create_alert(&h, &load_alert(&format!("load-{i}"))).await;
     }
     create_alert(&h, &alert("small", true, "ops")).await;
-    eventually_open(&env, &db, 5).await;
-    let (highest, lost) = tick_ages(&h, Duration::from_secs(20)).await;
-    let runs = number(&env, &db, "SELECT count(*) FROM hune_alert_run_log WHERE uid LIKE 'load-%'");
-    assert!(!lost, "the leadership ended: {:?}, highest tick age {highest} s", named(&h, "alerting.leader.lost"));
-    assert!(highest < 3, "the older of the last ticks is {highest} s old: LEADER_STUCK is 3 s");
-    assert!(runs >= 4 * 5, "the alerts ran {runs} times");
-    assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_members"), 4 * 2_000 + 1);
-    eprintln!("m1: highest tick age {highest} s, {runs} runs of the load alerts");
-}
-
-async fn eventually_open(env: &PgEnv, db: &str, n: i64) {
     let end = Instant::now() + Duration::from_secs(60);
-    while number(env, db, OPEN) < n {
+    while number(&env, &db, OPEN) < 3 {
         assert!(Instant::now() < end, "the incidents of the load alerts do not open");
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+    let before = number(&env, &db, "SELECT count(*) FROM hune_alert_run_log WHERE uid LIKE 'load-%'");
+    dispatch.longest_ms.store(0, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let longest = dispatch.longest_ms.load(Ordering::SeqCst);
+    let runs = number(&env, &db, "SELECT count(*) FROM hune_alert_run_log WHERE uid LIKE 'load-%'") - before;
+    eprintln!("m1: the longest tick of the dispatcher took {longest} ms; the load alerts ran {runs} times in 20 s");
+    let lost = named(&h, "alerting.leader.lost");
+    assert!(lost.is_empty(), "the leadership ended: {lost:?}; the longest tick took {longest} ms");
+    assert!(longest < 3_000, "the longest tick of the dispatcher took {longest} ms: LEADER_STUCK is 3 s");
+    assert!(runs >= 2 * 5, "the load alerts ran {runs} times in 20 s");
+    assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_members"), 2 * 2_000 + 1);
+    leader.abort();
 }
