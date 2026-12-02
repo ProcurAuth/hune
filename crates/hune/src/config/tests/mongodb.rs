@@ -225,6 +225,16 @@ fn a_uri_in_the_file_with_a_password_stops_the_start_and_never_shows_it() {
         "expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found a password in the user information (value hidden)"
     );
     assert!(!fx.one(&text).contains("mgepass"));
+    // Each read mode refuses it, also the modes that do not check the source blocks (13.5, 13.18).
+    let file = fx.dir.path().join("hune.hcl");
+    crate::config::test_support::write_file(&file, &text).unwrap();
+    for mode in [ReadMode::Nothing, ReadMode::Files, ReadMode::StoreCommands, ReadMode::ImportWrite] {
+        let e = load_with(&file, &CapturedEnvironment::default(), mode).unwrap_err();
+        assert!(
+            e[0].to_string().contains("no secret in clear text") && !e[0].to_string().contains("mgepass"),
+            "{mode:?}"
+        );
+    }
     // An empty password is a password too.
     let e = uri_error(&fx, &with_uri(&fx, "mongodb://hune_ro:@db/?authSource=admin"));
     assert!(e.ends_with("found a password in the user information (value hidden)"), "{e}");
@@ -258,6 +268,20 @@ fn a_uri_in_the_file_with_an_option_of_a_credential_stops_the_start_and_names_th
     );
     assert!(!e[0].contains("k3y-pass") && !e[0].contains("pw-xyz"), "{e:?}");
     assert!(e[0].contains("tlsCertificateKeyFilePassword=<hidden>"), "{e:?}");
+}
+
+#[test]
+fn an_error_of_the_key_table_never_shows_the_uri() {
+    // T138: the error of stage 1 for a URI hides the value in each form, as for a secret.
+    let fx = Fx::new();
+    let base = open_file(&fx);
+    let text = use_form(&base, "uri_file", "uri", "\"mongodb://hune_ro:pw-xyz@db /\"");
+    let e = fx.one(&text);
+    assert!(e.starts_with("mongodb \"events\".uri: expected a text of 1 to 4096 bytes"), "{e}");
+    assert!(e.contains("found (value hidden)") && !e.contains("pw-xyz"), "{e}");
+    let text = use_form(&base, "uri_file", "uri_env", "\"MGS_URI\"");
+    let e = fx.load_env(&text, &[("MGS_URI", "mongodb://hune_ro:pw-xyz@db /")]).unwrap_err();
+    assert!(e[0].contains("(value hidden)") && !e[0].contains("pw-xyz"), "{e:?}");
 }
 
 #[test]

@@ -58,19 +58,22 @@ fn parse_mongo_uri(_text: &str) -> Result<hune_source::MongoUri, String> {
     Err("this build has no MongoDB driver".to_owned())
 }
 
-/// The checks of `mongodb "<id>".uri` (13.13), in their order. A value in the file holds no secret. Then the parser of
-/// the driver reads the URI, and the files of `tlsCAFile` and `tlsCertificateKeyFile` are read and checked, when the
-/// read mode reads CA files (13.18). Each message shows the URI with its secret parts hidden.
-fn check_mongo_uri(key: &ResolvedKey, mode: ReadMode) -> Result<MongoUriChecked, String> {
-    let text = text_of(key);
-    if key.source == hclconf::Source::File
-        && let Some(part) = hune_source::mongo_uri::secret_part(text)
-    {
-        return Err(format!(
-            "expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found {part} (value hidden)"
-        ));
+/// The check 1 of `mongodb "<id>".uri` (13.13): a value in the file holds no secret. Each read mode runs it, as the
+/// engine refuses a secret in clear text in each mode (13.5).
+fn mongo_uri_secret_in_file(key: &ResolvedKey) -> Option<String> {
+    if key.source != hclconf::Source::File {
+        return None;
     }
-    let uri = parse_mongo_uri(text)?;
+    hune_source::mongo_uri::secret_part(text_of(key)).map(|part| {
+        format!("expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found {part} (value hidden)")
+    })
+}
+
+/// The other checks of `mongodb "<id>".uri` (13.13), in their order. The parser of the driver reads the URI, and the
+/// files of `tlsCAFile` and `tlsCertificateKeyFile` are read and checked, when the read mode reads CA files (13.18).
+/// Each message shows the URI with its secret parts hidden.
+fn check_mongo_uri(key: &ResolvedKey, mode: ReadMode) -> Result<MongoUriChecked, String> {
+    let uri = parse_mongo_uri(text_of(key))?;
     let mut checked = MongoUriChecked { uri, ca_pem: None, key_pem: None };
     if mode.reads_ca_files() {
         if let Some(path) = &checked.uri.tls_ca_file {
@@ -589,6 +592,12 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
     let mut errors: Vec<ConfigError> = Vec::new();
     let mut stage = Stage2::default();
     for key in checked.keys() {
+        if key.path == "mongodb.uri"
+            && let Some(message) = mongo_uri_secret_in_file(key)
+        {
+            errors.push(ConfigError::at(key.display.clone(), message, key.line));
+            continue;
+        }
         if !mode.checks_key(key) {
             if key.is_read()
                 && matches!(key.path, "telemetry.otlp_endpoint" | "clickhouse.url" | "access.pdp.url")

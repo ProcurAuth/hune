@@ -830,6 +830,7 @@ static KEYS: [KeyDesc; 251] = [
         "One MongoDB connection string: the hosts, TLS and the login (8b.4). The parser of the driver reads it at start, and the rules of 13.13 apply. A value in the file holds no password and no option of a credential: give such a URI with `uri_env` or `uri_file`. `print-config`, the start log and each error show the URI with its secret parts hidden.",
     )
     .forms(Forms::Vef)
+    .hide_value()
     .doc_ref(Ref::File("/run/secrets/mongodb-events/uri")),
     KeyDesc::new(
         "mongodb.databases",

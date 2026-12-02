@@ -242,6 +242,10 @@ pub struct KeyDesc {
     pub kind: Kind,
     /// True for a secret.
     pub secret: bool,
+    /// True for a key that is not a secret but whose value can hold one, for example a connection string with a
+    /// password. An error and the `Debug` text of the engine never show its value. The program shows the value in its
+    /// own form, with the secret parts hidden.
+    pub hide_value: bool,
     /// The forms.
     pub forms: Forms,
     /// When the key applies.
@@ -266,6 +270,7 @@ impl KeyDesc {
             path,
             kind,
             secret: false,
+            hide_value: false,
             forms: Forms::V,
             applies: Applies::Always,
             necessary_text: "",
@@ -280,6 +285,12 @@ impl KeyDesc {
     pub const fn secret(mut self) -> Self {
         self.secret = true;
         self.forms = Forms::Ef;
+        self
+    }
+
+    /// Mark a key whose value can hold a secret: an error and the `Debug` text never show the value.
+    pub const fn hide_value(mut self) -> Self {
+        self.hide_value = true;
         self
     }
 

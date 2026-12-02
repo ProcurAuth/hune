@@ -87,6 +87,8 @@ pub struct ResolvedKey {
     pub line: u32,
     /// True for a secret. A secret never shows in `Debug`.
     pub secret: bool,
+    /// True for a value that can hold a secret (`KeyDesc::hide_value`). It never shows in `Debug` either.
+    pub hide_value: bool,
 }
 
 impl ResolvedKey {
@@ -101,7 +103,7 @@ impl std::fmt::Debug for ResolvedKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let value = if self.value.is_not_read() {
             self.value.print()
-        } else if self.secret {
+        } else if self.secret || self.hide_value {
             "(value hidden)".to_string()
         } else {
             self.value.print()
@@ -342,15 +344,17 @@ fn resolve_key(
     }
     let (form, attr) = entries[0];
     let reads = mode.reads(key.path);
+    // An error never shows a secret, nor a value that can hold one.
+    let hide = key.secret || key.hide_value;
     let outcome: Result<(Value, Source), String> = match form {
-        Form::Value => check_literal(&key.kind, key.secret, &attr.value).map(|v| (v, Source::File)),
+        Form::Value => check_literal(&key.kind, hide, &attr.value).map(|v| (v, Source::File)),
         // A value that the mode does not read keeps its source. Only the form is checked.
         Form::Env if !reads => env_name(&attr.value).map(|var| (Value::NotRead, Source::Env(var))),
         Form::File if !reads => file_path(&attr.value).map(|path| (Value::NotRead, Source::FileOf(path))),
         Form::Env => read_env(&attr.value, env)
-            .and_then(|(var, text)| check_string(&key.kind, key.secret, &text).map(|v| (v, Source::Env(var)))),
+            .and_then(|(var, text)| check_string(&key.kind, hide, &text).map(|v| (v, Source::Env(var)))),
         Form::File => read_file_value(&attr.value)
-            .and_then(|(path, text)| check_string(&key.kind, key.secret, &text).map(|v| (v, Source::FileOf(path)))),
+            .and_then(|(path, text)| check_string(&key.kind, hide, &text).map(|v| (v, Source::FileOf(path)))),
     };
     match outcome {
         Ok(pair) => res.value = Some(pair),
@@ -644,6 +648,7 @@ impl Finalizer<'_> {
                             source,
                             line: res.line,
                             secret: key.secret,
+                            hide_value: key.hide_value,
                         };
                         self.keys
                             .push((resolved, (rank, labelled_rank.unwrap_or(schema_idx), instance_idx, schema_idx)));
