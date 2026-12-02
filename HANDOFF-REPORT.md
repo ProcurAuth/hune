@@ -18,7 +18,28 @@ document of the product.
 
 ## Tests
 
-See the reply of the lot for the results of each run.
+- `cargo test -p hune -p hclconf -p hune-core` (no PostgreSQL job): all pass. `cargo test -p hune-grafana`: all pass.
+  The two tests of `config_modes_cli` that failed in the first run passed after the fix of their option.
+- K28: `k28_no_key_sets_a_path_prefix` and `k28_the_public_url_with_a_path_needs_no_other_key`.
+- A31: `a31_hune_has_no_path_prefix`. The harness also refuses each 3xx answer and each `Set-Cookie` of the suite.
+- The depth table: `the_base_is_the_relative_path_from_the_depth_of_the_request` and
+  `each_shell_has_the_base_of_the_depth_of_the_request`. The router: `routing_starts_at_the_root`.
+- The `Location` bug: `a04_create_and_exists` expects `dashboards/created`, so it fails on the old code.
+- The `./` vectors of `url_prefix` and of the importer. I11: `links_and_the_nginx_map`, the CLI cases and the nginx step.
+- `cargo clippy -p hune -p hune-core -p hune-grafana -p hclconf --all-targets -- -D warnings` and `cargo fmt --check`: clean.
+- Front suite in the pinned Node image: 3125 tests, 1 timing failure (FE-75) under load. FE-75 passed alone.
+- `tests/ci/nginx-maps.sh` (I11, nginx 1.28 with no network): 11 requests ok.
+- Browser, Chrome: B26, B573, B786 ok. 23 cases that touch paths: 23 ok.
+  These are B01 to B03, B14, B15, B23 to B25, B27, B58, B59, B65, B76 to B78, B88, B102 to B104, B211, B272, B412, B413.
+- Browser, Firefox 153 ESR: B26, B573 and B786 ok.
+- `check-docs`, `build-site --check` and the STE lint of the changed documents: 0 problems.
+- The policy job (`tests/ci/all.sh --only policy` with the word list): ok.
+- Not run: the PostgreSQL jobs, thus AL-A02 (`Location: alerts/<uid>`) and `pg_cli` with the new option.
+  Also not run: the process tests of `hune-source` (only their configuration text changed),
+  `tests/tools/test_to_grafana.py`, the full browser suite and WebKit.
+
+Page budget (9.30): the page measure grows by 465 bytes (1,526,942 of 1,530,880). The static closure grows by
+465 bytes (823,404 of 827,392). The alert pages grow by 160 bytes.
 
 ## Spec issues
 
