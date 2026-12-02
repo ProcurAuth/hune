@@ -2,7 +2,7 @@
 
 Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of a minor version after Hune 0.6.2 (21.2).
 
-Section 33 lists the open items, and the text applies the recommended option of each open item. This document uses ASD-STE100 Simplified Technical English. The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them, when they are in capital letters. Part 9 uses the section numbers 21 to 33 and 30a. A bare paragraph number below 21 (for example `7.4` or `4.37`) names a paragraph of Parts 1 to 8.
+Section 33 lists the open items and the decisions of the owner. The text applies each decision, and the recommended option of each open item. This document uses ASD-STE100 Simplified Technical English. The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them, when they are in capital letters. Part 9 uses the section numbers 21 to 33 and 30a. A bare paragraph number below 21 (for example `7.4` or `4.37`) names a paragraph of Parts 1 to 8.
 
 ## Contents
 
@@ -72,7 +72,7 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 6.3, 6.4, 6.6, 6.8 to 6.11, 6.24, 6.25, 6.27, 6.28 | Headers, idempotency, Retry-After, Location; four codes and eleven alert causes; 23 API rows; session member, folder delete, shell of /alerts; body limits, permits; step 3 gives alerting_disabled. |
 | 7.3, 7.4, 7.16f, 7.17, 7.18, 7.57, 7.88, 7.99 | Run reads the clock; D from max_data_points; profile "alert"; the sentences on alert rules of a frame go; no lookup. |
 | 8.1, 8.8, 8.9, 8.10, 8a.11, 8b.11 | Kinds alert and alert_dry_run, no subject, deadline. |
-| 9.1 to 9.3, 9.5, 9.6, 9.15, 9.22, 9.26, 9.29, 9.30 | Vector ids FE-200 to FE-209; modules; path `alerts`; Rust copies of the value text and of the long-to-wide; accessibility, hooks, budget of the page. |
+| 9.1 to 9.3, 9.5, 9.6, 9.15, 9.22, 9.26, 9.29, 9.30 | Vector ids FE-200 to FE-209; modules; path `alerts`; root row "Alerts" of the selector; Rust copies of the value text and of the long-to-wide; accessibility, hooks, budget of the page. |
 | 10.3, 10.7, 10.8, 10.9 | Shared query area; folder text; alert draft key; save texts. |
 | 11.3, 11.13, 11.15 to 11.21, 11.23 to 11.31, 11.35 | Mode table, PDP requests, tree, chain, mapping, action document, pre-pass, unknown uid, ceilings, filter, options, cache, PDP outage, errors, bounds, read-only. |
 | 12.1 to 12.5, 12.10, 12.14 to 12.18 | Scope, assets, boundary row, threats T150 to T189, open mode; channel secrets, TLS, logs, limits, supply chain. |
@@ -496,6 +496,7 @@ The member `enabled` tells whether the leader runs the alert. The control route 
 3. With `server.history = false`, the store keeps the newest version only. The save protocol needs this version (19.39).
 4. A tombstone counts as a version (5.18 item 4). The history routes of an alert follow 30.8, and 27.7 gives their questions.
 5. A version of the kind `enable` or `disable` counts as a version. A person or a tool that switches `enabled` often removes the older versions of the edits. A higher `history_keep` limits this effect.
+6. The pages of the alerts write each version with the message `""`: a save, a control, a move and a restore (30a.15, 33.19). A client of the API can give a message of 0 to 500 characters (30.5). The history routes give the message of each version, also the empty message (30.8).
 
 ### 22.20 The tools
 
@@ -3709,7 +3710,7 @@ The body of vector AL-N18, with line ends for the reader:
 9. `Auto-Submitted: auto-generated` (RFC 3834) stops the automatic answers of most mail systems.
 10. A reply `4xx` is tried again, and a reply `5xx` is final. The enhanced status code of RFC 3463, for example `5.7.1`, is the remote code. A failure of the connection, of TLS or of the deadline is tried again (28.9).
 11. `from` and each address of `to` are ASCII (29.5). Thus Hune needs no `SMTPUTF8`.
-12. The build has no SMTP crate. Section 33 holds the choice of the client: a small client of Hune with the commands of rule 3 only, or no type `email`. The tests of this type need an SMTP server in the test run (32).
+12. The build has no SMTP crate. The client is code of Hune with the commands of rule 3 only, and TLS from `rustls` (33.2). The tests of this type need an SMTP server in the test run (32).
 
 The subject of vector AL-N13:
 
@@ -3973,7 +3974,7 @@ A channel is a block `channel "<name>"`. The key `type` is the mode key. The key
 | `channel "<name>".from` | An address of 3 to 254 bytes (29.7). The sender. | no | V | the type is `"email"` | the type is another | `"alerts@example.org"` |
 | `channel "<name>".to` | List of 1 to 16 addresses (29.7), with no repeated item. The recipients. | no | V | the type is `"email"` | the type is another | `["oncall@example.org"]` |
 
-The key `user` has two rows: one for the type `portal` and one for the type `email`. The mode key `type` chooses the row, and the engine checks the value against that row only. The type `email` needs an SMTP client, and the workspace has no SMTP crate. Section 33 holds the question whether the type stays in this version.
+The key `user` has two rows: one for the type `portal` and one for the type `email`. The mode key `type` chooses the row, and the engine checks the value against that row only. The type `email` uses the SMTP client of Hune, because the workspace has no SMTP crate (28.8 rule 12, 33.2).
 
 ### 29.6 Keys that accept `_env` and `_file`
 
@@ -4814,6 +4815,7 @@ The header is the bar of 9.6 with its six parts:
 
 - The selector is the joined menu of 9.6 with the same keys. Its menu is a tree: "Alerts", each group as a folder row with its alerts, then "New alert". In Settings the tree is "Alerts", then "Settings" with the channels. An alert row has the dot of its state word and the tooltip of 30a.21, as the selector has.
 - A search field is at the top of the menu, with 100 bytes at most. A typed character on a row goes to the field. A folder row opens while the search has a text, and when it holds the current page.
+- The selector of the dashboards (9.6) has the root row "Alerts" when the session has `alerting.enabled` = `true` (30.18). A choice of the row opens `alerts`. It is the way from the dashboards to this page (33.21).
 - The way back goes to the alerts page from a workspace and from Settings, and to the channels list from a channel. The alerts page then opens the group of the alert and scrolls it into view.
 - A choice of the selector, the way back and "New alert" ask first when the draft has changes (30a.15). The button "New alert" shows when one folder has `access.write` (27.14).
 - "More actions" has a dot when a channel needs attention: its last send failed, or a `notify` names it and `hune.hcl` does not have it. The tooltip then counts these channels.
@@ -4983,7 +4985,7 @@ Save is the primary icon button of the actions row. It is active when the JSON p
 - A control of the alert (Disable, Enable, the switch "Enabled") stays active while the draft has changes. After its `200`, the page writes the new `enabled` into the draft and into its base. The new `etag` becomes the `If-Match` of the next save (30.9). The other changes of the draft stay. So a later Save never sends the old etag and never writes the old `enabled` back.
 - "Discard changes" shows when the draft has changes. It asks in place. A new alert then goes back to the alerts page.
 - The versions button names the current version. Its menu is a popover under the button, not a dialog. It reads `GET /api/alerts/{uid}/history` in pages of 50, with "Load more" (10.11). With `access.history` = `false` for an alert of the primary store, the button is not active (30a.21).
-- A version row has the number, the kind (22.15), the mark "saved" on the current one, the author, the time, the message and the actions: Compare, Restore, "Copy the JSON" and the download.
+- A version row has the number, the kind (22.15), the author, the time and the message, if not empty. The current version has the mark "saved". The actions are Compare, Restore, "Copy the JSON" and the download.
 - Restore needs `access.write` and is absent on the current version. It asks in place, then sends `POST /api/alerts/{uid}/restore` (10.11).
 - The action Compare shows the diff of 10.15 from the version to the draft in the left column. A bar above it has "Back to the builder". The versions button then says what it compares. A save closes Compare.
 - A volume alert has no version in Hune. Its menu has one row "File" with Copy and Download.
@@ -5091,6 +5093,7 @@ A text in angle brackets is a variable part. An age is "<n> s", "<n> min", "<n> 
 | **Page and header** | | | |
 | `h1` of the alerts page | "Alerts" | Hidden for the eye while the selector shows the whole name (9.6). | 30a.3 |
 | Selector | "Alerts" / "<title>" / "New alert" / "Settings" / "<channel name>" | Bell icon; state dot or plus icon, with the tooltip "<title>: <state word>[. <line>]"; settings icon or the icon of the type. List name "Alerts" or "Settings". | 30a.3 |
+| Selector of the dashboards | "Alerts" | A root row with the bell icon, after the rows of the dashboards, while the session has `alerting.enabled` = `true`. A choice opens `alerts`. | 9.6, 30a.3 |
 | Selector search | placeholder "Search alerts" / "Search channels" + "No match" | Name "Search the alerts" / "Search the channels". 100 bytes. "No match" is a row that is not active. | 30a.3 |
 | Way back | "Back to the alerts" / "Back to the settings" | Name and tooltip of the arrow. | 30a.3 |
 | Primary button, menu item | "New alert" / "Settings" | "New alert" opens `#new`. "Settings" is the item of "More actions" and opens `#channels`. | 30a.3 |
@@ -5252,6 +5255,7 @@ The mockup is a model of the alert pages outside this repository. It is the visu
 | The file names `<uid>.json` and "reports/nightly-export.json". | `<uid>-v<n>.alert.json`, and the file `<folder id>/<uid>.alert.json`. | The file names of 22.3 and 22.10. |
 | The group Silence makes one silence of 1 hour for each alert. | One `folder` silence. | D176 (25.13). |
 | The card Silence lasts 1 hour. | `alerting.quick_silence`. | A key, not a hidden default (33.23). |
+| No way from the dashboards to the alerts page. | The root row "Alerts" in the selector of the dashboards (9.6). | 33.21. |
 | Live validation 300 ms after the last key. | 1 s after the last change. A text field applies after 300 ms. | The delay of `validate_only` (10.3, 10.4). |
 | No field for `time_shift`. | The field "Shift". | The member exists (23.3). |
 | A select of 7 units. | The field "Unit" of 10.3. | One component per concept. |
@@ -5372,7 +5376,7 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 | T186 | Availability | A metric label holds a uid, a series key or the address of a channel, so the number of metric series grows or data goes out. | The labels of alerting come from closed sets: the channel name (64 at most), the kind, the class and the result (26.20, 14.8). No uid and no key. | AL-A: the label set of each metric. |
 | T187 | All | In the mode `open`, each request that reaches `server.listen` can save an alert on each source and each channel, run a dry run, silence, disable and test a channel. | The checks are off, as for the dashboards (27.17). A warning at each start names alerting. A proxy MUST guard each route (12.6). The budgets, the bounds and the fixed messages stay. Residual risk: each client can send source data to each channel (T152), and the author of a version is `-`. Do not turn alerting on in the mode `open` on a network with untrusted clients. | AL-X: the warning; a save with no grant in the mode `open`. |
 | T188 | Data, availability | The PDP is down, slow or wrong at a save, a dry run, a control or a read. | Fail closed: `503 pdp_unavailable`, never a grant (27.16, 11.28). A run asks the PDP nothing, so the alerts run while the PDP is down. | AL-X: a PDP that does not answer at a save. |
-| T189 | All | A crate for SMTP or for a parser adds code that nobody reviewed. | The Math parser and the Rust copies of 23.12 and 28.11 are code of `hune-core`, with no crate added. The SMTP client is an open item of section 33. Each new crate is a reviewed diff of `deps.lock.txt` that the job `policy` checks (12.17). | Policy job. |
+| T189 | All | A crate for SMTP or for a parser adds code that nobody reviewed. | The Math parser and the Rust copies of 23.12 and 28.11 are code of `hune-core`, with no crate added. The SMTP client is code of Hune too, with the commands of 28.8 rule 3 only (33.2). Each new crate is a reviewed diff of `deps.lock.txt` that the job `policy` checks (12.17). | Policy job. |
 
 ### 31.6 The mode open
 
@@ -5461,7 +5465,7 @@ The rules of 16.1 apply to each test of this section. These rules apply too:
 | Load | AL-L | 1,000 alerts beside the viewers of 16.16 (32.13) | `tests/load/alerting.yaml` | `load`, by hand |
 | PostgreSQL failover | FA1 to FA6 | The test of 16.11 with alerting on (32.14) | `tests/failover/compose.yaml` | `failover` |
 | Front-end units | FE-203 to FE-209 | The pure functions of `web/js/alert/` (32.15) | browser test image | `frontend` |
-| Browser | B700 to B792 | The pages of section 30a (32.16, 32.17) | `tests/compose/browser.yaml` | `browser` |
+| Browser | B700 to B793 | The pages of section 30a (32.16, 32.17) | `tests/compose/browser.yaml` | `browser` |
 
 ### 32.3 The conformance vectors and their files
 
@@ -5559,7 +5563,7 @@ The service `fake-channels` of the project serves the five types. It has the net
 | AL-C02 | `alerting` | `webhook` (28.5). The body equals the bytes of AL-N18. The header value comes from `header_value_file`, and in a second start from `header_value_env`. Each attempt of a row has the same `Idempotency-Key`. |
 | AL-C03 | `alerting` | `telegram` (28.6). The path holds the token. The body has `link_preview_options`, and no `parse_mode` and no `entities`. `200` with `"ok": false` and `error_code` 400 is `rejected` and final. The same answer with 429 or 502 is tried again. |
 | AL-C04 | `alerting` | `discord` (28.7). The body has `allowed_mentions` with an empty `parse`, and `flags` = 4. For the input of AL-N09, the text equals AL-N10. `204` is a success. |
-| AL-C05 | `alerting` | `email` (28.8), with `tls` = `"implicit"` and then `"starttls"`. The commands come in the order of rule 3, and the headers in the order of rule 5. The subject has encoded words, and the body is base64 with CRLF. A refused `RCPT TO` stops the attempt before `DATA`. A server with no `STARTTLS` gives `tls` and gets no other command. `4xx` is tried again, and `5xx` is final with its enhanced code. The case runs when the owner accepts the client (33.2). |
+| AL-C05 | `alerting` | `email` (28.8), with `tls` = `"implicit"` and then `"starttls"`. The commands come in the order of rule 3, and the headers in the order of rule 5. The subject has encoded words, and the body is base64 with CRLF. A refused `RCPT TO` stops the attempt before `DATA`. A server with no `STARTTLS` gives `tls` and gets no other command. `4xx` is tried again, and `5xx` is final with its enhanced code. |
 | AL-C06 | `alerting` | TLS (28.2). A certificate of another CA, and a certificate of another name, each give the class `tls`. With `SSL_CERT_FILE` set to a CA that signs the fake server, the result is the same: Hune reads no system store and no variable (12.14). |
 | AL-C07 | `alerting` | Retry and backoff (28.9). With 5xx answers and the constants of 26.2 scaled by a hook, a row gets 6 attempts at the waits of `NOTIFY_BACKOFF`, then the status `failed`. Each attempt sends the same frozen bytes (28.3 rule 2). `Retry-After: 3600` changes nothing. The last `notification.failed` has `final` = `true` at the level `error`. |
 | AL-C08 | `alerting` | The table of 28.9 rule 2 for each type: each success, each status that Hune tries again and each final status. A status 3xx is final, and Hune follows no redirect (28.2 rule 8). |
@@ -5828,11 +5832,11 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B756 | A Dry run that does not decide (30a.14 rules 5 and 12): no data gives "If there is no data: <value word>." from `option`, with the class and the code; a failed ref gives "<ref> failed: <code>.", and a later ref "<ref> did not run: an input failed."; an error gives the reason of 24.12 and "error: <code>"; `keep_state` gives "No change"; the chips "Dry run: no data", "Dry run: error", "Dry run: no breach" and "Dry run: <n> in breach". |
 | B757 | The chart of the Dry run (30a.14 rules 9 to 11): the query that feeds the condition, 5 series and the dashed lines of the levels. It is in the workspace chart for a new alert. For a saved alert it is in the result card, and the workspace chart keeps the stored values. The eye removes a query, and the chart draws from the last answer with no request. The chip says "on an older draft" after a change. |
 | B758 | Save (30a.15). Save is active when the JSON parses, no problem exists and the draft differs. Its tooltip has "Save: writes a new version", "No change to save", or "Fix the <n> problem(s) first:" with 3 problems at most, and the last line "The save needs: alert.write on the group <folder>, source.query on <ids>, channel.notify on <names>.". Ctrl+S and Cmd+S save. A key save with problems gives "Save refused: <n> problem(s)." and the focus on the first problem. |
-| B759 | The requests of a save (30a.15): `POST /api/alerts` with the folder for a new alert; `PUT` with `If-Match` and `Idempotency-Key` for a saved alert; the message `""`; "Saved as version <n>.". After a network failure, "Retry" keeps the `Idempotency-Key`, and the draft stays in `localStorage` until the save succeeds. |
+| B759 | The requests of a save (30a.15): `POST /api/alerts` with the folder for a new alert; `PUT` with `If-Match` and `Idempotency-Key` for a saved alert; the message `""`, with no field and no strip for a message; "Saved as version <n>.". After a network failure, "Retry" keeps the `Idempotency-Key`, and the draft stays in `localStorage` until the save succeeds. |
 | B760 | A new folder of a saved alert (30a.15). Save sends `POST /api/alerts/{uid}/move` with `If-Match`, then the `PUT` when the document changed too. |
 | B761 | Conflicts (30a.15, 10.10). A second context saves first. The conflict screen is in the left column, with "The alert changed after you opened it." and the three choices, each with its result. A move gives "The alert moved to the folder <title> after you opened it." and "Save in the new folder". A delete gives "The alert was deleted after you opened it." and "Download my draft". |
 | B762 | Discard and leave (30a.15). "Discard changes" shows with changes, asks "Discard the changes?" or "Discard the new alert?", and gives "The changes are discarded."; a new alert then shows the alerts page. The selector, the way back and "New alert" ask "The changes are not saved." with "Discard and leave" and "Stay". The browser "Back" keeps the draft. |
-| B763 | The versions menu (30a.15): a popover, not a dialog; "v<n> · <author> · <MM-DD HH:MM>"; pages of 50 with "Load more"; each row with its kind of 22.15, "saved", the author, the time and the message. "Copy the JSON" and the download give the canonical bytes. With `server.history = false`, the button says "No history on this server" and is not active. The files have the names `<uid>-v<n>.alert.json` and `<uid>-draft-<YYYYMMDD-HHmmss>.alert.json` (22.3). |
+| B763 | The versions menu (30a.15): a popover, not a dialog; "v<n> · <author> · <MM-DD HH:MM>"; pages of 50 with "Load more"; each row with its kind of 22.15, "saved", the author, the time, and the message when it is not empty. "Copy the JSON" and the download give the canonical bytes. With `server.history = false`, the button says "No history on this server" and is not active. The files have the names `<uid>-v<n>.alert.json` and `<uid>-draft-<YYYYMMDD-HHmmss>.alert.json` (22.3). |
 | B764 | Compare and Restore (30a.15). Compare shows the diff of 10.15 in the left column, with "Version <n> of <MM-DD HH:MM> UTC, by <author>, and the draft (not saved)" and "Back to the builder", or "The two documents are the same.". Restore is absent on the current version, asks "Restore version <n> as version <m>?", sends `POST /api/alerts/{uid}/restore` with the message `""`, and gives "Version <n> is restored as version <m>.". A save closes Compare. The volume alert has one row "File" with Copy and Download. |
 | B765 | Drafts (30a.15, 10.8): the keys `hune.alert-draft.v1.<uid>` and `hune.alert-draft.v1.new`; "You have changes that are not saved, from <time>." with "Resume" and "Discard"; "The alert changed since then."; with no storage, "Hune cannot keep your draft in this browser. Save soon."; in a second tab, "This alert is open for edit in another tab."; the save removes the draft. |
 | B766 | The incidents of the tab History (30a.16): `GET /api/incidents?uid=<uid>`, the newest first; 12 rows, then "Show <n> more"; "Last <retention>" from `incident_retention_ms`; the columns; a row with "<keys> and <n> more"; a row is a button for Enter, Space and a click, and the events of the selected incident get a band; "No incident in the last <retention>.". At 1100 px, the two cards are one under the other. |
@@ -5862,6 +5866,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B785 | No `securitypolicyviolation` event and no console error on each alert page of the suite, as B15. |
 | B786 | The pages and their links work under `server.base_path = "/dashboards/"` (30a.2, B26). |
 | B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. |
+| B793 | The way from the dashboards (9.6, 30a.3, 33.21). With `alerting.enabled = true`, the selector of a dashboard ends with the root row "Alerts" and the bell icon. Enter on the row opens `alerts`, and in edit mode with changes the leave warning of 10.2a comes first. With `alerting.enabled = false`, the menu has no such row. |
 
 ### 32.18 CI jobs and policy checks
 
@@ -5889,7 +5894,7 @@ The job `policy` adds these checks (16.18):
 
 ## 33. Open items of alerting
 
-This section is the one list of the open points of the alert module. Each item gives a question, its state, its paragraphs, a recommendation and a reason. The state "Open" tells that the text has no rule yet. The state "Settled by default" tells that the text applies the rule of the item until the owner confirms or changes it. A closed item becomes a rule of its section, and its number stays. No other section of this part holds an open point that this section does not name.
+This section is the one list of the open points and of the decisions of the alert module. Each item gives a question, its state, its paragraphs and a reason. The state "Open" tells that the text has no rule yet. The state "Settled by default" tells that the text applies the rule of the item until the owner confirms or changes it. The state "Decided" gives the choice of the owner: the text applies it as a rule, and the item keeps its number. No other section of this part holds an open point that this section does not name.
 
 ### 33.1 The provisional numbers
 
@@ -5897,19 +5902,19 @@ Settled: the merge of this part checked each block of 21.7 against the specifica
 
 ### 33.2 The channel types and the SMTP client
 
-Question: are the five types of 28.1 the right set for this version, and how does Hune send email? Settled by default: the five types, and a small SMTP client of Hune for `email` with the commands of 28.8 rule 3. The workspace has no SMTP crate (29.5), and the client needs a review of `STARTTLS`, `AUTH PLAIN` and the line rules (T189). The other choice has no type `email`, and an operator then sends email through the HTTP API of a provider with a `webhook` channel. Recommended: keep the five types and write the client, with TLS from `rustls` and no crate added. Reason: the channels in use are an SMTP provider, an HTTP API with a header key, and Discord.
+Question: are the five types of 28.1 the right set for this version, and how does Hune send email? Decided (2026-12-02): the five types, and a small SMTP client of Hune for `email` with the commands of 28.8 rule 3 only. The client uses TLS from `rustls`, and the build adds no crate (29.5, T189). The client needs a review of `STARTTLS`, `AUTH PLAIN` and the line rules. Rejected: a new SMTP crate, which adds a dependency and its reads of the environment, and no type `email`. Reason: the channels in use are an SMTP provider, an HTTP API with a header key, and Discord.
 
 ### 33.3 The token in a URL path, and the mentions of Telegram
 
-Question: does Hune accept a channel key in a URL path, and plain text that Telegram reads for links and mentions? Settled by default: yes, with the controls of T178 and T174 (28.6, 28.7). The Bot API and a Discord webhook need the token in the path, but 12.10 forbids a credential in the URL of a source. With no parse mode, Telegram shows an `@name` of a series key as a link, and it can notify that member of the chat. The other choices drop the two types, or send the Telegram text in HTML with each data text in `<code>`. Recommended: accept both rules, because one fault of an HTML escape makes Telegram refuse the whole message.
+Question: does Hune accept a channel key in a URL path, and plain text that Telegram reads for links and mentions? Decided (2026-12-02) for the key: yes, as a secret of `_env` or `_file` that Hune never logs, with the controls of T178 (28.6, 28.7). Settled by default for the text: no parse mode, with the controls of T174. Telegram then shows an `@name` of a series key as a link and can notify that member of the chat. Rejected: no types `telegram` and `discord`, or the Telegram text in HTML with each data text in `<code>`. Reason: one fault of an HTML escape makes Telegram refuse the whole message.
 
 ### 33.4 Alerting with a read-only deployment
 
-Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Settled by default: no, by C90 (29.8). With `alerting.enabled = false`, the routes of section 30 do not exist (30.19). The other choice runs the alert files of a volume, with the state in a PostgreSQL that is not the primary store. Recommended: no, in this version. Reason: the state needs the lock and the outbox of section 26, and a second PostgreSQL for one deployment is a second store to operate.
+Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided (2026-12-02): no, by C90 (29.8). With `alerting.enabled = false`, the routes of section 30 do not exist (30.19). Rejected: the alert files of a volume, with the state in a PostgreSQL that is not the primary store. Reason: the state needs the lock and the outbox of section 26, and a second PostgreSQL for one deployment is a second store to operate.
 
 ### 33.5 A folder for an author with only `alert.write`
 
-Question: can an author with `alert.write` and no `dashboard.write` make a folder? Settled by default: no. The routes of the folders keep their actions (22.16 rule 5), and an alert needs a folder (22.17). The other choice lets `alert.write` on the service make a folder. Recommended: keep the actions of the folders, and let the operator make the folders. Reason: a folder holds dashboards and alerts, so one action owns it.
+Question: can an author with `alert.write` and no `dashboard.write` make a folder? Decided (2026-12-02): no. The routes of the folders keep their actions (22.16 rule 5), and an alert needs a folder (22.17). The operator makes the folders. Rejected: the action `alert.write` on the service also makes a folder. Reason: a folder holds dashboards and alerts, so one action owns it.
 
 ### 33.6 The lock session and a pooler
 
@@ -5937,15 +5942,15 @@ Question: how does the strip know the times when an alert is off? Settled by def
 
 ### 33.12 An incident that closes inside the grouping window
 
-Question: does a channel get a message for an incident that closes before its step 1 renders? Settled by default: no message (25.5 rule 8, 25.11 rule 3). With `keep_firing_for` = `null`, this case needs an `every` shorter than `alerting.group_window`. The other choice keeps the `opened` row and sends `FIRING`, then `RECOVERED`, so that each real breach reaches a channel. Recommended: confirm the default. Reason: the member `fire_after` and the window exist to stop flaps, and the strip and the tab History keep the incident.
+Question: does a channel get a message for an incident that closes before its step 1 renders? Decided (2026-12-02): no message (25.5 rule 8, 25.11 rule 3). With `keep_firing_for` = `null`, this case needs an `every` shorter than `alerting.group_window`. Rejected: a kept `opened` row that sends `FIRING`, then `RECOVERED`, so that each real breach reaches a channel. Reason: the member `fire_after` and the window exist to stop flaps, and the strip and the tab History keep the incident.
 
 ### 33.13 Kafka `offsets` and `lag` frames
 
-Question: how can an alert read a Kafka frame of the type `offsets` or `lag`? Settled by default: it cannot, because these frames have 3 or 4 number columns (7.43) and the rule of one value column gives `bad_frame` (23.10). A Redis `info` query with two number fields has the same fault, but its author can list one field. One other choice is a member `columns` for these Kafka queries, which changes 7.43 for the panels too. Another choice is a query member that names the value column, which is a second query format. Recommended: the default in this version, and the member `columns` later for panels and alerts at one time (23.3).
+Question: how can an alert read a Kafka frame of the type `offsets` or `lag`? Decided (2026-12-02): it cannot in this version. These frames have 3 or 4 number columns (7.43), and the rule of one value column gives `bad_frame` (23.10). A Redis `info` query with two number fields has the same fault, but its author can list one field. A later version adds a member `columns` to these Kafka queries, for the panels and the alerts at one time (23.3). Rejected: a Kafka rule in the frame conversion, and a query member that names the value column, which is a second query format.
 
 ### 33.14 The bound of the series rows
 
-Question: what happens when the series keys of one alert change at each run? Settled by default: above `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series` rows of series and of members that left, a run is the fault `too_many_series` (25.2 rule 9). A disable and an enable clear the state. The other choices drop the oldest `clearing` series, which is a coercion, or keep no bound. Recommended: confirm the default. Reason: no rule of Hune cuts the data, and each table keeps a bound (26.9).
+Question: what happens when the series keys of one alert change at each run? Decided (2026-12-02): above `MAX_SERIES_ROWS_FACTOR` times `alerting.max_series` rows of series and of members that left, a run is the fault `too_many_series` (25.2 rule 9). A disable and an enable clear the state. Rejected: a drop of the oldest `clearing` series, which is a coercion, and no bound. Reason: no rule of Hune cuts the data, and each table keeps a bound (26.9).
 
 ### 33.15 `RECOVERED` under a silence
 
@@ -5957,7 +5962,7 @@ Question: can a reader with `alert.read` and no `channel.notify` see the frozen 
 
 ### 33.17 The dry run of a read-only alert
 
-Question: can an author run a dry run of an alert of a read-only store? Settled by default: no. A draft of a read-only store gives `403 read_only_store`, as the preview of 6.22 does (27.18 rule 2, 30.10). The other choice permits it with `alert.read` and `source.query`, which needs a new use action. Recommended: confirm the default. The author can run the same document as a new alert in a folder of the primary store.
+Question: can an author run a dry run of an alert of a read-only store? Decided (2026-12-02): no. A draft of a read-only store gives `403 read_only_store`, as the preview of 6.22 does (27.18 rule 2, 30.10). The author can run the same document as a new alert in a folder of the primary store. Rejected: a dry run with `alert.read` and `source.query`, which needs a new use action.
 
 ### 33.18 The source message in a dry run
 
@@ -5965,27 +5970,27 @@ Question: does a dry run show the message of a source for a failed query? Settle
 
 ### 33.19 The message of a save
 
-Question: does the builder ask for a message at a save? Settled by default: no. Save sends at once with the message `""` (30a.15). The other choice is a strip under the actions row with the field "Message" of 0 to 500 characters, "Cancel" and "Save", with no dialog. Recommended: the strip. Reason: the versions show a message, and an audit with empty messages tells little, for the cost of one click more.
+Question: does the builder ask for a message at a save? Decided (2026-12-02): no. Save, each control, each move and each restore of the page write at once with the message `""` (30a.15). The page has no field for a message. A client of the API can still send a message (22.19, 30.5). Rejected: a strip under the actions row with the field "Message", "Cancel" and "Save", which adds one click to each save.
 
 ### 33.20 The channel check of the mockup
 
-Question: do the channel pages check the access of a channel at its provider? Settled by default: no (28.10, 30a.22). The mockup has "Check access", "Find chats", the provider probes, the deliveries of the portal and a helper that writes a block of `hune.hcl`. These need routes that send the secret of a channel to its provider, and more threat rows. Recommended: none in this version. Reason: the coverage works with the last real send, and `getUpdates` can stop the long poll of another program of the same bot.
+Question: do the channel pages check the access of a channel at its provider? Decided (2026-12-02): no, in this version (28.10, 30a.22). The mockup has "Check access", "Find chats", the provider probes, the deliveries of the portal and a helper that writes a block of `hune.hcl`. These need routes that send the secret of a channel to its provider, and more threat rows. Rejected: a route `POST /api/channels/{name}/check` with a closed list of provider calls. Reason: the coverage works with the last real send, and `getUpdates` can stop the long poll of another program of the same bot.
 
 ### 33.21 The way from the dashboards to the alerts page
 
-Question: how does a person reach the alerts page from the dashboards? Open, because the pages of the dashboards have no link to it (30a.3). The choices are a root row "Alerts" in the selector of the dashboards (9.6), or an item of "More actions". A third choice is a link in the header of the list. Recommended: the root row "Alerts", when the session has `alerting.enabled`. Reason: each page has the selector in its header, so the way is the same on each page.
+Question: how does a person reach the alerts page from the dashboards? Decided (2026-12-02): a root row "Alerts" in the selector of the dashboards (9.6), when the session has `alerting.enabled` = `true` (30.18, 30a.3). The mockup has no such link. Rejected: an item of "More actions", and a link in the header of the list. Reason: each page has the selector in its header, so the way is the same on each page.
 
 ### 33.22 The value text of a message
 
-Question: how does a message write a value with its unit? Settled by default: a Rust copy of the value text of `web/js/units.js` in `hune-core`, which reads FE-06 and FE-202 (28.11). The units `locale`, `dateTimeAsIso` and `dateTimeFromNow` follow 28.11 rule 5, and the other choice refuses them in an alert at save. Below 1e-20 a browser can give another last digit, and below 1e-307 the text of 9.15 holds `NaN` (28.11 rule 7). Recommended: confirm the copy and 28.11 rule 5, and correct 9.15 for tiny values in both copies, with more cases in FE-06. Reason: the page and the message then show one text for each value (T164).
+Question: how does a message write a value with its unit? Decided (2026-12-02): a Rust copy of the value text of `web/js/units.js` in `hune-core`, which reads FE-06 and FE-202 (28.11). The units `locale`, `dateTimeAsIso` and `dateTimeFromNow` follow 28.11 rule 5. Rejected: the raw number with the unit id, and a refusal of these three units at save. Still open: below 1e-20 a browser can give another last digit, and below 1e-307 the text of 9.15 holds `NaN` (28.11 rule 7). Recommended: correct 9.15 for tiny values in both copies, with more cases in FE-06 (T164).
 
 ### 33.23 The Silence button of a card
 
-Question: how long is the silence that one click on a card or on a group card makes? Settled by default: the mandatory key `alerting.quick_silence`, from 1m to `alerting.max_silence` (29.4, C94), with the note "Silenced from the card" (30a.17). The mockup makes a silence of one hour, with no key. Recommended: confirm the key. Reason: a fixed length is a hidden default, and a key with no default shows the choice to the operator (T177).
+Question: how long is the silence that one click on a card or on a group card makes? Decided (2026-12-02): the mandatory key `alerting.quick_silence`, from 1m to `alerting.max_silence`, with no default (29.4, C94). The silence has the note "Silenced from the card" (30a.17), and the mockup makes a silence of one hour with no key. Rejected: a fixed 1 hour in the code, and no one-click silence. Reason: a fixed length is a hidden default, and a key with no default shows the choice to the operator (T177).
 
 ### 33.24 The block `alerting` in each configuration file
 
-Question: is the block `alerting` necessary in each `hune.hcl`? Settled by default: yes (29.1 rule 2), as the block `telemetry` is. Each file of a deployment then needs `alerting { enabled = false }` at the update, and the change log names the block. The other choice makes the block optional, with an absent block equal to `enabled = false`. Recommended: confirm the default. Reason: the rules of 13.2 let no default hide a request, and the start error names the block.
+Question: is the block `alerting` necessary in each `hune.hcl`? Decided (2026-12-02): yes, with the key `alerting.enabled` (29.1 rule 2), as the block `telemetry` is. Each file of a deployment then needs `alerting { enabled = false }` at the update, and the change log names the block. Rejected: an optional block whose presence turns the alerts on, as the block `geomap` (13.12c). Reason: the rules of 13.2 let no default hide a request, and the start error names the block.
 
 ### 33.25 The order of the series in a list
 
@@ -5997,7 +6002,7 @@ Settled by default. Where the requirement left a point open, this part gives a r
 
 ### 33.27 The run log of each alert
 
-Question: how many runs does the run log keep for each alert? Settled by default: each run for `alerting.value_retention` (24.10, 26.9), because the lane of the runs covers the period of the chart (30a.8). The owner chose 30 rows for each alert on 2026-12-01, when the lane showed 30 runs. The cost is one row for each run: 86,400 rows for each alert with `every` = 30s and 30 days. Recommended: confirm the default, because a lane of 30 runs leaves most of a period of 24 h empty.
+Question: how many runs does the run log keep for each alert? Decided (2026-12-02): each run for `alerting.value_retention` (24.10, 26.9), because the lane of the runs covers the period of the chart (30a.8). The cost is one row for each run: 86,400 rows for each alert with `every` = 30s and 30 days. Rejected: 30 rows for each alert, because a lane of 30 runs leaves most of a period of 24 h empty.
 
 ### 33.28 A disable and an enable inside one poll, with no middle version
 

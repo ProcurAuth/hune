@@ -486,6 +486,7 @@ The selector of the dashboards follows the host selector of ClickHouse Dash and 
 - A read-only store is a row with a folder icon and its title. A click opens or closes the list under it. The list holds the dashboards of the store with no folder first, then its folders as rows, or its dashboards for one folder.
 - The rows at the root are the folders of the primary and the read-only stores. With one root group that is a store, the menu lists its folders, or its dashboards for one folder.
 - The store of the current dashboard is open at the first open of the menu, as its folder is.
+- With `alerting.enabled = true` in the session (6.10), the menu ends with the root row "Alerts", with the bell icon. A choice of the row opens the alerts page (30a.2, 30a.3). The leave warning of 10.2a applies. With `alerting.enabled = false`, the menu has no such row.
 - The current dashboard has the selected fill, its edge and a check mark. A choice of another dashboard opens it as a link of the page does. The leave warning of 10.2a applies.
 - The menu reads the folders and the dashboards at each open. It shows the last answer at once. At the first open it shows the disabled line `Loading…` until the answer comes. The new answer fills the menu again, and the focus stays on the same row.
 - The page never waits for this read to draw the dashboard. A read that fails shows "The list did not load." in the menu.

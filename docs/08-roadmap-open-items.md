@@ -568,7 +568,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.41p | The security choices of the Prometheus source | Open question |
 | 19.41r | The security choices of the Redis source | Open question |
 | 19.42 | The security choices of the MySQL source | Open question |
-| 33 | The open items of the alert module (33.1 and next) | Open question, or settled by default |
+| 33 | The open items and the decisions of the alert module (33.1 and next) | Open question, settled by default, or decided |
 
 ### 19.2 Unused
 

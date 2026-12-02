@@ -1986,7 +1986,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - `unsafe_code = "forbid"` applies to each crate of the workspace.
 - The decompressors of the Kafka batches (gzip, snappy, lz4 and zstd) are crates behind the feature `kafka-codecs`. Only `crates/hune-source/src/kafka/codecs.rs` names them (8c.2, 16.18). They read no environment variable (13.23).
 - The MySQL client is code of Hune (8e.17). It adds no crate: the SHA-1 of `mysql_native_password` comes from `ring`, the provider of `rustls`.
-- The Math parser of the alerts and the Rust copies of 9.15 and 9.22 are code of `hune-core`. They add no crate. The SMTP client of the channel type `email` is an open item (section 33).
+- The Math parser of the alerts and the Rust copies of 9.15 and 9.22 are code of `hune-core`. They add no crate. The SMTP client of the channel type `email` is code of Hune too, and it adds no crate (28.8, 33.2).
 - The code has no `std::process::Command`. The job `policy` checks it with a search of the sources.
 - The job `policy` searches the sources for the pattern `std::env::(var|var_os|vars|vars_os|set_var|remove_var)\b`.
   It permits a match only in `crates/hclconf/src/env.rs`, in the tests and in each `build.rs`.
