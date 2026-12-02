@@ -315,6 +315,15 @@ impl Store {
             .collect()
     }
 
+    /// The rows of each pair.
+    pub fn rows_by_pair(&self) -> BTreeMap<(RowId, &str), Vec<&OutboxRow>> {
+        let mut groups: BTreeMap<(RowId, &str), Vec<&OutboxRow>> = BTreeMap::new();
+        for r in &self.rows {
+            groups.entry((r.incident, r.channel.as_str())).or_default().push(r);
+        }
+        groups
+    }
+
     /// The series rows and the member rows that left of the open `firing` incident (25.2 rule 9).
     pub fn bound_count(&self) -> usize {
         let rows = self.series.iter().filter(|r| r.kind == IncidentKind::Firing).count();
@@ -359,21 +368,21 @@ impl Store {
                 }
             }
         }
-        for i in self.incidents.iter().filter(|i| i.closed_at.is_some()) {
-            assert!(self.closed.contains(&i.id));
+        let closed: BTreeSet<RowId> = self.incidents.iter().filter(|i| i.closed_at.is_some()).map(|i| i.id).collect();
+        assert!(closed.iter().all(|id| self.closed.contains(id)));
+        assert!(
+            self.members.iter().filter(|m| closed.contains(&m.incident)).all(|m| m.left.is_some()),
+            "a closed incident with an open member"
+        );
+        for r in self.rows.iter().filter(|r| closed.contains(&r.incident)) {
             assert!(
-                self.members.iter().filter(|m| m.incident == i.id).all(|m| m.left.is_some()),
-                "a closed incident with an open member"
+                !(r.waits_for_first_attempt() && r.kind != RowKind::Recovered),
+                "a closed incident keeps a row that waits: {r:?}"
             );
-            for r in self.rows.iter().filter(|r| r.incident == i.id) {
-                assert!(
-                    !(r.waits_for_first_attempt() && r.kind != RowKind::Recovered),
-                    "a closed incident keeps a row that waits: {r:?}"
-                );
-            }
         }
+        let groups = self.rows_by_pair();
         for p in &self.pairs {
-            let rows: Vec<&OutboxRow> = self.rows.iter().filter(|r| r.incident == p.incident && r.channel == p.channel).collect();
+            let rows: Vec<&OutboxRow> = groups.get(&(p.incident, p.channel.as_str())).cloned().unwrap_or_default();
             assert_eq!(rows.iter().filter(|r| r.kind == RowKind::Opened).count(), 1, "one opened row for each pair");
             assert!(rows.iter().all(|r| r.seq < p.next_seq || r.seq == 0), "seq at or above next_seq");
             for kind in [RowKind::Raised, RowKind::Repeat] {
@@ -594,46 +603,41 @@ impl Harness {
     /// The next action of the dispatcher at or before `limit`: a row that is due (26.13 rules 1 and 2), or the
     /// repeat timer of an open incident (25.12).
     fn next_action(&self, limit: UtcMillis) -> Option<(UtcMillis, Option<RowId>, Option<RowId>)> {
+        let groups = self.store.rows_by_pair();
         let mut best: Option<(UtcMillis, Option<RowId>, Option<RowId>)> = None;
         let mut consider = |t: UtcMillis, row: Option<RowId>, incident: Option<RowId>| {
             if t <= limit && best.is_none_or(|b| t < b.0) {
                 best = Some((t, row, incident));
             }
         };
-        for i in self.store.incidents.iter().filter(|i| i.closed_at.is_none()) {
-            for p in self.store.pairs_of(i.id) {
-                if let Some(from) = p.pair.repeat_from
-                    && p.reached()
-                    && !p.has_pending()
-                {
-                    let interval = i64::try_from(self.keys.repeat_interval_ms).unwrap();
-                    consider(UtcMillis::from_millis(from.as_millis() + interval), None, Some(i.id));
-                }
+        let interval = i64::try_from(self.keys.repeat_interval_ms).unwrap();
+        for p in &self.store.pairs {
+            let open = self.store.incidents.iter().any(|i| i.id == p.incident && i.closed_at.is_none());
+            let rows = groups.get(&(p.incident, p.channel.as_str())).map_or(&[][..], Vec::as_slice);
+            let reached = rows.iter().any(|r| {
+                r.kind == RowKind::Opened
+                    && (matches!(r.status, RowStatus::Sent | RowStatus::Failed)
+                        || (r.status == RowStatus::Pending && r.attempts >= 1))
+            });
+            let pending = rows.iter().any(|r| r.status == RowStatus::Pending);
+            if let Some(from) = p.repeat_from
+                && open
+                && reached
+                && !pending
+            {
+                consider(UtcMillis::from_millis(from.as_millis() + interval), None, Some(p.incident));
             }
         }
-        // A row goes at its due time, or later when a row of its pair with a lower seq ended after that time
-        // (rule h of 25.9: no row of the pair with a lower seq is pending).
-        let mut due: Vec<(UtcMillis, &OutboxRow)> = self
-            .store
-            .rows
-            .iter()
-            .filter(|r| r.status == RowStatus::Pending)
-            .filter(|r| {
-                !self.store.rows.iter().any(|x| {
-                    x.incident == r.incident && x.channel == r.channel && x.seq < r.seq && x.status == RowStatus::Pending
-                })
-            })
-            .map(|r| {
-                let free = self
-                    .store
-                    .rows
-                    .iter()
-                    .filter(|x| x.incident == r.incident && x.channel == r.channel && x.seq < r.seq)
-                    .filter_map(|x| x.finished_at)
-                    .max();
-                (free.map_or(r.due_at, |f| f.max(r.due_at)), r)
-            })
-            .collect();
+        // The first pending row of each pair goes (rule h of 25.9: no row of the pair with a lower seq is pending).
+        // It goes at its due time, or later when a row of its pair with a lower seq ended after that time.
+        let mut due: Vec<(UtcMillis, &OutboxRow)> = Vec::new();
+        for rows in groups.values() {
+            let Some(first) = rows.iter().filter(|r| r.status == RowStatus::Pending).min_by_key(|r| r.seq) else {
+                continue;
+            };
+            let free = rows.iter().filter(|x| x.seq < first.seq).filter_map(|x| x.finished_at).max();
+            due.push((free.map_or(first.due_at, |f| f.max(first.due_at)), first));
+        }
         due.sort_by_key(|(t, r)| (*t, std::cmp::Reverse(r.level.rank()), r.id));
         if let Some((t, r)) = due.first() {
             consider(*t, Some(r.id), None);

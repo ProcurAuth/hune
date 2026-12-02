@@ -870,9 +870,12 @@ fn apply_results(tx: &mut Tx<'_>, state: &AlertState, alert: &Alert, results: &R
         moves.iter().filter_map(|m| m.new.clone().map(|r| (r.key.clone(), r))).collect();
     let firing = |members: &BTreeMap<String, Member>| firing_level(members, &after);
     tx.incident(IncidentKind::Firing, open_of(state, IncidentKind::Firing), &moves, &alert.notify, &firing);
-    let error_level = highest_severity(steps);
-    let error = |_: &BTreeMap<String, Member>| Some(error_level);
-    tx.incident(IncidentKind::Error, open_of(state, IncidentKind::Error), &run_moves, &alert.notify, &error);
+    // `keep_state` gives `run` no result, and nothing changes (24.7): the level of the `error` incident stays too.
+    if results.run.is_some() {
+        let error_level = highest_severity(steps);
+        let error = |_: &BTreeMap<String, Member>| Some(error_level);
+        tx.incident(IncidentKind::Error, open_of(state, IncidentKind::Error), &run_moves, &alert.notify, &error);
+    }
     after.into_values().collect()
 }
 
