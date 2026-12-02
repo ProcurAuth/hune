@@ -8,7 +8,8 @@ import { field, segmentedField, selectOf } from "./form.js";
 import { deleteAt, hasInstant, refErrorIn, setAt, setInstantAt, setSourceAt } from "./query_ops.js";
 import { createSqlEditor } from "./sql_editor.js";
 
-const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka", prometheus: "Prometheus", mysql: "MySQL", redis: "Redis" };
+/** The words of the kinds of source (6.22): "ClickHouse", "PostgreSQL", and so on. */
+export const SOURCE_KINDS = { clickhouse: "ClickHouse", postgres: "PostgreSQL", mongodb: "MongoDB", kafka: "Kafka", prometheus: "Prometheus", mysql: "MySQL", redis: "Redis" };
 
 // The item of a source in a select of sources (6.22, 10.3): "Label (PostgreSQL, up)". An unknown kind shows as the API gives it.
 const sourceText = (s) => `${s.label || s.id} (${[SOURCE_KINDS[s.kind] || s.kind, s.state].filter(Boolean).join(", ")})`;

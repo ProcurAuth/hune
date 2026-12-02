@@ -51,6 +51,8 @@ export function createJsonArea({ label, testid, tall = false }) {
   let getBase = null;
   let errorLine = 0;
   let errorColumn = 0;
+  // The lines of the problems of the server (30a.13 rule 8): [line, kind], kind "error" or "required".
+  let problemLines = [];
   let marksTimer = 0;
   let caretFrame = 0;
   let caretRow = -1;
@@ -157,6 +159,7 @@ export function createJsonArea({ label, testid, tall = false }) {
       for (const at of diff.deleted) boxes.push([at, 0, "deleted"]);
     }
     if (errorLine > 0) boxes.push([errorLine - 1, 1, "error"]);
+    for (const [line, kind] of problemLines) boxes.push([line - 1, 1, kind]);
     marks.replaceChildren(...boxes.slice(0, MAX_MARKS).map(([at, length, kind]) => {
       const box = el("div", { class: `jarea__mark jarea__mark--${kind}`, dataset: { kind, line: String(at + 1), lines: String(length) } });
       box.style.top = `calc(var(--space-8) + ${at * ROW}px)`;
@@ -166,7 +169,7 @@ export function createJsonArea({ label, testid, tall = false }) {
   }
 
   function scheduleMarks() {
-    if (!getBase && errorLine === 0) return;
+    if (!getBase && errorLine === 0 && !problemLines.length) return;
     clearTimeout(marksTimer);
     marksTimer = setTimeout(paintMarks, MARKS_DELAY);
   }
@@ -256,6 +259,11 @@ export function createJsonArea({ label, testid, tall = false }) {
       errorColumn = nextColumn;
       drawWindow(true);
       place();
+      paintMarks();
+    },
+    // The lines of the problems that the area marks in the gutter (30a.13 rule 8): [{ line, kind }], kind "error" or "required".
+    setProblems(list) {
+      problemLines = list.filter((p) => Number.isInteger(p.line) && p.line > 0).map((p) => [p.line, p.kind === "required" ? "required" : "error"]);
       paintMarks();
     },
     destroy() {

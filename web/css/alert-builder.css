@@ -1,0 +1,205 @@
+/* The tab Builder of the alert workspace (30a.9 to 30a.15). The builder loads this file with its modules (import()), after editor.css.
+   It reuses the parts of the editor: the query row (.qbar), the chips (.qchip), the option groups (.ogroup), the fields and the JSON area.
+   The colours come from the tokens of the theme (9.25); the targets are 24 px or more (9.26). */
+
+.ab { display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; }
+
+/* The layout (30a.9): the left column (about 70 %) has the toolbar and the query area, the right column (about 30 %) the actions row and the
+   options pane. At 1100 px or less, one column: the actions row, the read note, the toolbar, the query area, the options pane (30a.20). */
+.ab-grid {
+  display: grid; grid-template-columns: minmax(0, 7fr) minmax(300px, 3fr); align-items: start; gap: var(--space-12) var(--space-24);
+  grid-template-areas: "note note" "toolbar actions" "main options";
+}
+.ab-area-actions { grid-area: actions; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.ab-area-note { grid-area: note; }
+.ab-area-toolbar { grid-area: toolbar; display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.ab-area-main { grid-area: main; min-width: 0; }
+.ab-area-options { grid-area: options; min-width: 0; }
+@media (max-width: 1100px) {
+  .ab-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "actions" "note" "toolbar" "main" "options"; }
+}
+
+/* The actions row: the problem count, the chip of the last Dry run and the state of the draft at the left; Discard, Dry run and Save at the right. */
+.ab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: var(--control-h); }
+.ab-actions__left { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-width: 0; }
+.ab-actions__right { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-8); margin-left: auto; }
+.ab-actions__group { display: inline-flex; gap: var(--space-4); }
+.ab-actions__ask { flex: 1 0 100%; }
+.ab-actions__ask:empty { display: none; }
+.ab-state-text { color: var(--muted); font-size: var(--fs-sm); }
+.ab-count-btn, .ab-chip {
+  display: inline-flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-sm); padding: 0 var(--space-8);
+  border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--text);
+  font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer;
+}
+.ab-count-btn[hidden], .ab-chip[hidden] { display: none; }
+.ab-count-btn[data-tone="warn"] { border-color: var(--warning); background: var(--warning-bg); color: var(--warning); }
+.ab-count-btn[data-tone="error"] { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.ab-chip[data-tone="ok"] { border-color: var(--success); background: var(--success-bg); color: var(--success); }
+.ab-chip[data-tone="warn"] { border-color: var(--warning); background: var(--warning-bg); color: var(--warning); }
+.ab-chip[data-tone="error"] { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.ab-count-btn:hover, .ab-chip:hover { border-color: var(--accent-fill); }
+.ab-save[data-tooltip]::after { white-space: pre-line; max-width: min(360px, 80vw); }
+.ab-away { margin: 0; color: var(--warning); font-size: var(--fs-sm); }
+.btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+
+/* The toolbar: the versions button at the left, the switch "JSON" at the right. */
+.ab-toolbar { display: flex; flex-direction: column; gap: var(--space-4); }
+.ab-toolbar__bar { display: flex; align-items: center; gap: var(--space-8); min-height: var(--control-h); }
+.ab-versions { max-width: 100%; min-width: 0; }
+.ab-versions > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-spacer { flex: 1 1 auto; }
+.ab-switch-error { margin: 0; }
+.ab-note { display: flex; align-items: center; gap: var(--space-8); margin: 0; padding: var(--space-8) var(--space-12); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--info-bg); font-size: var(--fs-sm); }
+
+/* The sections and the cards of the queries and the expressions (30a.10, 30a.11). */
+.ab-cards { display: flex; flex-direction: column; gap: var(--space-24); }
+.ab-section { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.ab-section__title { display: flex; align-items: baseline; gap: var(--space-8); margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.ab-count { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.ab-empty, .ab-muted { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.qarea--cards { gap: var(--space-8); padding: 0; }
+.qarea__add { display: flex; }
+.qcard {
+  display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; padding: var(--space-8) var(--space-12) var(--space-12);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-panel);
+}
+.qcard__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: var(--control-h-sm); }
+.qcard .qchip__name { display: inline-flex; align-items: center; min-width: 24px; min-height: 24px; padding: 0 var(--space-8); font-size: var(--fs-sm); }
+.qcard .sql { height: calc(var(--ab-lines, 3) * 20px + var(--space-24)); }
+.ab-type { color: var(--muted); font-size: var(--fs-sm); }
+.ab-kind { width: auto; min-width: 120px; height: var(--control-h-sm); }
+.ab-range .input, .ab-shift .input { width: 96px; }
+.ab-max .input { width: 64px; }
+.ab-input .input { width: 96px; }
+.ab-condition { display: inline-flex; align-items: center; gap: var(--space-6); min-height: 24px; font-size: var(--fs-sm); cursor: pointer; }
+.ab-condition.is-inactive { color: var(--muted); cursor: not-allowed; }
+.ab-radio { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+.ab-math-help { margin: 0; overflow-wrap: anywhere; }
+.ab-addrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.ab-addrow__word { color: var(--muted); font-size: var(--fs-sm); }
+.ab-levels { display: flex; flex-direction: column; gap: var(--space-8); }
+.ab-level { align-items: center; }
+.ab-level__n { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--r-pill); background: var(--surface-raised); color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+.ab-level__op .input { width: auto; min-width: 150px; }
+.ab-level__value .input { width: 72px; }
+.ab-levels__add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+
+/* The options pane (30a.12): the groups of 10.3 in a card. */
+.ab-options { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-panel); }
+.ab-options .ogroup__body { gap: var(--space-12); }
+.ab-options .field > .seg { align-self: flex-start; }
+.ab-none__row { display: flex; gap: var(--space-6); min-width: 0; }
+.ab-none__row .field { flex: 1 1 auto; min-width: 0; }
+.ab-none__row .seg { flex: 0 0 auto; }
+.ab-help { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-4) var(--space-12); margin: 0; font-size: var(--fs-sm); }
+.ab-help dt { color: var(--muted); }
+.ab-help dd { margin: 0; }
+.ab-escalation { display: flex; flex-direction: column; gap: var(--space-8); }
+.ab-escalation > .btn { align-self: flex-start; }
+.ab-step { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: var(--r-md); }
+.ab-step__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: 24px; }
+.ab-step__title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ab-step .tags__chip { gap: var(--space-4); padding-left: var(--space-6); }
+.ab-step .tags__chip > .icon { color: var(--muted); }
+.ab-chip--unknown { border-style: dashed; border-color: var(--warning); }
+.ab-chip--unknown > .icon { color: var(--warning); }
+.ab-chip--hidden { border-style: dashed; }
+.ab-chip__warn { display: inline-flex; align-items: center; color: var(--warning); }
+
+/* The problems (30a.13): "Required." under a field and a dashed edge in the warning colour; an error has aria-invalid. */
+.ab-msg { margin: 0; font-size: var(--fs-sm); }
+.ab-msg--required { color: var(--warning); }
+.ab-msg--error { color: var(--danger); overflow-wrap: anywhere; }
+.input.ab-required, .seg.ab-required, .sql__input.ab-required { border-style: dashed; border-color: var(--warning); }
+.seg[aria-invalid="true"] { border-color: var(--danger); }
+.ab-problems { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.ab-problems[hidden] { display: none; }
+.ab-problem { display: flex; align-items: baseline; gap: var(--space-6); overflow-wrap: anywhere; }
+.ab-problem > .icon { flex: 0 0 auto; align-self: center; }
+.ab-problem--required { color: var(--warning); }
+.ab-problem--error { color: var(--danger); }
+.ab-problem code { font-size: var(--fs-xs); }
+.ab-flash { animation: ab-flash 900ms var(--ease, ease-out) 1; }
+@keyframes ab-flash { from { box-shadow: 0 0 0 4px var(--accent-tint); } to { box-shadow: 0 0 0 4px transparent; } }
+@media (prefers-reduced-motion: reduce) { .ab-flash { animation: none; } }
+
+/* The inline questions (30a.1: no dialog). */
+.ab-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); padding: var(--space-8) var(--space-12); border: 1px solid var(--border-strong); border-left: 3px solid var(--warning); border-radius: var(--r-md); background: var(--warning-bg); font-size: var(--fs-sm); }
+.ab-ask__text { flex: 1 1 auto; min-width: 0; }
+
+/* The JSON view (30a.13 rules 7 to 10). */
+.ab-json { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.ab-json__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-8); }
+.ab-json__status { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
+.ab-json__status:empty { display: none; }
+.jarea__mark--required { background: var(--warning); }
+.jarea__mark--problem, .jarea__mark--error { background: var(--danger); }
+
+/* The versions menu: a popover under the button, not a dialog (30a.15). */
+.ab-pop {
+  display: flex; flex-direction: column; gap: var(--space-8); width: min(480px, calc(100vw - 16px)); overflow-y: auto; padding: var(--space-12);
+  border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface-menu); box-shadow: var(--shadow-menu);
+}
+.ab-pop__head { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ab-vlist { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ab-vrow { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8) 0; border-top: 1px solid var(--border); }
+.ab-vrow:first-child { border-top: 0; }
+.ab-vrow__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); font-size: var(--fs-sm); }
+.ab-vrow__n { font-family: var(--font-mono); font-weight: var(--fw-semibold); }
+.ab-vrow__message { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ab-vrow__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+
+/* Compare and the conflict screen in the left column (30a.15, 10.10). */
+.ab-compare, .ab-conflict { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
+.ab-compare__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); padding: var(--space-8) var(--space-12); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-raised); font-size: var(--fs-sm); }
+.ab-compare__bar > span { flex: 1 1 240px; min-width: 0; }
+.ab-conflict__text p { margin: 0; }
+.ab-conflict__lead { font-weight: var(--fw-semibold); }
+.ab-conflict__choices { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.ab-compare .diff, .ab-conflict .diff { overflow-x: auto; }
+
+/* The result of the Dry run, under the two columns (30a.14). */
+.ab-dry { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-12) var(--space-16); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-panel); }
+.ab-dry[hidden] { display: none; }
+.ab-dry__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-8); }
+.ab-dry__title { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.ab-dry__summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-8); font-size: var(--fs-md); }
+.ab-dry__label { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ab-dry__reason { margin: 0; font-size: var(--fs-sm); }
+.ab-dry__sub { margin: var(--space-4) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ab-dry__chart:empty { display: none; }
+.ab-state { font-weight: var(--fw-semibold); }
+.ab-state--firing, .ab-state--error { color: var(--danger); }
+.ab-state--ok { color: var(--success); }
+.ab-breach { display: inline-flex; align-items: center; gap: var(--space-6); color: var(--danger); font-weight: var(--fw-medium); }
+.ab-lvl { padding: 0 var(--space-6); border-radius: var(--r-pill); background: var(--danger-bg); font-size: var(--fs-xs); }
+.ab-lvl--warning { background: var(--warning-bg); color: var(--warning); }
+.ab-lvl--info { background: var(--info-bg); color: var(--info); }
+.ab-table { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); min-width: 0; }
+.ab-table__scroll { width: 100%; max-width: 100%; overflow-x: auto; }
+.ab-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ab-callout--error { border-left-color: var(--danger); background: var(--danger-bg); }
+.ab-callout--error .icon { color: var(--danger); }
+
+/* Narrow screens (30a.20): no horizontal scroll at 390 px; a table scrolls inside its card. */
+@media (max-width: 699px) {
+  .ab-grid { gap: var(--space-12); }
+  .qcard { padding: var(--space-8); }
+  .ab-help { grid-template-columns: minmax(0, 1fr); }
+  .ab-pop { width: calc(100vw - 16px); }
+  .field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Forced colours: the dashed edge and the marks keep a system colour. */
+@media (forced-colors: active) {
+  .input.ab-required, .seg.ab-required { border-color: Mark; }
+  .ab-count-btn, .ab-chip { border-color: ButtonText; }
+  .ab-flash { outline: 2px solid Highlight; }
+}
+
+/* Print: the draft on paper with no controls of the page. */
+@media print {
+  .ab-actions__right, .ab-toolbar, .qarea__add, .ab-addrow, .ab-levels__add, .ab-escalation > .btn, .ab-pop { display: none; }
+  .ab-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "actions" "note" "toolbar" "main" "options"; }
+}

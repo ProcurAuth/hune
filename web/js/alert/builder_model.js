@@ -495,6 +495,30 @@ export function saveNeeds(draft) {
 /** The body of `POST /api/alerts/dry-run` and of validate (30.10): the uid of a saved alert, or the folder of a new alert. */
 export const checkBody = ({ uid = null, folder = null, document }) => (uid ? { uid, document } : { folder, document });
 
+/**
+ * The query that feeds the condition (30a.14 rule 9): from the condition, each `input`, or each `$` name of a Math text in order, back to a
+ * query. The first query that the walk finds wins. Null when the walk finds none.
+ */
+export function feedingQuery(draft) {
+  const queries = arr(draft.queries);
+  const expressions = arr(draft.expressions);
+  const seen = new Set();
+  const walk = (ref) => {
+    if (typeof ref !== "string" || seen.has(ref)) return null;
+    seen.add(ref);
+    const q = queries.find((x) => isObject(x) && x.ref === ref);
+    if (q) return q;
+    const e = expressions.find((x) => isObject(x) && x.ref === ref);
+    if (!e) return null;
+    for (const next of e.kind === "math" ? mathRefs(e.expression) : [e.input]) {
+      const found = walk(next);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(draft.condition);
+}
+
 /** The queries whose source has no `source.query` (10.3, 27.12): the source is not in `GET api/sources`. [{ id, ref }] */
 export function missingSources(draft, sources) {
   const ids = new Set(sources.map((s) => s.id));
