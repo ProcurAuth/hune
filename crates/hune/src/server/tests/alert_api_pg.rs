@@ -824,3 +824,39 @@ async fn sec_a_f1_a_control_on_a_lagging_instance_builds_on_the_stored_version()
     let hist = read(&other, "/api/alerts/x/history", None).await.json();
     assert_eq!(hist["items"].as_array().unwrap().len(), 3, "{hist}");
 }
+
+/// SEC-A F3, 22.4 rule 5, 27.9: an id that the configuration does not declare is a class C fault of the author. The
+/// check after the validation does not count it, so the answer is `422 invalid_document` with `bad_reference`, and
+/// never `500` with the log line `access.prepass_mismatch`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f3_an_undeclared_source_or_channel_gives_422_and_no_prepass_mismatch() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f3");
+    let pdp = Pdp::start(|_| Ans::yes()).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let t = token("user:bob");
+    let tok = Some(t.as_str());
+    folder(&h, FOLDER, tok).await;
+    let etag = create(&h, "saved", doc("saved", "Saved", true), tok).await;
+    let mut source = doc("x", "X", true);
+    source["queries"][0]["source"] = json!("nope");
+    let mut channel = doc("x", "X", true);
+    channel["notify"][0]["channels"][0] = json!("pager");
+    let mut saved_source = doc("saved", "Saved", true);
+    saved_source["queries"][0]["source"] = json!("nope");
+    let cases: Vec<(&str, &str, Option<&str>, Value, &str)> = vec![
+        ("POST", "/api/alerts", None, json!({"folder": FOLDER, "document": source}), "/queries/0/source"),
+        ("POST", "/api/alerts", None, json!({"folder": FOLDER, "document": channel}), "/notify/0/channels/0"),
+        ("PUT", "/api/alerts/saved", Some(&etag), json!({"document": saved_source}), "/queries/0/source"),
+        ("POST", "/api/alerts/dry-run", None, json!({"folder": FOLDER, "document": source}), "/queries/0/source"),
+    ];
+    for (method, path, etag, body, pointer) in &cases {
+        let r = write(&h, method, path, *etag, body, tok).await;
+        assert_eq!((r.status, r.code()), (422, "invalid_document".to_owned()), "{method} {path}: {}", r.text());
+        let errors = r.json()["error"]["errors"].clone();
+        let found = errors.as_array().unwrap().iter().any(|e| e["pointer"] == *pointer && e["code"] == "bad_reference");
+        assert!(found, "{method} {path}: {errors}");
+    }
+    assert!(!h.events().iter().any(|e| e == "access.prepass_mismatch"), "{:?}", h.events());
+}
