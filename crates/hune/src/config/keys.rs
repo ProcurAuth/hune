@@ -2,7 +2,7 @@
 //! The key table of Hune (13.7 to 13.12). The reference files, `print-config` and the
 //! checks all come from this table.
 
-use hclconf::{BlockDesc, Forms, KeyDesc, Kind, Ref, Schema, Term, TextRule};
+use hclconf::{BlockDesc, Forms, KeyDesc, Kind, Profile, Ref, RefBlock, Schema, Term, TextRule};
 use hune_core::limits::{
     MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPEAT_PER_SECTION, REPEAT_BOUND_PER_DASHBOARD,
     REPEAT_BOUND_PER_PANEL, REPEAT_BOUND_PER_SECTION,
@@ -12,6 +12,13 @@ const AUTHZEN: &[Term] = &[Term { key: "access.mode", equals: "authzen" }];
 const SSL_VERIFY_FULL: &[Term] = &[Term { key: "storage.postgres.sslmode", equals: "verify-full" }];
 const TELEMETRY_ON: &[Term] = &[Term { key: "telemetry.enabled", equals: "true" }];
 const PLAIN_HTTP_OFF: &[Term] = &[Term { key: "access.pdp.plain_http", equals: "false" }];
+const ALERTING_ON: &[Term] = &[Term { key: "alerting.enabled", equals: "true" }];
+// The local mode key of a `channel` block (29.5): the keys of a type exist only with that type (C98).
+const CHANNEL_TELEGRAM: &[Term] = &[Term { key: "channel.type", equals: "telegram" }];
+const CHANNEL_DISCORD: &[Term] = &[Term { key: "channel.type", equals: "discord" }];
+const CHANNEL_PORTAL: &[Term] = &[Term { key: "channel.type", equals: "portal" }];
+const CHANNEL_WEBHOOK: &[Term] = &[Term { key: "channel.type", equals: "webhook" }];
+const CHANNEL_EMAIL: &[Term] = &[Term { key: "channel.type", equals: "email" }];
 
 const fn text(min: usize, max: usize, rule: TextRule) -> Kind {
     Kind::Text { min, max, rule }
@@ -44,8 +51,52 @@ pub const LOOKUP_MAX_KEYS_BOUND: u32 = 10_000;
 /// The most `storage.volume` blocks of a file (13.10).
 pub const MAX_VOLUMES: usize = 16;
 
+/// The most `channel` blocks of a file (29.3).
+pub const MAX_CHANNELS: usize = 64;
+
+/// The `channel` blocks of the distributed reference file (29.11): one block of each HTTP type that a reference file
+/// shows. The reference file holds no block of the types `discord` and `email`.
+static CHANNEL_REFERENCES: [RefBlock; 3] = [
+    RefBlock {
+        profile: Profile::Distributed,
+        label: "ops-telegram",
+        values: &[
+            ("type", Ref::Str("telegram")),
+            ("label", Ref::Str("Ops Telegram")),
+            ("timeout", Ref::Str("10s")),
+            ("base_url", Ref::Str("https://api.telegram.org")),
+            ("bot_token", Ref::File("/run/secrets/telegram/token")),
+            ("chat_id", Ref::Str("-1001234567890")),
+        ],
+    },
+    RefBlock {
+        profile: Profile::Distributed,
+        label: "portal-oncall",
+        values: &[
+            ("type", Ref::Str("portal")),
+            ("label", Ref::Str("Portal on-call")),
+            ("timeout", Ref::Str("10s")),
+            ("base_url", Ref::Str("https://portal.example.org")),
+            ("api_key", Ref::File("/run/secrets/portal-oncall/api-key")),
+            ("group", Ref::Str("oncall")),
+        ],
+    },
+    RefBlock {
+        profile: Profile::Distributed,
+        label: "billing-webhook",
+        values: &[
+            ("type", Ref::Str("webhook")),
+            ("label", Ref::Str("Billing webhook")),
+            ("timeout", Ref::Str("10s")),
+            ("url", Ref::Str("https://hooks.example.org/v1/alerts")),
+            ("header_name", Ref::Str("X-Api-Key")),
+            ("header_value", Ref::File("/run/secrets/billing-webhook/api-key")),
+        ],
+    },
+];
+
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 26] = [
+static BLOCKS: [BlockDesc; 28] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -133,6 +184,21 @@ static BLOCKS: [BlockDesc; 26] = [
         "The tile source of the panel type `geomap` (13.12c). The block is optional. Without it, the page contacts no tile host, and a map draws its markers on a plain background.",
     )
     .manual("never (the block is optional)", "never"),
+    // 29.3: the block `alerting` comes after each block of 13.7, and the `channel` blocks come after it (29.2).
+    BlockDesc::new(
+        "alerting",
+        "alerting",
+        "The alert module (section 29). The block is always in the file. With `alerting.enabled = false`, it has no other key.",
+    ),
+    BlockDesc::new(
+        "channel",
+        "channel",
+        "One notification channel (section 28). The label is the name of the channel: it matches `^[a-z0-9][a-z0-9-]{0,39}$` and is unique among the `channel` blocks. The key `type` chooses the keys of the block.",
+    )
+    .labelled(0, MAX_CHANNELS, "")
+    .label_name("name")
+    .when_optional(ALERTING_ON, "no condition")
+    .reference_blocks(&CHANNEL_REFERENCES),
 ];
 
 /// The text of the column "Necessary when" of a key of `postgres "<id>".tls`.
@@ -179,8 +245,16 @@ const REDIS_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
 /// The text of the column "Forbidden when" of a key of `redis "<id>".tls`.
 const REDIS_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 
+/// The texts of the columns of the keys of one type of a `channel` block (29.5).
+const CHANNEL_TELEGRAM_NECESSARY: &str = "the type is `\"telegram\"`";
+const CHANNEL_DISCORD_NECESSARY: &str = "the type is `\"discord\"`";
+const CHANNEL_PORTAL_NECESSARY: &str = "the type is `\"portal\"`";
+const CHANNEL_WEBHOOK_NECESSARY: &str = "the type is `\"webhook\"`";
+const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
+const CHANNEL_OTHER_TYPE: &str = "the type is another";
+
 /// The keys, in table order.
-static KEYS: [KeyDesc; 204] = [
+static KEYS: [KeyDesc; 241] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -1339,6 +1413,279 @@ static KEYS: [KeyDesc; 204] = [
     )
     .necessary(GEOMAP_NECESSARY)
     .doc_ref(Ref::Int(19)),
+    // 29.4: alerting. No key of the block has a default (29.1). Each key except `enabled` and `ca_file` is necessary
+    // with `enabled = true` and forbidden with `enabled = false` (C97).
+    KeyDesc::new(
+        "alerting.enabled",
+        Kind::Bool,
+        "The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store (C90).",
+    )
+    .refs(Ref::Bool(false), Ref::Bool(true)),
+    KeyDesc::new(
+        "alerting.min_interval",
+        seconds(1, 3600),
+        "The lowest `every` of an alert (class C, 22.5). It is at least `alerting.max_evaluation_time` (C91): a run ends before the next run of the fastest alert. A floor above 1h would refuse an hourly alert.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("30s")),
+    KeyDesc::new(
+        "alerting.max_evaluation_time",
+        seconds(1, 600),
+        "The longest wall time of one run, from its start to its last expression. The run then stops with the run code `evaluation_timeout` (24.12). It also bounds the deadline of each query of the run (24.3). Above 10 minutes, one run holds a place of the leader for too long.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("30s")),
+    KeyDesc::new(
+        "alerting.max_concurrent_evaluations",
+        Kind::Integer { min: 1, max: 256 },
+        "The most runs at one time on the leader (24.3). Each run holds up to `alerting.max_cells` cells, so the key bounds the memory of the runs: at most `max_concurrent_evaluations` x `max_cells` x 16 bytes (W31).",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Int(8)),
+    KeyDesc::new(
+        "alerting.max_series",
+        Kind::Integer { min: 1, max: 10_000 },
+        "The most series or items of one ref, and of the condition (23.23). Above it, the run error `too_many_series`; Hune never cuts the data. A decided run writes one value row for each condition series, in one transaction (26.12). The upper bound keeps this transaction under 10000 value rows, and 40000 rows of series and of members. It is at most `alerting.max_cells` (C95).",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Int(1000)),
+    KeyDesc::new(
+        "alerting.max_cells",
+        Kind::Integer { min: 1000, max: 100_000_000 },
+        "The most cells that one run holds at one time, over all its refs: one for each item of a ref, and one for each point of a series (23.23). Above it, the run error `too_many_cells`; Hune never cuts the data. One cell costs 16 bytes: a time of 8 bytes and a double of 8 bytes. Thus 100000000 cells take 1.6 GB, the most that one run can hold. The lower bound holds 8 small queries of 125 points.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Int(1_000_000)),
+    KeyDesc::new(
+        "alerting.max_silence",
+        Kind::Duration { min_ms: 60_000, max_ms: 720 * 3_600_000 },
+        "The longest silence: `end_ms` minus `start_ms` (25.13, 30.16). The bound of 30 days keeps a silence from a permanent mute.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("168h")),
+    KeyDesc::new(
+        "alerting.quick_silence",
+        Kind::Duration { min_ms: 60_000, max_ms: 720 * 3_600_000 },
+        "The length of the silence that the Silence button of a card or of a group card makes, with the fixed note \"Silenced from the card\" (25.13, 30a.17). It is at most `alerting.max_silence` (C94). The session gives the value to the page (30.18).",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("1h")),
+    KeyDesc::new(
+        "alerting.value_retention",
+        Kind::Duration { min_ms: 3_600_000, max_ms: 2160 * 3_600_000 },
+        "How long a stored value and a row of the run log stay (24.9, 24.10, 26.9). The lower bound is the shortest useful chart. The upper bound of 90 days bounds the tables: an alert with 100 series and `every = \"1m\"` writes 144000 value rows a day.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("720h")),
+    KeyDesc::new(
+        "alerting.incident_retention",
+        Kind::Duration { min_ms: 3_600_000, max_ms: 8760 * 3_600_000 },
+        "How long a closed incident stays, with the rows that 26.9 attaches to it. An open incident is never removed. The upper bound is one year: an incident is rare and small.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("2160h")),
+    KeyDesc::new(
+        "alerting.transition_retention",
+        Kind::Duration { min_ms: 3_600_000, max_ms: 8760 * 3_600_000 },
+        "How long a transition stays (25.15, 26.9). It is at most `alerting.incident_retention` (C93): a transition has no meaning without its incident.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("720h")),
+    KeyDesc::new(
+        "alerting.repeat_interval",
+        Kind::Duration { min_ms: 60_000, max_ms: 168 * 3_600_000 },
+        "The time between two `REPEAT` messages of one pair (25.12). It is more than `alerting.group_window` (C92). The upper bound is one week: a longer wait hides an incident that stays open.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("4h")),
+    KeyDesc::new(
+        "alerting.group_window",
+        seconds(1, 3600),
+        "The grouping window of 25.11: Hune adds it to the due time of each message row (25.8). The value `0s` is not valid: give `1s` for the shortest wait. Above 1h, the first message of an incident comes too late.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("30s")),
+    KeyDesc::new(
+        "alerting.max_series_listed",
+        Kind::Integer { min: 1, max: 100 },
+        "The most series lines of one message, then the line `and <N> more` (28.3). A line holds a series key of 512 bytes at most, a value text of 28.11 and a level: about 1,000 bytes. So 100 lines keep the text of 28.3 under 100 KiB. 28.3 gives the rule for a type with a smaller limit.",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Int(20)),
+    KeyDesc::new(
+        "alerting.public_url",
+        text(1, 512, TextRule::NoControl),
+        "An absolute URL with the scheme `https` or `http`, a host, an optional port and an optional path with no `/` at its end. No query, fragment or user info (29.7). The path followed by `/` is `server.base_path` (C96). Each message has the line `link: <public_url>/alerts#alert=<uid>` (28.3). The bound of 512 bytes keeps the longest text with no series line under the limit of `discord` (28.3 rule 15).",
+    )
+    .when(ALERTING_ON)
+    .refs(Ref::Absent, Ref::Str("https://hune.example.org")),
+    KeyDesc::new(
+        "alerting.ca_file",
+        Kind::Path,
+        "A PEM file of CA certificates (13.13): the trust roots of the TLS link of each channel (28.2). Hune uses no system store (12.14), so the file holds the root of each host of a channel, a public host too.",
+    )
+    .when_optional(ALERTING_ON, "`alerting.enabled = true` and the file has a `channel` block")
+    .forbidden("`alerting.enabled = false`, or the file has no `channel` block (C100)")
+    .refs(Ref::Absent, Ref::Str("/run/secrets/alerting-ca/ca.pem")),
+    // 29.5: channel. The key `type` is the local mode key: the keys of a type exist only with that type (C98). The keys
+    // `base_url` and `user` have one variant for each type that uses them. The reference values of the types
+    // `telegram`, `portal` and `webhook` come from the reference blocks (`CHANNEL_REFERENCES`). Each other value is a
+    // value of the reference document only (`doc_ref`).
+    KeyDesc::new(
+        "channel.type",
+        Kind::Enum(&["portal", "webhook", "telegram", "discord", "email"]),
+        "The type of the channel (28.1). It chooses the keys of the block.",
+    ),
+    KeyDesc::new(
+        "channel.label",
+        text(1, 240, TextRule::NoControl),
+        "The label in the page and in the action document (27.5): 1 to 60 characters.",
+    ),
+    KeyDesc::new(
+        "channel.timeout",
+        seconds(1, 60),
+        "The longest time of one attempt, from the connection to the end of the answer (28.9). A longer attempt fails.",
+    ),
+    KeyDesc::new(
+        "channel.base_url",
+        text(1, 2048, TextRule::NoControl),
+        "The server of the Bot API: a URL with the scheme `https`, a host and an optional port. No path, query, fragment or user info (29.7).",
+    )
+    .when(CHANNEL_TELEGRAM)
+    .necessary(CHANNEL_TELEGRAM_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.bot_token",
+        text(1, 256, TextRule::NoControlNoSpace),
+        "The token of the bot.",
+    )
+    .secret()
+    .when(CHANNEL_TELEGRAM)
+    .necessary(CHANNEL_TELEGRAM_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.chat_id",
+        text(1, 33, TextRule::NoControlNoSpace),
+        "The chat that gets the messages. It matches `^-?[0-9]{1,20}$` or `^@[A-Za-z0-9_]{5,32}$` (29.7).",
+    )
+    .when(CHANNEL_TELEGRAM)
+    .necessary(CHANNEL_TELEGRAM_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.webhook_url",
+        text(1, 2048, TextRule::NoControl),
+        "A URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info (29.7). The URL holds the token of the webhook, so the key is a secret.",
+    )
+    .secret()
+    .when(CHANNEL_DISCORD)
+    .necessary(CHANNEL_DISCORD_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE)
+    .doc_ref(Ref::File("/run/secrets/discord/webhook")),
+    KeyDesc::new(
+        "channel.base_url",
+        text(1, 2048, TextRule::NoControl),
+        "The portal of the Inbox (28.4): a URL with the scheme `https`, a host and an optional port. No path, query, fragment or user info (29.7).",
+    )
+    .when(CHANNEL_PORTAL)
+    .necessary(CHANNEL_PORTAL_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.api_key",
+        text(5, 256, TextRule::NoControlNoSpace),
+        "The key of a sender of the Inbox. It starts with `api_` (29.7). The portal limits what it can do.",
+    )
+    .secret()
+    .when(CHANNEL_PORTAL)
+    .necessary(CHANNEL_PORTAL_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.group",
+        text(1, 64, TextRule::NoControlNoSpace),
+        "The id of an Inbox group: 1 to 64 characters of `a-z`, `0-9`, `-` and `_`. Exactly one of `group` and `user` (C99).",
+    )
+    .when_optional(CHANNEL_PORTAL, "the type is `\"portal\"` and `user` is absent")
+    .forbidden("the type is another, or `user` is present"),
+    KeyDesc::new(
+        "channel.user",
+        text(1, 128, TextRule::NoControl),
+        "The login of an account of the portal. Exactly one of `group` and `user` (C99).",
+    )
+    .when_optional(CHANNEL_PORTAL, "the type is `\"portal\"` and `group` is absent")
+    .forbidden("the type is another, or `group` is present"),
+    KeyDesc::new(
+        "channel.url",
+        text(1, 2048, TextRule::NoControl),
+        "A URL with the scheme `https`, a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5).",
+    )
+    .when(CHANNEL_WEBHOOK)
+    .necessary(CHANNEL_WEBHOOK_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.header_name",
+        text(1, 64, TextRule::NoControlNoSpace),
+        "The header that carries the credential of the webhook: a header name of RFC 9110 that Hune does not set (29.7).",
+    )
+    .when(CHANNEL_WEBHOOK)
+    .necessary(CHANNEL_WEBHOOK_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.header_value",
+        text(1, 4096, TextRule::Any),
+        "The value of the header: visible ASCII characters and spaces, with no space at either end.",
+    )
+    .secret()
+    .when(CHANNEL_WEBHOOK)
+    .necessary(CHANNEL_WEBHOOK_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE),
+    KeyDesc::new(
+        "channel.smtp_host",
+        text(1, 253, TextRule::NoControlNoSpace),
+        "A DNS name (29.7). Not an IP address, because the certificate must hold the name.",
+    )
+    .when(CHANNEL_EMAIL)
+    .necessary(CHANNEL_EMAIL_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE)
+    .doc_ref(Ref::Str("smtp.example.org")),
+    KeyDesc::new("channel.smtp_port", Kind::Integer { min: 1, max: 65535 }, "The port of the SMTP server.")
+        .when(CHANNEL_EMAIL)
+        .necessary(CHANNEL_EMAIL_NECESSARY)
+        .forbidden(CHANNEL_OTHER_TYPE)
+        .doc_ref(Ref::Int(465)),
+    KeyDesc::new(
+        "channel.tls",
+        Kind::Enum(&["implicit", "starttls"]),
+        "`implicit` starts TLS at the connection. `starttls` starts TLS after the greeting, and refuses the send when the server does not offer it. No mode sends in clear text.",
+    )
+    .when(CHANNEL_EMAIL)
+    .necessary(CHANNEL_EMAIL_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE)
+    .doc_ref(Ref::Str("implicit")),
+    KeyDesc::new("channel.user", text(1, 256, TextRule::NoControl), "The login of the SMTP account.")
+        .forms(Forms::Vef)
+        .when(CHANNEL_EMAIL)
+        .necessary(CHANNEL_EMAIL_NECESSARY)
+        .forbidden(CHANNEL_OTHER_TYPE)
+        .doc_ref(Ref::Str("alerts@example.org")),
+    KeyDesc::new("channel.password", text(1, 1024, TextRule::Any), "The password of the SMTP account.")
+        .secret()
+        .when(CHANNEL_EMAIL)
+        .necessary(CHANNEL_EMAIL_NECESSARY)
+        .forbidden(CHANNEL_OTHER_TYPE)
+        .doc_ref(Ref::File("/run/secrets/smtp/password")),
+    KeyDesc::new("channel.from", text(3, 254, TextRule::NoControlNoSpace), "The sender: an address of 29.7.")
+        .when(CHANNEL_EMAIL)
+        .necessary(CHANNEL_EMAIL_NECESSARY)
+        .forbidden(CHANNEL_OTHER_TYPE)
+        .doc_ref(Ref::Str("alerts@example.org")),
+    KeyDesc::new(
+        "channel.to",
+        Kind::TextList { min_items: 1, max_items: 16, item_min: 3, item_max: 254, rule: TextRule::NoControlNoSpace },
+        "The recipients: addresses of 29.7, with no repeated item.",
+    )
+    .when(CHANNEL_EMAIL)
+    .necessary(CHANNEL_EMAIL_NECESSARY)
+    .forbidden(CHANNEL_OTHER_TYPE)
+    .doc_ref(Ref::StrList(&["oncall@example.org"])),
 ];
 
 /// The text of the column "Necessary when" of a key of the block `geomap`.
@@ -1378,7 +1725,12 @@ mod tests {
                 "prometheus.token",
                 "prometheus.header_value",
                 "mysql.password",
-                "redis.password"
+                "redis.password",
+                "channel.bot_token",
+                "channel.webhook_url",
+                "channel.api_key",
+                "channel.header_value",
+                "channel.password"
             ]
         );
     }
@@ -1413,6 +1765,12 @@ mod tests {
                 "mysql.password",
                 "redis.user",
                 "redis.password",
+                "channel.bot_token",
+                "channel.webhook_url",
+                "channel.api_key",
+                "channel.header_value",
+                "channel.user",
+                "channel.password",
             ]
         );
     }

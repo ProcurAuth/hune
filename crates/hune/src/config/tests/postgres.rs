@@ -468,7 +468,7 @@ fn an_unknown_key_and_a_duplicate_key_stop_the_start() {
 fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all() {
     let fx = Fx::new();
     let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
+    let (head, ch, tail) = split_clickhouse(&local);
     let pg = fx.substitute(&block(false));
     let pg_body = pg.split_once("postgres \"metrics\" {").unwrap().1.to_string();
     let many = |clickhouse: usize, postgres: usize| {
@@ -479,6 +479,7 @@ fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all() {
         for i in 0..postgres {
             text.push_str(&format!("\npostgres \"p{i}\" {{{pg_body}"));
         }
+        text.push_str(tail);
         text
     };
     // 64 in all, of both kinds.

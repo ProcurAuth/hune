@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45, C60 to C66,
-//! C70 to C72, C74 and C80 to C84 (stage 3 of 13.19) and the warnings W1 to W15, W18 and W19 (13.15).
+//! C70 to C72, C74, C80 to C84, C90 to C96, C99 and C100 (stage 3 of 13.19) and the warnings W1 to W15, W18, W19 and
+//! W30 to W33 (13.15, 29.9).
 //!
-//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C66, C73 and C83 as mode errors in stage 1.
+//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C66, C73, C83, C97 and C98 as mode errors in stage 1.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -232,7 +233,169 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     prometheus_limits(c, memory, &mut errors);
     mysql_limits(c, memory, &mut errors);
     redis_limits(c, memory, &mut errors);
+    alerting_rules(c, stage, &mut errors);
     errors
+}
+
+/// A rule of two keys of the block `alerting` (C91 to C94): the first key, the second key, the relation of the message,
+/// the end of the message, and the comparison that the two values must not pass.
+type PairRule = (&'static str, &'static str, &'static str, &'static str, fn(u64, u64) -> bool);
+
+/// C90 to C96, C99 and C100: the block `alerting` and the `channel` blocks (29.8). Each check uses the values of the
+/// file only. With `alerting.enabled = false` the engine already refused each other key and each `channel` block (C97).
+fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
+    if boolean(c, "alerting.enabled") != Some(true) {
+        return;
+    }
+    alerting_store(c, errors);
+    let duration = |path: &str| match c.get(path).map(|k| &k.value) {
+        Some(Value::DurationMs(ms)) => Some(*ms),
+        _ => None,
+    };
+    let integer = |path: &str| match c.get(path).map(|k| &k.value) {
+        Some(Value::Int(n)) => Some(*n),
+        _ => None,
+    };
+    let shown = |path: &str| c.get(path).map(|k| k.value.print()).unwrap_or_default();
+    // C91 to C94: two durations of the block. C95 compares two integers.
+    let pairs: [PairRule; 4] = [
+        (
+            "alerting.min_interval",
+            "alerting.max_evaluation_time",
+            "is less than",
+            "a run must end before the next run of the fastest alert",
+            |a, b| a < b,
+        ),
+        (
+            "alerting.group_window",
+            "alerting.repeat_interval",
+            "is not less than",
+            "a repeat message must come after the window of its row",
+            |a, b| a >= b,
+        ),
+        (
+            "alerting.transition_retention",
+            "alerting.incident_retention",
+            "is more than",
+            "a transition has no meaning without its incident",
+            |a, b| a > b,
+        ),
+        (
+            "alerting.quick_silence",
+            "alerting.max_silence",
+            "is more than",
+            "the Silence button of a card would make a silence that the route refuses",
+            |a, b| a > b,
+        ),
+    ];
+    for (first, second, relation, reason, contradicts) in pairs {
+        if let (Some(a), Some(b)) = (duration(first), duration(second))
+            && contradicts(a, b)
+        {
+            errors.push(contradiction(
+                &format!("{first}, {second}"),
+                format!("`{first}` ({}) {relation} `{second}` ({}): {reason}", shown(first), shown(second)),
+            ));
+        }
+    }
+    if let (Some(series), Some(cells)) = (integer("alerting.max_series"), integer("alerting.max_cells"))
+        && series > cells
+    {
+        errors.push(contradiction(
+            "alerting.max_series, alerting.max_cells",
+            format!(
+                "`alerting.max_series` ({series}) is more than `alerting.max_cells` ({cells}): a series holds one cell at least"
+            ),
+        ));
+    }
+    // C96: the path of the URL, followed by `/`, is the base path of the routes.
+    if let (Some((url, path)), Some(base)) = (stage.urls.get("alerting.public_url"), text(c, "server.base_path")) {
+        let with_slash = format!("{path}/");
+        if with_slash != base {
+            let origin = &url.text[..url.text.len() - path.len()];
+            let suggested = format!("{origin}{}", base.trim_end_matches('/'));
+            errors.push(contradiction(
+                "alerting.public_url, server.base_path",
+                format!(
+                    "the path of `alerting.public_url` ({}) followed by \"/\" is {}, but `server.base_path` is {}; give the URL {}",
+                    quote(&url.text),
+                    quote(&with_slash),
+                    quote(base),
+                    quote(&suggested)
+                ),
+            ));
+        }
+    }
+    // C99: a channel of the type `portal` has exactly one of `group` and `user`.
+    for block in c.blocks().iter().filter(|b| b.path == "channel") {
+        let Some(label) = block.label.as_deref() else { continue };
+        if text_in(c, label, "channel.type") != Some("portal") {
+            continue;
+        }
+        let name = |key: &str| format!("channel {}.{key}", quote(label));
+        match (c.get_in(label, "channel.group"), c.get_in(label, "channel.user")) {
+            (Some(group), Some(user)) => errors.push(contradiction(
+                &format!("{}, {}", name("group"), name("user")),
+                format!(
+                    "`{}` ({}) and `{}` ({}): give exactly one of group and user",
+                    name("group"),
+                    group.value.print(),
+                    name("user"),
+                    user.value.print()
+                ),
+            )),
+            (None, None) => errors.push(ConfigError::at(
+                block.display.clone(),
+                "missing attribute; give exactly one of `group` and `user`",
+                block.line,
+            )),
+            _ => {}
+        }
+    }
+    // C100: the CA file of the channels exists when the file has a `channel` block, and only then.
+    let channels = c.labels("channel").len();
+    match c.get("alerting.ca_file") {
+        None if channels > 0 => {
+            let line = c.blocks().iter().find(|b| b.path == "alerting").map(|b| b.line);
+            let noun = if channels == 1 { "block" } else { "blocks" };
+            errors.push(ConfigError::new(
+                "alerting.ca_file",
+                format!(
+                    "missing attribute; expected an absolute path of a PEM file, because the file has {channels} {noun} `channel`"
+                ),
+                line,
+            ));
+        }
+        Some(key) if channels == 0 => errors.push(ConfigError::at(
+            "alerting.ca_file",
+            "not permitted: the file has no block `channel`, so no link needs it",
+            key.line,
+        )),
+        _ => {}
+    }
+}
+
+/// C90: `alerting.enabled = true` needs the PostgreSQL store as the primary store. The check runs after C10 found
+/// exactly one primary store, or `storage.read_only = true` and no primary store.
+fn alerting_store(c: &Checked, errors: &mut Vec<ConfigError>) {
+    let stores = store_views(c);
+    let primaries: Vec<&StoreView<'_>> = stores.iter().filter(|s| s.primary).collect();
+    let read_only = matches!(c.get("storage.read_only").map(|k| &k.value), Some(Value::Bool(true)));
+    match (primaries.as_slice(), read_only) {
+        ([volume], false) if volume.path.is_some() => errors.push(contradiction(
+            &format!("alerting.enabled, {}.primary", volume.shown),
+            format!(
+                "`alerting.enabled` (true) needs the PostgreSQL store as the primary store, but the primary store is `{}`; give `primary = true` to `storage.postgres`",
+                volume.shown
+            ),
+        )),
+        ([], true) => errors.push(contradiction(
+            "alerting.enabled, storage.read_only",
+            "`alerting.enabled` (true) needs the PostgreSQL store as the primary store, but `storage.read_only` is true; no store accepts a write"
+                .to_string(),
+        )),
+        _ => {}
+    }
 }
 
 /// The kinds of source block, in the order of the key table (C14, C15).
@@ -1117,6 +1280,14 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             "access.mode is open: Hune checks no identity and asks no PDP. A proxy that authenticates the users must guard each route of server.listen.".to_string(),
         ));
     }
+    // W30 comes after W1 (29.9).
+    let alerting_on = boolean(c, "alerting.enabled") == Some(true);
+    if alerting_on && text(c, "access.mode") == Some("open") {
+        out.push(warning(
+            "alerting.enabled",
+            "alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.".to_string(),
+        ));
+    }
     if authzen {
         let wildcard = text(c, "server.listen")
             .and_then(|t| t.parse::<SocketAddr>().ok())
@@ -1302,7 +1473,52 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             ));
         }
     }
+    if alerting_on {
+        alerting_warnings(c, stage, &mut out);
+    }
     out
+}
+
+/// W31 to W33 (29.9), in the order of the table. W30 comes after W1.
+fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
+    let integer = |path: &str| match c.get(path).map(|k| &k.value) {
+        Some(Value::Int(n)) => Some(*n),
+        _ => None,
+    };
+    // W31: the cells of the runs can take more than the memory budget of the results.
+    if let (Some(runs), Some(cells), Some(memory)) = (
+        integer("alerting.max_concurrent_evaluations"),
+        integer("alerting.max_cells"),
+        integer("server.max_result_memory_bytes"),
+    ) {
+        let bytes = runs.saturating_mul(cells).saturating_mul(16);
+        if bytes > memory {
+            out.push(warning(
+                "alerting.max_cells",
+                format!(
+                    "alerting.max_cells: the cells of alerting.max_concurrent_evaluations runs can take {bytes} bytes, more than server.max_result_memory_bytes ({memory}). Make sure that the pod has this memory."
+                ),
+            ));
+        }
+    }
+    // W32: the link of each message opens the page in clear text.
+    if let Some((url, _)) = stage.urls.get("alerting.public_url")
+        && !url.https
+        && !is_loopback_host(&url.host)
+    {
+        out.push(warning(
+            "alerting.public_url",
+            "alerting.public_url has no TLS to a host that is not a loopback address: the link of each message opens the page in clear text.".to_string(),
+        ));
+    }
+    // W33: no channel, so no message.
+    if c.labels("channel").is_empty() {
+        out.push(warning(
+            "alerting.enabled",
+            "alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message."
+                .to_string(),
+        ));
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 # Hune configuration, profile local: volume storage, access mode open, no telemetry.
-# Each key that applies is in the file, except the seven keys that have a default: `server.query_inspect`, `server.repeat_max_per_panel`, `server.repeat_max_per_section`, `server.repeat_max_per_dashboard`, `server.compress_static`, `server.transform_max_cells` and `server.list_filters_min_dashboards`.
+# Each key that applies is in the file, except the eight keys that have a default: `server.query_inspect`, `server.repeat_max_per_panel`, `server.repeat_max_per_section`, `server.repeat_max_per_dashboard`, `server.compress_static`, `server.transform_max_cells`, `server.list_filters_min_dashboards` and `server.lookup_max_keys`.
 
 server {
   listen                  = "0.0.0.0:8080"
@@ -53,4 +53,8 @@ clickhouse "prod" {
     ca_file     = "/run/secrets/clickhouse/ca.pem"
     server_name = "clickhouse"
   }
+}
+
+alerting {
+  enabled = false
 }

@@ -145,6 +145,10 @@ pub enum Forms {
 
 /// One condition of a mode: the key `key` has the value `equals`. For a boolean key,
 /// `equals` is `true` or `false`.
+///
+/// The mode key is outside each labelled block, or it is a key of the same labelled block as the key that the term
+/// decides: a local mode key, for example `channel.type` for `channel.bot_token`. A local mode key has the value of
+/// the same block.
 #[derive(Debug, Clone, Copy)]
 pub struct Term {
     /// The path of the mode key.
@@ -155,6 +159,10 @@ pub struct Term {
 
 /// When a key or a block applies. A key that applies is necessary, and a key that does not
 /// apply is forbidden (13.7): there is no default value.
+///
+/// Two keys of one block can have the same path when each one has a local term on the same mode key with a different
+/// value: the variants of a key. The mode key chooses the variant, and the engine checks the value against that
+/// variant only.
 #[derive(Debug, Clone, Copy)]
 pub enum Applies {
     /// Always.
@@ -202,6 +210,25 @@ impl Profile {
             Profile::Local => 0,
             Profile::Distributed => 1,
         }
+    }
+}
+
+/// One labelled block of a reference file, with its own label and values (13.21).
+#[derive(Debug, Clone, Copy)]
+pub struct RefBlock {
+    /// The profile of the file that holds the block.
+    pub profile: Profile,
+    /// The label of the block.
+    pub label: &'static str,
+    /// The attributes: the name of a key of the block and its value. `Ref::File` writes `<name>_file`. The file
+    /// writes them in the order of the key table.
+    pub values: &'static [(&'static str, Ref)],
+}
+
+impl RefBlock {
+    /// The value of the key with the name `name`, or `None`.
+    pub fn value(&self, name: &str) -> Option<Ref> {
+        self.values.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
     }
 }
 
@@ -344,6 +371,12 @@ pub struct BlockDesc {
     pub forbidden_text: &'static str,
     /// The label that the reference file writes for a labelled block.
     pub reference_label: &'static str,
+    /// The name of the label in the reference document: `id` gives `clickhouse "<id>"`.
+    pub label_name: &'static str,
+    /// The blocks of the reference files, each with its own label and values. Empty: a reference file holds one block
+    /// with the label `reference_label` and the reference values of the keys. Only a labelled block at the top can
+    /// have reference blocks, for example to show one block of each value of a mode key.
+    pub reference_blocks: &'static [RefBlock],
     /// The title of the section of the reference document.
     pub title: &'static str,
     /// One line of description, in the reference document.
@@ -362,6 +395,8 @@ impl BlockDesc {
             necessary_text: "",
             forbidden_text: "",
             reference_label: "",
+            label_name: "id",
+            reference_blocks: &[],
             title,
             description,
         }
@@ -382,11 +417,31 @@ impl BlockDesc {
         self
     }
 
+    /// Set the terms of a mode that only forbids: the block is forbidden when a term fails. Give the text of the
+    /// column "Necessary when".
+    pub const fn when_optional(mut self, terms: &'static [Term], necessary: &'static str) -> Self {
+        self.applies = Applies::WhenOptional(terms);
+        self.necessary_text = necessary;
+        self
+    }
+
     /// Mark the rule as checked by the code of the program, with the two texts.
     pub const fn manual(mut self, necessary: &'static str, forbidden: &'static str) -> Self {
         self.applies = Applies::Manual;
         self.necessary_text = necessary;
         self.forbidden_text = forbidden;
+        self
+    }
+
+    /// Set the name of the label in the reference document, for example `name` for `channel "<name>"`.
+    pub const fn label_name(mut self, name: &'static str) -> Self {
+        self.label_name = name;
+        self
+    }
+
+    /// Set the blocks of the reference files (see `reference_blocks`).
+    pub const fn reference_blocks(mut self, blocks: &'static [RefBlock]) -> Self {
+        self.reference_blocks = blocks;
         self
     }
 
@@ -424,6 +479,77 @@ impl Schema {
     /// The index of a key in the table.
     pub fn key_index(&self, path: &str) -> Option<usize> {
         self.keys.iter().position(|k| k.path == path)
+    }
+
+    /// The index of this descriptor in the table. A variant has its own index.
+    pub fn index_of(&self, key: &KeyDesc) -> Option<usize> {
+        self.keys.iter().position(|k| std::ptr::eq(k, key))
+    }
+
+    /// True when the term is local: its mode key is in a labelled block.
+    pub fn is_local(&self, term: &Term) -> bool {
+        self.labelled_block_of(term.key).is_some()
+    }
+
+    /// The first local term of a rule, or `None`.
+    pub fn local_term(&self, applies: &Applies) -> Option<&'static Term> {
+        match applies {
+            Applies::When(terms) | Applies::WhenOptional(terms) => terms.iter().find(|t| self.is_local(t)),
+            _ => None,
+        }
+    }
+
+    /// True when another key of the table has the same path: the key is one variant of several.
+    pub fn has_variants(&self, key: &KeyDesc) -> bool {
+        self.keys.iter().filter(|k| k.path == key.path).count() > 1
+    }
+
+    /// The text that the reference writes after the path of a variant, for example ``(type `telegram`)``.
+    pub fn variant_text(&self, key: &KeyDesc) -> Option<String> {
+        if !self.has_variants(key) {
+            return None;
+        }
+        let term = self.local_term(&key.applies)?;
+        let name = term.key.rsplit_once('.').map_or(term.key, |(_, n)| n);
+        Some(format!("({name} `{}`)", term.equals))
+    }
+
+    /// The key of the block `block_path` for the attribute name `name` (without `_env` or `_file`). `mode` gives the
+    /// text of a local mode key of the block, by its path, or `None` when the block has no valid value for it. A key
+    /// whose local terms hold comes first. Else the first key with the name comes: the mode then forbids it.
+    pub fn key_for(
+        &self,
+        block_path: &str,
+        name: &str,
+        mode: &dyn Fn(&'static str) -> Option<String>,
+    ) -> Option<&'static KeyDesc> {
+        let mut first = None;
+        for key in self.keys_of(block_path).filter(|k| k.name() == name) {
+            first.get_or_insert(key);
+            let holds = match key.applies {
+                Applies::When(terms) | Applies::WhenOptional(terms) => {
+                    terms.iter().filter(|t| self.is_local(t)).all(|t| mode(t.key).as_deref() == Some(t.equals))
+                }
+                _ => true,
+            };
+            if holds {
+                return Some(key);
+            }
+        }
+        first
+    }
+
+    /// The key of a reference block for the attribute name `name`: the mode keys take their values in the block.
+    pub fn key_of_ref_block(&self, block_path: &str, block: &RefBlock, name: &str) -> Option<&'static KeyDesc> {
+        let mode = |path: &'static str| -> Option<String> {
+            let mode_name = path.rsplit_once('.').map_or(path, |(_, n)| n);
+            match block.value(mode_name) {
+                Some(Ref::Str(text)) => Some(text.to_string()),
+                Some(Ref::Bool(b)) => Some(b.to_string()),
+                _ => None,
+            }
+        };
+        self.key_for(block_path, name, &mode)
     }
 
     /// The blocks whose parent is `parent` (an empty text for the top), in table order.
@@ -499,9 +625,19 @@ impl Schema {
     /// Check that the table is consistent. Return the first problem. A test calls it.
     pub fn validate(&self) -> Result<(), String> {
         let mut seen = std::collections::HashSet::new();
-        for key in self.keys {
+        for (i, key) in self.keys.iter().enumerate() {
             if !seen.insert(key.path) {
-                return Err(format!("duplicate key {}", key.path));
+                // A second key with the same path is a variant: each one has a local term on the same mode key, with
+                // another value.
+                for earlier in self.keys[..i].iter().filter(|k| k.path == key.path) {
+                    let distinct = match (self.local_term(&earlier.applies), self.local_term(&key.applies)) {
+                        (Some(a), Some(b)) => a.key == b.key && a.equals != b.equals,
+                        _ => false,
+                    };
+                    if !distinct {
+                        return Err(format!("duplicate key {}", key.path));
+                    }
+                }
             }
             if key.block_path().is_empty() {
                 return Err(format!("key {} has no block", key.path));
@@ -515,7 +651,13 @@ impl Schema {
             if key.forms != Forms::V && !key.kind.is_text_like() {
                 return Err(format!("key {} accepts _env or _file but is not a text", key.path));
             }
-            self.validate_applies(key.path, &key.applies, key.necessary_text, key.forbidden_text)?;
+            self.validate_applies(
+                key.path,
+                Some(key.block_path()),
+                &key.applies,
+                key.necessary_text,
+                key.forbidden_text,
+            )?;
             for (i, r) in key.refs.iter().enumerate() {
                 if matches!(r, Ref::File(_)) && key.forms == Forms::V {
                     return Err(format!("key {} has a file reference but does not accept _file", key.path));
@@ -536,12 +678,63 @@ impl Schema {
             if block.labelled && self.labelled_block_of(block.parent_path()).is_some() {
                 return Err(format!("labelled block {} is inside another labelled block", block.path));
             }
-            self.validate_applies(block.path, &block.applies, block.necessary_text, block.forbidden_text)?;
+            self.validate_applies(block.path, None, &block.applies, block.necessary_text, block.forbidden_text)?;
+            self.validate_reference_blocks(block)?;
         }
         Ok(())
     }
 
-    fn validate_applies(&self, path: &str, applies: &Applies, nec: &str, forb: &str) -> Result<(), String> {
+    fn validate_reference_blocks(&self, block: &BlockDesc) -> Result<(), String> {
+        if block.reference_blocks.is_empty() {
+            return Ok(());
+        }
+        if !block.labelled || !block.parent_path().is_empty() {
+            return Err(format!("block {} has reference blocks but is not a labelled block at the top", block.path));
+        }
+        if self.child_blocks(block.path).next().is_some() {
+            return Err(format!("block {} has reference blocks and child blocks", block.path));
+        }
+        for rb in block.reference_blocks {
+            for (name, r) in rb.values {
+                let Some(key) = self.key_of_ref_block(block.path, rb, name) else {
+                    return Err(format!("reference block {} of {}: no key {name}", rb.label, block.path));
+                };
+                let holds = match key.applies {
+                    Applies::When(terms) | Applies::WhenOptional(terms) => {
+                        terms.iter().filter(|t| self.is_local(t)).all(|t| {
+                            rb.value(t.key.rsplit_once('.').map_or(t.key, |(_, n)| n)) == Some(Ref::Str(t.equals))
+                        })
+                    }
+                    _ => true,
+                };
+                if !holds {
+                    return Err(format!(
+                        "reference block {} of {}: the key {name} does not apply",
+                        rb.label, block.path
+                    ));
+                }
+                if matches!(r, Ref::File(_)) && key.forms == Forms::V {
+                    return Err(format!(
+                        "reference block {}: {name} has a file value but does not accept _file",
+                        rb.label
+                    ));
+                }
+                if matches!(r, Ref::Str(_) | Ref::Int(_) | Ref::Bool(_) | Ref::StrList(_)) && key.forms == Forms::Ef {
+                    return Err(format!("reference block {}: {name} has a clear value", rb.label));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_applies(
+        &self,
+        path: &str,
+        subject_block: Option<&str>,
+        applies: &Applies,
+        nec: &str,
+        forb: &str,
+    ) -> Result<(), String> {
         match applies {
             Applies::When(terms) | Applies::WhenOptional(terms) => {
                 for t in *terms {
@@ -558,7 +751,16 @@ impl Schema {
                         return Err(format!("{path}: the term on {} has a value that cannot match", t.key));
                     }
                     if self.block_has_labels(k.block_path()) {
-                        return Err(format!("{path}: the term key {} is in a labelled block", t.key));
+                        // A local mode key: a key of the same block, always present, a value in the file, and with no
+                        // variant.
+                        let local = subject_block == Some(k.block_path())
+                            && matches!(k.applies, Applies::Always)
+                            && k.forms == Forms::V
+                            && matches!(k.kind, Kind::Enum(_) | Kind::Bool)
+                            && !self.has_variants(k);
+                        if !local {
+                            return Err(format!("{path}: the term key {} is in a labelled block", t.key));
+                        }
                     }
                 }
             }

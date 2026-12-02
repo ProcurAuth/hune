@@ -2,7 +2,7 @@
 //! Generate the reference files from the key table (13.21): a complete configuration file
 //! for a profile, and the reference document in Markdown.
 
-use crate::schema::{Applies, BlockDesc, Forms, KeyDesc, Profile, Ref, Schema};
+use crate::schema::{Applies, BlockDesc, Forms, KeyDesc, Profile, Ref, RefBlock, Schema};
 use crate::value::json_string;
 
 fn ref_value_text(r: &Ref) -> Option<String> {
@@ -57,6 +57,33 @@ fn emit_block(schema: &Schema, desc: &BlockDesc, profile: Profile, depth: usize)
     Some(out)
 }
 
+/// Write one reference block of a labelled block at the top: its label and its values, in the order of the key table.
+fn emit_ref_block(schema: &Schema, desc: &BlockDesc, block: &RefBlock) -> String {
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    for key in schema.keys_of(desc.path) {
+        let chosen = schema.key_of_ref_block(desc.path, block, key.name());
+        if !chosen.is_some_and(|k| std::ptr::eq(k, key)) {
+            continue;
+        }
+        match block.value(key.name()) {
+            Some(Ref::File(path)) => attrs.push((format!("{}_file", key.name()), json_string(path))),
+            Some(r) => {
+                if let Some(text) = ref_value_text(&r) {
+                    attrs.push((key.name().to_string(), text));
+                }
+            }
+            None => {}
+        }
+    }
+    let width = attrs.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
+    let mut out = format!("{} {} {{\n", desc.name(), json_string(block.label));
+    for (name, value) in &attrs {
+        out.push_str(&format!("  {name:<width$} = {value}\n"));
+    }
+    out.push_str("}\n");
+    out
+}
+
 /// Write a complete configuration file for a profile. `header` holds the comment lines at
 /// the top, without the `# `. The file has each key that has a reference value in the
 /// profile, and no other key.
@@ -68,7 +95,12 @@ pub fn render_hcl(schema: &Schema, profile: Profile, header: &[&str]) -> String 
         out.push('\n');
     }
     for desc in schema.child_blocks("") {
-        if let Some(block) = emit_block(schema, desc, profile, 0) {
+        if !desc.reference_blocks.is_empty() {
+            for block in desc.reference_blocks.iter().filter(|b| b.profile == profile) {
+                out.push('\n');
+                out.push_str(&emit_ref_block(schema, desc, block));
+            }
+        } else if let Some(block) = emit_block(schema, desc, profile, 0) {
             out.push('\n');
             out.push_str(&block);
         }
@@ -91,8 +123,14 @@ fn cell(text: &str) -> String {
     text.replace('|', "\\|")
 }
 
-fn key_display(schema: &Schema, key: &KeyDesc) -> String {
-    path_with_label(schema, key.path)
+/// The first cell of the row of a key: the path in backticks, and the text of its variant after it, for example
+/// `` `channel "<name>".base_url` (type `telegram`) ``.
+fn key_cell(schema: &Schema, key: &KeyDesc) -> String {
+    let path = format!("`{}`", cell(&path_with_label(schema, key.path)));
+    match schema.variant_text(key) {
+        Some(variant) => format!("{path} {variant}"),
+        None => path,
+    }
 }
 
 /// Write a path with the label of its nearest labelled block, for example
@@ -101,13 +139,35 @@ fn path_with_label(schema: &Schema, path: &str) -> String {
     match schema.labelled_block_of(path) {
         Some(b) => {
             let rest = path.strip_prefix(b.path).unwrap_or("");
-            format!("{} \"<id>\"{rest}", b.path)
+            format!("{} \"<{}>\"{rest}", b.path, b.label_name)
         }
         None => path.to_string(),
     }
 }
 
-fn reference_cell(key: &KeyDesc, names: &[&str; 2]) -> String {
+/// The values of a key in the reference blocks of its block, for each profile, with no repeated value.
+fn ref_block_values(schema: &Schema, key: &KeyDesc) -> Option<[Vec<Ref>; 2]> {
+    let block = schema.labelled_block_of(key.path)?;
+    if block.reference_blocks.is_empty() {
+        return None;
+    }
+    let mut values: [Vec<Ref>; 2] = [Vec::new(), Vec::new()];
+    for rb in block.reference_blocks {
+        let chosen = schema.key_of_ref_block(block.path, rb, key.name());
+        if !chosen.is_some_and(|k| std::ptr::eq(k, key)) {
+            continue;
+        }
+        if let Some(r) = rb.value(key.name()) {
+            let list = &mut values[rb.profile.index()];
+            if !list.contains(&r) {
+                list.push(r);
+            }
+        }
+    }
+    (!values[0].is_empty() || !values[1].is_empty()).then_some(values)
+}
+
+fn reference_cell(schema: &Schema, key: &KeyDesc, names: &[&str; 2]) -> String {
     let show = |r: &Ref| -> String {
         match r {
             Ref::Absent => "absent".to_string(),
@@ -115,6 +175,20 @@ fn reference_cell(key: &KeyDesc, names: &[&str; 2]) -> String {
             other => format!("`{}`", ref_value_text(other).unwrap_or_default()),
         }
     };
+    if let Some(values) = ref_block_values(schema, key) {
+        let list = |refs: &[Ref]| -> String {
+            if refs.is_empty() {
+                "absent".to_string()
+            } else {
+                refs.iter().map(&show).collect::<Vec<_>>().join(", ")
+            }
+        };
+        return if values[0] == values[1] {
+            list(&values[0])
+        } else {
+            format!("{} ({}), {} ({})", list(&values[0]), names[0], list(&values[1]), names[1])
+        };
+    }
     if key.refs[0] == Ref::Absent && key.refs[1] == Ref::Absent && key.doc_ref != Ref::Absent {
         show(&key.doc_ref)
     } else if key.refs[0] == key.refs[1] {
@@ -181,14 +255,14 @@ pub fn render_markdown(schema: &Schema, spec: &MarkdownSpec<'_>) -> String {
         out.push_str("|---|---|---|---|---|---|---|---|\n");
         for key in schema.keys_of(desc.path) {
             out.push_str(&format!(
-                "| `{}` | {} | {} | {} | {} | {} | {} | {} |\n",
-                cell(&key_display(schema, key)),
+                "| {} | {} | {} | {} | {} | {} | {} | {} |\n",
+                key_cell(schema, key),
                 cell(&key.kind.expected()),
                 if key.secret { "yes" } else { "no" },
                 forms_text(key.forms),
                 cell(&schema.necessary_when(&key.applies, key.necessary_text)),
                 cell(&schema.forbidden_when(&key.applies, key.forbidden_text)),
-                cell(&reference_cell(key, &spec.profile_names)),
+                cell(&reference_cell(schema, key, &spec.profile_names)),
                 cell(key.description),
             ));
         }

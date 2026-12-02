@@ -54,3 +54,7 @@ clickhouse "demo" {
   queue_wait                 = "5s"
   adhoc_columns              = ["service", "host", "region"]
 }
+
+alerting {
+  enabled = false
+}

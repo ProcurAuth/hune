@@ -55,6 +55,10 @@ clickhouse "prod" {
   }
 }
 
+alerting {
+  enabled = false
+}
+
 # A PostgreSQL data source (13.12a, section 8a). The block is a comment. To use it, remove the first "#"
 # of each line, from the line `postgres "metrics" {` to its closing brace. Use the role of 8a.13, and nothing else:
 # - It is a dedicated login role, and it is not the role of the store.

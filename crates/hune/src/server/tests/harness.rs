@@ -86,6 +86,7 @@ pub fn test_config(volume: &Path) -> Config {
         mysql_sources: Vec::new(),
         redis_sources: Vec::new(),
         geomap: None,
+        alerting: crate::config::AlertingConfig::Disabled,
     }
 }
 

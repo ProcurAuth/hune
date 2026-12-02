@@ -955,8 +955,9 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   // Remove the `tls` block of the source.
   t = t.replace(/\n[ \t]*tls \{[^}]*\}\n/, "\n");
   if (/\btls\b/.test(t.replace(/#.*$/gm, ""))) throw new Error("the tls block is still in the configuration");
-  // A second source that is always down (nothing listens on port 1): B24.
-  const block = t.match(/clickhouse "prod" \{[\s\S]*\n\}\n?/);
+  // A second source that is always down (nothing listens on port 1): B24. The match stops at the end of the block: the
+  // block `alerting` of the reference comes after it (29.11).
+  const block = t.match(/clickhouse "prod" \{[\s\S]*?\n\}\n?/);
   if (!block) throw new Error("no source block in the reference");
   const down = block[0]
     .replace('clickhouse "prod"', 'clickhouse "zdown"')

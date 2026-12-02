@@ -162,13 +162,14 @@ fn a_partial_mode_skips_the_checks_of_13_13_outside_storage() {
         // The CA file of the `clickhouse` block does not exist (the files of `missing` do not exist).
         assert!(good.contains(&fx.path("missing/ch-ca.pem")));
         assert!(fx.load_mode(&good, mode).is_ok());
-        // A bad value of 13.13 outside `storage`: `load` refuses it, the partial mode does not.
+        // A bad value of 13.13 outside `storage`: `load` refuses it, the partial mode does not. The alert module is off:
+        // C96 compares `server.base_path` with `alerting.public_url` in each mode (29.12).
         let changes: [(&str, &str, &str); 2] = [
             ("base_path               = \"/\"", "base_path               = \"no-slash\"", "server.base_path"),
             ("url             = \"https://pdp.example:4182\"", "url             = \"not a url\"", "access.pdp.url"),
         ];
         for (from, to, key) in &changes {
-            let (partial, full) = both(&fx, |t| t.replace(from, to));
+            let (partial, full) = both(&fx, |t| alerting_off(&t.replace(from, to)));
             assert!(fx.load_mode(&partial, mode).is_ok(), "{mode:?} {key}");
             assert!(has_error(&fx.errors(&full), key), "{key}");
         }

@@ -9,7 +9,7 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixture
 const REFERENCE_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/configuration-reference.md");
 
 /// The secret files that the example files name.
-const FILES: [(&str, &str, &str); 28] = [
+const FILES: [(&str, &str, &str); 32] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", "@ca-a.pem"),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -38,6 +38,10 @@ const FILES: [(&str, &str, &str); 28] = [
     ("/run/secrets/redis-cache/username", "rdc-user", "hune_ro\n"),
     ("/run/secrets/redis-cache/password", "rdc-pw", "rdcpass-cli\n"),
     ("/run/secrets/redis-cache-ca/ca.crt", "rdc-ca.crt", "@ca-a.pem"),
+    ("/run/secrets/alerting-ca/ca.pem", "alerting-ca.pem", "@ca-b.pem"),
+    ("/run/secrets/telegram/token", "tg-token", "123456:tg-token-cli\n"),
+    ("/run/secrets/portal-oncall/api-key", "portal-key", "api_portal-key-cli\n"),
+    ("/run/secrets/billing-webhook/api-key", "webhook-key", "webhook key cli\n"),
 ];
 
 /// The example block of 13.12a, for the mode `open`.
@@ -998,18 +1002,45 @@ fn print_config_reads_a_value_from_the_named_variable_and_nothing_else() {
     assert!(text(&out.stdout).contains("clickhouse \"prod\".user = \"reader\"  # env:CH_USER\n"));
 }
 
+/// A block `channel` of the type `email` whose login and password come from the variables that the file names (29.6).
+const EMAIL_CHANNEL: &str = r#"
+channel "mail-oncall" {
+  type          = "email"
+  label         = "Mail on-call"
+  timeout       = "10s"
+  smtp_host     = "smtp.example.org"
+  smtp_port     = 465
+  tls           = "implicit"
+  user_env      = "HUNE_TEST_SMTP_USER"
+  password_env  = "HUNE_TEST_SMTP_PASSWORD"
+  from          = "alerts@example.org"
+  to            = ["oncall@example.org"]
+}
+"#;
+
 #[test]
 fn k14_variables_that_the_file_does_not_name_change_nothing() {
     let s = Setup::new();
-    // The file has a `redis` block, so the rows of 13.24 for the kind `redis` have a block to change.
+    // The file has a `redis` block, so the rows of 13.24 for the kind `redis` have a block to change. The alert module is
+    // on with a channel of each HTTP type (AL-K10), the token of the bot comes from a variable, and an `email` channel
+    // takes its login and its password from variables (29.6).
     let redis = s.back_paths(REDIS_BLOCK).replace(
         "  queue_wait                 = \"5s\"\n",
         "  queue_wait                 = \"5s\"\n  max_concurrent_per_subject = 2\n",
     );
-    let config = s.write("hune.hcl", &format!("{}{redis}", s.config_text("distributed.hcl")));
+    let distributed = s
+        .config_text("distributed.hcl")
+        .replace(&format!("bot_token_file = \"{}\"", s.path("tg-token")), "bot_token_env  = \"HUNE_TEST_TG_TOKEN\"");
+    assert!(distributed.contains("bot_token_env"));
+    let config = s.write("hune.hcl", &format!("{distributed}{redis}{EMAIL_CHANNEL}"));
     let args = ["print-config", "-c", config.to_str().unwrap()];
-    let clean = hune(&args, &[]);
-    assert_eq!(clean.status.code(), Some(0));
+    let named = [
+        ("HUNE_TEST_TG_TOKEN", "123456:tg-token-env"),
+        ("HUNE_TEST_SMTP_USER", "bot@example.org"),
+        ("HUNE_TEST_SMTP_PASSWORD", "smtp-env-password"),
+    ];
+    let clean = hune(&args, &named);
+    assert_eq!(clean.status.code(), Some(0), "{}", text(&clean.stderr));
     let bad = [
         ("RUST_LOG", "trace"),
         ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.2:4318"),
@@ -1047,6 +1078,7 @@ fn k14_variables_that_the_file_does_not_name_change_nothing() {
         ("HUNE_LOG_LEVEL", "debug"),
         ("HUNE_LISTEN", "127.0.0.1:1"),
     ];
+    let bad: Vec<(&str, &str)> = bad.iter().chain(named.iter()).copied().collect();
     let with_bad = hune(&args, &bad);
     assert_eq!(with_bad.status.code(), Some(0));
     assert_eq!(with_bad.stdout, clean.stdout, "print-config is byte-equal");
@@ -1057,10 +1089,55 @@ fn k14_variables_that_the_file_does_not_name_change_nothing() {
         "redis \"cache\".host = \"keydb\"  # file",
         "redis \"cache\".port = 6379  # file",
         "redis \"cache\".password = <hidden>  # file:",
+        "channel \"ops-telegram\".bot_token = <hidden>  # env:HUNE_TEST_TG_TOKEN",
+        "channel \"billing-webhook\".url = \"https://hooks.example.org/v1/alerts\"  # file",
+        "channel \"mail-oncall\".user = \"bot@example.org\"  # env:HUNE_TEST_SMTP_USER",
+        "channel \"mail-oncall\".password = <hidden>  # env:HUNE_TEST_SMTP_PASSWORD",
     ] {
         assert!(shown.contains(line), "{line}");
     }
     assert!(!shown.contains("127.0.0.4") && !shown.contains("6380") && !shown.contains("wrong"));
+}
+
+#[test]
+fn al_k07_print_config_of_the_distributed_file_gives_the_lines_of_29_10() {
+    let s = Setup::new();
+    let config = s.config("distributed.hcl");
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = s.back(&text(&out.stdout));
+    for line in [
+        "alerting.max_series = 1000  # file",
+        "alerting.value_retention = \"720h\"  # file",
+        "channel \"ops-telegram\".bot_token = <hidden>  # file:/run/secrets/telegram/token",
+        "channel \"ops-telegram\".chat_id = \"-1001234567890\"  # file",
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert!(stdout.ends_with(
+        "channel \"billing-webhook\".header_value = <hidden>  # file:/run/secrets/billing-webhook/api-key\n"
+    ));
+    for secret in ["tg-token-cli", "api_portal-key-cli", "webhook key cli"] {
+        assert!(!text(&out.stdout).contains(secret) && !text(&out.stderr).contains(secret), "{secret}");
+    }
+    let local = hune(&["print-config", "-c", s.config("local.hcl").to_str().unwrap()], &[]);
+    assert!(
+        text(&local.stdout)
+            .ends_with("clickhouse \"prod\".queue_wait = \"5s\"  # file\nalerting.enabled = false  # file\n")
+    );
+}
+
+#[test]
+fn al_k02_check_config_refuses_a_file_without_the_block_alerting() {
+    let s = Setup::new();
+    let without = s.config_text("local.hcl").replace("\nalerting {\n  enabled = false\n}\n", "");
+    let config = s.write("old.hcl", &without);
+    for command in ["check-config", "print-config"] {
+        let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        assert_eq!(text(&out.stdout), "", "{command}");
+        assert_eq!(text(&out.stderr), "alerting: missing block\n", "{command}");
+    }
 }
 
 #[test]

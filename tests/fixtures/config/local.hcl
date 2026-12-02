@@ -54,3 +54,7 @@ clickhouse "prod" {
     server_name = "clickhouse"
   }
 }
+
+alerting {
+  enabled = false
+}

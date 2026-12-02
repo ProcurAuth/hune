@@ -4,6 +4,13 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## Unreleased
+
+### Added
+
+- `BREAKING:` Each configuration file needs the block `alerting` (29.1). A file without it stops the start with `alerting: missing block`. Before the update, add `alerting { enabled = false }` to the file, and give the new pods their own configuration object (14.18, 26.17).
+- The configuration has the keys of the block `alerting` and the blocks `channel "<name>"` of the alert module (29.4, 29.5). `check-config` and `print-config` check and print them, with the contradictions C90 to C100 and the warnings W30 to W33 (29.8, 29.9). The reference `docs/configuration-reference.md` has their tables.
+
 ## 0.6.2 - 2026-12-02
 
 This release fixes the findings of an audit of the interface of 0.6.1: accessibility, small screens, print, forced colours and the style sheets. The treemap also takes the look of the size map of ClickHouse Dash. The update needs no change of the configuration file and no change of a document.
