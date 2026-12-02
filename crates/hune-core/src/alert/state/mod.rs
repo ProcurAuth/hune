@@ -8,7 +8,7 @@
 //!
 //! - [`machine`]: one run (24.7, 24.8, 25.2 to 25.12), the failed write of 26.12 rule 5, a failed check of 25.14
 //!   rule 2 and the disable or the delete of an alert (25.14).
-//! - [`render`]: the silences (25.13), the checks at render of 26.13, the attempts of a send, the repeat timer
+//! - [`render`](mod@render): the silences (25.13), the checks at render of 26.13, the attempts of a send, the repeat timer
 //!   (25.12), the order of the series of a message (28.3 rule 8) and the state word (25.16).
 //! - [`reason`]: the reason texts and the line texts of 24.12.
 //!
