@@ -46,9 +46,9 @@ All runs in the builder image (`hune-builder`).
 | `tools/ste_lint.py` on the reference and `CHANGELOG.md`, `scripts/check-docs.py` | 0 problems |
 | `tests/ci/all.sh --only policy` (with the word list) | all checks pass, "Configuration reference" too |
 
-New tests: `config/tests/alerting.rs` (AL-K01 to AL-K08, AL-K11 to AL-K13, 18 tests), in `config_cli.rs` `al_k07_...`, `al_k02_...` and K14 with the alert module on, a channel of each HTTP type and the `_env` keys of the channels. The loops K01 of `config/tests.rs` take each new key (ranges, lengths, enums).
+New tests: `config/tests/alerting.rs` has 18 tests (AL-K01 to AL-K08, AL-K11 to AL-K13). `config_cli.rs` has `al_k07_...` and `al_k02_...`. Its test K14 now runs with the alert module on, a channel of each HTTP type and the `_env` keys of the channels. The loops K01 of `config/tests.rs` take each new key (ranges, lengths, enums).
 
-Changed tests, with no weaker check: the helpers of `config/tests.rs` split a reference file at its block `clickhouse` (`split_clickhouse`), so the block `alerting` stays once in a file of many source blocks. Two tests turn the module off (`alerting_off`) because a volume as the primary store (C90) or a bad `server.base_path` (C96) is now an error that the test is not about.
+Changed tests, with no weaker check: the helper `split_clickhouse` of `config/tests.rs` splits a reference file at its block `clickhouse`. Thus the block `alerting` stays once in a file of many source blocks. Two tests turn the module off (`alerting_off`). In them, C90 (a volume as the primary store) or C96 (a bad `server.base_path`) is now an error that the test is not about.
 
 `tests/browser/lib/env.mjs`: the match of the block `clickhouse "prod"` was greedy, so the copy `zdown` took the block `alerting` too. The match now stops at the end of the block. I checked the regex with node; I did not run the browser job.
 
@@ -61,7 +61,12 @@ Changed tests, with no weaker check: the helpers of `config/tests.rs` split a re
 
 ## Spec issues
 
-1. E344 is not the output of the code. The generated reference differs: the row `channel "<name>".type` of E344 has the description of `smtp_port`; the reference column of the code writes `absent (local), ... (distributed)` and lists the values of the three reference blocks; `max_series` and `max_series_listed` take the text of 29.4 (E344 says other numbers: 64 KiB, "one series row"); `label` is `a text of 1 to 240 bytes` with the check of 1 to 60 characters in stage 2, as the label of a source; `user (type portal)` shows `absent`.
+1. E344 is not the output of the code. These cells of the generated reference differ:
+   - In E344, the row `channel "<name>".type` has the description of `smtp_port`.
+   - The reference column of the code writes `absent (local), ... (distributed)`, and lists the values of the three reference blocks.
+   - `max_series` and `max_series_listed` take the text of 29.4. E344 gives other numbers (64 KiB, "one series row").
+   - `label` is `a text of 1 to 240 bytes`, with the check of 1 to 60 characters in stage 2, as the label of a source.
+   - `user (type portal)` shows `absent`.
 2. E342 adds two sentences to a paragraph of five: the STE lint refuses 7 sentences (PARA). The two sentences are a paragraph of their own.
 3. 13.18 says that `health` runs each check of the values that it reads, and reads the CA files. 29.12 and AL-K11 say that the commands read no CA file of the channels. The code follows 29.12 for `alerting.ca_file` only. 13.18 also says that the store commands check 13.13 for `storage` only; 29.12 says that they check 29.7 for the values of the file. The code follows 29.12.
 4. The address rule of 29.7 does not refuse an empty text before `@` (`@b.example` has 3 bytes and one `@`). The code refuses it (closed behaviour).
