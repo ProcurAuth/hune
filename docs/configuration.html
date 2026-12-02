@@ -233,7 +233,38 @@ alerting { enabled = false }</code></pre></div>
 <ol><li>Add the collection of the lookup, for example <code>users</code>, to <code>collections</code> in the block <code>mongodb "&lt;id&gt;"</code>.</li><li>Write a full order in the query, for example <code>ORDER BY orders DESC, user_id</code>, for a stable top 10.</li><li>Use the format <code>json_number</code> of <code>$__keys</code> for a number field, <code>json</code> for a string and <code>json_oid</code> for an ObjectId.</li><li>Hide the key column with the transform <code>organize</code>, because the answer keeps it.</li><li>After "Run", read the line "Lookup: matched k of n keys." to find a wrong format of <code>$__keys</code>.</li></ol>
 <h2 id="alerting"><a class="self" href="#alerting">Alerting</a></h2>
 <p>The block <code>alerting</code> turns the alert module on or off. It is always in the file. With <code>enabled = false</code>, the block is <code>alerting { enabled = false }</code>, with no other key.</p>
-<p>With <code>enabled = true</code>, the module needs the PostgreSQL store as the primary store. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.</p>
+<p>With <code>enabled = true</code>, the module needs the PostgreSQL store as the primary store, or <code>storage.read_only = true</code>. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.</p>
+<p>With <code>storage.read_only = true</code>, the alerts are read-only files <code>&lt;uid&gt;.alert.json</code> in the folders of a volume. The state of the alerts then needs a PostgreSQL database that is not a store. The block <code>alerting.postgres</code> names it, with the keys of <code>storage.postgres</code> that make a connection. A file with the block <code>storage.postgres</code> keeps the state in that database and has no block <code>alerting.postgres</code>. Section 26.1a of the specification gives the rules.</p>
+<div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>alerting {
+  enabled = true
+  # ... the other keys of the block ...
+
+  postgres {
+    host                = "hune-alerting-rw"
+    port                = 5432
+    database            = "hune_alerting"
+    user_file           = "/run/secrets/alerting-pg/username"
+    password_file       = "/run/secrets/alerting-pg/password"
+    sslmode             = "verify-full"
+    max_connections     = 4
+    connect_timeout     = "5s"
+    statement_timeout   = "10s"
+    schema_lock_timeout = "60s"
+
+    tls {
+      ca_file     = "/run/secrets/alerting-pg-ca/ca.crt"
+      server_name = "hune-alerting-rw"
+    }
+
+    owner {
+      host              = "hune-alerting-rw"
+      port              = 5432
+      user_file         = "/run/secrets/alerting-pg-owner/username"
+      password_file     = "/run/secrets/alerting-pg-owner/password"
+      statement_timeout = "120s"
+    }
+  }
+}</code></pre></div>
 <p>A block <code>channel "&lt;name&gt;"</code> declares one destination of messages. Its type is <code>portal</code>, <code>webhook</code>, <code>telegram</code>, <code>discord</code> or <code>email</code>. An alert names the channel in its escalation steps. The file has 0 to 64 such blocks, and only with <code>enabled = true</code>.</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>channel "ops-telegram" {
   type           = "telegram"

@@ -176,9 +176,12 @@ Each other key accepts only the form V.
 | `redis "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 | `alerting` | 1 | always | never |
+| `alerting.postgres` | 0 or 1 | `alerting.enabled = true` and the file has no block `storage.postgres` (C101) | `alerting.enabled = false` (C97), or the file has the block `storage.postgres` (C101) |
+| `alerting.postgres.tls` | 0 or 1 | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` |
+| `alerting.postgres.owner` | 1 | the block `alerting.postgres` exists | never |
 | `channel "<name>"` | 0 to 64 | no condition | `alerting.enabled = false` |
 
-The tables of 13.8 to 13.12e, 13.12p, 13.12r, 29.4 and 29.5 are the complete key table. These rules apply to each row:
+The tables of 13.8 to 13.12e, 13.12p, 13.12r, 29.4, 29.4a and 29.5 are the complete key table. These rules apply to each row:
 
 - Eight keys have a default value: `server.query_inspect`, the three keys `server.repeat_max_per_*`, `server.compress_static`, `server.transform_max_cells`, `server.list_filters_min_dashboards` and `server.lookup_max_keys`. The key `clickhouse "<id>".adhoc_columns` is optional with no default (13.12). Each other key that applies is necessary. A key that does not apply is forbidden.
 - "Forms" uses V, E and F of 13.5.
@@ -882,7 +885,7 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C82 | `redis "<id>".max_concurrent_per_subject`, `redis "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``redis "cache".max_concurrent_per_subject, redis "cache".max_concurrent: `redis "cache".max_concurrent_per_subject` (20) is more than `redis "cache".max_concurrent` (16)`` |
 | C83 | `access.mode`, `redis "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
 | C84 | `redis "<id>".max_value_bytes`, `redis "<id>".max_result_bytes` | One value fits in the bytes of one result: `max_value_bytes` is at most `max_result_bytes`. | ``redis "cache".max_value_bytes, redis "cache".max_result_bytes: `redis "cache".max_value_bytes` (67108864) is more than `redis "cache".max_result_bytes` (33554432)`` |
-| C90 | `alerting.enabled`, `storage.postgres.primary`, `storage.volume "<id>".primary`, `storage.read_only` | `alerting.enabled = true` needs the PostgreSQL store as the primary store. A volume that is the primary store, and `storage.read_only = true`, are refused. | ``alerting.enabled, storage.volume "main".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, but the primary store is `storage.volume "main"`; give `primary = true` to `storage.postgres` `` and ``alerting.enabled, storage.read_only: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, but `storage.read_only` is true; no store accepts a write`` |
+| C90 | `alerting.enabled`, `storage.volume "<id>".primary` | `alerting.enabled = true` refuses a volume as the primary store, because a volume never writes an alert (22.11). The PostgreSQL primary store and `storage.read_only = true` are valid. | ``alerting.enabled, storage.volume "main".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, or `storage.read_only = true`, but the primary store is `storage.volume "main"`; a volume never writes an alert`` |
 | C91 | `alerting.min_interval`, `alerting.max_evaluation_time` | The lowest interval is at least the longest run. | ``alerting.min_interval, alerting.max_evaluation_time: `alerting.min_interval` ("10s") is less than `alerting.max_evaluation_time` ("30s"): a run must end before the next run of the fastest alert`` |
 | C92 | `alerting.group_window`, `alerting.repeat_interval` | The grouping window is less than the repeat interval. | ``alerting.group_window, alerting.repeat_interval: `alerting.group_window` ("1h") is not less than `alerting.repeat_interval` ("30m"): a repeat message must come after the window of its row`` |
 | C93 | `alerting.transition_retention`, `alerting.incident_retention` | The transitions stay at most as long as the incidents. | ``alerting.transition_retention, alerting.incident_retention: `alerting.transition_retention` ("2160h") is more than `alerting.incident_retention` ("720h"): a transition has no meaning without its incident`` |
@@ -893,8 +896,11 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
 | C100 | `alerting.ca_file`, the `channel` blocks | With `alerting.enabled = true`, the key exists when the file has a `channel` block, and only then. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` `` and ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` |
+| C101 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` exists when the file has no block `storage.postgres`, and only then. A file names one Hune database (26.1a). | ``alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` `` and ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
+| C102 | `alerting.postgres.owner.user`, `alerting.postgres.user` | The owner role is not the role of `serve`, as C37. The check compares the effective values of the two users. | ``alerting.postgres.owner.user, alerting.postgres.user: `alerting.postgres.owner.user` ("app") equals `alerting.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role`` |
+| C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 
-The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96, C99 and C100 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 is the exception: it uses the effective values of the two users.
+The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C103 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
 
 A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
 
@@ -936,10 +942,12 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W15 | `mysql "<id>".tls_mode = "disable"` and a `host` that is not a loopback address | `mysql "<id>".tls_mode` | `mysql "<id>".tls_mode is disable for a host that is not a loopback address.` |
 | W18 | `redis "<id>".account_check = "none"` | `redis "<id>".account_check` | `redis "<id>".account_check is none: the probe does not check that the account only reads.` |
 | W19 | `redis "<id>".tls_mode = "disable"` and a host that is not a loopback address | `redis "<id>".tls_mode` | `redis "<id>".tls_mode is disable for a host that is not a loopback address: the password and the values cross the network in clear text.` |
-| W30 | `alerting.enabled = true` and `access.mode = "open"` | `alerting.enabled` | `alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.` |
+| W30 | `alerting.enabled = true` and `access.mode = "open"` | `alerting.enabled` | With a primary store: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.` With `storage.read_only = true`: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can read each alert, silence it and send a test through each channel.` |
 | W31 | `alerting.max_concurrent_evaluations` x `alerting.max_cells` x 16 is more than `server.max_result_memory_bytes` | `alerting.max_cells` | `alerting.max_cells: the cells of alerting.max_concurrent_evaluations runs can take <n> bytes, more than server.max_result_memory_bytes (<m>). Make sure that the pod has this memory.` |
 | W32 | `alerting.public_url` has the scheme `http` and a host that is not a loopback address | `alerting.public_url` | `alerting.public_url has no TLS to a host that is not a loopback address: the link of each message opens the page in clear text.` |
 | W33 | `alerting.enabled = true` and the file has no `channel` block | `alerting.enabled` | `alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message.` |
+| W34 | `alerting.postgres.sslmode = "disable"` and a host that is not a loopback address | `alerting.postgres.sslmode` | `alerting.postgres.sslmode is disable for a host that is not a loopback address.` |
+| W35 | `alerting.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `alerting.postgres.owner.host` | `alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address.` |
 
 A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. W30 comes after W1 in the log (29.9).
 
@@ -1183,7 +1191,7 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 These subcommands skip each check of 13.13 for the blocks that they do not use, for example the CA file of a
 `clickhouse` block. Thus a store command needs only the files of the block `storage`, the owner files included. No subcommand of this table
 contacts a network before its checks of section 13 pass. `check-config` and `print-config`
-never contact a network, never bind a port and never open the volume. 29.12 applies these rules to the blocks `alerting` and `channel`.
+never contact a network, never bind a port and never open the volume. 29.12 applies these rules to the blocks `alerting`, `alerting.postgres` and `channel`.
 
 ### 13.19 check-config
 
@@ -1236,6 +1244,7 @@ Each line has this form:
 - The key `clickhouse "<id>".adhoc_columns` is optional and has no default. When the file omits it, no value applies, and the output and the start log have no line for it. No ad hoc filter then applies on that source (4.10c).
 - The block `geomap` adds one line after `geomap.max_zoom`: `geomap.img_src = "<value>"  # derived`. The value is the value of the directive `img-src` of 12.8 with the tile source. The line is not a key: a file that sets `img_src` stops the start with `unknown attribute`.
 - The block `storage.postgres` adds one line after its last key: `storage.postgres.schema_version = <n>  # derived`. The value `<n>` is the schema number that this binary makes or needs in the database (section 5). The line is not a key: a file that sets `schema_version` stops the start with `unknown attribute`. `print-config` never connects to PostgreSQL, so the line shows the binary and never the database. A file with no PostgreSQL store has no such line.
+- The block `alerting.postgres` adds the line `alerting.postgres.schema_version = <n>  # derived` in the same way (29.4a).
 
 Example:
 
@@ -1796,6 +1805,7 @@ Rules for the fields:
   of another instance writes no line. On the volume, a scan that finds a change made outside Hune writes the line with
   `action = "external"`.
 - An event "changes to" is written one time for each change of state, not at each try.
+- Each event `store.schema.*` has the field `block`: `storage.postgres`, or `alerting.postgres` for the state database of 26.1a.
 - The events `store.schema.*` never hold the DETAIL of a PostgreSQL error. `reason` holds the message and the SQLSTATE
   only. `key` is the configuration key that the message names, for example `storage.postgres.owner.user`.
 
@@ -1954,7 +1964,7 @@ Rules:
    `storage.postgres.connect_timeout`, with no limit. Each such failure writes `store.sync_failed` one time for each
    change of state. `/readyz` stays 503.
 8. Load the catalog: `store.loaded`.
-9. Start the tasks: the poll or the scan of the store, the pings of the sources and the OTLP exporter. With `alerting.enabled = true`, also start the leader loop of the alert module (26.18).
+9. Start the tasks: the poll or the scan of the store, the pings of the sources and the OTLP exporter. With `alerting.enabled = true`, also start the leader loop of the alert module (26.18). With the block `alerting.postgres`, the loop first runs the schema work of the state database, and this work never delays `/readyz` (26.1a).
 10. Bind `server.listen` and accept on it. A bind error: `server.start_failed`, exit 1. `/readyz` answers 200. Write
     `server.listening` and `server.ready`.
 
@@ -2134,7 +2144,7 @@ The bounded items that are not in 12.16:
 | PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). A blocker that outlasts the start budget makes the platform restart the pod: each restart is one more attempt (14.4). | `store.schema.waiting` with the `reason` and the `sqlstate`. The `reason` names the holder of the schema lock when Hune finds it. | Automatic: the next try. Find and end the session that holds the lock. |
 | The schema of the database leaves the window of the binary | The process writes `store.schema.refused` and exits with 1. | `store.schema.refused` with the key and the reason. | Update the binary to a release that has this schema, or restore a backup into a new database (14.22). |
 | The volume (read error) | The catalog keeps the last good state. The saves fail with the error of section 5. | `hune_store_up` is 0; `store.sync_failed`. | Repair the mount. The next scan recovers. |
-| PostgreSQL, for the alert module | The pods pause the alert module: no run and no message (26.15). The dashboards go on from the catalog. A save of an alert gets `503 storage_unavailable`, and a read of the state gets `503 alerting_unavailable` (30.19). | `hune_alert_paused` is 1; `alerting.paused`; `sum(hune_alert_leader)` is 0. | Automatic: a lock try that works writes `alerting.resumed`. Each overdue alert then runs one time (26.11). |
+| PostgreSQL, for the alert module (the state database, 26.1a) | The pods pause the alert module: no run and no message (26.15). The dashboards go on from the catalog. A save of an alert gets `503 storage_unavailable`, and a read of the state gets `503 alerting_unavailable` (30.19). | `hune_alert_paused` is 1; `alerting.paused`; `sum(hune_alert_leader)` is 0. | Automatic: a lock try that works writes `alerting.resumed`. Each overdue alert then runs one time (26.11). |
 | A channel of the alert module | The sends to it fail and wait for the retries of 28.9. The other channels work. | `notification.failed`; `hune_alert_notifications_total{result="failed"}`. | Repair the channel or its key (31.8). The next `repeat` reaches it again (25.12). |
 | The PDP | Each operation that needs a question gets `503 pdp_unavailable`, after the kept answers end (11.28). | `hune_pdp_requests_total{result!="ok"}`; `access.pdp_failed`; `/readyz` member `pdp` is `down`. | Automatic: the next question. |
 | The OTLP collector | Hune drops the spans. Requests do not change. | `hune_telemetry_dropped_spans_total` grows; `telemetry.export_failed`. | Automatic: the next export. |

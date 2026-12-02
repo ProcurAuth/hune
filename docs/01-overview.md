@@ -58,7 +58,7 @@ Hune MUST support the two use cases below. One binary does both. The configurati
 
 Both backends store the same canonical bytes (4.38). The same `Store` trait and the same conformance suite apply to both (section 5). `hune copy-store` copies a store to the other kind in both directions (5.37).
 
-The alert module (Part 9) needs the PostgreSQL store as the primary store (C90). Thus only the use case DISTRIBUTED runs alerts. A volume can hold alert files, and Hune reads them only (22.11).
+The alert module (Part 9) runs with the PostgreSQL store as the primary store, or with `storage.read_only = true` and the block `alerting.postgres` (C90, 26.1a). The use case LOCAL runs no alert. A volume can hold alert files, and Hune reads them only (22.11).
 
 ### 1.3 Measured use of a Grafana instance
 
@@ -262,7 +262,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D88 | A value of a variable is a typed operand of a Kafka filter and nothing else. A topic, a group, a partition, a name, a pointer and a time of the range never take a value. | 7.45, 7.46 |
 | D89 | The query `lag` reads the committed offsets with OffsetFetch and never joins the group. Lag is a value at the time of the query: Hune keeps no past series. | 7.43, 8c.16 |
 | D90 | Alerts are Part 9, a minor version. An alert is a closed JSON document of alert format 1 and a second document kind of the one `Store` trait. Its folder is its group. | 22.1, 22.14 |
-| D91 | Alerts need the PostgreSQL store as the primary store. A volume file `<uid>.alert.json` is read-only. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.3 |
+| D91 | Only the PostgreSQL primary store writes alerts. A volume file `<uid>.alert.json` is read-only. With `storage.read_only = true`, the block `alerting.postgres` names the state database, and a volume primary store is refused. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.1a, 26.3 |
 | D92 | An alert has 1 to 8 queries. Each query is the panel query object of 4.15 with the alert profile of the same validator, on each source kind of section 8. | 23.3, 23.4 |
 | D93 | An alert query has no variable, no `hide` and no `lookup`, and `max_data_points` is mandatory. The leader computes the range from the frozen start of the run, an exception to 7.3. | 23.4, 23.5, 24.2 |
 | D94 | An alert has 0 to 16 expressions of four kinds: Reduce, Math, Resample and Threshold. An expression reads only earlier refs, and a ref that feeds nothing is a save error. | 23.13, 23.22 |

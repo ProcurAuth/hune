@@ -124,7 +124,7 @@ With `alerting.enabled = true`, an alert is a node below its folder, and each `c
 
 When a store is the primary store, Hune publishes `dashboard.read`, `dashboard.write` and `source.query`. With `storage.read_only = true`, no store is the primary store and no write is possible. Hune then publishes `dashboard.read`, and `dashboard.export` when `server.export` is `true`. It does not publish `dashboard.write` and `source.query`. The flags `access.write` and `access.create` are `false` with no question, and `GET /api/sources` gives an empty list.
 
-With `alerting.enabled = true`, the PostgreSQL store is the primary store. Hune then also publishes the types `alert` and `channel`, the four alert actions and one resource for each `channel` block. The alert actions have no ceiling.
+With `alerting.enabled = true`, Hune also publishes the types `alert` and `channel`, the alert actions and one resource for each `channel` block. It publishes `alert.write` only when the PostgreSQL store is the primary store. With `storage.read_only = true`, the alerts are read-only files, so Hune publishes `alert.read`, `alert.control` and `channel.notify` only. The alert actions have no ceiling.
 
 The two keys `server.history` and `server.export` are the ceiling of the two new actions, also in the mode `open`. When a key is `false`, Hune refuses the route (`403 history_disabled` or `403 export_disabled`). It asks no question.
 

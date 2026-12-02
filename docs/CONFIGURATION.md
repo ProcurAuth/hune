@@ -316,7 +316,42 @@ The member `lookup` of a query adds the fields of a second source to its rows (4
 
 The block `alerting` turns the alert module on or off. It is always in the file. With `enabled = false`, the block is `alerting { enabled = false }`, with no other key.
 
-With `enabled = true`, the module needs the PostgreSQL store as the primary store. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.
+With `enabled = true`, the module needs the PostgreSQL store as the primary store, or `storage.read_only = true`. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.
+
+With `storage.read_only = true`, the alerts are read-only files `<uid>.alert.json` in the folders of a volume. The state of the alerts then needs a PostgreSQL database that is not a store. The block `alerting.postgres` names it, with the keys of `storage.postgres` that make a connection. A file with the block `storage.postgres` keeps the state in that database and has no block `alerting.postgres`. Section 26.1a of the specification gives the rules.
+
+```hcl
+alerting {
+  enabled = true
+  # ... the other keys of the block ...
+
+  postgres {
+    host                = "hune-alerting-rw"
+    port                = 5432
+    database            = "hune_alerting"
+    user_file           = "/run/secrets/alerting-pg/username"
+    password_file       = "/run/secrets/alerting-pg/password"
+    sslmode             = "verify-full"
+    max_connections     = 4
+    connect_timeout     = "5s"
+    statement_timeout   = "10s"
+    schema_lock_timeout = "60s"
+
+    tls {
+      ca_file     = "/run/secrets/alerting-pg-ca/ca.crt"
+      server_name = "hune-alerting-rw"
+    }
+
+    owner {
+      host              = "hune-alerting-rw"
+      port              = 5432
+      user_file         = "/run/secrets/alerting-pg-owner/username"
+      password_file     = "/run/secrets/alerting-pg-owner/password"
+      statement_timeout = "120s"
+    }
+  }
+}
+```
 
 A block `channel "<name>"` declares one destination of messages. Its type is `portal`, `webhook`, `telegram`, `discord` or `email`. An alert names the channel in its escalation steps. The file has 0 to 64 such blocks, and only with `enabled = true`.
 

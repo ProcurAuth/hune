@@ -252,9 +252,11 @@ The slow log of the server keeps the arguments of the commands of each client. T
 
 ## Alerting
 
-The alert module needs the PostgreSQL store as the primary store. One instance at a time runs the alerts: the leader holds a session lock of PostgreSQL. The other instances wait and take the lock when the leader stops.
+The alert module needs the PostgreSQL store as the primary store, or `storage.read_only = true` with the block `alerting.postgres`. One instance at a time runs the alerts: the leader holds a session lock of PostgreSQL. The other instances wait and take the lock when the leader stops.
 
-- `storage.postgres.host` MUST reach the primary server directly. A pooler between Hune and the server is not valid, because the lock needs one session.
+- The host of the state database MUST reach the primary server directly: `storage.postgres.host`, or `alerting.postgres.host`. A pooler between Hune and the server is not valid, because the lock needs one session.
+- With `alerting.postgres`, each start of `serve` makes or upgrades the schema of that database with its owner role. The work never delays `/readyz`: the dashboards serve while it waits. No Job does this work.
+- With `storage.read_only = true`, the alerts are files of a volume. To change an alert, change its file and deploy it. The leader applies the change after one `rescan_interval`. Hune keeps no version of these files: keep them in `git`.
 - Watch two metrics from a system outside Hune. The sum of `hune_alert_leader` over the instances is 1. The newest `hune_alert_last_tick_timestamp_seconds` is less than 60 s old.
 - When PostgreSQL is away, the module pauses: no run and no message. The event `alerting.paused` gives the reason, and `alerting.resumed` follows. Each alert that is overdue then runs one time.
 - Section 31.8 gives the procedures for a flood of messages, a stuck leader, a leaked channel key and an author who loses a grant.
