@@ -4,7 +4,6 @@
 server {
   listen                  = "0.0.0.0:8080"
   ops_listen              = "0.0.0.0:9090"
-  base_path               = "/"
   history                 = true
   export                  = true
   max_connections         = 1024

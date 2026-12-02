@@ -2666,6 +2666,41 @@
     "> http://a.example/q"
    ],
    "expect": "<quote><p><a href=\"http://a.example/q\">http://a.example/q</a></p></quote>"
+  },
+  {
+   "name": "link dot slash to the root of Hune",
+   "lines": [
+    "[x](./d/nodes)"
+   ],
+   "expect": "<p><a href=\"./d/nodes\">x</a></p>"
+  },
+  {
+   "name": "link dot slash with a query",
+   "lines": [
+    "[x](./d/nodes?from=now-1h)"
+   ],
+   "expect": "<p><a href=\"./d/nodes?from=now-1h\">x</a></p>"
+  },
+  {
+   "name": "link dot protocol relative",
+   "lines": [
+    "[x](.//evil.example)"
+   ],
+   "expect": "<p>[x](.//evil.example)</p>"
+  },
+  {
+   "name": "link dot backslash",
+   "lines": [
+    "[x](./\\evil.example)"
+   ],
+   "expect": "<p>[x](./\\evil.example)</p>"
+  },
+  {
+   "name": "link dot word",
+   "lines": [
+    "[x](.x)"
+   ],
+   "expect": "<p>[x](.x)</p>"
   }
  ],
  "tables": [

@@ -25,6 +25,8 @@ pub struct Ctx {
     pub identity: Option<procurauth_pep::Identity>,
     /// The raw query string of the request, for the routes that read it themselves (11.26).
     pub raw_query: Option<String>,
+    /// The path of the request as the server received it. A shell counts its `/` (6.25).
+    pub path: String,
     /// The route that matched.
     pub route: &'static RouteSpec,
     /// The path parameters, as the raw text of the path.

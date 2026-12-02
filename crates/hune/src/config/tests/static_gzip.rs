@@ -7,8 +7,8 @@ use super::*;
 fn with_key(fx: &Fx, line: &str) -> String {
     replace_once(
         &fx.local(),
-        "  base_path               = \"/\"\n",
-        &format!("  base_path               = \"/\"\n  {line}\n"),
+        "  ops_listen              = \"0.0.0.0:9090\"\n",
+        &format!("  ops_listen              = \"0.0.0.0:9090\"\n  {line}\n"),
     )
 }
 

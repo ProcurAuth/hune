@@ -7,6 +7,11 @@ import { GUARD_KEY, entryTarget, guardValue, parseGuard } from "./entry.js";
 import { themeControl } from "./theme.js";
 import { SPRITE_PREFIX, clear, el, icon, notFoundIllustration } from "./ui.js";
 
+// 9.6 step 2: the server writes a base relative to the depth of the address (6.25). Pin it as an absolute URL before the
+// first history entry, so an address of another depth never moves it.
+const baseEl = document.querySelector("base");
+if (baseEl) baseEl.setAttribute("href", document.baseURI);
+
 const main = document.getElementById("app-main");
 const headerEl = document.getElementById("app-header");
 

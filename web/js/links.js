@@ -3,13 +3,15 @@
 const TOKEN_RE = /\$\{([^}]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g;
 
 /**
- * Check the final URL (9.18, 4.23): it starts with `/`, `?`, `#`, `http://` or `https://`, and not with `//` or `/\`.
+ * Check the final URL (9.18, 4.23): it starts with `./`, `/`, `?`, `#`, `http://` or `https://`, and not with `//`, `/\`,
+ * `.//` or `./\`. A URL that starts with `./` is relative to the root of Hune (4.23, rule 5).
  * The scheme compares with ASCII letters folded to lower case.
  */
 export function checkUrl(url) {
   if (typeof url !== "string" || url === "") return false;
-  if (url.startsWith("//") || url.startsWith("/\\")) return false;
-  if (url[0] === "/" || url[0] === "?" || url[0] === "#") return true;
+  const path = url.startsWith("./") ? url.slice(1) : url;
+  if (path.startsWith("//") || path.startsWith("/\\")) return false;
+  if (path[0] === "/" || url[0] === "?" || url[0] === "#") return true;
   const head = url.slice(0, 8).replace(/[A-Z]/g, (c) => c.toLowerCase());
   return head.startsWith("http://") || head.startsWith("https://");
 }

@@ -440,7 +440,6 @@ HCL = """
 server {
   listen                  = "127.0.0.1:2"
   ops_listen              = "127.0.0.1:1"
-  base_path               = "/"
   editing                 = true
   max_connections         = 1024
   idle_timeout            = "75s"

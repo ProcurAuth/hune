@@ -372,22 +372,15 @@ fn al_k03_c91_to_c95_compare_two_keys_of_the_block() {
     assert!(fx.one(&equal).starts_with("alerting.group_window, alerting.repeat_interval:"));
 }
 
+/// K28 (6.1, 29.4): `alerting.public_url` with a path passes with no other key, because no key sets a path prefix.
 #[test]
-fn al_k03_c96_the_path_of_the_public_url_is_the_base_path() {
+fn k28_the_public_url_with_a_path_needs_no_other_key() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    let text = set(&dist, "server.base_path", "\"/dashboards/\"");
-    assert_eq!(
-        fx.one(&text),
-        "alerting.public_url, server.base_path: the path of `alerting.public_url` (\"https://hune.example.org\") followed by \"/\" is \"/\", but `server.base_path` is \"/dashboards/\"; give the URL \"https://hune.example.org/dashboards\""
-    );
-    let ok = set(&text, "alerting.public_url", "\"https://hune.example.org/dashboards\"");
-    assert!(fx.errors(&ok).is_empty(), "{:#?}", fx.errors(&ok));
-    let deep = set(&set(&dist, "server.base_path", "\"/a/b/\""), "alerting.public_url", "\"https://h.example:8443/a\"");
-    assert_eq!(
-        fx.one(&deep),
-        "alerting.public_url, server.base_path: the path of `alerting.public_url` (\"https://h.example:8443/a\") followed by \"/\" is \"/a/\", but `server.base_path` is \"/a/b/\"; give the URL \"https://h.example:8443/a/b\""
-    );
+    for url in ["https://hune.example.org/hune", "https://h.example:8443/a/b"] {
+        let text = set(&dist, "alerting.public_url", &format!("\"{url}\""));
+        assert!(fx.errors(&text).is_empty(), "{url}: {:#?}", fx.errors(&text));
+    }
 }
 
 #[test]
@@ -1213,8 +1206,8 @@ fn al_k11_health_and_the_store_commands_read_no_value_of_a_channel_and_no_ca_fil
         assert!(has(&mode_errors(&fx, &bad, mode), "alerting.min_interval, alerting.max_evaluation_time"), "{mode:?}");
         let bad = set(&text, "channel.chat_id", "\"x\"");
         assert!(has(&mode_errors(&fx, &bad, mode), "expected a chat id"), "{mode:?}");
-        let bad = set(&text, "server.base_path", "\"/d/\"");
-        assert!(has(&mode_errors(&fx, &bad, mode), "alerting.public_url, server.base_path"), "{mode:?}");
+        let bad = set(&set(&text, "alerting.max_series", "5000"), "alerting.max_cells", "1000");
+        assert!(has(&mode_errors(&fx, &bad, mode), "alerting.max_series, alerting.max_cells"), "{mode:?}");
         let bad = replace_once(&text, "channel \"ops-telegram\" {", "channel \"Ops\" {");
         assert!(has(&mode_errors(&fx, &bad, mode), "expected a label that matches"), "{mode:?}");
     }

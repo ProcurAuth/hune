@@ -461,7 +461,8 @@ pub(super) async fn write_answer(
     let mut r = json_response(status, &body);
     let h = r.headers_mut();
     h.insert(ETAG, etag_header_value(&etag));
-    if created && let Ok(v) = HeaderValue::from_str(&format!("api/dashboards/{}", saved.uid.as_str())) {
+    // 6.4: a reference relative to the target of the request, `POST api/dashboards` (RFC 9110, 10.2.2).
+    if created && let Ok(v) = HeaderValue::from_str(&format!("dashboards/{}", saved.uid.as_str())) {
         h.insert(LOCATION, v);
     }
     if saved.outcome == Outcome::Replayed {

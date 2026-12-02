@@ -20,23 +20,25 @@ const MAX_SLUG_BYTES: usize = 256;
 /// 4.3, or a slug that is not 1 to 256 bytes, gets the shell with the status 404.
 ///
 /// The shell of the list and the shell of a dashboard preload the modules of their page (9.6). The shell with the
-/// status 404 is the base shell, as for each other path that is not a page: it preloads no module of a page.
+/// status 404 preloads no module of a page, as for each other path that is not a page. Each shell has the `<base
+/// href>` of the depth of the request path (6.25).
 pub async fn page(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let shells = &ctx.state.shells;
+    let path = ctx.path.as_str();
     if ctx.route.id == RouteId::PageDashboard {
         let uid_ok = ctx.params.get("uid").is_some_and(is_valid_id);
         let slug_ok = ctx.params.get("slug").is_none_or(|s| !s.is_empty() && s.len() <= MAX_SLUG_BYTES);
         if !(uid_ok && slug_ok) {
-            return Ok(shell_response(StatusCode::NOT_FOUND, shells.base.clone()));
+            return Ok(shell_response(StatusCode::NOT_FOUND, shells.not_found.page(path)));
         }
-        return Ok(shell_response(StatusCode::OK, shells.dashboard.clone()));
+        return Ok(shell_response(StatusCode::OK, shells.dashboard.page(path)));
     }
     if ctx.route.id == RouteId::PageAlerts {
         // 30a.2, 30.1 rule 1: the shell of the alerts page, with the status 200 also with `alerting.enabled = false`.
         // The page reads the session and shows that the module is off.
-        return Ok(shell_response(StatusCode::OK, shells.alerts.clone()));
+        return Ok(shell_response(StatusCode::OK, shells.alerts.page(path)));
     }
-    Ok(shell_response(StatusCode::OK, shells.list.clone()))
+    Ok(shell_response(StatusCode::OK, shells.list.page(path)))
 }
 
 /// `GET /static/{build-hash}/{path}`: an embedded file. A wrong hash or an unknown path gives `404 not_found`.

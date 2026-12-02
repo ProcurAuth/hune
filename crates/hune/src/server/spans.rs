@@ -46,7 +46,7 @@ impl RequestSpan {
         if !state.telemetry.is_enabled() {
             return RequestSpan::off();
         }
-        let rel = route::strip_base(&state.config.server.base_path, path);
+        let rel = route::relative(path);
         let matched = rel.map(|rel| route::route(method, rel));
         let (template, uid, panel) = match &matched {
             Some(Matched::Route(spec, params)) => {

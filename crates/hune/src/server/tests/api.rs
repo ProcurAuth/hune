@@ -215,7 +215,8 @@ async fn a04_create_and_exists() {
     let body = post_body("transit", &doc_text("created", "Created"));
     let r = call(h.addr, "POST", "/api/dashboards", &[JSON, ("Idempotency-Key", &key())], &body).await;
     assert_eq!(r.status, 201, "{}", r.text());
-    assert_eq!(r.header("location"), Some("api/dashboards/created"));
+    // 6.4: relative to the target `/api/dashboards`, so it names `/api/dashboards/created` (RFC 9110, 10.2.2).
+    assert_eq!(r.header("location"), Some("dashboards/created"));
     let j = r.json();
     assert_eq!(j["uid"], "created");
     assert_eq!(j["folder"], "transit");
@@ -450,7 +451,7 @@ async fn a08_repeated_idempotency_key_replays_the_answer() {
     let c2 = call(h.addr, "POST", "/api/dashboards", &[JSON, ("Idempotency-Key", &cid)], &body).await;
     assert_eq!((c1.status, c2.status), (201, 201));
     assert_eq!(c2.header("idempotent-replayed"), Some("true"));
-    assert_eq!(c2.header("location"), Some("api/dashboards/replayed"));
+    assert_eq!(c2.header("location"), Some("dashboards/replayed"));
     assert_eq!(c1.json()["saved_at"], c2.json()["saved_at"]);
 }
 
@@ -1054,48 +1055,93 @@ async fn a30_cache_headers() {
     assert_eq!(get(h.addr, "/api/nothing").await.header("cache-control"), Some("no-store"));
 }
 
+/// Resolves a relative reference with no `.` or `..` segment against the path of a request target (RFC 3986, 5.2.3).
+fn resolve(target: &str, reference: &str) -> String {
+    format!("{}{reference}", &target[..=target.rfind('/').unwrap()])
+}
+
+/// The answer bytes that a test compares: the status, each header except `Date`, and the body.
+fn answer_bytes(r: &Resp) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let headers = r.headers.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("date")).cloned().collect();
+    (r.status, headers, r.body.clone())
+}
+
+/// A31: Hune has no path prefix (6.1). Each route answers from the root, and the shell has the relative base of
+/// 6.25. The harness checks that no answer of the suite is a redirect or sets a cookie (6.2).
 #[tokio::test]
-async fn a31_base_path_prefixes_every_route() {
-    let h = Harness::start_with(test_timing(), fill, |c| c.server.base_path = "/dashboards/".to_owned()).await;
-    for (path, status) in [
-        ("/dashboards/", 200),
-        ("/dashboards/d/nodes", 200),
-        ("/dashboards/api/session", 200),
-        ("/dashboards/api/folders", 200),
-        ("/dashboards/api/dashboards", 200),
-        ("/dashboards/api/dashboards/nodes", 200),
-        ("/dashboards/api/dashboards/nodes/history", 200),
-        ("/dashboards/api/sources", 200),
-        ("/api/session", 404),
-        ("/dashboards", 404),
+async fn a31_hune_has_no_path_prefix() {
+    let h = start().await;
+    for path in [
+        "/",
+        "/alerts",
+        "/d/nodes",
+        "/api/session",
+        "/api/folders",
+        "/api/dashboards",
+        "/api/dashboards/nodes",
+        "/api/dashboards/nodes/history",
+        "/api/sources",
+    ] {
+        let r = get(h.addr, path).await;
+        assert_eq!(r.status, 200, "{path}");
+    }
+    assert_eq!(get(h.addr, &format!("/static/{BUILD_HASH}/js/main.js")).await.status, 200);
+    // The base of the shell for each depth (6.25).
+    for (path, status, base) in [
+        ("/", 200, "./"),
+        ("/alerts", 200, "./"),
+        ("/d/nodes", 200, "../"),
+        ("/d/nodes/node-disk", 200, "../../"),
+        ("/d/nodes/node-disk/", 404, "../../../"),
     ] {
         let r = get(h.addr, path).await;
         assert_eq!(r.status, status, "{path}");
-    }
-    let static_path = format!("/dashboards/static/{BUILD_HASH}/js/main.js");
-    assert_eq!(get(h.addr, &static_path).await.status, 200);
-    // The shell holds relative links only, and the base element names the prefix.
-    let shell = get(h.addr, "/dashboards/").await.text();
-    assert!(shell.contains("<base href=\"/dashboards/\">"));
-    let shell = shell.replace("<base href=\"/dashboards/\">", "");
-    for attr in ["href=\"", "src=\""] {
-        for (i, _) in shell.match_indices(attr) {
-            let rest = &shell[i + attr.len()..];
-            let value = &rest[..rest.find('"').unwrap()];
-            assert!(!value.starts_with('/') && !value.starts_with("http"), "absolute link {value}");
+        let shell = r.text();
+        let element = format!("<base href=\"{base}\">");
+        assert!(shell.contains(&element), "{path}");
+        // Each other URL of the shell is relative.
+        let shell = shell.replace(&element, "");
+        for attr in ["href=\"", "src=\""] {
+            for (i, _) in shell.match_indices(attr) {
+                let rest = &shell[i + attr.len()..];
+                let value = &rest[..rest.find('"').unwrap()];
+                assert!(!value.starts_with('/') && !value.contains(':'), "absolute link {value} in {path}");
+            }
         }
     }
-    // A write under the prefix works, and the Location is relative.
+    // The Location of a create is relative to the target of the request (6.4): it names the new item.
+    let target = "/api/dashboards";
     let r = call(
         h.addr,
         "POST",
-        "/dashboards/api/dashboards",
+        target,
         &[JSON, ("Idempotency-Key", &key())],
-        &post_body("ops", &doc_text("under-prefix", "P")),
+        &post_body("ops", &doc_text("from-root", "P")),
     )
     .await;
-    assert_eq!(r.status, 201);
-    assert_eq!(r.header("location"), Some("api/dashboards/under-prefix"));
+    assert_eq!(r.status, 201, "{}", r.text());
+    let location = r.header("location").unwrap().to_owned();
+    assert_eq!(location, "dashboards/from-root");
+    let item = resolve(target, &location);
+    assert_eq!(item, "/api/dashboards/from-root");
+    assert_eq!(get(h.addr, &item).await.json()["uid"], "from-root");
+    // Behind the prefix `/hune/`, the browser resolves it against `/hune/api/dashboards`.
+    assert_eq!(resolve("/hune/api/dashboards", &location), "/hune/api/dashboards/from-root");
+    // `X-Forwarded-Prefix` changes no byte of an answer (6.1 rule 5).
+    for path in ["/", "/d/nodes/node-disk", "/alerts", "/nothing/x", "/api/session", "/api/dashboards/nodes"] {
+        let id = [("X-Request-Id", "a31-same-id")];
+        let plain = call(h.addr, "GET", path, &id, b"").await;
+        let prefixed =
+            call(h.addr, "GET", path, &[("X-Request-Id", "a31-same-id"), ("X-Forwarded-Prefix", "/x/")], b"").await;
+        assert_eq!(answer_bytes(&plain), answer_bytes(&prefixed), "{path}");
+    }
+    // A prefix that the proxy did not remove: the shell with the status 404 (12.6a rule 5).
+    for (path, base) in [("/hune/api/session", "../../"), ("/hune/", "../"), ("/hune/d/nodes", "../../")] {
+        let r = get(h.addr, path).await;
+        assert_eq!(r.status, 404, "{path}");
+        assert_eq!(r.header("content-type"), Some("text/html; charset=utf-8"), "{path}");
+        assert!(r.text().contains(&format!("<base href=\"{base}\">")), "{path}");
+    }
 }
 
 #[tokio::test]

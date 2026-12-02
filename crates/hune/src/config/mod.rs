@@ -251,8 +251,6 @@ pub struct ServerConfig {
     pub listen: std::net::SocketAddr,
     /// The listener of the probes and the metrics.
     pub ops_listen: std::net::SocketAddr,
-    /// The prefix of the routes of `listen`.
-    pub base_path: String,
     /// True gives the history of a dashboard of the primary store (6.17). The key has no default.
     pub history: bool,
     /// True gives the file of the current document of a dashboard (6.14). The key has no default.

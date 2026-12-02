@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The contradiction checks C2, C5 to C12, C14 to C18, C20, C21, C23, C24, C27 to C29, C30 to C41, C43 to C45, C47
-//! to C49, C60 to C66, C70 to C72, C74, C80 to C84, C90 to C96 and C99 to C104 (stage 3 of 13.19) and the warnings W1
+//! to C49, C60 to C66, C70 to C72, C74, C80 to C84, C90 to C95 and C99 to C104 (stage 3 of 13.19) and the warnings W1
 //! to W16, W18, W19 and W30 to W36 (13.15, 29.9).
 //!
 //! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C46, C66, C73, C83, C97 and C98 as mode errors in stage 1.
@@ -284,7 +284,7 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
 /// the end of the message, and the comparison that the two values must not pass.
 type PairRule = (&'static str, &'static str, &'static str, &'static str, fn(u64, u64) -> bool);
 
-/// C90 to C96 and C99 to C104: the block `alerting`, its block `postgres` and the `channel` blocks (29.8). Each check
+/// C90 to C95 and C99 to C104: the block `alerting`, its block `postgres` and the `channel` blocks (29.8). Each check
 /// except C102 uses the values of the file only. With `alerting.enabled = false` the engine already refused each other
 /// key, the block `alerting.postgres` and each `channel` block (C97).
 fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
@@ -351,24 +351,6 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
                 "`alerting.max_series` ({series}) is more than `alerting.max_cells` ({cells}): a series holds one cell at least"
             ),
         ));
-    }
-    // C96: the path of the URL, followed by `/`, is the base path of the routes.
-    if let (Some((url, path)), Some(base)) = (stage.urls.get("alerting.public_url"), text(c, "server.base_path")) {
-        let with_slash = format!("{path}/");
-        if with_slash != base {
-            let origin = &url.text[..url.text.len() - path.len()];
-            let suggested = format!("{origin}{}", base.trim_end_matches('/'));
-            errors.push(contradiction(
-                "alerting.public_url, server.base_path",
-                format!(
-                    "the path of `alerting.public_url` ({}) followed by \"/\" is {}, but `server.base_path` is {}; give the URL {}",
-                    quote(&url.text),
-                    quote(&with_slash),
-                    quote(base),
-                    quote(&suggested)
-                ),
-            ));
-        }
     }
     // C99: a channel of the type `portal` has exactly one of `group` and `user`.
     for block in c.blocks().iter().filter(|b| b.path == "channel") {

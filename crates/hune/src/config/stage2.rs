@@ -105,25 +105,6 @@ fn text_of(key: &ResolvedKey) -> &str {
     }
 }
 
-/// `/` or a path that starts and ends with `/`, with segments of 1 to 64 characters from
-/// `A-Z a-z 0-9 . _ ~ -`, not `.` or `..` (13.8).
-pub fn valid_base_path(path: &str) -> bool {
-    if path == "/" {
-        return true;
-    }
-    if path.len() > 128 || !path.starts_with('/') || !path.ends_with('/') {
-        return false;
-    }
-    let inner = &path[1..path.len() - 1];
-    inner.split('/').all(|segment| {
-        !segment.is_empty()
-            && segment.len() <= 64
-            && segment != "."
-            && segment != ".."
-            && segment.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-'))
-    })
-}
-
 /// The label rule of 13.12: `^[a-z0-9][a-z0-9-]{0,39}$`.
 pub fn valid_label(label: &str) -> bool {
     let bytes = label.as_bytes();
@@ -619,14 +600,6 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
         let mut fail = |message: String| problem = Some(message);
         let text = text_of(key);
         match key.path {
-            "server.base_path" => {
-                if !valid_base_path(text) {
-                    fail(format!(
-                        "expected \"/\" or a path that starts and ends with \"/\", with segments of 1 to 64 characters from A-Z a-z 0-9 . _ ~ -, not \".\" or \"..\", found {}",
-                        quote(text)
-                    ));
-                }
-            }
             "storage.volume.path" => {
                 if !canonical_path(text) {
                     fail(format!(
@@ -1152,29 +1125,6 @@ fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base_path_rule() {
-        for ok in ["/", "/dashboards/", "/a/b/", "/a.b_c~d-e/", &format!("/{}/", "a".repeat(64))] {
-            assert!(valid_base_path(ok), "{ok}");
-        }
-        for bad in [
-            "",
-            "dashboards/",
-            "/dashboards",
-            "//",
-            "/a//b/",
-            "/./",
-            "/../",
-            "/a b/",
-            "/a%20/",
-            "/é/",
-            &format!("/{}/", "a".repeat(65)),
-            &format!("/{}/", "a/".repeat(64)),
-        ] {
-            assert!(!valid_base_path(bad), "{bad}");
-        }
-    }
 
     #[test]
     fn label_rule() {

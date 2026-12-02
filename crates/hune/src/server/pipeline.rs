@@ -153,11 +153,11 @@ async fn process(
     if state.phase() == Phase::Refusing {
         return Handled::error("unmatched", ApiError::new(Code::ServerStopping, "The server is stopping."));
     }
-    // Step 3: limits, base path, route.
+    // Step 3: limits, route from the root `/` (6.1).
     if let Err(e) = check_head_limits(&parts.uri, &parts.headers) {
         return Handled::error("unmatched", e);
     }
-    let Some(rel) = route::strip_base(&state.config.server.base_path, parts.uri.path()) else {
+    let Some(rel) = route::relative(parts.uri.path()) else {
         return Handled {
             label: "unmatched",
             result: Err(ApiError::not_found("No such path.")),
@@ -191,7 +191,7 @@ async fn process(
             let is_get = parts.method == Method::GET || parts.method == Method::HEAD;
             let result = if region == Region::Page && is_get {
                 // A path that no route names: the shell with the status 404 (6.25).
-                Ok(shell_not_found(state))
+                Ok(shell_not_found(state, parts.uri.path()))
             } else {
                 Err(ApiError::not_found("No such path."))
             };
@@ -376,6 +376,7 @@ async fn process(
         subject: subject.clone(),
         identity,
         raw_query: parts.uri.query().map(str::to_owned),
+        path: parts.uri.path().to_owned(),
         route: spec,
         params,
         query,
@@ -390,8 +391,9 @@ async fn process(
     Handled { label: spec.label, result, request_bytes, region, subject }
 }
 
-fn shell_not_found(state: &AppState) -> Response {
-    let mut r = bytes_response(StatusCode::NOT_FOUND, "text/html; charset=utf-8", state.shells.base.clone());
+/// The shell with the status 404, with the `<base href>` of the depth of the path (6.25).
+fn shell_not_found(state: &AppState, path: &str) -> Response {
+    let mut r = bytes_response(StatusCode::NOT_FOUND, "text/html; charset=utf-8", state.shells.not_found.page(path));
     r.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     r
 }

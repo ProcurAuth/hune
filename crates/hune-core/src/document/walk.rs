@@ -1481,7 +1481,7 @@ fn url_template(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
     f.fail(
         cx,
         ErrorCode::BadFormat,
-        "must start with /, ?, #, http:// or https:// before its first ${ (and not with // or /\\)",
+        "must start with ./, /, ?, #, http:// or https:// before its first ${ (and not with //, /\\, .// or ./\\)",
     );
     None
 }

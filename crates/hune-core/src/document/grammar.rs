@@ -140,16 +140,18 @@ fn is_rgb_colour(s: &str) -> bool {
 /// Tells if the prefix of a link URL is permitted (4.23).
 ///
 /// The prefix is the text before the first `${`, or all the text. It MUST be empty, or start
-/// with `/`, `?`, `#`, `http://` or `https://`. It MUST NOT start with `//` or `/\`.
+/// with `./`, `/`, `?`, `#`, `http://` or `https://`. It MUST NOT start with `//`, `/\`, `.//` or `./\`.
+/// A prefix that starts with `./` is relative to the root of Hune (rule 5).
 pub fn is_valid_url_prefix(url: &str) -> bool {
     let prefix = url.split("${").next().unwrap_or_default();
     if prefix.is_empty() {
         return true;
     }
-    if prefix.starts_with("//") || prefix.starts_with("/\\") {
+    let path = prefix.strip_prefix('.').filter(|rest| rest.starts_with('/')).unwrap_or(prefix);
+    if path.starts_with("//") || path.starts_with("/\\") {
         return false;
     }
-    ["/", "?", "#", "http://", "https://"].iter().any(|p| prefix.starts_with(p))
+    ["/", "?", "#", "http://", "https://"].iter().any(|p| path.starts_with(p))
 }
 
 /// Tells if a text is a zone name (4.6): `area "/" place [ "/" place ]`, 3 to 64 bytes.
@@ -345,6 +347,13 @@ mod tests {
     fn url_prefix() {
         for ok in ["", "/d/x", "?a=1", "#top", "http://a", "https://a/${x}", "${__value.raw}", "${a}/b", "/"] {
             assert!(is_valid_url_prefix(ok), "{ok}");
+        }
+        // Rule 5: `./` is relative to the root of Hune.
+        for ok in ["./d/nodes", "./d/nodes?${__url_time_range}", "./", "./${x}", "./?a=1"] {
+            assert!(is_valid_url_prefix(ok), "{ok}");
+        }
+        for bad in [".//evil.example", "./\\evil.example", "../x", ".x", ".", ".//${x}"] {
+            assert!(!is_valid_url_prefix(bad), "{bad}");
         }
         for bad in
             ["//evil.example", "/\\evil.example", "javascript:alert(1)", "ftp://a", "a/b", "http${x}", "mailto:a@b"]
