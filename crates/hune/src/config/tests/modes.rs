@@ -76,9 +76,9 @@ fn a_partial_mode_loads_a_file_whose_other_blocks_have_no_files() {
         assert!(!loaded.mode.is_complete());
         // The block `storage` is read.
         let Some(pg) = &loaded.config.storage.postgres else { panic!("postgres expected") };
-        assert_eq!(pg.user, "app");
-        assert_eq!(pg.password.expose(), "pgpass");
-        assert!(!pg.tls.as_ref().unwrap().ca_pem.is_empty());
+        assert_eq!(pg.connection.user, "app");
+        assert_eq!(pg.connection.password.expose(), "pgpass");
+        assert!(!pg.connection.tls.as_ref().unwrap().ca_pem.is_empty());
         assert_eq!(entry(&loaded, "storage.postgres.user").value, "\"app\"");
         assert_eq!(entry(&loaded, "storage.postgres.password").value, "<hidden>");
         // The other values from `_env` and `_file` are not read, and they keep their source.
@@ -311,8 +311,8 @@ fn the_mode_nothing_reads_no_value_and_checks_the_values_of_the_file() {
     assert_eq!(entry(&loaded, "storage.postgres.password").value, "<not read>");
     assert_eq!(entry(&loaded, "storage.postgres.password").source, format!("file:{}", fx.path("missing/pg-pw")));
     let Some(pg) = &loaded.config.storage.postgres else { panic!("postgres expected") };
-    assert_eq!(pg.user, "");
-    assert_eq!(pg.password.expose(), "");
+    assert_eq!(pg.connection.user, "");
+    assert_eq!(pg.connection.password.expose(), "");
     // A bad value of the file is an error in this mode.
     let bad = text.replace("base_path               = \"/\"", "base_path               = \"x\"");
     assert!(has_error(&fx.mode_errors(&bad, ReadMode::Nothing), "server.base_path"));

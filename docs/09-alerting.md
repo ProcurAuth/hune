@@ -196,7 +196,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | Test cases | `AL-` and a group letter | Section 32 |
 | Schema step | Step 4 | 26.3 |
 
-The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 when this part joined the specification (33.1). The threats T190 to T199 were free when the state database joined this part (33.4). A number of this part never changes.
+The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 (33.1). A number of this part never changes.
 
 ## 22. The alert document and its storage
 
@@ -4123,7 +4123,7 @@ W30 comes after W1 in the log (27.17). The order of the other lines is the order
 
 ### 29.10 print-config, print-reference and the start log
 
-`print-config` (13.20) prints one line for each key of 29.4 and 29.5 that has a value, in the order of 29.2. A duration shows in its canonical form, and a list shows in brackets. A secret shows as `<hidden>`, with the source of its value: `env:VAR` or `file:/path`. A key with the forms E or F shows its own name, without `_env` or `_file`. A `channel` block shows the keys of its type only.
+`print-config` (13.20) prints one line for each key of 29.4, 29.4a and 29.5 that has a value, in the order of 29.2. A duration shows in its canonical form, and a list shows in brackets. A secret shows as `<hidden>`, with the source of its value: `env:VAR` or `file:/path`. A key with the forms E or F shows its own name, without `_env` or `_file`. A `channel` block shows the keys of its type only.
 
 Four lines of the output for the file of 13.17 (29.11), one of each form:
 
@@ -4138,13 +4138,13 @@ The other lines have the same form, in the order of 29.2. For the file of 13.16,
 
 For a file with the block `alerting.postgres`, the lines of the block come after the keys of `alerting`. A secret has the form `alerting.postgres.password = <hidden>  # file:/run/secrets/alerting-pg/password`. The derived line `alerting.postgres.schema_version = 4  # derived` comes after the last key of the block (29.4a).
 
-`print-reference` (13.21) writes the blocks of this section from the key table in the code. `--format hcl` writes the blocks of 29.11 in the two profiles. `--format markdown` writes one table for the block `alerting` and one for the block `channel "<name>"`, with the columns of 13.21. The CI job `policy` compares the committed reference with the output.
+`print-reference` (13.21) writes the blocks of this section from the key table in the code. `--format hcl` writes the blocks of 29.11 in the two profiles. `--format markdown` writes one table for each block of 29.3, with the columns of 13.21. The CI job `policy` compares the committed reference with the output.
 
 The start log (13.22) follows the same rules. The line `server.config` holds one member for each line of `print-config`. The line `server.config.sources` holds the source of each value that is not `file`, for example `"channel \"ops-telegram\".bot_token": "file:/run/secrets/telegram/token"`. Hune never logs the value of a secret. One line `config.warning` comes for each warning of 29.9.
 
 ### 29.11 The reference rows and the example files
 
-The table "Blocks" of `docs/configuration-reference.md` gets the two rows of 29.3, after the row `geomap`. It gets one table for each of the two blocks, with the rows of 29.4 and 29.5.
+The table "Blocks" of `docs/configuration-reference.md` gets the five rows of 29.3, after the row `geomap`. It gets one table for each of the five blocks, with the rows of 29.4, 29.4a and 29.5.
 
 The local file (13.16) gets this block at its end, after the `clickhouse` block. The file still gives one warning: W1.
 
@@ -6067,7 +6067,7 @@ This section is the one list of the open points and of the decisions of the aler
 
 ### 33.1 The provisional numbers
 
-Settled: the merge of this part checked each block of 21.7 against the specification, the tests and the code of Hune 0.6.2. The blocks are D170 to D179, T150 to T189, C90 to C109 and W30 to W39. The decision of 33.4 added T190 to T199, which were free in the specification, the tests and the code. The other blocks are B700 to B799, FE-200 to FE-239 and the schema step 4. No other work used a number of these blocks. A number of this part never changes (21.7).
+Settled: the merge of this part checked each block of 21.7 against the specification, the tests and the code of Hune 0.6.2. The blocks are D170 to D179, T150 to T199, C90 to C109 and W30 to W39. The other blocks are B700 to B799, FE-200 to FE-239 and the schema step 4. No other work used a number of these blocks. A number of this part never changes (21.7).
 
 ### 33.2 The channel types and the SMTP client
 
@@ -6079,11 +6079,9 @@ Question: does Hune accept a channel key in a URL path, and plain text that Tele
 
 ### 33.4 Alerting with a read-only deployment
 
-Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided on 2026-12-02 by the owner: yes for `storage.read_only = true`. The alerts are read-only files `<uid>.alert.json` of the volumes, and their folder is their group (22.10, 22.11). The state is in the database of the block `alerting.postgres`, which is not a store (26.1a). The channels are those of `hune.hcl`, for example the type `portal`. Two pods share the state, and one leader runs the alerts (26.10).
+Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided: yes for `storage.read_only = true`, and no for a volume as the primary store (C90). The alerts of a read-only deployment are read-only files `<uid>.alert.json` of the volumes, and their folder is their group (22.10, 22.11). The state is in the database of the block `alerting.postgres`, which is not a store (26.1a). The channels are those of `hune.hcl`, for example the type `portal`. Two pods share the state, and one leader runs the alerts (26.10).
 
-This decision reverses the earlier decision of this item. The earlier text said no, by C90: a read-only deployment and a volume primary store could not run alerts. Its reason: the state needs the lock and the outbox of section 26, and a second PostgreSQL is a second store to operate. The new rule keeps one Hune database for each file (26.1a), so the deployment still operates one PostgreSQL.
-
-A volume as the primary store stays refused (C90): no measured use needs dashboards that a person edits next to alerts that nobody can edit. C90 to C103 and 26.1a give the rules. Rejected: a second form of connection block, a key that names a source block, and a schema of the state alone (26.1a, the reasons).
+The state needs the lock and the outbox of section 26, so it needs PostgreSQL. A file names one Hune database (26.1a), so a deployment operates one PostgreSQL. No measured use needs dashboards that a person edits next to alerts that nobody can edit, so a volume as the primary store is refused. C90 to C103 and 26.1a give the rules. Rejected: a second form of connection block, a key that names a source block, and a schema of the state alone (26.1a, the reasons).
 
 ### 33.5 A folder for an author with only `alert.write`
 
@@ -6185,11 +6183,11 @@ Question: how does the leader see a disable that the store removed before the ne
 
 ### 33.29 The state database of a read-only deployment
 
-Settled by default, after the decision of 33.4. The text applies these rules until the owner confirms or changes them.
+Settled by default. These rules apply the decision of 33.4. The text applies them until the owner confirms or changes them.
 
 1. One Hune database for each file (26.1a). The state goes into the database of `storage.postgres` when the file has this block, else into the database of `alerting.postgres` (C101). Rejected: a block `alerting.postgres` next to `storage.postgres`, which gives two databases with the same tables, one of them empty.
 2. One schema (26.1a rule 4). The database of `alerting.postgres` has the 16 tables of schema 4, and the tables of the documents stay empty. Rejected: a schema of the state alone, with its own number, lock, lint and fingerprints.
-3. The schema work of the state database runs at the start of `serve`, in the leader loop (26.1a rule 7). D20 gives this rule for each PostgreSQL store. It never delays `/readyz`, so the dashboards serve while the state database is away. Rejected: a separate command or a Job, which D20 removed for the store, and a schema work that delays `/readyz`.
+3. The schema work of the state database runs at the start of `serve`, in the leader loop (26.1a rule 7). D20 gives this rule for each PostgreSQL store. It never delays `/readyz`, so the dashboards serve while the state database is away. Rejected: a separate command or a Job, which D20 refuses for each store, and a schema work that delays `/readyz`.
 4. A read-only alert has no Disable and no Enable in Hune. A change of `enabled` is a change of its file (22.11). A silence stops the messages for a time, and it is state, not a document (25.13). Rejected: a flag `enabled` in the state, which would be a second switch that can contradict the file, with no version and no author.
 5. The dry run and the validate route stay refused for a read-only alert (33.17). Rejected: a dry run with `alert.read` and `source.query` only.
 6. `alert.write` is not published with `storage.read_only = true` (27.2), because no route can use it.

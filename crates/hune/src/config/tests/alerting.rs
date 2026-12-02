@@ -122,7 +122,10 @@ fn al_k01_each_key_of_29_4_has_its_range_and_no_coercion() {
         assert!(stage1(&set(&dist, key, max)).is_empty(), "{key}");
     }
     // Each key of the block is in the loops K01: a range for the numbers and the durations, a length for the texts.
-    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("alerting.")) {
+    // The keys of `alerting.postgres` have their own test (AL-K14).
+    for key in
+        SCHEMA.keys.iter().filter(|k| k.path.starts_with("alerting.") && !k.path.starts_with("alerting.postgres."))
+    {
         assert!(
             matches!(
                 key.kind,
@@ -229,13 +232,13 @@ fn al_k02_with_enabled_true_each_key_of_29_4_is_necessary() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K03: the contradictions C90 to C100, with the messages of 29.8.
+// AL-K03: the contradictions C90 to C100, with the messages of 29.8. C101 to C103 are in the module `alerting_postgres`.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn al_k03_c90_the_alert_module_needs_the_postgres_store_as_the_primary_store() {
+fn al_k03_c90_the_alert_module_refuses_a_volume_as_the_primary_store() {
     let fx = Fx::new();
-    // A volume is the primary store.
+    // A volume is the primary store: one message (29.8).
     let text = format!(
         "{}{}",
         replace_once(&fx.local(), "\nalerting {\n  enabled = false\n}\n", ""),
@@ -245,20 +248,32 @@ fn al_k03_c90_the_alert_module_needs_the_postgres_store_as_the_primary_store() {
             .unwrap()
     );
     let text = remove(&text, "alerting.ca_file");
+    let message = "alerting.enabled, storage.volume \"main\".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, or `storage.read_only = true`, but the primary store is `storage.volume \"main\"`; a volume never writes an alert";
     let errors = fx.errors(&text);
-    assert!(
-        errors.contains(&"alerting.enabled, storage.volume \"main\".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, but the primary store is `storage.volume \"main\"`; give `primary = true` to `storage.postgres`".to_string()),
-        "{errors:#?}"
+    assert!(errors.contains(&message.to_string()), "{errors:#?}");
+    // The block `alerting.postgres` does not change C90: a volume never writes an alert.
+    let state = fx.read_only();
+    let (_, postgres) = state.split_once("\n  postgres {\n").unwrap();
+    let postgres = format!("  postgres {{\n{}", postgres.split_once("\n  }\n").unwrap().0);
+    let with_state = replace_once(
+        &text,
+        "  public_url                 = \"https://hune.example.org\"\n",
+        &format!("  public_url                 = \"https://hune.example.org\"\n\n{postgres}\n  }}\n"),
     );
-    // `storage.read_only = true`.
+    assert_eq!(fx.errors(&with_state), [message]);
+    // `storage.read_only = true` with a read-only PostgreSQL store is valid: the state database is the database of
+    // `storage.postgres` (26.1a rule 1).
     let read_only =
         replace_once(&stores_read_only_postgres(&fx.distributed()), "storage {\n", "storage {\n  read_only = true\n");
     let read_only = set(&read_only, "server.history", "false");
-    let errors = fx.errors(&read_only);
-    assert!(
-        errors.contains(&"alerting.enabled, storage.read_only: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, but `storage.read_only` is true; no store accepts a write".to_string()),
-        "{errors:#?}"
-    );
+    let loaded = fx.load(&read_only).unwrap_or_else(|e| panic!("{e:#?}"));
+    assert!(loaded.config.storage.read_only);
+    let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
+    assert!(a.postgres.is_none());
+    assert_eq!(loaded.config.state_database().map(|d| d.database.as_str()), Some("hune"));
+    // `storage.read_only = true` with volumes only and the block `alerting.postgres` is valid (29.11).
+    let loaded = fx.load(&fx.read_only()).unwrap_or_else(|e| panic!("{e:#?}"));
+    assert_eq!(loaded.config.state_database().map(|d| d.database.as_str()), Some("hune_alerting"));
     // C10 first: a file with no primary store gets the error of C10 and not C90.
     let none = stores_read_only_postgres(&fx.distributed());
     let errors = fx.errors(&none);
@@ -466,7 +481,7 @@ fn al_k03_c100_the_ca_file_exists_exactly_when_a_channel_block_exists() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K04: the warnings W30 to W33.
+// AL-K04: the warnings W30 to W33. The second message of W30, W34 and W35 are in the module `alerting_postgres`.
 // ---------------------------------------------------------------------------------------
 
 /// The local file with the block `alerting` of the distributed file and the PostgreSQL store of the distributed file:
@@ -796,6 +811,10 @@ fn al_k06_the_email_user_accepts_the_three_forms() {
     assert_eq!(
         forms,
         [
+            "alerting.postgres.user Vef false",
+            "alerting.postgres.password Ef true",
+            "alerting.postgres.owner.user Vef false",
+            "alerting.postgres.owner.password Ef true",
             "channel.bot_token Ef true",
             "channel.webhook_url Ef true",
             "channel.api_key Ef true",
@@ -966,7 +985,7 @@ fn mode_errors(fx: &Fx, text: &str, mode: ReadMode) -> Vec<String> {
 
 /// The configuration files of the repository (29.1 rule 2), relative to the root. The manifest of 17.8 holds its file
 /// in the key `config.hcl`.
-const REPOSITORY_FILES: [&str; 11] = [
+const REPOSITORY_FILES: [&str; 13] = [
     "deploy/compose/volume/config.hcl",
     "deploy/compose/postgres/config.hcl",
     "deploy/kubernetes/10-config.yaml",
@@ -975,9 +994,11 @@ const REPOSITORY_FILES: [&str; 11] = [
     "tests/conformance/config.hcl",
     "tests/fixtures/config/local.hcl",
     "tests/fixtures/config/distributed.hcl",
+    "tests/fixtures/config/read-only.hcl",
     "fuzz/corpus/hcl_config/seed-deploy_compose_volume_config.hcl",
     "fuzz/corpus/hcl_config/seed-deploy_compose_postgres_config.hcl",
     "fuzz/corpus/hcl_config/seed-tests_fixtures_config_local.hcl",
+    "fuzz/corpus/hcl_config/seed-tests_fixtures_config_read-only.hcl",
 ];
 
 /// The text of a configuration file of the repository: the block scalar `config.hcl` of a manifest, or the file.
@@ -1012,6 +1033,7 @@ fn al_k13_each_configuration_file_of_the_repository_holds_the_block_alerting_and
     for source in [
         "tests/fixtures/config/local.hcl",
         "tests/fixtures/config/distributed.hcl",
+        "tests/fixtures/config/read-only.hcl",
         "deploy/compose/volume/config.hcl",
         "deploy/compose/postgres/config.hcl",
     ] {

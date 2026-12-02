@@ -245,3 +245,119 @@ fn import_grafana_write_uses_the_labels_of_the_clickhouse_blocks() {
     assert_eq!(out.code, 2, "{}", out.stderr);
     assert!(out.stderr.contains("storage.volume \"main\".history_keep"), "{}", out.stderr);
 }
+
+/// The file `tests/fixtures/config/read-only.hcl` (29.11) with its volume, its secret files and a state database on
+/// `127.0.0.1:<port>`. The secret files and the CA file of the block `alerting.postgres` exist only when `state_files` is
+/// true. The ops listener is on a free port where no process listens.
+fn read_only_config(root: &Path, port: u16, state_files: bool) -> PathBuf {
+    let volume = root.join("volume");
+    fs::create_dir_all(&volume).unwrap();
+    let ops = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let mut text = fs::read_to_string(repo("tests/fixtures/config/read-only.hcl"))
+        .unwrap()
+        .replace("/var/lib/hune/dashboards", &s(&volume))
+        .replace("0.0.0.0:9090", &ops.to_string())
+        .replace("host                = \"hune-alerting-rw\"", "host                = \"127.0.0.1\"")
+        .replace("host              = \"hune-alerting-rw\"", "host              = \"127.0.0.1\"")
+        .replace("port                = 5432", &format!("port                = {port}"))
+        .replace("port              = 5432", &format!("port              = {port}"));
+    assert_eq!(text.matches(&format!("= {port}\n")).count(), 2, "the two ports of the block");
+    let paths: Vec<String> = text
+        .lines()
+        .filter_map(|l| {
+            l.split_once("= \"/run/secrets/").map(|(_, rest)| format!("/run/secrets/{}", rest.trim_end_matches('"')))
+        })
+        .collect();
+    for (i, original) in paths.iter().enumerate() {
+        let local = root.join(format!("secret-{state_files}-{i}"));
+        let state = original.starts_with("/run/secrets/alerting-pg");
+        if !state || state_files {
+            let content = if original.ends_with(".pem") || original.ends_with(".crt") {
+                fs::read_to_string(repo("tests/fixtures/config/ca-a.pem")).unwrap()
+            } else if original.ends_with("jwks.json") {
+                fs::read_to_string(repo("tests/fixtures/config/jwks.json")).unwrap()
+            } else if original.contains("api-key") {
+                "api_key\n".to_owned()
+            } else if original.ends_with("username") {
+                format!("role_{i}\n")
+            } else {
+                "secret\n".to_owned()
+            };
+            fs::write(&local, content).unwrap();
+        }
+        text = text.replace(&format!("\"{original}\""), &format!("\"{}\"", s(&local)));
+    }
+    let config = root.join(if state_files { "hune.hcl" } else { "no-state-files.hcl" });
+    fs::write(&config, text).unwrap();
+    config
+}
+
+#[test]
+fn al_k15_no_subcommand_other_than_serve_connects_to_the_state_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap();
+    // The fake server of the state database: a listener that never accepts. A connection would wait in its queue.
+    let fake = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fake.set_nonblocking(true).unwrap();
+    let port = fake.local_addr().unwrap().port();
+    // The check sees a connection: one probe connection waits in the queue, and the check takes it.
+    let _probe = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut seen = false;
+    for _ in 0..100 {
+        if fake.accept().is_ok() {
+            seen = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(seen, "the probe connection");
+    let config = read_only_config(&root, port, true);
+    let missing = read_only_config(&root, port, false);
+    // `check-config` and `print-config` read each value of the block and its CA file, and never connect.
+    for command in ["check-config", "print-config"] {
+        let out = hune(&[command, "-c", &s(&config)]);
+        assert_eq!(out.code, 0, "{command}: {}", out.stderr);
+        let out = hune(&[command, "-c", &s(&missing)]);
+        assert_eq!(out.code, 1, "{command}");
+        assert!(out.stderr.contains("alerting.postgres.password: cannot read the file"), "{command}: {}", out.stderr);
+    }
+    // `health`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block and not its CA
+    // file: the file with no such file passes their checks. Each command then stops for its own reason: no process
+    // listens on the ops port, and the file has no primary store.
+    let export = root.join("export");
+    copy_dir(&repo("tests/fixtures/grafana/export"), &export);
+    let folders = root.join("folders.map.json");
+    fs::rename(export.join("folders.map.json"), &folders).unwrap();
+    let to = s(&root.join("out"));
+    let from = s(&root.join("volume"));
+    let commands: Vec<Vec<String>> = vec![
+        vec!["health".into(), "-c".into(), s(&missing)],
+        vec!["export".into(), "-c".into(), s(&missing), "--to".into(), to],
+        vec!["import".into(), "-c".into(), s(&missing), "--from".into(), from],
+        vec!["copy-store".into(), "--from".into(), s(&missing), "--to".into(), s(&missing)],
+        vec!["restore".into(), "-c".into(), s(&missing), "--uid".into(), "nothing-here".into()],
+        vec![
+            "import-grafana".into(),
+            "--in".into(),
+            s(&export),
+            "--source-map".into(),
+            "clickhouse=prod".into(),
+            "--folders".into(),
+            s(&folders),
+            "-c".into(),
+            s(&missing),
+        ],
+    ];
+    for args in &commands {
+        let out = hune(args);
+        assert!(!out.stderr.contains("alerting.postgres"), "{args:?}: {}", out.stderr);
+        assert!(!out.stderr.contains("cannot read the file"), "{args:?}: {}", out.stderr);
+        let reason = if args[0] == "health" { "cannot connect to" } else { "the file has no primary store" };
+        assert!(out.code != 0 && out.stderr.contains(reason), "{args:?}: {}", out.stderr);
+    }
+    // No command connected to the fake server.
+    match fake.accept() {
+        Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock, "{e}"),
+        Ok((_, peer)) => panic!("a command connected to the state database from {peer}"),
+    }
+}

@@ -13,6 +13,7 @@ const SSL_VERIFY_FULL: &[Term] = &[Term { key: "storage.postgres.sslmode", equal
 const TELEMETRY_ON: &[Term] = &[Term { key: "telemetry.enabled", equals: "true" }];
 const PLAIN_HTTP_OFF: &[Term] = &[Term { key: "access.pdp.plain_http", equals: "false" }];
 const ALERTING_ON: &[Term] = &[Term { key: "alerting.enabled", equals: "true" }];
+const ALERTING_SSL_VERIFY_FULL: &[Term] = &[Term { key: "alerting.postgres.sslmode", equals: "verify-full" }];
 // The local mode key of a `channel` block (29.5): the keys of a type exist only with that type (C98).
 const CHANNEL_TELEGRAM: &[Term] = &[Term { key: "channel.type", equals: "telegram" }];
 const CHANNEL_DISCORD: &[Term] = &[Term { key: "channel.type", equals: "discord" }];
@@ -96,7 +97,7 @@ static CHANNEL_REFERENCES: [RefBlock; 3] = [
 ];
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 28] = [
+static BLOCKS: [BlockDesc; 31] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -188,8 +189,29 @@ static BLOCKS: [BlockDesc; 28] = [
     BlockDesc::new(
         "alerting",
         "alerting",
-        "The alert module (section 29). The block is always in the file. With `alerting.enabled = false`, it has no other key.",
+        "The alert module (section 29). The block is always in the file. With `alerting.enabled = false`, it has no other key and no block.",
     ),
+    // 29.3 and 29.4a: the state database of a file with no block `storage.postgres` (26.1a). The engine forbids the block
+    // with `alerting.enabled = false` (C97). C101 decides if the block is necessary.
+    BlockDesc {
+        forbidden_text: "`alerting.enabled = false` (C97), or the file has the block `storage.postgres` (C101)",
+        ..BlockDesc::new(
+            "alerting.postgres",
+            "alerting.postgres",
+            "The state database of the alerts in a file with no block `storage.postgres` (26.1a). Its keys are the connection keys of `storage.postgres`, with the same checks. The database is not a store: the catalog never reads it, and only `serve` connects to it.",
+        )
+        .when_optional(ALERTING_ON, "`alerting.enabled = true` and the file has no block `storage.postgres` (C101)")
+    },
+    BlockDesc::new("alerting.postgres.tls", "alerting.postgres.tls", "The TLS link to the state database (12.14).")
+        .when(ALERTING_SSL_VERIFY_FULL),
+    BlockDesc {
+        necessary_text: "the block `alerting.postgres` exists",
+        ..BlockDesc::new(
+            "alerting.postgres.owner",
+            "alerting.postgres.owner",
+            "The owner role of the state database. The leader loop of `serve` uses it to create or upgrade the schema (26.1a). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `alerting.postgres`.",
+        )
+    },
     BlockDesc::new(
         "channel",
         "channel",
@@ -254,7 +276,7 @@ const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
 const CHANNEL_OTHER_TYPE: &str = "the type is another";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 241] = [
+static KEYS: [KeyDesc; 258] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -1418,7 +1440,7 @@ static KEYS: [KeyDesc; 241] = [
     KeyDesc::new(
         "alerting.enabled",
         Kind::Bool,
-        "The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store (C90).",
+        "The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store, or `storage.read_only = true` (C90). The state database follows 26.1a (C101).",
     )
     .refs(Ref::Bool(false), Ref::Bool(true)),
     KeyDesc::new(
@@ -1527,6 +1549,109 @@ static KEYS: [KeyDesc; 241] = [
     .when_optional(ALERTING_ON, "`alerting.enabled = true` and the file has a `channel` block")
     .forbidden("`alerting.enabled = false`, or the file has no `channel` block (C100)")
     .refs(Ref::Absent, Ref::Str("/run/secrets/alerting-ca/ca.pem")),
+    // 29.4a: alerting.postgres. The connection keys of `storage.postgres` (13.10), with the same kinds, forms and checks,
+    // and no key of a store. No reference file holds the block, so each value is a value of the reference document only.
+    KeyDesc::new(
+        "alerting.postgres.host",
+        text(1, 253, TextRule::HostOrIp),
+        "The host of the PostgreSQL server of the state database. Give the primary server itself, never a pooler (26.1a rule 13).",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Str("hune-alerting-rw")),
+    KeyDesc::new("alerting.postgres.port", Kind::Integer { min: 1, max: 65535 }, "The port of the PostgreSQL server.")
+        .necessary(STATE_NECESSARY)
+        .doc_ref(Ref::Int(5432)),
+    KeyDesc::new("alerting.postgres.database", text(1, 63, TextRule::NoControl), "The name of the state database.")
+        .necessary(STATE_NECESSARY)
+        .doc_ref(Ref::Str("hune_alerting")),
+    KeyDesc::new(
+        "alerting.postgres.user",
+        text(1, 63, TextRule::NoControl),
+        "The name of the application role: the role of `serve` (5.25).",
+    )
+    .forms(Forms::Vef)
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::File("/run/secrets/alerting-pg/username")),
+    KeyDesc::new("alerting.postgres.password", text(1, 1024, TextRule::Any), "The password of the application role.")
+        .secret()
+        .necessary(STATE_NECESSARY)
+        .doc_ref(Ref::File("/run/secrets/alerting-pg/password")),
+    KeyDesc::new(
+        "alerting.postgres.sslmode",
+        Kind::Enum(&["verify-full", "disable"]),
+        "The value `verify-full` checks the certificate and the name (12.14).",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Str("verify-full")),
+    KeyDesc::new("alerting.postgres.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .necessary(STATE_TLS_NECESSARY)
+        .forbidden(STATE_TLS_FORBIDDEN)
+        .doc_ref(Ref::Str("/run/secrets/alerting-pg-ca/ca.crt")),
+    KeyDesc::new(
+        "alerting.postgres.tls.server_name",
+        text(1, 253, TextRule::DnsName),
+        "The name that the certificate must hold.",
+    )
+    .necessary(STATE_TLS_NECESSARY)
+    .forbidden(STATE_TLS_FORBIDDEN)
+    .doc_ref(Ref::Str("hune-alerting-rw")),
+    KeyDesc::new(
+        "alerting.postgres.max_connections",
+        Kind::Integer { min: 2, max: 64 },
+        "The size of the pool of the routes of the state. The lock session is not in the pool (26.10 rule 1).",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Int(4)),
+    KeyDesc::new("alerting.postgres.connect_timeout", seconds(1, 60), "The longest wait for a connection.")
+        .necessary(STATE_NECESSARY)
+        .doc_ref(Ref::Str("5s")),
+    KeyDesc::new(
+        "alerting.postgres.statement_timeout",
+        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
+        "The longest statement. Hune also uses it as `idle_in_transaction_session_timeout` (5.23).",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Str("10s")),
+    KeyDesc::new(
+        "alerting.postgres.schema_lock_timeout",
+        seconds(1, 600),
+        "The longest wait for the schema lock, and for each lock of the schema work (26.1a rule 6). The key has no default.",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Str("60s")),
+    KeyDesc::new(
+        "alerting.postgres.owner.host",
+        text(1, 253, TextRule::HostOrIp),
+        "The host of the owner connection. Give the primary server itself, never a pooler.",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Str("hune-alerting-rw")),
+    KeyDesc::new(
+        "alerting.postgres.owner.port",
+        Kind::Integer { min: 1, max: 65535 },
+        "The port of the owner connection.",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Int(5432)),
+    KeyDesc::new(
+        "alerting.postgres.owner.user",
+        text(1, 63, TextRule::NoControl),
+        "The name of the owner role: the role that owns the database. It differs from `alerting.postgres.user` (C102).",
+    )
+    .forms(Forms::Vef)
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::File("/run/secrets/alerting-pg-owner/username")),
+    KeyDesc::new("alerting.postgres.owner.password", text(1, 1024, TextRule::Any), "The password of the owner role.")
+        .secret()
+        .necessary(STATE_NECESSARY)
+        .doc_ref(Ref::File("/run/secrets/alerting-pg-owner/password")),
+    KeyDesc::new(
+        "alerting.postgres.owner.statement_timeout",
+        seconds(1, 3600),
+        "The longest statement of the schema work. The owner session uses `alerting.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `alerting.postgres.schema_lock_timeout` (C103).",
+    )
+    .necessary(STATE_NECESSARY)
+    .doc_ref(Ref::Str("120s")),
     // 29.5: channel. The key `type` is the local mode key: the keys of a type exist only with that type (C98). The keys
     // `base_url` and `user` have one variant for each type that uses them. The reference values of the types
     // `telegram`, `portal` and `webhook` come from the reference blocks (`CHANNEL_REFERENCES`). Each other value is a
@@ -1688,6 +1813,11 @@ static KEYS: [KeyDesc; 241] = [
     .doc_ref(Ref::StrList(&["oncall@example.org"])),
 ];
 
+/// The texts of the columns of the keys of the block `alerting.postgres` (29.4a).
+const STATE_NECESSARY: &str = "the block `alerting.postgres` exists";
+const STATE_TLS_NECESSARY: &str = "`alerting.postgres.sslmode = \"verify-full\"`";
+const STATE_TLS_FORBIDDEN: &str = "`alerting.postgres.sslmode = \"disable\"`";
+
 /// The text of the column "Necessary when" of a key of the block `geomap`.
 const GEOMAP_NECESSARY: &str = "the block `geomap` exists";
 
@@ -1726,6 +1856,8 @@ mod tests {
                 "prometheus.header_value",
                 "mysql.password",
                 "redis.password",
+                "alerting.postgres.password",
+                "alerting.postgres.owner.password",
                 "channel.bot_token",
                 "channel.webhook_url",
                 "channel.api_key",
@@ -1765,6 +1897,10 @@ mod tests {
                 "mysql.password",
                 "redis.user",
                 "redis.password",
+                "alerting.postgres.user",
+                "alerting.postgres.password",
+                "alerting.postgres.owner.user",
+                "alerting.postgres.owner.password",
                 "channel.bot_token",
                 "channel.webhook_url",
                 "channel.api_key",

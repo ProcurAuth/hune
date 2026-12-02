@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45, C60 to C66,
-//! C70 to C72, C74, C80 to C84, C90 to C96, C99 and C100 (stage 3 of 13.19) and the warnings W1 to W15, W18, W19 and
-//! W30 to W33 (13.15, 29.9).
+//! C70 to C72, C74, C80 to C84, C90 to C96 and C99 to C103 (stage 3 of 13.19) and the warnings W1 to W15, W18, W19
+//! and W30 to W35 (13.15, 29.9).
 //!
 //! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C66, C73, C83, C97 and C98 as mode errors in stage 1.
 
@@ -171,7 +171,7 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     // C2, C10 and C30 to C36: the stores.
     store_rules(c, &mut errors);
     // C37 and C38: the owner block of the PostgreSQL store.
-    postgres_owner_rules(c, &mut errors);
+    postgres_owner_rules(c, "storage.postgres", &mut errors);
 
     // C28 and C29: the repeat limits of the dashboard. A key that is absent has its default (13.7).
     let repeat = |key: &str, default: usize| match c.get(key).map(|k| &k.value) {
@@ -241,8 +241,9 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
 /// the end of the message, and the comparison that the two values must not pass.
 type PairRule = (&'static str, &'static str, &'static str, &'static str, fn(u64, u64) -> bool);
 
-/// C90 to C96, C99 and C100: the block `alerting` and the `channel` blocks (29.8). Each check uses the values of the
-/// file only. With `alerting.enabled = false` the engine already refused each other key and each `channel` block (C97).
+/// C90 to C96 and C99 to C103: the block `alerting`, its block `postgres` and the `channel` blocks (29.8). Each check
+/// except C102 uses the values of the file only. With `alerting.enabled = false` the engine already refused each other
+/// key, the block `alerting.postgres` and each `channel` block (C97).
 fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
     if boolean(c, "alerting.enabled") != Some(true) {
         return;
@@ -373,28 +374,46 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
         )),
         _ => {}
     }
+    // C101: a file names one Hune database (26.1a). The block `alerting.postgres` exists when the file has no block
+    // `storage.postgres`, and only then.
+    let state_block = c.blocks().iter().find(|b| b.label.is_none() && b.path == "alerting.postgres");
+    match (c.has_block("storage.postgres"), state_block) {
+        (false, None) => {
+            let line = c.blocks().iter().find(|b| b.path == "alerting").map(|b| b.line);
+            errors.push(ConfigError::new(
+                "alerting.postgres",
+                "missing block; expected the state database of the alerts, because the file has no block `storage.postgres`",
+                line,
+            ));
+        }
+        (true, Some(block)) => errors.push(ConfigError::at(
+            "alerting.postgres",
+            "not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database",
+            block.line,
+        )),
+        _ => {}
+    }
+    // C102 and C103: the owner block of the state database, as C37 and C38.
+    postgres_owner_rules(c, "alerting.postgres", errors);
 }
 
-/// C90: `alerting.enabled = true` needs the PostgreSQL store as the primary store. The check runs after C10 found
+/// C90: `alerting.enabled = true` refuses a volume as the primary store, because a volume never writes an alert
+/// (22.11). The PostgreSQL primary store and `storage.read_only = true` are valid. The check runs after C10 found
 /// exactly one primary store, or `storage.read_only = true` and no primary store.
 fn alerting_store(c: &Checked, errors: &mut Vec<ConfigError>) {
     let stores = store_views(c);
     let primaries: Vec<&StoreView<'_>> = stores.iter().filter(|s| s.primary).collect();
     let read_only = matches!(c.get("storage.read_only").map(|k| &k.value), Some(Value::Bool(true)));
-    match (primaries.as_slice(), read_only) {
-        ([volume], false) if volume.path.is_some() => errors.push(contradiction(
+    if let ([volume], false) = (primaries.as_slice(), read_only)
+        && volume.path.is_some()
+    {
+        errors.push(contradiction(
             &format!("alerting.enabled, {}.primary", volume.shown),
             format!(
-                "`alerting.enabled` (true) needs the PostgreSQL store as the primary store, but the primary store is `{}`; give `primary = true` to `storage.postgres`",
+                "`alerting.enabled` (true) needs the PostgreSQL store as the primary store, or `storage.read_only = true`, but the primary store is `{}`; a volume never writes an alert",
                 volume.shown
             ),
-        )),
-        ([], true) => errors.push(contradiction(
-            "alerting.enabled, storage.read_only",
-            "`alerting.enabled` (true) needs the PostgreSQL store as the primary store, but `storage.read_only` is true; no store accepts a write"
-                .to_string(),
-        )),
-        _ => {}
+        ));
     }
 }
 
@@ -1173,34 +1192,37 @@ fn store_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
     }
 }
 
-/// C37 and C38: the owner block of `storage.postgres`. C37 compares the effective values of the two users, and a
-/// read mode that does not read a user value skips it, as C20 does.
-fn postgres_owner_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
-    // C37: the owner role is not the role of `serve`. The role of `serve` has no right to change the schema.
-    if let (Some(owner), Some(app)) = (text(c, "storage.postgres.owner.user"), text(c, "storage.postgres.user"))
+/// The owner block of a Hune database: C37 and C38 for `storage.postgres`, C102 and C103 for `alerting.postgres`
+/// (29.8). The first rule compares the effective values of the two users, and a read mode that does not read a user
+/// value skips it, as C20 does. The second rule uses the values of the file only.
+fn postgres_owner_rules(c: &Checked, block: &str, errors: &mut Vec<ConfigError>) {
+    let key = |name: &str| format!("{block}.{name}");
+    let (owner_user, user) = (key("owner.user"), key("user"));
+    // C37 and C102: the owner role is not the role of `serve`. The role of `serve` has no right to change the schema.
+    if let (Some(owner), Some(app)) = (text(c, &owner_user), text(c, &user))
         && owner == app
     {
         errors.push(contradiction(
-            "storage.postgres.owner.user, storage.postgres.user",
+            &format!("{owner_user}, {user}"),
             format!(
-                "`storage.postgres.owner.user` ({}) equals `storage.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role",
+                "`{owner_user}` ({}) equals `{user}`; the role of `serve` must not own the schema and must not change it; give the owner its own role",
                 quote(owner)
             ),
         ));
     }
-    // C38: the wait for the schema lock is one statement of the owner session.
-    if let (Some(Value::DurationMs(statement)), Some(Value::DurationMs(lock))) = (
-        c.get("storage.postgres.owner.statement_timeout").map(|k| &k.value),
-        c.get("storage.postgres.schema_lock_timeout").map(|k| &k.value),
-    ) && statement <= lock
+    // C38 and C103: the wait for the schema lock is one statement of the owner session.
+    let (statement_key, lock_key) = (key("owner.statement_timeout"), key("schema_lock_timeout"));
+    if let (Some(Value::DurationMs(statement)), Some(Value::DurationMs(lock))) =
+        (c.get(&statement_key).map(|k| &k.value), c.get(&lock_key).map(|k| &k.value))
+        && statement <= lock
     {
         let shown = |key: &str| c.get(key).map(|k| k.value.print()).unwrap_or_default();
         errors.push(contradiction(
-            "storage.postgres.owner.statement_timeout, storage.postgres.schema_lock_timeout",
+            &format!("{statement_key}, {lock_key}"),
             format!(
-                "`storage.postgres.owner.statement_timeout` ({}) is not more than `storage.postgres.schema_lock_timeout` ({}): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout",
-                shown("storage.postgres.owner.statement_timeout"),
-                shown("storage.postgres.schema_lock_timeout")
+                "`{statement_key}` ({}) is not more than `{lock_key}` ({}): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout",
+                shown(&statement_key),
+                shown(&lock_key)
             ),
         ));
     }
@@ -1280,13 +1302,15 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             "access.mode is open: Hune checks no identity and asks no PDP. A proxy that authenticates the users must guard each route of server.listen.".to_string(),
         ));
     }
-    // W30 comes after W1 (29.9).
+    // W30 comes after W1 (29.9). The stores choose the message: with `storage.read_only = true`, no route saves an alert.
     let alerting_on = boolean(c, "alerting.enabled") == Some(true);
     if alerting_on && text(c, "access.mode") == Some("open") {
-        out.push(warning(
-            "alerting.enabled",
-            "alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.".to_string(),
-        ));
+        let message = if boolean(c, "storage.read_only") == Some(true) {
+            "alerting.enabled is true and access.mode is open: each request that reaches server.listen can read each alert, silence it and send a test through each channel."
+        } else {
+            "alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel."
+        };
+        out.push(warning("alerting.enabled", message.to_string()));
     }
     if authzen {
         let wildcard = text(c, "server.listen")
@@ -1479,7 +1503,7 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
     out
 }
 
-/// W31 to W33 (29.9), in the order of the table. W30 comes after W1.
+/// W31 to W35 (29.9), in the order of the table. W30 comes after W1.
 fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
     let integer = |path: &str| match c.get(path).map(|k| &k.value) {
         Some(Value::Int(n)) => Some(*n),
@@ -1518,6 +1542,23 @@ fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
             "alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message."
                 .to_string(),
         ));
+    }
+    // W34 and W35: the state database without TLS, as W5 and W5a for `storage.postgres`. The owner connection has its
+    // own host, and its password goes without TLS to a host that is not a loopback address.
+    if text(c, "alerting.postgres.sslmode") == Some("disable") {
+        if text(c, "alerting.postgres.host").is_some_and(|host| !is_loopback_host(host)) {
+            out.push(warning(
+                "alerting.postgres.sslmode",
+                "alerting.postgres.sslmode is disable for a host that is not a loopback address.".to_string(),
+            ));
+        }
+        if text(c, "alerting.postgres.owner.host").is_some_and(|host| !is_loopback_host(host)) {
+            out.push(warning(
+                "alerting.postgres.owner.host",
+                "alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address."
+                    .to_string(),
+            ));
+        }
     }
 }
 

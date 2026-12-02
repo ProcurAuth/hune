@@ -4,7 +4,7 @@
 
 use super::lifecycle::StartError;
 use super::state::{AppState, Services, StopStage};
-use crate::config::{LogLevel, POSTGRES_STORE_ID, PostgresConfig, SslMode};
+use crate::config::{LogLevel, POSTGRES_STORE_ID, PostgresConfig, PostgresConnection, SslMode};
 use crate::log::StoreCounts;
 use hune_store::{
     AnyStore, Catalog, PgOptions, PgOwnerOptions, PgSslMode, PgStore, SchemaError, SchemaErrorKind, StoreEvent,
@@ -23,7 +23,8 @@ pub(crate) const NO_HISTORY_KEEP: u32 = 1;
 /// `password_env` or `password_file`. `check_role` is `true` for `serve` only (5.29, step 6).
 /// The function changes no value: a configuration that cannot work gives an error.
 pub(crate) fn pg_options(pg: &PostgresConfig, check_role: bool) -> Result<PgOptions, String> {
-    let sslmode = match (pg.sslmode, &pg.tls) {
+    let conn = &pg.connection;
+    let sslmode = match (conn.sslmode, &conn.tls) {
         (SslMode::Disable, _) => PgSslMode::Disable,
         (SslMode::VerifyFull, Some(tls)) => {
             PgSslMode::VerifyFull { ca_pem: tls.ca_pem.clone(), server_name: tls.server_name.clone() }
@@ -33,33 +34,33 @@ pub(crate) fn pg_options(pg: &PostgresConfig, check_role: bool) -> Result<PgOpti
         }
     };
     Ok(PgOptions {
-        host: pg.host.clone(),
-        port: pg.port,
-        database: pg.database.clone(),
-        user: pg.user.clone(),
-        password: Some(pg.password.expose().to_owned()),
+        host: conn.host.clone(),
+        port: conn.port,
+        database: conn.database.clone(),
+        user: conn.user.clone(),
+        password: Some(conn.password.expose().to_owned()),
         sslmode,
-        max_connections: pg.max_connections as usize,
-        connect_timeout: pg.connect_timeout,
-        statement_timeout: pg.statement_timeout,
+        max_connections: conn.max_connections as usize,
+        connect_timeout: conn.connect_timeout,
+        statement_timeout: conn.statement_timeout,
         poll_interval: pg.poll_interval,
         history_keep: pg.history_keep.unwrap_or(NO_HISTORY_KEEP),
         check_role,
     })
 }
 
-/// Builds the options of the owner role from the block `storage.postgres.owner` and the key
-/// `storage.postgres.schema_lock_timeout` (13.10, 5.28). The function changes no value.
+/// Builds the options of the owner role from the block `owner` of a Hune database and the key `schema_lock_timeout` of
+/// the database (13.10, 29.4a, 5.28). The function changes no value.
 ///
 /// The database, the TLS settings and the connect timeout of the owner connection are those of [`pg_options`].
-pub(crate) fn owner_options(pg: &PostgresConfig) -> PgOwnerOptions {
+pub(crate) fn owner_options(conn: &PostgresConnection) -> PgOwnerOptions {
     PgOwnerOptions {
-        host: pg.owner.host.clone(),
-        port: pg.owner.port,
-        user: pg.owner.user.clone(),
-        password: Some(pg.owner.password.expose().to_owned()),
-        statement_timeout: pg.owner.statement_timeout,
-        lock_timeout: pg.schema_lock_timeout,
+        host: conn.owner.host.clone(),
+        port: conn.owner.port,
+        user: conn.owner.user.clone(),
+        password: Some(conn.owner.password.expose().to_owned()),
+        statement_timeout: conn.owner.statement_timeout,
+        lock_timeout: conn.schema_lock_timeout,
     }
 }
 
@@ -72,7 +73,7 @@ fn same_cause(a: &SchemaError, b: &SchemaError) -> bool {
 /// time for each change of the cause, and the function waits `connect_timeout` and tries again with no limit. A
 /// refusal writes `store.schema.refused` and stops the start. Each fact of the work becomes its log line.
 async fn prepare_postgres(state: &AppState, pg: &PostgresConfig, options: &PgOptions) -> Result<(), StartError> {
-    let owner = owner_options(pg);
+    let owner = owner_options(&pg.connection);
     let log = state.logger.clone();
     let mut waiting: Option<SchemaError> = None;
     loop {

@@ -168,7 +168,7 @@ pub(super) async fn open_postgres(pg: &PostgresConfig, config_path: &Path) -> Re
 /// is the message of the schema work: it names the key, the value and the reason.
 pub(super) async fn prepare_postgres(pg: &PostgresConfig, out: &mut dyn Write) -> Result<(), String> {
     let options = pg_options(pg, false)?;
-    let owner = owner_options(pg);
+    let owner = owner_options(&pg.connection);
     let log = Logger::memory(LogLevel::Info);
     let result = prepare_schema(&options, &owner, &mut |event| log.store_schema_event(&event)).await;
     for line in log.memory_lines() {
