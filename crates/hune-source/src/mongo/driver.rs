@@ -999,6 +999,28 @@ mod tests {
     }
 
     #[test]
+    fn a_percent_sign_before_a_character_of_more_than_one_byte_is_an_error_and_not_a_panic() {
+        // C-3 of the security review C: the driver read the two bytes after each `%` of the user information as a
+        // text, and a cut inside a character panics. The panic text showed the character of the password.
+        for (text, what) in [
+            ("mongodb://hune:p%\u{20AC}x@h/", "password"),
+            ("mongodb://hune:p%a\u{20AC}@h/", "password"),
+            ("mongodb://hune:p%\u{10348}@h/", "password"),
+            ("mongodb://h%\u{E9}u:pw-marker@h/", "username"),
+        ] {
+            let e = std::panic::catch_unwind(|| parse_uri(text)).expect("no panic").expect_err(text);
+            assert!(
+                e.starts_with("expected a MongoDB connection string that the driver accepts, found \"mongodb://"),
+                "{e}"
+            );
+            assert!(e.ends_with(&format!(": {what} cannot contain unescaped %")), "{e}");
+            if what == "password" {
+                assert!(e.contains(":<hidden>@h/") && e.is_ascii(), "{e}");
+            }
+        }
+    }
+
+    #[test]
     fn a_secret_option_with_a_kelvin_sign_is_hidden_in_the_message_of_the_driver() {
         // C-2: the driver lowercases `tlsCertificate\u{212A}eyFilePassword` to the name of a refused option.
         let e = refused("mongodb://hune_ro@h/?tlsCertificate\u{212A}eyFilePassword=pw-kelvin&tls=true");

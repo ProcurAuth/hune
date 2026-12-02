@@ -159,7 +159,8 @@ copyright line.
 ## Vendored crate
 
 The directory `vendor/mongodb/` is a copy of the crate `mongodb` 3.10.0, under the licence Apache-2.0. Hune changes it in a few
-places, so that the driver reads no environment variable. Each changed Rust line has a comment that starts with `// hune:`.
+places, so that the driver reads no environment variable and its parser of the URI does not panic. Each changed Rust line has a
+comment that starts with `// hune:`.
 `vendor/mongodb.patch` holds the changes, and `vendor/mongodb.lock.json` holds the hash of each file. The copy keeps the text
 of the licence in `vendor/mongodb/LICENSE`.
 

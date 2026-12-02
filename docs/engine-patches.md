@@ -255,7 +255,7 @@ The test `tests/frontend/engine_removals.test.mjs` holds the names, the options 
 
 ## Local copy of the MongoDB driver
 
-Hune uses a patched copy of the crate `mongodb` 3.10.0. The copy reads no environment variable.
+Hune uses a patched copy of the crate `mongodb` 3.10.0. The copy reads no environment variable. The edit M5 also removes a panic of the parser of the URI.
 The edits are not for the upstream repository. No pull request, no issue and no message goes to the driver project.
 
 ### Rules
@@ -279,6 +279,7 @@ Checksum of the original package (the `checksum` of `mongodb` 3.10.0 in `Cargo.l
 | M2 | `src/otel.rs` | `OTEL_RUST_INSTRUMENTATION_MONGODB_ENABLED`, `OTEL_RUST_INSTRUMENTATION_MONGODB_QUERY_TEXT_MAX_LENGTH` | The default is "off" and 0. | None. The feature `opentelemetry` is off, so the file is not compiled. |
 | M3 | `src/client/auth/oidc.rs` | `AZURE_FEDERATED_TOKEN_FILE`, `AWS_WEB_IDENTITY_TOKEN_FILE` | The path of the token is the Kubernetes default. | None. Hune uses SCRAM-SHA-256 only. |
 | M4 | `src/client/csfle/state_machine.rs` | `GCE_METADATA_HOST` | The host is `metadata.google.internal`. | None. The feature `in-use-encryption` is off. |
+| M5 | `src/client/options.rs` | No variable. The function `validate_and_parse_userinfo` cuts the text after each `%` of the user information at its byte 2. A cut inside a character of two bytes or more panics, and the panic text shows that character. | The check reads the two bytes with `as_bytes()`. | Such a `%` gives the error `password cannot contain unescaped %` of the driver. The start stops with the error of 13.13 check 3, and the message hides the password (security review C, C-3). |
 
 The files `src/test.rs` and `src/client/options/test.rs` of the copy read variables in test code. Cargo does not compile them for Hune, and the policy check skips them.
 
@@ -286,8 +287,10 @@ The files `src/test.rs` and `src/client/options/test.rs` of the copy read variab
 
 The test file `crates/hune-source/tests/mongosource_hello.rs` starts the driver with the platform variables set and records the `hello` on the server side. It fails with the original `handshake.rs`: the message then holds `client.env`.
 
+The unit test `a_percent_sign_before_a_character_of_more_than_one_byte_is_an_error_and_not_a_panic` of `crates/hune-source/src/mongo/driver.rs` checks M5. It panics with the original `options.rs`.
+
 ### Open
 
-- A new release of the driver is a new change. The edits M1 to M4 must be made again, and the lock and the patch must be made again from the new package.
+- A new release of the driver is a new change. The edits M1 to M5 must be made again, and the lock and the patch must be made again from the new package.
 - The audit of the other crates of the tree is in 13.23. Each read that stays is a decision of the project.
 

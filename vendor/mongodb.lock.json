@@ -83,7 +83,7 @@
   {"path": "src/client/csfle/state_machine.rs", "sha256": "6b11517178fcc5cf0d1d078741643ec5581458b0e2c594b8b8283f9d63c0605f", "upstream_sha256": "7a73cb994d41716c5ac22ca0f8890e65b77d95d48e18a6477ab74ad33f8e688b"},
   {"path": "src/client/executor.rs", "sha256": "5f6bf2730220b248858be705f59c00aa3578a3386098bcb2b3ea432284b1e3dc", "upstream_sha256": "5f6bf2730220b248858be705f59c00aa3578a3386098bcb2b3ea432284b1e3dc"},
   {"path": "src/client/executor/retry.rs", "sha256": "197e6c8d65b0ea8b667a02ada2ea16a2b9fd19857d9d820a4a57a48941af48b4", "upstream_sha256": "197e6c8d65b0ea8b667a02ada2ea16a2b9fd19857d9d820a4a57a48941af48b4"},
-  {"path": "src/client/options.rs", "sha256": "57418a6d3f66ddc60ffd1085c614f623875a20cb475045faea7b301bc003e102", "upstream_sha256": "57418a6d3f66ddc60ffd1085c614f623875a20cb475045faea7b301bc003e102"},
+  {"path": "src/client/options.rs", "sha256": "f6fbe5a8b2b64e71def4e6636cbc502ee76ed06818feeffd27d58b7a2495dbde", "upstream_sha256": "57418a6d3f66ddc60ffd1085c614f623875a20cb475045faea7b301bc003e102"},
   {"path": "src/client/options/bulk_write.rs", "sha256": "8772d28c5cf2299eeeba51a8ce177754447e152cf97b090b014487f6a438ddbc", "upstream_sha256": "8772d28c5cf2299eeeba51a8ce177754447e152cf97b090b014487f6a438ddbc"},
   {"path": "src/client/options/parse.rs", "sha256": "f94bcbae4b24c8cd8709bb1835a8d17854833206212033eb0a527cf7b6e47507", "upstream_sha256": "f94bcbae4b24c8cd8709bb1835a8d17854833206212033eb0a527cf7b6e47507"},
   {"path": "src/client/options/resolver_config.rs", "sha256": "3da1aff0add78c5b29c933c04080c213ae34e0fb08c8af5d98240c3defa830ba", "upstream_sha256": "3da1aff0add78c5b29c933c04080c213ae34e0fb08c8af5d98240c3defa830ba"},
