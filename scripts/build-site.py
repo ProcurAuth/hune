@@ -62,7 +62,7 @@ PAGES = [
      "The service, the stores, the logs and metrics, the limits, the upgrade and the steps to find a problem.", True),
     ("specification.html", "Specification", "Specification", "docs/SPECIFICATION.md",
      "The public specification",
-     "The eight parts of the specification of Hune: the format of a document, the API, the query engine, the page, the access rules, the configuration and the tests.", False),
+     "The nine parts of the specification of Hune: the format of a document, the API, the query engine, the page, the access rules, the configuration, the tests and the alerts.", False),
     ("reference.html", "Configuration reference", "Reference", "docs/configuration-reference.md",
      "Generated from the code",
      "Each key with its type, its range and its forms. The program makes this page from its table of keys.", True),
@@ -96,6 +96,8 @@ PAGES = [
      "Part 7 of the specification", "The import from Grafana, the tests and the delivery.", False),
     ("spec-08.html", "Specification, part 8: Roadmap and open questions", "Part 8", "docs/08-roadmap-open-items.md",
      "Part 8 of the specification", "The roadmap, the open questions, the glossary and the references.", False),
+    ("spec-09.html", "Specification, part 9: Alerting", "Part 9", "docs/09-alerting.md",
+     "Part 9 of the specification", "The alert document, the runs, the incidents, the channels, the API and the pages.", False),
 ]
 PAGE_OF_SOURCE = {p[3]: p[0] for p in PAGES if p[3]}
 
@@ -110,7 +112,7 @@ SECTION = {
     "development.html": "operations.html",
     "engine.html": "architecture.html",
 }
-SECTION.update({f"spec-0{n}.html": "reference.html" for n in range(1, 9)})
+SECTION.update({f"spec-0{n}.html": "reference.html" for n in range(1, 10)})
 FAMILY_HOME = "https://procurauth.github.io/"
 FAMILY_LINKS = [
     ("Home", FAMILY_HOME),

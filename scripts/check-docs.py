@@ -306,7 +306,7 @@ def check_online(report: Report, public: dict[str, list[str]]) -> None:
 
 NAV_PAGES = ["index.html", "getting-started.html", "configuration.html", "architecture.html",
              "security.html", "operations.html", "reference.html", "changelog.html"]
-EXTRA_PAGES = ["access.html", "specification.html", "status.html", "development.html", "conformance.html", "engine.html"] + [f"spec-0{n}.html" for n in range(1, 9)]
+EXTRA_PAGES = ["access.html", "specification.html", "status.html", "development.html", "conformance.html", "engine.html"] + [f"spec-0{n}.html" for n in range(1, 10)]
 
 
 def check_site(report: Report) -> None:
