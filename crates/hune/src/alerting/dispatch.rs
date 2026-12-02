@@ -553,7 +553,7 @@ fn events(shared: &Shared, job: &SendJob, attempt: &Attempt, ended: bool, elapse
 // ------------------------------------------------------------------ the test send (28.10)
 
 /// The result of a test send (28.10, 30.17).
-// The route `POST /api/channels/{name}/test` of lot L8 calls the test send; the tests of this lot call it now.
+// The route `POST /api/channels/{name}/test` (30.17) calls the test send. Until it exists, only the tests call it.
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestSent {
