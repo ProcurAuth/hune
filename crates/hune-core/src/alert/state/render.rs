@@ -305,7 +305,7 @@ pub fn render(
         reason,
         series: listed,
     };
-    let writes = vec![Write::StartAttempt { row: row.id, word, level: inc.level, at: now }];
+    let writes = vec![Write::StartAttempt { row: row.id, word, level: inc.level, at: now, body: None }];
     (Render::Send(message), writes)
 }
 
@@ -337,11 +337,23 @@ pub fn finish_attempt(
     now: UtcMillis,
     ids: &mut dyn FnMut() -> RowId,
 ) -> Vec<Write> {
+    finish_attempt_with(row, result, now, &NOTIFY_BACKOFF_MS, ids)
+}
+
+/// [`finish_attempt`] with the waits `backoff_ms` in place of `NOTIFY_BACKOFF`. The release uses the waits of 26.2; a
+/// test gives smaller waits, as the hooks of 32.1 rule 3 scale the constants of 26.2 (AL-C07).
+pub fn finish_attempt_with(
+    row: &OutboxRow,
+    result: &SendResult,
+    now: UtcMillis,
+    backoff_ms: &[u64; 5],
+    ids: &mut dyn FnMut() -> RowId,
+) -> Vec<Write> {
     match result {
         SendResult::Sent => end(row, RowStatus::Sent, None, false, now, ids),
         SendResult::Failed { class, retry } => {
             if *retry && row.attempts < NOTIFY_MAX_ATTEMPTS {
-                let wait = NOTIFY_BACKOFF_MS[usize::from(row.attempts.max(1) - 1).min(NOTIFY_BACKOFF_MS.len() - 1)];
+                let wait = backoff_ms[usize::from(row.attempts.max(1) - 1).min(backoff_ms.len() - 1)];
                 let due_at = UtcMillis::from_millis(now.as_millis().saturating_add(i64::try_from(wait).unwrap_or(0)));
                 vec![Write::SetDue { row: row.id, due_at }]
             } else {
@@ -354,7 +366,9 @@ pub fn finish_attempt(
 /// The start of a retry (26.13 rule 4): the row keeps its word and its level, and no check runs again. No write for
 /// a row that has no word: such a row never had an attempt.
 pub fn retry_attempt(row: &OutboxRow, now: UtcMillis) -> Vec<Write> {
-    row.word.map_or_else(Vec::new, |word| vec![Write::StartAttempt { row: row.id, word, level: row.level, at: now }])
+    row.word.map_or_else(Vec::new, |word| {
+        vec![Write::StartAttempt { row: row.id, word, level: row.level, at: now, body: None }]
+    })
 }
 
 /// The repeat timer of an open incident at `now` (25.12, 26.13 rule 8). A pair gets one `repeat` row when it is

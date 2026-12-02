@@ -24,8 +24,8 @@ pub use machine::{
 };
 pub use reason::{CheckFault, RefPlace, line_text, reason_text};
 pub use render::{
-    Listed, Message, Render, RenderInput, SendResult, Silence, StateWord, finish_attempt, message_order, render,
-    repeat_rows, retry_attempt, state_word,
+    Listed, Message, Render, RenderInput, SendResult, Silence, StateWord, finish_attempt, finish_attempt_with,
+    message_order, render, repeat_rows, retry_attempt, state_word,
 };
 
 use crate::alert::document::Severity;
@@ -477,7 +477,7 @@ pub enum Write {
         final_failure: bool,
     },
     /// Start an attempt of a row (26.13 rule 4): `attempts` + 1, `last_attempt_at`, and `first_attempt_at` at the
-    /// first attempt. At the first attempt, also set `word` and `level`, with the text of the dispatcher.
+    /// first attempt. At the first attempt, also set `word`, `level` and `body`, the frozen text of the dispatcher.
     StartAttempt {
         /// The row.
         row: RowId,
@@ -487,6 +487,22 @@ pub enum Write {
         level: Severity,
         /// The start of the attempt.
         at: UtcMillis,
+        /// The frozen text of the message (28.3 rule 2) at the first attempt. `None` for a retry: the row keeps its
+        /// text. [`render`](render::render) gives `None`, and the dispatcher puts its text in.
+        body: Option<String>,
+    },
+    /// Set the facts of the answer of an attempt (26.13 rule 6, 28.9 rules 6 and 7): `last_status`, `remote_code`
+    /// and, for a `sent` row of the type `portal`, `targets`. The dispatcher adds it after the writes of
+    /// [`finish_attempt`].
+    SetSendFacts {
+        /// The row.
+        row: RowId,
+        /// The HTTP status or the SMTP reply of the attempt: 100 to 599. `None` with no answer.
+        last_status: Option<u16>,
+        /// The remote code of a closed form (28.9 rule 7), or `None`.
+        remote_code: Option<String>,
+        /// The phones of the answer `201` of a portal: 0 to 1,000,000. `None` for another row.
+        targets: Option<u32>,
     },
     /// Set the due time of a row after a failure that Hune tries again (26.13 rule 6).
     SetDue {

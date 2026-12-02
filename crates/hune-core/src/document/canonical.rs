@@ -135,6 +135,14 @@ fn write_string(s: &str, buf: &mut impl Sink) {
     buf.put_char('"');
 }
 
+/// Gives the JSON text of a string, quotes included, with the escapes of rule 7. The compact bodies of the alert
+/// channels use it (28.5).
+pub(crate) fn string_text(s: &str) -> String {
+    let mut buf = String::with_capacity(s.len() + 2);
+    write_string(s, &mut buf);
+    buf
+}
+
 /// Gives the text of a finite double in the form of RFC 8785, section 3.2.2.3 (4.38, rule 9).
 ///
 /// The digits and the exponent come from `ryu`. The value `-0` gives `0`. A value that is not

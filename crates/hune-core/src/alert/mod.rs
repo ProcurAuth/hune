@@ -5,12 +5,14 @@
 //! - [`validate`]: the checks at save of 22.4, the classes S and C (22.5) and the reader chain (22.8).
 //! - [`math`]: the text of a Math expression: its limits, its lexer and its parser (23.16).
 //! - [`expr`]: the evaluation of the expressions and the class of a run (23.13 to 23.23, 24.5).
+//! - [`message`]: the message texts of the channels and the delivery text of a row (28.3 to 28.10).
 //! - [`state`]: the state machine of the series, the incidents and the outbox (24.7 to 24.10, 25.2 to 25.16).
 
 pub mod document;
 pub mod expr;
 pub mod frame;
 pub mod math;
+pub mod message;
 pub mod state;
 pub mod validate;
 

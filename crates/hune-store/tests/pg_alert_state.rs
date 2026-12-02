@@ -665,6 +665,13 @@ async fn al_t18_the_hot_reads_use_their_index_on_100000_rows() {
             format!("SELECT * FROM hune_alert_transitions WHERE incident_id = {id} ORDER BY happened_at"),
             "hune_alert_transitions_incident",
         ),
+        // The sends of a channel (30.17, AL-T15).
+        (
+            "SELECT * FROM hune_alert_outbox WHERE channel = 'ops' AND finished_at IS NOT NULL \
+             ORDER BY finished_at DESC LIMIT 1000"
+                .to_owned(),
+            "hune_alert_outbox_channel",
+        ),
     ];
     for (sql, index) in reads {
         let text = plan(sql.clone()).await;
@@ -735,4 +742,134 @@ async fn al_t19_the_state_database_of_alerting_postgres_gets_the_schema_the_righ
     let bad = hune_store::PgOptions { password: Some("wrong".to_owned()), ..app };
     let e = open_state_pool(bad).await.unwrap_err();
     assert!(e.message.starts_with("alerting.postgres"), "{}", e.message);
+}
+
+/// The id of a test row: `00000000-0000-7000-<group>-<n>`.
+fn tid(group: &str, n: u32) -> String {
+    format!("00000000-0000-7000-{group}-{n:012x}")
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_sends_of_a_channel_on_its_index() {
+    use hune_core::alert::state::Word;
+    let (db, options) = database().await;
+    let admin = config().admin(&db).await;
+    let inc = tid("8000", 1);
+    let row = |id: u32, channel: &str, seq: i32, kind: &str, level: &str, due: &str| {
+        format!(
+            "INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, \
+             due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES \
+             ('{}', '{inc}', '{channel}', {seq}, '{kind}', 1, '{level}', NULL, 'pending', now(), now() + interval '{due}', \
+             0, NULL, NULL, false, NULL, NULL, NULL);",
+            tid("9000", id)
+        )
+    };
+    let mut sql = format!(
+        "INSERT INTO hune_alert_incidents VALUES ('{inc}', 'a1', 'firing', 'critical', now() - interval '1 hour', NULL, \
+         'a1|firing');
+         INSERT INTO hune_alert_incident_channels SELECT '{inc}', c, 1, now(), NULL, 2 FROM unnest(ARRAY['a', 'b', 'c', 'd']) c;"
+    );
+    // a: an `opened` row at the level warning, then a `raised` row at the level critical that waits for it (rule 2).
+    sql.push_str(&row(1, "a", 0, "opened", "warning", "-10 seconds"));
+    sql.push_str(&row(2, "a", 1, "raised", "critical", "-20 seconds"));
+    // b: critical, the newest due time; c: warning, the oldest due time; d: not due.
+    sql.push_str(&row(3, "b", 0, "opened", "critical", "-5 seconds"));
+    sql.push_str(&row(4, "c", 0, "opened", "warning", "-30 seconds"));
+    sql.push_str(&row(5, "d", 0, "opened", "critical", "1 hour"));
+    // Two rows of one level and one due time go by the id.
+    sql.push_str(&format!(
+        "INSERT INTO hune_alert_incidents VALUES ('{}', 'a2', 'firing', 'info', now(), NULL, 'a2|firing');
+         INSERT INTO hune_alert_incident_channels VALUES ('{0}', 'e', 1, now(), NULL, 1), ('{0}', 'f', 1, now(), NULL, 1);
+         INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, due_at,
+           attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES
+           ('{1}', '{0}', 'f', 0, 'opened', 1, 'info', NULL, 'pending', now(), '2000-01-01', 0, NULL, NULL, false, NULL,
+            NULL, NULL),
+           ('{2}', '{0}', 'e', 0, 'opened', 1, 'info', NULL, 'pending', now(), '2000-01-01', 0, NULL, NULL, false, NULL,
+            NULL, NULL);",
+        tid("8000", 2),
+        tid("9000", 6),
+        tid("9000", 7)
+    ));
+    admin.client.batch_execute(&sql).await.unwrap();
+    let mut s = leader(&options).await;
+    let now = UtcMillis::from_millis(
+        i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap(),
+    );
+    let mut tx = s.begin().await.unwrap();
+    let due = tx.due_rows(now, 64).await.unwrap();
+    let order: Vec<String> = due.iter().map(|d| hune_store::postgres::alert_state::id_text(d.row.id)).collect();
+    assert_eq!(order, [tid("9000", 3), tid("9000", 4), tid("9000", 1), tid("9000", 6), tid("9000", 7)]);
+    assert!(due.iter().all(|d| d.body.is_none()));
+    assert_eq!(due[0].uid, "a1");
+    // The inputs of the checks at render: the incident, the pairs and their rows, and the active silences only.
+    admin
+        .client
+        .batch_execute(&format!(
+            "INSERT INTO hune_alert_silences VALUES
+               ('{}', 'a1', NULL, NULL, now() - interval '1 minute', now() + interval '1 hour', 'n', 'u', now(), NULL, NULL),
+               ('{}', NULL, 'ops', NULL, now() - interval '1 minute', now() + interval '1 hour', 'n', 'u', now(), NULL, NULL),
+               ('{}', 'a1', NULL, NULL, now() + interval '1 minute', now() + interval '1 hour', 'n', 'u', now(), NULL, NULL),
+               ('{}', NULL, 'other', NULL, now() - interval '1 minute', now() + interval '1 hour', 'n', 'u', now(), NULL,
+                NULL);",
+            tid("b000", 1),
+            tid("b000", 2),
+            tid("b000", 3),
+            tid("b000", 4)
+        ))
+        .await
+        .unwrap();
+    let rr = tx.render_rows(&due[0].row, "a1", "ops", now).await.unwrap();
+    assert_eq!(rr.incident.closed_at, None);
+    assert_eq!(rr.pairs.len(), 4);
+    assert_eq!(rr.pairs.iter().map(|p| p.rows.len()).sum::<usize>(), 5);
+    assert_eq!(rr.silences.len(), 2);
+    drop(tx);
+    // At most DISPATCH_BATCH rows in one read: 70 pairs with a due row each.
+    admin
+        .client
+        .batch_execute(&format!(
+            "INSERT INTO hune_alert_incidents VALUES ('{0}', 'a3', 'firing', 'info', now(), NULL, 'a3|firing');
+             INSERT INTO hune_alert_incident_channels SELECT '{0}', 'z' || n, 1, now(), NULL, 1 FROM generate_series(1, 70) n;
+             INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at,
+               due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at)
+               SELECT ('00000000-0000-7000-c000-' || lpad(to_hex(n), 12, '0'))::uuid, '{0}', 'z' || n, 0, 'opened', 1,
+               'info', NULL, 'pending', now(), now() - interval '1 minute', 0, NULL, NULL, false, NULL, NULL, NULL
+               FROM generate_series(1, 70) n;",
+            tid("8000", 3)
+        ))
+        .await
+        .unwrap();
+    let mut tx = s.begin().await.unwrap();
+    assert_eq!(tx.due_rows(now, 64).await.unwrap().len(), 64);
+    drop(tx);
+    // The sends of a channel: the rows that ended, newest first, with the filter `failed` and the bound of the rows
+    // that a read examines.
+    admin
+        .client
+        .batch_execute(&format!(
+            "UPDATE hune_alert_outbox SET status = 'sent', attempts = 1, first_attempt_at = now() - interval '3 minutes',
+               last_attempt_at = now() - interval '3 minutes', word = 'FIRING', body = 't1', last_status = 201,
+               targets = 2, finished_at = now() - interval '3 minutes' WHERE id = '{}';
+             UPDATE hune_alert_outbox SET status = 'failed', attempts = 1, first_attempt_at = now() - interval '2 minutes',
+               last_attempt_at = now() - interval '2 minutes', word = 'RAISED', body = 't2', last_status = 403,
+               remote_code = 'forbidden_group', final_failure = true, detail = 'status',
+               finished_at = now() - interval '2 minutes' WHERE id = '{}';",
+            tid("9000", 1),
+            tid("9000", 2)
+        ))
+        .await
+        .unwrap();
+    let store = hune_store::PgStore::open(options.clone()).await.unwrap();
+    let all = store.channel_sends("a", 10, 1000, false).await.unwrap();
+    assert_eq!(all.iter().map(|r| r.status).collect::<Vec<_>>(), [RowStatus::Failed, RowStatus::Sent]);
+    assert_eq!(
+        (all[0].word, all[0].remote_code.as_deref(), all[0].last_status, all[0].final_failure),
+        (Some(Word::Raised), Some("forbidden_group"), Some(403), true)
+    );
+    assert_eq!((all[1].uid.as_str(), all[1].body.as_deref()), ("a1", Some("t1")));
+    let failed = store.channel_sends("a", 10, 1000, true).await.unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(store.channel_sends("a", 10, 1, false).await.unwrap().len(), 1, "the bound of the examined rows");
+    assert_eq!(store.channel_last_sends("a", 10, 1000).await.unwrap().len(), 2);
 }

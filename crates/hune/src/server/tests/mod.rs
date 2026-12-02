@@ -2,6 +2,8 @@
 //! In-process tests of the server: real HTTP/1.1 requests on `127.0.0.1`.
 
 mod adhoc_filters;
+mod alerting_channels;
+mod alerting_dispatch;
 mod alerting_pg;
 mod annotation_query;
 mod api;
@@ -14,6 +16,7 @@ mod f27_interval_constant;
 mod f28_more_transforms;
 mod f41_open_variables;
 mod fake_ch;
+mod fake_channels;
 mod geomap;
 pub(crate) mod harness;
 mod inspect;

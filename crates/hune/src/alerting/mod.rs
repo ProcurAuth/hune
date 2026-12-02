@@ -10,8 +10,13 @@
 //! - [`write`]: the transaction of one run (26.12), of a failed check and of a removal, and their events.
 //! - [`retention`]: the delete batches of 26.9.
 //!
+//! - [`dispatch`]: the dispatcher of 26.13 and the test send of 28.10.
+//! - [`channels`]: the clients of the channel types (28.4 to 28.8).
+//!
 //! The dispatcher of 26.13 is behind the trait [`Dispatch`]: the leader calls one tick of it each `DISPATCH_TICK`.
 
+pub(crate) mod channels;
+pub(crate) mod dispatch;
 pub(crate) mod leader;
 pub(crate) mod retention;
 pub(crate) mod run;
@@ -53,6 +58,8 @@ pub struct Timing {
     pub dispatch_tick: Duration,
     /// `RETENTION_PERIOD` (26.9).
     pub retention_period: Duration,
+    /// `NOTIFY_BACKOFF`: the waits after the attempts 1 to 5 of a row (28.9 rule 3).
+    pub notify_backoff: [Duration; 5],
 }
 
 impl Timing {
@@ -66,6 +73,13 @@ impl Timing {
         scheduler_tick: Duration::from_secs(1),
         dispatch_tick: Duration::from_secs(1),
         retention_period: Duration::from_secs(60),
+        notify_backoff: [
+            Duration::from_secs(10),
+            Duration::from_secs(30),
+            Duration::from_secs(60),
+            Duration::from_secs(120),
+            Duration::from_secs(300),
+        ],
     };
 }
 
@@ -223,21 +237,17 @@ pub type DispatchTick<'a> = Pin<Box<dyn Future<Output = Result<(), Lost>> + Send
 /// The dispatcher of 26.13. The leader calls [`Dispatch::tick`] each `DISPATCH_TICK` while it leads, and counts the
 /// complete ticks for the watchdog (26.10 rule 12) and for `hune_alert_last_tick_timestamp_seconds`. A tick reads at
 /// most `DISPATCH_BATCH` rows and sends its transactions through `queue`: each one starts with the fence of
-/// [`LockSession::begin`]. A tick that gives `Err` ends the leadership. At the end of the leadership, the leader
-/// drops the future of the tick: the sends in flight stop (26.10 rule 13).
+/// [`LockSession::begin`]. A tick starts its sends in `sends` and does not wait for them, so a slow channel never
+/// stops the tick. A tick that gives `Err` ends the leadership. At the end of the leadership, the leader drops
+/// `sends` with the loop of the dispatcher: the sends in flight stop (26.10 rule 13).
 pub trait Dispatch: Send + Sync {
     /// One tick.
-    fn tick<'a>(&'a self, shared: &'a Shared, queue: &'a SessionQueue) -> DispatchTick<'a>;
-}
-
-/// The dispatcher of a build with no channel client: its tick does nothing, so no row goes out.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoDispatch;
-
-impl Dispatch for NoDispatch {
-    fn tick<'a>(&'a self, _shared: &'a Shared, _queue: &'a SessionQueue) -> DispatchTick<'a> {
-        Box::pin(async { Ok(()) })
-    }
+    fn tick<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        queue: &'a Arc<SessionQueue>,
+        sends: &'a mut dispatch::Sends,
+    ) -> DispatchTick<'a>;
 }
 
 /// The state database (26.1a): the connection of its block, and the owner role for the schema work of
@@ -348,7 +358,7 @@ pub fn start(state: Arc<AppState>, stores: Stores, catalog: Arc<Catalog>) -> Res
         instance: new_row_id(),
         clock: Arc::new(SystemClock),
         timing: state.timing.alerting,
-        dispatch: Arc::new(NoDispatch),
+        dispatch: Arc::new(dispatch::Dispatcher::new(keys)?),
     });
     let task = tokio::spawn(leader::run(shared));
     state.set_alerting_task(task);

@@ -23,10 +23,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
-const FOLDER: &str = "ops";
+pub(super) const FOLDER: &str = "ops";
 
 /// The connection keys of a Hune database of the test server, with the application role and no TLS.
-fn connection(env: &PgEnv, database: &str, port: u16) -> PostgresConnection {
+pub(super) fn connection(env: &PgEnv, database: &str, port: u16) -> PostgresConnection {
     PostgresConnection {
         host: env.host.clone(),
         port,
@@ -50,7 +50,7 @@ fn connection(env: &PgEnv, database: &str, port: u16) -> PostgresConnection {
 }
 
 /// The keys of the block `alerting` of a test: small values (32.1 rule 5) and the channel `ops`.
-fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
+pub(super) fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
     AlertingEnabled {
         min_interval: Duration::from_secs(1),
         max_evaluation_time: Duration::from_secs(5),
@@ -63,7 +63,9 @@ fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
         incident_retention: Duration::from_secs(86_400),
         transition_retention: Duration::from_secs(86_400),
         repeat_interval: Duration::from_secs(60),
-        group_window: Duration::from_secs(1),
+        // The rows of these tests never come due, so the dispatcher sends nothing: the tests of the dispatcher set a
+        // window of 1 s (`alerting_dispatch`).
+        group_window: Duration::from_secs(300),
         max_series_listed: 10,
         public_url: "https://hune.example.org".to_owned(),
         ca_file: None,
@@ -73,9 +75,10 @@ fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
             name: "ops".to_owned(),
             label: "Ops".to_owned(),
             timeout: Duration::from_secs(5),
+            // A plain channel on a closed port of the loopback: C100 needs no CA file, and no send leaves the host.
             kind: ChannelKind::Webhook {
-                url: "https://hooks.example.org/hune".to_owned(),
-                plain_http: false,
+                url: "http://127.0.0.1:9/hune".to_owned(),
+                plain_http: true,
                 header_name: "Authorization".to_owned(),
                 header_value: Secret::new("test-token-0001".to_owned()),
             },
@@ -84,7 +87,7 @@ fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
 }
 
 /// An alert on the source `prod` with `every` = `1s`: the value of `host=a` breaches above 90 (critical).
-fn alert_json(uid: &str, enabled: bool, channel: &str) -> String {
+pub(super) fn alert_json(uid: &str, enabled: bool, channel: &str) -> String {
     format!(
         r#"{{"format_version": 1, "uid": "{uid}", "title": "CPU {uid}", "enabled": {enabled}, "unit": "percent",
  "every": "1s",
@@ -98,7 +101,7 @@ fn alert_json(uid: &str, enabled: bool, channel: &str) -> String {
 }
 
 /// A fake ClickHouse whose table `cpu` gives `host=a` with the value of the cell.
-async fn fake_cpu(value: Arc<AtomicU64>) -> Fake {
+pub(super) async fn fake_cpu(value: Arc<AtomicU64>) -> Fake {
     Fake::start(healthy(move |rec: &Rec| -> Vec<Step> {
         let v = f64::from_bits(value.load(Ordering::SeqCst));
         ok(rec, &format!("[\"host\",\"value\"]\n[\"String\",\"Float64\"]\n[\"a\",{v}]\n"))
@@ -106,12 +109,12 @@ async fn fake_cpu(value: Arc<AtomicU64>) -> Fake {
     .await
 }
 
-fn cell(v: f64) -> Arc<AtomicU64> {
+pub(super) fn cell(v: f64) -> Arc<AtomicU64> {
     Arc::new(AtomicU64::new(v.to_bits()))
 }
 
 /// The block `storage.postgres` of a primary store on a database of the test server.
-fn store_config(env: &PgEnv, database: &str) -> PostgresConfig {
+pub(super) fn store_config(env: &PgEnv, database: &str) -> PostgresConfig {
     PostgresConfig {
         title: None,
         primary: true,
@@ -167,7 +170,7 @@ fn canonical(json: &str) -> hune_core::alert::CanonicalAlert {
 }
 
 /// Creates the folder `ops` and an alert in the primary store of a pod. It gives the etag.
-async fn create_alert(h: &Harness, json: &str) -> hune_store::Etag {
+pub(super) async fn create_alert(h: &Harness, json: &str) -> hune_store::Etag {
     let state = h.state();
     let store = &state.services().unwrap().store;
     let folder = FolderId::parse(FOLDER).unwrap();
@@ -183,22 +186,26 @@ async fn save_alert(h: &Harness, json: &str, etag: &hune_store::Etag, kind: Vers
     store.save(&canonical(json), etag, &folder, kind, &meta()).await.expect("save").etag.expect("an etag")
 }
 
-fn events(h: &Harness) -> Vec<Value> {
+pub(super) fn events(h: &Harness) -> Vec<Value> {
     h.logger.memory_lines().iter().map(|l| serde_json::from_str(l).unwrap()).collect()
 }
 
-fn named(h: &Harness, name: &str) -> Vec<Value> {
+pub(super) fn named(h: &Harness, name: &str) -> Vec<Value> {
     events(h).into_iter().filter(|e| e["event"] == name).collect()
 }
 
-async fn role(h: &Harness) -> String {
+pub(super) async fn role(h: &Harness) -> String {
     let r = get(h.ops, "/readyz").await;
     assert_eq!(r.status, 200, "{}", r.text());
     r.json()["alerting"].as_str().unwrap().to_owned()
 }
 
 /// Waits until the condition holds, for `within` at most.
-async fn eventually<F: std::future::Future<Output = bool>>(what: &str, within: Duration, mut f: impl FnMut() -> F) {
+pub(super) async fn eventually<F: std::future::Future<Output = bool>>(
+    what: &str,
+    within: Duration,
+    mut f: impl FnMut() -> F,
+) {
     let end = tokio::time::Instant::now() + within;
     while tokio::time::Instant::now() < end {
         if f().await {
@@ -210,7 +217,7 @@ async fn eventually<F: std::future::Future<Output = bool>>(what: &str, within: D
 }
 
 /// Waits until the pod leads. A failure shows the events of the module.
-async fn wait_leader(h: &Harness, within: Duration) {
+pub(super) async fn wait_leader(h: &Harness, within: Duration) {
     let end = tokio::time::Instant::now() + within;
     while tokio::time::Instant::now() < end {
         if role(h).await == "leader" {
@@ -226,7 +233,7 @@ async fn wait_leader(h: &Harness, within: Duration) {
     panic!("the pod does not lead within {within:?}: {lines:#?}");
 }
 
-fn number(env: &PgEnv, db: &str, sql: &str) -> i64 {
+pub(super) fn number(env: &PgEnv, db: &str, sql: &str) -> i64 {
     env.query(db, sql).parse().unwrap_or_else(|_| panic!("not a number: {sql}"))
 }
 
@@ -926,8 +933,9 @@ struct CountingDispatch {
 impl crate::alerting::Dispatch for CountingDispatch {
     fn tick<'a>(
         &'a self,
-        _shared: &'a crate::alerting::Shared,
-        queue: &'a crate::alerting::SessionQueue,
+        _shared: &'a Arc<crate::alerting::Shared>,
+        queue: &'a Arc<crate::alerting::SessionQueue>,
+        _sends: &'a mut crate::alerting::dispatch::Sends,
     ) -> crate::alerting::DispatchTick<'a> {
         Box::pin(async move {
             use crate::alerting::{Lost, LostReason};

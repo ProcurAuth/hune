@@ -209,7 +209,8 @@ impl Store {
                 r.finished_at = Some(*finished_at);
                 r.final_failure = *final_failure;
             }
-            Write::StartAttempt { row, word, level, at } => {
+            Write::StartAttempt { row, word, level, at, body } => {
+                assert!(body.is_none(), "the machine gives no text: the dispatcher puts it in");
                 let r = self.row_mut(*row);
                 assert_eq!(r.status, RowStatus::Pending);
                 assert!(r.attempts < NOTIFY_MAX_ATTEMPTS, "attempt above the bound");
@@ -222,6 +223,13 @@ impl Store {
                 }
                 r.attempts += 1;
                 r.last_attempt_at = Some(*at);
+            }
+            Write::SetSendFacts { row, last_status, remote_code, targets } => {
+                let r = self.row_mut(*row);
+                assert!(r.attempts >= 1, "send facts of a row with no attempt");
+                assert!(last_status.is_none_or(|s| (100..=599).contains(&s)));
+                assert!(remote_code.as_deref().is_none_or(|c| !c.is_empty() && c.len() <= 64));
+                assert!(targets.is_none() || r.status == RowStatus::Sent, "targets of a row that is not sent");
             }
             Write::SetDue { row, due_at } => {
                 let r = self.row_mut(*row);

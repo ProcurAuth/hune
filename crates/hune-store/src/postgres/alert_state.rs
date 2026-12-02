@@ -15,7 +15,7 @@ use std::time::SystemTime;
 use hune_core::alert::Severity;
 use hune_core::alert::state::{
     AlertState, Effect, Incident, IncidentKind, Leave, LeaveReason, Member, OpenIncident, OutboxRow, Pair, PairRows,
-    RowId, RowKind, RowStatus, RunClass, RunFailure, RunRecord, SeriesRow, SeriesState, Word, Worst, Write,
+    RowId, RowKind, RowStatus, RunClass, RunFailure, RunRecord, SeriesRow, SeriesState, Silence, Word, Worst, Write,
 };
 use hune_core::document::TextEnum;
 use hune_core::etag::Etag;
@@ -246,6 +246,76 @@ const S8: &str = r#"SELECT uid FROM (SELECT uid FROM hune_alert_runs UNION SELEC
 /// S9: the count of the open incidents (26.19, `alerting.leader.acquired`).
 const S9: &str = "SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NOT NULL";
 
+/// D1: the rows that are due, in the order of 26.13 rule 1: the level (`critical` first), `due_at`, then the id. A row
+/// waits while a row of its pair with a lower `seq` is `pending` (rule 2). The read uses `hune_alert_outbox_due`.
+const D1: &str = "SELECT o.id::text, o.incident_id::text, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
+       o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.final_failure, o.detail,
+       o.finished_at, i.uid, o.body
+  FROM hune_alert_outbox o JOIN hune_alert_incidents i ON i.id = o.incident_id
+ WHERE o.status = 'pending' AND o.due_at <= $1
+   AND NOT EXISTS (SELECT 1 FROM hune_alert_outbox p
+                    WHERE p.incident_id = o.incident_id AND p.channel = o.channel AND p.status = 'pending'
+                      AND p.seq < o.seq)
+ ORDER BY CASE o.level WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, o.due_at, o.id
+ LIMIT $2";
+/// D2: one row with the uid of its incident and its text, in the first transaction of a send.
+const D2: &str = "SELECT o.id::text, o.incident_id::text, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
+       o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.final_failure, o.detail,
+       o.finished_at, i.uid, o.body
+  FROM hune_alert_outbox o JOIN hune_alert_incidents i ON i.id = o.incident_id
+ WHERE o.id = $1::text::uuid";
+/// D3: one incident, open or closed.
+const D3: &str =
+    "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents WHERE id = $1::text::uuid";
+/// D4: the rows of the pairs of one incident that the checks at render read: the `opened` rows, the `pending` rows and
+/// the `sent` rows (26.13: the last `sent` row of a pair and its level).
+const D4: &str = r#"SELECT id::text, incident_id::text, channel, seq, kind, step, level, word, status, created_at,
+       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at
+  FROM hune_alert_outbox
+ WHERE incident_id = $1::text::uuid AND (kind = 'opened' OR status IN ('pending', 'sent'))
+ ORDER BY channel COLLATE "C", seq"#;
+/// D5: the silences of an alert and of its folder that are active at `$3` (25.13 rule 1).
+const D5: &str = "SELECT uid, folder_id, series_key, starts_at, ends_at, cancelled_at IS NOT NULL
+  FROM hune_alert_silences
+ WHERE (uid = $1 OR folder_id = $2) AND cancelled_at IS NULL AND starts_at <= $3 AND ends_at > $3
+ ORDER BY id";
+/// D6: the pairs of the open incidents that the repeat timer can reach (25.12, 26.13 rule 8): `repeat_from` plus
+/// `alerting.repeat_interval` is past (`$1` is now less the interval), the `opened` row reached its channel (25.8 rule
+/// 7), and the pair has no `pending` row. At most `$2` pairs.
+const D6: &str = "SELECT p.incident_id::text
+  FROM hune_alert_incident_channels p JOIN hune_alert_incidents i ON i.id = p.incident_id
+ WHERE i.open_key IS NOT NULL AND p.repeat_from IS NOT NULL AND p.repeat_from <= $1
+   AND EXISTS (SELECT 1 FROM hune_alert_outbox o
+                WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.kind = 'opened'
+                  AND (o.status IN ('sent', 'failed') OR (o.status = 'pending' AND o.attempts >= 1)))
+   AND NOT EXISTS (SELECT 1 FROM hune_alert_outbox o
+                    WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.status = 'pending')
+ ORDER BY p.repeat_from, p.incident_id, p.channel
+ LIMIT $2";
+/// D7: open incidents by id.
+const D7: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents
+ WHERE id = ANY($1::text[]::uuid[]) AND open_key IS NOT NULL ORDER BY id";
+/// C1: the rows of one channel that ended, newest end first, then the id (28.9 rule 10, 30.17), with the index
+/// `hune_alert_outbox_channel`: the inner read examines at most `$2` rows, in the order of the index. `$3` keeps the
+/// `failed` rows only.
+const C1: &str = "SELECT t.id::text, i.uid, t.status, t.word, t.detail, t.attempts, t.first_attempt_at, t.finished_at,
+       t.last_status, t.remote_code, t.final_failure, t.body
+  FROM (SELECT * FROM hune_alert_outbox WHERE channel = $1 AND finished_at IS NOT NULL
+         ORDER BY finished_at DESC LIMIT $2) t
+  JOIN hune_alert_incidents i ON i.id = t.incident_id
+ WHERE NOT $3 OR t.status = 'failed'
+ ORDER BY t.finished_at DESC, t.id
+ LIMIT $4";
+/// C2: the newest `sent` and `failed` rows of one channel (28.9 rule 10, 30.17 `last_send`).
+const C2: &str = "SELECT t.id::text, i.uid, t.status, t.word, t.detail, t.attempts, t.first_attempt_at, t.finished_at,
+       t.last_status, t.remote_code, t.final_failure, t.body
+  FROM (SELECT * FROM hune_alert_outbox WHERE channel = $1 AND finished_at IS NOT NULL
+         ORDER BY finished_at DESC LIMIT $2) t
+  JOIN hune_alert_incidents i ON i.id = t.incident_id
+ WHERE t.status IN ('sent', 'failed')
+ ORDER BY t.finished_at DESC, t.id
+ LIMIT $3";
+
 const W_PUT_SERIES: &str = "INSERT INTO hune_alert_series (uid, kind, series_key, state, level, breach_since,
        clear_since, last_value, last_code, last_ref, last_reason)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -280,6 +350,16 @@ const W_INSERT_ROW: &str = "INSERT INTO hune_alert_outbox (id, incident_id, chan
 const W_END_ROW: &str = "UPDATE hune_alert_outbox SET status = $2, detail = $3, finished_at = $4, final_failure = $5
  WHERE id = $1::text::uuid AND status = 'pending'";
 const W_SET_DUE: &str = "UPDATE hune_alert_outbox SET due_at = $2 WHERE id = $1::text::uuid AND status = 'pending'";
+/// The start of the first attempt of a row (26.13 rule 4): the attempt, the word, the level and the frozen text.
+const W_START_FIRST: &str = "UPDATE hune_alert_outbox SET attempts = attempts + 1, first_attempt_at = $2,
+       last_attempt_at = $2, word = $3, level = $4, body = $5
+ WHERE id = $1::text::uuid AND status = 'pending' AND attempts = 0";
+/// The start of a retry (26.13 rule 4): the row keeps its word, its level and its text.
+const W_START_RETRY: &str = "UPDATE hune_alert_outbox SET attempts = attempts + 1, last_attempt_at = $2
+ WHERE id = $1::text::uuid AND status = 'pending' AND attempts >= 1";
+/// The facts of the answer of an attempt (26.13 rule 6, 28.9 rules 6 and 7).
+const W_SEND_FACTS: &str = "UPDATE hune_alert_outbox SET last_status = $2, remote_code = $3, targets = $4
+ WHERE id = $1::text::uuid AND attempts >= 1";
 const W_INSERT_TRANSITION: &str = "INSERT INTO hune_alert_transitions (id, incident_id, happened_at, kind, series_key,
        channel, message_id, detail)
   VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7::text::uuid, $8)";
@@ -553,6 +633,97 @@ pub struct RunRow {
     pub next_run_at: UtcMillis,
 }
 
+/// A row of the outbox that the dispatcher reads (26.13): the row, the uid of the alert of its incident, and its frozen
+/// text after its first attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueRow {
+    /// The row.
+    pub row: OutboxRow,
+    /// The uid of the alert of the incident.
+    pub uid: String,
+    /// The column `body`.
+    pub body: Option<String>,
+}
+
+/// What the checks at render of 26.13 read for one row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderRows {
+    /// The incident of the row, open or closed.
+    pub incident: Incident,
+    /// Its members, open and left.
+    pub members: Vec<Member>,
+    /// The series rows of the alert.
+    pub series: Vec<SeriesRow>,
+    /// The pairs of the incident, with their `opened`, `pending` and `sent` rows.
+    pub pairs: Vec<PairRows>,
+    /// The silences of the alert and of its folder that are active at the render.
+    pub silences: Vec<Silence>,
+}
+
+/// A row of a channel that ended, for the routes of 30.17.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendRow {
+    /// The id of the row.
+    pub id: RowId,
+    /// The uid of the alert of the incident.
+    pub uid: String,
+    /// `sent`, `failed`, `suppressed` or `cancelled`.
+    pub status: RowStatus,
+    /// The word of the text, or `None` for a row that Hune never rendered.
+    pub word: Option<Word>,
+    /// The detail.
+    pub detail: Option<String>,
+    /// The attempts.
+    pub attempts: u8,
+    /// The start of attempt 1.
+    pub first_attempt_at: Option<UtcMillis>,
+    /// The end of the row.
+    pub finished_at: UtcMillis,
+    /// The HTTP status or the SMTP reply of the last attempt.
+    pub last_status: Option<u16>,
+    /// The remote code of the last attempt.
+    pub remote_code: Option<String>,
+    /// `final_failure`.
+    pub final_failure: bool,
+    /// The frozen text, or `None` for a row that Hune never rendered.
+    pub body: Option<String>,
+}
+
+impl PgStore {
+    /// The rows of the channel `channel` that ended, newest first (30.17 `sends`): at most `limit` rows, from the
+    /// newest `examined` rows of the channel. With `failed_only`, the `failed` rows only.
+    pub async fn channel_sends(
+        &self,
+        channel: &str,
+        limit: i64,
+        examined: i64,
+        failed_only: bool,
+    ) -> Result<Vec<SendRow>, crate::types::StoreError> {
+        let conn = self.conn().await?;
+        let rows = conn
+            .query(C1, &[&channel, &examined, &failed_only, &limit])
+            .await
+            .map_err(|e| crate::types::StoreError::Unavailable(conn::describe(&e)))?;
+        rows.iter().map(send_row).collect::<R<_>>().map_err(|e| crate::types::StoreError::Unavailable(e.to_string()))
+    }
+
+    /// The newest `limit` rows of the channel `channel` that ended `sent` or `failed` (28.9 rule 10, 30.17
+    /// `last_send` and `failed_in_a_row`), from the newest `examined` rows of the channel.
+    pub async fn channel_last_sends(
+        &self,
+        channel: &str,
+        limit: i64,
+        examined: i64,
+    ) -> Result<Vec<SendRow>, crate::types::StoreError> {
+        let conn = self.conn().await?;
+        let rows = conn
+            .query(C2, &[&channel, &examined, &limit])
+            .await
+            .map_err(|e| crate::types::StoreError::Unavailable(conn::describe(&e)))?;
+        rows.iter().map(send_row).collect::<R<_>>().map_err(|e| crate::types::StoreError::Unavailable(e.to_string()))
+    }
+}
+
 impl StateTx<'_> {
     async fn statement(&mut self, sql: &'static str) -> R<Statement> {
         if let Some(s) = self.statements.get(sql) {
@@ -757,10 +928,25 @@ impl StateTx<'_> {
             Write::SetDue { row, due_at } => {
                 self.x1(W_SET_DUE, &[&id_text(*row), &to_system(*due_at)], "set the due time of a row").await?;
             }
-            Write::StartAttempt { .. } => {
-                // The first transaction of a send writes the text of the message with the attempt (26.13 rule 4):
-                // the dispatcher sends it, and a run never gives it.
-                return Err(StateError::Unsupported("the start of an attempt needs the text of the dispatcher"));
+            Write::StartAttempt { row, word, level, at, body } => match body {
+                // The first attempt freezes the text (26.13 rule 4). A first attempt with no text matches no row of
+                // the statement of a retry, so the transaction fails.
+                Some(body) => {
+                    self.x1(
+                        W_START_FIRST,
+                        &[&id_text(*row), &to_system(*at), &word.as_str(), &level.as_str(), body],
+                        "start the first attempt of a row",
+                    )
+                    .await?;
+                }
+                None => {
+                    self.x1(W_START_RETRY, &[&id_text(*row), &to_system(*at)], "start a retry of a row").await?;
+                }
+            },
+            Write::SetSendFacts { row, last_status, remote_code, targets } => {
+                let status = last_status.map(i32::from);
+                let targets = targets.map(int).transpose()?;
+                self.x1(W_SEND_FACTS, &[&id_text(*row), &status, remote_code, &targets], "set the send facts").await?;
             }
             Write::InsertTransition(t) => {
                 self.x(
@@ -831,6 +1017,97 @@ impl StateTx<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The rows that are due at `now` (26.13 rules 1 and 2): at most `limit` rows, one for each pair.
+    pub async fn due_rows(&mut self, now: UtcMillis, limit: i64) -> R<Vec<DueRow>> {
+        self.q(D1, &[&to_system(now), &limit]).await?.iter().map(due_row).collect()
+    }
+
+    /// One row of the outbox with the uid of its incident and its text, or `None`.
+    pub async fn outbox_row(&mut self, id: RowId) -> R<Option<DueRow>> {
+        self.q(D2, &[&id_text(id)]).await?.first().map(due_row).transpose()
+    }
+
+    /// What the checks at render of 26.13 read for the row `row` of the alert `uid`, whose folder at the render is
+    /// `folder`: the incident, its members, the series rows of the alert, the pairs of the incident with their
+    /// `opened`, `pending` and `sent` rows, and the silences of the alert and of the folder that are active at `now`.
+    pub async fn render_rows(&mut self, row: &OutboxRow, uid: &str, folder: &str, now: UtcMillis) -> R<RenderRows> {
+        let id = id_text(row.incident);
+        let incident = match self.q(D3, &[&id]).await?.first() {
+            Some(r) => closed_incident_row(r)?,
+            None => return Err(StateError::Corrupt("an outbox row has no incident".to_owned())),
+        };
+        let ids = vec![id.clone()];
+        let members = self.q(S4, &[&ids]).await?.iter().map(member_row).collect::<R<Vec<_>>>()?;
+        let series = self.q(S2, &[&uid]).await?.iter().map(series_row).collect::<R<Vec<_>>>()?;
+        let mut pairs: Vec<PairRows> = self
+            .q(S5, &[&ids])
+            .await?
+            .iter()
+            .map(|r| Ok(PairRows { pair: pair_row(r)?, rows: Vec::new() }))
+            .collect::<R<_>>()?;
+        for r in self.q(D4, &[&id]).await? {
+            let o = outbox_row(&r)?;
+            match pairs.iter_mut().find(|p| p.pair.channel == o.channel) {
+                Some(p) => p.rows.push(o),
+                None => return Err(StateError::Corrupt("an outbox row has no pair".to_owned())),
+            }
+        }
+        let silences = self
+            .q(D5, &[&uid, &folder, &to_system(now)])
+            .await?
+            .iter()
+            .map(|r| {
+                Ok(Silence {
+                    uid: get(r, 0)?,
+                    folder: get(r, 1)?,
+                    series_key: get(r, 2)?,
+                    starts_at: time(r, 3)?,
+                    ends_at: time(r, 4)?,
+                    cancelled: get(r, 5)?,
+                })
+            })
+            .collect::<R<Vec<_>>>()?;
+        Ok(RenderRows { incident, members, series, pairs, silences })
+    }
+
+    /// The open incidents whose pairs the repeat timer can reach at `now` (25.12, 26.13 rule 8), with their pairs and
+    /// the `opened` and `pending` rows of the pairs. At most `limit` pairs lead to an incident. `interval_ms` is
+    /// `alerting.repeat_interval`.
+    pub async fn repeat_candidates(
+        &mut self,
+        now: UtcMillis,
+        interval_ms: i64,
+        limit: i64,
+    ) -> R<Vec<(Incident, Vec<PairRows>)>> {
+        let edge = UtcMillis::from_millis(now.as_millis().saturating_sub(interval_ms));
+        let mut ids: Vec<String> =
+            self.q(D6, &[&to_system(edge), &limit]).await?.iter().map(|r| get(r, 0)).collect::<R<_>>()?;
+        ids.sort();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let incidents = self.q(D7, &[&ids]).await?.iter().map(closed_incident_row).collect::<R<Vec<_>>>()?;
+        let mut out: Vec<(Incident, Vec<PairRows>)> = incidents.into_iter().map(|i| (i, Vec::new())).collect();
+        for r in self.q(S5, &[&ids]).await? {
+            let p = pair_row(&r)?;
+            if let Some((_, pairs)) = out.iter_mut().find(|(i, _)| i.id == p.incident) {
+                pairs.push(PairRows { pair: p, rows: Vec::new() });
+            }
+        }
+        for r in self.q(S6, &[&ids]).await? {
+            let o = outbox_row(&r)?;
+            let pair = out
+                .iter_mut()
+                .find(|(i, _)| i.id == o.incident)
+                .and_then(|(_, pairs)| pairs.iter_mut().find(|p| p.pair.channel == o.channel));
+            if let Some(p) = pair {
+                p.rows.push(o);
+            }
+        }
+        Ok(out)
     }
 
     /// The run rows of all alerts (26.11 rule 1).
@@ -1135,6 +1412,32 @@ fn incident_row(row: &Row) -> R<Incident> {
         level: text_enum::<Severity>(row, 2)?,
         opened_at: time(row, 3)?,
         closed_at: None,
+    })
+}
+
+fn closed_incident_row(row: &Row) -> R<Incident> {
+    Ok(Incident { closed_at: opt_time(row, 4)?, ..incident_row(row)? })
+}
+
+fn due_row(row: &Row) -> R<DueRow> {
+    Ok(DueRow { row: outbox_row(row)?, uid: get(row, 17)?, body: get(row, 18)? })
+}
+
+fn send_row(row: &Row) -> R<SendRow> {
+    let status: Option<i32> = get(row, 8)?;
+    Ok(SendRow {
+        id: row_id(row, 0)?,
+        uid: get(row, 1)?,
+        status: text_enum::<RowStatus>(row, 2)?,
+        word: opt_enum::<Word>(row, 3)?,
+        detail: get(row, 4)?,
+        attempts: small(row, 5)?,
+        first_attempt_at: opt_time(row, 6)?,
+        finished_at: time(row, 7)?,
+        last_status: status.map(|s| u16::try_from(s).unwrap_or(0)),
+        remote_code: get(row, 9)?,
+        final_failure: get(row, 10)?,
+        body: get(row, 11)?,
     })
 }
 
