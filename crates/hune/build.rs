@@ -458,6 +458,11 @@ fn main() {
         "The modules that the dashboard page needs and that `PRELOAD_MAIN` does not have (9.6).",
         &route_files("js/dashboard.js"),
     ));
+    table.push_str(&rust_list(
+        "PRELOAD_ALERTS",
+        "The modules that the alerts page needs and that `PRELOAD_MAIN` does not have: the static closure of `js/alert/page.js` (30a.2).",
+        &route_files("js/alert/page.js"),
+    ));
     let sheets = shell_sheets(&fs::read_to_string(web.join("shell.html")).unwrap_or_default());
     let _ = writeln!(table, "/// The path of the style sheet that the build makes for the shell (9.6).");
     let _ = writeln!(table, "pub const PAGE_CSS: &str = {PAGE_CSS:?};");

@@ -48,6 +48,7 @@ fn inputs(audience: &str, sources: Vec<SourceInfo>) -> PepInputs {
         export: true,
         writable: true,
         sources,
+        alerting: None,
     }
 }
 
@@ -725,4 +726,130 @@ fn the_pep_inputs_hold_each_mysql_block_with_its_limits_and_the_document_names_n
     for hidden in ["mysql", "MySQL", "MariaDB", "mysql-host-marker", "shop_database_marker", "mysql-password-marker"] {
         assert!(!text.contains(hidden), "{hidden}");
     }
+}
+
+// ---- The action document of the alert module (27.2, 27.5) ---------------------------------------------------------
+
+fn channel(name: &str, label: &str) -> crate::access::ChannelInfo {
+    crate::access::ChannelInfo { name: name.to_owned(), label: label.to_owned() }
+}
+
+fn with_alerts(mut i: PepInputs, writable: bool, channels: Vec<crate::access::ChannelInfo>) -> PepInputs {
+    i.writable = writable;
+    i.alerting = Some(crate::access::AlertingInputs { alert_writable: writable, channels });
+    i
+}
+
+/// AL-X16: the types, the alert actions in the order of 27.5, the changed descriptions and one resource for each
+/// channel, before the sources.
+#[test]
+fn al_x16_the_action_document_with_the_alert_module() {
+    let base = inputs("dashboards", vec![source("prod", "Production", 100_000, 60)]);
+    let i = with_alerts(base, true, vec![channel("ops-telegram", "Ops on call"), channel("mail", "Mailbox")]);
+    let doc = i.build_document().unwrap().to_value();
+    let types: Vec<(&str, &str)> = doc["resource_types"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["name"].as_str().unwrap(), t["parent"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            ("folder", "service"),
+            ("dashboard", "folder"),
+            ("source", "service"),
+            ("alert", "folder"),
+            ("channel", "service")
+        ]
+    );
+    assert_eq!(doc["resource_types"][0]["description"], "One folder of dashboards and alerts, by its id.");
+    let actions: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        actions,
+        [
+            "dashboard.read",
+            "dashboard.history",
+            "dashboard.export",
+            "dashboard.write",
+            "source.query",
+            "alert.read",
+            "alert.write",
+            "alert.control",
+            "channel.notify"
+        ]
+    );
+    let action = |name: &str| doc["actions"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap().clone();
+    assert_eq!(
+        action("source.query")["description"],
+        "Run SQL that is not saved on this source. Save dashboards whose SQL uses this source, and alerts whose queries use this source."
+    );
+    // 27.5: the alert actions declare no limit.
+    for name in ["alert.read", "alert.write", "alert.control", "channel.notify"] {
+        let a = action(name);
+        assert!(a.get("limits").is_none_or(|l| l.as_array().is_none_or(Vec::is_empty)), "{name}: {a}");
+        assert!(a["description"].as_str().unwrap().len() < 160);
+    }
+    assert_eq!(action("channel.notify")["resource_types"], json!(["service", "channel"]));
+    assert_eq!(action("alert.control")["resource_types"], json!(["service", "folder", "alert"]));
+    assert_eq!(
+        doc["resources"],
+        json!([
+            {"path": "channel:mail", "label": "Mailbox"},
+            {"path": "channel:ops-telegram", "label": "Ops on call"},
+            {"path": "source:prod", "label": "Production"}
+        ])
+    );
+}
+
+/// AL-X16, AL-X20: with no PostgreSQL primary store, the document holds no `alert.write`, and with
+/// `storage.read_only = true` no `source.query` either (27.2).
+#[test]
+fn al_x20_no_alert_write_without_a_postgresql_primary_store() {
+    let base = inputs("dashboards", vec![source("prod", "Production", 100_000, 60)]);
+    let i = with_alerts(base, false, vec![channel("ops", "Ops")]);
+    let doc = i.build_document().unwrap().to_value();
+    let actions: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        actions,
+        ["dashboard.read", "dashboard.history", "dashboard.export", "alert.read", "alert.control", "channel.notify"]
+    );
+}
+
+/// 27.2: with the module off, the document is the document of 11.18, byte for byte.
+#[test]
+fn the_document_with_the_module_off_does_not_change() {
+    let off = inputs("dashboards", vec![source("prod", "Production", 100_000, 60)]);
+    let mut also_off = off.clone();
+    also_off.alerting = None;
+    assert_eq!(off.build_document().unwrap().to_value(), also_off.build_document().unwrap().to_value());
+    let text = off.build_document().unwrap().to_value().to_string();
+    assert!(!text.contains("alert") && !text.contains("channel"));
+    assert!(text.contains("One folder of dashboards, by its id."));
+}
+
+/// 27.5: 64 sources and 64 channels, each with a label of 60 characters of 4 bytes, pass each check of 11.19, and the
+/// document stays under 64 KiB.
+#[test]
+fn the_largest_document_passes_the_checks_of_11_19() {
+    let label: String = "\u{1F600}".repeat(60);
+    let sources: Vec<SourceInfo> = (0..64).map(|n| source(&format!("s{n:02}"), &label, 100_000, 60)).collect();
+    let channels = (0..64).map(|n| channel(&format!("c{n:02}"), &label)).collect();
+    let i = with_alerts(inputs("dashboards", sources), true, channels);
+    assert!(i.check().is_empty(), "{:?}", i.check());
+    let doc = i.build_document().unwrap();
+    let bytes = doc.to_value().to_string().len();
+    assert!(bytes < 65_536, "{bytes}");
+    let value = doc.to_value();
+    assert_eq!(value["resources"].as_array().unwrap().len(), 128);
+    assert_eq!(value["actions"].as_array().unwrap().len(), 9);
+}
+
+/// The key of a fault of a channel names the channel (13.14): the channels come before the sources in the resources.
+#[test]
+fn the_key_of_a_fault_of_a_channel_names_the_channel() {
+    let base = inputs("dashboards", vec![source("prod", "Production", 100_000, 60)]);
+    let i = with_alerts(base, true, vec![channel("ops:x/y", "Ops")]);
+    let keys: Vec<String> = i.check().into_iter().map(|(k, _)| k).collect();
+    assert!(keys.contains(&"channel \"ops:x/y\".label".to_owned()), "{keys:?}");
 }

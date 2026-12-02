@@ -5,11 +5,12 @@
 //! A run never sends a message and never writes: [`run_alert`] gives the outcome, and [`super::write`] writes it.
 
 use super::{MAX_IN_FLIGHT, Shared};
-use crate::server::error::Code;
+use crate::server::error::{ApiError, Code};
 use crate::server::handlers::query::{
     Expanded, Failure, Origin, RunInfo, effective_limits, expand_query_with, refuse_instant, run_query_from,
 };
 use crate::server::source_blocks;
+use crate::server::state::AppState;
 use hune_core::alert::Alert;
 use hune_core::alert::expr::{Budgets, Outcome, RunCode, RunFault, evaluate, range::query_range};
 use hune_core::document::{QueryData, QueryFormat, parse_duration_ms};
@@ -26,6 +27,9 @@ use tokio::time::Instant;
 /// The value of `RunInfo::action` of a run. It names the action of a `ceiling_exceeded` error, which a run never
 /// gets: a run asks no question, so no ceiling applies (24.3 rule 8).
 const RUN_ACTION: &str = "alert.run";
+/// The value of `RunInfo::action` of a dry run: a ceiling of an answer for `source.query` gives its
+/// `ceiling_exceeded` (27.12).
+const DRY_RUN_ACTION: &str = "source.query";
 
 /// One query of a run, ready to send: the steps 5, 6 and 8 to 12 of 7.2 (23.3 rule 3).
 struct Ready {
@@ -35,6 +39,46 @@ struct Ready {
     source_id: String,
     query_ref: String,
     time_series: bool,
+}
+
+/// Who sends the queries of a run (24.4): the leader as the service, with no request (rule 5), or the dry run of a
+/// request, with its request id, its subject and the ceilings of its answers for `source.query` (24.11 rules 6, 7).
+#[derive(Clone)]
+pub struct Sender {
+    /// The shared state.
+    pub state: Arc<AppState>,
+    /// `alert` or `alert_dry_run`.
+    pub kind: QueryKind,
+    /// The request id and the subject of a dry run.
+    pub request: Option<(String, String)>,
+    /// The tracing context of the request of a dry run.
+    pub trace: Option<crate::telemetry::Tracing>,
+    /// The uid of the alert, or `None` for the dry run of a new alert (8.10).
+    pub uid: Option<String>,
+    /// The folder of the dry run of a new alert (8.10).
+    pub folder: Option<String>,
+    /// The ceilings of each source: empty for a run (24.3 rule 8).
+    pub ceilings: Arc<std::collections::HashMap<String, Ceilings>>,
+}
+
+/// The end of the queries of a run with no class: the stop of the process (24.1 rule 3), or the refusal of a query
+/// of a dry run above an effective limit that a ceiling gave (24.11 rule 6), which is an HTTP answer.
+pub enum QueriesEnd {
+    /// The stop of the process dropped the run.
+    Dropped,
+    /// `403 ceiling_exceeded`.
+    Ceiling(ApiError),
+}
+
+/// `from_ms` and `to_ms` of the range of a query (24.2).
+type Span = (i64, i64);
+
+/// The answer of one query of a run, with the range of 24.2 when the run computed it.
+pub struct QueryAnswer {
+    /// The frame, or the run code of the fault.
+    pub result: Result<Frame, RunCode>,
+    /// `from_ms` and `to_ms` of the range.
+    pub range: Option<(i64, i64)>,
 }
 
 /// The run code of the Hune code of a failed query (24.12): the column "Cause". `state` is the state of the source
@@ -59,65 +103,89 @@ pub fn run_code(code: Code, state: SourceState) -> Option<RunCode> {
 
 /// The steps 5, 6 and 8 to 12 of 7.2 for one query of a run at the time `t`: the range of 23.5, the interval of 23.6,
 /// and the expansion. A fault gives its run code, and Hune sends nothing to the source (24.12).
-fn prepare(shared: &Shared, query: &QueryData, t: UtcMillis) -> Result<Ready, RunCode> {
-    let config = &shared.state.config;
+fn prepare(
+    state: &AppState,
+    query: &QueryData,
+    t: UtcMillis,
+    ceilings: &Ceilings,
+) -> Result<(Ready, Span), (RunCode, Option<Span>)> {
+    let config = &state.config;
     let id = query.source.as_str();
+    let fail = |code: RunCode| (code, None);
     // The class C checks of 22.5 found the source in the configuration, and the configuration does not change.
-    let source = shared.state.source(id).cloned().ok_or(RunCode::InternalError)?;
-    let cfg = source_blocks::find(config, id).ok_or(RunCode::InternalError)?;
-    let time_from = query.time_from.as_deref().ok_or(RunCode::InternalError)?;
-    let range = query_range(t.as_millis(), time_from, query.time_shift.as_deref())?;
-    let points = query.max_data_points.ok_or(RunCode::InternalError)?;
+    let source = state.source(id).cloned().ok_or(fail(RunCode::InternalError))?;
+    let cfg = source_blocks::find(config, id).ok_or(fail(RunCode::InternalError))?;
+    let time_from = query.time_from.as_deref().ok_or(fail(RunCode::InternalError))?;
+    let range = query_range(t.as_millis(), time_from, query.time_shift.as_deref()).map_err(fail)?;
+    let span = (range.from_ms(), range.to_ms());
+    let at = |code: RunCode| (code, Some(span));
+    let points = query.max_data_points.ok_or(at(RunCode::InternalError))?;
     // `min_interval` = `null` means 1 ms (23.3).
     let min_interval_ms = match query.min_interval.as_deref() {
-        Some(text) => Some(parse_duration_ms(text).ok_or(RunCode::InternalError)?),
+        Some(text) => Some(parse_duration_ms(text).ok_or(at(RunCode::InternalError))?),
         None => None,
     };
-    let interval =
-        compute_interval(&range, points, min_interval_ms.unwrap_or(1).max(1)).map_err(|_| RunCode::InternalError)?;
-    let code = |e: crate::server::error::ApiError| run_code(e.code, source.state()).unwrap_or(RunCode::InternalError);
+    let interval = compute_interval(&range, points, min_interval_ms.unwrap_or(1).max(1))
+        .map_err(|_| at(RunCode::InternalError))?;
+    let code =
+        |e: crate::server::error::ApiError| at(run_code(e.code, source.state()).unwrap_or(RunCode::InternalError));
     refuse_instant(&cfg, query.instant).map_err(code)?;
     let usage = PromUse::Panel { instant: query.instant, max_data_points: points, min_interval_ms };
     let expanded =
         expand_query_with(&cfg, &query.sql, &ResolvedValues::default(), range, Some(interval), None, Some(usage), None)
             .map_err(code)?;
-    Ok(Ready {
-        limits: effective_limits(&cfg, false, &Ceilings::default()),
+    let ready = Ready {
+        limits: effective_limits(&cfg, false, ceilings),
         source,
         expanded,
         source_id: id.to_owned(),
         query_ref: query.query_ref.clone(),
         time_series: query.format == QueryFormat::TimeSeries,
-    })
+    };
+    Ok((ready, span))
 }
 
-/// The answer of one query: a frame, or the run code of its fault. `Err(None)`: the stop of the process ended the
-/// query (14.13 step 5), so the run is dropped.
-type Answer = Result<Frame, Option<RunCode>>;
+/// The fault of one query: the run code, the stop of the process (14.13 step 5), or the refusal of a ceiling of a
+/// dry run.
+enum Fault {
+    Code(RunCode),
+    Dropped,
+    Ceiling(ApiError),
+}
 
-/// Sends one query through the engine of the sources, as the service (24.4): no request, no subject, the kind `alert`.
-/// The drop of the future closes the connection to the source and writes `query.run` with `cancelled` (24.3 rule 14).
-async fn send(state: Arc<crate::server::state::AppState>, uid: String, q: Ready) -> Answer {
-    let origin = Origin { state: &state, request: None, trace: None };
+/// The answer of one query: a frame, or its fault.
+type Answer = Result<Frame, Fault>;
+
+/// Sends one query through the engine of the sources (24.4). A run sends it as the service: no request, no subject,
+/// the kind `alert`. A dry run sends it with its request id and its subject, the kind `alert_dry_run`. The drop of the
+/// future closes the connection to the source and writes `query.run` with `cancelled` (24.3 rule 14).
+async fn send(sender: Sender, q: Ready) -> Answer {
+    let origin = Origin {
+        state: &sender.state,
+        request: sender.request.as_ref().map(|(id, subject)| (id.as_str(), subject.as_str())),
+        trace: sender.trace.as_ref(),
+    };
     let info = RunInfo {
-        kind: QueryKind::Alert,
-        uid: Some(&uid),
-        folder: None,
+        kind: sender.kind,
+        uid: sender.uid.as_deref(),
+        folder: sender.folder.as_deref(),
         panel: None,
         query_ref: Some(&q.query_ref),
         variable: None,
         annotation: None,
         source: &q.source_id,
         time_series: q.time_series,
-        action: RUN_ACTION,
+        action: if sender.request.is_some() { DRY_RUN_ACTION } else { RUN_ACTION },
         lookup: false,
     };
     let at_send = q.source.state();
     match run_query_from(&origin, &q.source, &info, q.expanded, q.limits, None).await {
         Ok(frame) => Ok(frame),
         // A run has no client, so no query of a run ends with "the client left" (24.12 rule 3).
-        Err(Failure::ClientLeft) => Err(Some(RunCode::InternalError)),
-        Err(Failure::Api(e)) => Err(run_code(e.code, at_send)),
+        Err(Failure::ClientLeft) => Err(Fault::Code(RunCode::InternalError)),
+        // 24.11 rule 6: a query of a dry run above an effective limit that a ceiling gave stops the dry run.
+        Err(Failure::Api(e)) if e.code == Code::CeilingExceeded && sender.request.is_some() => Err(Fault::Ceiling(e)),
+        Err(Failure::Api(e)) => Err(run_code(e.code, at_send).map_or(Fault::Dropped, Fault::Code)),
     }
 }
 
@@ -131,26 +199,30 @@ pub enum RunResult {
 
 /// The step 4 of 24.1 and rule 1 of 24.5: the queries in ref order, `MAX_IN_FLIGHT` at a time. At the first fault,
 /// no other query starts, the queries in flight after the fault are dropped, and the queries before it end. The
-/// answers are a prefix of the queries in ref order: the last one is the first fault, when there is one. `None`: the
-/// stop of the process dropped the run.
-async fn queries(shared: &Shared, uid: &str, alert: &Alert, t: UtcMillis) -> Option<Vec<Result<Frame, RunCode>>> {
+/// answers are a prefix of the queries in ref order: the last one is the first fault, when there is one.
+pub async fn queries(sender: &Sender, alert: &Alert, t: UtcMillis) -> Result<Vec<QueryAnswer>, QueriesEnd> {
     let n = alert.queries.len();
     let mut answers: Vec<Option<Result<Frame, RunCode>>> = (0..n).map(|_| None).collect();
+    let mut ranges: Vec<Option<(i64, i64)>> = vec![None; n];
     let mut handles: Vec<Option<AbortHandle>> = (0..n).map(|_| None).collect();
     let mut set: JoinSet<(usize, Answer)> = JoinSet::new();
     let mut first_fault: Option<usize> = None;
     let mut next = 0usize;
+    let none = Ceilings::default();
     loop {
         while set.len() < MAX_IN_FLIGHT && next < n && first_fault.is_none() {
             let i = next;
             next += 1;
-            match prepare(shared, &alert.queries[i], t) {
-                Ok(ready) => {
-                    let state = shared.state.clone();
-                    let uid = uid.to_owned();
-                    handles[i] = Some(set.spawn(async move { (i, send(state, uid, ready).await) }));
+            let query = &alert.queries[i];
+            let ceilings = sender.ceilings.get(query.source.as_str()).unwrap_or(&none);
+            match prepare(&sender.state, query, t, ceilings) {
+                Ok((ready, range)) => {
+                    ranges[i] = Some(range);
+                    let sender = sender.clone();
+                    handles[i] = Some(set.spawn(async move { (i, send(sender, ready).await) }));
                 }
-                Err(code) => {
+                Err((code, range)) => {
+                    ranges[i] = range;
                     answers[i] = Some(Err(code));
                     first_fault = Some(i);
                 }
@@ -161,8 +233,9 @@ async fn queries(shared: &Shared, uid: &str, alert: &Alert, t: UtcMillis) -> Opt
         let Ok((i, answer)) = joined else { continue };
         let answer = match answer {
             Ok(frame) => Ok(frame),
-            Err(Some(code)) => Err(code),
-            Err(None) => return None,
+            Err(Fault::Code(code)) => Err(code),
+            Err(Fault::Dropped) => return Err(QueriesEnd::Dropped),
+            Err(Fault::Ceiling(e)) => return Err(QueriesEnd::Ceiling(e)),
         };
         if answer.is_err() && first_fault.is_none_or(|f| i < f) {
             first_fault = Some(i);
@@ -173,7 +246,12 @@ async fn queries(shared: &Shared, uid: &str, alert: &Alert, t: UtcMillis) -> Opt
         answers[i] = Some(answer);
     }
     let end = first_fault.map_or(n, |f| f + 1);
-    Some(answers.into_iter().take(end).map(|a| a.unwrap_or(Err(RunCode::InternalError))).collect())
+    Ok(answers
+        .into_iter()
+        .zip(ranges)
+        .take(end)
+        .map(|(a, range)| QueryAnswer { result: a.unwrap_or(Err(RunCode::InternalError)), range })
+        .collect())
 }
 
 /// Runs the steps 3 to 8 of 24.1 for one version of an alert, at the start time `t` and with the start of the
@@ -186,10 +264,18 @@ pub async fn run_alert(
     started: Instant,
 ) -> RunResult {
     let deadline = started + shared.keys.max_evaluation_time;
-    let uid = alert.uid().as_str().to_owned();
-    let answers = match tokio::time::timeout_at(deadline, queries(shared, &uid, alert.alert(), t)).await {
-        Ok(Some(a)) => a,
-        Ok(None) => return RunResult::Dropped,
+    let sender = Sender {
+        state: shared.state.clone(),
+        kind: QueryKind::Alert,
+        request: None,
+        trace: None,
+        uid: Some(alert.uid().as_str().to_owned()),
+        folder: None,
+        ceilings: Arc::new(std::collections::HashMap::new()),
+    };
+    let answers = match tokio::time::timeout_at(deadline, queries(&sender, alert.alert(), t)).await {
+        Ok(Ok(a)) => a.into_iter().map(|a| a.result).collect::<Vec<_>>(),
+        Ok(Err(_)) => return RunResult::Dropped,
         // 24.3 rule 12: the drop of the future drops each query in flight.
         Err(_) => return RunResult::Done(Outcome::Error(RunFault { code: RunCode::EvaluationTimeout, at: None })),
     };

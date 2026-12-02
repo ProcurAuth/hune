@@ -96,6 +96,8 @@ pub struct Shells {
     pub list: Bytes,
     /// The shell of `GET /d/{uid}[/{slug}]` with a valid uid. It also preloads the modules of the dashboard page.
     pub dashboard: Bytes,
+    /// The shell of `GET /alerts` (30a.2). It also preloads the static closure of `js/alert/page.js`.
+    pub alerts: Bytes,
 }
 
 /// The links `modulepreload` of a list of paths of `web/`, one on each line, for the marker `{{preload}}` (9.6).
@@ -154,7 +156,12 @@ pub fn build_shells(base_path: &str) -> Option<Shells> {
     let template = std::str::from_utf8(file.bytes).ok()?;
     let version = current_ui_version();
     let make = |preload: &[&str]| render_shell(template, base_path, BUILD_HASH, &version, preload);
-    Some(Shells { base: make(&[]), list: make(PRELOAD_LIST), dashboard: make(PRELOAD_DASHBOARD) })
+    Some(Shells {
+        base: make(&[]),
+        list: make(PRELOAD_LIST),
+        dashboard: make(PRELOAD_DASHBOARD),
+        alerts: make(PRELOAD_ALERTS),
+    })
 }
 
 #[cfg(test)]
@@ -235,7 +242,7 @@ mod tests {
     #[test]
     fn shell_of_this_build_has_no_marker_left() {
         let shells = build_shells("/dashboards/").expect("shell.html is in web/");
-        for page in [&shells.base, &shells.list, &shells.dashboard] {
+        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
             let text = std::str::from_utf8(page).unwrap();
             assert!(!text.contains("{{"), "a marker is left in the shell");
             assert!(text.contains("<base href=\"/dashboards/\">"));
@@ -301,12 +308,14 @@ mod tests {
     fn preload_lists_are_the_static_closures_and_the_files_exist() {
         let main = closure_of("js/main.js");
         assert_eq!(PRELOAD_MAIN, &main[1..]);
-        for (list, entry) in [(PRELOAD_LIST, "js/list.js"), (PRELOAD_DASHBOARD, "js/dashboard.js")] {
+        for (list, entry) in
+            [(PRELOAD_LIST, "js/list.js"), (PRELOAD_DASHBOARD, "js/dashboard.js"), (PRELOAD_ALERTS, "js/alert/page.js")]
+        {
             let want: Vec<String> = closure_of(entry).into_iter().filter(|p| !main.contains(p)).collect();
             assert_eq!(list, want, "{entry}");
             assert_eq!(list[0], entry);
         }
-        for path in PRELOAD_MAIN.iter().chain(PRELOAD_LIST).chain(PRELOAD_DASHBOARD) {
+        for path in PRELOAD_MAIN.iter().chain(PRELOAD_LIST).chain(PRELOAD_DASHBOARD).chain(PRELOAD_ALERTS) {
             assert!(find_static(BUILD_HASH, path).is_some(), "{path}");
             assert!(path.starts_with("js/") && path.ends_with(".js"), "{path}");
             assert!(!path.starts_with("js/editor/"), "the editor loads on demand: {path}");
@@ -327,8 +336,9 @@ mod tests {
         assert_eq!(preloads(&shells.base), with_main(&[]));
         assert_eq!(preloads(&shells.list), with_main(PRELOAD_LIST));
         assert_eq!(preloads(&shells.dashboard), with_main(PRELOAD_DASHBOARD));
+        assert_eq!(preloads(&shells.alerts), with_main(PRELOAD_ALERTS));
         // The shell has no other link of this kind: the module of main.js is a script, and a panel module or the editor is not preloaded.
-        for page in [&shells.base, &shells.list, &shells.dashboard] {
+        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
             let text = std::str::from_utf8(page).unwrap();
             assert_eq!(text.matches("rel=\"modulepreload\"").count(), preloads(page).len());
             assert!(!text.contains("/editor/"), "the editor loads on demand");
@@ -337,7 +347,7 @@ mod tests {
             );
         }
         // The links come after the script of `main.js`, so the request for `main.js` is not queued behind them.
-        for page in [&shells.base, &shells.list, &shells.dashboard] {
+        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
             let text = std::str::from_utf8(page).unwrap();
             let script = text.find("js/main.js\"></script>").unwrap();
             assert!(text.find("rel=\"modulepreload\"").unwrap() > script);
@@ -381,7 +391,7 @@ mod tests {
         assert_eq!(sources, SHELL_SHEETS);
         assert!(sources.len() > 20, "the template links the style sheets one by one");
         let shells = build_shells("/").expect("shell.html is in web/");
-        for page in [&shells.base, &shells.list, &shells.dashboard] {
+        for page in [&shells.base, &shells.list, &shells.dashboard, &shells.alerts] {
             let text = std::str::from_utf8(page).unwrap();
             let rendered = text.lines().filter(|l| l.contains("rel=\"stylesheet\"")).count();
             assert_eq!(rendered, 1);

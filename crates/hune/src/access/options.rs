@@ -106,6 +106,18 @@ pub fn parse_options_query(raw: Option<&str>, access: &Access) -> Result<ParsedO
     Ok(ParsedOptions { query, parent_text, after_id, after_skip })
 }
 
+/// The actions that the options route asks for each child of a type, in order (11.26, 27.15). The walk stops at the
+/// first `true` answer of a child.
+pub fn options_actions(type_name: &str) -> &'static [&'static str] {
+    match type_name {
+        "source" => &["source.query"],
+        "folder" => &["dashboard.read", "dashboard.write", "alert.read", "alert.write", "alert.control"],
+        "alert" => &["alert.read", "alert.write", "alert.control"],
+        "channel" => &["channel.notify"],
+        _ => &["dashboard.read", "dashboard.write"],
+    }
+}
+
 fn fold(text: &str) -> String {
     text.to_ascii_lowercase()
 }
@@ -124,10 +136,13 @@ pub async fn walk_options(
     children: Vec<OptionChild>,
 ) -> Result<OptionsWalk, ApiError> {
     let type_name = parsed.query.type_name.as_str();
-    let actions: Vec<&str> = match type_name {
-        "source" => vec!["source.query"],
-        _ => vec!["dashboard.read", "dashboard.write"],
-    };
+    // The actions of each child in order (11.26, 27.15). Hune asks only the actions that its action document
+    // publishes (27.2): with `storage.read_only = true` it asks no `dashboard.write` and no `alert.write`.
+    let published = |name: &&str| access.pep().document().actions.iter().any(|a| a.name == *name);
+    let actions: Vec<&str> = options_actions(type_name).iter().copied().filter(published).collect();
+    if actions.is_empty() {
+        return Ok(OptionsWalk { items: Vec::new(), next: None, questions: 0 });
+    }
     let q = parsed.query.q.as_deref().map(fold);
     let candidates: Vec<OptionChild> = children
         .into_iter()

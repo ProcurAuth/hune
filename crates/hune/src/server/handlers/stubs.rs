@@ -65,6 +65,33 @@ async fn options_route(ctx: &Ctx, access: &Arc<Access>) -> Result<Response, ApiE
                 })
                 .collect()
         }
+        // 27.15: the alerts of the folder of `parent`, with the title cut to 60 characters. The parent
+        // `folder:_root` has no alert. The type exists only with the module on (the action document declares it).
+        "alert" => {
+            let folder = parsed.query.parent.node().id.clone();
+            services
+                .catalog
+                .alerts()
+                .into_iter()
+                .filter(|e| e.folder().as_str() == folder && !e.folder().is_root())
+                .map(|e| {
+                    let label = match &*e {
+                        CatalogEntry::Valid { doc, .. } => doc.title().to_owned(),
+                        CatalogEntry::Invalid { uid, .. } => uid.as_str().to_owned(),
+                    };
+                    OptionChild { id: e.uid().as_str().to_owned(), label: cut_label(&label), has_children: false }
+                })
+                .collect()
+        }
+        // 27.15: the `channel` blocks, with the key `label`.
+        "channel" => match &ctx.state.config.alerting {
+            crate::config::AlertingConfig::Enabled(a) => a
+                .channels
+                .iter()
+                .map(|c| OptionChild { id: c.name.clone(), label: cut_label(&c.label), has_children: false })
+                .collect(),
+            crate::config::AlertingConfig::Disabled => Vec::new(),
+        },
         _ => crate::server::source_blocks::blocks(&ctx.state.config)
             .iter()
             .map(|c| OptionChild { id: c.id.to_owned(), label: cut_label(c.label), has_children: false })

@@ -39,6 +39,16 @@ impl Tree {
         node(&self.service, &[("folder", folder), ("dashboard", uid)]).unwrap_or_else(|_| self.service())
     }
 
+    /// `service / folder:<folder> / alert:<uid>` (27.3, 27.4).
+    pub fn alert(&self, folder: &str, uid: &str) -> NodePath {
+        node(&self.service, &[("folder", folder), ("alert", uid)]).unwrap_or_else(|_| self.service())
+    }
+
+    /// `service / channel:<name>` (27.3).
+    pub fn channel(&self, name: &str) -> NodePath {
+        node(&self.service, &[("channel", name)]).unwrap_or_else(|_| self.service())
+    }
+
     /// `service / source:<id>`.
     pub fn source(&self, id: &str) -> NodePath {
         node(&self.service, &[("source", id)]).unwrap_or_else(|_| self.service())
@@ -57,5 +67,8 @@ mod tests {
         assert_eq!(node_text(&t.folder("transit")), "service:dashboards/folder:transit");
         assert_eq!(node_text(&t.dashboard("transit", "score")), "service:dashboards/folder:transit/dashboard:score");
         assert_eq!(node_text(&t.source("prod")), "service:dashboards/source:prod");
+        // 27.4: the chain of an alert and of a channel.
+        assert_eq!(node_text(&t.alert("api", "api-errors")), "service:dashboards/folder:api/alert:api-errors");
+        assert_eq!(node_text(&t.channel("ops-telegram")), "service:dashboards/channel:ops-telegram");
     }
 }

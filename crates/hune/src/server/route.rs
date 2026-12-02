@@ -33,7 +33,75 @@ pub enum RouteId {
     WellKnownResources,
     PageList,
     PageDashboard,
+    /// `GET /alerts`: the shell of the alerts page (30a.2).
+    PageAlerts,
     Static,
+    // The routes of the alert module (30.3). They exist only with `alerting.enabled = true`.
+    AlertsList,
+    AlertCreate,
+    AlertValidate,
+    AlertDryRun,
+    AlertGet,
+    AlertSave,
+    AlertDelete,
+    AlertHistory,
+    AlertVersion,
+    AlertRestore,
+    AlertMove,
+    AlertControl,
+    AlertValues,
+    AlertRuns,
+    FolderValues,
+    IncidentsList,
+    IncidentGet,
+    SilencesList,
+    SilenceCreate,
+    SilenceCancel,
+    ChannelsList,
+    ChannelSends,
+    ChannelTest,
+}
+
+impl RouteId {
+    /// True for a route of 30.3: a route of the alert module.
+    pub fn is_alert(self) -> bool {
+        matches!(
+            self,
+            RouteId::AlertsList
+                | RouteId::AlertCreate
+                | RouteId::AlertValidate
+                | RouteId::AlertDryRun
+                | RouteId::AlertGet
+                | RouteId::AlertSave
+                | RouteId::AlertDelete
+                | RouteId::AlertHistory
+                | RouteId::AlertVersion
+                | RouteId::AlertRestore
+                | RouteId::AlertMove
+                | RouteId::AlertControl
+                | RouteId::AlertValues
+                | RouteId::AlertRuns
+                | RouteId::FolderValues
+                | RouteId::IncidentsList
+                | RouteId::IncidentGet
+                | RouteId::SilencesList
+                | RouteId::SilenceCreate
+                | RouteId::SilenceCancel
+                | RouteId::ChannelsList
+                | RouteId::ChannelSends
+                | RouteId::ChannelTest
+        )
+    }
+}
+
+/// The second segment of each path of 30.3 below `api/`. With `alerting.enabled = false`, each method on a path whose
+/// first two segments are `api` and one of these words answers `404 alerting_disabled` (30.1 rule 1, 30.20 rule 1).
+pub const ALERT_PATH_WORDS: [&str; 5] = ["alerts", "alert-values", "incidents", "silences", "channels"];
+
+/// True when a relative path is a path of 30.3 or a path below one: `api/alerts`, `api/alerts/x/y` and so on.
+pub fn is_alert_path(rel: &str) -> bool {
+    let mut parts = rel.split('/');
+    parts.next() == Some("api") && parts.next().is_some_and(|w| ALERT_PATH_WORDS.contains(&w))
 }
 
 /// The kind of body that a route takes. It gives the size limit (6.27).
@@ -384,7 +452,263 @@ pub static ROUTES: &[RouteSpec] = &[
         false,
         false,
     ),
+    // The routes of the alert module (30.3). The router matches `POST /api/alerts/validate` and
+    // `POST /api/alerts/dry-run` before the paths with `{uid}`, and no route takes `POST /api/alerts/{uid}`.
+    spec(
+        R::AlertsList,
+        Get,
+        "GET /api/alerts",
+        &[Lit("api"), Lit("alerts")],
+        false,
+        B::None,
+        Some(&["folder", "state", "channel", "q", "limit", "after"]),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertCreate,
+        Post,
+        "POST /api/alerts",
+        &[Lit("api"), Lit("alerts")],
+        true,
+        B::Doc,
+        Some(NO_PARAMS),
+        false,
+        true,
+    ),
+    spec(
+        R::AlertValidate,
+        Post,
+        "POST /api/alerts/validate",
+        &[Lit("api"), Lit("alerts"), Lit("validate")],
+        true,
+        B::Doc,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertDryRun,
+        Post,
+        "POST /api/alerts/dry-run",
+        &[Lit("api"), Lit("alerts"), Lit("dry-run")],
+        true,
+        B::Doc,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertGet,
+        Get,
+        "GET /api/alerts/{uid}",
+        &[Lit("api"), Lit("alerts"), Param("uid")],
+        false,
+        B::None,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertSave,
+        Put,
+        "PUT /api/alerts/{uid}",
+        &[Lit("api"), Lit("alerts"), Param("uid")],
+        true,
+        B::Doc,
+        Some(NO_PARAMS),
+        true,
+        true,
+    ),
+    spec(
+        R::AlertDelete,
+        Delete,
+        "DELETE /api/alerts/{uid}",
+        &[Lit("api"), Lit("alerts"), Param("uid")],
+        true,
+        B::None,
+        Some(NO_PARAMS),
+        true,
+        true,
+    ),
+    spec(
+        R::AlertHistory,
+        Get,
+        "GET /api/alerts/{uid}/history",
+        &[Lit("api"), Lit("alerts"), Param("uid"), Lit("history")],
+        false,
+        B::None,
+        Some(&["limit", "after"]),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertVersion,
+        Get,
+        "GET /api/alerts/{uid}/history/{n}",
+        &[Lit("api"), Lit("alerts"), Param("uid"), Lit("history"), Param("n")],
+        false,
+        B::None,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertRestore,
+        Post,
+        "POST /api/alerts/{uid}/restore",
+        &[Lit("api"), Lit("alerts"), Param("uid"), Lit("restore")],
+        true,
+        B::Small,
+        Some(NO_PARAMS),
+        true,
+        true,
+    ),
+    spec(
+        R::AlertMove,
+        Post,
+        "POST /api/alerts/{uid}/move",
+        &[Lit("api"), Lit("alerts"), Param("uid"), Lit("move")],
+        true,
+        B::Small,
+        Some(NO_PARAMS),
+        true,
+        true,
+    ),
+    spec(
+        R::AlertControl,
+        Post,
+        "POST /api/alerts/{uid}/control",
+        &[Lit("api"), Lit("alerts"), Param("uid"), Lit("control")],
+        true,
+        B::Small,
+        Some(NO_PARAMS),
+        true,
+        true,
+    ),
+    spec(
+        R::AlertValues,
+        Get,
+        "GET /api/alerts/{uid}/values",
+        &[Lit("api"), Lit("alerts"), Param("uid"), Lit("values")],
+        false,
+        B::None,
+        Some(&["from_ms", "to_ms", "max_points", "max_series"]),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertRuns,
+        Get,
+        "GET /api/alerts/{uid}/runs",
+        &[Lit("api"), Lit("alerts"), Param("uid"), Lit("runs")],
+        false,
+        B::None,
+        Some(&["from_ms", "to_ms", "max_points"]),
+        false,
+        false,
+    ),
+    spec(
+        R::FolderValues,
+        Get,
+        "GET /api/alert-values",
+        &[Lit("api"), Lit("alert-values")],
+        false,
+        B::None,
+        Some(&["folder", "from_ms", "to_ms", "max_points"]),
+        false,
+        false,
+    ),
+    spec(
+        R::IncidentsList,
+        Get,
+        "GET /api/incidents",
+        &[Lit("api"), Lit("incidents")],
+        false,
+        B::None,
+        Some(&["uid", "folder", "kind", "open", "order", "from_ms", "to_ms", "limit", "after"]),
+        false,
+        false,
+    ),
+    spec(
+        R::IncidentGet,
+        Get,
+        "GET /api/incidents/{id}",
+        &[Lit("api"), Lit("incidents"), Param("id")],
+        false,
+        B::None,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::SilencesList,
+        Get,
+        "GET /api/silences",
+        &[Lit("api"), Lit("silences")],
+        false,
+        B::None,
+        Some(&["uid", "folder", "state", "limit", "after"]),
+        false,
+        false,
+    ),
+    spec(
+        R::SilenceCreate,
+        Post,
+        "POST /api/silences",
+        &[Lit("api"), Lit("silences")],
+        true,
+        B::Small,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::SilenceCancel,
+        Delete,
+        "DELETE /api/silences/{id}",
+        &[Lit("api"), Lit("silences"), Param("id")],
+        true,
+        B::None,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::ChannelsList,
+        Get,
+        "GET /api/channels",
+        &[Lit("api"), Lit("channels")],
+        false,
+        B::None,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::ChannelSends,
+        Get,
+        "GET /api/channels/{name}/sends",
+        &[Lit("api"), Lit("channels"), Param("name"), Lit("sends")],
+        false,
+        B::None,
+        Some(&["limit", "result"]),
+        false,
+        false,
+    ),
+    spec(
+        R::ChannelTest,
+        Post,
+        "POST /api/channels/{name}/test",
+        &[Lit("api"), Lit("channels"), Param("name"), Lit("test")],
+        true,
+        B::Small,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
     spec(R::PageList, Get, "GET /", &[], false, B::None, None, false, false),
+    spec(R::PageAlerts, Get, "GET /alerts", &[Lit("alerts")], false, B::None, None, false, false),
     spec(R::PageDashboard, Get, "GET /d/*", &[Lit("d"), Param("uid")], false, B::None, None, false, false),
     spec(
         R::PageDashboard,
@@ -527,8 +851,9 @@ mod tests {
     #[test]
     fn route_table_has_the_routes_of_6_9() {
         let apis = ROUTES.iter().filter(|r| r.label.contains("/api/") || r.label.contains(".well-known")).count();
-        assert_eq!(apis, 21);
-        assert_eq!(ROUTES.len(), 25);
+        // 21 routes of 6.9 and the 23 routes of 30.3, and the pages and the static files.
+        assert_eq!(apis, 44);
+        assert_eq!(ROUTES.len(), 49);
         for r in ROUTES {
             assert!(r.label.starts_with(match r.verb {
                 Get => "GET ",
@@ -541,7 +866,7 @@ mod tests {
 
     #[test]
     fn write_routes_are_the_ones_of_6_9() {
-        let writes: Vec<&str> = ROUTES.iter().filter(|r| r.write).map(|r| r.label).collect();
+        let writes: Vec<&str> = ROUTES.iter().filter(|r| r.write && !r.id.is_alert()).map(|r| r.label).collect();
         assert_eq!(
             writes,
             [
@@ -556,6 +881,72 @@ mod tests {
                 "POST /api/sources/{id}/preview",
             ]
         );
+    }
+
+    #[test]
+    fn write_routes_of_30_3_are_each_post_put_and_delete() {
+        let writes: Vec<&str> = ROUTES.iter().filter(|r| r.id.is_alert() && r.write).map(|r| r.label).collect();
+        assert_eq!(
+            writes,
+            [
+                "POST /api/alerts",
+                "POST /api/alerts/validate",
+                "POST /api/alerts/dry-run",
+                "PUT /api/alerts/{uid}",
+                "DELETE /api/alerts/{uid}",
+                "POST /api/alerts/{uid}/restore",
+                "POST /api/alerts/{uid}/move",
+                "POST /api/alerts/{uid}/control",
+                "POST /api/silences",
+                "DELETE /api/silences/{id}",
+                "POST /api/channels/{name}/test",
+            ]
+        );
+        for r in ROUTES.iter().filter(|r| r.id.is_alert()) {
+            assert_eq!(r.write, r.verb != Get, "{}", r.label);
+        }
+    }
+
+    #[test]
+    fn the_route_words_come_before_the_paths_with_a_uid() {
+        assert_eq!(id_of(&Method::POST, "api/alerts/validate").unwrap().0, RouteId::AlertValidate);
+        assert_eq!(id_of(&Method::POST, "api/alerts/dry-run").unwrap().0, RouteId::AlertDryRun);
+        // A volume alert with the uid `validate` stays readable: no route of a uid takes `POST` (30.3).
+        let (id, p) = id_of(&Method::GET, "api/alerts/validate").unwrap();
+        assert_eq!((id, p.get("uid")), (RouteId::AlertGet, Some("validate")));
+        assert_eq!(id_of(&Method::PUT, "api/alerts/dry-run").unwrap().0, RouteId::AlertSave);
+        let Matched::MethodNotAllowed(a) = route(&Method::POST, "api/alerts/disk-free") else { panic!() };
+        assert_eq!(a, "GET, HEAD, PUT, DELETE");
+        assert_eq!(id_of(&Method::GET, "alerts").unwrap().0, RouteId::PageAlerts);
+    }
+
+    #[test]
+    fn the_paths_of_30_3_and_below() {
+        for rel in [
+            "api/alerts",
+            "api/alerts/x/y/z",
+            "api/alert-values",
+            "api/incidents/1",
+            "api/silences",
+            "api/channels/a/test",
+        ] {
+            assert!(is_alert_path(rel), "{rel}");
+        }
+        for rel in ["alerts", "api/dashboards", "api/alertsx", "api", "", "api/sources"] {
+            assert!(!is_alert_path(rel), "{rel}");
+        }
+        // Each route of the module is on a path of 30.3, and no other route is.
+        for r in ROUTES {
+            let sample: Vec<&str> = r
+                .pattern
+                .iter()
+                .map(|s| match s {
+                    Lit(t) => *t,
+                    Param(_) | Rest(_) => "x",
+                })
+                .collect();
+            assert_eq!(is_alert_path(&sample.join("/")), r.id.is_alert(), "{}", r.label);
+        }
     }
 
     #[test]

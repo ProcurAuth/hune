@@ -253,9 +253,9 @@ pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
     state.metrics.store_up(true);
     update_document_metrics(&state, &catalog);
     update_invalid_file_metrics(&state, &store);
-    spawn_poller(state.clone(), store.clone(), catalog.clone(), pg_store);
+    spawn_poller(state.clone(), store.clone(), catalog.clone(), pg_store.clone());
     // Step 9: the leader loop of the alerting module. It never delays `/readyz` (26.16 rule 2).
-    crate::alerting::start(state.clone(), store.clone(), catalog.clone())
+    crate::alerting::start(state.clone(), store.clone(), catalog.clone(), pg_store)
         .map_err(|e| StartError::new("alerting", e))?;
     Ok(Services { store, catalog })
 }

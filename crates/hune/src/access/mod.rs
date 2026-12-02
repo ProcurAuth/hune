@@ -35,7 +35,7 @@ use crate::server::error::{ApiError, Code};
 use crate::telemetry::{ClientSpan, Span, Tracing};
 
 pub use call::{CallInfo, CallReport};
-pub use inputs::{PepInputs, SourceInfo};
+pub use inputs::{AlertingInputs, ChannelInfo, PepInputs, SourceInfo};
 pub use options::{OptionChild, cut_label, parse_options_query, walk_options};
 pub use rules::{Rule, rule_of};
 pub use transport::PdpLink;

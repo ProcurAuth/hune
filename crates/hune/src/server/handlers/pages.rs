@@ -31,6 +31,11 @@ pub async fn page(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         }
         return Ok(shell_response(StatusCode::OK, shells.dashboard.clone()));
     }
+    if ctx.route.id == RouteId::PageAlerts {
+        // 30a.2, 30.1 rule 1: the shell of the alerts page, with the status 200 also with `alerting.enabled = false`.
+        // The page reads the session and shows that the module is off.
+        return Ok(shell_response(StatusCode::OK, shells.alerts.clone()));
+    }
     Ok(shell_response(StatusCode::OK, shells.list.clone()))
 }
 

@@ -166,6 +166,17 @@ async fn process(
             subject: "-".to_owned(),
         };
     };
+    // Step 3 with the module off: each method on each path of 30.3 answers `404 alerting_disabled`, before the token
+    // check and never `405` (30.1 rule 1, 30.20 rule 1).
+    if matches!(state.config.alerting, crate::config::AlertingConfig::Disabled) && route::is_alert_path(rel) {
+        return Handled {
+            label: "unmatched",
+            result: Err(ApiError::new(Code::AlertingDisabled, "The alert module is off on this server.")),
+            request_bytes: 0,
+            region: Some(Region::Api),
+            subject: "-".to_owned(),
+        };
+    }
     let (spec, params) = match route::route(&parts.method, rel) {
         Matched::MethodNotAllowed(allow) => {
             return Handled {
@@ -273,7 +284,16 @@ async fn process(
     let subject = subject_cell.lock().map_or_else(|_| "-".to_owned(), |g| g.clone());
     // Step 6: the process ceilings of the history and of the export (11.20). They ask no question and do not depend
     // on the uid.
-    if matches!(spec.id, RouteId::History | RouteId::HistoryVersion | RouteId::Restore) && !state.config.server.history
+    // The history routes and the restore of an alert follow the same rule, with no question (27.19, 30.8).
+    if matches!(
+        spec.id,
+        RouteId::History
+            | RouteId::HistoryVersion
+            | RouteId::Restore
+            | RouteId::AlertHistory
+            | RouteId::AlertVersion
+            | RouteId::AlertRestore
+    ) && !state.config.server.history
     {
         return fail(ApiError::new(Code::HistoryDisabled, "The history is off on this server."));
     }

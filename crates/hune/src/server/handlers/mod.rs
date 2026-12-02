@@ -9,13 +9,13 @@ pub(crate) mod gate;
 mod history;
 mod lookup;
 mod pages;
-mod paging;
+pub(crate) mod paging;
 pub(crate) mod prepass;
 mod preview;
 pub(crate) mod query;
 mod session;
 mod sources;
-mod stubs;
+pub(crate) mod stubs;
 pub(crate) mod support;
 
 use super::ctx::{Ctx, Request};
@@ -37,7 +37,7 @@ pub(super) fn save_check_errors(
 pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     match ctx.route.id {
         RouteId::Session => session::session(ctx, req).await,
-        RouteId::PageList | RouteId::PageDashboard => pages::page(ctx, req).await,
+        RouteId::PageList | RouteId::PageDashboard | RouteId::PageAlerts => pages::page(ctx, req).await,
         RouteId::Static => pages::static_file(ctx, req).await,
         RouteId::WellKnownActions | RouteId::WellKnownResources => stubs::well_known(ctx, req).await,
         RouteId::FoldersList => folders::list(ctx, req).await,
@@ -58,6 +58,29 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         RouteId::VariableOptions => query::variable_options(ctx, req).await,
         RouteId::AnnotationQuery => annotation::annotation_query(ctx, req).await,
         RouteId::SourcePreview => preview::preview(ctx, req).await,
+        RouteId::AlertsList
+        | RouteId::AlertCreate
+        | RouteId::AlertValidate
+        | RouteId::AlertDryRun
+        | RouteId::AlertGet
+        | RouteId::AlertSave
+        | RouteId::AlertDelete
+        | RouteId::AlertHistory
+        | RouteId::AlertVersion
+        | RouteId::AlertRestore
+        | RouteId::AlertMove
+        | RouteId::AlertControl
+        | RouteId::AlertValues
+        | RouteId::AlertRuns
+        | RouteId::FolderValues
+        | RouteId::IncidentsList
+        | RouteId::IncidentGet
+        | RouteId::SilencesList
+        | RouteId::SilenceCreate
+        | RouteId::SilenceCancel
+        | RouteId::ChannelsList
+        | RouteId::ChannelSends
+        | RouteId::ChannelTest => crate::server::alerts::dispatch(ctx, req).await,
     }
 }
 

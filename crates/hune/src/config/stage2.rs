@@ -1085,7 +1085,30 @@ pub(super) fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs>
         export: matches!(checked.get("server.export").map(|k| &k.value), Some(Value::Bool(true))),
         writable: !matches!(checked.get("storage.read_only").map(|k| &k.value), Some(Value::Bool(true))),
         sources,
+        alerting: alerting_inputs(checked),
     })
+}
+
+/// The alert part of the action document (27.2, 27.5): the `channel` blocks, and `alert.write` with a PostgreSQL
+/// primary store only. `None` with `alerting.enabled = false`.
+fn alerting_inputs(checked: &Checked) -> Option<crate::access::AlertingInputs> {
+    if !matches!(checked.get("alerting.enabled").map(|k| &k.value), Some(Value::Bool(true))) {
+        return None;
+    }
+    let read_only = matches!(checked.get("storage.read_only").map(|k| &k.value), Some(Value::Bool(true)));
+    let postgres_primary = matches!(checked.get("storage.postgres.primary").map(|k| &k.value), Some(Value::Bool(true)));
+    let channels = checked
+        .labels("channel")
+        .into_iter()
+        .map(|name| crate::access::ChannelInfo {
+            name: name.to_string(),
+            label: match checked.get_in(name, "channel.label").map(|k| &k.value) {
+                Some(Value::Str(s)) => s.clone(),
+                _ => String::new(),
+            },
+        })
+        .collect();
+    Some(crate::access::AlertingInputs { alert_writable: !read_only && postgres_primary, channels })
 }
 
 /// In the mode `authzen`, builds the `PepConfig` and the action document and checks them (13.13).

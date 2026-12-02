@@ -22,6 +22,7 @@ macro_rules! with_read {
     }};
 }
 
+pub mod alert_api;
 pub mod alert_state;
 mod conn;
 #[cfg(test)]

@@ -124,9 +124,28 @@ pub fn validate_alert(
     expected_uid: Option<&Uid>,
     config: &dyn AlertConfig,
 ) -> Result<ValidatedAlert, Vec<ValidationError>> {
+    finish_write(class_s_write(bytes, expected_uid)?, config)
+}
+
+/// The steps 2 to 6 of 22.4 on the bytes of a write: the first part of [`validate_alert`]. A create, a save and a
+/// restore check the access questions after it (22.4 rule 5), then call [`finish_write`].
+pub fn class_s_write(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<Alert, Vec<ValidationError>> {
     let (tree, _) =
         parse_object_max(bytes, ALERT_FORMAT_VERSION..=ALERT_FORMAT_VERSION, MAX_ALERT_BYTES).map_err(|e| vec![e])?;
-    let alert = class_s_tree(tree, expected_uid)?;
+    class_s_tree(tree, expected_uid)
+}
+
+/// The control route (22.18, 30.9): the alert with the member `enabled` set to `enabled` and no other change, as
+/// canonical bytes (step 9 of 22.4). The caller then checks the result: the class S and class C checks for an enable,
+/// the class S checks for a disable.
+pub fn with_enabled(alert: &Alert, enabled: bool) -> Result<CanonicalAlert, Vec<ValidationError>> {
+    let mut changed = alert.clone();
+    changed.enabled = enabled;
+    canonical(changed)
+}
+
+/// The steps 7 to 9 of 22.4 on the alert of [`class_s_write`]: the second part of [`validate_alert`].
+pub fn finish_write(alert: Alert, config: &dyn AlertConfig) -> Result<ValidatedAlert, Vec<ValidationError>> {
     let (errors, warnings) = check_class_c(&alert, config);
     if !errors.is_empty() {
         return Err(errors);
