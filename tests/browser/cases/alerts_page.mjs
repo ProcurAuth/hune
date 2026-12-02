@@ -293,10 +293,12 @@ export const cases = [
       await setValues(t.ch, [["latency", "h4", 700], ["latency", "h5", 700], ["latency", "h6", 700]]);
       try {
         await p.waitFor(`(() => { document.querySelector('[data-testid="refresh-now"]').click(); return /and 3 more/.test(document.querySelector('[data-testid="inc-api-latency-firing"] .inc-mem')?.textContent || ""); })()`, { what: "and 3 more", timeout: 40000 });
+        t.eq(await textOf(p, `${p.tid("inc-api-latency-firing")} .inc-more`), "and 3 more", "and <n> more from members_open");
       } finally {
+        // The fixture gets its state back before the next case: 3 of 8 series in breach.
         await setValues(t.ch, [["latency", "h4", 120], ["latency", "h5", 110], ["latency", "h6", 100]]);
+        await alertApi(t.server).waitItem("api-latency", (i) => i.status && i.status.series_in_breach === 3, { what: "api-latency back to 3 series in breach" });
       }
-      t.eq(await textOf(p, `${p.tid("inc-api-latency-firing")} .inc-more`), "and 3 more", "and <n> more from members_open");
       // "(no labels)": a series with no label (a scratch alert whose query gives one number with no text column).
       const a = alertApi(t.server);
       t.eq((await a.createFolder("nolabel", "No label")).status, 201, "folder nolabel");
