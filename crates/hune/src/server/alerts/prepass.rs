@@ -199,6 +199,10 @@ mod tests {
         let mut count = 0;
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
+            // The sub-directories hold the fixtures of the browser cases: they are not alert files.
+            if !path.is_file() {
+                continue;
+            }
             let bytes = std::fs::read(&path).unwrap();
             let Ok(alert) = hune_core::alert::class_s_write(&bytes, None) else { continue };
             count += 1;
