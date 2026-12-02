@@ -242,9 +242,17 @@ intest { next }
 AWK
 run_check "Refused MongoDB names only in the refused lists (7.32)" \
     "find crates -name '*.rs' -path '*/src/*' -not -path '*/tests/*' -not -name 'tests.rs' | sort | xargs awk -f target/ci-policy-refused.awk | grep -vE '^crates/hune-core/src/mongo/(grammar|command)\\.rs:|^crates/hune-source/src/mongo/guard\\.rs:'"
-# No connection string in the code (8b.4): the source has the keys of 13.12b, never a URI. Tests are exempt.
+# No connection string in the code (8b.4): the URI of a block comes from the configuration only, and Hune never builds
+# one. The check skips the tests: the files of a directory `tests`, and the unit tests of a file (the lines after its
+# first #[cfg(test)]), as the check of the refused names does.
+cat >target/ci-policy-uri.awk <<'AWK'
+FNR == 1 { intest = 0 }
+/#\[cfg\(test\)\]/ { intest = 1 }
+intest { next }
+/mongodb(\+srv)?:\/\// { print FILENAME ":" FNR ": " $0 }
+AWK
 run_check "No MongoDB connection string in the code (8b.4)" \
-    "grep -rnE --include='*.rs' 'mongodb(\\+srv)?://' crates | grep -vE '/tests/|/tests\\.rs:'; grep -rnE 'mongodb(\\+srv)?://' deploy"
+    "find crates -name '*.rs' -path '*/src/*' -not -path '*/tests/*' -not -name 'tests.rs' | sort | xargs awk -f target/ci-policy-uri.awk; grep -rnE 'mongodb(\\+srv)?://' deploy"
 
 # --- 5d The two checks of the Kafka source (8c.2, 8c.5, 16.18) ---
 # Both checks pass when the files of the Kafka source do not exist. Differences from the text of 16.18, and why:

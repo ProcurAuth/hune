@@ -5551,7 +5551,7 @@ The same test runs the probe against this role and expects the state `up`. It th
 The kind `mongodb` is the third kind of data source. It follows the steps of 8.14. This section gives the client, the limits, the probe and the account of the kind. Section 7 gives its query language (7.27 to 7.36) and its frame types (7.16c, 7.16d). Section 13 gives its keys (13.12b).
 
 - The document format does not change. A panel or a variable of a MongoDB source has the same member `data.query` or `query` as the other kinds (4.15). The member `source` holds the id of a `mongodb` block. There is no new `format_version` (4.42).
-- A MongoDB source reads data. It never writes data, never runs code on the server, and never opens a connection to a host that the block does not list.
+- A MongoDB source reads data. It never writes data and never runs code on the server. It never opens a connection to a host that the URI of the block does not list (8b.4).
 - This section is the design for the milestone MMG (18.10b). The security choices of this section are open questions (19.33). Each open question has the default that this section states.
 - The code uses the official driver `mongodb` only behind a narrow interface (8b.16). The crates are `mongodb` 3.10.0 and `bson` 3.1.0.
 
@@ -5576,31 +5576,83 @@ The read-only rule holds on three sides. The user cannot write. The connection s
 
 | # | Rule | Where |
 |---|---|---|
-| 1 | The configuration is closed and strict. A secret comes only from `_env` or `_file`. No environment variable has an effect. | 13.2, 13.5, 13.12b |
+| 1 | The configuration is closed and strict. One connection string gives the connection, and the parser of the driver reads it at start. A URI that holds a secret comes only from `uri_env` or `uri_file`. No environment variable has an effect. | 13.2, 13.5, 13.12b, 8b.4 |
 | 2 | The user is read-only by construction: the built-in role `read` on the named databases and no other role. The probe reads the roles and the privileges with `connectionStatus` and refuses a user that can do more. | 8b.12, 8b.13 |
 | 3 | The connection sends only the commands of the closed list of 8b.5. The interface has no method that writes, and no method that takes a command from a caller. A wire guard refuses each write key before the encode. | 8b.5, 8b.16 |
-| 4 | The read preference of the block applies to each command. The read concern is `local`. No write concern exists. | 8b.4, 8b.5 |
+| 4 | The read preference of the block applies to each command. The read concern is `local`. No write concern exists. The URI cannot change them: Hune refuses each option of the URI that does (8b.4). | 8b.4, 8b.5 |
 | 5 | The query is a validated JSON tree: a closed allowlist of stages and operators, and a refused list that includes each write, each JavaScript form and each other server. | 7.28 to 7.33 |
 | 6 | A value of a variable becomes a typed leaf of the tree. It never becomes a key, an operator, a field path or a collection name. | 7.34, 7.35 |
 | 7 | The result has a hard cap on rows and on bytes, and the query has a time limit on the server and a deadline of the client with a kill of the cursor. | 8b.6, 8b.7 |
 | 8 | No code runs on the server and no other server is reached, as far as a client can make sure. The role and the server settings close the rest. | 7.32, 8b.13, 8b.15 |
-| 9 | The link uses TLS with the configured CA file and a name check, and the login uses SCRAM-SHA-256. No key skips a check. No SRV lookup exists. | 8b.4 |
+| 9 | The link uses TLS as the URI says, by `rustls`. With `tlsCAFile`, its certificates are the only trust roots, and the driver checks the certificate and the host name. `tlsInsecure` turns the check off and gives the warning W16 at each start. The login is the mechanism of the URI, and the driver never chooses PLAIN. No SRV lookup exists in this build. | 8b.4, 13.15 |
 | 10 | No query text, value, row or secret goes to a log, a metric or a span. A log line holds the server error code and the SHA-256 of the expanded query only. | 12.15 |
 
 ### 8b.4 Connection and session
 
-- Hune reads no environment variable, no `mongorc` file and no connection string of a file. It builds the options of the driver in code, from the keys of the block only (13.23). It never builds a connection string, so a value of a key cannot add an option.
-- The scheme `mongodb+srv` does not exist. Hune makes no SRV lookup and no TXT lookup.
-- With `topology = "direct"`, the connection goes to the `host` and the `port` of the block, with the option `directConnection`. The driver makes no discovery and it follows no other host. A DNS name resolves at each new connection.
-- With `topology = "replica_set"`, the connection goes to the hosts of `hosts`, with the replica set name of `replica_set`. These hosts MUST be all the members of the set, because the driver connects to each member that the set announces. The probe refuses a set that announces another host (8b.12, check M4).
-- TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls`. The trust roots are only the certificates of `tls.ca_file`. The driver checks the certificate against the host name of the address that it connects to. No key sets another name, and no key skips a check. Hune sends no client certificate.
-- With `tls_mode = "disable"`, the connection has no TLS. Hune cannot refuse a weak method then. Section 13 gives the warning for a host that is not a loopback address.
-- The login uses the mechanism SCRAM-SHA-256 and the database `auth_database`. Hune never offers another mechanism, so a server cannot make it send a password in clear text.
-- The driver uses no compression and no proxy. It sets `appName` to `hune`, `retryReads` to `false` and `retryWrites` to `false`. The features of the crate for SRV, compression, a proxy and a system store of CA certificates are off. The code for them is not in the build.
-- With `tls_mode = "verify-full"`, Hune gives the driver the path of the CA file and nothing else. The driver then loads no other root. A file that no longer holds the bytes that the start read is refused. The module of the driver reads no other root: the trust of the link has no other source.
-- With `topology = "replica_set"`, Hune does not give the set name to the driver. The probe reads the name from `hello` and compares it with the key (check M4). A member of another set thus gives the reason M4, and not a timeout of the server selection.
-- The connection setup, TLS and login must end within `connect_timeout`. This value is also the server selection timeout. Past it, the query gives `503 source_unavailable`.
+The key `uri` of the block holds one MongoDB connection string (13.12b). The URI gives the hosts, TLS and the login. Hune adds the options of the table "The options that Hune sets" below.
+
+- Hune reads the URI from the file, from the variable of `uri_env`, or from the file of `uri_file` (13.5). It reads no other environment variable, no `mongorc` file and no other connection string.
+- At start, the parser of the driver reads the URI into typed options (the function `ClientOptions::parse` of the crate `mongodb`). An invalid URI, an option that the driver does not know, and two options that contradict each other stop the start. The error gives the message of the driver and the URI with its secret parts hidden (13.13, 13.20).
+- Hune never changes a value of the URI, never ignores an option and never builds a connection string. It refuses each option of the table below that changes a rule of Hune.
+- The scheme is `mongodb`. The scheme `mongodb+srv` stops the start, because this build has no resolver of DNS SRV records. Hune makes no SRV lookup and no TXT lookup (19.33).
+- The hosts are the hosts of the URI. With `directConnection=true`, the connection goes to the one host, and the driver makes no discovery. With `replicaSet`, the driver connects only to the members of that set.
+- The hosts of a replica set SHOULD be all its members, because the driver connects to each member that the set announces. The probe refuses a set that announces a host that the URI does not list (8b.12, check M4).
+- With `loadBalanced=true`, the one host is a load balancer in front of `mongos` servers.
+- TLS comes from the options `tls`, `ssl`, `tlsCAFile`, `tlsCertificateKeyFile`, `tlsInsecure` and `tlsAllowInvalidCertificates`. The driver uses TLS 1.2 or TLS 1.3 by `rustls`, and it checks the certificate and the host name of each address.
+- With `tlsCAFile`, the certificates of the file are the only trust roots. With TLS and no `tlsCAFile`, the trust roots are the Mozilla list that the build holds (the crate `webpki-roots`). The driver never reads a certificate store of the system.
+- `rustls` reads a host name only in the subjectAltName of a certificate. A certificate that has the host name only in its Common Name thus fails the name check. The probe then gives `misconfigured` with the reason of the certificate (8b.12).
+- `tlsInsecure=true` or `tlsAllowInvalidCertificates=true` turns off the check of the certificate and of the host name. Hune accepts it, and it writes the warning W16 at each start (13.15). This build has no option `tlsAllowInvalidHostnames`: the driver refuses it.
+- A URI with no option of TLS, or with `tls=false`, gives a link with no TLS. Hune cannot refuse a weak method then. Section 13 gives the warning W8 for a host that is not a loopback address.
+- `tlsCertificateKeyFile` names one PEM file with the client certificate, its chain and the private key. The driver sends the certificate in the TLS handshake. The key has no password: this build has no option `tlsCertificateKeyFilePassword`.
+- The start reads the files of `tlsCAFile` and `tlsCertificateKeyFile` and checks them (13.13). The driver reads them again for each new client. A file that no longer holds the bytes of the start is refused. Thus the trust and the identity of the link never change in silence.
+- The login is the mechanism of `authMechanism`: SCRAM-SHA-256, SCRAM-SHA-1, MONGODB-X509 or PLAIN. With a user name and no `authMechanism`, the driver asks the server for its mechanisms and uses SCRAM-SHA-256 or SCRAM-SHA-1.
+- The driver never uses PLAIN when the URI does not name it, so a server cannot make it send a password in clear text. PLAIN sends the password in clear text inside the link: use it only with TLS.
+- MONGODB-X509 uses the client certificate of `tlsCertificateKeyFile`. The server reads the user from the subject of the certificate, in the database `$external`. The URI then has no user name. The driver of this build sends a name in a member that the server refuses, so the start refuses a name (13.13).
+- The URI MUST give a login: a user name, or `authMechanism=MONGODB-X509` (13.13). The account of the login follows 8b.13.
+- The database of the login is the value of `authSource`. With no `authSource`, the driver uses its default. For SCRAM, the default is the database of the path of the URI, else `admin`. For MONGODB-X509, it is `$external`. For PLAIN, it is the database of the path, else `$external`.
+- The database of the path of the URI has no other effect. Each command of Hune names its own database (8b.5), so the path never chooses the database of a query.
+- The connection setup, TLS and the login must end within `connect_timeout`. This value is also the server selection timeout. Past it, the query gives `503 source_unavailable`.
 - TCP keepalive is on.
+
+The options of the URI. The driver reads the name of an option with no regard to case, and Hune does the same.
+
+| Option of the URI | What Hune does |
+|---|---|
+| The user name and the password before `@` | The login of 8b.13. A password is a secret: the URI then comes only from `uri_env` or `uri_file` (13.13). |
+| `authMechanism` | SCRAM-SHA-256, SCRAM-SHA-1, MONGODB-X509 and PLAIN are accepted. MONGODB-OIDC stops the start: the driver reads a token from a file or a host that the configuration does not name. MONGODB-CR stops the start: no supported server has it. The driver of this build refuses GSSAPI and MONGODB-AWS. |
+| `authSource` | Accepted. It is the database of the user (check M1). |
+| `authMechanismProperties` | Refused. No accepted mechanism uses it. |
+| `tls`, `ssl` | Accepted. With no TLS, the warning W8. |
+| `tlsCAFile`, `tlsCertificateKeyFile` | Accepted. The path is absolute, and the start checks the file (13.13). |
+| `tlsInsecure`, `tlsAllowInvalidCertificates` | Accepted. The value `true` gives the warning W16 at each start. |
+| `directConnection`, `replicaSet`, `loadBalanced` | Accepted. They give the topology (8b.9). |
+| `connectTimeoutMS`, `serverSelectionTimeoutMS` | Accepted with the value of `connect_timeout` only (C49). Hune sets both to `connect_timeout`. |
+| `heartbeatFrequencyMS`, `localThresholdMS`, `maxConnecting`, `serverMonitoringMode` | Accepted. They change only the monitor of the members, the choice of a member and the start of new connections. |
+| `appName` | Refused. Hune sets `hune` (8b.11). |
+| `readPreference`, `readPreferenceTags`, `maxStalenessSeconds` | Refused. The key `read_preference` sets the read preference of each command (8b.5). |
+| `readConcernLevel` | Refused. Each command has the read concern `local` (8b.5). |
+| `w`, `wTimeoutMS`, `journal` | Refused. Hune sends no write, so a write concern has no effect. |
+| `retryReads`, `retryWrites`, `maxAdaptiveRetries`, `enableOverloadRetargeting` | Refused. A query never gets a retry (8b.5). |
+| `maxPoolSize`, `minPoolSize`, `maxIdleTimeMS` | Refused. The pool of 8b.9 follows `max_concurrent`. |
+| `waitQueueTimeoutMS`, `uuidRepresentation` | Refused. The driver keeps the value and never uses it. The key `queue_wait` bounds the wait for a place (8b.10). |
+| `socketTimeoutMS` | The driver refuses it. |
+| `tlsAllowInvalidHostnames`, `tlsCertificateKeyFilePassword`, `compressors`, `zlibCompressionLevel`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword` | The driver of this build refuses them: their features are off (8b.2). A value of `tlsCertificateKeyFilePassword` or `proxyPassword` in the file stops the start first, as a secret in clear text (13.13). |
+| `srvMaxHosts`, `srvServiceName` | The driver refuses them with the scheme `mongodb`. |
+| Another name | The driver refuses it. |
+
+The options that Hune sets. The URI cannot set them, except the two timeouts with the same value.
+
+| Option of the driver | Value |
+|---|---|
+| `appName` | `hune` (8b.11) |
+| `retryReads`, `retryWrites` | `false` |
+| The adaptive retries of the driver | 0 |
+| `maxPoolSize`, `minPoolSize`, `maxIdleTimeMS` | `max_concurrent` + 1, 0 and 60 s (8b.9) |
+| `connectTimeoutMS`, `serverSelectionTimeoutMS` | `connect_timeout` |
+| The read preference | The key `read_preference`, on each command (8b.5) |
+| The read concern | `local`, in each command (8b.5) |
+
+The driver uses no compression and no proxy. The features of the crate for SRV, compression, a proxy, a password of a key file and a system store of CA certificates are off. The code for them is not in the build.
 
 ### 8b.5 The commands
 
@@ -5717,7 +5769,7 @@ Hune maps an error by the code of the server, never by the message. A code is th
 - The pool closes an idle connection after 60 s. The minimum pool size is 0.
 - A new connection does the TCP connect, the TLS handshake, the handshake of the protocol and the login within `connect_timeout`.
 - A connection never goes back to the pool in the cases of 8b.5 and 8b.7 that close it.
-- Hune supports a direct connection, and a replica set with a list of all its members. A load balancer that hides the members is supported in the mode `direct` only, with one `host`. A proxy that changes the wire protocol is not supported.
+- Hune supports the topologies of the URI. These are one host with `directConnection=true`, a replica set with all its members, `mongos` hosts, and a load balancer. A proxy that changes the wire protocol is not supported. The CI tests one host and a replica set (16.9b).
 
 ### 8b.10 Admission control
 
@@ -5742,14 +5794,14 @@ The mandatory checks give the state `misconfigured` when one of them fails. `D` 
 | Check | Source | It passes when |
 |---|---|---|
 | M0 | `buildInfo` and `hello` | The version is a version number. `hello` has `maxWireVersion` and `maxBsonObjectSize` of at least 16,777,216. |
-| M1 | `authenticatedUsers` | One user, with the `user` and the `db` equal to the keys `user` and `auth_database`. |
+| M1 | `authenticatedUsers` | One user. Its `db` is the database of the login of the URI (8b.4). When the URI gives a user name, its `user` is this name. With MONGODB-X509, the server takes the user from the subject of the client certificate: M1 then checks the `db` `$external` only. |
 | M2 | `authenticatedUserRoles` | Each entry is the role `read` on a database of `D`. Each database of `D` has this role. |
 | M3 | `authenticatedUserPrivileges` | Each `resource` has a `db` of `D`, and has no member `cluster` and no member `anyResource`. Each `actions` list holds only these actions: `changeStream`, `collStats`, `dbHash`, `dbStats`, `find`, `killCursors`, `listCollections`, `listIndexes`, `listSearchIndexes`, `planCacheRead`. |
-| M4 | `hello` | In the mode `replica_set`: `setName` equals `replica_set`, and each address of `hosts`, `passives` and `arbiters` is in the key `hosts`. In the mode `direct`: no check. |
+| M4 | `hello` | When the URI has `replicaSet`: `setName` equals it. When `hello` has a `setName` and the URI has no `directConnection=true`: each address of `hosts`, `passives` and `arbiters` is a host of the URI. In each other case: no check. |
 
 Check M2 refuses each other role: `readWrite`, `dbAdmin`, `userAdmin`, `root`, `readAnyDatabase`, `clusterAdmin`, `backup`, `restore` and a role of the administrator. Check M3 refuses each privilege that can write, and each cluster privilege, whatever role gives it. The `read` role of MongoDB 7.0 and 8.0 gives only the actions of the list. When a release adds an action to `read`, the action is added to this list in the same change as the CI image (8b.14).
 
-The probe runs the checks in the order M0, M1, M2, M3, M4. The first failure gives the state and the reason, and the later checks do not run. A user that holds the role `read` and a custom role fails M2, before M3 runs.
+The probe runs the checks in the order M0, M1, M2, M3, M4. The first failure gives the state and the reason, and the later checks do not run. A user that holds the role `read` and a custom role fails M2, before M3 runs. With MONGODB-X509, M2 and M3 check the roles and the privileges of the user of the certificate, as for each other login.
 
 The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7). The line holds the check and the first names.
 
@@ -5779,7 +5831,7 @@ The user of the source is the real security boundary of this kind. This paragrap
 
 - a dedicated login, which is not an administrator and not a user of another application;
 - the built-in role `read` on each database of the key `databases`, and no other role (M2);
-- the mechanism SCRAM-SHA-256 only;
+- one login of 8b.4: SCRAM-SHA-256 (the recommended mechanism), SCRAM-SHA-1, MONGODB-X509 with a client certificate, or PLAIN over TLS;
 - no privilege on the resource `cluster`, and none on `anyResource` (M3);
 - no write action. This excludes `insert`, `update`, `remove`, `createCollection`, `dropCollection`, `createIndex`, `createUser`, `grantRole`, `applyOps`, `internal` and `anyAction`. It also excludes each action that the list of M3 does not hold.
 
@@ -5802,19 +5854,29 @@ db.createUser({
 })
 ```
 
-The block of the configuration names this user (13.12b). The user name comes from exactly one of `user`, `user_env` and `user_file`. The password comes from exactly one of `password_env` and `password_file`, never from the file:
+A user of MONGODB-X509 lives in the database `$external`. Its name is the subject of the client certificate in the form of RFC 2253:
+
+```js
+db.getSiblingDB("$external").runCommand({
+  createUser: "CN=hune-ro,OU=dashboards,O=example",
+  roles: [ { role: "read", db: "analytics" } ]
+})
+```
+
+The block of the configuration names this user in its URI (13.12b). A URI with a password is a secret, so it comes from `uri_env` or `uri_file`, never from the file:
 
 ```hcl
 mongodb "events" {
-  topology      = "direct"
-  host          = "hune-mongo-ro"
-  port          = 27017
-  user_file     = "/run/secrets/mongodb-events/username"
-  password_file = "/run/secrets/mongodb-events/password"
-  auth_database = "admin"
-  databases     = ["analytics"]
-  collections   = ["node_load", "node_events"]
+  uri_file    = "/run/secrets/mongodb-events/uri"
+  databases   = ["analytics"]
+  collections = ["node_load", "node_events"]
 }
+```
+
+The file `/run/secrets/mongodb-events/uri` holds one line:
+
+```text
+mongodb://hune_ro:<password>@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt
 ```
 
 The example shows only the keys of the account. Section 13 gives the complete block (13.12b).
@@ -5827,7 +5889,7 @@ The table gives each hazard, what the client does, and what closes it on the ser
 | Change of the schema (`create`, `drop`, `createIndexes`) | The closed command list | No such action (M3) |
 | Code on the server (`$where`, `$function`, `$accumulator`, `mapReduce`) | The grammar refuses each name (7.32) | `security.javascriptEnabled: false` (advice, not checked) |
 | Another database or collection (`$lookup`, `$unionWith`, `$graphLookup`) | The lists `databases` and `collections` (7.33); `$graphLookup` refused | The role reads only the databases of `D` (M2, M3) |
-| Another server | One `host`, or the listed members (8b.4); no SRV lookup | The members come from the `hello` answer of a server that the operator controls (8b.15) |
+| Another server | The hosts of the URI only, and the check M4 (8b.4, 8b.12); no SRV lookup in this build | The members come from the `hello` answer of a server that the operator controls (8b.15) |
 | Time (a heavy pipeline, a regular expression) | `maxTimeMS`; the deadline; the kill of the cursor | The server limit of the user, if any |
 | Memory of the server | `allowDiskUse: false`; the cap on rows and bytes | The server memory limit of a stage (code 292) |
 | Work of other users (`$currentOp`, `$listSessions`) | Refused stages | No `inprog` action (M3) |
@@ -5852,7 +5914,7 @@ db.getSiblingDB("admin").runCommand({ getParameter: 1, javascriptEnabled: 1 })  
 db.getSiblingDB("other").stuff.find({})                              // 13
 ```
 
-The same test runs the probe against this user and expects the state `up`. It then runs the probe against deviant users and expects `misconfigured`, with the name of the check in the reason. A user that lives in another database than `auth_database` has no account in `auth_database`, so the login fails before the check M1 runs. The check M1 stays as a second line of defence.
+The same test runs the probe against this user and expects the state `up`. It then runs the probe against deviant users and expects `misconfigured`, with the name of the check in the reason. A user of another database than the database of the login has no account there. Its login fails before the check M1 runs. The check M1 stays as a second line of defence.
 
 A user with a role other than `read` fails M2. A user that holds `read` and a custom role also fails M2, because M2 runs before M3. The check M3 has its own cases on the plain structures (MS11).
 
@@ -5872,7 +5934,10 @@ A user with a role other than `read` fails M2. A user that holds `read` and a cu
 - A regular expression of `$regex` or `$regexMatch` can use much CPU on the server. `maxTimeMS` and the limit of 1,024 bytes bound the cost.
 - A `$lookup` and a `$group` can use much memory and time. `allowDiskUse: false` makes the server fail the stage with the code 292. `maxTimeMS` stops the time.
 - The role `read` gives the actions `collStats`, `dbStats`, `listIndexes` and `listCollections`. A plain client of the same user can read these values. They give no document.
-- In the mode `replica_set`, the driver can open a monitor connection to a member that the primary announces before the probe sees it. The CA file and the name check still apply. The operator lists all members.
+- With a replica set, the driver can open a monitor connection to a member that the primary announces before the probe sees it. The TLS options of the URI still apply. The operator lists all members in the URI.
+- With `replicaSet` in the URI, the driver drops a member of another set. The source then gives a server selection timeout (`503 source_unavailable`, the state `down`), and not the reason M4.
+- With `tlsInsecure`, a person in the middle of the link can read and change the queries and the results. With PLAIN, that person also reads the password (W16, T138).
+- The scheme `mongodb+srv` needs a resolver of DNS SRV records. This build has none, so the start refuses the scheme (19.33).
 - The read concern is `local`. On a secondary, a read can show data that a later rollback removes.
 - An error message of the server can hold a value of the data. The page shows the first line of the message (6.7). The log never holds it (12.15).
 - Hune sets one user for all viewers. It filters no document by subject (12.18).
@@ -5909,7 +5974,7 @@ pub struct Batch { pub docs: Vec<Vec<(String, MongoValue)>>, pub cursor: Option<
 
 /// The narrow client of a MongoDB source (8b.5). No method writes data.
 pub trait MongoClient: Send + Sync {
-    /// Connects, checks TLS and logs in with SCRAM-SHA-256 (8b.4).
+    /// Connects, checks TLS and logs in with the login of the URI (8b.4).
     fn connect(options: ConnectOptions) -> impl Future<Output = Result<Self, MongoError>> + Send where Self: Sized;
     /// `hello` and `buildInfo` (8b.12, M0 and M4).
     fn server_info(&self) -> impl Future<Output = Result<ServerInfo, MongoError>> + Send;
@@ -5932,7 +5997,7 @@ pub trait MongoClient: Send + Sync {
 - The interface is the whole surface that the driver module has to give. The code of 8b.5 to 8b.12 has no other call to the network.
 - The value model has a constructor from Extended JSON v2 text, for the golden vectors of 16.9b and the unit tests. The fake client reads its batches from such text.
 - The probe of 8b.12 reads `ServerInfo` and `AuthInfo`, two plain structures. The role checks M0 to M4 are pure functions of these structures, so a unit test covers them with no server.
-- The driver module converts the options of `ConnectOptions` to the options of the driver. It sets nothing that 8b.4 does not name.
+- The driver module parses the URI of `ConnectOptions` with the parser of the start. Then it adds the options that Hune sets (8b.4). It sets nothing that 8b.4 does not name.
 
 ## 8c. Kafka data source
 

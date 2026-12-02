@@ -18,6 +18,11 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 ### Changed
 
 - The `<base href>` of the shell comes from the path of the request: `./` at the root and `../` for each more level (6.25). The page thus stays under the prefix of its address. The answer of a create has the header `Location: dashboards/<uid>` or `alerts/<uid>`, relative to the request (6.4).
+- `BREAKING:` A block `mongodb "<id>"` connects with one MongoDB connection string in the key `uri`, with the forms `uri`, `uri_env` and `uri_file` (8b.4, 13.12b). The keys `topology`, `host`, `port`, `hosts`, `replica_set`, `user`, `password`, `auth_database` and `tls_mode`, and the block `tls`, are removed. Each of them now stops the start as an unknown key. Before the update, write the hosts, the login and the TLS options in one URI. Then give the URI with `uri_file`.
+- A URI with a password or an option of a credential comes only from `uri_env` or `uri_file`. `print-config`, the start log and each error show the URI with these parts hidden (13.13, 13.20).
+- The driver reads the URI at start. Hune refuses the options that it sets itself, for example `appName`, `readPreference` and `retryReads`, and the scheme `mongodb+srv` (8b.4).
+- A MongoDB source accepts the login MONGODB-X509 with a client certificate in `tlsCertificateKeyFile`, and SCRAM-SHA-1 and PLAIN. The start checks the files of `tlsCAFile` and `tlsCertificateKeyFile` (13.13).
+- The option `tlsInsecure=true` of a URI gives the new warning W16 at each start (13.15). The check C49 refuses a URI timeout that differs from `connect_timeout` (13.14).
 
 ### Added
 

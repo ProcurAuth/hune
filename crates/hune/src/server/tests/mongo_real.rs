@@ -15,7 +15,7 @@ use crate::server::limits::Timing;
 use crate::server::sources::test_connectors;
 use hune_core::ids::SourceId;
 use hune_core::mongo::ReadPreference;
-use hune_source::{MongoConnector, MongoDriver, MongoSourceConfig, MongoTlsMode, MongoTopology, SourceTls};
+use hune_source::{MongoConnector, MongoDriver, MongoSourceConfig, parse_mongo_uri};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -35,10 +35,15 @@ fn real_block(id: &str, port: u16) -> MongoSourceConfig {
     MongoSourceConfig {
         id: SourceId::parse(id).unwrap(),
         label: "Events".to_owned(),
-        topology: MongoTopology::Direct { host: env("HUNE_TEST_MGS_HOST"), port },
-        user: env("HUNE_TEST_MGS_RO_USER"),
-        password: env("HUNE_TEST_MGS_RO_PASSWORD"),
-        auth_database: "admin".to_owned(),
+        uri: parse_mongo_uri(&format!(
+            "mongodb://{}:{}@{}:{port}/?directConnection=true&authSource=admin&tls=true&tlsCAFile={ca}",
+            env("HUNE_TEST_MGS_RO_USER"),
+            env("HUNE_TEST_MGS_RO_PASSWORD"),
+            env("HUNE_TEST_MGS_HOST")
+        ))
+        .unwrap(),
+        tls_ca_pem: Some(std::fs::read(&ca).unwrap()),
+        tls_certificate_key_pem: None,
         databases: vec![env("HUNE_TEST_MGS_DATABASE")],
         // The golden pipelines of 16.9b join the collections `hosts` and `events`: the list names them, and the
         // probe gives the advice A1 for a name that no database holds.
@@ -47,9 +52,6 @@ fn real_block(id: &str, port: u16) -> MongoSourceConfig {
             .map(|s| (*s).to_owned())
             .collect(),
         read_preference: ReadPreference::Primary,
-        tls_mode: MongoTlsMode::VerifyFull,
-        tls: Some(SourceTls { ca_pem: std::fs::read(&ca).unwrap(), server_name: String::new() }),
-        tls_ca_file: Some(PathBuf::from(&ca)),
         connect_timeout: Duration::from_secs(3),
         max_execution_time: Duration::from_secs(30),
         max_result_rows: 50_000,

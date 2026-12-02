@@ -810,6 +810,13 @@ fn effective_of_keys(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<
                 (text.clone(), hclconf::value::json_string(&text))
             } else if key.secret {
                 (HIDDEN_VALUE.to_string(), format!("\"{HIDDEN_VALUE}\""))
+            } else if key.path == "mongodb.uri" {
+                // The URI with its secret parts hidden, for each form (13.20). The text of the engine is never shown.
+                let text = hclconf::value::json_string(&hune_source::mongo_uri::hide_secrets(match &key.value {
+                    hclconf::Value::Str(s) => s,
+                    _ => "",
+                }));
+                (text.clone(), text)
             } else if key.path == "access.identity.public_keys" {
                 let items: Vec<String> =
                     stage.public_keys.iter().map(|k| hclconf::value::json_string(&k.display())).collect();

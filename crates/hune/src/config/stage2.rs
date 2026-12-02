@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use hclconf::{Checked, ConfigError, ResolvedKey, Value};
 
 use super::ReadMode;
-use super::ca::{read_ca_file, read_client_cert_file};
+use super::ca::{read_ca_file, read_client_cert_file, read_key_file};
 use super::client_key::check_client_key;
 use super::pubkeys::{ParsedKey, PublicKeyInfo, parse_public_key_set};
 use super::url::{
@@ -32,6 +32,62 @@ pub struct Stage2 {
     pub urls: HashMap<String, (HttpUrl, String)>,
     /// The parts of `geomap.tile_url` (13.12c), parsed one time. The policy of 12.8 and the session use them.
     pub geomap_tile: Option<super::geomap::TileUrl>,
+    /// Each checked `mongodb "<id>".uri`, by key path (8b.4, 13.13). A read mode that did not read the value, or did
+    /// not check the block, has no entry.
+    pub mongo_uris: HashMap<String, MongoUriChecked>,
+}
+
+/// A URI of a `mongodb` block after the checks of 13.13, with the bytes of its files.
+#[derive(Debug, Clone)]
+pub struct MongoUriChecked {
+    /// The facts that the parser of the driver gave.
+    pub uri: hune_source::MongoUri,
+    /// The bytes of the file of `tlsCAFile`. `None` when the URI has no such option, or when the read mode reads no CA
+    /// file (13.18).
+    pub ca_pem: Option<Vec<u8>>,
+    /// The bytes of the file of `tlsCertificateKeyFile`, with the same rule.
+    pub key_pem: Option<Vec<u8>>,
+}
+
+/// The parser of the driver (8b.4). A build with no driver refuses each `mongodb` block before this check (8b.2).
+#[cfg(feature = "mongo-driver")]
+fn parse_mongo_uri(text: &str) -> Result<hune_source::MongoUri, String> {
+    hune_source::parse_mongo_uri(text)
+}
+
+#[cfg(not(feature = "mongo-driver"))]
+fn parse_mongo_uri(_text: &str) -> Result<hune_source::MongoUri, String> {
+    Err("this build has no MongoDB driver".to_owned())
+}
+
+/// The check 1 of `mongodb "<id>".uri` (13.13): a value in the file holds no secret. Each read mode runs it, as the
+/// engine refuses a secret in clear text in each mode (13.5).
+fn mongo_uri_secret_in_file(key: &ResolvedKey) -> Option<String> {
+    if key.source != hclconf::Source::File {
+        return None;
+    }
+    hune_source::mongo_uri::secret_part(text_of(key)).map(|part| {
+        format!("expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found {part} (value hidden)")
+    })
+}
+
+/// The other checks of `mongodb "<id>".uri` (13.13), in their order. The parser of the driver reads the URI, and the
+/// files of `tlsCAFile` and `tlsCertificateKeyFile` are read and checked, when the read mode reads CA files (13.18).
+/// Each message shows the URI with its secret parts hidden.
+fn check_mongo_uri(key: &ResolvedKey, mode: ReadMode) -> Result<MongoUriChecked, String> {
+    let uri = parse_mongo_uri(text_of(key))?;
+    let mut checked = MongoUriChecked { uri, ca_pem: None, key_pem: None };
+    if mode.reads_ca_files() {
+        if let Some(path) = &checked.uri.tls_ca_file {
+            let path = path.display().to_string();
+            checked.ca_pem = Some(read_ca_file(&path).map_err(|m| format!("{m} (option tlsCAFile)"))?);
+        }
+        if let Some(path) = &checked.uri.tls_certificate_key_file {
+            let path = path.display().to_string();
+            checked.key_pem = Some(read_key_file(&path).map_err(|m| format!("{m} (option tlsCertificateKeyFile)"))?);
+        }
+    }
+    Ok(checked)
 }
 
 /// The names that `access.identity.header` cannot take, in lower case (13.11).
@@ -101,21 +157,12 @@ pub fn valid_mysql_database(text: &str) -> bool {
     !bytes.is_empty() && bytes.len() <= 64 && bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
 }
 
-/// The name of a MongoDB database in `auth_database` and `databases`: `^[A-Za-z0-9_-]{1,63}$` (13.12b).
+/// The name of a MongoDB database in `databases`: `^[A-Za-z0-9_-]{1,63}$` (13.12b).
 pub fn valid_mongo_database(text: &str) -> bool {
     let bytes = text.as_bytes();
     !bytes.is_empty()
         && bytes.len() <= 63
         && bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
-}
-
-/// The name of a replica set: `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` (13.12b).
-pub fn valid_replica_set(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 64
-        && bytes[0].is_ascii_alphanumeric()
-        && bytes.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
 /// The name of a collection: `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`, and not a name that starts with
@@ -129,7 +176,7 @@ pub fn valid_mongo_collection(text: &str) -> bool {
         && !text.starts_with("system.")
 }
 
-/// One item of `mongodb "<id>".hosts` (13.13): `host:port`. The host is a DNS name or an IPv4
+/// One item of `kafka "<id>".brokers` (13.13): `host:port`. The host is a DNS name or an IPv4
 /// address, or an IPv6 address in brackets. The port is a whole number from 1 to 65535 with no
 /// leading zero. The result is the host, without the brackets, and the port. A text that starts with
 /// `/`, or that holds `://`, `@`, `?` or a blank, has no valid form, so it gives `None`.
@@ -170,12 +217,7 @@ fn check_mongo_list(key: &ResolvedKey) -> Option<String> {
     let Value::List(items) = &key.value else { return None };
     let (valid, rule): (fn(&str) -> bool, &str) = match key.path {
         "mongodb.databases" => (valid_mongo_database, "^[A-Za-z0-9_-]{1,63}$"),
-        "mongodb.collections" => {
-            (valid_mongo_collection, "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ and not starting with system.")
-        }
-        _ => {
-            (|t| parse_host_port(t).is_some(), "host:port, with an IPv6 address in brackets and a port from 1 to 65535")
-        }
+        _ => (valid_mongo_collection, "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$ and not starting with system."),
     };
     let mut seen: Vec<String> = Vec::new();
     for item in items {
@@ -183,10 +225,7 @@ fn check_mongo_list(key: &ResolvedKey) -> Option<String> {
         if !valid(text) {
             return Some(format!("expected an item that matches {rule}, found {}", quote(text)));
         }
-        let identity = match parse_host_port(text).filter(|_| key.path == "mongodb.hosts") {
-            Some((host, port)) => format!("{}:{port}", host_identity(&host)),
-            None => text.clone(),
-        };
+        let identity = text.clone();
         if seen.contains(&identity) {
             return Some(format!("expected a list with no repeated item, found {} more than once", quote(text)));
         }
@@ -555,6 +594,12 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
     let mut errors: Vec<ConfigError> = Vec::new();
     let mut stage = Stage2::default();
     for key in checked.keys() {
+        if key.path == "mongodb.uri"
+            && let Some(message) = mongo_uri_secret_in_file(key)
+        {
+            errors.push(ConfigError::at(key.display.clone(), message, key.line));
+            continue;
+        }
         if !mode.checks_key(key) {
             if key.is_read()
                 && matches!(key.path, "telemetry.otlp_endpoint" | "clickhouse.url" | "access.pdp.url")
@@ -703,20 +748,14 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                     ));
                 }
             }
-            "mongodb.auth_database" => {
-                if !valid_mongo_database(text) {
-                    fail(format!("expected a text that matches ^[A-Za-z0-9_-]{{1,63}}$, found {}", quote(text)));
+            // A build with no driver refuses the block below, so its URI gets no check (8b.2).
+            "mongodb.uri" if mode.checks_driver() && super::has_mongo_driver() => match check_mongo_uri(key, mode) {
+                Ok(checked) => {
+                    stage.mongo_uris.insert(key.display.clone(), checked);
                 }
-            }
-            "mongodb.replica_set" => {
-                if !valid_replica_set(text) {
-                    fail(format!(
-                        "expected a text that matches ^[A-Za-z0-9][A-Za-z0-9_.-]{{0,63}}$, found {}",
-                        quote(text)
-                    ));
-                }
-            }
-            "mongodb.databases" | "mongodb.collections" | "mongodb.hosts" => {
+                Err(message) => fail(message),
+            },
+            "mongodb.databases" | "mongodb.collections" => {
                 if let Some(message) = check_mongo_list(key) {
                     fail(message);
                 }
@@ -791,7 +830,6 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             | "storage.postgres.tls.ca_file"
             | "clickhouse.tls.ca_file"
             | "postgres.tls.ca_file"
-            | "mongodb.tls.ca_file"
             | "kafka.tls.ca_file"
             | "prometheus.tls.ca_file"
             | "mysql.tls.ca_file"

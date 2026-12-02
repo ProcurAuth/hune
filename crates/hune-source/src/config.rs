@@ -218,85 +218,156 @@ impl fmt::Debug for PostgresSourceConfig {
     }
 }
 
-/// The topology of a `mongodb "<id>"` block (13.12b, 8b.4).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MongoTopology {
-    /// One host, no discovery (`topology = "direct"`).
-    Direct {
-        /// The host: a DNS name or an IP address.
-        host: String,
-        /// The port.
-        port: u16,
-    },
-    /// The complete list of the members of a replica set (`topology = "replica_set"`).
-    ReplicaSet {
-        /// The members, 2 to 7. An IPv6 address has no brackets here.
-        hosts: Vec<MongoHost>,
-        /// The name of the replica set.
-        replica_set: String,
-    },
-}
-
-/// One member of the key `hosts` (13.12b): the text `host:port`, split.
+/// One host of a MongoDB URI (8b.4): a DNS name or an IP address with its port, or the path of a Unix socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MongoHost {
-    /// The host: a DNS name or an IP address.
+    /// The host: a DNS name or an IP address, with no brackets. For a Unix socket, the absolute path of the socket.
     pub host: String,
-    /// The port.
+    /// The port: the port of the URI, or 27017 when the URI gives none. 0 for a Unix socket.
     pub port: u16,
 }
 
-/// The `tls_mode` of a `mongodb "<id>"` block (13.12b, 8b.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MongoTlsMode {
-    /// TLS 1.2 or 1.3, with the check of the certificate and of the name.
-    VerifyFull,
-    /// No TLS.
-    Disable,
+impl MongoHost {
+    /// True for the path of a Unix socket.
+    pub fn is_socket(&self) -> bool {
+        self.host.starts_with('/')
+    }
 }
 
-impl MongoTlsMode {
-    /// Gives the mode as the text of the configuration.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MongoTlsMode::VerifyFull => "verify-full",
-            MongoTlsMode::Disable => "disable",
+/// The login of a MongoDB URI (8b.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MongoMechanism {
+    /// A user name and no `authMechanism`: the driver asks the server and uses SCRAM-SHA-256 or SCRAM-SHA-1.
+    Negotiated,
+    /// `authMechanism=SCRAM-SHA-1`.
+    ScramSha1,
+    /// `authMechanism=SCRAM-SHA-256`.
+    ScramSha256,
+    /// `authMechanism=MONGODB-X509`: the client certificate of `tlsCertificateKeyFile`.
+    X509,
+    /// `authMechanism=PLAIN`: the password in clear text inside the link.
+    Plain,
+}
+
+/// The MongoDB connection string of the key `uri` of a block (8b.4, 13.12b), with the facts that Hune reads from it.
+///
+/// The parser of the driver makes this value at start (`parse_mongo_uri` of the driver module). The text can hold a
+/// password, so the type never shows it: `Debug` gives the hidden form of 13.20, and only [`MongoUri::expose`] gives
+/// the text, for the driver.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MongoUri {
+    /// The text of the URI, as the configuration gives it.
+    text: String,
+    /// The text with its secret parts hidden (13.20).
+    hidden: String,
+    /// The hosts of the URI, in its order.
+    pub hosts: Vec<MongoHost>,
+    /// `directConnection=true`.
+    pub direct_connection: bool,
+    /// The value of `replicaSet`.
+    pub replica_set: Option<String>,
+    /// `loadBalanced=true`.
+    pub load_balanced: bool,
+    /// True when the link uses TLS.
+    pub tls: bool,
+    /// The option that turns off the check of the certificate: `tlsInsecure` or `tlsAllowInvalidCertificates`, with
+    /// the value `true` (W16). `None` when the driver checks the certificate.
+    pub tls_insecure: Option<&'static str>,
+    /// The path of `tlsCAFile`: an absolute path.
+    pub tls_ca_file: Option<std::path::PathBuf>,
+    /// The path of `tlsCertificateKeyFile`: an absolute path.
+    pub tls_certificate_key_file: Option<std::path::PathBuf>,
+    /// The login.
+    pub mechanism: MongoMechanism,
+    /// The user name. `None` for MONGODB-X509 with no user name: the server takes the user from the certificate.
+    pub user: Option<String>,
+    /// The database of the login: `authSource`, or the default of the driver (8b.4).
+    pub auth_source: String,
+    /// The value of `connectTimeoutMS` (C49).
+    pub connect_timeout: Option<Duration>,
+    /// The value of `serverSelectionTimeoutMS` (C49).
+    pub server_selection_timeout: Option<Duration>,
+}
+
+impl MongoUri {
+    /// Wraps a URI text with no facts: no host, no TLS, a negotiated login with no user and the database `admin`. The
+    /// parser of the driver module fills the facts. A unit test that uses a fake client fills them itself.
+    pub fn with_text(text: String) -> MongoUri {
+        let hidden = crate::mongo::uri::hide_secrets(&text);
+        MongoUri {
+            text,
+            hidden,
+            hosts: Vec::new(),
+            direct_connection: false,
+            replica_set: None,
+            load_balanced: false,
+            tls: false,
+            tls_insecure: None,
+            tls_ca_file: None,
+            tls_certificate_key_file: None,
+            mechanism: MongoMechanism::Negotiated,
+            user: None,
+            auth_source: "admin".to_owned(),
+            connect_timeout: None,
+            server_selection_timeout: None,
         }
+    }
+
+    /// The text of the URI. It can hold a password: only the driver reads it, and nothing logs it.
+    pub fn expose(&self) -> &str {
+        &self.text
+    }
+
+    /// The text with its secret parts hidden (13.20). `print-config`, the logs and the errors show this text.
+    pub fn hidden(&self) -> &str {
+        &self.hidden
+    }
+}
+
+impl fmt::Debug for MongoUri {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MongoUri")
+            .field("uri", &self.hidden)
+            .field("hosts", &self.hosts)
+            .field("direct_connection", &self.direct_connection)
+            .field("replica_set", &self.replica_set)
+            .field("load_balanced", &self.load_balanced)
+            .field("tls", &self.tls)
+            .field("tls_insecure", &self.tls_insecure)
+            .field("tls_ca_file", &self.tls_ca_file)
+            .field("tls_certificate_key_file", &self.tls_certificate_key_file)
+            .field("mechanism", &self.mechanism)
+            .field("user", &self.user)
+            .field("auth_source", &self.auth_source)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("server_selection_timeout", &self.server_selection_timeout)
+            .finish()
     }
 }
 
 /// The settings of one `mongodb "<id>"` block (8b.2, 13.12b).
 ///
-/// The binary builds this value from its own configuration types. The crate does not read the file.
-/// The binary has checked each range of 13.12b before it builds the value. The file parser does not
-/// build this type yet: a build without the driver refuses a `mongodb` block at start (8b.2).
+/// The binary builds this value from its own configuration types. The crate does not read the file. The binary has
+/// checked each range of 13.12b and each rule of the URI (13.13) before it builds the value.
 #[derive(Clone)]
 pub struct MongoSourceConfig {
     /// The id of the block.
     pub id: SourceId,
     /// The label for the page.
     pub label: String,
-    /// The hosts that Hune connects to (8b.4).
-    pub topology: MongoTopology,
-    /// The name of the read-only user (8b.13).
-    pub user: String,
-    /// The password. The crate never logs it and never shows it in an error.
-    pub password: String,
-    /// The database that holds the user.
-    pub auth_database: String,
+    /// The connection string (8b.4).
+    pub uri: MongoUri,
+    /// The bytes of the file of `tlsCAFile`, read and checked at start. The driver reads the file again, and it refuses
+    /// a file that no longer holds these bytes (8b.4). `None` when the URI has no `tlsCAFile`.
+    pub tls_ca_pem: Option<Vec<u8>>,
+    /// The bytes of the file of `tlsCertificateKeyFile`, with the same rule. They hold a private key: nothing logs them.
+    pub tls_certificate_key_pem: Option<Vec<u8>>,
     /// The databases that a query can read: 1 to 8 names (7.33). The first one is the default.
     pub databases: Vec<String>,
     /// The collections that a query can name: 1 to 64 names (7.33).
     pub collections: Vec<String>,
     /// The read preference of each command (8b.5).
     pub read_preference: ReadPreference,
-    /// The mode of TLS.
-    pub tls_mode: MongoTlsMode,
-    /// The TLS settings. They are necessary for `verify-full` and forbidden for `disable`.
-    pub tls: Option<SourceTls>,
-    /// The path of the CA file of `tls`. The driver reads trust roots from a file only, so it needs the path.
-    /// The bytes of the file are in `tls.ca_pem`: the driver refuses a file that no more holds these bytes.
-    pub tls_ca_file: Option<std::path::PathBuf>,
     /// The time for the connection, TLS, login and server selection (8b.4).
     pub connect_timeout: Duration,
     /// The time limit of a query, in whole seconds.
@@ -320,16 +391,12 @@ impl fmt::Debug for MongoSourceConfig {
         f.debug_struct("MongoSourceConfig")
             .field("id", &self.id)
             .field("label", &self.label)
-            .field("topology", &self.topology)
-            .field("user", &self.user)
-            .field("password", &"(hidden)")
-            .field("auth_database", &self.auth_database)
+            .field("uri", &self.uri)
+            .field("tls_ca_pem_bytes", &self.tls_ca_pem.as_ref().map(Vec::len))
+            .field("tls_certificate_key_pem", &self.tls_certificate_key_pem.as_ref().map(|_| "(hidden)"))
             .field("databases", &self.databases)
             .field("collections", &self.collections)
             .field("read_preference", &self.read_preference)
-            .field("tls_mode", &self.tls_mode)
-            .field("tls", &self.tls)
-            .field("tls_ca_file", &self.tls_ca_file)
             .field("connect_timeout", &self.connect_timeout)
             .field("max_execution_time", &self.max_execution_time)
             .field("max_result_rows", &self.max_result_rows)
@@ -900,5 +967,45 @@ mod tests {
         let shown = format!("{config:?}");
         assert!(!shown.contains("s3cret-value") && !shown.contains("BEGIN CERTIFICATE"), "{shown}");
         assert!(shown.contains("(hidden)") && shown.contains("tls_ca_pem_bytes: Some(27)"), "{shown}");
+    }
+
+    /// T139: the `Debug` text of a MongoDB block shows the URI with its secret parts hidden, and no key bytes.
+    #[test]
+    fn the_debug_text_of_a_mongo_config_hides_the_password_and_the_key() {
+        let mut uri = MongoUri::with_text(
+            "mongodb://hune_ro:s3cret-value@db:27017/?tls=true&tlsCertificateKeyFilePassword=k3y-pass".to_owned(),
+        );
+        uri.user = Some("hune_ro".to_owned());
+        let config = MongoSourceConfig {
+            id: SourceId::parse("events").unwrap(),
+            label: "Events".to_owned(),
+            uri,
+            tls_ca_pem: Some(b"-----BEGIN CERTIFICATE-----".to_vec()),
+            tls_certificate_key_pem: Some(b"-----BEGIN PRIVATE KEY-----".to_vec()),
+            databases: vec!["analytics".to_owned()],
+            collections: vec!["c".to_owned()],
+            read_preference: ReadPreference::Primary,
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 100,
+            max_result_bytes: 1 << 20,
+            max_query_size: 1 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        };
+        let shown = format!("{config:?}");
+        for secret in ["s3cret-value", "k3y-pass", "BEGIN PRIVATE KEY", "BEGIN CERTIFICATE"] {
+            assert!(!shown.contains(secret), "{secret} in {shown}");
+        }
+        assert!(shown.contains("mongodb://hune_ro:<hidden>@db:27017/"), "{shown}");
+        assert_eq!(
+            config.uri.expose(),
+            "mongodb://hune_ro:s3cret-value@db:27017/?tls=true&tlsCertificateKeyFilePassword=k3y-pass"
+        );
+        assert_eq!(
+            config.uri.hidden(),
+            "mongodb://hune_ro:<hidden>@db:27017/?tls=true&tlsCertificateKeyFilePassword=<hidden>"
+        );
     }
 }

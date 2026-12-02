@@ -30,7 +30,7 @@ Hune sits between a browser, a data source and, in the mode `authzen`, an edge a
 - **Values in matchers only.** A value of a variable enters a PromQL text only as the value of a label matcher, inside its quote marks. The property PP proves it on the final text. A value never becomes a metric name, a function or a duration (7.53, 7.55).
 - **Closed Redis commands.** A Redis source sends only the read commands of a closed list (8f.5). The encoder holds no other command name, so Hune cannot write a key, run a script or select a database. Hune connects only to the host of its block, and it stops on a reply `MOVED` or `ASK` (8f.3, 8f.4).
 - **Bounded Redis reads.** A Redis query reads only the keys of the patterns of `keys`, and never the value of a key of `redact`. A walk has a step cap, a value has a byte cap, and a range has a count cap (7.83, 8f.7). A value of a variable is a key, or a part of a key, and nothing else (7.87).
-- **Secrets.** A secret accepts only `_env` and `_file`. A secret in clear text stops the start. Hune never writes a secret to a log, an error, `print-config`, a metric or a span.
+- **Secrets.** A secret accepts only `_env` and `_file`. A secret in clear text stops the start. Hune never writes a secret to a log, an error, `print-config`, a metric or a span. The URI of a MongoDB source can hold a password. Such a URI comes only from `uri_env` or `uri_file`, and each output hides the password (13.13, 13.20).
 - **Closed configuration.** An unknown block, an unknown key or a duplicate stops the start. Hune reads no environment variable that the file does not name.
 - **Bounded work.** Each connection, body, queue, pool and cache has a bound. A bound that is reached gives an explicit code, never a silent cut (12.16).
 - **Path safety.** The volume refuses a path that leaves its folder. It opens files with `O_NOFOLLOW` and writes a temporary file before a rename (5.12, 5.13).
@@ -57,6 +57,7 @@ In the mode `authzen`, Hune asks the PDP before each operation. A refusal gives 
 - The application role of PostgreSQL can make a large object, because PostgreSQL needs no right for it. The next start then refuses the database until the operator removes the object.
 - Hune does not encrypt the volume or the database at rest.
 - The ad hoc filters expose the listed columns to each viewer of a dashboard that uses them (12.9).
+- The option `tlsInsecure` of a MongoDB URI turns off the check of the certificate of the server. A person in the middle can then read and change the link. Hune writes a warning at each start (13.15, T138).
 - A valid person can load a data source up to the limits. The limits bound the cost. They do not remove it.
 - A person can have the grants to write an alert, to query a source and to notify a channel. That person can send the data of the source to the readers of the channel.
 - No alert message goes out while PostgreSQL is away or no instance leads.

@@ -167,8 +167,7 @@ async fn ms04_a_large_group_gives_query_memory_limit() {
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
 async fn ms04_a_large_document_gives_query_limit_and_no_second_document() {
     let proxy = Proxy::start(port()).await;
-    let mut config = ro_config();
-    config.topology = proxy.topology();
+    let config = ro_config_at(proxy.topology());
     let source = make_source(config);
     up(&source).await;
     proxy.clear();
@@ -493,42 +492,51 @@ async fn probe_state_of(config: hune_source::MongoSourceConfig) -> hune_source::
     make_source(config).probe().await
 }
 
-/// MS10: the test CA succeeds, and a name that the certificate lacks, another CA, and a server that offers a
-/// mechanism other than SCRAM-SHA-256 each stop the connection.
+/// MS10: the test CA succeeds, and a name that the certificate lacks and another CA each stop the connection.
 #[tokio::test]
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
-async fn ms10_the_link_checks_the_certificate_the_name_and_the_mechanism() {
+async fn ms10_the_link_checks_the_certificate_and_the_name() {
     // The test CA and the right name.
     let probe = probe_state_of(ro_config()).await;
     assert_eq!(probe.state, SourceState::Up, "{probe:?}");
     // The certificate holds the name `localhost` only: a connection to the IP address fails the name check.
-    let mut config = ro_config();
-    config.topology = direct(&env("HUNE_TEST_MGS_IP"), port());
-    let probe = probe_state_of(config).await;
+    let probe = probe_state_of(ro_config_at(direct(&env("HUNE_TEST_MGS_IP"), port()))).await;
     assert_eq!(probe.state, SourceState::Misconfigured, "{probe:?}");
-    // The client reads the CA of the block only: a certificate of another CA fails.
+    // The client reads the CA of the URI only: a certificate of another CA fails.
     let wrong = env("HUNE_TEST_MGS_WRONG_CA_FILE");
-    let mut config = ro_config();
-    config.tls = Some(hune_source::SourceTls { ca_pem: std::fs::read(&wrong).unwrap(), server_name: String::new() });
-    config.tls_ca_file = Some(wrong.clone().into());
-    let probe = probe_state_of(config).await;
+    let wrong_ca = config_with_uri(&UriParts { ca_file: Some(wrong.clone()), ..ro_parts() }.text());
+    let probe = probe_state_of(wrong_ca.clone()).await;
     assert_eq!(probe.state, SourceState::Misconfigured, "{probe:?}");
     // The error class of a failed certificate is the one that 8b.8 maps to `source_misconfigured`.
-    let mut config = ro_config();
-    config.tls = Some(hune_source::SourceTls { ca_pem: std::fs::read(&wrong).unwrap(), server_name: String::new() });
-    config.tls_ca_file = Some(wrong.into());
-    let e = MongoDriver::connect(ConnectOptions::from_config(&config)).await.map(|_| ()).unwrap_err();
+    let e = MongoDriver::connect(ConnectOptions::from_config(&wrong_ca)).await.map(|_| ()).unwrap_err();
     assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)), "{e:?}");
-    // A server that offers only SCRAM-SHA-1: Hune offers no other mechanism, so the login fails.
-    let config = config_for(
+}
+
+/// MS10: the login follows the URI on the server that offers SCRAM-SHA-1 only: a URI that asks for SCRAM-SHA-256
+/// fails, and a URI with no mechanism logs in with SCRAM-SHA-1 (8b.4).
+#[tokio::test]
+#[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
+async fn ms10_the_login_follows_the_mechanism_of_the_uri_on_a_server_with_scram_sha_1_only() {
+    // A server that offers only SCRAM-SHA-1, and a URI that asks for SCRAM-SHA-256: the login fails.
+    let sha1 = parts_for(
         &env("HUNE_TEST_MGS_SHA1_USER"),
         &env("HUNE_TEST_MGS_LEGACY_PASSWORD"),
         direct(&host(), port_of("HUNE_TEST_MGS_SHA1_PORT")),
         true,
     );
-    let probe = probe_state_of(config).await;
+    let forced = UriParts { extra: vec!["authMechanism=SCRAM-SHA-256".to_owned()], ..sha1.clone() };
+    let probe = probe_state_of(config_with_uri(&forced.text())).await;
     assert_eq!(probe.state, SourceState::Misconfigured, "{probe:?}");
-    // A server that offers only PLAIN: the same.
+    // The same server and a URI with no mechanism: the driver asks the server and uses SCRAM-SHA-1.
+    let probe = probe_state_of(config_with_uri(&sha1.text())).await;
+    assert_eq!(probe.state, SourceState::Up, "{probe:?}");
+}
+
+/// MS10: on the server that offers PLAIN only, a URI with no mechanism fails: the driver never chooses PLAIN (8b.4).
+#[tokio::test]
+#[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
+async fn ms10_the_driver_never_chooses_plain() {
+    // A server that offers only PLAIN, and a URI with no mechanism: the driver never chooses PLAIN.
     let config = config_for(
         &env("HUNE_TEST_MGS_PLAIN_USER"),
         &env("HUNE_TEST_MGS_LEGACY_PASSWORD"),
@@ -539,16 +547,13 @@ async fn ms10_the_link_checks_the_certificate_the_name_and_the_mechanism() {
     assert_eq!(probe.state, SourceState::Misconfigured, "{probe:?}");
 }
 
-/// MS10: `tls_mode = "disable"` works on the loopback interface. The proxy has no TLS on its client side.
+/// MS10: a URI with no TLS works on the loopback interface. The proxy has no TLS on its client side.
 #[tokio::test]
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
-async fn ms10_tls_mode_disable_works_on_the_loopback_interface() {
+async fn ms10_a_uri_with_no_tls_works_on_the_loopback_interface() {
     let proxy = Proxy::start_plain(port()).await;
-    let mut config = ro_config();
-    config.topology = proxy.topology();
-    config.tls_mode = hune_source::MongoTlsMode::Disable;
-    config.tls = None;
-    config.tls_ca_file = None;
+    let config = config_with_uri(&UriParts { topology: proxy.topology(), ca_file: None, ..ro_parts() }.text());
+    assert!(!config.uri.tls);
     let source = make_source(config);
     up(&source).await;
     let frame = run(&source, &pipeline("node_load", r#"[{"$limit":2}]"#), wide()).await.unwrap();
@@ -608,9 +613,7 @@ async fn ms10_inner_environment() {
     let probe = probe_state_of(ro_config()).await;
     assert_eq!(probe.state, SourceState::Up, "{probe:?}");
     let wrong = env("HUNE_TEST_MGS_WRONG_CA_FILE");
-    let mut config = ro_config();
-    config.tls = Some(hune_source::SourceTls { ca_pem: std::fs::read(&wrong).unwrap(), server_name: String::new() });
-    config.tls_ca_file = Some(wrong.into());
+    let config = config_with_uri(&UriParts { ca_file: Some(wrong), ..ro_parts() }.text());
     let probe = probe_state_of(config).await;
     assert_eq!(probe.state, SourceState::Misconfigured, "{probe:?}");
 }
@@ -630,20 +633,19 @@ async fn ms11_the_probe_checks_each_user_of_the_fixture() {
     for item in env("HUNE_TEST_MGS_BAD_USERS").split_whitespace() {
         let mut parts = item.split(':');
         let (user, check, auth_db) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
-        let mut config = config_for(user, &password, direct(&host(), port()), true);
+        let parts = parts_for(user, &password, direct(&host(), port()), true);
+        let in_own_db = UriParts { extra: vec![format!("authSource={auth_db}")], ..parts.clone() };
         if check == "M1" {
-            // A user of another database cannot log in with the key `auth_database`: the login fails first, so
-            // the state is `misconfigured` and the check M1 stays a second line of defence. The same user passes
-            // with its own database in the key (the role `read` on `analytics` only).
-            let own = probe_state_of(config_for(user, &password, direct(&host(), port()), true)).await;
+            // A user of another database cannot log in with the `authSource` of the other users: the login fails
+            // first, so the state is `misconfigured` and the check M1 stays a second line of defence. The same user
+            // passes with its own database in `authSource` (the role `read` on `analytics` only).
+            let own = probe_state_of(config_with_uri(&parts.text())).await;
             assert_eq!(own.state, SourceState::Misconfigured, "{user}: {own:?}");
-            config.auth_database = auth_db.to_owned();
-            let probe = probe_state_of(config).await;
+            let probe = probe_state_of(config_with_uri(&in_own_db.text())).await;
             assert_eq!(probe.state, SourceState::Up, "{user}: {probe:?}");
             continue;
         }
-        config.auth_database = auth_db.to_owned();
-        let probe = probe_state_of(config).await;
+        let probe = probe_state_of(config_with_uri(&in_own_db.text())).await;
         assert_eq!(probe.state, SourceState::Misconfigured, "{user}: {probe:?}");
         let detail = probe.detail.unwrap_or_default();
         // A user of M3 holds a custom role, so it fails M2 first (8b.13: M2 runs before M3).
@@ -676,8 +678,9 @@ async fn ms11_the_advice_a1_and_a2_each_write_one_change() {
 
 // ---- MS12 ----
 
-/// MS12: the replica set of two members. The right list gives `up`. A list that lacks a member, and a set
-/// name that differs, each give `misconfigured` with the check M4.
+/// MS12: the replica set of two members. The right list gives `up`. A list that lacks a member gives
+/// `misconfigured` with the check M4. A set name that differs gives `down`: the driver drops a member of another set,
+/// so the server selection times out (8b.15).
 #[tokio::test]
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
 async fn ms12_the_replica_set_list_and_name_are_checked() {
@@ -697,8 +700,7 @@ async fn ms12_the_replica_set_list_and_name_are_checked() {
     assert!(probe.detail.unwrap_or_default().contains("M4"));
     // A set name that differs.
     let probe = make_source(block(&[("localhost", p1), ("localhost", p2)], "rsother")).probe().await;
-    assert_eq!(probe.state, SourceState::Misconfigured, "{probe:?}");
-    assert!(probe.detail.unwrap_or_default().contains("M4"));
+    assert_eq!(probe.state, SourceState::Down, "{probe:?}");
 }
 
 // ---- MS05 ----
@@ -746,8 +748,7 @@ async fn gone_within(watch: OpWatch, from: u128) -> Result<Duration, String> {
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
 async fn ms05_a_client_that_leaves_kills_the_cursor() {
     let proxy = Proxy::start(port()).await;
-    let mut config = ro_config();
-    config.topology = proxy.topology();
+    let config = ro_config_at(proxy.topology());
     let source = make_source(config);
     up(&source).await;
     proxy.clear();
@@ -813,8 +814,7 @@ async fn ms05_a_command_with_no_cursor_leaves_currentop_within_max_time_plus_2s(
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
 async fn ms05_the_client_deadline_kills_the_cursor() {
     let proxy = Proxy::start(port()).await;
-    let mut config = ro_config();
-    config.topology = proxy.topology();
+    let config = ro_config_at(proxy.topology());
     let source = make_source(config);
     up(&source).await;
     proxy.clear();
@@ -849,8 +849,7 @@ async fn ms05_the_client_deadline_kills_the_cursor() {
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
 async fn ms14_the_pool_retries_a_closed_link_one_time_and_only_for_a_pooled_connection() {
     let proxy = Proxy::start(port()).await;
-    let mut config = ro_config();
-    config.topology = proxy.topology();
+    let config = ro_config_at(proxy.topology());
     let source = make_source(config);
     up(&source).await;
     let quick = pipeline("node_load", r#"[{"$limit":3}]"#);
@@ -1051,8 +1050,7 @@ fn golden_accepted() -> Vec<(String, String)> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
 async fn ms02_each_accepted_name_of_7_31_runs_on_the_server() {
-    let mut config = ro_config();
-    config.topology = direct(&host(), port_of("HUNE_TEST_MGS_RS_PORT"));
+    let config = ro_config_at(direct(&host(), port_of("HUNE_TEST_MGS_RS_PORT")));
     let source = make_source(config);
     up(&source).await;
     let texts = golden_accepted();
@@ -1090,8 +1088,7 @@ async fn ms02_each_accepted_name_of_7_31_runs_on_the_server() {
 async fn ms03_a_random_value_comes_back_unchanged_from_the_server() {
     use hune_core::mongo::MongoExpandError;
     use hune_core::sql::{RequestValues, TextValueType, VariableDef, resolve_values};
-    let mut config = ro_config();
-    config.topology = direct(&host(), port_of("HUNE_TEST_MGS_RS_PORT"));
+    let config = ro_config_at(direct(&host(), port_of("HUNE_TEST_MGS_RS_PORT")));
     let source = make_source(config);
     up(&source).await;
     const PIECES: [&str; 22] = [
@@ -1163,8 +1160,7 @@ async fn ms03_a_random_value_comes_back_unchanged_from_the_server() {
 #[ignore = "needs a MongoDB container: run tests/ci/mongosource.sh"]
 async fn ms07_no_refused_text_reaches_the_server() {
     let proxy = Proxy::start(port_of("HUNE_TEST_MGS_RS_PORT")).await;
-    let mut config = ro_config();
-    config.topology = proxy.topology();
+    let config = ro_config_at(proxy.topology());
     let source = make_source(config);
     up(&source).await;
     proxy.clear();

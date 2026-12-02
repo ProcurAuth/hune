@@ -11,7 +11,7 @@ use crate::config::Config;
 use hune_core::redis::KeyLists;
 use hune_core::sql::Dialect;
 use hune_source::{
-    KafkaSourceConfig, MongoSourceConfig, MongoTopology, MySqlSourceConfig, PostgresSourceConfig, PromSourceConfig,
+    KafkaSourceConfig, MongoSourceConfig, MongoUri, MySqlSourceConfig, PostgresSourceConfig, PromSourceConfig,
     RedisSourceConfig, SourceKind,
 };
 use std::time::Duration;
@@ -141,12 +141,9 @@ fn kafka_address(config: &KafkaSourceConfig) -> (&str, u16) {
     config.brokers.first().map_or(("", 0), |b| (b.host.as_str(), b.port))
 }
 
-/// The host and the port of a `mongodb` block for the span of a query: the first host of the block.
-fn mongo_address(topology: &MongoTopology) -> (&str, u16) {
-    match topology {
-        MongoTopology::Direct { host, port } => (host, *port),
-        MongoTopology::ReplicaSet { hosts, .. } => hosts.first().map_or(("", 0), |h| (h.host.as_str(), h.port)),
-    }
+/// The host and the port of a `mongodb` block for the span of a query: the first host of its URI.
+fn mongo_address(uri: &MongoUri) -> (&str, u16) {
+    uri.hosts.first().map_or(("", 0), |h| (h.host.as_str(), h.port))
 }
 
 /// The blocks `mysql`, in file order.
@@ -198,7 +195,7 @@ pub fn blocks(config: &Config) -> Vec<SourceBlock<'_>> {
         scrape_interval_ms: 0,
     });
     let mongodb = mongo_blocks(config).iter().map(|m| {
-        let (host, port) = mongo_address(&m.topology);
+        let (host, port) = mongo_address(&m.uri);
         SourceBlock {
             id: m.id.as_str(),
             label: &m.label,

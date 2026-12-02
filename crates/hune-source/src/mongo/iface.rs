@@ -13,7 +13,6 @@
 
 use std::fmt;
 use std::future::Future;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use hune_core::mongo::command::{
@@ -21,26 +20,18 @@ use hune_core::mongo::command::{
 };
 use hune_core::mongo::{Document, MongoValue};
 
-use crate::config::{MongoSourceConfig, MongoTlsMode, MongoTopology, SourceTls};
+use crate::config::{MongoSourceConfig, MongoUri};
 
-/// The options of a connection. The driver module converts them to the options of the driver and
-/// sets nothing that 8b.4 does not name.
+/// The options of a connection. The driver module parses the URI with the parser of the driver, adds the options that
+/// Hune sets, and sets nothing that 8b.4 does not name.
 #[derive(Clone)]
 pub struct ConnectOptions {
-    /// The hosts (8b.4).
-    pub topology: MongoTopology,
-    /// The user name.
-    pub user: String,
-    /// The password. It never goes to a log.
-    pub password: String,
-    /// The database that holds the user.
-    pub auth_database: String,
-    /// The mode of TLS.
-    pub tls_mode: MongoTlsMode,
-    /// The TLS settings.
-    pub tls: Option<SourceTls>,
-    /// The path of the CA file of `tls` (the driver reads its trust roots from a file only).
-    pub tls_ca_file: Option<PathBuf>,
+    /// The connection string (8b.4). Its text can hold a password, and it never goes to a log.
+    pub uri: MongoUri,
+    /// The bytes of the file of `tlsCAFile` that the start read. The driver refuses a file that changed.
+    pub tls_ca_pem: Option<Vec<u8>>,
+    /// The bytes of the file of `tlsCertificateKeyFile` that the start read, with the same rule.
+    pub tls_certificate_key_pem: Option<Vec<u8>>,
     /// The databases of the block. The wire guard of the driver module reads them (8b.5).
     pub databases: Vec<String>,
     /// The collections of the block. The wire guard of the driver module reads them (8b.5).
@@ -57,13 +48,9 @@ impl ConnectOptions {
     /// Takes the options from the settings of a block.
     pub fn from_config(config: &MongoSourceConfig) -> ConnectOptions {
         ConnectOptions {
-            topology: config.topology.clone(),
-            user: config.user.clone(),
-            password: config.password.clone(),
-            auth_database: config.auth_database.clone(),
-            tls_mode: config.tls_mode,
-            tls: config.tls.clone(),
-            tls_ca_file: config.tls_ca_file.clone(),
+            uri: config.uri.clone(),
+            tls_ca_pem: config.tls_ca_pem.clone(),
+            tls_certificate_key_pem: config.tls_certificate_key_pem.clone(),
             databases: config.databases.clone(),
             collections: config.collections.clone(),
             max_pool_size: config.max_concurrent.saturating_add(1),
@@ -76,13 +63,9 @@ impl ConnectOptions {
 impl fmt::Debug for ConnectOptions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ConnectOptions")
-            .field("topology", &self.topology)
-            .field("user", &self.user)
-            .field("password", &"(hidden)")
-            .field("auth_database", &self.auth_database)
-            .field("tls_mode", &self.tls_mode)
-            .field("tls", &self.tls)
-            .field("tls_ca_file", &self.tls_ca_file)
+            .field("uri", &self.uri)
+            .field("tls_ca_pem_bytes", &self.tls_ca_pem.as_ref().map(Vec::len))
+            .field("tls_certificate_key_pem", &self.tls_certificate_key_pem.as_ref().map(|_| "(hidden)"))
             .field("databases", &self.databases)
             .field("collections", &self.collections)
             .field("max_pool_size", &self.max_pool_size)
@@ -409,7 +392,7 @@ mod tests {
 
     impl MongoClient for Fake {
         async fn connect(options: ConnectOptions) -> Result<Fake, MongoError> {
-            if options.user.is_empty() {
+            if options.uri.user.is_none() {
                 return Err(MongoError::new(MongoErrorClass::Auth, "no user"));
             }
             Ok(Fake { batches: Mutex::default(), killed: Mutex::default(), seen: Mutex::default() })
@@ -455,16 +438,12 @@ mod tests {
         MongoSourceConfig {
             id: SourceId::parse("events").unwrap(),
             label: "Events".to_owned(),
-            topology: MongoTopology::Direct { host: "h".to_owned(), port: 27017 },
-            user: "u".to_owned(),
-            password: "secret-password".to_owned(),
-            auth_database: "admin".to_owned(),
+            uri: crate::mongo::test_uri("mongodb://u:secret-password@h:27017/"),
+            tls_ca_pem: None,
+            tls_certificate_key_pem: None,
             databases: vec!["analytics".to_owned()],
             collections: vec!["c".to_owned()],
             read_preference: ReadPreference::Primary,
-            tls_mode: MongoTlsMode::Disable,
-            tls: None,
-            tls_ca_file: None,
             connect_timeout: Duration::from_secs(5),
             max_execution_time: Duration::from_secs(60),
             max_result_rows: 100,
@@ -524,7 +503,7 @@ mod tests {
     #[tokio::test]
     async fn connect_error_has_a_class() {
         let mut c = config();
-        c.user.clear();
+        c.uri.user = None;
         let e = Fake::connect(ConnectOptions::from_config(&c)).await.err().unwrap();
         assert_eq!(e.class, MongoErrorClass::Auth);
     }
@@ -567,7 +546,7 @@ mod tests {
     fn debug_hides_the_password_and_the_server_message() {
         let o = ConnectOptions::from_config(&config());
         let t = format!("{o:?}");
-        assert!(t.contains("(hidden)") && !t.contains("secret-password"));
+        assert!(t.contains("<hidden>") && !t.contains("secret-password"), "{t}");
         let t = format!("{:?}", MongoError::server(13, "Unauthorized", "value 12345 is secret"));
         assert!(!t.contains("12345"));
     }

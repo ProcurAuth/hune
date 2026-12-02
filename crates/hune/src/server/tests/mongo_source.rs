@@ -16,28 +16,36 @@ use crate::server::sources::test_connectors;
 use hune_core::ids::SourceId;
 use hune_core::mongo::ReadPreference;
 use hune_source::FakeMongoReply as Reply;
-use hune_source::{FakeMongo, MongoError, MongoErrorClass, MongoSourceConfig, MongoTlsMode, MongoTopology};
+use hune_source::{FakeMongo, MongoError, MongoErrorClass, MongoHost, MongoSourceConfig, MongoUri};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 const ORDERS: &str = r#"{"collection":"orders","aggregate":[{"$match":{"ts":{"$gte":"$__timeFrom","$lte":"$__timeTo"}}},{"$project":{"_id":0,"host":1,"load":1}}]}"#;
 
+/// The URI of the test block, with the facts that the parser of the driver gives for it. The build of the tests may
+/// have no driver (8b.2), so the facts are set here.
+fn marker_uri() -> MongoUri {
+    let mut uri = MongoUri::with_text(
+        "mongodb://mongo-user-marker:mongo-password-marker@mongo-host-marker:27017/?directConnection=true".to_owned(),
+    );
+    uri.hosts = vec![MongoHost { host: "mongo-host-marker".to_owned(), port: 27017 }];
+    uri.direct_connection = true;
+    uri.user = Some("mongo-user-marker".to_owned());
+    uri
+}
+
 /// The settings of a `mongodb` block that no server serves: the tests give it a fake client.
 pub(super) fn mongo_block(id: &str, label: &str) -> MongoSourceConfig {
     MongoSourceConfig {
         id: SourceId::parse(id).unwrap(),
         label: label.to_owned(),
-        topology: MongoTopology::Direct { host: "mongo-host-marker".to_owned(), port: 27017 },
-        user: "mongo-user-marker".to_owned(),
-        password: "mongo-password-marker".to_owned(),
-        auth_database: "admin".to_owned(),
+        uri: marker_uri(),
+        tls_ca_pem: None,
+        tls_certificate_key_pem: None,
         databases: vec!["analytics-marker".to_owned()],
         collections: vec!["orders".to_owned(), "node_load".to_owned()],
         read_preference: ReadPreference::Primary,
-        tls_mode: MongoTlsMode::Disable,
-        tls: None,
-        tls_ca_file: None,
         connect_timeout: Duration::from_secs(2),
         max_execution_time: Duration::from_secs(30),
         max_result_rows: 50_000,

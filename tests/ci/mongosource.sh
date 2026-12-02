@@ -5,10 +5,11 @@
 #   The versions run at the same time, each one in its own compose project with its own ports and output. The
 #   build of the tests starts at once, in the background. For each version, the script does these steps.
 #   1. It makes the passwords (random, disposable), the certificates and the key file under target/mongosource-<run>/.
-#   2. It starts five disposable containers from tests/compose/mongosource.yaml, on 127.0.0.1 only: the main
+#   2. It starts six disposable containers from tests/compose/mongosource.yaml, on 127.0.0.1 only: the main
 #      server (authorization on, TLS only, --noscripting), a server with scripting on (MS18), a replica set of
-#      two members in one container (MS10, MS12; the set has two members, as the
-#      key `hosts` needs), a server that offers SCRAM-SHA-1 only and one that offers PLAIN only (MS10). The first start
+#      two members in one container (MS10, MS12), a server that offers SCRAM-SHA-1 only and one that offers PLAIN
+#      only (MS10), and a replica set of one member whose certificate has no subjectAltName and that accepts
+#      MONGODB-X509 (MS21). The first start
 #      runs tests/fixtures/mongo-source/init.js. Each port is a free port of 127.0.0.1, taken at start (ci_free_port).
 #   3. It runs the self check of the fixture (tests/fixtures/mongo-source/selfcheck.sh) on each server: the data,
 #      the role contract of 8b.13 (MS08, role side: an insert as hune_ro fails, connectionStatus shows read
@@ -25,7 +26,7 @@
 #   real driver in the server of the tests). A test name starts with its case id,
 #   for example `ms04_row_limit_is_exact` is the case MS04 (16.9b). The library tests run twice: the ignored
 #   tests need a server, the others need none (the fake client of 8b.16).
-#   The script reports each case MS01 to MS18 as PASS, FAIL or SKIP, and ends with a summary of each version:
+#   The script reports each case MS01 to MS21 as PASS, FAIL or SKIP, and ends with a summary of each version:
 #     PASS                 a test with the id ran against a server and passed.
 #     PASS (no server)     only the tests with no server ran and passed (MS02, MS03, MS06, MS07, MS11 have a
 #                          part of this kind). The part that needs a server is not covered.
@@ -44,7 +45,9 @@
 #     (other), _AUTH_DATABASE (admin), _ADMIN_USER (root), _ADMIN_PASSWORD, _RO_USER (hune_ro), _RO_PASSWORD,
 #     _RW_USER (hune_rw), _RW_PASSWORD, _BAD_USERS (a list "user:check:authdb ..." of the deviant users), _BAD_PASSWORD
 #     (the password of each deviant user), _SHA1_USER (hune_sha1), _PLAIN_USER (hune_plain), _LEGACY_PASSWORD,
-#     _CA_FILE, _WRONG_CA_FILE, _NODE_LOAD_DOCS (1000000), _BIG_BYTES (10485760), _DOCKER (the docker command),
+#     _CA_FILE, _WRONG_CA_FILE, _X509_PORT (the server of MS21), _X509_RS_NAME (rsx), _CLIENT_PEM (the client
+#     certificate and its key), _X509_USER (the subject of the client certificate, the user of $external),
+#     _NODE_LOAD_DOCS (1000000), _BIG_BYTES (10485760), _DOCKER (the docker command),
 #     _CONTAINER (the name of the main container, for the stop and start of MS13 and the admin session of MS14),
 #     _COMPOSE_PROJECT, _SERVICE (the service name of the main server).
 #     The certificate has the name `localhost` only: a connection to _IP fails the name check (MS10).
@@ -145,7 +148,8 @@ secret() {
 }
 
 # One CA, one server certificate for the name `localhost` only (no IP address, so the name check fails for
-# 127.0.0.1), a second CA that signed nothing, and the key file of the replica set.
+# 127.0.0.1), a second CA that signed nothing, and the key file of the replica set. For MS21: a server certificate
+# with the name `localhost` in its Common Name only (no subjectAltName), and a client certificate for MONGODB-X509.
 make_certs() {
     tls=$1
     mkdir -p "$tls"
@@ -160,6 +164,18 @@ make_certs() {
     openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca.key" -CAcreateserial \
         -out "$tls/server.crt" -days 2 -extfile "$tls/server.ext" >/dev/null 2>&1
     cat "$tls/server.crt" "$tls/server.key" >"$tls/server.pem"
+    openssl req -newkey rsa:2048 -nodes -keyout "$tls/nosan.key" -out "$tls/nosan.csr" \
+        -subj "/CN=localhost" >/dev/null 2>&1
+    printf 'basicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth,clientAuth\n' >"$tls/nosan.ext"
+    openssl x509 -req -in "$tls/nosan.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca.key" -CAcreateserial \
+        -out "$tls/nosan.crt" -days 2 -extfile "$tls/nosan.ext" >/dev/null 2>&1
+    cat "$tls/nosan.crt" "$tls/nosan.key" >"$tls/nosan.pem"
+    openssl req -newkey rsa:2048 -nodes -keyout "$tls/client.key" -out "$tls/client.csr" \
+        -subj "/CN=hune-x509/O=hune-test-client" >/dev/null 2>&1
+    printf 'basicConstraints=CA:FALSE\nextendedKeyUsage=clientAuth\n' >"$tls/client.ext"
+    openssl x509 -req -in "$tls/client.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca.key" -CAcreateserial \
+        -out "$tls/client.crt" -days 2 -extfile "$tls/client.ext" >/dev/null 2>&1
+    cat "$tls/client.crt" "$tls/client.key" >"$tls/client.pem"
     openssl rand -base64 756 | tr -d '\n' >"$tls/keyfile"
     # The container reads the files as another user. They hold test keys only.
     chmod 755 "$tls"
@@ -233,7 +249,7 @@ run_tests() {
     return "$rt_rc"
 }
 
-# case_report SERVERLOG NOSERVERLOG : print the state of MS01 to MS18. Sets CASE_FAILED and CASE_PASSED.
+# case_report SERVERLOG NOSERVERLOG : print the state of MS01 to MS21. Sets CASE_FAILED and CASE_PASSED.
 case_report() {
     cr_log=$1
     cr_nolog=$2
@@ -250,7 +266,7 @@ case_report() {
         cr_why="no test with this case id exists; this build has no mongo-driver feature"
     fi
     cr_i=1
-    while [ "$cr_i" -le 18 ]; do
+    while [ "$cr_i" -le 21 ]; do
         cr_id=$(printf 'MS%02d' "$cr_i")
         if printf '%s\n' "$cr_fail" | grep -qx "$cr_id"; then
             echo "  $cr_id  FAIL"
@@ -267,7 +283,7 @@ case_report() {
         fi
         cr_i=$((cr_i + 1))
     done
-    echo "  summary: $cr_pass_n PASS, $cr_part_n PASS (no server), $cr_fail_n FAIL, $cr_none_n SKIP of 18 cases"
+    echo "  summary: $cr_pass_n PASS, $cr_part_n PASS (no server), $cr_fail_n FAIL, $cr_none_n SKIP of 21 cases"
     CASE_FAILED=$cr_fail_n
     CASE_PASSED=$cr_pass_n
 }
@@ -293,6 +309,8 @@ MGS_PORT_70_SHA1=$FP
 free_port
 MGS_PORT_70_PLAIN=$FP
 free_port
+MGS_PORT_70_X509=$FP
+free_port
 MGS_PORT_80=$FP
 free_port
 MGS_PORT_80_JS=$FP
@@ -304,13 +322,17 @@ free_port
 MGS_PORT_80_SHA1=$FP
 free_port
 MGS_PORT_80_PLAIN=$FP
+free_port
+MGS_PORT_80_X509=$FP
 MGS_TLS_DIR=$tls
+# The user of MONGODB-X509 is the subject of the client certificate, in the form of RFC 2253 (8b.13).
+MGS_X509_USER=$(openssl x509 -in "$tls/client.crt" -noout -subject -nameopt RFC2253 | sed 's/^subject=//')
 IMAGE_MONGO_7_0=$(image_for 7.0)
 IMAGE_MONGO_8_0=$(image_for 8.0)
 export MGS_ADMIN_PASSWORD MGS_RO_PASSWORD MGS_RW_PASSWORD MGS_BAD_PASSWORD MGS_LEGACY_PASSWORD
-export MGS_PORT_70 MGS_PORT_70_JS MGS_PORT_70_RS MGS_PORT_70_RS2 MGS_PORT_70_SHA1 MGS_PORT_70_PLAIN
-export MGS_PORT_80 MGS_PORT_80_JS MGS_PORT_80_RS MGS_PORT_80_RS2 MGS_PORT_80_SHA1 MGS_PORT_80_PLAIN
-export MGS_TLS_DIR IMAGE_MONGO_7_0 IMAGE_MONGO_8_0
+export MGS_PORT_70 MGS_PORT_70_JS MGS_PORT_70_RS MGS_PORT_70_RS2 MGS_PORT_70_SHA1 MGS_PORT_70_PLAIN MGS_PORT_70_X509
+export MGS_PORT_80 MGS_PORT_80_JS MGS_PORT_80_RS MGS_PORT_80_RS2 MGS_PORT_80_SHA1 MGS_PORT_80_PLAIN MGS_PORT_80_X509
+export MGS_TLS_DIR MGS_X509_USER IMAGE_MONGO_7_0 IMAGE_MONGO_8_0
 [ -x "$FIXTURE/apply.sh" ] || ci_die "tests/fixtures/mongo-source/apply.sh is not executable"
 [ -x "$FIXTURE/start.sh" ] || ci_die "tests/fixtures/mongo-source/start.sh is not executable"
 [ -x "$FIXTURE/selfcheck.sh" ] || ci_die "tests/fixtures/mongo-source/selfcheck.sh is not executable"
@@ -328,7 +350,7 @@ one_version() {
     echo "== MongoDB $v"
     n=$(printf '%s' "$v" | tr -d .)
     VPROJECT=$(project_of "$v")
-    services="mg$n mg$n-js mg$n-rs mg$n-sha1 mg$n-plain"
+    services="mg$n mg$n-js mg$n-rs mg$n-sha1 mg$n-plain mg$n-x509"
     # shellcheck disable=SC2086
     if ! compose up -d --wait --wait-timeout 420 $services >"$BASE/up-$v.log" 2>&1; then
         echo "error: the services of MongoDB $v did not become healthy" >&2
@@ -339,7 +361,7 @@ one_version() {
         compose down -v --remove-orphans >/dev/null 2>&1 || true
         return 1
     fi
-    eval "port=\$MGS_PORT_$n; js_port=\$MGS_PORT_${n}_JS; rs_port=\$MGS_PORT_${n}_RS; rs_port2=\$MGS_PORT_${n}_RS2; sha1_port=\$MGS_PORT_${n}_SHA1; plain_port=\$MGS_PORT_${n}_PLAIN"
+    eval "port=\$MGS_PORT_$n; js_port=\$MGS_PORT_${n}_JS; rs_port=\$MGS_PORT_${n}_RS; rs_port2=\$MGS_PORT_${n}_RS2; sha1_port=\$MGS_PORT_${n}_SHA1; plain_port=\$MGS_PORT_${n}_PLAIN; x509_port=\$MGS_PORT_${n}_X509"
     cname_of() {
         cid=$(compose ps -q "$1")
         "$DOCKER" inspect --format '{{.Name}}' "$cid" | sed 's|^/||'
@@ -353,7 +375,7 @@ one_version() {
     "$FIXTURE/selfcheck.sh" "$cname" "$port" 1000000 10485760 >"$BASE/self-$v-main.log" 2>&1 || vstatus=1
     echo "   server main: $(grep -c '^ok' "$BASE/self-$v-main.log") ok, $(tail -n 1 "$BASE/self-$v-main.log")"
     grep -E '^FAIL' "$BASE/self-$v-main.log" || true
-    for pair in "js:$js_port" "rs:$rs_port" "sha1:$sha1_port" "plain:$plain_port"; do
+    for pair in "js:$js_port" "rs:$rs_port" "sha1:$sha1_port" "plain:$plain_port" "x509:$x509_port"; do
         kind=${pair%%:*}
         p=${pair#*:}
         extra=""
@@ -363,7 +385,10 @@ one_version() {
         [ "$kind" != js ] || noscripting=0
         replset=""
         [ "$kind" != rs ] || replset=rs0
-        MGS_EXPECT_NOSCRIPTING=$noscripting MGS_EXPECT_REPLSET=$replset "$FIXTURE/selfcheck.sh" "$(cname_of "mg$n-$kind")" "$p" 2000 1048576 $extra >"$BASE/self-$v-$kind.log" 2>&1 ||
+        [ "$kind" != x509 ] || replset=rsx
+        x509_user=""
+        [ "$kind" != x509 ] || x509_user=$MGS_X509_USER
+        MGS_X509_USER=$x509_user MGS_EXPECT_NOSCRIPTING=$noscripting MGS_EXPECT_REPLSET=$replset "$FIXTURE/selfcheck.sh" "$(cname_of "mg$n-$kind")" "$p" 2000 1048576 $extra >"$BASE/self-$v-$kind.log" 2>&1 ||
             vstatus=1
         echo "   server $kind: $(grep -c '^ok' "$BASE/self-$v-$kind.log") ok, $(tail -n 1 "$BASE/self-$v-$kind.log")"
         grep -E '^FAIL' "$BASE/self-$v-$kind.log" || true
@@ -397,6 +422,10 @@ one_version() {
     export HUNE_TEST_MGS_LEGACY_PASSWORD="$MGS_LEGACY_PASSWORD"
     export HUNE_TEST_MGS_CA_FILE="$tls/ca.pem"
     export HUNE_TEST_MGS_WRONG_CA_FILE="$tls/wrong-ca.pem"
+    export HUNE_TEST_MGS_X509_PORT="$x509_port"
+    export HUNE_TEST_MGS_X509_RS_NAME=rsx
+    export HUNE_TEST_MGS_CLIENT_PEM="$tls/client.pem"
+    export HUNE_TEST_MGS_X509_USER="$MGS_X509_USER"
     export HUNE_TEST_MGS_NODE_LOAD_DOCS=1000000
     export HUNE_TEST_MGS_BIG_BYTES=10485760
     export HUNE_TEST_MGS_DOCKER="$DOCKER"

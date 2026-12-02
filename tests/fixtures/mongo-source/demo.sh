@@ -13,8 +13,9 @@
 # The script starts the container on 127.0.0.1 only, with authorization on and no TLS (the loopback interface), and
 # runs demo.js with the login of the administrator. demo.js makes the database `analytics` with the collections
 # `node_load` (a time series of metrics), `node_events` and `orders`, and the user `hune_ro` of 8b.13 (the role
-# `read` on `analytics` and no other role). The block that the script prints uses `tls_mode = "disable"`, which is
-# for a server on the loopback interface only.
+# `read` on `analytics` and no other role). The block that the script prints names a URI file: the script writes the
+# URI of hune_ro, with its password, next to the password file (`<password file>.uri`, mode 600). The URI has no TLS,
+# which is for a server on the loopback interface only.
 # Old form: demo.sh --container NAME --password-file P [--admin-user U --admin-password-file P] runs demo.js in a
 # server that already runs, and starts nothing.
 # Variable: DOCKER (the docker command, default `docker`).
@@ -139,24 +140,23 @@ else
         "$container" mongosh --quiet --norc --host 127.0.0.1 --port 27017 --file /dev/stdin <"$DIR/demo.js"
 fi
 port=$("$DOCKER" port "$container" 27017/tcp 2>/dev/null | head -n 1 | sed 's/.*://' || true)
+# The URI of the block (8b.4): it holds the password, so it goes in a file of mode 600 and never on the output.
+urifile="$pwfile.uri"
+(umask 077 && printf 'mongodb://hune_ro:%s@127.0.0.1:%s/?authSource=admin&directConnection=true\n' \
+    "$password" "${port:-27017}" >"$urifile")
 
 echo "demo database ready: database analytics, user hune_ro, $days day(s) of data"
 echo "password file of hune_ro: $pwfile"
+echo "URI file of the block: $urifile"
 [ -z "$port" ] || echo "host 127.0.0.1, port $port"
 echo "block of the Hune configuration:"
 cat <<HCL
   mongodb "mgdemo" {
     label                = "MongoDB demo"
-    topology             = "direct"
-    host                 = "127.0.0.1"
-    port                 = ${port:-27017}
-    user                 = "hune_ro"
-    password_file        = "$pwfile"
-    auth_database        = "admin"
+    uri_file             = "$urifile"
     databases            = ["analytics"]
     collections          = ["node_load", "node_events", "orders"]
     read_preference      = "primary"
-    tls_mode             = "disable"
     connect_timeout      = "5s"
     max_execution_time   = "1m"
     max_result_rows      = 100000

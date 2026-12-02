@@ -18,6 +18,7 @@
 //! | `exec` | 8b.5 to 8b.7 | The steps of a query, the caps, the deadline, the kill. |
 //! | `fake` | 8b.16 | A fake client that scripts the answers of a server, for the tests. |
 //! | `source` | 8b.2, 8b.9, 8b.10, 8b.12, 8.11 | The type [`MongoSource`]. |
+//! | `uri` | 8b.4, 13.13, 13.20 | The hidden form, the secret parts and the options of a URI text. |
 //!
 //! # Status
 //!
@@ -40,10 +41,11 @@ pub(crate) mod iface;
 mod ms_cases;
 pub mod probe;
 mod source;
+pub mod uri;
 
 pub use attrib::APP_NAME;
 #[cfg(feature = "mongo-driver")]
-pub use driver::{MongoDriver, decode_document};
+pub use driver::{MongoDriver, decode_document, parse_uri};
 pub use erased::MongoConnector;
 pub use fake::{FakeMongo, Reply};
 pub use iface::{
@@ -51,3 +53,14 @@ pub use iface::{
     MongoErrorClass, Privilege, PrivilegeResource, ReadOp, ReadRequest, ServerInfo,
 };
 pub use source::{MongoSource, NO_DRIVER_MESSAGE};
+
+/// A URI for the unit tests that use a fake client: the facts of a direct connection to the host `h` with the user
+/// `hune_ro` and no TLS. The parser of the driver is not in each test build (8b.2), so the facts are set here.
+#[cfg(test)]
+pub(crate) fn test_uri(text: &str) -> crate::config::MongoUri {
+    let mut uri = crate::config::MongoUri::with_text(text.to_owned());
+    uri.hosts = vec![crate::config::MongoHost { host: "h".to_owned(), port: 27017 }];
+    uri.direct_connection = true;
+    uri.user = uri::raw_user(text).map(str::to_owned);
+    uri
+}

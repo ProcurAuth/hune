@@ -1319,8 +1319,10 @@ The design of section 8b and of 7.27 to 7.36 has choices that no review of real 
 | The grammar | A closed allowlist of stages and operators, and the refused list of 7.32. `$expr` is checked with the operators of the allowlist. | 7.31, 7.32 |
 | The joins | `$lookup` and `$unionWith` only to the collections of the key `collections`, in the same database. `$graphLookup` is refused. | 7.33 |
 | The form of the block | A block `mongodb "<id>"` for each source, with the keys `databases` and `collections` as necessary lists and no default. | 13.12b |
-| SRV | No `mongodb+srv`, no SRV lookup and no key for it. | 8b.4 |
-| The topology | `direct` with one host, or `replica_set` with the complete list of members and the check M4. | 8b.4, 8b.12 |
+| The connection | One MongoDB connection string in the key `uri`, with the forms V, E and F. The parser of the driver reads it at start, with no list of permitted options. Hune refuses only the options that change its own rules, and a secret in the file. | 8b.4, 13.12b |
+| SRV | The scheme `mongodb+srv` stops the start: the build has no resolver of DNS SRV records. A resolver needs the feature `dns-resolver` of the driver and new crates. This is an open question. | 8b.4 |
+| The topology | The hosts and the options of the URI: one host with `directConnection=true`, or a replica set with all its members and the check M4. | 8b.4, 8b.12 |
+| The check of the certificate | `tlsInsecure` and `tlsAllowInvalidCertificates` are accepted, with the warning W16 at each start. Some servers have a certificate with the name in the Common Name only, and `rustls` refuses it. | 8b.4, 13.15, T138 |
 | The variables | A value is a typed leaf of the tree, never text of the query. A free value never starts with `$`. A placeholder is refused in a key and in a name place. | 7.34, 7.35 |
 | The frame | A nested document or an array is a JSON text. A mix of types is refused, except the number widening of 7.16c. No rule like 7.16b. | 7.16c, 7.16d |
 | The limits | The stage `$limit` of `R + 1`, `maxTimeMS`, a deadline of 5 s above it, `allowDiskUse: false`, a kill of the cursor, the read concern `local`. | 8b.5 to 8b.7 |

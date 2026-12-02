@@ -34,7 +34,6 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `postgres "<id>"` | 0 to 64 | always | never |
 | `postgres "<id>".tls` | 0 or 1 | `sslmode = "verify-full"` of the block | `sslmode = "disable"` of the block |
 | `mongodb "<id>"` | 0 to 64 | always | never |
-| `mongodb "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `kafka "<id>"` | 0 to 64 | always | never |
 | `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `prometheus "<id>"` | 0 to 64 | always | never |
@@ -264,19 +263,11 @@ One MongoDB server or one replica set for panel queries (section 8b). The label 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
 | `mongodb "<id>".label` | a text of 1 to 240 bytes with no control character | no | V | always | never | `"Events"` | The label in the page and in the action document: 1 to 60 characters. |
-| `mongodb "<id>".topology` | "direct" or "replica_set" | no | V | always | never | `"direct"` | The value `direct` is one host, with no discovery. The value `replica_set` is the complete list of the members (8b.4). |
-| `mongodb "<id>".host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | `topology = "direct"` | `topology = "replica_set"` | `"hune-mongo-ro"` | The one host that Hune connects to (8b.4): a DNS name or an IP address. A Unix socket path, a connection string and the scheme `mongodb+srv` are not valid. |
-| `mongodb "<id>".port` | an integer from 1 to 65535 | no | V | `topology = "direct"` | `topology = "replica_set"` | `27017` | The port of the host. |
-| `mongodb "<id>".hosts` | a list of 2 to 7 texts, each of 1 to 262 bytes with no space and no control character | no | V | `topology = "replica_set"` | `topology = "direct"` | `["mongo-0:27017", "mongo-1:27017", "mongo-2:27017"]` | The members of the replica set, all of them (8b.4). Each item is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. No item is repeated. |
-| `mongodb "<id>".replica_set` | a text of 1 to 64 bytes with no control character | no | V | `topology = "replica_set"` | `topology = "direct"` | `"rs0"` | The name of the replica set. It matches `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`. |
-| `mongodb "<id>".user` | a text of 1 to 128 bytes with no control character | no | V, E, F | always | never | `user_file = "/run/secrets/mongodb-events/username"` | The name of the read-only user (8b.13). |
-| `mongodb "<id>".password` | a text of 1 to 1024 bytes | yes | E, F | always | never | `password_file = "/run/secrets/mongodb-events/password"` | The password of the read-only user. |
-| `mongodb "<id>".auth_database` | a text of 1 to 63 bytes with no control character | no | V | always | never | `"admin"` | The database that holds the user. It matches `^[A-Za-z0-9_-]{1,63}$`. It can be `admin`. |
+| `mongodb "<id>".uri` | a text of 1 to 4096 bytes with no space and no control character | no | V, E, F | always | never | `uri_file = "/run/secrets/mongodb-events/uri"` | One MongoDB connection string: the hosts, TLS and the login (8b.4). The parser of the driver reads it at start, and the rules of 13.13 apply. A value in the file holds no password and no option of a credential: give such a URI with `uri_env` or `uri_file`. `print-config`, the start log and each error show the URI with its secret parts hidden. |
 | `mongodb "<id>".databases` | a list of 1 to 8 texts, each of 1 to 63 bytes with no control character | no | V | always | never | `["analytics"]` | The databases that a query can read (7.33). Each item matches `^[A-Za-z0-9_-]{1,63}$` and is not `admin`, `local` or `config`. No item is repeated. |
 | `mongodb "<id>".collections` | a list of 1 to 64 texts, each of 1 to 100 bytes with no control character | no | V | always | never | `["node_load", "node_events"]` | The collections that a query can name (7.33). Each item matches `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$` and does not start with `system.`. No item is repeated. |
-| `mongodb "<id>".read_preference` | "primary", "primaryPreferred", "secondary", "secondaryPreferred" or "nearest" | no | V | always | never | `"secondaryPreferred"` | The read preference of each command (8b.5). |
-| `mongodb "<id>".tls_mode` | "verify-full" or "disable" | no | V | always | never | `"verify-full"` | The value `verify-full` checks the certificate and the host name (12.14). |
-| `mongodb "<id>".connect_timeout` | a duration from 100ms to 1m | no | V | always | never | `"5s"` | The longest time for the connection, the TLS handshake, the login and the server selection (8b.4). |
+| `mongodb "<id>".read_preference` | "primary", "primaryPreferred", "secondary", "secondaryPreferred" or "nearest" | no | V | always | never | `"secondaryPreferred"` | The read preference of each command (8b.5). The URI cannot set it (8b.4). |
+| `mongodb "<id>".connect_timeout` | a duration from 100ms to 1m | no | V | always | never | `"5s"` | The longest time for the connection, the TLS handshake, the login and the server selection (8b.4). The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI are absent or have this value (C49). |
 | `mongodb "<id>".max_execution_time` | a duration from 1s to 1h | no | V | always | never | `"1m"` | The longest run of a query (11.24, section 8b). A whole number of seconds. |
 | `mongodb "<id>".max_result_rows` | an integer from 1 to 1000000000 | no | V | always | never | `100000` | The most rows of a result. |
 | `mongodb "<id>".max_result_bytes` | a size in bytes from 1048576 to 1073741824 | no | V | always | never | `33554432` | The most bytes of a result. |
@@ -284,14 +275,6 @@ One MongoDB server or one replica set for panel queries (section 8b). The label 
 | `mongodb "<id>".max_concurrent` | an integer from 1 to 256 | no | V | always | never | `16` | The most queries at one time on this source (8b.9). |
 | `mongodb "<id>".queue_wait` | a duration from 0s to 1m | no | V | always | never | `"5s"` | The longest wait for a place (12.16). |
 | `mongodb "<id>".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` | The most queries at one time for one subject on this source. It is at most `max_concurrent`. |
-
-## Block `mongodb "<id>".tls`
-
-The TLS link to one MongoDB source (12.14).
-
-| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
-|---|---|---|---|---|---|---|---|
-| `mongodb "<id>".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/mongodb-events-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
 
 ## Block `kafka "<id>"`
 
