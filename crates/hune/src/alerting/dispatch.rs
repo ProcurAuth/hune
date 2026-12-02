@@ -206,7 +206,6 @@ impl Dispatcher {
     async fn run_tick(&self, shared: &Arc<Shared>, queue: &Arc<SessionQueue>, sends: &mut Sends) -> Result<(), Lost> {
         sends.collect()?;
         self.repeat_timer(shared, queue).await?;
-        let now = shared.clock.wall();
         let waits = &RowWaits {
             group_window_ms: super::millis(shared.keys.group_window),
             max_after_ms: MAX_AFTER_MS,
@@ -215,6 +214,9 @@ impl Dispatcher {
         let read = transact(|| async move {
             let mut session = queue.lock().await;
             let mut tx = session.begin().await.map_err(Step::Statement)?;
+            // The time after the wait for the session: each row that the leader wrote before has an earlier time, so
+            // the bound acts only on a time of a clock that was ahead or that went back.
+            let now = shared.clock.wall();
             // 26.13 rule 10: the due times later than their bound move first.
             let moved = tx.bound_due_times(now, waits).await.map_err(Step::Statement)?;
             let rows = tx.due_rows(now, i64::try_from(DISPATCH_BATCH).unwrap_or(64)).await.map_err(Step::Statement)?;
