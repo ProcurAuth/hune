@@ -353,7 +353,10 @@ fn lex(text: &str) -> Result<Vec<Token>, MathFault> {
             return Err(MathFault::at(
                 ErrorCode::TooLarge,
                 column,
-                format!("a Math text must have at most {MAX_MATH_TOKENS} tokens; this is the token {}", MAX_MATH_TOKENS + 1),
+                format!(
+                    "a Math text must have at most {MAX_MATH_TOKENS} tokens; this is the token {}",
+                    MAX_MATH_TOKENS + 1
+                ),
             ));
         }
         tokens.push(Token { tok, column, start, end: i });

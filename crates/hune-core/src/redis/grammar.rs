@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use crate::error::ErrorCode;
-use crate::mongo::grammar::{alert_refusal, MAX_FAULTS, VariableNames, WarnKind, Warning, scan};
+use crate::mongo::grammar::{MAX_FAULTS, VariableNames, WarnKind, Warning, alert_refusal, scan};
 use crate::redis::json::{KValue, Seg, pointer};
 use crate::redis::limits::{MAX_FIELDS, MAX_HASH_FIELD_BYTES, MAX_LIMIT, MAX_QUERY_KEYS, MAX_SLOWLOG_COUNT};
 use crate::redis::pattern::{Key, KeyLists, KeyRefusal};
@@ -360,7 +360,8 @@ pub struct Check<'a> {
     /// The variables of the document, for the classes of the strings.
     pub vars: &'a dyn VariableNames,
     /// The lists `keys` and `redact` of the source (7.83).
-    pub lists: &'a KeyLists,    /// The use of the query. Only the profile "alert" changes a check here: warning 1 is a fault (23.4, A2).
+    pub lists: &'a KeyLists,
+    /// The use of the query. Only the profile "alert" changes a check here: warning 1 is a fault (23.4, A2).
     pub usage: SqlUse,
 }
 

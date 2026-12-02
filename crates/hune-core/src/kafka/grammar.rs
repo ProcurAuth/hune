@@ -26,7 +26,7 @@ use crate::kafka::plan::{
     BaseColumn, BytesMatch, FieldSpec, FieldType, Filter, FromSpec, JsonMatch, JsonScalar, KeyMode, LagBy, LagPlan,
     MessagesPlan, OffsetsPlan, Order, PlanBody, Pointer, UntilSpec, ValueMode,
 };
-use crate::mongo::grammar::{alert_refusal, EmbFormat, MAX_FAULTS, VariableNames, WarnKind, Warning, scan};
+use crate::mongo::grammar::{EmbFormat, MAX_FAULTS, VariableNames, WarnKind, Warning, alert_refusal, scan};
 use crate::report::shown;
 use crate::sql::SqlUse;
 use crate::sql::placeholders::{Format, is_name_byte};
@@ -424,7 +424,8 @@ pub struct Check<'a> {
     /// The key `topics` of the source (7.44).
     pub topics: &'a [String],
     /// The key `groups` of the source. `None` for a source with no key `groups`.
-    pub groups: Option<&'a [String]>,    /// The use of the query. Only the profile "alert" changes a check here: warning 1 is a fault (23.4, A2).
+    pub groups: Option<&'a [String]>,
+    /// The use of the query. Only the profile "alert" changes a check here: warning 1 is a fault (23.4, A2).
     pub usage: SqlUse,
 }
 

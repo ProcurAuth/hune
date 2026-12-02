@@ -28,8 +28,8 @@ use crate::redis::json::{JsonError, JsonErrorKind, KValue, Seg, Span, locate, pa
 use crate::redis::limits::{MAX_KEY_BYTES, MAX_QUERY_KEYS, MAX_QUERY_NODES};
 use crate::redis::pattern::KeyLists;
 use crate::redis::plan::RedisPlan;
-use crate::sql::{SqlUse, Stage};
 use crate::sql::values::{Resolved, ResolvedValues, Selection, ValueRefused};
+use crate::sql::{SqlUse, Stage};
 
 /// The cause of a `sql_invalid` error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -356,7 +356,13 @@ impl<'a> Field<'a> {
             self.fail(cx, ErrorCode::WrongType, "must be an object");
             return None;
         };
-        Some(Obj { items, taken: vec![false; items.len()], ptr: self.ptr().into_owned(), label, missing_at_member: false })
+        Some(Obj {
+            items,
+            taken: vec![false; items.len()],
+            ptr: self.ptr().into_owned(),
+            label,
+            missing_at_member: false,
+        })
     }
 
     /// Reads a member that has the value `null` or a value of a type: `null` gives `Some(None)`.
@@ -435,9 +441,13 @@ impl<'a> Obj<'a> {
     /// Makes the object of the whole document.
     pub fn root(json: &'a Json, label: &'static str) -> Option<Obj<'a>> {
         match json {
-            Json::Obj(items) => {
-                Some(Obj { items, taken: vec![false; items.len()], ptr: String::new(), label, missing_at_member: false })
-            }
+            Json::Obj(items) => Some(Obj {
+                items,
+                taken: vec![false; items.len()],
+                ptr: String::new(),
+                label,
+                missing_at_member: false,
+            }),
             _ => None,
         }
     }

@@ -33,7 +33,8 @@ impl Config {
     fn read() -> Config {
         use hclconf::syntax::Literal;
         let body = hclconf::syntax::parse(CONFIG).expect("config.hcl");
-        let mut config = Config { sources: Vec::new(), prometheus: Vec::new(), channels: Vec::new(), min_interval_ms: 0 };
+        let mut config =
+            Config { sources: Vec::new(), prometheus: Vec::new(), channels: Vec::new(), min_interval_ms: 0 };
         for block in &body.blocks {
             let label = || block.labels.first().cloned().expect("a label");
             match block.name.as_str() {
@@ -259,7 +260,10 @@ fn the_worked_example_is_valid_and_canonical() {
     assert_eq!(alert.format_version(), ALERT_FORMAT_VERSION);
     let a = alert.alert();
     assert!(a.enabled);
-    assert_eq!((a.every.ms(), a.fire_after.as_ref().map(|d| d.ms()), a.keep_firing_for.as_ref().map(|d| d.ms())), (60_000, Some(180_000), Some(300_000)));
+    assert_eq!(
+        (a.every.ms(), a.fire_after.as_ref().map(|d| d.ms()), a.keep_firing_for.as_ref().map(|d| d.ms())),
+        (60_000, Some(180_000), Some(300_000))
+    );
     assert_eq!((a.if_no_data, a.if_error), (FailureOption::Error, FailureOption::Error));
     assert_eq!(a.sources(), ["logs", "metrics"]);
     assert_eq!(a.channels().collect::<Vec<_>>(), ["ops-telegram", "portal-oncall"]);
@@ -271,10 +275,10 @@ fn the_worked_example_is_valid_and_canonical() {
         panic!("the condition is not the Threshold")
     };
     assert_eq!(input, "D");
-    assert_eq!(steps.iter().map(|l| (l.severity, l.is)).collect::<Vec<_>>(), [
-        (Severity::Warning, LevelIs::Above),
-        (Severity::Critical, LevelIs::Above)
-    ]);
+    assert_eq!(
+        steps.iter().map(|l| (l.severity, l.is)).collect::<Vec<_>>(),
+        [(Severity::Warning, LevelIs::Above), (Severity::Critical, LevelIs::Above)]
+    );
     let ExpressionBody::Math { tree, .. } = &a.expressions[1].body else { panic!("D is not a Math") };
     assert_eq!(tree.root.to_string(), "(* $C (== $B 1))");
 }
@@ -302,7 +306,9 @@ fn the_writer_leaves_out_instant_false_and_an_absent_time_shift_only() {
     let bytes = check(&v).unwrap().alert.bytes().to_vec();
     let text = String::from_utf8(bytes).unwrap();
     assert!(!text.contains("\"instant\""), "{text}");
-    assert!(text.contains("      \"time_from\": \"now-10m\",\n      \"time_shift\": \"1h\",\n      \"min_interval\": \"1m\",\n"));
+    assert!(text.contains(
+        "      \"time_from\": \"now-10m\",\n      \"time_shift\": \"1h\",\n      \"min_interval\": \"1m\",\n"
+    ));
     assert!(text.contains("  \"fire_after\": null,\n"));
     assert!(text.contains("      \"min_interval\": null,\n"));
 }
@@ -502,7 +508,9 @@ fn the_title_rules() {
 
 #[test]
 fn the_unit_rules() {
-    for (unit, ok) in [("percent", true), ("suffix: req", true), ("prefix:<b>", false), ("suffix:\u{2066}x", false), ("bogus", false)] {
+    for (unit, ok) in
+        [("percent", true), ("suffix: req", true), ("prefix:<b>", false), ("suffix:\u{2066}x", false), ("bogus", false)]
+    {
         let mut v = base();
         set(&mut v, "/unit", json!(unit));
         assert_eq!(check(&v).is_ok(), ok, "{unit}");
@@ -571,8 +579,11 @@ fn the_notify_rules() {
     set(&mut v, "/notify/0/channels", json!(nine));
     assert_eq!(errors(&v), [("out_of_range".to_owned(), "/notify/0/channels".to_owned(), None)]);
     let mut v = base();
-    let steps: Vec<Value> =
-        (0..5).map(|i| json!({"after": if i == 0 { "0m".to_owned() } else { format!("{i}h") }, "channels": [format!("c{i}")]})).collect();
+    let steps: Vec<Value> = (0..5)
+        .map(
+            |i| json!({"after": if i == 0 { "0m".to_owned() } else { format!("{i}h") }, "channels": [format!("c{i}")]}),
+        )
+        .collect();
     set(&mut v, "/notify", json!(steps));
     assert_eq!(errors(&v), [("out_of_range".to_owned(), "/notify".to_owned(), None)]);
 }
@@ -660,10 +671,22 @@ fn the_levels_of_the_table_of_23_19() {
         (lv("info", "below", &[10.0]), lv("warning", "below", &[5.0]), None),
         (lv("warning", "within", &[0.0, 100.0]), lv("critical", "within", &[40.0, 60.0]), None),
         (lv("warning", "within", &[0.0, 100.0]), lv("critical", "within", &[0.0, 60.0]), None),
-        (lv("warning", "within", &[0.0, 100.0]), lv("critical", "within", &[0.0, 100.0]), Some(("not_stricter", "values"))),
-        (lv("warning", "within", &[0.0, 100.0]), lv("critical", "within", &[-10.0, 60.0]), Some(("not_stricter", "values"))),
+        (
+            lv("warning", "within", &[0.0, 100.0]),
+            lv("critical", "within", &[0.0, 100.0]),
+            Some(("not_stricter", "values")),
+        ),
+        (
+            lv("warning", "within", &[0.0, 100.0]),
+            lv("critical", "within", &[-10.0, 60.0]),
+            Some(("not_stricter", "values")),
+        ),
         (lv("warning", "outside", &[10.0, 90.0]), lv("critical", "outside", &[0.0, 100.0]), None),
-        (lv("warning", "outside", &[10.0, 90.0]), lv("critical", "outside", &[20.0, 80.0]), Some(("not_stricter", "values"))),
+        (
+            lv("warning", "outside", &[10.0, 90.0]),
+            lv("critical", "outside", &[20.0, 80.0]),
+            Some(("not_stricter", "values")),
+        ),
         (lv("critical", "above", &[5.0]), lv("warning", "above", &[20.0]), Some(("not_ordered", "severity"))),
         (lv("warning", "above", &[5.0]), lv("warning", "above", &[20.0]), Some(("not_unique", "severity"))),
         (lv("warning", "above", &[5.0]), lv("critical", "below", &[1.0]), Some(("mixed_direction", "is"))),
@@ -671,15 +694,14 @@ fn the_levels_of_the_table_of_23_19() {
     for (low, high, want) in cases {
         let mut v = base();
         set(&mut v, "/expressions/2/steps", json!([low.clone(), high.clone()]));
-        let want: Vec<(String, String, Option<u32>)> = want
-            .into_iter()
-            .map(|(c, m)| (c.to_owned(), format!("/expressions/2/steps/1/{m}"), None))
-            .collect();
+        let want: Vec<(String, String, Option<u32>)> =
+            want.into_iter().map(|(c, m)| (c.to_owned(), format!("/expressions/2/steps/1/{m}"), None)).collect();
         assert_eq!(errors(&v), want, "{low} then {high}");
     }
     // Three levels: the level under a level is the nearest earlier level that passed its member checks.
     let mut v = base();
-    let levels = [lv("info", "above", &[1.0]), lv("warning", "above", &["x".len() as f64]), lv("critical", "above", &[3.0])];
+    let levels =
+        [lv("info", "above", &[1.0]), lv("warning", "above", &["x".len() as f64]), lv("critical", "above", &[3.0])];
     set(&mut v, "/expressions/2/steps", json!(levels));
     set(&mut v, "/expressions/2/steps/1/values/0", json!("x"));
     assert_eq!(errors(&v), [("wrong_type".to_owned(), "/expressions/2/steps/1/values/0".to_owned(), None)]);
@@ -702,7 +724,11 @@ fn the_resample_window_and_the_reduce_function_of_a_resample() {
     let want = [("wrong_type", "/expressions/2/input"), ("not_used", "/expressions/3/ref")];
     assert_eq!(got, want.map(|(c, p)| (c.to_owned(), p.to_owned())));
     let mut v = base();
-    set(&mut v, "/expressions/0", json!({"ref": "C", "kind": "resample", "input": "A", "window": "2d", "function": "x"}));
+    set(
+        &mut v,
+        "/expressions/0",
+        json!({"ref": "C", "kind": "resample", "input": "A", "window": "2d", "function": "x"}),
+    );
     let got: Vec<(String, String)> = errors(&v).into_iter().map(|(c, p, _)| (c, p)).collect();
     let want = [
         ("out_of_range", "/expressions/0/window"),

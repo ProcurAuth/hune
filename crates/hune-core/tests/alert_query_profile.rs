@@ -5,16 +5,15 @@
 
 use hune_core::alert::{AlertConfig, SourceChecks, validate_alert};
 use hune_core::error::ErrorCode;
-use hune_core::redis::pattern::{KeyPattern, PatternUse};
 use hune_core::redis::KeyLists;
+use hune_core::redis::pattern::{KeyPattern, PatternUse};
 use hune_core::sql::{AdhocSave, Dialect, SqlUse, save_checks_adhoc};
 use serde_json::{Value, json};
 
 const FIXTURE: &[u8] = include_bytes!("../../../tests/fixtures/alerts/api-errors.alert.json");
 
 const MONGO: &str = r#"{"collection":"hosts","aggregate":[{"$match":{"a":"${cpu}"}}]}"#;
-const KAFKA: &str =
-    r#"{"messages":{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{"key":{"eq":"${cpu}"}}}}"#;
+const KAFKA: &str = r#"{"messages":{"topic":"orders","from":"earliest","until":"end","limit":5,"value":"text","filter":{"key":{"eq":"${cpu}"}}}}"#;
 const REDIS: &str = r#"{"get":{"keys":["hb:${cpu}"],"columns":["key"]}}"#;
 
 fn strings(items: &[&str]) -> Vec<String> {
@@ -154,7 +153,10 @@ fn the_profile_alert_changes_warning_1_only() {
     assert_eq!(panel.warnings.len(), 2);
     assert_eq!(alert.faults.len(), 1);
     assert_eq!(alert.faults[0].code, ErrorCode::NotPermitted);
-    assert_eq!((alert.faults[0].line_index, alert.faults[0].column), (panel.warnings[0].line_index, panel.warnings[0].column));
+    assert_eq!(
+        (alert.faults[0].line_index, alert.faults[0].column),
+        (panel.warnings[0].line_index, panel.warnings[0].column)
+    );
     // A3: the warning FINAL stays a warning.
     assert_eq!(alert.warnings.len(), 1);
     assert_eq!(alert.warnings[0].kind, hune_core::sql::WarningKind::FinalOrSettings);
@@ -173,8 +175,12 @@ fn the_profile_alert_of_each_other_kind_changes_warning_1_only() {
             &[KAFKA],
             &hune_core::kafka::SaveContext { variables: &[], topics: &t, groups: None, usage },
         );
-        let rd = hune_core::redis::save_checks(&[REDIS], &hune_core::redis::SaveContext { variables: &[], lists: &r, usage });
-        let p = hune_core::prom::save_checks(&["up{a=\"$cpu\"}"], &hune_core::prom::SaveContext { variables: &[], usage });
+        let rd = hune_core::redis::save_checks(
+            &[REDIS],
+            &hune_core::redis::SaveContext { variables: &[], lists: &r, usage },
+        );
+        let p =
+            hune_core::prom::save_checks(&["up{a=\"$cpu\"}"], &hune_core::prom::SaveContext { variables: &[], usage });
         let counts = [
             (m.faults.len(), m.warnings.len()),
             (k.faults.len(), k.warnings.len()),

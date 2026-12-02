@@ -219,8 +219,13 @@ fn run(top: &KValue, loc: Option<&Locator<'_>>, req: &KafkaExpandRequest<'_>) ->
             None => guard("the expansion changed the structure of the query".to_owned(), String::new()),
         });
     }
-    let check1 =
-        Check { phase: Phase::Expanded, vars: &NoVariables, topics: req.topics, groups: req.groups, usage: SqlUse::Panel };
+    let check1 = Check {
+        phase: Phase::Expanded,
+        vars: &NoVariables,
+        topics: req.topics,
+        groups: req.groups,
+        usage: SqlUse::Panel,
+    };
     let checked1 = check_top(&t1, &check1);
     if let Some(f) = checked1.report.faults.first() {
         // A fault at an inserted leaf is a fault of the value, and not of the document.

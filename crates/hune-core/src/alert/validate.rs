@@ -123,8 +123,8 @@ pub fn validate_alert(
     expected_uid: Option<&Uid>,
     config: &dyn AlertConfig,
 ) -> Result<ValidatedAlert, Vec<ValidationError>> {
-    let (tree, _) = parse_object_max(bytes, ALERT_FORMAT_VERSION..=ALERT_FORMAT_VERSION, MAX_ALERT_BYTES)
-        .map_err(|e| vec![e])?;
+    let (tree, _) =
+        parse_object_max(bytes, ALERT_FORMAT_VERSION..=ALERT_FORMAT_VERSION, MAX_ALERT_BYTES).map_err(|e| vec![e])?;
     let alert = class_s_tree(tree, expected_uid)?;
     let (errors, warnings) = check_class_c(&alert, config);
     if !errors.is_empty() {
@@ -213,10 +213,7 @@ pub fn check_class_c(alert: &Alert, config: &dyn AlertConfig) -> (Vec<Validation
                     ValidationError::new(
                         format!("/notify/{i}/channels/{j}"),
                         ErrorCode::BadReference,
-                        format!(
-                            "channels item must name a block channel of the configuration; value {}",
-                            quoted(name)
-                        ),
+                        format!("channels item must name a block channel of the configuration; value {}", quoted(name)),
                     )
                 });
             }
@@ -370,12 +367,10 @@ fn walk_alert(cx: &mut Ctx, mut obj: Obj<'_>, expected_uid: Option<&Uid>, facts:
     let expressions = obj.get(cx, "expressions").and_then(|f| expressions(cx, &f, facts));
     let condition = obj.get(cx, "condition").and_then(|f| ref_text(cx, &f));
     facts.condition.clone_from(&condition);
-    let fire_after = obj
-        .get(cx, "fire_after")
-        .and_then(|f| f.nullable(|f| duration(cx, f, SECOND_MS, WEEK_MS, "1s to 7d")));
-    let keep_firing_for = obj
-        .get(cx, "keep_firing_for")
-        .and_then(|f| f.nullable(|f| duration(cx, f, SECOND_MS, WEEK_MS, "1s to 7d")));
+    let fire_after =
+        obj.get(cx, "fire_after").and_then(|f| f.nullable(|f| duration(cx, f, SECOND_MS, WEEK_MS, "1s to 7d")));
+    let keep_firing_for =
+        obj.get(cx, "keep_firing_for").and_then(|f| f.nullable(|f| duration(cx, f, SECOND_MS, WEEK_MS, "1s to 7d")));
     let if_no_data = obj.en::<FailureOption>(cx, "if_no_data");
     let if_error = obj.en::<FailureOption>(cx, "if_error");
     let notify = obj.get(cx, "notify").and_then(|f| notify(cx, &f, facts));
@@ -513,7 +508,11 @@ fn kind(cx: &mut Ctx, f: &Field<'_>) -> Option<ExpressionKind> {
         return None;
     };
     if s == "classic_condition" || s == "sql" {
-        f.fail(cx, ErrorCode::NotPermitted, "is a kind that Hune does not have; the kinds are reduce, math, resample and threshold (21.4)");
+        f.fail(
+            cx,
+            ErrorCode::NotPermitted,
+            "is a kind that Hune does not have; the kinds are reduce, math, resample and threshold (21.4)",
+        );
         return None;
     }
     f.en::<ExpressionKind>(cx)
@@ -895,10 +894,7 @@ fn ref_rules(cx: &mut Ctx, facts: &Facts) {
             cx.push(
                 &format!("{}/ref", it.ptr),
                 ErrorCode::NotUsed,
-                format!(
-                    "ref {} must be read by a later expression, or be the condition (23.2)",
-                    quoted(name)
-                ),
+                format!("ref {} must be read by a later expression, or be the condition (23.2)", quoted(name)),
             );
         }
     }
@@ -923,7 +919,10 @@ fn level_rules(cx: &mut Ctx, levels: &[LevelFacts]) {
             cx.push(
                 &format!("{}/severity", high.ptr),
                 ErrorCode::NotOrdered,
-                format!("severity must be above the severity {} of the level under it; value {}", l.severity, h.severity),
+                format!(
+                    "severity must be above the severity {} of the level under it; value {}",
+                    l.severity, h.severity
+                ),
             );
         }
         // C3: all the levels have the operator of the first level.
