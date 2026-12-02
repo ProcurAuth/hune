@@ -54,7 +54,10 @@ fn code_ok(c: &str) -> bool {
 
 fn ref_ok(r: &str) -> bool {
     let b = r.as_bytes();
-    !b.is_empty() && b.len() <= 16 && b[0].is_ascii_alphabetic() && b.iter().all(|x| x.is_ascii_alphanumeric() || *x == b'_')
+    !b.is_empty()
+        && b.len() <= 16
+        && b[0].is_ascii_alphabetic()
+        && b.iter().all(|x| x.is_ascii_alphanumeric() || *x == b'_')
 }
 
 fn reason_ok(r: &str) -> bool {
@@ -339,12 +342,17 @@ impl Store {
     /// The invariants of the state (AL-R06), and the agreement of the series, the members and the incidents.
     pub fn invariants(&self, max_series: u64) {
         for kind in [IncidentKind::Firing, IncidentKind::Error] {
-            let open: Vec<&Incident> = self.incidents.iter().filter(|i| i.kind == kind && i.closed_at.is_none()).collect();
+            let open: Vec<&Incident> =
+                self.incidents.iter().filter(|i| i.kind == kind && i.closed_at.is_none()).collect();
             assert!(open.len() <= 1, "two open incidents of the kind {kind:?}");
             let open_members: BTreeSet<&str> = open
                 .first()
                 .map(|i| {
-                    self.members.iter().filter(|m| m.incident == i.id && m.left.is_none()).map(|m| m.key.as_str()).collect()
+                    self.members
+                        .iter()
+                        .filter(|m| m.incident == i.id && m.left.is_none())
+                        .map(|m| m.key.as_str())
+                        .collect()
                 })
                 .unwrap_or_default();
             let members_by_series: BTreeSet<&str> = self
@@ -491,7 +499,6 @@ impl Harness {
         RowId(self.next_id.to_be_bytes())
     }
 
-
     /// The name of an incident in a vector: `F1`, `F2` for the kind `firing`, `E1` for the kind `error`, in the order
     /// of the opens.
     pub fn incident_name(&self, id: RowId) -> String {
@@ -563,7 +570,8 @@ impl Harness {
         let row = self.store.row(id).clone();
         if row.attempts == 0 {
             let incident = self.store.incident(row.incident).clone();
-            let members: Vec<Member> = self.store.members.iter().filter(|m| m.incident == incident.id).cloned().collect();
+            let members: Vec<Member> =
+                self.store.members.iter().filter(|m| m.incident == incident.id).cloned().collect();
             let pairs = self.store.pairs_of(incident.id);
             let series = self.store.series.clone();
             let silences = self.silences.clone();

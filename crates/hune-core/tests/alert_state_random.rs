@@ -21,9 +21,7 @@ mod alert_state_common;
 mod seed_threads;
 
 use alert_state_common::{Harness, SendFail, Store, error_outcome};
-use hune_core::alert::document::{
-    DurationText, ExpressionBody, FailureOption, Level, LevelIs, NotifyStep, Severity,
-};
+use hune_core::alert::document::{DurationText, ExpressionBody, FailureOption, Level, LevelIs, NotifyStep, Severity};
 use hune_core::alert::expr::threshold::condition;
 use hune_core::alert::expr::{Outcome, RunCode};
 use hune_core::alert::frame::{LabelSet, NumbersItem};
@@ -155,11 +153,14 @@ fn table(from: Option<&MSeries>, res: MRes, t: i64, fire_after: i64, keep: i64) 
     use SeriesState::{Breach, Clearing, Firing};
     match (from.map(|s| s.state), res) {
         // clear | a breach result | t - breach_since >= fire_after, with breach_since = t | firing | join
-        (None, MRes::Breach(l)) if t - t >= fire_after => {
+        // `t` minus `breach_since`, with `breach_since` = `t`, is 0.
+        (None, MRes::Breach(l)) if 0 >= fire_after => {
             (Some(MSeries { state: Firing, level: l, breach_since: t, clear_since: None }), Some(true))
         }
         // clear | a breach result | else | breach
-        (None, MRes::Breach(l)) => (Some(MSeries { state: Breach, level: l, breach_since: t, clear_since: None }), None),
+        (None, MRes::Breach(l)) => {
+            (Some(MSeries { state: Breach, level: l, breach_since: t, clear_since: None }), None)
+        }
         // clear | a clear result | none | clear
         (None, MRes::Clear) => (None, None),
         (Some(Breach), MRes::Breach(l)) => {
@@ -173,7 +174,8 @@ fn table(from: Option<&MSeries>, res: MRes, t: i64, fire_after: i64, keep: i64) 
         (Some(Breach), MRes::Clear) => (None, None),
         (Some(Firing), MRes::Breach(l)) => (Some(MSeries { level: l, ..from.unwrap().clone() }), None),
         (Some(Firing), MRes::Clear) => {
-            if t - t >= keep {
+            // `t` minus `clear_since`, with `clear_since` = `t`, is 0.
+            if 0 >= keep {
                 (None, Some(false))
             } else {
                 (Some(MSeries { state: Clearing, clear_since: Some(t), ..from.unwrap().clone() }), None)
@@ -202,9 +204,9 @@ impl Pairs for Store {
     }
     fn raised_waits(&self, incident: usize, channel: &str) -> bool {
         let id = self.incidents[incident].id;
-        self.rows
-            .iter()
-            .any(|r| r.incident == id && r.channel == channel && r.kind == RowKind::Raised && r.waits_for_first_attempt())
+        self.rows.iter().any(|r| {
+            r.incident == id && r.channel == channel && r.kind == RowKind::Raised && r.waits_for_first_attempt()
+        })
     }
 }
 
@@ -327,8 +329,11 @@ impl Model {
         let mut made = Vec::new();
         for (kind, items, fire_after) in [
             (IncidentKind::Firing, results.clone(), fa),
-            (IncidentKind::Error, run.map(|(r, _)| BTreeMap::from([("run".to_owned(), r)])).unwrap_or_default(),
-             run.map_or(fa, |(_, f)| f)),
+            (
+                IncidentKind::Error,
+                run.map(|(r, _)| BTreeMap::from([("run".to_owned(), r)])).unwrap_or_default(),
+                run.map_or(fa, |(_, f)| f),
+            ),
         ] {
             let is_error = kind == IncidentKind::Error;
             if is_error && run.is_none() {
@@ -375,11 +380,8 @@ impl Model {
                 None => None,
             };
         }
-        let left = if open.is_some() && members.values().any(|o| *o) {
-            members.values().filter(|o| !**o).count()
-        } else {
-            0
-        };
+        let left =
+            if open.is_some() && members.values().any(|o| *o) { members.values().filter(|o| !**o).count() } else { 0 };
         rows + left
     }
 
@@ -666,7 +668,9 @@ fn one_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut Stats) {
                 h.missing.insert(rng.pick(&all).clone());
             }
             let fails = h.store.run.as_ref().is_some_and(|r| {
-                r.class == hune_core::alert::state::RunClass::NotRun && r.etag == h.etag && r.code.as_deref() == Some("bad_reference")
+                r.class == hune_core::alert::state::RunClass::NotRun
+                    && r.etag == h.etag
+                    && r.code.as_deref() == Some("bad_reference")
             });
             let mut made = Vec::new();
             if !h.missing.is_empty() && !fails {
@@ -683,7 +687,8 @@ fn one_case(rng: &mut Rng, seed: u64, case: usize, stats: &mut Stats) {
             let snapshot = h.store.snapshot();
             let alert = h.alert.clone();
             let etag = h.etag;
-            let run = Run { alert: &alert, etag: &etag, t: at, duration_ms: 1, next_run_at: at, instance: RowId([7; 16]) };
+            let run =
+                Run { alert: &alert, etag: &etag, t: at, duration_ms: 1, next_run_at: at, instance: RowId([7; 16]) };
             let mut n = (1_u128 << 100) + (event as u128) * 1000;
             let mut ids = || {
                 n += 1;

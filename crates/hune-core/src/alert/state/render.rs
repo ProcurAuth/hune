@@ -288,12 +288,9 @@ pub fn render(
         None
     };
     let reason = match inc.kind {
-        IncidentKind::Error => input
-            .members
-            .iter()
-            .find(|m| m.key == RUN_KEY)
-            .and_then(|m| m.failure.as_ref())
-            .map(|f| f.reason.clone()),
+        IncidentKind::Error => {
+            input.members.iter().find(|m| m.key == RUN_KEY).and_then(|m| m.failure.as_ref()).map(|f| f.reason.clone())
+        }
         IncidentKind::Firing => None,
     };
     let message = Message {
@@ -334,7 +331,12 @@ pub enum SendResult {
 ///   wait of `NOTIFY_BACKOFF` for this attempt.
 /// - Else the row ends `failed` with the class as its detail. `final_failure` is `true` when the failure is final by
 ///   28.9 rules 1 and 2.
-pub fn finish_attempt(row: &OutboxRow, result: &SendResult, now: UtcMillis, ids: &mut dyn FnMut() -> RowId) -> Vec<Write> {
+pub fn finish_attempt(
+    row: &OutboxRow,
+    result: &SendResult,
+    now: UtcMillis,
+    ids: &mut dyn FnMut() -> RowId,
+) -> Vec<Write> {
     match result {
         SendResult::Sent => end(row, RowStatus::Sent, None, false, now, ids),
         SendResult::Failed { class, retry } => {
@@ -369,7 +371,9 @@ pub fn repeat_rows(
         return Vec::new();
     }
     let mut order: Vec<&PairRows> = pairs.iter().collect();
-    order.sort_by(|a, b| a.pair.step.cmp(&b.pair.step).then_with(|| a.pair.channel.as_bytes().cmp(b.pair.channel.as_bytes())));
+    order.sort_by(|a, b| {
+        a.pair.step.cmp(&b.pair.step).then_with(|| a.pair.channel.as_bytes().cmp(b.pair.channel.as_bytes()))
+    });
     let interval = i64::try_from(keys.repeat_interval_ms).unwrap_or(i64::MAX);
     let mut rows = Vec::new();
     let mut seqs = Vec::new();

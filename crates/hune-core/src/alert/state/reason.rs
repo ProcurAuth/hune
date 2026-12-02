@@ -139,7 +139,10 @@ impl CheckFault {
             ["", "queries", i, rest @ ..] => {
                 let query = alert.queries.get(i.parse::<usize>().ok()?)?;
                 if rest == ["source"] && error.code == ErrorCode::BadReference {
-                    Some(CheckFault::Source { query: query.query_ref.clone(), source: query.source.as_str().to_owned() })
+                    Some(CheckFault::Source {
+                        query: query.query_ref.clone(),
+                        source: query.source.as_str().to_owned(),
+                    })
                 } else {
                     Some(CheckFault::Query { query: query.query_ref.clone(), code: error.code })
                 }
@@ -201,7 +204,10 @@ mod tests {
         assert_eq!(reason_text(C::Connect, Query, a), "Query A failed: connect");
         assert_eq!(reason_text(C::BadFrame, Query, a), "Query A failed: bad_frame");
         assert_eq!(reason_text(C::TooManyCells, Expression, Some("C")), "Expression C failed: too_many_cells");
-        assert_eq!(line_text(C::LabelJoinAmbiguous, Expression, Some("C")), "expression C failed: label_join_ambiguous");
+        assert_eq!(
+            line_text(C::LabelJoinAmbiguous, Expression, Some("C")),
+            "expression C failed: label_join_ambiguous"
+        );
         assert_eq!(reason_text(C::NotFinite, Condition, Some("B")), "Condition B: a value is not a finite number");
         assert_eq!(reason_text(C::DuplicateSeries, Condition, Some("B")), "Condition B failed: duplicate_series");
         assert_eq!(reason_text(C::EvaluationTimeout, NoRef, None), "The run passed alerting.max_evaluation_time");

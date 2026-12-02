@@ -167,7 +167,15 @@ struct Moved {
 }
 
 /// The table of 25.2 for one series and one result. `fire_after` and `keep` are in milliseconds, 0 for `null`.
-fn table(kind: IncidentKind, key: &str, old: Option<&SeriesRow>, res: &Res, t: UtcMillis, fire_after: u64, keep: u64) -> Moved {
+fn table(
+    kind: IncidentKind,
+    key: &str,
+    old: Option<&SeriesRow>,
+    res: &Res,
+    t: UtcMillis,
+    fire_after: u64,
+    keep: u64,
+) -> Moved {
     let mut out = Moved { key: key.to_owned(), old: old.cloned(), new: None, last: None, moved: Move::Stay };
     let Some(old) = old else {
         // From clear: a breach result makes the row with `breach_since` = `t`.
@@ -471,12 +479,8 @@ impl<'a> Tx<'a> {
         self.closes.push(Write::CloseIncident { incident: incident.id, closed_at: self.t });
         let reached: Vec<bool> = pairs.iter().map(|p| p.rows.reached()).collect();
         for p in pairs.iter() {
-            let mut rows: Vec<&OutboxRow> = p
-                .rows
-                .rows
-                .iter()
-                .filter(|r| r.waits_for_first_attempt() && r.kind != RowKind::Recovered)
-                .collect();
+            let mut rows: Vec<&OutboxRow> =
+                p.rows.rows.iter().filter(|r| r.waits_for_first_attempt() && r.kind != RowKind::Recovered).collect();
             rows.sort_by_key(|r| r.seq);
             for r in rows {
                 let detail = EndDetail::IncidentClosed.as_str().to_owned();
@@ -610,18 +614,15 @@ impl<'a> Tx<'a> {
         let mut members: BTreeMap<String, Member> = oi.members.iter().map(|m| (m.key.clone(), m.clone())).collect();
         for j in &joins {
             let Some(src) = &j.new else { continue };
-            members
-                .entry(j.key.clone())
-                .and_modify(|m| m.left = None)
-                .or_insert_with(|| Member {
-                    incident: incident.id,
-                    key: j.key.clone(),
-                    level: src.level,
-                    last_value: src.last_value,
-                    failure: src.failure.clone(),
-                    joined_at: self.t,
-                    left: None,
-                });
+            members.entry(j.key.clone()).and_modify(|m| m.left = None).or_insert_with(|| Member {
+                incident: incident.id,
+                key: j.key.clone(),
+                level: src.level,
+                last_value: src.last_value,
+                failure: src.failure.clone(),
+                joined_at: self.t,
+                left: None,
+            });
             tr.joins.push(self.transition(incident.id, TransitionKind::Join, Some(&j.key), None, None));
         }
         for l in &leaves {
@@ -654,7 +655,11 @@ impl<'a> Tx<'a> {
         let mut pairs: Vec<PairWork<'_>> =
             oi.pairs.iter().map(|p| PairWork { rows: p, next_seq: p.pair.next_seq }).collect();
         pairs.sort_by(|a, b| {
-            a.rows.pair.step.cmp(&b.rows.pair.step).then_with(|| a.rows.pair.channel.as_bytes().cmp(b.rows.pair.channel.as_bytes()))
+            a.rows
+                .pair
+                .step
+                .cmp(&b.rows.pair.step)
+                .then_with(|| a.rows.pair.channel.as_bytes().cmp(b.rows.pair.channel.as_bytes()))
         });
         if members.values().all(|m| m.left.is_some()) {
             // 25.5 rule 4: the last member left. The level stays the level at the close.
@@ -681,7 +686,11 @@ impl<'a> Tx<'a> {
         let mut pairs: Vec<PairWork<'_>> =
             oi.pairs.iter().map(|p| PairWork { rows: p, next_seq: p.pair.next_seq }).collect();
         pairs.sort_by(|a, b| {
-            a.rows.pair.step.cmp(&b.rows.pair.step).then_with(|| a.rows.pair.channel.as_bytes().cmp(b.rows.pair.channel.as_bytes()))
+            a.rows
+                .pair
+                .step
+                .cmp(&b.rows.pair.step)
+                .then_with(|| a.rows.pair.channel.as_bytes().cmp(b.rows.pair.channel.as_bytes()))
         });
         self.close(&oi.incident, &mut pairs, &mut tr);
         self.seqs(&pairs);
@@ -699,7 +708,12 @@ fn open_of(state: &AlertState, kind: IncidentKind) -> Option<&OpenIncident> {
 }
 
 /// Applies the table of 25.2 to the series of the kind `firing`, in byte order of their keys (25.2 rule 6).
-fn plan(rows: &BTreeMap<String, &SeriesRow>, results: &BTreeMap<String, Res>, t: UtcMillis, alert: &Alert) -> Vec<Moved> {
+fn plan(
+    rows: &BTreeMap<String, &SeriesRow>,
+    results: &BTreeMap<String, Res>,
+    t: UtcMillis,
+    alert: &Alert,
+) -> Vec<Moved> {
     let (fire_after, keep) = (ms(alert.fire_after.as_ref()), ms(alert.keep_firing_for.as_ref()));
     let keys: BTreeSet<&String> = rows.keys().chain(results.keys()).collect();
     let mut out = Vec::with_capacity(keys.len());
@@ -761,7 +775,11 @@ enum Class<'o> {
 
 /// The results of a decided run for the series of the condition (25.2): a breach result with the level of the item,
 /// or a clear result, for each item; a clear result for each other series with a row (rule 7).
-fn decided_results(items: &[ConditionItem], rows: &BTreeMap<String, &SeriesRow>, steps: &[Level]) -> BTreeMap<String, Res> {
+fn decided_results(
+    items: &[ConditionItem],
+    rows: &BTreeMap<String, &SeriesRow>,
+    steps: &[Level],
+) -> BTreeMap<String, Res> {
     let lowest = steps.first().map_or(Severity::Info, |l| l.severity);
     let mut out: BTreeMap<String, Res> = BTreeMap::new();
     for item in items {
@@ -897,7 +915,9 @@ pub fn apply_run(
     let firing_rows = rows_of(state, IncidentKind::Firing);
     let mut class = match outcome {
         Outcome::Decided(items) => Class::Decided(items),
-        Outcome::NoData(r) => Class::Failed { class: RunClass::NoData, code: RunCode::NoData, fault_ref: Some(r.clone()) },
+        Outcome::NoData(r) => {
+            Class::Failed { class: RunClass::NoData, code: RunCode::NoData, fault_ref: Some(r.clone()) }
+        }
         Outcome::Error(f) => Class::Failed { class: RunClass::Error, code: f.code, fault_ref: f.at.clone() },
     };
     if let Class::Decided(items) = class {
@@ -937,10 +957,9 @@ pub fn apply_run(
             };
             let mut firing: BTreeMap<String, Res> = BTreeMap::new();
             let (run_res, effect) = match option {
-                FailureOption::Error => (
-                    Some(Res::Breach { level: highest, value: None, failure: Some(failure.clone()) }),
-                    Effect::Error,
-                ),
+                FailureOption::Error => {
+                    (Some(Res::Breach { level: highest, value: None, failure: Some(failure.clone()) }), Effect::Error)
+                }
                 FailureOption::Firing => {
                     for (key, row) in &firing_rows {
                         firing.insert(key.clone(), Res::Breach { level: row.level, value: None, failure: None });
@@ -1002,7 +1021,12 @@ pub fn apply_run(
 /// The second transaction of 26.12 rule 5, after a write that failed with an error of the class `23`: the run record
 /// and the run log row with the class `error`, the code `internal_error`, no ref and the effect `error`. The
 /// incident member `run` gets a breach result, whatever `if_error` says, and no series changes.
-pub fn apply_failed_write(state: &AlertState, run: &Run<'_>, keys: &Keys, ids: &mut dyn FnMut() -> RowId) -> Vec<Write> {
+pub fn apply_failed_write(
+    state: &AlertState,
+    run: &Run<'_>,
+    keys: &Keys,
+    ids: &mut dyn FnMut() -> RowId,
+) -> Vec<Write> {
     let alert = run.alert;
     let failure = RunFailure {
         code: RunCode::InternalError.as_str().to_owned(),
@@ -1044,7 +1068,12 @@ pub fn apply_failed_write(state: &AlertState, run: &Run<'_>, keys: &Keys, ids: &
 /// incident opens when none is open. The run record gets the class `not_run`.
 ///
 /// A run record of the class `not_run` with the same etag and the same code gives no write (26.11 rule 12).
-pub fn apply_check_fault(state: &AlertState, check: &Check<'_>, keys: &Keys, ids: &mut dyn FnMut() -> RowId) -> Vec<Write> {
+pub fn apply_check_fault(
+    state: &AlertState,
+    check: &Check<'_>,
+    keys: &Keys,
+    ids: &mut dyn FnMut() -> RowId,
+) -> Vec<Write> {
     let Check { alert, etag, t, fault, instance } = *check;
     if let Some(prev) = &state.run
         && prev.class == RunClass::NotRun
@@ -1053,8 +1082,11 @@ pub fn apply_check_fault(state: &AlertState, check: &Check<'_>, keys: &Keys, ids
     {
         return Vec::new();
     }
-    let failure =
-        RunFailure { code: fault.code().to_owned(), fault_ref: fault.fault_ref().map(str::to_owned), reason: fault.reason() };
+    let failure = RunFailure {
+        code: fault.code().to_owned(),
+        fault_ref: fault.fault_ref().map(str::to_owned),
+        reason: fault.reason(),
+    };
     let results = Results {
         firing: BTreeMap::new(),
         run: Some(Res::Breach {
@@ -1098,7 +1130,9 @@ pub fn apply_removal(
     let mut tx = Tx::new(t, keys, ids);
     let mut rows: Vec<&SeriesRow> = state.series.iter().collect();
     rows.sort_by(|a, b| {
-        (a.kind == IncidentKind::Error).cmp(&(b.kind == IncidentKind::Error)).then_with(|| a.key.as_bytes().cmp(b.key.as_bytes()))
+        (a.kind == IncidentKind::Error)
+            .cmp(&(b.kind == IncidentKind::Error))
+            .then_with(|| a.key.as_bytes().cmp(b.key.as_bytes()))
     });
     for r in rows {
         tx.series.push(Write::RemoveSeries { kind: r.kind, key: r.key.clone() });

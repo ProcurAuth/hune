@@ -184,6 +184,9 @@ struct ExpIncident {
     transitions: Option<Vec<String>>,
 }
 
+/// A series of a message: the key, the value and the level.
+type ListedText = (String, Option<f64>, Option<String>);
+
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 struct ExpRow {
@@ -197,7 +200,7 @@ struct ExpRow {
     detail: Option<String>,
     word: Option<String>,
     level: Option<String>,
-    series: Option<Vec<(String, Option<f64>, Option<String>)>>,
+    series: Option<Vec<ListedText>>,
     reason: Option<String>,
     attempts: Option<u8>,
     closed_by: Option<String>,
@@ -483,7 +486,9 @@ fn state_text(s: StateWord) -> String {
 fn check_series(id: &str, h: &Harness, expected: &[ExpSeries]) {
     let mut rows = h.store.series.clone();
     rows.sort_by(|a, b| {
-        (a.kind == IncidentKind::Error).cmp(&(b.kind == IncidentKind::Error)).then_with(|| a.key.as_bytes().cmp(b.key.as_bytes()))
+        (a.kind == IncidentKind::Error)
+            .cmp(&(b.kind == IncidentKind::Error))
+            .then_with(|| a.key.as_bytes().cmp(b.key.as_bytes()))
     });
     let got: Vec<String> = rows.iter().map(|r| format!("{} {}", r.key, r.state.as_str())).collect();
     let want: Vec<String> = expected.iter().map(|e| format!("{} {}", e.key, e.state)).collect();
@@ -550,10 +555,7 @@ fn check_rows(id: &str, h: &Harness, touched: &[Touched], expected: &[ExpRow]) {
     assert_eq!(got, want, "{id}: the rows that the event made or changed");
     let first = steps_of(&h.alert).first().cloned();
     for e in expected {
-        let t = touched
-            .iter()
-            .find(|t| name(t) == (e.incident.clone(), e.channel.clone(), e.kind.clone()))
-            .unwrap();
+        let t = touched.iter().find(|t| name(t) == (e.incident.clone(), e.channel.clone(), e.kind.clone())).unwrap();
         let what = format!("{id}: the row {} {} {}", e.incident, e.channel, e.kind);
         assert_eq!(t.row.status.as_str(), e.status, "{what}: status");
         if let Some(s) = e.step {
@@ -580,7 +582,7 @@ fn check_rows(id: &str, h: &Harness, touched: &[Touched], expected: &[ExpRow]) {
         if let Some(series) = &e.series {
             let mut listed: Vec<Listed> = m.series.clone();
             message_order(&mut listed, first.as_ref(), t.row.kind == RowKind::Recovered);
-            let got: Vec<(String, Option<f64>, Option<String>)> =
+            let got: Vec<ListedText> =
                 listed.iter().map(|l| (l.key.clone(), l.value, level_text(l.level).map(str::to_owned))).collect();
             assert_eq!(got, *series, "{what}: the series of the message");
         }
@@ -695,11 +697,7 @@ fn the_vectors_al_m_of_25_17() {
 fn each_vector_of_the_specification_has_a_case() {
     let start = SPEC.find("### 25.17 Conformance vectors").unwrap();
     let end = SPEC.find("### 25.18 Scenarios").unwrap();
-    let ids: Vec<&str> = SPEC[start..end]
-        .lines()
-        .filter_map(|l| l.strip_prefix("| AL-M"))
-        .map(|l| &l[..2])
-        .collect();
+    let ids: Vec<&str> = SPEC[start..end].lines().filter_map(|l| l.strip_prefix("| AL-M")).map(|l| &l[..2]).collect();
     let file: File = serde_json::from_str(VECTORS).unwrap();
     let got: Vec<String> = file.cases.iter().map(|c| c.id.clone()).collect();
     let want: Vec<String> = ids.iter().map(|n| format!("AL-M{n}")).collect();
@@ -716,7 +714,10 @@ fn the_scenario_of_25_18() {
     let p = Patch {
         every: Some("5m".into()),
         keep_firing_for: Some(Some("30m".into())),
-        steps: Some(vec![("warning".into(), "below".into(), vec![15.0]), ("critical".into(), "below".into(), vec![10.0])]),
+        steps: Some(vec![
+            ("warning".into(), "below".into(), vec![15.0]),
+            ("critical".into(), "below".into(), vec![10.0]),
+        ]),
         notify: Some(vec![
             ("0m".into(), vec!["ops-telegram".into()]),
             ("10m".into(), vec!["portal-oncall".into()]),
@@ -726,7 +727,8 @@ fn the_scenario_of_25_18() {
     };
     let mut r = Runner::new(Some(&p));
     let first = steps_of(&r.h.alert)[0].clone();
-    let v = |pairs: &[(&str, f64)]| -> Vec<(String, f64)> { pairs.iter().map(|(h, x)| ((*h).to_owned(), *x)).collect() };
+    let v =
+        |pairs: &[(&str, f64)]| -> Vec<(String, f64)> { pairs.iter().map(|(h, x)| ((*h).to_owned(), *x)).collect() };
     let mut values = v(&[("ch-3", 11.2), ("ch-5", 13.0), ("ch-9", 20.0)]);
     let mut log: Vec<String> = Vec::new();
     let mut silence_from = None;
@@ -855,7 +857,10 @@ fn the_bound_of_the_series_rows_makes_an_error_run() {
     r.h.run(at("12:04"), &decided(&r.h, &[("e", 31.0)]));
     r.h.store.invariants(1);
     let rec = r.h.store.run.as_ref().unwrap();
-    assert_eq!((rec.class, rec.code.as_deref(), rec.fault_ref.as_deref()), (RunClass::Error, Some("too_many_series"), Some("B")));
+    assert_eq!(
+        (rec.class, rec.code.as_deref(), rec.fault_ref.as_deref()),
+        (RunClass::Error, Some("too_many_series"), Some("B"))
+    );
     assert_eq!(rec.reason.as_deref(), Some("Condition B failed: too_many_series"));
     assert_eq!(r.h.store.values.len(), values, "a failed run stores no value");
     assert!(r.h.store.series.iter().all(|s| s.key != "host=e"));
@@ -877,7 +882,14 @@ fn a_failed_write_gives_the_member_run_a_breach() {
     let snapshot = r.h.store.snapshot();
     let alert = r.h.alert.clone();
     let etag = r.h.etag;
-    let run = Run { alert: &alert, etag: &etag, t: at("12:01"), duration_ms: 3, next_run_at: at("12:02"), instance: RowId([7; 16]) };
+    let run = Run {
+        alert: &alert,
+        etag: &etag,
+        t: at("12:01"),
+        duration_ms: 3,
+        next_run_at: at("12:02"),
+        instance: RowId([7; 16]),
+    };
     let mut n = 1_u128 << 64;
     let mut ids = || {
         n += 1;
@@ -926,7 +938,10 @@ fn a_check_with_the_same_etag_and_code_writes_nothing() {
     r.h.store.apply(&writes);
     assert_eq!(r.h.store.run_log.len(), log + 1);
     let rec = r.h.store.run.as_ref().unwrap();
-    assert_eq!((rec.code.as_deref(), rec.reason.as_deref()), (Some("out_of_range"), Some("Not run: every is below alerting.min_interval")));
+    assert_eq!(
+        (rec.code.as_deref(), rec.reason.as_deref()),
+        (Some("out_of_range"), Some("Not run: every is below alerting.min_interval"))
+    );
     assert_eq!(rec.failing_since, Some(at("12:00")), "the first failed check after the last decided run");
 }
 
@@ -985,7 +1000,10 @@ fn the_distance_of_each_operator() {
     assert_eq!(distance(&l(LevelIs::Outside, &[10.0, 90.0]), 5.0), 5.0);
     assert_eq!(distance(&l(LevelIs::Outside, &[10.0, 90.0]), 95.0), 5.0);
     assert_eq!(distance(&l(LevelIs::Outside, &[10.0, 90.0]), 50.0), -40.0);
-    assert_eq!(distance(&l(LevelIs::Above, &[0.0]), f64::MAX) + distance(&l(LevelIs::Above, &[0.0]), f64::MAX), f64::INFINITY);
+    assert_eq!(
+        distance(&l(LevelIs::Above, &[0.0]), f64::MAX) + distance(&l(LevelIs::Above, &[0.0]), f64::MAX),
+        f64::INFINITY
+    );
 }
 
 /// 28.3 rule 8: `firing` before `clearing`, then the level from `critical`, then no value first, then the distance,
@@ -1037,7 +1055,10 @@ fn the_scope_and_the_window_of_a_silence() {
     assert!(!series.covers("v", "apps", IncidentKind::Firing, "host=a"));
     assert!(!series.covers("v", "apps", IncidentKind::Error, "run"), "a series silence never covers run");
     let folder = Silence { uid: None, folder: Some("ops".into()), ..base };
-    assert!(folder.covers("v", "ops", IncidentKind::Error, "run") && !folder.covers("v", "apps", IncidentKind::Error, "run"));
+    assert!(
+        folder.covers("v", "ops", IncidentKind::Error, "run")
+            && !folder.covers("v", "apps", IncidentKind::Error, "run")
+    );
 }
 
 /// 25.16 rules 1 and 2.
@@ -1054,10 +1075,10 @@ fn the_state_word_of_25_16() {
     let e = inc(IncidentKind::Error, Severity::Critical, true);
     let closed = inc(IncidentKind::Error, Severity::Critical, false);
     assert_eq!(state_word(Some(true), &[]), StateWord::Ok);
-    assert_eq!(state_word(Some(true), &[f.clone()]), StateWord::Firing(Severity::Warning));
+    assert_eq!(state_word(Some(true), std::slice::from_ref(&f)), StateWord::Firing(Severity::Warning));
     assert_eq!(state_word(Some(true), &[f.clone(), e.clone()]), StateWord::Error(Some(Severity::Critical)));
     assert_eq!(state_word(Some(false), &[f.clone(), e.clone()]), StateWord::Disabled);
-    assert_eq!(state_word(None, &[f.clone()]), StateWord::Error(None), "a class S fault has no level word");
+    assert_eq!(state_word(None, std::slice::from_ref(&f)), StateWord::Error(None), "a class S fault has no level word");
     assert_eq!(state_word(None, &[e]), StateWord::Error(Some(Severity::Critical)));
     assert_eq!(state_word(Some(true), &[closed, f]), StateWord::Firing(Severity::Warning));
 }
@@ -1073,11 +1094,20 @@ fn the_fault_of_each_class_c_error() {
     let e = |pointer: &str, code: ErrorCode| ValidationError::new(pointer, code, "m");
     let of = |err: ValidationError| CheckFault::of(alert, "apps", &err).unwrap();
     let f = of(e("/notify/1/channels/0", ErrorCode::BadReference));
-    assert_eq!((f.code(), f.fault_ref(), f.reason()), ("bad_reference", None, "Not run: notify names ops-pager, which is not in hune.hcl".to_owned()));
+    assert_eq!(
+        (f.code(), f.fault_ref(), f.reason()),
+        ("bad_reference", None, "Not run: notify names ops-pager, which is not in hune.hcl".to_owned())
+    );
     let f = of(e("/queries/0/source", ErrorCode::BadReference));
-    assert_eq!((f.fault_ref(), f.reason()), (Some("A"), "Not run: query A names the source logs, which is not in hune.hcl".to_owned()));
+    assert_eq!(
+        (f.fault_ref(), f.reason()),
+        (Some("A"), "Not run: query A names the source logs, which is not in hune.hcl".to_owned())
+    );
     let f = of(e("/queries/0/sql/0", ErrorCode::NotPermitted));
-    assert_eq!((f.code(), f.reason()), ("not_permitted", "Not run: the stored alert fails the check not_permitted".to_owned()));
+    assert_eq!(
+        (f.code(), f.reason()),
+        ("not_permitted", "Not run: the stored alert fails the check not_permitted".to_owned())
+    );
     let f = of(e("", ErrorCode::BadReference));
     assert_eq!(f.reason(), "Not run: the folder apps does not exist");
     let f = of(e("/every", ErrorCode::OutOfRange));
