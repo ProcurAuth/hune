@@ -17,6 +17,7 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - With `alerting.enabled = true`, `serve` runs the alerts. One pod holds a session lock of PostgreSQL and leads (26.10). The leader runs each alert on its grid, writes each run in one transaction, and deletes old state rows (26.9, 26.11, 26.12). The pods of a deployment take turns: a pod that loses PostgreSQL pauses, and another pod leads after the loss of the leader (26.14, 26.15). The leader sends no message yet: the channels come in a later change.
 - With the block `alerting.postgres`, the leader loop makes the schema of the state database. The wait of this work never delays `/readyz` (26.1a, 26.16). The events `store.schema.*` have the field `block`.
 - The body of `/readyz` has the member `alerting`: `off`, `leader`, `follower` or `paused`. It never changes the status (26.16). When the module is on, `/metrics` has the metrics `hune_alert_*` (26.20).
+- The command `hune check-files --config <path>` checks the files of each volume with the checks of the start, before a deploy (13.19a). It writes each fault of each file on one line, and the exit code is 1 when it finds a fault. It reads no secret and no CA file, writes nothing and uses no network.
 
 ## 0.6.2 - 2026-12-02
 
