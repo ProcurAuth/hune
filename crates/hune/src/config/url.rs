@@ -230,6 +230,9 @@ fn path_byte(b: u8) -> bool {
 }
 
 /// True for a loopback host: `localhost`, an address of `127.0.0.0/8`, or `::1` (13.15).
+///
+/// The name `localhost` counts by its text. A start check makes no DNS lookup, so it cannot see the address that the
+/// resolver of the pod gives for the name (13.15 tells the operator to make sure of it).
 pub fn is_loopback_host(host: &str) -> bool {
     if host == "localhost" {
         return true;
