@@ -289,12 +289,13 @@ impl PgImporter {
             c.execute(&insert, &p).await.map_err(db_fk)?;
         }
         if let Some(cur) = &rec.current {
-            let (title, format_version) = match rec.kind {
+            // The row holds the canonical bytes of the current document (5.24 item 8).
+            let (title, format_version, canonical) = match rec.kind {
                 DocKind::Dashboard => current_facts::<CanonicalDocument>(&cur.bytes, uid)?,
                 DocKind::Alert => current_facts::<CanonicalAlert>(&cur.bytes, uid)?,
             };
-            let text = std::str::from_utf8(&cur.bytes).map_err(|_| corrupt("bytes that are not UTF-8"))?;
-            let etag = Etag::of(&cur.bytes);
+            let text = std::str::from_utf8(&canonical).map_err(|_| corrupt("bytes that are not UTF-8"))?;
+            let etag = Etag::of(&canonical);
             let hex = etag.to_hex();
             // The row takes the number and the author of the head version when its etag is the
             // current etag. Else the current document is an outside change (5.2, `Current`).
@@ -340,11 +341,11 @@ impl PgImporter {
 /// The message of the version that the import writes for an alert of a volume (22.20 item 6).
 pub(crate) const IMPORT_MESSAGE: &str = "import";
 
-/// The title and the format of the canonical bytes of a current document of a record. The bytes are canonical in the
-/// current format: `check_record` checked them.
-fn current_facts<D: StoreDocument>(bytes: &[u8], uid: &Uid) -> Result<(String, u32), StoreError> {
+/// The title, the format and the canonical bytes of a current document of a record. `check_record` checked that the
+/// bytes are valid in the current format of their kind.
+fn current_facts<D: StoreDocument>(bytes: &[u8], uid: &Uid) -> Result<(String, u32, Vec<u8>), StoreError> {
     let (doc, _) = D::read_stored(bytes, Some(uid)).map_err(StoreError::Invalid)?;
-    Ok((doc.title().to_owned(), doc.format_version()))
+    Ok((doc.title().to_owned(), doc.format_version(), doc.bytes().to_vec()))
 }
 
 fn db_fk(e: tokio_postgres::Error) -> StoreError {
