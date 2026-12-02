@@ -177,7 +177,7 @@ export function notify({ level = "info", text, key = null, action = null, action
   if (key) {
     for (const old of area.querySelectorAll("[data-notice-key]")) if (old.dataset.noticeKey === key) old.remove();
   }
-  const close = el("button", { type: "button", class: "btn btn--ghost btn--icon btn--sm notice__close", "aria-label": "Close the notice", on: { click: () => node.remove() } }, icon("close", 14));
+  const close = el("button", { type: "button", class: "btn btn--ghost btn--icon btn--sm notice__close", "aria-label": "Close the notice", "data-tooltip": "Close", "data-tooltip-align": "end", on: { click: () => node.remove() } }, icon("close", 14));
   const glyph = level === "error" ? "error" : level === "warning" ? "warning" : level === "success" ? "success" : "info";
   const parts = [icon(glyph, 16), el("span", { class: "notice__text", text })];
   for (const a of actions || (action ? [action] : [])) parts.push(el("button", { type: "button", class: "btn btn--sm", text: a.label, on: { click: () => a.onClick(node) } }));
@@ -249,7 +249,7 @@ export function openMenu(anchor, items, { testid = null, align = "start", gap = 
       closeMenu();
       if (item.onSelect) item.onSelect(event);
     };
-    const parts = [item.icon ? icon(item.icon, 16) : null, item.node ? el("span", { class: "menu__text" }, item.node) : item.node === undefined && joined ? el("span", { class: "menu__text", text: item.label }) : item.label];
+    const parts = [item.icon ? icon(item.icon, 16) : null, item.node ? el("span", { class: "menu__text", dir: "auto" }, item.node) : item.node === undefined && joined ? el("span", { class: "menu__text", dir: "auto", text: item.label }) : item.label];
     if (item.meta !== undefined && item.meta !== null) parts.push(el("span", { class: "menu__meta", text: String(item.meta) }));
     if (joined && chosen) parts.push(el("span", { class: "menu__check" }, icon("check", 16)));
     const node = item.href
@@ -349,7 +349,8 @@ export function openMenu(anchor, items, { testid = null, align = "start", gap = 
       event.preventDefault();
       parentRow.focus();
     } else if (event.key === "Tab") {
-      closeMenu({ restoreFocus: false });
+      // The focus goes back to the button, then Tab moves it to the next control (WCAG 2.4.3).
+      closeMenu();
     } else if (event.key.length === 1 && event.key !== " " && !(event.ctrlKey || event.metaKey || event.altKey)) {
       // A typed prefix jumps to the next item that starts with it (ClickHouse Dash).
       const now = Date.now();
@@ -441,7 +442,7 @@ export function openDialog({ title, build, buttons = [{ label: "Close" }], testi
   dialog.append(
     el("div", { class: "dialog__head" },
       el("div", { class: "dialog__titles" }, el("h2", { id: titleId, class: "dialog__title", text: title }), ...(subtitle ? [el("p", { class: "dialog__subtitle", text: subtitle })] : [])),
-      el("button", { type: "button", class: "btn btn--ghost btn--icon dialog__close", "aria-label": "Close", on: { click: () => dialog.close() } }, icon("close", 16))),
+      el("button", { type: "button", class: "btn btn--ghost btn--icon dialog__close", "aria-label": "Close", "data-tooltip": "Close", "data-tooltip-align": "end", on: { click: () => dialog.close() } }, icon("close", 16))),
     body,
     footer,
   );

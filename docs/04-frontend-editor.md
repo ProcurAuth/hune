@@ -536,11 +536,15 @@ The list page is a set of cards on the page background. It has no title, no sear
 - The page shows one card for each dashboard. A folder has no box around its cards. The folders are in the order of their titles. The comparison folds ASCII letters to lower case. In a folder, the cards are in title order.
 - A card has two parts. The first is a row with the title at the left, then the badge of the last change and the three dots at the right. The second is the tags.
 - The title is on one line. It ends with an ellipsis when it is too long. Its `title` attribute holds the whole name.
+- The title link and the title of a folder have `dir="auto"` and stay at the left edge. A right-to-left title shows its start, and its ellipsis is at the left.
+- The headings have no gap in their levels. The page has one `h1`. A folder title and the title of a store are `h2`, and a folder of a store is `h3`. A card title is one level under the heading above it: `h2` at the top, `h3` under a folder or a store, `h4` under a folder of a store. A folder heading has `aria-labelledby` its title, so the name of its menu is not part of its name.
 - A card shows no description, no uid, no number, no shape and no count of panels. It has no word about the access of the user, such as "Can edit" or "Read only". The page has no counter of dashboards.
 - A card is an `article`. Its title is a link to `d/<uid>/<slug>`. The link covers the whole card with a pseudo-element. The buttons and the tag chips are siblings of the link, one layer above it. A card is never one anchor around buttons.
 - A tag is a chip. Its colour comes from a hash of the tag text over the 29 tag colours of Grafana 12.4.2. The chip shows this colour as a tint. The fill is 32 % of the colour, and the edge is 65 %. The text is the colour mixed with the ink of the theme. The ink is black at 30 % in the light theme, and white at 60 % in the dark theme.
 - Each chip has 4.5:1 or more on each surface that holds it, in both themes.
 - A tag chip filters the list when the page shows the filters. A second click on the same chip clears the filter. When the page hides the filters, a chip is only a picture.
+- A chip is never wider than its card. A long tag ends with an ellipsis, and the `title` of the chip holds the whole tag. The page has no horizontal scroll at 390 px.
+- In print, the tag text has the ink of the light theme, and the card menus and the folder menus do not print.
 
 The badge of the last change:
 
@@ -633,7 +637,8 @@ States and widths:
 - While the list loads, the body shows three empty cards and has `aria-busy`. A hidden live status names the tag filter when it is active. It gives no count.
 - A tag filter with no result shows "No dashboard has this tag." with the button "Clear the filter".
 - An empty list shows only its empty state, with no toolbar. The title is "No dashboard yet.". In mode `authzen` it is "No dashboard is visible to you.". The state also has a hint and the same button "New" (`data-testid` `new-menu-empty`), with the items that the subject can use.
-- The header of the list page is one row at every width (9.6). The sort control and the tag filter are 150 px wide. Up to 1180 px they show their icon only, and they are 36 px wide. Their names and tooltips stay. At 480 px or less the icon controls are 32 px wide.
+- The header of the list page is one row at every width (9.6). The sort control and the tag filter are 150 px wide. Up to 1180 px they show their icon only, and they are 36 px wide. At 480 px or less the icon controls are 32 px wide.
+- The names of the sort control and of the tag filter hold their visible text: `Sort: Alphabetically (A–Z)` and `Filter by tag: <tag>`, or `Filter by tag` with no active tag. Their tooltip is the name. It shows only when the control shows its icon only.
 - The button "New" has no other form at a narrow width. Up to 480 px it has less padding and a smaller gap. The header has no 900 px rule for the actions.
 
 The entry redirect:
@@ -682,7 +687,7 @@ Grid:
 - The grid has the panels of each section. It also has one placed item with a negative id for each variable that has a placement in that section (4.7a). The code `gridDoc` of `var_layout.js` makes these items. The document never holds such an item. The drag code of 10.5a treats it as a panel and writes its new place into `placement` (the code `splitLayout`).
 - A panel or a section that has a member `repeat` (4.13a) gives more than one item. 9.8c gives the rules of the copies. The rest of this section applies to each copy as to a panel.
 - A screen wider than 768 px has the grid above. At 768 px or less the grid becomes a flow. The panels follow the order of `y`, then `x`, then `id`. From 481 to 768 px the flow has two columns. A panel with `grid.w` of 12 or less takes one column, and a wider panel takes both. At 480 px or less the flow has one column.
-- In the flow, the height of a panel is a minimum height. It comes from the formula above, with these floors: 160 px, 240 px for a `table` and 280 px for a `timeseries`, `barchart`, `piechart`, `xychart` or `xyzchart`. The frame of a placed control (9.10) has no floor: its height in the flow is the formula only.
+- In the flow, the height of a panel is a minimum height. It comes from the formula above, with these floors: 160 px, 240 px for a `table` and 280 px for a `timeseries`, `barchart`, `piechart`, `xychart` or `xyzchart`. The frame of a placed control (9.10) has no floor: its height in the flow is the formula only. It does not stretch to the height of a taller panel in the same row of two columns.
 - Print keeps the grid on an A4 landscape page with margins of 10 mm. It shows the title of the dashboard, and one line with the time range and the values of the variables. It hides the header, the variables bar, the frames of the placed controls, the menus and the buttons of the legend. The line of the variable values (above) shows the selection of each variable, also of a variable that has a placement. The print line leaves out a `constant`, because it is a part of the document and not a choice of the viewer. A panel stays on one page.
 - The section header is 30 px high, with 8 px between it and its first panel. It has the title (16 px, weight 500), and a button with `aria-expanded` and a chevron of 16 px. The title of a collapsed section is muted. The title shows after the replacement of the variables (9.13).
 - The number of panels of a collapsed section is hidden from the eye, and a screen reader keeps it. In view mode, a collapse changes only the page, not the document and not the URL.
@@ -1042,7 +1047,7 @@ A header button is 32 px high. It has a text of 14 px (weight 500), an icon of 1
 Each button of the header has one place and one size in each state. Above 1100 px, the sizes are these:
 
 - The range button is 220 px wide. The text takes the room between the clock and the chevron. A longer text, such as an absolute range, ends with an ellipsis. The tooltip and the accessible name give the whole text.
-- The refresh button is an icon button of 36 px. The spinner has the size of the icon. The accessible name and the tooltip stay "Refresh".
+- The refresh button is an icon button of 36 px. The spinner has the size of the icon. The accessible name and the tooltip stay "Refresh". While the queries run, the button has `aria-busy="true"`.
 - The interval button is 58 px wide, with a value or with a dash.
 - The switch "Edit" is 76 px wide. A user with no right to write has no switch and no group of the edit mode.
 - The button "Add" has a main part of 68 px and a menu part of 28 px. The two parts touch. "Save" is 64 px wide and "Revert" is 36 px wide. The gap between them is 8 px.
@@ -1116,7 +1121,7 @@ Quick ranges of the picker:
 | This year, This year so far | `now/y` | `now/y`, `now` |
 
 - The time group has four buttons. They are "Shift the time range back", the range button, "Shift the time range forward" and "Zoom out".
-- The range button shows the text of the quick range that has the same `from` and `to`, else `<from> to <to>`. An absolute time shows as `YYYY-MM-DD HH:mm:ss` in `Z`. The button has no zone text. Its tooltip and its accessible name hold the label "Browser time" or "UTC".
+- The range button shows the text of the quick range that has the same `from` and `to`, else `<from> to <to>`. An absolute time shows as `YYYY-MM-DD HH:mm:ss` in `Z`. The button has no zone text. Its tooltip and its accessible name hold the label "Browser time" or "UTC". The tooltip starts with the range text, for example `2026-11-13 00:00:00 to 2026-11-13 05:00:00, UTC. Change the time range.`.
 - A shift moves `[from, to]` by half of the span `d = to - from`. The step is `floor(d / 2)`, and it is negative for "back". The result is absolute and keeps the span `d`. A shift that passes 0 or the last time of 4.4 stops at that limit and keeps the span.
 - "Zoom out" changes `[from, to]` to `[from - d / 2, to + d / 2]` with `d = to - from`. The result is absolute.
 - At each refresh, the page computes a relative range again with a new `t`. An absolute range stays the same.
@@ -4954,6 +4959,12 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
   header, the pickers, the variables bar, the panel frames, the menus and the dialogs.
 - Each control works with the keyboard. The focus is visible, and the tab order follows the page. `Escape` closes a menu
   or a dialog and puts the focus back on its control.
+- `Tab` in an open menu closes the menu and puts the focus back on its button. The key then moves the focus to the next control, not to the top of the page.
+- A tooltip (`data-tooltip`, `css/components.css`) is not part of the accessible name: the alternative text of its content is empty. It shows on keyboard focus. It shows on hover only with a pointer that can hover (`hover: hover`), so a tap on a touch screen leaves no tooltip. `Escape` hides the tooltip until the pointer or the focus moves (WCAG 1.4.13).
+- The close button of a notice and of a dialog has a tooltip. The remove button of a value chip and of an ad hoc filter has a tooltip too.
+- In a forced colour mode (`forced-colors: active`), a state of a control has a mark in the system colour `Highlight`. These states are: checked, on, pressed, chosen and selected. Each state differs from the state off (B517).
+- The place of the header (`nav`) has `aria-hidden="true"` while it is empty, so it is not an empty landmark. A full page with no title has its text in an `h1`. The page title names the state. The titles are "No access - Hune", "Not signed in - Hune", "Hune does not answer - Hune", "Dashboard not valid - Hune" and "Dashboard did not load - Hune".
+- The skip link does not print.
 - The frame of a placed control (9.10) has `role="group"`. Its `aria-label` is the `title` of the placement, else the label or the name of its variable. The control keeps its own accessible name: `<label>: <selected text>` for a select, and `aria-labelledby` the chip for a text field. With `hide = "label"`, the `aria-label` stays.
 - The Tab order follows the DOM order, which is the order of the grid: `y`, then `x`, then id (9.8). In the flow it is the same order. A control in a collapsed section is not in the Tab order (the section body is hidden).
 - The keys of the popup (9.10) work in the grid. After `Escape`, the focus returns to the button of the control. The button has `aria-controls` only while the list is open. The focus ring is visible and has 3:1 contrast on the frame.

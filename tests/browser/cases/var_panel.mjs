@@ -521,10 +521,10 @@ export const cases = [
           t.eq(order, ["placement-env", "placement-node", "placement-weight", "placement-tiny", "placement-wide", "panel-1"], `${width}: the DOM order is the order of the grid`);
           const tops = await p.eval(`[...document.querySelectorAll('.dash__grid > .panel')].map((e) => Math.round(e.getBoundingClientRect().top))`);
           if (!tops.every((v, i) => i === 0 || v >= tops[i - 1])) found.push(`${width}: the flow does not keep the order of the grid ${tops}`);
-          // No floor in the flow: a frame of h = 2 is 68 px high and a frame of h = 1 is 30 px.
-          // (From 481 to 768 px the grid has two columns, so a frame of 1 row shares its row with a frame of 2 rows.)
+          // No floor in the flow: a frame of h = 2 is 68 px high and a frame of h = 1 is 30 px. From 481 to 768 px the grid has two columns,
+          // and a frame of 1 row that shares its row with a frame of 2 rows keeps its own height: it does not stretch (A16 of the audit of 0.6.1).
           const hs = await p.eval(`['env', 'tiny'].map((n) => Math.round(document.querySelector('[data-testid="placement-' + n + '"]').getBoundingClientRect().height))`);
-          t.eq(hs, width <= 480 ? [68, 30] : [68, 68], `${width}: the height in the flow is the formula only`);
+          t.eq(hs, [68, 30], `${width}: the height in the flow is the formula only`);
         }
         const tiny = await p.eval(`(() => { const f = document.querySelector('[data-testid="placement-tiny"]'); const c = f.querySelector(".panel__content"); return { state: f.dataset.state, scrolls: c.scrollHeight > c.clientHeight, overflow: getComputedStyle(c).overflowY, err: !!f.querySelector(".panel__error") }; })()`);
         // In the two columns of 481 to 768 px the frame shares its row with a frame of 2 rows, so it is not low there.

@@ -110,7 +110,7 @@ export function adhocControl(variable, state, apply) {
       const f = parseFilterText(v);
       const text = `${f.key} ${f.op} ${f.value}`;
       return el("span", { class: "adhoc__chip", dataset: t("filter") }, el("span", { class: "adhoc__text", title: text, text }),
-        el("button", { type: "button", class: "adhoc__remove", "aria-label": `Remove filter with key ${f.key}`, on: { click: () => set(now.filter((_, j) => j !== i)) } }, icon("close", 12)));
+        el("button", { type: "button", class: "adhoc__remove", "aria-label": `Remove filter with key ${f.key}`, "data-tooltip": "Remove filter", on: { click: () => set(now.filter((_, j) => j !== i)) } }, icon("close", 12)));
     }));
     addBtn.disabled = now.length >= MAX_FILTERS || !keysOf().length;
   }

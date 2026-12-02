@@ -238,7 +238,7 @@ export async function mount(ctx) {
   const toggleTag = (text) => setQuery(fold(query) === fold(text) ? "" : text);
 
   // A chip with the colour of its name. On a card it is a button that filters when the page shows the filters, else a picture.
-  const tagChip = (text) => el("span", { class: "list-tag", style: { "--tag-c": tagColor(text) }, text });
+  const tagChip = (text) => el("span", { class: "list-tag", style: { "--tag-c": tagColor(text) }, text, title: text });
 
   function tagCardButton(text, interactive) {
     if (!interactive) return tagChip(text);
@@ -249,7 +249,7 @@ export async function mount(ctx) {
   const cardButton = (label, testid, iconName, attrs = {}) => button(label, { dataset: { testid, tooltipAlign: "end" }, ...attrs }, iconName, { iconOnly: true, variant: "ghost" });
 
   // One card for one dashboard (9.7). The card is an element with a stretched title link. The buttons are its siblings, never inside the link.
-  function dashboardCard(item, interactiveTags) {
+  function dashboardCard(item, interactiveTags, level) {
     const valid = item.state !== "invalid";
     const rights = cardRights(item, editing);
     const card = el("article", { class: "card", dataset: { testid: `row-${item.uid}`, state: item.state || "valid" } });
@@ -262,7 +262,7 @@ export async function mount(ctx) {
     const markNodes = [];
     if (marks.stale) markNodes.push(el("span", { class: "card__mark card__mark--stale", role: "img", "aria-label": STALE_CARD_TEXT, "data-tooltip": STALE_CARD_TEXT, "data-tooltip-align": "end", dataset: { testid: `card-stale-${item.uid}` } }, icon("warning", 16)));
     if (valid) {
-      card.append(el("div", { class: "card__top" }, el("h3", { class: "card__title" }, el("a", { class: "card__link", href: dashboardPath(item.uid, item.title), title: item.title, text: item.title })), badge, ...markNodes));
+      card.append(el("div", { class: "card__top" }, el(`h${level}`, { class: "card__title" }, el("a", { class: "card__link", dir: "auto", href: dashboardPath(item.uid, item.title), title: item.title, text: item.title })), badge, ...markNodes));
     } else {
       const panelId = uniqueId("errors");
       const chevron = el("span", { class: "errors-toggle__chevron" }, icon("chevron-down", 12));
@@ -274,7 +274,7 @@ export async function mount(ctx) {
         detail.hidden = open;
       } } }, toggleText, chevron);
       const detail = el("div", { id: panelId, class: "invalid-detail", hidden: true }, errorsRow(item));
-      card.append(el("div", { class: "card__top" }, el("h3", { class: "card__title card__title--invalid" }, icon("error", 14), el("code", { class: "card__uid", text: item.uid }), el("span", { class: "badge badge--error", text: "Not valid" })), badge, ...markNodes), el("div", { class: "card__errors" }, toggle, detail));
+      card.append(el("div", { class: "card__top" }, el(`h${level}`, { class: "card__title card__title--invalid" }, icon("error", 14), el("code", { class: "card__uid", text: item.uid }), el("span", { class: "badge badge--error", text: "Not valid" })), badge, ...markNodes), el("div", { class: "card__errors" }, toggle, detail));
     }
     card.append(el("div", { class: "card__tags" }, ...(item.tags || []).map((t) => tagCardButton(t, interactiveTags))));
     // The three dots are the one menu of the card, at the right end of the head row, after the badge. A card that the user can edit offers Edit,
@@ -338,6 +338,12 @@ export async function mount(ctx) {
     tagButton.append(icon("chevron-down", 16));
     tagButton.disabled = counts.length === 0;
     sortLabel.textContent = SORT_SHORT[sort === "za" ? "za" : "az"];
+    // The name holds the visible text (WCAG 2.5.3). The tooltip is the name: it shows with the icon only (list.css).
+    const names = [[tagButton, active ? `Filter by tag: ${active[0]}` : "Filter by tag"], [sortButton, `Sort: ${SORT_LABELS[sort === "za" ? "za" : "az"]}`]];
+    for (const [node, name] of names) {
+      node.setAttribute("aria-label", name);
+      node.setAttribute("data-tooltip", name);
+    }
   }
 
   // One empty state for an empty list and for a filter with no result: a picture, a title, a hint and the main action.
@@ -370,7 +376,8 @@ export async function mount(ctx) {
 
   // The folder title above a group: the folder icon and the name, with the menu of the folder when the user can write in it.
   function folderHead(group, nested = false) {
-    const head = el("h2", { class: `group__head${nested ? " group__head--nested" : ""}` }, icon("folder", 14), el("span", { class: "group__title", text: group.folder.title }));
+    const titleId = uniqueId("folder");
+    const head = el(nested ? "h3" : "h2", { class: `group__head${nested ? " group__head--nested" : ""}`, "aria-labelledby": titleId }, icon("folder", 14), el("span", { id: titleId, class: "group__title", dir: "auto", text: group.folder.title }));
     if (editing && group.folder.access && group.folder.access.write && folders.some((f) => f.id === group.folder.id)) {
       const menuButton = button(`Actions for the folder ${group.folder.title}`, { "aria-haspopup": "menu", "aria-expanded": "false", class: "btn btn--ghost btn--icon group__menu", dataset: { tooltipAlign: "end" } }, "more", { iconOnly: true, variant: "ghost" });
       menuButton.addEventListener("click", () => openMenu(menuButton, [
@@ -420,9 +427,11 @@ export async function mount(ctx) {
       // A root group (dashboards with no folder) never has a title: it is the top of the page, or the top of the block of a read-only store.
       const isRoot = group.folder.root === true;
       const section = el("section", { class: `group${nested ? " group--nested" : ""}${isRoot ? " group--root" : ""}`, dataset: { testid: isRoot ? `root-${group.folder.store || "primary"}` : `folder-${group.folder.id}` } });
-      if (showTitle && !isRoot) section.append(folderHead(group, nested));
+      const titled = showTitle && !isRoot;
+      if (titled) section.append(folderHead(group, nested));
       const cards = el("div", { class: "cards" });
-      if (group.items.length) for (const item of group.items) cards.append(dashboardCard(item, shown));
+      // A card title is one level under the heading above it (WCAG 1.3.1).
+      if (group.items.length) for (const item of group.items) cards.append(dashboardCard(item, shown, 2 + nested + titled));
       else cards.append(el("p", { class: "group__empty muted", text: "This folder is empty." }));
       section.append(cards);
       stack.append(section);
@@ -431,7 +440,7 @@ export async function mount(ctx) {
     for (const block of split.stores) {
       const folderCount = block.groups.filter((g) => g.items.length || !active).length;
       if (!folderCount) continue;
-      if (showRoots) stack.append(el("h2", { class: "group__head group__head--store", dataset: { testid: `store-${block.store.id}` } }, icon("folder", 14), el("span", { class: "group__title", text: block.store.title })));
+      if (showRoots) stack.append(el("h2", { class: "group__head group__head--store", dataset: { testid: `store-${block.store.id}` } }, icon("folder", 14), el("span", { class: "group__title", dir: "auto", text: block.store.title })));
       const showFolderTitles = showRoots || folderCount >= 2;
       for (const group of block.groups) addGroup(group, showFolderTitles, showRoots);
     }

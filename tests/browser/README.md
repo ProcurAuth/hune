@@ -195,6 +195,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/lookup.mjs` | The cases B570 to B572: the lookup of a query, with a ClickHouse query and a MongoDB lookup (4.25b, 9.22b). It starts its own container with the tag `lj`. |
 | `cases/kafka.mjs` | The cases B414 and B415: the Kafka source in the page, on a Redpanda with TLS and SASL. |
 | `cases/prometheus.mjs` | The cases B510 to B515: the Prometheus source in the page, on a Prometheus with the backfill of `tests/fixtures/prometheus-source/`. |
+| `cases/impeccable_shell.mjs` | The cases B516 to B520: the fixes of the audit of 0.6.1 in the shell and the shared components. They test the tooltips, the menus, forced colours, a touch screen, the list page and the full pages (9.6, 9.7, 9.26). B516 and B518 start a Chrome of the case alone with a mouse (see "Limits of this suite"). |
 | `cases/redis.mjs` | The cases B550 and B551: the Redis source in the page, on a Redis with TLS and an ACL user. |
 | `cases/header_k.mjs` | The cases B69 to B71, B90, B150 and B151: the header (9.6, 9.9, 10.2). |
 | `cases/var_panel.mjs` | The cases B80 to B86: the placement of a variable in the grid (4.7a, 9.10). |
@@ -284,4 +285,5 @@ The harness reads the text of the axis labels with a recorder of `fillText`. The
 
 - The case B14 runs scripted checks only. It does not run axe-core, because axe-core needs the network to install. Run the axe part in the CI image.
 - The case B23 injects the move conflict (10.10) with a `409` answer. A save after a plain move does not give this conflict, because the server decides on the folder that it reads at the request.
+- The headless Chrome of the runner has no pointer that can hover: `(hover: none)` and `(pointer: none)` match. A rule for a mouse, such as a tooltip on hover, does not apply there. A case that needs a mouse starts a Chrome of its own with `--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`. A case that needs a touch screen uses `Emulation.setTouchEmulationEnabled`.
 - The suite runs in Chromium. A subset runs in Firefox (see "Run in Firefox"). WebKit has no driver on the test host, so WebKit is a manual check (docs/07, 16.19).

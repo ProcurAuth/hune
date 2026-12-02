@@ -36,6 +36,8 @@ export function createRefreshPicker({ choices = REFRESH_CHOICES, value, onChange
   function paintRun() {
     runIcon.replaceChildren(running ? spinner() : icon("refresh", 18));
     now.classList.toggle("is-running", running);
+    // The state for assistive technology (WCAG 4.1.2).
+    now.setAttribute("aria-busy", String(running));
   }
   now.addEventListener("click", () => onRefreshNow());
   const text = el("span", { class: "picker__interval-text" });

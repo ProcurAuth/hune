@@ -2,7 +2,8 @@
 // Browser case B91 (9.25, 9.26): the colour theme of the chrome is the calm look, in the dark, the light and the system mode.
 // The expected values come from the copied file css/vendor/chdash/00-tokens.css (a byte copy of the tokens of ClickHouse Dash) and from
 // css/look.css, which sets again the tokens of the look in the same four contexts. Both are read at the start of the case. The case reads the computed colours of the chrome tokens on the page, and it checks the contrast of the text,
-// of the edge of a control and of the focus ring (WCAG 2.2 AA: 4.5:1 for text, 3:1 for components).
+// of the edge of a control and of the focus ring (WCAG 2.2 AA: 4.5:1 for text, 3:1 for components). It also reads the real ink of a destructive
+// button and of the error badge of a panel, so a rule that names the wrong token fails.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,7 +39,7 @@ const COLOUR = ["--bg", "--panel", "--raised", "--text", "--muted", "--border", 
 // Hune roles that must follow a token of ClickHouse Dash: [Hune token, the token of ClickHouse Dash that it names].
 const ROLES = [["--primary", "--accent-fill"], ["--primary-hover", "--accent-fill-hover"], ["--on-primary", "--on-fill"], ["--header-bg", "--panel"], ["--surface-menu", "--panel"],
   ["--menu-item-hover", "--row-hover"], ["--tb-bg", "--button-bg"], ["--tb-border", "--button-border"], ["--tb-bg-hover", "--button-bg-hover"], ["--accent-tint", "--selected-bg"],
-  ["--status-error-bg", "--danger-fill"], ["--text-faint", "--muted"], ["--editor-border", "--control-border"]];
+  ["--status-error-bg", "--danger-fill"], ["--text-faint", "--muted"]];
 
 /** Page script: the computed colour of each token (through a probe element), the box-shadow of the overlay, and the colours of real chrome. */
 const PROBE = (names, literals) => `(() => {
@@ -54,6 +55,10 @@ const PROBE = (names, literals) => `(() => {
   probe.remove();
   const css = (sel, prop) => { const e = document.querySelector(sel); return e ? getComputedStyle(e)[prop] : null; };
   out.real = { body: css("body", "backgroundColor"), bodyText: css("body", "color"), header: css("#app-header", "backgroundColor"), headerEdge: css("#app-header", "borderBottomColor") };
+  // The real ink and fill of a destructive button and of the error badge of a panel: the rules that use the tokens, not the tokens alone.
+  const paint = (tag, cls) => { const e = document.createElement(tag); e.className = cls; e.textContent = "Delete"; document.body.append(e); const s = getComputedStyle(e); const r = [s.color, s.backgroundColor]; e.remove(); return r; };
+  out.danger = paint("button", "btn btn--danger");
+  out.status = paint("span", "panel__status");
   return out;
 })()`;
 
@@ -98,6 +103,12 @@ async function checkMode(t, label, url, { scheme, choice, theme }, expected) {
   for (const [f, on] of [["--accent-fill", "--on-fill"], ["--accent-fill-hover", "--on-fill"], ["--danger-fill", "--on-danger"]]) {
     const bg = c[f].slice(0, 3);
     t.assert(ratio(c[on].slice(0, 3), bg) >= 4.5, `${label}: ${on} on ${f} has ${ratio(c[on].slice(0, 3), bg).toFixed(2)}:1, 4.5:1 needed`);
+  }
+  // The text of a destructive button and the icon of the error badge are white in both themes (9.25): a rule that names another token fails here.
+  for (const [what, [ink, fill]] of [["a destructive button", r.danger], ["the error badge of a panel", r.status]]) {
+    t.eq(ink, r.tokens["--on-danger"], `${label}: ${what} has the ink --on-danger`);
+    const k = ratio(parse(ink).slice(0, 3), parse(fill).slice(0, 3));
+    t.assert(k >= 4.5, `${label}: the ink of ${what} has ${k.toFixed(2)}:1 on its fill, 4.5:1 needed`);
   }
   const panel = c["--panel"].slice(0, 3);
   for (const tok of ["--accent-text", "--danger", "--warning", "--success"]) t.assert(ratio(c[tok].slice(0, 3), panel) >= 4.5, `${label}: ${tok} on --panel has ${ratio(c[tok].slice(0, 3), panel).toFixed(2)}:1, 4.5:1 needed`);

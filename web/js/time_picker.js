@@ -34,7 +34,7 @@ export function createTimePicker({ zone, getRange, apply, onZoomOut, onShift = (
     const { fromText, toText } = getRange();
     label.textContent = formatRangeText(fromText, toText, zone);
     toggle.setAttribute("aria-label", `Time range: ${label.textContent}, ${zoneLabel(zone)}`);
-    toggle.setAttribute("data-tooltip", `${zoneLabel(zone)}. Change the time range.`);
+    toggle.setAttribute("data-tooltip", `${label.textContent}, ${zoneLabel(zone)}. Change the time range.`);
   }
 
   // The popup fades out in 160 ms and then leaves the page (at once with reduced motion). A new popup removes the one that leaves.

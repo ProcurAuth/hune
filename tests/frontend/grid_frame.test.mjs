@@ -61,10 +61,24 @@ test("print: the dashboard has a landscape page, no panel menu, and a panel stay
   assert.match(block, /break-inside: avoid/);
 });
 
+// The specificity [ids, classes with attributes and pseudo-classes, types] of a selector with no :is() and no :not().
+const specificity = (sel) => [
+  (sel.match(/#[\w-]+/g) || []).length,
+  (sel.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) || []).length,
+  (sel.replace(/\[[^\]]+\]|::?[\w-]+|[.#][\w-]+/g, " ").match(/[a-z][\w-]*/gi) || []).length,
+];
+const compareSpecificity = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
 test("the menu button shows on hover, on focus and while its menu is open, and always on a touch screen", () => {
   assert.match(frameCss, /\.panel__head \.panel__menu \{[^}]*opacity: 0;/);
   assert.match(frameCss, /\.panel:hover \.panel__menu[^{]*\.panel__menu:focus-visible[^{]*\.panel__menu\[aria-expanded="true"\] \{ opacity: 1; \}/);
-  assert.match(frameCss, /@media \(hover: none\) \{ \.panel__menu \{ opacity: 1; \} \}/);
+  // The rule of a touch screen must win the cascade over the rule of opacity 0 (B518 reads the computed opacity in the browser): its
+  // selector is more specific, or as specific and later in the file. A shorter selector loses, and the button stays invisible.
+  const touch = /@media \(hover: none\) \{ ([^{]+) \{ opacity: 1; \} \}/.exec(frameCss);
+  assert.ok(touch, "a rule of opacity 1 for a screen with no hover");
+  const base = ".panel__head .panel__menu";
+  const order = compareSpecificity(specificity(touch[1].trim()), specificity(base));
+  assert.ok(order > 0 || (order === 0 && frameCss.indexOf(touch[0]) > frameCss.indexOf(`${base} {`)), `the rule "${touch[1]}" loses the cascade to "${base}"`);
 });
 
 test("loading: the frame CSS has no animation, and the animations of the wait are in panel-loading.css and stop under reduced motion", () => {
@@ -110,7 +124,7 @@ test("one inset for the title and the body, and one icon size in the title bar (
 test("print gives the range and the variable values as text, and drops controls (F1)", () => {
   const block = frameCss.slice(frameCss.indexOf("@media print"));
   assert.match(block, /\.dash__print-meta \{ display: block/);
-  assert.match(block, /\.vars-bar, \.chartCore__legendMode \{ display: none !important; \}/);
+  assert.match(block, /\.vars-bar \{ display: none !important; \}/);
   assert.match(block, /\.panel__title \{[^}]*white-space: normal/);
 });
 

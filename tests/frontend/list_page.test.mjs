@@ -140,7 +140,8 @@ test("the badge of the last change shows only for a change that Hune recorded in
 
 test("the badge and the three dots are at the top right of the card, the dots after the badge", () => {
   const js = read("js/list.js");
-  assert.match(js, /el\("div", \{ class: "card__top" \}, el\("h3", \{ class: "card__title" \}/);
+  // The level of the title follows the headings above the card (B519 reads the levels in the browser).
+  assert.match(js, /el\("div", \{ class: "card__top" \}, el\(`h\$\{level\}`, \{ class: "card__title" \}/);
   assert.match(js, /`Last change \$\{change\.age\}`/);
   assert.ok(!js.includes("card__updated"), "no note under the title");
   // The dots are appended to the head row after the title and the badge: the order is title, badge, dots.

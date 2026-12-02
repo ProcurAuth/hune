@@ -101,9 +101,8 @@ test("each text token of the copied theme has 4.5:1 and each edge of a control a
     const resolve = (v) => (/^var\((--[a-z0-9-]+)\)$/.test(v) ? t[/^var\((--[a-z0-9-]+)\)$/.exec(v)[1]] : v);
     for (const [sname, sv] of Object.entries(surf)) {
       for (const tok of ["--text", "--muted"]) assert.ok(ratio(rgba(resolve(t[tok]), sv), sv) >= 4.5, `${name} ${tok} on ${sname}`);
-      for (const tok of ["--control-border", "--control-border-hover", "--focus-ring-color", "--editor-border"]) {
-        const v = tok === "--editor-border" ? t["--control-border"] : resolve(t[tok]); // tokens.css makes the editor frame the edge of a field
-        assert.ok(ratio(rgba(v, sv), sv) >= 3, `${name} ${tok} on ${sname}`);
+      for (const tok of ["--control-border", "--control-border-hover", "--focus-ring-color"]) {
+        assert.ok(ratio(rgba(resolve(t[tok]), sv), sv) >= 3, `${name} ${tok} on ${sname}`);
       }
     }
     for (const f of ["--accent-fill", "--accent-fill-hover"]) assert.ok(ratio(rgba(t["--on-fill"], [0, 0, 0]), rgba(t[f], [0, 0, 0])) >= 4.5, `${name} --on-fill on ${f}`);

@@ -22,7 +22,8 @@
   grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-8); margin: var(--space-16) var(--space-2) 0;
   color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: var(--ls-eyebrow); line-height: 20px; text-transform: uppercase;
 }
-.group__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A title has dir="auto": a right-to-left title shows its start and ends with an ellipsis at the left. It stays at the left edge. */
+.group__title { min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .group__menu { flex: none; width: 24px; min-height: 24px; height: 24px; }
 .group__empty { grid-column: 1 / -1; margin: 0 var(--space-2); }
 /* A read-only store is a root group: a lock and its title, in the text colour. Its folders nest below it: one indent, a smaller title with the regular
@@ -51,7 +52,7 @@
    a card has the same rows with and without it. It lies above the stretched link, for its tooltip. */
 .card__mark { position: relative; z-index: var(--z-raised); display: inline-flex; flex: none; align-items: center; height: 20px; color: var(--muted); }
 .card__mark--stale { color: var(--warning); }
-.card__link { display: block; overflow: hidden; color: var(--text); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.card__link { display: block; overflow: hidden; color: var(--text); text-align: left; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .card__link::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-card); }
 .card__link:hover { color: var(--text); text-decoration: none; }
 .card__link:focus-visible { outline: none; }
@@ -79,9 +80,10 @@
 .invalid-detail .error-list li { margin: var(--space-4) 0; overflow-wrap: anywhere; }
 
 /* The tag chip: the colour comes from the name (--tag-c). The fill and the edge are shares of it, and the text is the colour mixed with
-   the ink of the theme (look.css), 12/500, 20 px high. A button when the page shows the filters. */
+   the ink of the theme (look.css), 12/500, 20 px high. A button when the page shows the filters. A long name ends with an ellipsis inside
+   its card (the title of the chip has the full name). */
 .list-tag {
-  display: inline-flex; align-items: center; height: 20px; margin: 0; padding: 0 var(--space-8);
+  display: inline-block; max-width: 100%; height: 20px; margin: 0; padding: 0 var(--space-8); overflow: hidden; text-overflow: ellipsis; vertical-align: bottom;
   border: 1px solid color-mix(in srgb, var(--tag-c) var(--tag-edge-share), transparent); border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--tag-c) var(--tag-fill-share), transparent);
   color: color-mix(in srgb, var(--tag-c) var(--tag-ink-share), var(--tag-ink-base));
@@ -90,11 +92,15 @@
 button.list-tag { cursor: pointer; }
 button.list-tag:hover { border-color: var(--tag-c); }
 button.list-tag:focus-visible { outline-offset: 1px; }
+/* Paper is white: the text of a tag takes the ink of the light theme (look.css). */
+@media print { html[data-theme] { --tag-ink-base: #000000; --tag-ink-share: 70%; } }
 
 /* The sort and the tag filter, in the header after the brand: two selects (components.css, .selector) of 32 px. */
 .list-filters { display: flex; flex: none; align-items: center; gap: var(--space-8); }
 .list-select--tags { width: 150px; }
 .list-select--sort { width: 150px; }
+/* Their tooltip shows only when they show their icon only (up to 1180 px, below). */
+@media (min-width: 1181px) { .list-select--tags[data-tooltip]::after, .list-select--sort[data-tooltip]::after { display: none; } }
 
 /* The folder menu and the menu of a card show on hover or focus with a pointer, and always on a touch screen. */
 @media (hover: hover) {

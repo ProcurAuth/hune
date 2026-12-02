@@ -27,7 +27,9 @@ const versionLine = el("span", { id: "brand-version", class: "brand__version", d
 const brand = el("a", { class: "brand", href: ".", title: boot.versionTitle || null, "aria-label": "Hune, the list of dashboards", "aria-describedby": "brand-version" },
   icon("logo", 20), el("span", { class: "brand__text" }, el("span", { class: "brand__name", text: "Hune" }), versionLine));
 // The place of the page (9.6): on a dashboard, the selector of the dashboards (switcher.js). It is the one flexible part of the header.
-const placeNav = el("nav", { class: "location", "aria-label": "Location" });
+// An empty place is no landmark (WCAG 1.3.1).
+const placeNav = el("nav", { class: "location", "aria-label": "Location", "aria-hidden": "true" });
+const markPlace = () => (placeNav.firstChild ? placeNav.removeAttribute("aria-hidden") : placeNav.setAttribute("aria-hidden", "true"));
 // The controls that follow the brand at the left (the sort and the tag filter of the list): the page puts them here with header.setStart().
 const startSlot = el("div", { class: "header-start", dataset: { testid: "header-start" } });
 // The controls of the page (9.6): the page puts its groups in this row with header.setActions().
@@ -77,6 +79,7 @@ const header = {
   setLocation(...nodes) {
     clear(placeNav);
     for (const node of nodes) if (node) placeNav.append(node);
+    markPlace();
   },
   // The controls that follow the brand, before the place of the page. A page that has none leaves the slot empty.
   setStart(...nodes) {
@@ -97,6 +100,7 @@ const header = {
   },
   clear() {
     clear(placeNav);
+    markPlace();
     clear(startSlot);
     clear(actionsRow);
     clear(moreSlot);
@@ -162,7 +166,7 @@ export function fullPage({ title = null, text, hint = null, icon: iconName = "in
   if (picture) box.append(notFoundIllustration());
   else if (iconName) box.append(el("div", { class: "full-page__icon" }, icon(iconName, 22)));
   if (title) box.append(el("h1", { text: title }));
-  box.append(el("p", { class: `full-page__text${title ? "" : " full-page__text--lead"}`, text }));
+  box.append(el(title ? "p" : "h1", { class: `full-page__text${title ? "" : " full-page__text--lead"}`, text }));
   if (hint) box.append(el("p", { class: "full-page__hint", text: hint }));
   const row = el("div", { class: "full-page__actions" });
   buttons.forEach((b, index) => row.append(el("button", { type: "button", class: `btn${index === 0 ? " btn--primary" : ""}`, text: b.label, on: { click: b.onClick } })));
@@ -175,6 +179,7 @@ export function fullPage({ title = null, text, hint = null, icon: iconName = "in
 function unauthorizedPage() {
   stopCurrent();
   header.clear();
+  document.title = "Not signed in - Hune";
   fullPage({
     icon: "lock",
     tone: "warning",
@@ -188,6 +193,7 @@ function unauthorizedPage() {
 
 function noAnswerPage(retry) {
   stopCurrent();
+  document.title = "Hune does not answer - Hune";
   fullPage({ icon: "plug-off", tone: "error", text: "Hune does not answer.", buttons: [{ label: "Retry", onClick: retry }], testid: "no-answer" });
   reveal();
 }
@@ -378,6 +384,10 @@ async function start() {
     const skip = document.getElementById("skip-link");
     if (skip) skip.addEventListener("click", skipToMain);
     document.addEventListener("click", onClick);
+    // Escape hides the tooltip until the pointer or the focus moves (WCAG 1.4.13).
+    const tips = document.documentElement.classList;
+    document.addEventListener("keydown", (event) => event.key === "Escape" && tips.add("tips-off"));
+    for (const type of ["pointerover", "focusin"]) document.addEventListener(type, () => tips.remove("tips-off"));
     window.addEventListener("popstate", () => {
       restoreScroll = true;
       show();

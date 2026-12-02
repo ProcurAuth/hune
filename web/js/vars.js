@@ -144,7 +144,7 @@ function listControl(variable, rt, apply) {
     // The text of a chip opens the selector (the click goes to the button for the mouse; the keyboard has the button).
     node.append(el("span", { class: "chip__text", title: chip.text, "aria-hidden": "true", text: chip.text, ...(ghost ? {} : { on: { click: () => open() } }) }));
     if (chip.removable && !ghost) {
-      const cross = el("button", { type: "button", class: "chip__x", "aria-label": `Remove ${chip.text}`, dataset: { testid: `variable-${variable.name}-remove`, value: chip.value },
+      const cross = el("button", { type: "button", class: "chip__x", "aria-label": `Remove ${chip.text}`, "data-tooltip": "Remove", dataset: { testid: `variable-${variable.name}-remove`, value: chip.value },
         on: { click: (event) => { event.stopPropagation(); removeChip(chip.value); }, keydown: (event) => { if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); removeChip(chip.value); } } } },
       icon("close", 10));
       node.append(cross);

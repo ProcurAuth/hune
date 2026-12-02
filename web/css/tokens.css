@@ -34,7 +34,6 @@
   --header-h: 48px;            /* the sticky top bar */
   --page-pad: var(--space-16); /* the padding of #app-main */
   --page-pad-sm: var(--space-12);
-  --page-max: 1280px;          /* the width of the list page and of the full pages */
   --grid-gap: var(--space-8);  /* the gap between the panels of the dashboard grid */
   --grid-row: 30px;            /* the height of one row unit of the grid */
   --panel-head-h: 32px;        /* the title bar of a panel: the 22 px title has 5 px above and below */
@@ -42,8 +41,6 @@
   --panel-plot-top: 0px;       /* the space between the title bar and the top of a chart panel (the engine adds 8 px for the label of the top tick) */
   --panel-radius: var(--r-md);
   --toolbar-gap: var(--space-6);
-  --field-w: 280px;            /* the default width of a search or text field in a toolbar */
-  --menu-min-w: 168px;
   --dialog-w: 520px;
   --dialog-w-wide: 1100px;
   --toast-w: 520px;
@@ -54,7 +51,6 @@
   --surface-panel: var(--panel);    /* a panel, a card, the header, a dialog */
   --surface-raised: var(--raised);  /* a control, a menu, a toast, a row on a panel */
   --surface-inset: var(--input-bg); /* a field, a code area */
-  --surface-hover: var(--hover-tint);
   --tooltip-bg: var(--surface-menu);
   --tooltip-fg: var(--text);
   --toggle-thumb-off: var(--muted);
@@ -93,7 +89,6 @@
   --accent-tint: var(--selected-bg);            /* a quiet accent fill: the selected fill of ClickHouse Dash */
   --status-error-bg: var(--danger-fill);        /* the error badge of a panel title: the solid danger fill; white text 4.8:1 */
   --skeleton-bg: color-mix(in srgb, var(--text) 8%, transparent);
-  --editor-border: var(--control-border);       /* the dark frame of ClickHouse Dash has 2.0:1: the edge of a field (3:1) is the one deviation (9.26) */
 }
 
 :root {
@@ -111,7 +106,6 @@
 }
 
 html[data-theme="dark"] {
-  --editor-border: var(--control-border);   /* layer 1 sets the forced dark value on html[data-theme], which is more specific than :root */
   --text-strong: #f7f8fa;
   --link: #6e9fff;
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aaacaf' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");

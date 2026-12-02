@@ -6,11 +6,6 @@
 /* --- Icons ---------------------------------------------------------------------------------------------------------- */
 
 .icon { flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
-.icon--muted { color: var(--muted); }
-.icon--ok { color: var(--success); }
-.icon--warn { color: var(--warning); }
-.icon--error { color: var(--danger); }
-.icon--info { color: var(--info); }
 
 /* --- Buttons -------------------------------------------------------------------------------------------------------- */
 
@@ -31,7 +26,7 @@
 .btn--primary { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--on-fill); }
 .btn--primary:hover { border-color: var(--accent-fill-hover); background: var(--accent-fill-hover); }
 .btn--primary[disabled]:hover { border-color: var(--accent-fill); background: var(--accent-fill); }
-.btn--danger { border-color: var(--danger-fill); background: var(--danger-fill); color: var(--on-fill); }
+.btn--danger { border-color: var(--danger-fill); background: var(--danger-fill); color: var(--on-danger); }
 .btn--danger:hover { border-color: var(--danger-fill-hover); background: var(--danger-fill-hover); }
 .btn--danger[disabled]:hover { border-color: var(--danger-fill); background: var(--danger-fill); }
 /* The ghost (quiet) button has no frame until it is hovered. It is the button of dense toolbars and panel title bars. */
@@ -108,13 +103,12 @@ select.input {
 
 /* A field is a label, a control, a hint and an error, in a column. The .form-row names are older aliases. */
 .field, .form-row { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.field__label, .form-row > label, .form-label { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.field__hint, .form-row__hint { color: var(--muted); font-size: var(--fs-xs); }
+.field__label, .form-row > label { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.field__hint { color: var(--muted); font-size: var(--fs-xs); }
 .field-error, .field__error { color: var(--danger); font-size: var(--fs-sm); }
 .error-list { margin-top: var(--space-8); }
 .error-list li { margin: var(--space-4) 0; }
 .form { display: flex; flex-direction: column; gap: var(--space-12); max-width: 900px; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-12); }
 fieldset { min-width: 0; margin: 0; padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: var(--r-md); }
 legend { padding: 0 var(--space-4); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
@@ -176,10 +170,6 @@ input.toggle:checked::before { background: var(--toggle-thumb-on); transform: tr
 .tag--button { margin-right: 0; background: none; font: inherit; font-size: var(--fs-xs); line-height: 16px; cursor: pointer; }
 .tag--button:hover { border-color: var(--accent-fill); color: var(--accent-text); }
 .dot { display: inline-block; flex: 0 0 auto; width: var(--swatch); height: var(--swatch); border-radius: 50%; background: var(--muted); box-shadow: inset 0 0 0 1px var(--dot-ring); }
-.dot--ok { background: var(--success); }
-.dot--warn { background: var(--warning); }
-.dot--error { background: var(--danger); }
-.dot--info { background: var(--info); }
 
 /* --- Notices: toasts (.notice) and inline callouts (.callout) --------------------------------------------------------- */
 
@@ -189,17 +179,15 @@ input.toggle:checked::before { background: var(--toggle-thumb-on); transform: tr
 }
 .notice { box-shadow: var(--shadow-overlay); }
 .notice .icon, .callout .icon { color: var(--info); }
-.notice--success, .callout--success { border-left-color: var(--success); }
-.notice--success .icon, .callout--success .icon { color: var(--success); }
+.notice--success { border-left-color: var(--success); }
+.notice--success .icon { color: var(--success); }
 .notice--warning, .callout--warning { border-left-color: var(--warning); }
 .notice--warning .icon, .callout--warning .icon { color: var(--warning); }
-.notice--error, .callout--error { border-left-color: var(--danger); }
-.notice--error .icon, .callout--error .icon { color: var(--danger); }
+.notice--error { border-left-color: var(--danger); }
+.notice--error .icon { color: var(--danger); }
 .notice__text, .callout__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .callout { background: var(--info-bg); box-shadow: none; }
-.callout--success { background: var(--success-bg); }
 .callout--warning { background: var(--warning-bg); }
-.callout--error { background: var(--danger-bg); }
 .banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-bottom: var(--space-12); padding: var(--space-8) var(--space-12); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--info-bg); }
 .errors { margin-bottom: var(--space-12); padding: var(--space-8) var(--space-12); border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--danger-bg); }
 .errors__title { font-size: var(--fs-md); }
@@ -327,8 +315,8 @@ input.toggle:checked::before { background: var(--toggle-thumb-on); transform: tr
 .dialog[open] { display: flex; flex-direction: column; }
 .dialog--wide { width: min(var(--dialog-w-wide), calc(100vw - 2 * var(--space-16))); margin: auto; }
 .dialog::backdrop { background: var(--backdrop); }
-.dialog__head { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: 42px; padding: var(--space-8) var(--space-16) 0 var(--space-24); }
-.dialog__titles { min-width: 0; }
+.dialog__head { display: flex; flex: none; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-8); min-height: 42px; padding: var(--space-8) var(--space-16) 0 var(--space-24); }
+.dialog__titles { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .dialog__title { font-size: 18px; font-weight: var(--fw-regular); line-height: 24px; }
 .dialog__subtitle { margin: 0; color: var(--muted); font-size: var(--fs-md); }
 .dialog__close { width: 24px; min-height: 24px; height: 24px; padding: 0; }
@@ -364,14 +352,16 @@ input.toggle:checked::before { background: var(--toggle-thumb-on); transform: tr
 .dialog__tab:focus-visible { outline-offset: -2px; }
 .dialog__tab .badge { min-width: 20px; justify-content: center; }
 
-/* --- Tooltip: a data-tooltip attribute shows a small label on hover and keyboard focus. The attribute adds to the ------------
-   accessible name (aria-label or visible text): it never replaces it. A parent with overflow hidden clips the label.
-   The label is not in the layout (display none) until it shows, so that a label at the edge never makes the page scroll.
-   A label of a control at the right edge uses data-tooltip-align="end", at the left edge "start". */
+/* --- Tooltip: a data-tooltip attribute shows a small label on hover and keyboard focus. The label is not part of the ---------
+   accessible name: its alternative text is empty, so the control keeps its own name (aria-label or visible text). A parent with
+   overflow hidden clips the label. The label is not in the layout (display none) until it shows, so that a label at the edge never
+   makes the page scroll. A label of a control at the right edge uses data-tooltip-align="end", at the left edge "start".
+   Only a pointer that can hover shows the label on hover: a tap on a touch screen leaves no label. Escape hides the label until the
+   pointer or the focus moves (main.js sets the class tips-off on the root, WCAG 1.4.13). */
 
 [data-tooltip] { position: relative; }
 [data-tooltip]::after {
-  content: attr(data-tooltip); position: absolute; top: calc(100% + var(--space-6)); left: 50%; z-index: var(--z-tooltip);
+  content: attr(data-tooltip); content: attr(data-tooltip) / ""; position: absolute; top: calc(100% + var(--space-6)); left: 50%; z-index: var(--z-tooltip);
   display: none; width: max-content; max-width: min(320px, 80vw);
   padding: var(--space-4) var(--space-8); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--tooltip-bg); color: var(--tooltip-fg);
   box-shadow: var(--shadow-tooltip); font-size: var(--fs-xs); font-weight: var(--fw-regular); line-height: var(--lh-tight); text-align: left; white-space: normal;
@@ -379,8 +369,9 @@ input.toggle:checked::before { background: var(--toggle-thumb-on); transform: tr
 }
 [data-tooltip][data-tooltip-align="end"]::after { left: auto; right: 0; transform: none; }
 [data-tooltip][data-tooltip-align="start"]::after { left: 0; transform: none; }
-[data-tooltip]:hover::after, [data-tooltip]:focus-visible::after { display: block; animation: tooltip-in var(--motion-quick) var(--ease) 400ms backwards; }
-[data-tooltip][aria-expanded="true"]::after { display: none; }
+[data-tooltip]:focus-visible::after { display: block; animation: tooltip-in var(--motion-quick) var(--ease) 400ms backwards; }
+@media (hover: hover) { [data-tooltip]:hover::after { display: block; animation: tooltip-in var(--motion-quick) var(--ease) 400ms backwards; } }
+[data-tooltip][aria-expanded="true"]::after, html.tips-off [data-tooltip]::after { display: none; }
 @keyframes tooltip-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* --- Tabs ------------------------------------------------------------------------------------------------------------- */
@@ -402,13 +393,8 @@ input.toggle:checked::before { background: var(--toggle-thumb-on); transform: tr
 .table tbody tr:hover td { background: var(--row-hover); }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; }
 
-.card { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-panel); }
-.card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--border); font-weight: var(--fw-semibold); }
-.card__body { padding: var(--space-12); }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--toolbar-gap); }
-.toolbar__sep { width: 1px; height: var(--space-16); margin: 0 var(--space-2); background: var(--border-strong); }
-.toolbar__spacer { flex: 1 1 auto; }
 .row { display: flex; align-items: center; gap: var(--space-8); }
 .stack { display: flex; flex-direction: column; gap: var(--space-8); }
 .spacer { flex: 1 1 auto; }
@@ -550,8 +536,10 @@ html[data-theme-choice="light"] .theme-select__current > .theme-icon--light { di
   .var .select__button, .textvar > .input { width: 100%; min-width: 0; }
 }
 .var { display: flex; align-items: flex-start; min-width: 0; max-width: 100%; }
+/* The label chip is a block with the line height of its box: the text is in the middle, and a cut text ends with an ellipsis (the rule of
+   600 px above and the label of a placed control, panel-variable.css). */
 .var__label {
-  display: flex; flex: none; align-items: center; height: var(--control-h); padding: 0 var(--space-10); border: 1px solid var(--button-border); border-right: 0;
+  display: block; flex: none; height: var(--control-h); padding: 0 var(--space-10); border: 1px solid var(--button-border); border-right: 0; line-height: calc(var(--control-h) - 2px);
   border-radius: var(--r-md) 0 0 var(--r-md); background: var(--surface-raised); color: var(--muted);
   font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap;
 }
@@ -562,7 +550,6 @@ html[data-theme-choice="light"] .theme-select__current > .theme-icon--light { di
 .select { position: relative; }
 .select__button { min-width: 112px; max-width: 100%; justify-content: space-between; font-weight: var(--fw-regular); }
 .select__value { min-width: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select__error { display: block; max-width: 280px; margin-top: var(--space-2); color: var(--danger); font-size: var(--fs-sm); }
 .textvar { display: flex; flex-direction: column; }
 .textvar > .input { width: 160px; }
 .textvar .field-error { max-width: 280px; margin-top: var(--space-2); }
@@ -614,15 +601,25 @@ html[data-theme-choice="light"] .theme-select__current > .theme-icon--light { di
 
 /* --- Table of the view data dialog ------------------------------------------------------------------------------------ */
 
-.view-data { max-height: calc(100vh - 260px); overflow: auto; }
-.view-data table { width: 100%; }
 .view-data th { position: sticky; top: 0; padding: var(--space-4) var(--space-8); background: var(--thead-bg); color: var(--muted); font-size: var(--fs-sm); text-align: left; }
 .view-data td { padding: var(--space-4) var(--space-8); border-top: 1px solid var(--dt-divider); }
 .view-data .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* --- Forced colors (a high contrast mode of the system) ---------------------------------------------------------------
-   The browser paints every background in the colour Canvas. A mask glyph is a background colour, so it would disappear:
-   it takes the text colour of the system. */
+   The browser paints every background in the colour Canvas and removes box shadows. A mask glyph is a background colour, so it would
+   disappear: it takes the text colour of the system. A checked, pressed, chosen or selected state keeps a sign in the system colour
+   Highlight, so it differs from the state off (WCAG 1.4.11, 9.26). */
 @media (forced-colors: active) {
   .listbox:not([aria-multiselectable="true"]) .listbox__item[aria-selected="true"]::after { background-color: CanvasText; }
+  input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate, input[type="radio"]:checked, .listbox__item[aria-selected="true"] .listbox__mark { forced-color-adjust: none; border-color: Highlight; background-color: Highlight; }
+  input[type="checkbox"]:indeterminate { background-image: linear-gradient(HighlightText, HighlightText); }
+  input[type="radio"]:checked { box-shadow: inset 0 0 0 3px Canvas; }
+  input.toggle::before, .edit-switch__thumb { forced-color-adjust: none; background: CanvasText; }
+  input.toggle:checked::before { background: HighlightText; }
+  .edit-switch.is-on .edit-switch__thumb { background: Highlight; }
+  .btn[aria-pressed="true"], .seg__item[aria-pressed="true"], .seg__item[aria-checked="true"], .menu__item[aria-checked="true"], .menu__item.is-current { outline: 2px solid Highlight; outline-offset: -2px; }
+  .tab, .tab:hover, .tab[aria-selected="true"] { forced-color-adjust: none; color: CanvasText; border-bottom-color: Canvas; }
+  .tab[aria-selected="true"] { border-bottom-color: Highlight; }
+  .tab:focus-visible { outline-color: Highlight; }
+  .dialog__tab[aria-selected="true"]::after { forced-color-adjust: none; background: Highlight; }
 }

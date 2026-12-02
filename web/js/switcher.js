@@ -62,7 +62,7 @@ export function locationNodes({ uid, title, navigate, back = null, session = nul
   sessionRef = session;
   const nodes = [];
   const trigger = el("button", { type: "button", class: "selector switcher", title, dataset: { testid: "header-switcher" } },
-    icon("grid", 16), el("span", { class: "selector__text", text: title }), icon("chevron-down", 16));
+    icon("grid", 16), el("span", { class: "selector__text", dir: "auto", text: title }), icon("chevron-down", 16));
   const items = () => {
     // The refresh starts at each open. A fresh answer fills the menu again while it is open, and never moves the focus away from its row.
     readTree().then((data) => {

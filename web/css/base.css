@@ -150,11 +150,8 @@ html[data-hune-hold] body > :not(noscript) { visibility: hidden; }
 .page-title { margin-bottom: var(--space-12); font-size: var(--fs-2xl); }
 .eyebrow { color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-eyebrow); text-transform: uppercase; }
 .muted { color: var(--muted); }
-.faint { color: var(--text-faint); }
 .num { font-variant-numeric: tabular-nums; }
-.mono { font-family: var(--font-mono); }
 .nowrap { white-space: nowrap; }
-.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .visually-hidden {
   position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0;
@@ -179,9 +176,8 @@ html[data-hune-hold] body > :not(noscript) { visibility: hidden; }
 .chartCore__overlay:focus-visible { outline-offset: -2px; }
 :focus:not(:focus-visible) { outline: none; }
 
-/* --- Motion: no animation is longer than 200 ms; reduced motion stops all of them (9.26) ----------------------------- */
+/* --- Motion: reduced motion stops all animations and transitions (9.26) ------------------------------------------------- */
 
-* { animation-duration: 0.2s; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
@@ -214,7 +210,7 @@ html[data-hune-hold] body > :not(noscript) { visibility: hidden; }
     --border: rgba(15, 18, 25, 0.25); --border-strong: rgba(15, 18, 25, 0.4); --accent-text: #1d4ed8; --header-bg: #ffffff;
   }
   html, body { background: #ffffff; color: #000000; }
-  #app-header, .dash-toolbar, #app-notices, .menu, .dialog, .panel__menu, .vars-bar .btn, .editbar, .editor-host { display: none !important; }
+  #app-header, .dash-toolbar, #app-notices, .menu, .dialog, .panel__menu, .vars-bar .btn, .editbar, .editor-host, .skip-link, .card__more, .group__menu { display: none !important; }
   html, body { height: auto; overflow: visible; }
   #app-main { flex: none; overflow: visible; padding: 0; }
   .panel, .group { break-inside: avoid; box-shadow: none; }

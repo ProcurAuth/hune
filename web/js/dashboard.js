@@ -28,14 +28,19 @@ function errorPage(ctx, error) {
     document.title = "Dashboard not found - Hune";
     return fullPage({ icon: "compass", title: "Dashboard not found", text: "This dashboard does not exist.", links: [{ label: "Go to the list", href: "." }], testid: "dashboard-not-found" });
   }
-  if (error.status === 403) return fullPage({ icon: "lock", tone: "warning", text: "You have no access to this dashboard.", links: [{ label: "Go to the list", href: "." }], testid: "dashboard-forbidden" });
+  if (error.status === 403) {
+    document.title = "No access - Hune";
+    return fullPage({ icon: "lock", tone: "warning", text: "You have no access to this dashboard.", links: [{ label: "Go to the list", href: "." }], testid: "dashboard-forbidden" });
+  }
   if (error.code === "stored_document_invalid") {
+    document.title = "Dashboard not valid - Hune";
     const box = fullPage({ icon: "error", tone: "error", title: "This dashboard is not valid", text: "The stored document breaks the rules of the format:", links: [{ label: "Go to the list", href: "." }], testid: "dashboard-invalid" });
     const list = el("ul", { class: "error-list error-list--box" });
     for (const e of (error.extra && error.extra.errors) || []) list.append(el("li", {}, el("code", { text: e.pointer }), ` ${e.message}`));
     box.insertBefore(list, box.querySelector(".full-page__actions"));
     return box;
   }
+  document.title = "Dashboard did not load - Hune";
   return fullPage({ icon: "error", tone: "error", title: "The dashboard did not load.", text: error.message, buttons: [{ label: "Retry", onClick: () => window.location.reload() }], testid: "dashboard-error" });
 }
 

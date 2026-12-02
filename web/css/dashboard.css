@@ -8,8 +8,6 @@
   --viz-super-light-green: #C8F2C2; --viz-light-green: #96D98D; --viz-green: #73BF69; --viz-semi-dark-green: #56A64B; --viz-dark-green: #37872D;
   --viz-super-light-blue: #C0D8FF; --viz-light-blue: #8AB8FF; --viz-blue: #5794F2; --viz-semi-dark-blue: #3274D9; --viz-dark-blue: #1F60C4;
   --viz-super-light-purple: #DEB6F2; --viz-light-purple: #CA95E5; --viz-purple: #B877D9; --viz-semi-dark-purple: #A352CC; --viz-dark-purple: #8F3BB8;
-  --viz-text: var(--text);
-  --viz-transparent: transparent;
 }
 
 /* Sections and grid (9.8): 24 columns, a row unit of --grid-row (30 px) and a gap of --grid-gap (8 px).
@@ -81,7 +79,7 @@
 .panel__info:focus-visible, .panel__status:focus-visible { outline-offset: 0; }
 /* A query error: a 32 px red button-like box with a white warning icon, left of the title (8 px before it), as in Grafana.
    Its message is the tooltip (it opens rightwards from the left edge). The fill is --status-error-bg when the tokens define it. */
-.panel__status { margin-right: var(--space-8); border-radius: var(--r-md); background: var(--status-error-bg, var(--danger-fill)); color: var(--on-primary); cursor: help; }
+.panel__status { margin-right: var(--space-8); background: var(--status-error-bg, var(--danger-fill)); color: var(--on-danger); cursor: help; }
 .panel__status:empty { display: none; }
 /* The description and the error message are the tooltips of their icons: they wrap, and the description opens leftwards from the right edge of its icon. */
 .panel__info[data-tooltip]::after, .panel__status[data-tooltip]::after { width: max-content; max-width: min(var(--dialog-w), 80vw); white-space: pre-line; text-align: left; }
@@ -96,7 +94,8 @@
 .panel__head .panel__menu .icon { width: 14px; height: 14px; }
 .panel__head .panel__menu:hover, .panel__head .panel__menu[aria-expanded="true"] { background: var(--tb-bg-hover); color: var(--text); }
 .panel:hover .panel__menu, .panel:focus-within .panel__menu, .panel__menu:focus-visible, .panel__menu[aria-expanded="true"] { opacity: 1; }
-@media (hover: none) { .panel__menu { opacity: 1; } }
+/* The selector names the title bar, as the rule of opacity 0 does: a shorter selector would lose the cascade. */
+@media (hover: none) { .panel__head .panel__menu { opacity: 1; } }
 
 /* Variables bar (9.10): it has its own row under the header (components.css, .dash-toolbar). The variables wrap inside the row.
    The controls of the page are in the header since the header bar change (9.6, 9.9). */
@@ -150,7 +149,6 @@
 /* One panel at full size (viewPanel). The height follows the window; the reserve is the header, the page padding, the
    variables bar and the back button. */
 .view-panel { --view-min-h: calc(var(--space-80) * 4); --view-reserve: calc(var(--header-h) + var(--page-pad) * 2 + var(--space-80)); display: flex; flex-direction: column; gap: var(--space-8); }
-.view-panel__bar { display: flex; }
 .panel--view { height: max(var(--view-min-h), calc(100vh - var(--view-reserve))); height: max(var(--view-min-h), calc(100dvh - var(--view-reserve))); }
 
 /* View data: the table of the panel fields after the transformations, in a wide dialog. */
@@ -187,6 +185,8 @@
   :is(.dash__grid, .repeat-band) > .panel[data-type="piechart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xychart"], :is(.dash__grid, .repeat-band) > .panel[data-type="xyzchart"],
   :is(.dash__grid, .repeat-band) > .panel[data-type="histogram"], :is(.dash__grid, .repeat-band) > .panel[data-type="heatmap"] { --panel-floor: calc(var(--space-80) * 3 + var(--space-40)); }
   :is(.dash__grid, .repeat-band) > .panel[data-type="table"] { --panel-floor: calc(var(--space-80) * 3); }
+  /* A placed variable keeps the height of its rows: it does not stretch to the height of the panel beside it. */
+  :is(.dash__grid, .repeat-band) > .panel[data-type="variable"] { align-self: start; }
   .panel--view { height: max(var(--view-min-h), calc(100dvh - var(--view-reserve) - var(--space-40))); }
 }
 @media screen and (max-width: 480px) {
@@ -200,8 +200,8 @@
   .dash { padding: var(--space-8); }
   .dash__print-title { display: block; margin: 0 0 var(--space-8); font-size: var(--fs-xl); font-weight: var(--fw-semibold); }
   .dash__print-meta { display: block; margin: 0 0 var(--space-8); color: var(--muted); }
-  /* The variables bar and the legend mode buttons are controls: the variable values are in the line above. */
-  .vars-bar, .chartCore__legendMode { display: none !important; }
+  /* The variables bar is a control: the variable values are in the line above. */
+  .vars-bar { display: none !important; }
   .panel__menu, .panel__head .btn, .panel__info { display: none !important; }
   .panel__head { height: auto; min-height: var(--panel-head-h); padding-block: var(--space-6); }
   .panel__title { overflow: visible; text-overflow: clip; white-space: normal; }
