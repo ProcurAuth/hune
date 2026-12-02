@@ -2871,6 +2871,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 13. An alert that fails a class S check is an invalid entry (22.5). The leader does not schedule it, and it writes no run record, no run log row and no transition for it. No incident opens. Its open incidents, their pairs and rows, and its series rows stay as they are. The metric `hune_alert_alerts` counts it with the state `invalid` (26.20). The page shows the state word `Error` with the fixed reason of 24.12 (25.16).
 14. A dry run is not a job of the scheduler (24.11).
 15. The leader keeps in memory the last version that it applied for each alert. The retention of 22.19 can remove a version before the poll: the reconcile then applies the versions that stay. With `server.history = false`, it applies the newest version alone. An alert of a volume store has no versions: the reconcile applies its current file (25.14 rules 10 to 13).
+16. A removal of rule 2 or a write of rule 11 can fail with an error of the SQLSTATE class `22` or `23`. Its transaction then writes nothing, and the leadership stays. `hune_alert_state_write_failures_total` counts it. The next tick sends the same transaction again, one time for each alert. While the removal of an alert waits, the alert does not run, so no run writes before the removal. A clock that went back is a cause (24.2 rule 8).
 
 ### 26.12 The write of one run
 
