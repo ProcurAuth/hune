@@ -146,6 +146,6 @@ test("the dialogs send null for the root, and the list page reads the root right
   assert.match(list, /folderRoot = folderAnswer\.root;/);
   assert.match(list, /rootWritable\(folderRoot\)/, "New dashboard and Import need the root or a folder");
   assert.match(list, /root: folderRoot/, "the dialogs get the root right of the page");
-  assert.match(list, /if \(showTitle && !isRoot\) section\.append\(folderHead\(group, nested\)\);/, "a root group never has a title");
+  assert.match(list, /const titled = showTitle && !isRoot;\s*if \(titled\) section\.append\(folderHead\(group, nested\)\);/, "a root group never has a title");
   assert.match(list, /isRoot \? `root-\$\{group\.folder\.store \|\| "primary"\}`/, "the hook of a root group");
 });
