@@ -360,7 +360,8 @@ mod tests {
         assert!(parse_channel_url("http://hooks.example.org/v1", ChannelPath::Optional).is_none());
         assert!(parse_channel_url("https://hooks.example.org/v1?x=1", ChannelPath::Optional).is_none());
         assert!(parse_channel_url("https://discord.com/api/webhooks/1/t", ChannelPath::Necessary).is_some());
-        for bad in ["https://discord.com", "https://discord.com/", "https://u@discord.com/a", "https://discord.com/a#f"] {
+        for bad in ["https://discord.com", "https://discord.com/", "https://u@discord.com/a", "https://discord.com/a#f"]
+        {
             assert!(parse_channel_url(bad, ChannelPath::Necessary).is_none(), "{bad}");
         }
     }

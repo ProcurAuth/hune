@@ -237,6 +237,10 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     errors
 }
 
+/// A rule of two keys of the block `alerting` (C91 to C94): the first key, the second key, the relation of the message,
+/// the end of the message, and the comparison that the two values must not pass.
+type PairRule = (&'static str, &'static str, &'static str, &'static str, fn(u64, u64) -> bool);
+
 /// C90 to C96, C99 and C100: the block `alerting` and the `channel` blocks (29.8). Each check uses the values of the
 /// file only. With `alerting.enabled = false` the engine already refused each other key and each `channel` block (C97).
 fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
@@ -253,8 +257,8 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
         _ => None,
     };
     let shown = |path: &str| c.get(path).map(|k| k.value.print()).unwrap_or_default();
-    // C91 to C95: two keys of the block, each with the comparison that must fail and the end of the message.
-    let pairs: [(&str, &str, &str, &str, fn(u64, u64) -> bool); 4] = [
+    // C91 to C94: two durations of the block. C95 compares two integers.
+    let pairs: [PairRule; 4] = [
         (
             "alerting.min_interval",
             "alerting.max_evaluation_time",

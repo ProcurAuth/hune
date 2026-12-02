@@ -44,7 +44,9 @@ pub(super) fn channel_block(name: &str, kind: &str, portal_user: bool) -> String
         }
         other => panic!("{other}"),
     };
-    format!("channel \"{name}\" {{\n  type    = \"{kind}\"\n  label   = \"Label of {name}\"\n  timeout = \"10s\"\n{keys}}}\n")
+    format!(
+        "channel \"{name}\" {{\n  type    = \"{kind}\"\n  label   = \"Label of {name}\"\n  timeout = \"10s\"\n{keys}}}\n"
+    )
 }
 
 /// The text with its `channel` blocks removed and the block `block` (with the test paths) at its end. The block
@@ -122,7 +124,10 @@ fn al_k01_each_key_of_29_4_has_its_range_and_no_coercion() {
     // Each key of the block is in the loops K01: a range for the numbers and the durations, a length for the texts.
     for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("alerting.")) {
         assert!(
-            matches!(key.kind, Kind::Integer { .. } | Kind::Duration { .. } | Kind::Text { .. } | Kind::Bool | Kind::Path),
+            matches!(
+                key.kind,
+                Kind::Integer { .. } | Kind::Duration { .. } | Kind::Text { .. } | Kind::Bool | Kind::Path
+            ),
             "{}",
             key.path
         );
@@ -234,7 +239,10 @@ fn al_k03_c90_the_alert_module_needs_the_postgres_store_as_the_primary_store() {
     let text = format!(
         "{}{}",
         replace_once(&fx.local(), "\nalerting {\n  enabled = false\n}\n", ""),
-        without_channels(&fx.distributed()).split_once("\nalerting {").map(|(_, b)| format!("\nalerting {{{b}")).unwrap()
+        without_channels(&fx.distributed())
+            .split_once("\nalerting {")
+            .map(|(_, b)| format!("\nalerting {{{b}"))
+            .unwrap()
     );
     let text = remove(&text, "alerting.ca_file");
     let errors = fx.errors(&text);
@@ -243,11 +251,8 @@ fn al_k03_c90_the_alert_module_needs_the_postgres_store_as_the_primary_store() {
         "{errors:#?}"
     );
     // `storage.read_only = true`.
-    let read_only = replace_once(
-        &stores_read_only_postgres(&fx.distributed()),
-        "storage {\n",
-        "storage {\n  read_only = true\n",
-    );
+    let read_only =
+        replace_once(&stores_read_only_postgres(&fx.distributed()), "storage {\n", "storage {\n  read_only = true\n");
     let read_only = set(&read_only, "server.history", "false");
     let errors = fx.errors(&read_only);
     assert!(
@@ -257,7 +262,10 @@ fn al_k03_c90_the_alert_module_needs_the_postgres_store_as_the_primary_store() {
     // C10 first: a file with no primary store gets the error of C10 and not C90.
     let none = stores_read_only_postgres(&fx.distributed());
     let errors = fx.errors(&none);
-    assert!(has(&errors, "storage: the file has no primary store") && !has(&errors, "alerting.enabled,"), "{errors:#?}");
+    assert!(
+        has(&errors, "storage: the file has no primary store") && !has(&errors, "alerting.enabled,"),
+        "{errors:#?}"
+    );
 }
 
 #[test]
@@ -306,9 +314,21 @@ fn al_k03_c91_to_c95_compare_two_keys_of_the_block() {
         assert_eq!(fx.one(&text), message);
     }
     // The limits of each rule: equal values are valid, except for C92.
-    assert!(fx.errors(&set(&set(&dist, "alerting.min_interval", "\"30s\""), "alerting.max_evaluation_time", "\"30s\"")).is_empty());
-    assert!(fx.errors(&set(&set(&dist, "alerting.transition_retention", "\"2h\""), "alerting.incident_retention", "\"2h\"")).is_empty());
-    assert!(fx.errors(&set(&set(&dist, "alerting.quick_silence", "\"2h\""), "alerting.max_silence", "\"2h\"")).is_empty());
+    assert!(
+        fx.errors(&set(&set(&dist, "alerting.min_interval", "\"30s\""), "alerting.max_evaluation_time", "\"30s\""))
+            .is_empty()
+    );
+    assert!(
+        fx.errors(&set(
+            &set(&dist, "alerting.transition_retention", "\"2h\""),
+            "alerting.incident_retention",
+            "\"2h\""
+        ))
+        .is_empty()
+    );
+    assert!(
+        fx.errors(&set(&set(&dist, "alerting.quick_silence", "\"2h\""), "alerting.max_silence", "\"2h\"")).is_empty()
+    );
     assert!(fx.errors(&set(&set(&dist, "alerting.max_series", "1000"), "alerting.max_cells", "1000")).is_empty());
     let equal = set(&set(&dist, "alerting.group_window", "\"30m\""), "alerting.repeat_interval", "\"30m\"");
     assert!(fx.one(&equal).starts_with("alerting.group_window, alerting.repeat_interval:"));
@@ -337,7 +357,8 @@ fn al_k03_c98_a_key_of_another_type_is_a_mode_error() {
     let fx = Fx::new();
     let dist = fx.distributed();
     // `chat_id` in the `portal` block.
-    let text = replace_once(&dist, "  group        = \"oncall\"\n", "  group        = \"oncall\"\n  chat_id = \"-1\"\n");
+    let text =
+        replace_once(&dist, "  group        = \"oncall\"\n", "  group        = \"oncall\"\n  chat_id = \"-1\"\n");
     assert_eq!(
         fx.one(&text),
         format!(
@@ -346,7 +367,11 @@ fn al_k03_c98_a_key_of_another_type_is_a_mode_error() {
         )
     );
     // A secret of another type, and the key `user` of the type `telegram`: the key has two variants.
-    let text = replace_once(&dist, "  chat_id        = \"-1001234567890\"\n", "  chat_id        = \"-1001234567890\"\n  user = \"x\"\n  password_env = \"X\"\n");
+    let text = replace_once(
+        &dist,
+        "  chat_id        = \"-1001234567890\"\n",
+        "  chat_id        = \"-1001234567890\"\n  user = \"x\"\n  password_env = \"X\"\n",
+    );
     assert_eq!(
         fx.errors(&text),
         [
@@ -375,7 +400,11 @@ fn al_k03_c98_a_key_of_another_type_is_a_mode_error() {
 fn al_k03_c99_a_portal_channel_has_exactly_one_of_group_and_user() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    let both = replace_once(&dist, "  group        = \"oncall\"\n", "  group        = \"oncall\"\n  user         = \"oncall-lead\"\n");
+    let both = replace_once(
+        &dist,
+        "  group        = \"oncall\"\n",
+        "  group        = \"oncall\"\n  user         = \"oncall-lead\"\n",
+    );
     assert_eq!(
         fx.one(&both),
         "channel \"portal-oncall\".group, channel \"portal-oncall\".user: `channel \"portal-oncall\".group` (\"oncall\") and `channel \"portal-oncall\".user` (\"oncall-lead\"): give exactly one of group and user"
@@ -462,7 +491,10 @@ fn al_k04_the_warnings_come_in_the_order_of_29_9_and_never_stop_the_start() {
     let text = without_channels(&remove(&text, "alerting.ca_file"));
     let loaded = fx.load(&text).unwrap();
     let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).collect();
-    assert_eq!(keys, ["access.mode", "alerting.enabled", "alerting.max_cells", "alerting.public_url", "alerting.enabled"]);
+    assert_eq!(
+        keys,
+        ["access.mode", "alerting.enabled", "alerting.max_cells", "alerting.public_url", "alerting.enabled"]
+    );
     let messages: Vec<&str> = loaded.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages[1],
@@ -509,19 +541,28 @@ fn al_k05_a_block_of_each_type_loads_into_the_typed_configuration() {
     assert_eq!(a.public_url, "https://hune.example.org");
     assert_eq!(a.ca_pem.as_deref(), Some(CA_B.as_bytes()));
     let ChannelKind::Telegram { base_url, bot_token, chat_id } = &a.channels[0].kind else { panic!("telegram") };
-    assert_eq!((base_url.as_str(), bot_token.expose(), chat_id.as_str()), ("https://api.telegram.org", "123456:tg-token", "-1001234567890"));
+    assert_eq!(
+        (base_url.as_str(), bot_token.expose(), chat_id.as_str()),
+        ("https://api.telegram.org", "123456:tg-token", "-1001234567890")
+    );
     assert_eq!((a.channels[0].label.as_str(), a.channels[0].timeout), ("Ops Telegram", Duration::from_secs(10)));
     let ChannelKind::Portal { api_key, recipient, .. } = &a.channels[1].kind else { panic!("portal") };
     assert_eq!((api_key.expose(), recipient), ("api_portal-key", &PortalRecipient::Group("oncall".into())));
     let ChannelKind::Webhook { url, header_name, header_value } = &a.channels[2].kind else { panic!("webhook") };
-    assert_eq!((url.as_str(), header_name.as_str(), header_value.expose()), ("https://hooks.example.org/v1/alerts", "X-Api-Key", "webhook key"));
+    assert_eq!(
+        (url.as_str(), header_name.as_str(), header_value.expose()),
+        ("https://hooks.example.org/v1/alerts", "X-Api-Key", "webhook key")
+    );
     let ChannelKind::Discord { webhook_url } = &a.channels[3].kind else { panic!("discord") };
     assert_eq!(webhook_url.expose(), "https://discord.com/api/webhooks/1/token");
     let ChannelKind::Email { smtp_host, smtp_port, tls, user, password, from, to } = &a.channels[4].kind else {
         panic!("email")
     };
     assert_eq!((smtp_host.as_str(), *smtp_port, *tls), ("smtp.example.org", 465, SmtpTls::Implicit));
-    assert_eq!((user.as_str(), password.expose(), from.as_str()), ("alerts@example.org", "smtppass", "alerts@example.org"));
+    assert_eq!(
+        (user.as_str(), password.expose(), from.as_str()),
+        ("alerts@example.org", "smtppass", "alerts@example.org")
+    );
     assert_eq!(to, &["oncall@example.org".to_string()]);
     // The local file holds the module off.
     assert!(matches!(fx.load(&fx.local()).unwrap().config.alerting, AlertingConfig::Disabled));
@@ -549,7 +590,10 @@ fn al_k05_the_label_grammar_and_64_blocks() {
     }
     // A label is unique among the `channel` blocks, and the name spaces of the sources and of the channels differ.
     let twice = format!("{dist}{}", fx.substitute(&format!("\n{}", channel_block("ops-telegram", "discord", false))));
-    assert!(fx.one(&twice).starts_with("channel \"ops-telegram\": duplicate label; the first block with this label is at line "));
+    assert!(
+        fx.one(&twice)
+            .starts_with("channel \"ops-telegram\": duplicate label; the first block with this label is at line ")
+    );
     let same_as_source = replace_once(&dist, "channel \"ops-telegram\" {", "channel \"prod\" {");
     assert!(fx.errors(&same_as_source).is_empty());
     // 64 blocks, and 65.
@@ -576,7 +620,9 @@ fn al_k05_each_check_of_29_7_gives_its_message() {
         e
     };
     // alerting.public_url
-    for bad in ["https://hune.example.org/", "https://hune.example.org?x=1", "ftp://hune.example.org", "https://u@h.example"] {
+    for bad in
+        ["https://hune.example.org/", "https://hune.example.org?x=1", "ftp://hune.example.org", "https://u@h.example"]
+    {
         let e = message(
             &set(&five, "alerting.public_url", &quoted(bad)),
             "alerting.public_url: expected an absolute URL with the scheme https or http, a host, an optional port and a path with no \"/\" at its end, found ",
@@ -594,7 +640,10 @@ fn al_k05_each_check_of_29_7_gives_its_message() {
     );
     let bad_discord = fx.dir.path().join("discord-url");
     std::fs::write(&bad_discord, "https://discord.com\n").unwrap();
-    let e = message(&five, "channel \"chat-discord\".webhook_url: expected an absolute URL in canonical form with the scheme https, a host, an optional port and a path, and with no query, fragment or user info, found (value hidden)");
+    let e = message(
+        &five,
+        "channel \"chat-discord\".webhook_url: expected an absolute URL in canonical form with the scheme https, a host, an optional port and a path, and with no query, fragment or user info, found (value hidden)",
+    );
     assert!(!e.contains("discord.com"), "{e}");
     std::fs::write(&bad_discord, "https://discord.com/api/webhooks/1/token\n").unwrap();
     // chat_id
@@ -610,11 +659,15 @@ fn al_k05_each_check_of_29_7_gives_its_message() {
     // api_key: the effective value starts with `api_`.
     let key = fx.dir.path().join("portal-key");
     std::fs::write(&key, "key_portal\n").unwrap();
-    let e = message(&five, "channel \"portal-oncall\".api_key: expected a key that starts with api_, found (value hidden)");
+    let e =
+        message(&five, "channel \"portal-oncall\".api_key: expected a key that starts with api_, found (value hidden)");
     assert!(!e.contains("key_portal"));
     std::fs::write(&key, "api_portal-key\n").unwrap();
     // group
-    message(&set(&five, "channel.group", "\"On-call\""), "expected a text that matches ^[a-z0-9_-]{1,64}$, found \"On-call\"");
+    message(
+        &set(&five, "channel.group", "\"On-call\""),
+        "expected a text that matches ^[a-z0-9_-]{1,64}$, found \"On-call\"",
+    );
     // header_name
     for bad in ["Host", "Content-Type", "Idempotency-Key", "content-length", "X-Forwarded-For", "Proxy-Foo", "X:Key"] {
         let e = fx.one(&set(&five, "channel.header_name", &quoted(bad)));
@@ -633,7 +686,10 @@ fn al_k05_each_check_of_29_7_gives_its_message() {
     // header_value: the effective value.
     let value = fx.dir.path().join("webhook-key");
     std::fs::write(&value, " padded\n").unwrap();
-    message(&five, "channel \"billing-webhook\".header_value: expected 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end, found (value hidden)");
+    message(
+        &five,
+        "channel \"billing-webhook\".header_value: expected 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end, found (value hidden)",
+    );
     std::fs::write(&value, "webhook key\n").unwrap();
     // smtp_host
     message(
@@ -641,11 +697,17 @@ fn al_k05_each_check_of_29_7_gives_its_message() {
         "channel \"mail-oncall\".smtp_host: expected a DNS name, not an IP address, found \"10.0.0.7\"",
     );
     message(&set(&five, "channel.smtp_host", "\"::1\""), "expected a DNS name, not an IP address, found \"::1\"");
-    message(&set(&five, "channel.smtp_host", "\"smtp.123\""), "a last label that is not all digits, found \"smtp.123\"");
+    message(
+        &set(&five, "channel.smtp_host", "\"smtp.123\""),
+        "a last label that is not all digits, found \"smtp.123\"",
+    );
     message(&set(&five, "channel.smtp_host", "\"-smtp.example\""), "expected a DNS name of labels");
     // from and to
     for bad in ["alerts.example.org", "a@b@c.example", "<a@b.example>", "a,b@c.example", "@c.example", "a@10.0.0.1"] {
-        message(&set(&five, "channel.from", &quoted(bad)), "channel \"mail-oncall\".from: expected an address with one \"@\"");
+        message(
+            &set(&five, "channel.from", &quoted(bad)),
+            "channel \"mail-oncall\".from: expected an address with one \"@\"",
+        );
     }
     message(
         &set(&five, "channel.to", "[\"a@b.example\", \"x y@b.example\"]"),
@@ -680,15 +742,15 @@ fn al_k06_each_secret_accepts_only_env_and_file() {
         ("password", "smtp-pw", "clear-smtp"),
     ];
     for (name, file, value) in secrets {
-        let line =
-            five.lines().find(|l| l.contains(&format!("{name}_file")) && l.contains(&fx.path(file))).unwrap();
+        let line = five.lines().find(|l| l.contains(&format!("{name}_file")) && l.contains(&fx.path(file))).unwrap();
         let text = replace_once(&five, line, &format!("  {name} = \"{value}\""));
         let e = fx.one(&text);
         assert!(e.contains(&format!("a secret accepts only `{name}_env` or `{name}_file`")), "{name}: {e}");
         assert!(!e.contains(value), "{e}");
         // The form `_env` works.
         let env_text = replace_once(&five, line, &format!("  {name}_env = \"HUNE_TEST_SECRET\""));
-        let loaded = fx.load_env(&env_text, &[("HUNE_TEST_SECRET", value)]).unwrap_or_else(|e| panic!("{name}: {e:#?}"));
+        let loaded =
+            fx.load_env(&env_text, &[("HUNE_TEST_SECRET", value)]).unwrap_or_else(|e| panic!("{name}: {e:#?}"));
         let shown = loaded
             .effective
             .iter()

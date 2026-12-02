@@ -92,6 +92,8 @@ pub struct Config {
 }
 
 /// The block `alerting` (29.4) with the `channel` blocks (29.5).
+// The value is built one time at start, so the size difference of the variants has no cost.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum AlertingConfig {
     /// `enabled = false`: the file has no other key of the block and no `channel` block (C97).
