@@ -265,6 +265,9 @@ async fn l1_a_run_task_that_panics_does_not_block_its_alert() {
     save_alert(&d.h, &alert("cpu-l1", false, "ops"), &v1, VersionKind::Disable).await;
     d.refresh("cpu-l1").await;
     d.until("the close", Duration::from_secs(10), |e, db| number(e, db, OPEN) == 0).await;
+    // The task that panicked left `hune_alert_runs_in_flight` (26.20).
+    let metrics = get(d.h.ops, "/metrics").await.text();
+    assert!(metrics.contains("hune_alert_runs_in_flight 0\n"), "{metrics}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

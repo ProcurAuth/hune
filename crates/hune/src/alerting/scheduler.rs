@@ -14,7 +14,7 @@ use hune_core::etag::Etag;
 use hune_core::time::UtcMillis;
 use hune_store::{AlertEntry, CatalogEntry, DocKey, FolderId, Store, VersionKind};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
@@ -114,6 +114,8 @@ pub struct Scheduler {
     entries: BTreeMap<String, Entry>,
     slots: Arc<Semaphore>,
     runs: JoinSet<RunDone>,
+    /// The uid of each run task, so the end of a task that panicked frees its alert.
+    run_uids: HashMap<tokio::task::Id, String>,
 }
 
 /// What the start of a leader read: the fields of `alerting.leader.acquired` (26.19).
@@ -146,7 +148,14 @@ impl Scheduler {
             read
         };
         let slots = Arc::new(Semaphore::new(usize::try_from(shared.keys.max_concurrent_evaluations).unwrap_or(1)));
-        let mut s = Scheduler { shared, queue, entries: BTreeMap::new(), slots, runs: JoinSet::new() };
+        let mut s = Scheduler {
+            shared,
+            queue,
+            entries: BTreeMap::new(),
+            slots,
+            runs: JoinSet::new(),
+            run_uids: HashMap::new(),
+        };
         for r in &rows {
             let e = s.entries.entry(r.uid.clone()).or_default();
             e.run_etag = Some(r.etag);
@@ -191,7 +200,7 @@ impl Scheduler {
     /// One tick of the scheduler (26.11 rule 3): the ends of the runs, the reconcile of the changes of the catalog
     /// (25.14), the class C checks, then the runs of the alerts that are due. `Err` ends the leadership.
     pub async fn tick(&mut self) -> Result<(), Lost> {
-        while let Some(done) = self.runs.try_join_next() {
+        while let Some(done) = self.runs.try_join_next_with_id() {
             self.finished(done)?;
         }
         // 26.18 rule 2: from the signal of a stop, the leader starts no run.
@@ -241,8 +250,19 @@ impl Scheduler {
         Ok(())
     }
 
-    fn finished(&mut self, done: Result<RunDone, tokio::task::JoinError>) -> Result<(), Lost> {
-        let Ok(done) = done else { return Ok(()) };
+    /// The end of a run task. A task that panicked wrote nothing: its alert is free, as after a dropped run.
+    fn finished(&mut self, done: Result<(tokio::task::Id, RunDone), tokio::task::JoinError>) -> Result<(), Lost> {
+        let id = match &done {
+            Ok((id, _)) => *id,
+            Err(e) => e.id(),
+        };
+        let uid = self.run_uids.remove(&id);
+        let Ok((_, done)) = done else {
+            if let Some(e) = uid.and_then(|uid| self.entries.get_mut(&uid)) {
+                e.running = false;
+            }
+            return Ok(());
+        };
         if let Some(e) = self.entries.get_mut(&done.uid) {
             e.running = false;
             if let Some((etag, next)) = done.written {
@@ -269,14 +289,13 @@ impl Scheduler {
         }
         let shared = self.shared.clone();
         let queue = self.queue.clone();
-        self.runs.spawn(async move {
+        let task_uid = uid.clone();
+        let handle = self.runs.spawn(async move {
             let _permit = permit;
-            let metrics = &shared.state.metrics.alert;
-            metrics.runs_in_flight.add(1);
-            let done = one_run(&shared, &queue, uid, doc, scheduled).await;
-            metrics.runs_in_flight.add(-1);
-            done
+            let _in_flight = InFlight::new(&shared);
+            one_run(&shared, &queue, task_uid, doc, scheduled).await
         });
+        self.run_uids.insert(handle.id(), uid);
     }
 
     /// The class C checks of 22.5 on the current version, one time for each uid and etag, and the folder at each
@@ -429,6 +448,24 @@ impl Scheduler {
         let v = self.shared.stores.version(&key, version).await.ok()?;
         let bytes = v.bytes?;
         Some(read_stored_alert(&bytes, None).ok()?.alert.alert().enabled)
+    }
+}
+
+/// A run in `hune_alert_runs_in_flight` (26.20), until the end of its task: a run that ends, panics or is cancelled
+/// at the end of the leadership.
+struct InFlight<'a>(&'a crate::metrics::Gauge);
+
+impl<'a> InFlight<'a> {
+    fn new(shared: &'a Shared) -> InFlight<'a> {
+        let gauge = &shared.state.metrics.alert.runs_in_flight;
+        gauge.add(1);
+        InFlight(gauge)
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.add(-1);
     }
 }
 
