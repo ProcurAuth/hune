@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { computeFieldConfig } from "../../web/js/fields.js";
 import { displayNames } from "../../web/js/names.js";
-import { scaleItems } from "../../web/js/treemap_model.js";
+import { cutValues, labelMode, scaleItems, tileMetaShown } from "../../web/js/treemap_model.js";
 import { FakeNode, installFakeDom } from "./fake_dom.mjs";
 import { toFields } from "./helpers.mjs";
 
@@ -20,6 +20,24 @@ test("FE-134: the scale has one item for each step, with the texts of the Grafan
   assert.deepEqual(scaleItems({ thresholds: steps([null, "green"], [80, "red"]) }).map((i) => i.text), ["< 80", "80+"]);
   // The mode percentage gives a share with no unit.
   assert.deepEqual(scaleItems({ unit: "bytes", thresholds: { mode: "percentage", steps: [{ value: null, color: "blue" }, { value: 50, color: "red" }] } }).map((i) => i.text), ["< 50%", "50%+"]);
+});
+
+test("FE-134: the colour value of a tile shows in the full and the compact forms, and a value that its line cuts does not show", () => {
+  assert.equal(tileMetaShown("full"), true);
+  assert.equal(tileMetaShown("compact"), true);
+  for (const mode of ["tiny", "vertical", "hidden"]) assert.equal(tileMetaShown(mode), false, mode);
+  const a = { hidden: false, scrollWidth: 40, clientWidth: 40 };
+  const b = { hidden: false, scrollWidth: 41, clientWidth: 40 };
+  const c = { hidden: true, scrollWidth: 90, clientWidth: 0 };
+  assert.deepEqual(cutValues([a, b, c]), [b], "only a shown value wider than its box");
+});
+
+test("FE-134: an Others cell under 29 px high has its label on one line, so its second line is never cut", () => {
+  const other = (w, h) => labelMode({ w, h, branch: false, header: 0, node: { kind: "other" } }).mode;
+  assert.equal(other(75, 26.25), "other-inline", "a narrow and low cell: one line");
+  assert.equal(other(97, 32.64), "other-compact", "two lines fit from 29 px (the vector deep-3-small of ClickHouse Dash)");
+  assert.equal(other(400, 24.96), "other-inline");
+  assert.equal(other(138, 41.84), "other-compact");
 });
 
 test("FE-134: the other colour modes and one step give no scale", () => {
@@ -42,7 +60,10 @@ test("FE-134: a swatch of the scale has the tint and the edge of a tile and keep
 installFakeDom();
 let width = 800;
 let height = 400;
-Object.defineProperty(FakeNode.prototype, "clientWidth", { configurable: true, get() { return width; } });
+// The box of a colour value: `room` px. Its text is 7 px a character.
+let room = 1000;
+Object.defineProperty(FakeNode.prototype, "clientWidth", { configurable: true, get() { return String(this.className).includes("tm__meta") ? room : width; } });
+Object.defineProperty(FakeNode.prototype, "scrollWidth", { configurable: true, get() { return String(this.className).includes("tm__meta") ? this.textContent.length * 7 : 0; } });
 Object.defineProperty(FakeNode.prototype, "clientHeight", { configurable: true, get() { return height; } });
 Object.defineProperty(FakeNode.prototype, "classList", {
   configurable: true,
@@ -122,21 +143,28 @@ test("FE-134 render: the legend has the scale, a tile shows its colour value aft
   globalThis.document.documentElement.dataset.theme = "dark";
 });
 
-test("FE-134 render: the colour value shows in the full and the compact forms, not in the tiny form, and not when the colour is the size", () => {
-  width = 300;
-  height = 160;
-  const r = mount(DATA);
-  for (const c of r.cells().filter((c) => c.className.includes("is-tile"))) {
-    const label = c.querySelector(".tm__label");
-    const meta = c.querySelector(".tm__meta");
-    if (!meta) continue;
-    const form = label.className.includes("is-tiny") ? "tiny" : label.className.includes("is-compact") ? "compact" : label.className.includes("is-hidden") || label.className.includes("is-vertical") ? "other" : "full";
-    if (form === "full" || form === "compact") assert.equal(meta.hidden, false, `${form}: ${c.querySelector(".tm__name").textContent}`);
-    else assert.equal(meta.hidden, true, `${form}: ${c.querySelector(".tm__name").textContent}`);
-  }
-  r.handle.destroy();
+test("FE-134 render: the colour value shows in a full or a compact tile when its line holds it, and not when the colour is the size", () => {
+  width = 640;
+  height = 260;
+  const forms = (r) => r.cells().filter((c) => c.className.includes("is-tile") && c.querySelector(".tm__meta")).map((c) => {
+    const label = c.querySelector(".tm__label").className;
+    const form = label.includes("is-tiny") ? "tiny" : label.includes("is-compact") ? "compact" : label.includes("is-hidden") || label.includes("is-vertical") ? "other" : "full";
+    return [form, c.querySelector(".tm__meta").hidden];
+  });
+  // A wide box: each full and compact tile shows its value, and the other forms do not.
+  const wide = mount(DATA);
+  const seen = forms(wide);
+  assert.ok(seen.some(([f]) => f === "full") && seen.some(([f]) => f !== "full"), JSON.stringify(seen));
+  for (const [form, hidden] of seen) assert.equal(hidden, !tileMetaShown(form), form);
+  wide.handle.destroy();
+  // A box of 34 px: a value of 5 characters (35 px) does not fit, so no value shows, and no value is cut.
+  room = 34;
+  const narrow = mount(DATA);
+  room = 1000;
   width = 800;
   height = 400;
+  assert.ok(forms(narrow).every(([, hidden]) => hidden), JSON.stringify(forms(narrow)));
+  narrow.handle.destroy();
   const same = mount({ ...DATA, colorIsSize: true });
   assert.ok(same.cells().filter((c) => c.className.includes("is-tile")).every((c) => c.querySelector(".tm__meta") === null), "the size is not shown two times");
   same.handle.destroy();

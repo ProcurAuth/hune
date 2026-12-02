@@ -14,6 +14,7 @@ import { maxRows } from "../queries.js";
 import { layoutTreemap } from "../treemap_layout.js";
 import {
   buildTree, cardOf, cardPlace, countText, describeTiles, groupTree, hookOf, labelMode, layoutError, metaText, moveCursor, scaleItems, skipNote, tileFill,
+  cutValues, tileMetaShown,
 } from "../treemap_model.js";
 import { resolveFill } from "../colors.js";
 import { closeMenu, el, emptyState, openMenu, uniqueId } from "../ui.js";
@@ -68,6 +69,7 @@ export function render(host, ctx) {
     const v = colorDisplay(node.row);
     return v.empty ? "" : v.text;
   };
+
   const tiles = stats.tiles;
   const view = groupTree(built.root);
   const total = built.root.value;
@@ -120,8 +122,8 @@ export function render(host, ctx) {
     const kind = node.kind;
     const tile = kind === "tile";
     const meta = tile ? colourText(node) : metaText(node);
-    // The colour value of a tile shows in the full and the compact forms, at each size (9.19l, section 3, rule 4).
-    const shownMeta = tile ? mode.mode === "full" || mode.mode === "compact" : mode.meta;
+    // The colour value of a tile shows in the full and the compact forms, when its line fits (`build` measures it, 9.19l, section 3, rule 4).
+    const shownMeta = tile ? tileMetaShown(mode.mode) : mode.meta;
     const label = el("span", { class: `tm__label${mode.mode === "full" ? "" : ` is-${mode.mode}`}` },
       el("span", { class: "tm__name", text: node.name || "Unnamed" }),
       el("span", { class: "tm__details" }, el("span", { class: "tm__size", text: valueText(node) }), ...(meta ? [el("span", { class: "tm__meta", hidden: !shownMeta, text: meta })] : [])));
@@ -169,6 +171,8 @@ export function render(host, ctx) {
       frag.append(div);
     }
     map.replaceChildren(frag);
+    // A colour value that its line cuts does not show: the page reads all the lines, then hides. A value is never cut (9.19l, section 3, rule 4).
+    for (const m of cutValues([...map.querySelectorAll(".tm__node.is-tile .tm__meta")])) m.hidden = true;
     // The card closes when the panel draws again (section 5, rule 7). The cursor keeps its node when the node still has a cell.
     hideCard();
     hovered = null;

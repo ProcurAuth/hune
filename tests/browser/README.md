@@ -1,6 +1,6 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B532, B550, B551, B570 to B572 and B600 to B602 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The suite has 412 cases.
+This suite runs the browser cases B01 to B532, B550, B551, B570 to B572 and B600 to B607 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The suite has 417 cases.
 
 Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, B178 and B179, and B521. The numbers B450 to B532 are in use, except B521. The numbers B533 to B549 and B552 to B569 have no case.
 
@@ -256,6 +256,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/status.mjs` | The cases B450 to B459: the status panel (4.33h, 9.19j). The card in both themes, the rank, the option `show`, the errors, the cap of 200 items, the keyboard and the screen reader, the form, the leak, the loading preview and the style sheet that fails and loads again. |
 | `cases/clock.mjs` | The cases B460 to B469: the clock (4.33i, 9.19k). The lines and the look, the patterns and the zones, the counts, the one page timer, the leak, the size, the accessibility, the form, the hostile texts, and the save and the view. The cases fix `Date.now` before the page loads. |
 | `cases/treemap.mjs` | The cases B470 to B479 and B600 to B602: the treemap (4.33j, 9.19l). The defaults, the five tilings, the groups and the path, the colours, the links, the keyboard, the errors, the caps, the loading preview and the leak. B600 to B602 test the look of ClickHouse Dash, the card under the pointer and many tiles. |
+| `cases/panels_graph.mjs` | The cases B603 to B607: the nodes frame, the bands, the columns, the width and the fit of the service graph, and the scale, the tile values and the header strips of the treemap (9.19l, 9.19m). The fixtures copy the Traffic map and Memory by pod of a homelab with synthetic data. B603 and B607 write screenshots of both themes to `target/browser/panels-graph/` (`HUNE_GRAPH_SHOTS` overrides it). |
 | `cases/service_graph.mjs` | The cases B480 to B489: the service graph (4.33k, 9.19m). The picture, the errors of the data, the card, the keyboard, the caps and the time, the accessibility, the form, the view mode, the loading preview, and the null cells and the mappings. B483 holds the leak case. |
 | `cases/calendar_heatmap.mjs` | The cases B490 to B499: the calendar heatmap (4.33l, 9.19n). The default calendar, the calculations, the week start and the month labels, the zone, the size and the scroll, the caps, the card and the links, the keyboard, the colour scale, and the time and the leak. |
 | `cases/xyzchart.mjs` | The cases B500 to B509: the 3-D chart (4.33m, 9.19o). The picture in both themes, the pointer, the keyboard and the buttons, the card, the data, the cap and the time budget of 250 ms (D119), the leak, the form, the view mode and the loading preview. |

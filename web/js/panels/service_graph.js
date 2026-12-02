@@ -9,6 +9,7 @@
 import { buildLink } from "../links.js";
 import { makeDisplay } from "../display.js";
 import { el } from "../ui.js";
+import { displayNames } from "../names.js";
 import { maxRows } from "../queries.js";
 import {
   GRAPH_HEAD, GRAPH_LAYER_GAP, GRAPH_NODE_RADIUS, GRAPH_TEXT_CODE_POINTS, MAX_GRAPH_CARD_ROWS, bandBoxes, cutLabel, degrees, edgeWidth, graphFields, graphName,
@@ -81,16 +82,13 @@ export function render(host, ctx) {
   const id = panel.id;
   const o = panel.options;
   // The edges frame and the nodes frame, by the ref of each field (9.19m section 1a). The nodes frame is the frame of the extra query.
+  // The display names of each frame are made for that frame alone, as for one query: a name in both frames gets no counter (9.22a, rule 5).
   const extra = panel.data && panel.data.extra_queries;
   const nodesRef = extra && extra.length ? extra[0].ref : null;
   const split = (want) => {
-    const out = { fields: [], names: [] };
-    ctx.fields.forEach((f, i) => {
-      if ((nodesRef !== null && f.ref === nodesRef) !== want) return;
-      out.fields.push(f);
-      out.names.push(ctx.names[i]);
-    });
-    return out;
+    if (nodesRef === null) return { fields: ctx.fields, names: ctx.names };
+    const list = ctx.fields.filter((f) => (f.ref === nodesRef) === want);
+    return { fields: list, names: displayNames(list) };
   };
   const { fields, names } = split(false);
   const nodeFrame = nodesRef !== null && ctx.fields.some((f) => f.ref === nodesRef) ? split(true) : null;

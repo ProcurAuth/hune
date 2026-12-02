@@ -4,6 +4,26 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## Unreleased
+
+### Added
+
+- A service graph can have a second query: the nodes query (4.33k, 9.19m). Its frame has one row for each node, with the fields `id`, `title`, `group`, `rank`, `rank_title` and the colour field. `id` and `title` are the names of the nodes frame of the Node Graph of Grafana.
+  - A node shows its title under its circle, in place of its id.
+  - A node with no edge shows, and a node has its own value. Thus an idle backend is grey, and a down source can be red.
+  - The nodes of one group are in one box across the picture, for example the pods of one Kubernetes node.
+  - The field `rank` puts each node in a column, and the field `rank_title` gives the title of the column.
+  - An edge that names a node with no row is an error of the panel. A field with another name is an error too.
+- The optional member `width_field` of a service graph gives the width of an edge from a value: 1.25 to 3.5 px, as in the service map of ClickHouse Dash.
+- The optional member `fit_width` of a service graph scales the picture to the width of the panel, down to 75 % of its natural size.
+- The legend of a treemap shows the steps of the thresholds of its colour field, for example `< 70%`, `70%+` and `90%+`.
+
+### Changed
+
+- A treemap tile shows its colour value after its size, for example `1.2 GiB · 85.0%`, when the colour field is not the size field.
+- The header of an open treemap group is a filled strip. The strip and the edge of the first level are stronger, so three levels read at once.
+- "Add query" of a service graph adds the nodes query. A service graph has two queries at most.
+
 ## 0.6.2 - 2026-12-02
 
 This release fixes the findings of an audit of the interface of 0.6.1: accessibility, small screens, print, forced colours and the style sheets. The treemap also takes the look of the size map of ClickHouse Dash. The update needs no change of the configuration file and no change of a document.

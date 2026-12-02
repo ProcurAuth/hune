@@ -276,7 +276,8 @@ export function labelMode(entry) {
   const height = entry.branch && entry.header > 0 ? entry.header : entry.h;
   const kind = entry.node.kind;
   if (kind === "other") {
-    if (w >= 180 && height < 38) return { mode: "other-inline", meta: true, sliver: false };
+    // Under 29 px the two lines of the compact form and the inset of 3 px do not fit: the label takes one line, so it is never cut.
+    if ((w >= 180 && height < 38) || height < 29) return { mode: "other-inline", meta: true, sliver: false };
     if (w < 150 || height < 58) return { mode: "other-compact", meta: true, sliver: false };
     return { mode: "full", meta: true, sliver: false };
   }
@@ -293,6 +294,15 @@ export function labelMode(entry) {
   if (w < 140 || height < 52) return { mode: "compact", meta: false, sliver: false };
   return { mode: "full", meta: !(w < 220 || height < 70), sliver: false };
 }
+
+/**
+ * True when the colour value of a tile can show after its size (9.19l, section 3, rule 4): in the full and the compact forms. The panel then
+ * measures the line, and a value that does not fit whole does not show (`cutValues`). A value is never cut.
+ */
+export const tileMetaShown = (mode) => mode === "full" || mode === "compact";
+
+/** The values that a line cuts: each element of `metas` (shown) whose text is wider than its box. The caller reads all, then hides. */
+export const cutValues = (metas) => metas.filter((m) => !m.hidden && m.scrollWidth > m.clientWidth);
 
 // ---- the texts of the card -----------------------------------------------------------------------------------------------------------
 

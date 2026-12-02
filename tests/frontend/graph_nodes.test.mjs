@@ -182,6 +182,7 @@ globalThis.document.createElementNS = (ns, tag) => {
 };
 const { render } = await import("../../web/js/panels/service_graph.js");
 const { framesToFields } = await import("../../web/js/frame.js");
+const { displayNames } = await import("../../web/js/names.js");
 const col = (name, kind) => ({ name, type: kind === "text" ? "String" : "Float64", kind });
 const tagged = (columns, values, ref) => framesToFields({ columns, values }).map((f) => ({ ...f, ref }));
 const classes = (n) => `${n.className} ${n.getAttribute("class") || ""}`.split(/\s+/);
@@ -195,7 +196,8 @@ function mount(edges, nodes, options = {}) {
     id: 9, title: "Traffic", options: { ...O, color_field: "errors", ...options },
     data: { query: { ref: "A" }, extra_queries: [{ ref: "B" }] },
   };
-  const handle = render(host, { panel, fields, names: fields.map((f) => f.name), zone: "utc", key: `n${Math.random()}`, linkContext: () => ({ dashboardUid: "u" }) });
+  // The frame of the page gives the display names of the whole list: the colour field of both frames then has a counter (9.13, step 5).
+  const handle = render(host, { panel, fields, names: displayNames(fields), zone: "utc", key: `n${Math.random()}`, linkContext: () => ({ dashboardUid: "u" }) });
   return { host, handle, root: host.querySelector('[data-testid="graph-9"]') };
 }
 
@@ -226,6 +228,12 @@ test("FE-133 render: the nodes frame gives the text, the bands, the column title
   // The width of an edge follows the requests: 400 is the largest value.
   const widths = byClass(root, "sg__line").map((n) => n.style.getPropertyValue("stroke-width"));
   assert.deepEqual(widths, ["2.38px", "1.25px", "3.5px"]);
+});
+
+test("FE-133 render: the display names of each frame are made alone, so the colour field has one name in both frames", () => {
+  assert.deepEqual(displayNames([...EDGES, ...NODES]).filter((n) => n.startsWith("errors")), ["errors 1", "errors 2"], "the list of the page has counters");
+  const { root } = mount(EDGES, NODES);
+  assert.ok(nodeEls(root).some((n) => n.getAttribute("aria-label") === "down, 100, 0 in, 0 out"), "the nodes frame has its colour field");
 });
 
 test("FE-133 render: the card of a node of the nodes frame has the rows id, group and column", () => {
