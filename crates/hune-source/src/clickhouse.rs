@@ -18,7 +18,7 @@ use crate::admission::{Admission, AdmissionStats, Busy};
 use crate::answer::{AnswerParser, ERROR_BODY_CAP};
 use crate::budget::ResultMemoryBudget;
 use crate::config::ClickHouseSourceConfig;
-use crate::conn::{Conn, ConnectError, Connector, IDLE_TIMEOUT, Pool};
+use crate::conn::{Conn, ConnectError, Connector, IDLE_TIMEOUT, Pool, refused_certificate_in};
 use crate::error::{Ceiling, ErrorCtx, SourceError, SourceSetupError, exec_seconds};
 use crate::grants::check_grants;
 use crate::request::{RequestTemplate, Settings, path_and_query};
@@ -81,7 +81,8 @@ impl ClickHouseSource {
     ///
     /// # Errors
     /// A value is out of range, or `tls` does not match `https`. The CA text has no certificate,
-    /// or a name or the password cannot go in an HTTP header.
+    /// or a name or the password cannot go in an HTTP header. With a client certificate, the source is not
+    /// `https`, or the key is not one PEM block `PRIVATE KEY` that fits the first certificate.
     pub fn new(cfg: ClickHouseSourceConfig, budget: ResultMemoryBudget) -> Result<Self, SourceSetupError> {
         check(!cfg.host.is_empty(), "host: the value is empty")?;
         check(cfg.port != 0, "port: the value is 0")?;
@@ -462,6 +463,10 @@ impl ClickHouseSource {
                 Err(_) => return Err(ectx.timeout()),
                 Ok(Ok(response)) => break (conn, response, started, deadline),
                 Ok(Err(e)) => {
+                    // With TLS 1.3, a refused client certificate comes as an alert on the first read (8.5, 8.6).
+                    if let Some(message) = refused_certificate_in(e.error()) {
+                        return Err(ectx.misconfigured(message));
+                    }
                     if reused && !retried && e.message().is_some() {
                         retried = true;
                         fresh_only = true;

@@ -25,6 +25,7 @@ storage.volume "main".history_keep = 100  # file
 access.mode = "open"  # file
 clickhouse "prod".label = "Production"  # file
 clickhouse "prod".url = "https://clickhouse:8443"  # file
+clickhouse "prod".auth = "password"  # file
 clickhouse "prod".user = "hune"  # file
 clickhouse "prod".password = <hidden>  # file:/run/secrets/clickhouse/password
 clickhouse "prod".database = "analytics"  # file

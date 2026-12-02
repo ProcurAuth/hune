@@ -1,0 +1,40 @@
+<clickhouse>
+    <!-- C16 (16.9): a user of a users.d file with a client certificate and no password (8.12). A user of these files
+         takes a settings profile of these files, so the profile hune_xml_readonly repeats the profile of 8.12. -->
+    <profiles>
+        <hune_xml_readonly>
+            <readonly>2</readonly>
+            <max_execution_time>60</max_execution_time>
+            <max_result_rows>100000</max_result_rows>
+            <max_result_bytes>33554432</max_result_bytes>
+            <max_rows_to_read>20000000000</max_rows_to_read>
+            <max_memory_usage>4294967296</max_memory_usage>
+            <max_query_size>1048576</max_query_size>
+            <result_overflow_mode>throw</result_overflow_mode>
+            <timeout_overflow_mode>throw</timeout_overflow_mode>
+            <read_overflow_mode>throw</read_overflow_mode>
+            <constraints>
+                <max_execution_time><max>60</max></max_execution_time>
+                <max_result_rows><max>100000</max></max_result_rows>
+                <max_result_bytes><max>33554432</max></max_result_bytes>
+                <max_rows_to_read><max>20000000000</max></max_rows_to_read>
+                <max_memory_usage><max>4294967296</max></max_memory_usage>
+                <max_query_size><max>1048576</max></max_query_size>
+                <result_overflow_mode><const/></result_overflow_mode>
+                <timeout_overflow_mode><const/></timeout_overflow_mode>
+                <read_overflow_mode><const/></read_overflow_mode>
+            </constraints>
+        </hune_xml_readonly>
+    </profiles>
+    <users>
+        <hune_cert_xml>
+            <ssl_certificates>
+                <common_name>hune-cert</common_name>
+            </ssl_certificates>
+            <profile>hune_xml_readonly</profile>
+            <grants>
+                <query>GRANT SELECT ON analytics.*</query>
+            </grants>
+        </hune_cert_xml>
+    </users>
+</clickhouse>

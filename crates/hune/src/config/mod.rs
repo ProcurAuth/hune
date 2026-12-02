@@ -7,6 +7,7 @@
 
 mod b64;
 mod ca;
+mod client_key;
 mod geomap;
 mod keys;
 mod pubkeys;
@@ -543,8 +544,8 @@ pub struct ClickHouseConfig {
     pub url: HttpUrl,
     /// The ClickHouse account.
     pub user: String,
-    /// The password of the account.
-    pub password: Secret,
+    /// The login method of the account and its secret (`auth`).
+    pub auth: ClickHouseAuthConfig,
     /// The default database of the queries.
     pub database: String,
     /// The block `tls`, present with an `https` URL.
@@ -568,6 +569,22 @@ pub struct ClickHouseConfig {
     /// The columns that an ad hoc filter of this source can name (4.10c, 13.12). `None`: the key is absent, and no ad hoc
     /// filter applies on this source.
     pub adhoc_columns: Option<Vec<String>>,
+}
+
+/// The login method of a block `clickhouse "<id>"`: the key `auth` and the keys of its value (13.12, C46).
+#[derive(Debug, Clone)]
+pub enum ClickHouseAuthConfig {
+    /// `auth = "password"`.
+    Password(Secret),
+    /// `auth = "client_certificate"`.
+    ClientCertificate {
+        /// The file of `client_cert_file`.
+        cert_file: PathBuf,
+        /// The bytes of the file, read and checked at stage 2. A partial read mode gives no bytes.
+        cert_pem: Vec<u8>,
+        /// The private key of `client_key`: one PEM block `PRIVATE KEY`.
+        key: Secret,
+    },
 }
 
 /// A warning (13.15). It never stops the start.

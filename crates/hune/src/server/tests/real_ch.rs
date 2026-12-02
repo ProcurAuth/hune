@@ -87,7 +87,7 @@ async fn start(edit: impl FnOnce(&mut crate::config::Config)) -> Harness {
         b.url.port = addr.port();
         b.url.text = format!("http://{addr}");
         b.user = USER.to_owned();
-        b.password = crate::config::Secret::new(PASSWORD.to_owned());
+        b.auth = crate::config::ClickHouseAuthConfig::Password(crate::config::Secret::new(PASSWORD.to_owned()));
         edit(c);
     })
     .await;
@@ -348,7 +348,7 @@ async fn real_a_misconfigured_account_is_reported() {
             b.url.host = addr.ip().to_string();
             b.url.port = addr.port();
             b.user = user.to_owned();
-            b.password = crate::config::Secret::new(PASSWORD.to_owned());
+            b.auth = crate::config::ClickHouseAuthConfig::Password(crate::config::Secret::new(PASSWORD.to_owned()));
         })
         .await;
         wait_source_state(&h, state).await;
@@ -396,7 +396,7 @@ async fn start_f27() -> Harness {
         b.url.port = addr.port();
         b.url.text = format!("http://{addr}");
         b.user = USER.to_owned();
-        b.password = crate::config::Secret::new(PASSWORD.to_owned());
+        b.auth = crate::config::ClickHouseAuthConfig::Password(crate::config::Secret::new(PASSWORD.to_owned()));
     })
     .await;
     wait_source_state(&h, "up").await;
@@ -649,7 +649,7 @@ async fn real_the_texts_of_the_lexer_gap_send_no_value_as_code() {
         b.url.port = addr.port();
         b.url.text = format!("http://{addr}");
         b.user = USER.to_owned();
-        b.password = crate::config::Secret::new(PASSWORD.to_owned());
+        b.auth = crate::config::ClickHouseAuthConfig::Password(crate::config::Secret::new(PASSWORD.to_owned()));
         b.adhoc_columns = Some(vec!["node".to_owned()]);
     })
     .await;

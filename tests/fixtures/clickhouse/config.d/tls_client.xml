@@ -1,0 +1,11 @@
+<clickhouse>
+    <!-- C16 and C17 (16.9): the HTTPS interface asks for a client certificate and checks it against the test CA of
+         the client certificates (8.12). The value relaxed also accepts a client with no certificate, so the password
+         logins of the other cases still work. The file sorts after tls.xml, so its values win. -->
+    <openSSL>
+        <server>
+            <caConfig>/etc/clickhouse-server/tls/client-ca.pem</caConfig>
+            <verificationMode>relaxed</verificationMode>
+        </server>
+    </openSSL>
+</clickhouse>

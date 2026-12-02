@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Connections (8.6, 8.7): TCP, TLS with the configured CA, and the pool of idle connections.
+//! Connections (8.6, 8.7): TCP, TLS with the configured CA and the optional client certificate, and the pool of idle
+//! connections.
 
 use std::io;
 use std::net::SocketAddr;
@@ -12,14 +13,15 @@ use bytes::Bytes;
 use http_body_util::Full;
 use hyper::client::conn::http1::{self, SendRequest};
 use hyper_util::rt::TokioIo;
-use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
+use rustls::AlertDescription;
+use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_rustls::TlsConnector;
 
-use crate::config::{ClickHouseSourceConfig, PromSourceConfig, SourceTls};
+use crate::config::{ClickHouseAuth, ClickHouseSourceConfig, ClientIdentity, PromSourceConfig, SourceTls};
 use crate::error::SourceSetupError;
 
 /// The time that Hune keeps an idle connection (8.7).
@@ -30,7 +32,7 @@ pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) enum ConnectError {
     /// A refused, reset or timed-out connection, or a TLS fault other than the certificate check.
     Unavailable(String),
-    /// A failed certificate check.
+    /// A failed certificate check, or a client certificate that the server refused.
     Misconfigured(String),
 }
 
@@ -112,8 +114,18 @@ impl std::fmt::Debug for Connector {
 
 /// Builds the rustls client configuration with the `ring` provider and TLS 1.2 and 1.3.
 /// The CA certificates of the PEM bytes are the only trust roots (8.6, R6).
-/// The function reads no file and no system store.
+/// The function reads no file and no system store. The configuration sends no client certificate.
 pub(crate) fn tls_client_config(tls: &SourceTls) -> Result<rustls::ClientConfig, SourceSetupError> {
+    tls_client_config_with(tls, None)
+}
+
+/// Builds the rustls client configuration of [`tls_client_config`]. With an identity, the configuration sends its
+/// certificate chain and signs the handshake with its key (8.6). A key that does not match the first certificate is
+/// an error. No error holds a byte of the key.
+pub(crate) fn tls_client_config_with(
+    tls: &SourceTls,
+    identity: Option<&ClientIdentity>,
+) -> Result<rustls::ClientConfig, SourceSetupError> {
     let mut roots = rustls::RootCertStore::empty();
     let mut count = 0usize;
     for item in CertificateDer::pem_slice_iter(&tls.ca_pem) {
@@ -125,22 +137,41 @@ pub(crate) fn tls_client_config(tls: &SourceTls) -> Result<rustls::ClientConfig,
         return Err(SourceSetupError::new("tls.ca_file: the PEM text holds no CERTIFICATE block"));
     }
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
         .map_err(|e| SourceSetupError::new(format!("tls: the protocol versions are not supported: {e}")))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(config)
+        .with_root_certificates(roots);
+    let Some(identity) = identity else {
+        return Ok(builder.with_no_client_auth());
+    };
+    let mut chain = Vec::new();
+    for item in CertificateDer::pem_slice_iter(&identity.cert_pem) {
+        let cert =
+            item.map_err(|e| SourceSetupError::new(format!("client_cert_file: the PEM text is not valid: {e}")))?;
+        chain.push(cert);
+    }
+    if chain.is_empty() {
+        return Err(SourceSetupError::new("client_cert_file: the PEM text holds no CERTIFICATE block"));
+    }
+    // The PEM error of a key can quote a line of the key, so the message never shows it.
+    let key = PrivatePkcs8KeyDer::from_pem_slice(&identity.key_pem).map_err(|_| {
+        SourceSetupError::new("client_key: expected one PEM block \"PRIVATE KEY\" (PKCS #8) (value hidden)")
+    })?;
+    builder.with_client_auth_cert(chain, key.into()).map_err(|e| {
+        SourceSetupError::new(format!("client_key: the key does not fit the client certificate: {e} (value hidden)"))
+    })
 }
 
-/// What a connector needs to reach one HTTP server: the host, the port, the TLS settings and the connect time.
-/// Each HTTP source makes it from its configuration.
+/// What a connector needs to reach one HTTP server: the host, the port, the TLS settings, the client certificate and
+/// the connect time. Each HTTP source makes it from its configuration.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Endpoint<'a> {
     pub host: &'a str,
     pub port: u16,
     pub https: bool,
     pub tls: Option<&'a SourceTls>,
+    /// The client certificate of a ClickHouse source with `auth = "client_certificate"`. `None` sends none.
+    pub identity: Option<&'a ClientIdentity>,
     pub connect_timeout: Duration,
 }
 
@@ -151,6 +182,10 @@ impl<'a> From<&'a ClickHouseSourceConfig> for Endpoint<'a> {
             port: cfg.port,
             https: cfg.https,
             tls: cfg.tls.as_ref(),
+            identity: match &cfg.auth {
+                ClickHouseAuth::Password(_) => None,
+                ClickHouseAuth::ClientCertificate(identity) => Some(identity),
+            },
             connect_timeout: cfg.connect_timeout,
         }
     }
@@ -163,6 +198,7 @@ impl<'a> From<&'a PromSourceConfig> for Endpoint<'a> {
             port: cfg.port,
             https: cfg.https,
             tls: cfg.tls.as_ref(),
+            identity: None,
             connect_timeout: cfg.connect_timeout,
         }
     }
@@ -176,13 +212,18 @@ impl Connector {
                 let name = ServerName::try_from(t.server_name.clone()).map_err(|_| {
                     SourceSetupError::new("tls.server_name: the value is not a DNS name or an IP address")
                 })?;
-                Some((TlsConnector::from(Arc::new(tls_client_config(t)?)), name))
+                Some((TlsConnector::from(Arc::new(tls_client_config_with(t, ep.identity)?)), name))
             }
             (None, true) => {
                 return Err(SourceSetupError::new("tls: an https source needs tls.ca_file and tls.server_name"));
             }
             (Some(_), false) => {
                 return Err(SourceSetupError::new("tls: an http source takes no tls block"));
+            }
+            (None, false) if ep.identity.is_some() => {
+                return Err(SourceSetupError::new(
+                    "auth: an http source sends no client certificate; client_certificate needs an https URL",
+                ));
             }
             (None, false) => None,
         };
@@ -258,9 +299,13 @@ fn io_kind(e: &io::Error) -> String {
     }
 }
 
-/// Splits the TLS errors: a failed certificate check is a misconfiguration (8.5).
+/// Splits the TLS errors: a failed certificate check is a misconfiguration (8.5). So is an alert of the server that
+/// refuses the client certificate, or that needs one.
 pub(crate) fn classify_tls_error(e: &io::Error) -> ConnectError {
     let inner = e.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>());
+    if let Some(message) = inner.and_then(refused_certificate) {
+        return ConnectError::Misconfigured(message);
+    }
     match inner {
         Some(err @ rustls::Error::InvalidCertificate(_)) => {
             ConnectError::Misconfigured(format!("The certificate of the source failed the check: {err}."))
@@ -268,6 +313,55 @@ pub(crate) fn classify_tls_error(e: &io::Error) -> ConnectError {
         Some(err) => ConnectError::Unavailable(format!("The TLS handshake with the source failed: {err}.")),
         None => ConnectError::Unavailable(format!("The TLS handshake with the source failed: {}.", io_kind(e))),
     }
+}
+
+/// The name of RFC 8446 of an alert of the server that refuses the client certificate, or that needs one (8.5).
+fn certificate_alert_name(alert: AlertDescription) -> Option<&'static str> {
+    Some(match alert {
+        AlertDescription::BadCertificate => "bad_certificate",
+        AlertDescription::UnsupportedCertificate => "unsupported_certificate",
+        AlertDescription::CertificateRevoked => "certificate_revoked",
+        AlertDescription::CertificateExpired => "certificate_expired",
+        AlertDescription::CertificateUnknown => "certificate_unknown",
+        AlertDescription::UnknownCA => "unknown_ca",
+        AlertDescription::AccessDenied => "access_denied",
+        AlertDescription::CertificateRequired => "certificate_required",
+        _ => return None,
+    })
+}
+
+/// The message of a TLS error that is an alert of the certificate check of the server, or `None`.
+fn refused_certificate(err: &rustls::Error) -> Option<String> {
+    let rustls::Error::AlertReceived(alert) = err else { return None };
+    let name = certificate_alert_name(*alert)?;
+    Some(if *alert == AlertDescription::CertificateRequired {
+        format!("The source needs a client certificate: the TLS alert {name}.")
+    } else {
+        format!("The source refused the client certificate: the TLS alert {name}.")
+    })
+}
+
+/// Finds a refused client certificate in the chain of an error of a request. With TLS 1.3, the server checks the
+/// client certificate after the end of the handshake of the client, so its alert comes on the first read of the
+/// answer (8.6).
+pub(crate) fn refused_certificate_in(err: &(dyn std::error::Error + 'static)) -> Option<String> {
+    let mut current = Some(err);
+    while let Some(e) = current {
+        if let Some(found) = e.downcast_ref::<rustls::Error>().and_then(refused_certificate) {
+            return Some(found);
+        }
+        // The source of an `io::Error` skips the error that it wraps, so the loop asks for it.
+        if let Some(found) = e
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::get_ref)
+            .and_then(|inner| inner.downcast_ref::<rustls::Error>())
+            .and_then(refused_certificate)
+        {
+            return Some(found);
+        }
+        current = e.source();
+    }
+    None
 }
 
 #[derive(Default)]
@@ -384,7 +478,7 @@ mod tests {
             host: addr.ip().to_string(),
             port: addr.port(),
             user: "u".into(),
-            password: "p".into(),
+            auth: ClickHouseAuth::Password("p".into()),
             database: "d".into(),
             tls: None,
             connect_timeout: Duration::from_secs(1),
@@ -446,6 +540,92 @@ mod tests {
         let mut buf = [0u8; 1];
         let n = tokio::time::timeout(Duration::from_secs(1), peer.read(&mut buf)).await.unwrap().unwrap();
         assert_eq!(n, 0, "the peer sees the close");
+    }
+
+    #[test]
+    fn an_alert_of_the_certificate_check_of_the_server_is_misconfigured() {
+        // 8.5: in the handshake (TLS 1.2) and on the first read (TLS 1.3).
+        for (alert, name) in [
+            (AlertDescription::BadCertificate, "bad_certificate"),
+            (AlertDescription::UnsupportedCertificate, "unsupported_certificate"),
+            (AlertDescription::CertificateRevoked, "certificate_revoked"),
+            (AlertDescription::CertificateExpired, "certificate_expired"),
+            (AlertDescription::CertificateUnknown, "certificate_unknown"),
+            (AlertDescription::UnknownCA, "unknown_ca"),
+            (AlertDescription::AccessDenied, "access_denied"),
+            (AlertDescription::CertificateRequired, "certificate_required"),
+        ] {
+            let e = io::Error::new(io::ErrorKind::InvalidData, rustls::Error::AlertReceived(alert));
+            match classify_tls_error(&e) {
+                ConnectError::Misconfigured(m) => assert!(m.ends_with(&format!("the TLS alert {name}.")), "{m}"),
+                other => panic!("{name}: {other:?}"),
+            }
+            let found = refused_certificate_in(&e).unwrap();
+            assert!(found.contains(name), "{found}");
+        }
+        // Another alert stays a fault of the link.
+        let e = io::Error::new(
+            io::ErrorKind::InvalidData,
+            rustls::Error::AlertReceived(AlertDescription::HandshakeFailure),
+        );
+        assert!(matches!(classify_tls_error(&e), ConnectError::Unavailable(_)));
+        assert!(refused_certificate_in(&e).is_none());
+        assert!(refused_certificate_in(&io::Error::from(io::ErrorKind::ConnectionReset)).is_none());
+    }
+
+    #[test]
+    fn a_client_identity_needs_https_a_pkcs8_key_and_a_certificate() {
+        let tls =
+            SourceTls { ca_pem: include_bytes!("../tests/fixtures/tls/ca.pem").to_vec(), server_name: "x".into() };
+        let identity = ClientIdentity {
+            cert_pem: include_bytes!("../tests/fixtures/tls/client.pem").to_vec(),
+            key_pem: include_bytes!("../tests/fixtures/tls/client.key").to_vec(),
+        };
+        assert!(tls_client_config_with(&tls, Some(&identity)).is_ok());
+        // The key of another certificate.
+        let other = ClientIdentity {
+            cert_pem: identity.cert_pem.clone(),
+            key_pem: include_bytes!("../tests/fixtures/tls/other-client.key").to_vec(),
+        };
+        let e = tls_client_config_with(&tls, Some(&other)).unwrap_err();
+        assert!(e.message().starts_with("client_key: the key does not fit"), "{e}");
+        // A key that is not PKCS #8, and no certificate.
+        let sec1 = ClientIdentity {
+            cert_pem: identity.cert_pem.clone(),
+            key_pem: b"-----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY-----\n".to_vec(),
+        };
+        let e = tls_client_config_with(&tls, Some(&sec1)).unwrap_err();
+        assert!(e.message().starts_with("client_key: expected one PEM block"), "{e}");
+        assert!(!e.message().contains("AAAA"));
+        let none = ClientIdentity { cert_pem: Vec::new(), key_pem: identity.key_pem.clone() };
+        let e = tls_client_config_with(&tls, Some(&none)).unwrap_err();
+        assert!(e.message().starts_with("client_cert_file"), "{e}");
+        // An http source with a client certificate.
+        let addr: SocketAddr = "127.0.0.1:8123".parse().unwrap();
+        let mut cfg = ClickHouseSourceConfig {
+            id: SourceId::parse("t").unwrap(),
+            label: "t".into(),
+            https: false,
+            host: addr.ip().to_string(),
+            port: addr.port(),
+            user: "u".into(),
+            auth: ClickHouseAuth::ClientCertificate(identity),
+            database: "d".into(),
+            tls: None,
+            connect_timeout: Duration::from_secs(1),
+            max_execution_time: Duration::from_secs(1),
+            max_result_rows: 1,
+            max_result_bytes: 1,
+            max_query_size: 1,
+            max_concurrent: 1,
+            queue_wait: Duration::ZERO,
+            max_concurrent_per_subject: None,
+        };
+        let e = Connector::new(&cfg).unwrap_err();
+        assert!(e.message().starts_with("auth: an http source sends no client certificate"), "{e}");
+        cfg.https = true;
+        cfg.tls = Some(tls);
+        assert!(Connector::new(&cfg).is_ok());
     }
 
     #[test]

@@ -38,6 +38,7 @@ access {
 clickhouse "prod" {
   label              = "Production"
   url                = "https://clickhouse:8443"
+  auth               = "password"
   user               = "hune"
   password_file      = "/run/secrets/clickhouse/password"
   database           = "analytics"

@@ -66,7 +66,7 @@ pub fn test_config(volume: &Path) -> Config {
                 text: "http://127.0.0.1:8123".to_owned(),
             },
             user: "hune".to_owned(),
-            password: Secret::new("secret-password".to_owned()),
+            auth: crate::config::ClickHouseAuthConfig::Password(Secret::new("secret-password".to_owned())),
             database: "analytics".to_owned(),
             tls: None,
             connect_timeout: Duration::from_secs(5),

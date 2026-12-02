@@ -1136,8 +1136,8 @@ values:
   `public_keys_file`.
 - `pdp.url = "http://127.0.0.1:8181"`, `plain_http = true`, a `token_file`, `timeout = "2s"` and `cache_ttl = "0s"`.
 - A primary volume on the fixture.
-- One block `clickhouse "conf"` with the URL `http://127.0.0.1:8123`, `user = "hune"`, `database = "analytics"` and
-  `password_file = "/conformance/clickhouse_password"`. The file holds the test password of the init file.
+- One block `clickhouse "conf"` with the URL `http://127.0.0.1:8123`, `auth = "password"`, `user = "hune"`,
+  `database = "analytics"` and `password_file = "/conformance/clickhouse_password"`. The file holds the test password of the init file.
 
 The profile (`tests/conformance/profile.json`) gives `pep.service = "hune-conf"`, `answer_cache: false`,
 `options_type: "folder"`, both test keys
@@ -1482,6 +1482,7 @@ The names of the tests in this section are the layers of section 16:
 | T134 | Data | A viewer reads a field of B for a key that the stored query A does not give. The paths are a chain in the page, a member of the request body, a variable, an ad hoc filter, a hidden query and the preview. | The server runs the chain in one request, and the keys come only from the frame of A (7.90, 7.93). The request has no member for the keys: a member `__keys` gives `400 bad_request` (7.91). A request for a hidden query gives `400 bad_request`, and neither part runs (7.93). `$__adhocFilters` is refused in a query with a lookup and in its lookup (7.98, item 10). A create, a save, a restore and a preview ask `source.query` on S(B) (7.99, 11.21). A free variable in A is a choice of the author (12.18). | Unit: LJ21 and LJ22 (16.3). API suite: LJ40 to LJ43 (16.8). Browser case B570: the request of the page holds no lookup and no key. |
 | T135 | Data, integrity | A key of A gets the values of B for another key, for example a wrong e-mail address on a row. The causes are a double of 2^53 or more, a `Float32` value, a domain over `real`, two cases of one text and two rows of B with one match value. | The key rule is in Rust only, and the page never compares two keys (7.94). Two values join only when their canonical texts are equal, byte for byte, with no trim and no case fold. A fraction, a value of 2^53 or more, a `Float32` value, `nan` and `inf` give `bad_key`. A text with `.` or an exponent is a key only in a column of `Float64`, `float8` or `double`. Two rows of B with one match value give `duplicate_match`, and a match value that is not a key of A gives `unknown_match` (7.94, 7.97). | Unit: LJ04, LJ06 and LJ07 (16.3). Browser case B572: the `UInt64` keys 2^53 and 2^53 + 1 each get the value of their own document. |
 | T136 | Availability | A lookup makes Hune hold memory or do work above its caps. The causes are many keys, one large row of B on many rows of A, a client that reads the answer slowly, and a lookup that waits for the budget. | The key `server.lookup_max_keys` caps the distinct keys, and B never runs above the cap (7.96). The server checks the size of the output before it builds a cell (7.96). Thus 1,000 rows of A with one row of B of 32 MiB give `422 query_limit`. The lookup takes one memory reservation in the order of 8.8, so it holds no byte of the budget while it waits. The answer of zero keys takes its reservation with no wait. The server releases each reservation after it builds the text of the answer and before it writes it (7.93, 7.96). The cost before each cap is linear (7.96). | Unit: LJ05 and LJ09 (16.3). API suite: LJ31, LJ32, LJ34, LJ35 and LJ45 (16.8). |
+| T137 | Credentials, data | The client certificate of a ClickHouse source (`auth = "client_certificate"`) gives the login to another person or to another server. The causes are a copy of the private key, a server that is not ClickHouse, a login as `default` or a login with a password. | The key is a secret: `_env` or `_file` only, never in a log, an error or `print-config` (12.10). Hune checks the server certificate and its subjectAltName before it sends the certificate (8.6). It always sends `X-ClickHouse-User` and never sends `X-ClickHouse-Key` in this mode, so ClickHouse checks the certificate and no password (8.3). The account has the contract of 8.12: `readonly = 2` and `SELECT` grants only. The key gives no more rights than the password of the same account. | ClickHouse suite: C16, C17 and C18 (16.9). Configuration suite: K29 (16.5). |
 | T150 to T199 | Alerting | The threats of the alert module. | 31.5 gives each threat with its control. | 31.5 |
 
 ### 12.5 The open mode warning
@@ -1744,14 +1745,14 @@ For a `redis` source, the query is a JSON tree and not text of commands. The par
 
 ### 12.10 Secrets
 
-The secrets are the passwords of the sources of each kind. They are also the PostgreSQL passwords of the store and of the owner role. The password, the token and the header value of a `prometheus` source are secrets too. The PDP token is a secret too.
+The secrets are the passwords of the sources of each kind, and the private key of a ClickHouse client certificate (`client_key`). They are also the PostgreSQL passwords of the store and of the owner role. The password, the token and the header value of a `prometheus` source are secrets too. The PDP token is a secret too.
 
 - A secret accepts only `_env` and `_file` (13.5). A secret in clear text in the file stops the start.
 - Hune reads each secret one time, at start. A change of a secret needs a restart (14.21).
 - A secret never shows in a log line, an error, `print-config`, a metric, a span or an answer. `print-config` and the
   start log show `<hidden>`.
 - The type that holds a secret has no `Debug` or `Display` form that shows the value.
-- The ClickHouse credentials go in the headers `X-ClickHouse-User` and `X-ClickHouse-Key`, never in a URL (section 8).
+- The ClickHouse credentials go in the headers `X-ClickHouse-User` and `X-ClickHouse-Key`, never in a URL (section 8). With `auth = "client_certificate"`, the private key never leaves Hune: it only signs the TLS handshake, and no header holds a secret (8.3, 8.6).
 - The password of a `postgres` source goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`, Hune also requires channel binding (8a.4).
 - The password of a `mongodb` source goes in the SCRAM-SHA-256 exchange of the driver. Hune offers no other mechanism, so a server cannot make it send the password in clear text (8b.4). Hune sets the options of the driver in code, never in a connection string.
 - The password of a `kafka` source goes in the SASL exchange of the key `sasl_mechanism`: SCRAM-SHA-256 or SCRAM-SHA-512, or PLAIN over TLS only (C44, 8c.4). Hune offers no other mechanism. The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12d). Hune reads no property file and no JAAS file.
@@ -1772,9 +1773,9 @@ The secrets are the passwords of the sources of each kind. They are also the Pos
 - The volume: section 5 gives the rules. The root is absolute and canonical, and Hune opens it one time as a
   directory. Each later access uses `openat` with `O_NOFOLLOW`. Each name comes from a validated id. Hune follows and
   makes no symbolic link, in both modes.
-- Each path of the configuration (`_file` values, `ca_file`, `path` of a volume) MUST be absolute. A relative path
+- Each path of the configuration (`_file` values, `ca_file`, `client_cert_file`, `path` of a volume) MUST be absolute. A relative path
   stops the start (13.6).
-- A `_file` value and a CA file must be regular files. Hune does not follow a symbolic link in their last part.
+- A `_file` value, a CA file and the file of `client_cert_file` must be regular files. Hune does not follow a symbolic link in their last part.
 - Hune never builds a path from a value of a request, except from an id that passed the id rule of section 4.
 
 ### 12.12 The ClickHouse account
@@ -1793,6 +1794,8 @@ contract. This paragraph is a summary, and 8.12 wins over it. The contract has t
   reach the network or the disk of the ClickHouse host.
 - No `KILL QUERY` grant, no access management grant, and no other grant. Cancellation uses the close of the connection
   (section 8).
+- A login with a password (`auth = "password"`), or with a client certificate and no password
+  (`auth = "client_certificate"`). The method changes no other item.
 
 8.12 gives the SQL for the production database. The init file `tests/fixtures/clickhouse/init.sql` of 11.32 runs the
 same SQL with the test database `analytics` and a test password:
@@ -1877,7 +1880,7 @@ each check of 8.12, with the database `analytics`.
 
 | Link | Library | Trust roots | Name that Hune checks | Plain link |
 |---|---|---|---|---|
-| ClickHouse | `rustls` in the own `hyper` client | `tls.ca_file` of the block | `tls.server_name` of the block | `http` URL, no `tls` block; warning when the host is not a loopback address |
+| ClickHouse | `rustls` in the own `hyper` client | `tls.ca_file` of the block | `tls.server_name` of the block, in subjectAltName only | `http` URL, no `tls` block; warning when the host is not a loopback address. The value `auth = "client_certificate"` needs TLS (C47). |
 | PostgreSQL source | `tokio-postgres-rustls` | `tls.ca_file` of the block | `tls.server_name` of the block | `sslmode = "disable"`; warning when the host is not a loopback address |
 | MongoDB source | the driver `mongodb` with `rustls` (8b.2) | `tls.ca_file` of the block | The host name of each address that the driver connects to | `tls_mode = "disable"`; warning when a host is not a loopback address |
 | Kafka source | `rustls` in the own client of 8c.4 | `tls.ca_file` of the block | The host of each address that Hune connects to, also in SNI | `tls_mode = "disable"`; warning when a host is not a loopback address (W10) |
@@ -1897,7 +1900,8 @@ Rules for all links:
 - Hune uses no system CA store. The scratch image has none, and `cargo deny` bans `rustls-native-certs`,
   `webpki-roots`, `openssl` and `native-tls` (12.17).
 - A CA file holds 1 to 64 PEM certificates and has 1 MiB at most (13.13).
-- Hune sends no client certificate.
+- Hune sends a client certificate only on the link to a ClickHouse source with `auth = "client_certificate"` (8.6). It
+  sends none on each other link.
 
 ### 12.15 Sensitive data in logs, metrics and traces
 

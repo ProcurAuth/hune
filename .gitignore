@@ -18,6 +18,7 @@
 !/crates/hune-source/tests/fixtures/tls/*
 !/tests/api/tls/*
 !/tests/fixtures/config/*.pem
+!/tests/fixtures/config/client*.key
 
 # Files of Python, of editors and of the operating system.
 __pycache__/

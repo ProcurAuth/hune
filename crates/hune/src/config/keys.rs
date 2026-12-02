@@ -20,6 +20,9 @@ const CHANNEL_DISCORD: &[Term] = &[Term { key: "channel.type", equals: "discord"
 const CHANNEL_PORTAL: &[Term] = &[Term { key: "channel.type", equals: "portal" }];
 const CHANNEL_WEBHOOK: &[Term] = &[Term { key: "channel.type", equals: "webhook" }];
 const CHANNEL_EMAIL: &[Term] = &[Term { key: "channel.type", equals: "email" }];
+// The local mode key of a `clickhouse` block (13.12): the keys of a login method exist only with that method (C46).
+const CLICKHOUSE_PASSWORD: &[Term] = &[Term { key: "clickhouse.auth", equals: "password" }];
+const CLICKHOUSE_CERTIFICATE: &[Term] = &[Term { key: "clickhouse.auth", equals: "client_certificate" }];
 
 const fn text(min: usize, max: usize, rule: TextRule) -> Kind {
     Kind::Text { min, max, rule }
@@ -247,6 +250,10 @@ const KAFKA_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 const KAFKA_SASL_NECESSARY: &str = "`sasl_mechanism` is not `\"none\"`";
 const KAFKA_SASL_FORBIDDEN: &str = "`sasl_mechanism = \"none\"`";
 
+/// The texts of the columns of the keys of the login methods of a `clickhouse` block (C46).
+const CLICKHOUSE_PASSWORD_NECESSARY: &str = "`auth = \"password\"`";
+const CLICKHOUSE_CERTIFICATE_NECESSARY: &str = "`auth = \"client_certificate\"`";
+
 /// The text of the column "Necessary when" of a key of `prometheus "<id>".tls` (C60).
 const PROM_TLS_NECESSARY: &str = "an `https` URL";
 /// The text of the column "Forbidden when" of a key of `prometheus "<id>".tls` (C60).
@@ -278,7 +285,7 @@ const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
 const CHANNEL_OTHER_TYPE: &str = "the type is another";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 260] = [
+static KEYS: [KeyDesc; 263] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -652,12 +659,46 @@ static KEYS: [KeyDesc; 260] = [
         "The HTTP interface of ClickHouse: a URL with the scheme `http` or `https`, a host and an optional port. It has no path, query, fragment or user info.",
     )
     .both(Ref::Str("https://clickhouse:8443")),
-    KeyDesc::new("clickhouse.user", text(1, 256, TextRule::NoControl), "The name of the ClickHouse account.")
-        .forms(Forms::Vef)
-        .both(Ref::Str("hune")),
+    // The login method has no default: a wrong default would hide the credential that the account needs (13.12). It is
+    // the local mode key of the keys of each method (C46).
+    KeyDesc::new(
+        "clickhouse.auth",
+        Kind::Enum(&["password", "client_certificate"]),
+        "The login method of the account (8.2). `password`: the user and the password in the headers of each request. `client_certificate`: the client certificate in the TLS handshake, and the user in the headers (8.3, 8.6).",
+    )
+    .both(Ref::Str("password")),
+    KeyDesc::new(
+        "clickhouse.user",
+        text(1, 256, TextRule::NoControl),
+        "The name of the ClickHouse account, with each value of `auth` (8.12).",
+    )
+    .forms(Forms::Vef)
+    .both(Ref::Str("hune")),
     KeyDesc::new("clickhouse.password", text(1, 1024, TextRule::Any), "The password of the ClickHouse account.")
         .secret()
+        .when(CLICKHOUSE_PASSWORD)
+        .necessary(CLICKHOUSE_PASSWORD_NECESSARY)
+        .forbidden(CLICKHOUSE_CERTIFICATE_NECESSARY)
         .both(Ref::File("/run/secrets/clickhouse/password")),
+    KeyDesc::new(
+        "clickhouse.client_cert_file",
+        Kind::Path,
+        "A PEM file: the client certificate first, then the certificates of its chain (13.13).",
+    )
+    .when(CLICKHOUSE_CERTIFICATE)
+    .necessary(CLICKHOUSE_CERTIFICATE_NECESSARY)
+    .forbidden(CLICKHOUSE_PASSWORD_NECESSARY)
+    .doc_ref(Ref::Str("/run/secrets/clickhouse-client/tls.crt")),
+    KeyDesc::new(
+        "clickhouse.client_key",
+        text(1, 65_536, TextRule::Any),
+        "The private key of the client certificate: one PEM block `PRIVATE KEY` (PKCS #8) of an ECDSA P-256 or P-384 key, an Ed25519 key or an RSA key of 2048 to 4096 bits (13.13).",
+    )
+    .secret()
+    .when(CLICKHOUSE_CERTIFICATE)
+    .necessary(CLICKHOUSE_CERTIFICATE_NECESSARY)
+    .forbidden(CLICKHOUSE_PASSWORD_NECESSARY)
+    .doc_ref(Ref::File("/run/secrets/clickhouse-client/tls.key")),
     KeyDesc::new(
         "clickhouse.database",
         text(1, 64, TextRule::NoControl),
@@ -1866,6 +1907,7 @@ mod tests {
                 "storage.postgres.owner.password",
                 "access.pdp.token",
                 "clickhouse.password",
+                "clickhouse.client_key",
                 "postgres.password",
                 "mongodb.password",
                 "kafka.password",
@@ -1901,6 +1943,7 @@ mod tests {
                 "access.pdp.token",
                 "clickhouse.user",
                 "clickhouse.password",
+                "clickhouse.client_key",
                 "postgres.user",
                 "postgres.password",
                 "mongodb.user",

@@ -92,3 +92,13 @@ CREATE TABLE IF NOT EXISTS analytics.types_extra
 ENGINE = AggregatingMergeTree
 ORDER BY k;
 INSERT INTO analytics.types_extra VALUES (1, 18446744073709551615, 2.5), (2, 7, NULL);
+
+-- C16 and C17: users with a client certificate and no password (8.12). The job `source` gives the server the file
+-- config.d/tls_client.xml, so its HTTPS interface checks the client certificates of the test CA. The CN of the test
+-- client certificate is hune-cert, so hune_cert_other refuses it.
+CREATE USER IF NOT EXISTS hune_cert IDENTIFIED WITH ssl_certificate CN 'hune-cert'
+    DEFAULT DATABASE analytics SETTINGS PROFILE 'hune_readonly';
+GRANT SELECT ON analytics.* TO hune_cert;
+CREATE USER IF NOT EXISTS hune_cert_other IDENTIFIED WITH ssl_certificate CN 'someone-else'
+    DEFAULT DATABASE analytics SETTINGS PROFILE 'hune_readonly';
+GRANT SELECT ON analytics.* TO hune_cert_other;

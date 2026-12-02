@@ -5,11 +5,11 @@
 use super::lifecycle::StartError;
 use super::source_blocks::{kafka_blocks, mongo_blocks, mysql_blocks, postgres_blocks, prom_blocks, redis_blocks};
 use super::state::{AppState, StopStage};
-use crate::config::{ClickHouseConfig, Config};
+use crate::config::{ClickHouseAuthConfig, ClickHouseConfig, Config};
 use hune_core::ids::SourceId;
 use hune_source::{
-    AnySource, ClickHouseSource, ClickHouseSourceConfig, KafkaSource, MongoSource, MySqlSource, PostgresSource,
-    PromSource, RedisSource, ResultMemoryBudget, SourceKind, SourceState, SourceTls,
+    AnySource, ClickHouseAuth, ClickHouseSource, ClickHouseSourceConfig, ClientIdentity, KafkaSource, MongoSource,
+    MySqlSource, PostgresSource, PromSource, RedisSource, ResultMemoryBudget, SourceKind, SourceState, SourceTls,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -24,7 +24,15 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
         host: c.url.host.clone(),
         port: c.url.port,
         user: c.user.clone(),
-        password: c.password.expose().to_owned(),
+        auth: match &c.auth {
+            ClickHouseAuthConfig::Password(password) => ClickHouseAuth::Password(password.expose().to_owned()),
+            ClickHouseAuthConfig::ClientCertificate { cert_pem, key, .. } => {
+                ClickHouseAuth::ClientCertificate(ClientIdentity {
+                    cert_pem: cert_pem.clone(),
+                    key_pem: key.expose().as_bytes().to_vec(),
+                })
+            }
+        },
         database: c.database.clone(),
         tls: c.tls.as_ref().map(|t| SourceTls { ca_pem: t.ca_pem.clone(), server_name: t.server_name.clone() }),
         connect_timeout: c.connect_timeout,
@@ -340,12 +348,33 @@ mod tests {
         let cfg = source_config(&config.clickhouse[0]).unwrap();
         assert_eq!(cfg.id.as_str(), "prod");
         assert_eq!((cfg.host.as_str(), cfg.port, cfg.https), ("127.0.0.1", 8123, false));
-        assert_eq!(cfg.password, "secret-password");
+        assert_eq!(cfg.auth, ClickHouseAuth::Password("secret-password".to_owned()));
         assert!(!format!("{cfg:?}").contains("secret-password"));
         let (sources, budget) = build_sources(&config).unwrap();
         assert_eq!(sources.len(), 1);
         assert_eq!((budget.total(), budget.in_use()), (config.server.max_result_memory_bytes, 0));
         assert_eq!(sources[0].state(), SourceState::Unknown);
+    }
+
+    #[test]
+    fn maps_the_client_certificate_with_no_password_and_hides_the_key_in_debug() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = test_config(dir.path());
+        config.clickhouse[0].auth = ClickHouseAuthConfig::ClientCertificate {
+            cert_file: "/run/secrets/clickhouse-client/tls.crt".into(),
+            cert_pem: b"cert-bytes".to_vec(),
+            key: crate::config::Secret::new("key-text-marker".to_owned()),
+        };
+        let cfg = source_config(&config.clickhouse[0]).unwrap();
+        assert_eq!(
+            cfg.auth,
+            ClickHouseAuth::ClientCertificate(ClientIdentity {
+                cert_pem: b"cert-bytes".to_vec(),
+                key_pem: b"key-text-marker".to_vec(),
+            })
+        );
+        assert!(!format!("{cfg:?}").contains("key-text-marker"));
+        assert!(!format!("{cfg:?}").contains("secret-password"));
     }
 
     /// A block `mysql "<id>"` as the configuration gives it, with no TLS on the loopback address.

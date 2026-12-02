@@ -31,7 +31,14 @@ fn secret_variables() -> Value {
 
 /// Each string of the configuration that must never be in an answer or a log line.
 fn config_secrets(c: &Config) -> Vec<String> {
-    let mut out: Vec<String> = c.clickhouse.iter().map(|b| b.password.expose().to_owned()).collect();
+    let mut out: Vec<String> = c
+        .clickhouse
+        .iter()
+        .map(|b| match &b.auth {
+            crate::config::ClickHouseAuthConfig::Password(p) => p.expose().to_owned(),
+            crate::config::ClickHouseAuthConfig::ClientCertificate { key, .. } => key.expose().to_owned(),
+        })
+        .collect();
     if let crate::config::AccessConfig::Authzen(a) = &c.access {
         out.push(a.pdp.token.expose().to_owned());
     }
@@ -361,7 +368,10 @@ fn loaded_password(form: &str) -> (Config, String) {
     std::fs::write(&file, text).unwrap();
     let loaded = load(&file, &CapturedEnvironment::from_pairs(env)).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(loaded.config.server.query_inspect);
-    assert_eq!(loaded.config.clickhouse[0].password.expose(), marker);
+    let crate::config::ClickHouseAuthConfig::Password(password) = &loaded.config.clickhouse[0].auth else {
+        panic!("the reference block has auth = \"password\"")
+    };
+    assert_eq!(password.expose(), marker);
     (loaded.config, marker)
 }
 
@@ -372,7 +382,7 @@ async fn a_password_from_a_file_or_a_variable_never_shows_in_an_answer_or_a_log_
         let fake = Fake::start(queries(FRAME_BODY)).await;
         let h = start_with_fake(&fake, fill, |c| {
             c.server.query_inspect = loaded.server.query_inspect;
-            c.clickhouse[0].password = loaded.clickhouse[0].password.clone();
+            c.clickhouse[0].auth = loaded.clickhouse[0].auth.clone();
         })
         .await;
         let e = etag(&h, "nodes").await;

@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use hclconf::{Checked, ConfigError, ResolvedKey, Value};
 
 use super::ReadMode;
-use super::ca::read_ca_file;
+use super::ca::{read_ca_file, read_client_cert_file};
+use super::client_key::check_client_key;
 use super::pubkeys::{ParsedKey, PublicKeyInfo, parse_public_key_set};
 use super::url::{
     ChannelPath, ChannelScheme, HttpUrl, PUBLIC_URL_RULE, channel_url_rule, parse_channel_url, parse_http_url,
@@ -20,7 +21,8 @@ use crate::access::{PepInputs, SourceInfo};
 /// What stage 2 reads and keeps for the typed configuration.
 #[derive(Debug, Default)]
 pub struct Stage2 {
-    /// The bytes of each CA file, by the key path of the `ca_file` key.
+    /// The bytes of each CA file, by the key path of the `ca_file` key. The bytes of each file of
+    /// `clickhouse "<id>".client_cert_file` are here too, by the path of that key.
     pub ca: HashMap<String, Vec<u8>>,
     /// The keys of `access.identity.public_keys`.
     pub public_keys: Vec<PublicKeyInfo>,
@@ -766,7 +768,8 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                 }
             }
             // 13.18: `check-files` reads no CA file.
-            path if path.ends_with(".ca_file") && !mode.reads_ca_files() => {}
+            path if (path.ends_with(".ca_file") || path == "clickhouse.client_cert_file") && !mode.reads_ca_files() => {
+            }
             // 29.12: a command other than `serve`, `check-config` and `print-config` does not read the CA file of the
             // channels, and does not read the CA file of the state database.
             "alerting.ca_file" | "alerting.postgres.tls.ca_file" if mode != ReadMode::All => {}
@@ -798,6 +801,18 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                 }
                 Err(message) => fail(message),
             },
+            "clickhouse.client_cert_file" => match read_client_cert_file(text) {
+                Ok(bytes) => {
+                    stage.ca.insert(key.display.clone(), bytes);
+                }
+                Err(message) => fail(message),
+            },
+            // The key is a secret: no message of the check holds a byte of it (13.13).
+            "clickhouse.client_key" => {
+                if let Err(message) = check_client_key(text) {
+                    fail(message);
+                }
+            }
             _ => {}
         }
         if let Some(message) = problem {

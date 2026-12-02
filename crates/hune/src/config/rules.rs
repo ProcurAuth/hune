@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45, C60 to C66,
+//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45, C47, C48, C60 to C66,
 //! C70 to C72, C74, C80 to C84, C90 to C96 and C99 to C104 (stage 3 of 13.19) and the warnings W1 to W15, W18, W19
 //! and W30 to W36 (13.15, 29.9).
 //!
-//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C66, C73, C83, C97 and C98 as mode errors in stage 1.
+//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C46, C66, C73, C83, C97 and C98 as mode errors in stage 1.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -11,6 +11,7 @@ use hclconf::{Checked, ConfigError, Value};
 use hune_core::limits::{MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPEAT_PER_SECTION};
 
 use super::Warning;
+use super::client_key::{KeyMismatch, check_client_key, key_matches_certificate};
 use super::keys::SCHEMA;
 use super::stage2::{Stage2, parse_host_port};
 use super::url::{HttpUrl, is_loopback_host};
@@ -164,6 +165,11 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
                 format!("`{url_key}` ({}) has the scheme http and forbids the block tls", quote(&url.text)),
             ));
         }
+    }
+
+    // C47 and C48: the login of a clickhouse block with a client certificate.
+    for label in c.labels("clickhouse") {
+        client_certificate_rules(c, stage, label, &mut errors);
     }
 
     // C8: telemetry.otlp_endpoint and telemetry.ca_file.
@@ -480,6 +486,48 @@ fn alerting_store(c: &Checked, errors: &mut Vec<ConfigError>) {
                 volume.shown
             ),
         ));
+    }
+}
+
+/// C47 and C48 for one `clickhouse` block with `auth = "client_certificate"`. C48 needs the value of the key and the
+/// bytes of the certificate file: a read mode that does not read them skips it (13.14).
+fn client_certificate_rules(c: &Checked, stage: &Stage2, label: &str, errors: &mut Vec<ConfigError>) {
+    if text_in(c, label, "clickhouse.auth") != Some("client_certificate") {
+        return;
+    }
+    let name = |key: &str| format!("clickhouse {}.{key}", quote(label));
+    // C47: the certificate goes in the TLS handshake, so the URL has the scheme `https`.
+    if let Some((url, _)) = stage.urls.get(&name("url"))
+        && !url.https
+    {
+        errors.push(contradiction(
+            &format!("{}, {}", name("auth"), name("url")),
+            format!(
+                "`{}` (\"client_certificate\") sends the certificate in the TLS handshake, and `{}` has the scheme \"http\"; give an https URL",
+                name("auth"),
+                name("url")
+            ),
+        ));
+    }
+    // C48: the key is the key of the first certificate. Stage 2 reports a key or a file that is not valid.
+    let (Some(cert), Some(key)) =
+        (c.get_in(label, "clickhouse.client_cert_file"), c.get_in(label, "clickhouse.client_key"))
+    else {
+        return;
+    };
+    let (Some(pem), Value::Str(text)) = (stage.ca.get(&cert.display), &key.value) else { return };
+    let Ok(signing_key) = check_client_key(text) else { return };
+    if let Err(why) = key_matches_certificate(pem, signing_key) {
+        let mut message = format!(
+            "the key of `{}` (value hidden) is not the key of the first certificate of `{}` ({})",
+            name("client_key"),
+            name("client_cert_file"),
+            cert.value.print()
+        );
+        if let KeyMismatch::NoCompare(reason) = why {
+            message.push_str(&format!(": {reason}"));
+        }
+        errors.push(contradiction(&format!("{}, {}", name("client_key"), name("client_cert_file")), message));
     }
 }
 

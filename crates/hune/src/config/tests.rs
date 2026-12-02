@@ -21,6 +21,8 @@ const CA_A: &str = include_str!("../../../../tests/fixtures/config/ca-a.pem");
 const CA_B: &str = include_str!("../../../../tests/fixtures/config/ca-b.pem");
 const JWKS: &str = include_str!("../../../../tests/fixtures/config/jwks.json");
 const ED_PEM: &str = include_str!("../../../../tests/fixtures/config/ed25519.pub.pem");
+const CLIENT_CERT: &str = include_str!("../../../../tests/fixtures/config/client.pem");
+const CLIENT_KEY: &str = include_str!("../../../../tests/fixtures/config/client.key");
 const REFERENCE_DOC: &str = include_str!("../../../../docs/configuration-reference.md");
 
 /// The local file with its volume as a read-only store: no primary store, a title, no history.
@@ -36,8 +38,10 @@ fn stores_read_only_postgres(text: &str) -> String {
 }
 
 /// The secret files that the example files name, and the test files that replace them.
-const FILES: [(&str, &str, &str); 41] = [
+const FILES: [(&str, &str, &str); 43] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
+    ("/run/secrets/clickhouse-client/tls.crt", "chc-tls.crt", CLIENT_CERT),
+    ("/run/secrets/clickhouse-client/tls.key", "chc-tls.key", CLIENT_KEY),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", CA_A),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
     ("/run/secrets/pg/password", "pg-pw", "pgpass\r\n"),
@@ -522,7 +526,7 @@ fn the_typed_config_holds_the_values_of_the_local_file() {
     assert_eq!((ch.url.https, ch.url.host.as_str(), ch.url.port), (true, "clickhouse", 8443));
     assert_eq!(ch.url.text, "https://clickhouse:8443");
     assert_eq!(ch.user, "hune");
-    assert_eq!(ch.password.expose(), "chpass");
+    assert_eq!(crate::config::test_support::ch_password(ch), "chpass");
     assert_eq!(ch.database, "analytics");
     let tls = ch.tls.as_ref().unwrap();
     assert_eq!(tls.server_name, "clickhouse");
@@ -1026,7 +1030,8 @@ fn k04_two_forms_none_and_bad_sources_name_the_attribute() {
             )
         );
     }
-    assert_eq!(fx.load_env(&env_text, &[("CH_PW", "pw")]).unwrap().config.clickhouse[0].password.expose(), "pw");
+    let loaded = fx.load_env(&env_text, &[("CH_PW", "pw")]).unwrap();
+    assert_eq!(crate::config::test_support::ch_password(&loaded.config.clickhouse[0]), "pw");
     // The names that a file cannot name.
     for name in ["SSL_CERT_FILE", "SSL_CERT_DIR"] {
         let t = env_text.replace("CH_PW", name);
@@ -1056,7 +1061,7 @@ fn k04_file_content_rules_with_the_real_keys() {
     let with_content = |content: &[u8]| {
         crate::config::test_support::write_file(fx.dir.path().join("pw"), content).unwrap();
         let text = set(&local, "clickhouse.password_file", &quoted(&fx.path("pw")));
-        fx.load(&text).map(|l| l.config.clickhouse[0].password.expose().to_string())
+        fx.load(&text).map(|l| crate::config::test_support::ch_password(&l.config.clickhouse[0]).to_string())
     };
     assert_eq!(with_content(b"pw").unwrap(), "pw");
     assert_eq!(with_content(b"pw\n").unwrap(), "pw");
@@ -2005,6 +2010,7 @@ fn the_schema_values_have_the_kinds_of_the_typed_config() {
 mod adhoc;
 mod alerting;
 mod alerting_postgres;
+mod clickhouse_auth;
 mod geomap;
 mod inspect;
 mod kafka;

@@ -95,7 +95,7 @@ fn a_partial_mode_loads_a_file_whose_other_blocks_have_no_files() {
         // The typed configuration holds placeholders. A secret never shows.
         let ch = &loaded.config.clickhouse[0];
         assert_eq!(ch.id, "prod");
-        assert_eq!(ch.password.expose(), "");
+        assert_eq!(crate::config::test_support::ch_password(ch), "");
         assert!(ch.tls.as_ref().unwrap().ca_pem.is_empty());
         let AccessConfig::Authzen(authzen) = &loaded.config.access else { panic!("authzen expected") };
         assert_eq!(authzen.identity.public_keys, "");
@@ -118,7 +118,7 @@ fn load_still_reads_everything() {
     assert!(!all.is_empty());
     let loaded = fx.load_mode(&fx.distributed(), ReadMode::All).unwrap();
     assert!(loaded.mode.is_complete());
-    assert_eq!(loaded.config.clickhouse[0].password.expose(), "chpass");
+    assert_eq!(crate::config::test_support::ch_password(&loaded.config.clickhouse[0]), "chpass");
     assert_eq!(entry(&loaded, "clickhouse \"prod\".password").value, "<hidden>");
 }
 

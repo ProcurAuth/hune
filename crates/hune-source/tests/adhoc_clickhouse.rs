@@ -40,7 +40,7 @@ fn source() -> ClickHouseSource {
         host: a.ip().to_string(),
         port: a.port(),
         user: "hune".into(),
-        password: "hune-test-password".into(),
+        auth: hune_source::ClickHouseAuth::Password("hune-test-password".into()),
         database: "analytics".into(),
         tls: None,
         connect_timeout: Duration::from_secs(5),

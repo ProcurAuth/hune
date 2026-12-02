@@ -464,6 +464,7 @@ access { mode = "open" }
 clickhouse "prod" {
   label              = "Production"
   url                = "http://127.0.0.1:1"
+  auth               = "password"
   user               = "hune"
   password_file      = "%(password)s"
   database           = "analytics"
@@ -481,6 +482,7 @@ HCL_CONF = """
 clickhouse "conf" {
   label              = "Conformance"
   url                = "http://127.0.0.1:1"
+  auth               = "password"
   user               = "hune"
   password_file      = "%(password)s"
   database           = "analytics"

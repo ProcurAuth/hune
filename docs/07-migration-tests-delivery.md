@@ -1868,6 +1868,7 @@ sample, unchanged. The Prometheus case PQ05 (16.9p) adds a check against the rea
 | K26 | The block `redis "<id>"`: each key at its minimum and its maximum; each list at its least and its most items, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `account_check` and of `tls_mode`, with the keys that the mode forbids. Also the rules of a key pattern, the user `default`, the forms of `host`, C80 to C84, W18 and W19, and the line of `print-config` for each key. |
 | K27 | `check-files` (13.19a), with the binary in a container with `--network none`. A volume with a dashboard that is not valid, a folder with no `_folder.json` and one uid in two folders gives one line for each error, in the order of 13.19a, and the exit code 1. A good volume gives no output and the exit code 0. A file whose secret files and CA files do not exist passes, because the command reads none of them. A configuration error gives the errors of 13.14 and opens no volume. A file with no block `storage.volume` gives its error and the exit code 1. The command passes while another process holds the lock of the primary volume. After the run, the names, the sizes and the times of change of each entry of the volume are the same. No `--config` gives the exit code 2. |
 | K28 | No key sets a path prefix (6.1). The attribute `base_path` in the block `server` stops the start with `server.base_path: unknown attribute` and its line, also with the value `"/"`. `print-config`, `print-reference` and the reference have no key of a prefix. `alerting.public_url` with a path, such as `https://hune.example.org/hune`, passes with no other key. |
+| K29 | The key `auth` of a block `clickhouse "<id>"` (13.12): tests in `crates/hune/src/config/tests/clickhouse_auth.rs`. An absent `auth` stops the start. Each value runs with the keys that it needs, and a key of the other value gives the mode error of C46. Each form of 13.5 for `client_key`, a key in clear text and a relative `client_cert_file` stop the start. Each check of 13.13 has a test: a file with no certificate, a key in the form PKCS #1, SEC1 or encrypted, and a key of another type. C47 with an `http` URL, and C48 with the key of another certificate, stop the start. No error message holds a byte of the key. The attributes `insecure_skip_verify`, `verify` and `skip_verify` of the block `tls` stop the start with `unknown attribute`. `print-config` shows `<hidden>` and the source of the key. |
 
 ### 16.6 Store conformance suite
 
@@ -2055,6 +2056,9 @@ The lookup join adds the cases LJ30 to LJ49 (7.90 to 7.99). They are tests of `c
 The `source` job runs these cases on two ClickHouse versions: the version that 19.4 names and the latest LTS release.
 Each version has a tag and a digest in `tests/images.lock`. Each test ClickHouse runs `tests/fixtures/clickhouse/init.sql`
 at its first start (16.8): the profile and the user of 8.12, with the test database `analytics`.
+The job also gives the server `tests/fixtures/clickhouse/config.d/tls_client.xml` and the file
+`tests/fixtures/clickhouse/users.d/hune-cert.xml`. Thus its HTTPS interface checks the client certificates of the test
+CA (`verificationMode` `relaxed`), and the users of C16 and C17 exist.
 
 | Case | Check |
 |---|---|
@@ -2072,6 +2076,9 @@ at its first start (16.8): the profile and the user of 8.12, with the test datab
 | C12 | A `SETTINGS` clause in the SQL gives an error of ClickHouse, and the query does not run, in each of these cases: a value above a constraint of the profile; `result_overflow_mode = 'break'`; `timeout_overflow_mode = 'break'`; `read_overflow_mode = 'break'` (the `CONST` constraints of 8.12). |
 | C13 | After 15 s without a query, the next query succeeds on the first attempt: the client never sends on a connection that ClickHouse closed (its `keep_alive_timeout` is 10 s). |
 | C14 | Two queries of one panel. The test sends two requests with `ref`. `system.query_log` holds two rows with two `query_id`, and the `log_comment` of each has its `ref` (8.10). A client that closes the connection of the first request leaves the second query running, and the first query leaves `system.processes` within 2 s. |
+| C16 | A login with a client certificate (`auth = "client_certificate"`, 8.12) on the HTTPS interface. The probe gives `up`, and a query gives `currentUser()` = the user of the block. The same holds for the user of the file `users.d` of 8.12. Raw requests prove the rules of 8.3 on ClickHouse: the certificate with `X-ClickHouse-Key` gives 516, and a request with no `X-ClickHouse-User` uses the user `default`. A user with a password still works with `auth = "password"` on the same server. |
+| C17 | A client certificate that ClickHouse refuses. A certificate of another CA gives the TLS alert `unknown_ca`, and a certificate whose CN is not a name of the user gives the code 516. Each gives `502 source_misconfigured` and the state `misconfigured`. The message names the alert or the code, and it holds no byte of the key. |
+| C18 | A server certificate with the name in the CN only and no subjectAltName. The probe gives `misconfigured`, and the message holds `certificate is not valid for any names`. The same server certificate with the name in subjectAltName gives `up`. One ClickHouse serves one certificate, so the case runs against the TLS server of `crates/hune-source/tests/tls.rs`. The tests of this file also refuse a client certificate in the handshake of TLS 1.2 and after the handshake of TLS 1.3. |
 | C20 | An open `custom` variable with the value `x' OR 1=1 --` in a string: ClickHouse receives one query with the escaped literal, and the result has no row. |
 | C21 | A closed `custom` variable with a value outside the options: no query reaches ClickHouse. The options query of a `query` variable keeps 10,000 rows (a result of 10,001 rows gives `422 query_limit`) with the member `true` and with `false`. |
 | C22 | A `query` variable with a value outside its options runs as free text: ClickHouse receives the query with the literal, and the answer is the same as for a `text` variable. |
@@ -3847,6 +3854,7 @@ access {
 clickhouse "prod" {
   label              = "Production"
   url                = "https://clickhouse.example.internal:8443"
+  auth               = "password"
   user               = "hune"
   password_file      = "/run/secrets/clickhouse_password"
   database           = "analytics"
@@ -4242,6 +4250,7 @@ data:
     clickhouse "prod" {
       label                      = "Production"
       url                        = "https://clickhouse.example.internal:8443"
+      auth                       = "password"
       user                       = "hune"
       password_file              = "/etc/hune/secrets/clickhouse/password"
       database                   = "analytics"

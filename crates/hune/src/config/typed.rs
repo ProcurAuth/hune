@@ -289,7 +289,15 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             label: c.text("clickhouse.label")?,
             url: http_url(&c, "clickhouse.url")?,
             user: c.text("clickhouse.user")?,
-            password: c.secret("clickhouse.password")?,
+            auth: match c.text("clickhouse.auth")?.as_str() {
+                "password" => ClickHouseAuthConfig::Password(c.secret("clickhouse.password")?),
+                "client_certificate" => ClickHouseAuthConfig::ClientCertificate {
+                    cert_file: c.path("clickhouse.client_cert_file")?,
+                    cert_pem: c.ca_pem("clickhouse.client_cert_file", stage)?.unwrap_or_default(),
+                    key: c.secret("clickhouse.client_key")?,
+                },
+                _ => return Err(internal("clickhouse.auth", "a checked value is not a login method")),
+            },
             database: c.text("clickhouse.database")?,
             tls: c.tls("clickhouse.tls", stage)?,
             connect_timeout: c.duration("clickhouse.connect_timeout")?,

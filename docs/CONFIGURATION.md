@@ -30,7 +30,7 @@ A key `<name>` that accepts the indirection has three forms. Give exactly one.
 | `<name>_env = "VAR"` | The value is in the environment variable `VAR`. |
 | `<name>_file = "/path"` | The value is the content of the file, without the last line end. |
 
-A secret (a password or a token) accepts only `_env` and `_file`. A secret in clear text stops the start. A variable that is not set, an empty value and a file that Hune cannot read stop the start.
+A secret (a password, a token or a private key) accepts only `_env` and `_file`. A secret in clear text stops the start. A variable that is not set, an empty value and a file that Hune cannot read stop the start.
 
 ## The blocks
 
@@ -82,6 +82,7 @@ access { mode = "open" }
 clickhouse "main" {
   label              = "Main"
   url                = "http://127.0.0.1:8123"
+  auth               = "password"
   user               = "default"
   password_env       = "CLICKHOUSE_PASSWORD"
   database           = "default"
@@ -98,6 +99,36 @@ alerting { enabled = false }
 ```
 
 The block `alerting` is always in the file. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file with each key.
+
+## A ClickHouse source with a client certificate
+
+The key `auth` of a `clickhouse` block has no default. The value `password` sends the user and the password in each request. The value `client_certificate` sends a client certificate in the TLS handshake and no password. It needs an `https` URL. The key `user` is necessary with each value: it names the ClickHouse user.
+
+```hcl
+clickhouse "prod" {
+  label              = "Production"
+  url                = "https://clickhouse:8443"
+  auth               = "client_certificate"
+  user               = "hune"
+  client_cert_file   = "/run/secrets/clickhouse-client/tls.crt"
+  client_key_file    = "/run/secrets/clickhouse-client/tls.key"
+  database           = "analytics"
+  connect_timeout    = "5s"
+  max_execution_time = "1m"
+  max_result_rows    = 100000
+  max_result_bytes   = 33554432
+  max_query_size     = 1048576
+  max_concurrent     = 16
+  queue_wait         = "5s"
+
+  tls {
+    ca_file     = "/run/secrets/clickhouse/ca.pem"
+    server_name = "clickhouse"
+  }
+}
+```
+
+The file of `client_cert_file` holds the certificate first, then its chain. The key `client_key` is a secret: give `client_key_file` or `client_key_env`. Its value is one PEM block `PRIVATE KEY` (PKCS #8). The keys `password_env` and `password_file` stop the start in this mode. `print-config` shows the path of the certificate and hides the key. [Operations](OPERATIONS.md) tells what the ClickHouse account and the server need.
 
 ## A Kafka source
 
