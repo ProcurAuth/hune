@@ -732,7 +732,7 @@ fn alerting_config(
                 },
             },
             "webhook" => ChannelKind::Webhook {
-                url: c.text("channel.url")?,
+                url: c.secret("channel.url")?,
                 plain_http: c.boolean("channel.plain_http")?,
                 header_name: c.text("channel.header_name")?,
                 header_value: c.secret("channel.header_value")?,

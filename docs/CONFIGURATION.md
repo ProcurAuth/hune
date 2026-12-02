@@ -444,6 +444,7 @@ channel "ops-telegram" {
 ```
 
 - A secret of a channel accepts only `_env` and `_file`. The secrets are `bot_token`, `webhook_url`, `api_key`, `header_value` and `password`.
+- The key `url` of a `webhook` channel is not a secret. It accepts `url`, `url_env` and `url_file`. Use `url_env` or `url_file` when the URL holds a token. Hune then hides the value in `print-config` and in the start log.
 - `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.
 - Each channel uses TLS, except a `portal` or `webhook` channel with `plain_http = true`. The key `plain_http` is necessary for these two types. The value `true` needs an `http` URL and sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.
 - `alerting.public_url` is the address of Hune in the link of each message, with the path prefix of the proxy, for example `https://hune.example.org/hune`. It is the one place in the file that knows the prefix. With two prefixes, give the prefix that people use.

@@ -1725,8 +1725,10 @@ static KEYS: [KeyDesc; 253] = [
     KeyDesc::new(
         "channel.url",
         text(1, 2048, TextRule::NoControl),
-        "A URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5).",
+        "A URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5). The URL can hold a token: give it with `url_env` or `url_file`. `print-config` and the start log show a value of `url_env` or `url_file` as `<hidden>`, with its source. Each error shows it as `(value hidden)`.",
     )
+    .forms(Forms::Vef)
+    .hide_value()
     .when(CHANNEL_WEBHOOK)
     .necessary(CHANNEL_WEBHOOK_NECESSARY)
     .forbidden(CHANNEL_OTHER_TYPE),
@@ -1897,6 +1899,7 @@ mod tests {
                 "channel.bot_token",
                 "channel.webhook_url",
                 "channel.api_key",
+                "channel.url",
                 "channel.header_value",
                 "channel.user",
                 "channel.password",

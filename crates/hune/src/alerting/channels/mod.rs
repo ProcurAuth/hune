@@ -239,7 +239,7 @@ impl Client {
                     ("idempotency-key", out.key.to_owned()),
                     (header_name.as_str(), header_value.expose().to_owned()),
                 ];
-                (url.clone(), out.text.to_owned(), headers)
+                (url.expose().to_owned(), out.text.to_owned(), headers)
             }
             ChannelKind::Telegram { base_url, bot_token, chat_id } => {
                 let url = format!("{}/bot{}/sendMessage", base_url.trim_end_matches('/'), bot_token.expose());

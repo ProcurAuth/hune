@@ -54,7 +54,7 @@ pub fn alerting_keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
         label: format!("Channel {name}"),
         timeout: Duration::from_secs(5),
         kind: ChannelKind::Webhook {
-            url: format!("https://{CHANNEL_HOST}/hune"),
+            url: Secret::new(format!("https://{CHANNEL_HOST}/hune")),
             plain_http: false,
             header_name: "Authorization".to_owned(),
             header_value: Secret::new("test-token-0001".to_owned()),

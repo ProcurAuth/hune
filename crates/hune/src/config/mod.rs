@@ -184,8 +184,8 @@ pub enum ChannelKind {
     },
     /// A `POST` with a JSON body (28.5).
     Webhook {
-        /// The URL.
-        url: String,
+        /// The URL. It can hold a token, so `Debug` hides it.
+        url: Secret,
         /// True sends each request with no TLS (28.2 rule 11). The scheme of `url` agrees with it (C104).
         plain_http: bool,
         /// The header that carries the credential.
@@ -806,7 +806,8 @@ fn effective_of_keys(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<
             let (value, json) = if !key.is_read() {
                 let text = key.value.print();
                 (text.clone(), hclconf::value::json_string(&text))
-            } else if key.secret {
+            } else if key.secret || (key.path == "channel.url" && key.source != hclconf::Source::File) {
+                // `channel.url` can hold a token: a value of `url_env` or `url_file` shows as hidden (13.20).
                 (HIDDEN_VALUE.to_string(), format!("\"{HIDDEN_VALUE}\""))
             } else if key.path == "mongodb.uri" {
                 // The URI with its secret parts hidden, for each form (13.20). The text of the engine is never shown.

@@ -64,7 +64,7 @@ pub(super) fn portal(base_url: &str, plain_http: bool) -> ChannelKind {
 
 pub(super) fn webhook(url: &str, plain_http: bool) -> ChannelKind {
     ChannelKind::Webhook {
-        url: url.to_owned(),
+        url: Secret::new(url.to_owned()),
         plain_http,
         header_name: "X-Hune-Key".to_owned(),
         header_value: Secret::new(HEADER_VALUE.to_owned()),

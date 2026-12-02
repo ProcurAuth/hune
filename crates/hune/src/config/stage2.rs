@@ -506,8 +506,15 @@ fn check_alerting_key(key: &ResolvedKey, checked: &Checked, stage: &mut Stage2) 
             }
             return None;
         }
-        let shown = if key.secret { hclconf::secret::HIDDEN.to_string() } else { quote(text) };
-        Some(format!("expected {}, found {shown}", channel_url_rule(path, scheme)))
+        // A value of `_env` or `_file` can hold a token: show only its source (13.20).
+        let rule = channel_url_rule(path, scheme);
+        Some(if key.secret {
+            format!("expected {rule}, found {}", hclconf::secret::HIDDEN)
+        } else if key.source == hclconf::Source::File {
+            format!("expected {rule}, found {}", quote(text))
+        } else {
+            format!("expected {rule}, found {} from {}", hclconf::secret::HIDDEN, key.source.text())
+        })
     };
     match key.path {
         "alerting.public_url" => match parse_public_url(text) {
