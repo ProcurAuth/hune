@@ -217,6 +217,8 @@ function parseRoute() {
   if (rel === "") return { kind: "list" };
   const match = /^d\/([a-z0-9][a-z0-9-]{0,39})(?:\/([^/]+))?\/?$/.exec(rel);
   if (match) return { kind: "dashboard", uid: match[1], slug: match[2] || null };
+  // The alert pages (30a.2): their module loads with import() only on this route, so the dashboard page does not load it (30a.1 rule 4).
+  if (rel === "alerts") return { kind: "alerts" };
   return { kind: "none" };
 }
 
@@ -268,7 +270,7 @@ async function show({ entry = null } = {}) {
   const isEntry = entry === null ? !shownOnce : entry;
   shownOnce = true;
   const route = parseRoute();
-  if (current && route.kind === "dashboard" && current.kind === "dashboard" && current.uid === route.uid && current.locationChanged) {
+  if (current && route.kind === current.kind && (route.kind === "alerts" || (route.kind === "dashboard" && current.uid === route.uid)) && current.locationChanged) {
     current.locationChanged();
     return;
   }
@@ -292,6 +294,9 @@ async function show({ entry = null } = {}) {
     } else if (route.kind === "dashboard") {
       const mod = await import("./dashboard.js");
       page = await mod.mount({ ...ctx, uid: route.uid, slug: route.slug });
+    } else if (route.kind === "alerts") {
+      const mod = await import("./alert/page.js");
+      page = await mod.mount(ctx);
     } else {
       notFoundPage();
     }
