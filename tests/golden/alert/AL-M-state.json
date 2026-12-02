@@ -1,0 +1,302 @@
+{"cases": [
+  {"id": "AL-M01", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "word": "FIRING", "level": "warning", "series": [["host=a", 31, "warning"]]}]},
+    {"at": "12:01", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:01:30"}]}
+  ]},
+  {"id": "AL-M02", "alert": {"fire_after": "3m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:01", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:02", "event": {"run": [["a", 55]]}, "series": [{"key": "host=a", "state": "breach", "level": "critical", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:03", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:03:30"}]}
+  ]},
+  {"id": "AL-M03", "alert": {"fire_after": "2m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:01", "event": {"run": [["a", 10]]}, "series": [], "incidents": [], "rows": []},
+    {"at": "12:02", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:02"}], "incidents": [], "rows": []},
+    {"at": "12:03", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:02"}], "incidents": [], "rows": []},
+    {"at": "12:04", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:04:30"}]}
+  ]},
+  {"id": "AL-M04", "alert": {"keep_firing_for": "5m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:02", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:03", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:04", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:05", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:06", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:06:30"}]}
+  ]},
+  {"id": "AL-M05", "alert": {"keep_firing_for": "5m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:02", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:03", "event": {"run": [["a", 35]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:04", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:04"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:05", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:04"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:06", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:04"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:07", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:04"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:08", "event": {"run": [["a", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:04"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:09", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:09:30"}]}
+  ]},
+  {"id": "AL-M06", "alert": {"every": "10s"}, "events": [
+    {"at": "12:00:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"], "transitions": ["incident_open", "join", "message_created"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:10", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]], "transitions": ["leave", "incident_close", "message_cancelled"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "cancelled", "detail": "incident_closed"}]}
+  ]},
+  {"id": "AL-M07", "alert": {"every": "20s"}, "events": [
+    {"at": "12:00:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:20", "event": {"run": [["a", 31], ["b", 25]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=b"]}], "rows": []},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "word": "FIRING", "series": [["host=a", 31, "warning"], ["host=b", 25, "warning"]]}]}
+  ]},
+  {"id": "AL-M08", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "word": "FIRING", "level": "warning"}]},
+    {"at": "12:01", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "pending", "step": 1, "due": "12:01:30"}]},
+    {"at": "12:01:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "sent", "word": "RAISED", "level": "critical"}]}
+  ]},
+  {"id": "AL-M09", "alert": {"every": "20s"}, "events": [
+    {"at": "12:00:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:20", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": []},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "word": "FIRING", "level": "critical", "series": [["host=a", 61, "critical"]]}]}
+  ]},
+  {"id": "AL-M10", "events": [
+    {"at": "12:00", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "change": "level_fall"}], "rows": []}
+  ]},
+  {"id": "AL-M11", "alert": {"keep_firing_for": "5m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 61], ["b", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}, {"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "joins": ["host=a", "host=b"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"run": [["a", 10], ["b", 31]]}, "series": [{"key": "host=a", "state": "clearing", "level": "critical", "clear_since": "12:01"}, {"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "change": "level_fall"}], "rows": []},
+    {"at": "12:02", "event": {"run": [["a", 10], ["b", 10]]}, "series": [{"key": "host=a", "state": "clearing", "level": "critical", "clear_since": "12:01"}, {"key": "host=b", "state": "clearing", "level": "warning", "clear_since": "12:02"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:03", "event": {"run": [["a", 61], ["b", 10]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}, {"key": "host=b", "state": "clearing", "level": "warning", "clear_since": "12:02"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "pending", "step": 1, "due": "12:03:30"}]}
+  ]},
+  {"id": "AL-M12", "alert": {"notify": [["0m", ["chat"]], ["10m", ["pager"]], ["30m", ["mail"]]]}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}, {"incident": "F1", "channel": "pager", "kind": "opened", "status": "pending", "step": 2, "due": "12:10:30"}, {"incident": "F1", "channel": "mail", "kind": "opened", "status": "pending", "step": 3, "due": "12:30:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "step": 1, "steps": 3}]},
+    {"at": "12:10:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "pager", "kind": "opened", "status": "sent", "step": 2, "steps": 3}]},
+    {"at": "12:30:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "mail", "kind": "opened", "status": "sent", "step": 3, "steps": 3}]}
+  ]},
+  {"id": "AL-M13", "alert": {"notify": [["0m", ["chat"]], ["10m", ["pager"]], ["30m", ["mail"]]]}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}, {"incident": "F1", "channel": "pager", "kind": "opened", "status": "pending", "step": 2, "due": "12:10:30"}, {"incident": "F1", "channel": "mail", "kind": "opened", "status": "pending", "step": 3, "due": "12:30:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "step": 1, "steps": 3}]},
+    {"at": "12:05", "event": {"silence": {"name": "S1", "uid": "v", "from": "12:05", "until": "12:20"}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:10:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "pager", "kind": "opened", "status": "suppressed", "detail": "silenced"}]},
+    {"at": "12:30:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "mail", "kind": "opened", "status": "sent", "step": 3, "steps": 3}]},
+    {"at": "13:00:30", "event": {"dispatch": "repeat timer"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "repeat", "status": "sent", "word": "REPEAT", "level": "warning"}]},
+    {"at": "13:10:30", "event": {"dispatch": "repeat timer"}, "rows": []}
+  ]},
+  {"id": "AL-M14", "alert": {"notify": [["0m", ["chat"]], ["10m", ["pager"]], ["30m", ["mail"]]]}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}, {"incident": "F1", "channel": "pager", "kind": "opened", "status": "pending", "step": 2, "due": "12:10:30"}, {"incident": "F1", "channel": "mail", "kind": "opened", "status": "pending", "step": 3, "due": "12:30:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "step": 1, "steps": 3}]},
+    {"at": "12:10:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "pager", "kind": "opened", "status": "sent"}]},
+    {"at": "12:15", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "mail", "kind": "opened", "status": "cancelled", "detail": "incident_closed"}, {"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:15:30"}, {"incident": "F1", "channel": "pager", "kind": "recovered", "status": "pending", "step": 2, "due": "12:15:30"}]}
+  ]},
+  {"id": "AL-M15", "alert": {"notify": [["0m", ["chat"]], ["10m", ["pager"]], ["30m", ["mail"]]]}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}, {"incident": "F1", "channel": "pager", "kind": "opened", "status": "pending", "step": 2, "due": "12:10:30"}, {"incident": "F1", "channel": "mail", "kind": "opened", "status": "pending", "step": 3, "due": "12:30:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "step": 1, "steps": 3}]},
+    {"at": "12:05", "event": {"silence": {"name": "S1", "uid": "v", "from": "12:05", "until": "12:20"}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:10:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "pager", "kind": "opened", "status": "suppressed", "detail": "silenced"}]},
+    {"at": "12:25", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "mail", "kind": "opened", "status": "cancelled", "detail": "incident_closed"}, {"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:25:30"}]},
+    {"at": "12:25:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "sent", "word": "RECOVERED", "series": [["host=a", 10, null]]}]}
+  ]},
+  {"id": "AL-M16", "alert": {"notify": [["0m", ["chat"]], ["10m", ["pager"]], ["30m", ["mail"]]]}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}, {"incident": "F1", "channel": "pager", "kind": "opened", "status": "pending", "step": 2, "due": "12:10:30"}, {"incident": "F1", "channel": "mail", "kind": "opened", "status": "pending", "step": 3, "due": "12:30:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "step": 1, "steps": 3}]},
+    {"at": "12:10:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "pager", "kind": "opened", "status": "sent"}]},
+    {"at": "12:12", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "pending", "step": 1, "due": "12:12:30"}, {"incident": "F1", "channel": "pager", "kind": "raised", "status": "pending", "step": 2, "due": "12:12:30"}]},
+    {"at": "12:30:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "mail", "kind": "opened", "status": "sent", "step": 3, "word": "FIRING", "level": "critical", "steps": 3}]}
+  ]},
+  {"id": "AL-M17", "alert": {"fire_after": "3m"}, "events": [
+    {"at": "12:00", "event": {"error": ["timeout", "A"]}, "series": [{"key": "run", "state": "breach", "level": "critical", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:01", "event": {"error": ["timeout", "A"]}, "series": [{"key": "run", "state": "breach", "level": "critical", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:02", "event": {"error": ["timeout", "A"]}, "series": [{"key": "run", "state": "breach", "level": "critical", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:03", "event": {"error": ["timeout", "A"]}, "series": [{"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:03:30"}]},
+    {"at": "12:03:30", "event": {"dispatch": "render"}, "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "sent", "word": "ERROR", "level": "critical", "reason": "Query A failed: timeout"}]},
+    {"at": "12:04", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "E1", "state": "closed", "level": "critical", "leaves": [["run", "recovered"]]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:04:30"}]}
+  ]},
+  {"id": "AL-M18", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"error": ["connect", "A"]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}, {"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:01:30"}], "word": "Error, critical"},
+    {"at": "12:02", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}, {"name": "E1", "state": "closed", "level": "critical", "leaves": [["run", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:02:30"}, {"incident": "E1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:02:30"}]}
+  ]},
+  {"id": "AL-M19", "alert": {"if_error": "firing", "keep_firing_for": "5m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31], ["b", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "joins": ["host=a", "host=b"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "series": [["host=b", 61, "critical"], ["host=a", 31, "warning"]]}]},
+    {"at": "12:01", "event": {"run": [["a", 31], ["b", 10]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "clearing", "level": "critical", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "change": "level_fall"}], "rows": []},
+    {"at": "12:02", "event": {"error": ["timeout", "A"]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "pending", "step": 1, "due": "12:02:30"}], "record": {"class": "error", "code": "timeout", "ref": "A", "effect": "firing"}, "values": 0}
+  ]},
+  {"id": "AL-M20", "alert": {"if_error": "firing"}, "events": [
+    {"at": "12:00", "event": {"error": ["timeout", "A"]}, "series": [{"key": "", "state": "firing", "level": "critical", "value": null}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "joins": [""]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent", "word": "FIRING", "level": "critical", "series": [["", null, "critical"]]}]},
+    {"at": "12:01", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "critical", "leaves": [["", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:01:30"}]}
+  ]},
+  {"id": "AL-M21", "alert": {"if_error": "ok"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"error": ["timeout", "A"]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:01:30"}]}
+  ]},
+  {"id": "AL-M22", "alert": {"if_error": "keep_state"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"error": ["timeout", "A"]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": [], "record": {"class": "error", "effect": "keep_state", "failing_since": "12:01"}},
+    {"at": "12:02", "event": {"error": ["timeout", "A"]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": [], "record": {"effect": "keep_state", "failing_since": "12:01", "line": "query A timed out"}}
+  ]},
+  {"id": "AL-M23", "alert": {"if_error": "keep_state"}, "events": [
+    {"at": "12:00", "event": {"error": ["connect", "A"]}, "series": [{"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}], "record": {"effect": "error"}},
+    {"at": "12:01", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "E1", "state": "closed", "level": "critical", "leaves": [["run", "recovered"]]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:01:30"}]},
+    {"at": "12:02", "event": {"error": ["connect", "A"]}, "series": [], "incidents": [{"name": "E1", "state": "closed", "level": "critical"}], "rows": [], "record": {"effect": "keep_state"}}
+  ]},
+  {"id": "AL-M24", "alert": {"fire_after": "2m"}, "events": [
+    {"at": "12:00", "event": {"no_data": "A"}, "series": [{"key": "run", "state": "breach", "level": "critical", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:01", "event": {"no_data": "A"}, "series": [{"key": "run", "state": "breach", "level": "critical", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:02", "event": {"no_data": "A"}, "series": [{"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:02:30"}]},
+    {"at": "12:02:30", "event": {"dispatch": "render"}, "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "sent", "word": "ERROR", "level": "critical", "reason": "No data from query A"}]}
+  ]},
+  {"id": "AL-M25", "alert": {"if_no_data": "firing", "fire_after": "3m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:01", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:02", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:03", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:03:30"}]}
+  ]},
+  {"id": "AL-M26", "alert": {"if_no_data": "ok", "keep_firing_for": "5m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:02", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:03", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:04", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:05", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "clearing", "level": "warning", "clear_since": "12:01"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:06", "event": {"no_data": "A"}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:06:30"}]}
+  ]},
+  {"id": "AL-M27", "alert": {"if_no_data": "keep_state", "fire_after": "3m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:01", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:02", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:03", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:04", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:05", "event": {"no_data": "A"}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:06", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:06:30"}]}
+  ]},
+  {"id": "AL-M28", "alert": {"queries": ["A", "B", "C"]}, "events": [
+    {"at": "12:00", "event": {"answers": [{"values": []}, {"code": "connect"}, null]}, "series": [{"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}], "record": {"class": "error", "code": "connect", "ref": "B"}},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "sent", "word": "ERROR", "reason": "Query B failed: connect"}]},
+    {"at": "12:01", "event": {"answers": [{"values": [31]}, {"code": "connect"}, {"code": "query_error"}]}, "series": [{"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "E1", "state": "open", "level": "critical"}], "rows": [], "record": {"class": "error", "code": "connect", "ref": "B"}}
+  ]},
+  {"id": "AL-M29", "events": [
+    {"at": "12:00", "event": {"items": [{"labels": {"host": "b\u0007"}, "value": 5}, {"labels": {"host": "a"}, "value": "nan"}]}, "series": [{"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}], "record": {"class": "error", "code": "bad_series_key", "ref": "B"}}
+  ]},
+  {"id": "AL-M30", "alert": {"fire_after": "3m", "keep_firing_for": "5m", "notify": [["0m", ["chat", "ops-pager"]]]}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 10]]}, "series": [], "incidents": [], "rows": []},
+    {"at": "12:00:05", "event": {"check": {"missing_channels": ["ops-pager"]}}, "series": [{"key": "run", "state": "firing", "level": "critical", "since": "12:00:05"}], "incidents": [{"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:35"}, {"incident": "E1", "channel": "ops-pager", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:35"}], "record": {"class": "not_run", "code": "bad_reference", "effect": "not_run", "reason": "Not run: notify names ops-pager, which is not in hune.hcl"}},
+    {"at": "12:00:35", "event": {"dispatch": "render"}, "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "sent", "word": "ERROR", "reason": "Not run: notify names ops-pager, which is not in hune.hcl"}, {"incident": "E1", "channel": "ops-pager", "kind": "opened", "status": "failed", "detail": "unknown_channel"}]},
+    {"at": "12:20", "event": {"check": {"missing_channels": []}}, "series": [{"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "E1", "state": "open", "level": "critical"}], "rows": []},
+    {"at": "12:20", "event": {"run": [["a", 10]]}, "series": [{"key": "run", "state": "clearing", "level": "critical", "clear_since": "12:20"}], "incidents": [{"name": "E1", "state": "open", "level": "critical"}], "rows": [], "record": {"class": "decided"}},
+    {"at": "12:21", "event": {"run": [["a", 10]]}, "series": [{"key": "run", "state": "clearing", "level": "critical", "clear_since": "12:20"}], "incidents": [{"name": "E1", "state": "open", "level": "critical"}], "rows": []},
+    {"at": "12:22", "event": {"run": [["a", 10]]}, "series": [{"key": "run", "state": "clearing", "level": "critical", "clear_since": "12:20"}], "incidents": [{"name": "E1", "state": "open", "level": "critical"}], "rows": []},
+    {"at": "12:23", "event": {"run": [["a", 10]]}, "series": [{"key": "run", "state": "clearing", "level": "critical", "clear_since": "12:20"}], "incidents": [{"name": "E1", "state": "open", "level": "critical"}], "rows": []},
+    {"at": "12:24", "event": {"run": [["a", 10]]}, "series": [{"key": "run", "state": "clearing", "level": "critical", "clear_since": "12:20"}], "incidents": [{"name": "E1", "state": "open", "level": "critical"}], "rows": []},
+    {"at": "12:25", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "E1", "state": "closed", "level": "critical", "leaves": [["run", "recovered"]]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:25:30"}, {"incident": "E1", "channel": "ops-pager", "kind": "recovered", "status": "pending", "step": 1, "due": "12:25:30"}]},
+    {"at": "12:25:30", "event": {"dispatch": "render"}, "rows": [{"incident": "E1", "channel": "chat", "kind": "recovered", "status": "sent"}, {"incident": "E1", "channel": "ops-pager", "kind": "recovered", "status": "suppressed", "detail": "never_opened"}]}
+  ]},
+  {"id": "AL-M31", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01", "event": {"error": ["timeout", "A"]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "run", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}, {"name": "E1", "state": "open", "level": "critical", "joins": ["run"]}], "rows": [{"incident": "E1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:01:30"}]},
+    {"at": "12:01:10", "event": {"version": {"kind": "disable"}}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "disabled"]]}, {"name": "E1", "state": "closed", "level": "critical", "leaves": [["run", "disabled"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:01:40"}, {"incident": "E1", "channel": "chat", "kind": "opened", "status": "cancelled", "detail": "incident_closed"}], "record": null, "word": "Disabled"},
+    {"at": "12:01:40", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "sent", "word": "RECOVERED", "closed_by": "disabled"}]}
+  ]},
+  {"id": "AL-M32", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:05:20", "event": {"version": {"kind": "delete"}}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "deleted"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:05:50"}], "record": null},
+    {"at": "12:05:50", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "sent", "closed_by": "deleted"}]}
+  ]},
+  {"id": "AL-M33", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31], ["b", 35]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a", "host=b"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:40", "event": {"version": {"kind": "save"}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:00:40", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "leaves": [["host=b", "recovered"]]}], "rows": []}
+  ]},
+  {"id": "AL-M34", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:05", "event": {"version": {"kind": "save", "alert": {"notify": [["0m", ["mail"]]]}}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:05", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:06", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:06:30"}]},
+    {"at": "12:07", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "closed", "level": "warning"}, {"name": "F2", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F2", "channel": "mail", "kind": "opened", "status": "pending", "step": 1, "due": "12:07:30"}]}
+  ]},
+  {"id": "AL-M35", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:01:30", "event": {"version": {"kind": "save", "alert": {"steps": [["warning", "above", [40]], ["critical", "above", [50]]]}}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:01:30", "event": {"run": [["a", 31]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:02:00"}]}
+  ]},
+  {"id": "AL-M36", "alert": {"notify": [["0m", ["chat"]], ["10m", ["pager"]], ["30m", ["mail"]]]}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}, {"incident": "F1", "channel": "pager", "kind": "opened", "status": "pending", "step": 2, "due": "12:10:30"}, {"incident": "F1", "channel": "mail", "kind": "opened", "status": "pending", "step": 3, "due": "12:30:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent"}]},
+    {"at": "12:05", "event": {"run": [["a", 31]], "commit": false}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:05:10", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:10:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "pager", "kind": "opened", "status": "sent"}]},
+    {"at": "12:30:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "mail", "kind": "opened", "status": "sent"}]}
+  ]},
+  {"id": "AL-M37", "alert": {"fire_after": "3m"}, "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:01", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "breach", "level": "warning", "since": "12:00"}], "incidents": [], "rows": []},
+    {"at": "12:04:10", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:04:40"}]}
+  ]},
+  {"id": "AL-M38", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent"}]},
+    {"at": "13:00:30", "event": {"dispatch": "repeat timer"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "repeat", "status": "sent", "due": "13:00:30", "word": "REPEAT", "level": "warning"}]},
+    {"at": "14:00:30", "event": {"dispatch": "repeat timer"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "repeat", "status": "sent", "due": "14:00:30"}]}
+  ]},
+  {"id": "AL-M39", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31], ["b", 35]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a", "host=b"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:10", "event": {"silence": {"name": "S1", "uid": "v", "series": "host=b", "from": "12:10", "until": "14:00"}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}, {"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:40", "event": {"run": [["a", 10], ["b", 35]]}, "series": [{"key": "host=b", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": []},
+    {"at": "13:00:30", "event": {"dispatch": "repeat timer"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "repeat", "status": "suppressed", "detail": "silenced"}]},
+    {"at": "14:00:30", "event": {"dispatch": "repeat timer"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "repeat", "status": "sent", "word": "REPEAT", "series": [["host=b", 35, "warning"]]}]}
+  ]},
+  {"id": "AL-M40", "silences": [{"name": "S1", "folder": "ops", "from": "12:00", "until": "16:00"}], "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent"}]},
+    {"at": "12:30", "event": {"version": {"kind": "move", "folder": "ops"}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "13:00:30", "event": {"dispatch": "repeat timer"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "repeat", "status": "suppressed", "detail": "silenced"}]},
+    {"at": "13:30", "event": {"version": {"kind": "move", "folder": "apps"}}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "14:00:30", "event": {"dispatch": "repeat timer"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "repeat", "status": "sent", "word": "REPEAT"}]}
+  ]},
+  {"id": "AL-M41", "alert": {"every": "10s"}, "events": [
+    {"at": "12:00:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:10", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:00:20", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:00:30", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent"}]},
+    {"at": "12:00:40", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:00:50", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:01:00", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "pending", "step": 1, "due": "12:01:30"}]},
+    {"at": "12:01:10", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "change": "level_fall"}], "rows": []},
+    {"at": "12:01:20", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": []},
+    {"at": "12:01:30", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "sent", "word": "RAISED", "level": "critical"}]}
+  ]},
+  {"id": "AL-M42", "alert": {"every": "10s"}, "events": [
+    {"at": "12:00:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:10", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:00:20", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:00:30", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent"}]},
+    {"at": "12:00:40", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:00:50", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:01:00", "event": {"run": [["a", 61]]}, "series": [{"key": "host=a", "state": "firing", "level": "critical"}], "incidents": [{"name": "F1", "state": "open", "level": "critical", "change": "level_rise"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "pending", "step": 1, "due": "12:01:30"}]},
+    {"at": "12:01:10", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "change": "level_fall"}], "rows": []},
+    {"at": "12:01:20", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": []},
+    {"at": "12:01:30", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning"}], "rows": [{"incident": "F1", "channel": "chat", "kind": "raised", "status": "suppressed", "detail": "level_fell"}]}
+  ]},
+  {"id": "AL-M43", "sends": [{"incident": "F1", "channel": "chat", "kind": "opened", "fail": "connect"}], "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "due": "12:00:40", "attempts": 1}]},
+    {"at": "12:09:10", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "failed", "detail": "connect", "attempts": 6}]},
+    {"at": "12:20", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:20:30"}]},
+    {"at": "12:20:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "suppressed", "detail": "never_opened"}]}
+  ]},
+  {"id": "AL-M44", "silences": [{"name": "S1", "uid": "v", "from": "12:01", "until": "13:00"}], "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent"}]},
+    {"at": "12:05", "event": {"run": [["a", 10]]}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "recovered"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:05:30"}]},
+    {"at": "12:05:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "sent", "word": "RECOVERED"}]}
+  ]},
+  {"id": "AL-M45", "events": [
+    {"at": "12:00", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:00:30"}]},
+    {"at": "12:00:30", "event": {"dispatch": "render"}, "rows": [{"incident": "F1", "channel": "chat", "kind": "opened", "status": "sent"}]},
+    {"at": "12:00:55", "event": {"version": {"kind": "disable"}}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning", "leaves": [["host=a", "disabled"]]}], "rows": [{"incident": "F1", "channel": "chat", "kind": "recovered", "status": "pending", "step": 1, "due": "12:01:25"}], "record": null},
+    {"at": "12:00:55", "event": {"version": {"kind": "enable"}}, "series": [], "incidents": [{"name": "F1", "state": "closed", "level": "warning"}], "rows": [], "record": null},
+    {"at": "12:00:55", "event": {"run": [["a", 31]]}, "series": [{"key": "host=a", "state": "firing", "level": "warning"}], "incidents": [{"name": "F1", "state": "closed", "level": "warning"}, {"name": "F2", "state": "open", "level": "warning", "joins": ["host=a"]}], "rows": [{"incident": "F2", "channel": "chat", "kind": "opened", "status": "pending", "step": 1, "due": "12:01:25"}]}
+  ]}
+]}
