@@ -2725,6 +2725,7 @@ CREATE INDEX hune_alert_silences_ends ON public.hune_alert_silences (ends_at);
 11. The idempotency key of an outbox row is `hune-` and the id of the row (28.9), so the table has no column for it. `body` holds the frozen text of the message, and it is null until the first attempt (26.13). `word` holds the word of its first line (25.10), with `body`. `first_attempt_at`, `last_status`, `remote_code`, `final_failure`, `targets` and `finished_at` hold the facts of a send of 28.9 rule 6. The number `n` of the line `step: <k> of <n>` comes from the pairs of the incident (28.3), so the row has no column for it.
 12. `worst_key`, `worst_value` and `worst_level` of `hune_alert_runs` hold the worst series of the last decided run (24.10). `worst_level` is null when that series is clear.
 13. A conformance test inserts a row that breaks each `CHECK`, and expects the SQLSTATE `23514`. A null `folder_id` gives `23502`, and a child row with no parent gives `23503` (section 32).
+14. The frozen text in `body` is the title for `portal` (28.4) and the JSON body for `webhook` (28.5). It is the text of 28.3 for `telegram` and `email`. For `discord`, it is the text with the escape of 28.7. The mail of `email` comes again from `body`, `first_attempt_at`, the row id, `from` and `to` (28.8).
 
 ### 26.5 The lint S4 on step 4
 
@@ -2910,12 +2911,13 @@ Hune writes the state first, then it sends the message. The outbox is the link.
 6. Second transaction: it sets `last_status` and `remote_code` from the answer (28.9 rule 7). On success, set `sent`, `finished_at` and, for `portal`, `targets`, and write `message_sent`. On a failure that Hune tries again, set `due_at` to `wall()` plus the wait of `NOTIFY_BACKOFF`.
 7. The last attempt is the attempt `NOTIFY_MAX_ATTEMPTS`, or a failure of a class that 28.9 does not try again. After it, set `failed` with the class of 28.9 in `detail`, and write `message_failed`. Set `final_failure` to `true` when the failure is final by 28.9 rules 1 and 2.
 8. A row that ends `sent`, `failed` or `suppressed` sets `repeat_from` of its pair to `finished_at` (25.12). A crash between the two transactions leaves a `pending` row with an attempt: the next leader sends it again. The repeat timer runs in the tick of the dispatcher (25.12). A reached pair (25.8 rule 7) of an open incident with no `pending` row gets a `repeat` row when `repeat_from` plus `alerting.repeat_interval` is past. A pair that is not reached gets no `repeat`, `raised` or `recovered` row.
-9. A transaction of the dispatcher can fail with an error of the SQLSTATE class `22` or `23`. It then writes nothing, the leadership stays, and `hune_alert_state_write_failures_total` counts it. After a first transaction, the row stays as it was, and the next tick takes it again. After a second transaction, the row stays `pending` with its attempt and its old `due_at`. The next tick sends it again with the frozen text and no wait of `NOTIFY_BACKOFF`. After the attempt `NOTIFY_MAX_ATTEMPTS`, the row ends `failed` with the class `timeout`.
+9. A transaction of the dispatcher can fail with an error of the SQLSTATE class `22` or `23`. It then writes nothing, the leadership stays, and `hune_alert_state_write_failures_total` counts it, and Hune writes no event for it. After a first transaction, the row stays as it was, and the next tick takes it again. After a second transaction, the row stays `pending` with its attempt and its old `due_at`. The next tick sends it again with the frozen text and no wait of `NOTIFY_BACKOFF`. After the attempt `NOTIFY_MAX_ATTEMPTS`, the row ends `failed` with the class `timeout`.
 10. Each tick first bounds the due times. A `pending` row whose `due_at` is later than `wall()` plus the longest wait of its row gets `wall()` plus that wait. `hune_alert_clock_skew_total` counts each such row. A clock that was ahead, or a step back of the clock, makes such a row (26.11 rule 9). The longest wait of a row comes from 25.10 and 28.9:
     - after the attempt `n`, the wait of `NOTIFY_BACKOFF` after the attempt `n`, and after the attempt 6, the wait after the attempt 5;
     - for a `repeat` row with no attempt, 0, because the repeat timer makes it when it is due (25.12);
     - for an `opened` row of a later escalation step with no attempt, 7 days plus `alerting.group_window`. 7 days is the longest `after` (22.2), because the document can change after the open;
     - for each other row with no attempt, `alerting.group_window`.
+11. A retry runs no check at render, with two exceptions. A row whose channel left the file ends `failed` with `unknown_channel` and `final_failure` = `true`, and it keeps its attempts. A row with `NOTIFY_MAX_ATTEMPTS` attempts and no result (a crash after the last attempt) ends `failed` with the class `timeout` and `final_failure` = `false`. Hune sends nothing for it.
 
 | Order | Check at render | Kinds | Status | `detail` |
 |---|---|---|---|---|
@@ -3042,7 +3044,7 @@ The metrics follow the form of 14.8. No label holds a uid, a series key, a folde
 | `kind` of `hune_alert_notifications_total` | `opened`, `raised`, `repeat`, `recovered` |
 | `result` of `hune_alert_notifications_total` | `sent`, `failed`, `cancelled`, `suppressed` |
 | `result` of `hune_alert_channel_tests_total` | `ok`, `failed` |
-| `channel` | The names of the `channel` blocks (64 at most, 29.3) |
+| `channel` | The names of the `channel` blocks (64 at most, 29.3). A row whose channel left the file keeps its old name, so the label can hold a name that is not a block of the file (T186). |
 | `table` | `values`, `run_log`, `transitions`, `incidents`, `silences`; also `outbox` for `hune_alert_retention_deleted_total`. For `hune_alert_clock_skew_total`: `runs` (a `next_run_at`) and `outbox` (a `due_at`). |
 
 The leader reads `hune_alert_incidents_open`, `hune_alert_members_open`, `hune_alert_outbox_pending` and `hune_alert_outbox_oldest_pending_seconds` from the state after each check of the lock session (26.10 rule 9). A read that fails keeps the last values. The buckets of the three histograms are the first list of 14.8. A unit test reads `/metrics` and checks the label set of each metric against these tables, as 14.8 says.
@@ -3624,6 +3626,7 @@ This bound is below 2,000, the limit of `discord`, and the other types have high
 16. The title of an alert has 1 to 128 characters, no control character and no space at an end (22.2). It follows rule 9 of 7.37. Hune reads it from the current document of the alert at the render. A deleted alert takes the title of the newest version that holds a valid document (22.15). A stored alert that fails a class S check does the same (26.11 rule 13). With no such version, the first line is `[<level>] <WORD> (<uid>)`.
 17. The text of a unit `suffix:` or `prefix:` of an alert holds no control character and follows rule 9 of 7.37. The check of the member `unit` at save refuses another text (22.2, `bad_format`).
 18. A message never holds the message of a source, SQL, a secret, the address of a channel or a value of a variable.
+19. A deleted alert of a volume has no version. Its webhook body then has `"folder": null`, and its value text uses the unit `none`.
 
 ### 28.4 Type `portal`
 
@@ -3684,7 +3687,7 @@ The body of vector AL-N18, with line ends for the reader:
 | `kind` | text | The kind of the incident: `firing` or `error`. `test` for a test. |
 | `channel` | text | The name of the channel. |
 | `incident_id` | text or null | The UUID of the incident. `null` for a test. |
-| `alert` | object or null | `uid` (text), `title` (text, or `null` with no document, 28.3 rule 16) and `folder` (text). `null` for a test. |
+| `alert` | object or null | `uid` (text), `title` (text, or `null` with no document, 28.3 rule 16) and `folder` (text, or `null` when Hune knows no folder, 28.3 rule 19). `null` for a test. |
 | `level` | text | The level of the incident: `info`, `warning` or `critical`. `info` for a test. |
 | `step` | integer or null | The escalation step of the pair, 1 to 4. `null` for a test. |
 | `steps` | integer or null | The `<n>` of the line `step:` of 28.3: the highest escalation step of the pairs of the incident, 1 to 4. `null` for a test. |
@@ -3694,7 +3697,7 @@ The body of vector AL-N18, with line ends for the reader:
 | `at` | text | The time of the first attempt. |
 | `series` | array | The listed series of 28.3, rules 7 to 11, in their order. Empty for an `error` incident and for a test. |
 | `series[].key` | text | The series key. The empty key is `""`. |
-| `series[].labels` | object | The label set of the series: one text member for each label, with the names in byte order. |
+| `series[].labels` | object | The label set of the series: one text member for each label, with the names in byte order. Hune reads it from the series key, which has no escape (24.6). A value that holds `, <name>=`, or a name that holds `=`, gives another label set. |
 | `series[].value` | number or null | The last value of the series, a finite number. `null` for a series with no value. |
 | `series[].value_text` | text | The value text of 28.11, as in the line of 28.3, with no escape. `no value` for a series with no value. |
 | `series[].level` | text or null | The level of a series in breach. `null` for a series that is `clearing`, and on `RECOVERED`. |
@@ -3759,14 +3762,15 @@ The body of vector AL-N18, with line ends for the reader:
 2. Hune checks the certificate with `alerting.ca_file` and the name `smtp_host`.
 3. The dialogue is `EHLO`, `STARTTLS` and `EHLO` again for `starttls`, then `AUTH PLAIN` and `MAIL FROM`. Then come one `RCPT TO` for each address of `to`, `DATA`, the message, the end of the data and `QUIT`. The name of `EHLO` is the domain of `from`. Each reply has at most `CHANNEL_RESPONSE_MAX` bytes.
 4. A refusal of one `RCPT TO` stops the attempt before `DATA`. Thus an attempt reaches all the addresses or none of them.
-5. The headers, in this order: `From`, `To`, `Subject`, `Date` (the time `at:` with `+0000`), `Message-ID`, `MIME-Version: 1.0`, `Content-Type: text/plain; charset=utf-8`, `Content-Transfer-Encoding: base64` and `Auto-Submitted: auto-generated`.
+5. The header `To` lists the addresses in the order of `to`, with a comma at the end of each line but the last. Each address after the first goes on its own folded line. The headers, in this order: `From`, `To`, `Subject`, `Date` (the time `at:` with `+0000`), `Message-ID`, `MIME-Version: 1.0`, `Content-Type: text/plain; charset=utf-8`, `Content-Transfer-Encoding: base64` and `Auto-Submitted: auto-generated`.
 6. The subject is the first line of 28.3. Hune always writes it as encoded words of RFC 2047 (`=?UTF-8?B?...?=`). A word holds 39 bytes of UTF-8 at most and ends between two characters. Each word after the first goes on its own folded line. Thus the header is ASCII, and each of its lines has 73 characters at most.
 7. The body is the text of 28.3 with CRLF line ends, in UTF-8, encoded in base64 in lines of 76 characters. A data text has no escape: base64 removes the risk of a long line and of a line with a dot only.
-8. `Message-ID` is `<hune-<row id>@<domain of from>>`. A resend has the same `Message-ID` and the same bytes. A mail system does not always merge a resend, so it can show two times.
+8. `Message-ID` is `<hune-<row id>@<domain of from>>`. A resend has the same `Message-ID` and the same bytes, if `from` and `to` did not change. A mail system does not always merge a resend, so it can show two times.
 9. `Auto-Submitted: auto-generated` (RFC 3834) stops the automatic answers of most mail systems.
 10. A reply `4xx` is tried again, and a reply `5xx` is final. The enhanced status code of RFC 3463, for example `5.7.1`, is the remote code. A failure of the connection, of TLS or of the deadline is tried again (28.9).
 11. `from` and each address of `to` are ASCII (29.5). Thus Hune needs no `SMTPUTF8`.
 12. The build has no SMTP crate. The client is code of Hune with the commands of rule 3 only, and TLS from `rustls` (33.2). The tests of this type need an SMTP server in the test run (32).
+13. After a reply that ends the attempt, Hune sends `QUIT` within the time that is left of the deadline. The reply to `QUIT` never changes the result. After the `220` to `STARTTLS`, bytes that arrive with the reply give the class `protocol`, and Hune sends no other command.
 
 The subject of vector AL-N13:
 
@@ -3785,7 +3789,7 @@ Subject: =?UTF-8?B?W2NyaXRpY2FsXSBGSVJJTkcgQVBJIGVycm9yIHJhdGUgd2hpbGUg?=
 | `connect` | The connection fails. | yes |
 | `tls` | The handshake or the check of the certificate fails, or the SMTP server offers no `STARTTLS`. | yes |
 | `timeout` | The deadline `timeout` of the channel ends. | yes |
-| `protocol` | The answer is not HTTP or SMTP, a body has not the form of the type, or the answer is longer than `CHANNEL_RESPONSE_MAX`. A `200` of `portal` with no `"duplicate": true` is also `protocol`. | yes |
+| `protocol` | The answer is not HTTP or SMTP, a body has not the form of the type, or the answer is longer than `CHANNEL_RESPONSE_MAX`. A `200` of `portal` with no `"duplicate": true` is also `protocol`, as is a `201` of `portal` with no member `targets` that is an integer of 0 to 1,000,000. | yes |
 | `status` | An HTTP status that is not a success of the type. | by the table of rule 2 |
 | `rejected` | `telegram` answers `200` with `"ok": false`. | when `error_code` is `429` or 500 and above |
 | `smtp` | An SMTP reply `4xx` or `5xx`. | `4xx` yes, `5xx` no |
@@ -3834,9 +3838,10 @@ Subject: =?UTF-8?B?W2NyaXRpY2FsXSBGSVJJTkcgQVBJIGVycm9yIHJhdGUgd2hpbGUg?=
 
 Examples are `status 201, 1 attempt`, `SMTP 250, 1 attempt`, `status 403 forbidden_group, 1 attempt: final`, `status 502, 6 attempts in 9 min`, `timeout, 2 attempts in 11 s`, `unknown_channel, 0 attempts: final` and `not sent: silenced`.
 
-9. The server builds the delivery text, and the route of the sends gives it (30.17). The page shows it as it is (30a.18).
+9. The server builds the delivery text, and the route of the sends gives it (30.17). The page shows it as it is (30a.18). The row has no column for the type of its channel, so the server reads the type from the file. A row of a channel that left the file shows `status`.
 10. The sends of a channel are its rows that ended (`sent`, `failed`, `suppressed` and `cancelled`), newest first by the end time (30.17). The page shows a `sent` row as sent, a `failed` row as failed, and the other two as not sent. The last send is the newest `sent` or `failed` row. With no such row kept, the state of the channel is not known: the page shows a neutral state, not an error (30a.18). A test writes no row (28.10), so a test is never the last send.
 11. Each attempt that fails writes `notification.failed` (26.19). The last attempt writes it at the level `error` with `final = true`. Each success writes `notification.sent`. The metrics of 26.20 count the end of each row.
+12. A status that the column Success of rule 2 does not hold is the class `status`, also a 2xx, for example `202` of `portal`. It is final when the column of the tried statuses does not hold it.
 
 ### 28.10 The test send
 
@@ -3857,7 +3862,7 @@ link: https://hune.example.org/alerts#channel=ops-telegram
 6. The test uses the `Idempotency-Key` `hune-test-` and a UUID version 7, or the same text in `Message-ID`. The portal never merges two tests.
 7. A test makes one attempt only, with the `timeout` of the channel. The answer gives the outcome: a success with the time of the attempt, or the class, the status and the remote code (30.17). It holds no secret, no URL and no part of the answer of the service.
 8. A pod refuses a test of a channel within `TEST_MIN_SPACING` (10 s, 26.2) after its last accepted test of that channel. It measures this time on `mono()`. The refusal is `503 server_busy` with `Retry-After` (30.21). `MAX_INFLIGHT_CHANNEL_TESTS` bounds the tests at one time (30.21).
-9. A test writes `notification.sent` or `notification.failed` with `kind` = `test` (26.19). It adds 1 to `hune_alert_channel_tests_total` (26.20).
+9. A test writes `notification.sent` or `notification.failed` with `kind` = `test` (26.19). The fields `incident`, `message` and `step` are `null`. It adds 1 to `hune_alert_channel_tests_total` (26.20).
 10. A channel that is not in the file gives `404 not_found`. The page shows a failure as `status <status>, class <class>`, or `class <class>` with no status (30a.18).
 
 ### 28.11 The value text of a message
@@ -5566,7 +5571,7 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 | T183 | Availability | A hostile or broken channel service answers with a large body, a slow body, a redirect or a deep JSON value. | `CHANNEL_RESPONSE_MAX` bounds the read (`protocol`), the `timeout` of the channel bounds the time, and Hune follows no redirect (`status`). Hune reads few members of an answer and keeps a remote code of a closed form only (28.9). The retry has `NOTIFY_MAX_ATTEMPTS` and fixed waits. | AL-C: an answer of `CHANNEL_RESPONSE_MAX` + 1 bytes, a status 302, a slow body. |
 | T184 | Notification path | A person sends many test messages to a channel, or uses the test to send text. | The test text is fixed (28.10). The route asks `channel.notify`. `TEST_MIN_SPACING` for each channel on each pod and `MAX_INFLIGHT_CHANNEL_TESTS` bound the rate (30.21). | AL-A: two tests in 10 s give `503 server_busy`. |
 | T185 | Logs | A label value, a title or a reason text forges a log line, or the log copies source data. | A log line is one JSON object (14.6). The events of alerting hold no series key, no label, no value, no title and no message text (26.19, 31.4 rule 9). | AL-A: the logs of a run with hostile keys hold none of them. |
-| T186 | Availability | A metric label holds a uid, a series key or the address of a channel, so the number of metric series grows or data goes out. | The labels of alerting come from closed sets: the channel name (64 at most), the kind, the class and the result (26.20, 14.8). No uid and no key. | AL-A: the label set of each metric. |
+| T186 | Availability | A metric label holds a uid, a series key or the address of a channel, so the number of metric series grows or data goes out. | The labels of alerting come from closed sets: the channel name (64 at most, also the old name of a row whose channel left the file), the kind, the class and the result (26.20, 14.8). No uid and no key. | AL-A: the label set of each metric. |
 | T187 | All | In the mode `open`, each request that reaches `server.listen` can save an alert on each source and each channel, run a dry run, silence, disable and test a channel. | The checks are off, as for the dashboards (27.17). A warning at each start names alerting. A proxy MUST guard each route (12.6). The budgets, the bounds and the fixed messages stay. Residual risk: each client can send source data to each channel (T152), and the author of a version is `-`. Do not turn alerting on in the mode `open` on a network with untrusted clients. | AL-X: the warning; a save with no grant in the mode `open`. |
 | T188 | Data, availability | The PDP is down, slow or wrong at a save, a dry run, a control or a read. | Fail closed: `503 pdp_unavailable`, never a grant (27.16, 11.28). A run asks the PDP nothing, so the alerts run while the PDP is down. | AL-X: a PDP that does not answer at a save. |
 | T189 | All | A crate for SMTP or for a parser adds code that nobody reviewed. | The Math parser and the Rust copies of 23.12 and 28.11 are code of `hune-core`, with no crate added. The SMTP client is code of Hune too, with the commands of 28.8 rule 3 only (33.2). Each new crate is a reviewed diff of `deps.lock.txt` that the job `policy` checks (12.17). | Policy job. |
