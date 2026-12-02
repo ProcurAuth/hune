@@ -2,11 +2,10 @@
    The colours are tokens. The canvas draws with the tokens `--grid-line`, `--border-strong`, `--muted` and `--text`, and the colour of the y field.
    A button is 28 px by 28 px (the least target is 24 px, WCAG 2.5.8). In the mode of forced colours the buttons take the system colours. */
 .xyz { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; color: var(--text); font-size: var(--fs-sm); }
-.xyz [hidden] { display: none !important; }
 .xyz__canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .xyz__canvas:active { cursor: grabbing; }
 .xyz__canvas:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.xyz__bar { position: absolute; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 16px); }
+.xyz__bar { position: absolute; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: var(--space-4); max-width: calc(100% - 16px); }
 .xyz__btn {
   width: 28px; height: 28px; padding: 0; border: 0; border-radius: 2px; background: var(--tb-bg); color: var(--text);
   font: 14px/28px var(--font-sans); text-align: center; cursor: pointer;
@@ -14,11 +13,11 @@
 .xyz__btn:hover:not([aria-disabled="true"]) { background: var(--tb-bg-hover); }
 .xyz__btn[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .xyz__btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.xyz__notes { position: absolute; left: 8px; top: 6px; display: flex; flex-direction: column; gap: 2px; max-width: 60%; pointer-events: none; }
-.xyz__note { margin: 0; padding: 1px 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted); font-size: var(--fs-sm); }
+.xyz__notes { position: absolute; left: 8px; top: 6px; display: flex; flex-direction: column; gap: var(--space-2); max-width: 60%; pointer-events: none; }
+.xyz__note { margin: 0; padding: 1px var(--space-4); border-radius: 2px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted); font-size: var(--fs-sm); }
 /* The card of a point: one row for each of the three fields, the name and the display text of the value. */
 .xyz__card {
-  position: absolute; z-index: var(--z-float); display: grid; gap: 2px; min-width: 120px; max-width: 340px; padding: var(--space-8);
+  position: absolute; z-index: var(--z-float); display: grid; gap: var(--space-2); min-width: 120px; max-width: 340px; padding: var(--space-8);
   border: 1px solid var(--button-border); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-tooltip);
   pointer-events: none;
 }

@@ -16,14 +16,14 @@
 .select__value[data-ghost]:not([data-ghost=""])::after { content: attr(data-ghost); display: block; height: 0; overflow: hidden; visibility: hidden; }
 .select__state { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
 /* While the control loads, its text lies over the ghost chips, which keep the width of the face. In the other states the text takes its own room. */
-.select__state.is-overlay { position: absolute; top: 0; bottom: 0; left: var(--space-8); right: var(--space-8); z-index: 1; pointer-events: none; }
+.select__state.is-overlay { position: absolute; top: 0; bottom: 0; left: var(--space-8); right: var(--space-8); z-index: var(--z-raised); pointer-events: none; }
 
 /* --- The chips ----------------------------------------------------------------------------------------------------------------------------- */
 /* The face is the visible control (it has the classes of the button of the bar). The button lies over it: it takes the focus, the clicks on the
    empty room and the keys. A chip is above the button, so that its cross is a button of its own. The height of the face stays the one of a control. */
 .select--chips { position: relative; display: inline-flex; max-width: 100%; }
 .select__face { position: relative; flex: 1 1 auto; gap: var(--space-4); max-width: 100%; padding: 0 var(--space-8) 0 var(--space-6); cursor: pointer; }
-.select__chips { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; max-width: 280px; overflow: hidden; }
+.select__chips { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-4); min-width: 0; max-width: 280px; overflow: hidden; }
 .select__chips[hidden], .select__state[hidden] { display: none; }
 .select__chips.is-ghost { visibility: hidden; }
 .select__opener { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
@@ -36,12 +36,12 @@
 .var > :only-child .select__face { border-radius: var(--r-md); }
 .select__face.is-failed, .var .select__face.is-failed { border-color: var(--danger); }
 
-.chip { position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; gap: 2px; height: 20px; padding: 0 3px 0 8px; box-sizing: border-box;
+.chip { position: relative; z-index: var(--z-raised); display: inline-flex; flex: none; align-items: center; gap: var(--space-2); height: 20px; padding: 0 3px 0 var(--space-8); box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--selected-edge) 55%, transparent); border-radius: var(--r-pill); background: var(--selected-bg); color: var(--text); font-size: var(--fs-sm); line-height: 18px; white-space: nowrap; }
 .chip[hidden] { display: none; }
 .chip--fit { flex: 0 1 auto; min-width: 0; }
 .chip--fit .chip__text { min-width: 0; }
-.chip--all, .chip--more { padding: 0 8px; cursor: pointer; }
+.chip--all, .chip--more { padding: 0 var(--space-8); cursor: pointer; }
 .chip__text { max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .chip__x { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
 .chip__x:hover { background: var(--hover-tint); color: var(--text); }

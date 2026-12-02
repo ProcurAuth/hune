@@ -47,7 +47,7 @@
 
 .annot__tags:not(:empty) { padding-top: var(--space-8); }
 
-.annot__tag { padding: 0 var(--space-8); border: 1px solid var(--border-strong, var(--border)); border-radius: 999px; color: var(--muted); font-size: var(--fs-sm); line-height: 18px; }
+.annot__tag { padding: 0 var(--space-8); border: 1px solid var(--border-strong, var(--border)); border-radius: var(--r-pill); color: var(--muted); font-size: var(--fs-sm); line-height: 18px; }
 
 /* The keys element covers the plot and takes no pointer event. Its focus ring has 3:1 contrast. */
 .annot__keys { position: absolute; inset: 0; pointer-events: none; outline: none; }

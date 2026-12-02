@@ -94,7 +94,7 @@
 .qbar__item--source .input { width: 100%; }
 .qbar__item .field > .field__label:not(.visually-hidden) + .input { border-radius: 0 var(--r-md) var(--r-md) 0; }
 /* An error does not push the row: it floats under its field. */
-.qbar__item .field > .field-error { position: absolute; top: calc(100% + var(--space-2)); left: 0; z-index: 2; width: max-content; max-width: 280px; margin: 0; padding: var(--space-4) var(--space-8); border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-menu); }
+.qbar__item .field > .field-error { position: absolute; top: calc(100% + var(--space-2)); left: 0; z-index: var(--z-sticky); width: max-content; max-width: 280px; margin: 0; padding: var(--space-4) var(--space-8); border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-menu); }
 .qbar__item .field > .field-error[hidden] { display: none; }
 /* The popover "Query options": a button with a dot, and a panel that opens under it (the panel follows the button in the DOM). */
 .qopt { flex: 0 0 auto; }
@@ -191,7 +191,7 @@
 /* From 901 px up the pane is fixed: it runs from the top of the toolbar row to the window edge (right and bottom), as in Grafana. The
    grid column of the pane stays empty and keeps the room. */
 @media (min-width: 901px) {
-  .peditor__options { position: fixed; top: calc(var(--header-h) + var(--page-pad)); right: var(--scrollbar-w, 0px); bottom: 0; z-index: 1; width: var(--peditor-options-w); }
+  .peditor__options { position: fixed; top: calc(var(--header-h) + var(--page-pad)); right: var(--scrollbar-w, 0px); bottom: 0; z-index: var(--z-raised); width: var(--peditor-options-w); }
 }
 /* The header: the picture and the name of the visualisation, and the link "Change" (it opens the group "Visualisation"). */
 .peditor__ohead { display: flex; align-items: center; gap: var(--space-8); flex: 0 0 auto; height: 48px; padding: var(--space-8) var(--space-16); font-size: var(--fs-md); font-weight: var(--fw-medium); }
@@ -225,8 +225,6 @@
 .ogroup__body { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-8) var(--space-16); }
 .ogroup__body[hidden] { display: none; }
 .ogroup__actions { display: flex; }
-.ogroup__note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); }
-.ogroup__note p { margin: 0; }
 .ogroup .field .input { width: 100%; }
 /* Labels of the fields: 12 px, weight 500, the text colour. */
 .peditor .field__label { color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
@@ -365,7 +363,6 @@ fieldset.position { margin: 0; padding: 0; border: 0; }
 
 .jsontext { width: 100%; min-height: 220px; padding: var(--space-8) var(--space-10); border: 1px solid var(--control-border); border-radius: var(--r-md); background: var(--editor-solid-bg); color: var(--text); font-family: var(--font-mono); font-size: var(--fs-md); line-height: 18px; white-space: pre; tab-size: 2; }
 .jsontext:focus-visible { border-color: var(--accent-fill); outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
-.jsontext--tall { min-height: 60vh; }
 .jsontext--panel { min-height: 240px; margin-top: var(--space-8); }
 .jeditor .errors { max-height: 220px; overflow: auto; }
 .errors__warning { margin: var(--space-4) 0 0; color: var(--warning); font-size: var(--fs-sm); }
@@ -490,7 +487,7 @@ html[data-theme="light"] .dash { --drag-lift: 11.7%; --drag-edge: 40%; }
 .edit-grid .panel__head :is(button, a, [tabindex]) { cursor: pointer; }
 .edit-grid .panel__head .panel__info { cursor: help; }
 .edit-grid .panel__resize {
-  position: absolute; right: -1px; bottom: -1px; z-index: 2; width: 28px; height: 28px;
+  position: absolute; right: -1px; bottom: -1px; z-index: var(--z-sticky); width: 28px; height: 28px;
   cursor: se-resize; touch-action: none; color: color-mix(in srgb, var(--text) 30%, transparent);
 }
 .edit-grid .panel__resize::after {
@@ -501,14 +498,14 @@ html[data-theme="light"] .dash { --drag-lift: 11.7%; --drag-edge: 40%; }
 .edit-grid .panel__resize:hover { color: var(--text); }
 .panel[data-drag] { transition: none; }
 .panel[data-drag="move"] {
-  z-index: 3; opacity: 0.8; border-color: var(--border); outline: 1px dashed color-mix(in srgb, var(--text) var(--drag-edge), transparent);
+  z-index: var(--z-sticky-top); opacity: 0.8; border-color: var(--border); outline: 1px dashed color-mix(in srgb, var(--text) var(--drag-edge), transparent);
   background: color-mix(in srgb, var(--text) var(--drag-lift), var(--surface-panel));
 }
-.panel[data-drag="resize"] { z-index: 1; border-color: var(--border); }
+.panel[data-drag="resize"] { z-index: var(--z-raised); border-color: var(--border); }
 .panel[data-drag] .panel__menu { opacity: 0; }
 .dash[data-drag] .dash__grid { isolation: isolate; }
 .drag-placeholder {
-  z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--primary) 15%, transparent); box-shadow: 0 0 4px var(--accent-text);
+  z-index: var(--z-below); pointer-events: none; background: color-mix(in srgb, var(--primary) 15%, transparent); box-shadow: 0 0 4px var(--accent-text);
 }
 @media (max-width: 768px) {
   .edit-grid .panel__resize { display: none; }
@@ -523,8 +520,8 @@ html[data-theme="light"] .dash { --drag-lift: 11.7%; --drag-edge: 40%; }
 
 /* Segmented controls in the editor: the same edge as the fields next to them (Hune keeps its stronger edge, WCAG 1.4.11), items
    of 26 px with 14 px text and a radius of 3, and a neutral fill for the chosen item (no accent ring). */
-.peditor .seg, .qbar .seg { gap: 0; padding: 2px; border-color: var(--control-border); background: transparent; }
-.peditor .seg__item, .qbar .seg__item { min-height: 26px; padding: 0 var(--space-16); border-radius: 3px; font-size: var(--fs-md); font-weight: var(--fw-regular); }
+.peditor .seg, .qbar .seg { gap: 0; padding: var(--space-2); border-color: var(--control-border); background: transparent; }
+.peditor .seg__item, .qbar .seg__item { min-height: 26px; padding: 0 var(--space-16); border-radius: var(--r-xs); font-size: var(--fs-md); font-weight: var(--fw-regular); }
 .qbar .seg__item { padding: 0 var(--space-12); }
 .peditor .seg__item[aria-pressed="true"], .qbar .seg__item[aria-pressed="true"] { background: var(--hover-tint); box-shadow: none; color: var(--text); font-weight: var(--fw-medium); }
 .peditor .seg__item:hover, .qbar .seg__item:hover { color: var(--text); background: var(--hover-tint); }

@@ -368,7 +368,7 @@ test("style: with wrap the padding of the time and the level cells is a gap outs
   // The global reset gives border-box. Without content-box, the 12 px of padding lie inside 23ch, and the time breaks into two rows.
   const rule = ruleOf(".logs--wrap .logs__time, .logs--wrap .logs__level");
   assert.match(rule, /box-sizing:\s*content-box/);
-  assert.match(rule, /padding-right:\s*12px/);
+  assert.match(rule, /padding-right:\s*var\(--space-12\)/); // the token of 12 px
   assert.match(ruleOf(".logs__time"), /width:\s*23ch/);
 });
 

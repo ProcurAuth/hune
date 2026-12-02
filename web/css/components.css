@@ -67,12 +67,12 @@
 /* The corners join by the type of the element: a popup or a hidden list in the group does not change the corners of the buttons. */
 .tb-group > .btn--tb:not(:first-of-type), .tb-group > .picker__button:not(:first-of-type) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .tb-group > .btn--tb:not(:last-of-type), .tb-group > .picker__button:not(:last-of-type) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.tb-group > .btn--tb:hover, .tb-group > .btn--tb:focus-visible { z-index: 1; }
+.tb-group > .btn--tb:hover, .tb-group > .btn--tb:focus-visible { z-index: var(--z-raised); }
 /* The time control of the header (9.9): the time group and the refresh group, joined. The buttons touch, and only the outer corners are round. */
 .tc { display: flex; flex: none; align-items: stretch; }
 .tc > .tb-group:not(:first-child) > .btn--tb:first-of-type { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .tc > .tb-group:not(:last-child) > .btn--tb:last-of-type { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.icon--spin { animation: icon-spin 0.8s linear infinite; }
+.icon--spin { animation: icon-spin var(--dur-spin) linear infinite; }
 @keyframes icon-spin { to { transform: rotate(360deg); } }
 
 /* A button that looks like a link, for an action inside a sentence. */

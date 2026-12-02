@@ -480,9 +480,9 @@ test("logs R7: the track starts at the level cell: 23ch + 12 px after the time, 
   assert.equal(left({ wrap: true }), "0");
   assert.ok(lbuild(logsPanel({ options: { show_time: true, wrap: true } })).elements[0].k[0].c.includes("skel__log--wrap"), "the gap of 12 px is a padding of the time box");
   const css = read("web/css/panel-loading.css");
-  assert.match(css, /\.skel--logs \.skel__log \{[^}]*column-gap: 12px/, "the gap between the columns");
+  assert.match(css, /\.skel--logs \.skel__log \{[^}]*column-gap: var\(--space-12\)/, "the gap between the columns (the token of 12 px)");
   assert.match(css, /\.skel--logs \.skel__log--wrap \{ column-gap: 0/);
-  assert.match(css, /\.skel--logs \.skel__log--wrap \.skel__ltime \{[^}]*box-sizing: content-box; padding-right: 12px/, "as the loaded wrap mode");
+  assert.match(css, /\.skel--logs \.skel__log--wrap \.skel__ltime \{[^}]*box-sizing: content-box; padding-right: var\(--space-12\)/, "as the loaded wrap mode");
   assert.match(css, /\.skel--logs \.skel__ltime \{[^}]*width: 23ch/);
 });
 

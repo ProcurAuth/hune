@@ -45,7 +45,7 @@
 
 /* The shared shapes (web/js/preview/common.js). */
 /* A bar that stands for a text of known width: 8 px high, rounded. */
-.skel__b { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h, 8px); border-radius: 4px; background: var(--skel-edge); }
+.skel__b { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h, 8px); border-radius: var(--r-sm); background: var(--skel-edge); }
 /* A region drawn empty: the least form of a part whose edge the document proves. */
 .skel__r { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); background: var(--skel-fill); }
 .skel__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -74,7 +74,7 @@
 .skel__bar { fill: var(--skel-edge); }
 .skel__dot { position: absolute; left: var(--x); top: var(--y); width: var(--d); height: var(--d); margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2); border-radius: 50%; background: var(--skel-edge); }
 /* A head text of the legend table, as a bar of the measured width. It is centred on the line, as the text is. */
-.skel__hb { display: inline-block; width: var(--w); height: 8px; border-radius: 4px; background: var(--skel-edge); vertical-align: top; margin-top: calc((1.5714em - 8px) / 2); }
+.skel__hb { display: inline-block; width: var(--w); height: 8px; border-radius: var(--r-sm); background: var(--skel-edge); vertical-align: top; margin-top: calc((1.5714em - 8px) / 2); }
 
 /* ==== family: barchart ======================================================================================================== */
 /* The horizontal form (web/js/preview/barchart.js) uses the markup and the classes of the loaded `.hbar`, so its CSS gives the sizes. These rules add
@@ -82,7 +82,7 @@
    The vertical form uses the rules of the time series family above. */
 .skel .hbar__grid { background: var(--skel-fill); overflow: hidden; }
 /* The label "100%" of a percent stack, as a bar of the measured width, centred on the right end of the axis. */
-.skel .hbar__axis .skel__tick { position: absolute; left: 100%; top: var(--t); width: var(--w); height: 8px; margin-left: calc(var(--w) / -2); border-radius: 4px; background: var(--skel-edge); }
+.skel .hbar__axis .skel__tick { position: absolute; left: 100%; top: var(--t); width: var(--w); height: 8px; margin-left: calc(var(--w) / -2); border-radius: var(--r-sm); background: var(--skel-edge); }
 .skel .hbar__axis { flex: 0 0 var(--band, 21px); }
 .skel .hbar__legendItem > i { background: var(--skel-edge); }
 .skel .hbar__legendItem > span:empty { height: 1.5714em; }
@@ -147,14 +147,14 @@
 .skel--table { display: flex; flex-direction: column; }
 .skel--table .skel__tview { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; }
 .skel--table .skel__twarn, .skel--table .skel__tframes { color: transparent; }
-.skel--table .skel__tq { display: block; height: 8px; overflow: hidden; border-radius: 4px; background: var(--skel-edge); line-height: 8px; }
+.skel--table .skel__tq { display: block; height: 8px; overflow: hidden; border-radius: var(--r-sm); background: var(--skel-edge); line-height: 8px; }
 .skel--table .skel__tselect { border-color: var(--skel-edge); background-color: var(--skel-fill); background-image: none; color: transparent; }
 /* A band has the extent of the table: at least the width of the view less the scroll bar, and at least the least width of column 0. */
 .skel--table .skel__tband { position: absolute; left: 0; top: var(--y); width: min(var(--m, 100%), calc(100% - var(--sb, 0px))); height: var(--h); }
 .skel--table .skel__tfoot--b { top: auto; bottom: var(--b, 0px); }
 .skel--table .skel__tslot { background: var(--skel-fill); }
 .skel--table .skel__tline { position: absolute; left: 0; top: var(--y); width: 100%; height: 1px; background: var(--skel-grid); }
-.skel--table .skel__rr { border-radius: 4px; }
+.skel--table .skel__rr { border-radius: var(--r-sm); }
 .skel--table .skel__rc { border-radius: 2px; background: var(--skel-edge); }
 .skel--table .skel__ttrack { width: min(var(--w), calc(100% - var(--x))); }
 
@@ -180,10 +180,10 @@
    on the clip box of the plot: 8 px from the top and from the right, the band of 21 px under it, and the gutter at the left. */
 .skel--timeline .timeline__legend-item { min-height: 1.5714em; }
 .skel--timeline .timeline__legend-item i { background: var(--skel-edge); }
-.skel--timeline .skel__t { position: relative; top: -0.93px; display: block; flex: none; width: var(--w); height: 8px; border-radius: 4px; background: var(--skel-edge); }
+.skel--timeline .skel__t { position: relative; top: -0.93px; display: block; flex: none; width: var(--w); height: 8px; border-radius: var(--r-sm); background: var(--skel-edge); }
 /* The time axis of a state timeline: a label bar on the bottom edge of the canvas box (--b is its distance from the bottom), and a vertical line
    over the height of the plot (8 px from the top, the band of 21 px at the bottom). */
-.skel--timeline .skel__xl { position: absolute; left: var(--x); bottom: var(--b); width: var(--w); height: 8px; border-radius: 4px; background: var(--skel-edge); }
+.skel--timeline .skel__xl { position: absolute; left: var(--x); bottom: var(--b); width: var(--w); height: 8px; border-radius: var(--r-sm); background: var(--skel-edge); }
 .skel--timeline .skel__vl { position: absolute; left: var(--x); top: 8px; bottom: 21px; width: var(--w); background: var(--skel-grid); }
 .skel--timeline .skel__rows { position: absolute; left: var(--x); top: 8px; right: 8px; bottom: 21px; background: var(--skel-fill); }
 
@@ -194,12 +194,12 @@
 .skel--logs { display: flex; flex-direction: column; }
 .skel--logs .skel__twarn { color: transparent; }
 .skel--logs .skel__logs { flex: 1 1 auto; min-height: 0; min-width: 0; padding: 0; overflow: hidden; font-family: var(--font-mono); font-size: var(--fs-md); line-height: 22px; letter-spacing: 0; }
-.skel--logs .skel__log { display: flex; column-gap: 12px; width: calc(100% - var(--sb, 0px)); height: 28px; align-items: flex-start; }
+.skel--logs .skel__log { display: flex; column-gap: var(--space-12); width: calc(100% - var(--sb, 0px)); height: 28px; align-items: flex-start; }
 /* With `wrap` the loaded list puts the gap of 12 px as a padding on the right of the time box (outside the 23ch). The bar keeps the 23ch only. */
 .skel--logs .skel__log--wrap { column-gap: 0; }
-.skel--logs .skel__log--wrap .skel__ltime { box-sizing: content-box; padding-right: 12px; background-clip: content-box; }
-.skel--logs .skel__ltime { flex: none; width: 23ch; height: 8px; margin-top: 7px; border-radius: 4px; background: var(--skel-edge); }
-.skel--logs .skel__ltrack { flex: 1 1 auto; min-width: 0; height: 8px; margin-top: 7px; border-radius: 4px; background: var(--skel-fill); }
+.skel--logs .skel__log--wrap .skel__ltime { box-sizing: content-box; padding-right: var(--space-12); background-clip: content-box; }
+.skel--logs .skel__ltime { flex: none; width: 23ch; height: 8px; margin-top: 7px; border-radius: var(--r-sm); background: var(--skel-edge); }
+.skel--logs .skel__ltrack { flex: 1 1 auto; min-width: 0; height: 8px; margin-top: 7px; border-radius: var(--r-sm); background: var(--skel-fill); }
 
 
 /* ==== family: geomap ========================================================================================================== */

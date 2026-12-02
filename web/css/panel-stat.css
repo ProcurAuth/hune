@@ -16,7 +16,7 @@
   position: relative; display: flex; box-sizing: border-box; align-items: center; overflow: hidden;
   transition: background-color var(--motion-base) var(--ease);
 }
-.stat__box { position: relative; z-index: 1; display: flex; flex: 1 1 auto; flex-flow: wrap; align-items: center; min-width: 0; }
+.stat__box { position: relative; z-index: var(--z-raised); display: flex; flex: 1 1 auto; flex-flow: wrap; align-items: center; min-width: 0; }
 .stat__item[data-layout="wide"][data-align="start"] .stat__box { justify-content: space-between; }
 .stat__item[data-align="center"] .stat__box { justify-content: center; gap: 0.75ch; }
 .stat__item[data-layout="stacked"] .stat__box { flex-flow: column wrap; }
@@ -26,7 +26,7 @@
 .stat__title { font-weight: var(--fw-regular); line-height: 1.2; }
 /* The value: Inter 500, line height 1.2, proportional digits (measured in Grafana 12.4.2). The sizes come from stat.js. */
 .stat__item .stat__value {
-  position: relative; z-index: 1; min-width: auto; margin: 0; overflow: visible; color: inherit; letter-spacing: inherit; font-family: var(--font-sans); font-weight: var(--fw-medium); line-height: 1.2;
+  position: relative; z-index: var(--z-raised); min-width: auto; margin: 0; overflow: visible; color: inherit; letter-spacing: inherit; font-family: var(--font-sans); font-weight: var(--fw-medium); line-height: 1.2;
   font-variant-numeric: normal; font-feature-settings: normal;
 }
 .stat__item[data-align="center"] .stat__value { text-align: center; }
@@ -35,7 +35,7 @@
 .stat__title-text { display: inline-block; }
 /* The percent change (4.29): weight 500, line height 1.2, the arrow at the left. stat.js sets the sizes and the colour.
    In a wide tile it stands on the base line, with a line height of 3 (Grafana 12.4.2, measured). */
-.stat__pct { position: relative; z-index: 1; display: flex; align-items: center; font-weight: var(--fw-medium); line-height: 1.2; white-space: pre; }
+.stat__pct { position: relative; z-index: var(--z-raised); display: flex; align-items: center; font-weight: var(--fw-medium); line-height: 1.2; white-space: pre; }
 .stat__item[data-layout="wide"] .stat__pct { align-items: baseline; line-height: 3; }
 .stat__pct .icon { width: var(--stat-arrow); height: var(--stat-arrow); stroke-width: 2.5; }
 /* stat.js measures the texts at the full size, with the unit at the full size too: the size of the value then leaves room as Grafana does. */
@@ -57,20 +57,20 @@
 .bargauge__probe { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; pointer-events: none; }
 .bargauge__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); line-height: 1.5; font-weight: var(--fw-regular); }
 .bargauge__value {
-  display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; padding: 0 10px; min-width: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; padding: 0 var(--space-10); min-width: 0; overflow: hidden;
   line-height: 1; font-weight: var(--fw-regular); white-space: nowrap; color: var(--text);
 }
 .bargauge__text { display: inline-block; white-space: pre; }
 .bargauge__unit { font-size: var(--bargauge-unit, 0.6em); }
 .bargauge--measure .bargauge__unit { font-size: 1em; }
-.bargauge__track { position: relative; display: flex; min-width: 0; min-height: 0; overflow: hidden; border-radius: 4px; }
+.bargauge__track { position: relative; display: flex; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--r-sm); }
 .bargauge__track--unfilled { background: var(--bar-off); }
-.bargauge__fill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 4px; }
+.bargauge__fill { position: absolute; left: 0; top: 0; height: 100%; border-radius: var(--r-sm); }
 
 .bargauge--horizontal .bargauge__item[data-place="top"] { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto var(--bargauge-bar-h, 24px); }
 .bargauge--horizontal .bargauge__item[data-place="top"] .bargauge__name { grid-column: 1 / -1; grid-row: 1; align-self: center; }
 .bargauge--horizontal .bargauge__item[data-place="left"] { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: var(--bargauge-bar-h, 16px); }
-.bargauge--horizontal .bargauge__item[data-place="left"] .bargauge__name { align-self: center; padding-right: 10px; text-align: right; box-sizing: border-box; }
+.bargauge--horizontal .bargauge__item[data-place="left"] .bargauge__name { align-self: center; padding-right: var(--space-10); text-align: right; box-sizing: border-box; }
 .bargauge--horizontal .bargauge__track { height: var(--bargauge-bar-h, 24px); align-self: stretch; }
 .bargauge--horizontal .bargauge__value { height: var(--bargauge-bar-h, 24px); }
 
@@ -81,9 +81,9 @@
 .bargauge--vertical .bargauge__name { grid-row: 3; font-size: var(--fs-md); text-align: center; line-height: 22px; }
 .bargauge--vertical .bargauge__fill { top: auto; bottom: 0; left: 0; width: 100%; }
 /* LCD cells: 10 px with a gap of 2 px; a lit cell is a soft disc of its colour, an unlit cell the same colour at a low opacity. */
-.bargauge[data-mode="lcd"] .bargauge__track { gap: 2px; border-radius: 0; background: none; }
+.bargauge[data-mode="lcd"] .bargauge__track { gap: var(--space-2); border-radius: 0; background: none; }
 /* `show_unfilled` (4.33) in `lcd`: the track of the other modes lies behind the cells, as the switch has the same meaning in each mode. */
-.bargauge[data-mode="lcd"] .bargauge__track--unfilled { border-radius: 4px; background: var(--bar-off); }
+.bargauge[data-mode="lcd"] .bargauge__track--unfilled { border-radius: var(--r-sm); background: var(--bar-off); }
 .bargauge--horizontal[data-mode="lcd"] .bargauge__track { flex-direction: row; justify-content: flex-start; }
 .bargauge--vertical[data-mode="lcd"] .bargauge__track { flex-direction: column-reverse; justify-content: flex-start; }
 .bargauge__cell { flex: 0 0 10px; border-radius: 2px; background-color: color-mix(in srgb, var(--cell, var(--viz-green)) 18%, transparent); }
@@ -97,7 +97,7 @@
 .pie__plot { position: relative; flex: 1; min-width: 0; min-height: 0; }
 .pie__canvas { width: 100%; height: 100%; display: block; }
 .pie__tip {
-  position: absolute; z-index: 2; pointer-events: none; padding: var(--space-4) var(--space-8); border: 1px solid var(--border-strong);
+  position: absolute; z-index: var(--z-sticky); pointer-events: none; padding: var(--space-4) var(--space-8); border: 1px solid var(--border-strong);
   border-radius: var(--r-md); background: var(--tooltip-bg); color: var(--tooltip-fg); box-shadow: var(--shadow-overlay);
   font-size: var(--fs-sm); white-space: nowrap;
 }

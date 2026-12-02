@@ -16,7 +16,7 @@ html[data-theme="light"] .logs { --logs-time: color-mix(in srgb, var(--text) 65%
 /* One line: the columns side by side with no wrap, so a long body scrolls the list to the side. The line is as wide as its text, and as
    wide as the list at least, so that its hover fill goes to the end of the text. A line with no text is 28 px high as the others (min-height). A line off the screen skips its layout. */
 .logs__line {
-  display: flex; column-gap: 12px; box-sizing: border-box; width: max-content; min-width: 100%; min-height: 28px; padding: 0 0 6px;
+  display: flex; column-gap: var(--space-12); box-sizing: border-box; width: max-content; min-width: 100%; min-height: 28px; padding: 0 0 var(--space-6);
   white-space: pre; content-visibility: auto; contain-intrinsic-block-size: auto 28px;
 }
 .logs__line[role="button"] { cursor: pointer; }
@@ -35,22 +35,22 @@ html[data-theme="light"] .logs { --logs-time: color-mix(in srgb, var(--text) 65%
 /* The option wrap: the line is a block of text, the time and the level stay on its first line, and the text breaks at any character. */
 .logs--wrap .logs__line { display: block; width: auto; white-space: pre-wrap; word-break: break-all; }
 /* The padding is the gap of 12 px, so the box is content-box: the time keeps 23 characters on one row and the level keeps its width. */
-.logs--wrap .logs__time, .logs--wrap .logs__level { display: inline-block; box-sizing: content-box; padding-right: 12px; vertical-align: top; }
+.logs--wrap .logs__time, .logs--wrap .logs__level { display: inline-block; box-sizing: content-box; padding-right: var(--space-12); vertical-align: top; }
 
 /* The details row (Grafana: 8 px 16 px 12 px around a raised box with an edge). The text is the text of the page, not monospace. */
 .logs__details {
-  box-sizing: border-box; width: 100%; margin: 0; padding: 8px 16px 12px; white-space: normal;
+  box-sizing: border-box; width: 100%; margin: 0; padding: var(--space-8) var(--space-16) var(--space-12); white-space: normal;
   font-family: var(--font-sans); font-size: var(--fs-md); line-height: 24px;
 }
-.logs__dhead { display: block; padding: 4px 8px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: var(--raised); font-weight: var(--fw-medium, 500); }
+.logs__dhead { display: block; padding: var(--space-4) var(--space-8); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: var(--raised); font-weight: var(--fw-medium, 500); }
 .logs__details dl, .logs__dnone {
-  display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 16px; margin: 0; padding: 4px 8px 8px;
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--space-16); margin: 0; padding: var(--space-4) var(--space-8) var(--space-8);
   border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); background: var(--raised);
 }
 .logs__dnone { display: block; color: var(--muted); }
 .logs__details dt { color: var(--muted); }
 .logs__details dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.logs__note { margin: 0 0 4px; font-family: var(--font-sans); font-size: var(--fs-sm); line-height: 18px; color: var(--muted); white-space: normal; }
+.logs__note { margin: 0 0 var(--space-4); font-family: var(--font-sans); font-size: var(--fs-sm); line-height: 18px; color: var(--muted); white-space: normal; }
 
 /* The editor: the glyph of the logs type is four lines of text of different lengths. */
 .tglyph--logs { flex-direction: column; justify-content: center; gap: 3px; padding: 0 var(--space-6); }

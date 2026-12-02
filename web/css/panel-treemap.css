@@ -3,7 +3,6 @@
    with a header. "Others" is hatched, with its label on a solid chip. The labels start at the top left, and the small forms only shrink the
    type. The colours are tokens: the panel surface replaces the --panel of ClickHouse Dash. */
 .tm { position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; padding: var(--space-4); overflow: hidden; color: var(--text); font-size: var(--fs-sm); }
-.tm [hidden] { display: none !important; }
 .tm__map { position: relative; box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; contain: layout paint; }
 .tm__map.is-link { cursor: pointer; }
 .tm__map:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }

@@ -4,21 +4,21 @@
 .status {
   position: absolute; inset: calc(-1 * var(--space-8)); display: flex; overflow: auto; scrollbar-width: thin;
   box-sizing: border-box; background: var(--status-fill, transparent); color: var(--status-ink, var(--text)); container-type: size;
-  font-size: 14px; line-height: 20px; font-weight: var(--fw-regular);
+  font-size: var(--fs-md); line-height: 20px; font-weight: var(--fw-regular);
 }
 /* A warning line (the draft of an override with a bad pattern) lies above the plot. The card starts under it and bleeds at the three other edges. */
 .panel__warning + .panel__plot > .status { top: 0; }
 /* The ring has the ink of the fill, so it has 3:1 contrast with the fill in both themes. */
 .status:focus-visible { outline: 3px solid var(--status-ink, var(--text)); outline-offset: -3px; }
 /* The block of the count line and the lists is in the middle of the card on both axes. A block that is higher than the card starts at the top and scrolls. */
-.status__body { box-sizing: border-box; max-width: 100%; margin: auto; padding: 12px; text-align: center; }
+.status__body { box-sizing: border-box; max-width: 100%; margin: auto; padding: var(--space-12); text-align: center; }
 /* The padding is 8 px when the box is 100 px high or less. The sheet does it, so the script reads no size for it. */
-@container (max-height: 100px) { .status__body { padding: 8px; } }
-.status__count { margin: 0 0 8px; font-weight: var(--fw-medium); }
+@container (max-height: 100px) { .status__body { padding: var(--space-8); } }
+.status__count { margin: 0 0 var(--space-8); font-weight: var(--fw-medium); }
 .status__list { margin: 0; padding: 0; list-style: none; }
 .status__item { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The second list is under a rule of 1 px in the ink colour, with 8 px of room on each side. */
-.status__list--rest { margin-top: 8px; padding-top: 8px; border-top: 1px solid currentcolor; }
+.status__list--rest { margin-top: var(--space-8); padding-top: var(--space-8); border-top: 1px solid currentcolor; }
 /* Forced colours: the card has no fill. A border of 2 px in the text colour of the system marks it. */
 @media (forced-colors: active) {
   .status { background: Canvas; color: CanvasText; border: 2px solid CanvasText; }

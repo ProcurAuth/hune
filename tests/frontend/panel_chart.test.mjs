@@ -201,7 +201,8 @@ test("the copied light chart palette has 3:1 on the white panel", () => {
 test("the legend has no scroll area and no mode button, and the swatch is a 14x4 pill (C3)", () => {
   assert.match(css, /\.chartCore__legendList \{[^}]*max-height: none;[^}]*overflow: visible/);
   assert.match(css, /\.chartCore__legendItem i \{ width: 14px; height: 4px; border-radius: var\(--r-pill\)/);
-  assert.match(css, /\.chartCore__legendMode \{ display: none; \}/);
+  // The engine makes no such button (E41), so the sheet has no rule for it (D11 of the audit of 0.6.1).
+  assert.doesNotMatch(css, /chartCore__legendMode/);
   // E41: the engine has no button of the mode and no stored preference of the mode.
   const engine = readFileSync(join(WEB, "js/vendor/chdash/app_chart_core.js"), "utf8").replace(/\/\/[^\n]*/g, "");
   assert.ok(!/chartCore__legendMode|legendModeButton|storage\.pref/.test(engine));

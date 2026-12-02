@@ -48,10 +48,6 @@
 
 :is(.panel__plot, .skel__host) .chartCore__legendItem:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; box-shadow: none; }
 
-/* The engine has no button "Values" or "List" since the edit E41 (9.24). This rule hides it if an engine update brings it back.
-   The mode is the document option. */
-:is(.panel__plot, .skel__host) .chartCore__legendMode { display: none; }
-
 /* ---- Legend: table mode (Grafana 12: a sortable head in the link colour, rows with a rule, a scroll area of 35 % of the panel) ----------- */
 
 /* The colour of the heads of the table: the link blue of Grafana. The page has no token for it (request: a token --link, #6e9fff dark, #1f62e0 light).
@@ -136,7 +132,6 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
 
 :is(.panel__plot, .skel__host) .chartCore__legendTable tbody tr:hover { background: var(--row-hover); }
 
-:is(.panel__plot, .skel__host) .chartCore__legendTable tr.is-off td { color: var(--muted); }
 
 /* ---- Legend: placement right ------------------------------------------------------------------------------------ */
 
@@ -312,7 +307,7 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
   font-variant-numeric: normal;
 }
 
-.panel__plot .chartCore__tipRow { grid-template-columns: 14px minmax(0, 1fr) auto; gap: var(--space-2) 10px; padding: 0; }
+.panel__plot .chartCore__tipRow { grid-template-columns: 14px minmax(0, 1fr) auto; gap: var(--space-2) var(--space-10); padding: 0; }
 
 /* The colour mark: a 14x4 pill, as in the legend. */
 .panel__plot .chartCore__tipRow i { width: 14px; height: 4px; border-radius: var(--r-pill); }
@@ -367,7 +362,7 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 0 16px 0 var(--space-6);
+  padding: 0 var(--space-16) 0 var(--space-6);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -382,7 +377,7 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
   position: absolute;
   display: flex;
   align-items: center;
-  margin-left: 8px;
+  margin-left: var(--space-8);
   white-space: nowrap;
   font-weight: var(--fw-regular);
   line-height: 1;
@@ -430,7 +425,7 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
 /* The tooltip: the card of the time series (head band, rule, rows). */
 .hbar__tip {
   position: absolute;
-  z-index: 3;
+  z-index: var(--z-sticky-top);
   max-width: 320px;
   padding: 0 var(--space-8) var(--space-8);
   border: 1px solid var(--border);
@@ -450,7 +445,7 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
   font-weight: var(--fw-medium);
   line-height: 1.2;
 }
-.hbar__tipRow { display: flex; align-items: center; gap: 10px; margin-top: var(--space-2); }
+.hbar__tipRow { display: flex; align-items: center; gap: var(--space-10); margin-top: var(--space-2); }
 .hbar__tipRow:first-of-type { margin-top: 0; }
 .hbar__tipRow > i { flex: 0 0 auto; width: 14px; height: 4px; border-radius: var(--r-pill); }
 .hbar__tipRow > span { color: var(--muted); }

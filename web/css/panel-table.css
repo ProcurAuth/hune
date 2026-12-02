@@ -111,7 +111,7 @@ html[data-theme="light"] .vtable__scroll { --vt-sb: 0 0 0; --vt-link: #1f62e0; }
   justify-content: center;
   width: 16px;
   height: 22px;
-  margin: 0 0 0 4px;
+  margin: 0 0 0 var(--space-4);
   padding: 0;
   border: 0;
   border-radius: var(--r-sm);
@@ -187,13 +187,13 @@ button.cell-link { display: inline-block; max-width: 100%; }
    filled part by table.js). */
 .vtable__scroll { --vt-bar-off: color-mix(in srgb, var(--text) 6%, transparent); }
 .cell-gauge { position: relative; height: 22px; min-width: 0; }
-.cell-gauge__bar { position: absolute; inset: 0; overflow: hidden; border-radius: 4px; background: var(--vt-bar-off); }
-.cell-gauge__fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; }
-.cell-gauge__bar--lcd { display: flex; gap: 2px; border-radius: 0; background: none; }
+.cell-gauge__bar { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-sm); background: var(--vt-bar-off); }
+.cell-gauge__fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: var(--r-sm); }
+.cell-gauge__bar--lcd { display: flex; gap: var(--space-2); border-radius: 0; background: none; }
 .cell-gauge__cell { flex: 0 0 10px; border-radius: 2px; background-color: color-mix(in srgb, var(--cell, var(--viz-green)) 18%, transparent); }
 .cell-gauge__cell.is-lit { background-color: transparent; background-image: radial-gradient(color-mix(in srgb, var(--cell, var(--viz-green)) 95%, transparent) 10%, color-mix(in srgb, var(--cell, var(--viz-green)) 55%, transparent)); }
-.cell-gauge__text { position: relative; z-index: 1; display: block; overflow: hidden; padding: 0 var(--vt-pad); line-height: 22px; text-overflow: ellipsis; white-space: nowrap; text-align: inherit; }
-.cell-gauge__text--on { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.cell-gauge__text { position: relative; z-index: var(--z-raised); display: block; overflow: hidden; padding: 0 var(--vt-pad); line-height: 22px; text-overflow: ellipsis; white-space: nowrap; text-align: inherit; }
+.cell-gauge__text--on { position: absolute; inset: 0; z-index: var(--z-sticky); pointer-events: none; }
 .vtable .cell-gauge .cell-link { color: inherit; }
 
 /* A json cell: the value as one line of compact text. */
@@ -213,13 +213,13 @@ button.cell-link { display: inline-block; max-width: 100%; }
   justify-content: center;
   width: 32px;
   min-height: 24px;
-  padding: 0 4px 0 8px;
+  padding: 0 var(--space-4) 0 var(--space-8);
   border: 0;
   background: color-mix(in srgb, var(--panel) 70%, transparent);
   color: var(--text);
   cursor: pointer;
 }
-.cell-inspect--left { right: auto; left: 0; padding: 0 8px 0 4px; }
+.cell-inspect--left { right: auto; left: 0; padding: 0 var(--space-8) 0 var(--space-4); }
 .vtable > tbody > tr > td:hover > .cell-inspect,
 .vtable > tbody > tr > td:focus-within > .cell-inspect { display: flex; }
 .cell-inspect:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
@@ -231,7 +231,7 @@ button.cell-link { display: inline-block; max-width: 100%; }
 .inspect__value {
   min-height: 42px;
   margin: 0;
-  padding: 10px;
+  padding: var(--space-10);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
   background: var(--panel);
