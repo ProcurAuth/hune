@@ -354,7 +354,7 @@ export function createPanelEditor(E, id) {
   // The rename of the query at `index` (10.3), for the query area: the matchers `query` of the panel that name the old ref change too.
   // A rename that changes matchers asks first, at the end of the entry only. A key and a blur can both end the entry: one dialog only.
   let asking = false;
-  function renameAt(index, ref, final, done) {
+  function renameRef(index, ref, final, done) {
     const old = queriesOf(panel())[index].ref;
     const hit = matchersOf(panel(), old);
     const change = () => {
@@ -557,7 +557,7 @@ export function createPanelEditor(E, id) {
       formats: ["table", ...(p.type === "service_graph" || p.type === "treemap" ? [] : ["time_series"]), ...(p.type === "logs" ? ["logs"] : [])],
       refusal: () => addRefusal(panel(), repeats()),
       add: addItem,
-      rename: renameAt,
+      rename: renameRef,
       variables: () => (E.doc.variables || []).map((v) => v.name),
       run,
       // "Add lookup" shows or goes with the kind of the new source (9.22b, rule 5).
